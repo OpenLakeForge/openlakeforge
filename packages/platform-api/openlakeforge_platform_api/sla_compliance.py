@@ -97,6 +97,10 @@ def _last_success(pipeline: PipelineEvaluation) -> datetime | None:
     return max(times, default=None)
 
 
+def _ran_since(pipeline: PipelineEvaluation, due: datetime) -> bool:
+    return bool(pipeline.runs) and at(pipeline.runs[0].created_at) >= due
+
+
 def _bare_evidence(pipeline: PipelineEvaluation) -> ProductEvidence:
     return ProductEvidence(_state(pipeline), last_success_at=_last_success(pipeline))
 
@@ -106,20 +110,30 @@ def sla_evidence(pipeline: PipelineEvaluation, sla: ProductSla, now: datetime) -
     state = _state(pipeline)
     problem: str | None = None
     owed: datetime | None = None
+    unobserved = False
     if sla.schedule:
         grace = parse_duration(sla.grace_period) if sla.grace_period else timedelta(0)
         due = latest_due(sla.schedule, sla.timezone or _UTC, now - (grace or timedelta(0)))
         if due is None:
             problem = f"the availability schedule {sla.schedule!r} could not be evaluated"
         else:
-            started = pipeline.schedule.started_at if pipeline.schedule else None
-            # An occurrence before the schedule was switched on was never expected.
-            owed = due if started is None or due >= at(started) else None
+            schedule = pipeline.schedule
+            started = schedule.started_at if schedule else None
+            if started is not None:
+                # An occurrence before the schedule was switched on was never expected.
+                owed = due if due >= at(started) else None
+            elif schedule is not None and schedule.last_tick_at is None and not _ran_since(pipeline, due):
+                # Dagster stores no start time for a schedule that is on by default in code. With no tick either,
+                # nothing shows it was on at the due time, so a missing run is not evidence (as in `pipeline_health`).
+                unobserved = True
+            else:
+                owed = due
     floor = _ready_floor(sla, now) if sla.ready_by and sla.timezone else None
     return ProductEvidence(
         state,
         last_success_at=_last_success(pipeline),
         owed_due=owed,
+        availability_unobserved=unobserved,
         ready_floor=floor,
         quality_score=quality_score(pipeline.quality.manifest) if pipeline.quality else None,
         problem=problem,
@@ -150,7 +164,8 @@ def quality_score(manifest: QualityManifest | None) -> float | None:
     if any(result.outcome in (QualityOutcome.NOT_RUN, QualityOutcome.UNKNOWN) for result in manifest.results):
         return None
     passed = sum(result.outcome is QualityOutcome.PASSED for result in manifest.results)
-    return round(100 * passed / len(manifest.results), 2)
+    # Full precision: rounded, a score just under a declared minimum could read as meeting it. Round to show it.
+    return 100 * passed / len(manifest.results)
 
 
 __all__ = ["SlaDeclarations", "SlaState", "StageCompliance", "quality_score", "read_stage_compliance", "sla_evidence"]

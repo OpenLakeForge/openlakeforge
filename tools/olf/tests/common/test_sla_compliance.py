@@ -200,3 +200,20 @@ def test_a_dependency_cycle_ends_in_unknown_instead_of_looping() -> None:
 def test_a_naive_clock_is_refused() -> None:
     with pytest.raises(ValueError, match="timezone-aware"):
         evaluate_compliance("dev", {}, {}, {}, now=datetime(2026, 1, 1))
+
+
+def test_an_availability_run_nothing_shows_was_owed_is_unknown_not_a_breach() -> None:
+    sla = _sla(**AGE_26H, availability={"schedule": "0 2 * * *"})
+    evidence = _fresh(ago=10, availability_unobserved=True)
+
+    result = _evaluate({"p": sla}, {"p": evidence})["p"]
+
+    assert (result.state, result.cause) == (SlaState.UNKNOWN, "schedule_unobserved")
+
+
+def test_a_breach_still_wins_over_an_availability_that_cannot_be_judged() -> None:
+    sla = _sla(**AGE_26H, availability={"schedule": "0 2 * * *"})
+
+    result = _evaluate({"p": sla}, {"p": _fresh(ago=30, availability_unobserved=True)})["p"]
+
+    assert result.cause == "max_age_exceeded"
