@@ -179,6 +179,42 @@ def test_drift_reports_a_missing_edge_a_dropped_dependency_and_a_missing_role_ta
     assert len(details) == 3
 
 
+def test_drift_reports_a_missing_or_extra_olf_tag_and_never_a_person_s_tag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "test_product_graph.GOVERNANCE",
+        GOVERNANCE.replace(
+            "        description: Revenue marts.\n",
+            "        description: Revenue marts.\n        tier: Tier2\n        classification: Confidential\n",
+        ),
+    )
+    fake = _crawled()
+    fake.seed("tags", "Tier.Tier2", {})
+    fake.seed("tags", "Tier.Tier3", {})
+    deployer = _deployer(tmp_path, fake, monkeypatch)
+    deployer.deploy()
+    assert deployer.drift() == []
+    label = {"source": "Classification", "labelType": "Manual"}
+    fake.entities["tables"][f"{REVENUE}.mart_revenue"]["tags"] = [
+        {"tagFQN": "Tier.Tier3", **label},
+        {"tagFQN": "GoldRole.Mart", **label},
+        {"tagFQN": "PII.Sensitive", **label},
+        {"tagFQN": "Tier.Business", "source": "Glossary", "labelType": "Manual"},
+        {"tagFQN": "DataSensitivity.Confidential", **label},
+    ]
+    fake.entities["dataProducts"]["order_revenue"]["tags"] = []
+    fake.calls.clear()
+
+    found = {(item.entity, item.fqn): item.detail for item in deployer.drift()}
+
+    assert fake.writes == []
+    assert found == {
+        ("table", f"{REVENUE}.mart_revenue"): "tags (missing Tier.Tier2; extra Tier.Tier3)",
+        ("data product", "order_revenue"): "tags (missing DataSensitivity.Confidential, Tier.Tier2)",
+    }
+
+
 def test_a_model_takes_its_role_from_the_prefix_or_from_its_declared_meta(tmp_path: Path) -> None:
     folder = tmp_path / "models" / "p"
     folder.mkdir(parents=True)

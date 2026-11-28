@@ -60,7 +60,7 @@ e2e (`olf infra e2e run --env local`) runs it after a deploy and fails if the re
 | --- | --- |
 | `missing` | Declared in Git, absent in OpenMetadata, for example a table the crawl has not found yet |
 | `stale` | Carries `olfManaged`, no longer declared in Git (renamed or removed) |
-| `changed` | An owned field differs from Git, including a human edit (the next deploy overwrites it), a data product that does not hold every table of its Gold schema (the next deploy attaches them), a Gold table without its `GoldRole` tag or a data product missing a `consumesFrom` edge (the next deploy adds them), and a data product moved to another domain (a deploy never moves it; see the repair steps) |
+| `changed` | An owned field differs from Git, including a human edit (the next deploy overwrites it), a data product that does not hold every table of its Gold schema (the next deploy attaches them), a domain, data product or Gold table missing a `Tier`, `DataSensitivity` or `GoldRole` tag Git declares, or holding one of those classifications' tags Git does not (a person's tags of any other classification, and glossary tags, are never reported), a data product missing a `consumesFrom` edge (the next deploy adds them), and a data product moved to another domain (a deploy never moves it; see the repair steps) |
 | `unresolved` | A reference cannot be resolved, for example a data product whose domain does not exist |
 
 Domains and data products are shared by every stage, so they report under stage `shared`. Today's report covers

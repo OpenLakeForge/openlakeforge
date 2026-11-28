@@ -193,3 +193,24 @@ def test_removals_name_the_position_in_the_stored_list_not_in_the_filtered_one()
     operations = tag_operations({"tags": [glossary, stale]}, ["Tier.Tier1"])
 
     assert operations[0] == {"op": "remove", "path": "/tags/1"}
+
+
+def test_a_classification_tag_dropped_after_its_write_fails_the_deploy_naming_the_entity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = _fake()
+    table = f"{GOLD}.order_revenue"
+    real_request = fake.request
+
+    def strip_tier_when_assets_attach(method: str, path: str, **kwargs):
+        result = real_request(method, path, **kwargs)
+        if path.endswith("/assets/add"):
+            fake.entities["tables"][table]["tags"] = [
+                tag for tag in fake.entities["tables"][table]["tags"] if tag["tagFQN"] != "Tier.Tier2"
+            ]
+        return result
+
+    fake.request = strip_tier_when_assets_attach  # type: ignore[method-assign]
+
+    with pytest.raises(OpenMetadataError, match=rf"tables '{table}': missing Tier\.Tier2"):
+        _deploy(tmp_path, fake, monkeypatch)
