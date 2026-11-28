@@ -539,7 +539,8 @@ a breach of its own; its old data still limits the consumer.
 outcome is `passed`, from the same manifest as the quality signal (Floe and
 dbt results; no check is added). A manifest the run has not finished, or one
 holding a check that did not run or reported nothing, gives no score, so the
-product is `unknown`.
+product is `unknown` when it declares a `minimumQualityScore`; a product
+without that bound is judged on its other bounds.
 
 A product with no schedule at all is run by hand and is judged by its declared
 bounds. Product schedules exist only in PROD, so on DEV every product is one.

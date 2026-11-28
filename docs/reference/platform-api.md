@@ -322,8 +322,9 @@ The health routes return states in the vocabulary of
   states and causes. `observed.state` says whether the stage could be read:
   `unknown` with a reason when Dagster or the activated revision cannot be
   read, `capability_unavailable` when the stage has no Dagster, `ok`
-  otherwise. Each product carries the same fields as the `observed` section
-  of a product's context (`ObservedSla`), so a client reads one shape. The
+  otherwise. Each product carries an `ObservedSla`: the fields of an `observed`
+  section, plus `sla`. A product's context holds a plain `observed` section
+  with no `sla` today, so the two answers have different shapes. The
   answer holds a state, a cause, times and percentages: no run id, job name,
   check name or evidence pointer, which is why the row is the governed context
   rows' (`viewer`, DEV only for a `viewer`).
