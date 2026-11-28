@@ -46,9 +46,11 @@ class FakeDagster(DagsterClient):
         stopped: tuple[str, ...] = (),
         broken: bool = False,
         observed_start: bool = True,
+        scheduled: bool = True,
     ) -> None:
         super().__init__("http://dagster.invalid/graphql")
         self.runs, self.stopped, self.broken, self.observed_start = runs, stopped, broken, observed_start
+        self.scheduled = scheduled
 
     def list_jobs(self) -> list[DagsterJob]:
         if self.broken:
@@ -59,6 +61,8 @@ class FakeDagster(DagsterClient):
         ]
 
     def list_schedules(self) -> list[DagsterSchedule]:
+        if not self.scheduled:
+            return []
         return [
             DagsterSchedule(
                 name=f"{job}_daily",
@@ -258,3 +262,11 @@ def test_a_schedule_nothing_shows_was_on_at_the_due_time_leaves_the_availability
     stage = _compliance(client, SlaDeclarations({"sales_core": sla}, {}))
 
     assert (stage.products[0].state, stage.products[0].cause) == (SlaState.UNKNOWN, "schedule_unobserved")
+
+
+def test_a_product_with_no_schedule_is_judged_by_its_bounds_as_it_is_run_by_hand() -> None:
+    client = FakeDagster({"sales_core_pipeline": [_success("sales_core_pipeline", 2)]}, scheduled=False)
+
+    stage = _compliance(client, SlaDeclarations({"sales_core": SLAS["sales_core"]}, {}))
+
+    assert (stage.products[0].state, stage.products[0].cause) == (SlaState.COMPLIANT, "within_bounds")

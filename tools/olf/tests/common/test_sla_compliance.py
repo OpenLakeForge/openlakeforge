@@ -106,17 +106,20 @@ def test_a_due_run_with_no_success_on_record_is_unknown_not_breached() -> None:
     assert _evaluate({"p": sla}, {"p": evidence})["p"].state is SlaState.UNKNOWN
 
 
-@pytest.mark.parametrize(
-    ("schedule", "cause"), [(ScheduleState.STOPPED, "schedule_stopped"), (ScheduleState.ABSENT, "no_schedule")]
-)
-def test_a_stopped_or_manual_product_suspends_its_deadline_instead_of_breaching(
-    schedule: ScheduleState, cause: str
-) -> None:
-    evidence = ProductEvidence(schedule, last_success_at=_hours(ago=500))
+def test_a_stopped_schedule_suspends_the_deadline_instead_of_breaching() -> None:
+    evidence = ProductEvidence(ScheduleState.STOPPED, last_success_at=_hours(ago=500))
 
     result = _evaluate({"p": _sla(**AGE_26H)}, {"p": evidence})["p"]
 
-    assert (result.state, result.cause) == (SlaState.NOT_APPLICABLE, cause)
+    assert (result.state, result.cause) == (SlaState.NOT_APPLICABLE, "schedule_stopped")
+
+
+def test_a_product_run_by_hand_is_judged_by_its_declared_bounds() -> None:
+    fresh = ProductEvidence(ScheduleState.ABSENT, last_success_at=_hours(ago=3))
+    stale = ProductEvidence(ScheduleState.ABSENT, last_success_at=_hours(ago=30))
+
+    assert _evaluate({"p": _sla(**AGE_26H)}, {"p": fresh})["p"].state is SlaState.COMPLIANT
+    assert _evaluate({"p": _sla(**AGE_26H)}, {"p": stale})["p"].cause == "max_age_exceeded"
 
 
 SALES = {"order_revenue": ("sales_core",)}
