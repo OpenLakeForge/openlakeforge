@@ -1,0 +1,242 @@
+"""Response models of the governed-context reads (#922): glossary terms, Ossie metrics and a product's context.
+
+Every resource answers the same three sections. `declared` is what Git says, read from the stage's activated project
+revision; `published` is what OpenMetadata holds; `observed` is what the runtime measured (quality, freshness,
+profiles). Each carries its own state, so a section that cannot be read says why instead of being empty or invented.
+No model here has a field for a row or a sample value.
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel
+
+SectionState = Literal[
+    "ok", "not_published", "capability_unavailable", "openmetadata_unavailable", "permission_denied", "unknown"
+]
+
+
+class Section(BaseModel):
+    """The state of one source of a resource. `reason` is empty when `state` is `ok`."""
+
+    state: SectionState
+    reason: str = ""
+    # When the source last had this content; None where the source keeps no time (Git content is addressed instead).
+    as_of: str | None = None
+
+
+class DeclaredSection(Section):
+    # The content address of the project revision the stage runs, and the activation that bound it to the stage.
+    project_revision: str | None = None
+    activation_revision: str | None = None
+
+
+class Page(BaseModel):
+    total: int
+    limit: int
+    offset: int
+
+
+class OwnerRef(BaseModel):
+    type: str
+    ref: str
+
+
+class AiContext(BaseModel):
+    instructions: str = ""
+    synonyms: list[str] = []
+    examples: list[str] = []
+
+
+class ColumnLink(BaseModel):
+    product: str
+    model: str
+    column: str
+    file: str
+
+
+# --- glossary -------------------------------------------------------------------------------------------------
+
+
+class TermSummary(BaseModel):
+    fqn: str
+    glossary: str
+    name: str
+    display_name: str
+    description: str
+    status: str | None
+
+
+class TermDetail(TermSummary):
+    synonyms: list[str]
+    related_terms: list[str]
+    parent: str | None
+    owner: OwnerRef | None
+    # Where each of these is declared: products and domains by their `glossaryTerms`, columns by their dbt
+    # `meta.openlakeforge.glossaryTerms`, metrics by the columns they read (the rule the publisher uses, #1481).
+    products: list[str]
+    domains: list[str]
+    columns: list[ColumnLink]
+    metrics: list[str]
+    file: str
+
+
+class GlossarySearchDeclared(DeclaredSection):
+    terms: list[TermSummary] = []
+    page: Page | None = None
+
+
+class GlossarySearch(BaseModel):
+    stage: str
+    query: str
+    declared: GlossarySearchDeclared
+    published: Section
+    observed: Section
+
+
+class GlossaryTermDeclared(DeclaredSection):
+    term: TermDetail | None = None
+
+
+class GlossaryTermContext(BaseModel):
+    stage: str
+    declared: GlossaryTermDeclared
+    published: Section
+    observed: Section
+
+
+# --- metrics --------------------------------------------------------------------------------------------------
+
+
+class MetricSummary(BaseModel):
+    name: str
+    product: str
+    domain: str
+    description: str
+    metric_type: str
+    model: str
+
+
+class MetricDetail(MetricSummary):
+    expression: str
+    ai_context: AiContext | None
+    # The dataset the expression reads and the stage's Trino table behind it, `<catalog>.<schema>.<table>`; None
+    # when the stage has no Trino endpoint to name a catalog.
+    source_dataset: str | None
+    source_table: str | None
+    # The columns the expression reads, as `<dataset>.<field>`.
+    references: list[str]
+    glossary_terms: list[str]
+    # Why `glossary_terms` is empty, when the column rule found none or found them ambiguous.
+    glossary_terms_reason: str
+    ossie_version: str
+    file: str
+    content_hash: str
+
+
+class MetricListDeclared(DeclaredSection):
+    metrics: list[MetricSummary] = []
+    page: Page | None = None
+
+
+class MetricList(BaseModel):
+    stage: str
+    declared: MetricListDeclared
+    published: Section
+    observed: Section
+
+
+class MetricDeclared(DeclaredSection):
+    metric: MetricDetail | None = None
+
+
+class MetricContext(BaseModel):
+    stage: str
+    declared: MetricDeclared
+    published: Section
+    observed: Section
+
+
+# --- product context -----------------------------------------------------------------------------------------
+
+
+class ColumnContext(BaseModel):
+    name: str
+    description: str
+    label: str
+    is_time: bool
+    glossary_terms: list[str]
+    # dbt tests that hold for every row: `unique` and `not_null`.
+    unique: bool
+    not_null: bool
+
+
+class DatasetContext(BaseModel):
+    # The dbt model (Gold table) name.
+    name: str
+    # Fact, Dimension or Mart; None when the model declares no role and has no `fct_`, `dim_` or `mart_` prefix.
+    role: str | None
+    # `<catalog>.<schema>.<table>` in this stage, or None when the stage has no Trino endpoint.
+    table: str | None
+    description: str
+    primary_key: list[str]
+    unique_keys: list[list[str]]
+    ai_context: AiContext | None
+    columns: list[ColumnContext]
+    columns_truncated: bool
+
+
+class JoinPath(BaseModel):
+    """`from_dataset.from_columns` references `to_dataset.to_columns`, many rows to one."""
+
+    name: str
+    from_dataset: str
+    from_columns: list[str]
+    to_dataset: str
+    to_columns: list[str]
+    cardinality: Literal["many_to_one"]
+    # Ossie only keeps a relationship a dbt `relationships` test proves; lineage is never the source.
+    backed_by: Literal["dbt relationships test"]
+    ai_context: AiContext | None
+
+
+class DependencyContext(BaseModel):
+    producer: str
+    models: list[str]
+
+
+class DeclaredSla(BaseModel):
+    """The hook for the freshness and quality objectives of #1483; no descriptor declares one yet."""
+
+    freshness: str | None = None
+
+
+class ProductDeclared(DeclaredSection):
+    product: str
+    name: str = ""
+    display_name: str = ""
+    domain: str = ""
+    description: str = ""
+    owner: OwnerRef | None = None
+    experts: list[OwnerRef] = []
+    tier: str | None = None
+    classification: str | None = None
+    lifecycle: str | None = None
+    type: str | None = None
+    glossary_terms: list[str] = []
+    consumes_from: list[DependencyContext] = []
+    sla: DeclaredSla | None = None
+    datasets: list[DatasetContext] = []
+    datasets_truncated: bool = False
+    join_paths: list[JoinPath] = []
+    metrics: list[MetricSummary] = []
+    # Why the Ossie model is absent or was dropped: the diagnostics for this product, `file:line: [rule] message`.
+    semantic_diagnostics: list[str] = []
+
+
+class ProductContext(BaseModel):
+    stage: str
+    declared: ProductDeclared
+    published: Section
+    observed: Section

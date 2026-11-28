@@ -46,9 +46,7 @@ def test_prepare_config_distribution_root_defaults_to_repo_root(monkeypatch: pyt
     unset `distribution_root` must fall back to `repo_root` exactly."""
     monkeypatch.delenv("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", raising=False)
 
-    cfg = _runner.prepare_config(
-        "local", suite=None, namespace="lakehouse", kube_context="", repo_root=E2E_REPO_ROOT
-    )
+    cfg = _runner.prepare_config("local", suite=None, namespace="lakehouse", kube_context="", repo_root=E2E_REPO_ROOT)
 
     assert cfg.distribution_root == E2E_REPO_ROOT
     assert cfg.foundation_terraform_dir == E2E_REPO_ROOT / "infra/terraform/foundations/local-kind"
@@ -144,24 +142,76 @@ def test_local_smoke_runs_the_default_product_and_the_products_it_reads(
         (
             "local",
             [
-                "namespaces", "jobs", "tables", "serial", "maintenance",
-                "token-lifetime", "recovery", "traefik", "renewal", "network", "portal",
-                "perimeter", "break-glass", "latency", "outage",
-                "superset", "openmetadata", "glossary", "redeploy", "drift", "descriptions", "profiles",
-                "quality", "writer", "evidence", "artifacts", "metrics-reads",
-                "metrics-labels", "metrics-footprint", "metrics-outage", "short-lived", "collector-restart",
-                "retention", "footprint",
-                "alerts", "drilldown", "journey", "delivery", "spool-limit", "isolation",
-                "exposure", "rotation",
+                "namespaces",
+                "jobs",
+                "tables",
+                "serial",
+                "maintenance",
+                "token-lifetime",
+                "recovery",
+                "traefik",
+                "renewal",
+                "network",
+                "portal",
+                "perimeter",
+                "break-glass",
+                "latency",
+                "outage",
+                "superset",
+                "openmetadata",
+                "glossary",
+                "sla",
+                "semantic",
+                "redeploy",
+                "drift",
+                "descriptions",
+                "profiles",
+                "quality",
+                "writer",
+                "evidence",
+                "artifacts",
+                "metrics-reads",
+                "metrics-labels",
+                "metrics-footprint",
+                "metrics-outage",
+                "short-lived",
+                "collector-restart",
+                "retention",
+                "footprint",
+                "alerts",
+                "drilldown",
+                "journey",
+                "delivery",
+                "spool-limit",
+                "isolation",
+                "exposure",
+                "rotation",
             ],
         ),
         *(
             (
                 env,
                 [
-                    "namespaces", "jobs", "tables", "serial", "maintenance", "token-lifetime",
-                    "superset", "openmetadata", "glossary", "redeploy", "drift", "descriptions", "profiles",
-                    "quality", "writer", "evidence", "artifacts", "isolation",
+                    "namespaces",
+                    "jobs",
+                    "tables",
+                    "serial",
+                    "maintenance",
+                    "token-lifetime",
+                    "superset",
+                    "openmetadata",
+                    "glossary",
+                    "sla",
+                    "semantic",
+                    "redeploy",
+                    "drift",
+                    "descriptions",
+                    "profiles",
+                    "quality",
+                    "writer",
+                    "evidence",
+                    "artifacts",
+                    "isolation",
                 ],
             )
             for env in ("azure", "aws")
@@ -198,10 +248,12 @@ def test_run_full_only_restarts_polaris_for_local(
     monkeypatch.setattr(_runner, "check_superset_dashboards", lambda _cfg: calls.append("superset"))
     monkeypatch.setattr(_runner, "check_openmetadata_assets", lambda _cfg: calls.append("openmetadata"))
     monkeypatch.setattr(_runner, "check_glossary_publication", lambda _cfg: calls.append("glossary"))
+    monkeypatch.setattr(_runner, "check_openmetadata_product_sla", lambda _cfg: calls.append("sla"))
     monkeypatch.setattr(_runner, "check_openmetadata_redeploy_is_idempotent", lambda _cfg: calls.append("redeploy"))
     monkeypatch.setattr(_runner, "check_openmetadata_drift", lambda _cfg: calls.append("drift"))
     monkeypatch.setattr(_runner, "check_openmetadata_crawled_descriptions", lambda _cfg: calls.append("descriptions"))
     monkeypatch.setattr(_runner, "check_openmetadata_profiles", lambda _cfg: calls.append("profiles"))
+    monkeypatch.setattr(_runner, "check_openmetadata_semantic_publication", lambda _cfg: calls.append("semantic"))
     monkeypatch.setattr(_runner, "check_quality_publication", lambda _cfg: calls.append("quality"))
     monkeypatch.setattr(_runner, "check_quality_writer_permissions", lambda _cfg: calls.append("writer"))
     monkeypatch.setattr(_runner, "check_real_quality_evidence", lambda _cfg: calls.append("evidence"))
@@ -227,9 +279,11 @@ def test_core_checks_skip_every_drill_and_keep_exposure_before_rotation(tmp_path
     labels = [a.label for a in _runner.full_assertions(cfg)]
     drills = [a.label for a in _runner.full_assertions(cfg) if a.tier == "drill"]
     assert len(drills) == 19
-    assert labels.index("alert notifications reach a receiver") < labels.index(
-        "failed run drill-down through the platform API"
-    ) < labels.index("operator journey screenshots")
+    assert (
+        labels.index("alert notifications reach a receiver")
+        < labels.index("failed run drill-down through the platform API")
+        < labels.index("operator journey screenshots")
+    )
     # The outage drills flush their spools into the hour the drill-down and the screenshots read.
     assert labels.index("operator journey screenshots") < labels.index("log archive delivery signals through an outage")
     assert labels.index("operator journey screenshots") < labels.index("log archive spool limit is the loss point")
@@ -309,10 +363,12 @@ def test_run_full_skips_disabled_layer_assertions_and_reports_them(
     monkeypatch.setattr(_runner, "check_superset_dashboards", lambda _cfg: calls.append("superset"))
     monkeypatch.setattr(_runner, "check_openmetadata_assets", lambda _cfg: calls.append("openmetadata"))
     monkeypatch.setattr(_runner, "check_glossary_publication", lambda _cfg: calls.append("glossary"))
+    monkeypatch.setattr(_runner, "check_openmetadata_product_sla", lambda _cfg: calls.append("sla"))
     monkeypatch.setattr(_runner, "check_openmetadata_redeploy_is_idempotent", lambda _cfg: calls.append("redeploy"))
     monkeypatch.setattr(_runner, "check_openmetadata_drift", lambda _cfg: calls.append("drift"))
     monkeypatch.setattr(_runner, "check_openmetadata_crawled_descriptions", lambda _cfg: calls.append("descriptions"))
     monkeypatch.setattr(_runner, "check_openmetadata_profiles", lambda _cfg: calls.append("profiles"))
+    monkeypatch.setattr(_runner, "check_openmetadata_semantic_publication", lambda _cfg: calls.append("semantic"))
     monkeypatch.setattr(_runner, "check_quality_publication", lambda _cfg: calls.append("quality"))
     monkeypatch.setattr(_runner, "check_quality_writer_permissions", lambda _cfg: calls.append("writer"))
     monkeypatch.setattr(_runner, "check_real_quality_evidence", lambda _cfg: calls.append("evidence"))
@@ -338,16 +394,42 @@ def test_run_full_skips_disabled_layer_assertions_and_reports_them(
     _runner.run_full(e2e_cfg(tmp_path))
 
     assert calls == [
-        "namespaces", "jobs", "tables", "serial", "maintenance",
-        "token-lifetime", "recovery", "traefik", "renewal", "network", "portal",
-        "perimeter", "break-glass", "outage",
-        "evidence", "artifacts", "metrics-reads", "metrics-labels", "metrics-footprint", "metrics-outage",
-        "short-lived", "collector-restart", "retention", "footprint",
-        "alerts", "drilldown", "journey", "delivery", "spool-limit", "isolation", "exposure", "rotation",
+        "namespaces",
+        "jobs",
+        "tables",
+        "serial",
+        "maintenance",
+        "token-lifetime",
+        "recovery",
+        "traefik",
+        "renewal",
+        "network",
+        "portal",
+        "perimeter",
+        "break-glass",
+        "outage",
+        "evidence",
+        "artifacts",
+        "metrics-reads",
+        "metrics-labels",
+        "metrics-footprint",
+        "metrics-outage",
+        "short-lived",
+        "collector-restart",
+        "retention",
+        "footprint",
+        "alerts",
+        "drilldown",
+        "journey",
+        "delivery",
+        "spool-limit",
+        "isolation",
+        "exposure",
+        "rotation",
     ]
     skipped = (
         "perimeter dashboard latency, Superset dashboards, OpenMetadata governance assets, "
-        "OpenMetadata glossary publication, "
+        "OpenMetadata glossary publication, OpenMetadata product SLA, OpenMetadata semantic publication, "
         "OpenMetadata redeploy writes nothing, OpenMetadata drift report, OpenMetadata crawled descriptions, "
         "OpenMetadata profiles follow the policy, "
         "OpenMetadata quality publication, OpenMetadata quality writer permissions"
@@ -507,9 +589,7 @@ def test_prepare_kube_context_updates_aws_context_when_existing_context_is_unusa
     ]
 
 
-def test_terraform_output_honors_external_state_root(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_terraform_output_honors_external_state_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """An installed distribution's AWS/Azure foundation state lives under
     OLF_HOME (OPENLAKEFORGE_TERRAFORM_STATE_ROOT/_DATA_ROOT), not next to
     the foundation Terraform directory - terraform_output must translate
@@ -577,7 +657,11 @@ def test_run_retry_transient_kubectl_retries_tls_timeout(monkeypatch: pytest.Mon
     attempts = 0
 
     def run(
-        args: list[str], *, capture: bool = False, input_text: str | None = None, env=None  # noqa: ANN001
+        args: list[str],
+        *,
+        capture: bool = False,
+        input_text: str | None = None,
+        env=None,  # noqa: ANN001
     ) -> str:
         nonlocal attempts
         attempts += 1
@@ -598,7 +682,11 @@ def test_run_retry_transient_kubectl_does_not_retry_query_errors(
     attempts = 0
 
     def run(
-        args: list[str], *, capture: bool = False, input_text: str | None = None, env=None  # noqa: ANN001
+        args: list[str],
+        *,
+        capture: bool = False,
+        input_text: str | None = None,
+        env=None,  # noqa: ANN001
     ) -> str:
         nonlocal attempts
         attempts += 1
