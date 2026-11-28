@@ -129,7 +129,8 @@ def test_a_breached_upstream_breaches_its_consumer_though_the_consumer_s_own_run
     results = _evaluate(BOTH, evidence, SALES)
 
     assert results["sales_core"].state is SlaState.BREACHED
-    assert (results["order_revenue"].state, results["order_revenue"].cause) == (SlaState.BREACHED, "upstream:sales_core")
+    downstream = results["order_revenue"]
+    assert (downstream.state, downstream.cause) == (SlaState.BREACHED, "upstream:sales_core")
 
 
 def test_an_unknown_upstream_makes_its_consumer_unknown_with_the_upstream_cause() -> None:
