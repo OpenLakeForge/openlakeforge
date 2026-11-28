@@ -65,8 +65,10 @@ return row data.
 
 - Start from `olf metric show` for a metric question. Use its `expression`
   as the definition, **including its filter** (for example fulfilled orders
-  only), and its `ai_context` as guidance. `source_table` is the stage's
-  table. Do not substitute your own formula.
+  only), and its `ai_context` as guidance. When the metric reads one dataset,
+  `source_table` is that table in the stage; if it is `null`, take the tables
+  from `references` and `olf product context`. Do not substitute your own
+  formula.
 - Use `olf product context` to find the product's fact and dimension tables
   and the column `description`s. Join **only** along `join_paths`: each is a
   declared many-to-one relationship proved by a dbt test. Do not infer joins
@@ -76,8 +78,9 @@ return row data.
 - Every answer has `declared`, `published` and `observed` sections, each
   with a `state`. Only `declared` carries content today. `published` and
   `observed` are `capability_unavailable` (no OpenMetadata) or `unknown`:
-  report that freshness, quality, column statistics and null rates are not
-  available, and do not guess them. A command that exits 1 could not read the
+  report that freshness, quality, column statistics, null rates and lineage
+  are not available here, and do not guess them. A command that exits 1 with a
+  `declared` state other than `ok` could not read the
   `declared` section; report its reason instead of answering from memory.
 - If a term, metric or product is missing, say so. Do not invent one.
 
