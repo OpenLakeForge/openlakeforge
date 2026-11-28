@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
+import yaml
 from _alerting_fakes import FakeBucket, everything
 from _declared_fakes import publish_project
 from openlakeforge_core.alerts import AlertKind
@@ -182,3 +183,28 @@ def test_a_stage_whose_declarations_cannot_be_read_still_evaluates_the_rest(
 
     assert any("declared SLAs could not be read" in record.getMessage() for record in caplog.records)
     assert [item for item in _told(notifier) if item[1] == "sla_breach"] == []
+
+
+def test_removing_a_products_sla_closes_its_open_breach_without_a_notification(dagster: ScheduledDagster) -> None:
+    bucket, notifier = _published(), FakeNotifier()
+    _ran(dagster, sales_core=28, order_revenue=1)
+    _evaluate(bucket, f"{dagster.url}/graphql", notifier)
+    told = _breaches(notifier)
+    assert _open_kinds(bucket).count(AlertKind.SLA_BREACH.value) == 2
+
+    def without_slas(files: dict[str, dict[str, bytes]]) -> None:
+        _age_only(files)
+        files["descriptors"][ALERTS_ENTRY] = everything(("ops",)).encode()
+        path = next(key for key in files["descriptors"] if key.endswith("governance.yml"))
+        document = yaml.safe_load(files["descriptors"][path])
+        for domain in document["domains"]:
+            for product in domain["products"]:
+                product.pop("sla", None)
+        files["descriptors"][path] = yaml.safe_dump(document).encode()
+
+    publish_project(bucket, stage="dev", edit=without_slas, seed="b")
+    _evaluate(bucket, f"{dagster.url}/graphql", notifier)
+
+    # The revision was read and declares nothing: the breaches close, and nobody is told.
+    assert AlertKind.SLA_BREACH.value not in _open_kinds(bucket)
+    assert _breaches(notifier) == told
