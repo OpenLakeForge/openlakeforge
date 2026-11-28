@@ -21,10 +21,12 @@ from typing import TYPE_CHECKING, Any
 from openlakeforge_core import (
     GOLD_ROLE_CLASSIFICATION,
     LakehouseDescriptorError,
+    ProductSla,
     gold_role_tag,
     load_governance_lakehouse_document,
     load_lakehouse_inventory_from_descriptors,
     load_source_descriptor,
+    parse_sla,
     scan_gold_roles,
 )
 
@@ -49,9 +51,15 @@ if TYPE_CHECKING:
 # terms of use live in custom properties on the data product. See docs/testing/openmetadata-governance-findings.md.
 LIFECYCLE_PROPERTY = "olfLifecycle"
 TERMS_PROPERTY = "olfTermsOfUse"
+FRESHNESS_POLICY_PROPERTY = "olfFreshnessPolicy"
 PRODUCT_PROPERTIES = (
     (LIFECYCLE_PROPERTY, "Lifecycle stage declared in governance.yml; the native lifecycleStage is not writable."),
     (TERMS_PROPERTY, "Terms of use declared in governance.yml, as JSON with `allowed` and `prohibited` lists."),
+    (
+        FRESHNESS_POLICY_PROPERTY,
+        "The SLA declared in governance.yml, as JSON: the exact maximumAge plus readyBy, timezone, schedule and "
+        "gracePeriod, which DataProduct.sla has no place for.",
+    ),
 )
 SENSITIVITY_CLASSIFICATION = "DataSensitivity"
 SENSITIVITY_DESCRIPTION = (
@@ -115,6 +123,7 @@ class ProductSpec:
     lifecycle: str | None = None
     terms_of_use: Mapping[str, Any] | None = None
     classification: str | None = None
+    sla: ProductSla | None = None
     consumes_from: tuple[str, ...] = ()
     gold_roles: Mapping[str, str] = dataclass_field(default_factory=dict)
     # Gold models whose role cannot be resolved; `olf check contracts` refuses them, a deploy only reports them.
@@ -169,8 +178,50 @@ def _people(
     return {field: [resolved[(ref["type"], ref["ref"])] for ref in refs] for field, refs in named.items() if refs}
 
 
+def sla_payload(sla: ProductSla | None) -> dict[str, Any]:
+    """The native `DataProduct.sla` fields OLF owns. `availability` and `responseTime` are not declared, so they
+    are never written and a person's values stay."""
+    if sla is None:
+        return {}
+    native: dict[str, Any] = {"tier": sla.tier}
+    if sla.maximum_age_minutes is not None:
+        native["dataFreshness"] = sla.maximum_age_minutes
+    if sla.minimum_quality_score is not None:
+        native["dataQuality"] = sla.minimum_quality_score
+    return {"sla": native}
+
+
+def freshness_policy(sla: ProductSla | None) -> str | None:
+    """The declared SLA as stable JSON for the `olfFreshnessPolicy` property; None when none is declared.
+
+    It holds every declared field, not only the ones with no native home. OpenMetadata 1.13.6's data product
+    updater records no change for `sla` itself, so a PATCH that changed only `sla` could answer 200 and store
+    nothing; an extension that moves with every SLA edit keeps the write recorded. It also keeps the exact ISO
+    duration, which `dataFreshness` rounds up to minutes.
+    """
+    if sla is None:
+        return None
+    policy = {
+        key: value
+        for key, value in (
+            ("tier", sla.tier),
+            ("maximumAge", sla.maximum_age),
+            ("readyBy", sla.ready_by),
+            ("timezone", sla.timezone),
+            ("schedule", sla.schedule),
+            ("gracePeriod", sla.grace_period),
+            ("minimumQualityScore", sla.minimum_quality_score),
+        )
+        if value is not None
+    }
+    return json.dumps(policy, sort_keys=True)
+
+
 def _product_extension(product: ProductSpec) -> dict[str, str]:
     extension = {}
+    policy = freshness_policy(product.sla)
+    if policy:
+        extension[FRESHNESS_POLICY_PROPERTY] = policy
     if product.lifecycle:
         extension[LIFECYCLE_PROPERTY] = product.lifecycle
     if product.terms_of_use:
@@ -389,6 +440,15 @@ class MetadataReconciler:
         )
         stored = self.lookup(collection, fqn, fields) or {}
         ignored = sorted({op["path"] for op in patch_operations(stored, desired) + tag_operations(stored, tags)})
+        if ignored and all(path == "/sla" or path.startswith("/sla/") for path in ignored):
+            # 1.13.6's data product updater records no change for `sla`, so a patch that changes only it can be
+            # dropped. The policy extension, which moves with every declared edit, did read back, so this is a
+            # hand edit of the native field that a person repairs, not a failed write: it must not block the deploy.
+            self.progress.warn(
+                f"{collection} {fqn!r}: OpenMetadata 1.13.6 does not record an sla-only change, so the native "
+                "sla still differs from governance.yml; see `olf infra openmetadata drift`."
+            )
+            return current
         if ignored:
             raise OpenMetadataError(
                 f"OpenMetadata accepted the update of {collection} {fqn!r} but reads back without {ignored}; "
@@ -736,6 +796,11 @@ class MetadataDeployer:
                     lifecycle=product.get("lifecycle"),
                     terms_of_use=product.get("termsOfUse"),
                     classification=product.get("classification"),
+                    sla=parse_sla(
+                        product["sla"], where=f"governance.yml: domains[{domain['name']}].products[{product['id']}]"
+                    )
+                    if "sla" in product
+                    else None,
                     consumes_from=producers.get(product["id"], ()),
                     gold_roles=roles.get(product["id"], {}),
                     role_problems=tuple(p for p in role_problems if p.startswith(f"{product['id']}.")),
@@ -924,6 +989,7 @@ class MetadataDeployer:
                         **{key: product_body[key] for key in ("displayName", "description")},
                         **({"dataProductType": product.product_type} if product.product_type else {}),
                         **_people(people, product.owner, product.experts, product.reviewers),
+                        **sla_payload(product.sla),
                     },
                     fields="owners,experts,reviewers,tags,extension",
                     extension=_product_extension(product),
