@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from openlakeforge_core import ProductSla, parse_sla
 from openlakeforge_core.health import ScheduleState
-from openlakeforge_core.sla_compliance import ProductEvidence, SlaState, evaluate_compliance
+from openlakeforge_core.sla_compliance import ProductEvidence, SlaState, SuccessfulRun, evaluate_compliance
 
 NOW = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
 
@@ -220,3 +220,43 @@ def test_a_breach_still_wins_over_an_availability_that_cannot_be_judged() -> Non
     result = _evaluate({"p": sla}, {"p": _fresh(ago=30, availability_unobserved=True)})["p"]
 
     assert result.cause == "max_age_exceeded"
+
+
+def _ran(began: float, ended: float) -> SuccessfulRun:
+    return SuccessfulRun(_hours(ago=began), _hours(ago=ended))
+
+
+def _history(*runs: SuccessfulRun) -> ProductEvidence:
+    return ProductEvidence(ScheduleState.RUNNING, successes=runs, last_success_at=max(run.ended_at for run in runs))
+
+
+FOUR_HOURS = {"order_revenue": _sla(freshness={"maximumAge": "PT4H"})}
+
+
+def test_a_consumer_is_as_old_as_the_upstream_data_its_run_read_not_the_upstream_s_later_refresh() -> None:
+    # order_revenue last ran 3 hours ago on sales_core's 28 hour old data; sales_core refreshed an hour ago since.
+    evidence = {
+        "sales_core": _history(_ran(29, 28), _ran(1.1, 1)),
+        "order_revenue": _history(_ran(3.1, 3)),
+    }
+
+    result = _evaluate(FOUR_HOURS, evidence, SALES)["order_revenue"]
+
+    assert (result.state, result.cause) == (SlaState.BREACHED, "upstream:sales_core")
+    assert (result.data_as_of, result.age) == (_hours(ago=28), timedelta(hours=28))
+
+
+def test_a_consumer_that_ran_after_the_upstream_refreshed_is_as_old_as_that_refresh() -> None:
+    evidence = {"sales_core": _history(_ran(29, 28), _ran(1.6, 1.5)), "order_revenue": _history(_ran(1.0, 0.9))}
+
+    result = _evaluate(FOUR_HOURS, evidence, SALES)["order_revenue"]
+
+    assert (result.state, result.data_as_of, result.limited_by) == (SlaState.COMPLIANT, _hours(ago=1.5), "sales_core")
+
+
+def test_a_consumer_that_began_before_any_upstream_run_on_record_is_unknown_not_compliant() -> None:
+    evidence = {"sales_core": _history(_ran(1.1, 1)), "order_revenue": _history(_ran(3.1, 3))}
+
+    result = _evaluate(FOUR_HOURS, evidence, SALES)["order_revenue"]
+
+    assert (result.state, result.cause) == (SlaState.UNKNOWN, "upstream:sales_core")

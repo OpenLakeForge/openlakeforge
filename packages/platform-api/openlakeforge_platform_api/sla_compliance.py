@@ -15,8 +15,14 @@ from zoneinfo import ZoneInfo
 from openlakeforge_core.health import ScheduleState
 from openlakeforge_core.quality import QualityManifest, QualityOutcome
 from openlakeforge_core.sla import ProductSla, parse_duration
-from openlakeforge_core.sla_compliance import ProductEvidence, SlaCompliance, SlaState, evaluate_compliance
-from openlakeforge_services.dagster import DagsterClient
+from openlakeforge_core.sla_compliance import (
+    ProductEvidence,
+    SlaCompliance,
+    SlaState,
+    SuccessfulRun,
+    evaluate_compliance,
+)
+from openlakeforge_services.dagster import DagsterClient, DagsterRun
 
 from openlakeforge_platform_api.models import IntegrationStatus
 from openlakeforge_platform_api.pipeline_health import PipelineEvaluation, at, read_stage_pipelines
@@ -91,10 +97,24 @@ def _state(pipeline: PipelineEvaluation) -> ScheduleState:
     return ScheduleState.RUNNING if pipeline.schedule.status == "RUNNING" else ScheduleState.STOPPED
 
 
-def _last_success(pipeline: PipelineEvaluation) -> datetime | None:
+def _successes(pipeline: PipelineEvaluation) -> tuple[SuccessfulRun, ...]:
+    return tuple(
+        SuccessfulRun(
+            at(run.started_at or run.created_at), at(run.ended_at or run.started_at or run.created_at)
+        )
+        for run in pipeline.runs
+        if run.status == "SUCCESS"
+    )
+
+
+def _last_success(pipeline: PipelineEvaluation) -> DagsterRun | None:
     # The latest completion, not the newest-created: overlapping runs can finish out of creation order.
-    times = [at(run.ended_at or run.started_at or run.created_at) for run in pipeline.runs if run.status == "SUCCESS"]
-    return max(times, default=None)
+    done = [run for run in pipeline.runs if run.status == "SUCCESS"]
+    return max(done, key=lambda run: run.ended_at or run.started_at or run.created_at, default=None)
+
+
+def _completed(run: DagsterRun | None) -> datetime | None:
+    return None if run is None else at(run.ended_at or run.started_at or run.created_at)
 
 
 def _ran_since(pipeline: PipelineEvaluation, due: datetime) -> bool:
@@ -102,7 +122,9 @@ def _ran_since(pipeline: PipelineEvaluation, due: datetime) -> bool:
 
 
 def _bare_evidence(pipeline: PipelineEvaluation) -> ProductEvidence:
-    return ProductEvidence(_state(pipeline), last_success_at=_last_success(pipeline))
+    return ProductEvidence(
+        _state(pipeline), last_success_at=_completed(_last_success(pipeline)), successes=_successes(pipeline)
+    )
 
 
 def sla_evidence(pipeline: PipelineEvaluation, sla: ProductSla, now: datetime) -> ProductEvidence:
@@ -129,15 +151,25 @@ def sla_evidence(pipeline: PipelineEvaluation, sla: ProductSla, now: datetime) -
             else:
                 owed = due
     floor = _ready_floor(sla, now) if sla.ready_by and sla.timezone else None
+    latest = _last_success(pipeline)
     return ProductEvidence(
         state,
-        last_success_at=_last_success(pipeline),
+        last_success_at=_completed(latest),
+        successes=_successes(pipeline),
         owed_due=owed,
         availability_unobserved=unobserved,
         ready_floor=floor,
-        quality_score=quality_score(pipeline.quality.manifest) if pipeline.quality else None,
+        quality_score=_score_of(pipeline, latest),
         problem=problem,
     )
+
+
+def _score_of(pipeline: PipelineEvaluation, latest: DagsterRun | None) -> float | None:
+    """The quality score of the run that supplies the freshness: a score from another run is not about this data."""
+    quality = pipeline.quality
+    if quality is None or latest is None or quality.run_id != latest.run_id:
+        return None
+    return quality_score(quality.manifest)
 
 
 def _ready_floor(sla: ProductSla, now: datetime) -> datetime | None:
