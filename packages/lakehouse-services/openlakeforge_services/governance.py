@@ -178,6 +178,10 @@ def _people(
     return {field: [resolved[(ref["type"], ref["ref"])] for ref in refs] for field, refs in named.items() if refs}
 
 
+def _is_sla_path(path: str) -> bool:
+    return path == "/sla" or path.startswith("/sla/")
+
+
 def sla_payload(sla: ProductSla | None) -> dict[str, Any]:
     """The native `DataProduct.sla` fields OLF owns. `availability` and `responseTime` are not declared, so they
     are never written and a person's values stay."""
@@ -418,6 +422,7 @@ class MetadataReconciler:
         field it ignores (`lifecycleStage`), so a 200 alone is not taken as success.
         """
         current = self.lookup(collection, fqn, fields)
+        existed = current is not None
         if current is None:
             self.client.request(
                 "POST",
@@ -432,6 +437,7 @@ class MetadataReconciler:
         operations = patch_operations(current, desired) + tag_operations(current, tags)
         if not operations:
             return current
+        sla_only = all(_is_sla_path(op["path"]) for op in operations)
         self.client.request(
             "PATCH",
             f"/api/v1/{collection}/{current['id']}",
@@ -440,10 +446,12 @@ class MetadataReconciler:
         )
         stored = self.lookup(collection, fqn, fields) or {}
         ignored = sorted({op["path"] for op in patch_operations(stored, desired) + tag_operations(stored, tags)})
-        if ignored and all(path == "/sla" or path.startswith("/sla/") for path in ignored):
+        if existed and sla_only and ignored and all(_is_sla_path(path) for path in ignored):
             # 1.13.6's data product updater records no change for `sla`, so a patch that changes only it can be
-            # dropped. The policy extension, which moves with every declared edit, did read back, so this is a
-            # hand edit of the native field that a person repairs, not a failed write: it must not block the deploy.
+            # dropped. Only an entity that already existed, whose differences before the write were all under `/sla`
+            # (the policy extension, which moves with every declared edit, already matched), is a hand edit of the
+            # native field that a person repairs: it must not block the deploy. A just-created entity, or a write that
+            # also changed something else and still lost `sla`, is a failed write and falls through to the error.
             self.progress.warn(
                 f"{collection} {fqn!r}: OpenMetadata 1.13.6 does not record an sla-only change, so the native "
                 "sla still differs from governance.yml; see `olf infra openmetadata drift`."
