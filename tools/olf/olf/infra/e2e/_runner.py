@@ -69,6 +69,7 @@ from olf.infra.e2e._shell import (
     terraform_output,
 )
 from olf.infra.e2e._silver_serialization import check_silver_writes_serialized
+from olf.infra.e2e._sla import check_sla_compliance
 from olf.infra.e2e._token_lifetime import check_gold_outlasts_polaris_token
 from olf.infra.e2e._trino import (
     check_catalog_namespaces,
@@ -441,6 +442,8 @@ def full_assertions(cfg: E2EConfig) -> tuple[FullAssertion, ...]:
             # Before the alert drill, which overwrites the latest run's manifest with synthetic outcomes. Not gated
             # on governance: the Dagster and manifest evidence must hold without OpenMetadata too.
             FullAssertion("real run quality evidence", check_real_quality_evidence),
+            # Also before the alert drill, for the same reason: the quality score is read from the same manifest.
+            FullAssertion("observed SLA compliance", check_sla_compliance),
             FullAssertion("ops bucket artifacts", check_ops_artifacts),
         ]
     )

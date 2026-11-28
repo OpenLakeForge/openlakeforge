@@ -93,6 +93,7 @@ def test_the_shipped_app_serves_only_its_routes(settings: Settings) -> None:
         ("/api/v1/stages/{stage}/schemas/{schema}/tables", "GET"),
         ("/api/v1/stages/{stage}/semantic/metrics", "GET"),
         ("/api/v1/stages/{stage}/semantic/metrics/{name}", "GET"),
+        ("/api/v1/stages/{stage}/sla", "GET"),
         ("/api/v1/whoami", "GET"),
     ]
 

@@ -217,7 +217,7 @@ def test_a_product_context_gives_columns_keys_join_paths_and_metrics(client: Tes
     fuller = _get(client, "products/order_revenue/context", viewer)["declared"]["sla"]
     assert fuller["tier"] == "GOLD" and fuller["maximum_age"] == "PT27H"
     assert fuller["ready_by"] == "06:00" and fuller["timezone"] == "Europe/Paris"
-    assert fuller["schedule"] == "0 2 * * *" and fuller["grace_period"] == "PT1H"
+    assert fuller["schedule"] == "0 2 * * *" and fuller["grace_period"] == "PT3H"
 
 
 def test_a_product_without_an_ossie_model_still_answers_from_dbt(client: TestClient, viewer: dict) -> None:
