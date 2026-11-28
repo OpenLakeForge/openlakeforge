@@ -5,8 +5,9 @@ callers read Dagster and the quality manifests themselves, turn what they saw in
 so the same evidence and `now` always give the same answer.
 
 Missing evidence is never compliance. A product with no successful run on record, an unreadable Dagster, or an
-upstream product whose own state is unknown reads `unknown`; only an intentionally stopped or manual product is
-`not_applicable`, because nothing is owed by a schedule that is off.
+upstream product whose own state is unknown reads `unknown`; only a product whose schedule was intentionally stopped is
+`not_applicable`, because nothing is owed by a schedule that is off. A product with no schedule is run by hand and is
+judged by its declared bounds.
 """
 
 from __future__ import annotations
@@ -51,7 +52,6 @@ class SlaCause(StrEnum):
     SCHEDULE_UNOBSERVED = "schedule_unobserved"
     EVIDENCE_UNAVAILABLE = "evidence_unavailable"
     SCHEDULE_STOPPED = "schedule_stopped"
-    NO_SCHEDULE = "no_schedule"
 
 
 @dataclass(frozen=True)
@@ -191,12 +191,10 @@ def evaluate_compliance(
             return result(SlaState.UNKNOWN, SlaCause.EVIDENCE_UNAVAILABLE)
         if seen.problem is not None:
             return result(SlaState.UNKNOWN, SlaCause.EVIDENCE_UNAVAILABLE)
-        if seen.schedule is not ScheduleState.RUNNING:
-            # A stopped or manual product owes no run, so its deadline is suspended rather than breached.
-            return result(
-                SlaState.NOT_APPLICABLE,
-                SlaCause.SCHEDULE_STOPPED if seen.schedule is ScheduleState.STOPPED else SlaCause.NO_SCHEDULE,
-            )
+        if seen.schedule is ScheduleState.STOPPED:
+            # An intentionally stopped schedule owes no run, so its deadline is suspended rather than breached. A
+            # product with no schedule at all is run by hand, and its declared bounds still hold.
+            return result(SlaState.NOT_APPLICABLE, SlaCause.SCHEDULE_STOPPED)
 
         own_breach = _own_breach(sla, seen, chain, product, age, limit)
         if own_breach is not None:
