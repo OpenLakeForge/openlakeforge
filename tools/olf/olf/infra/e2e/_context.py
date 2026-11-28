@@ -40,14 +40,18 @@ def _undeclared(cfg: E2EConfig) -> str | None:
 
 
 def _expected(cfg: E2EConfig) -> tuple[str, str]:
-    """The declared metric's SQL and the Gold table it reads: what the published state must hold, from Git."""
+    """The declared metric's SQL and a Gold table of the product it reads (empty when it reads none of the product's).
+
+    A model may read a public table of a product it depends on; that table is not in this product's Gold schema, so
+    the product context does not list it and the check does not demand it.
+    """
+    namespace = next((p.gold_namespace for p in cfg.inventory.products if p.id == PRODUCT), "")
     for model in cfg.inventory.semantic_inventory.models:
         for metric in model.metrics:
             if metric.name != METRIC:
                 continue
-            read = next(
-                (d.table for d in model.datasets if metric.references and d.name == metric.references[0][0]), ""
-            )
+            own = {d.name: d.table for d in model.datasets if d.schema == namespace}
+            read = next((own[name] for name, _field in metric.references if name in own), "")
             return metric.expression.strip(), read
     raise E2EError(f"metric {METRIC} is not declared")
 
@@ -118,6 +122,9 @@ def _read_context(api: ApiSession, stage: str, declared_sql: str, table_name: st
     product = _published_ok(path, api.read(path))
     tables = {t["name"]: t for t in product.get("tables") or []}
     log.info(f"  product {PRODUCT}: tables={sorted(tables)} ({product.get('tables_reason') or 'all listed'})")
+    if not table_name:
+        log.info(f"  the metric reads no table of {PRODUCT}'s Gold schema; no published table is demanded.")
+        return
     table = tables.get(table_name)
     if table is None:
         raise E2EError(f"{path}: published.tables has no {table_name}: {sorted(tables)}")

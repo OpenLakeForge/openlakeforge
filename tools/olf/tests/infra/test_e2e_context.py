@@ -131,12 +131,30 @@ def test_a_table_the_project_does_not_declare_is_not_demanded() -> None:
     _context._read_context(FakeApi(body), "dev", SQL, "fct_bookings")  # type: ignore[arg-type]
 
 
-def test_the_expected_sql_and_table_come_from_the_declared_metric() -> None:
-    dataset = SimpleNamespace(name="lines", table="fct_lines")
-    metric = SimpleNamespace(name="net_revenue", expression="  SUM(x)  ", references=(("lines", "x"),))
-    cfg = SimpleNamespace(
+def _declared(datasets: list[Any], references: tuple[tuple[str, str], ...]) -> Any:
+    metric = SimpleNamespace(name="net_revenue", expression="  SUM(x)  ", references=references)
+    return SimpleNamespace(
         inventory=SimpleNamespace(
-            semantic_inventory=SimpleNamespace(models=[SimpleNamespace(metrics=[metric], datasets=[dataset])])
+            products=[SimpleNamespace(id="sales_core", gold_namespace="sales_core")],
+            semantic_inventory=SimpleNamespace(models=[SimpleNamespace(metrics=[metric], datasets=datasets)]),
         )
     )
+
+
+def test_the_expected_sql_and_table_come_from_the_declared_metric() -> None:
+    lines = SimpleNamespace(name="lines", table="fct_lines", schema="sales_core")
+    cfg = _declared([lines], (("lines", "x"),))
     assert _context._expected(cfg) == ("SUM(x)", "fct_lines")  # type: ignore[arg-type]
+
+
+def test_a_table_of_another_products_schema_is_not_demanded() -> None:
+    other = SimpleNamespace(name="accounts", table="dim_account", schema="crm_core")
+    lines = SimpleNamespace(name="lines", table="fct_lines", schema="sales_core")
+    cfg = _declared([other, lines], (("accounts", "id"), ("lines", "x")))
+    assert _context._expected(cfg) == ("SUM(x)", "fct_lines")  # type: ignore[arg-type]
+    only_other = _declared([other], (("accounts", "id"),))
+    assert _context._expected(only_other) == ("SUM(x)", "")  # type: ignore[arg-type]
+
+
+def test_no_table_expected_demands_none() -> None:
+    _context._read_context(FakeApi(replies()), "dev", SQL, "")  # type: ignore[arg-type]
