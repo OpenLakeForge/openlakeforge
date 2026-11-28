@@ -32,6 +32,10 @@ _HEALTH = {
 }
 
 
+# The reason of a signal about a product that declares no `sla`; it opens and resolves nothing by itself.
+_NO_SLA = "no_sla_declared"
+
+
 def read_declarations(store: AlertStore, stage: str) -> SlaDeclarations | None:
     """The SLAs the stage's activated revision declares, or None when nothing is activated or it cannot be read."""
     try:
@@ -61,16 +65,24 @@ def sla_signals(
     now: datetime,
     max_age: timedelta,
 ) -> list[Signal]:
-    """One signal per product that declares an `sla` and has a Dagster job, under that job's scope.
+    """One signal per product that has a Dagster job, under that job's scope.
 
     The scope is the job's, like every pipeline signal: a policy rule resolves by job, and an incident is held or
     resolved with the product's other conditions. A product with no job has no scope to attach an incident to; it
     reads `unknown` in the route and sends nothing here.
+
+    A product whose `sla` the revision no longer declares is `disabled`, which closes the `sla_breach` it left open
+    without a notification: its declaration was read, so it is not a read that said nothing. Declarations that could
+    not be read (`None`) send nothing at all.
     """
-    if declarations is None or not declarations.slas:
+    if declarations is None:
         return []
     jobs = {pipeline.product: pipeline.job for pipeline in pipelines if pipeline.product}
-    signals = []
+    signals = [
+        sla_signal(Scope(stage=stage, product=job), HealthState.DISABLED, _NO_SLA, now=now, max_age=max_age)
+        for product, job in sorted(jobs.items())
+        if product not in declarations.slas
+    ]
     for entry in compliance_of(dagster, pipelines, stage, now, declarations).products:
         job = jobs.get(entry.product)
         if job is None:
