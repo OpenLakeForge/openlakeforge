@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from olf.infra.e2e._sla import _admits, pods_not_ready, sla_problems
+from olf.infra.e2e._sla import _admits, describe, pods_not_ready, sla_problems
 
 
 def _entry(product: str, state: str = "compliant", cause: str = "within_bounds") -> dict[str, Any]:
@@ -64,3 +64,13 @@ def test_a_pod_that_is_pending_or_has_an_unready_container_is_named() -> None:
 
 def test_no_platform_api_pod_is_a_problem_not_a_pass() -> None:
     assert pods_not_ready({"items": []}) == ["no platform API pod exists"]
+
+
+def test_each_product_is_described_with_its_cause_and_the_data_it_rests_on() -> None:
+    entry = _entry("order_revenue", "breached", "upstream:sales_core")
+    entry["sla"].update({"data_as_of": "2026-11-27T01:00:00Z", "limited_by": "sales_core"})
+
+    (line,) = describe(_body(entry))
+
+    assert "order_revenue: breached (upstream:sales_core)" in line
+    assert "data as of 2026-11-27T01:00:00Z limited by sales_core" in line

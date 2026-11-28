@@ -43,6 +43,19 @@ def sla_problems(body: Mapping[str, Any], declared: Sequence[str]) -> list[str]:
     return problems
 
 
+def describe(body: Mapping[str, Any]) -> list[str]:
+    """One line per product the route answered: its state, cause and the data its answer rests on, for the log."""
+    lines = []
+    for entry in body.get("products", []):
+        sla = entry.get("sla") or {}
+        lines.append(
+            f"{entry.get('product')}: {sla.get('state')} ({sla.get('cause')}), data as of {sla.get('data_as_of')} "
+            f"limited by {sla.get('limited_by')}, age {sla.get('age_seconds')}s of {sla.get('maximum_age_seconds')}s, "
+            f"quality {sla.get('quality_score')} of {sla.get('minimum_quality_score')}"
+        )
+    return lines
+
+
 def pods_not_ready(listing: Mapping[str, Any]) -> list[str]:
     """The pods of a `kubectl get pods -o json` listing that are not Running with every container ready.
 
@@ -94,6 +107,8 @@ def check_sla_compliance(cfg: E2EConfig) -> None:
             return
         log.step(f"Reading the observed SLA of {', '.join(declared)} through the platform API as {api.reader}...")
         body = api.read(f"/api/v1/stages/{stage}/sla")
+    for line in describe(body):
+        log.info(f"  {line}")
     if problems := sla_problems(body, declared):
         raise E2EError("The observed SLA is not compliant after the e2e's own runs:\n" + "\n".join(problems))
     log.info(f"{len(declared)} product SLA(s) read compliant from real runs and quality manifests.")
