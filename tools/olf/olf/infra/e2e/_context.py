@@ -18,7 +18,6 @@ from olf.infra.e2e._shell import E2EConfig, E2EError, kubectl
 PRODUCT = "sales_core"
 METRIC = "net_revenue"
 TERM = "sales.NetRevenue"
-TABLE = "fct_order_lines"
 # The lowest role of the context rows' floor; a viewer reads DEV only, which is the stage this runs against.
 CONTEXT_FLOOR = "viewer"
 
@@ -38,6 +37,19 @@ def _undeclared(cfg: E2EConfig) -> str | None:
     if TERM not in {term.fqn for glossary in inventory.glossaries for term in glossary.terms}:
         return f"glossary term {TERM}"
     return None
+
+
+def _expected(cfg: E2EConfig) -> tuple[str, str]:
+    """The declared metric's SQL and the Gold table it reads: what the published state must hold, from Git."""
+    for model in cfg.inventory.semantic_inventory.models:
+        for metric in model.metrics:
+            if metric.name != METRIC:
+                continue
+            read = next(
+                (d.table for d in model.datasets if metric.references and d.name == metric.references[0][0]), ""
+            )
+            return metric.expression.strip(), read
+    raise E2EError(f"metric {METRIC} is not declared")
 
 
 def _pod_ready(cfg: E2EConfig) -> None:
@@ -85,16 +97,16 @@ def check_context_reads(cfg: E2EConfig) -> None:
             return
         # After the guard: a deployment without a platform API has no pod to read (the guard says why).
         _pod_ready(cfg)
-        _read_context(api, stage)
+        _read_context(api, stage, *_expected(cfg))
 
 
-def _read_context(api: ApiSession, stage: str) -> None:
+def _read_context(api: ApiSession, stage: str, declared_sql: str, table_name: str) -> None:
     base = f"/api/v1/stages/{stage}"
     path = f"{base}/semantic/metrics/{METRIC}"
     published = _published_ok(path, api.read(path))
     expression = published.get("expression") or ""
-    if "fulfilled" not in expression or "&#" in expression:
-        raise E2EError(f"{path}: the published expression is not the unescaped fulfilled-only SQL: {expression!r}")
+    if expression.strip() != declared_sql:
+        raise E2EError(f"{path}: the published expression is not the declared SQL: {expression!r} != {declared_sql!r}")
     log.info(f"  metric {METRIC}: type={published.get('metric_type')} in_sync={published.get('in_sync')}")
     log.info(f"  metric {METRIC}: expression={expression}")
 
@@ -106,15 +118,16 @@ def _read_context(api: ApiSession, stage: str) -> None:
     product = _published_ok(path, api.read(path))
     tables = {t["name"]: t for t in product.get("tables") or []}
     log.info(f"  product {PRODUCT}: tables={sorted(tables)} ({product.get('tables_reason') or 'all listed'})")
-    table = tables.get(TABLE)
+    table = tables.get(table_name)
     if table is None:
-        raise E2EError(f"{path}: published.tables has no {TABLE}: {sorted(tables)}")
+        raise E2EError(f"{path}: published.tables has no {table_name}: {sorted(tables)}")
     for constraint in table["constraints"]:
         log.info(
-            f"  {TABLE} constraint {constraint['type']} {constraint['columns']} -> {constraint['referred_columns']}"
+            f"  {table_name} constraint {constraint['type']} {constraint['columns']}"
+            f" -> {constraint['referred_columns']}"
         )
     described = [c for c in table["columns"] if c["description"]]
     for column in described:
-        log.info(f"  {TABLE}.{column['name']}: {column['description']}")
+        log.info(f"  {table_name}.{column['name']}: {column['description']}")
     if not described:
-        raise E2EError(f"{path}: {TABLE} has no published column description")
+        raise E2EError(f"{path}: {table_name} has no published column description")

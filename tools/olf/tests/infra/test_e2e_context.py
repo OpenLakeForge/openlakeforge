@@ -22,10 +22,13 @@ class FakeApi:
         return self.replies[path]
 
 
-def replies(expression: str = "SUM(CASE WHEN o.order_status = 'fulfilled' THEN o.net_amount END)") -> dict[str, Any]:
+SQL = "SUM(CASE WHEN o.order_status = 'fulfilled' THEN o.net_amount END)"
+
+
+def replies(expression: str = SQL) -> dict[str, Any]:
     declared = {"state": "ok", "reason": ""}
     table = {
-        "name": _context.TABLE,
+        "name": "fct_order_lines",
         "fqn": "x.y.z",
         "constraints": [{"type": "PRIMARY_KEY", "columns": ["line_id"], "referred_columns": []}],
         "columns": [{"name": "line_id", "description": "Order line identifier."}],
@@ -47,12 +50,12 @@ def replies(expression: str = "SUM(CASE WHEN o.order_status = 'fulfilled' THEN o
 
 
 def test_a_published_metric_term_and_product_pass() -> None:
-    _context._read_context(FakeApi(replies()), "dev")  # type: ignore[arg-type]
+    _context._read_context(FakeApi(replies()), "dev", SQL, "fct_order_lines")  # type: ignore[arg-type]
 
 
 def test_an_escaped_expression_fails() -> None:
-    with pytest.raises(E2EError, match="unescaped"):
-        _context._read_context(FakeApi(replies("CASE WHEN s = &#x27;fulfilled&#x27;")), "dev")  # type: ignore[arg-type]
+    with pytest.raises(E2EError, match="declared SQL"):
+        _context._read_context(FakeApi(replies("CASE WHEN s = &#x27;fulfilled&#x27;")), "dev", SQL, "fct_order_lines")  # type: ignore[arg-type]
 
 
 def test_a_section_that_is_not_ok_fails() -> None:
@@ -62,14 +65,14 @@ def test_a_section_that_is_not_ok_fails() -> None:
         "reason": "glossary term sales.NetRevenue is not in OpenMetadata yet",
     }
     with pytest.raises(E2EError, match="not_published"):
-        _context._read_context(FakeApi(body), "dev")  # type: ignore[arg-type]
+        _context._read_context(FakeApi(body), "dev", SQL, "fct_order_lines")  # type: ignore[arg-type]
 
 
 def test_a_product_without_its_table_fails() -> None:
     body = replies()
     body["/api/v1/stages/dev/products/sales_core/context"]["published"]["tables"] = []
     with pytest.raises(E2EError, match="published.tables"):
-        _context._read_context(FakeApi(body), "dev")  # type: ignore[arg-type]
+        _context._read_context(FakeApi(body), "dev", SQL, "fct_order_lines")  # type: ignore[arg-type]
 
 
 def test_a_pod_that_is_not_ready_fails(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -119,3 +122,21 @@ def test_a_deployment_without_the_api_route_reads_no_pod(monkeypatch: pytest.Mon
     monkeypatch.setattr(_context, "api_session", no_session)
     monkeypatch.setattr(_context, "_pod_ready", lambda _cfg: pytest.fail("no API, so no pod to read"))
     _context.check_context_reads(_cfg(["sales_core"], ["net_revenue"], ["sales.NetRevenue"]))
+
+
+def test_a_table_the_project_does_not_declare_is_not_demanded() -> None:
+    body = replies()
+    table = body["/api/v1/stages/dev/products/sales_core/context"]["published"]["tables"][0]
+    table["name"] = "fct_bookings"
+    _context._read_context(FakeApi(body), "dev", SQL, "fct_bookings")  # type: ignore[arg-type]
+
+
+def test_the_expected_sql_and_table_come_from_the_declared_metric() -> None:
+    dataset = SimpleNamespace(name="lines", table="fct_lines")
+    metric = SimpleNamespace(name="net_revenue", expression="  SUM(x)  ", references=(("lines", "x"),))
+    cfg = SimpleNamespace(
+        inventory=SimpleNamespace(
+            semantic_inventory=SimpleNamespace(models=[SimpleNamespace(metrics=[metric], datasets=[dataset])])
+        )
+    )
+    assert _context._expected(cfg) == ("SUM(x)", "fct_lines")  # type: ignore[arg-type]
