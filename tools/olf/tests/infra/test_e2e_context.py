@@ -255,3 +255,15 @@ def test_an_sla_that_could_not_be_observed_fails_the_check() -> None:
 
     with pytest.raises(E2EError, match="order_revenue is unknown"):
         _read(body, sla_products=("order_revenue",))
+
+
+def test_a_count_only_classification_demands_no_extremum_and_refuses_one() -> None:
+    body = replies()
+    column = body["/api/v1/stages/dev/products/sales_core/context"]["observed"]["profiles"]["tables"][0]["columns"][0]
+    column.update({"minimum": None, "maximum": None, "mean": None})
+
+    _context._read_context(FakeApi(body), "dev", SQL, "fct_order_lines", values=False)  # type: ignore[arg-type]
+
+    column["minimum"] = 1.5
+    with pytest.raises(E2EError, match="does not allow"):
+        _context._read_context(FakeApi(body), "dev", SQL, "fct_order_lines", values=False)  # type: ignore[arg-type]

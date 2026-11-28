@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import Request
-from openlakeforge_core import resolve_profiling
+from openlakeforge_core import ProfilingTarget, resolve_profiling
 from openlakeforge_core.inventory import Product
 from openlakeforge_services.base import ServiceClientError
 from openlakeforge_services.openmetadata import OpenMetadataClient
@@ -52,43 +52,46 @@ def _value(value: Any) -> float | str | None:
     return value if isinstance(value, int | float | str) and not isinstance(value, bool) else str(value)
 
 
-def _column(column: ColumnStatistics) -> ObservedColumn:
+def _column(column: ColumnStatistics, *, values: bool) -> ObservedColumn:
+    """`values` is whether the product's *current* classification allows min, max and mean. The profiler keeps old rows,
+    so a product reclassified as Confidential can still hold extrema stored while it was Internal: they are dropped
+    here, whatever is stored."""
     return ObservedColumn(
         name=column.name,
         values_count=column.values_count,
         null_count=column.null_count,
         null_proportion=column.null_proportion,
         distinct_count=column.distinct_count,
-        minimum=_value(column.minimum),
-        maximum=_value(column.maximum),
-        mean=column.mean,
+        minimum=_value(column.minimum) if values else None,
+        maximum=_value(column.maximum) if values else None,
+        mean=column.mean if values else None,
         profiled_at=_iso(column.profiled_at),
     )
 
 
-def _table(name: str, stats: TableStatistics) -> ObservedTable:
+def _table(name: str, stats: TableStatistics, *, values: bool) -> ObservedTable:
     return ObservedTable(
         name=name,
         fqn=stats.table_fqn,
         row_count=stats.row_count,
         profiled_at=_iso(stats.profiled_at),
         stale=stats.stale,
-        columns=[_column(column) for column in stats.columns],
+        columns=[_column(column, values=values) for column in stats.columns],
     )
 
 
-def _policy_tables(project: DeclaredProject, product: Product) -> tuple[str, ...] | None:
-    """The product's Gold tables its profiling policy covers (Fact and Dimension), or None when it covers none."""
+def _policy(project: DeclaredProject, product: Product) -> ProfilingTarget | None:
+    """The product's profiling scope (Fact and Dimension tables, allowed metrics), or None when it covers none."""
     targets = resolve_profiling([product], project.roles)
-    return targets[0].tables if targets else None
+    return targets[0] if targets else None
 
 
 def profiles(request: Request, stage: str, project: DeclaredProject, product: Product) -> ObservedProfiles:
     settings = request.app.state.settings
     if not settings.openmetadata_url:
         return ObservedProfiles(state="capability_unavailable", reason="this deployment runs without OpenMetadata")
-    covered = _policy_tables(project, product)
-    if covered is None:
+    target = _policy(project, product)
+    if target is None:
         return ObservedProfiles(
             state="capability_unavailable",
             reason="the product does not enable profiling, or its classification forbids it",
@@ -99,7 +102,8 @@ def profiles(request: Request, stage: str, project: DeclaredProject, product: Pr
             state="unknown", reason="the stage has no OpenMetadata database named, so its profiles are not looked up"
         )
     notes: list[str] = []
-    wanted = list(covered)
+    wanted = list(target.tables)
+    values = "min" in target.metrics
     if len(wanted) > MAX_PROFILED_TABLES:
         notes.append(f"only the first {MAX_PROFILED_TABLES} of {len(wanted)} profiled tables are read")
         wanted = wanted[:MAX_PROFILED_TABLES]
@@ -125,7 +129,7 @@ def profiles(request: Request, stage: str, project: DeclaredProject, product: Pr
                     missing.append(name)
                     continue
                 raise
-            shown.append(_table(name, stats))
+            shown.append(_table(name, stats, values=values))
         if missing:
             notes.append(f"not in OpenMetadata: {', '.join(missing)}")
         if not shown:

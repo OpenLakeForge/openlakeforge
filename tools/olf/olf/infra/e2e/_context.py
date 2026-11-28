@@ -12,6 +12,8 @@ import urllib.parse
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from openlakeforge_core import profiling_metrics
+
 from olf.common import log
 from olf.infra.e2e._metrics import ApiSession, api_session
 from olf.infra.e2e._shell import E2EConfig, E2EError, kubectl
@@ -108,11 +110,20 @@ def check_context_reads(cfg: E2EConfig) -> None:
         # After the guard: a deployment without a platform API has no pod to read (the guard says why).
         _pod_ready(cfg)
         sla_products = [product.id for product in cfg.inventory.products if product.sla]
-        _read_context(api, stage, *_expected(cfg), sla_products=sla_products)
+        product = next(p for p in cfg.inventory.products if p.id == PRODUCT)
+        # Min and max are stored only where the product's classification allows values (Confidential keeps counts).
+        values = "min" in (profiling_metrics(product.classification) or ())
+        _read_context(api, stage, *_expected(cfg), sla_products=sla_products, values=values)
 
 
 def _read_context(
-    api: ApiSession, stage: str, declared_sql: str, table_name: str, *, sla_products: Sequence[str] = ()
+    api: ApiSession,
+    stage: str,
+    declared_sql: str,
+    table_name: str,
+    *,
+    sla_products: Sequence[str] = (),
+    values: bool = True,
 ) -> None:
     base = f"/api/v1/stages/{stage}"
     path = f"{base}/semantic/metrics/{METRIC}"
@@ -133,7 +144,7 @@ def _read_context(
     tables = {t["name"]: t for t in product.get("tables") or []}
     log.info(f"  product {PRODUCT}: tables={sorted(tables)} ({product.get('tables_reason') or 'all listed'})")
     _check_published_table(path, tables, table_name)
-    _check_profiles(path, body["observed"]["profiles"], table_name)
+    _check_profiles(path, body["observed"]["profiles"], table_name, values=values)
     for name in sla_products:
         _check_observed_sla(api, base, name)
 
@@ -157,7 +168,7 @@ def _check_published_table(path: str, tables: Mapping[str, Any], table_name: str
         raise E2EError(f"{path}: {table_name} has no published column description")
 
 
-def _check_profiles(path: str, profiles: Mapping[str, Any], table_name: str) -> None:
+def _check_profiles(path: str, profiles: Mapping[str, Any], table_name: str, *, values: bool) -> None:
     """The profiler's statistics of the product's fact table: current, printed, with when they were taken."""
     log.info(f"  observed.profiles: {profiles['state']} ({profiles['reason'] or 'no reason'})")
     if profiles["state"] == "capability_unavailable":
@@ -187,8 +198,10 @@ def _check_profiles(path: str, profiles: Mapping[str, Any], table_name: str) -> 
         )
     if not any(c["null_proportion"] is not None and c["distinct_count"] is not None for c in stats):
         raise E2EError(f"{path}: {table_name} has no column with a null rate and a distinct count")
-    if not any(c["minimum"] is not None and c["maximum"] is not None for c in stats):
+    if values and not any(c["minimum"] is not None and c["maximum"] is not None for c in stats):
         raise E2EError(f"{path}: {table_name} has no column with a min and a max")
+    if not values and any(c["minimum"] is not None or c["maximum"] is not None or c["mean"] is not None for c in stats):
+        raise E2EError(f"{path}: {table_name} shows a min, max or mean its classification does not allow")
 
 
 def _check_observed_sla(api: ApiSession, base: str, name: str) -> None:

@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 import test_context_reads
 from _alerting_fakes import FakeBucket
+from _declared_fakes import publish_project, replaced
 from conftest import Mint
 from fastapi.testclient import TestClient
 from test_context_published import DATABASE, SCHEMA, FakeEntities, _api
@@ -155,6 +156,27 @@ def test_a_column_the_profiler_wrote_no_row_for_carries_no_numbers(
         None
     ] * 5
     assert fact["stale"] is False
+
+
+def test_a_product_reclassified_as_confidential_shows_no_extremum_even_if_old_rows_hold_one(
+    settings: Settings, om: FakeEntities, dagster: ScheduledDagster, viewer: dict
+) -> None:
+    """The profiler keeps old rows: min, max and mean stored while the product was Internal are not for a
+    Confidential one. `om` still answers them for every column."""
+    confidential = FakeBucket()
+    publish_project(
+        confidential,
+        edit=replaced("descriptors", "governance.yml", "classification: Internal", "classification: Confidential"),
+    )
+    client = _api(settings, confidential, om, dagster_graphql_urls={"dev": f"{dagster.url}/graphql"})
+
+    fact = next(t for t in _observed(client, viewer)["profiles"]["tables"] if t["name"] == "fct_order_lines")
+    net_amount = next(c for c in fact["columns"] if c["name"] == "net_amount")
+
+    assert net_amount["minimum"] is None and net_amount["maximum"] is None and net_amount["mean"] is None
+    # The counts the classification allows are still there.
+    assert net_amount["null_proportion"] == 0.05 and net_amount["distinct_count"] == 40.0
+    assert fact["row_count"] == 120.0
 
 
 def test_a_confidential_profile_has_no_extremum_to_show(client: TestClient, om: FakeEntities, viewer: dict) -> None:

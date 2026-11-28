@@ -400,7 +400,9 @@ checks each part's own state and never the roll-up alone:
   profiling policy covers, the statistics OpenMetadata's profiler stored: row
   count, and per column the value count, null count and proportion, distinct
   count and, only where the product's classification allows, min, max and mean
-  (text columns hold lengths, not values). They are read as the caller, one
+  (text columns hold lengths, not values). They are dropped when the product's
+  *current* classification keeps counts only, even if the profiler still holds
+  them from when it was Internal or Public. They are read as the caller, one
   table call and one call per column, capped at 30 tables and 200 columns
   (`tables_reason` says when a cap or a missing table left something out).
   `profiled_at` says when each row was written, and `stale` is true when the
