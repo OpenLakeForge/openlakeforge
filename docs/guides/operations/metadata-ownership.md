@@ -81,4 +81,7 @@ deploy warns about it and the report leaves it out.
    the dependency and a deploy never removes an edge. Remove it from the data
    product's page in OpenMetadata, or restore the `ref()` if it was dropped by
    mistake.
-5. A table registered under the wrong schema: delete it in the UI, then rerun `deploy-metadata`.
+5. `changed`, `tags (extra …)`: a deploy replaces a tag only within a classification Git declares, so it never
+   clears an extra `Tier`, `DataSensitivity` or `GoldRole` tag that Git no longer declares at all. Remove the tag
+   from the entity's page in OpenMetadata, or restore the declaration in `lakehouse_code/governance.yml`.
+6. A table registered under the wrong schema: delete it in the UI, then rerun `deploy-metadata`.
