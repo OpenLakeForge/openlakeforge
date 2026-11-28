@@ -27,7 +27,9 @@ To operate inside an OpenLakeForge source checkout, prefix commands with
   Do not launch runs, edit reports, change schemas or write data without a
   separate explicit request. Respect permission errors.
 - Pick the requested stage (`dev`, `uat`, `prod`) explicitly. Domain and
-  product lists are deployment-wide; SQL, jobs, runs and logs are stage-scoped.
+  product lists are deployment-wide; glossary, metrics, product context, SQL,
+  jobs, runs and logs are stage-scoped. A `viewer` reads governed context on
+  `dev` only; ask for a higher role rather than another route.
 - Prefer structured output. `--json` returns JSON for platform API reads;
   `olf query --format json` returns **JSON Lines**, one object per result row.
 
@@ -44,9 +46,43 @@ olf query "DESCRIBE <schema>.<table>" --stage dev --format json
 
 Replace `<schema>` and `<table>` with names actually discovered. Trino uses
 the stage's catalog automatically; refer to tables as `schema.table`.
-Use domain/product associations to narrow the search, then inspect columns
-before writing a query. The CLI lists OpenMetadata domains and products,
-but does not yet expose full descriptions, owners, lineage or glossary.
+Use domain/product associations to narrow the search, then read the governed
+context below before writing a query.
+
+## Read the governed context before writing SQL
+
+```bash
+olf glossary search "net sales" --stage dev --json
+olf glossary show sales.NetRevenue --stage dev --json
+olf metric list --product PRODUCT --stage dev --json
+olf metric show METRIC --stage dev --json
+olf product context PRODUCT --stage dev --json
+```
+
+These answer what a business term or metric means and which tables and
+columns implement it, from the project revision the stage runs. They never
+return row data.
+
+- Start from `olf metric show` for a metric question. Use its `expression`
+  as the definition, **including its filter** (for example fulfilled orders
+  only), and its `ai_context` as guidance. When the metric reads one dataset,
+  `source_table` is that table in the stage; if it is `null`, take the tables
+  from `references` and `olf product context`. Do not substitute your own
+  formula.
+- Use `olf product context` to find the product's fact and dimension tables
+  and the column `description`s. Join **only** along `join_paths`: each is a
+  declared many-to-one relationship proved by a dbt test. Do not infer joins
+  from column names or lineage.
+- Prefer facts and dimensions over marts for ad-hoc questions; marts answer
+  the questions they were built for.
+- Every answer has `declared`, `published` and `observed` sections, each
+  with a `state`. Only `declared` carries content today. `published` and
+  `observed` are `capability_unavailable` (no OpenMetadata) or `unknown`:
+  report that freshness, quality, column statistics, null rates and lineage
+  are not available here, and do not guess them. A command that exits 1 with a
+  `declared` state other than `ok` could not read the
+  `declared` section; report its reason instead of answering from memory.
+- If a term, metric or product is missing, say so. Do not invent one.
 
 To answer a data question, issue a small, projected, filtered `SELECT` with
 a bounded `LIMIT` and `--format json`. Do not dump PII, `SELECT *`, or attempt

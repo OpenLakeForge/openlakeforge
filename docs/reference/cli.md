@@ -247,8 +247,23 @@ what it may launch.
 | `olf pipelines health <stage>` | Each pipeline's state and the reason behind it | `data-engineer` |
 | `olf domain list` | Governance domains, as OpenMetadata shows them to you | `viewer`, then your OpenMetadata roles |
 | `olf product list` | Data products and their domains, as OpenMetadata shows them to you | `viewer`, then your OpenMetadata roles |
+| `olf glossary search [QUERY]` | The stage's glossary terms whose name, synonym or description contains the text, best match first; `--stage`, `--limit` 1 to 100 (default 20), `--offset` | `viewer` on `dev`; `analyst` and above on every stage |
+| `olf glossary show <glossary.Term>` | A term's definition, synonyms, owner, and the products, columns and metrics that use it | `viewer` on `dev`; `analyst` and above on every stage |
+| `olf metric list` | The stage's metrics by product then name; `--product`, `--limit` 1 to 100 (default 50), `--offset` | `viewer` on `dev`; `analyst` and above on every stage |
+| `olf metric show <name>` | A metric's expression with its filter, `ai_context`, source table in the stage, glossary terms and the file it is declared in; `--product` when two products declare the name | `viewer` on `dev`; `analyst` and above on every stage |
+| `olf product context <product>` | A product's tables with column descriptions and keys, the join paths between them, its metrics and its owners | `viewer` on `dev`; `analyst` and above on every stage |
 | `olf report import <dir>` | Imports one report directory into the stage's Superset, on `dev` only, overwriting the assets it carries. Only `metadata.yaml`, `datasets/`, `charts/` and `dashboards/` are sent, at most 500 files, 2 MiB each and 10 MiB in all; datasets use the stage's existing connections, and every schema they read must already be granted by the artifacts phase | `data-engineer` |
 | `olf report export <dashboard> <dir>` | Exports one dashboard, by uuid or slug, into a report directory, stage-neutral; its managed assets are replaced | `data-engineer` |
+
+`olf glossary`, `olf metric` and `olf product context` print what the platform
+API calls the `declared` section (Git, from the project revision the stage
+runs), then a table with the state of `declared`, `published` (OpenMetadata) and
+`observed` (runtime) and why. `published` and `observed` are
+`capability_unavailable` on a deployment without OpenMetadata and `unknown`
+otherwise: no value is read from OpenMetadata yet. A command exits 1 when the
+`declared` section cannot be read (no active revision, the object store
+unreachable), after printing why; `--json` prints the API's answer unchanged and
+exits the same way. See [Governed context](platform-api.md#governed-context).
 
 Each but `report export` takes `--json` to print the API's JSON instead of a table, and
 `--profile-file` (`-f`). `jobs`, `runs`, `logs` and `report` take `--stage` (default `dev`). When

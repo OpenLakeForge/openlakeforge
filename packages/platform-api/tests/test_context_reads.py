@@ -205,7 +205,19 @@ def test_a_product_context_gives_columns_keys_join_paths_and_metrics(client: Tes
     )
     assert {m["name"] for m in declared["metrics"]} >= {"net_revenue", "gross_revenue"}
     assert declared["tier"] == "Tier1" and declared["domain"] == "sales" and declared["owner"] is None
-    assert declared["sla"] == {"freshness": None}
+    assert declared["sla"] == {
+        "tier": "SILVER",
+        "maximum_age": "PT26H",
+        "ready_by": None,
+        "timezone": None,
+        "schedule": None,
+        "grace_period": None,
+        "minimum_quality_score": None,
+    }
+    fuller = _get(client, "products/order_revenue/context", viewer)["declared"]["sla"]
+    assert fuller["tier"] == "GOLD" and fuller["maximum_age"] == "PT27H"
+    assert fuller["ready_by"] == "06:00" and fuller["timezone"] == "Europe/Paris"
+    assert fuller["schedule"] == "0 2 * * *" and fuller["grace_period"] == "PT1H"
 
 
 def test_a_product_without_an_ossie_model_still_answers_from_dbt(client: TestClient, viewer: dict) -> None:
@@ -214,6 +226,7 @@ def test_a_product_without_an_ossie_model_still_answers_from_dbt(client: TestCli
     assert declared["state"] == "ok"
     assert declared["join_paths"] == [] and declared["metrics"] == []
     assert declared["datasets"]
+    assert declared["sla"] is None
 
 
 _ALIAS_MODEL = """\

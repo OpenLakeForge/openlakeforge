@@ -394,6 +394,10 @@ content hash.
 | `get_metric` | `product` | 409 when two products declare the name |
 | `get_product_context` | none | 60 datasets, 300 columns each and 2000 characters per description; `datasets_truncated` and `columns_truncated` say when |
 
+A product's `sla` is the promise declared in `governance.yml` (tier, maximum
+age, ready-by time, schedule, grace period, minimum quality score), `null`
+when it declares none. It is never measured here.
+
 Join paths are Ossie relationships that a dbt `relationships` test proves,
 never lineage. A metric's glossary terms follow the rule the OpenMetadata
 publisher uses: the terms of the one tagged dbt column its expression reads.
