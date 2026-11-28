@@ -32,6 +32,72 @@ class DeclaredSection(Section):
     activation_revision: str | None = None
 
 
+class PublishedMetric(Section):
+    """The `Metric` entity `<metric>_<stage>` in OpenMetadata, as a person with this user's roles sees it."""
+
+    fqn: str | None = None
+    metric_type: str | None = None
+    expression: str | None = None
+    # Glossary tags only, as OpenMetadata FQNs (the parent terms are part of them).
+    glossary_terms: list[str] = []
+    owners: list[OwnerRef] = []
+    domains: list[str] = []
+    data_products: list[str] = []
+    ossie_version: str | None = None
+    source_file: str | None = None
+    content_hash: str | None = None
+    # Whether the published content hash is the declared one: False means Git has moved since the last deploy.
+    in_sync: bool | None = None
+
+
+class PublishedTerm(Section):
+    fqn: str | None = None
+    display_name: str | None = None
+    description: str | None = None
+    synonyms: list[str] = []
+    status: str | None = None
+    owners: list[OwnerRef] = []
+    reviewers: list[OwnerRef] = []
+    related_terms: list[str] = []
+
+
+class PublishedConstraint(BaseModel):
+    type: str
+    columns: list[str]
+    # Column FQNs a FOREIGN_KEY refers to.
+    referred_columns: list[str] = []
+    relationship_type: str | None = None
+
+
+class PublishedColumn(BaseModel):
+    name: str
+    description: str
+
+
+class PublishedTable(BaseModel):
+    name: str
+    fqn: str
+    constraints: list[PublishedConstraint]
+    columns: list[PublishedColumn]
+
+
+class PublishedDataProduct(BaseModel):
+    name: str
+    fqn: str
+    domains: list[str]
+    owners: list[OwnerRef]
+
+
+class PublishedProduct(Section):
+    """The product's data product and its Gold tables in OpenMetadata. The state is the data product's; the tables
+    are read on their own, because the Trino crawl publishes them whether or not a deploy has run."""
+
+    data_product: PublishedDataProduct | None = None
+    tables: list[PublishedTable] = []
+    # Why `tables` is empty or short: no database named for the stage, or a read OpenMetadata refused.
+    tables_reason: str = ""
+
+
 class Page(BaseModel):
     total: int
     limit: int
@@ -102,7 +168,7 @@ class GlossaryTermDeclared(DeclaredSection):
 class GlossaryTermContext(BaseModel):
     stage: str
     declared: GlossaryTermDeclared
-    published: Section
+    published: PublishedTerm
     observed: Section
 
 
@@ -154,7 +220,7 @@ class MetricDeclared(DeclaredSection):
 class MetricContext(BaseModel):
     stage: str
     declared: MetricDeclared
-    published: Section
+    published: PublishedMetric
     observed: Section
 
 
@@ -247,5 +313,5 @@ class ProductDeclared(DeclaredSection):
 class ProductContext(BaseModel):
     stage: str
     declared: ProductDeclared
-    published: Section
+    published: PublishedProduct
     observed: Section

@@ -532,6 +532,8 @@ module "platform_api" {
   # Publication lag (#798): the summary each governed stage's reconciler writes, read with the files key below,
   # which already holds Read on the ops bucket. Slim has no reconciler and no entry.
   quality_sync_summaries = { for name in keys(local.governed_stages) : name => "${local.artifact_base_uri}/activations/${name}/quality-sync/summary.json" }
+  # The FQN root of each governed stage's tables in OpenMetadata, as the quality reconciler is given it.
+  openmetadata_databases = { for name in keys(local.governed_stages) : name => local.stage_catalog_contracts[name].catalog_database_fqn }
   # The collector's spool probes (ADR 0022, decision 2), read over F42.
   log_collector_probe_url = module.log_collector.probe_url
   # Polaris's management port, read over F43 (readiness only, no credential).

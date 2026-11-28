@@ -74,6 +74,9 @@ class Settings:
     jwks_url: str | None = None
     dagster_graphql_urls: Mapping[str, str] = field(default_factory=dict)
     openmetadata_url: str | None = None
+    # Each stage's catalog database as OpenMetadata names it, `<service>.lakehouse_<stage>`: the root of the FQNs of
+    # the stage's tables. A stage left out has no table lookup, and says so instead of guessing a service name.
+    openmetadata_databases: Mapping[str, str] = field(default_factory=dict)
     log_archives: Mapping[str, LogArchiveSetting] = field(default_factory=dict)
     # The shared platform namespace's archive, under no stage; read with the same key. None: no platform logs here.
     platform_log_archive: LogArchiveSetting | None = None
@@ -172,6 +175,9 @@ class Settings:
                     str(stage): str(url) for stage, url in (data.get("dagster_graphql_urls") or {}).items()
                 },
                 openmetadata_url=data.get("openmetadata_url") or None,
+                openmetadata_databases={
+                    str(stage): str(database) for stage, database in (data.get("openmetadata_databases") or {}).items()
+                },
                 log_archives={
                     str(stage): LogArchiveSetting(str(archive["base_uri"]), str(archive["namespace"]))
                     for stage, archive in (data.get("log_archives") or {}).items()
@@ -322,6 +328,12 @@ class Settings:
         for stage, uri in self.quality_manifests.items():
             if urlsplit(uri).scheme != "s3" or not urlsplit(uri).netloc or not uri.endswith("/"):
                 raise SettingsError(f"quality_manifests[{stage!r}] must be s3://<bucket>/<prefix>/, ending in /")
+        stray = sorted(set(self.openmetadata_databases) - set(self.stages))
+        if stray:
+            raise SettingsError(f"openmetadata_databases names stages that are not enabled: {', '.join(stray)}")
+        for stage, database in self.openmetadata_databases.items():
+            if database.count(".") != 1 or not database.endswith(f".lakehouse_{stage}"):
+                raise SettingsError(f"openmetadata_databases[{stage!r}] must be <service>.lakehouse_{stage}")
         stray = sorted(set(self.quality_sync_summaries) - set(self.stages))
         if stray:
             raise SettingsError(f"quality_sync_summaries names stages that are not enabled: {', '.join(stray)}")

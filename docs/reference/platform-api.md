@@ -165,7 +165,7 @@ and `viewer`, reads included.
 
 | Routes | Service | Credential on the call |
 | --- | --- | --- |
-| `list_domains`, `list_data_products` | OpenMetadata | The caller's token, forwarded unchanged |
+| `list_domains`, `list_data_products`, and the `published` section of `get_glossary_term`, `get_metric` and `get_product_context` | OpenMetadata | The caller's token, forwarded unchanged |
 | Discovery and queries | Each stage's Trino, through Polaris | The caller's token, as the `token` extra credential |
 | Jobs, runs, launch, run failure, pipeline health | Each stage's Dagster GraphQL API | None: Dagster checks nothing |
 | `import_report`, `export_report` | Each stage's Superset | The stage's Superset service user |
@@ -364,13 +364,13 @@ Each response has three sections, each with its own `state`:
 | Section | Source | Today |
 | --- | --- | --- |
 | `declared` | The stage's activated project revision: `governance.yml`, glossaries, Ossie models and the Gold dbt properties | `ok`, or `unknown` with a `reason` when the stage has no activation or the revision cannot be read |
-| `published` | OpenMetadata | `capability_unavailable` without OpenMetadata, otherwise `unknown`: no published value is returned yet |
-| `observed` | Quality, freshness and profiles | The same as `published` |
+| `published` | OpenMetadata, read as the caller | On a term, a metric or a product: the entity OpenMetadata holds, or the reason it cannot be shown. A list makes no OpenMetadata call and says `unknown`, so read one item |
+| `observed` | Quality, freshness and profiles | `capability_unavailable` without OpenMetadata, otherwise `unknown`: no observed value is returned yet |
 
 The states are `ok`, `not_published`, `capability_unavailable`,
 `openmetadata_unavailable`, `permission_denied` and `unknown`. A section that
-is not `ok` says why in `reason` and carries no content, so an unreadable
-glossary is never an empty one. `declared` carries the `project_revision` and
+is not `ok` says why in `reason` and shows none of that source's values, so an
+unreadable glossary is never an empty one. `declared` carries the `project_revision` and
 `activation_revision` it was read from, and each metric the Ossie file and its
 content hash.
 
@@ -385,14 +385,34 @@ A product's `sla` is the promise declared in `governance.yml` (tier, maximum
 age, ready-by time, schedule, grace period, minimum quality score), `null`
 when it declares none. It is never measured here.
 
+`published` of a metric is its `Metric` entity `<metric>_<stage>`: expression,
+type, glossary tags, owners, domains, data product and the Ossie version, file
+and content hash it was deployed from, with `in_sync` saying whether that hash
+is the declared one (`false`: Git has changed since the last deploy). Of a term
+it is the glossary term (definition, synonyms, status, owners, reviewers,
+related terms). Of a product it is the data product, and the stage's Gold
+tables with their `PRIMARY_KEY`, `UNIQUE` and `FOREIGN_KEY` constraints and
+column descriptions; the tables are listed even while the data product is
+`not_published`, because the Trino crawl creates them on its own, and
+`tables_reason` says why none are shown (no database named for the stage, or a
+read OpenMetadata refused). Each carries `as_of`, the newest `updatedAt` of the
+entities. A state is `not_published` when OpenMetadata holds no such entity,
+`permission_denied` when it refuses this person, and `openmetadata_unavailable`
+when it cannot answer; the API makes these reads with the caller's own token, so
+OpenMetadata applies the caller's roles.
+
 Join paths are Ossie relationships that a dbt `relationships` test proves,
 never lineage. A metric's glossary terms follow the rule the OpenMetadata
 publisher uses: the terms of the one tagged dbt column its expression reads.
 
 ## OpenMetadata
 
-`list_domains` and `list_data_products` forward the caller's token unchanged;
-OpenMetadata decides what each person sees by their own OpenMetadata roles.
+`list_domains` and `list_data_products`, and the `published` section of
+`get_glossary_term`, `get_metric` and `get_product_context`, forward the
+caller's token unchanged; OpenMetadata decides what each person sees by their
+own OpenMetadata roles. The last of these name a stage's tables from
+`openmetadata_databases` in the API's settings (`<catalog service>.lakehouse_<stage>`
+per stage, rendered by `modules/access/platform-api`).
 The API validates the token's audience first, since OpenMetadata checks only
 signature and expiry.
 
