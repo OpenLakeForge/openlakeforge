@@ -2,8 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
+import pytest
+from conftest import e2e_cfg
+
+from olf.infra.e2e import _sla
 from olf.infra.e2e._sla import _admits, describe, pods_not_ready, sla_problems
 
 
@@ -83,3 +92,25 @@ def test_a_finished_job_pod_the_label_also_selects_is_not_the_platform_api() -> 
 
     assert pods_not_ready({"items": [_pod("api-1", "Running", True), job]}) == []
     assert pods_not_ready({"items": [job]}) == ["no platform API pod exists"]
+
+
+def test_a_deployment_with_no_platform_api_is_skipped_before_its_pods_are_required(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stack without access has no platform API pod: `api_session` skips it, and readiness must not fail first."""
+    cfg = e2e_cfg(tmp_path)
+    product = SimpleNamespace(id="sales_core", sla=object())
+    cfg = replace(cfg, inventory=SimpleNamespace(products=[product]))  # type: ignore[type-var]
+    monkeypatch.setattr(_sla, "cfg_environ", lambda _cfg: {})
+
+    @contextmanager
+    def no_api(*_args: Any, **_kwargs: Any) -> Iterator[None]:
+        yield None
+
+    def not_called(_cfg: Any) -> None:
+        raise AssertionError("readiness was required of a deployment with no platform API")
+
+    monkeypatch.setattr(_sla, "api_session", no_api)
+    monkeypatch.setattr(_sla, "check_platform_api_ready", not_called)
+
+    _sla.check_sla_compliance(cfg)

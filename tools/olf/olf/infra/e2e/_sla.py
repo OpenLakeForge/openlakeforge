@@ -106,11 +106,12 @@ def check_sla_compliance(cfg: E2EConfig) -> None:
     if not declared:
         log.info("No product declares an sla; nothing to observe.")
         return
-    check_platform_api_ready(cfg)
     stage = cfg_environ(cfg).get(CONTRACT_STAGE_ENV, "dev")
     with api_session(cfg, floor=SLA_FLOOR, admits=_admits(stage), what="the SLA compliance read") as api:
         if api is None:
             return
+        # After the session's own availability check: a deployment with no access has no platform API pod to require.
+        check_platform_api_ready(cfg)
         log.step(f"Reading the observed SLA of {', '.join(declared)} through the platform API as {api.reader}...")
         body = api.read(f"/api/v1/stages/{stage}/sla")
     for line in describe(body):
