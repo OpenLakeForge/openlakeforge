@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from olf.infra.e2e._sla import _admits, sla_problems
+from olf.infra.e2e._sla import _admits, pods_not_ready, sla_problems
 
 
 def _entry(product: str, state: str = "compliant", cause: str = "within_bounds") -> dict[str, Any]:
@@ -46,3 +46,21 @@ def test_a_viewer_is_admitted_on_dev_only() -> None:
     assert _admits("dev")(precedence)("viewer")
     assert not _admits("prod")(precedence)("viewer")
     assert _admits("prod")(precedence)("analyst")
+
+
+def _pod(name: str, phase: str = "Running", *ready: bool) -> dict[str, Any]:
+    return {"metadata": {"name": name}, "status": {"phase": phase, "containerStatuses": [{"ready": r} for r in ready]}}
+
+
+def test_ready_platform_api_pods_are_accepted() -> None:
+    assert pods_not_ready({"items": [_pod("api-1", "Running", True), _pod("api-2", "Running", True, True)]}) == []
+
+
+def test_a_pod_that_is_pending_or_has_an_unready_container_is_named() -> None:
+    problems = pods_not_ready({"items": [_pod("api-1", "Running", True, False), _pod("api-2", "Pending")]})
+
+    assert [problem.split(":")[0] for problem in problems] == ["api-1", "api-2"]
+
+
+def test_no_platform_api_pod_is_a_problem_not_a_pass() -> None:
+    assert pods_not_ready({"items": []}) == ["no platform API pod exists"]

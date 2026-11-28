@@ -9,13 +9,14 @@ schedule); they are proven by the evaluator's and the route's tests.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from olf.common import log
 from olf.infra.contracts import CONTRACT_STAGE_ENV
 from olf.infra.e2e._metrics import api_session
-from olf.infra.e2e._shell import E2EConfig, E2EError, cfg_environ
+from olf.infra.e2e._shell import E2EConfig, E2EError, cfg_environ, kubectl
 
 SLA_FLOOR = "viewer"
 
@@ -42,6 +43,39 @@ def sla_problems(body: Mapping[str, Any], declared: Sequence[str]) -> list[str]:
     return problems
 
 
+def pods_not_ready(listing: Mapping[str, Any]) -> list[str]:
+    """The pods of a `kubectl get pods -o json` listing that are not Running with every container ready.
+
+    An empty listing is a problem too: a platform API with no pod answers nothing, and a route that does would be
+    someone else's.
+    """
+    items = listing.get("items") or []
+    if not items:
+        return ["no platform API pod exists"]
+    problems = []
+    for pod in items:
+        status = pod.get("status") or {}
+        containers = status.get("containerStatuses") or []
+        if status.get("phase") != "Running" or not containers or not all(c.get("ready") for c in containers):
+            ready = [c.get("ready") for c in containers]
+            problems.append(f"{pod['metadata']['name']}: {status.get('phase')}, containers ready={ready}")
+    return problems
+
+
+def check_platform_api_ready(cfg: E2EConfig) -> None:
+    """The platform API's pods are Running and Ready; this is the first Full run to carry the API's /tmp volume (#1487)."""
+    listing = json.loads(
+        kubectl(
+            cfg,
+            ["get", "pods", "-n", cfg.platform_namespace, "-l", "app.kubernetes.io/name=platform-api", "-o", "json"],
+            capture=True,
+        )
+    )
+    if problems := pods_not_ready(listing):
+        raise E2EError("The platform API is not Ready:\n" + "\n".join(problems))
+    log.info(f"{len(listing['items'])} platform API pod(s) Running and Ready.")
+
+
 def _admits(stage: str) -> Callable[[Sequence[str]], Callable[[str], bool]]:
     # A viewer reads the SLA of DEV only (permissions.toml); any role above reads every stage.
     return lambda _precedence: lambda role: stage == "dev" or role != "viewer"
@@ -53,6 +87,7 @@ def check_sla_compliance(cfg: E2EConfig) -> None:
     if not declared:
         log.info("No product declares an sla; nothing to observe.")
         return
+    check_platform_api_ready(cfg)
     stage = cfg_environ(cfg).get(CONTRACT_STAGE_ENV, "dev")
     with api_session(cfg, floor=SLA_FLOOR, admits=_admits(stage), what="the SLA compliance read") as api:
         if api is None:
