@@ -82,7 +82,10 @@ return row data.
   `matches Git: no` (`in_sync: false` in JSON) means the published definition is older than Git: use the
   declared one and say so. `not_published`, `permission_denied`,
   `openmetadata_unavailable` and `capability_unavailable` mean there is no
-  published value: report the state and its reason, never fill it in.
+  published value: report the state and its reason, never fill it in. The one
+  exception is a product's `published.tables`, which can list the crawled
+  tables with their constraints and column descriptions while the data
+  product itself is `not_published`: use what is listed and report the state.
   `observed` is `capability_unavailable` or `unknown`: report that freshness,
   quality, column statistics, null rates and lineage are not available here,
   and do not guess them. A command that exits 1 with a `declared` state other

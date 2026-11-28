@@ -370,7 +370,9 @@ Each response has three sections, each with its own `state`:
 The states are `ok`, `not_published`, `capability_unavailable`,
 `openmetadata_unavailable`, `permission_denied` and `unknown`. A section that
 is not `ok` says why in `reason` and shows none of that source's values, so an
-unreadable glossary is never an empty one. `declared` carries the `project_revision` and
+unreadable glossary is never an empty one. The one exception is a product's
+`published.tables`, which are listed even when the data product is
+`not_published`. `declared` carries the `project_revision` and
 `activation_revision` it was read from, and each metric the Ossie file and its
 content hash.
 

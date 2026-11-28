@@ -27,7 +27,11 @@ METRIC: dict[str, Any] = {
     "fullyQualifiedName": "net_revenue_dev",
     "updatedAt": 1_764_000_000_000,
     "metricType": "SUM",
-    "metricExpression": {"language": "SQL", "code": "SUM(net_amount)"},
+    # As OpenMetadata 1.13.6 returns it: the quotes are HTML-escaped.
+    "metricExpression": {
+        "language": "SQL",
+        "code": "SUM(CASE WHEN order_status = &#x27;fulfilled&#x27; THEN net_amount END)",
+    },
     "owners": [{"type": "team", "name": "finance"}],
     "tags": [
         {"tagFQN": "sales.NetRevenue", "source": "Glossary"},
@@ -50,7 +54,7 @@ TERM = {
     "updatedAt": 1_764_000_100_000,
     "owners": [{"type": "team", "name": "finance"}],
     "reviewers": [{"type": "user", "name": "ada"}],
-    "relatedTerms": [{"fullyQualifiedName": "sales.GrossRevenue"}],
+    "relatedTerms": [{"term": {"fullyQualifiedName": "sales.GrossRevenue"}, "relationType": "relatedTo"}],
 }
 PRODUCT = {
     "name": "sales_core",
@@ -156,7 +160,7 @@ def test_a_metric_shows_what_openmetadata_holds_and_whether_it_matches_git(
         "as_of": "2025-11-24T16:00:00+00:00",
         "fqn": "net_revenue_dev",
         "metric_type": "SUM",
-        "expression": "SUM(net_amount)",
+        "expression": "SUM(CASE WHEN order_status = 'fulfilled' THEN net_amount END)",
         "glossary_terms": ["sales.NetRevenue"],
         "owners": [{"type": "team", "ref": "finance"}],
         "domains": ["sales"],

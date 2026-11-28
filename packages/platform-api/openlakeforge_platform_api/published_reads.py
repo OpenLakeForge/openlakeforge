@@ -9,6 +9,7 @@ hold is `not_published`, a refused read is `permission_denied`, and an OpenMetad
 
 from __future__ import annotations
 
+import html
 import urllib.parse
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
@@ -95,8 +96,12 @@ def _owners(entity: Mapping[str, Any], field: str = "owners") -> list[OwnerRef]:
     ]
 
 
+def _fqn(reference: Mapping[str, Any]) -> str:
+    return str(reference.get("fullyQualifiedName") or reference.get("name") or "")
+
+
 def _names(entity: Mapping[str, Any], field: str) -> list[str]:
-    return [str(e.get("fullyQualifiedName") or e.get("name") or "") for e in entity.get(field) or []]
+    return [_fqn(e) for e in entity.get(field) or []]
 
 
 def _text(value: object) -> str | None:
@@ -117,7 +122,8 @@ def metric(request: Request, stage: str, declared: SemanticMetric, content_hash:
             as_of=_when(entity),
             fqn=_text(entity.get("fullyQualifiedName")) or name,
             metric_type=_text(entity.get("metricType")),
-            expression=_text((entity.get("metricExpression") or {}).get("code")),
+            # OpenMetadata returns the SQL with its quotes HTML-escaped (the publisher compares it unescaped too).
+            expression=_text(html.unescape((entity.get("metricExpression") or {}).get("code") or "")),
             glossary_terms=[t["tagFQN"] for t in entity.get("tags") or [] if t.get("source") == "Glossary"],
             owners=_owners(entity),
             domains=_names(entity, "domains"),
@@ -148,7 +154,8 @@ def term(request: Request, project: DeclaredProject, fqn: str) -> PublishedTerm:
             status=_text(entity.get("entityStatus")),
             owners=_owners(entity),
             reviewers=_owners(entity, "reviewers"),
-            related_terms=_names(entity, "relatedTerms"),
+            # On 1.13.6 a relation is `{term: <reference>, relationType}`, not a bare reference.
+            related_terms=[_fqn(relation.get("term") or {}) for relation in entity.get("relatedTerms") or []],
         )
 
     return _section(request, PublishedTerm, f"glossary term {om_fqn}", read)
