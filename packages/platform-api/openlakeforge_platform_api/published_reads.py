@@ -13,7 +13,7 @@ import html
 import urllib.parse
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
-from typing import Any, TypeVar
+from typing import Any
 
 from fastapi import HTTPException, Request
 from openlakeforge_core.inventory import Product
@@ -41,8 +41,6 @@ MAX_TEXT = 2000
 # A product's Gold schema holds a handful of tables; this bounds a schema that holds more.
 MAX_TABLES = 60
 
-S = TypeVar("S", bound=Section)
-
 
 def clip(text: str) -> str:
     return text if len(text) <= MAX_TEXT else text[: MAX_TEXT - 1] + "…"
@@ -64,7 +62,9 @@ def _entity(client: OpenMetadataClient, collection: str, fqn: str, fields: str) 
         raise
 
 
-def _section(request: Request, empty: Callable[..., S], what: str, read: Callable[[OpenMetadataClient], S | None]) -> S:
+def _section[S: Section](
+    request: Request, empty: Callable[..., S], what: str, read: Callable[[OpenMetadataClient], S | None]
+) -> S:
     """`read`'s section, or the `empty` one that says why there is none."""
     if not request.app.state.settings.openmetadata_url:
         return empty(state="capability_unavailable", reason="this deployment runs without OpenMetadata")
@@ -76,7 +76,7 @@ def _section(request: Request, empty: Callable[..., S], what: str, read: Callabl
     return found if found is not None else empty(state="not_published", reason=f"{what} is not in OpenMetadata yet")
 
 
-def undeclared(request: Request, empty: Callable[..., S]) -> S:
+def undeclared[S: Section](request: Request, empty: Callable[..., S]) -> S:
     """The section when the declared project could not be read, so the entity to look up cannot be named."""
     if not request.app.state.settings.openmetadata_url:
         return empty(state="capability_unavailable", reason="this deployment runs without OpenMetadata")

@@ -17,7 +17,7 @@ from _alerting_fakes import FakeBucket
 from _declared_fakes import publish_project, replaced
 from conftest import Mint
 from fastapi.testclient import TestClient
-from test_context_published import DATABASE, SCHEMA, FakeEntities, _api
+from test_context_published import SCHEMA, FakeEntities, _api
 from test_context_reads import _client, _get
 from test_health import ScheduledDagster
 from test_reads import UNREACHABLE

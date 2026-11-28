@@ -1117,7 +1117,11 @@ def test_a_test_send_posts_one_synthetic_payload_and_touches_no_state(
     ],
 )
 def test_a_test_send_exits_zero_only_when_delivered(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], result: DeliveryResult, code: int
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    result: DeliveryResult,
+    code: int,
 ) -> None:
     exit_code, _, out = _test_send(monkeypatch, tmp_path, capsys, result, "--test-receiver", "ops")
 
@@ -1146,7 +1150,10 @@ def test_a_test_send_defaults_to_the_first_stage_the_receiver_hears_and_takes_an
 
 
 def test_a_test_send_to_an_unknown_receiver_exits_two_naming_the_declared_ones(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     code, notifier, out = _test_send(
         monkeypatch, tmp_path, capsys, DeliveryResult("delivered", 200, 1), "--test-receiver", "nope"

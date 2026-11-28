@@ -96,7 +96,7 @@ def _section_state(request: Request, what: str) -> Section:
 
 
 def _published(request: Request) -> Section:
-    """The published section of a list, which makes no OpenMetadata call: one read per item would be one call per row."""
+    """The published section of a list, which makes no OpenMetadata call: one read per item is one call per row."""
     if not request.app.state.settings.openmetadata_url:
         return Section(state="capability_unavailable", reason="this deployment runs without OpenMetadata")
     return Section(state="unknown", reason="a list does not read OpenMetadata; read one item for its published state")

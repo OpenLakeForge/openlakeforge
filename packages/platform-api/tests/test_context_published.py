@@ -1,4 +1,4 @@
-"""The `published` section of the governed-context reads against a loopback OpenMetadata that records what it is sent."""
+"""The `published` section of the governed-context reads against a loopback OpenMetadata that records its writes."""
 
 from __future__ import annotations
 
