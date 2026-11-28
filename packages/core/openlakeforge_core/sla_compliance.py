@@ -48,6 +48,7 @@ class SlaCause(StrEnum):
     QUALITY_BELOW_MINIMUM = "quality_below_minimum"
     NO_SUCCESS = "no_successful_run"
     NO_QUALITY_EVIDENCE = "no_quality_evidence"
+    SCHEDULE_UNOBSERVED = "schedule_unobserved"
     EVIDENCE_UNAVAILABLE = "evidence_unavailable"
     SCHEDULE_STOPPED = "schedule_stopped"
     NO_SCHEDULE = "no_schedule"
@@ -66,6 +67,9 @@ class ProductEvidence:
     # The latest availability due time whose grace has elapsed, from the declared `availability.schedule`; None when
     # none is declared or nothing is owed yet.
     owed_due: datetime | None = None
+    # Nothing shows the schedule was on at the latest availability due time (it may have been deployed after it), so
+    # whether that run was owed cannot be said.
+    availability_unobserved: bool = False
     # The `readyBy` instant before the latest one at or before `now`: the data must be no older than this, because the
     # latest deadline has passed and the day's refresh was due by then. None without a declared `readyBy`.
     ready_floor: datetime | None = None
@@ -208,6 +212,8 @@ def evaluate_compliance(
         for producer, state in upstream:
             if state is SlaState.UNKNOWN:
                 return result(SlaState.UNKNOWN, f"{UPSTREAM_PREFIX}{producer}")
+        if sla.schedule and seen.availability_unobserved:
+            return result(SlaState.UNKNOWN, SlaCause.SCHEDULE_UNOBSERVED)
         if score_floor is not None and seen.quality_score is None:
             return result(SlaState.UNKNOWN, SlaCause.NO_QUALITY_EVIDENCE)
         return result(SlaState.COMPLIANT, SlaCause.WITHIN_BOUNDS)

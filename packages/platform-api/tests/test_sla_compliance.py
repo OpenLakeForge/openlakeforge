@@ -40,10 +40,15 @@ def _success(job: str, hours: float) -> DagsterRun:
 
 class FakeDagster(DagsterClient):
     def __init__(
-        self, runs: dict[str, list[DagsterRun]], *, stopped: tuple[str, ...] = (), broken: bool = False
+        self,
+        runs: dict[str, list[DagsterRun]],
+        *,
+        stopped: tuple[str, ...] = (),
+        broken: bool = False,
+        observed_start: bool = True,
     ) -> None:
         super().__init__("http://dagster.invalid/graphql")
-        self.runs, self.stopped, self.broken = runs, stopped, broken
+        self.runs, self.stopped, self.broken, self.observed_start = runs, stopped, broken, observed_start
 
     def list_jobs(self) -> list[DagsterJob]:
         if self.broken:
@@ -61,8 +66,8 @@ class FakeDagster(DagsterClient):
                 status="STOPPED" if job in self.stopped else "RUNNING",
                 cron_schedule="30 1 * * *",
                 timezone="UTC",
-                started_at=ON_SINCE,
-                last_tick_at=ON_SINCE,
+                started_at=ON_SINCE if self.observed_start else None,
+                last_tick_at=ON_SINCE if self.observed_start else None,
             )
             for job in self.runs
         ]
@@ -231,3 +236,25 @@ def test_the_quality_score_is_the_percent_of_checks_that_passed() -> None:
 )
 def test_a_manifest_that_cannot_say_gives_no_score_instead_of_a_pass(manifest: QualityManifest | None) -> None:
     assert quality_score(manifest) is None
+
+
+def test_the_quality_score_keeps_its_precision_so_a_score_just_under_the_minimum_is_not_rounded_up() -> None:
+    passed, failed = QualityOutcome.PASSED, QualityOutcome.ERROR
+
+    score = quality_score(_manifest(passed, passed, failed))
+
+    assert score is not None
+    assert score < 66.67
+    assert score == pytest.approx(200 / 3)
+
+
+def test_a_schedule_nothing_shows_was_on_at_the_due_time_leaves_the_availability_unknown_not_missed() -> None:
+    sla = parse_sla(
+        {"tier": "GOLD", "freshness": {"maximumAge": "PT48H"}, "availability": {"schedule": "30 1 * * *"}}, where="p"
+    )
+    # No start time and no tick: the schedule may have been deployed after today's 01:30, so no run was owed yet.
+    client = FakeDagster({"sales_core_pipeline": [_success("sales_core_pipeline", 20)]}, observed_start=False)
+
+    stage = _compliance(client, SlaDeclarations({"sales_core": sla}, {}))
+
+    assert (stage.products[0].state, stage.products[0].cause) == (SlaState.UNKNOWN, "schedule_unobserved")
