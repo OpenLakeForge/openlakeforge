@@ -13,6 +13,7 @@ Neither part fabricates a number: a section that cannot be read says why and car
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
@@ -41,13 +42,32 @@ MAX_PROFILED_TABLES = 30
 MAX_PROFILED_COLUMNS = 200
 
 
+def _finite(value: float | None) -> float | None:
+    return value if value is not None and math.isfinite(value) else None
+
+
+def _non_finite(stats: TableStatistics, *, values: bool) -> int:
+    """How many numeric measurements of a table are NaN or infinite: they are not shown, and the response says so."""
+    numbers = [stats.row_count]
+    for column in stats.columns:
+        numbers += [
+            column.values_count,
+            column.null_count,
+            column.null_proportion,
+            column.distinct_count,
+        ]
+        if values:
+            numbers += [column.mean, column.minimum, column.maximum]
+    return sum(1 for n in numbers if isinstance(n, float) and not math.isfinite(n))
+
+
 def _iso(moment: datetime | None) -> str | None:
     return moment.astimezone(UTC).isoformat(timespec="seconds") if moment else None
 
 
 def _value(value: Any) -> float | str | None:
     """A stored extremum as a number or text; nothing else is passed on."""
-    if value is None:
+    if value is None or (isinstance(value, float) and not math.isfinite(value)):
         return None
     return value if isinstance(value, int | float | str) and not isinstance(value, bool) else str(value)
 
@@ -58,13 +78,13 @@ def _column(column: ColumnStatistics, *, values: bool) -> ObservedColumn:
     here, whatever is stored."""
     return ObservedColumn(
         name=column.name,
-        values_count=column.values_count,
-        null_count=column.null_count,
-        null_proportion=column.null_proportion,
-        distinct_count=column.distinct_count,
+        values_count=_finite(column.values_count),
+        null_count=_finite(column.null_count),
+        null_proportion=_finite(column.null_proportion),
+        distinct_count=_finite(column.distinct_count),
         minimum=_value(column.minimum) if values else None,
         maximum=_value(column.maximum) if values else None,
-        mean=column.mean if values else None,
+        mean=_finite(column.mean) if values else None,
         profiled_at=_iso(column.profiled_at),
     )
 
@@ -73,7 +93,7 @@ def _table(name: str, stats: TableStatistics, *, values: bool) -> ObservedTable:
     return ObservedTable(
         name=name,
         fqn=stats.table_fqn,
-        row_count=stats.row_count,
+        row_count=_finite(stats.row_count),
         profiled_at=_iso(stats.profiled_at),
         stale=stats.stale,
         columns=[_column(column, values=values) for column in stats.columns],
@@ -111,6 +131,7 @@ def profiles(request: Request, stage: str, project: DeclaredProject, product: Pr
     def read(client: OpenMetadataClient) -> ObservedProfiles | None:
         shown: list[ObservedTable] = []
         missing: list[str] = []
+        unreadable = 0
         budget = MAX_PROFILED_COLUMNS
         for name in wanted:
             if budget <= 0:
@@ -129,9 +150,12 @@ def profiles(request: Request, stage: str, project: DeclaredProject, product: Pr
                     missing.append(name)
                     continue
                 raise
+            unreadable += _non_finite(stats, values=values)
             shown.append(_table(name, stats, values=values))
         if missing:
             notes.append(f"not in OpenMetadata: {', '.join(missing)}")
+        if unreadable:
+            notes.append(f"{unreadable} measurement(s) OpenMetadata stored as NaN or infinite are not shown")
         if not shown:
             return None
         stamps = [t.profiled_at for t in shown if t.profiled_at]

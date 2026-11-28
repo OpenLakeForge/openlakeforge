@@ -267,3 +267,11 @@ def test_a_count_only_classification_demands_no_extremum_and_refuses_one() -> No
     column["minimum"] = 1.5
     with pytest.raises(E2EError, match="does not allow"):
         _context._read_context(FakeApi(body), "dev", SQL, "fct_order_lines", values=False)  # type: ignore[arg-type]
+
+
+def test_an_empty_table_with_a_current_profile_passes() -> None:
+    body = replies()
+    table = body["/api/v1/stages/dev/products/sales_core/context"]["observed"]["profiles"]["tables"][0]
+    table["row_count"] = 0.0
+
+    _read(body)

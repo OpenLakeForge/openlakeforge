@@ -187,7 +187,8 @@ def _check_profiles(path: str, profiles: Mapping[str, Any], table_name: str, *, 
         f"  profile of {table_name}: row_count={table['row_count']} profiled_at={table['profiled_at']} "
         f"stale={table['stale']} (reason: {profiles['tables_reason'] or 'none'})"
     )
-    if table["stale"] or not table["row_count"] or not table["profiled_at"]:
+    # Zero is a real row count; only a missing measurement or an old profile is "not current".
+    if table["stale"] or table["row_count"] is None or not table["profiled_at"]:
         raise E2EError(f"{path}: the profile of {table_name} is not current: {table['row_count']}, {table['stale']}")
     stats = [c for c in table["columns"] if c["profiled_at"] is not None]
     for column in stats:

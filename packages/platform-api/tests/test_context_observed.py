@@ -179,6 +179,29 @@ def test_a_product_reclassified_as_confidential_shows_no_extremum_even_if_old_ro
     assert fact["row_count"] == 120.0
 
 
+def test_a_measurement_stored_as_nan_is_not_shown_and_the_response_says_so(
+    client: TestClient, om: FakeEntities, viewer: dict
+) -> None:
+    standard = om.fallback
+
+    def with_nan(path: str) -> Any:
+        answer = standard(path)
+        if path.endswith(".net_amount/columnProfile"):
+            row = {**answer["data"][0], "nullProportion": float("nan"), "max": float("inf")}
+            return {"data": [row]}
+        return answer
+
+    om.fallback = with_nan
+
+    profiles = _observed(client, viewer)["profiles"]
+    fact = next(t for t in profiles["tables"] if t["name"] == "fct_order_lines")
+    net_amount = next(c for c in fact["columns"] if c["name"] == "net_amount")
+
+    assert net_amount["null_proportion"] is None and net_amount["maximum"] is None
+    assert net_amount["minimum"] == 1.5
+    assert "2 measurement(s) OpenMetadata stored as NaN or infinite are not shown" in profiles["tables_reason"]
+
+
 def test_a_confidential_profile_has_no_extremum_to_show(client: TestClient, om: FakeEntities, viewer: dict) -> None:
     om.fallback = lambda path: (
         {"data": [{"timestamp": _ms(1), "rowCount": 9.0}]}
