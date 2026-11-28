@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import urllib.parse
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
@@ -90,6 +90,8 @@ class FakeEntities(_Server):
         self.seen: list[dict[str, Any]] = []
         self.unknown: set[str] = set()
         self.registered: list[dict[str, Any]] = []
+        # Answers a path `entities` does not hold; the default is an unknown entity.
+        self.fallback: Callable[[str], Any] = lambda _path: (404, {"message": "entity instance not found"})
         server = self
 
         class Handler(_Handler):
@@ -105,7 +107,7 @@ class FakeEntities(_Server):
                 )
                 if server.unknown:
                     return self.reply(404, {"message": f"user instance for {next(iter(server.unknown))} not found"})
-                answer = server.entities.get(path, (404, {"message": "entity instance not found"}))
+                answer = server.entities[path] if path in server.entities else server.fallback(path)
                 status, body = answer if isinstance(answer, tuple) else (200, answer)
                 self.reply(status, body)
 

@@ -9,7 +9,10 @@ from __future__ import annotations
 
 import json
 import urllib.parse
+from collections.abc import Mapping, Sequence
 from typing import Any
+
+from openlakeforge_core import profiling_metrics
 
 from olf.common import log
 from olf.infra.e2e._metrics import ApiSession, api_session
@@ -106,10 +109,22 @@ def check_context_reads(cfg: E2EConfig) -> None:
             return
         # After the guard: a deployment without a platform API has no pod to read (the guard says why).
         _pod_ready(cfg)
-        _read_context(api, stage, *_expected(cfg))
+        sla_products = [product.id for product in cfg.inventory.products if product.sla]
+        product = next(p for p in cfg.inventory.products if p.id == PRODUCT)
+        # Min and max are stored only where the product's classification allows values (Confidential keeps counts).
+        values = "min" in (profiling_metrics(product.classification) or ())
+        _read_context(api, stage, *_expected(cfg), sla_products=sla_products, values=values)
 
 
-def _read_context(api: ApiSession, stage: str, declared_sql: str, table_name: str) -> None:
+def _read_context(
+    api: ApiSession,
+    stage: str,
+    declared_sql: str,
+    table_name: str,
+    *,
+    sla_products: Sequence[str] = (),
+    values: bool = True,
+) -> None:
     base = f"/api/v1/stages/{stage}"
     path = f"{base}/semantic/metrics/{METRIC}"
     published = _published_ok(path, api.read(path))
@@ -124,9 +139,17 @@ def _read_context(api: ApiSession, stage: str, declared_sql: str, table_name: st
     log.info(f"  term {TERM}: status={term.get('status')} related={term.get('related_terms')}")
 
     path = f"{base}/products/{PRODUCT}/context"
-    product = _published_ok(path, api.read(path))
+    body = api.read(path)
+    product = _published_ok(path, body)
     tables = {t["name"]: t for t in product.get("tables") or []}
     log.info(f"  product {PRODUCT}: tables={sorted(tables)} ({product.get('tables_reason') or 'all listed'})")
+    _check_published_table(path, tables, table_name)
+    _check_profiles(path, body["observed"]["profiles"], table_name, values=values)
+    for name in sla_products:
+        _check_observed_sla(api, base, name)
+
+
+def _check_published_table(path: str, tables: Mapping[str, Any], table_name: str) -> None:
     if not table_name:
         log.info(f"  the metric reads no table of {PRODUCT}'s Gold schema; no published table is demanded.")
         return
@@ -143,3 +166,53 @@ def _read_context(api: ApiSession, stage: str, declared_sql: str, table_name: st
         log.info(f"  {table_name}.{column['name']}: {column['description']}")
     if not described:
         raise E2EError(f"{path}: {table_name} has no published column description")
+
+
+def _check_profiles(path: str, profiles: Mapping[str, Any], table_name: str, *, values: bool) -> None:
+    """The profiler's statistics of the product's fact table: current, printed, with when they were taken."""
+    log.info(f"  observed.profiles: {profiles['state']} ({profiles['reason'] or 'no reason'})")
+    if profiles["state"] == "capability_unavailable":
+        log.info("  the product does not enable profiling here; no statistics are demanded.")
+        return
+    if profiles["state"] != "ok":
+        raise E2EError(f"{path}: observed.profiles is {profiles['state']}: {profiles['reason']}")
+    if not table_name:
+        log.info("  the metric reads no table of the product's Gold schema; no profile is demanded.")
+        return
+    tables = {t["name"]: t for t in profiles["tables"]}
+    if table_name not in tables:
+        raise E2EError(f"{path}: observed.profiles has no {table_name}: {sorted(tables)}")
+    table = tables[table_name]
+    log.info(
+        f"  profile of {table_name}: row_count={table['row_count']} profiled_at={table['profiled_at']} "
+        f"stale={table['stale']} (reason: {profiles['tables_reason'] or 'none'})"
+    )
+    # Zero is a real row count; only a missing measurement or an old profile is "not current".
+    if table["stale"] or table["row_count"] is None or not table["profiled_at"]:
+        raise E2EError(f"{path}: the profile of {table_name} is not current: {table['row_count']}, {table['stale']}")
+    stats = [c for c in table["columns"] if c["profiled_at"] is not None]
+    for column in stats:
+        log.info(
+            f"  {table_name}.{column['name']}: null_rate={column['null_proportion']} "
+            f"distinct={column['distinct_count']} min={column['minimum']} max={column['maximum']} "
+            f"(profiled {column['profiled_at']})"
+        )
+    if not any(c["null_proportion"] is not None and c["distinct_count"] is not None for c in stats):
+        raise E2EError(f"{path}: {table_name} has no column with a null rate and a distinct count")
+    # A column with no non-null value (`values_count` 0, as in an empty table) has no extremum to store.
+    with_values = [c for c in stats if c["values_count"] != 0]
+    if values and with_values and not any(c["minimum"] is not None and c["maximum"] is not None for c in with_values):
+        raise E2EError(f"{path}: {table_name} has no column with a min and a max")
+    if not values and any(c["minimum"] is not None or c["maximum"] is not None or c["mean"] is not None for c in stats):
+        raise E2EError(f"{path}: {table_name} shows a min, max or mean its classification does not allow")
+
+
+def _check_observed_sla(api: ApiSession, base: str, name: str) -> None:
+    """A product that declares an SLA answers its observed SLA through its context, in a readable state."""
+    path = f"{base}/products/{name}/context"
+    observed = api.read(path)["observed"]
+    sla = observed["sla"]
+    status = sla["sla"]
+    log.info(f"  observed SLA of {name}: {sla['state']} ({sla['reason'] or 'no reason'}) {status}")
+    if sla["state"] != "ok" or status is None:
+        raise E2EError(f"{path}: the observed SLA of {name} is {sla['state']}: {sla['reason']}")

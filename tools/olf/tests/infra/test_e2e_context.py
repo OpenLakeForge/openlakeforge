@@ -25,6 +25,31 @@ class FakeApi:
 SQL = "SUM(CASE WHEN o.order_status = 'fulfilled' THEN o.net_amount END)"
 
 
+def observed(*, stale: bool = False, sla_state: str = "ok") -> dict[str, Any]:
+    column = {
+        "name": "net_amount",
+        "values_count": 120.0,
+        "null_proportion": 0.05,
+        "distinct_count": 40.0,
+        "minimum": 1.5,
+        "maximum": 980.0,
+        "profiled_at": "2026-11-28T12:00:00+00:00",
+    }
+    table = {
+        "name": "fct_order_lines",
+        "row_count": 120.0,
+        "profiled_at": "2026-11-28T12:00:00+00:00",
+        "stale": stale,
+        "columns": [column],
+    }
+    sla = {"state": "compliant", "cause": "within_bounds"} if sla_state == "ok" else None
+    return {
+        "state": "ok",
+        "profiles": {"state": "ok", "reason": "", "tables": [table], "tables_reason": ""},
+        "sla": {"state": sla_state, "reason": "" if sla_state == "ok" else "Dagster is unreachable", "sla": sla},
+    }
+
+
 def replies(expression: str = SQL) -> dict[str, Any]:
     declared = {"state": "ok", "reason": ""}
     table = {
@@ -45,7 +70,9 @@ def replies(expression: str = SQL) -> dict[str, Any]:
         "/api/v1/stages/dev/products/sales_core/context": {
             "declared": declared,
             "published": {**PUBLISHED_OK, "tables": [table], "tables_reason": ""},
+            "observed": observed(),
         },
+        "/api/v1/stages/dev/products/order_revenue/context": {"declared": declared, "observed": observed()},
     }
 
 
@@ -128,6 +155,7 @@ def test_a_table_the_project_does_not_declare_is_not_demanded() -> None:
     body = replies()
     table = body["/api/v1/stages/dev/products/sales_core/context"]["published"]["tables"][0]
     table["name"] = "fct_bookings"
+    body["/api/v1/stages/dev/products/sales_core/context"]["observed"]["profiles"]["tables"][0]["name"] = "fct_bookings"
     _context._read_context(FakeApi(body), "dev", SQL, "fct_bookings")  # type: ignore[arg-type]
 
 
@@ -178,3 +206,85 @@ def test_only_job_pods_means_no_api_pod(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr(_context, "kubectl", lambda *_a, **_k: json.dumps({"items": [sync]}))
     with pytest.raises(E2EError, match="no platform API pod"):
         _context._pod_ready(SimpleNamespace(platform_namespace="openlakeforge"))  # type: ignore[arg-type]
+
+
+def _read(body: dict[str, Any], *, sla_products: tuple[str, ...] = ()) -> None:
+    _context._read_context(FakeApi(body), "dev", SQL, "fct_order_lines", sla_products=sla_products)  # type: ignore[arg-type]
+
+
+def test_current_profile_statistics_and_the_observed_sla_pass_and_are_printed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    printed: list[str] = []
+    monkeypatch.setattr(_context.log, "info", printed.append)
+
+    _read(replies(), sla_products=("sales_core", "order_revenue"))
+
+    text = "\n".join(printed)
+    assert "row_count=120.0 profiled_at=2026-11-28T12:00:00+00:00 stale=False" in text
+    assert "null_rate=0.05 distinct=40.0 min=1.5 max=980.0" in text
+    assert "observed SLA of order_revenue: ok" in text and "observed SLA of sales_core: ok" in text
+
+
+def test_a_stale_profile_fails_the_check() -> None:
+    body = replies()
+    body["/api/v1/stages/dev/products/sales_core/context"]["observed"] = observed(stale=True)
+
+    with pytest.raises(E2EError, match="not current"):
+        _read(body)
+
+
+def test_a_profile_the_product_does_not_have_fails_unless_profiling_is_off() -> None:
+    body = replies()
+    context = body["/api/v1/stages/dev/products/sales_core/context"]
+    context["observed"]["profiles"] = {"state": "permission_denied", "reason": "no", "tables": [], "tables_reason": ""}
+    with pytest.raises(E2EError, match="permission_denied"):
+        _read(body)
+
+    context["observed"]["profiles"] = {
+        "state": "capability_unavailable",
+        "reason": "the product does not enable profiling",
+        "tables": [],
+        "tables_reason": "",
+    }
+    _read(body)
+
+
+def test_an_sla_that_could_not_be_observed_fails_the_check() -> None:
+    body = replies()
+    body["/api/v1/stages/dev/products/order_revenue/context"]["observed"] = observed(sla_state="unknown")
+
+    with pytest.raises(E2EError, match="order_revenue is unknown"):
+        _read(body, sla_products=("order_revenue",))
+
+
+def test_a_count_only_classification_demands_no_extremum_and_refuses_one() -> None:
+    body = replies()
+    column = body["/api/v1/stages/dev/products/sales_core/context"]["observed"]["profiles"]["tables"][0]["columns"][0]
+    column.update({"minimum": None, "maximum": None, "mean": None})
+
+    _context._read_context(FakeApi(body), "dev", SQL, "fct_order_lines", values=False)  # type: ignore[arg-type]
+
+    column["minimum"] = 1.5
+    with pytest.raises(E2EError, match="does not allow"):
+        _context._read_context(FakeApi(body), "dev", SQL, "fct_order_lines", values=False)  # type: ignore[arg-type]
+
+
+def test_an_empty_table_with_a_current_profile_passes() -> None:
+    body = replies()
+    table = body["/api/v1/stages/dev/products/sales_core/context"]["observed"]["profiles"]["tables"][0]
+    table["row_count"] = 0.0
+    for column in table["columns"]:
+        column.update({"values_count": 0.0, "minimum": None, "maximum": None, "distinct_count": 0.0})
+
+    _read(body)
+
+
+def test_a_table_with_values_but_no_extremum_still_fails_where_values_are_allowed() -> None:
+    body = replies()
+    table = body["/api/v1/stages/dev/products/sales_core/context"]["observed"]["profiles"]["tables"][0]
+    for column in table["columns"]:
+        column.update({"values_count": 120.0, "minimum": None, "maximum": None})
+
+    with pytest.raises(E2EError, match="no column with a min and a max"):
+        _read(body)

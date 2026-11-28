@@ -22,6 +22,9 @@ STAGE = "/api/v1/stages/dev"
 OK = {"state": "ok", "reason": "", "as_of": None}
 PUBLISHED = {"state": "capability_unavailable", "reason": "this deployment runs without OpenMetadata", "as_of": None}
 OBSERVED = {"state": "capability_unavailable", "reason": "this deployment runs without OpenMetadata", "as_of": None}
+NO_PROFILES = {**OBSERVED, "tables": [], "tables_reason": ""}
+NO_SLA = {**OBSERVED, "sla": None}
+OBSERVED_PRODUCT = {**OBSERVED, "profiles": NO_PROFILES, "sla": NO_SLA}
 REVISION = {"project_revision": "sha256:" + "a" * 64, "activation_revision": "sha256:" + "b" * 64}
 PAGE = {"total": 3, "limit": 1, "offset": 0}
 TERM = {
@@ -192,7 +195,7 @@ ANSWERS_HERE: dict[str, tuple[str, dict[str, Any]]] = {
                 }
             ),
             "published": PUBLISHED,
-            "observed": OBSERVED,
+            "observed": OBSERVED_PRODUCT,
         },
     ),
 }
@@ -542,3 +545,134 @@ def test_product_context_says_why_the_published_tables_are_missing(fake: FakeAPI
     result = _olf("product", "context", "sales_core")
 
     assert f"published tables: {why}" in result.stdout
+
+
+def _with_observed(observed: dict[str, Any]) -> dict[str, Any]:
+    """The canned product context with `observed` as given, valid against the API's schema."""
+    path = f"{STAGE}/products/sales_core/context"
+    name, body = ANSWERS_HERE[path]
+    body = {**deepcopy(body), "observed": observed}
+    jsonschema.Draft202012Validator(
+        {"$ref": f"#/components/schemas/{name}", "components": OPENAPI["components"]}
+    ).validate(body)
+    ANSWERS[path] = body
+    return body
+
+
+def _column(name: str, **extra: Any) -> dict[str, Any]:
+    return {
+        "name": name,
+        "values_count": 120.0,
+        "null_count": 6.0,
+        "null_proportion": 0.05,
+        "distinct_count": 40.0,
+        "minimum": None,
+        "maximum": None,
+        "mean": None,
+        "profiled_at": "2026-11-28T12:00:00+00:00",
+        **extra,
+    }
+
+
+def _profiled(*, stale: bool = False, reason: str = "") -> dict[str, Any]:
+    return {
+        **OK,
+        "as_of": "2026-11-28T12:00:00+00:00",
+        "tables": [
+            {
+                "name": "fct_order_lines",
+                "fqn": "polaris.lakehouse_dev.sales_core_gold.fct_order_lines",
+                "row_count": 120.0,
+                "profiled_at": "2026-11-28T12:00:00+00:00",
+                "stale": stale,
+                "columns": [
+                    _column("order_date", minimum="2026-01-01", maximum="2026-11-27"),
+                    _column("net_amount", minimum=1.5, maximum=980.0, mean=210.25),
+                    _column("discount_amount", profiled_at=None, null_proportion=None, distinct_count=None),
+                ],
+            }
+        ],
+        "tables_reason": reason,
+    }
+
+
+SLA_STATUS = {
+    "state": "compliant",
+    "cause": "within_bounds",
+    "evaluated_at": "2026-11-28T14:00:00+00:00",
+    "data_as_of": "2026-11-28T04:00:00+00:00",
+    "limited_by": None,
+    "age_seconds": 36000,
+    "maximum_age_seconds": 93600,
+    "quality_score": None,
+    "minimum_quality_score": None,
+}
+
+
+def test_product_context_prints_the_profile_statistics_with_when_they_were_taken(fake: FakeAPI) -> None:
+    _with_observed(
+        {**OK, "profiles": _profiled(), "sla": {**OK, "as_of": "2026-11-28T14:00:00+00:00", "sla": SLA_STATUS}}
+    )
+
+    result = _olf("product", "context", "sales_core")
+
+    assert result.exit_code == 0, result.output
+    assert "fct_order_lines: 120 rows, profiled 2026-11-28T12:00:00+00:00" in result.stdout
+    assert "STALE" not in result.stdout
+    lines = {
+        line.split("|")[0].strip(): [p.strip() for p in line.split("|")[1:]] for line in result.stdout.splitlines()
+    }
+    assert lines["net_amount"] == ["5.0%", "40", "1.5", "980", "210.25"]
+    assert lines["order_date"][2:4] == ["2026-01-01", "2026-11-27"]
+    # A column the profiler wrote no row for prints no numbers at all.
+    assert "discount_amount" not in lines
+    assert _rows(result.stdout)["state"] == "compliant (within_bounds)"
+    assert _rows(result.stdout)["age"] == "10.0 h of at most 26.0 h"
+
+
+def test_a_stale_profile_is_printed_as_old(fake: FakeAPI) -> None:
+    _with_observed({**OK, "profiles": _profiled(stale=True), "sla": NO_SLA})
+
+    result = _olf("product", "context", "sales_core")
+
+    assert "STALE: older than the daily refresh, report it as old" in result.stdout
+
+
+def test_an_unreadable_part_prints_its_reason_instead_of_numbers(fake: FakeAPI) -> None:
+    denied = {"state": "permission_denied", "reason": "OpenMetadata denied the request to this user", "as_of": None}
+    _with_observed(
+        {
+            **OK,
+            "profiles": {**denied, "tables": [], "tables_reason": ""},
+            "sla": {"state": "unknown", "reason": "Dagster is unreachable", "as_of": None, "sla": None},
+        }
+    )
+
+    result = _olf("product", "context", "sales_core")
+
+    assert result.exit_code == 0, result.output
+    assert "profile statistics: permission_denied: OpenMetadata denied the request to this user" in result.stdout
+    assert "observed SLA: unknown: Dagster is unreachable" in result.stdout
+    assert "null rate" not in result.stdout
+
+
+def test_the_tables_note_is_printed(fake: FakeAPI) -> None:
+    _with_observed({**OK, "profiles": _profiled(reason="not in OpenMetadata: dim_promotion"), "sla": NO_SLA})
+
+    assert "profile statistics: not in OpenMetadata: dim_promotion" in _olf("product", "context", "sales_core").stdout
+
+
+def test_each_part_s_own_state_is_printed_next_to_the_roll_up(fake: FakeAPI) -> None:
+    denied = {"state": "permission_denied", "reason": "OpenMetadata denied the request to this user", "as_of": None}
+    _with_observed(
+        {
+            **OK,
+            "profiles": {**denied, "tables": [], "tables_reason": ""},
+            "sla": {**OK, "as_of": "2026-11-28T14:00:00+00:00", "sla": SLA_STATUS},
+        }
+    )
+
+    result = _olf("product", "context", "sales_core")
+
+    assert _rows(result.stdout)["observed"] == "ok"
+    assert "observed: profiles permission_denied, sla ok (read each part's state, not the roll-up)" in result.stdout

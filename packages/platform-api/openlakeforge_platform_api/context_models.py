@@ -8,6 +8,7 @@ No model here has a field for a row or a sample value.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel
@@ -96,6 +97,77 @@ class PublishedProduct(Section):
     tables: list[PublishedTable] = []
     # Why `tables` is empty or short: no database named for the stage, or a read OpenMetadata refused.
     tables_reason: str = ""
+
+
+SlaStateName = Literal["compliant", "breached", "unknown", "not_applicable"]
+
+
+class SlaStatus(BaseModel):
+    state: SlaStateName
+    # A stable cause (`max_age_exceeded`, `schedule_stopped`, ...) or `upstream:<product>` when another product's run
+    # is the reason.
+    cause: str
+    evaluated_at: datetime
+    # When the data the product serves was produced, counting the products it reads, and which of them limits it.
+    data_as_of: datetime | None = None
+    limited_by: str | None = None
+    age_seconds: int | None = None
+    maximum_age_seconds: int | None = None
+    quality_score: float | None = None
+    minimum_quality_score: float | None = None
+
+
+class ObservedSla(Section):
+    """The `observed` section of a product that declares an SLA: `state` says whether it could be read."""
+
+    sla: SlaStatus | None = None
+
+
+
+
+class ObservedColumn(BaseModel):
+    """One column's statistics, as OpenMetadata's profiler stored them. A number the stored metric list withheld (a
+    Confidential product keeps no min, max or mean) is None, never a stand-in."""
+
+    name: str
+    values_count: float | None = None
+    null_count: float | None = None
+    null_proportion: float | None = None
+    distinct_count: float | None = None
+    # A date or number as the profiler stored it; for a text column they are lengths, not values.
+    minimum: float | str | None = None
+    maximum: float | str | None = None
+    mean: float | None = None
+    # When this column's row was written; None for a column the profiler wrote no row for.
+    profiled_at: str | None = None
+
+
+class ObservedTable(BaseModel):
+    name: str
+    fqn: str
+    row_count: float | None = None
+    profiled_at: str | None = None
+    # True when the table profile is absent or older than the daily refresh plus its slack, or any column row is: the
+    # numbers are then old, and are to be reported as old.
+    stale: bool
+    columns: list[ObservedColumn]
+
+
+class ObservedProfiles(Section):
+    """The profile statistics of the product's Gold tables that its profiling policy covers."""
+
+    tables: list[ObservedTable] = []
+    # Why `tables` is empty or short: a table or column the caps left out, or a table OpenMetadata does not hold.
+    tables_reason: str = ""
+
+
+class ProductObserved(Section):
+    """What the runtime measured of a product. The state rolls up the two parts: `ok` when either part could be read,
+    otherwise the state they share, otherwise `unknown`. It says only that something could be read: a reader checks
+    each part's own state and reason, never this one alone."""
+
+    profiles: ObservedProfiles
+    sla: ObservedSla
 
 
 class Page(BaseModel):
@@ -314,4 +386,4 @@ class ProductContext(BaseModel):
     stage: str
     declared: ProductDeclared
     published: PublishedProduct
-    observed: Section
+    observed: ProductObserved

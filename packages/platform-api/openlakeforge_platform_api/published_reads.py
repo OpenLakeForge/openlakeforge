@@ -196,18 +196,24 @@ def _tables(client: OpenMetadataClient, schema_fqn: str) -> tuple[list[Mapping[s
     return list(page.get("data") or []), ""
 
 
-def product(request: Request, stage: str, product_: Product) -> PublishedProduct:
+def gold_schema_fqn(request: Request, stage: str, product_: Product) -> str | None:
+    """The OpenMetadata FQN of the product's Gold schema in this stage, or None when no database is named for it."""
     settings = request.app.state.settings
     database = settings.openmetadata_databases.get(stage)
     prefix = settings.superset_schema_prefixes.get(stage, "")
+    return f"{database}.{prefix}{product_.gold_namespace}" if database else None
+
+
+def product(request: Request, stage: str, product_: Product) -> PublishedProduct:
+    schema_fqn = gold_schema_fqn(request, stage, product_)
 
     def read(client: OpenMetadataClient) -> PublishedProduct | None:
         entity = _entity(client, "dataProducts", product_.name, "domains,owners")
         # The data product is read first: it is the call that registers a person OpenMetadata has not seen.
         tables: Sequence[Mapping[str, Any]] = []
         why = "the stage has no OpenMetadata database named, so its tables are not looked up"
-        if database:
-            tables, why = _tables(client, f"{database}.{prefix}{product_.gold_namespace}")
+        if schema_fqn:
+            tables, why = _tables(client, schema_fqn)
         shown = [_table(t) for t in tables]
         when = _when(*([entity] if entity else []), *tables)
         if entity is None:

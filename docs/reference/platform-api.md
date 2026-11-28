@@ -323,8 +323,8 @@ The health routes return states in the vocabulary of
   `unknown` with a reason when Dagster or the activated revision cannot be
   read, `capability_unavailable` when the stage has no Dagster, `ok`
   otherwise. Each product carries an `ObservedSla`: the fields of an `observed`
-  section, plus `sla`. A product's context holds a plain `observed` section
-  with no `sla` today, so the two answers have different shapes. The
+  section, plus `sla`. A product's context carries the same `ObservedSla` as
+  `observed.sla`, from the same read. The
   answer holds a state, a cause, times and percentages: no run id, job name,
   check name or evidence pointer, which is why the row is the governed context
   rows' (`viewer`, DEV only for a `viewer`).
@@ -379,7 +379,7 @@ Each response has three sections, each with its own `state`:
 | --- | --- | --- |
 | `declared` | The stage's activated project revision: `governance.yml`, glossaries, Ossie models and the Gold dbt properties | `ok`, or `unknown` with a `reason` when the stage has no activation or the revision cannot be read |
 | `published` | OpenMetadata, read as the caller | On a term, a metric or a product: the entity OpenMetadata holds, or the reason it cannot be shown. A list makes no OpenMetadata call and says `unknown`, so read one item |
-| `observed` | Quality, freshness and profiles | `capability_unavailable` without OpenMetadata, otherwise `unknown`: no observed value is returned yet |
+| `observed` | What the runtime measured | On a product: its profile statistics and its observed SLA, each with its own state (below). On a term or a metric, and in a list: `capability_unavailable` without OpenMetadata, otherwise `unknown`; no observed value is returned |
 
 The states are `ok`, `not_published`, `capability_unavailable`,
 `openmetadata_unavailable`, `permission_denied` and `unknown`. A section that
@@ -389,6 +389,33 @@ unreadable glossary is never an empty one. The one exception is a product's
 `not_published`. `declared` carries the `project_revision` and
 `activation_revision` it was read from, and each metric the Ossie file and its
 content hash.
+
+A product's `observed` has two parts, `profiles` and `sla`, and its own
+`state` is `ok` when either part could be read, so one unreadable source never
+hides the other (the same state when both agree, otherwise `unknown` with both
+reasons). The roll-up only says that something could be read, so a caller
+checks each part's own state and never the roll-up alone:
+
+- `observed.profiles` holds, for each Fact and Dimension table the product's
+  profiling policy covers, the statistics OpenMetadata's profiler stored: row
+  count, and per column the value count, null count and proportion, distinct
+  count and, only where the product's classification allows, min, max and mean
+  (text columns hold lengths, not values). They are dropped when the product's
+  *current* classification keeps counts only, even if the profiler still holds
+  them from when it was Internal or Public. They are read as the caller, one
+  table call and one call per column, capped at 30 tables and 200 columns
+  (`tables_reason` says when a cap or a missing table left something out).
+  `profiled_at` says when each row was written, and `stale` is true when the
+  table profile is absent or older than the 24-hour refresh plus 6 hours, or
+  any returned column row is: an old profile is returned as old, never as
+  current. A column the profiler wrote no row for carries no number. A product
+  that does not enable profiling, or whose classification forbids it, says
+  `capability_unavailable` with that reason; a stage with no OpenMetadata
+  database named says `unknown`.
+- `observed.sla` is the `ObservedSla` of
+  `get_stage_sla` for this product: whether it was observed
+  within the SLA it declares, with state, cause, ages and quality score. A
+  product that declares no SLA answers `ok` with no `sla`.
 
 | Route | Parameters | Bounds |
 | --- | --- | --- |

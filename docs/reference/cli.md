@@ -261,9 +261,16 @@ runs), then a table with the state of `declared`, `published` (OpenMetadata) and
 `observed` (runtime) and why. `glossary show`, `metric show` and
 `product context` also print what OpenMetadata holds when it holds the entity
 (`metric show` says whether it matches Git); a list prints `unknown` for
-`published` and does not call OpenMetadata. `observed` is
+`published` and does not call OpenMetadata. `product context` also prints what
+the runtime measured: the observed SLA (state and cause, the data's age
+against its maximum) and the profiler's statistics per table (row count, and
+per column the null rate, distinct count and, where the product's
+classification allows, min, max and mean), with when they were taken and a
+`STALE` mark on a profile older than its daily refresh; a part that could not
+be read prints its state and reason in place of numbers. `glossary show` and
+`metric show` print no observed values: their `observed` is
 `capability_unavailable` on a deployment without OpenMetadata and `unknown`
-otherwise: no observed value is returned yet. A command exits 1 when the
+otherwise. A command exits 1 when the
 `declared` section cannot be read (no active revision, the object store
 unreachable), after printing why; `--json` prints the API's answer unchanged and
 exits the same way. See [Governed context](platform-api.md#governed-context).

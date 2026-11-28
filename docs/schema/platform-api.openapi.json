@@ -2458,6 +2458,266 @@
         "title": "Objects",
         "type": "object"
       },
+      "ObservedColumn": {
+        "description": "One column's statistics, as OpenMetadata's profiler stored them. A number the stored metric list withheld (a\nConfidential product keeps no min, max or mean) is None, never a stand-in.",
+        "properties": {
+          "distinct_count": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distinct Count"
+          },
+          "maximum": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum"
+          },
+          "mean": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean"
+          },
+          "minimum": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "null_count": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Null Count"
+          },
+          "null_proportion": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Null Proportion"
+          },
+          "profiled_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profiled At"
+          },
+          "values_count": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Values Count"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "ObservedColumn",
+        "type": "object"
+      },
+      "ObservedProfiles": {
+        "description": "The profile statistics of the product's Gold tables that its profiling policy covers.",
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "not_published",
+              "capability_unavailable",
+              "openmetadata_unavailable",
+              "permission_denied",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "tables": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ObservedTable"
+            },
+            "title": "Tables",
+            "type": "array"
+          },
+          "tables_reason": {
+            "default": "",
+            "title": "Tables Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "ObservedProfiles",
+        "type": "object"
+      },
+      "ObservedSla": {
+        "description": "The `observed` section of a product that declares an SLA: `state` says whether it could be read.",
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "sla": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SlaStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "not_published",
+              "capability_unavailable",
+              "openmetadata_unavailable",
+              "permission_denied",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "ObservedSla",
+        "type": "object"
+      },
+      "ObservedTable": {
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/ObservedColumn"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "fqn": {
+            "title": "Fqn",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "profiled_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profiled At"
+          },
+          "row_count": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Row Count"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "fqn",
+          "stale",
+          "columns"
+        ],
+        "title": "ObservedTable",
+        "type": "object"
+      },
       "OwnerRef": {
         "properties": {
           "ref": {
@@ -2851,7 +3111,7 @@
             "$ref": "#/components/schemas/ProductDeclared"
           },
           "observed": {
-            "$ref": "#/components/schemas/Section"
+            "$ref": "#/components/schemas/ProductObserved"
           },
           "published": {
             "$ref": "#/components/schemas/PublishedProduct"
@@ -3077,6 +3337,52 @@
           "product"
         ],
         "title": "ProductDeclared",
+        "type": "object"
+      },
+      "ProductObserved": {
+        "description": "What the runtime measured of a product. The state rolls up the two parts: `ok` when either part could be read,\notherwise the state they share, otherwise `unknown`. It says only that something could be read: a reader checks\neach part's own state and reason, never this one alone.",
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "profiles": {
+            "$ref": "#/components/schemas/ObservedProfiles"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "sla": {
+            "$ref": "#/components/schemas/ObservedSla"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "not_published",
+              "capability_unavailable",
+              "openmetadata_unavailable",
+              "permission_denied",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "profiles",
+          "sla"
+        ],
+        "title": "ProductObserved",
         "type": "object"
       },
       "ProductSla": {

@@ -86,9 +86,23 @@ return row data.
   exception is a product's `published.tables`, which can list the crawled
   tables with their constraints and column descriptions while the data
   product itself is `not_published`: use what is listed and report the state.
-  `observed` is `capability_unavailable` or `unknown`: report that freshness,
-  quality, column statistics, null rates and lineage are not available here,
-  and do not guess them. A command that exits 1 with a `declared` state other
+  `observed` is only filled on `olf product context`, in two parts, `profiles`
+  and `sla`. Its own state is a roll-up that is `ok` when either part could be
+  read, so check each part's own state, never the roll-up alone: a product's
+  `observed` can be `ok` while its profiles are `permission_denied`. `profile statistics`
+  give each profiled table's row count and, per column, the null rate and
+  distinct count (and min, max and mean where the product's classification
+  allows), so use them to choose filters and to judge a join key, and say
+  when they were taken. A profile marked `STALE` (`stale: true` in JSON) is
+  old: report it as old and do not present its numbers as current. A column
+  with no row, or a part that is not `ok` (`permission_denied`,
+  `capability_unavailable`, `unknown`, ...), has no numbers: report its state
+  and reason, never estimate. `observed SLA` says whether the product met the
+  freshness and quality it promises (`compliant`, `breached` with its cause,
+  `unknown`, `not_applicable`): report a breach or an `unknown` before
+  trusting the data as fresh, and do not call data fresh when the SLA is
+  not observed. On `glossary show` and `metric show`, `observed` is
+  `capability_unavailable` or `unknown`; lineage is not available here. A command that exits 1 with a `declared` state other
   than `ok` could not read the `declared` section; report its reason instead
   of answering from memory.
 - If a term, metric or product is missing, say so. Do not invent one.

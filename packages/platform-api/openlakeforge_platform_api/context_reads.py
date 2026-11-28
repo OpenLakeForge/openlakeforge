@@ -2,8 +2,9 @@
 
 Declared content comes from the stage's activated project revision (`declared_source`), so it is the same on Slim and
 Full and never touches OpenMetadata. The stage in the path is what the permission matrix checks, so no filter can
-reach a stage the caller may not read. `published` and `observed` answer a state and no values yet: where OpenMetadata
-is not deployed they say `capability_unavailable`, and where it is they say `unknown` instead of inventing a value.
+reach a stage the caller may not read. `published` is read from OpenMetadata for one item (`published_reads`) and a
+product's `observed` from OpenMetadata's profiles and the observed SLA (`observed_reads`); what is not read answers
+`capability_unavailable` where OpenMetadata is not deployed and `unknown` where it is, instead of inventing a value.
 Nothing here returns a row or a sample value.
 """
 
@@ -375,20 +376,23 @@ def get_product_context(request: Request, stage: str, product: str) -> ProductCo
 
     Join paths are Ossie relationships a dbt `relationships` test proves, never lineage.
     """
+    # Imported here: the observed reads build on `_declared` above through the SLA routes.
+    from openlakeforge_platform_api import observed_reads
+
     project, fields = _declared(request, stage)
     if project is None:
         return ProductContext(
             stage=stage,
             declared=ProductDeclared(product=product, **fields),
             published=published_reads.undeclared(request, PublishedProduct),
-            observed=_observed(request),
+            observed=observed_reads.undeclared(request),
         )
     found = _find_product(project, product)
     return ProductContext(
         stage=stage,
         declared=_product_declared(request, stage, project, found, fields),
         published=published_reads.product(request, stage, found),
-        observed=_observed(request),
+        observed=observed_reads.product(request, stage, project, found),
     )
 
 
