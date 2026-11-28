@@ -10,6 +10,7 @@ run id, job name, check name or evidence pointer, so it can be read at the conte
 from __future__ import annotations
 
 from datetime import UTC, datetime
+
 from fastapi import Request
 from openlakeforge_core.sla_compliance import SlaCompliance
 from pydantic import BaseModel
@@ -18,7 +19,12 @@ from openlakeforge_platform_api.context_models import ObservedSla, Section, SlaS
 from openlakeforge_platform_api.context_reads import _declared
 from openlakeforge_platform_api.declared_source import DeclaredProject
 from openlakeforge_platform_api.reads import _dagster
-from openlakeforge_platform_api.sla_compliance import SlaDeclarations, StageCompliance, read_stage_compliance
+from openlakeforge_platform_api.sla_compliance import (
+    StageCompliance,
+    declarations_of,
+    read_stage_compliance,
+)
+
 
 class ProductSla(ObservedSla):
     product: str
@@ -64,13 +70,6 @@ def observed_sla(stage: StageCompliance, product: str) -> ObservedSla:
         # The product still answers `unknown`: the section says it is unknown because the source could not be read.
         return ObservedSla(state="unknown", reason=stage.dagster.reason, sla=status_of(entry))
     return ObservedSla(state="ok", as_of=entry.evaluated_at.isoformat(), sla=status_of(entry))
-
-
-def declarations_of(project: DeclaredProject) -> SlaDeclarations:
-    return SlaDeclarations(
-        slas={product.id: product.sla for product in project.inventory.products if product.sla},
-        producers=project.dependencies.producers_by_consumer,
-    )
 
 
 def read_compliance(request: Request, stage: str, project: DeclaredProject, now: datetime) -> StageCompliance:

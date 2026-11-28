@@ -18,6 +18,10 @@ for how a release is cut and verified.
 
 ### Added
 
+- An `sla` condition in `alerts.yml` opens a critical `sla_breach` incident when a product's declared `sla` is
+  observed breached, naming the cause (`max_age_exceeded`, `run_missed`, `ready_by_missed`, `quality_below_minimum`,
+  or `upstream:<product>`) (#921). An `unknown` observation opens nothing and holds an open incident; a stopped
+  schedule closes it silently.
 - A product can `ref()` another product's `access: public` Gold model (#1464). Its job reads the
   model without rebuilding it and fails before dbt starts if the owner has never built it or is running.
   `olf check contracts` reports the product dependencies and the inventory exports them.

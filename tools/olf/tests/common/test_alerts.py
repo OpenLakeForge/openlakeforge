@@ -35,6 +35,7 @@ from openlakeforge_core import (
     evaluate_quality,
     fingerprint,
     service_signal,
+    sla_signal,
 )
 from openlakeforge_core.alerts import runbook_link
 
@@ -483,6 +484,7 @@ def _opening(kind: AlertKind) -> Signal:
         AlertKind.POLICY_UNREADABLE: _dagster(HealthState.WARNING, component=ALERT_POLICY),
         AlertKind.SERVICE_DEGRADED: _dagster(HealthState.CRITICAL, component="object-store.list"),
         AlertKind.HEALTH_UNREADABLE: _dagster(HealthState.UNKNOWN, component=PLATFORM_HEALTH),
+        AlertKind.SLA_BREACH: _sla(HealthState.CRITICAL),
     }[kind]
 
 
@@ -508,6 +510,7 @@ def test_payload_of_every_condition_and_event_matches_the_adr_field_table(kind: 
         AlertKind.POLICY_UNREADABLE: _dagster(HealthState.HEALTHY, component=ALERT_POLICY),
         AlertKind.SERVICE_DEGRADED: _dagster(HealthState.HEALTHY, component="object-store.list"),
         AlertKind.HEALTH_UNREADABLE: _dagster(HealthState.HEALTHY, component=PLATFORM_HEALTH),
+        AlertKind.SLA_BREACH: _sla(HealthState.HEALTHY, "within_bounds"),
     }[kind]
     sent += _run(state, [resolving], 20)[1]
 
@@ -568,3 +571,69 @@ def test_the_default_runbook_link_names_a_ref_at_which_the_runbook_exists() -> N
         assert found.returncode == 0, (
             f"{page} cannot be found at {ref}: a tag cut before the page existed, or a ref this checkout cannot resolve"
         )
+
+
+def _sla(state: HealthState, cause: str = "max_age_exceeded") -> Signal:
+    return sla_signal(DEV, state, cause, now=T0, max_age=MAX_AGE)
+
+
+def test_a_breached_sla_opens_a_critical_incident_that_names_its_cause() -> None:
+    _, notifications = _run(AlertState(), [_sla(HealthState.CRITICAL)], 0)
+
+    (opened,) = notifications
+    assert (opened.kind, opened.severity, opened.event) == (
+        AlertKind.SLA_BREACH,
+        AlertSeverity.CRITICAL,
+        AlertEvent.OPENED,
+    )
+    assert opened.reason == "the sla was breached: max_age_exceeded"
+
+
+def test_a_breach_caused_by_an_upstream_product_names_it() -> None:
+    _, (opened,) = _run(AlertState(), [_sla(HealthState.CRITICAL, "upstream:sales_core")], 0)
+
+    assert opened.reason == "the sla was breached: upstream:sales_core"
+
+
+@pytest.mark.parametrize("cause", ["a free text\nwith a line", "upstream:", "upstream:a b", "no_successful_run", ""])
+def test_a_breach_reason_outside_the_closed_causes_is_replaced_by_the_default(cause: str) -> None:
+    _, (opened,) = _run(AlertState(), [_sla(HealthState.CRITICAL, cause)], 0)
+
+    assert opened.reason == "the sla was breached"
+
+
+def test_an_unknown_sla_opens_nothing_and_resolves_nothing() -> None:
+    assert _run(AlertState(), [_sla(HealthState.UNKNOWN, "no_successful_run")], 0) == (AlertState(), [])
+
+    state, _ = _run(AlertState(), [_sla(HealthState.CRITICAL)], 0)
+    held, notifications = _run(state, [_sla(HealthState.UNKNOWN, "evidence_unavailable")], 5)
+
+    assert notifications == []
+    assert [incident.kind for incident in held.firing()] == [AlertKind.SLA_BREACH]
+
+
+def test_a_compliant_sla_resolves_the_incident_and_says_so() -> None:
+    state, _ = _run(AlertState(), [_sla(HealthState.CRITICAL)], 0)
+
+    resolved, notifications = _run(state, [_sla(HealthState.HEALTHY, "within_bounds")], 5)
+
+    assert resolved.firing() == ()
+    assert [(n.kind, n.event) for n in notifications] == [(AlertKind.SLA_BREACH, AlertEvent.RESOLVED)]
+
+
+def test_a_stopped_schedule_resolves_an_sla_breach_silently_and_records_it() -> None:
+    state, _ = _run(AlertState(), [_sla(HealthState.CRITICAL)], 0)
+
+    result = evaluate(state, [_sla(HealthState.DISABLED, "schedule_stopped")], _at(5))
+
+    assert (result.notifications, result.state.incidents) == ([], ())
+    (event,) = result.events
+    assert (event.event, event.incident.kind) == (AlertEvent.RESOLVED_SILENTLY, AlertKind.SLA_BREACH)
+
+
+def test_an_sla_breach_is_a_product_condition_a_policy_can_turn_off() -> None:
+    from _alerts_support import policy_for
+
+    off = policy_for({"match": {"domain": "*", "product": "*"}, "when": {"run_failed": {}, "sla": False}})
+
+    assert _run(AlertState(), [_sla(HealthState.CRITICAL)], 0, policy=off) == (AlertState(), [])

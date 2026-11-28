@@ -310,6 +310,7 @@ rules:
       missed_run: {}
       freshness: {}
       schedule_mismatch: {}
+      sla: {}
       quality: {level: error}
 
   # The sales domain hears its own quality warnings; the pager does not.
@@ -418,6 +419,7 @@ turned off prints `off by` that rule. `--project` selects another project root.
 | `freshness` | Either `warn_after` and `critical_after`, or `grace` and `severity` | cadence-derived; see below |
 | `quality` | `level`: `warn` or `error` | `warn` |
 | `schedule_mismatch` | `severity` | `warning` |
+| `sla` | `severity` | `critical` |
 
 A duration is a positive integer with `m`, `h` or `d`: `30m`, `26h`, `2d`.
 
@@ -437,6 +439,9 @@ A duration is a positive integer with `m`, `h` or `d`: `30m`, `26h`, `2d`.
   `level: error`, a warning alone does not alert. Floe and dbt keep their own
   thresholds; `level` only chooses which outcome alerts.
 - **`schedule_mismatch`** applies to PROD, the only stage with schedules.
+- **`sla`** opens an `sla_breach` incident when a product's declared `sla` is observed breached; see
+  [Product SLA compliance](../../reference/health-signals.md#product-sla-compliance). A product that declares no
+  `sla` has nothing to breach. An `unknown` observation (no run yet, an unreadable Dagster) opens nothing.
 
 ## Platform alerts
 
@@ -515,6 +520,7 @@ or resolve, and delivers what that produced. The rules below are
 | `stale_output` | Cadence: no success since the previous due time plus grace. Thresholds: the last success is older than `warn_after` (`warning`) or `critical_after` (`critical`). Not while `missed_run` or `run_failed` is open for the job. | `critical` | A success at or after the due time, or younger than `warn_after`. A schedule switched on after its due time is not a recovery. |
 | `quality` | The latest outcome is `warn` or a non-blocking `error` (`warning`), or a blocking `error` (`critical`). | `warning` or `critical` | A later run's outcome is `passed`. |
 | `schedule_mismatch` | A PROD schedule the cadence declares running is stopped. | `warning` | The schedule or the declaration changes; without a notification. |
+| `sla_breach` | A product's declared `sla` reads `breached`: its age is past `maximumAge`, a due run or `readyBy` was missed, its quality is below `minimumQualityScore`, or a product it reads is breached. | `critical` | The product reads `compliant`. Held while it reads `unknown`; closed without a notification when its schedule is stopped on purpose. |
 | `stage_unreadable` | Dagster for the stage could not be read in 3 consecutive evaluations. | `critical` | The first evaluation that reads it. |
 | `policy_unreadable` | The stage's alert policy cannot be used. | `warning` | The first evaluation that reads it cleanly. |
 | `service_degraded` | A platform service signal is degraded; one incident per stage and component. | The signal's state for a workload, `critical` otherwise | The component reads `healthy`. |
@@ -738,6 +744,26 @@ stopped in Dagster.
 - **Recovery:** start the schedule, which resolves the incident with a
   `resolved` notification, or change the declaration so the schedule is no
   longer expected to run, which closes it without a notification.
+
+### sla_breach
+
+Critical, declared as `sla`. The product's declared `sla` was observed breached. The notification names why, as
+the cause of the
+[observed compliance](../../reference/health-signals.md#product-sla-compliance): `max_age_exceeded`, `run_missed`,
+`ready_by_missed`, `quality_below_minimum`, or `upstream:<product>` when a product it reads is the reason, even if the
+product's own run succeeded. The condition judges the same evidence as `GET /api/v1/stages/<stage>/sla`.
+
+An `unknown` observation opens nothing and resolves nothing: a stage that was never run, or whose Dagster cannot be
+read, is not a breach, and an open incident stays open until the product reads `compliant`. A stopped schedule
+suspends the deadline (`not_applicable`) and closes an open incident without a notification.
+
+- **In the Portal:** the product's SLA state is on its context; the incident is in **Monitoring**.
+- **On the command line:** the stage's `GET /api/v1/stages/<stage>/sla`, and `olf infra openmetadata drift` if the
+  published `sla` looks wrong.
+- **Common causes:** a run that failed or did not start (see `run_failed` and `missed_run`), a product it reads that
+  is breached, or an objective tighter than the schedule can meet.
+- **Recovery:** run the product, or its producer for an `upstream:` cause. It resolves with a `resolved`
+  notification when the product reads `compliant`.
 
 ### stage_unreadable
 

@@ -12,6 +12,7 @@ a resolved one lives on in the history events and the outbox.
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -20,6 +21,7 @@ from typing import Any, NamedTuple
 
 from .alert_policy import ConditionOptions, Freshness, ResolvedPolicy
 from .health import NOT_YET_DUE, HealthState, Scope, Signal, SignalKind
+from .sla_compliance import SlaCause
 
 PAYLOAD_SCHEMA = "openlakeforge.alert.v1"
 FINGERPRINT_VERSION = "1"
@@ -70,6 +72,7 @@ class AlertKind(StrEnum):
     RUN_FAILED = "run_failed"
     MISSED_RUN = "missed_run"
     SCHEDULE_MISMATCH = "schedule_mismatch"
+    SLA_BREACH = "sla_breach"
     STALE_OUTPUT = "stale_output"
     QUALITY = "quality"
     STAGE_UNREADABLE = "stage_unreadable"
@@ -137,6 +140,7 @@ POLICY_CONDITION = {
     AlertKind.STALE_OUTPUT: "freshness",
     AlertKind.QUALITY: "quality",
     AlertKind.SCHEDULE_MISMATCH: "schedule_mismatch",
+    AlertKind.SLA_BREACH: "sla",
 }
 
 _SEVERITY_RANK = {AlertSeverity.WARNING: 0, AlertSeverity.CRITICAL: 1}
@@ -151,6 +155,7 @@ _REASONS = frozenset(
         "a blocking quality check failed",
         "a non-blocking quality check failed",
         "data is stale",
+        "the sla was breached",
         "schedule does not match its descriptor",
         "stage could not be read",
         "alert policy could not be used",
@@ -163,6 +168,7 @@ _DEFAULT_REASON = {
     AlertKind.MISSED_RUN: "an expected run did not start",
     AlertKind.SCHEDULE_MISMATCH: "schedule does not match its descriptor",
     AlertKind.STALE_OUTPUT: "data is stale",
+    AlertKind.SLA_BREACH: "the sla was breached",
     AlertKind.QUALITY: "a blocking quality check failed",
     AlertKind.STAGE_UNREADABLE: "stage could not be read",
     AlertKind.POLICY_UNREADABLE: "alert policy could not be used",
@@ -178,7 +184,19 @@ _RECOVERY_REASONS = {
     AlertKind.MISSED_RUN: frozenset({"the expected run started"}),
 }
 # A stopped schedule is the only "disabled" that closes an incident without telling anyone.
-_SILENT_ON_DISABLED = frozenset({AlertKind.MISSED_RUN, AlertKind.SCHEDULE_MISMATCH})
+# A stopped schedule suspends an SLA deadline (`not_applicable`), so it closes an `sla_breach` the same way.
+_SILENT_ON_DISABLED = frozenset({AlertKind.MISSED_RUN, AlertKind.SCHEDULE_MISMATCH, AlertKind.SLA_BREACH})
+# The causes of a breach (`SlaCause`), the only text an `sla_breach` carries beyond its default reason; `upstream:`
+# names a product of the descriptor.
+_SLA_BREACH_CAUSES = frozenset(
+    {
+        SlaCause.MAX_AGE_EXCEEDED,
+        SlaCause.RUN_MISSED,
+        SlaCause.READY_BY_MISSED,
+        SlaCause.QUALITY_BELOW_MINIMUM,
+    }
+)
+_UPSTREAM_CAUSE = re.compile(r"upstream:[A-Za-z0-9_.-]{1,128}")
 # These already say why the output is stale, so a second notification would be the duplicate #23 forbids.
 _STALE_CAUSES = frozenset({AlertKind.RUN_FAILED, AlertKind.MISSED_RUN})
 
@@ -537,6 +555,8 @@ def _observe(signal: Signal, policy: Mapping[str, ResolvedPolicy]) -> list[_Obse
             continue
         component = signal.component if kind is AlertKind.SERVICE_DEGRADED else None
         reason = signal.reason if signal.reason in _REASONS else _DEFAULT_REASON[kind]
+        if kind is AlertKind.SLA_BREACH and _is_breach_cause(signal.reason):
+            reason = f"{_DEFAULT_REASON[kind]}: {signal.reason}"
         if kind is AlertKind.SERVICE_DEGRADED:
             reason = _SERVICE_REASONS[str(signal.component)]
         observed.append(
@@ -555,6 +575,10 @@ def _observe(signal: Signal, policy: Mapping[str, ResolvedPolicy]) -> list[_Obse
     return observed
 
 
+def _is_breach_cause(reason: str) -> bool:
+    return reason in _SLA_BREACH_CAUSES or _UPSTREAM_CAUSE.fullmatch(reason) is not None
+
+
 def _kinds_of(signal: Signal) -> tuple[AlertKind, ...]:
     if signal.kind is SignalKind.EXECUTION:
         return (AlertKind.RUN_FAILED,)
@@ -569,6 +593,8 @@ def _kinds_of(signal: Signal) -> tuple[AlertKind, ...]:
         return (AlertKind.STALE_OUTPUT,)
     if signal.kind is SignalKind.QUALITY:
         return (AlertKind.QUALITY,)
+    if signal.kind is SignalKind.SLA:
+        return (AlertKind.SLA_BREACH,)
     if signal.kind is SignalKind.SERVICE and signal.component in UNREADABLE_COMPONENTS:
         return (AlertKind.STAGE_UNREADABLE,)
     if signal.kind is SignalKind.SERVICE and signal.component == ALERT_POLICY:

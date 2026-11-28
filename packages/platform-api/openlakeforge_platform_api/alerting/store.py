@@ -81,6 +81,15 @@ class AlertStore:
             self._put(copy, body)
             return AlertState()
 
+    @property
+    def client(self) -> AlertObjectStore:
+        """The object store and bucket the state lives in, for reads of the ops bucket's other objects."""
+        return self._client
+
+    @property
+    def bucket(self) -> str:
+        return self._bucket
+
     def read_object(self, key: str) -> bytes | None:
         """An object of the state bucket by its full key, or None when it does not exist."""
         try:
