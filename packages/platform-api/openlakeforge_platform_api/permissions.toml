@@ -125,6 +125,35 @@ stages = []
 role = "viewer"
 stages = []
 
+# Governed business context (#922), declared in Git and read from the stage's activated revision with the files key, so
+# these rows decide who reads it. The content is descriptions, expressions and keys, never a row or a sample value.
+# Every role reads the stages its row allows; a viewer is held to DEV, where a product is built and reviewed, so an
+# unreleased PROD revision's metrics are not shown to the lowest role.
+[operations.search_glossary]
+role = "viewer"
+stages = ["*"]
+role_stages = { viewer = ["dev"] }
+
+[operations.get_glossary_term]
+role = "viewer"
+stages = ["*"]
+role_stages = { viewer = ["dev"] }
+
+[operations.list_metrics]
+role = "viewer"
+stages = ["*"]
+role_stages = { viewer = ["dev"] }
+
+[operations.get_metric]
+role = "viewer"
+stages = ["*"]
+role_stages = { viewer = ["dev"] }
+
+[operations.get_product_context]
+role = "viewer"
+stages = ["*"]
+role_stages = { viewer = ["dev"] }
+
 # The log archive is read with the API's own read-only key for the log prefix,
 # so this row decides who reads it. Pod logs carry whatever a run printed, which
 # the Dagster UI's compute logs already show at data-engineer and above. A

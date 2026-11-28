@@ -128,6 +128,11 @@ the stages given.
 | `GET` | `/platform/metrics/{series}` | `get_platform_metric` | `data-engineer` | — | |
 | `GET` | `/domains` | `list_domains` | `viewer` | — | |
 | `GET` | `/data-products` | `list_data_products` | `viewer` | — | |
+| `GET` | `/stages/{stage}/glossary` | `search_glossary` | `viewer` | every (`viewer`: dev) | |
+| `GET` | `/stages/{stage}/glossary/terms/{fqn}` | `get_glossary_term` | `viewer` | every (`viewer`: dev) | |
+| `GET` | `/stages/{stage}/semantic/metrics` | `list_metrics` | `viewer` | every (`viewer`: dev) | |
+| `GET` | `/stages/{stage}/semantic/metrics/{name}` | `get_metric` | `viewer` | every (`viewer`: dev) | |
+| `GET` | `/stages/{stage}/products/{product}/context` | `get_product_context` | `viewer` | every (`viewer`: dev) | |
 | `POST` | `/stages/{stage}/reports` | `import_report` | `data-engineer` | dev | audited |
 | `GET` | `/stages/{stage}/reports/{dashboard}/export` | `export_report` | `data-engineer` | every | |
 | `GET` | `/query-capabilities` | `query_capabilities` | `viewer` | — | |
@@ -168,6 +173,7 @@ and `viewer`, reads included.
 | `get_run_quality`, `get_stage_quality_health`, the health routes' quality signal | Object store | The stage's quality reader key |
 | `list_alert_incidents` | Object store | The alert state key |
 | The files explorer, `get_run_quality_report`, the object-store probe | Object store | The files key |
+| `search_glossary`, `get_glossary_term`, `list_metrics`, `get_metric`, `get_product_context` | Object store | The files key, reading the stage's activated project revision |
 | Audit records | Object store | The audit key |
 | Metrics routes, the health routes' `metrics` integration | Prometheus | None |
 | Health probes | Kubernetes API, in each stage namespace | The API's ServiceAccount token, `list` only |
@@ -343,6 +349,41 @@ cannot be read in time. There is no acknowledgement route
 the named series of [Metrics](metrics.md) over its fixed ranges. No route takes
 a query, start, end or step; an unknown series is 404 and an unknown range 400.
 Each read is held to 5 seconds.
+
+## Governed context
+
+`search_glossary`, `get_glossary_term`, `list_metrics`, `get_metric` and
+`get_product_context` answer what a term, a metric or a product means, from
+the project revision the stage runs. They return descriptions, expressions,
+keys and join paths, never a row or a sample value, and they take no query
+beyond the filters below. A `viewer` reads `dev` only; an `analyst` and above
+read every stage, and each stage answers from its own activation.
+
+Each response has three sections, each with its own `state`:
+
+| Section | Source | Today |
+| --- | --- | --- |
+| `declared` | The stage's activated project revision: `governance.yml`, glossaries, Ossie models and the Gold dbt properties | `ok`, or `unknown` with a `reason` when the stage has no activation or the revision cannot be read |
+| `published` | OpenMetadata | `capability_unavailable` without OpenMetadata, otherwise `unknown`: no published value is returned yet |
+| `observed` | Quality, freshness and profiles | The same as `published` |
+
+The states are `ok`, `not_published`, `capability_unavailable`,
+`openmetadata_unavailable`, `permission_denied` and `unknown`. A section that
+is not `ok` says why in `reason` and carries no content, so an unreadable
+glossary is never an empty one. `declared` carries the `project_revision` and
+`activation_revision` it was read from, and each metric the Ossie file and its
+content hash.
+
+| Route | Parameters | Bounds |
+| --- | --- | --- |
+| `search_glossary` | `q`, `limit`, `offset` | `limit` 1 to 100, `q` at most 200 characters |
+| `list_metrics` | `product`, `limit`, `offset` | `limit` 1 to 100 |
+| `get_metric` | `product` | 409 when two products declare the name |
+| `get_product_context` | none | 60 datasets, 300 columns each and 2000 characters per description; `datasets_truncated` and `columns_truncated` say when |
+
+Join paths are Ossie relationships that a dbt `relationships` test proves,
+never lineage. A metric's glossary terms follow the rule the OpenMetadata
+publisher uses: the terms of the one tagged dbt column its expression reads.
 
 ## OpenMetadata
 

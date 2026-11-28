@@ -252,6 +252,13 @@ resource "kubernetes_deployment_v1" "platform_api" {
             }
           }
 
+          # The root filesystem is read-only, and the governed-context reads (#922) parse the activated project in a
+          # scratch directory. Nothing is kept there: it is gone with the pod.
+          volume_mount {
+            name       = "scratch"
+            mount_path = "/tmp"
+          }
+
           # /api/healthz never calls the issuer, so an issuer outage does not
           # restart or unready the pod.
           readiness_probe {
@@ -310,6 +317,13 @@ resource "kubernetes_deployment_v1" "platform_api" {
             config_map {
               name = var.ca_configmap_name
             }
+          }
+        }
+
+        volume {
+          name = "scratch"
+          empty_dir {
+            size_limit = "64Mi"
           }
         }
       }
