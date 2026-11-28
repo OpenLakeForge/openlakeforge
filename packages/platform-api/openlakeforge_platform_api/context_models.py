@@ -207,9 +207,17 @@ class DependencyContext(BaseModel):
 
 
 class DeclaredSla(BaseModel):
-    """The hook for the freshness and quality objectives of #1483; no descriptor declares one yet."""
+    """What the owner promises in `governance.yml` (#1483). Declaring it never implies it is met: nothing here is
+    measured, and the observed section is where compliance will be reported."""
 
-    freshness: str | None = None
+    tier: str
+    # ISO 8601 duration: the oldest the product's data may be.
+    maximum_age: str | None = None
+    ready_by: str | None = None
+    timezone: str | None = None
+    schedule: str | None = None
+    grace_period: str | None = None
+    minimum_quality_score: float | None = None
 
 
 class ProductDeclared(DeclaredSection):
@@ -226,6 +234,7 @@ class ProductDeclared(DeclaredSection):
     type: str | None = None
     glossary_terms: list[str] = []
     consumes_from: list[DependencyContext] = []
+    # None when the product declares no SLA.
     sla: DeclaredSla | None = None
     datasets: list[DatasetContext] = []
     datasets_truncated: bool = False

@@ -422,13 +422,28 @@ def _product_declared(
             for d in sorted(project.dependencies.dependencies, key=lambda d: d.producer)
             if d.consumer == product.id
         ],
-        sla=DeclaredSla(),
+        sla=_sla(product),
         datasets=datasets,
         datasets_truncated=len(dbt) > MAX_DATASETS,
         join_paths=[path for model in models for path in _join_paths(model)],
         metrics=[_summary(project, model, metric) for model, metric in _metrics(project, product.id)],
         semantic_diagnostics=[str(d) for d in project.semantic.diagnostics if f"semantic/{product.id}/" in d.file],
         **fields,
+    )
+
+
+def _sla(product: Product) -> DeclaredSla | None:
+    sla = product.sla
+    if sla is None:
+        return None
+    return DeclaredSla(
+        tier=sla.tier,
+        maximum_age=sla.maximum_age,
+        ready_by=sla.ready_by,
+        timezone=sla.timezone,
+        schedule=sla.schedule,
+        grace_period=sla.grace_period,
+        minimum_quality_score=sla.minimum_quality_score,
     )
 
 
