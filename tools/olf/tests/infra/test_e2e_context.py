@@ -77,3 +77,45 @@ def test_a_pod_that_is_not_ready_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_context, "kubectl", lambda *_a, **_k: json.dumps({"items": [pod]}))
     with pytest.raises(E2EError, match="not Ready"):
         _context._pod_ready(SimpleNamespace(platform_namespace="openlakeforge"))  # type: ignore[arg-type]
+
+
+def _cfg(products: list[str], metrics: list[str], terms: list[str]) -> Any:
+    model = SimpleNamespace(metrics=[SimpleNamespace(name=n) for n in metrics])
+    inventory = SimpleNamespace(
+        products=[SimpleNamespace(id=p) for p in products],
+        semantic_inventory=SimpleNamespace(models=[model]),
+        glossaries=[SimpleNamespace(terms=[SimpleNamespace(fqn=t) for t in terms])],
+    )
+    return SimpleNamespace(inventory=inventory, platform_namespace="openlakeforge")
+
+
+def test_a_project_that_declares_the_demo_entities_is_checked() -> None:
+    assert _context._undeclared(_cfg(["sales_core"], ["net_revenue"], ["sales.NetRevenue"])) is None
+
+
+@pytest.mark.parametrize(
+    ("products", "metrics", "terms", "named"),
+    [
+        ([], ["net_revenue"], ["sales.NetRevenue"], "product sales_core"),
+        (["sales_core"], [], ["sales.NetRevenue"], "metric net_revenue"),
+        (["sales_core"], ["net_revenue"], [], "glossary term sales.NetRevenue"),
+    ],
+)
+def test_a_project_without_the_demo_entities_skips_the_check(
+    products: list[str], metrics: list[str], terms: list[str], named: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_context, "_pod_ready", lambda _cfg: pytest.fail("no pod is read for a skipped check"))
+    assert _context._undeclared(_cfg(products, metrics, terms)) == named
+    _context.check_context_reads(_cfg(products, metrics, terms))
+
+
+def test_a_deployment_without_the_api_route_reads_no_pod(monkeypatch: pytest.MonkeyPatch) -> None:
+    from contextlib import contextmanager
+
+    @contextmanager
+    def no_session(*_a: Any, **_k: Any) -> Any:
+        yield None
+
+    monkeypatch.setattr(_context, "api_session", no_session)
+    monkeypatch.setattr(_context, "_pod_ready", lambda _cfg: pytest.fail("no API, so no pod to read"))
+    _context.check_context_reads(_cfg(["sales_core"], ["net_revenue"], ["sales.NetRevenue"]))

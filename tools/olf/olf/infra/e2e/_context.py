@@ -23,6 +23,23 @@ TABLE = "fct_order_lines"
 CONTEXT_FLOOR = "viewer"
 
 
+def _undeclared(cfg: E2EConfig) -> str | None:
+    """What this check reads that the selected project does not declare, or None when it declares all of it.
+
+    The product, metric and term are the demo project's: another project skips the check, as the other
+    governance checks skip what a project does not declare.
+    """
+    inventory = cfg.inventory
+    if PRODUCT not in {product.id for product in inventory.products}:
+        return f"product {PRODUCT}"
+    metrics = {m.name for model in inventory.semantic_inventory.models for m in model.metrics}
+    if METRIC not in metrics:
+        return f"metric {METRIC}"
+    if TERM not in {term.fqn for glossary in inventory.glossaries for term in glossary.terms}:
+        return f"glossary term {TERM}"
+    return None
+
+
 def _pod_ready(cfg: E2EConfig) -> None:
     out = kubectl(
         cfg,
@@ -59,11 +76,15 @@ def _published_ok(path: str, body: dict[str, Any]) -> dict[str, Any]:
 def check_context_reads(cfg: E2EConfig) -> None:
     """The pod is Ready, and a metric, a term and a product answer `published.state=ok` on this stage."""
     log.step("Checking the platform API pod and its governed-context reads...")
-    _pod_ready(cfg)
+    if (absent := _undeclared(cfg)) is not None:
+        log.info(f"Skipping the governed-context reads: the project declares no {absent}.")
+        return
     stage = "dev"
     with api_session(cfg, floor=CONTEXT_FLOOR, what="the governed-context reads") as api:
         if api is None:
             return
+        # After the guard: a deployment without a platform API has no pod to read (the guard says why).
+        _pod_ready(cfg)
         _read_context(api, stage)
 
 
