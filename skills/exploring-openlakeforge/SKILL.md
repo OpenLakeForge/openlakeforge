@@ -86,7 +86,10 @@ return row data.
   exception is a product's `published.tables`, which can list the crawled
   tables with their constraints and column descriptions while the data
   product itself is `not_published`: use what is listed and report the state.
-  `observed` is only filled on `olf product context`: `profile statistics`
+  `observed` is only filled on `olf product context`, in two parts, `profiles`
+  and `sla`. Its own state is a roll-up that is `ok` when either part could be
+  read, so check each part's own state, never the roll-up alone: a product's
+  `observed` can be `ok` while its profiles are `permission_denied`. `profile statistics`
   give each profiled table's row count and, per column, the null rate and
   distinct count (and min, max and mean where the product's classification
   allows), so use them to choose filters and to judge a join key, and say

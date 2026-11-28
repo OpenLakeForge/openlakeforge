@@ -660,3 +660,19 @@ def test_the_tables_note_is_printed(fake: FakeAPI) -> None:
     _with_observed({**OK, "profiles": _profiled(reason="not in OpenMetadata: dim_promotion"), "sla": NO_SLA})
 
     assert "profile statistics: not in OpenMetadata: dim_promotion" in _olf("product", "context", "sales_core").stdout
+
+
+def test_each_part_s_own_state_is_printed_next_to_the_roll_up(fake: FakeAPI) -> None:
+    denied = {"state": "permission_denied", "reason": "OpenMetadata denied the request to this user", "as_of": None}
+    _with_observed(
+        {
+            **OK,
+            "profiles": {**denied, "tables": [], "tables_reason": ""},
+            "sla": {**OK, "as_of": "2026-11-28T14:00:00+00:00", "sla": SLA_STATUS},
+        }
+    )
+
+    result = _olf("product", "context", "sales_core")
+
+    assert _rows(result.stdout)["observed"] == "ok"
+    assert "observed: profiles permission_denied, sla ok (read each part's state, not the roll-up)" in result.stdout

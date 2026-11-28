@@ -393,7 +393,8 @@ content hash.
 A product's `observed` has two parts, `profiles` and `sla`, and its own
 `state` is `ok` when either part could be read, so one unreadable source never
 hides the other (the same state when both agree, otherwise `unknown` with both
-reasons):
+reasons). The roll-up only says that something could be read, so a caller
+checks each part's own state and never the roll-up alone:
 
 - `observed.profiles` holds, for each Fact and Dimension table the product's
   profiling policy covers, the statistics OpenMetadata's profiler stored: row

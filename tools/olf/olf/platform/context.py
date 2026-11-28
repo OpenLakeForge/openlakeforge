@@ -279,8 +279,10 @@ def _observed_product(observed: dict[str, Any]) -> str:
     A profile older than the refresh says so next to its numbers, and a part that could not be read prints its reason
     in place of numbers.
     """
-    text = ""
     sla = observed["sla"]
+    profiles = observed["profiles"]
+    # The roll-up in the section table says only that something could be read; each part's own state is what counts.
+    text = f"\nobserved: profiles {profiles['state']}, sla {sla['state']} (read each part's state, not the roll-up)\n"
     if sla["state"] == "ok" and sla["sla"]:
         status = sla["sla"]
         text += f"\nobserved SLA (evaluated {status['evaluated_at']})\n" + _pairs(
@@ -299,7 +301,6 @@ def _observed_product(observed: dict[str, Any]) -> str:
         text += f"observed SLA: {sla['state']}: {sla['reason']}\n"
     else:
         text += f"observed SLA: {sla['reason']}\n"
-    profiles = observed["profiles"]
     if profiles["state"] != "ok":
         return text + f"profile statistics: {profiles['state']}: {profiles['reason']}\n"
     text += f"\nprofile statistics (from OpenMetadata's profiler, latest {_text(profiles['as_of'])})\n"

@@ -3339,7 +3339,7 @@
         "type": "object"
       },
       "ProductObserved": {
-        "description": "What the runtime measured of a product. The state rolls up the two parts: `ok` when either part could be read,\notherwise the state they share, otherwise `unknown`; each part carries its own state and reason.",
+        "description": "What the runtime measured of a product. The state rolls up the two parts: `ok` when either part could be read,\notherwise the state they share, otherwise `unknown`. It says only that something could be read: a reader checks\neach part's own state and reason, never this one alone.",
         "properties": {
           "as_of": {
             "anyOf": [

@@ -163,7 +163,8 @@ class ObservedProfiles(Section):
 
 class ProductObserved(Section):
     """What the runtime measured of a product. The state rolls up the two parts: `ok` when either part could be read,
-    otherwise the state they share, otherwise `unknown`; each part carries its own state and reason."""
+    otherwise the state they share, otherwise `unknown`. It says only that something could be read: a reader checks
+    each part's own state and reason, never this one alone."""
 
     profiles: ObservedProfiles
     sla: ObservedSla
