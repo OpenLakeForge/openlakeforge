@@ -340,3 +340,27 @@ run "the_read_only_pod_has_a_bounded_writable_tmp" {
     error_message = "the pod must keep a read-only root filesystem and mount a 64Mi emptyDir at /tmp"
   }
 }
+
+# #922: the API builds the FQNs of a stage's tables from its catalog database as OpenMetadata names it.
+run "openmetadata_databases_reach_settings" {
+  command = plan
+
+  variables {
+    openmetadata_databases = { dev = "polaris.lakehouse_dev" }
+  }
+
+  assert {
+    condition     = jsondecode(kubernetes_config_map_v1.settings.data["settings.json"]).openmetadata_databases == { dev = "polaris.lakehouse_dev" }
+    error_message = "openmetadata_databases must reach settings.json"
+  }
+}
+
+run "another_stages_database_is_refused" {
+  command = plan
+
+  variables {
+    openmetadata_databases = { dev = "polaris.lakehouse_prod" }
+  }
+
+  expect_failures = [var.openmetadata_databases]
+}

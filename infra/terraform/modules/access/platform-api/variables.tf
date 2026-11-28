@@ -210,6 +210,17 @@ variable "alert_state_reader_secret_name" {
   default     = null
 }
 
+variable "openmetadata_databases" {
+  description = "Each stage's catalog database as OpenMetadata names it, <catalog service>.lakehouse_<stage>, from which the API builds the FQNs of the stage's tables to read their published constraints and descriptions (#922). A stage left out has no table lookup. The API refuses to start on a stage outside `stages`."
+  type        = map(string)
+  default     = {}
+
+  validation {
+    condition     = alltrue([for stage, database in var.openmetadata_databases : endswith(database, ".lakehouse_${stage}") && length(split(".", database)) == 2])
+    error_message = "A stage's database is <catalog service>.lakehouse_<stage>, so the API cannot name another stage's tables."
+  }
+}
+
 variable "quality_sync_summaries" {
   description = "Each governed stage's quality reconciler summary, s3://<ops bucket>/activations/<stage>/quality-sync/summary.json (ADR 0007), which the publication health signal reads with the files key (files_secret_name). A stage left out has no publisher: its signal is disabled and the quality-sync integration not provided. The API refuses to start on a stage outside `stages`."
   type        = map(string)

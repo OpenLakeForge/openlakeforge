@@ -51,6 +51,17 @@ def _sections(body: dict[str, Any]) -> str:
     return table(["section", "state", "reason"], rows) + provenance + "\n"
 
 
+def _owner(owner: dict[str, Any]) -> str:
+    return f"{owner['type']}:{owner['ref']}"
+
+
+def _published_block(published: dict[str, Any], rows: Sequence[tuple[str, str]]) -> str:
+    """What OpenMetadata holds, under a heading that says when it last changed; nothing when it holds none."""
+    if published["state"] != "ok":
+        return ""
+    return f"\npublished in OpenMetadata (changed {_text(published['as_of'])})\n" + _pairs(rows)
+
+
 def _finish(body: dict[str, Any], as_json: bool, text: str) -> None:
     typer.echo(json.dumps(body, indent=2) if as_json else text, nl=as_json)
     if body["declared"]["state"] != "ok":
@@ -111,7 +122,20 @@ def glossary_show(
         ("metrics", _joined(detail["metrics"])),
         ("declared in", detail["file"]),
     ]
-    _finish(body, as_json, _pairs(rows) + _sections(body))
+    published = body["published"]
+    block = _published_block(
+        published,
+        [
+            ("term", _text(published["fqn"])),
+            ("definition", _text(published["description"])),
+            ("status", _text(published["status"])),
+            ("synonyms", _joined(published["synonyms"])),
+            ("owners", _joined([_owner(o) for o in published["owners"]])),
+            ("reviewers", _joined([_owner(o) for o in published["reviewers"]])),
+            ("related terms", _joined(published["related_terms"])),
+        ],
+    )
+    _finish(body, as_json, _pairs(rows) + block + _sections(body))
 
 
 def metric_list(
@@ -165,7 +189,24 @@ def metric_show(
         ("ossie version", metric["ossie_version"]),
         ("declared in", f"{metric['file']} (content {metric['content_hash'][:12]})"),
     ]
-    _finish(body, as_json, _pairs(rows) + _sections(body))
+    published = body["published"]
+    in_sync = {True: "yes", False: "no: Git has changed since the last deploy", None: "unknown"}[published["in_sync"]]
+    block = _published_block(
+        published,
+        [
+            ("metric", _text(published["fqn"])),
+            ("type", _text(published["metric_type"])),
+            ("expression", _text(published["expression"])),
+            ("glossary terms", _joined(published["glossary_terms"])),
+            ("owners", _joined([_owner(o) for o in published["owners"]])),
+            ("domains", _joined(published["domains"])),
+            ("data products", _joined(published["data_products"])),
+            ("ossie version", _text(published["ossie_version"])),
+            ("declared in", _text(published["source_file"])),
+            ("matches Git", in_sync),
+        ],
+    )
+    _finish(body, as_json, _pairs(rows) + block + _sections(body))
 
 
 def _because(reason: str) -> str:
@@ -185,6 +226,37 @@ def _sla(sla: dict[str, Any] | None) -> str:
         ("min quality", sla["minimum_quality_score"]),
     ]
     return ", ".join(f"{name} {value}" for name, value in parts if value is not None)
+
+
+def _published_product(published: dict[str, Any]) -> str:
+    """The data product and the Gold tables as OpenMetadata holds them. The tables are shown even when the data
+    product is not published yet, since the Trino crawl produces them on its own."""
+    product = published["data_product"]
+    text = ""
+    if product is not None:
+        text += _published_block(
+            published,
+            [
+                ("data product", product["fqn"]),
+                ("domains", _joined(product["domains"])),
+                ("owners", _joined([_owner(o) for o in product["owners"]])),
+            ],
+        )
+    if published["tables"]:
+        text += "\npublished tables (constraints and column descriptions in OpenMetadata)\n" + table(
+            ["table", "constraints", "columns described"],
+            [
+                [
+                    t["name"],
+                    _joined([f"{c['type']} ({', '.join(c['columns'])})" for c in t["constraints"]]),
+                    f"{sum(1 for c in t['columns'] if c['description'])} of {len(t['columns'])}",
+                ]
+                for t in published["tables"]
+            ],
+        )
+    if published["tables_reason"]:
+        text += f"published tables: {published['tables_reason']}\n"
+    return text
 
 
 def product_context(
@@ -250,4 +322,5 @@ def product_context(
         parts.append("Datasets truncated: the product has more tables than the API returns.\n")
     for line in declared["semantic_diagnostics"]:
         parts.append(f"semantic model problem: {line}\n")
+    parts.append(_published_product(body["published"]))
     _finish(body, as_json, "".join(parts) + "\n" + _sections(body))

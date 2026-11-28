@@ -258,9 +258,12 @@ what it may launch.
 `olf glossary`, `olf metric` and `olf product context` print what the platform
 API calls the `declared` section (Git, from the project revision the stage
 runs), then a table with the state of `declared`, `published` (OpenMetadata) and
-`observed` (runtime) and why. `published` and `observed` are
+`observed` (runtime) and why. `glossary show`, `metric show` and
+`product context` also print what OpenMetadata holds when it holds the entity
+(`metric show` says whether it matches Git); a list prints `unknown` for
+`published` and does not call OpenMetadata. `observed` is
 `capability_unavailable` on a deployment without OpenMetadata and `unknown`
-otherwise: no value is read from OpenMetadata yet. A command exits 1 when the
+otherwise: no observed value is returned yet. A command exits 1 when the
 `declared` section cannot be read (no active revision, the object store
 unreachable), after printing why; `--json` prints the API's answer unchanged and
 exits the same way. See [Governed context](platform-api.md#governed-context).

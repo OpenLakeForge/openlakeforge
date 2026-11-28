@@ -23,7 +23,7 @@ from openlakeforge_core.semantic import AiContext as CoreAiContext
 from openlakeforge_core.semantic import SemanticDataset, SemanticMetric, SemanticModel
 from openlakeforge_services.semantic_publish import metric_terms, metric_type
 
-from openlakeforge_platform_api import declared_source
+from openlakeforge_platform_api import declared_source, published_reads
 from openlakeforge_platform_api.context_models import (
     AiContext,
     ColumnContext,
@@ -46,6 +46,9 @@ from openlakeforge_platform_api.context_models import (
     Page,
     ProductContext,
     ProductDeclared,
+    PublishedMetric,
+    PublishedProduct,
+    PublishedTerm,
     Section,
     TermDetail,
     TermSummary,
@@ -59,11 +62,7 @@ MAX_QUERY = 200
 # A product's context is one response, so it is bounded instead of paged: a wider model reads as truncated.
 MAX_DATASETS = 60
 MAX_COLUMNS = 300
-MAX_TEXT = 2000
-
-
-def _clip(text: str) -> str:
-    return text if len(text) <= MAX_TEXT else text[: MAX_TEXT - 1] + "…"
+_clip = published_reads.clip
 
 
 def _owner(ref: EntityRef | None) -> OwnerRef | None:
@@ -96,7 +95,10 @@ def _section_state(request: Request, what: str) -> Section:
 
 
 def _published(request: Request) -> Section:
-    return _section_state(request, "published state")
+    """The published section of a list, which makes no OpenMetadata call: one read per item would be one call per row."""
+    if not request.app.state.settings.openmetadata_url:
+        return Section(state="capability_unavailable", reason="this deployment runs without OpenMetadata")
+    return Section(state="unknown", reason="a list does not read OpenMetadata; read one item for its published state")
 
 
 def _observed(request: Request) -> Section:
@@ -244,9 +246,10 @@ def get_glossary_term(request: Request, stage: str, fqn: str) -> GlossaryTermCon
             ),
             file=_project_path(glossary.path),
         )
-    return GlossaryTermContext(
-        stage=stage, declared=declared, published=_published(request), observed=_observed(request)
+    published = (
+        published_reads.term(request, project, fqn) if project else published_reads.undeclared(request, PublishedTerm)
     )
+    return GlossaryTermContext(stage=stage, declared=declared, published=published, observed=_observed(request))
 
 
 # --- metrics ----------------------------------------------------------------------------------------------------
@@ -328,7 +331,10 @@ def get_metric(
             )
         model, metric = found[0]
         declared.metric = _detail(request, stage, project, model, metric)
-    return MetricContext(stage=stage, declared=declared, published=_published(request), observed=_observed(request))
+        published = published_reads.metric(request, stage, metric, model.content_hash)
+    else:
+        published = published_reads.undeclared(request, PublishedMetric)
+    return MetricContext(stage=stage, declared=declared, published=published, observed=_observed(request))
 
 
 def _detail(
@@ -374,14 +380,14 @@ def get_product_context(request: Request, stage: str, product: str) -> ProductCo
         return ProductContext(
             stage=stage,
             declared=ProductDeclared(product=product, **fields),
-            published=_published(request),
+            published=published_reads.undeclared(request, PublishedProduct),
             observed=_observed(request),
         )
     found = _find_product(project, product)
     return ProductContext(
         stage=stage,
         declared=_product_declared(request, stage, project, found, fields),
-        published=_published(request),
+        published=published_reads.product(request, stage, found),
         observed=_observed(request),
     )
 

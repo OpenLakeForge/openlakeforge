@@ -76,12 +76,21 @@ return row data.
 - Prefer facts and dimensions over marts for ad-hoc questions; marts answer
   the questions they were built for.
 - Every answer has `declared`, `published` and `observed` sections, each
-  with a `state`. Only `declared` carries content today. `published` and
-  `observed` are `capability_unavailable` (no OpenMetadata) or `unknown`:
-  report that freshness, quality, column statistics, null rates and lineage
-  are not available here, and do not guess them. A command that exits 1 with a
-  `declared` state other than `ok` could not read the
-  `declared` section; report its reason instead of answering from memory.
+  with a `state`. `declared` is Git. On `glossary show`, `metric show` and
+  `product context`, `published` is what OpenMetadata holds for that one
+  item when its state is `ok`; a list always says `unknown`. For a metric,
+  `matches Git: no` (`in_sync: false` in JSON) means the published definition is older than Git: use the
+  declared one and say so. `not_published`, `permission_denied`,
+  `openmetadata_unavailable` and `capability_unavailable` mean there is no
+  published value: report the state and its reason, never fill it in. The one
+  exception is a product's `published.tables`, which can list the crawled
+  tables with their constraints and column descriptions while the data
+  product itself is `not_published`: use what is listed and report the state.
+  `observed` is `capability_unavailable` or `unknown`: report that freshness,
+  quality, column statistics, null rates and lineage are not available here,
+  and do not guess them. A command that exits 1 with a `declared` state other
+  than `ok` could not read the `declared` section; report its reason instead
+  of answering from memory.
 - If a term, metric or product is missing, say so. Do not invent one.
 
 To answer a data question, issue a small, projected, filtered `SELECT` with

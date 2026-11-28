@@ -344,14 +344,6 @@ def test_slim_serves_declared_context_and_says_the_rest_is_unavailable(
     assert body["published"]["reason"]
 
 
-def test_full_does_not_invent_published_or_observed_values(client: TestClient, viewer: dict) -> None:
-    body = _get(client, "products/sales_core/context", viewer)
-
-    assert body["published"]["state"] == "unknown" and body["observed"]["state"] == "unknown"
-    assert set(body["published"]) == {"state", "reason", "as_of"}
-    assert set(body["observed"]) == {"state", "reason", "as_of"}
-
-
 def test_a_stage_with_no_activation_says_so_instead_of_answering_empty(client: TestClient, mint: Mint) -> None:
     admin = _headers(mint, "platform-admin")
 

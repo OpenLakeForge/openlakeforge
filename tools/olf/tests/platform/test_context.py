@@ -198,6 +198,37 @@ ANSWERS_HERE: dict[str, tuple[str, dict[str, Any]]] = {
 }
 
 
+# The API sends every field of a typed section, empty where it holds nothing: the canned answers do too.
+NO_PUBLISHED: dict[str, dict[str, Any]] = {
+    f"{STAGE}/glossary/terms/sales.NetRevenue": {
+        "fqn": None,
+        "display_name": None,
+        "description": None,
+        "synonyms": [],
+        "status": None,
+        "owners": [],
+        "reviewers": [],
+        "related_terms": [],
+    },
+    f"{STAGE}/semantic/metrics/net_revenue": {
+        "fqn": None,
+        "metric_type": None,
+        "expression": None,
+        "glossary_terms": [],
+        "owners": [],
+        "domains": [],
+        "data_products": [],
+        "ossie_version": None,
+        "source_file": None,
+        "content_hash": None,
+        "in_sync": None,
+    },
+    f"{STAGE}/products/sales_core/context": {"data_product": None, "tables": [], "tables_reason": ""},
+}
+for _path, _empty in NO_PUBLISHED.items():
+    ANSWERS_HERE[_path][1]["published"] = {**PUBLISHED, **_empty}
+
+
 @pytest.fixture(autouse=True)
 def answers(monkeypatch: pytest.MonkeyPatch) -> None:
     for path, (_, body) in ANSWERS_HERE.items():
@@ -371,3 +402,143 @@ def test_a_permission_refusal_is_reported_not_an_empty_answer(fake: FakeAPI) -> 
 
     assert result.exit_code != 0
     assert "only on stages: dev" in result.output
+
+
+def _with_published(path: str, published: dict[str, Any]) -> dict[str, Any]:
+    """The canned answer at `path` with `published` in place of the canned section, valid against the API's schema."""
+    name, body = ANSWERS_HERE[path]
+    body = {**deepcopy(body), "published": {**NO_PUBLISHED[path], **published}}
+    jsonschema.Draft202012Validator(
+        {"$ref": f"#/components/schemas/{name}", "components": OPENAPI["components"]}
+    ).validate(body)
+    ANSWERS[path] = body
+    return body
+
+
+PUBLISHED_OK = {"state": "ok", "reason": "", "as_of": "2025-11-24T16:00:00+00:00"}
+
+
+def test_metric_show_prints_what_openmetadata_holds_and_whether_it_matches_git(fake: FakeAPI) -> None:
+    published = {
+        **PUBLISHED_OK,
+        "fqn": "net_revenue_dev",
+        "metric_type": "SUM",
+        "expression": "SUM(net_amount)",
+        "glossary_terms": ["sales.NetRevenue"],
+        "owners": [{"type": "team", "ref": "finance"}],
+        "domains": ["sales"],
+        "data_products": ["sales_core"],
+        "ossie_version": "0.1.1",
+        "source_file": "semantic/sales_core/sales.ossie.yaml",
+        "content_hash": "0123456789abcdef0123",
+        "in_sync": False,
+    }
+    _with_published(f"{STAGE}/semantic/metrics/net_revenue", published)
+
+    result = _olf("metric", "show", "net_revenue")
+
+    assert result.exit_code == 0, result.output
+    assert "published in OpenMetadata (changed 2025-11-24T16:00:00+00:00)" in result.stdout
+    assert _rows(result.stdout)["matches Git"] == "no: Git has changed since the last deploy"
+    assert _rows(result.stdout)["owners"] == "team:finance"
+    assert _rows(result.stdout)["data products"] == "sales_core"
+
+
+def test_a_metric_not_in_openmetadata_prints_its_state_and_no_published_block(fake: FakeAPI) -> None:
+    reason = "metric net_revenue_dev is not in OpenMetadata yet"
+    _with_published(
+        f"{STAGE}/semantic/metrics/net_revenue", {"state": "not_published", "reason": reason, "as_of": None}
+    )
+
+    result = _olf("metric", "show", "net_revenue")
+
+    assert result.exit_code == 0, result.output
+    assert "published in OpenMetadata" not in result.stdout
+    assert _rows(result.stdout)["published"] == "not_published"
+    assert reason in result.stdout
+
+
+def test_glossary_show_prints_the_published_definition_and_status(fake: FakeAPI) -> None:
+    published = {
+        **PUBLISHED_OK,
+        "fqn": "sales.NetRevenue",
+        "display_name": "Net revenue",
+        "description": "Revenue after discounts.",
+        "synonyms": ["net sales"],
+        "status": "Approved",
+        "owners": [{"type": "team", "ref": "finance"}],
+        "reviewers": [{"type": "user", "ref": "ada"}],
+        "related_terms": ["sales.GrossRevenue"],
+    }
+    _with_published(f"{STAGE}/glossary/terms/sales.NetRevenue", published)
+
+    result = _olf("glossary", "show", "sales.NetRevenue")
+
+    assert result.exit_code == 0, result.output
+    rows = _rows(result.stdout)
+    assert "published in OpenMetadata" in result.stdout
+    assert rows["status"] == "Approved" and rows["reviewers"] == "user:ada"
+    assert rows["related terms"] == "sales.GrossRevenue"
+
+
+TABLE = {
+    "name": "fct_order_lines",
+    "fqn": "polaris.lakehouse_dev.sales_core_gold.fct_order_lines",
+    "constraints": [
+        {"type": "PRIMARY_KEY", "columns": ["line_id"], "referred_columns": [], "relationship_type": None},
+    ],
+    "columns": [
+        {"name": "net_amount", "description": "Amount after discounts."},
+        {"name": "line_id", "description": ""},
+    ],
+}
+
+
+def test_product_context_prints_the_published_data_product_and_tables(fake: FakeAPI) -> None:
+    published = {
+        **PUBLISHED_OK,
+        "data_product": {
+            "name": "sales_core",
+            "fqn": "sales_core",
+            "domains": ["sales"],
+            "owners": [{"type": "team", "ref": "finance"}],
+        },
+        "tables": [TABLE],
+        "tables_reason": "",
+    }
+    _with_published(f"{STAGE}/products/sales_core/context", published)
+
+    result = _olf("product", "context", "sales_core")
+
+    assert result.exit_code == 0, result.output
+    assert "published in OpenMetadata (changed 2025-11-24T16:00:00+00:00)" in result.stdout
+    assert "fct_order_lines | PRIMARY_KEY (line_id) | 1 of 2" in result.stdout
+
+
+def test_product_context_still_lists_published_tables_for_a_product_not_yet_published(fake: FakeAPI) -> None:
+    published = {
+        "state": "not_published",
+        "reason": "data product sales_core is not in OpenMetadata yet",
+        "as_of": None,
+        "data_product": None,
+        "tables": [TABLE],
+        "tables_reason": "",
+    }
+    _with_published(f"{STAGE}/products/sales_core/context", published)
+
+    result = _olf("product", "context", "sales_core")
+
+    assert result.exit_code == 0, result.output
+    assert "published in OpenMetadata" not in result.stdout
+    assert "published tables" in result.stdout
+    assert _rows(result.stdout)["published"] == "not_published"
+
+
+def test_product_context_says_why_the_published_tables_are_missing(fake: FakeAPI) -> None:
+    why = "OpenMetadata denied reading the tables to this user"
+    published = {**PUBLISHED_OK, "data_product": None, "tables": [], "tables_reason": why}
+    _with_published(f"{STAGE}/products/sales_core/context", published)
+
+    result = _olf("product", "context", "sales_core")
+
+    assert f"published tables: {why}" in result.stdout

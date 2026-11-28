@@ -30,8 +30,9 @@ locals {
     # The log collector's spool probes (ADR 0022, decision 2), over F42.
     log_collector_probe_url = var.log_collector_probe_url
     # Polaris's readiness check on its management port (ADR 0021, decision 7), over F43.
-    polaris_health_url = var.polaris_health_url
-    openmetadata_url   = var.openmetadata_url
+    polaris_health_url     = var.polaris_health_url
+    openmetadata_url       = var.openmetadata_url
+    openmetadata_databases = var.openmetadata_databases
     # Read with the key in log_reader_secret_name, which never enters this file.
     log_archives = var.log_archives
     # The shared namespace's archive, read with the same key.

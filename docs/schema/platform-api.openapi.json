@@ -1029,7 +1029,7 @@
             "$ref": "#/components/schemas/Section"
           },
           "published": {
-            "$ref": "#/components/schemas/Section"
+            "$ref": "#/components/schemas/PublishedTerm"
           },
           "stage": {
             "title": "Stage",
@@ -1770,7 +1770,7 @@
             "$ref": "#/components/schemas/Section"
           },
           "published": {
-            "$ref": "#/components/schemas/Section"
+            "$ref": "#/components/schemas/PublishedMetric"
           },
           "stage": {
             "title": "Stage",
@@ -2853,7 +2853,7 @@
             "$ref": "#/components/schemas/Section"
           },
           "published": {
-            "$ref": "#/components/schemas/Section"
+            "$ref": "#/components/schemas/PublishedProduct"
           },
           "stage": {
             "title": "Stage",
@@ -3128,6 +3128,453 @@
           "product"
         ],
         "title": "ProductSla",
+        "type": "object"
+      },
+      "PublishedColumn": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "description"
+        ],
+        "title": "PublishedColumn",
+        "type": "object"
+      },
+      "PublishedConstraint": {
+        "properties": {
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "referred_columns": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Referred Columns",
+            "type": "array"
+          },
+          "relationship_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relationship Type"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "columns"
+        ],
+        "title": "PublishedConstraint",
+        "type": "object"
+      },
+      "PublishedDataProduct": {
+        "properties": {
+          "domains": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Domains",
+            "type": "array"
+          },
+          "fqn": {
+            "title": "Fqn",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "owners": {
+            "items": {
+              "$ref": "#/components/schemas/OwnerRef"
+            },
+            "title": "Owners",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "fqn",
+          "domains",
+          "owners"
+        ],
+        "title": "PublishedDataProduct",
+        "type": "object"
+      },
+      "PublishedMetric": {
+        "description": "The `Metric` entity `<metric>_<stage>` in OpenMetadata, as a person with this user's roles sees it.",
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "content_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Hash"
+          },
+          "data_products": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Data Products",
+            "type": "array"
+          },
+          "domains": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Domains",
+            "type": "array"
+          },
+          "expression": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expression"
+          },
+          "fqn": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fqn"
+          },
+          "glossary_terms": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Glossary Terms",
+            "type": "array"
+          },
+          "in_sync": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "In Sync"
+          },
+          "metric_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metric Type"
+          },
+          "ossie_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ossie Version"
+          },
+          "owners": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/OwnerRef"
+            },
+            "title": "Owners",
+            "type": "array"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "source_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source File"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "not_published",
+              "capability_unavailable",
+              "openmetadata_unavailable",
+              "permission_denied",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "PublishedMetric",
+        "type": "object"
+      },
+      "PublishedProduct": {
+        "description": "The product's data product and its Gold tables in OpenMetadata. The state is the data product's; the tables\nare read on their own, because the Trino crawl publishes them whether or not a deploy has run.",
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "data_product": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublishedDataProduct"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "not_published",
+              "capability_unavailable",
+              "openmetadata_unavailable",
+              "permission_denied",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "tables": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PublishedTable"
+            },
+            "title": "Tables",
+            "type": "array"
+          },
+          "tables_reason": {
+            "default": "",
+            "title": "Tables Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "PublishedProduct",
+        "type": "object"
+      },
+      "PublishedTable": {
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/PublishedColumn"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "constraints": {
+            "items": {
+              "$ref": "#/components/schemas/PublishedConstraint"
+            },
+            "title": "Constraints",
+            "type": "array"
+          },
+          "fqn": {
+            "title": "Fqn",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "fqn",
+          "constraints",
+          "columns"
+        ],
+        "title": "PublishedTable",
+        "type": "object"
+      },
+      "PublishedTerm": {
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "fqn": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fqn"
+          },
+          "owners": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/OwnerRef"
+            },
+            "title": "Owners",
+            "type": "array"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "related_terms": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Related Terms",
+            "type": "array"
+          },
+          "reviewers": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/OwnerRef"
+            },
+            "title": "Reviewers",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "not_published",
+              "capability_unavailable",
+              "openmetadata_unavailable",
+              "permission_denied",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "synonyms": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Synonyms",
+            "type": "array"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "PublishedTerm",
         "type": "object"
       },
       "QualityCheck": {
