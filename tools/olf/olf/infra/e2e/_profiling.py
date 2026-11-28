@@ -64,13 +64,15 @@ def check_openmetadata_profiles(cfg: E2EConfig) -> None:
     own requests only, and the checks above them cover the profiler's output.
     """
     environ = cfg_environ(cfg)
+    # The profiler's kubectl calls use the context the checks below read.
+    profiling_environ = {**environ, "KUBE_CONTEXT": cfg.kube_context}
     targets = deployed_profiling_targets(environ, cfg.inventory.lakehouse_root)
     started = datetime.now(UTC)
     catalog = environ["OPENLAKEFORGE_CATALOG_NAME"]
     if not targets:
         # A supported policy state: nothing opts in, so no profiler schedule may exist for the stage.
         namespace = trino.service_namespace(environ, cfg.platform_namespace)
-        if not run_trino_profiling(environ, namespace=cfg.platform_namespace, service="", targets=()):
+        if not run_trino_profiling(profiling_environ, namespace=cfg.platform_namespace, service="", targets=()):
             raise E2EError("removing the profiler for a stage with nothing to profile did not complete")
         listing = json.loads(
             kubectl(
@@ -87,7 +89,7 @@ def check_openmetadata_profiles(cfg: E2EConfig) -> None:
         "OPENLAKEFORGE_CATALOG_PROVIDER", environ=environ
     )
     log.step("Profiling the opted-in Gold tables...")
-    if not run_trino_profiling(environ, namespace=cfg.platform_namespace, service=service, targets=targets):
+    if not run_trino_profiling(profiling_environ, namespace=cfg.platform_namespace, service=service, targets=targets):
         raise E2EError("the OpenMetadata profiler Job did not complete (see the warning above)")
     namespace = trino.service_namespace(environ, cfg.platform_namespace)
     _assert_profiler_cronjob(cfg, namespace, catalog)
@@ -120,7 +122,9 @@ def check_openmetadata_profiles(cfg: E2EConfig) -> None:
                 problems.append(f"{fqn}: no current table profile (rowCount={stats.row_count}, stale={stats.stale})")
                 continue
             for column in stats.columns:
-                if column.null_count is None or column.distinct_count is None:
+                if column.profiled_at is None or column.profiled_at < started:
+                    problems.append(f"{fqn}.{column.name}: not profiled in this run")
+                elif column.null_count is None or column.distinct_count is None:
                     problems.append(f"{fqn}.{column.name}: missing nullCount or distinctCount")
             if "min" in target.metrics:
                 for column in stats.columns:
