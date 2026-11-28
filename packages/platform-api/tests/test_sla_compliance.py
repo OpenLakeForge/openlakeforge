@@ -289,3 +289,24 @@ def test_a_quality_score_counts_only_when_it_is_the_run_that_supplies_the_freshn
     # Overlapping runs can finish out of creation order, so the manifest's run may not be the latest completion.
     assert _scored("run-b", latest_run="run-b") == 50.0
     assert _scored("run-a", latest_run="run-b") is None
+
+
+@pytest.mark.parametrize("hour", range(24))
+def test_the_demo_order_revenue_sla_is_compliant_at_any_hour_for_a_run_made_ninety_minutes_before(hour: int) -> None:
+    """The e2e runs the product by hand and reads its SLA a while later, whatever the hour the workflow starts."""
+    now = datetime(2026, 11, 28, hour, 10, tzinfo=UTC)
+    sla = parse_sla(
+        {
+            "tier": "GOLD",
+            "freshness": {"maximumAge": "PT27H", "readyBy": "06:00", "timezone": "Europe/Paris"},
+            "availability": {"schedule": "0 2 * * *", "gracePeriod": "PT3H"},
+        },
+        where="p",
+    )
+    ended = (now - timedelta(minutes=90)).timestamp()
+    run = DagsterRun("order_revenue-run", "order_revenue_pipeline", "SUCCESS", ended - 120, ended - 119, ended)
+    client = FakeDagster({"order_revenue_pipeline": [run]}, scheduled=False)
+
+    stage = read_stage_compliance(client, "dev", now, SlaDeclarations({"order_revenue": sla}, {}))
+
+    assert (stage.products[0].state, stage.products[0].cause) == (SlaState.COMPLIANT, "within_bounds")
