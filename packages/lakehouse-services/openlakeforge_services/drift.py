@@ -23,11 +23,13 @@ from .governance import (
     MetadataReconciler,
     domain_payload,
     freshness_policy,
+    olf_tag_differences,
     product_payload,
     sla_payload,
+    tag_fqns,
 )
 from .openmetadata import fqn_part
-from .ownership import marker_of, patch_operations, tag_operations
+from .ownership import marker_of, patch_operations
 from .product_graph import consumes_from_drift
 
 MISSING = "missing"
@@ -102,6 +104,8 @@ def detect_drift(
                 domain.name,
                 SHARED,
                 {k: body[k] for k in ("displayName", "description", "domainType")},
+                "extension,tags",
+                tag_fqns(None, domain.classification),
             )
         )
         for product in domain.products:
@@ -114,17 +118,36 @@ def detect_drift(
                 # A deploy sets a product's domain only when it creates it, so a product moved to another domain is
                 # reported here for a person to repair rather than overwritten.
                 owned["domains"] = [{"id": entity["id"], "type": "domain"}]
-            declared.append(_Declared("data product", "dataProducts", product.id, SHARED, owned, "domains,extension"))
+            declared.append(
+                _Declared(
+                    "data product",
+                    "dataProducts",
+                    product.id,
+                    SHARED,
+                    owned,
+                    "domains,extension,tags",
+                    tag_fqns(product.tier, product.classification),
+                )
+            )
             if not entity:
                 items.append(
                     DriftItem(UNRESOLVED, "data product", product.id, SHARED, f"domain {domain.name!r} not found")
                 )
     for domain in domains:
-        schemas: list[tuple[str, Sequence[str], Mapping[str, str]]] = [
-            (config.catalog_silver_schema_fqns[domain.name], domain.silver_tables, {})
+        schemas: list[tuple[str, Sequence[str], Mapping[str, str], tuple[str, ...] | None]] = [
+            (config.catalog_silver_schema_fqns[domain.name], domain.silver_tables, {}, None)
         ]
-        schemas += [(config.catalog_gold_schema_fqns[p.id], p.gold_tables, p.gold_roles) for p in domain.products]
-        for schema_fqn, tables, roles in schemas:
+        schemas += [
+            (
+                config.catalog_gold_schema_fqns[p.id],
+                p.gold_tables,
+                p.gold_roles,
+                tag_fqns(p.tier, p.classification),
+            )
+            for p in domain.products
+        ]
+        # `None` marks Silver: a deploy writes no OLF tag there, so its tables' tags are not read.
+        for schema_fqn, tables, roles, product_tags in schemas:
             owned = (
                 {"domains": [{"id": domain_ids[domain.name], "type": "domain"}]} if domain.name in domain_ids else {}
             )
@@ -138,8 +161,8 @@ def detect_drift(
                     f"{schema_fqn}.{t}",
                     stage,
                     {},
-                    "extension,tags" if t in roles else "extension",
-                    (gold_role_tag(roles[t]),) if t in roles else (),
+                    "extension" if product_tags is None else "extension,tags",
+                    (*(product_tags or ()), *([gold_role_tag(roles[t])] if t in roles else [])),
                 )
                 for t in tables
             ]
@@ -169,10 +192,14 @@ def detect_drift(
             items.append(DriftItem(MISSING, want.entity, want.fqn, want.stage))
             continue
         fields = [op["path"].lstrip("/") for op in patch_operations(current, want.owned)]
-        # Only a missing tag is drift: a person's other tags, and a role OLF no longer derives, are theirs to keep.
-        held_tags = {tag["tagFQN"] for tag in current.get("tags") or []}
-        if any(op["op"] == "add" for op in tag_operations(current, want.tags)):
-            fields.append(f"tags (missing {', '.join(sorted(set(want.tags) - held_tags))})")
+        # Only OLF's own classifications are compared (Tier, DataSensitivity, GoldRole); every other tag is a person's.
+        if "tags" in want.fields:
+            missing, extra = olf_tag_differences(current, want.tags)
+            if missing or extra:
+                parts = ([f"missing {', '.join(missing)}"] if missing else []) + (
+                    [f"extra {', '.join(extra)}"] if extra else []
+                )
+                fields.append(f"tags ({'; '.join(parts)})")
         if marker_of(current) is None:
             fields.append("olfManaged")
         if fields:

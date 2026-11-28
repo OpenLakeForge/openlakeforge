@@ -75,6 +75,36 @@ OLF_CLASSIFICATIONS = {
 }
 
 
+# The classifications a deploy writes and drift compares; any other tag on an entity belongs to a person.
+OLF_TAG_CLASSIFICATIONS = ("Tier", SENSITIVITY_CLASSIFICATION, GOLD_ROLE_CLASSIFICATION)
+
+
+def olf_tag_differences(entity: Mapping[str, Any], wanted: Sequence[str]) -> tuple[list[str], list[str]]:
+    """The OLF-owned tags `entity` lacks and the ones it holds beyond `wanted`, both sorted.
+
+    Glossary terms share the `<name>.<term>` shape, so only classification labels count. A derived label counts as
+    held, as it does for `tag_operations`, so a deploy never reports as missing what it will not write; it is not
+    ours to call extra.
+    """
+    labels = [
+        tag
+        for tag in entity.get("tags") or []
+        if isinstance(tag, Mapping) and tag.get("source", "Classification") == "Classification"
+    ]
+    held = {tag["tagFQN"] for tag in labels}
+    missing = sorted(set(wanted) - held)
+    extra = sorted(
+        {
+            tag["tagFQN"]
+            for tag in labels
+            if tag.get("labelType") != "Derived"
+            and tag["tagFQN"].partition(".")[0] in OLF_TAG_CLASSIFICATIONS
+            and tag["tagFQN"] not in wanted
+        }
+    )
+    return missing, extra
+
+
 @dataclass
 class MetadataConfig:
     """Where one stage's metadata goes: the catalog root and the storage it describes."""
@@ -340,6 +370,29 @@ class MetadataReconciler:
             ok_statuses=(200, 201),
         )
         self.progress.info(f"Defined the {name} custom property on {entity_type}")
+
+    def verify_tags(self, expected: Sequence[tuple[str, str, Sequence[str]]]) -> None:
+        """Read each `(collection, fqn, tags)` back and fail naming every tag OpenMetadata does not hold.
+
+        `reconcile` checks a write it made; this runs after the whole deploy, so a tag that a later write (glossary
+        tags, asset attach) or the server dropped fails the deploy rather than showing up as drift next run.
+        """
+        problems = []
+        for collection, fqn, wanted in expected:
+            if not wanted:
+                continue
+            entity = self.lookup(collection, fqn, "tags")
+            if entity is None:
+                problems.append(f"{collection} {fqn!r}: not found")
+                continue
+            missing, _ = olf_tag_differences(entity, wanted)
+            if missing:
+                problems.append(f"{collection} {fqn!r}: missing {', '.join(missing)}")
+        if problems:
+            raise OpenMetadataError(
+                "OpenMetadata does not hold the classification tags this deploy wrote:\n"
+                + "\n".join(f"  - {problem}" for problem in problems)
+            )
 
     def ensure_marker_properties(self) -> None:
         """Define the `olfManaged` custom property on each entity type OLF stamps; writes only what is missing."""
@@ -959,6 +1012,7 @@ class MetadataDeployer:
         # has none of its own (TableRepository.setInheritedFields, 1.13.6), so
         # tables the Trino ingestion finds later need no per-table write.
         missing_assets = []
+        expected_tags: list[tuple[str, str, Sequence[str]]] = []
         for domain in domains:
             domain_body = domain_payload(domain)
             domain_entity = self._reconciler.reconcile(
@@ -973,6 +1027,7 @@ class MetadataDeployer:
                 fields="owners,experts,tags,extension",
                 tags=tag_fqns(None, domain.classification),
             )
+            expected_tags.append(("domains", domain.name, tag_fqns(None, domain.classification)))
             self.progress.info(f"Reconciled OpenMetadata domain: {domain_body['name']}")
             glossary.tag_entity("domains", domain.name, glossary.domain_terms(domain.name))
             silver_fqn = self.config.catalog_silver_schema_fqns[domain.name]
@@ -1004,11 +1059,14 @@ class MetadataDeployer:
                     tags=product_tags,
                 )
                 self.progress.info(f"Reconciled OpenMetadata data product: {product_body['name']}")
+                expected_tags.append(("dataProducts", product.id, product_tags))
                 schema_fqn = self.config.catalog_gold_schema_fqns[product.id]
                 self.ensure_database_schema(schema_fqn, domain_entity)
                 for table in product.gold_tables:
                     role = product.gold_roles.get(table)
-                    self.ensure_table(schema_fqn, table, (*product_tags, *([gold_role_tag(role)] if role else [])))
+                    table_tags = (*product_tags, *([gold_role_tag(role)] if role else []))
+                    self.ensure_table(schema_fqn, table, table_tags)
+                    expected_tags.append(("tables", f"{schema_fqn}.{table}", table_tags))
                 glossary.tag_entity("dataProducts", product.id, glossary.product_terms(product.id))
                 glossary.tag_columns(product.id, schema_fqn)
 
@@ -1039,6 +1097,7 @@ class MetadataDeployer:
         glossary.log_report()
         # Metrics, their lineage and the key constraints need the products and Gold tables reconciled above.
         semantic.publish()
+        self._reconciler.verify_tags(expected_tags)
 
         if missing_assets:
             message = "\n".join(f"  - {fqn}" for fqn in sorted(set(missing_assets)))
