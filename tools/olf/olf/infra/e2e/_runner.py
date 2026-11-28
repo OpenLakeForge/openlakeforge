@@ -33,6 +33,13 @@ from olf.infra.e2e._break_glass import check_break_glass
 from olf.infra.e2e._context import check_context_reads
 from olf.infra.e2e._credential_preservation import check_credential_preservation
 from olf.infra.e2e._dagster import launch_and_poll_dagster_jobs
+from olf.infra.e2e._exit_chain import (
+    check_drift_reports_stale_and_deletes_nothing,
+    check_exit_chain,
+    check_human_edits_survive_a_redeploy,
+    check_stage_governance_isolation,
+    check_stopped_schedule_is_not_applicable,
+)
 from olf.infra.e2e._glossary import check_glossary_publication
 from olf.infra.e2e._health import check_pods_ready
 from olf.infra.e2e._ingress import check_certificate_renewal, check_portal_lists_routes, check_traefik_restart_recovery
@@ -446,6 +453,18 @@ def full_assertions(cfg: E2EConfig) -> tuple[FullAssertion, ...]:
             FullAssertion("real run quality evidence", check_real_quality_evidence),
             # Also before the alert drill, for the same reason: the quality score is read from the same manifest.
             FullAssertion("observed SLA compliance", check_sla_compliance),
+            # After the SLA read, which these extend, and before the alert drill, for the same manifest reason.
+            FullAssertion("v0.7.5 exit chain", check_exit_chain, layer="governance"),
+            FullAssertion("stage governance isolation", check_stage_governance_isolation, layer="governance"),
+            FullAssertion(
+                "stopped schedule reads not_applicable", check_stopped_schedule_is_not_applicable, layer="governance"
+            ),
+            FullAssertion(
+                "drift reports stale and deletes nothing",
+                check_drift_reports_stale_and_deletes_nothing,
+                layer="governance",
+            ),
+            FullAssertion("human edits survive a redeploy", check_human_edits_survive_a_redeploy, layer="governance"),
             FullAssertion("ops bucket artifacts", check_ops_artifacts),
         ]
     )
