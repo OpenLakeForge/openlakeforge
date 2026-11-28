@@ -493,6 +493,63 @@ principal, `alert-evaluator`, is the only service principal the permission
 matrix admits, and this is the only route it may call. People read it with the
 same `data-engineer` role floor as the full stage health.
 
+## Product SLA compliance
+
+A product's `sla` in `governance.yml` is a promise; this is whether the stage
+observed it kept. The rules live in
+`packages/core/openlakeforge_core/sla_compliance.py` and perform no I/O. The
+platform API reads Dagster and the quality manifests through the same
+`read_stage_pipelines` as the signals above and passes what it saw in, so the
+evidence of a missed schedule is the evidence an SLA is judged by.
+
+| State | Meaning |
+| --- | --- |
+| `compliant` | Every declared bound holds and every one could be judged. |
+| `breached` | A declared bound is broken, or a product it reads is breached. |
+| `unknown` | Something needed to judge is missing. It is never `compliant`. |
+| `not_applicable` | The product's schedule is stopped. |
+
+Each answer carries the evaluation time, the stage, and a `cause`:
+
+| Cause | When |
+| --- | --- |
+| `within_bounds` | `compliant`. |
+| `max_age_exceeded` | The data is older than `freshness.maximumAge`. |
+| `run_missed` | A run owed by `availability.schedule` plus `gracePeriod` has no success since. |
+| `ready_by_missed` | The latest `readyBy` deadline has passed and the data is older than the deadline before it, so the day's refresh is missing. |
+| `quality_below_minimum` | The quality score is below `minimumQualityScore`. |
+| `no_successful_run` | No successful run is on record within the runs read. |
+| `no_quality_evidence` | A `minimumQualityScore` is declared and no complete manifest gives a score. |
+| `schedule_unobserved` | An availability run is declared and nothing shows the product's schedule was on at its due time, as for a schedule that is on by default in code and has neither a start time nor a tick. |
+| `evidence_unavailable` | Dagster could not be read, or no job reports the product. |
+| `schedule_stopped` | `not_applicable`: a stopped schedule suspends the deadline instead of breaching it. |
+| `upstream:<product>` | A product it reads is the reason, see below. |
+
+**Across product dependencies.** A product reads other products' Gold models
+through dbt `ref()` (`olf check contracts` reports the edges). Its data is only
+as fresh as the oldest successful run along the products it reads, so the
+age is measured from that run, and the answer names it in `limited_by`. A
+consumer whose own run succeeded is `breached` with cause `upstream:<product>`
+when a product it reads is `breached`, and `unknown` when one is `unknown`. A
+product that declares no `sla` has no state of its own, but its runs still
+limit its consumers and its state passes through it. A stopped upstream is not
+a breach of its own; its old data still limits the consumer.
+
+**Quality score.** The percent of the latest successful run's checks whose
+outcome is `passed`, from the same manifest as the quality signal (Floe and
+dbt results; no check is added). A manifest the run has not finished, or one
+holding a check that did not run or reported nothing, gives no score, so the
+product is `unknown` when it declares a `minimumQualityScore`; a product
+without that bound is judged on its other bounds.
+
+A product with no schedule at all is run by hand and is judged by its declared
+bounds. Product schedules exist only in PROD, so on DEV every product is one.
+
+The run history is the 25 newest runs of each job, as for the signals above;
+an older success is not seen, so a product whose last success is further back
+reads `unknown`. An SLA never changes the health signals and is not an alert
+condition yet: it is read from `GET /stages/{stage}/sla`.
+
 ## Monitoring capabilities
 
 `GET /api/v1/monitoring-capabilities` tells a client what its monitoring page

@@ -50,6 +50,7 @@ from olf.infra.e2e._network import check_network_and_rbac
 from olf.infra.e2e._perimeter import check_perimeter
 from olf.infra.e2e._perimeter_latency import check_perimeter_latency
 from olf.infra.e2e._preflight import check_aws_provider_contracts, check_aws_storage_and_glue
+from olf.infra.e2e._profiling import check_openmetadata_profiles
 from olf.infra.e2e._quality_evidence import check_real_quality_evidence
 from olf.infra.e2e._quality_publication import check_quality_publication
 from olf.infra.e2e._quality_writer import check_quality_writer_permissions
@@ -69,6 +70,7 @@ from olf.infra.e2e._shell import (
     terraform_output,
 )
 from olf.infra.e2e._silver_serialization import check_silver_writes_serialized
+from olf.infra.e2e._sla import check_sla_compliance
 from olf.infra.e2e._token_lifetime import check_gold_outlasts_polaris_token
 from olf.infra.e2e._trino import (
     check_catalog_namespaces,
@@ -433,6 +435,7 @@ def full_assertions(cfg: E2EConfig) -> tuple[FullAssertion, ...]:
             FullAssertion(
                 "OpenMetadata crawled descriptions", check_openmetadata_crawled_descriptions, layer="governance"
             ),
+            FullAssertion("OpenMetadata profiles follow the policy", check_openmetadata_profiles, layer="governance"),
             FullAssertion("governed context through the platform API", check_context_reads, layer="governance"),
             FullAssertion("OpenMetadata quality publication", check_quality_publication, layer="governance"),
             FullAssertion(
@@ -441,6 +444,8 @@ def full_assertions(cfg: E2EConfig) -> tuple[FullAssertion, ...]:
             # Before the alert drill, which overwrites the latest run's manifest with synthetic outcomes. Not gated
             # on governance: the Dagster and manifest evidence must hold without OpenMetadata too.
             FullAssertion("real run quality evidence", check_real_quality_evidence),
+            # Also before the alert drill, for the same reason: the quality score is read from the same manifest.
+            FullAssertion("observed SLA compliance", check_sla_compliance),
             FullAssertion("ops bucket artifacts", check_ops_artifacts),
         ]
     )

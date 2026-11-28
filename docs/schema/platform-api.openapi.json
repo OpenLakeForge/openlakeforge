@@ -3078,6 +3078,58 @@
         "title": "ProductDeclared",
         "type": "object"
       },
+      "ProductSla": {
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "product": {
+            "title": "Product",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "sla": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SlaStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "not_published",
+              "capability_unavailable",
+              "openmetadata_unavailable",
+              "permission_denied",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "product"
+        ],
+        "title": "ProductSla",
+        "type": "object"
+      },
       "PublishedColumn": {
         "properties": {
           "description": {
@@ -4477,6 +4529,103 @@
         "title": "ServiceHealth",
         "type": "object"
       },
+      "SlaStatus": {
+        "properties": {
+          "age_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age Seconds"
+          },
+          "cause": {
+            "title": "Cause",
+            "type": "string"
+          },
+          "data_as_of": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data As Of"
+          },
+          "evaluated_at": {
+            "format": "date-time",
+            "title": "Evaluated At",
+            "type": "string"
+          },
+          "limited_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limited By"
+          },
+          "maximum_age_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum Age Seconds"
+          },
+          "minimum_quality_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum Quality Score"
+          },
+          "quality_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality Score"
+          },
+          "state": {
+            "enum": [
+              "compliant",
+              "breached",
+              "unknown",
+              "not_applicable"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "cause",
+          "evaluated_at"
+        ],
+        "title": "SlaStatus",
+        "type": "object"
+      },
       "StageAlertIncidents": {
         "properties": {
           "incidents": {
@@ -4707,6 +4856,37 @@
           "services"
         ],
         "title": "StageServiceHealth",
+        "type": "object"
+      },
+      "StageSla": {
+        "properties": {
+          "evaluated_at": {
+            "format": "date-time",
+            "title": "Evaluated At",
+            "type": "string"
+          },
+          "observed": {
+            "$ref": "#/components/schemas/Section"
+          },
+          "products": {
+            "items": {
+              "$ref": "#/components/schemas/ProductSla"
+            },
+            "title": "Products",
+            "type": "array"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "evaluated_at",
+          "observed",
+          "products"
+        ],
+        "title": "StageSla",
         "type": "object"
       },
       "Table": {
@@ -7768,6 +7948,46 @@
           }
         },
         "summary": "Get Metric"
+      }
+    },
+    "/api/v1/stages/{stage}/sla": {
+      "get": {
+        "description": "Each product that declares an SLA, with whether the stage observed it within bounds, and why.",
+        "operationId": "get_stage_sla_api_v1_stages__stage__sla_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "stage",
+            "required": true,
+            "schema": {
+              "title": "Stage",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StageSla"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Stage Sla"
       }
     },
     "/api/v1/whoami": {

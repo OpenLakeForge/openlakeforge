@@ -19,7 +19,9 @@ domains:
             timezone: Europe/Paris
           availability:
             schedule: "0 2 * * *"
-            gracePeriod: PT1H
+            # Wider than a real grace so the e2e, which runs this product by hand and judges it a while later, is
+            # never measured against a 02:00 UTC run that came due in between.
+            gracePeriod: PT3H
           minimumQualityScore: 95
       - id: customer_health
         displayName: Sales Customer Health
