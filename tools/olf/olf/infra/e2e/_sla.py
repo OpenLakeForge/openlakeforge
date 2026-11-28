@@ -56,13 +56,19 @@ def describe(body: Mapping[str, Any]) -> list[str]:
     return lines
 
 
+def _job_owned(pod: Mapping[str, Any]) -> bool:
+    return any(owner.get("kind") == "Job" for owner in (pod.get("metadata") or {}).get("ownerReferences") or [])
+
+
 def pods_not_ready(listing: Mapping[str, Any]) -> list[str]:
     """The pods of a `kubectl get pods -o json` listing that are not Running with every container ready.
 
     An empty listing is a problem too: a platform API with no pod answers nothing, and a route that does would be
     someone else's.
     """
-    items = listing.get("items") or []
+    # The label also selects the pods of the platform's one-shot jobs (superset-users, ...): a finished Job pod is
+    # `Succeeded` and is not the API, so only pods that no Job owns are the API's.
+    items = [pod for pod in listing.get("items") or [] if not _job_owned(pod)]
     if not items:
         return ["no platform API pod exists"]
     problems = []
@@ -86,7 +92,7 @@ def check_platform_api_ready(cfg: E2EConfig) -> None:
     )
     if problems := pods_not_ready(listing):
         raise E2EError("The platform API is not Ready:\n" + "\n".join(problems))
-    log.info(f"{len(listing['items'])} platform API pod(s) Running and Ready.")
+    log.info(f"{len([pod for pod in listing['items'] if not _job_owned(pod)])} platform API pod(s) Running and Ready.")
 
 
 def _admits(stage: str) -> Callable[[Sequence[str]], Callable[[str], bool]]:

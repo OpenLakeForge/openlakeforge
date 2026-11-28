@@ -74,3 +74,12 @@ def test_each_product_is_described_with_its_cause_and_the_data_it_rests_on() -> 
 
     assert "order_revenue: breached (upstream:sales_core)" in line
     assert "data as of 2026-11-27T01:00:00Z limited by sales_core" in line
+
+
+def test_a_finished_job_pod_the_label_also_selects_is_not_the_platform_api() -> None:
+    """The failure of the first live run: `platform-api-superset-users-*` is a Succeeded Job pod, not an API pod."""
+    job = _pod("platform-api-superset-users-c8bhh", "Succeeded", False)
+    job["metadata"]["ownerReferences"] = [{"kind": "Job", "name": "platform-api-superset-users"}]
+
+    assert pods_not_ready({"items": [_pod("api-1", "Running", True), job]}) == []
+    assert pods_not_ready({"items": [job]}) == ["no platform API pod exists"]
