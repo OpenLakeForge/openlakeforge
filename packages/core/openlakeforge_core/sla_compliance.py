@@ -25,6 +25,7 @@ __all__ = [
     "SlaCompliance",
     "SlaState",
     "ProductEvidence",
+    "SuccessfulRun",
     "UPSTREAM_PREFIX",
     "evaluate_compliance",
 ]
@@ -55,6 +56,14 @@ class SlaCause(StrEnum):
 
 
 @dataclass(frozen=True)
+class SuccessfulRun:
+    """One successful run of a product's job: when it began, and when its data was complete."""
+
+    started_at: datetime
+    ended_at: datetime
+
+
+@dataclass(frozen=True)
 class ProductEvidence:
     """What was observed about one product. The caller computes every time from the cron and the run history.
 
@@ -64,6 +73,10 @@ class ProductEvidence:
 
     schedule: ScheduleState
     last_success_at: datetime | None = None
+    # The successful runs seen, in any order. A consumer's data is only as old as the data its run read, so what an
+    # upstream looked like when the consumer's run began is read from these. Without them `last_success_at` stands for
+    # one run that began when it ended.
+    successes: tuple[SuccessfulRun, ...] = ()
     # The latest availability due time whose grace has elapsed, from the declared `availability.schedule`; None when
     # none is declared or nothing is owed yet.
     owed_due: datetime | None = None
@@ -119,28 +132,32 @@ def evaluate_compliance(
     if now.tzinfo is None:
         raise ValueError("compliance is evaluated at a timezone-aware time")
     results: dict[str, SlaCompliance] = {}
-    data_times: dict[str, _DataTime] = {}
     reading: set[str] = set()
     evaluating: set[str] = set()
 
-    def data_time(product: str) -> _DataTime:
-        """The oldest successful run along the chain of products `product` reads, itself included."""
-        if product in data_times:
-            return data_times[product]
+    def data_at(product: str, moment: datetime | None) -> _DataTime:
+        """The data `product` served at `moment` (now when None): from its latest successful run that had ended, and
+        no newer than the data that run read from the products it reads, as they stood when it began."""
         if product in reading:
             return _DataTime(None, product)
+        runs = _runs(evidence.get(product))
+        run = next((r for r in runs if moment is None or r.ended_at <= moment), None)
+        if run is None:
+            return _DataTime(None, product)
+        found = _DataTime(run.ended_at, product)
         reading.add(product)
-        seen = evidence.get(product)
-        found = _DataTime(seen.last_success_at if seen else None, product)
         for producer in producers.get(product, ()):
-            upstream = data_time(producer)
+            upstream = data_at(producer, run.started_at)
             if upstream.at is None:
-                found = _DataTime(None, upstream.origin) if found.at is not None else found
-            elif found.at is not None and upstream.at < found.at:
+                found = _DataTime(None, upstream.origin)
+                break
+            if found.at is not None and upstream.at < found.at:
                 found = upstream
         reading.discard(product)
-        data_times[product] = found
         return found
+
+    def data_time(product: str) -> _DataTime:
+        return data_at(product, None)
 
     def upstream_states(product: str, path: frozenset[str]) -> list[tuple[str, SlaState]]:
         """The states of the nearest products with a declared SLA that `product` reads, through those with none."""
@@ -203,7 +220,7 @@ def evaluate_compliance(
         for producer, state in upstream:
             if state is SlaState.BREACHED:
                 return result(SlaState.BREACHED, f"{UPSTREAM_PREFIX}{producer}")
-        if seen.last_success_at is None:
+        if not _runs(seen):
             return result(SlaState.UNKNOWN, SlaCause.NO_SUCCESS)
         if chain.at is None:
             return result(SlaState.UNKNOWN, f"{UPSTREAM_PREFIX}{chain.origin}")
@@ -219,6 +236,16 @@ def evaluate_compliance(
     for product in slas:
         state_of(product)
     return results
+
+
+def _runs(seen: ProductEvidence | None) -> list[SuccessfulRun]:
+    """The product's successful runs, newest first; `last_success_at` alone stands for one that began as it ended."""
+    if seen is None:
+        return []
+    runs = list(seen.successes)
+    if not runs and seen.last_success_at is not None:
+        runs = [SuccessfulRun(seen.last_success_at, seen.last_success_at)]
+    return sorted(runs, key=lambda run: run.ended_at, reverse=True)
 
 
 def _limit(sla: ProductSla) -> timedelta | None:
@@ -237,8 +264,9 @@ def _own_breach(
     if limit is not None and age is not None and age > limit:
         return SlaCause.MAX_AGE_EXCEEDED if chain.origin == product else f"{UPSTREAM_PREFIX}{chain.origin}"
     owed = seen.owed_due
+    runs = _runs(seen)
     # With no success on record there is nothing to compare the due run to: that is unknown, not a breach.
-    if sla.schedule and owed is not None and seen.last_success_at is not None and seen.last_success_at < owed:
+    if sla.schedule and owed is not None and runs and runs[0].ended_at < owed:
         return SlaCause.RUN_MISSED
     if sla.ready_by and seen.ready_floor is not None and chain.at is not None and chain.at < seen.ready_floor:
         return SlaCause.READY_BY_MISSED if chain.origin == product else f"{UPSTREAM_PREFIX}{chain.origin}"

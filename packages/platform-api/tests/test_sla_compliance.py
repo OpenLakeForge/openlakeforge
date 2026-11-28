@@ -15,12 +15,13 @@ from openlakeforge_core.sla import parse_sla
 from openlakeforge_services.base import ServiceClientError
 from openlakeforge_services.dagster import DagsterClient, DagsterJob, DagsterRun, DagsterSchedule
 
-from openlakeforge_platform_api.pipeline_health import DOMAIN_TAG, PRODUCT_TAG
+from openlakeforge_platform_api.pipeline_health import DOMAIN_TAG, PRODUCT_TAG, PipelineEvaluation, QualityEvidence
 from openlakeforge_platform_api.sla_compliance import (
     SlaDeclarations,
     SlaState,
     StageCompliance,
     _ready_floor,
+    _score_of,
     quality_score,
     read_stage_compliance,
 )
@@ -270,3 +271,21 @@ def test_a_product_with_no_schedule_is_judged_by_its_bounds_as_it_is_run_by_hand
     stage = _compliance(client, SlaDeclarations({"sales_core": SLAS["sales_core"]}, {}))
 
     assert (stage.products[0].state, stage.products[0].cause) == (SlaState.COMPLIANT, "within_bounds")
+
+
+def _scored(manifest_run: str, *, latest_run: str) -> float | None:
+    manifest = _manifest(QualityOutcome.PASSED, QualityOutcome.ERROR)
+    evidence = QualityEvidence(None, manifest_run, manifest)
+    runs = [replace_run(_success("sales_core_pipeline", 2), latest_run)]
+    pipeline = PipelineEvaluation("sales_core_pipeline", runs, None, None, [], evidence)
+    return _score_of(pipeline, runs[0])
+
+
+def replace_run(run: DagsterRun, run_id: str) -> DagsterRun:
+    return DagsterRun(run_id, run.job_name, run.status, run.created_at, run.started_at, run.ended_at)
+
+
+def test_a_quality_score_counts_only_when_it_is_the_run_that_supplies_the_freshness() -> None:
+    # Overlapping runs can finish out of creation order, so the manifest's run may not be the latest completion.
+    assert _scored("run-b", latest_run="run-b") == 50.0
+    assert _scored("run-a", latest_run="run-b") is None
