@@ -274,6 +274,7 @@ def test_openmetadata_command_anchors_its_default_metadata_root_to_the_project(
     )
     monkeypatch.setattr(command, "run_trino_ingestion", lambda *_args, **_kwargs: order.append("ingest"))
     monkeypatch.setattr(command, "deployed_profiling_targets", lambda *_args, **_kwargs: ("target",))
+    monkeypatch.setattr(command, "built_targets", lambda *_args, **_kwargs: ("target",))
     monkeypatch.setattr(command, "run_trino_profiling", lambda *_args, **_kwargs: order.append("profile") or False)
 
     command.deploy_openmetadata_metadata()

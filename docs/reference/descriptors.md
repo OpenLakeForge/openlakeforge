@@ -316,11 +316,12 @@ What runs:
 - Each stage profiles only its own `lakehouse_<stage>` tables, with its own Job.
   The Job uses the crawl's image, resources and `openmetadata` principal, one
   thread and a 10-minute limit per product.
-- A stage's Gold tables exist only after its pipelines ran. On a first
-  deploy the tables are registered in OpenMetadata but Trino does not have them
-  yet, so the profile reports an error for each and the deploy prints the
-  "did not complete" warning and continues. The next `deploy-metadata`, or the
-  daily CronJob, profiles them.
+- A stage's Gold tables exist only after its pipelines ran. The deploy profiles
+  only the eligible tables the crawl has seen with columns; on a first deploy
+  with none yet it prints "No built eligible tables yet; the daily CronJob will
+  profile them" and runs no Job. The schedule always covers every eligible
+  table. A profile that fails for another reason prints the "did not complete"
+  warning and the deploy continues.
 
 What is read and stored:
 

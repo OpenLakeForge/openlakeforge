@@ -22,7 +22,7 @@ from olf.infra.e2e._assertions import (
 from olf.infra.e2e._shell import E2EConfig, E2EError, cfg_environ, kubectl
 from olf.infra.e2e._trino import product_gold_tables
 from olf.infra.openmetadata._auth import admin_password
-from olf.infra.openmetadata._ingestion import RESOURCES
+from olf.infra.openmetadata._ingestion import RESOURCES, run_trino_ingestion
 from olf.infra.openmetadata._profiler import PROFILER_JOB_NAME, deployed_profiling_targets, run_trino_profiling
 from olf.infra.openmetadata._quality_sync import schema_map
 
@@ -88,6 +88,8 @@ def check_openmetadata_profiles(cfg: E2EConfig) -> None:
     service = config.env("OPENMETADATA_CATALOG_SERVICE", environ=environ) or config.env(
         "OPENLAKEFORGE_CATALOG_PROVIDER", environ=environ
     )
+    # The tables exist in Trino once the product ran; crawl them so the profile finds them, as deploy-metadata does.
+    run_trino_ingestion(profiling_environ, namespace=cfg.platform_namespace, service=service)
     log.step("Profiling the opted-in Gold tables...")
     if not run_trino_profiling(profiling_environ, namespace=cfg.platform_namespace, service=service, targets=targets):
         raise E2EError("the OpenMetadata profiler Job did not complete (see the warning above)")

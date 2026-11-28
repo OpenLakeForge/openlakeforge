@@ -11,7 +11,9 @@ The profiler is optional: a failure is reported and the deploy goes on, because 
 from __future__ import annotations
 
 import re
+import urllib.parse
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +25,7 @@ from openlakeforge_core import (
     resolve_profiling,
     scan_gold_roles,
 )
-from openlakeforge_services.openmetadata import OpenMetadataError
+from openlakeforge_services.openmetadata import OpenMetadataClient, OpenMetadataError
 
 from olf.common import config, log
 from olf.infra import k8s, trino
@@ -150,13 +152,49 @@ def deployed_profiling_targets(environ: Mapping[str, str], default_root: Path) -
     return profiling_targets(root, environ.get("OPENMETADATA_METADATA_SOURCE_DIR", ""))
 
 
+def _has_columns(client: OpenMetadataClient, fqn: str) -> bool:
+    try:
+        entity = client.request(
+            "GET",
+            f"/api/v1/tables/name/{urllib.parse.quote(fqn, safe='')}",
+            params={"fields": "columns"},
+            ok_statuses=(200, 404),
+        )
+    except OpenMetadataError:
+        return False
+    return bool(entity.get("columns"))
+
+
+def built_targets(
+    client: OpenMetadataClient, environ: Mapping[str, str], targets: Sequence[ProfilingTarget]
+) -> tuple[ProfilingTarget, ...]:
+    """`targets` narrowed to the tables the crawl has seen with columns, so a first deploy does not profile tables
+    OpenMetadata registered but Trino has not built yet. A product with none left is dropped."""
+    gold = schema_map("OPENLAKEFORGE_CATALOG_GOLD_SCHEMA_FQNS_JSON", environ) or {}
+    database = config.env("OPENLAKEFORGE_CATALOG_DATABASE_FQN", "", environ=environ)
+    built = []
+    for target in targets:
+        schema_fqn = gold.get(target.product) or f"{database}.{target.schema}"
+        tables = tuple(name for name in target.tables if _has_columns(client, f"{schema_fqn}.{name}"))
+        if tables:
+            built.append(replace(target, tables=tables))
+    return tuple(built)
+
+
 def run_trino_profiling(
-    environ: Mapping[str, str], *, namespace: str, service: str, targets: Sequence[ProfilingTarget]
+    environ: Mapping[str, str],
+    *,
+    namespace: str,
+    service: str,
+    targets: Sequence[ProfilingTarget],
+    run: Sequence[ProfilingTarget] | None = None,
 ) -> bool:
     """Profile this stage once and keep its daily CronJob; never raises for a profiler problem.
 
     A stage with nothing to profile gets no Job, and a CronJob left by an earlier policy is removed, so turning
-    profiling off stops the reads. Returns whether the profile ran to completion (True when there was nothing to run).
+    profiling off stops the reads. The CronJob always covers every eligible table; `run` narrows what the immediate
+    Job reads (default: all), and with none of it built yet no Job runs. Returns whether the profile ran to completion
+    (True when there was nothing to run).
     """
     job_namespace = trino.service_namespace(environ, namespace)
     catalog = environ["OPENLAKEFORGE_CATALOG_NAME"]
@@ -178,6 +216,19 @@ def run_trino_profiling(
             targets=targets,
         )
         k8s.apply_manifest(profiler_cronjob(job, catalog=catalog), environ=environ)
+        now = targets if run is None else run
+        if not now:
+            log.info("No built eligible tables yet; the daily CronJob will profile them.")
+            return True
+        if now is not targets:
+            job = profiler_job(
+                environ,
+                image=ingestion_image(environ),
+                namespace=job_namespace,
+                service=service,
+                om_api=om_api_url(environ, namespace),
+                targets=now,
+            )
         k8s.run_job(job, timeout_seconds=_WAIT_SECONDS, environ=environ)
     except (k8s.KubectlError, QualitySyncError) as exc:
         log.warn(

@@ -13,6 +13,7 @@ from olf.infra.openmetadata import _profiler
 from olf.infra.openmetadata._ingestion import ingestion_job
 from olf.infra.openmetadata._profiler import (
     PROFILER_JOB_NAME,
+    built_targets,
     profiler_config,
     profiler_cronjob,
     profiler_job,
@@ -193,6 +194,7 @@ class _Cluster:
     def __init__(self, monkeypatch: pytest.MonkeyPatch, *, fail_job: bool = False) -> None:
         self.cronjobs: dict[str, dict] = {}
         self.jobs: list[str] = []
+        self.run_manifests: list[dict] = []
         self.live: set[str] = set()
         monkeypatch.setattr(k8s, "apply_manifest", lambda m, **_: self.cronjobs.__setitem__(m["metadata"]["name"], m))
         monkeypatch.setattr(k8s, "delete_cronjob", lambda name, _ns, **_: self.cronjobs.pop(name, None))
@@ -201,6 +203,7 @@ class _Cluster:
 
         def run_job(job, **_):  # noqa: ANN001, ANN003, ANN202
             self.jobs.append(job["metadata"]["name"])
+            self.run_manifests.append(job)
             self.live.add(job["metadata"]["name"])
             if fail_job:
                 raise k8s.KubectlError("Job openmetadata-trino-profiler failed:\nboom")
@@ -293,3 +296,52 @@ def test_deployed_targets_follow_the_environments_descriptor_selection(capsys: p
     )
 
     assert default == by_root == by_source and default
+
+
+class _OpenMetadata:
+    """Answers `GET /tables/name/<fqn>` with columns for the tables the crawl has seen."""
+
+    def __init__(self, seen: set[str]) -> None:
+        self.seen = seen
+
+    def request(self, _method, path, **_kwargs):  # noqa: ANN001, ANN003, ANN201
+        from urllib.parse import unquote
+
+        fqn = unquote(path.rsplit("/", 1)[1])
+        return {"columns": [{"name": "id"}]} if fqn in self.seen else {}
+
+
+def test_only_tables_the_crawl_has_seen_with_columns_are_built():
+    environ = {**DEV, "OPENLAKEFORGE_CATALOG_DATABASE_FQN": "polaris.lakehouse_dev"}
+    client = _OpenMetadata({"polaris.lakehouse_dev.sales_core_gold.fct_order_lines"})
+
+    built = built_targets(client, environ, (TARGET,))  # type: ignore[arg-type]
+
+    assert [t.tables for t in built] == [("fct_order_lines",)]
+    assert built_targets(_OpenMetadata(set()), environ, (TARGET,)) == ()  # type: ignore[arg-type]
+
+
+def test_the_first_deploy_reads_only_built_tables_but_the_schedule_covers_every_eligible_one(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    cluster = _Cluster(monkeypatch)
+    built = (ProfilingTarget(TARGET.product, TARGET.schema, ("fct_order_lines",), TARGET.metrics),)
+
+    assert run_trino_profiling(DEV, namespace="olf-system", service="polaris", targets=(TARGET,), run=built)
+
+    cron_job = cluster.cronjobs["openmetadata-trino-profiler-lakehouse-dev"]["spec"]["jobTemplate"]
+    assert "dim_account" in json.dumps(cron_job)
+    assert "dim_account" not in json.dumps(cluster.run_manifests[0])
+
+
+def test_with_nothing_built_yet_no_job_runs_and_the_schedule_remains(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    cluster = _Cluster(monkeypatch)
+
+    assert run_trino_profiling(DEV, namespace="olf-system", service="polaris", targets=(TARGET,), run=()) is True
+
+    assert cluster.jobs == []
+    assert list(cluster.cronjobs) == ["openmetadata-trino-profiler-lakehouse-dev"]
+    output = capsys.readouterr()
+    assert "daily CronJob will profile them" in output.out + output.err
