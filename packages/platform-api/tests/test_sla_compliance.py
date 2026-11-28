@@ -100,7 +100,12 @@ def test_products_with_recent_successful_runs_are_compliant() -> None:
     assert stage.dagster.status == "available"
 
 
-def test_a_missed_upstream_run_breaches_the_consumer_whose_own_run_succeeded() -> None:
+def test_stands_in_for_the_live_scenario_a_missed_upstream_run_breaches_the_consumer_whose_own_run_succeeded() -> None:
+    """#921's acceptance scenario, which a live run cannot stage (a 26 hour objective does not elapse in an e2e).
+
+    It drives the real evaluator and the real `read_stage_pipelines` over Dagster-shaped runs: `sales_core` last
+    succeeded 28 hours ago, `order_revenue`'s own run succeeded an hour ago.
+    """
     stage = _compliance(_ran(28, 1))
 
     upstream = stage.of("sales_core")
