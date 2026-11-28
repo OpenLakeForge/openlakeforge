@@ -52,6 +52,8 @@ from olf.infra.e2e._shell import E2EConfig, E2EError, cfg_environ, load_provider
 from olf.infra.e2e._sla import _admits
 
 CONSUMER = "order_revenue"
+# The Dagster job of a product, which its schedule is attached to.
+CONSUMER_JOB = f"{CONSUMER}_pipeline"
 FACT = "fct_order_lines"
 DIMENSION = "dim_account"
 # The fulfilled-orders-only rule of the metric, which the chain must show in the published expression.
@@ -108,7 +110,8 @@ def chain_problems(
             c["product"] == PRODUCT and c["model"] == FACT and c["column"] == "net_amount"
             for c in declared_term.get("columns") or []
         ),
-        "metric": METRIC in (declared_term.get("metrics") or []),
+        # The route names a metric `<product>.<metric>`.
+        "metric": f"{PRODUCT}.{METRIC}" in (declared_term.get("metrics") or []),
     }
     if all(linked.values()):
         hops.append(f"glossary term {TERM} links product {CONSUMER}, column {FACT}.net_amount and metric {METRIC}")
@@ -117,7 +120,11 @@ def chain_problems(
     declared_metric = metric["declared"].get("metric") or {}
     published = metric["published"]
     expression = published.get("expression") or ""
-    if declared_metric.get("product") != PRODUCT or declared_metric.get("source_dataset") != FACT:
+    reads_fact = FACT in (
+        declared_metric.get("source_dataset"),
+        str(declared_metric.get("source_table") or "").split(".")[-1],
+    )
+    if declared_metric.get("product") != PRODUCT or not reads_fact:
         problems.append(
             f"{METRIC} is declared on {declared_metric.get('product')}.{declared_metric.get('source_dataset')}, "
             f"not {PRODUCT}.{FACT}"
@@ -437,9 +444,9 @@ def check_stopped_schedule_is_not_applicable(cfg: E2EConfig) -> None:
         if api is None:
             return
         with dagster_client(cfg) as client:
-            ref = find_schedule(client.graphql(SCHEDULES), CONSUMER)
+            ref = find_schedule(client.graphql(SCHEDULES), CONSUMER_JOB)
             if ref is None:
-                raise E2EError(f"{CONSUMER} has no Dagster schedule in {stage}, which the SLA drill needs")
+                raise E2EError(f"{CONSUMER_JOB} has no Dagster schedule in {stage}, which the SLA drill needs")
             control = ScheduleControl(client, ref)
             before = control.status()
             log.info(f"  schedule {ref.name} reads {before}")

@@ -34,7 +34,7 @@ def _bodies(stage: str = "dev", **override: Any) -> tuple[dict, dict, dict, dict
             "term": {
                 "products": ["order_revenue"],
                 "columns": [{"product": "sales_core", "model": "fct_order_lines", "column": "net_amount"}],
-                "metrics": ["net_revenue"],
+                "metrics": ["sales_core.net_revenue"],
             }
         }
     }
@@ -263,3 +263,28 @@ def test_a_redeploy_that_keeps_the_human_edits_and_the_role_tag_passes() -> None
     assert survived_problems(kept) == []
     lost = survived_problems({"description": "crawled", "tags": [{"tagFQN": "GoldRole.Dimension"}]})
     assert len(lost) == 2
+
+
+def test_the_schedule_is_found_by_the_product_s_job_not_by_the_product_id() -> None:
+    data = {
+        "repositoriesOrError": {
+            "__typename": "RepositoryConnection",
+            "nodes": [
+                {
+                    "name": "repo",
+                    "location": {"name": "loc"},
+                    "schedules": [
+                        {
+                            "name": "order_revenue_schedule",
+                            "pipelineName": "order_revenue_pipeline",
+                            "futureTicks": {"results": [{"timestamp": 1_800_000_000}, {"timestamp": 1_800_086_400}]},
+                        }
+                    ],
+                }
+            ],
+        }
+    }
+
+    assert _exit_chain.find_schedule(data, "order_revenue") is None
+    found = _exit_chain.find_schedule(data, _exit_chain.CONSUMER_JOB)
+    assert found is not None and found.name == "order_revenue_schedule"
