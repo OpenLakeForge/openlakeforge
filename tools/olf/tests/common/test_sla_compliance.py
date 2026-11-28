@@ -1,0 +1,201 @@
+"""Observed SLA compliance: the states, the causes, and how a product's state carries to the products reading it."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+from openlakeforge_core import ProductSla, parse_sla
+from openlakeforge_core.health import ScheduleState
+from openlakeforge_core.sla_compliance import ProductEvidence, SlaState, evaluate_compliance
+
+NOW = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
+
+
+def _sla(**fields: Any) -> ProductSla:
+    return parse_sla({"tier": "GOLD", **fields}, where="p")
+
+
+def _hours(*, ago: float) -> datetime:
+    return NOW - timedelta(hours=ago)
+
+
+def _fresh(ago: float = 2, **more: Any) -> ProductEvidence:
+    return ProductEvidence(ScheduleState.RUNNING, last_success_at=_hours(ago=ago), **more)
+
+
+def _evaluate(
+    slas: dict[str, ProductSla],
+    evidence: dict[str, ProductEvidence],
+    producers: dict[str, tuple[str, ...]] | None = None,
+) -> dict[str, Any]:
+    return evaluate_compliance("dev", slas, evidence, producers or {}, now=NOW)
+
+
+AGE_26H = {"freshness": {"maximumAge": "PT26H"}}
+
+
+def test_a_product_within_its_bounds_is_compliant_and_says_when_and_where_it_was_judged() -> None:
+    result = _evaluate({"sales_core": _sla(**AGE_26H)}, {"sales_core": _fresh(ago=3)})["sales_core"]
+
+    assert (result.state, result.cause) == (SlaState.COMPLIANT, "within_bounds")
+    assert (result.stage, result.evaluated_at) == ("dev", NOW)
+    assert (result.age, result.maximum_age) == (timedelta(hours=3), timedelta(hours=26))
+    assert (result.data_as_of, result.limited_by) == (_hours(ago=3), "sales_core")
+
+
+def test_a_product_older_than_its_maximum_age_is_breached() -> None:
+    result = _evaluate({"sales_core": _sla(**AGE_26H)}, {"sales_core": _fresh(ago=27)})["sales_core"]
+
+    assert (result.state, result.cause) == (SlaState.BREACHED, "max_age_exceeded")
+
+
+def test_a_missed_availability_run_is_breached_even_when_the_age_is_within_bounds() -> None:
+    sla = _sla(**AGE_26H, availability={"schedule": "0 2 * * *", "gracePeriod": "PT1H"})
+    evidence = _fresh(ago=10, owed_due=_hours(ago=9))
+
+    assert _evaluate({"p": sla}, {"p": evidence})["p"].cause == "run_missed"
+
+
+def test_a_product_not_ready_by_its_deadline_is_breached() -> None:
+    sla = _sla(freshness={"maximumAge": "PT48H", "readyBy": "06:00", "timezone": "UTC"})
+    evidence = _fresh(ago=30, ready_floor=_hours(ago=24))
+
+    result = _evaluate({"p": sla}, {"p": evidence})["p"]
+
+    assert (result.state, result.cause) == (SlaState.BREACHED, "ready_by_missed")
+
+
+def test_a_product_below_its_minimum_quality_score_is_breached() -> None:
+    sla = _sla(**AGE_26H, minimumQualityScore=95)
+
+    result = _evaluate({"p": sla}, {"p": _fresh(quality_score=80)})["p"]
+
+    assert (result.state, result.cause) == (SlaState.BREACHED, "quality_below_minimum")
+    assert (result.quality_score, result.minimum_quality_score) == (80, 95)
+
+
+def test_a_quality_minimum_with_no_quality_evidence_is_unknown_never_compliant() -> None:
+    result = _evaluate({"p": _sla(**AGE_26H, minimumQualityScore=95)}, {"p": _fresh()})["p"]
+
+    assert (result.state, result.cause) == (SlaState.UNKNOWN, "no_quality_evidence")
+
+
+@pytest.mark.parametrize(
+    ("evidence", "cause"),
+    [
+        (ProductEvidence(ScheduleState.RUNNING), "no_successful_run"),
+        (
+            ProductEvidence(ScheduleState.RUNNING, last_success_at=_hours(ago=1), problem="Dagster could not be read"),
+            "evidence_unavailable",
+        ),
+        (None, "evidence_unavailable"),
+    ],
+)
+def test_missing_evidence_is_unknown_never_compliant(evidence: ProductEvidence | None, cause: str) -> None:
+    result = _evaluate({"p": _sla(**AGE_26H)}, {} if evidence is None else {"p": evidence})["p"]
+
+    assert (result.state, result.cause) == (SlaState.UNKNOWN, cause)
+
+
+def test_a_due_run_with_no_success_on_record_is_unknown_not_breached() -> None:
+    sla = _sla(**AGE_26H, availability={"schedule": "0 2 * * *"})
+    evidence = ProductEvidence(ScheduleState.RUNNING, owed_due=_hours(ago=9))
+
+    assert _evaluate({"p": sla}, {"p": evidence})["p"].state is SlaState.UNKNOWN
+
+
+@pytest.mark.parametrize(
+    ("schedule", "cause"), [(ScheduleState.STOPPED, "schedule_stopped"), (ScheduleState.ABSENT, "no_schedule")]
+)
+def test_a_stopped_or_manual_product_suspends_its_deadline_instead_of_breaching(
+    schedule: ScheduleState, cause: str
+) -> None:
+    evidence = ProductEvidence(schedule, last_success_at=_hours(ago=500))
+
+    result = _evaluate({"p": _sla(**AGE_26H)}, {"p": evidence})["p"]
+
+    assert (result.state, result.cause) == (SlaState.NOT_APPLICABLE, cause)
+
+
+SALES = {"order_revenue": ("sales_core",)}
+BOTH = {"sales_core": _sla(**AGE_26H), "order_revenue": _sla(freshness={"maximumAge": "PT27H"})}
+
+
+def test_a_breached_upstream_breaches_its_consumer_though_the_consumer_s_own_run_succeeded() -> None:
+    evidence = {"sales_core": _fresh(ago=28), "order_revenue": _fresh(ago=1)}
+
+    results = _evaluate(BOTH, evidence, SALES)
+
+    assert results["sales_core"].state is SlaState.BREACHED
+    assert (results["order_revenue"].state, results["order_revenue"].cause) == (SlaState.BREACHED, "upstream:sales_core")
+
+
+def test_an_unknown_upstream_makes_its_consumer_unknown_with_the_upstream_cause() -> None:
+    evidence = {"sales_core": ProductEvidence(ScheduleState.RUNNING), "order_revenue": _fresh(ago=1)}
+
+    result = _evaluate(BOTH, evidence, SALES)["order_revenue"]
+
+    assert (result.state, result.cause) == (SlaState.UNKNOWN, "upstream:sales_core")
+
+
+def test_a_consumer_cannot_be_fresher_than_the_data_it_read() -> None:
+    slas = {"order_revenue": _sla(freshness={"maximumAge": "PT4H"})}
+    evidence = {"sales_core": _fresh(ago=6), "order_revenue": _fresh(ago=1)}
+
+    result = _evaluate(slas, evidence, SALES)["order_revenue"]
+
+    assert (result.state, result.cause) == (SlaState.BREACHED, "upstream:sales_core")
+    assert (result.data_as_of, result.limited_by, result.age) == (_hours(ago=6), "sales_core", timedelta(hours=6))
+
+
+def test_a_stopped_upstream_is_not_breached_but_its_old_data_still_limits_the_consumer() -> None:
+    slas = {"order_revenue": _sla(freshness={"maximumAge": "PT27H"})}
+    evidence = {
+        "sales_core": ProductEvidence(ScheduleState.STOPPED, last_success_at=_hours(ago=40)),
+        "order_revenue": _fresh(ago=1),
+    }
+
+    result = _evaluate(slas, evidence, SALES)["order_revenue"]
+
+    assert (result.state, result.cause) == (SlaState.BREACHED, "upstream:sales_core")
+
+
+def test_a_stopped_consumer_stays_not_applicable_whatever_its_upstream_does() -> None:
+    evidence = {"sales_core": _fresh(ago=28), "order_revenue": ProductEvidence(ScheduleState.STOPPED, _hours(ago=1))}
+
+    assert _evaluate(BOTH, evidence, SALES)["order_revenue"].state is SlaState.NOT_APPLICABLE
+
+
+def test_a_state_passes_through_a_product_that_declares_no_sla() -> None:
+    slas = {"a": _sla(**AGE_26H), "c": _sla(freshness={"maximumAge": "PT27H"})}
+    evidence = {"a": _fresh(ago=28), "b": _fresh(ago=1), "c": _fresh(ago=1)}
+
+    results = _evaluate(slas, evidence, {"b": ("a",), "c": ("b",)})
+
+    assert set(results) == {"a", "c"}
+    assert (results["c"].state, results["c"].cause) == (SlaState.BREACHED, "upstream:a")
+
+
+def test_healthy_producer_and_consumer_are_both_compliant() -> None:
+    evidence = {"sales_core": _fresh(ago=3), "order_revenue": _fresh(ago=2)}
+
+    assert {p: r.state for p, r in _evaluate(BOTH, evidence, SALES).items()} == {
+        "sales_core": SlaState.COMPLIANT,
+        "order_revenue": SlaState.COMPLIANT,
+    }
+
+
+def test_a_dependency_cycle_ends_in_unknown_instead_of_looping() -> None:
+    slas = {"a": _sla(**AGE_26H), "b": _sla(**AGE_26H)}
+    evidence = {"a": _fresh(), "b": _fresh()}
+
+    results = _evaluate(slas, evidence, {"a": ("b",), "b": ("a",)})
+
+    assert {r.state for r in results.values()} <= {SlaState.UNKNOWN, SlaState.COMPLIANT}
+
+
+def test_a_naive_clock_is_refused() -> None:
+    with pytest.raises(ValueError, match="timezone-aware"):
+        evaluate_compliance("dev", {}, {}, {}, now=datetime(2026, 1, 1))
