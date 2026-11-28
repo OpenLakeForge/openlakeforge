@@ -78,6 +78,15 @@ services = ["alert-evaluator"]
 role = "data-engineer"
 stages = ["*"]
 
+# Observed compliance with each product's declared SLA (#921): a state, a cause, times and percentages, with no run id,
+# job name, check name or evidence pointer, built from the same Dagster and manifest reads as the health routes. It is
+# also the `observed` section of get_product_context, which a viewer reads on DEV, so this row is that row's: a stricter
+# one here would be read around through the context route. Read-only and not audited.
+[operations.get_stage_sla]
+role = "viewer"
+stages = ["*"]
+role_stages = { viewer = ["dev"] }
+
 # Outcome counts of the manifest behind each pipeline's quality signal, read in the same pass as list_pipeline_health
 # (#1257). Counts and run ids only, no check, table or row, so the floor is the same. Read-only and not audited.
 [operations.get_stage_quality_health]

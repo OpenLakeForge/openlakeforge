@@ -121,6 +121,7 @@ the stages given.
 | `GET` | `/stages/{stage}/health/services` | `get_stage_service_health` | `data-engineer` | every | also `alert-evaluator` |
 | `GET` | `/stages/{stage}/health/pipelines` | `list_pipeline_health` | `data-engineer` | every | |
 | `GET` | `/stages/{stage}/health/quality` | `get_stage_quality_health` | `data-engineer` | every | |
+| `GET` | `/stages/{stage}/sla` | `get_stage_sla` | `viewer` | every (`viewer`: dev) | |
 | `GET` | `/monitoring-capabilities` | `monitoring_capabilities` | `viewer` | — | |
 | `GET` | `/stages/{stage}/alerts/incidents` | `list_alert_incidents` | `data-engineer` | every | |
 | `GET` | `/stages/{stage}/metrics` | `list_stage_metrics` | `data-engineer` | every | |
@@ -174,6 +175,7 @@ and `viewer`, reads included.
 | `list_alert_incidents` | Object store | The alert state key |
 | The files explorer, `get_run_quality_report`, the object-store probe | Object store | The files key |
 | `search_glossary`, `get_glossary_term`, `list_metrics`, `get_metric`, `get_product_context` | Object store | The files key, reading the stage's activated project revision |
+| `get_stage_sla` | Each stage's Dagster GraphQL API, and the object store | None for Dagster; the files key for the activated revision and the stage's quality reader key for manifests |
 | Audit records | Object store | The audit key |
 | Metrics routes, the health routes' `metrics` integration | Prometheus | None |
 | Health probes | Kubernetes API, in each stage namespace | The API's ServiceAccount token, `list` only |
@@ -314,6 +316,17 @@ The health routes return states in the vocabulary of
   manifest behind its `quality` signal and their sum, held to a 20-second
   deadline. A pipeline whose latest run ended before its checks finished reads
   `unknown` with that run's partial counts, never an older run's result.
+- `get_stage_sla` answers, for each product the stage's activated revision
+  declares an `sla` for, whether it was observed within that SLA. See
+  [Product SLA compliance](health-signals.md#product-sla-compliance) for the
+  states and causes. `observed.state` says whether the stage could be read:
+  `unknown` with a reason when Dagster or the activated revision cannot be
+  read, `capability_unavailable` when the stage has no Dagster, `ok`
+  otherwise. Each product carries the same fields as the `observed` section
+  of a product's context (`ObservedSla`), so a client reads one shape. The
+  answer holds a state, a cause, times and percentages: no run id, job name,
+  check name or evidence pointer, which is why the row is the governed context
+  rows' (`viewer`, DEV only for a `viewer`).
 - `monitoring_capabilities` lists the stages and routes the caller's role may
   use for monitoring, and each source's configuration; see
   [Monitoring capabilities](health-signals.md#monitoring-capabilities).

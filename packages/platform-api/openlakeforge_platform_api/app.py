@@ -35,6 +35,7 @@ from openlakeforge_platform_api import (
     run_failure,
     run_logs,
     run_quality,
+    sla_routes,
     writes,
 )
 from openlakeforge_platform_api.audit import AuditLog, ObjectWriter
@@ -480,6 +481,7 @@ def create_app(
         methods=["GET"],
         name="list_pipeline_health",
     )
+    app.add_api_route("/api/v1/stages/{stage}/sla", sla_routes.get_stage_sla, methods=["GET"], name="get_stage_sla")
     app.add_api_route(
         "/api/v1/stages/{stage}/health/quality",
         quality_routes.get_stage_quality_health,
