@@ -520,6 +520,7 @@ Each answer carries the evaluation time, the stage, and a `cause`:
 | `quality_below_minimum` | The quality score is below `minimumQualityScore`. |
 | `no_successful_run` | No successful run is on record within the runs read. |
 | `no_quality_evidence` | A `minimumQualityScore` is declared and no complete manifest gives a score. |
+| `schedule_unobserved` | An availability run is declared and nothing shows the product's schedule was on at its due time, as for a schedule that is on by default in code and has neither a start time nor a tick. |
 | `evidence_unavailable` | Dagster could not be read, or no job reports the product. |
 | `schedule_stopped`, `no_schedule` | `not_applicable`: a stopped schedule suspends the deadline, as does a product with no schedule. |
 | `upstream:<product>` | A product it reads is the reason, see below. |

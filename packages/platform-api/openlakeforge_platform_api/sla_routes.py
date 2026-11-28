@@ -69,7 +69,8 @@ def status_of(entry: SlaCompliance) -> SlaStatus:
             "limited_by": entry.limited_by,
             "age_seconds": None if entry.age is None else int(entry.age.total_seconds()),
             "maximum_age_seconds": None if entry.maximum_age is None else int(entry.maximum_age.total_seconds()),
-            "quality_score": entry.quality_score,
+            # Judged at full precision; rounded here, to show it.
+            "quality_score": None if entry.quality_score is None else round(entry.quality_score, 2),
             "minimum_quality_score": entry.minimum_quality_score,
         }
     )

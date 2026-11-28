@@ -255,3 +255,9 @@ def test_a_stage_without_dagster_is_capability_unavailable() -> None:
     absent = IntegrationStatus(name="dagster", status="disabled", reason="no Dagster is configured for this stage")
 
     assert observed_sla(_stage(absent), "sales_core").state == "capability_unavailable"
+
+
+def test_the_quality_score_is_rounded_to_show_it_and_never_to_judge_it() -> None:
+    entry = replace(_entry("sales_core", SlaState.BREACHED), quality_score=200 / 3, minimum_quality_score=66.67)
+
+    assert observed_sla(_stage(AVAILABLE, entry), "sales_core").sla.quality_score == 66.67  # type: ignore[union-attr]
