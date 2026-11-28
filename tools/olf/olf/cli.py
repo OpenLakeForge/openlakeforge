@@ -62,6 +62,7 @@ from olf.infra.commands import project as infra_project
 from olf.infra.commands import source as infra_source
 from olf.platform import buckets as platform_buckets
 from olf.platform import commands as platform_commands
+from olf.platform import context as platform_context
 from olf.platform import health as platform_health
 from olf.platform import query as platform_query
 from olf.platform import reads as platform_reads
@@ -138,6 +139,11 @@ def _infra_command(name: str, callback: Callable[..., None]) -> None:
 # common group's commands when it runs.
 domain.app.command("list")(platform_reads.domain_list)
 product.app.command("list")(platform_reads.product_list)
+product.app.command("context")(platform_context.product_context)
+platform_context.glossary_app.command("search")(platform_context.glossary_search)
+platform_context.glossary_app.command("show")(platform_context.glossary_show)
+platform_context.metric_app.command("list")(platform_context.metric_list)
+platform_context.metric_app.command("show")(platform_context.metric_show)
 # `report import|export` are platform commands through the API, the second exception ADR 0020 names after
 # `olf query`: their pre-2b aliases to `olf infra report import|export` end, and the infra commands stay there.
 report.app.command("import")(platform_writes.report_import)
@@ -151,6 +157,8 @@ app.add_typer(layers.app, name="layers")
 app.add_typer(release.app, name="release")
 app.add_typer(source.app, name="source")
 app.add_typer(domain.app, name="domain")
+app.add_typer(platform_context.glossary_app, name="glossary")
+app.add_typer(platform_context.metric_app, name="metric")
 app.add_typer(alert.app, name="alert")
 app.add_typer(profile.app, name="profile")
 app.add_typer(toolchain.app, name="toolchain")

@@ -605,9 +605,9 @@
         "type": "object"
       },
       "DeclaredSla": {
-        "description": "The hook for the freshness and quality objectives of #1483; no descriptor declares one yet.",
+        "description": "What the owner promises in `governance.yml` (#1483). Declaring it never implies it is met: nothing here is\nmeasured, and the observed section is where compliance will be reported.",
         "properties": {
-          "freshness": {
+          "grace_period": {
             "anyOf": [
               {
                 "type": "string"
@@ -616,9 +616,71 @@
                 "type": "null"
               }
             ],
-            "title": "Freshness"
+            "title": "Grace Period"
+          },
+          "maximum_age": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum Age"
+          },
+          "minimum_quality_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum Quality Score"
+          },
+          "ready_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ready By"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule"
+          },
+          "tier": {
+            "title": "Tier",
+            "type": "string"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
           }
         },
+        "required": [
+          "tier"
+        ],
         "title": "DeclaredSla",
         "type": "object"
       },
