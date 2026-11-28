@@ -40,6 +40,7 @@ class SignalKind(StrEnum):
     FRESHNESS = "freshness"
     QUALITY = "quality"
     SERVICE = "service"
+    SLA = "sla"
 
 
 class RunStatus(StrEnum):
@@ -419,6 +420,25 @@ def service_signal(
     if state in (HealthState.UNKNOWN, HealthState.DISABLED):
         last_success_at = None
     return _service(scope, component, state, reason, now, evidence_uri, max_age, last_success_at=last_success_at)
+
+
+def sla_signal(scope: Scope, state: HealthState, reason: str, *, now: datetime, max_age: timedelta) -> Signal:
+    """A product's observed SLA compliance, judged `now` (`sla_compliance.py`): CRITICAL when breached, HEALTHY when
+    compliant, UNKNOWN when the evidence cannot say, DISABLED when its schedule was stopped on purpose.
+
+    `reason` is the evaluator's cause (`max_age_exceeded`, `upstream:<product>`, ...); it is the only text carried.
+    """
+    _check_clock(now, max_age)
+    return Signal(
+        kind=SignalKind.SLA,
+        state=state,
+        stage=scope.stage,
+        reason=reason,
+        domain=scope.domain,
+        product=scope.product,
+        observed_at=now,
+        expires_at=now + max_age,
+    )
 
 
 def worst_state(states: Iterable[HealthState]) -> HealthState:

@@ -117,6 +117,7 @@ from .health import (
     rollup,
     rollup_by_stage,
     service_signal,
+    sla_signal,
     worst_state,
 )
 from .inventory import (
@@ -277,6 +278,7 @@ __all__ = [
     "rollup",
     "rollup_by_stage",
     "service_signal",
+    "sla_signal",
     "worst_state",
     "FLOE_FULL_REFRESH_TAG",
     "FULL_REFRESH_SCOPES",

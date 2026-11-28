@@ -7,7 +7,7 @@ from datetime import datetime
 from openlakeforge_core import AlertState, Evaluation, ResolvedPolicy, parse_alert_policy, resolve_policy
 from openlakeforge_core import evaluate as evaluate_with_policy
 
-CONDITIONS = ("run_failed", "missed_run", "freshness", "quality", "schedule_mismatch")
+CONDITIONS = ("run_failed", "missed_run", "freshness", "quality", "schedule_mismatch", "sla")
 
 
 GOVERNANCE = {"domains": [{"name": "sales", "products": [{"id": "orders"}, {"id": "refunds"}]}]}

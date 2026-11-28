@@ -77,8 +77,15 @@ class ScheduleMismatch:
     severity: str = "warning"
 
 
-ConditionOptions = RunFailed | MissedRun | Freshness | Quality | ScheduleMismatch
-CONDITIONS: tuple[str, ...] = ("run_failed", "missed_run", "freshness", "quality", "schedule_mismatch")
+@dataclass(frozen=True)
+class Sla:
+    """A product's declared `sla` was observed breached (`sla_compliance.py`); `unknown` never opens an incident."""
+
+    severity: str = "critical"
+
+
+ConditionOptions = RunFailed | MissedRun | Freshness | Quality | ScheduleMismatch | Sla
+CONDITIONS: tuple[str, ...] = ("run_failed", "missed_run", "freshness", "quality", "schedule_mismatch", "sla")
 
 
 @dataclass(frozen=True)
@@ -235,6 +242,9 @@ def _condition(name: str, value: object, *, where: str) -> ConditionOptions | No
         if options.get("level", "warn") not in ("warn", "error"):
             raise LakehouseDescriptorError(f"{here}.level must be 'warn' or 'error'")
         return Quality(options.get("level", "warn"))
+    if name == "sla":
+        options = _object(value, {"severity"}, where=here)
+        return Sla(_severity(options, "critical", where=here))
     options = _object(value, {"severity"}, where=here)
     return ScheduleMismatch(_severity(options, "warning", where=here))
 
