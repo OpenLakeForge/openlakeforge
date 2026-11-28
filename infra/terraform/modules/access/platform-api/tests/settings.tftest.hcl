@@ -326,3 +326,17 @@ run "a_runbook_base_with_a_fragment_is_refused" {
 
   expect_failures = [var.runbook_base_url]
 }
+
+# #922: the read-only root filesystem leaves the governed-context reads a scratch directory, and only that one.
+run "the_read_only_pod_has_a_bounded_writable_tmp" {
+  command = plan
+
+  assert {
+    condition = (
+      kubernetes_deployment_v1.platform_api.spec[0].template[0].spec[0].container[0].security_context[0].read_only_root_filesystem == true
+      && one([for m in kubernetes_deployment_v1.platform_api.spec[0].template[0].spec[0].container[0].volume_mount : m.mount_path if m.name == "scratch"]) == "/tmp"
+      && one([for v in kubernetes_deployment_v1.platform_api.spec[0].template[0].spec[0].volume : v.empty_dir[0].size_limit if v.name == "scratch"]) == "64Mi"
+    )
+    error_message = "the pod must keep a read-only root filesystem and mount a 64Mi emptyDir at /tmp"
+  }
+}

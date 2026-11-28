@@ -216,6 +216,87 @@ def test_a_product_without_an_ossie_model_still_answers_from_dbt(client: TestCli
     assert declared["datasets"]
 
 
+_ALIAS_MODEL = """\
+version: "0.1.1"
+semantic_model:
+  - name: channel_alias
+    datasets:
+      - name: fct_order_lines
+        source: sales_core_gold.fct_order_lines
+        primary_key: [line_id]
+        fields:
+          - name: line_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: line_id}]}
+          - name: channel_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: channel_id}]}
+      - name: dim_account
+        source: sales_core_gold.dim_channel
+        primary_key: [channel_id]
+        fields:
+          - name: channel_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: channel_id}]}
+    relationships:
+      - name: lines_to_channel_alias
+        from: fct_order_lines
+        to: dim_account
+        from_columns: [channel_id]
+        to_columns: [channel_id]
+"""
+
+
+def test_a_dataset_alias_reused_by_another_model_does_not_redirect_a_join_path(
+    settings: Settings, viewer: dict
+) -> None:
+    def add_model(group: dict[str, dict[str, bytes]]) -> None:
+        group["descriptors"]["lakehouse_code/semantic/sales_core/alias.ossie.yaml"] = _ALIAS_MODEL.encode()
+
+    bucket = FakeBucket()
+    publish_project(bucket, edit=add_model)
+
+    declared = _get(_client(settings, bucket), "products/sales_core/context", viewer)["declared"]
+
+    assert declared["semantic_diagnostics"] == []
+    ends = {j["name"]: j["to_dataset"] for j in declared["join_paths"]}
+    assert ends["order_lines_to_account"] == "dim_account"
+    assert ends["lines_to_channel_alias"] == "dim_channel"
+
+
+def test_access_set_in_dbt_project_yml_lets_another_product_read_a_model(settings: Settings, viewer: dict) -> None:
+    def move_access(group: dict[str, dict[str, bytes]]) -> None:
+        schema = next(k for k in group["dbt"] if k.endswith("sales_core/schema.yml"))
+        group["dbt"][schema] = group["dbt"][schema].replace(b"    access: public\n", b"")
+        project = next(k for k in group["dbt"] if k.endswith("gold/dbt_project.yml"))
+        group["dbt"][project] = group["dbt"][project].replace(
+            b"    sales_core:\n      +group: sales_core",
+            b"    sales_core:\n      +group: sales_core\n      +access: public",
+        )
+        group["descriptors"]["lakehouse_code/semantic/customer_health/view.ossie.yaml"] = _SECOND_MODEL.encode()
+
+    bucket = FakeBucket()
+    publish_project(bucket, edit=move_access)
+
+    declared = _get(_client(settings, bucket), "products/customer_health/context", viewer)["declared"]
+
+    # customer_health's model reads sales_core's dim_account, which only the project file makes public.
+    assert declared["semantic_diagnostics"] == []
+    assert [m["name"] for m in declared["metrics"]] == ["net_revenue"]
+    assert [d["producer"] for d in declared["consumes_from"]] == ["sales_core"]
+
+
+def test_a_pod_with_no_writable_scratch_directory_says_so_instead_of_failing(
+    client: TestClient, viewer: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise FileNotFoundError("No usable temporary directory found")
+
+    monkeypatch.setattr("tempfile.TemporaryDirectory", refuse)
+
+    body = _get(client, "glossary", viewer)
+
+    assert body["declared"]["state"] == "unknown"
+    assert "scratch space" in body["declared"]["reason"]
+
+
 def test_an_unknown_product_is_404(client: TestClient, viewer: dict) -> None:
     assert client.get("/api/v1/stages/dev/products/nope/context", headers=viewer).status_code == 404
 

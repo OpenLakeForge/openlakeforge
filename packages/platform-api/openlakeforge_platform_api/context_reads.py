@@ -404,7 +404,6 @@ def _product_declared(
         _dataset(request, stage, product, model, ossie.get(model.name), roles.get(model.name), column_terms)
         for model in dbt[:MAX_DATASETS]
     ]
-    tables = {dataset.name: dataset.table for model in models for dataset in model.datasets}
     return ProductDeclared(
         product=product.id,
         name=product.name,
@@ -426,24 +425,29 @@ def _product_declared(
         sla=DeclaredSla(),
         datasets=datasets,
         datasets_truncated=len(dbt) > MAX_DATASETS,
-        join_paths=[
-            JoinPath(
-                name=relationship.name,
-                from_dataset=tables[relationship.from_dataset],
-                from_columns=list(relationship.from_columns),
-                to_dataset=tables[relationship.to_dataset],
-                to_columns=list(relationship.to_columns),
-                cardinality="many_to_one",
-                backed_by="dbt relationships test",
-                ai_context=_ai(relationship.ai_context),
-            )
-            for model in models
-            for relationship in model.relationships
-        ],
+        join_paths=[path for model in models for path in _join_paths(model)],
         metrics=[_summary(project, model, metric) for model, metric in _metrics(project, product.id)],
         semantic_diagnostics=[str(d) for d in project.semantic.diagnostics if f"semantic/{product.id}/" in d.file],
         **fields,
     )
+
+
+def _join_paths(model: SemanticModel) -> list[JoinPath]:
+    # A dataset name is unique within one model, not across a product's models, so each resolves against its own.
+    tables = {dataset.name: dataset.table for dataset in model.datasets}
+    return [
+        JoinPath(
+            name=relationship.name,
+            from_dataset=tables[relationship.from_dataset],
+            from_columns=list(relationship.from_columns),
+            to_dataset=tables[relationship.to_dataset],
+            to_columns=list(relationship.to_columns),
+            cardinality="many_to_one",
+            backed_by="dbt relationships test",
+            ai_context=_ai(relationship.ai_context),
+        )
+        for relationship in model.relationships
+    ]
 
 
 def _dataset(

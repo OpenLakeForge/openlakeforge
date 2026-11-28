@@ -36,6 +36,8 @@ MAX_FILE_BYTES = 2 * 1024 * 1024
 MAX_FILES = 2000
 _DBT_MODELS = "lakehouse_code/gold/models/"
 _DBT_SUFFIXES = (".yml", ".yaml", ".sql")
+# `+access` defaults and the package name that qualified `ref()`s resolve against live here, not in the models.
+_DBT_PROJECT = "lakehouse_code/gold/dbt_project.yml"
 
 
 class DeclaredUnavailable(Exception):
@@ -110,7 +112,7 @@ def load_declared(
                 {
                     (component.name, path): digest
                     for path, digest in component.entries.items()
-                    if path.startswith(_DBT_MODELS) and path.endswith(_DBT_SUFFIXES)
+                    if path == _DBT_PROJECT or (path.startswith(_DBT_MODELS) and path.endswith(_DBT_SUFFIXES))
                 }
             )
     if not any(name == "descriptors" for name, _ in wanted):
@@ -118,8 +120,14 @@ def load_declared(
     if len(wanted) > MAX_FILES:
         raise DeclaredUnavailable("the activated project has more files than the API reads")
     prefix = revision_prefix(project_revision)
-    with tempfile.TemporaryDirectory(prefix="olf-declared-") as scratch:
-        root = Path(scratch)
+    try:
+        scratch = tempfile.TemporaryDirectory(prefix="olf-declared-")
+    except OSError as exc:
+        # The pod's root filesystem is read-only; a writable /tmp is a volume the deployment mounts.
+        log.warning("no scratch space to read the activated project: %s", exc)
+        raise DeclaredUnavailable("the platform API has no scratch space to read the activated project") from exc
+    with scratch as scratch_path:
+        root = Path(scratch_path)
         for (kind, path), digest in sorted(wanted.items()):
             _write(root, path, _checked(reader, f"{prefix}/{kind}/{path}", path, digest))
         try:
