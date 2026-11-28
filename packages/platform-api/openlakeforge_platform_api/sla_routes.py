@@ -10,41 +10,15 @@ run id, job name, check name or evidence pointer, so it can be read at the conte
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Literal
-
 from fastapi import Request
 from openlakeforge_core.sla_compliance import SlaCompliance
 from pydantic import BaseModel
 
-from openlakeforge_platform_api.context_models import Section
+from openlakeforge_platform_api.context_models import ObservedSla, Section, SlaStatus
 from openlakeforge_platform_api.context_reads import _declared
 from openlakeforge_platform_api.declared_source import DeclaredProject
 from openlakeforge_platform_api.reads import _dagster
 from openlakeforge_platform_api.sla_compliance import SlaDeclarations, StageCompliance, read_stage_compliance
-
-SlaStateName = Literal["compliant", "breached", "unknown", "not_applicable"]
-
-
-class SlaStatus(BaseModel):
-    state: SlaStateName
-    # A stable cause (`max_age_exceeded`, `schedule_stopped`, ...) or `upstream:<product>` when another product's run
-    # is the reason.
-    cause: str
-    evaluated_at: datetime
-    # When the data the product serves was produced, counting the products it reads, and which of them limits it.
-    data_as_of: datetime | None = None
-    limited_by: str | None = None
-    age_seconds: int | None = None
-    maximum_age_seconds: int | None = None
-    quality_score: float | None = None
-    minimum_quality_score: float | None = None
-
-
-class ObservedSla(Section):
-    """The `observed` section of a product that declares an SLA: `state` says whether it could be read."""
-
-    sla: SlaStatus | None = None
-
 
 class ProductSla(ObservedSla):
     product: str
@@ -99,6 +73,18 @@ def declarations_of(project: DeclaredProject) -> SlaDeclarations:
     )
 
 
+def read_compliance(request: Request, stage: str, project: DeclaredProject, now: datetime) -> StageCompliance:
+    """What the stage observed of each declared SLA: one Dagster read, shared by the SLA and product-context routes."""
+    configured = request.app.state.settings.dagster_graphql_urls.get(stage)
+    return read_stage_compliance(
+        _dagster(request, stage) if configured else None,
+        stage,
+        now,
+        declarations_of(project),
+        request.app.state.quality_readers.get(stage),
+    )
+
+
 def get_stage_sla(request: Request, stage: str) -> StageSla:
     """Each product that declares an SLA, with whether the stage observed it within bounds, and why."""
     now = datetime.now(UTC)
@@ -113,14 +99,7 @@ def get_stage_sla(request: Request, stage: str) -> StageSla:
             ),
             products=[],
         )
-    configured = request.app.state.settings.dagster_graphql_urls.get(stage)
-    compliance = read_stage_compliance(
-        _dagster(request, stage) if configured else None,
-        stage,
-        now,
-        declarations_of(project),
-        request.app.state.quality_readers.get(stage),
-    )
+    compliance = read_compliance(request, stage, project, now)
     products = [
         ProductSla(product=entry.product, **observed_sla(compliance, entry.product).model_dump())
         for entry in compliance.products

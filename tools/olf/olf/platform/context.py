@@ -259,6 +259,76 @@ def _published_product(published: dict[str, Any]) -> str:
     return text
 
 
+def _number(value: object) -> str:
+    if value is None:
+        return "-"
+    return f"{value:.6g}" if isinstance(value, float) else str(value)
+
+
+def _percent(proportion: float | None) -> str:
+    return "-" if proportion is None else f"{proportion * 100:.1f}%"
+
+
+def _hours(seconds: int | None) -> str:
+    return "-" if seconds is None else f"{seconds / 3600:.1f} h"
+
+
+def _observed_product(observed: dict[str, Any]) -> str:
+    """What the runtime measured of a product: the SLA verdict and the profiler's statistics, each under its own state.
+
+    A profile older than the refresh says so next to its numbers, and a part that could not be read prints its reason
+    in place of numbers.
+    """
+    text = ""
+    sla = observed["sla"]
+    if sla["state"] == "ok" and sla["sla"]:
+        status = sla["sla"]
+        text += f"\nobserved SLA (evaluated {status['evaluated_at']})\n" + _pairs(
+            [
+                ("state", f"{status['state']} ({status['cause']})"),
+                ("data as of", _text(status["data_as_of"])),
+                ("limited by", _text(status["limited_by"])),
+                ("age", f"{_hours(status['age_seconds'])} of at most {_hours(status['maximum_age_seconds'])}"),
+                (
+                    "quality score",
+                    f"{_text(status['quality_score'])} (minimum {_text(status['minimum_quality_score'])})",
+                ),
+            ]
+        )
+    elif sla["state"] != "ok":
+        text += f"observed SLA: {sla['state']}: {sla['reason']}\n"
+    else:
+        text += f"observed SLA: {sla['reason']}\n"
+    profiles = observed["profiles"]
+    if profiles["state"] != "ok":
+        return text + f"profile statistics: {profiles['state']}: {profiles['reason']}\n"
+    text += f"\nprofile statistics (from OpenMetadata's profiler, latest {_text(profiles['as_of'])})\n"
+    for profiled in profiles["tables"]:
+        flag = "  STALE: older than the daily refresh, report it as old" if profiled["stale"] else ""
+        text += (
+            f"\n{profiled['name']}: {_number(profiled['row_count'])} rows, "
+            f"profiled {_text(profiled['profiled_at'])}{flag}\n"
+            + table(
+                ["column", "null rate", "distinct", "min", "max", "mean"],
+                [
+                    [
+                        c["name"],
+                        _percent(c["null_proportion"]),
+                        _number(c["distinct_count"]),
+                        _number(c["minimum"]),
+                        _number(c["maximum"]),
+                        _number(c["mean"]),
+                    ]
+                    for c in profiled["columns"]
+                    if c["profiled_at"] is not None
+                ],
+            )
+        )
+    if profiles["tables_reason"]:
+        text += f"profile statistics: {profiles['tables_reason']}\n"
+    return text
+
+
 def product_context(
     product: str = typer.Argument(..., help="The data product, as `olf product list` prints it."),
     stage: str = STAGE_OPTION,
@@ -323,4 +393,5 @@ def product_context(
     for line in declared["semantic_diagnostics"]:
         parts.append(f"semantic model problem: {line}\n")
     parts.append(_published_product(body["published"]))
+    parts.append(_observed_product(body["observed"]))
     _finish(body, as_json, "".join(parts) + "\n" + _sections(body))
