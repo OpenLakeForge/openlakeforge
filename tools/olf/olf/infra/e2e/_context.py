@@ -1,0 +1,99 @@
+"""Live check of the governed-context reads (#922): the platform API pod is Ready and `published` is read.
+
+The reads take the stage's OpenMetadata database from the `openmetadata_databases` setting and write their declared
+project to a `/tmp` volume; a wrong value or a missing volume stops the pod or empties the sections, so this reads
+them as a person does: through the ingress, with a real signed-in token.
+"""
+
+from __future__ import annotations
+
+import json
+import urllib.parse
+from typing import Any
+
+from olf.common import log
+from olf.infra.e2e._metrics import ApiSession, api_session
+from olf.infra.e2e._shell import E2EConfig, E2EError, kubectl
+
+PRODUCT = "sales_core"
+METRIC = "net_revenue"
+TERM = "sales.NetRevenue"
+TABLE = "fct_order_lines"
+# The lowest role of the context rows' floor; a viewer reads DEV only, which is the stage this runs against.
+CONTEXT_FLOOR = "viewer"
+
+
+def _pod_ready(cfg: E2EConfig) -> None:
+    out = kubectl(
+        cfg,
+        ["get", "pods", "-n", cfg.platform_namespace, "-l", "app.kubernetes.io/name=platform-api", "-o", "json"],
+        capture=True,
+    )
+    pods = json.loads(out).get("items") or []
+    if not pods:
+        raise E2EError("no platform API pod in the cluster")
+    for pod in pods:
+        ready = next(
+            (c["status"] for c in pod["status"].get("conditions") or [] if c["type"] == "Ready"),
+            "Unknown",
+        )
+        restarts = sum(s.get("restartCount", 0) for s in pod["status"].get("containerStatuses") or [])
+        log.info(f"  platform API pod {pod['metadata']['name']}: Ready={ready}, restarts={restarts}")
+        if ready != "True":
+            raise E2EError(f"platform API pod {pod['metadata']['name']} is not Ready")
+
+
+def _published_ok(path: str, body: dict[str, Any]) -> dict[str, Any]:
+    published = dict(body["published"])
+    log.info(
+        f"  {path}: declared={body['declared']['state']}, published={published['state']} "
+        f"({published.get('reason') or 'no reason'}), as of {published.get('as_of')}"
+    )
+    if body["declared"]["state"] != "ok":
+        raise E2EError(f"{path}: the declared section is {body['declared']['state']}: {body['declared']['reason']}")
+    if published["state"] != "ok":
+        raise E2EError(f"{path}: published is {published['state']}: {published['reason']}")
+    return published
+
+
+def check_context_reads(cfg: E2EConfig) -> None:
+    """The pod is Ready, and a metric, a term and a product answer `published.state=ok` on this stage."""
+    log.step("Checking the platform API pod and its governed-context reads...")
+    _pod_ready(cfg)
+    stage = "dev"
+    with api_session(cfg, floor=CONTEXT_FLOOR, what="the governed-context reads") as api:
+        if api is None:
+            return
+        _read_context(api, stage)
+
+
+def _read_context(api: ApiSession, stage: str) -> None:
+    base = f"/api/v1/stages/{stage}"
+    path = f"{base}/semantic/metrics/{METRIC}"
+    published = _published_ok(path, api.read(path))
+    expression = published.get("expression") or ""
+    if "fulfilled" not in expression or "&#" in expression:
+        raise E2EError(f"{path}: the published expression is not the unescaped fulfilled-only SQL: {expression!r}")
+    log.info(f"  metric {METRIC}: type={published.get('metric_type')} in_sync={published.get('in_sync')}")
+    log.info(f"  metric {METRIC}: expression={expression}")
+
+    path = f"{base}/glossary/terms/{urllib.parse.quote(TERM, safe='')}"
+    term = _published_ok(path, api.read(path))
+    log.info(f"  term {TERM}: status={term.get('status')} related={term.get('related_terms')}")
+
+    path = f"{base}/products/{PRODUCT}/context"
+    product = _published_ok(path, api.read(path))
+    tables = {t["name"]: t for t in product.get("tables") or []}
+    log.info(f"  product {PRODUCT}: tables={sorted(tables)} ({product.get('tables_reason') or 'all listed'})")
+    table = tables.get(TABLE)
+    if table is None:
+        raise E2EError(f"{path}: published.tables has no {TABLE}: {sorted(tables)}")
+    for constraint in table["constraints"]:
+        log.info(
+            f"  {TABLE} constraint {constraint['type']} {constraint['columns']} -> {constraint['referred_columns']}"
+        )
+    described = [c for c in table["columns"] if c["description"]]
+    for column in described:
+        log.info(f"  {TABLE}.{column['name']}: {column['description']}")
+    if not described:
+        raise E2EError(f"{path}: {TABLE} has no published column description")

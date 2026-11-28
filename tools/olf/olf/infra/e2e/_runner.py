@@ -30,6 +30,7 @@ from olf.infra.e2e._assertions import (
     check_superset_dashboards,
 )
 from olf.infra.e2e._break_glass import check_break_glass
+from olf.infra.e2e._context import check_context_reads
 from olf.infra.e2e._credential_preservation import check_credential_preservation
 from olf.infra.e2e._dagster import launch_and_poll_dagster_jobs
 from olf.infra.e2e._glossary import check_glossary_publication
@@ -432,6 +433,7 @@ def full_assertions(cfg: E2EConfig) -> tuple[FullAssertion, ...]:
             FullAssertion(
                 "OpenMetadata crawled descriptions", check_openmetadata_crawled_descriptions, layer="governance"
             ),
+            FullAssertion("governed context through the platform API", check_context_reads, layer="governance"),
             FullAssertion("OpenMetadata quality publication", check_quality_publication, layer="governance"),
             FullAssertion(
                 "OpenMetadata quality writer permissions", check_quality_writer_permissions, layer="governance"

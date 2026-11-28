@@ -148,7 +148,7 @@ def test_local_smoke_runs_the_default_product_and_the_products_it_reads(
                 "token-lifetime", "recovery", "traefik", "renewal", "network", "portal",
                 "perimeter", "break-glass", "latency", "outage",
                 "superset", "openmetadata", "glossary", "sla", "semantic", "redeploy", "drift", "descriptions",
-                "quality", "writer", "evidence", "artifacts", "metrics-reads",
+                "context", "quality", "writer", "evidence", "artifacts", "metrics-reads",
                 "metrics-labels", "metrics-footprint", "metrics-outage", "short-lived", "collector-restart",
                 "retention", "footprint",
                 "alerts", "drilldown", "journey", "delivery", "spool-limit", "isolation",
@@ -161,7 +161,7 @@ def test_local_smoke_runs_the_default_product_and_the_products_it_reads(
                 [
                     "namespaces", "jobs", "tables", "serial", "maintenance", "token-lifetime",
                     "superset", "openmetadata", "glossary", "sla", "semantic", "redeploy", "drift", "descriptions",
-                    "quality", "writer", "evidence", "artifacts", "isolation",
+                    "context", "quality", "writer", "evidence", "artifacts", "isolation",
                 ],
             )
             for env in ("azure", "aws")
@@ -203,6 +203,7 @@ def test_run_full_only_restarts_polaris_for_local(
     monkeypatch.setattr(_runner, "check_openmetadata_drift", lambda _cfg: calls.append("drift"))
     monkeypatch.setattr(_runner, "check_openmetadata_crawled_descriptions", lambda _cfg: calls.append("descriptions"))
     monkeypatch.setattr(_runner, "check_openmetadata_semantic_publication", lambda _cfg: calls.append("semantic"))
+    monkeypatch.setattr(_runner, "check_context_reads", lambda _cfg: calls.append("context"))
     monkeypatch.setattr(_runner, "check_quality_publication", lambda _cfg: calls.append("quality"))
     monkeypatch.setattr(_runner, "check_quality_writer_permissions", lambda _cfg: calls.append("writer"))
     monkeypatch.setattr(_runner, "check_real_quality_evidence", lambda _cfg: calls.append("evidence"))
@@ -315,6 +316,7 @@ def test_run_full_skips_disabled_layer_assertions_and_reports_them(
     monkeypatch.setattr(_runner, "check_openmetadata_drift", lambda _cfg: calls.append("drift"))
     monkeypatch.setattr(_runner, "check_openmetadata_crawled_descriptions", lambda _cfg: calls.append("descriptions"))
     monkeypatch.setattr(_runner, "check_openmetadata_semantic_publication", lambda _cfg: calls.append("semantic"))
+    monkeypatch.setattr(_runner, "check_context_reads", lambda _cfg: calls.append("context"))
     monkeypatch.setattr(_runner, "check_quality_publication", lambda _cfg: calls.append("quality"))
     monkeypatch.setattr(_runner, "check_quality_writer_permissions", lambda _cfg: calls.append("writer"))
     monkeypatch.setattr(_runner, "check_real_quality_evidence", lambda _cfg: calls.append("evidence"))
@@ -351,6 +353,7 @@ def test_run_full_skips_disabled_layer_assertions_and_reports_them(
         "perimeter dashboard latency, Superset dashboards, OpenMetadata governance assets, "
         "OpenMetadata glossary publication, OpenMetadata product SLA, OpenMetadata semantic publication, "
         "OpenMetadata redeploy writes nothing, OpenMetadata drift report, OpenMetadata crawled descriptions, "
+        "governed context through the platform API, "
         "OpenMetadata quality publication, OpenMetadata quality writer permissions"
     )
     assert f"Skipped e2e assertions: {skipped}" in messages
