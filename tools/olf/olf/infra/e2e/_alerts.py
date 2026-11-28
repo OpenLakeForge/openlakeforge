@@ -20,9 +20,10 @@ from __future__ import annotations
 
 import contextlib
 import json
+import re
 import time
 import uuid
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -145,6 +146,30 @@ def evaluation_job(
     return evaluator_job(
         cronjob, name, flags, configmap=(settings_configmap, E2E_MOUNT) if settings_configmap else None
     )
+
+
+SLA_SIGNAL = re.compile(
+    r"sla signal: stage=(?P<stage>\S+) product=(?P<product>\S+) state=(?P<state>\S+) reason=(?P<reason>\S+)"
+)
+
+
+def sla_signals(logs: str, stage: str) -> dict[str, tuple[str, str]]:
+    """product -> (state, reason) of the `sla signal` lines of `stage` in an evaluator's log; the last line wins."""
+    found = (SLA_SIGNAL.search(line) for line in logs.splitlines())
+    return {m["product"]: (m["state"], m["reason"]) for m in found if m is not None and m["stage"] == stage}
+
+
+def sla_signal_problems(logs: str, stage: str, declared: Sequence[str]) -> list[str]:
+    """What is wrong with the evaluator's SLA signals of the e2e's own, fresh runs: each declared product must have
+    one, `healthy`, naming its cause."""
+    found = sla_signals(logs, stage)
+    problems = []
+    for product in declared:
+        if product not in found:
+            problems.append(f"{product}: the evaluator logged no sla signal")
+        elif found[product][0] != "healthy":
+            problems.append(f"{product}: sla signal is {found[product][0]} ({found[product][1]}), not healthy")
+    return problems
 
 
 def payloads(records: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -311,8 +336,10 @@ class Harness:
     def reset(self) -> None:
         self.stub("DELETE", "/_records")
 
-    def evaluate(self, now: datetime | None = None) -> None:
-        """One evaluator run to completion; the notifications it sent are what `received` returns."""
+    def evaluate(self, now: datetime | None = None) -> str:
+        """One evaluator run to completion; the notifications it sent are what `received` returns.
+
+        Returns the run's log, which carries one `sla signal` line per product that declares an `sla`."""
         self.jobs += 1
         name = f"olf-e2e-alert-eval-{self.jobs}-{uuid.uuid4().hex[:6]}"
         manifest = evaluation_job(
@@ -333,6 +360,7 @@ class Harness:
             if outcome == "failed":
                 tail = kubectl(self.cfg, ["logs", f"job/{name}", "-n", namespace, "--tail=30"], capture=True)
                 raise E2EError(f"evaluator job {name} failed:\n{tail}")
+            return kubectl(self.cfg, ["logs", f"job/{name}", "-n", namespace], capture=True)
         finally:
             kubectl(self.cfg, ["delete", "job", name, "-n", namespace, "--ignore-not-found", "--wait=false"])
 
@@ -400,6 +428,16 @@ def _quiet(h: Harness, what: str, now: datetime | None = None, **want: str) -> N
     """Nothing was sent; `want` narrows that to matching notifications (e.g. one product among several)."""
     if found := select(_settle(h, what, now), **want):
         raise E2EError(f"{what}: expected nothing, got {[(n['condition'], n['event']) for n in found]}")
+
+
+def sla_signals_are_healthy(h: Harness, logs: str, declared: Sequence[str]) -> None:
+    """The evaluator judged each declared SLA from the e2e's own runs, and none opened an incident."""
+    for product, (state, reason) in sorted(sla_signals(logs, h.stage).items()):
+        log.info(f"  sla signal of {product}: {state} ({reason})")
+    if problems := sla_signal_problems(logs, h.stage, declared):
+        raise E2EError("The evaluator's SLA signals are not healthy:\n" + "\n".join(problems))
+    if breached := select(h.received(), condition="sla_breach"):
+        raise E2EError(f"An sla_breach incident was sent for fresh runs: {[item.get('product') for item in breached]}")
 
 
 def run_failed_and_resolved(h: Harness, token: str) -> None:
@@ -688,7 +726,10 @@ def check_alert_delivery(cfg: E2EConfig) -> None:
             # failures would deduplicate into it (#1279); a success first makes the job start from resolved.
             h.succeed_a_run(token)
             # Whatever else is already firing in the stage is told once here, so the cases below see only their own.
-            h.evaluate()
+            logs = h.evaluate()
+            declared = [product.id for product in cfg.inventory.products if product.sla]
+            if declared:
+                sla_signals_are_healthy(h, logs, declared)
             run_failed_and_resolved(h, token)
             bounded_retries(h, token)
             quality_warn_then_error(h)

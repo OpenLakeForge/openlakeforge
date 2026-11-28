@@ -327,3 +327,34 @@ def test_the_flow_row_for_the_stub_matches_the_label_the_e2e_sets() -> None:
     assert row["from"]["pods"] == {"openlakeforge.io/job": _alerts.EVALUATOR}
     assert row["to"]["pods"] == {label_key: label_value}
     assert (row["ports"], row["tag"]) == ([alert_receiver_stub.PORT], "T")
+
+
+_PREFIX = "2026-11-28 19:40:00 INFO openlakeforge_platform_api.alerting.sla: sla signal:"
+SLA_LOG = "\n".join(
+    f"{_PREFIX} stage={stage} product={product} state={state} reason={reason}"
+    for stage, product, state, reason in (
+        ("dev", "order_revenue", "healthy", "within_bounds"),
+        ("dev", "sales_core", "healthy", "within_bounds"),
+        ("prod", "sales_core", "critical", "max_age_exceeded"),
+    )
+)
+
+
+def test_the_sla_signals_of_the_stage_are_read_from_the_evaluator_log() -> None:
+    assert _alerts.sla_signals(SLA_LOG, "dev") == {
+        "order_revenue": ("healthy", "within_bounds"),
+        "sales_core": ("healthy", "within_bounds"),
+    }
+
+
+def test_healthy_sla_signals_of_every_declared_product_are_accepted() -> None:
+    assert _alerts.sla_signal_problems(SLA_LOG, "dev", ["sales_core", "order_revenue"]) == []
+
+
+def test_a_missing_or_unhealthy_sla_signal_is_named() -> None:
+    problems = _alerts.sla_signal_problems(SLA_LOG, "prod", ["sales_core", "order_revenue"])
+
+    assert problems == [
+        "sales_core: sla signal is critical (max_age_exceeded), not healthy",
+        "order_revenue: the evaluator logged no sla signal",
+    ]
