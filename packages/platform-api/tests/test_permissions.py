@@ -65,6 +65,8 @@ def test_the_shipped_app_serves_only_its_routes(settings: Settings) -> None:
         ("/api/v1/stages/{stage}/buckets/{bucket}/objects/content", "PUT"),
         ("/api/v1/stages/{stage}/buckets/{bucket}/objects/delete", "POST"),
         ("/api/v1/stages/{stage}/buckets/{bucket}/objects/rename", "POST"),
+        ("/api/v1/stages/{stage}/glossary", "GET"),
+        ("/api/v1/stages/{stage}/glossary/terms/{fqn}", "GET"),
         ("/api/v1/stages/{stage}/health", "GET"),
         ("/api/v1/stages/{stage}/health/pipelines", "GET"),
         ("/api/v1/stages/{stage}/health/quality", "GET"),
@@ -73,6 +75,7 @@ def test_the_shipped_app_serves_only_its_routes(settings: Settings) -> None:
         ("/api/v1/stages/{stage}/logs", "GET"),
         ("/api/v1/stages/{stage}/metrics", "GET"),
         ("/api/v1/stages/{stage}/metrics/{series}", "GET"),
+        ("/api/v1/stages/{stage}/products/{product}/context", "GET"),
         ("/api/v1/stages/{stage}/queries", "POST"),
         ("/api/v1/stages/{stage}/queries/{query_id}", "DELETE"),
         ("/api/v1/stages/{stage}/queries/{query_id}", "GET"),
@@ -88,6 +91,8 @@ def test_the_shipped_app_serves_only_its_routes(settings: Settings) -> None:
         ("/api/v1/stages/{stage}/runs/{run_id}/quality/reports/{report_id}", "GET"),
         ("/api/v1/stages/{stage}/schemas", "GET"),
         ("/api/v1/stages/{stage}/schemas/{schema}/tables", "GET"),
+        ("/api/v1/stages/{stage}/semantic/metrics", "GET"),
+        ("/api/v1/stages/{stage}/semantic/metrics/{name}", "GET"),
         ("/api/v1/whoami", "GET"),
     ]
 

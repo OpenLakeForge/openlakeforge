@@ -1,6 +1,33 @@
 {
   "components": {
     "schemas": {
+      "AiContext": {
+        "properties": {
+          "examples": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Examples",
+            "type": "array"
+          },
+          "instructions": {
+            "default": "",
+            "title": "Instructions",
+            "type": "string"
+          },
+          "synonyms": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Synonyms",
+            "type": "array"
+          }
+        },
+        "title": "AiContext",
+        "type": "object"
+      },
       "AlertDelivery": {
         "description": "The incident's latest notification: queued (`pending`) or how it left the outbox.\n\n`unknown` is a notification settled by an evaluator that did not keep outcomes yet; its counts are None. `targets`\nis None where the state predates per-receiver outcomes.",
         "properties": {
@@ -350,6 +377,80 @@
         "title": "Buckets",
         "type": "object"
       },
+      "ColumnContext": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "glossary_terms": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Glossary Terms",
+            "type": "array"
+          },
+          "is_time": {
+            "title": "Is Time",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "not_null": {
+            "title": "Not Null",
+            "type": "boolean"
+          },
+          "unique": {
+            "title": "Unique",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "label",
+          "is_time",
+          "glossary_terms",
+          "unique",
+          "not_null"
+        ],
+        "title": "ColumnContext",
+        "type": "object"
+      },
+      "ColumnLink": {
+        "properties": {
+          "column": {
+            "title": "Column",
+            "type": "string"
+          },
+          "file": {
+            "title": "File",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "product": {
+            "title": "Product",
+            "type": "string"
+          }
+        },
+        "required": [
+          "product",
+          "model",
+          "column",
+          "file"
+        ],
+        "title": "ColumnLink",
+        "type": "object"
+      },
       "CreateFolderRequest": {
         "properties": {
           "prefix": {
@@ -418,6 +519,109 @@
         "title": "DataProducts",
         "type": "object"
       },
+      "DatasetContext": {
+        "properties": {
+          "ai_context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/ColumnContext"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "columns_truncated": {
+            "title": "Columns Truncated",
+            "type": "boolean"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "primary_key": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Primary Key",
+            "type": "array"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "table": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Table"
+          },
+          "unique_keys": {
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Unique Keys",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "role",
+          "table",
+          "description",
+          "primary_key",
+          "unique_keys",
+          "ai_context",
+          "columns",
+          "columns_truncated"
+        ],
+        "title": "DatasetContext",
+        "type": "object"
+      },
+      "DeclaredSla": {
+        "description": "The hook for the freshness and quality objectives of #1483; no descriptor declares one yet.",
+        "properties": {
+          "freshness": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Freshness"
+          }
+        },
+        "title": "DeclaredSla",
+        "type": "object"
+      },
       "DeleteError": {
         "properties": {
           "detail": {
@@ -476,6 +680,27 @@
           "errors"
         ],
         "title": "Deleted",
+        "type": "object"
+      },
+      "DependencyContext": {
+        "properties": {
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "producer": {
+            "title": "Producer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "producer",
+          "models"
+        ],
+        "title": "DependencyContext",
         "type": "object"
       },
       "Domain": {
@@ -624,6 +849,207 @@
           "prefix"
         ],
         "title": "Folder",
+        "type": "object"
+      },
+      "GlossarySearch": {
+        "properties": {
+          "declared": {
+            "$ref": "#/components/schemas/GlossarySearchDeclared"
+          },
+          "observed": {
+            "$ref": "#/components/schemas/Section"
+          },
+          "published": {
+            "$ref": "#/components/schemas/Section"
+          },
+          "query": {
+            "title": "Query",
+            "type": "string"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "query",
+          "declared",
+          "published",
+          "observed"
+        ],
+        "title": "GlossarySearch",
+        "type": "object"
+      },
+      "GlossarySearchDeclared": {
+        "properties": {
+          "activation_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activation Revision"
+          },
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Page"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "project_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Revision"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "not_published",
+              "capability_unavailable",
+              "openmetadata_unavailable",
+              "permission_denied",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "terms": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TermSummary"
+            },
+            "title": "Terms",
+            "type": "array"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "GlossarySearchDeclared",
+        "type": "object"
+      },
+      "GlossaryTermContext": {
+        "properties": {
+          "declared": {
+            "$ref": "#/components/schemas/GlossaryTermDeclared"
+          },
+          "observed": {
+            "$ref": "#/components/schemas/Section"
+          },
+          "published": {
+            "$ref": "#/components/schemas/Section"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "declared",
+          "published",
+          "observed"
+        ],
+        "title": "GlossaryTermContext",
+        "type": "object"
+      },
+      "GlossaryTermDeclared": {
+        "properties": {
+          "activation_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activation Revision"
+          },
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "project_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Revision"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "not_published",
+              "capability_unavailable",
+              "openmetadata_unavailable",
+              "permission_denied",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "term": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TermDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "GlossaryTermDeclared",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -946,6 +1372,69 @@
         "title": "Jobs",
         "type": "object"
       },
+      "JoinPath": {
+        "description": "`from_dataset.from_columns` references `to_dataset.to_columns`, many rows to one.",
+        "properties": {
+          "ai_context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "backed_by": {
+            "const": "dbt relationships test",
+            "title": "Backed By",
+            "type": "string"
+          },
+          "cardinality": {
+            "const": "many_to_one",
+            "title": "Cardinality",
+            "type": "string"
+          },
+          "from_columns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "From Columns",
+            "type": "array"
+          },
+          "from_dataset": {
+            "title": "From Dataset",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "to_columns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "To Columns",
+            "type": "array"
+          },
+          "to_dataset": {
+            "title": "To Dataset",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "from_dataset",
+          "from_columns",
+          "to_dataset",
+          "to_columns",
+          "cardinality",
+          "backed_by",
+          "ai_context"
+        ],
+        "title": "JoinPath",
+        "type": "object"
+      },
       "LaunchRequest": {
         "properties": {
           "job": {
@@ -1210,6 +1699,214 @@
         "title": "MetricCatalog",
         "type": "object"
       },
+      "MetricContext": {
+        "properties": {
+          "declared": {
+            "$ref": "#/components/schemas/MetricDeclared"
+          },
+          "observed": {
+            "$ref": "#/components/schemas/Section"
+          },
+          "published": {
+            "$ref": "#/components/schemas/Section"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "declared",
+          "published",
+          "observed"
+        ],
+        "title": "MetricContext",
+        "type": "object"
+      },
+      "MetricDeclared": {
+        "properties": {
+          "activation_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activation Revision"
+          },
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "metric": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MetricDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "project_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Revision"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "not_published",
+              "capability_unavailable",
+              "openmetadata_unavailable",
+              "permission_denied",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "MetricDeclared",
+        "type": "object"
+      },
+      "MetricDetail": {
+        "properties": {
+          "ai_context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "expression": {
+            "title": "Expression",
+            "type": "string"
+          },
+          "file": {
+            "title": "File",
+            "type": "string"
+          },
+          "glossary_terms": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Glossary Terms",
+            "type": "array"
+          },
+          "glossary_terms_reason": {
+            "title": "Glossary Terms Reason",
+            "type": "string"
+          },
+          "metric_type": {
+            "title": "Metric Type",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ossie_version": {
+            "title": "Ossie Version",
+            "type": "string"
+          },
+          "product": {
+            "title": "Product",
+            "type": "string"
+          },
+          "references": {
+            "items": {
+              "type": "string"
+            },
+            "title": "References",
+            "type": "array"
+          },
+          "source_dataset": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Dataset"
+          },
+          "source_table": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Table"
+          }
+        },
+        "required": [
+          "name",
+          "product",
+          "domain",
+          "description",
+          "metric_type",
+          "model",
+          "expression",
+          "ai_context",
+          "source_dataset",
+          "source_table",
+          "references",
+          "glossary_terms",
+          "glossary_terms_reason",
+          "ossie_version",
+          "file",
+          "content_hash"
+        ],
+        "title": "MetricDetail",
+        "type": "object"
+      },
       "MetricLine": {
         "properties": {
           "labels": {
@@ -1250,6 +1947,108 @@
           "points"
         ],
         "title": "MetricLine",
+        "type": "object"
+      },
+      "MetricList": {
+        "properties": {
+          "declared": {
+            "$ref": "#/components/schemas/MetricListDeclared"
+          },
+          "observed": {
+            "$ref": "#/components/schemas/Section"
+          },
+          "published": {
+            "$ref": "#/components/schemas/Section"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "declared",
+          "published",
+          "observed"
+        ],
+        "title": "MetricList",
+        "type": "object"
+      },
+      "MetricListDeclared": {
+        "properties": {
+          "activation_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activation Revision"
+          },
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "metrics": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/MetricSummary"
+            },
+            "title": "Metrics",
+            "type": "array"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Page"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "project_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Revision"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "not_published",
+              "capability_unavailable",
+              "openmetadata_unavailable",
+              "permission_denied",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "MetricListDeclared",
         "type": "object"
       },
       "MetricSeriesData": {
@@ -1421,6 +2220,44 @@
         "title": "MetricSeriesInfo",
         "type": "object"
       },
+      "MetricSummary": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "metric_type": {
+            "title": "Metric Type",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "product": {
+            "title": "Product",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "product",
+          "domain",
+          "description",
+          "metric_type",
+          "model"
+        ],
+        "title": "MetricSummary",
+        "type": "object"
+      },
       "MonitoringCapabilities": {
         "properties": {
           "stages": {
@@ -1556,6 +2393,47 @@
           "next_cursor"
         ],
         "title": "Objects",
+        "type": "object"
+      },
+      "OwnerRef": {
+        "properties": {
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "ref"
+        ],
+        "title": "OwnerRef",
+        "type": "object"
+      },
+      "Page": {
+        "properties": {
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "Page",
         "type": "object"
       },
       "PipelineFreshness": {
@@ -1902,6 +2780,240 @@
           "pipelines"
         ],
         "title": "PipelinesHealth",
+        "type": "object"
+      },
+      "ProductContext": {
+        "properties": {
+          "declared": {
+            "$ref": "#/components/schemas/ProductDeclared"
+          },
+          "observed": {
+            "$ref": "#/components/schemas/Section"
+          },
+          "published": {
+            "$ref": "#/components/schemas/Section"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "declared",
+          "published",
+          "observed"
+        ],
+        "title": "ProductContext",
+        "type": "object"
+      },
+      "ProductDeclared": {
+        "properties": {
+          "activation_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activation Revision"
+          },
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "classification": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Classification"
+          },
+          "consumes_from": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DependencyContext"
+            },
+            "title": "Consumes From",
+            "type": "array"
+          },
+          "datasets": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DatasetContext"
+            },
+            "title": "Datasets",
+            "type": "array"
+          },
+          "datasets_truncated": {
+            "default": false,
+            "title": "Datasets Truncated",
+            "type": "boolean"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "display_name": {
+            "default": "",
+            "title": "Display Name",
+            "type": "string"
+          },
+          "domain": {
+            "default": "",
+            "title": "Domain",
+            "type": "string"
+          },
+          "experts": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/OwnerRef"
+            },
+            "title": "Experts",
+            "type": "array"
+          },
+          "glossary_terms": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Glossary Terms",
+            "type": "array"
+          },
+          "join_paths": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/JoinPath"
+            },
+            "title": "Join Paths",
+            "type": "array"
+          },
+          "lifecycle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lifecycle"
+          },
+          "metrics": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/MetricSummary"
+            },
+            "title": "Metrics",
+            "type": "array"
+          },
+          "name": {
+            "default": "",
+            "title": "Name",
+            "type": "string"
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OwnerRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "product": {
+            "title": "Product",
+            "type": "string"
+          },
+          "project_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Revision"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "semantic_diagnostics": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Semantic Diagnostics",
+            "type": "array"
+          },
+          "sla": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeclaredSla"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "not_published",
+              "capability_unavailable",
+              "openmetadata_unavailable",
+              "permission_denied",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tier"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          }
+        },
+        "required": [
+          "state",
+          "product"
+        ],
+        "title": "ProductDeclared",
         "type": "object"
       },
       "QualityCheck": {
@@ -2707,6 +3819,44 @@
         "title": "Schemas",
         "type": "object"
       },
+      "Section": {
+        "description": "The state of one source of a resource. `reason` is empty when `state` is `ok`.",
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "not_published",
+              "capability_unavailable",
+              "openmetadata_unavailable",
+              "permission_denied",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "Section",
+        "type": "object"
+      },
       "ServiceHealth": {
         "description": "One service probe's answer (ADR 0021, decision 7); `component` is e.g. `dagster.workloads`.\n\n`component` is the stable machine key. `display_name` and `service_display_name` are for people and name no host,\nnamespace or container; renaming one is a reviewed change, but a client keys on `component` and `service`.",
         "properties": {
@@ -3098,6 +4248,172 @@
           "next_cursor"
         ],
         "title": "Tables",
+        "type": "object"
+      },
+      "TermDetail": {
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/ColumnLink"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "domains": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Domains",
+            "type": "array"
+          },
+          "file": {
+            "title": "File",
+            "type": "string"
+          },
+          "fqn": {
+            "title": "Fqn",
+            "type": "string"
+          },
+          "glossary": {
+            "title": "Glossary",
+            "type": "string"
+          },
+          "metrics": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Metrics",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OwnerRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent"
+          },
+          "products": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Products",
+            "type": "array"
+          },
+          "related_terms": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Related Terms",
+            "type": "array"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "synonyms": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Synonyms",
+            "type": "array"
+          }
+        },
+        "required": [
+          "fqn",
+          "glossary",
+          "name",
+          "display_name",
+          "description",
+          "status",
+          "synonyms",
+          "related_terms",
+          "parent",
+          "owner",
+          "products",
+          "domains",
+          "columns",
+          "metrics",
+          "file"
+        ],
+        "title": "TermDetail",
+        "type": "object"
+      },
+      "TermSummary": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "fqn": {
+            "title": "Fqn",
+            "type": "string"
+          },
+          "glossary": {
+            "title": "Glossary",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "required": [
+          "fqn",
+          "glossary",
+          "name",
+          "display_name",
+          "description",
+          "status"
+        ],
+        "title": "TermSummary",
         "type": "object"
       },
       "UploadedObject": {
@@ -4054,6 +5370,129 @@
         "summary": "Rename Object"
       }
     },
+    "/api/v1/stages/{stage}/glossary": {
+      "get": {
+        "description": "The stage's glossary terms whose name, synonym or description contains `q`, best match first.\n\nAn empty `q` lists every term by name. `total` counts the matches, so a client pages with `offset`.",
+        "operationId": "search_glossary_api_v1_stages__stage__glossary_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "stage",
+            "required": true,
+            "schema": {
+              "title": "Stage",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GlossarySearch"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Glossary"
+      }
+    },
+    "/api/v1/stages/{stage}/glossary/terms/{fqn}": {
+      "get": {
+        "description": "One glossary term with where it is used: products, domains, dbt columns and metrics.",
+        "operationId": "get_glossary_term_api_v1_stages__stage__glossary_terms__fqn__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "stage",
+            "required": true,
+            "schema": {
+              "title": "Stage",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "fqn",
+            "required": true,
+            "schema": {
+              "title": "Fqn",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GlossaryTermContext"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Glossary Term"
+      }
+    },
     "/api/v1/stages/{stage}/health": {
       "get": {
         "description": "A rollup of the stage's pipeline and service signals. Integrations that give none are never healthy.\n\n`range` scopes the failed-run counts only; the state is the current evaluation at every range.\n\nEvery read blocks (Dagster's HTTP, the probes and the metrics backend for up to their timeout), so each runs on a\nworker thread, together: the event loop keeps serving other requests, and the stage answers in the slowest read's\ntime. The metrics integration is reported, never folded into the state.",
@@ -4611,6 +6050,55 @@
           }
         },
         "summary": "Get Stage Metric"
+      }
+    },
+    "/api/v1/stages/{stage}/products/{product}/context": {
+      "get": {
+        "description": "A product's facts and dimensions with column descriptions and keys, its join paths, metrics and owners.\n\nJoin paths are Ossie relationships a dbt `relationships` test proves, never lineage.",
+        "operationId": "get_product_context_api_v1_stages__stage__products__product__context_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "stage",
+            "required": true,
+            "schema": {
+              "title": "Stage",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "product",
+            "required": true,
+            "schema": {
+              "title": "Product",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductContext"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Product Context"
       }
     },
     "/api/v1/stages/{stage}/queries": {
@@ -5637,6 +7125,140 @@
           }
         },
         "summary": "List Tables"
+      }
+    },
+    "/api/v1/stages/{stage}/semantic/metrics": {
+      "get": {
+        "description": "The stage's Ossie metrics, by product then name; `product` keeps one product's.",
+        "operationId": "list_metrics_api_v1_stages__stage__semantic_metrics_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "stage",
+            "required": true,
+            "schema": {
+              "title": "Stage",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "product",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Product",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetricList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Metrics"
+      }
+    },
+    "/api/v1/stages/{stage}/semantic/metrics/{name}": {
+      "get": {
+        "description": "One metric: its expression, `ai_context`, the stage's source table, glossary terms and provenance.\n\nTwo products may each declare a metric of one name; `product` picks one, and without it the request is refused\nas ambiguous rather than answered with a guess.",
+        "operationId": "get_metric_api_v1_stages__stage__semantic_metrics__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "stage",
+            "required": true,
+            "schema": {
+              "title": "Stage",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "product",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Product",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetricContext"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Metric"
       }
     },
     "/api/v1/whoami": {

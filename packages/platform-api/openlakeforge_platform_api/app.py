@@ -19,6 +19,7 @@ from openlakeforge_services.logs import ObjectStore
 
 from openlakeforge_platform_api import (
     alert_routes,
+    context_reads,
     csrf,
     discovery,
     file_writes,
@@ -414,6 +415,8 @@ def create_app(
     app.state.service_validator = service_validator or ServiceTokenValidator(settings)
     app.state.object_store = object_store or _object_store(settings)
     app.state.files_store = files_store or _files_store(settings)
+    # Each stage's parsed declared project, replaced when its activation changes (context_reads).
+    app.state.declared_cache = {}
     app.state.quality_readers = _quality_readers(settings) if quality_readers is None else quality_readers
     app.state.alert_state_store = alert_state_store or _alert_state_store(settings)
     app.state.audit = audit or AuditLog(_audit_store(settings), settings.audit_base_uri)
@@ -544,6 +547,28 @@ def create_app(
         name="export_report",
         response_class=Response,
         responses={200: _BINARY_ZIP},
+    )
+    context_path = "/api/v1/stages/{stage}"
+    app.add_api_route(
+        context_path + "/glossary", context_reads.search_glossary, methods=["GET"], name="search_glossary"
+    )
+    app.add_api_route(
+        context_path + "/glossary/terms/{fqn}",
+        context_reads.get_glossary_term,
+        methods=["GET"],
+        name="get_glossary_term",
+    )
+    app.add_api_route(
+        context_path + "/semantic/metrics", context_reads.list_metrics, methods=["GET"], name="list_metrics"
+    )
+    app.add_api_route(
+        context_path + "/semantic/metrics/{name}", context_reads.get_metric, methods=["GET"], name="get_metric"
+    )
+    app.add_api_route(
+        context_path + "/products/{product}/context",
+        context_reads.get_product_context,
+        methods=["GET"],
+        name="get_product_context",
     )
     app.add_api_route(
         "/api/v1/query-capabilities", discovery.query_capabilities, methods=["GET"], name="query_capabilities"
