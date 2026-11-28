@@ -112,6 +112,12 @@
                   {"const": false},
                   {"type": "object", "additionalProperties": false, "properties": {"severity": {"$ref": "#/$defs/severity"}}}
                 ]
+              },
+              "sla": {
+                "oneOf": [
+                  {"const": false},
+                  {"type": "object", "additionalProperties": false, "properties": {"severity": {"$ref": "#/$defs/severity"}}}
+                ]
               }
             }
           }

@@ -7,7 +7,7 @@ client rather than a request so the alert evaluator and #922's reads can call it
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
@@ -24,6 +24,7 @@ from openlakeforge_core.sla_compliance import (
 )
 from openlakeforge_services.dagster import DagsterClient, DagsterRun
 
+from openlakeforge_platform_api.declared_source import DeclaredProject
 from openlakeforge_platform_api.models import IntegrationStatus
 from openlakeforge_platform_api.pipeline_health import PipelineEvaluation, at, read_stage_pipelines
 from openlakeforge_platform_api.quality_health import QualityReader
@@ -39,6 +40,14 @@ class SlaDeclarations:
 
     slas: Mapping[str, ProductSla]
     producers: Mapping[str, tuple[str, ...]]
+
+
+def declarations_of(project: DeclaredProject) -> SlaDeclarations:
+    """The SLAs a stage's activated revision declares, and the products each product reads."""
+    return SlaDeclarations(
+        slas={product.id: product.sla for product in project.inventory.products if product.sla},
+        producers=project.dependencies.producers_by_consumer,
+    )
 
 
 @dataclass(frozen=True)
@@ -66,6 +75,18 @@ def read_stage_compliance(
     observation is never read as a pass.
     """
     dagster, pipelines = read_stage_pipelines(client, stage, now, quality)
+    return compliance_of(dagster, pipelines, stage, now, declarations)
+
+
+def compliance_of(
+    dagster: IntegrationStatus,
+    pipelines: Sequence[PipelineEvaluation],
+    stage: str,
+    now: datetime,
+    declarations: SlaDeclarations,
+) -> StageCompliance:
+    """The same judgement over a stage's pipelines already read, so a caller that has them (the alert evaluator)
+    does not read Dagster twice."""
     by_product = {pipeline.product: pipeline for pipeline in pipelines if pipeline.product}
     readable = dagster.status == "available"
     evidence = {

@@ -71,6 +71,7 @@ it on. `true`, `null` and any other value are rejected.
 | | | `severity` | string | `critical` | `warning`, `critical`; cadence-derived staleness only. |
 | `quality` | `quality` | `level` | string | `warn` | `warn`, `error` |
 | `schedule_mismatch` | `schedule_mismatch` | `severity` | string | `warning` | `warning`, `critical` |
+| `sla` | `sla_breach` | `severity` | string | `critical` | `warning`, `critical` |
 
 `freshness` has two modes:
 

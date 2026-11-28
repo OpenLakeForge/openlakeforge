@@ -105,7 +105,7 @@ def test_explain_uses_the_less_specific_rule_for_another_product(tmp_path: Path)
 def test_explain_for_a_stage_no_rule_covers_says_nothing_alerts(tmp_path: Path) -> None:
     code, out = _explain(_project(tmp_path), "dev", "order_revenue")
     assert code == 0
-    assert out.count("not declared, does not alert") == 5
+    assert out.count("not declared, does not alert") == 6
 
 
 def test_explain_without_alerts_yml_is_not_an_error(tmp_path: Path) -> None:

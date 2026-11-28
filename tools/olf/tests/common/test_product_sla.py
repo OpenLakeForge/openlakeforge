@@ -259,6 +259,22 @@ def test_a_hand_edited_native_sla_that_the_server_will_not_rewrite_warns_and_the
     assert "sla/dataFreshness" in " ".join(item.detail for item in deployer.drift() if item.fqn == "order_revenue")
 
 
+def test_an_sla_that_is_lost_beside_a_policy_change_fails_the_deploy_instead_of_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The warning is for a hand edit of the native sla alone: an edit that also moved the policy and lost the sla
+    is a failed write."""
+    from openlakeforge_services.openmetadata import OpenMetadataError
+
+    fake = _fake()
+    fake.seed("databases", "polaris.lakehouse_dev", {})
+    _deploy_sla(tmp_path / "first", fake, monkeypatch)
+    fake.ignored_paths.add("/sla/dataFreshness")
+
+    with pytest.raises(OpenMetadataError, match="sla"):
+        _deploy_sla(tmp_path / "second", fake, monkeypatch, governance=GOVERNANCE.replace("PT26H30M", "PT20H"))
+
+
 def test_a_policy_extension_that_does_not_read_back_still_fails_the_deploy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
