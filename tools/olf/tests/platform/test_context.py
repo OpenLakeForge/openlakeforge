@@ -317,7 +317,21 @@ def test_product_context_shows_columns_keys_and_join_paths(fake: FakeAPI) -> Non
     assert "net_amount | Amount after discounts. | sales.NetRevenue | not_null" in out
     assert "fct_order_lines.account_id | dim_account.account_id" in out
     assert "proved by a dbt relationships test" in out
-    assert _rows(out)["sla (declared)"] == "tier GOLD, max age PT27H, ready by 06:00 Europe/Paris"
+    assert _rows(out)["sla (declared)"] == "tier GOLD, max age PT27H, ready by 06:00, timezone Europe/Paris"
+
+
+def test_a_timezone_is_shown_even_when_the_sla_has_no_ready_by_time(fake: FakeAPI) -> None:
+    path = f"{STAGE}/products/sales_core/context"
+    ANSWERS[path] = deepcopy(ANSWERS_HERE[path][1])
+    ANSWERS[path]["declared"]["sla"].update(
+        {"ready_by": None, "timezone": "Europe/Paris", "schedule": "0 2 * * *", "grace_period": "PT1H"}
+    )
+
+    result = _olf("product", "context", "sales_core")
+
+    assert _rows(result.stdout)["sla (declared)"] == (
+        "tier GOLD, max age PT27H, timezone Europe/Paris, schedule 0 2 * * *, grace PT1H"
+    )
 
 
 @pytest.mark.parametrize("command", [c for c in COMMANDS if c[:2] != ("glossary", "search")])

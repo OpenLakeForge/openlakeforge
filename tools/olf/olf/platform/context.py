@@ -178,7 +178,8 @@ def _sla(sla: dict[str, Any] | None) -> str:
     parts = [
         ("tier", sla["tier"]),
         ("max age", sla["maximum_age"]),
-        ("ready by", sla["ready_by"] and f"{sla['ready_by']} {sla['timezone'] or ''}".strip()),
+        ("ready by", sla["ready_by"]),
+        ("timezone", sla["timezone"]),
         ("schedule", sla["schedule"]),
         ("grace", sla["grace_period"]),
         ("min quality", sla["minimum_quality_score"]),
