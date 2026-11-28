@@ -62,7 +62,12 @@ def _pod_ready(cfg: E2EConfig) -> None:
         ["get", "pods", "-n", cfg.platform_namespace, "-l", "app.kubernetes.io/name=platform-api", "-o", "json"],
         capture=True,
     )
-    pods = json.loads(out).get("items") or []
+    # The label also names the API's Job pods (the Superset user sync), which end Completed, not Ready.
+    pods = [
+        pod
+        for pod in json.loads(out).get("items") or []
+        if not any(owner.get("kind") == "Job" for owner in pod["metadata"].get("ownerReferences") or [])
+    ]
     if not pods:
         raise E2EError("no platform API pod in the cluster")
     for pod in pods:

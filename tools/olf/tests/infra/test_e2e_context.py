@@ -158,3 +158,23 @@ def test_a_table_of_another_products_schema_is_not_demanded() -> None:
 
 def test_no_table_expected_demands_none() -> None:
     _context._read_context(FakeApi(replies()), "dev", SQL, "")  # type: ignore[arg-type]
+
+
+def test_a_completed_job_pod_with_the_api_label_is_not_the_api(monkeypatch: pytest.MonkeyPatch) -> None:
+    api = {
+        "metadata": {"name": "platform-api-1", "ownerReferences": [{"kind": "ReplicaSet"}]},
+        "status": {"conditions": [{"type": "Ready", "status": "True"}]},
+    }
+    sync = {
+        "metadata": {"name": "platform-api-superset-users-1", "ownerReferences": [{"kind": "Job"}]},
+        "status": {"conditions": [{"type": "Ready", "status": "False"}]},
+    }
+    monkeypatch.setattr(_context, "kubectl", lambda *_a, **_k: json.dumps({"items": [sync, api]}))
+    _context._pod_ready(SimpleNamespace(platform_namespace="openlakeforge"))  # type: ignore[arg-type]
+
+
+def test_only_job_pods_means_no_api_pod(monkeypatch: pytest.MonkeyPatch) -> None:
+    sync = {"metadata": {"name": "s", "ownerReferences": [{"kind": "Job"}]}, "status": {}}
+    monkeypatch.setattr(_context, "kubectl", lambda *_a, **_k: json.dumps({"items": [sync]}))
+    with pytest.raises(E2EError, match="no platform API pod"):
+        _context._pod_ready(SimpleNamespace(platform_namespace="openlakeforge"))  # type: ignore[arg-type]
