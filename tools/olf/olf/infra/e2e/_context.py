@@ -199,7 +199,9 @@ def _check_profiles(path: str, profiles: Mapping[str, Any], table_name: str, *, 
         )
     if not any(c["null_proportion"] is not None and c["distinct_count"] is not None for c in stats):
         raise E2EError(f"{path}: {table_name} has no column with a null rate and a distinct count")
-    if values and not any(c["minimum"] is not None and c["maximum"] is not None for c in stats):
+    # A column with no non-null value (`values_count` 0, as in an empty table) has no extremum to store.
+    with_values = [c for c in stats if c["values_count"] != 0]
+    if values and with_values and not any(c["minimum"] is not None and c["maximum"] is not None for c in with_values):
         raise E2EError(f"{path}: {table_name} has no column with a min and a max")
     if not values and any(c["minimum"] is not None or c["maximum"] is not None or c["mean"] is not None for c in stats):
         raise E2EError(f"{path}: {table_name} shows a min, max or mean its classification does not allow")

@@ -28,6 +28,7 @@ SQL = "SUM(CASE WHEN o.order_status = 'fulfilled' THEN o.net_amount END)"
 def observed(*, stale: bool = False, sla_state: str = "ok") -> dict[str, Any]:
     column = {
         "name": "net_amount",
+        "values_count": 120.0,
         "null_proportion": 0.05,
         "distinct_count": 40.0,
         "minimum": 1.5,
@@ -273,5 +274,17 @@ def test_an_empty_table_with_a_current_profile_passes() -> None:
     body = replies()
     table = body["/api/v1/stages/dev/products/sales_core/context"]["observed"]["profiles"]["tables"][0]
     table["row_count"] = 0.0
+    for column in table["columns"]:
+        column.update({"values_count": 0.0, "minimum": None, "maximum": None, "distinct_count": 0.0})
 
     _read(body)
+
+
+def test_a_table_with_values_but_no_extremum_still_fails_where_values_are_allowed() -> None:
+    body = replies()
+    table = body["/api/v1/stages/dev/products/sales_core/context"]["observed"]["profiles"]["tables"][0]
+    for column in table["columns"]:
+        column.update({"values_count": 120.0, "minimum": None, "maximum": None})
+
+    with pytest.raises(E2EError, match="no column with a min and a max"):
+        _read(body)
