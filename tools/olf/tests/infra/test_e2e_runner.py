@@ -148,7 +148,7 @@ def test_local_smoke_runs_the_default_product_and_the_products_it_reads(
                 "token-lifetime", "recovery", "traefik", "renewal", "network", "portal",
                 "perimeter", "break-glass", "latency", "outage",
                 "superset", "openmetadata", "glossary", "sla", "semantic", "redeploy", "drift", "descriptions",
-                "quality", "writer", "evidence", "artifacts", "metrics-reads",
+                "quality", "writer", "evidence", "sla-compliance", "artifacts", "metrics-reads",
                 "metrics-labels", "metrics-footprint", "metrics-outage", "short-lived", "collector-restart",
                 "retention", "footprint",
                 "alerts", "drilldown", "journey", "delivery", "spool-limit", "isolation",
@@ -161,7 +161,7 @@ def test_local_smoke_runs_the_default_product_and_the_products_it_reads(
                 [
                     "namespaces", "jobs", "tables", "serial", "maintenance", "token-lifetime",
                     "superset", "openmetadata", "glossary", "sla", "semantic", "redeploy", "drift", "descriptions",
-                    "quality", "writer", "evidence", "artifacts", "isolation",
+                    "quality", "writer", "evidence", "sla-compliance", "artifacts", "isolation",
                 ],
             )
             for env in ("azure", "aws")
@@ -206,6 +206,7 @@ def test_run_full_only_restarts_polaris_for_local(
     monkeypatch.setattr(_runner, "check_quality_publication", lambda _cfg: calls.append("quality"))
     monkeypatch.setattr(_runner, "check_quality_writer_permissions", lambda _cfg: calls.append("writer"))
     monkeypatch.setattr(_runner, "check_real_quality_evidence", lambda _cfg: calls.append("evidence"))
+    monkeypatch.setattr(_runner, "check_sla_compliance", lambda _cfg: calls.append("sla-compliance"))
     monkeypatch.setattr(_runner, "check_ops_artifacts", lambda _cfg: calls.append("artifacts"))
     monkeypatch.setattr(_runner, "check_alert_delivery", lambda _cfg: calls.append("alerts"))
     monkeypatch.setattr(_runner, "check_failed_run_drilldown", lambda _cfg: calls.append("drilldown"))
@@ -318,6 +319,7 @@ def test_run_full_skips_disabled_layer_assertions_and_reports_them(
     monkeypatch.setattr(_runner, "check_quality_publication", lambda _cfg: calls.append("quality"))
     monkeypatch.setattr(_runner, "check_quality_writer_permissions", lambda _cfg: calls.append("writer"))
     monkeypatch.setattr(_runner, "check_real_quality_evidence", lambda _cfg: calls.append("evidence"))
+    monkeypatch.setattr(_runner, "check_sla_compliance", lambda _cfg: calls.append("sla-compliance"))
     monkeypatch.setattr(_runner, "check_ops_artifacts", lambda _cfg: calls.append("artifacts"))
     monkeypatch.setattr(_runner, "check_short_lived_pod_output", lambda _cfg: calls.append("short-lived"))
     monkeypatch.setattr(_runner, "check_collector_restart", lambda _cfg: calls.append("collector-restart"))
@@ -343,7 +345,8 @@ def test_run_full_skips_disabled_layer_assertions_and_reports_them(
         "namespaces", "jobs", "tables", "serial", "maintenance",
         "token-lifetime", "recovery", "traefik", "renewal", "network", "portal",
         "perimeter", "break-glass", "outage",
-        "evidence", "artifacts", "metrics-reads", "metrics-labels", "metrics-footprint", "metrics-outage",
+        "evidence", "sla-compliance", "artifacts", "metrics-reads", "metrics-labels", "metrics-footprint",
+        "metrics-outage",
         "short-lived", "collector-restart", "retention", "footprint",
         "alerts", "drilldown", "journey", "delivery", "spool-limit", "isolation", "exposure", "rotation",
     ]

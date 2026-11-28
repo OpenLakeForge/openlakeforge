@@ -1,0 +1,64 @@
+"""The observed SLA compliance of the products a project declares one for, read through the platform API.
+
+The e2e's own pipeline runs and quality manifests are the evidence, so this runs after them and before the alert
+drill, which overwrites the latest run's manifest with synthetic outcomes. What it proves is that the real Dagster and
+the real manifests yield `compliant` for each declared SLA, through the route a viewer reads on DEV. The breach and
+stopped-schedule rules cannot be staged here (a 26 hour objective does not elapse in an e2e, and DEV defines no product
+schedule); they are proven by the evaluator's and the route's tests.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any
+
+from olf.common import log
+from olf.infra.contracts import CONTRACT_STAGE_ENV
+from olf.infra.e2e._metrics import api_session
+from olf.infra.e2e._shell import E2EConfig, E2EError, cfg_environ
+
+SLA_FLOOR = "viewer"
+
+
+def sla_problems(body: Mapping[str, Any], declared: Sequence[str]) -> list[str]:
+    """How the route's answer differs from every declared product reading `compliant`; empty when it matches."""
+    observed = body.get("observed", {})
+    if observed.get("state") != "ok":
+        return [f"the stage's SLA could not be observed: {observed.get('state')}: {observed.get('reason')}"]
+    answered = {entry["product"]: entry for entry in body.get("products", [])}
+    problems = []
+    for product in declared:
+        entry = answered.get(product)
+        if entry is None:
+            problems.append(f"{product}: declares an sla but the route lists no answer for it")
+            continue
+        sla = entry.get("sla") or {}
+        if sla.get("state") != "compliant":
+            problems.append(
+                f"{product}: {sla.get('state')} ({sla.get('cause')}), age {sla.get('age_seconds')}s of "
+                f"{sla.get('maximum_age_seconds')}s, quality {sla.get('quality_score')} of "
+                f"{sla.get('minimum_quality_score')}; the section says {entry.get('state')}: {entry.get('reason')}"
+            )
+    return problems
+
+
+def _admits(stage: str) -> Callable[[Sequence[str]], Callable[[str], bool]]:
+    # A viewer reads the SLA of DEV only (permissions.toml); any role above reads every stage.
+    return lambda _precedence: lambda role: stage == "dev" or role != "viewer"
+
+
+def check_sla_compliance(cfg: E2EConfig) -> None:
+    """Each product that declares an `sla` reads `compliant` after the e2e's own runs."""
+    declared = [product.id for product in cfg.inventory.products if product.sla]
+    if not declared:
+        log.info("No product declares an sla; nothing to observe.")
+        return
+    stage = cfg_environ(cfg).get(CONTRACT_STAGE_ENV, "dev")
+    with api_session(cfg, floor=SLA_FLOOR, admits=_admits(stage), what="the SLA compliance read") as api:
+        if api is None:
+            return
+        log.step(f"Reading the observed SLA of {', '.join(declared)} through the platform API as {api.reader}...")
+        body = api.read(f"/api/v1/stages/{stage}/sla")
+    if problems := sla_problems(body, declared):
+        raise E2EError("The observed SLA is not compliant after the e2e's own runs:\n" + "\n".join(problems))
+    log.info(f"{len(declared)} product SLA(s) read compliant from real runs and quality manifests.")

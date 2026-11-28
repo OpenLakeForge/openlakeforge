@@ -507,7 +507,7 @@ evidence of a missed schedule is the evidence an SLA is judged by.
 | `compliant` | Every declared bound holds and every one could be judged. |
 | `breached` | A declared bound is broken, or a product it reads is breached. |
 | `unknown` | Something needed to judge is missing. It is never `compliant`. |
-| `not_applicable` | The product's schedule is stopped, or it has none. |
+| `not_applicable` | The product's schedule is stopped. |
 
 Each answer carries the evaluation time, the stage, and a `cause`:
 
@@ -522,7 +522,7 @@ Each answer carries the evaluation time, the stage, and a `cause`:
 | `no_quality_evidence` | A `minimumQualityScore` is declared and no complete manifest gives a score. |
 | `schedule_unobserved` | An availability run is declared and nothing shows the product's schedule was on at its due time, as for a schedule that is on by default in code and has neither a start time nor a tick. |
 | `evidence_unavailable` | Dagster could not be read, or no job reports the product. |
-| `schedule_stopped`, `no_schedule` | `not_applicable`: a stopped schedule suspends the deadline, as does a product with no schedule. |
+| `schedule_stopped` | `not_applicable`: a stopped schedule suspends the deadline instead of breaching it. |
 | `upstream:<product>` | A product it reads is the reason, see below. |
 
 **Across product dependencies.** A product reads other products' Gold models
@@ -540,6 +540,9 @@ outcome is `passed`, from the same manifest as the quality signal (Floe and
 dbt results; no check is added). A manifest the run has not finished, or one
 holding a check that did not run or reported nothing, gives no score, so the
 product is `unknown`.
+
+A product with no schedule at all is run by hand and is judged by its declared
+bounds. Product schedules exist only in PROD, so on DEV every product is one.
 
 The run history is the 25 newest runs of each job, as for the signals above;
 an older success is not seen, so a product whose last success is further back
