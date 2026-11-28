@@ -134,8 +134,8 @@ def detect_drift(
                     DriftItem(UNRESOLVED, "data product", product.id, SHARED, f"domain {domain.name!r} not found")
                 )
     for domain in domains:
-        schemas: list[tuple[str, Sequence[str], Mapping[str, str], tuple[str, ...]]] = [
-            (config.catalog_silver_schema_fqns[domain.name], domain.silver_tables, {}, ())
+        schemas: list[tuple[str, Sequence[str], Mapping[str, str], tuple[str, ...] | None]] = [
+            (config.catalog_silver_schema_fqns[domain.name], domain.silver_tables, {}, None)
         ]
         schemas += [
             (
@@ -146,6 +146,7 @@ def detect_drift(
             )
             for p in domain.products
         ]
+        # `None` marks Silver: a deploy writes no OLF tag there, so its tables' tags are not read.
         for schema_fqn, tables, roles, product_tags in schemas:
             owned = (
                 {"domains": [{"id": domain_ids[domain.name], "type": "domain"}]} if domain.name in domain_ids else {}
@@ -160,8 +161,8 @@ def detect_drift(
                     f"{schema_fqn}.{t}",
                     stage,
                     {},
-                    "extension,tags" if product_tags or t in roles else "extension",
-                    (*product_tags, *([gold_role_tag(roles[t])] if t in roles else [])),
+                    "extension" if product_tags is None else "extension,tags",
+                    (*(product_tags or ()), *([gold_role_tag(roles[t])] if t in roles else [])),
                 )
                 for t in tables
             ]

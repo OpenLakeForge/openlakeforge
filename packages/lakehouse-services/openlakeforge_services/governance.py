@@ -82,18 +82,26 @@ OLF_TAG_CLASSIFICATIONS = ("Tier", SENSITIVITY_CLASSIFICATION, GOLD_ROLE_CLASSIF
 def olf_tag_differences(entity: Mapping[str, Any], wanted: Sequence[str]) -> tuple[list[str], list[str]]:
     """The OLF-owned tags `entity` lacks and the ones it holds beyond `wanted`, both sorted.
 
-    Glossary terms share the `<name>.<term>` shape and derived tags are not ours, so only manual or automated
-    classification labels of an OLF classification count as held.
+    Glossary terms share the `<name>.<term>` shape, so only classification labels count. A derived label counts as
+    held, as it does for `tag_operations`, so a deploy never reports as missing what it will not write; it is not
+    ours to call extra.
     """
-    held = {
-        tag["tagFQN"]
+    labels = [
+        tag
         for tag in entity.get("tags") or []
-        if isinstance(tag, Mapping)
-        and tag.get("source", "Classification") == "Classification"
-        and tag.get("labelType") != "Derived"
-    }
+        if isinstance(tag, Mapping) and tag.get("source", "Classification") == "Classification"
+    ]
+    held = {tag["tagFQN"] for tag in labels}
     missing = sorted(set(wanted) - held)
-    extra = sorted(fqn for fqn in held - set(wanted) if fqn.partition(".")[0] in OLF_TAG_CLASSIFICATIONS)
+    extra = sorted(
+        {
+            tag["tagFQN"]
+            for tag in labels
+            if tag.get("labelType") != "Derived"
+            and tag["tagFQN"].partition(".")[0] in OLF_TAG_CLASSIFICATIONS
+            and tag["tagFQN"] not in wanted
+        }
+    )
     return missing, extra
 
 

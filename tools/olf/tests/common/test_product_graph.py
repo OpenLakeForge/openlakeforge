@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from fake_openmetadata import FakeOpenMetadata
 from openlakeforge_core import scan_gold_roles
-from openlakeforge_services.governance import MetadataConfig, MetadataDeployer
+from openlakeforge_services.governance import MetadataConfig, MetadataDeployer, olf_tag_differences
 from test_metadata_deployer import _descriptors, _Recorder
 
 from olf.common import contracts_check
@@ -213,6 +213,29 @@ def test_drift_reports_a_missing_or_extra_olf_tag_and_never_a_person_s_tag(
         ("table", f"{REVENUE}.mart_revenue"): "tags (missing Tier.Tier2; extra Tier.Tier3)",
         ("data product", "order_revenue"): "tags (missing DataSensitivity.Confidential, Tier.Tier2)",
     }
+
+
+def test_drift_reports_a_stale_olf_tag_on_a_gold_table_whose_product_declares_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = _crawled()
+    deployer = _deployer(tmp_path, fake, monkeypatch)
+    deployer.deploy()
+    label = {"source": "Classification", "labelType": "Manual"}
+    fake.entities["tables"][f"{CORE}.dim_account"]["tags"].append({"tagFQN": "Tier.Tier1", **label})
+    fake.entities["tables"][f"{CORE}.dim_account"]["tags"].append(
+        {"tagFQN": "DataSensitivity.Internal", "source": "Classification", "labelType": "Derived"}
+    )
+
+    found = {item.fqn: item.detail for item in deployer.drift()}
+
+    assert found == {f"{CORE}.dim_account": "tags (extra Tier.Tier1)"}
+
+
+def test_a_derived_tag_counts_as_held_when_a_deploy_reads_its_tags_back() -> None:
+    entity = {"tags": [{"tagFQN": "Tier.Tier2", "source": "Classification", "labelType": "Derived"}]}
+
+    assert olf_tag_differences(entity, ["Tier.Tier2"]) == ([], [])
 
 
 def test_a_model_takes_its_role_from_the_prefix_or_from_its_declared_meta(tmp_path: Path) -> None:
