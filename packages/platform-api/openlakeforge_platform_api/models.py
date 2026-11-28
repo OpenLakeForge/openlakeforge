@@ -213,7 +213,7 @@ class MonitoringCapabilities(BaseModel):
 
 
 class HealthSignal(BaseModel):
-    kind: Literal["execution", "latest_success", "expected_run", "freshness", "quality", "service"]
+    kind: Literal["execution", "latest_success", "expected_run", "freshness", "quality", "service", "sla"]
     state: HealthStateName
     reason: str
     run: str | None

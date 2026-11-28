@@ -88,6 +88,7 @@ rules:
       freshness: {{}}
       quality: {{}}
       schedule_mismatch: {{}}
+      sla: {{}}
 """
 
 

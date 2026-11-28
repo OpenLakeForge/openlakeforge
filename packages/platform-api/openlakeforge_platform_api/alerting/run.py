@@ -40,9 +40,11 @@ from openlakeforge_platform_api.alerting.policy import StagePolicy, read_stage_p
 from openlakeforge_platform_api.alerting.routing import routed_receivers
 from openlakeforge_platform_api.alerting.service_health import HealthReadError, StageHealthReader
 from openlakeforge_platform_api.alerting.settings import EvaluatorSettings, LinkSettings
+from openlakeforge_platform_api.alerting.sla import read_declarations, sla_signals
 from openlakeforge_platform_api.alerting.store import AlertStore, PendingRecord
 from openlakeforge_platform_api.pipeline_health import read_stage_pipelines
 from openlakeforge_platform_api.quality_health import QualityReader
+from openlakeforge_platform_api.sla_compliance import SlaDeclarations
 
 log = logging.getLogger(__name__)
 
@@ -85,7 +87,8 @@ def run_once(
     _flush_history(store, store.read_pending_history(previous))
     policy_unreadable, stage_policies = _read_policies(settings, store, now, policy_override)
     policy = {stage: found.resolved for stage, found in stage_policies.items() if _usable(found)}
-    signals, scopes = _read_stages(settings, dagster, quality or {}, previous, now, policy)
+    declarations = {stage: read_declarations(store, stage) for stage in settings.stages}
+    signals, scopes = _read_stages(settings, dagster, quality or {}, previous, now, policy, declarations)
     signals += [_policy_signal(stage, stage in policy_unreadable, now) for stage in settings.stages]
     if health is not None:
         for stage in settings.stages:
@@ -275,6 +278,7 @@ def _read_stages(
     previous: AlertState,
     now: datetime,
     policy: Mapping[str, ResolvedPolicy],
+    declarations: Mapping[str, SlaDeclarations | None],
 ) -> tuple[list[Signal], list[Scope]]:
     """Signals of every enabled stage, and the products that still exist in the stages that could be read.
 
@@ -300,6 +304,7 @@ def _read_stages(
         for pipeline in pipelines:
             signals.extend(pipeline.signals)
             scopes.append(Scope(stage=stage, product=pipeline.job))
+        signals += sla_signals(stage, status, pipelines, declarations.get(stage), now, _READ_SIGNAL_MAX_AGE)
         # An unreadable stage, or one whose Dagster answers with no job at all (a code location not loaded yet, as
         # the service probe reports it), is no evidence that a product was removed: keep its open incidents' scopes.
         # A product missing while other jobs are listed is a real removal and resolves.

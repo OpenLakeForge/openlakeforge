@@ -18,9 +18,12 @@ from pydantic import BaseModel
 
 from openlakeforge_platform_api.context_models import Section
 from openlakeforge_platform_api.context_reads import _declared
-from openlakeforge_platform_api.declared_source import DeclaredProject
 from openlakeforge_platform_api.reads import _dagster
-from openlakeforge_platform_api.sla_compliance import SlaDeclarations, StageCompliance, read_stage_compliance
+from openlakeforge_platform_api.sla_compliance import (
+    StageCompliance,
+    declarations_of,
+    read_stage_compliance,
+)
 
 SlaStateName = Literal["compliant", "breached", "unknown", "not_applicable"]
 
@@ -90,13 +93,6 @@ def observed_sla(stage: StageCompliance, product: str) -> ObservedSla:
         # The product still answers `unknown`: the section says it is unknown because the source could not be read.
         return ObservedSla(state="unknown", reason=stage.dagster.reason, sla=status_of(entry))
     return ObservedSla(state="ok", as_of=entry.evaluated_at.isoformat(), sla=status_of(entry))
-
-
-def declarations_of(project: DeclaredProject) -> SlaDeclarations:
-    return SlaDeclarations(
-        slas={product.id: product.sla for product in project.inventory.products if product.sla},
-        producers=project.dependencies.producers_by_consumer,
-    )
 
 
 def get_stage_sla(request: Request, stage: str) -> StageSla:

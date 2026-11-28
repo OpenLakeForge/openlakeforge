@@ -1173,7 +1173,8 @@
               "expected_run",
               "freshness",
               "quality",
-              "service"
+              "service",
+              "sla"
             ],
             "title": "Kind",
             "type": "string"
