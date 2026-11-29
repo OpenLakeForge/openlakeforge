@@ -66,6 +66,14 @@ def owner_problems(
     return problems, found
 
 
+def declares_people(
+    domains: Sequence[tuple[str, set[tuple[str, str]], set[tuple[str, str]]]],
+    products: Sequence[tuple[str, set[tuple[str, str]], set[tuple[str, str]], set[tuple[str, str]]]],
+) -> bool:
+    """Whether any domain or product declares an owner, an expert or a reviewer; each is valid on its own."""
+    return any(people for entry in [*domains, *products] for people in entry[1:])
+
+
 def check_openmetadata_owners(cfg: E2EConfig) -> None:
     """Domains and data products show their declared owners, experts and reviewers, and the demo seeding repeats
     with no write."""
@@ -74,8 +82,8 @@ def check_openmetadata_owners(cfg: E2EConfig) -> None:
     products = [
         (p.id, _declared(p.owner), _declared(*p.experts), _declared(*p.reviewers)) for p in inventory.products
     ]
-    if not any(owners for _, owners, _ in domains) and not any(owners for _, owners, _, _ in products):
-        log.info("No domain or data product declares an owner; nothing to check.")
+    if not declares_people(domains, products):
+        log.info("No domain or data product declares an owner, expert or reviewer; nothing to check.")
         return
     log.step("Checking owners, experts and reviewers in OpenMetadata...")
     with openmetadata_client(cfg) as (client, token):

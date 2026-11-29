@@ -72,15 +72,8 @@ def openmetadata_deploy_metadata(
         "", "--project-root", help="Writable project root; defaults to the current directory."
     ),
     stage: str = typer.Option("", "--stage", help="Stage to deploy; defaults to the project's default stage."),
-    seed_demo_owners: bool = typer.Option(
-        False,
-        "--seed-demo-owners",
-        help="Local demo only: first create the users and Group teams in lakehouse_code/local-demo-teams.yml.",
-    ),
 ) -> None:
     """Seed metadata using the selected provider's Terraform contracts."""
-    if seed_demo_owners and provider not in ("", "local"):
-        raise typer.Exit(code=fail("--seed-demo-owners is for the local provider only."))
     from olf.infra.commands.runtime import provider_contract_environment
 
     with provider_contract_environment(
@@ -92,7 +85,7 @@ def openmetadata_deploy_metadata(
         project_root=project_root,
         stage=stage,
     ) as contract:
-        deploy_openmetadata_metadata(seed_demo_owners=seed_demo_owners, environ=contract)
+        deploy_openmetadata_metadata(environ=contract)
 
 
 def deploy_openmetadata_metadata(

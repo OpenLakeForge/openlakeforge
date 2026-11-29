@@ -6,7 +6,7 @@ from typing import Any
 
 from openlakeforge_services.openmetadata import OpenMetadataClient
 
-from olf.infra.e2e._owners import owner_problems
+from olf.infra.e2e._owners import declares_people, owner_problems
 
 
 def _client(entities: dict[str, dict[str, Any]]) -> OpenMetadataClient:
@@ -84,3 +84,9 @@ def test_a_product_owner_is_checked_even_when_no_domain_declares_one() -> None:
     problems, _found = owner_problems(client, domains=[], products=[("sales_core", TEAM, set(), set())])
 
     assert any("data product sales_core: owners are" in p for p in problems)
+
+
+def test_experts_or_reviewers_alone_are_enough_to_run_the_check() -> None:
+    assert declares_people([("sales", set(), EXPERT)], [])
+    assert declares_people([("sales", set(), set())], [("p", set(), set(), EXPERT)])
+    assert not declares_people([("sales", set(), set())], [("p", set(), set(), set())])

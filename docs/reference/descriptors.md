@@ -442,8 +442,7 @@ person set in OpenMetadata stays.
   from that file before it publishes governance, and a repeat deploy changes
   nothing. Other providers never read it. The demo users have no sign-in. To
   use your own people locally, edit both files; delete the file to seed
-  nothing. `olf infra openmetadata deploy-metadata --seed-demo-owners` does the
-  same for a local stack outside a full deploy.
+  nothing.
 - `Tier` and `DataSensitivity` allow one value each, so a different value on
   a table is replaced; tags from any other classification stay. OpenLakeForge
   creates the `DataSensitivity` classification with `Public`, `Internal`,

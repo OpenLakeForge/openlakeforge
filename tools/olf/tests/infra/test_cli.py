@@ -167,19 +167,6 @@ def test_openmetadata_deploy_hydrates_selected_provider_contracts(monkeypatch: p
     assert calls == ["metadata"]
 
 
-def test_seeding_demo_owners_is_refused_for_a_cloud_provider(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[str] = []
-    monkeypatch.setattr(
-        "olf.infra.commands.openmetadata.deploy_openmetadata_metadata",
-        lambda **_kwargs: calls.append("metadata"),
-    )
-
-    result = runner.invoke(app, ["infra", "openmetadata", "deploy-metadata", "--provider", "aws", "--seed-demo-owners"])
-
-    assert result.exit_code != 0
-    assert calls == []
-
-
 def test_dbt_parse_hydrates_selected_provider_contracts(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     project = tmp_path / "gold"
     project.mkdir(parents=True)
