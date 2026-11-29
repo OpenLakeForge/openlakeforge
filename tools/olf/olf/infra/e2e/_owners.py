@@ -74,8 +74,8 @@ def check_openmetadata_owners(cfg: E2EConfig) -> None:
     products = [
         (p.id, _declared(p.owner), _declared(*p.experts), _declared(*p.reviewers)) for p in inventory.products
     ]
-    if not any(owners for _, owners, _ in domains):
-        log.info("No domain declares an owner; nothing to check.")
+    if not any(owners for _, owners, _ in domains) and not any(owners for _, owners, _, _ in products):
+        log.info("No domain or data product declares an owner; nothing to check.")
         return
     log.step("Checking owners, experts and reviewers in OpenMetadata...")
     with openmetadata_client(cfg) as (client, token):

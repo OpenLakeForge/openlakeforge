@@ -76,3 +76,11 @@ def test_a_field_the_descriptor_does_not_declare_keeps_whatever_a_person_set() -
 
     assert problems == []
     assert "reviewers=['someone']" in found[0]
+
+
+def test_a_product_owner_is_checked_even_when_no_domain_declares_one() -> None:
+    client = _client({"sales_core": {"id": "2", "owners": [_ref("team", "someone-else")]}})
+
+    problems, _found = owner_problems(client, domains=[], products=[("sales_core", TEAM, set(), set())])
+
+    assert any("data product sales_core: owners are" in p for p in problems)

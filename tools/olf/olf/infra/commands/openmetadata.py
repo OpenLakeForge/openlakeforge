@@ -79,6 +79,8 @@ def openmetadata_deploy_metadata(
     ),
 ) -> None:
     """Seed metadata using the selected provider's Terraform contracts."""
+    if seed_demo_owners and provider not in ("", "local"):
+        raise typer.Exit(code=fail("--seed-demo-owners is for the local provider only."))
     from olf.infra.commands.runtime import provider_contract_environment
 
     with provider_contract_environment(
@@ -175,7 +177,7 @@ def deploy_openmetadata_metadata(
                     client.login(cfg.admin_email, cfg.admin_password)
                 from olf.infra.openmetadata._demo_seed import seed_demo_owners as seed
 
-                seed(client, project.code_root)
+                seed(client, cfg.metadata_root)
             om.OpenMetadataDeployer(cfg, client).deploy()
             eligible = deployed_profiling_targets(source, project.code_root)
             built = built_targets(client, source, eligible) if eligible else ()

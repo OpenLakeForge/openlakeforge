@@ -372,6 +372,10 @@ def _descriptors_component(project: ProjectSpec, inventory: Any) -> ComponentEnt
     # Optional: a project without one gets no product alerts. The evaluator reads it from the revision (ADR 0023).
     if project.alerts_path.is_file():
         paths.append(project.alerts_path)
+    # Optional: the local deploy seeds its demo owners from the activated revision, which has no working tree either.
+    demo_teams = project.code_root / "local-demo-teams.yml"
+    if demo_teams.is_file():
+        paths.append(demo_teams)
     for source in inventory.sources:
         paths.append(project.bronze_root / source.name / "source.yaml")
     # The loaded inventory resolves term links against them, so a revision without them cannot be loaded.
