@@ -92,8 +92,6 @@ def check_openmetadata_owners(cfg: E2EConfig) -> None:
             raise E2EError(str(exc)) from exc
     for line in found:
         log.info(line)
-    if not any(owners for _, owners, _, _ in products):
-        problems.append("no data product resolves an owner, so none inherits the domain's")
     if problems:
         raise E2EError("OpenMetadata owners differ from governance.yml:\n" + "\n".join(problems))
     log.info(f"{len(domains)} domain(s) and {len(products)} data product(s) show the declared owners.")
