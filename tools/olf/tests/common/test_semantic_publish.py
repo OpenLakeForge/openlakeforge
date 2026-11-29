@@ -22,6 +22,7 @@ COLUMN_TERMS = {
     key: tuple(term.fqn for term in terms)
     for key, terms in inventory_for(CODE_ROOT.parent).column_terms("sales_core").items()
 }
+REVENUE_METRICS = ("net_revenue", "gross_revenue")
 NAMESPACES = {"sales_core": "sales_core_gold"}
 SCHEMA = "polaris.lakehouse_dev.sales_core_gold"
 TABLES = {
@@ -98,7 +99,13 @@ def _model() -> SemanticModel:
         CODE_ROOT / "semantic" / "sales_core" / "sales.ossie.yaml", "sales_core", CODE_ROOT
     )
     assert model is not None, errors
-    return model
+    # The publishing tests are written against the model's five tables and two revenue metrics; the demo declares more.
+    return dataclasses.replace(
+        model,
+        datasets=tuple(d for d in model.datasets if d.name in TABLES),
+        relationships=tuple(r for r in model.relationships if r.to_dataset in TABLES),
+        metrics=tuple(m for m in model.metrics if m.name in REVENUE_METRICS),
+    )
 
 
 @pytest.fixture

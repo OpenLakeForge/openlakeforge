@@ -132,11 +132,12 @@ def test_a_stage_with_no_trino_endpoint_names_no_table_rather_than_guessing(
 def test_metrics_list_by_product_and_page(client: TestClient, viewer: dict) -> None:
     everything = _get(client, "semantic/metrics", viewer, limit=100)["declared"]
     assert everything["page"]["total"] == len(everything["metrics"]) >= 2
-    assert {m["product"] for m in everything["metrics"]} == {"sales_core"}
+    assert {m["product"] for m in everything["metrics"]} == {"sales_core", "customer_health"}
 
     one = _get(client, "semantic/metrics", viewer, product="sales_core", limit=1, offset=1)["declared"]
-    assert len(one["metrics"]) == 1 and one["page"]["total"] == everything["page"]["total"]
-    assert _get(client, "semantic/metrics", viewer, product="customer_health")["declared"]["metrics"] == []
+    sales_core = [m for m in everything["metrics"] if m["product"] == "sales_core"]
+    assert len(one["metrics"]) == 1 and one["page"]["total"] == len(sales_core)
+    assert _get(client, "semantic/metrics", viewer, product="inventory_reliability")["declared"]["metrics"] == []
     assert client.get("/api/v1/stages/dev/semantic/metrics", headers=viewer, params={"limit": 0}).status_code == 422
 
 
@@ -223,7 +224,7 @@ def test_a_product_context_gives_columns_keys_join_paths_and_metrics(client: Tes
 
 
 def test_a_product_without_an_ossie_model_still_answers_from_dbt(client: TestClient, viewer: dict) -> None:
-    declared = _get(client, "products/customer_health/context", viewer)["declared"]
+    declared = _get(client, "products/inventory_reliability/context", viewer)["declared"]
 
     assert declared["state"] == "ok"
     assert declared["join_paths"] == [] and declared["metrics"] == []
@@ -294,7 +295,7 @@ def test_access_set_in_dbt_project_yml_lets_another_product_read_a_model(setting
 
     # customer_health's model reads sales_core's dim_account, which only the project file makes public.
     assert declared["semantic_diagnostics"] == []
-    assert [m["name"] for m in declared["metrics"]] == ["net_revenue"]
+    assert [m["name"] for m in declared["metrics"]] == ["arr_at_risk", "net_promoter_score", "net_revenue"]
     assert [d["producer"] for d in declared["consumes_from"]] == ["sales_core"]
 
 

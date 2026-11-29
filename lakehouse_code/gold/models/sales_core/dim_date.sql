@@ -1,0 +1,24 @@
+-- The company calendar: one row per day of fiscal years FY2024 to FY2030. The fiscal year starts on
+-- 1 February and is named after the calendar year it starts in (FY2026 runs 2026-02-01 to 2027-01-31).
+with days as (
+    select calendar_day
+    from unnest(sequence(date '2024-02-01', date '2031-01-31', interval '1' day)) as t (calendar_day)
+),
+
+fiscal as (
+    select
+        calendar_day,
+        cast(case when month(calendar_day) >= 2 then year(calendar_day) else year(calendar_day) - 1 end as integer) as fiscal_year,
+        cast((month(calendar_day) + 10) % 12 / 3 + 1 as integer) as fiscal_quarter
+    from days
+)
+
+select
+    calendar_day as date_day,
+    cast(year(calendar_day) as integer) as calendar_year,
+    cast(month(calendar_day) as integer) as calendar_month,
+    fiscal_year,
+    fiscal_quarter,
+    'FY' || cast(fiscal_year as varchar) || '-Q' || cast(fiscal_quarter as varchar) as fiscal_quarter_label,
+    fiscal_year * 4 + fiscal_quarter as fiscal_quarter_seq
+from fiscal

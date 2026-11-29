@@ -268,6 +268,7 @@ def test_the_sales_core_columns_carry_their_terms() -> None:
         ("fct_order_lines", "gross_amount"): ["sales.GrossRevenue"],
         ("fct_order_lines", "discount_amount"): ["sales.Discount"],
         ("fct_order_lines", "net_amount"): ["sales.NetRevenue"],
+        ("dim_date", "fiscal_quarter"): ["sales.FiscalQuarter"],
     }
 
 

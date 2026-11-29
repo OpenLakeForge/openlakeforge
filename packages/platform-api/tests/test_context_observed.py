@@ -29,7 +29,7 @@ from openlakeforge_platform_api.settings import Settings
 bucket = test_context_reads.bucket
 viewer = test_context_reads.viewer
 
-COVERED = ["dim_account", "dim_channel", "dim_product", "dim_promotion", "fct_order_lines"]
+COVERED = ["dim_account", "dim_channel", "dim_date", "dim_product", "dim_promotion", "fct_order_lines"]
 TABLES = "/api/v1/tables/"
 
 
