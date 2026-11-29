@@ -52,8 +52,6 @@ from olf.infra.e2e._shell import E2EConfig, E2EError, cfg_environ, load_provider
 from olf.infra.e2e._sla import _admits
 
 CONSUMER = "order_revenue"
-# The Dagster job of a product, which its schedule is attached to.
-CONSUMER_JOB = f"{CONSUMER}_pipeline"
 FACT = "fct_order_lines"
 DIMENSION = "dim_account"
 # The fulfilled-orders-only rule of the metric, which the chain must show in the published expression.
@@ -71,6 +69,13 @@ def _undeclared_chain(cfg: E2EConfig) -> str | None:
         return absent
     if CONSUMER not in {product.id for product in cfg.inventory.products}:
         return f"product {CONSUMER}"
+    models = [m for m in cfg.inventory.semantic_inventory.models if any(x.name == METRIC for x in m.metrics)]
+    if not any(
+        FACT in {d.name for d in model.datasets}
+        and any(r.from_dataset == FACT and r.to_dataset == DIMENSION for r in model.relationships)
+        for model in models
+    ):
+        return f"a join from {FACT} to {DIMENSION} in the model of metric {METRIC}"
     return None
 
 
@@ -239,8 +244,18 @@ class StageEvidence:
     revision: str | None
 
 
-def isolation_problems(evidence: Sequence[StageEvidence]) -> list[str]:
-    """How the stages' own state differs from one stage's metric, tables, profiles and SLA each, of one revision."""
+# The promotion order: a revision reaches DEV, then UAT, then PROD, so a stage may still hold an older one than the
+# stage it is validated from while it waits to be promoted.
+STAGE_ORDER = ("dev", "uat", "prod")
+
+
+def isolation_problems(evidence: Sequence[StageEvidence], current: str | None = None) -> list[str]:
+    """How the stages' own state differs from one stage's metric, tables, profiles and SLA each.
+
+    `current` is the stage whose suite compares: it must hold the revision of every stage before it in the promotion
+    order, and says nothing of one after it, which that revision has not reached yet. Without it every stage is held
+    to one revision.
+    """
     problems: list[str] = []
     for item in evidence:
         stage = item.stage
@@ -258,9 +273,19 @@ def isolation_problems(evidence: Sequence[StageEvidence]) -> list[str]:
     names = [item.metric_fqn for item in evidence]
     if len(set(names)) != len(names):
         problems.append(f"the stages share a metric: {names}")
-    revisions = {item.revision for item in evidence}
-    if len(revisions) > 1:
-        problems.append(f"the stages hold different revisions: { {i.stage: i.revision for i in evidence} }")
+    behind = [
+        item
+        for item in evidence
+        if current is None
+        or item.stage == current
+        or (
+            item.stage in STAGE_ORDER
+            and current in STAGE_ORDER
+            and STAGE_ORDER.index(item.stage) < STAGE_ORDER.index(current)
+        )
+    ]
+    if len({item.revision for item in behind}) > 1:
+        problems.append(f"the stages hold different revisions: { {i.stage: i.revision for i in behind} }")
     return problems
 
 
@@ -333,7 +358,7 @@ def check_stage_governance_isolation(cfg: E2EConfig) -> None:
             f"  {item.stage}: metric {item.metric_fqn}, {FACT} {item.fact_fqn} {list(item.constraint_types)}, "
             f"profile rows {item.profile_rows}, {CONSUMER} SLA {item.sla_state}, revision {item.revision}"
         )
-    if problems := isolation_problems(evidence):
+    if problems := isolation_problems(evidence, stage):
         raise E2EError("The stages' governance state is not separate:\n" + "\n".join(problems))
 
 
@@ -444,9 +469,10 @@ def check_stopped_schedule_is_not_applicable(cfg: E2EConfig) -> None:
         if api is None:
             return
         with dagster_client(cfg) as client:
-            ref = find_schedule(client.graphql(SCHEDULES), CONSUMER_JOB)
+            job = next(p.job_name for p in cfg.inventory.products if p.id == CONSUMER)
+            ref = find_schedule(client.graphql(SCHEDULES), job)
             if ref is None:
-                raise E2EError(f"{CONSUMER_JOB} has no Dagster schedule in {stage}, which the SLA drill needs")
+                raise E2EError(f"{job} has no Dagster schedule in {stage}, which the SLA drill needs")
             control = ScheduleControl(client, ref)
             before = control.status()
             log.info(f"  schedule {ref.name} reads {before}")
@@ -565,18 +591,19 @@ def _human_edit(client: OpenMetadataClient, table_fqn: str) -> Iterator[dict[str
     if not table.get("id"):
         raise E2EError(f"OpenMetadata holds no table {table_fqn!r}")
     original = table.get("description") or ""
+    # A person may already have put this tag there: it is then not the drill's to add, and not to remove.
+    had_tag = any(tag.get("tagFQN") == HUMAN_TAG for tag in table.get("tags") or [])
     patch = "application/json-patch+json"
-    client.request(
-        "PATCH",
-        f"/api/v1/tables/{table['id']}",
-        json_body=[
-            {"op": "replace" if original else "add", "path": "/description", "value": HUMAN_DESCRIPTION},
+    edits: list[dict[str, Any]] = [
+        {"op": "replace" if original else "add", "path": "/description", "value": HUMAN_DESCRIPTION}
+    ]
+    if not had_tag:
+        edits.append(
             {"op": "add", "path": "/tags/-", "value": tag_ref(HUMAN_TAG)}
             if table.get("tags")
-            else {"op": "add", "path": "/tags", "value": [tag_ref(HUMAN_TAG)]},
-        ],
-        content_type=patch,
-    )
+            else {"op": "add", "path": "/tags", "value": [tag_ref(HUMAN_TAG)]}
+        )
+    client.request("PATCH", f"/api/v1/tables/{table['id']}", json_body=edits, content_type=patch)
     try:
         yield dict(table)
     finally:
@@ -586,11 +613,12 @@ def _human_edit(client: OpenMetadataClient, table_fqn: str) -> Iterator[dict[str
             if original
             else {"op": "remove", "path": "/description"}
         ]
-        restore += [
-            {"op": "remove", "path": f"/tags/{index}"}
-            for index, tag in reversed(list(enumerate(now.get("tags") or [])))
-            if tag.get("tagFQN") == HUMAN_TAG
-        ]
+        if not had_tag:
+            restore += [
+                {"op": "remove", "path": f"/tags/{index}"}
+                for index, tag in reversed(list(enumerate(now.get("tags") or [])))
+                if tag.get("tagFQN") == HUMAN_TAG
+            ]
         client.request("PATCH", f"/api/v1/tables/{table['id']}", json_body=restore, content_type=patch)
 
 

@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import E2E_REPO_ROOT
+from conftest import E2E_INVENTORY, E2E_REPO_ROOT, e2e_cfg
 from openlakeforge_core import load_lakehouse_inventory
 from openlakeforge_services.drift import CHANGED, STALE, DriftItem
 
@@ -285,6 +285,93 @@ def test_the_schedule_is_found_by_the_product_s_job_not_by_the_product_id() -> N
         }
     }
 
+    job = next(p.job_name for p in E2E_INVENTORY.products if p.id == "order_revenue")
+    assert job == "order_revenue_pipeline"
     assert _exit_chain.find_schedule(data, "order_revenue") is None
-    found = _exit_chain.find_schedule(data, _exit_chain.CONSUMER_JOB)
+    found = _exit_chain.find_schedule(data, job)
     assert found is not None and found.name == "order_revenue_schedule"
+
+
+def test_the_demo_project_declares_everything_the_exit_chain_reads(tmp_path: Path) -> None:
+    assert _exit_chain._undeclared_chain(e2e_cfg(tmp_path)) is None  # noqa: SLF001
+
+
+def test_a_project_without_the_join_the_chain_walks_skips_the_gate_instead_of_failing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(_exit_chain, "_undeclared", lambda _cfg: None)
+    metric = SimpleNamespace(name="net_revenue")
+    model = SimpleNamespace(metrics=[metric], datasets=[SimpleNamespace(name="fct_order_lines")], relationships=[])
+    inventory = SimpleNamespace(
+        products=[SimpleNamespace(id="order_revenue")], semantic_inventory=SimpleNamespace(models=[model])
+    )
+
+    absent = _exit_chain._undeclared_chain(replace(e2e_cfg(tmp_path), inventory=inventory))  # noqa: SLF001
+
+    assert absent is not None and "dim_account" in absent
+
+
+def test_a_stage_is_held_to_the_revision_of_the_stages_before_it_not_of_those_it_has_not_reached() -> None:
+    dev = _evidence("dev", revision="new")
+    uat = _evidence("uat", revision="new")
+    prod = _evidence("prod", revision="old")
+
+    assert isolation_problems([dev, uat, prod], "uat") == []
+    assert isolation_problems([dev, uat, prod], "dev") == []
+    assert any("different revisions" in p for p in isolation_problems([dev, uat, prod], "prod"))
+    assert any("different revisions" in p for p in isolation_problems([dev, prod]))
+
+
+class _Table:
+    """OpenMetadata's table endpoint as far as the human-edit drill uses it: description and tags by JSON Patch."""
+
+    def __init__(self, tags: list[str], description: str = "") -> None:
+        self.entity: dict[str, Any] = {
+            "id": "t1",
+            "description": description,
+            "tags": [{"tagFQN": tag} for tag in tags],
+        }
+
+    def request(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
+        if method == "GET":
+            return {k: v for k, v in self.entity.items() if v or k == "id"}
+        for op in kwargs["json_body"]:
+            target = op["path"].strip("/").split("/")
+            if target[0] == "description":
+                if op["op"] == "remove":
+                    self.entity["description"] = ""
+                else:
+                    self.entity["description"] = op["value"]
+            elif op["op"] == "remove":
+                self.entity["tags"].pop(int(target[1]))
+            elif target == ["tags"]:
+                self.entity["tags"] = list(op["value"])
+            else:
+                self.entity["tags"].append(op["value"])
+        return {}
+
+    def tags(self) -> list[str]:
+        return [t["tagFQN"] for t in self.entity["tags"]]
+
+
+def test_the_human_edit_drill_removes_only_what_it_added() -> None:
+    table = _Table(["GoldRole.Dimension"], "crawled")
+
+    with _exit_chain._human_edit(table, "x.y.z"):  # type: ignore[arg-type]  # a stand-in client
+        assert table.tags() == ["GoldRole.Dimension", _exit_chain.HUMAN_TAG]
+        assert table.entity["description"] == _exit_chain.HUMAN_DESCRIPTION
+
+    assert table.tags() == ["GoldRole.Dimension"] and table.entity["description"] == "crawled"
+
+
+def test_a_tag_a_person_put_there_before_the_drill_is_still_there_after_it() -> None:
+    table = _Table(["GoldRole.Dimension", _exit_chain.HUMAN_TAG])
+
+    with _exit_chain._human_edit(table, "x.y.z"):  # type: ignore[arg-type]  # a stand-in client
+        assert table.tags().count(_exit_chain.HUMAN_TAG) == 1
+
+    assert table.tags() == ["GoldRole.Dimension", _exit_chain.HUMAN_TAG]
+    assert table.entity["description"] == ""
