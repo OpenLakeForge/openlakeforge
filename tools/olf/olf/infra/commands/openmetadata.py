@@ -72,6 +72,11 @@ def openmetadata_deploy_metadata(
         "", "--project-root", help="Writable project root; defaults to the current directory."
     ),
     stage: str = typer.Option("", "--stage", help="Stage to deploy; defaults to the project's default stage."),
+    seed_demo_owners: bool = typer.Option(
+        False,
+        "--seed-demo-owners",
+        help="Local demo only: first create the users and Group teams in lakehouse_code/local-demo-teams.yml.",
+    ),
 ) -> None:
     """Seed metadata using the selected provider's Terraform contracts."""
     from olf.infra.commands.runtime import provider_contract_environment
@@ -85,15 +90,19 @@ def openmetadata_deploy_metadata(
         project_root=project_root,
         stage=stage,
     ) as contract:
-        deploy_openmetadata_metadata(environ=contract)
+        deploy_openmetadata_metadata(seed_demo_owners=seed_demo_owners, environ=contract)
 
 
 def deploy_openmetadata_metadata(
-    *, allow_missing_assets: bool | None = None, environ: Mapping[str, str] | None = None
+    *,
+    allow_missing_assets: bool | None = None,
+    seed_demo_owners: bool = False,
+    environ: Mapping[str, str] | None = None,
 ) -> None:
     """Seed OpenMetadata domains, data products, and medallion containers.
 
-    ``allow_missing_assets`` overrides ``OPENMETADATA_ALLOW_MISSING_ASSETS`` when not None.
+    ``allow_missing_assets`` overrides ``OPENMETADATA_ALLOW_MISSING_ASSETS`` when not None. ``seed_demo_owners``
+    is set only by the local provider's deploy: it creates the demo users and teams the descriptors name.
     """
     from olf.infra import k8s
     from olf.infra import openmetadata as om
@@ -161,6 +170,10 @@ def deploy_openmetadata_metadata(
             log.step("Crawling Trino into OpenMetadata...")
             run_trino_ingestion(source, namespace=namespace, service=cfg.catalog_service)
             client = route.client(om.OpenMetadataClient, token=token)
+            if seed_demo_owners:
+                from olf.infra.openmetadata._demo_seed import seed_demo_owners as seed
+
+                seed(client, project.code_root)
             om.OpenMetadataDeployer(cfg, client).deploy()
             eligible = deployed_profiling_targets(source, project.code_root)
             built = built_targets(client, source, eligible) if eligible else ()

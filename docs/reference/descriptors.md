@@ -431,6 +431,19 @@ person set in OpenMetadata stays.
   does not resolve, an owner team that is not a Group, or a team under
   `experts` fails the deploy before it writes anything, and the error names
   the `governance.yml` path.
+- OpenLakeForge never creates the users or teams a reference names. A real
+  deployment creates them in OpenMetadata (Settings, Teams & Users) or
+  provisions them from its identity provider before the deploy.
+- The local stack has nobody to reference, so the demo project ships
+  `lakehouse_code/local-demo-teams.yml`: the users `demo-analyst` and
+  `demo-data-engineer` and the Group teams `sales-analytics` and
+  `supply-chain-ops`, which `governance.yml` uses as owners, experts and
+  reviewers. `olf infra deploy` on the local provider creates what is missing
+  from that file before it publishes governance, and a repeat deploy changes
+  nothing. Other providers never read it. The demo users have no sign-in. To
+  use your own people locally, edit both files; delete the file to seed
+  nothing. `olf infra openmetadata deploy-metadata --seed-demo-owners` does the
+  same for a local stack outside a full deploy.
 - `Tier` and `DataSensitivity` allow one value each, so a different value on
   a table is replaced; tags from any other classification stay. OpenLakeForge
   creates the `DataSensitivity` classification with `Public`, `Internal`,

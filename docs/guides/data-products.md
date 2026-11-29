@@ -312,7 +312,13 @@ experts on the domain and data product pages, a Tier and a DataSensitivity tag
 on the product and on its Gold tables, and the lifecycle and terms of use as
 the custom properties `olfLifecycle` and `olfTermsOfUse`. An owner is an
 existing OpenMetadata user or team of type Group, and experts are users;
-create them in OpenMetadata first.
+create them in OpenMetadata or your identity provider first. On the local
+stack the demo project seeds its own: `sales-analytics` owns Sales,
+`supply-chain-ops` owns Supply Chain, and `demo-analyst` and
+`demo-data-engineer` are the experts and reviewers. That seeding is demo setup
+read from `lakehouse_code/local-demo-teams.yml` and never runs for another
+provider
+([details](../reference/descriptors.md#what-appears-in-openmetadata)).
 `classification` only labels data: it does not change who can read a table.
 [The descriptors reference](../reference/descriptors.md#what-appears-in-openmetadata)
 lists every field.
