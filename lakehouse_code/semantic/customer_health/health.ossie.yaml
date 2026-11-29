@@ -1,0 +1,49 @@
+version: "0.1.1"
+semantic_model:
+  - name: health
+    description: Customer survey responses and churn-risk bands.
+    datasets:
+      - name: fct_nps_responses
+        source: customer_health_gold.fct_nps_responses
+        description: One row per NPS survey response.
+        fields:
+          - name: response_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: response_id}]}
+          - name: account_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: account_id}]}
+          - name: response_date
+            expression: {dialects: [{dialect: ANSI_SQL, expression: response_date}]}
+            dimension: {is_time: true}
+          - name: score
+            expression: {dialects: [{dialect: ANSI_SQL, expression: score}]}
+      - name: mart_churn_risk_by_segment
+        source: customer_health_gold.mart_churn_risk_by_segment
+        description: Accounts and ARR per segment, region and churn-risk band.
+        fields:
+          - name: segment
+            expression: {dialects: [{dialect: ANSI_SQL, expression: segment}]}
+          - name: region
+            expression: {dialects: [{dialect: ANSI_SQL, expression: region}]}
+          - name: churn_risk
+            expression: {dialects: [{dialect: ANSI_SQL, expression: churn_risk}]}
+          - name: arr_at_risk
+            expression: {dialects: [{dialect: ANSI_SQL, expression: arr_at_risk}]}
+    metrics:
+      - name: net_promoter_score
+        description: Percent promoters (9-10) minus percent detractors (0-6) over all responses.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: 100.0 * (COUNT(CASE WHEN fct_nps_responses.score >= 9 THEN 1 END) - COUNT(CASE WHEN fct_nps_responses.score <= 6 THEN 1 END)) / COUNT(fct_nps_responses.response_id)
+        ai_context:
+          synonyms: [NPS, net promoter score]
+          instructions: NPS is promoters minus detractors in percent, never the average score.
+      - name: arr_at_risk
+        description: ARR of accounts in the high or medium churn-risk band.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN mart_churn_risk_by_segment.churn_risk IN ('high', 'medium') THEN mart_churn_risk_by_segment.arr_at_risk END)
+        ai_context:
+          synonyms: [ARR at risk, revenue at risk, churn exposure]
+          instructions: High and medium bands only. The arr_at_risk column holds each band's ARR, low band included, so never sum it unfiltered.

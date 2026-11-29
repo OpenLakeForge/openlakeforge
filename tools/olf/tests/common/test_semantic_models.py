@@ -380,8 +380,27 @@ def test_the_sales_core_model_in_the_repository_is_valid() -> None:
         "dim_promotion",
     ]
     assert len(model.relationships) == 4
-    assert {m.name for m in model.metrics} == {"net_revenue", "gross_revenue"}
+    assert {m.name for m in model.metrics} == {
+        "net_revenue",
+        "gross_revenue",
+        "bookings",
+        "promotion_cost",
+        "average_order_value",
+        "gross_margin_percent",
+        "discount_rate",
+    }
     assert next(f for f in model.datasets[0].fields if f.name == "order_date").is_time
+
+
+def test_the_customer_health_model_in_the_repository_is_valid() -> None:
+    repo = Path(__file__).resolve().parents[4]
+
+    found = load_lakehouse_inventory(repo / "lakehouse_code").semantic_inventory
+
+    assert found.diagnostics == ()
+    (model,) = (m for m in found.models if m.product == "customer_health")
+    assert [d.name for d in model.datasets] == ["fct_nps_responses", "mart_churn_risk_by_segment"]
+    assert {m.name for m in model.metrics} == {"net_promoter_score", "arr_at_risk"}
 
 
 @pytest.mark.parametrize(

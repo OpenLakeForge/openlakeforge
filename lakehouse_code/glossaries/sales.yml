@@ -25,3 +25,57 @@ terms:
     displayName: Active Customer
     description: Customer account with at least one fulfilled order in the trailing 90 days.
     status: Draft
+  - name: FiscalQuarter
+    displayName: Fiscal Quarter
+    description: The company reports on a fiscal year that starts on 1 February and is named after the calendar year it starts in. FY2026 runs from 2026-02-01 to 2027-01-31; Q1 is February to April, Q2 May to July, Q3 August to October, Q4 November to January. "Quarter", "last quarter" and "this year" in Sales reporting always mean fiscal periods.
+    synonyms: [Quarter, Fiscal Year]
+    status: Approved
+  - name: Bookings
+    displayName: Bookings
+    description: Net amount of every order placed in the period that has not been cancelled, fulfilled or still pending, by order date. Bookings lead revenue; revenue counts fulfilled orders only.
+    synonyms: [Booked Sales, Order Intake]
+    status: Approved
+    relatedTerms: [sales.NetRevenue]
+  - name: PromotionCost
+    displayName: Promotion Cost
+    description: Total line discount given on fulfilled orders. What promotions cost the company is the revenue given up through discounts.
+    synonyms: [Promo Spend, Cost of Promotions]
+    status: Approved
+    relatedTerms: [sales.Discount]
+  - name: AverageOrderValue
+    displayName: Average Order Value
+    description: Net revenue divided by the number of distinct fulfilled orders. An order, not an order line, is the unit.
+    synonyms: [AOV, Basket Size]
+    status: Approved
+    relatedTerms: [sales.NetRevenue]
+  - name: GrossMarginPercent
+    displayName: Gross Margin Percent
+    description: Net revenue minus cost, divided by net revenue, on fulfilled orders, as a percentage. Not markup on cost.
+    synonyms: [Margin, Gross Margin Rate]
+    status: Approved
+    relatedTerms: [sales.NetRevenue]
+  - name: DiscountRate
+    displayName: Discount Rate
+    description: Total discount divided by gross revenue on fulfilled orders, as a percentage, over the whole period. Never an average of per-segment or per-order rates.
+    status: Approved
+    relatedTerms: [sales.Discount, sales.GrossRevenue]
+  - name: SalesRegion
+    displayName: Sales Region
+    description: Regions in Sales reporting are customer regions, where the account is based, never the region an order was placed in. "Our EMEA region" means EMEA accounts.
+    synonyms: [Region, Territory]
+    status: Approved
+  - name: RepeatCustomer
+    displayName: Repeat Customer
+    description: Customer account with two or more fulfilled orders over its lifetime. Pending and cancelled orders do not count.
+    status: Approved
+    relatedTerms: [sales.ActiveCustomer]
+  - name: NetPromoterScore
+    displayName: Net Promoter Score
+    description: Percentage of survey responses scoring 9 or 10 (promoters) minus the percentage scoring 0 to 6 (detractors), over all responses in the period. Ranges from -100 to 100. Not the average score.
+    synonyms: [NPS]
+    status: Approved
+  - name: ARRAtRisk
+    displayName: ARR at Risk
+    description: Annual recurring revenue of accounts in the high or medium churn-risk band. Low-risk accounts are not at risk.
+    synonyms: [Revenue at Risk, Churn Exposure]
+    status: Approved

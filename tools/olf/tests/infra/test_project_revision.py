@@ -57,7 +57,10 @@ def test_semantic_models_are_frozen_and_a_project_without_them_adds_no_entry(
     descriptors = with_models.component("descriptors")
     assert descriptors is not None
     frozen = {key for key in descriptors.entries if key.startswith("lakehouse_code/semantic/")}
-    assert frozen == {"lakehouse_code/semantic/sales_core/sales.ossie.yaml"}
+    assert frozen == {
+        "lakehouse_code/semantic/customer_health/health.ossie.yaml",
+        "lakehouse_code/semantic/sales_core/sales.ossie.yaml",
+    }
 
     shutil.rmtree(semantic)
     without = _build(external_project)

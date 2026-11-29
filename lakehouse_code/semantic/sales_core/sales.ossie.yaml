@@ -113,7 +113,7 @@ semantic_model:
               expression: SUM(CASE WHEN fct_order_lines.order_status = 'fulfilled' THEN fct_order_lines.net_amount END)
         ai_context:
           synonyms: [net sales, net revenue]
-          instructions: Fulfilled orders only; use for revenue questions.
+          instructions: Fulfilled orders only; use for revenue questions. Regions mean the customer's region (dim_account.account_region), see sales.SalesRegion. Quarters and years are fiscal (FY starts 1 February), see sales.FiscalQuarter.
       - name: gross_revenue
         description: Gross amount of fulfilled order lines at list price, before line discounts.
         expression:
@@ -123,3 +123,48 @@ semantic_model:
         ai_context:
           synonyms: [gross sales]
           instructions: Fulfilled orders only, before discounts; net_revenue is gross_revenue minus discounts.
+      - name: bookings
+        description: Net amount of orders placed that are not cancelled (fulfilled or pending), by order date.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN fct_order_lines.order_status <> 'cancelled' THEN fct_order_lines.net_amount END)
+        ai_context:
+          synonyms: [bookings, booked sales, order intake]
+          instructions: Includes pending orders, excludes cancelled ones. Not revenue. Quarters and years are fiscal (FY starts 1 February), see sales.FiscalQuarter.
+      - name: promotion_cost
+        description: Total line discount on fulfilled orders.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN fct_order_lines.order_status = 'fulfilled' THEN fct_order_lines.discount_amount END)
+        ai_context:
+          synonyms: [promotion cost, promo spend, what promotions cost us]
+          instructions: Fulfilled orders only. Quarters are fiscal (FY starts 1 February).
+      - name: average_order_value
+        description: Net revenue per distinct fulfilled order.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: SUM(CASE WHEN fct_order_lines.order_status = 'fulfilled' THEN fct_order_lines.net_amount END) / COUNT(DISTINCT CASE WHEN fct_order_lines.order_status = 'fulfilled' THEN fct_order_lines.order_id END)
+        ai_context:
+          synonyms: [AOV, average order value, basket size]
+          instructions: Divide by distinct orders, never by order lines.
+      - name: gross_margin_percent
+        description: Net revenue minus cost over net revenue on fulfilled orders, in percent.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: 100 * SUM(CASE WHEN fct_order_lines.order_status = 'fulfilled' THEN fct_order_lines.net_amount - fct_order_lines.cost_amount END) / SUM(CASE WHEN fct_order_lines.order_status = 'fulfilled' THEN fct_order_lines.net_amount END)
+        ai_context:
+          synonyms: [margin, gross margin, margin percent]
+          instructions: Margin over net revenue, not markup over cost. Cost is today's unit cost (no history).
+      - name: discount_rate
+        description: Total discount over gross revenue on fulfilled orders, in percent.
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: 100 * SUM(CASE WHEN fct_order_lines.order_status = 'fulfilled' THEN fct_order_lines.discount_amount END) / SUM(CASE WHEN fct_order_lines.order_status = 'fulfilled' THEN fct_order_lines.gross_amount END)
+        ai_context:
+          synonyms: [discount rate, discount percentage]
+          instructions: A ratio of sums over the whole period; never average per-segment or per-order rates. Quarters are fiscal.
