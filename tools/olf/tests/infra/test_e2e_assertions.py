@@ -96,19 +96,22 @@ def test_two_product_fixture_repo_drives_exactly_its_own_jobs_dashboards_and_mar
     # Pipeline Job attempts are assessed by the launch-and-poll assertion, not
     # by the initial platform readiness check. Historical failed attempts must
     # not prevent a later suite from starting.
-    assert _health.classify_pod_health(
-        {
-            "items": [
-                {
-                    "metadata": {
-                        "name": "widgets-alpha-run-pod",
-                        "ownerReferences": [{"kind": "Job", "name": "widgets_alpha_pipeline-run"}],
-                    },
-                    "status": {"phase": "Failed"},
-                }
-            ]
-        }
-    ) == []
+    assert (
+        _health.classify_pod_health(
+            {
+                "items": [
+                    {
+                        "metadata": {
+                            "name": "widgets-alpha-run-pod",
+                            "ownerReferences": [{"kind": "Job", "name": "widgets_alpha_pipeline-run"}],
+                        },
+                        "status": {"phase": "Failed"},
+                    }
+                ]
+            }
+        )
+        == []
+    )
 
 
 def test_discovered_dashboards_rejects_a_product_with_no_dashboard_export(tmp_path: Path) -> None:
@@ -316,8 +319,6 @@ domains:
     }
 
 
-
-
 def _registered(*paths: str) -> OpenMetadataClient:
     """An OpenMetadata that answers 200 for `paths` and 404 for anything else."""
     client = OpenMetadataClient("http://openmetadata")
@@ -502,6 +503,19 @@ def test_stage_lineage_requires_upstream_edges() -> None:
         _assertions.assert_openmetadata_stage_lineage(
             _lineage((), upstream=False), stage="prod", database_fqn="polaris.lakehouse_prod", tables=["g.t"]
         )
+
+
+def test_a_gold_model_that_reads_no_table_is_not_required_to_have_lineage(tmp_path: Path) -> None:
+    models = tmp_path / "gold" / "models" / "sales_core"
+    models.mkdir(parents=True)
+    (models / "dim_date.sql").write_text(
+        "select d from unnest(sequence(date '2024-02-01', date '2024-02-02')) as t (d)\n"
+    )
+    (models / "fct_order_lines.sql").write_text("select * from {{ source('sales', 'order_lines') }}\n")
+    (models / "dim_account.sql").write_text("select * from {{ ref ( 'stg_accounts' ) }}\n")
+
+    assert _assertions.gold_models_without_inputs(tmp_path / "gold") == {"dim_date"}
+    assert _assertions.gold_models_without_inputs(tmp_path / "missing") == set()
 
 
 def test_the_lineage_log_keeps_openlineage_requests_and_resolver_warnings(monkeypatch, tmp_path: Path) -> None:
