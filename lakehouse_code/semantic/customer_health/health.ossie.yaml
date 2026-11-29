@@ -34,7 +34,7 @@ semantic_model:
         expression:
           dialects:
             - dialect: ANSI_SQL
-              expression: 100.0 * (COUNT(CASE WHEN fct_nps_responses.score >= 9 THEN 1 END) - COUNT(CASE WHEN fct_nps_responses.score <= 6 THEN 1 END)) / COUNT(fct_nps_responses.response_id)
+              expression: 100.0 * (COUNT(CASE WHEN fct_nps_responses.score >= 9 THEN 1 END) - COUNT(CASE WHEN fct_nps_responses.score <= 6 THEN 1 END)) / NULLIF(COUNT(fct_nps_responses.response_id), 0)
         ai_context:
           synonyms: [NPS, net promoter score]
           instructions: NPS is promoters minus detractors in percent, never the average score.

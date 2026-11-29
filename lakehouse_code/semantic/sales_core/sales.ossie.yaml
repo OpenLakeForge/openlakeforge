@@ -146,7 +146,7 @@ semantic_model:
         expression:
           dialects:
             - dialect: ANSI_SQL
-              expression: SUM(CASE WHEN fct_order_lines.order_status = 'fulfilled' THEN fct_order_lines.net_amount END) / COUNT(DISTINCT CASE WHEN fct_order_lines.order_status = 'fulfilled' THEN fct_order_lines.order_id END)
+              expression: SUM(CASE WHEN fct_order_lines.order_status = 'fulfilled' THEN fct_order_lines.net_amount END) / NULLIF(COUNT(DISTINCT CASE WHEN fct_order_lines.order_status = 'fulfilled' THEN fct_order_lines.order_id END), 0)
         ai_context:
           synonyms: [AOV, average order value, basket size]
           instructions: Divide by distinct orders, never by order lines.
@@ -155,7 +155,7 @@ semantic_model:
         expression:
           dialects:
             - dialect: ANSI_SQL
-              expression: 100 * SUM(CASE WHEN fct_order_lines.order_status = 'fulfilled' THEN fct_order_lines.net_amount - fct_order_lines.cost_amount END) / SUM(CASE WHEN fct_order_lines.order_status = 'fulfilled' THEN fct_order_lines.net_amount END)
+              expression: 100 * SUM(CASE WHEN fct_order_lines.order_status = 'fulfilled' THEN fct_order_lines.net_amount - fct_order_lines.cost_amount END) / NULLIF(SUM(CASE WHEN fct_order_lines.order_status = 'fulfilled' THEN fct_order_lines.net_amount END), 0)
         ai_context:
           synonyms: [margin, gross margin, margin percent]
           instructions: Margin over net revenue, not markup over cost. Cost is today's unit cost (no history).
@@ -164,7 +164,7 @@ semantic_model:
         expression:
           dialects:
             - dialect: ANSI_SQL
-              expression: 100 * SUM(CASE WHEN fct_order_lines.order_status = 'fulfilled' THEN fct_order_lines.discount_amount END) / SUM(CASE WHEN fct_order_lines.order_status = 'fulfilled' THEN fct_order_lines.gross_amount END)
+              expression: 100 * SUM(CASE WHEN fct_order_lines.order_status = 'fulfilled' THEN fct_order_lines.discount_amount END) / NULLIF(SUM(CASE WHEN fct_order_lines.order_status = 'fulfilled' THEN fct_order_lines.gross_amount END), 0)
         ai_context:
           synonyms: [discount rate, discount percentage]
           instructions: A ratio of sums over the whole period; never average per-segment or per-order rates. Quarters are fiscal.
