@@ -100,6 +100,11 @@ calendar, and marts built on them.
 
 ### Changed
 
+- `governance.yml` no longer accepts `status` on domains and products; use
+  `lifecycle` on products (#918). `olf project migrate` rewrites it, in
+  `v1beta1` and `v1beta2` files: dropped on domains, `lifecycle` on products
+  (`planned` becomes `DEVELOPMENT`); a status with no lifecycle equivalent is
+  refused.
 - The demo Gold layer is a star schema: a new `sales_core` product holds the
   order-line fact and the conformed account, channel, product and promotion
   dimensions, with `persist_docs` (#1464, #1468).
@@ -128,10 +133,14 @@ calendar, and marts built on them.
 
 ### Migration notes
 
-From 0.7.0-beta.2, upgrade `olf` and run `olf infra deploy` again. Every new
-descriptor field, glossary and semantic model is optional: a project without
-them deploys as before. The deploy registers OLF's OpenMetadata custom
-properties and starts a profiler Job per governed stage.
+From 0.7.0-beta.2, upgrade `olf`, run `olf project migrate`, then
+`olf infra deploy`. `governance.yml` no longer accepts `status`, which
+0.7.0-beta.2's `olf init` wrote on every domain and product: `olf project
+migrate` drops it on domains and turns it into `lifecycle` on products
+(`planned` becomes `DEVELOPMENT`). Every new descriptor field, glossary and
+semantic model is optional: a project without them deploys as before. The
+deploy registers OLF's OpenMetadata custom properties and starts a profiler Job
+per governed stage.
 
 - A project that copied the demo products: `order_revenue`, `customer_health`
   and `inventory_reliability` now read `sales_core`, so `sales_core` must be

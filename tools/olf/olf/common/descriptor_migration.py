@@ -14,6 +14,13 @@ domain; v1beta2 nests them under ``domains[].products`` and drops that field.
 The rewrite is textual so comments, ordering and untouched formatting survive,
 and it is checked against the same migration computed on the parsed data: if
 the two disagree the file is refused rather than guessed at.
+
+``status`` was removed from governance domains and products (#918). A domain's
+``status`` line is dropped; a product's becomes ``lifecycle`` with the value its
+free-text status names (``planned`` -> ``DEVELOPMENT``, as the demo project
+migrated), and a status with no lifecycle equivalent is refused. This runs on
+v1beta1 and v1beta2 files alike, since 0.7.0-beta.2's ``olf init`` wrote
+``status: planned`` into v1beta2 files.
 """
 
 from __future__ import annotations
@@ -31,7 +38,7 @@ from openlakeforge_core.descriptors import (
     SOURCE_KIND,
     validate_source_descriptor,
 )
-from openlakeforge_core.governance import validate_governance_descriptor
+from openlakeforge_core.governance import LIFECYCLES, validate_governance_descriptor
 
 from olf.common.profile import (
     LEGACY_PROFILE_API_VERSION,
@@ -155,6 +162,95 @@ def _without_domain_key(entry: list[str], item_indent: int, lead: int) -> list[s
     ]
 
 
+# Free-text `status` values (the old `olf init` wrote `planned`) and the lifecycle each one means.
+_STATUS_LIFECYCLE = {
+    "planned": "DEVELOPMENT",
+    "draft": "DEVELOPMENT",
+    "in development": "DEVELOPMENT",
+    "development": "DEVELOPMENT",
+    "active": "PRODUCTION",
+    "live": "PRODUCTION",
+    "production": "PRODUCTION",
+    "deprecated": "DEPRECATED",
+    "retired": "RETIRED",
+    **{value.lower(): value for value in LIFECYCLES},
+}
+_STATUS_LINE = re.compile(r"^(\s+)status:\s*(.*?)\s*(#.*)?$")
+
+
+def _governance_entries(document: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """(kind, entry) of every domain and product mapping, in either layout."""
+    entries: list[tuple[str, dict[str, Any]]] = []
+    for domain in document.get("domains") or ():
+        if isinstance(domain, dict):
+            entries.append(("domain", domain))
+            entries += [("product", p) for p in domain.get("products") or () if isinstance(p, dict)]
+    entries += [("product", p) for p in document.get("products") or () if isinstance(p, dict)]
+    return entries
+
+
+def has_governance_status(text: str) -> bool:
+    """Whether a domain or product of the parsed document still sets the removed ``status``."""
+    try:
+        document = yaml.safe_load(text)
+    except yaml.YAMLError:
+        return False
+    return isinstance(document, dict) and any("status" in entry for _, entry in _governance_entries(document))
+
+
+def _lifecycle_for(status: object, product: object, source: str) -> str:
+    value = _STATUS_LIFECYCLE.get(str(status).strip().lower())
+    if value is None:
+        raise MigrationError(
+            f"{source}: product {product!r} has status {status!r}, which names no lifecycle; set `lifecycle` "
+            f"({', '.join(LIFECYCLES)}) and remove `status` by hand, then migrate again"
+        )
+    return value
+
+
+def migrate_governance_status_text(text: str, *, source: str = "governance.yml") -> str:
+    """The text without the removed ``status``: dropped on domains, renamed ``lifecycle`` on products.
+
+    The ``status:`` lines are paired, in order, with the parsed entries that set it (domains and their products,
+    then a v1beta1 root product list); any other layout is refused rather than guessed at."""
+    expected = _parse(text, source)
+    owners = [(kind, entry) for kind, entry in _governance_entries(expected) if "status" in entry]
+    replacements: list[str | None] = []
+    for kind, entry in owners:
+        status = entry.pop("status")
+        if kind == "product" and "lifecycle" not in entry:
+            entry["lifecycle"] = _lifecycle_for(status, entry.get("id"), source)
+            replacements.append(entry["lifecycle"])
+        else:
+            replacements.append(None)
+    lines = text.splitlines(keepends=True)
+    at = [i for i, line in enumerate(lines) if _STATUS_LINE.match(line.rstrip("\n"))]
+    if len(at) != len(owners):
+        raise MigrationError(
+            f"{source}: its `status` lines are not laid out as one key per domain or product; replace `status` "
+            "with `lifecycle` on products and drop it on domains by hand"
+        )
+    for i, value in reversed(list(zip(at, replacements, strict=True))):
+        if value is None:
+            del lines[i]
+            continue
+        match = _STATUS_LINE.match(lines[i].rstrip("\n"))
+        assert match is not None
+        comment = f"  {match.group(3)}" if match.group(3) else ""
+        lines[i] = f"{match.group(1)}lifecycle: {value}{comment}\n"
+    result = "".join(lines)
+    try:
+        produced = yaml.safe_load(result)
+    except yaml.YAMLError as exc:
+        raise MigrationError(f"{source}: the `status` rewrite is not valid YAML ({exc}); edit it by hand") from exc
+    if produced != expected:
+        raise MigrationError(
+            f"{source}: its layout is not one the `status` rewrite can change safely; replace `status` with "
+            "`lifecycle` on products and drop it on domains by hand"
+        )
+    return result
+
+
 def is_legacy_governance(text: str) -> bool:
     """Whether the parsed top-level ``apiVersion`` is v1beta1 (the text may mention it anywhere else)."""
     try:
@@ -191,9 +287,7 @@ def migrate_governance_text(text: str, *, source: str = "governance.yml") -> str
             products_by_domain[product["domain"]].append(moved)
         # A comment that belongs to no entry (after the last product, or apart from the first) stays where
         # the section was rather than disappearing with it.
-        orphans = [
-            lines[i] for i in range(p_start + 1, p_end) if i not in kept and lines[i].lstrip().startswith("#")
-        ]
+        orphans = [lines[i] for i in range(p_start + 1, p_end) if i not in kept and lines[i].lstrip().startswith("#")]
         lines[p_start:p_end] = orphans
         while lines and not lines[-1].strip():
             lines.pop()
@@ -374,8 +468,13 @@ def plan_project_migration(root: Path, *, distribution_root: Path | None = None)
     governance = code / "governance.yml"
     if governance.is_file():
         text = governance.read_text(encoding="utf-8")
-        if is_legacy_governance(text):
-            plan.append(Migration(governance, text, migrate_governance_text(text, source=_label(root, governance))))
+        migrated = text
+        if has_governance_status(migrated):
+            migrated = migrate_governance_status_text(migrated, source=_label(root, governance))
+        if is_legacy_governance(migrated):
+            migrated = migrate_governance_text(migrated, source=_label(root, governance))
+        if migrated != text:
+            plan.append(Migration(governance, text, migrated))
     for path in sorted(code.glob("bronze/*/source.yaml")):
         text = path.read_text(encoding="utf-8")
         if is_legacy_source(text):
