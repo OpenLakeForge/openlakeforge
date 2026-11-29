@@ -358,16 +358,20 @@ def _build_report_harness(contract: dict, *, external_project: Path, tmp_path: P
     monkeypatch.setattr(superset_module, "deploy_reports", _fake_deploy_reports)
     metadata_calls: list[None] = []
     metadata_allow_missing: list[bool | None] = []
+    metadata_seeds: list[bool] = []
     environ_seen: list[str | None] = []
 
-    def _fake_deploy_metadata(*, environ: Mapping[str, str], allow_missing_assets: bool | None = None) -> None:
+    def _fake_deploy_metadata(
+        *, environ: Mapping[str, str], allow_missing_assets: bool | None = None, seed_demo_owners: bool = False
+    ) -> None:
         metadata_calls.append(None)
+        metadata_seeds.append(seed_demo_owners)
         metadata_allow_missing.append(allow_missing_assets)
         environ_seen.append(os.environ.get("OPENMETADATA_ALLOW_MISSING_ASSETS"))
 
     monkeypatch.setattr(openmetadata_commands, "deploy_openmetadata_metadata", _fake_deploy_metadata)
 
-    def deploy(stage: str):  # noqa: ANN202
+    def deploy(stage: str, provider_kind: Provider | None = None):  # noqa: ANN202
         context = DeploymentContext.local(
             repo_root=external_project,
             distribution_root=ROOT,
@@ -376,6 +380,8 @@ def _build_report_harness(contract: dict, *, external_project: Path, tmp_path: P
             work_root=tmp_path / "work",
         )
         context.paths.work_root.mkdir(parents=True, exist_ok=True)
+        if provider_kind is not None:
+            context = replace(context, provider=provider_kind)
         provider = _Provider(context, helm)
         return activation_module.deploy_revision(
             provider, revision=manifest.revision, store=store, profile_name="acceptance"
@@ -383,6 +389,7 @@ def _build_report_harness(contract: dict, *, external_project: Path, tmp_path: P
 
     return SimpleNamespace(
         deploy=deploy,
+        metadata_seeds=metadata_seeds,
         store=store,
         helm=helm,
         manifest=manifest,
@@ -493,6 +500,19 @@ def test_a_first_activation_deploys_metadata_before_the_gold_tables_exist(
 
     assert harness.metadata_allow_missing == [True]
     assert harness.environ_seen == [None]  # the process environment is not mutated
+
+
+def test_only_the_local_provider_seeds_the_demo_owners(
+    external_project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness = _build_report_harness(
+        _governed_contract(), external_project=external_project, tmp_path=tmp_path, monkeypatch=monkeypatch
+    )
+
+    harness.deploy("prod")
+    harness.deploy("prod", provider_kind=Provider.AWS)
+
+    assert harness.metadata_seeds == [True, False]
 
 
 def test_an_operator_can_still_require_the_gold_tables_at_activation(

@@ -1,0 +1,18 @@
+# Demo seeding for the local stack only: the OpenMetadata users and Group teams that governance.yml names as
+# owners, experts and reviewers. `olf infra deploy` on the local provider creates what is missing here before it
+# publishes governance. No other provider reads this file; on AWS or Azure create your teams in OpenMetadata or
+# your identity provider (docs/reference/descriptors.md). The users are placeholders with no sign-in.
+apiVersion: openlakeforge.io/v1beta2
+kind: LocalDemoTeams
+users:
+  - name: demo-analyst
+    displayName: Demo Analyst
+  - name: demo-data-engineer
+    displayName: Demo Data Engineer
+teams:
+  - name: sales-analytics
+    displayName: Sales Analytics
+    members: [demo-analyst, demo-data-engineer]
+  - name: supply-chain-ops
+    displayName: Supply Chain Operations
+    members: [demo-data-engineer]

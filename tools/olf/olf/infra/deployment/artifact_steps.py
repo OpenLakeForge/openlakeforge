@@ -39,7 +39,9 @@ def sync_catalog_namespaces(environ: Mapping[str, str]) -> None:
     _run_cli("Catalog namespace reconciliation", sync_namespaces, dry_run=False, prune=None, environ=environ)
 
 
-def deploy_optional_layer_artifacts(environ: Mapping[str, str], *, allow_missing_assets: bool | None = None) -> None:
+def deploy_optional_layer_artifacts(
+    environ: Mapping[str, str], *, allow_missing_assets: bool | None = None, seed_demo_owners: bool = False
+) -> None:
     from olf.infra.commands.openmetadata import deploy_openmetadata_metadata
     from olf.infra.commands.superset import deploy_superset_reports
 
@@ -47,7 +49,7 @@ def deploy_optional_layer_artifacts(environ: Mapping[str, str], *, allow_missing
         environ,
         deploy_reports=lambda contract: deploy_superset_reports(environ=contract),
         deploy_metadata=lambda contract: deploy_openmetadata_metadata(
-            allow_missing_assets=allow_missing_assets, environ=contract
+            allow_missing_assets=allow_missing_assets, seed_demo_owners=seed_demo_owners, environ=contract
         ),
         report=log.step,
     )

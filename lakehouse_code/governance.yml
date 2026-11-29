@@ -4,11 +4,15 @@ domains:
   - name: sales
     displayName: Sales
     description: Sales proof-of-concept domain for the OpenLakeForge v1 lakehouse path.
+    # Demo people: local-demo-teams.yml creates them on the local stack. A real deployment names its own teams.
+    owner: {type: team, ref: sales-analytics}
+    experts: [{type: user, ref: demo-analyst}]
     products:
       - id: order_revenue
         displayName: Sales Order Revenue
         description: Curated revenue, channel, discount, and product margin marts for Sales.
         lifecycle: DEVELOPMENT
+        reviewers: [{type: user, ref: demo-data-engineer}]
         glossaryTerms: [sales.NetRevenue, sales.GrossRevenue]
         # Demo values, set to fit the daily 02:00 UTC cadence in pipelines/products.py; not a real commitment.
         sla:
@@ -34,6 +38,7 @@ domains:
         tier: Tier1
         lifecycle: DEVELOPMENT
         classification: Internal
+        reviewers: [{type: user, ref: demo-data-engineer}]
         profiling:
           enabled: true
         # Demo values, set to fit the daily 01:30 UTC cadence in pipelines/products.py; not a real commitment.
@@ -44,6 +49,8 @@ domains:
   - name: supply_chain
     displayName: Supply Chain
     description: Supply Chain proof-of-concept domain for inventory and supplier reliability analytics.
+    owner: {type: team, ref: supply-chain-ops}
+    experts: [{type: user, ref: demo-data-engineer}]
     products:
       - id: inventory_reliability
         displayName: Supply Chain Inventory Reliability
