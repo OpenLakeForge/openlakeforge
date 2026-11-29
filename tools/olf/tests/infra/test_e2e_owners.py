@@ -59,3 +59,20 @@ def test_an_entity_showing_no_owner_is_a_problem() -> None:
 
     assert any("domain sales: owners are []" in p for p in problems)
     assert any("experts are []" in p for p in problems)
+
+
+def test_a_field_the_descriptor_does_not_declare_keeps_whatever_a_person_set() -> None:
+    client = _client(
+        {
+            "sales_core": {
+                "id": "2",
+                "owners": [_ref("team", "sales-analytics")],
+                "reviewers": [_ref("user", "someone")],
+            }
+        }
+    )
+
+    problems, found = owner_problems(client, domains=[], products=[("sales_core", TEAM, set(), set())])
+
+    assert problems == []
+    assert "reviewers=['someone']" in found[0]

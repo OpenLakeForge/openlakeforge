@@ -40,7 +40,10 @@ def owner_problems(
     domains: Sequence[tuple[str, set[tuple[str, str]], set[tuple[str, str]]]],
     products: Sequence[tuple[str, set[tuple[str, str]], set[tuple[str, str]], set[tuple[str, str]]]],
 ) -> tuple[list[str], list[str]]:
-    """What differs from the declared people, and one line per entity naming who OpenMetadata shows."""
+    """What differs from the declared people, and one line per entity naming who OpenMetadata shows.
+
+    Only a declared field is compared; the deploy writes none for an undeclared one.
+    """
     problems: list[str] = []
     found: list[str] = []
 
@@ -49,7 +52,8 @@ def owner_problems(
         for field, want in expected.items():
             have = _names(entity.get(field))
             shown.append(f"{field}={sorted(n for _, n in have)}")
-            if have != want:
+            # Undeclared: the deploy leaves a person's assignment alone, so any value is right.
+            if want and have != want:
                 problems.append(f"{label}: {field} are {sorted(have)}, declared {sorted(want)}")
         found.append(f"{label}: " + " ".join(shown))
 

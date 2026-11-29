@@ -171,6 +171,8 @@ def deploy_openmetadata_metadata(
             run_trino_ingestion(source, namespace=namespace, service=cfg.catalog_service)
             client = route.client(om.OpenMetadataClient, token=token)
             if seed_demo_owners:
+                if not client.token:  # no SSO, so no automation bot: the deployer logs in only after this
+                    client.login(cfg.admin_email, cfg.admin_password)
                 from olf.infra.openmetadata._demo_seed import seed_demo_owners as seed
 
                 seed(client, project.code_root)

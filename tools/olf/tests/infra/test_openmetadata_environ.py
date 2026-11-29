@@ -254,6 +254,45 @@ def test_deploy_flow_seeds_the_catalog_and_crawls_trino_for_the_contract_environ
     assert token_ref == {"name": "ingestion-bot-contract", "key": "JWT_CONTRACT"}
 
 
+def test_demo_seeding_logs_in_first_when_there_is_no_automation_token(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    kubectl_log: Path,
+    forwarded: list[dict[str, object]],
+    fake_openmetadata: FakeOpenMetadata,
+) -> None:
+    """Without SSO there is no bot token, and the deployer's own login comes after the seeding."""
+    from olf.infra.openmetadata import _auth, _demo_seed
+
+    project = tmp_path / "project"
+    project.mkdir()
+    contract = _om_contract(
+        tmp_path,
+        kubectl_log,
+        project,
+        OPENMETADATA_METADATA_ROOT=str(tmp_path / "metadata"),
+        OPENMETADATA_ADMIN_PASSWORD="pw",
+    )
+    seen: list[str | None] = []
+
+    class Deployer:
+        def __init__(self, cfg: om.OpenMetadataConfig, client: om.OpenMetadataClient) -> None:
+            pass
+
+        def deploy(self) -> None:
+            pass
+
+    monkeypatch.setattr(_sso, "apply_sso", lambda *_a, **_k: None)
+    monkeypatch.setattr(om, "OpenMetadataDeployer", Deployer)
+    monkeypatch.setattr(_auth, "automation_token", lambda *_a, **_k: None)
+    monkeypatch.setattr(om.OpenMetadataClient, "login", lambda self, email, password: setattr(self, "token", "session"))
+    monkeypatch.setattr(_demo_seed, "seed_demo_owners", lambda client, _root: seen.append(client.token))
+
+    artifact_steps.deploy_optional_layer_artifacts(contract, allow_missing_assets=True, seed_demo_owners=True)
+
+    assert seen == ["session"]
+
+
 def test_role_sync_reads_the_deployment_profile_from_the_contract_project_root(
     tmp_path: Path, kubectl_log: Path
 ) -> None:
