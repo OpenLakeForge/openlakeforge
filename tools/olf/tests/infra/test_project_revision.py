@@ -49,6 +49,20 @@ def test_alerts_yml_is_part_of_the_descriptors_component_only_when_the_project_h
     assert without.revision != with_alerts.revision
 
 
+def test_the_demo_teams_file_is_frozen_with_the_revision_only_when_the_project_has_one(external_project: Path) -> None:
+    demo = external_project / "lakehouse_code" / "local-demo-teams.yml"
+    demo.unlink(missing_ok=True)
+    without = _build(external_project)
+    demo.write_text("kind: LocalDemoTeams\n")
+    with_demo = _build(external_project)
+
+    descriptors_without = without.component("descriptors")
+    descriptors_with = with_demo.component("descriptors")
+    assert descriptors_without is not None and descriptors_with is not None
+    assert "lakehouse_code/local-demo-teams.yml" not in descriptors_without.entries
+    assert "lakehouse_code/local-demo-teams.yml" in descriptors_with.entries
+
+
 def test_semantic_models_are_frozen_and_a_project_without_them_adds_no_entry(
     external_project: Path, tmp_path: Path
 ) -> None:

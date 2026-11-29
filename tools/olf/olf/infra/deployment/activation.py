@@ -993,6 +993,8 @@ def deploy_revision(
                 deploy_optional_layer_artifacts(
                     contract_environ,
                     allow_missing_assets=None if "OPENMETADATA_ALLOW_MISSING_ASSETS" in contract_environ else True,
+                    # Demo people exist only on the local stack; cloud deployments bring their own teams.
+                    seed_demo_owners=is_local_provider(provider),
                 )
             config = provider.config
             prepare_chart(

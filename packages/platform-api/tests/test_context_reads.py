@@ -205,7 +205,9 @@ def test_a_product_context_gives_columns_keys_join_paths_and_metrics(client: Tes
         j["cardinality"] == "many_to_one" and j["backed_by"] == "dbt relationships test" for j in declared["join_paths"]
     )
     assert {m["name"] for m in declared["metrics"]} >= {"net_revenue", "gross_revenue"}
-    assert declared["tier"] == "Tier1" and declared["domain"] == "sales" and declared["owner"] is None
+    assert declared["tier"] == "Tier1" and declared["domain"] == "sales"
+    # Inherited from the domain: sales_core declares no owner of its own.
+    assert declared["owner"] == {"type": "team", "ref": "sales-analytics"}
     assert declared["sla"] == {
         "tier": "SILVER",
         "maximum_age": "PT26H",

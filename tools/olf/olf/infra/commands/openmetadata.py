@@ -89,11 +89,15 @@ def openmetadata_deploy_metadata(
 
 
 def deploy_openmetadata_metadata(
-    *, allow_missing_assets: bool | None = None, environ: Mapping[str, str] | None = None
+    *,
+    allow_missing_assets: bool | None = None,
+    seed_demo_owners: bool = False,
+    environ: Mapping[str, str] | None = None,
 ) -> None:
     """Seed OpenMetadata domains, data products, and medallion containers.
 
-    ``allow_missing_assets`` overrides ``OPENMETADATA_ALLOW_MISSING_ASSETS`` when not None.
+    ``allow_missing_assets`` overrides ``OPENMETADATA_ALLOW_MISSING_ASSETS`` when not None. ``seed_demo_owners``
+    is set only by the local provider's deploy: it creates the demo users and teams the descriptors name.
     """
     from olf.infra import k8s
     from olf.infra import openmetadata as om
@@ -161,6 +165,12 @@ def deploy_openmetadata_metadata(
             log.step("Crawling Trino into OpenMetadata...")
             run_trino_ingestion(source, namespace=namespace, service=cfg.catalog_service)
             client = route.client(om.OpenMetadataClient, token=token)
+            if seed_demo_owners:
+                if not client.token:  # no SSO, so no automation bot: the deployer logs in only after this
+                    client.login(cfg.admin_email, cfg.admin_password)
+                from olf.infra.openmetadata._demo_seed import seed_demo_owners as seed
+
+                seed(client, cfg.metadata_root)
             om.OpenMetadataDeployer(cfg, client).deploy()
             eligible = deployed_profiling_targets(source, project.code_root)
             built = built_targets(client, source, eligible) if eligible else ()

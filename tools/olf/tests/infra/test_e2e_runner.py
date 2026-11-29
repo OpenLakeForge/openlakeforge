@@ -161,6 +161,7 @@ def test_local_smoke_runs_the_default_product_and_the_products_it_reads(
                 "openmetadata",
                 "glossary",
                 "sla",
+                "owners",
                 "semantic",
                 "redeploy",
                 "drift",
@@ -209,6 +210,7 @@ def test_local_smoke_runs_the_default_product_and_the_products_it_reads(
                     "openmetadata",
                     "glossary",
                     "sla",
+                    "owners",
                     "semantic",
                     "redeploy",
                     "drift",
@@ -263,6 +265,7 @@ def test_run_full_only_restarts_polaris_for_local(
     monkeypatch.setattr(_runner, "check_openmetadata_assets", lambda _cfg: calls.append("openmetadata"))
     monkeypatch.setattr(_runner, "check_glossary_publication", lambda _cfg: calls.append("glossary"))
     monkeypatch.setattr(_runner, "check_openmetadata_product_sla", lambda _cfg: calls.append("sla"))
+    monkeypatch.setattr(_runner, "check_openmetadata_owners", lambda _cfg: calls.append("owners"))
     monkeypatch.setattr(_runner, "check_openmetadata_redeploy_is_idempotent", lambda _cfg: calls.append("redeploy"))
     monkeypatch.setattr(_runner, "check_openmetadata_drift", lambda _cfg: calls.append("drift"))
     monkeypatch.setattr(_runner, "check_openmetadata_crawled_descriptions", lambda _cfg: calls.append("descriptions"))
@@ -389,6 +392,7 @@ def test_run_full_skips_disabled_layer_assertions_and_reports_them(
     monkeypatch.setattr(_runner, "check_openmetadata_assets", lambda _cfg: calls.append("openmetadata"))
     monkeypatch.setattr(_runner, "check_glossary_publication", lambda _cfg: calls.append("glossary"))
     monkeypatch.setattr(_runner, "check_openmetadata_product_sla", lambda _cfg: calls.append("sla"))
+    monkeypatch.setattr(_runner, "check_openmetadata_owners", lambda _cfg: calls.append("owners"))
     monkeypatch.setattr(_runner, "check_openmetadata_redeploy_is_idempotent", lambda _cfg: calls.append("redeploy"))
     monkeypatch.setattr(_runner, "check_openmetadata_drift", lambda _cfg: calls.append("drift"))
     monkeypatch.setattr(_runner, "check_openmetadata_crawled_descriptions", lambda _cfg: calls.append("descriptions"))
@@ -466,7 +470,8 @@ def test_run_full_skips_disabled_layer_assertions_and_reports_them(
     ]
     skipped = (
         "perimeter dashboard latency, Superset dashboards, OpenMetadata governance assets, "
-        "OpenMetadata glossary publication, OpenMetadata product SLA, OpenMetadata semantic publication, "
+        "OpenMetadata glossary publication, OpenMetadata product SLA, "
+        "OpenMetadata owners, experts and reviewers, OpenMetadata semantic publication, "
         "OpenMetadata redeploy writes nothing, OpenMetadata drift report, OpenMetadata crawled descriptions, "
         "OpenMetadata profiles follow the policy, "
         "governed context through the platform API, "

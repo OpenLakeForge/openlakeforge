@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import urllib.parse
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
 from openlakeforge_core import SemanticMetric, SemanticModel
@@ -39,8 +39,13 @@ def semantic_problems(
     gold_schema_fqns: Mapping[str, str],
     gold_namespaces: Mapping[str, str],
     column_terms: Mapping[tuple[str, str], Sequence[str]],
+    owned_products: Collection[str] = (),
 ) -> list[str]:
-    """What the published metrics, lineage and constraints of `stage` lack against `models`."""
+    """What the published metrics, lineage and constraints of `stage` lack against `models`.
+
+    A metric's owners equal its product's, and equal empty sets prove nothing: a product in `owned_products`
+    declares an owner, so its metrics must carry one too.
+    """
     problems: list[str] = []
     # A dataset may read a public model of a product this one depends on, so each resolves by its own schema.
     schemas = {namespace: gold_schema_fqns[product] for product, namespace in gold_namespaces.items()}
@@ -65,6 +70,8 @@ def semantic_problems(
             ):
                 problems.append(f"{relationship.name}: no FOREIGN_KEY on {relationship.from_dataset} (has {held})")
         product_owners = {o["id"] for o in _get(client, "dataProducts", model.product, "owners").get("owners") or []}
+        if model.product in owned_products and not product_owners:
+            problems.append(f"data product {model.product}: declares an owner but OpenMetadata holds none")
         for declared in model.metrics:
             terms, _why = metric_terms(model, declared, column_terms)
             problems += _metric_problems(client, declared, stage, tables, bool(terms), product_owners)
@@ -146,6 +153,7 @@ def check_openmetadata_semantic_publication(cfg: E2EConfig) -> None:
                 gold_schema_fqns=gold_schemas,
                 gold_namespaces={product.id: product.gold_namespace for product in cfg.inventory.products},
                 column_terms=column_terms,
+                owned_products={product.id for product in cfg.inventory.products if product.owner},
             )
             repeat = redeploy_writes(environ, client, project=_project(cfg), **login)
             drift = drift_report(environ, client, project=_project(cfg), **login)

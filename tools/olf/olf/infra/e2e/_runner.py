@@ -54,6 +54,7 @@ from olf.infra.e2e._maintenance import check_iceberg_maintenance
 from olf.infra.e2e._metrics import check_metrics_cardinality, check_metrics_off, check_metrics_reads
 from olf.infra.e2e._metrics_drills import check_metrics_footprint, check_metrics_outage
 from olf.infra.e2e._network import check_network_and_rbac
+from olf.infra.e2e._owners import check_openmetadata_owners
 from olf.infra.e2e._perimeter import check_perimeter
 from olf.infra.e2e._perimeter_latency import check_perimeter_latency
 from olf.infra.e2e._preflight import check_aws_provider_contracts, check_aws_storage_and_glue
@@ -432,6 +433,7 @@ def full_assertions(cfg: E2EConfig) -> tuple[FullAssertion, ...]:
             FullAssertion("OpenMetadata governance assets", check_openmetadata_assets, layer="governance"),
             FullAssertion("OpenMetadata glossary publication", check_glossary_publication, layer="governance"),
             FullAssertion("OpenMetadata product SLA", check_openmetadata_product_sla, layer="governance"),
+            FullAssertion("OpenMetadata owners, experts and reviewers", check_openmetadata_owners, layer="governance"),
             FullAssertion(
                 "OpenMetadata semantic publication", check_openmetadata_semantic_publication, layer="governance"
             ),

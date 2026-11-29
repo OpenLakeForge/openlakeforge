@@ -570,3 +570,25 @@ def test_a_metric_whose_name_has_a_dot_is_found_by_its_quoted_identity(om: FakeW
     assert '"sales.net_revenue_dev"' in om.entities["metrics"]
     assert om.writes == []
     assert _publisher(om, [dotted]).drift() == []
+
+
+def test_a_product_that_declares_an_owner_must_hold_one_for_its_metrics_to_match(om: FakeWithMetrics) -> None:
+    from olf.infra.e2e._semantic import semantic_problems
+
+    _publisher(om).publish()
+    om.entities["dataProducts"]["sales_core"]["owners"] = []
+    client = OpenMetadataClient("http://x")
+    client.request = om.request  # type: ignore[method-assign]
+    kwargs = {"stage": "dev", "gold_schema_fqns": {"sales_core": SCHEMA}, "gold_namespaces": NAMESPACES}
+
+    unowned = semantic_problems(client, [_model()], column_terms=COLUMN_TERMS, **kwargs)  # type: ignore[arg-type]
+    owned = semantic_problems(
+        client,
+        [_model()],
+        column_terms=COLUMN_TERMS,
+        owned_products={_model().product},
+        **kwargs,  # type: ignore[arg-type]
+    )
+
+    assert not any("declares an owner" in p for p in unowned)
+    assert any("declares an owner but OpenMetadata holds none" in p for p in owned)
