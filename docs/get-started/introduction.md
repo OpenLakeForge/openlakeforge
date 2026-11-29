@@ -58,7 +58,7 @@ holds your sources, contracts, dbt models, Dagster jobs and dashboards.
 | Good fit | Not yet |
 | --- | --- |
 | Data that must stay on your own Kubernetes, storage and cloud account | Streaming workloads: v1 is batch-first |
-| A data team on Kubernetes that wants an open alternative to a proprietary warehouse | Production-critical use: the project is alpha |
+| A data team on Kubernetes that wants an open alternative to a proprietary warehouse | Production-critical use: the project is in beta |
 | An integrator deploying the same platform for several clients | Teams that want a fully managed SaaS |
 | A small team that wants a batch lakehouse without building the platform first | A small team with no Kubernetes and no residency constraint: a managed warehouse is simpler |
 
@@ -77,7 +77,7 @@ are yours:
 | Backup and restore | `olf infra backup` and `olf infra restore` on the local provider ([Back up and restore](../guides/backup-and-restore.md)) |
 
 Monitoring and backups of the cloud providers are on the roadmap, not in the
-alpha: see the [milestones](https://github.com/OpenLakeForge/openlakeforge/milestones).
+beta: see the [milestones](https://github.com/OpenLakeForge/openlakeforge/milestones).
 
 ## Next
 

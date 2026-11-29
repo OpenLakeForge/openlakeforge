@@ -4,7 +4,7 @@
 
 [![Release](https://img.shields.io/github/v/release/OpenLakeForge/openlakeforge?include_prereleases)](https://github.com/OpenLakeForge/openlakeforge/releases)  
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](/LICENSE)  
-[![Status](https://img.shields.io/badge/status-alpha-orange.svg)](/docs/release/releasing.md#lifecycle-stages)
+[![Status](https://img.shields.io/badge/status-beta-yellow.svg)](/docs/release/releasing.md#lifecycle-stages)
 
 Building a modern data platform usually means assembling and operating
 ingestion, orchestration, storage, catalog, governance and analytics tools.
@@ -72,7 +72,7 @@ expose the same platform capabilities with different implementations.
 |Good fit|Not yet|
 |---|---|
 |Data that must stay on your own Kubernetes, storage and cloud account|Streaming workloads: v1 is batch-first|
-|A data team on Kubernetes that wants an open alternative to a proprietary warehouse|Production-critical use: the project is alpha|
+|A data team on Kubernetes that wants an open alternative to a proprietary warehouse|Production-critical use: the project is in beta|
 |An integrator deploying the same platform for several clients|Teams that want a fully managed SaaS|
 |A small team that wants a batch lakehouse without building the platform first|A small team with no Kubernetes and no residency constraint: a managed warehouse is simpler|
 
@@ -153,8 +153,10 @@ The same project runs in your own cloud account:
 
 ## Project status
 
-OpenLakeForge is **alpha** and under active development. Local, AWS and Azure
-exercise the same platform; their validation and support maturity differ.
+OpenLakeForge is **beta** and under active development. The beta covers the
+local provider with the Slim and Full presets; AWS and Azure are previews
+([lifecycle stages](/docs/release/releasing.md#lifecycle-stages)). Local, AWS and
+Azure exercise the same platform; their validation and support maturity differ.
 Follow the [milestones](https://github.com/OpenLakeForge/openlakeforge/milestones)
 for the current direction.
 
