@@ -16,8 +16,62 @@ for how a release is cut and verified.
 
 ## [Unreleased]
 
+## [0.7.5-beta.1] - 2026-11-29
+
+This beta is "Business Governance". A project now declares, in Git next to its
+dbt models, who owns each domain and product, its classification and lifecycle,
+its business glossary, its metrics as Apache Ossie semantic models, and its
+freshness SLA. `olf infra deploy` publishes all of it to OpenMetadata natively,
+owns only the fields it wrote, and writes nothing on a repeat deploy. The
+platform API and `olf` serve that context back to people and agents with
+`olf glossary`, `olf metric` and `olf product context`, together with what
+OpenMetadata holds and what was observed: profile statistics and SLA compliance.
+A breached SLA opens an alert. The demo Gold layer is remodelled as a star
+schema: a `sales_core` product of facts and conformed dimensions, a fiscal
+calendar, and marts built on them.
+
 ### Added
 
+- Governance fields on the v1beta2 descriptor: a domain's and product's `owner`,
+  `experts` and `reviewers`, `tier`, `lifecycle`, `classification` and type; a
+  product inherits its domain's people unless it sets its own (#918, #1469).
+  `olf infra deploy` publishes them to OpenMetadata's native owners, experts,
+  reviewers, domain type, tier and classification tags. OpenMetadata 1.13.6
+  cannot write `lifecycleStage`, so the lifecycle is kept in the `olfLifecycle`
+  extension (#1476). Outside the local demo, OLF never creates OpenMetadata
+  users or teams: a deploy that names one that does not exist fails and names
+  it. On the `local` provider, the demo's users and teams are created first
+  (see below).
+- OLF ownership markers and patch-only writes: a deploy changes only the fields
+  OLF owns, keeps what a person edited elsewhere, and a repeat deploy at the same
+  revision writes nothing. A read-only drift report lists what differs from Git
+  without writing, and after a deploy the classification tags are read back and
+  any drift is reported (#55, #1471, #1472, #1495).
+- Business glossaries in `lakehouse_code/glossaries/*.yml`: terms with display
+  names, synonyms, related terms and an approval status, linked to dbt columns
+  through `meta.openlakeforge.glossaryTerms`. `olf check contracts` validates
+  them offline, and a deploy publishes the glossaries, terms and links (#919,
+  #1473, #1478).
+- Apache Ossie 0.1.1 (osi-0.1.1-rc1, vendored with provenance) semantic models
+  in `lakehouse_code/semantic/<product>/*.ossie.yaml`. They are validated
+  offline against the dbt models, including that each declared relationship is
+  proved by a dbt `relationships` test. A deploy publishes the metrics with
+  their expression, `ai_context`, owners and glossary terms, metric lineage, and
+  primary and foreign key constraints on the tables (#920, #1474, #1481). The
+  models are frozen in the project revision (#1486).
+- Product dependencies (`consumesFrom`, from the cross-product refs) and each
+  Gold model's role (Fact, Dimension, Mart) are published to OpenMetadata
+  (#57, #1482), and the Trino crawl refreshes table and column descriptions from
+  dbt (#1480).
+- A per-product profiling policy and a profiler Job per governed stage that
+  profiles the tables the policy selects; statistics that a product's
+  classification does not allow (minimum, maximum, mean) are not served (#1465,
+  #1484, #1485).
+- Declarative product freshness SLAs in `governance.yml` (`maximum_age`,
+  `ready_by`, schedule, grace period, minimum quality score), published to the
+  data product (#921, #1483). Observed compliance (`compliant`, `breached` with
+  its cause, `unknown`, `not_applicable`) is evaluated across product
+  dependencies (#1488) and served at `GET /api/v1/stages/{stage}/sla` (#1491).
 - An `sla` condition in `alerts.yml` opens a critical `sla_breach` incident when a product's declared `sla` is
   observed breached, naming the cause (`max_age_exceeded`, `run_missed`, `ready_by_missed`, `quality_below_minimum`,
   or `upstream:<product>`) (#921). An `unknown` observation opens nothing and holds an open incident; a stopped
@@ -25,9 +79,35 @@ for how a release is cut and verified.
 - A product can `ref()` another product's `access: public` Gold model (#1464). Its job reads the
   model without rebuilding it and fails before dbt starts if the owner has never built it or is running.
   `olf check contracts` reports the product dependencies and the inventory exports them.
+- Governed context for people and agents: `olf glossary search|show`,
+  `olf metric list|show` and `olf product context`, backed by new platform API
+  routes. Each answer has a `declared` section (Git, from the revision the stage
+  runs), a `published` section (what OpenMetadata holds for that item) and an
+  `observed` section (profile statistics and SLA compliance), each with its own
+  state (#922, #1487, #1489, #1490, #1493). The `exploring-openlakeforge` agent
+  skill reads them before writing SQL.
+- The demo `governance.yml` declares Group-team owners, experts and reviewers.
+  On the `local` provider only, `olf infra deploy` creates the demo users and
+  teams in `lakehouse_code/local-demo-teams.yml` before the governance deploy,
+  reading before it writes (#1499).
+- The demo semantic layer declares the company's business rules: ten glossary
+  terms (fiscal quarter, bookings, promotion cost, average order value, gross
+  margin percent, discount rate, sales region, repeat customer, net promoter
+  score, ARR at risk), five more `sales_core` metrics, a `customer_health` model
+  with `net_promoter_score` and `arr_at_risk`, and `sales_core.dim_date`, a
+  fiscal calendar (FY2024 to FY2030, the fiscal year starting on 1 February)
+  joined to `fct_order_lines.order_date` (#1500).
 
 ### Changed
 
+- `governance.yml` no longer accepts `status` on domains and products; use
+  `lifecycle` on products (#918). `olf project migrate` rewrites it, in
+  `v1beta1` and `v1beta2` files: dropped on domains, `lifecycle` on products
+  (`planned` becomes `DEVELOPMENT`); a status with no lifecycle equivalent is
+  refused.
+- The demo Gold layer is a star schema: a new `sales_core` product holds the
+  order-line fact and the conformed account, channel, product and promotion
+  dimensions, with `persist_docs` (#1464, #1468).
 - `customer_health` gets `fct_support_tickets`, `fct_nps_responses` and `fct_subscriptions` (one row per Silver
   record, keyed, `account_id` tested against `sales_core.dim_account`), and its marts read them and
   `dim_account` with the same names, columns and types (#1464). Account attributes now come from `sales_core`, so
@@ -50,6 +130,28 @@ for how a release is cut and verified.
   `order_revenue` marts count fulfilled orders only. It now filters fulfilled orders too, so its `net_revenue`,
   `total_cost` and `gross_margin` fall for stacks that have unfulfilled orders (#1464). A new
   `net_revenue_matches_fact` test checks each mart's `net_revenue` total against `fct_order_lines`.
+
+### Migration notes
+
+From 0.7.0-beta.2, upgrade `olf`, run `olf project migrate`, then
+`olf infra deploy`. `governance.yml` no longer accepts `status`, which
+0.7.0-beta.2's `olf init` wrote on every domain and product: `olf project
+migrate` drops it on domains and turns it into `lifecycle` on products
+(`planned` becomes `DEVELOPMENT`). Every new descriptor field, glossary and
+semantic model is optional: a project without them deploys as before. The
+deploy registers OLF's OpenMetadata custom properties and starts a profiler Job
+per governed stage.
+
+- A project that copied the demo products: `order_revenue`, `customer_health`
+  and `inventory_reliability` now read `sales_core`, so `sales_core` must be
+  built first, and `mart_order_revenue_margin_by_product` now counts fulfilled
+  orders only, so its totals fall where orders are pending or cancelled.
+- A project that copied the demo `governance.yml` onto a non-local provider:
+  it names the teams `sales-analytics` and `supply-chain-ops` as owners and the
+  users `demo-analyst` and `demo-data-engineer` as experts and reviewers. Create
+  those teams and users in OpenMetadata or your identity provider first, or
+  replace or remove every `owner`, `experts` and `reviewers` entry that names
+  them; OLF creates them only on the `local` provider.
 
 ## [0.7.0-beta.2] - 2026-11-26
 

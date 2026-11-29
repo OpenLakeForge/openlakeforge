@@ -357,11 +357,15 @@ when no product of the project has anything left to profile; while another
 product remains eligible, the CronJob stays and covers it alone. Statistics already stored are not deleted; readers mark
 them stale after 30 hours.
 
-`status` was removed from domains and products. A `v1beta2` document that
-sets it fails with a hint to use `lifecycle`; domains have no lifecycle, so
-drop it there. `olf project migrate` refuses a `v1beta1` file that sets
-`status` for the same reason, leaving it unchanged, and the migrated file
-needs `lifecycle` written by hand.
+`status` was removed from domains and products. A document that sets it fails
+with a hint to use `lifecycle`; domains have no lifecycle, so drop it there.
+`olf project migrate` does both, in `v1beta1` and `v1beta2` files alike: it
+drops a domain's `status` line and turns a product's into `lifecycle`
+(`planned` becomes `DEVELOPMENT`, `active` `PRODUCTION`, `deprecated`
+`DEPRECATED`, `retired` `RETIRED`, and a lifecycle name is kept). A product
+that already sets `lifecycle` only loses its `status`. A status with no
+lifecycle equivalent is refused, leaving every file unchanged; set `lifecycle`
+by hand and migrate again.
 
 #### Product SLA
 

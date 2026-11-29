@@ -10,6 +10,7 @@ from typer.testing import CliRunner
 from olf.cli import app
 from olf.common.descriptor_migration import (
     MigrationError,
+    migrate_governance_status_text,
     migrate_governance_text,
     migrate_profile_text,
     migrate_source_text,
@@ -193,6 +194,7 @@ def test_one_unmigratable_descriptor_leaves_all_files_untouched(tmp_path: Path) 
     assert governance.read_text(encoding="utf-8") == FLAT
     assert source.read_text(encoding="utf-8") == broken
 
+
 def test_a_comment_after_the_last_product_is_kept() -> None:
     text = FLAT + "# keep me after the last product\n"
     assert "# keep me after the last product" in migrate_governance_text(text)
@@ -368,3 +370,96 @@ def test_a_v1beta1_status_is_not_carried_into_v1beta2() -> None:
 
     with pytest.raises(MigrationError, match="use `lifecycle`"):
         migrate_governance_text(text)
+
+
+# What 0.7.0-beta.2's `olf init` wrote: a v1beta2 file with the `status` that #918 removed.
+BETA2_GOVERNANCE = """\
+apiVersion: openlakeforge.io/v1beta2
+kind: Governance
+domains:
+  - name: sales
+    displayName: Sales
+    description: Sales proof-of-concept domain for the OpenLakeForge v1 lakehouse path.
+    status: planned
+    products:
+      - id: order_revenue
+        displayName: Sales Order Revenue
+        description: Curated revenue, channel, discount, and product margin marts for Sales.
+        status: planned
+      - id: customer_health
+        displayName: Sales Customer Health
+        description: Curated customer health, churn risk, support SLA, and NPS marts for Sales.
+        status: planned
+  - name: supply_chain
+    displayName: Supply Chain
+    description: Supply Chain proof-of-concept domain for inventory and supplier reliability analytics.
+    status: planned
+    products:
+      - id: inventory_reliability
+        displayName: Supply Chain Inventory Reliability
+        description: Curated inventory position, supplier delivery, and stockout risk marts for Supply Chain.
+        status: planned
+"""
+
+
+def test_status_is_dropped_on_domains_and_becomes_lifecycle_on_products() -> None:
+    migrated = migrate_governance_status_text(BETA2_GOVERNANCE)
+
+    document = yaml.safe_load(migrated)
+    assert all("status" not in domain for domain in document["domains"])
+    products = [p for d in document["domains"] for p in d["products"]]
+    assert {p["id"]: p["lifecycle"] for p in products} == {
+        "order_revenue": "DEVELOPMENT",
+        "customer_health": "DEVELOPMENT",
+        "inventory_reliability": "DEVELOPMENT",
+    }
+    assert migrated.count("\n") == BETA2_GOVERNANCE.count("\n") - 2  # two domain lines gone, nothing else moved
+    load_governance_descriptor_text(migrated)
+
+
+def test_a_product_that_already_has_a_lifecycle_only_loses_its_status() -> None:
+    text = BETA2_GOVERNANCE.replace(
+        "        status: planned\n      - id: customer_health",
+        "        status: active  # kept as is\n        lifecycle: TESTING\n      - id: customer_health",
+        1,
+    )
+
+    document = yaml.safe_load(migrate_governance_status_text(text))
+
+    assert document["domains"][0]["products"][0]["lifecycle"] == "TESTING"
+
+
+def test_a_status_with_no_lifecycle_equivalent_is_refused() -> None:
+    with pytest.raises(MigrationError, match="names no lifecycle"):
+        migrate_governance_status_text(BETA2_GOVERNANCE.replace("status: planned", "status: someday", 2))
+
+
+def test_a_v1beta1_file_with_status_is_moved_and_its_status_rewritten(tmp_path: Path) -> None:
+    text = FLAT.replace("    displayName: Order Revenue\n", "    displayName: Order Revenue\n    status: active\n")
+    text = text.replace("    displayName: Sales\n", "    displayName: Sales\n    status: planned\n", 1)
+    path = _project(tmp_path, text)
+
+    (migration,) = plan_project_migration(tmp_path)
+
+    document = yaml.safe_load(migration.migrated)
+    assert document["apiVersion"] == "openlakeforge.io/v1beta2"
+    assert "status" not in document["domains"][0]
+    assert document["domains"][0]["products"][0]["lifecycle"] == "PRODUCTION"
+    assert path.read_text(encoding="utf-8") == text
+
+
+def test_command_migrates_a_beta2_project_that_still_sets_status(tmp_path: Path) -> None:
+    path = _project(tmp_path, BETA2_GOVERNANCE)
+
+    result = runner.invoke(app, ["project", "migrate", "--repo-root", str(tmp_path)])
+
+    assert result.exit_code == 0, result.output
+    load_governance_descriptor(path)
+    again = runner.invoke(app, ["project", "migrate", "--repo-root", str(tmp_path)])
+    assert "already current" in again.output
+
+
+def load_governance_descriptor_text(text: str) -> None:
+    from openlakeforge_core.governance import validate_governance_descriptor
+
+    validate_governance_descriptor(yaml.safe_load(text), source="governance.yml")

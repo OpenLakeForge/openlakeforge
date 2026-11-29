@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 import urllib.parse
 from collections.abc import Iterable, Iterator, Mapping
@@ -148,6 +149,10 @@ def check_openmetadata_assets(cfg: E2EConfig) -> None:
             database_fqn=database_fqn,
         )
         gold_tables = [table for product in cfg.inventory.products for table in product_gold_tables(cfg, product)]
+        generated = gold_models_without_inputs(_project(cfg).code_root / "gold")
+        lineage_tables = [table for table in gold_tables if table.split(".", 1)[-1] not in generated]
+        if len(lineage_tables) < len(gold_tables):
+            log.info(f"Gold models that read no table, so have no upstream lineage: {', '.join(sorted(generated))}")
         assert_openmetadata_product_graph(
             client,
             cfg.inventory,
@@ -155,7 +160,7 @@ def check_openmetadata_assets(cfg: E2EConfig) -> None:
             tables={product.id: product_gold_tables(cfg, product) for product in cfg.inventory.products},
         )
         try:
-            assert_openmetadata_stage_lineage(client, stage=stage, database_fqn=database_fqn, tables=gold_tables)
+            assert_openmetadata_stage_lineage(client, stage=stage, database_fqn=database_fqn, tables=lineage_tables)
         except E2EError as exc:
             # OpenMetadata answers an OpenLineage POST with 200 whatever it made of the events, and dbt-ol's
             # own report is lost with the run pod; the server log names each dataset it could not resolve.
@@ -285,6 +290,18 @@ def openmetadata_lineage_log(cfg: E2EConfig) -> str:
         return f"(cannot read the OpenMetadata log: {exc})"
     lines = [line for line in text.splitlines() if any(marker in line.lower() for marker in _LINEAGE_LOG_MARKERS)]
     return "\n".join(lines[-_LINEAGE_LOG_LINES:]) or "(none: no OpenLineage request reached OpenMetadata)"
+
+
+_DBT_INPUT = re.compile(r"\b(?:ref|source)\s*\(")
+
+
+def gold_models_without_inputs(gold_root: Path) -> set[str]:
+    """Gold models whose SQL calls neither `ref()` nor `source()`, such as a generated calendar. They read no
+    table, so OpenMetadata can hold no upstream lineage for them."""
+    models = gold_root / "models"
+    if not models.is_dir():
+        return set()
+    return {path.stem for path in models.rglob("*.sql") if not _DBT_INPUT.search(path.read_text(encoding="utf-8"))}
 
 
 def assert_openmetadata_stage_lineage(
