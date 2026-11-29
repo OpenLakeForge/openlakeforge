@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Any
@@ -49,6 +50,17 @@ def _never_reached_server(exc: BaseException) -> bool:
     return False
 
 
+_READ_DOCUMENT = re.compile(r"\s*(?:#[^\n]*\n\s*)*(?:query\b|\{)")
+
+
+def _is_query(document: str) -> bool:
+    """Whether the GraphQL document only reads: a `query`, or the anonymous `{ ... }` shorthand for one.
+
+    Anything else, a `mutation` or a form this does not recognise, is not replayed.
+    """
+    return _READ_DOCUMENT.match(document) is not None
+
+
 def _graphql_over(route: access.Route) -> Callable[[str, Mapping[str, Any] | None], Mapping[str, Any]]:
     """DagsterClient's GraphQL transport, sent through the route's proxy exemption and CA."""
     session = route.session()
@@ -70,10 +82,16 @@ def _graphql_over(route: access.Route) -> Callable[[str, Mapping[str, Any] | Non
                 # retry against the dead local port would only repeat "connection refused". Only a request that
                 # never reached the server is replayed: after a reset mid-flight Dagster may already have acted
                 # on it, and replaying `launchPipelineExecution` would start the run twice.
-                if route.revive is None or not _never_reached_server(exc):
+                if route.revive is not None and _never_reached_server(exc):
+                    route.revive()
+                    response = post(query, variables)
+                elif _is_query(query):
+                    # The webserver closes an idle keep-alive connection after 5 s and the forward does not say so, so
+                    # the first request on a pooled connection that sat through a slow check fails with
+                    # RemoteDisconnected before it reaches Dagster. A read is safe to send again, once, on a new one.
+                    response = post(query, variables)
+                else:
                     raise
-                route.revive()
-                response = post(query, variables)
             response.raise_for_status()
         except requests.HTTPError as exc:
             status = exc.response.status_code if exc.response is not None else None
