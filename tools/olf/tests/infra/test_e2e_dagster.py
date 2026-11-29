@@ -745,6 +745,53 @@ def test_graphql_transport_never_replays_a_request_the_server_may_have_received(
     assert session.calls == 1
 
 
+_RESET = requests.ConnectionError(
+    ProtocolError("Connection aborted.", RemoteDisconnected("Remote end closed connection without response"))
+)
+
+
+def test_graphql_transport_replays_a_query_once_after_a_reset_on_a_reused_connection() -> None:
+    from olf.infra import access
+
+    revived: list[bool] = []
+    session = _dead_then_alive_session("http://127.0.0.1:13000", failures=1, error=_RESET)
+    route = access.Route("http://127.0.0.1:13000", revive=lambda: revived.append(True))
+    object.__setattr__(route, "session", lambda: session)
+
+    assert _dagster._graphql_over(route)("query Runs { runs }", None) == {"data": {"ok": True}}
+    assert session.calls == 2
+    assert revived == []
+
+
+def test_graphql_transport_surfaces_a_second_consecutive_reset_of_a_query() -> None:
+    from olf.infra import access
+
+    session = _dead_then_alive_session("http://127.0.0.1:13000", failures=5, error=_RESET)
+    route = access.Route("http://127.0.0.1:13000")
+    object.__setattr__(route, "session", lambda: session)
+
+    with pytest.raises(DagsterTransientError, match="Remote end closed"):
+        _dagster._graphql_over(route)("{ ok }", None)
+
+    assert session.calls == 2
+
+
+@pytest.mark.parametrize(
+    ("document", "reads"),
+    [
+        ("{ ok }", True),
+        ("query Runs { runs }", True),
+        ("# who asked\nquery Runs { runs }", True),
+        ("mutation Launch { launchPipelineExecution }", False),
+        ("# a note\nmutation { launchPipelineExecution }", False),
+        ("subscription Logs { logs }", False),
+        ("", False),
+    ],
+)
+def test_only_a_document_that_reads_is_replayable(document: str, reads: bool) -> None:
+    assert _dagster._is_query(document) is reads
+
+
 def test_launching_several_products_starts_the_one_another_reads_from_first(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
