@@ -38,8 +38,10 @@ calendar, and marts built on them.
   `olf infra deploy` publishes them to OpenMetadata's native owners, experts,
   reviewers, domain type, tier and classification tags. OpenMetadata 1.13.6
   cannot write `lifecycleStage`, so the lifecycle is kept in the `olfLifecycle`
-  extension (#1476). OLF never creates OpenMetadata users or teams: a deploy
-  that names one that does not exist fails and names it.
+  extension (#1476). Outside the local demo, OLF never creates OpenMetadata
+  users or teams: a deploy that names one that does not exist fails and names
+  it. On the `local` provider, the demo's users and teams are created first
+  (see below).
 - OLF ownership markers and patch-only writes: a deploy changes only the fields
   OLF owns, keeps what a person edited elsewhere, and a repeat deploy at the same
   revision writes nothing. A read-only drift report lists what differs from Git
@@ -136,9 +138,11 @@ properties and starts a profiler Job per governed stage.
   built first, and `mart_order_revenue_margin_by_product` now counts fulfilled
   orders only, so its totals fall where orders are pending or cancelled.
 - A project that copied the demo `governance.yml` onto a non-local provider:
-  create the `sales-analytics` and `supply-chain-ops` teams (and their members)
-  in OpenMetadata or your identity provider first, or remove the owners; OLF
-  creates them only on the `local` provider.
+  it names the teams `sales-analytics` and `supply-chain-ops` as owners and the
+  users `demo-analyst` and `demo-data-engineer` as experts and reviewers. Create
+  those teams and users in OpenMetadata or your identity provider first, or
+  replace or remove every `owner`, `experts` and `reviewers` entry that names
+  them; OLF creates them only on the `local` provider.
 
 ## [0.7.0-beta.2] - 2026-11-26
 
