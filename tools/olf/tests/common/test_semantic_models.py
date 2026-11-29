@@ -378,8 +378,9 @@ def test_the_sales_core_model_in_the_repository_is_valid() -> None:
         "dim_channel",
         "dim_product",
         "dim_promotion",
+        "dim_date",
     ]
-    assert len(model.relationships) == 4
+    assert len(model.relationships) == 5
     assert {m.name for m in model.metrics} == {
         "net_revenue",
         "gross_revenue",

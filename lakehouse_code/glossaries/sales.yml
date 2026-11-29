@@ -27,7 +27,7 @@ terms:
     status: Draft
   - name: FiscalQuarter
     displayName: Fiscal Quarter
-    description: The company reports on a fiscal year that starts on 1 February and is named after the calendar year it starts in. FY2026 runs from 2026-02-01 to 2027-01-31; Q1 is February to April, Q2 May to July, Q3 August to October, Q4 November to January. "Quarter", "last quarter" and "this year" in Sales reporting always mean fiscal periods.
+    description: The company reports on a fiscal year that starts on 1 February and is named after the calendar year it starts in. FY2026 runs from 2026-02-01 to 2027-01-31; Q1 is February to April, Q2 May to July, Q3 August to October, Q4 November to January. "Quarter", "last quarter" and "this year" in Sales reporting always mean fiscal periods. sales_core dim_date gives every day its fiscal year and quarter; look up today's row, then filter on fiscal_year, fiscal_quarter or fiscal_quarter_seq.
     synonyms: [Quarter, Fiscal Year]
     status: Approved
   - name: Bookings

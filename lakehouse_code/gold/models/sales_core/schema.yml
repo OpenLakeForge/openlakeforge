@@ -26,7 +26,12 @@ models:
           - not_null
       - name: order_date
         data_type: date
-        description: Date the order was placed.
+        description: Date the order was placed; joins dim_date.date_day for fiscal periods.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_day
       - name: order_status
         data_type: varchar
         description: Order status, for example fulfilled. Lines of orders in any status are kept.
@@ -172,3 +177,39 @@ models:
       - name: discount_type
         data_type: varchar
         description: Kind of discount the promotion gives.
+  - name: dim_date
+    access: public
+    description: >-
+      The company calendar. One row per day, with its calendar and fiscal periods. The fiscal year starts on 1 February
+      and is named after the calendar year it starts in. Join an event date to date_day and filter on the fiscal
+      columns instead of computing fiscal periods.
+    columns:
+      - name: date_day
+        data_type: date
+        description: The day; the primary key.
+        data_tests:
+          - unique
+          - not_null
+      - name: calendar_year
+        data_type: integer
+        description: Calendar year of the day.
+      - name: calendar_month
+        data_type: integer
+        description: Calendar month of the day, 1 to 12.
+      - name: fiscal_year
+        data_type: integer
+        description: Fiscal year of the day, named after the calendar year it starts in. 2026-01-15 is in FY2025.
+      - name: fiscal_quarter
+        data_type: integer
+        description: Fiscal quarter of the day, 1 to 4. Q1 is February to April, Q4 is November to January.
+        meta:
+          openlakeforge:
+            glossaryTerms: [sales.FiscalQuarter]
+      - name: fiscal_quarter_label
+        data_type: varchar
+        description: Fiscal year and quarter, for example FY2026-Q1.
+      - name: fiscal_quarter_seq
+        data_type: integer
+        description: >-
+          Increasing number of the fiscal quarter across years. The quarter before a day's quarter is the one whose
+          fiscal_quarter_seq is one less.

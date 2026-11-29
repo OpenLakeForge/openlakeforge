@@ -185,6 +185,7 @@ def test_the_repo_policy_selects_the_sales_core_facts_and_dimensions_and_no_mart
         "dim_product",
         "dim_channel",
         "dim_promotion",
+        "dim_date",
     }
 
 
