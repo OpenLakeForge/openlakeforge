@@ -43,7 +43,7 @@ semantic_model:
         expression:
           dialects:
             - dialect: ANSI_SQL
-              expression: SUM(CASE WHEN mart_churn_risk_by_segment.churn_risk IN ('high', 'medium') THEN mart_churn_risk_by_segment.arr_at_risk END)
+              expression: SUM(CASE WHEN mart_churn_risk_by_segment.churn_risk IN ('high', 'medium') THEN mart_churn_risk_by_segment.arr_at_risk ELSE 0 END)
         ai_context:
           synonyms: [ARR at risk, revenue at risk, churn exposure]
           instructions: High and medium bands only. The arr_at_risk column holds each band's ARR, low band included, so never sum it unfiltered.

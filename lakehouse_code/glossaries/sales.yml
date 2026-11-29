@@ -32,7 +32,7 @@ terms:
     status: Approved
   - name: Bookings
     displayName: Bookings
-    description: Net amount of every order placed in the period that has not been cancelled, fulfilled or still pending, by order date. Bookings lead revenue; revenue counts fulfilled orders only.
+    description: Net amount of every order placed in the period that is not cancelled (fulfilled or still pending), by order date. Bookings lead revenue; revenue counts fulfilled orders only.
     synonyms: [Booked Sales, Order Intake]
     status: Approved
     relatedTerms: [sales.NetRevenue]
