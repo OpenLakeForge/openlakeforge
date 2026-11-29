@@ -171,6 +171,11 @@ def test_local_smoke_runs_the_default_product_and_the_products_it_reads(
                 "writer",
                 "evidence",
                 "sla-compliance",
+                "exit-chain",
+                "governance-isolation",
+                "stopped-schedule",
+                "stale-drill",
+                "human-edits",
                 "artifacts",
                 "metrics-reads",
                 "metrics-labels",
@@ -214,6 +219,11 @@ def test_local_smoke_runs_the_default_product_and_the_products_it_reads(
                     "writer",
                     "evidence",
                     "sla-compliance",
+                    "exit-chain",
+                    "governance-isolation",
+                    "stopped-schedule",
+                    "stale-drill",
+                    "human-edits",
                     "artifacts",
                     "isolation",
                 ],
@@ -263,6 +273,15 @@ def test_run_full_only_restarts_polaris_for_local(
     monkeypatch.setattr(_runner, "check_quality_writer_permissions", lambda _cfg: calls.append("writer"))
     monkeypatch.setattr(_runner, "check_real_quality_evidence", lambda _cfg: calls.append("evidence"))
     monkeypatch.setattr(_runner, "check_sla_compliance", lambda _cfg: calls.append("sla-compliance"))
+    monkeypatch.setattr(_runner, "check_exit_chain", lambda _cfg: calls.append("exit-chain"))
+    monkeypatch.setattr(_runner, "check_stage_governance_isolation", lambda _cfg: calls.append("governance-isolation"))
+    monkeypatch.setattr(
+        _runner, "check_stopped_schedule_is_not_applicable", lambda _cfg: calls.append("stopped-schedule")
+    )
+    monkeypatch.setattr(
+        _runner, "check_drift_reports_stale_and_deletes_nothing", lambda _cfg: calls.append("stale-drill")
+    )
+    monkeypatch.setattr(_runner, "check_human_edits_survive_a_redeploy", lambda _cfg: calls.append("human-edits"))
     monkeypatch.setattr(_runner, "check_ops_artifacts", lambda _cfg: calls.append("artifacts"))
     monkeypatch.setattr(_runner, "check_alert_delivery", lambda _cfg: calls.append("alerts"))
     monkeypatch.setattr(_runner, "check_failed_run_drilldown", lambda _cfg: calls.append("drilldown"))
@@ -380,6 +399,15 @@ def test_run_full_skips_disabled_layer_assertions_and_reports_them(
     monkeypatch.setattr(_runner, "check_quality_writer_permissions", lambda _cfg: calls.append("writer"))
     monkeypatch.setattr(_runner, "check_real_quality_evidence", lambda _cfg: calls.append("evidence"))
     monkeypatch.setattr(_runner, "check_sla_compliance", lambda _cfg: calls.append("sla-compliance"))
+    monkeypatch.setattr(_runner, "check_exit_chain", lambda _cfg: calls.append("exit-chain"))
+    monkeypatch.setattr(_runner, "check_stage_governance_isolation", lambda _cfg: calls.append("governance-isolation"))
+    monkeypatch.setattr(
+        _runner, "check_stopped_schedule_is_not_applicable", lambda _cfg: calls.append("stopped-schedule")
+    )
+    monkeypatch.setattr(
+        _runner, "check_drift_reports_stale_and_deletes_nothing", lambda _cfg: calls.append("stale-drill")
+    )
+    monkeypatch.setattr(_runner, "check_human_edits_survive_a_redeploy", lambda _cfg: calls.append("human-edits"))
     monkeypatch.setattr(_runner, "check_ops_artifacts", lambda _cfg: calls.append("artifacts"))
     monkeypatch.setattr(_runner, "check_short_lived_pod_output", lambda _cfg: calls.append("short-lived"))
     monkeypatch.setattr(_runner, "check_collector_restart", lambda _cfg: calls.append("collector-restart"))
@@ -442,7 +470,9 @@ def test_run_full_skips_disabled_layer_assertions_and_reports_them(
         "OpenMetadata redeploy writes nothing, OpenMetadata drift report, OpenMetadata crawled descriptions, "
         "OpenMetadata profiles follow the policy, "
         "governed context through the platform API, "
-        "OpenMetadata quality publication, OpenMetadata quality writer permissions"
+        "OpenMetadata quality publication, OpenMetadata quality writer permissions, "
+        "v0.7.5 exit chain, stage governance isolation, stopped schedule reads not_applicable, "
+        "drift reports stale and deletes nothing, human edits survive a redeploy"
     )
     assert f"Skipped e2e assertions: {skipped}" in messages
 
