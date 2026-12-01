@@ -6,7 +6,8 @@ to the page that goes deeper.
 ## Medallion layers
 
 Data moves through three layers, each owned by one tool. **Bronze** holds
-source files as CSV in object storage, loaded by dlt. **Silver** holds the
+source data as raw files in object storage, loaded by dlt: CSV from a file
+source, Parquet batches from an API or a database. **Silver** holds the
 same entities as Iceberg tables, validated by Floe contracts. **Gold** holds
 business marts that dbt-trino builds in SQL. Dagster orchestrates the path.
 See [Architecture](../architecture/overview.md#bronze-silver-and-gold).

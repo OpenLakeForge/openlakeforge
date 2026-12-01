@@ -4,7 +4,7 @@
     python3 docs/architecture/diagrams/src/overview/charts.py
 
 Writes a light and a dark SVG for each chart: architecture-local, stage-promotion
-and architecture-aws. Coordinates are hand-placed on a 1320-wide canvas.
+architecture-aws and architecture-simple. Coordinates are hand-placed on a 1320-wide canvas.
 """
 
 from __future__ import annotations
@@ -291,7 +291,54 @@ def stages() -> list[Path]:
     )
 
 
+def simple() -> list[Path]:
+    """The homepage overview: the data path in five steps, without the services around it."""
+    h = 536
+    defs()
+    zone(12, 12, 1296, 96, "ORCHESTRATE")
+    a('<rect class="card" x="330" y="34" width="660" height="60" rx="14"/>')
+    chip(344, 42, 44, "dagster", pad=5)
+    text(402, 70, "Dagster", "title")
+    text(476, 70, "runs every step on a schedule, one job per data product")
+
+    zone(12, 124, 1296, 288, "DATA PATH")
+    y, nh, nw = 156, 112, 216
+    xs = (24, 284, 544, 804, 1064)
+    node(xs[0], y, nw, nh, None, "SOURCES", "Your data", ["files, APIs and databases"])
+    node(xs[1], y, nw, nh, "dlt", "INGEST", "dlt", ["lands raw files in Bronze"])
+    node(xs[2], y, nw, nh, "floe", "VALIDATE", "Floe", ["data contracts, Bronze → Silver"])
+    node(xs[3], y, nw, nh, "dbt", "MODEL", "dbt", ["business marts, Silver → Gold"])
+    node(xs[4], y, nw + 4, nh, "trino", "QUERY", "Trino", ["SQL, BI tools and Superset"])
+    for x in xs[:4]:
+        edge(f"M{x+nw},{y+56} L{x+258},{y+56}", "data")
+    for x in xs[1:4]:
+        edge(f"M{x+108},108 L{x+108},{y-2}", "ctl")
+
+    bt = 302
+    bucket(xs[1] + 108, bt, 170, "Bronze", "raw files", "bronze")
+    bucket(xs[2] + 108, bt, 170, "Silver", "Iceberg tables", "silver", True)
+    bucket(xs[3] + 108, bt, 170, "Gold", "Iceberg tables", "gold", True)
+    text(xs[4] + 110, bt + 28, "Apache Iceberg", "tname", "middle")
+    text(xs[4] + 110, bt + 46, "in your object storage,", "sub", "middle")
+    text(xs[4] + 110, bt + 62, "Polaris or Glue catalog", "sub", "middle")
+    for x in xs[1:4]:
+        edge(f"M{x+108},{y+nh} L{x+108},{bt-12}", "data")
+
+    zone(12, 428, 1296, 96, "GOVERN · FULL PRESET")
+    a('<rect class="card opt" x="230" y="450" width="860" height="60" rx="14"/>')
+    chip(244, 458, 44, "openmetadata", pad=5)
+    text(302, 486, "OpenMetadata", "title")
+    text(442, 486, "lineage, owners, glossary, metrics and SLAs, published from Git")
+    return export(
+        "architecture-simple", W, h, "OpenLakeForge in five steps",
+        "Dagster runs every step. dlt lands files, APIs and databases as raw files in Bronze, Floe "
+        "validates them into Silver Iceberg tables with data contracts, dbt builds Gold marts, and Trino "
+        "serves SQL to BI tools and Superset. With the full preset, OpenMetadata publishes lineage, "
+        "owners, the glossary, metrics and SLAs declared in Git.",
+    )
+
+
 if __name__ == "__main__":
-    for render in (local, aws, stages):
+    for render in (local, aws, stages, simple):
         for path in render():
             print(f"wrote {path.name} ({path.stat().st_size // 1024} KB)")
