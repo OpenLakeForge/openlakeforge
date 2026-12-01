@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from olf.common.deployment.errors import CommandExecutionError
+from olf.common.tooling.kubectl import READ_REQUEST_TIMEOUT
 from olf.common.tooling.process import STDOUT, Popen, ProcessRunner, TimeoutExpired, unsets_of
 from olf.common.tooling.resolver import build_resolver
 from olf.common.tooling.toolkit import Toolkit
@@ -80,6 +81,8 @@ def _resolved_kubectl_argv(
     `kubectl_command` itself stays a pure argv builder so callers/tests that
     only need the command shape never pay for resolution.
     """
+    if args[:1] == ["get"]:
+        args = [*args, f"--request-timeout={READ_REQUEST_TIMEOUT}"]
     command = kubectl_command(args, kube_context=kube_context, environ=environ)
     # Called bare when no environ is given: tests substitute a zero-argument stand-in.
     command[0] = _kubectl_executable() if environ is None else _kubectl_executable(environ)

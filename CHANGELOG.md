@@ -16,6 +16,12 @@ for how a release is cut and verified.
 
 ## [Unreleased]
 
+### Fixed
+
+- `olf` no longer hangs on an API server that stops answering: each `kubectl get` it runs carries
+  `--request-timeout=60s`, and its `helm status`, `helm get values` and `helm list` calls stop after 120 seconds
+  with an error (#1523). Applies, waits, rollouts, port-forwards and Helm installs keep their own timeouts.
+
 ## [0.7.5-beta.1] - 2026-11-29
 
 This beta is "Business Governance". A project now declares, in Git next to its
