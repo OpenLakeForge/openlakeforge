@@ -439,9 +439,10 @@ class GitHubDiscussionsNotifier:
             raise _Retryable("GitHub rate-limited the request", status, wait)
         if types & _PERMANENT_ERRORS:
             raise _Rejected(_graphql_cause(types, f"{self._owner}/{self._repo}"), status)
-        if types:
-            # GitHub documents no list of its error types, and a failure on its side can come typeless: settling it
-            # as rejected would drop the alert for good, while a retry costs at most the queue's expiry.
+        if types and status < 400:
+            # GitHub documents no list of its GraphQL error types, and a failure on its side can come typeless:
+            # settling it as rejected would drop the alert for good, while a retry costs at most the queue's expiry.
+            # A 4xx is left to the status below: the REST calls (installation, token) list typeless `errors` too.
             raise _Retryable(f"GitHub answered GraphQL errors of type {', '.join(sorted(types))}", status, wait)
         if status == 401:
             # A cached token may have been revoked; the next send mints a new one.

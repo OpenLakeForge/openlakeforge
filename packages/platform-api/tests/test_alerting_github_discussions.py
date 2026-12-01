@@ -639,6 +639,13 @@ DISABLED = {
             "token", reply(401, {"message": "Bad credentials"}), 401, "app id and private key", id="bad-credentials"
         ),
         pytest.param("token", reply(422, {"message": "x"}), 422, "cannot be granted", id="permission-not-grantable"),
+        pytest.param(
+            "token",
+            reply(422, {"message": "Validation Failed", "errors": [{"resource": "Permission", "code": "invalid"}]}),
+            422,
+            "cannot be granted",
+            id="rest-validation-errors",
+        ),
         pytest.param("repository", reply(200, DISABLED), 200, "Discussions are not enabled", id="discussions-disabled"),
         pytest.param(
             "repository", reply(200, {"data": {"repository": None}}), 200, "was not found", id="repository-not-visible"
