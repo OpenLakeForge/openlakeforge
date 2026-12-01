@@ -212,7 +212,15 @@ class DagsterClient:
                 break
             except DagsterTransientError as exc:
                 last_error = exc
-                existing = self.find_run_by_tag(launch_key, key_tag=key_tag)
+                try:
+                    existing = self.find_run_by_tag(launch_key, key_tag=key_tag)
+                except ServiceClientError as lookup:
+                    # The launch may have been accepted. Only a lookup that answered can say it was not, so an
+                    # unanswered one stops here: sending the launch again could start the job twice.
+                    raise ServiceClientError(
+                        f"Dagster launch for {job_name} is unconfirmed: its reply was lost ({exc}) and the run tagged"
+                        f" {key_tag}={launch_key} could not be looked up: {lookup}"
+                    ) from lookup
                 if existing:
                     return existing
                 if attempt + 1 == LAUNCH_RETRY_ATTEMPTS:
@@ -227,23 +235,27 @@ class DagsterClient:
         return result["run"]["runId"]
 
     def find_run_by_tag(self, launch_key: str, *, key_tag: str = E2E_KEY_TAG) -> str | None:
-        """Find a run created before an ambiguous HTTP response."""
-        try:
-            result = self.graphql(
-                """
-                query ExistingRun($tag: String!, $key: String!) {
-                  runsOrError(filter: {tags: [{key: $tag, value: $key}]}, limit: 1) {
-                    __typename
-                    ... on Runs { results { runId } }
-                  }
-                }
-                """,
-                {"tag": key_tag, "key": launch_key},
-            )["runsOrError"]
-            runs = result.get("results", [])
-            return str(runs[0]["runId"]) if runs else None
-        except ServiceClientError:
-            return None
+        """Find a run created before an ambiguous HTTP response; None only when Dagster answered that there is none.
+
+        A lookup that fails raises ServiceClientError rather than answering None: read as "no run", it would have a
+        launch sent again that may already have started.
+        """
+        result = self.graphql(
+            """
+            query ExistingRun($tag: String!, $key: String!) {
+              runsOrError(filter: {tags: [{key: $tag, value: $key}]}, limit: 1) {
+                __typename
+                ... on Runs { results { runId } }
+                ... on PythonError { message }
+              }
+            }
+            """,
+            {"tag": key_tag, "key": launch_key},
+        )["runsOrError"]
+        if result.get("__typename") != "Runs":
+            raise ServiceClientError(f"Dagster could not list runs by tag: {result.get('message', result)}")
+        runs = result.get("results", [])
+        return str(runs[0]["runId"]) if runs else None
 
     def list_jobs(self) -> list[DagsterJob]:
         """Every job the loaded code locations define, without Dagster's implicit asset jobs."""
