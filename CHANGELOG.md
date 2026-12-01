@@ -26,10 +26,15 @@ for how a release is cut and verified.
 
 - Azure: add `api_server_authorized_ip_ranges = ["<your address>/32"]` to the
   file `AZURE_TFVARS_FILE` names before the next `olf infra deploy` or
-  `olf infra destroy`. Read the foundation plan before applying: azurerm
-  adds Calico in place when the state records no network policy, and replaces
-  the cluster, with every workload on it, when the state records any other
-  value, `none` included.
+  `olf infra destroy`, and include every address you run `olf` from: the
+  apply locks any other address out of the API.
+- Azure: `olf infra deploy` applies without asking, and the Calico change can
+  replace the AKS cluster. azurerm adds Calico in place when the foundation
+  state records no network policy, but destroys and recreates the cluster,
+  with every workload and in-cluster database on it, when the state records
+  any other value, `none` included. Run
+  `olf infra plan --provider azure --phase foundation` first; if it shows the
+  cluster being replaced, back up or redeploy from scratch instead.
 
 ## [0.7.5-beta.1] - 2026-11-29
 
