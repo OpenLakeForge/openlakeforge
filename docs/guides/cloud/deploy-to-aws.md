@@ -95,8 +95,9 @@ environment variables in the shell that runs `olf`:
 Set the same values for every later command, including `olf infra e2e run` and
 `olf infra destroy`: they find the cluster by its name.
 
-The EKS API accepts connections only from the addresses you list in
-`public_access_cidrs`: the machine or CI runner that runs `olf`. There is no
+The EKS API's public endpoint accepts connections only from the addresses you
+list in `public_access_cidrs`: the machine or CI runner that runs `olf`. The
+nodes reach the API through its private endpoint inside the VPC. There is no
 default, and the foundation refuses to apply without it. To tag every
 resource as well, for cost tracking or because your organization requires it,
 add `default_tags`. Put both in a variables file and export its path:
