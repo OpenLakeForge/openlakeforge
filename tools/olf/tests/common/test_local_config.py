@@ -132,12 +132,26 @@ def test_installed_default_project_still_pins_the_catalog_chart_digest(tmp_path:
     assert config.charts["trino"].package_path == tmp_path / "cache/helm" / f"{digest}.tgz"
 
 
-def test_source_checkout_does_not_pin_chart_digests(tmp_path: Path) -> None:
+def test_source_checkout_pins_chart_digests(tmp_path: Path) -> None:
+    # A checkout is how CI and contributors deploy; an unverified chart there reaches the cluster just the same.
     _write_full_catalog(tmp_path, overrides={"trino": "a" * 64})
     context = DeploymentContext.local(repo_root=tmp_path)
 
     config = LocalDeploymentConfig.from_environment({}, context=context)
 
+    assert config.charts["trino"].sha256 == "a" * 64
+
+
+@pytest.mark.parametrize("installed", [False, True])
+def test_an_explicit_chart_package_path_is_not_verified_against_the_catalog(tmp_path: Path, installed: bool) -> None:
+    _write_full_catalog(tmp_path, overrides={"trino": "a" * 64})
+    roots = {"state_root": tmp_path / "state", "work_root": tmp_path / "work", "cache_root": tmp_path / "cache"}
+    context = DeploymentContext.local(repo_root=tmp_path, **(roots if installed else {}))
+    local_package = tmp_path / "my-trino.tgz"
+
+    config = LocalDeploymentConfig.from_environment({"TRINO_CHART_PACKAGE_PATH": str(local_package)}, context=context)
+
+    assert config.charts["trino"].package_path == local_package
     assert config.charts["trino"].sha256 is None
 
 

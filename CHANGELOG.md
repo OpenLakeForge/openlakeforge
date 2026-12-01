@@ -16,6 +16,14 @@ for how a release is cut and verified.
 
 ## [Unreleased]
 
+### Fixed
+
+- `olf infra deploy` from a checkout now verifies each Helm chart against the sha256 pinned in
+  `release/component-catalog.yaml`, on a cache hit and after a download, as an installed distribution already did.
+  Only a `<CHART>_CHART_PACKAGE_PATH` override skips the check; a `<CHART>_CHART_VERSION` override that is not the
+  catalog's version now fails it (#1524). A cached Dagster chart from an earlier checkout run is downloaded again
+  once.
+
 ## [0.7.5-beta.1] - 2026-11-29
 
 This beta is "Business Governance". A project now declares, in Git next to its

@@ -396,13 +396,16 @@ def resolve_chart_setting(
         else helm_cache_dir / fallback_filename
     )
     fallback_repository = catalog_chart.repository if catalog_chart is not None else default.repository
+    package_override = environ.get(f"{slug}_CHART_PACKAGE_PATH")
     return ChartSetting(
         name=name,
         repository_url=_env_lookup(environ, f"{slug}_CHART_REPOSITORY", fallback_repository),
         chart_ref=default.chart_ref,
         version=version,
-        package_path=Path(_env_lookup(environ, f"{slug}_CHART_PACKAGE_PATH", str(default_package_path))),
-        sha256=catalog_chart.sha256 if installed and catalog_chart is not None else None,
+        package_path=Path(package_override or default_package_path),
+        # Verified in both run modes: a checkout is how CI and contributors deploy, so an unverified chart there
+        # reaches a cluster just the same. Only a package the operator names is theirs to vouch for.
+        sha256=catalog_chart.sha256 if catalog_chart is not None and not package_override else None,
         repack=default.repack,
         variant=default.variant,
     )
