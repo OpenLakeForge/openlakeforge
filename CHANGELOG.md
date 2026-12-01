@@ -16,6 +16,13 @@ for how a release is cut and verified.
 
 ## [Unreleased]
 
+### Fixed
+
+- `GET /api/v1/stages/{stage}/health/pipelines` reports as `last_success` the
+  successful run that completed last, as the `latest_success` signal and SLA
+  compliance already did, rather than the newest-created one; with overlapping
+  runs the two disagreed (#1533).
+
 ## [0.7.5-beta.1] - 2026-11-29
 
 This beta is "Business Governance". A project now declares, in Git next to its

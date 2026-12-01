@@ -43,7 +43,8 @@ from openlakeforge_platform_api.pipeline_health import (
     SCHEDULE_MAX_AGE,
     PipelineEvaluation,
     RunWindow,
-    at,
+    completed_at,
+    last_success,
     read_stage_pipelines,
 )
 from openlakeforge_platform_api.reads import _dagster
@@ -311,8 +312,8 @@ def list_pipeline_health(request: Request, stage: str, range_name: str = _RANGE)
 
 def _pipeline(pipeline: PipelineEvaluation, now: datetime) -> PipelineHealth:
     window = _windowed(pipeline)
-    success = next((run for run in pipeline.runs if run.status == "SUCCESS"), None)
-    success_at = at(success.ended_at or success.created_at) if success else None
+    success = last_success(pipeline.runs)
+    success_at = completed_at(success) if success else None
     schedule = pipeline.schedule
     return PipelineHealth(
         job=pipeline.job,
