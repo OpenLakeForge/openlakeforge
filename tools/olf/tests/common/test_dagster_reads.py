@@ -259,6 +259,8 @@ def test_a_lost_launch_response_is_found_by_the_callers_own_key_tag(monkeypatch:
     [
         pytest.param(DagsterTransientError("connection reset"), id="lookup-unreachable"),
         pytest.param({"data": {"runsOrError": {"__typename": "PythonError", "message": "boom"}}}, id="lookup-error"),
+        pytest.param({"data": {"runsOrError": {"__typename": "Runs"}}}, id="lookup-without-results"),
+        pytest.param({"data": {"runsOrError": {"__typename": "Runs", "results": None}}}, id="lookup-null-results"),
     ],
 )
 def test_a_lost_launch_reply_whose_run_cannot_be_looked_up_is_not_sent_again(

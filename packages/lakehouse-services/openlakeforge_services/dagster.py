@@ -254,7 +254,10 @@ class DagsterClient:
         )["runsOrError"]
         if result.get("__typename") != "Runs":
             raise ServiceClientError(f"Dagster could not list runs by tag: {result.get('message', result)}")
-        runs = result.get("results", [])
+        runs = result.get("results")
+        # Only a list says there is no such run; a missing or null one says nothing.
+        if not isinstance(runs, list):
+            raise ServiceClientError(f"Dagster listed runs by tag without their results: {result}")
         return str(runs[0]["runId"]) if runs else None
 
     def list_jobs(self) -> list[DagsterJob]:
