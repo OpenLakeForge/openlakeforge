@@ -43,9 +43,6 @@ _POLARIS_IMAGES: dict[str, tuple[str, str]] = {
         "apache/polaris-admin-tool:1.9.0@sha256:d6adc43ecbfea820006b304a2a71dda82d7c9b7b69beec58fe0b33e038884143",
     ),
 }
-# ponytail: the OpenMetadata server is not in the component catalog; pin it here until it is.
-_OPENMETADATA_SERVER_IMAGE = "docker.io/openmetadata/server:1.13.6"
-
 _ALWAYS = (
     "seaweedfs",
     "fluent_bit",
@@ -86,7 +83,7 @@ def selected_images(
     if project_code:
         names.append("project_code")
     if features.governance_enabled:
-        names += ["opensearch", "openmetadata_ingestion"]
+        names += ["opensearch", "openmetadata_ingestion", "openmetadata_server"]
     if features.analytics_enabled:
         # A locally built Superset is loaded by the platform phase, not pulled.
         names += ["superset_init", "superset_redis"] + ([] if build_superset else ["superset"])
@@ -101,8 +98,6 @@ def selected_images(
         names += ["prometheus", "kube_state_metrics"]
     images = [catalog_images[name] for name in names]
     images += polaris_images(server_arch, catalog_images)
-    if features.governance_enabled:
-        images.append(_OPENMETADATA_SERVER_IMAGE)
     return tuple(images)
 
 

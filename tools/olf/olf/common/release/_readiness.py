@@ -323,6 +323,11 @@ _IMAGE_DEPLOYMENT_SOURCES: dict[str, _ImageDeploymentSource | tuple[_ImageDeploy
             "ingestionImage",
         ),
     ),
+    "openmetadata_server": _ImageDeploymentSource(
+        paths=("infra/helm/values/local/openmetadata.yaml",),
+        repository_key_path=("image", "repository"),
+        tag_key_path=("image", "tag"),
+    ),
     "superset_init": _ImageDeploymentSource(
         paths=("infra/helm/values/local/superset.yaml",),
         repository_key_path=("initImage", "repository"),

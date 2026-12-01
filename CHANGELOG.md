@@ -16,6 +16,13 @@ for how a release is cut and verified.
 
 ## [Unreleased]
 
+### Fixed
+
+- The OpenMetadata server image is pinned by digest and recorded in the
+  component catalog as `openmetadata_server`, so `olf check components` and
+  the catalog-image scan cover it; the server, its trust-store init container
+  and the kind prefetch all run that one reference (#1528).
+
 ## [0.7.5-beta.1] - 2026-11-29
 
 This beta is "Business Governance". A project now declares, in Git next to its

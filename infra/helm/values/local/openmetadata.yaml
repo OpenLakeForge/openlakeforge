@@ -11,10 +11,11 @@ resources:
 
 # The chart defaults to docker.getcollate.io, a proxy that pulls from Docker Hub anonymously
 # from shared addresses and so returns Docker Hub's exhausted rate limit (#1250). Docker Hub
-# serves the same index digest. Keep in step with the init container (releases.tf) and the
-# kind prefetch, which preload this exact reference.
+# serves the same index digest. The init container (releases.tf) runs this same reference, and the
+# catalog's openmetadata_server pin, which the kind prefetch preloads, must match it (olf check components).
 image:
   repository: docker.io/openmetadata/server
+  tag: "1.13.6@sha256:a6505716f264ea54c1bbd3cc4a82ccf052e3b172ec53bd17a5271323f0e61bab"
   pullPolicy: IfNotPresent
 
 openmetadata:

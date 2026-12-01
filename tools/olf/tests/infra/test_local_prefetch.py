@@ -54,7 +54,7 @@ def test_selected_images_full_profile_includes_governance_and_analytics() -> Non
     assert _CATALOG["opensearch"] in images
     assert any(i.startswith("apache/polaris:1.9.0@sha256:5dabc353") for i in images)
     assert any(i.startswith("apache/polaris-admin-tool:1.9.0@sha256:d6adc43e") for i in images)
-    assert "docker.io/openmetadata/server:1.13.6" in images
+    assert _CATALOG["openmetadata_server"] in images
     assert _CATALOG["openmetadata_ingestion"] in images
     # Floe runs in-process in the project-code image; there is no runner image to load.
     assert not any("floe" in image for image in images)
@@ -366,13 +366,13 @@ def test_full_identity_selection_matches_the_catalog_pins() -> None:
     for name in (
         "seaweedfs", "traefik", "cert_manager_controller", "cert_manager_webhook", "cert_manager_cainjector",
         "postgres", "trino", "polaris", "polaris_admin_tool", "opensearch", "openmetadata_ingestion",
-        "superset", "superset_init", "superset_redis", "oauth2_proxy", "dex", "cert_manager_startupapicheck", "portal",
-        "dagster_busybox",
+        "openmetadata_server", "superset", "superset_init", "superset_redis", "oauth2_proxy", "dex",
+        "cert_manager_startupapicheck", "portal", "dagster_busybox",
     ):  # fmt: skip
         assert prefetch.archive_reference(_CATALOG[name]) in tags, name
-    # no preloaded tag drifts from the catalog; only the OpenMetadata server is pinned outside it
+    # no preloaded tag drifts from the catalog
     pinned = {prefetch.archive_reference(v) for v in _CATALOG.values()}
-    assert tags - pinned == {prefetch.archive_reference(prefetch._OPENMETADATA_SERVER_IMAGE)}
+    assert tags <= pinned
 
 
 def test_a_locally_built_superset_is_not_prefetched() -> None:
