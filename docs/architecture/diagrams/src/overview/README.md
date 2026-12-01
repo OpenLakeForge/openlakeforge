@@ -1,14 +1,15 @@
 # Overview charts
 
-Source of the three product-level charts in `docs/assets/`:
+Source of the four product-level charts in `docs/assets/`:
 
 | Chart | Files | Used in |
 | --- | --- | --- |
 | Local architecture | `architecture-local-{light,dark}.svg` | `README.md` |
 | Stage promotion | `stage-promotion-{light,dark}.svg` | `README.md` |
 | AWS architecture | `architecture-aws-{light,dark}.svg` | `docs/architecture/aws-eks-poc.md` |
+| Overview in five steps | `architecture-simple-{light,dark}.svg` | the openlakeforge.dev homepage |
 
-Regenerate all six after editing `charts.py`:
+Regenerate all eight after editing `charts.py`:
 
 ```bash
 python3 docs/architecture/diagrams/src/overview/charts.py
