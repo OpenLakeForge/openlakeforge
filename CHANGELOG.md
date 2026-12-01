@@ -16,6 +16,13 @@ for how a release is cut and verified.
 
 ## [Unreleased]
 
+### Fixed
+
+- Superset's web, worker and init pods run as the image's `superset` user
+  (uid 1000) instead of root, and its Redis requires a password, generated
+  in-cluster into `superset-credentials` (`redis-password`). Redis was open to
+  every pod on AWS and Azure, whose roots render no NetworkPolicy (#1529).
+
 ## [0.7.5-beta.1] - 2026-11-29
 
 This beta is "Business Governance". A project now declares, in Git next to its
