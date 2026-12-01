@@ -16,6 +16,12 @@ for how a release is cut and verified.
 
 ## [Unreleased]
 
+### Fixed
+
+- A GitHub Discussions receiver retries a GraphQL error that has no type or a
+  type other than `FORBIDDEN` or `NOT_FOUND`, instead of dropping the
+  notification as rejected after one attempt (#1531).
+
 ## [0.7.5-beta.1] - 2026-11-29
 
 This beta is "Business Governance". A project now declares, in Git next to its
