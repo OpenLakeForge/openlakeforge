@@ -141,19 +141,81 @@ def test_a_pinned_chart_replaces_an_unusable_cache_entry_with_a_verified_downloa
     assert request.package_path.read_bytes() == b"upstream"
 
 
-def test_an_unusable_operator_supplied_chart_is_refused_not_replaced(tmp_path: Path) -> None:
-    # An unpinned package is one the operator named; an unverified download in its place is what nobody vouched for.
-    request = _request(tmp_path)
+def _supplied(request: ChartRequest) -> ChartRequest:
+    return ChartRequest(**{**request.__dict__, "supplied": True})
+
+
+class _ShowOkRunner(_FailingShowRunner):
+    def run(self, command, **kwargs):  # type: ignore[override]
+        argv = list(command.argv) if hasattr(command, "argv") else [str(p) for p in command]
+        if argv[1:3] == ["show", "chart"]:
+            self.calls.append(RecordedCall(argv=argv, kwargs=kwargs))
+            return CommandResult(argv=(), returncode=0, stdout="", stderr="", duration_seconds=0.0)
+        return super().run(command, **kwargs)
+
+
+@pytest.mark.parametrize("prepare", [prepare_cached_chart, prepare_cached_dagster_chart_no_schema])
+def test_an_operator_supplied_chart_is_used_as_given(tmp_path: Path, prepare) -> None:  # noqa: ANN001
+    request = _supplied(_request(tmp_path))
     request.package_path.parent.mkdir(parents=True)
-    request.package_path.write_text("corrupt")
+    request.package_path.write_bytes(b"operator chart")
+    runner = _ShowOkRunner(b"upstream")
+    helm = Helm(runner, PathExecutableResolver(overrides={"helm": Path("helm")}))
+
+    result = prepare(
+        request, helm=helm, paths=DeploymentContext.local(repo_root=tmp_path).paths, env={}, retry_policy=_POLICY
+    )
+
+    assert result.read_bytes() == b"operator chart"
+    assert [c.argv[1:3] for c in runner.calls] == [["show", "chart"]]
+
+
+@pytest.mark.parametrize("prepare", [prepare_cached_chart, prepare_cached_dagster_chart_no_schema])
+@pytest.mark.parametrize("content", [None, b"corrupt"], ids=["missing", "unreadable"])
+def test_an_operator_supplied_chart_is_never_downloaded_into(
+    tmp_path: Path,
+    prepare,
+    content: bytes | None,  # noqa: ANN001
+) -> None:
+    # Filling the path would make the next run read a downloaded file as the operator's, unpinned from then on.
+    request = _supplied(_request(tmp_path))
+    if content is not None:
+        request.package_path.parent.mkdir(parents=True)
+        request.package_path.write_bytes(content)
     runner = _FailingShowRunner(b"upstream")
     helm = Helm(runner, PathExecutableResolver(overrides={"helm": Path("helm")}))
-    context = DeploymentContext.local(repo_root=tmp_path)
 
-    with pytest.raises(ValueError, match="not a chart Helm can read"):
-        prepare_cached_chart(request, helm=helm, paths=context.paths, env={}, retry_policy=_POLICY)
+    with pytest.raises(ValueError, match="TRINO_CHART_PACKAGE_PATH names .* not a Helm chart archive"):
+        prepare(
+            request, helm=helm, paths=DeploymentContext.local(repo_root=tmp_path).paths, env={}, retry_policy=_POLICY
+        )
 
-    assert request.package_path.read_text() == "corrupt"
+    assert not any(c.argv[1] == "pull" for c in runner.calls)
+    assert (request.package_path.read_bytes() if content is not None else None) == content
+
+
+def test_an_override_whose_file_disappears_after_resolution_is_not_filled_unpinned(tmp_path: Path) -> None:
+    from olf.common.deployment.charts import prepare_chart, resolve_chart_setting
+
+    local_package = tmp_path / "my-trino.tgz"
+    local_package.write_bytes(b"operator chart")
+    setting = resolve_chart_setting(
+        "trino",
+        {"TRINO_CHART_PACKAGE_PATH": str(local_package)},
+        helm_cache_dir=tmp_path / "helm",
+        cache_root=tmp_path / "cache",
+        catalog_path=tmp_path / "no-catalog.yaml",
+        installed=False,
+    )
+    local_package.unlink()
+    runner = _FailingShowRunner(b"upstream")
+    helm = Helm(runner, PathExecutableResolver(overrides={"helm": Path("helm")}))
+    paths = DeploymentContext.local(repo_root=tmp_path).paths
+
+    with pytest.raises(ValueError, match="TRINO_CHART_PACKAGE_PATH"):
+        prepare_chart(setting, helm=helm, paths=paths, env={}, retry_policy=_POLICY)
+
+    assert not local_package.exists()
     assert not any(c.argv[1] == "pull" for c in runner.calls)
 
 

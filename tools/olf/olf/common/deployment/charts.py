@@ -38,6 +38,10 @@ class ChartRequest:
     version: str
     package_path: Path
     sha256: str | None = None
+    # Named by `<CHART>_CHART_PACKAGE_PATH`: used as given and never downloaded into. Filling it would make the next
+    # run read a downloaded file as the operator's, and a file that vanished after resolution would be replaced
+    # unpinned.
+    supplied: bool = False
 
 
 @dataclass(frozen=True)
@@ -138,6 +142,8 @@ def _prepare_cached_chart(
 ) -> Path:
     repository_config = paths.helm_repository_config
     repository_cache = paths.helm_repository_cache
+    if request.supplied:
+        return _supplied_chart(request, helm=helm, paths=paths, env=env)
 
     cache_has_expected_digest = request.package_path.is_file() and (
         request.sha256 is None or _digest(request.package_path) == request.sha256
@@ -151,8 +157,6 @@ def _prepare_cached_chart(
     if cache_has_valid_chart:
         log.step(f"Using cached {request.display_name} Helm chart: {request.package_path}")
         return request.package_path
-    if request.sha256 is None and request.package_path.is_file():
-        raise ValueError(_unusable_supplied_chart(request))
 
     request.package_path.unlink(missing_ok=True)
 
@@ -195,13 +199,21 @@ def _prepare_cached_chart(
     return request.package_path
 
 
-def _unusable_supplied_chart(request: ChartRequest) -> str:
-    # An unpinned package is one the operator named (`<CHART>_CHART_PACKAGE_PATH`): replacing it with an unverified
-    # download would deploy something nobody vouched for.
-    return (
-        f"{request.display_name} chart package {request.package_path} is not a chart Helm can read. "
-        "Fix or remove the file it names, or unset its *_CHART_PACKAGE_PATH override to use the catalog's pinned chart."
-    )
+def _supplied_chart(request: ChartRequest, *, helm: Helm, paths: DeploymentPaths, env: Mapping[str, str]) -> Path:
+    variable = f"{_env_slug(request.display_name)}_CHART_PACKAGE_PATH"
+    readable = request.package_path.is_file() and helm.show_chart(
+        request.package_path,
+        repository_config=paths.helm_repository_config,
+        repository_cache=paths.helm_repository_cache,
+        env=env,
+    ).ok
+    if not readable:
+        raise ValueError(
+            f"{variable} names {request.package_path}, which is not a Helm chart archive. Put the chart there, "
+            f"or unset {variable} to use the catalog's pinned chart."
+        )
+    log.step(f"Using the {request.display_name} Helm chart {variable} names: {request.package_path}")
+    return request.package_path
 
 
 def _derivative_digest_sidecar(package_path: Path) -> Path:
@@ -272,6 +284,8 @@ def _prepare_cached_dagster_chart_no_schema(
     """
     repository_config = paths.helm_repository_config
     repository_cache = paths.helm_repository_cache
+    if request.supplied:
+        return _supplied_chart(request, helm=helm, paths=paths, env=env)
     digest_sidecar = _derivative_digest_sidecar(request.package_path)
 
     cache_is_trustworthy = (
@@ -284,8 +298,6 @@ def _prepare_cached_dagster_chart_no_schema(
     if cache_is_trustworthy:
         log.step(f"Using cached Dagster Helm chart: {request.package_path}")
         return request.package_path
-    if request.sha256 is None and request.package_path.is_file():
-        raise ValueError(_unusable_supplied_chart(request))
 
     request.package_path.unlink(missing_ok=True)
     digest_sidecar.unlink(missing_ok=True)
@@ -376,6 +388,7 @@ class ChartSetting:
     sha256: str | None
     repack: bool
     variant: str | None
+    supplied: bool = False
 
     def request(self) -> ChartRequest:
         return ChartRequest(
@@ -386,6 +399,7 @@ class ChartSetting:
             version=self.version,
             package_path=self.package_path,
             sha256=self.sha256,
+            supplied=self.supplied,
         )
 
 
@@ -414,7 +428,6 @@ def resolve_chart_setting(
     )
     fallback_repository = catalog_chart.repository if catalog_chart is not None else default.repository
     package_override = environ.get(f"{slug}_CHART_PACKAGE_PATH")
-    supplied = bool(package_override) and Path(str(package_override)).is_file()
     return ChartSetting(
         name=name,
         repository_url=_env_lookup(environ, f"{slug}_CHART_REPOSITORY", fallback_repository),
@@ -422,11 +435,11 @@ def resolve_chart_setting(
         version=version,
         package_path=Path(package_override or default_package_path),
         # Verified in both run modes: a checkout is how CI and contributors deploy, so an unverified chart there
-        # reaches a cluster just the same. Only a package the operator supplies is theirs to vouch for; an override
-        # naming a file that does not exist yet is filled by the same verified download.
-        sha256=catalog_chart.sha256 if catalog_chart is not None and not supplied else None,
+        # reaches a cluster just the same. Only a package the operator supplies is theirs to vouch for.
+        sha256=catalog_chart.sha256 if catalog_chart is not None and not package_override else None,
         repack=default.repack,
         variant=default.variant,
+        supplied=bool(package_override),
     )
 
 
