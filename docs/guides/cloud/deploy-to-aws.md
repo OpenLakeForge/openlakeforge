@@ -17,8 +17,8 @@ Profile does.
   [Install and configure a local deployment](../local-installation.md).
 - A running Docker engine: the deploy builds and pushes images.
 - An AWS identity allowed to create a VPC, an EKS cluster and its node group,
-  an ECR repository, IAM roles and EKS Pod Identity associations, an RDS
-  instance, S3 buckets and Glue databases. `AdministratorAccess` in a
+  an ECR repository, a KMS key, IAM roles and EKS Pod Identity associations,
+  an RDS instance, S3 buckets and Glue databases. `AdministratorAccess` in a
   dedicated account is the simplest choice.
 
 You do not need the AWS CLI, Terraform, Helm or kubectl: `olf` uses the AWS SDK
@@ -82,24 +82,28 @@ olf profile validate --project .
 
 ## 3. Optional configuration
 
-Everything has a default. Override with environment variables in the shell
-that runs `olf`:
+Everything but the API allow-list below has a default. Override with
+environment variables in the shell that runs `olf`:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `AWS_CLUSTER_NAME` | `eks-openlakeforge`, or the name an existing deployment already uses | EKS cluster name, also the prefix of the IAM roles |
 | `AWS_NODE_INSTANCE_TYPES` | `m7i.large` | Node instance type(s) |
 | `AWS_NODE_DESIRED_SIZE`, `AWS_NODE_MIN_SIZE`, `AWS_NODE_MAX_SIZE` | `3`, `1`, `4` | Node group size |
-| `AWS_TFVARS_FILE` | none | A Terraform variables file, for resource tags |
+| `AWS_TFVARS_FILE` | none | A Terraform variables file, for the API allow-list and resource tags |
 
 Set the same values for every later command, including `olf infra e2e run` and
 `olf infra destroy`: they find the cluster by its name.
 
-To tag every resource, for cost tracking or because your organization requires
-it, put the tags in a variables file and export its path:
+The EKS API accepts connections only from the addresses you list in
+`public_access_cidrs`: the machine or CI runner that runs `olf`. There is no
+default, and the foundation refuses to apply without it. To tag every
+resource as well, for cost tracking or because your organization requires it,
+add `default_tags`. Put both in a variables file and export its path:
 
 ```bash
 cat > aws.tfvars <<'HCL'
+public_access_cidrs = ["203.0.113.10/32"]
 default_tags = {
   Project = "openlakeforge"
   Owner   = "you@example.com"
@@ -108,7 +112,9 @@ HCL
 export AWS_TFVARS_FILE="$(pwd)/aws.tfvars"
 ```
 
-Keep it out of git. The same file applies to the cluster and the platform.
+Replace `203.0.113.10/32` with your own public address. Keep the file out of
+git. The same file applies to the cluster and the platform; the platform
+ignores `public_access_cidrs` with a warning.
 
 ## 4. Deploy
 
@@ -120,7 +126,7 @@ It runs three phases, which you can also run one at a time with `--phase`:
 
 | Phase | Creates |
 | --- | --- |
-| `foundation` | VPC with two public subnets, EKS and its node group, an ECR repository, IAM roles |
+| `foundation` | VPC with two public subnets, EKS and its node group, a KMS key for Kubernetes Secrets, an ECR repository, IAM roles |
 | `platform` | S3 buckets, Glue databases, RDS PostgreSQL, Trino, Dagster; Superset and OpenMetadata with the Full preset |
 | `artifacts` | Builds and pushes the project-code image to ECR and deploys your data products |
 
@@ -168,8 +174,8 @@ destroy `platform` before `foundation`; the foundation refuses to go first.
 | Access | No ingress, DNS, TLS or sign-in. Services are reached with `olf infra forward` only, by whoever has credentials to the cluster, with no OpenLakeForge sign-in in front of them. |
 | Stages | Validated with DEV only. |
 | State | Terraform state stays on your machine under `~/.openlakeforge`. There is no remote backend, so losing that directory loses the ability to update or destroy the deployment with `olf`. |
-| Secrets | Generated service passwords live in Kubernetes Secrets and in the local Terraform state. |
-| Network | Nodes run in public subnets, and the EKS API endpoint accepts connections from any address (`0.0.0.0/0`), protected by IAM authentication. |
+| Secrets | Generated service passwords live in Kubernetes Secrets, encrypted with the foundation's KMS key, and in the local Terraform state. |
+| Network | Nodes run in public subnets with public IPs and reach the EKS API through its private endpoint. The public endpoint accepts only `public_access_cidrs`, protected by IAM authentication. |
 | Data | RDS is a single `db.t4g.micro` instance with no final snapshot on destroy. There are no backups. |
 | `olf infra query` | Not supported on AWS yet. |
 
