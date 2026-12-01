@@ -143,16 +143,22 @@ def test_source_checkout_pins_chart_digests(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("installed", [False, True])
-def test_an_explicit_chart_package_path_is_not_verified_against_the_catalog(tmp_path: Path, installed: bool) -> None:
+@pytest.mark.parametrize("supplied", [True, False], ids=["file-present", "file-missing"])
+def test_only_a_chart_package_the_operator_supplies_skips_the_catalog_digest(
+    tmp_path: Path, installed: bool, supplied: bool
+) -> None:
+    # A path naming no file yet is filled by a download, which must be the verified one.
     _write_full_catalog(tmp_path, overrides={"trino": "a" * 64})
     roots = {"state_root": tmp_path / "state", "work_root": tmp_path / "work", "cache_root": tmp_path / "cache"}
     context = DeploymentContext.local(repo_root=tmp_path, **(roots if installed else {}))
     local_package = tmp_path / "my-trino.tgz"
+    if supplied:
+        local_package.write_bytes(b"operator chart")
 
     config = LocalDeploymentConfig.from_environment({"TRINO_CHART_PACKAGE_PATH": str(local_package)}, context=context)
 
     assert config.charts["trino"].package_path == local_package
-    assert config.charts["trino"].sha256 is None
+    assert config.charts["trino"].sha256 == (None if supplied else "a" * 64)
 
 
 def test_relative_local_var_file_resolves_against_the_writable_project(tmp_path: Path) -> None:
