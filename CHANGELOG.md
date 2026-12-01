@@ -16,6 +16,11 @@ for how a release is cut and verified.
 
 ## [Unreleased]
 
+### Fixed
+
+- `SupersetClient` no longer defaults to the `admin`/`admin` credential: a
+  caller must pass both the username and the password (#1536).
+
 ## [0.7.5-beta.1] - 2026-11-29
 
 This beta is "Business Governance". A project now declares, in Git next to its
