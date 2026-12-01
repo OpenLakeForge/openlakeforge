@@ -16,6 +16,15 @@ for how a release is cut and verified.
 
 ## [Unreleased]
 
+### Fixed
+
+- The demo's `mart_customer_health_score` is one row per account again when an
+  account holds several subscriptions: subscriptions are rolled up first (the
+  latest one's status, the summed MRR of active, trialing and past-due ones,
+  the past-due penalty when any is past due), and an account with no
+  subscription keeps its row. `mart_churn_risk_by_segment` no longer counts
+  such an account's ARR once per subscription (#1535).
+
 ## [0.7.5-beta.1] - 2026-11-29
 
 This beta is "Business Governance". A project now declares, in Git next to its
