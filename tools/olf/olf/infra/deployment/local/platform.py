@@ -793,9 +793,22 @@ def reset_drifted_platform_if_needed(config: LocalDeploymentConfig, tools: Toolk
         return False
     if platform_state_holds_core(config, tools, env=env):
         return False
+    if not config.context.allow_platform_reset:
+        # The usual cause is not lost state but state kept elsewhere: the path depends on the run mode and the
+        # checkout, so the reset would wipe a healthy platform. Only the operator can tell the two apart.
+        raise DeploymentPreconditionError(
+            f"the local platform runs in cluster '{config.cluster.name}' (namespace "
+            f"'{config.context.shared_namespace}' exists), but the platform Terraform state at "
+            f"{config.paths.platform_state_path} does not hold it. This happens when the stack was deployed from "
+            "another checkout or worktree, from an installed distribution instead of a checkout (or the reverse), "
+            "or when the state file was deleted, for example by `git clean -fdx`. Run olf from where the stack was "
+            "deployed, or restore that state file. To delete the platform and every namespace it owns, with their "
+            "PersistentVolumeClaims (all SeaweedFS objects, PostgreSQL databases and Polaris catalog state), and "
+            "deploy it again empty, re-run with --allow-platform-reset."
+        )
 
     log.warn("local platform resources exist in-cluster but Terraform state is missing core objects.")
-    log.warn("resetting the local platform before apply to recover from state drift...")
+    log.warn("resetting the local platform before apply (--allow-platform-reset)...")
 
     from olf.infra.deployment.local import teardown
 

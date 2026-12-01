@@ -76,7 +76,7 @@ All `new` commands validate the result before writing and accept
 
 | Command | Does |
 | --- | --- |
-| `olf infra deploy` | Deploy all phases, or one with `--phase foundation`, `prefetch` (local), `platform` or `artifacts`. |
+| `olf infra deploy` | Deploy all phases, or one with `--phase foundation`, `prefetch` (local), `platform` or `artifacts`. On `local`, the platform phase stops when the cluster runs a platform the Terraform state does not hold: the stack was deployed from another checkout, or from an installed distribution instead of a checkout (or the reverse), or the state file was deleted. Run it from where the stack was deployed; `--allow-platform-reset` instead deletes that platform and every namespace it owns, PersistentVolumeClaims included, and deploys it again empty. |
 | `olf infra destroy` | Tear down the platform, then the foundation; `--phase platform` or `foundation` for one. `--force` destroys the foundation with platform resources left. |
 | `olf infra status` | Service URLs, then pods, services and PVCs per namespace. `--json` for JSON. |
 | `olf infra forward` | Port-forward every service to `localhost` until Ctrl-C. |
@@ -160,7 +160,7 @@ code is 1.
 
 | Command | Does |
 | --- | --- |
-| `olf infra platform apply -f openlakeforge.yaml` | Create the cluster, shared services and every enabled stage, without your code. |
+| `olf infra platform apply -f openlakeforge.yaml` | Create the cluster, shared services and every enabled stage, without your code. Takes `--allow-platform-reset`, as `olf infra deploy` does. |
 | `olf infra project image -f openlakeforge.yaml` | Build and push the project-code image; prints a digest-pinned reference. On `local` it pushes to `spec.project.image.repository`, else `PROJECT_CODE_IMAGE_REPOSITORY`; edited code with neither is refused rather than pushed over the public example. For the unmodified public example it prints the release-pinned reference and builds nothing. |
 | `olf infra project build --project . --image <ref>` | Build and publish an immutable revision; prints its id. |
 | `olf infra project deploy -f openlakeforge.yaml --stage <s> --revision <id>` | Activate a revision in a stage without rebuilding. |

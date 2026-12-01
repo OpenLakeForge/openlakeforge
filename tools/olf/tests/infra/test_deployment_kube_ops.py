@@ -2,8 +2,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from _tooling_support import RecordedCall, RecordingRunner
 
+from olf.common.deployment.errors import CommandExecutionError
 from olf.common.tooling.kubectl import Kubectl
 from olf.common.tooling.process import CommandResult
 from olf.common.tooling.resolver import PathExecutableResolver
@@ -26,8 +28,34 @@ def _ok(stdout: str = "") -> CommandResult:
     return CommandResult(argv=(), returncode=0, stdout=stdout, stderr="", duration_seconds=0.0)
 
 
-def _fail() -> CommandResult:
-    return CommandResult(argv=(), returncode=1, stdout="", stderr="", duration_seconds=0.0)
+def _fail(stderr: str = "") -> CommandResult:
+    return CommandResult(argv=(), returncode=1, stdout="", stderr=stderr, duration_seconds=0.0)
+
+
+_NOT_IN_STATE = "Error: No instance found for the given address!"
+
+
+@pytest.mark.parametrize(
+    ("result", "present"),
+    [
+        (_ok("# kubernetes_namespace_v1.shared:"), True),
+        (_fail(_NOT_IN_STATE), False),
+        (_fail("Error: No state file was found!\n\nState management commands require a state file."), False),
+    ],
+    ids=["present", "address-absent", "no-state-file"],
+)
+def test_state_has_resource_reads_what_terraform_says(result: CommandResult, present: bool) -> None:
+    terraform = _terraform(RecordingRunner(result))
+
+    assert kube_ops.state_has_resource(terraform, Path("/platform"), "kubernetes_namespace_v1.shared") is present
+
+
+def test_state_has_resource_raises_when_terraform_cannot_read_the_state() -> None:
+    # Read as "absent", an unparseable or locked state let the local deploy delete a platform it still held.
+    terraform = _terraform(RecordingRunner(_fail("Error: Error acquiring the state lock")))
+
+    with pytest.raises(CommandExecutionError, match="state lock"):
+        kube_ops.state_has_resource(terraform, Path("/platform"), "kubernetes_namespace_v1.shared")
 
 
 def test_jobs_with_prefix_filters_and_strips_job_batch_prefix() -> None:
@@ -105,7 +133,7 @@ class _ImportScriptedRunner(RecordingRunner):
         argv = list(command.argv) if hasattr(command, "argv") else [str(p) for p in command]
         self.calls.append(RecordedCall(argv=argv, kwargs=kwargs))
         if argv[0] == "terraform" and "state" in argv:
-            return _ok() if self._state_ok else _fail()
+            return _ok() if self._state_ok else _fail(_NOT_IN_STATE)
         if argv[0] == "kubectl" and "namespace" in argv:
             return _ok() if self._namespace_ok else _fail()
         return _ok()

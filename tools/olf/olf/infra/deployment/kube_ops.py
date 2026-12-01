@@ -10,7 +10,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from olf.common import log
-from olf.common.deployment.errors import DeploymentPreconditionError
+from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
 from olf.common.tooling.kubectl import Kubectl
 from olf.common.tooling.terraform import Terraform
 
@@ -112,6 +112,10 @@ def cleanup_failed_jobs_by_prefix(
     return deleted
 
 
+# What `terraform state show` prints for an address the state lacks, and for a state that does not exist.
+_NOT_IN_STATE = ("No instance found for the given address", "No state file was found")
+
+
 def state_has_resource(
     terraform: Terraform,
     terraform_dir: Path,
@@ -119,7 +123,14 @@ def state_has_resource(
     *,
     env: Mapping[str, str] | None = None,
 ) -> bool:
-    return terraform.state_show(terraform_dir, resource_addr, env=env, check=False).ok
+    result = terraform.state_show(terraform_dir, resource_addr, env=env, check=False)
+    if result.ok:
+        return True
+    # Only these two say the address is absent. Any other failure (a state Terraform cannot parse or lock) says
+    # nothing about it, and callers delete or import what they believe is missing.
+    if any(answer in result.stderr for answer in _NOT_IN_STATE):
+        return False
+    raise CommandExecutionError(result.argv, result.returncode, stdout=result.stdout, stderr=result.stderr)
 
 
 def import_namespace_if_missing_in_state(

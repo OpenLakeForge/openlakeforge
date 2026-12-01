@@ -55,10 +55,14 @@ def _config(
     profile: Profile = Profile.FULL,
     topology=None,  # noqa: ANN001 - DeploymentTopology
     allow_stage_removal: bool = False,
+    allow_platform_reset: bool = False,
 ) -> LocalDeploymentConfig:
+    from dataclasses import replace
+
     context = DeploymentContext.local(
         repo_root=tmp_path, profile=profile, topology=topology, allow_stage_removal=allow_stage_removal
     )
+    context = replace(context, allow_platform_reset=allow_platform_reset)
     return LocalDeploymentConfig.from_environment({}, context=context)
 
 
@@ -87,6 +91,12 @@ def _ok(stdout: str = "") -> CommandResult:
 
 def _fail() -> CommandResult:
     return CommandResult(argv=(), returncode=1, stdout="", stderr="", duration_seconds=0.0)
+
+
+def _not_in_state() -> CommandResult:
+    return CommandResult(
+        argv=(), returncode=1, stdout="", stderr="Error: No instance found for the given address!", duration_seconds=0.0
+    )
 
 
 def _fake_dagster_archive_bytes() -> bytes:
@@ -374,10 +384,10 @@ class _PlatformScriptedRunner(RecordingRunner):
                 return _ok() if self._legacy_namespace_exists else _fail()
             return _ok() if self._namespace_exists else _fail()
         if argv[0] == "terraform" and "state" in argv and "module.seaweedfs.helm_release.seaweedfs" in argv:
-            return _ok() if self._seaweedfs_in_state else _fail()
+            return _ok() if self._seaweedfs_in_state else _not_in_state()
         if argv[0] == "terraform" and "state" in argv and "kubernetes_namespace_v1.shared" in argv:
             # Lost state has neither; a state that kept the namespace is only behind.
-            return _ok() if self._seaweedfs_in_state else _fail()
+            return _ok() if self._seaweedfs_in_state else _not_in_state()
         if argv[0] == "terraform" and "apply" in argv:
             self._apply_attempts += 1
             if self._apply_attempts <= self._apply_failures:
@@ -434,8 +444,8 @@ def test_platform_up_happy_path_applies_terraform(
     assert restored is not with_access
 
 
-def test_platform_up_recovers_from_drifted_state(tmp_path: Path) -> None:
-    config = _config(tmp_path, profile=Profile.SLIM)
+def test_platform_up_recovers_from_drifted_state_when_allowed(tmp_path: Path) -> None:
+    config = _config(tmp_path, profile=Profile.SLIM, allow_platform_reset=True)
     config.paths.foundation_state_path.parent.mkdir(parents=True, exist_ok=True)
     config.paths.foundation_state_path.write_text("{}")
     runner = _PlatformScriptedRunner(namespace_exists=True, seaweedfs_in_state=False)
@@ -1075,23 +1085,92 @@ def test_status_renders_certificates_only_when_access_is_declared(
     assert seen["certificates"] is declared
 
 
-@pytest.mark.parametrize(("state", "resets"), [(set(), True), ({"kubernetes_namespace_v1.shared"}, False)])
-def test_a_state_holding_the_shared_namespace_is_resumed_not_reset(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state: set[str], resets: bool
-) -> None:
-    # A first apply that stopped at the GitHub Secret preflight leaves only the namespace in state; resetting
-    # would delete the namespace and the Secret created in it before the second apply.
+class _StateShowRunner(RecordingRunner):
+    """Answers `terraform state show` as Terraform does: `state` None is no state file, `error` any other failure."""
+
+    def __init__(self, state: set[str] | None, *, error: str | None = None) -> None:
+        super().__init__()
+        self._state = state
+        self._error = error
+
+    def run(self, command, **kwargs):  # type: ignore[override]  # noqa: ANN001, ANN003, ANN201
+        result = super().run(command, **kwargs)
+        argv = self.last_call.argv
+        if argv[0] != "terraform" or "state" not in argv or "show" not in argv:
+            return result
+        if self._error is not None:
+            return CommandResult(argv=tuple(argv), returncode=1, stdout="", stderr=self._error, duration_seconds=0.0)
+        if self._state is None:
+            stderr = "Error: No state file was found!\n\nState management commands require a state file."
+        elif argv[-1] in self._state:
+            return _ok(f"# {argv[-1]}:")
+        else:
+            stderr = "Error: No instance found for the given address!\n\nThis command requires that the address ..."
+        return CommandResult(argv=tuple(argv), returncode=1, stdout="", stderr=stderr, duration_seconds=0.0)
+
+
+def _reset(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    runner: RecordingRunner,
+    *,
+    allow_platform_reset: bool = False,
+    torn_down: list[bool] | None = None,
+) -> tuple[bool, list[bool]]:
     from olf.infra.deployment import kube_ops
     from olf.infra.deployment.local import teardown
 
-    torn_down: list[bool] = []
+    torn_down = [] if torn_down is None else torn_down
     monkeypatch.setattr(kube_ops, "namespace_exists", lambda *_a, **_k: True)
-    monkeypatch.setattr(kube_ops, "state_has_resource", lambda _tf, _dir, addr, **_k: addr in state)
     monkeypatch.setattr(teardown, "platform_down", lambda *_a, **_k: torn_down.append(True))
-    tools = _toolkit(RecordingRunner())
+    config = _config(tmp_path, allow_platform_reset=allow_platform_reset)
+    return platform.reset_drifted_platform_if_needed(config, _toolkit(runner), env={}), torn_down
 
-    assert platform.reset_drifted_platform_if_needed(_config(tmp_path), tools, env={}) is resets
-    assert bool(torn_down) is resets
+
+def test_a_state_holding_the_shared_namespace_is_resumed_not_reset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A first apply that stopped at the GitHub Secret preflight leaves only the namespace in state; resetting
+    # would delete the namespace and the Secret created in it before the second apply.
+    reset, torn_down = _reset(tmp_path, monkeypatch, _StateShowRunner({"kubernetes_namespace_v1.shared"}))
+
+    assert (reset, torn_down) == (False, [])
+
+
+@pytest.mark.parametrize("state", [None, set()], ids=["no-state-file", "empty-state"])
+def test_a_platform_the_state_does_not_hold_is_not_reset_without_the_opt_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state: set[str] | None
+) -> None:
+    # Another checkout, the other run mode or `git clean -fdx` each leave a running platform with no state here;
+    # deleting every owned namespace, PVCs included, is not a recovery the deploy may choose on its own.
+    torn_down: list[bool] = []
+    with pytest.raises(DeploymentPreconditionError, match="--allow-platform-reset") as caught:
+        _reset(tmp_path, monkeypatch, _StateShowRunner(state), torn_down=torn_down)
+
+    assert str(_config(tmp_path).paths.platform_state_path) in str(caught.value)
+    assert torn_down == []
+
+
+@pytest.mark.parametrize("state", [None, set()], ids=["no-state-file", "empty-state"])
+def test_the_opt_in_resets_a_platform_the_state_does_not_hold(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state: set[str] | None
+) -> None:
+    reset, torn_down = _reset(tmp_path, monkeypatch, _StateShowRunner(state), allow_platform_reset=True)
+
+    assert (reset, torn_down) == (True, [True])
+
+
+def test_a_state_terraform_cannot_read_stops_the_deploy_even_with_the_opt_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Unreadable is not empty: the state may well hold the platform, so neither answer is safe to act on.
+    runner = _StateShowRunner(None, error="Error: Unsupported state file format")
+    torn_down: list[bool] = []
+
+    with pytest.raises(CommandExecutionError, match="Unsupported state file format"):
+        _reset(tmp_path, monkeypatch, runner, allow_platform_reset=True, torn_down=torn_down)
+
+    assert torn_down == []
 
 
 def test_platform_up_uninstalls_failed_and_pending_releases_before_each_apply(tmp_path: Path) -> None:

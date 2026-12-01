@@ -82,6 +82,7 @@ def deployment_context(
     project_root: str = "",
     stage: str = "",
     allow_stage_removal: bool = False,
+    allow_platform_reset: bool = False,
     github_connect: bool = False,
 ):  # noqa: ANN202
     """Resolve the installed-vs-source runtime layout into a `DeploymentContext`.
@@ -161,7 +162,11 @@ def deployment_context(
     if kubeconfig_path:
         kwargs["kubeconfig_path"] = Path(kubeconfig_path)
     try:
-        return replace(DeploymentContext.for_provider(resolved_provider, **kwargs), github_connect=github_connect)
+        return replace(
+            DeploymentContext.for_provider(resolved_provider, **kwargs),
+            github_connect=github_connect,
+            allow_platform_reset=allow_platform_reset,
+        )
     except DeploymentPreconditionError as exc:
         raise typer.Exit(code=fail(str(exc))) from exc
 
@@ -174,6 +179,7 @@ def deployment_context_for_profile(
     kubeconfig_path: str = "",
     var_file: str = "",
     allow_stage_removal: bool = False,
+    allow_platform_reset: bool = False,
 ):  # noqa: ANN202
     """Resolve a profile file without requiring a writable data project.
 
@@ -227,7 +233,9 @@ def deployment_context_for_profile(
     if kubeconfig_path:
         kwargs["kubeconfig_path"] = Path(kubeconfig_path)
     try:
-        return DeploymentContext.for_provider(profile.provider.type, **kwargs)
+        return replace(
+            DeploymentContext.for_provider(profile.provider.type, **kwargs), allow_platform_reset=allow_platform_reset
+        )
     except DeploymentPreconditionError as exc:
         raise typer.Exit(code=fail(str(exc))) from exc
 def resolve_kubeconfig_path(env: str, default: Path) -> Path:
