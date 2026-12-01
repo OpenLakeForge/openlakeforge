@@ -16,6 +16,21 @@ for how a release is cut and verified.
 
 ## [Unreleased]
 
+### Changed
+
+- Azure: the AKS foundation runs Calico, so NetworkPolicies are enforced, and
+  requires `api_server_authorized_ip_ranges`, the addresses allowed to reach
+  the API server, which was open to every address (#1527).
+
+### Migration notes
+
+- Azure: add `api_server_authorized_ip_ranges = ["<your address>/32"]` to the
+  file `AZURE_TFVARS_FILE` names before the next `olf infra deploy` or
+  `olf infra destroy`. Read the foundation plan before applying: azurerm
+  adds Calico in place when the state records no network policy, and replaces
+  the cluster, with every workload on it, when the state records any other
+  value, `none` included.
+
 ## [0.7.5-beta.1] - 2026-11-29
 
 This beta is "Business Governance". A project now declares, in Git next to its
