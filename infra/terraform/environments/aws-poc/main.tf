@@ -173,14 +173,17 @@ locals {
   # own stage's bucket ARNs and Glue prefixes: on AWS this is real IAM
   # enforcement, not app-level configuration.
   shared_service_accounts = ["trino"]
-  # Every enabled stage's databases and tables in the account's one Glue
-  # catalog. The catalog cannot be scoped per stage (ADR 0010 D2), so the bare
-  # `catalog` ARN is the parent every Glue call also needs.
+  # Every enabled stage's databases, tables and functions in the account's one
+  # Glue catalog. The catalog cannot be scoped per stage (ADR 0010 D2), so the
+  # bare `catalog` ARN is the parent every Glue call also needs. DeleteDatabase
+  # also needs the database's userDefinedFunction ARNs, or dropping a stage
+  # database is denied.
   glue_catalog_arn = "arn:aws:glue:${local.aws_region}:${local.foundation_contract.aws_account_id}:catalog"
   stage_glue_arns = {
     for name in keys(local.enabled_stages) : name => [
       "arn:aws:glue:${local.aws_region}:${local.foundation_contract.aws_account_id}:database/${local.stage_catalogs_desired[name].catalog_name}_*",
       "arn:aws:glue:${local.aws_region}:${local.foundation_contract.aws_account_id}:table/${local.stage_catalogs_desired[name].catalog_name}_*/*",
+      "arn:aws:glue:${local.aws_region}:${local.foundation_contract.aws_account_id}:userDefinedFunction/${local.stage_catalogs_desired[name].catalog_name}_*/*",
     ]
   }
 }
@@ -472,6 +475,9 @@ resource "aws_eks_pod_identity_association" "governance_workloads" {
   namespace       = kubernetes_namespace_v1.shared.metadata[0].name
   service_account = "openmetadata"
   role_arn        = aws_iam_role.governance_workloads[0].arn
+
+  # Switch the existing association only once the new role carries its policy.
+  depends_on = [aws_iam_role_policy_attachment.governance_workloads]
 }
 
 # The association keeps its identity and only changes role; one for the

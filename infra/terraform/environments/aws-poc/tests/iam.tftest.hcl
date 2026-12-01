@@ -88,10 +88,12 @@ run "shared_glue_access_is_limited_to_the_stage_prefixes" {
       "arn:aws:glue:eu-west-1:123456789012:catalog",
       "arn:aws:glue:eu-west-1:123456789012:database/lakehouse_dev_*",
       "arn:aws:glue:eu-west-1:123456789012:table/lakehouse_dev_*/*",
+      "arn:aws:glue:eu-west-1:123456789012:userDefinedFunction/lakehouse_dev_*/*",
       "arn:aws:glue:eu-west-1:123456789012:database/lakehouse_prod_*",
       "arn:aws:glue:eu-west-1:123456789012:table/lakehouse_prod_*/*",
+      "arn:aws:glue:eu-west-1:123456789012:userDefinedFunction/lakehouse_prod_*/*",
     ])
-    error_message = "the shared Trino policy must reach only the catalog and every enabled stage's prefixed databases and tables"
+    error_message = "the shared Trino policy must reach only the catalog and every enabled stage's prefixed databases, tables and functions (DeleteDatabase needs the functions)"
   }
 }
 
