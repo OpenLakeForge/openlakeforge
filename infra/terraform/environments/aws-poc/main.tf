@@ -299,9 +299,12 @@ moved {
 # The shared Trino role: every stage's buckets and prefixed Glue databases,
 # because one coordinator serves them all and writes Gold. Never bound to a
 # stage-scoped Dagster service account - see aws_iam_role.stage_workloads below.
+# The description still names OpenMetadata, which has its own role now: the
+# provider replaces a policy whose description changes, which would detach
+# Trino's grants mid-apply.
 resource "aws_iam_policy" "shared_workloads" {
   name        = "${local.foundation_contract.cluster_name}-openlakeforge-shared"
-  description = "OpenLakeForge AWS POC shared Trino access to every stage's S3 buckets and prefixed Glue databases"
+  description = "OpenLakeForge AWS POC shared-service (Trino/OpenMetadata) access to every stage's S3 and Glue resources"
 
   policy = jsonencode({
     Version = "2012-10-17"
@@ -652,6 +655,7 @@ module "openmetadata" {
   depends_on = [
     module.glue,
     module.rds_postgresql,
+    aws_iam_role_policy_attachment.governance_workloads,
     aws_eks_pod_identity_association.governance_workloads,
   ]
 }
