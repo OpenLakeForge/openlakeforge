@@ -58,6 +58,10 @@ _READ_SIGNAL_MAX_AGE = timedelta(minutes=5)
 # alerts/main.tf): one send can take about 65 s (`notify.py`), so the last one begun at the budget still ends before
 # the deadline kills the pod. Keep the two in step.
 DELIVERY_BUDGET_SECONDS = 150.0
+# How long one stage's Dagster jobs, schedules and runs may take to read before the stage counts as unreadable. The
+# delivery budget above is counted from the start of the run, reads included: three stages (dev, uat, prod) that all
+# overrun spend 120 s of it and still leave sends the rest. A healthy Dagster answers a stage in a few seconds.
+STAGE_READ_SECONDS = 40.0
 
 
 @dataclass(frozen=True)
@@ -82,6 +86,7 @@ def run_once(
     health: StageHealthReader | None = None,
     delivery_budget: float = DELIVERY_BUDGET_SECONDS,
     monotonic: Callable[[], float] = time.monotonic,
+    stage_read_seconds: float = STAGE_READ_SECONDS,
 ) -> RunSummary:
     started = monotonic()
     now = now.astimezone(UTC)
@@ -91,7 +96,9 @@ def run_once(
     policy_unreadable, stage_policies = _read_policies(settings, store, now, policy_override)
     policy = {stage: found.resolved for stage, found in stage_policies.items() if _usable(found)}
     declarations = {stage: read_declarations(store, stage) for stage in settings.stages}
-    signals, scopes = _read_stages(settings, dagster, quality or {}, previous, now, policy, declarations)
+    signals, scopes = _read_stages(
+        settings, dagster, quality or {}, previous, now, policy, declarations, stage_read_seconds
+    )
     signals += [_policy_signal(stage, stage in policy_unreadable, now) for stage in settings.stages]
     if health is not None:
         for stage in settings.stages:
@@ -282,6 +289,7 @@ def _read_stages(
     now: datetime,
     policy: Mapping[str, ResolvedPolicy],
     declarations: Mapping[str, SlaDeclarations | None],
+    read_seconds: float,
 ) -> tuple[list[Signal], list[Scope]]:
     """Signals of every enabled stage, and the products that still exist in the stages that could be read.
 
@@ -293,7 +301,7 @@ def _read_stages(
     for stage in settings.stages:
         try:
             status, pipelines = read_stage_pipelines(
-                dagster.get(stage), stage, now, quality.get(stage), policy.get(stage)
+                dagster.get(stage), stage, now, quality.get(stage), policy.get(stage), read_seconds=read_seconds
             )
         except Exception:  # noqa: BLE001 - the guard that keeps one stage's read from stopping the others
             # The state is saved once, after every stage: an error raised here would evaluate no stage, save nothing

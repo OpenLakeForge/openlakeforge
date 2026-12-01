@@ -22,6 +22,10 @@ for how a release is cut and verified.
   webserver or its proxy answers with, no longer stops the alert evaluator: that
   stage counts as unreadable and every other stage is still evaluated. The
   platform API's job and run reads answer 502 for it instead of 500 (#1519).
+- The alert evaluator gives each stage 40 seconds to read its Dagster jobs,
+  schedules and runs; a stage that takes longer counts as unreadable, so a slow
+  Dagster can no longer keep the evaluator past its CronJob deadline before it
+  saves its state (#1543).
 
 ## [0.7.5-beta.1] - 2026-11-29
 

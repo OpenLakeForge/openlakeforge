@@ -771,6 +771,34 @@ def test_a_stage_whose_read_fails_unexpectedly_is_unreadable_and_the_others_are_
     assert sorted(_told(notifier)) == [("dev", "stage_unreadable", "opened"), ("prod", "run_failed", "opened")]
 
 
+def test_a_stage_whose_dagster_stalls_is_unreadable_within_its_bound_and_the_others_are_still_evaluated() -> None:
+    released = threading.Event()
+
+    class Stalled(FakeDagster):
+        def list_runs(self, *, job_name: str = "", limit: int = 20) -> list[DagsterRun]:
+            released.wait(timeout=30)
+            return []
+
+    bucket, notifier = FakeBucket(), FakeNotifier()
+    dagster = {"dev": Stalled(), "prod": FakeDagster([_failed()])}
+    settings = _settings(A, stages=("dev", "prod"))
+    declare_everything(bucket, settings.stages, ["ops"])
+    try:
+        for run in range(3):
+            run_once(
+                settings=settings,
+                store=AlertStore(bucket, BASE),
+                dagster=dagster,
+                notifiers={"ops": notifier},
+                now=NOW + timedelta(minutes=5 * run),
+                stage_read_seconds=0.05,
+            )
+    finally:
+        released.set()
+
+    assert sorted(_told(notifier)) == [("dev", "stage_unreadable", "opened"), ("prod", "run_failed", "opened")]
+
+
 def test_a_fixed_clock_names_the_incident_and_the_history_day() -> None:
     bucket = FakeBucket()
     store = AlertStore(bucket, BASE, prefix="e2e/alerts")
