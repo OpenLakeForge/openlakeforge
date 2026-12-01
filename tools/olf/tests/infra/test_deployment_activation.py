@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import copy
 import json
 import os
 from collections.abc import Mapping
@@ -72,9 +73,14 @@ class _Helm:
         self.installed: dict[str, dict] = {}
         self.secret_suffix = "creds"
         self.fails = False
+        self.status_error: str | None = None
 
     def status(self, release: str, *, namespace: str, kube_context=None, env=None):  # noqa: ANN001, ANN202, ARG002
-        return SimpleNamespace(ok=namespace in self.ready)
+        if self.status_error is not None:
+            return SimpleNamespace(ok=False, stdout="", stderr=self.status_error)
+        if namespace in self.ready:
+            return SimpleNamespace(ok=True, stdout="STATUS: deployed", stderr="")
+        return SimpleNamespace(ok=False, stdout="", stderr="Error: release: not found")
 
     def platform_globals(self, namespace: str) -> dict[str, str]:
         return {"postgresqlSecretName": f"postgresql-dagster-{namespace}-{self.secret_suffix}"}
@@ -1455,6 +1461,43 @@ def test_a_deleted_release_is_uninstalled_rather_than_restored(harness, monkeypa
         harness.deploy("dev")
 
     assert harness.helm.uninstalled == ["olf-dev"]
+
+
+def test_a_live_release_without_a_pointer_is_restored_not_uninstalled(
+    harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:  # noqa: ANN001
+    """No `ACTIVE.json` does not mean nothing is running: the ops bucket can lose its pointers while the release
+    keeps serving. A failed activation must put that release back, not leave the stage with no code location."""
+    harness.deploy("dev")
+    ran = copy.deepcopy(harness.helm.installed["olf-dev"])
+    (tmp_path / "store" / project_activation.active_key(StageName.DEV)).unlink()
+    monkeypatch.setattr(
+        activation_module,
+        "commit_active",
+        lambda *a, **k: (_ for _ in ()).throw(project_activation.ProjectActivationError("pointer write failed")),
+    )
+
+    with pytest.raises(project_activation.ProjectActivationError):
+        harness.deploy("dev")
+
+    assert harness.helm.uninstalled == []
+    assert harness.helm.installed["olf-dev"] == ran
+
+
+def test_an_unreadable_release_status_refuses_the_upgrade(harness) -> None:  # noqa: ANN001
+    """Only `release: not found` means there is no release. Reading an unreachable cluster as "nothing installed"
+    would turn a failed activation into an uninstall of the release that was serving."""
+    harness.deploy("dev")
+    # A drifted release is what makes the same activation roll out again.
+    drifted = harness.helm.installed["olf-dev"]
+    drifted["deployments"][0]["deploymentLabels"]["openlakeforge.io/activation-revision"] = "sha256:" + "9" * 64
+    harness.helm.status_error = "Error: Kubernetes cluster unreachable: connection refused"
+
+    with pytest.raises(activation_module.ActivationError, match="cannot read"):
+        harness.deploy("dev")
+
+    assert len(harness.helm.rollouts) == 1
+    assert harness.helm.uninstalled == []
 
 
 def test_run_pods_can_bind_floe_domain_jobs_to_their_own_image_namespace_and_secrets() -> None:

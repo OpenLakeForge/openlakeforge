@@ -45,6 +45,8 @@ from olf.infra.project_activation import publish as publish_activation
 from olf.infra.project_revision import ProjectRevisionError, is_local_image, materialize, revision_prefix, verify
 
 _RELEASE = "openlakeforge-project"
+# What `helm status` prints for a release that does not exist; any other failure is not an answer.
+_RELEASE_NOT_FOUND = "release: not found"
 _LOG_ARCHIVE = "openlakeforge-k8s-log-archive"
 _PLATFORM_RELEASE = "dagster"
 _ACTIVATION_LABEL = "openlakeforge.io/activation-revision"
@@ -718,6 +720,8 @@ class _RollbackTarget:
 
     image: str
     locations: tuple[CodeLocation, ...]
+    # The release's values as Helm returned them, for a rollback with no `ACTIVE.json` to re-render from.
+    values: Mapping[str, Any]
     pull_secret: str | None = None
 
 
@@ -732,13 +736,16 @@ def _rollback_target(provider: DeploymentProvider, *, namespace: str, env: Mappi
     is not running: the silent split brain this path exists to prevent. So
     both halves come from the same observation.
 
-    None means no release was installed, so there is nothing to restore and a
-    failed activation is undone by removing what was just installed. That is
-    the honest answer even when `ACTIVE.json` still names an activation --
-    a pointer is not a running deployment.
+    None means Helm reports the release not found, so there is nothing to
+    restore and a failed activation is undone by removing what was just
+    installed. That is the honest answer even when `ACTIVE.json` still names
+    an activation -- a pointer is not a running deployment. The reverse holds
+    too: a release with no pointer is still running, and is read the same way.
 
-    Raises when an installed release cannot be read. This runs before the
-    upgrade, so refusing costs nothing.
+    Raises when the release's status or values cannot be read: an unreachable
+    cluster is not an absent release, and reading it as one would uninstall
+    whatever is serving. This runs before the upgrade, so refusing costs
+    nothing.
 
     The cost of restoring exactly what ran is that Terraform has already
     rendered the webserver's workspace from the current contract, so after a
@@ -749,8 +756,14 @@ def _rollback_target(provider: DeploymentProvider, *, namespace: str, env: Mappi
     """
     helm = provider.tools.helm
     kube_context = _kube_context(provider)
-    if not helm.status(_RELEASE, namespace=namespace, kube_context=kube_context, env=env).ok:
-        return None
+    status = helm.status(_RELEASE, namespace=namespace, kube_context=kube_context, env=env)
+    if not status.ok:
+        if _RELEASE_NOT_FOUND in status.stderr:
+            return None
+        raise _RollbackUncapturable(
+            f"cannot read the status of the {_RELEASE!r} release in {namespace} ({status.stderr.strip()}), so a "
+            "failed activation could not be rolled back onto what it is running. Refusing to upgrade."
+        )
     result = helm.get_values(_RELEASE, namespace=namespace, kube_context=kube_context, env=env)
     if not result.ok:
         raise _RollbackUncapturable(
@@ -792,7 +805,9 @@ def _rollback_target(provider: DeploymentProvider, *, namespace: str, env: Mappi
     # The Secret the live release pulls with, not the profile's current one:
     # a rollback restores what ran, and that Secret may since have been dropped.
     pull_secrets = [item.get("name") for item in (values or {}).get("imagePullSecrets") or []]
-    return _RollbackTarget(image=images.pop(), locations=tuple(locations), pull_secret=(pull_secrets or [None])[0])
+    return _RollbackTarget(
+        image=images.pop(), locations=tuple(locations), values=values, pull_secret=(pull_secrets or [None])[0]
+    )
 
 
 def release_runs_activation(
@@ -1029,7 +1044,7 @@ def deploy_revision(
             # follows lets Helm restore the uncommitted new release - leaving
             # ACTIVE.json naming the old activation while the cluster runs
             # the new one.
-            rollback = _rollback_target(provider, namespace=context.namespace, env=env) if previous else None
+            rollback = _rollback_target(provider, namespace=context.namespace, env=env)
             provider.tools.helm.upgrade_install(
                 _RELEASE, chart, namespace=context.namespace, values=values, kube_context=kube_context, env=env
             )
@@ -1048,9 +1063,6 @@ def deploy_revision(
                 )
                 commit_active(store, activation)
             except (ProjectActivationError, ActivationError) as exc:
-                # `previous` is redundant with `rollback` -- the target is only
-                # read when a pointer exists -- but stating it lets the type
-                # checker see that the branch below has an activation.
                 if previous is not None and previous.floe_manifest_revision:
                     # A schema-1 activation ran Floe 0.6 from published
                     # manifests, and the platform no longer grants or exports
@@ -1063,12 +1075,26 @@ def deploy_revision(
                         f"activation ({exc}); the previous activation predates Floe 0.8 and cannot be restored, "
                         "so the new release stays installed. Rerun the deploy to commit it."
                     ) from None
-                if rollback is None or previous is None:
-                    # Either nothing was active, or nothing was installed. In
-                    # both cases undoing this activation means removing what
-                    # it just installed, not restoring a state that never ran.
+                if rollback is None:
+                    # Nothing was installed: undoing this activation means
+                    # removing what it just installed, not restoring a state
+                    # that never ran.
                     provider.tools.helm.uninstall(
                         _RELEASE, namespace=context.namespace, kube_context=kube_context, env=env
+                    )
+                elif previous is None:
+                    # A release was serving but no pointer names its
+                    # activation, so it cannot be re-rendered: put back the
+                    # values it ran, as Helm returned them.
+                    rollback_values = Path(temporary) / "rollback-values.yaml"
+                    rollback_values.write_text(yaml.safe_dump(dict(rollback.values), sort_keys=False))
+                    provider.tools.helm.upgrade_install(
+                        _RELEASE,
+                        chart,
+                        namespace=context.namespace,
+                        values=rollback_values,
+                        kube_context=kube_context,
+                        env=env,
                     )
                 else:
                     rollback_values = Path(temporary) / "rollback-values.yaml"

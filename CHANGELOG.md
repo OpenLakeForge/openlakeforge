@@ -16,6 +16,13 @@ for how a release is cut and verified.
 
 ## [Unreleased]
 
+### Fixed
+
+- A project activation that fails after its Helm upgrade no longer uninstalls a release that was serving when the
+  stage has no `ACTIVE.json`: it restores the values that release ran. A `helm status` that fails for any reason
+  other than `release: not found` now refuses the upgrade before anything changes, instead of reading as "no
+  release" and uninstalling on failure (#1522).
+
 ## [0.7.5-beta.1] - 2026-11-29
 
 This beta is "Business Governance". A project now declares, in Git next to its
