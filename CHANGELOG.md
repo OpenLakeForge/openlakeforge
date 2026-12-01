@@ -16,6 +16,13 @@ for how a release is cut and verified.
 
 ## [Unreleased]
 
+### Fixed
+
+- A Dagster reply that is not JSON, such as the HTML page a restarting
+  webserver or its proxy answers with, no longer stops the alert evaluator: that
+  stage counts as unreadable and every other stage is still evaluated. The
+  platform API's job and run reads answer 502 for it instead of 500 (#1519).
+
 ## [0.7.5-beta.1] - 2026-11-29
 
 This beta is "Business Governance". A project now declares, in Git next to its

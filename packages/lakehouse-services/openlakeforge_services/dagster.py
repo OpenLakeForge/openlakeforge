@@ -601,7 +601,12 @@ class DagsterClient:
         data = self._request_json(query, variables)
         if data.get("errors"):
             raise ServiceClientError(json.dumps(data["errors"], indent=2))
-        return data["data"]
+        answer = data.get("data")
+        if not isinstance(answer, Mapping):
+            # Dagster answers every query it ran with `data` or `errors`; a reply with neither came from something in
+            # front of it, such as a proxy while the webserver restarts.
+            raise DagsterTransientError("Dagster GraphQL answered something that is not a GraphQL response")
+        return answer
 
     def _requests_graphql(self, query: str, variables: Mapping[str, Any] | None) -> Mapping[str, Any]:
         try:
@@ -612,11 +617,17 @@ class DagsterClient:
                 timeout=30,
             )
             response.raise_for_status()
+            body = response.json()
         except requests.HTTPError as exc:
             status = exc.response.status_code if exc.response is not None else None
             if status is not None and 500 <= status < 600:
                 raise DagsterTransientError(f"Dagster GraphQL HTTP {status}: {exc}") from exc
             raise DagsterHTTPError(f"Dagster GraphQL HTTP {status}: {exc}") from exc
-        except (requests.ConnectionError, requests.Timeout) as exc:
+        except requests.RequestException as exc:
+            # Besides a refused or timed-out connection, this is a body cut off mid-transfer or one that is not JSON
+            # (requests' JSONDecodeError is a RequestException): a webserver that is restarting, or the proxy in front
+            # of it, answers 200 with an HTML page. Every caller handles ServiceClientError and nothing else.
             raise DagsterTransientError(f"Dagster GraphQL request failed: {exc}") from exc
-        return response.json()
+        if not isinstance(body, dict):
+            raise DagsterTransientError("Dagster GraphQL answered something that is not a GraphQL response")
+        return body

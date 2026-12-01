@@ -10,6 +10,7 @@ from openlakeforge_services.dagster import (
     DagsterJob,
     DagsterRun,
     DagsterSchedule,
+    DagsterTransientError,
 )
 
 
@@ -326,3 +327,11 @@ def test_run_failures_reports_an_event_log_dagster_could_not_read() -> None:
 
     with pytest.raises(ServiceClientError, match="event log of run run-1: run run-1 not found"):
         client.run_failures("run-1")
+
+
+@pytest.mark.parametrize("reply", [{}, {"data": None}], ids=["empty-object", "null-data"])
+def test_a_reply_that_is_not_a_graphql_response_is_transient(reply: Mapping[str, Any]) -> None:
+    client = DagsterClient("http://dagster/graphql", request_json=lambda _query, _variables=None: reply)
+
+    with pytest.raises(DagsterTransientError, match="not a GraphQL response"):
+        client.list_jobs()
