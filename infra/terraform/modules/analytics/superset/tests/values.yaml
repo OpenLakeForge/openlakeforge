@@ -1,0 +1,5 @@
+# A stand-in for infra/helm/values/local/superset.yaml, whose path the module
+# test copy does not keep; the assertions read only what the module adds.
+image:
+  repository: superset
+  tag: test

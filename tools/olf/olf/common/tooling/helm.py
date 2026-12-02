@@ -20,6 +20,11 @@ from olf.common.tooling.retry import RetryPolicy, RetryPredicate
 # rather than a slow one.
 DEFAULT_ATOMIC_TIMEOUT = "20m"
 
+# Helm has no per-request timeout flag, so a read that an unresponsive API server never answers would hang the
+# command with it. Reads return in seconds; this bounds them without touching installs, upgrades or uninstalls,
+# which wait on rollouts and keep their own `--timeout`.
+READ_TIMEOUT_SECONDS = 120.0
+
 
 # Statuses that lock a release against the next apply.
 _BLOCKING_STATUSES = ("failed", "pending-install", "pending-upgrade", "pending-rollback")
@@ -44,6 +49,7 @@ class Helm:
         check: bool = True,
         retry_policy: RetryPolicy | None = None,
         retry_if: RetryPredicate | None = None,
+        timeout_seconds: float | None = None,
     ) -> CommandResult:
         argv = [str(self._executable())]
         if kube_context is not None:
@@ -60,6 +66,7 @@ class Helm:
             check=check,
             retry_policy=retry_policy,
             retry_if=retry_if,
+            timeout_seconds=timeout_seconds,
         )
 
     def status(
@@ -76,6 +83,7 @@ class Helm:
             kube_context=kube_context,
             env=env,
             check=check,
+            timeout_seconds=READ_TIMEOUT_SECONDS,
         )
 
     def uninstall(
@@ -105,6 +113,7 @@ class Helm:
             kube_context=kube_context,
             env=env,
             check=False,
+            timeout_seconds=READ_TIMEOUT_SECONDS,
         )
         if not result.ok or not result.stdout.strip():
             return []
@@ -155,6 +164,7 @@ class Helm:
             kube_context=kube_context,
             env=env,
             check=False,
+            timeout_seconds=READ_TIMEOUT_SECONDS,
         )
 
     def repo_add(

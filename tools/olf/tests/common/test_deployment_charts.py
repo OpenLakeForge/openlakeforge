@@ -6,6 +6,7 @@ import io
 import tarfile
 from pathlib import Path
 
+import pytest
 from _tooling_support import RecordedCall, RecordingRunner
 
 from olf.common.deployment.charts import (
@@ -93,7 +94,7 @@ def test_reuses_valid_cached_chart(tmp_path: Path) -> None:
 
 def test_downloads_when_no_cached_chart_exists(tmp_path: Path) -> None:
     request = _request(tmp_path)
-    runner = RecordingRunner(CommandResult(argv=(), returncode=0, stdout="", stderr="", duration_seconds=0.0))
+    runner = _FailingShowRunner(b"upstream")
     helm = Helm(runner, PathExecutableResolver(overrides={"helm": Path("helm")}))
     context = DeploymentContext.local(repo_root=tmp_path)
 
@@ -105,31 +106,146 @@ def test_downloads_when_no_cached_chart_exists(tmp_path: Path) -> None:
     assert ("pull", "trino/trino") in subcommands
     add_call = next(c for c in runner.calls if c.argv[1:3] == ["repo", "add"])
     assert add_call.kwargs["retry_policy"] is _POLICY
+    # `helm pull` names the archive after the chart; the package path the deploy reads is elsewhere.
+    assert request.package_path.read_bytes() == b"upstream"
 
 
-def test_redownloads_when_cache_is_invalid(tmp_path: Path) -> None:
-    request = _request(tmp_path)
+class _FailingShowRunner(RecordingRunner):
+    """`helm show chart` rejects any cached package; `helm pull` writes `archive` where Helm would."""
+
+    def __init__(self, archive: bytes = b"") -> None:
+        super().__init__()
+        self._archive = archive
+
+    def run(self, command, **kwargs):  # type: ignore[override]
+        argv = list(command.argv) if hasattr(command, "argv") else [str(p) for p in command]
+        self.calls.append(RecordedCall(argv=argv, kwargs=kwargs))
+        if argv[1:3] == ["show", "chart"]:
+            return CommandResult(argv=(), returncode=1, stdout="", stderr="bad chart", duration_seconds=0.0)
+        if argv[1] == "pull":
+            destination = Path(argv[argv.index("--destination") + 1])
+            destination.mkdir(parents=True, exist_ok=True)
+            (destination / "trino-1.42.2.tgz").write_bytes(self._archive)
+        return CommandResult(argv=(), returncode=0, stdout="", stderr="", duration_seconds=0.0)
+
+
+def test_a_pinned_chart_replaces_an_unusable_cache_entry_with_a_verified_download(tmp_path: Path) -> None:
+    request = ChartRequest(**{**_request(tmp_path).__dict__, "sha256": hashlib.sha256(b"upstream").hexdigest()})
     request.package_path.parent.mkdir(parents=True)
     request.package_path.write_text("corrupt")
-
-    class FailingShowRunner(RecordingRunner):
-        def run(self, command, **kwargs):  # type: ignore[override]
-            from _tooling_support import RecordedCall
-
-            argv = list(command.argv) if hasattr(command, "argv") else [str(p) for p in command]
-            self.calls.append(RecordedCall(argv=argv, kwargs=kwargs))
-            if argv[1:3] == ["show", "chart"]:
-                return CommandResult(argv=(), returncode=1, stdout="", stderr="bad chart", duration_seconds=0.0)
-            return CommandResult(argv=(), returncode=0, stdout="", stderr="", duration_seconds=0.0)
-
-    runner = FailingShowRunner()
-    helm = Helm(runner, PathExecutableResolver(overrides={"helm": Path("helm")}))
     context = DeploymentContext.local(repo_root=tmp_path)
+    helm = Helm(_FailingShowRunner(b"upstream"), PathExecutableResolver(overrides={"helm": Path("helm")}))
 
     prepare_cached_chart(request, helm=helm, paths=context.paths, env={}, retry_policy=_POLICY)
 
-    assert not request.package_path.exists()  # the corrupt package was removed before re-download
-    assert any(c.argv[1:3] == ["pull", "trino/trino"] for c in runner.calls)
+    assert request.package_path.read_bytes() == b"upstream"
+
+
+def _supplied(request: ChartRequest) -> ChartRequest:
+    return ChartRequest(**{**request.__dict__, "supplied": True})
+
+
+class _ShowOkRunner(_FailingShowRunner):
+    def run(self, command, **kwargs):  # type: ignore[override]
+        argv = list(command.argv) if hasattr(command, "argv") else [str(p) for p in command]
+        if argv[1:3] == ["show", "chart"]:
+            self.calls.append(RecordedCall(argv=argv, kwargs=kwargs))
+            return CommandResult(argv=(), returncode=0, stdout="", stderr="", duration_seconds=0.0)
+        return super().run(command, **kwargs)
+
+
+@pytest.mark.parametrize("prepare", [prepare_cached_chart, prepare_cached_dagster_chart_no_schema])
+def test_an_operator_supplied_chart_is_used_as_given(tmp_path: Path, prepare) -> None:  # noqa: ANN001
+    request = _supplied(_request(tmp_path))
+    request.package_path.parent.mkdir(parents=True)
+    request.package_path.write_bytes(b"operator chart")
+    runner = _ShowOkRunner(b"upstream")
+    helm = Helm(runner, PathExecutableResolver(overrides={"helm": Path("helm")}))
+
+    result = prepare(
+        request, helm=helm, paths=DeploymentContext.local(repo_root=tmp_path).paths, env={}, retry_policy=_POLICY
+    )
+
+    assert result.read_bytes() == b"operator chart"
+    assert [c.argv[1:3] for c in runner.calls] == [["show", "chart"]]
+
+
+@pytest.mark.parametrize("prepare", [prepare_cached_chart, prepare_cached_dagster_chart_no_schema])
+def test_an_operator_supplied_chart_takes_no_cache_lock(tmp_path: Path, prepare) -> None:  # noqa: ANN001
+    # Its directory may be read-only; the lock file would be created beside it.
+    request = _supplied(_request(tmp_path))
+    request.package_path.parent.mkdir(parents=True)
+    request.package_path.write_bytes(b"operator chart")
+    helm = Helm(_ShowOkRunner(b"upstream"), PathExecutableResolver(overrides={"helm": Path("helm")}))
+
+    prepare(request, helm=helm, paths=DeploymentContext.local(repo_root=tmp_path).paths, env={}, retry_policy=_POLICY)
+
+    assert [p.name for p in request.package_path.parent.iterdir()] == [request.package_path.name]
+
+
+@pytest.mark.parametrize("prepare", [prepare_cached_chart, prepare_cached_dagster_chart_no_schema])
+@pytest.mark.parametrize("content", [None, b"corrupt"], ids=["missing", "unreadable"])
+def test_an_operator_supplied_chart_is_never_downloaded_into(
+    tmp_path: Path,
+    prepare,
+    content: bytes | None,  # noqa: ANN001
+) -> None:
+    # Filling the path would make the next run read a downloaded file as the operator's, unpinned from then on.
+    request = _supplied(_request(tmp_path))
+    if content is not None:
+        request.package_path.parent.mkdir(parents=True)
+        request.package_path.write_bytes(content)
+    runner = _FailingShowRunner(b"upstream")
+    helm = Helm(runner, PathExecutableResolver(overrides={"helm": Path("helm")}))
+
+    with pytest.raises(ValueError, match="TRINO_CHART_PACKAGE_PATH names .* not a Helm chart archive"):
+        prepare(
+            request, helm=helm, paths=DeploymentContext.local(repo_root=tmp_path).paths, env={}, retry_policy=_POLICY
+        )
+
+    assert not any(c.argv[1] == "pull" for c in runner.calls)
+    assert (request.package_path.read_bytes() if content is not None else None) == content
+
+
+def test_an_override_whose_file_disappears_after_resolution_is_not_filled_unpinned(tmp_path: Path) -> None:
+    from olf.common.deployment.charts import prepare_chart, resolve_chart_setting
+
+    local_package = tmp_path / "my-trino.tgz"
+    local_package.write_bytes(b"operator chart")
+    setting = resolve_chart_setting(
+        "trino",
+        {"TRINO_CHART_PACKAGE_PATH": str(local_package)},
+        helm_cache_dir=tmp_path / "helm",
+        cache_root=tmp_path / "cache",
+        catalog_path=tmp_path / "no-catalog.yaml",
+        installed=False,
+    )
+    local_package.unlink()
+    runner = _FailingShowRunner(b"upstream")
+    helm = Helm(runner, PathExecutableResolver(overrides={"helm": Path("helm")}))
+    paths = DeploymentContext.local(repo_root=tmp_path).paths
+
+    with pytest.raises(ValueError, match="TRINO_CHART_PACKAGE_PATH"):
+        prepare_chart(setting, helm=helm, paths=paths, env={}, retry_policy=_POLICY)
+
+    assert not local_package.exists()
+    assert not any(c.argv[1] == "pull" for c in runner.calls)
+
+
+def test_a_download_lands_at_a_package_path_that_is_not_helms_own_name(tmp_path: Path) -> None:
+    request = ChartRequest(
+        **{
+            **_request(tmp_path).__dict__,
+            "package_path": tmp_path / "elsewhere" / "trino.tgz",
+            "sha256": hashlib.sha256(b"upstream").hexdigest(),
+        }
+    )
+    context = DeploymentContext.local(repo_root=tmp_path)
+    helm = Helm(_FailingShowRunner(b"upstream"), PathExecutableResolver(overrides={"helm": Path("helm")}))
+
+    result = prepare_cached_chart(request, helm=helm, paths=context.paths, env={}, retry_policy=_POLICY)
+
+    assert result.read_bytes() == b"upstream"
 
 
 class _DagsterPackagingRunner(RecordingRunner):
@@ -250,7 +366,8 @@ def test_dagster_chart_writes_a_digest_sidecar_for_a_pinned_cache_entry(tmp_path
 
     sidecar = request.package_path.with_name(request.package_path.name + ".sha256")
     assert sidecar.is_file()
-    assert sidecar.read_text().strip() == hashlib.sha256(request.package_path.read_bytes()).hexdigest()
+    derivative = hashlib.sha256(request.package_path.read_bytes()).hexdigest()
+    assert sidecar.read_text().split() == [derivative, request.sha256]
 
 
 def test_dagster_chart_reuses_a_pinned_cache_entry_whose_sidecar_matches(tmp_path: Path) -> None:
@@ -259,7 +376,7 @@ def test_dagster_chart_reuses_a_pinned_cache_entry_whose_sidecar_matches(tmp_pat
     request.package_path.parent.mkdir(parents=True)
     request.package_path.write_bytes(b"cached-derivative")
     sidecar = request.package_path.with_name(request.package_path.name + ".sha256")
-    sidecar.write_text(hashlib.sha256(b"cached-derivative").hexdigest() + "\n")
+    sidecar.write_text(f"{hashlib.sha256(b'cached-derivative').hexdigest()} {'a' * 64}\n")
     runner = RecordingRunner(CommandResult(argv=(), returncode=0, stdout="", stderr="", duration_seconds=0.0))
     helm = Helm(runner, PathExecutableResolver(overrides={"helm": Path("helm")}))
     context = DeploymentContext.local(repo_root=tmp_path)
@@ -271,6 +388,26 @@ def test_dagster_chart_reuses_a_pinned_cache_entry_whose_sidecar_matches(tmp_pat
     assert result == request.package_path
     assert request.package_path.read_bytes() == b"cached-derivative"
     assert len(runner.calls) == 1  # only the `helm show chart` cache-validity check
+
+
+def test_dagster_chart_rebuilds_a_derivative_of_an_upstream_the_catalog_no_longer_pins(tmp_path: Path) -> None:
+    # A checkout's derivative path carries only the version: a re-pinned upstream at the same version must not
+    # reuse the derivative built from the old archive.
+    archive_bytes = _fake_dagster_archive_bytes()
+    request = _dagster_request(tmp_path)
+    request = ChartRequest(**{**request.__dict__, "sha256": hashlib.sha256(archive_bytes).hexdigest()})
+    request.package_path.parent.mkdir(parents=True)
+    request.package_path.write_bytes(b"derivative-of-the-old-upstream")
+    sidecar = request.package_path.with_name(request.package_path.name + ".sha256")
+    sidecar.write_text(f"{hashlib.sha256(b'derivative-of-the-old-upstream').hexdigest()} {'b' * 64}\n")
+    runner = _DagsterPackagingRunner(archive_bytes=archive_bytes)
+    helm = Helm(runner, PathExecutableResolver(overrides={"helm": Path("helm")}))
+    context = DeploymentContext.local(repo_root=tmp_path)
+
+    prepare_cached_dagster_chart_no_schema(request, helm=helm, paths=context.paths, env={}, retry_policy=_POLICY)
+
+    assert request.package_path.read_bytes() == b"fake-chart"
+    assert any(c.argv[1:3] == ["pull", "dagster/dagster"] for c in runner.calls)
 
 
 def test_dagster_chart_redownloads_when_a_pinned_cache_entry_has_no_sidecar(tmp_path: Path) -> None:

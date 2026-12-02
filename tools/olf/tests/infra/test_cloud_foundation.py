@@ -52,6 +52,10 @@ def _ok(stdout: str = "") -> CommandResult:
     return CommandResult(argv=(), returncode=0, stdout=stdout, stderr="", duration_seconds=0.0)
 
 
+def _not_found(config: CloudDeploymentConfig) -> str:
+    return f'Error from server (NotFound): namespaces "{config.namespace}" not found'
+
+
 def _fail(stderr: str = "") -> CommandResult:
     return CommandResult(argv=(), returncode=1, stdout="", stderr=stderr, duration_seconds=0.0)
 
@@ -104,7 +108,7 @@ def test_foundation_up_honors_explicit_var_file_override_for_azure(tmp_path: Pat
     rather than the CLI's own override being silently dropped.
     """
     explicit = tmp_path / "explicit.tfvars"
-    explicit.write_text("resource_group = \"rg\"\n")
+    explicit.write_text('resource_group = "rg"\n')
     config = _azure_config(tmp_path, var_file=explicit)
     backend = FakeCloudBackend(scope="azure")
     runner = _ScriptedRunner(rules=[(lambda argv: "get-contexts" in argv, _ok("fake-cluster\n"))], default=_ok())
@@ -119,13 +123,13 @@ def test_foundation_up_honors_explicit_var_file_override_for_azure(tmp_path: Pat
 
 def test_foundation_down_honors_explicit_var_file_override_for_azure(tmp_path: Path) -> None:
     explicit = tmp_path / "explicit.tfvars"
-    explicit.write_text("resource_group = \"rg\"\n")
+    explicit.write_text('resource_group = "rg"\n')
     config = _azure_config(tmp_path, var_file=explicit)
     backend = FakeCloudBackend(scope="azure", cluster_reachable_result=False)
     runner = _ScriptedRunner(
         rules=[
             (lambda argv: "state" in argv, _ok()),
-            (lambda argv: "namespace" in argv and "get" in argv, _fail()),
+            (lambda argv: "namespace" in argv and "get" in argv, _fail(_not_found(config))),
         ],
         default=_ok(),
     )
@@ -234,7 +238,7 @@ def test_foundation_down_calls_preflight_after_confirming_state_exists(tmp_path:
     runner = _ScriptedRunner(
         rules=[
             (lambda argv: "state" in argv, _ok()),
-            (lambda argv: "namespace" in argv and "get" in argv, _fail()),
+            (lambda argv: "namespace" in argv and "get" in argv, _fail(_not_found(config))),
         ],
         default=_ok(),
     )
@@ -279,6 +283,76 @@ def test_foundation_down_force_overrides_namespace_check(tmp_path: Path) -> None
     assert any(c.argv[2:3] == ["destroy"] for c in runner.calls if c.argv and c.argv[0] == "terraform")
 
 
+def test_foundation_down_guard_read_keeps_the_default_request_timeout(tmp_path: Path) -> None:
+    """The guard fails closed, so a timeout blocks the destroy and the read can safely be bounded."""
+    config = _config(tmp_path)
+    backend = FakeCloudBackend(scope="aws", cluster_reachable_result=True)
+    runner = _ScriptedRunner(
+        rules=[
+            (lambda argv: "state" in argv, _ok()),
+            (lambda argv: "namespace" in argv and "get" in argv, _fail("error: timed out waiting for the condition")),
+        ],
+        default=_ok(),
+    )
+
+    with pytest.raises(DeploymentPreconditionError, match="could not confirm"):
+        foundation.foundation_down(config, _toolkit(runner), backend, environ={}, env={})
+
+    reads = [c.argv for c in runner.calls if c.argv and "namespace" in c.argv and "get" in c.argv]
+    assert reads
+    assert all("--request-timeout=60s" in argv for argv in reads)
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        "error: timed out waiting for the condition",
+        "Unable to connect to the server: dial tcp 10.0.0.1:443: i/o timeout",
+        "The connection to the server was refused - did you specify the right host or port?",
+        'Error from server (Forbidden): namespaces "olf" is forbidden: User "x" cannot get resource',
+        "error: You must be logged in to the server (Unauthorized)",
+        "Unable to connect to the server: getting credentials: exec: executable kubelogin not found",
+        'Error from server (NotFound): namespaces "other" not found',
+        'Error from server (NotFound): pods "olf" not found',
+        "",
+    ],
+)
+def test_foundation_down_fails_closed_when_the_namespace_read_fails_for_any_other_reason(
+    tmp_path: Path, stderr: str
+) -> None:
+    config = _config(tmp_path)
+    backend = FakeCloudBackend(scope="aws", cluster_reachable_result=True)
+    runner = _ScriptedRunner(
+        rules=[
+            (lambda argv: "state" in argv, _ok()),
+            (lambda argv: "namespace" in argv and "get" in argv, _fail(stderr)),
+        ],
+        default=_ok(),
+    )
+
+    with pytest.raises(DeploymentPreconditionError, match="could not confirm.*--force"):
+        foundation.foundation_down(config, _toolkit(runner), backend, environ={}, env={})
+
+    assert not any(c.argv[2:3] == ["destroy"] for c in runner.calls if c.argv and c.argv[0] == "terraform")
+
+
+def test_foundation_down_force_skips_the_namespace_read_even_when_it_would_fail(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    backend = FakeCloudBackend(scope="aws", cluster_reachable_result=True)
+    runner = _ScriptedRunner(
+        rules=[
+            (lambda argv: "state" in argv, _ok()),
+            (lambda argv: "namespace" in argv and "get" in argv, _fail("i/o timeout")),
+        ],
+        default=_ok(),
+    )
+
+    foundation.foundation_down(config, _toolkit(runner), backend, environ={}, env={}, force=True)
+
+    assert not any(c.argv and "namespace" in c.argv and "get" in c.argv for c in runner.calls)
+    assert any(c.argv[2:3] == ["destroy"] for c in runner.calls if c.argv and c.argv[0] == "terraform")
+
+
 def test_foundation_down_skips_kubeconfig_refresh_but_still_checks_namespace_when_cluster_unreachable(
     tmp_path: Path,
 ) -> None:
@@ -293,7 +367,7 @@ def test_foundation_down_skips_kubeconfig_refresh_but_still_checks_namespace_whe
     runner = _ScriptedRunner(
         rules=[
             (lambda argv: "state" in argv, _ok()),
-            (lambda argv: "namespace" in argv and "get" in argv, _fail()),
+            (lambda argv: "namespace" in argv and "get" in argv, _fail(_not_found(config))),
         ],
         default=_ok(),
     )

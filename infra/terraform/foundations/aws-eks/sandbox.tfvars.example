@@ -17,6 +17,11 @@
 # alias the tooling derives from it. Set AWS_CLUSTER_NAME to change it; a value put
 # here would be overridden by the -var olf passes.
 
+# Required: the addresses allowed to reach the EKS API endpoint, i.e. the
+# machine or CI runner that runs olf. There is no default; nodes reach the API
+# through the private endpoint and need no entry here.
+public_access_cidrs = ["203.0.113.10/32"]
+
 # Tags applied to every resource. Many managed accounts REQUIRE a specific set of
 # tags (case-sensitive) and delete untagged resources. Adjust keys/values to match
 # your account policy; Owner/Requester should be YOUR email.
