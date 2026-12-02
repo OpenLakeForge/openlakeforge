@@ -206,6 +206,8 @@ def foundation_down(
                 context=config.kube_context,
                 kubeconfig=config.paths.kubeconfig_path,
                 env=env,
+                # Unbounded on purpose: a timeout must not read as "cluster gone".
+                request_timeout=None,
             )
         ]
         discovered = kube_ops.managed_namespaces(

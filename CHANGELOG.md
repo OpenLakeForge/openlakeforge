@@ -16,16 +16,84 @@ for how a release is cut and verified.
 
 ## [Unreleased]
 
+### Changed
+
+- Azure: the AKS foundation runs Calico, so NetworkPolicies are enforced, and
+  requires `api_server_authorized_ip_ranges`, the addresses allowed to reach
+  the API server, which was open to every address (#1527).
+- AWS: the EKS foundation turns on the API's private endpoint, so nodes reach
+  it inside the VPC, and requires `public_access_cidrs` instead of defaulting
+  the public endpoint to `0.0.0.0/0`. Kubernetes Secrets are envelope-encrypted
+  with a new KMS key (#1526).
+- **Breaking:** the minimum Terraform version is now 1.11.0 (was 1.10.0). The foundation test files use
+  `override_during` in `mock_provider` blocks, which Terraform 1.11.0 added (#1539, #1541). `olf` runs its managed
+  Terraform 1.16.4, so it is unaffected; only a self-run Terraform older than 1.11 must be upgraded.
+
+### Migration notes
+
+- Azure: add `api_server_authorized_ip_ranges = ["<your address>/32"]` to the
+  file `AZURE_TFVARS_FILE` names before the next `olf infra deploy` or
+  `olf infra destroy`, and include every address you run `olf` from: the
+  apply locks any other address out of the API.
+- Azure: `olf infra deploy` applies without asking, and the Calico change can
+  replace the AKS cluster. azurerm adds Calico in place when the foundation
+  state records no network policy, but destroys and recreates the cluster,
+  with every workload and in-cluster database on it, when the state records
+  any other value, `none` included. Run
+  `olf infra plan --provider azure --phase foundation` first; if it shows the
+  cluster being replaced, back up or redeploy from scratch instead.
+- AWS: add `public_access_cidrs = ["<your address>/32"]` to the file
+  `AWS_TFVARS_FILE` names (or the foundation's `sandbox.tfvars`) before the
+  next `olf infra deploy` or `olf infra destroy`; the foundation refuses to
+  plan without it. The next apply updates the cluster in place to add the
+  private endpoint and Secrets encryption, which takes several minutes, and
+  cannot be undone: EKS does not remove Secrets encryption from a cluster.
+
 ### Fixed
 
 - A Dagster reply that is not JSON, such as the HTML page a restarting
   webserver or its proxy answers with, no longer stops the alert evaluator: that
   stage counts as unreadable and every other stage is still evaluated. The
   platform API's job and run reads answer 502 for it instead of 500 (#1519).
+  A run lookup by tag that lists a run without a usable id, or a reply with empty
+  `data`, is treated as unconfirmed or transient rather than a success.
 - The alert evaluator gives each stage 40 seconds to read its Dagster jobs,
   schedules and runs; a stage that takes longer counts as unreadable, so a slow
   Dagster can no longer keep the evaluator past its CronJob deadline before it
   saves its state (#1543).
+- The cloud foundation destroy guard fails closed: it proceeds to `terraform destroy` only when kubectl reports the
+  server `NotFound` for the platform namespace. A timeout, an auth error, a missing credential helper or an
+  unreachable API server now stops with an error and a pointer to `--force`. The local guard's namespace reads are
+  not time-bounded (#1556, #1539, #1541).
+- The project-code image bumps `semver` to 3.1.3 (via `dlt`) for CVE-2026-140095 (#1558 bumped it only in
+  `tools/olf/uv.lock`).
+- `olf` no longer hangs on an API server that stops answering: each `kubectl get` it runs carries
+  `--request-timeout=60s`, and its `helm status`, `helm get values` and `helm list` calls stop after 120 seconds
+  with an error (#1523). Applies, waits, rollouts, port-forwards and Helm installs keep their own timeouts.
+- `SupersetClient` no longer defaults to the `admin`/`admin` credential: a
+  caller must pass both the username and the password (#1536).
+- `GET /api/v1/stages/{stage}/health/pipelines` reports as `last_success` the
+  successful run that completed last, as the `latest_success` signal and SLA
+  compliance already did, rather than the newest-created one; with overlapping
+  runs the two disagreed (#1533).
+- Superset's web, worker and init pods run as the image's `superset` user
+  (uid 1000) instead of root, and its Redis requires a password, generated
+  in-cluster into `superset-credentials` (`redis-password`). Redis was open to
+  every pod on AWS and Azure, whose roots render no NetworkPolicy (#1529).
+- The demo's `mart_customer_health_score` is one row per account again when an
+  account holds several subscriptions: subscriptions are rolled up first (the
+  latest one's status, the summed MRR of active, trialing and past-due ones,
+  the past-due penalty when any is past due), and an account with no
+  subscription keeps its row. `mart_churn_risk_by_segment` no longer counts
+  such an account's ARR once per subscription (#1535).
+- A GitHub Discussions receiver retries a GraphQL error that has no type or a
+  type other than `FORBIDDEN` or `NOT_FOUND`, instead of dropping the
+  notification as rejected after one attempt (#1531).
+- AWS: the shared Trino role's Glue access is limited to the stage databases
+  and tables (`database/lakehouse_<stage>_*`, `table/lakehouse_<stage>_*/*`)
+  instead of every Glue resource in the account, and OpenMetadata moves to its
+  own read-only role; the OpenMetadata Fernet-key Job loses its unused Pod
+  Identity association (#1518).
 
 ## [0.7.5-beta.1] - 2026-11-29
 

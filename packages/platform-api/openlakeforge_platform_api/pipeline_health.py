@@ -153,10 +153,24 @@ def at(seconds: float) -> datetime:
     return datetime.fromtimestamp(seconds, UTC)
 
 
+def completed_at(run: DagsterRun) -> datetime:
+    """When the run ended; for one that has not, when it started or was created, the newest evidence of it."""
+    return at(run.ended_at or run.started_at or run.created_at)
+
+
+def last_success(runs: list[DagsterRun]) -> DagsterRun | None:
+    """The success that completed last, the one the health route, the signals and the SLA all report.
+
+    Not the newest-created: overlapping runs can finish out of creation order, and the data is as fresh as the
+    latest completion.
+    """
+    return max((run for run in runs if run.status == "SUCCESS"), key=completed_at, default=None)
+
+
 def _observation(run: DagsterRun) -> RunObservation:
     return RunObservation(
         status=RUN_STATUS.get(run.status, RunStatus.RUNNING),
-        observed_at=at(run.ended_at or run.started_at or run.created_at),
+        observed_at=completed_at(run),
         run=run.run_id,
     )
 
@@ -349,12 +363,8 @@ def _evaluate(
     grace = missed.grace if missed else SCHEDULE_GRACE
     fresh_grace = freshness.grace if freshness else SCHEDULE_GRACE
     latest = _observation(runs[0]) if runs else None
-    # The latest completion, not the newest-created: overlapping runs can finish out of creation order.
-    success = max(
-        (_observation(run) for run in runs if run.status == "SUCCESS"),
-        key=lambda observation: observation.observed_at,
-        default=None,
-    )
+    succeeded = last_success(runs)
+    success = _observation(succeeded) if succeeded else None
     due = latest_due(schedule.cron_schedule, schedule.timezone, now) if schedule else None
     expected = _expected(schedule, runs, due, now, grace)
     owed = _owed_due(schedule, now, grace)
