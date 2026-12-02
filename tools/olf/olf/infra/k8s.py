@@ -104,14 +104,10 @@ def _kubectl(
 
 
 def resource_exists(kind: str, name: str, namespace: str, *, environ: Mapping[str, str] | None = None) -> bool:
-    return bool(
-        _kubectl(
-            ["get", kind, name, "-n", namespace],
-            capture=True,
-            check=False,
-            environ=environ,
-        )
-    )
+    # `--ignore-not-found` turns NotFound into an empty success, so every remaining failure (an unreachable or
+    # forbidden API server) raises instead of reading as "absent": callers rotate credentials or skip a probe
+    # on that answer.
+    return bool(_kubectl(["get", kind, name, "-n", namespace, "--ignore-not-found"], capture=True, environ=environ))
 
 
 def secret_value(
