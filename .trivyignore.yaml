@@ -78,6 +78,10 @@ images:
   - {name: superset, owner: malon64, expired_at: 2026-12-15, statement: "built image, findings from the first release dry run"}
   - {name: platform-api, owner: malon64, expired_at: 2026-12-15, statement: "built image, 56 fixable HIGH/CRITICAL Debian findings from the python:3.12-slim base it shares with project-code, at its first release dry run"}
 
+# Upstream catalog-image findings waived pending image bumps (#1569).
+  - {name: seaweedfs, owner: malon64, expired_at: 2027-01-01, statement: "chrislusf/seaweedfs:4.54, scanned 2026-12-02 (Security scans run 46992976181): 7 fixable HIGH, no CRITICAL, all in Alpine 3.24.4 packages: busybox, busybox-binsh and ssl_client CVE-2026-140044 (fixed 1.37.0-r32), libcrypto3 and libssl3 CVE-2026-107494 (fixed 3.5.10-r0) and CVE-2026-124709 (fixed 3.5.9-r2); upstream image, to be bumped once rebuilt with them (#1569)"}
+  - {name: traefik, owner: malon64, expired_at: 2027-01-01, statement: "traefik v3.7.19, scanned 2026-12-02 (Security scans run 46992976181): 7 fixable HIGH, no CRITICAL, all in Alpine 3.24.4 packages: busybox, busybox-binsh and ssl_client CVE-2026-140044 (fixed 1.37.0-r32), libcrypto3 and libssl3 CVE-2026-107494 (fixed 3.5.10-r0) and CVE-2026-124709 (fixed 3.5.9-r2); upstream image, to be bumped once rebuilt with them (#1569)"}
+
 # CodeQL alerts, keyed "<rule id>:<path>"; triage each as a fix or a dismissal in GitHub.
 codeql:
   - {name: "py/incomplete-url-substring-sanitization:tools/olf/tests/infra/test_deployment_status.py", owner: malon64, expired_at: 2026-12-15, statement: "open at first scan"}
