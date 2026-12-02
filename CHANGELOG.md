@@ -18,6 +18,10 @@ for how a release is cut and verified.
 
 ### Fixed
 
+- `GET /api/v1/stages/{stage}/health/pipelines` reports as `last_success` the
+  successful run that completed last, as the `latest_success` signal and SLA
+  compliance already did, rather than the newest-created one; with overlapping
+  runs the two disagreed (#1533).
 - Superset's web, worker and init pods run as the image's `superset` user
   (uid 1000) instead of root, and its Redis requires a password, generated
   in-cluster into `superset-credentials` (`redis-password`). Redis was open to
