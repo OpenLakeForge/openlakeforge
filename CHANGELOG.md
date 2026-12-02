@@ -33,6 +33,8 @@ for how a release is cut and verified.
   cannot be undone: EKS does not remove Secrets encryption from a cluster.
 ### Fixed
 
+- The project-code image bumps `semver` to 3.1.3 (via `dlt`) for CVE-2026-140095 (#1558 bumped it only in
+  `tools/olf/uv.lock`).
 - `olf` no longer hangs on an API server that stops answering: each `kubectl get` it runs carries
   `--request-timeout=60s`, and its `helm status`, `helm get values` and `helm list` calls stop after 120 seconds
   with an error (#1523). Applies, waits, rollouts, port-forwards and Helm installs keep their own timeouts.
