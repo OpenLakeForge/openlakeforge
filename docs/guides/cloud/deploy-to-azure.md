@@ -75,10 +75,11 @@ path:
 
 ```bash
 cat > azure.tfvars <<'HCL'
-create_resource_group = true
-resource_group_name   = "rg-openlakeforge"
-location              = "westeurope"
-node_vm_size          = "Standard_D4s_v5"
+create_resource_group           = true
+resource_group_name             = "rg-openlakeforge"
+location                        = "westeurope"
+node_vm_size                    = "Standard_D4s_v5"
+api_server_authorized_ip_ranges = ["203.0.113.10/32"]
 HCL
 export AZURE_TFVARS_FILE="$(pwd)/azure.tfvars"
 ```
@@ -86,6 +87,7 @@ export AZURE_TFVARS_FILE="$(pwd)/azure.tfvars"
 | Variable | Required | Meaning |
 | --- | --- | --- |
 | `node_vm_size` | yes | A VM size your subscription and region offer |
+| `api_server_authorized_ip_ranges` | yes | The addresses allowed to reach the AKS API server: the machine or CI runner that runs `olf`. Replace `203.0.113.10/32` with your own public address |
 | `location` | no, default `westeurope` | The Azure region |
 | `create_resource_group` | no, default `true` | `true` lets Terraform create and later delete the group; `false` deploys into an existing group you manage |
 | `resource_group_name` | no, default `rg-openlakeforge-azure-poc` | The group to create, or the existing one to use |
@@ -167,6 +169,7 @@ same `AZURE_TFVARS_FILE`. With `--phase`, destroy `platform` before
 | Services | SeaweedFS, Polaris and PostgreSQL run inside the cluster on its disks, with no backups or high availability. Azure Blob Storage and managed PostgreSQL are not used. |
 | State | Terraform state stays on your machine under `~/.openlakeforge`. There is no remote backend. |
 | Secrets | Generated service passwords live in Kubernetes Secrets and in the local Terraform state. |
+| Network | The AKS API accepts only `api_server_authorized_ip_ranges`. The cluster enforces NetworkPolicy through Calico, but the Azure root renders none yet ([ADR 0017](../../adr/0017-local-network-policy-and-rbac.md)), so pods can reach each other across stages. |
 
 The main running costs are the AKS nodes (three of `node_vm_size`), their
 disks and ACR, plus data transfer. They accrue until `olf infra destroy` finishes.
