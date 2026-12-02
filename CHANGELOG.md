@@ -16,12 +16,6 @@ for how a release is cut and verified.
 
 ## [Unreleased]
 
-### Fixed
-
-- A Dagster reply that is not JSON, such as the HTML page a restarting
-  webserver or its proxy answers with, no longer stops the alert evaluator: that
-  stage counts as unreadable and every other stage is still evaluated. The
-  platform API's job and run reads answer 502 for it instead of 500 (#1519).
 ### Changed
 
 - AWS: the EKS foundation turns on the API's private endpoint, so nodes reach
@@ -39,6 +33,10 @@ for how a release is cut and verified.
   cannot be undone: EKS does not remove Secrets encryption from a cluster.
 ### Fixed
 
+- A Dagster reply that is not JSON, such as the HTML page a restarting
+  webserver or its proxy answers with, no longer stops the alert evaluator: that
+  stage counts as unreadable and every other stage is still evaluated. The
+  platform API's job and run reads answer 502 for it instead of 500 (#1519).
 - `olf` no longer hangs on an API server that stops answering: each `kubectl get` it runs carries
   `--request-timeout=60s`, and its `helm status`, `helm get values` and `helm list` calls stop after 120 seconds
   with an error (#1523). Applies, waits, rollouts, port-forwards and Helm installs keep their own timeouts.
