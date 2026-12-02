@@ -238,11 +238,13 @@ jobs:
 
       - name: Write run summary
         if: always()
+        env:
+          ACME_REF: ${{ inputs.acme_ref || 'main' }}
         run: |
           {
             echo "## External project e2e -- ${{ job.status }}"
             echo ""
-            echo "- Project: \`OpenLakeForge/acme-lakehouse\` at \`${{ inputs.acme_ref || 'main' }}\`"
+            echo "- Project: \`OpenLakeForge/acme-lakehouse\` at \`${ACME_REF}\`"
             echo "- Platform: \`${{ github.sha }}\`"
             echo "- Product: \`${PRODUCT}\`"
             echo "- Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
