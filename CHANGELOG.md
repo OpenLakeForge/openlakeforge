@@ -16,12 +16,6 @@ for how a release is cut and verified.
 
 ## [Unreleased]
 
-### Fixed
-
-- The OpenMetadata server image is pinned by digest and recorded in the
-  component catalog as `openmetadata_server`, so `olf check components` and
-  the catalog-image scan cover it; the server, its trust-store init container
-  and the kind prefetch all run that one reference (#1528).
 ### Changed
 
 - AWS: the EKS foundation turns on the API's private endpoint, so nodes reach
@@ -39,6 +33,10 @@ for how a release is cut and verified.
   cannot be undone: EKS does not remove Secrets encryption from a cluster.
 ### Fixed
 
+- The OpenMetadata server image is pinned by digest and recorded in the
+  component catalog as `openmetadata_server`, so `olf check components` and
+  the catalog-image scan cover it; the server, its trust-store init container
+  and the kind prefetch all run that one reference (#1528).
 - The project-code image bumps `semver` to 3.1.3 (via `dlt`) for CVE-2026-140095 (#1558 bumped it only in
   `tools/olf/uv.lock`).
 - `olf` no longer hangs on an API server that stops answering: each `kubectl get` it runs carries
