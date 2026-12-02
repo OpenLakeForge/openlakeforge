@@ -22,8 +22,9 @@ under `~/.openlakeforge` (`OLF_HOME`).
 
 - **One `olf` command at a time.** Concurrent invocations are not supported.
 - **Ask the person before** `olf infra destroy` (it deletes every table and run
-  history), `--force`, `--allow-stage-removal`, or any deploy with
-  `--provider aws` or `--provider azure` (it creates billed resources).
+  history), `--force`, `--allow-stage-removal`, `--allow-platform-reset`, or
+  any deploy with `--provider aws` or `--provider azure` (it creates billed
+  resources).
 - **Never edit** anything under `~/.openlakeforge`: it holds Terraform state
   and kubeconfigs. Change `openlakeforge.yaml` or `lakehouse_code/` and
   deploy again.

@@ -48,6 +48,8 @@ for how a release is cut and verified.
   plan without it. The next apply updates the cluster in place to add the
   private endpoint and Secrets encryption, which takes several minutes, and
   cannot be undone: EKS does not remove Secrets encryption from a cluster.
+- A local deploy that recovered from lost Terraform state on its own now needs `--allow-platform-reset` to do
+  so, and that reset still deletes the platform's data.
 
 ### Fixed
 
@@ -109,6 +111,13 @@ for how a release is cut and verified.
   instead of every Glue resource in the account, and OpenMetadata moves to its
   own read-only role; the OpenMetadata Fernet-key Job loses its unused Pod
   Identity association (#1518).
+- `olf infra deploy` and `olf infra platform apply` on the local provider no longer delete the platform when they
+  cannot see its Terraform state. A platform running in the cluster that the state does not hold (deployed from
+  another checkout or worktree, from an installed distribution instead of a checkout or the reverse, or after
+  `git clean -fdx` removed the state file) used to be reset without asking: every owned namespace was deleted,
+  PersistentVolumeClaims included. The deploy now stops, names the state path and explains the causes; the new
+  `--allow-platform-reset` option accepts the reset. A state Terraform cannot read stops the deploy too, instead
+  of reading as empty (#1520).
 
 ## [0.7.5-beta.1] - 2026-11-29
 

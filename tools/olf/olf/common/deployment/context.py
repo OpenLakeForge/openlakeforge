@@ -264,6 +264,9 @@ class DeploymentContext:
     allow_stage_removal: bool = False
     # Only `olf infra deploy` sets this (unless `--no-github-connect`): the inline GitHub connect is a deploy feature.
     github_connect: bool = False
+    # Set by `--allow-platform-reset` on `olf infra deploy` and `olf infra platform apply`: the local drift reset
+    # deletes every owned namespace, PVCs included, so it runs only when the operator accepts that loss.
+    allow_platform_reset: bool = False
 
     @property
     def platform_features(self) -> DeploymentFeatures:

@@ -118,7 +118,7 @@ class _PlatformScriptedRunner(RecordingRunner):
         if "namespace" in argv and "-l" in argv:
             return _ok()
         if argv[0] == "terraform" and "state" in argv:
-            return _ok() if self._namespace_exists else _fail()
+            return _ok() if self._namespace_exists else _fail("Error: No instance found for the given address!")
         if argv[0] == "kubectl" and "namespace" in argv and "get" in argv:
             if "lakehouse" in argv:
                 return _ok() if self._legacy_namespace_exists else _fail()

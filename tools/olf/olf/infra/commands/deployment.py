@@ -79,6 +79,14 @@ def deploy(
             "namespace ('lakehouse') with the current one, destroying its SeaweedFS/PostgreSQL/Polaris state."
         ),
     ),
+    allow_platform_reset: bool = typer.Option(
+        False,
+        "--allow-platform-reset",
+        help=(
+            "Local provider: when the platform runs in the cluster but its Terraform state here does not hold it, "
+            "delete the platform and every namespace it owns, PVCs included, and deploy it again empty."
+        ),
+    ),
     no_github_connect: bool = typer.Option(
         False,
         "--no-github-connect",
@@ -97,6 +105,7 @@ def deploy(
         kubeconfig_path=kubeconfig_path,
         project_root=project_root,
         allow_stage_removal=allow_stage_removal,
+        allow_platform_reset=allow_platform_reset,
         github_connect=not no_github_connect,
     )
     engine = _build_engine(context, var_file=var_file)

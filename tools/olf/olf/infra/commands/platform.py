@@ -110,12 +110,22 @@ def apply(
             "namespace ('lakehouse') with the current one, destroying its SeaweedFS/PostgreSQL/Polaris state."
         ),
     ),
+    allow_platform_reset: bool = typer.Option(
+        False,
+        "--allow-platform-reset",
+        help=(
+            "Local provider: when the platform runs in the cluster but its Terraform state here does not hold it, "
+            "delete the platform and every namespace it owns, PVCs included, and deploy it again empty."
+        ),
+    ),
 ) -> None:
     """Apply foundation, local image prefetch, and platform without project artifacts."""
     from olf.common.deployment.errors import DeploymentError
     from olf.infra.deployment.engine import DeploymentPhase
 
-    context = deployment_context_for_profile(profile_file, allow_stage_removal=allow_stage_removal)
+    context = deployment_context_for_profile(
+        profile_file, allow_stage_removal=allow_stage_removal, allow_platform_reset=allow_platform_reset
+    )
     engine = _engine(context, var_file=var_file)
     selected = _phase(phase)
     try:
