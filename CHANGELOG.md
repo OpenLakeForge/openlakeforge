@@ -51,6 +51,10 @@ for how a release is cut and verified.
 
 ### Fixed
 
+- A project activation that fails after its Helm upgrade no longer uninstalls a release that was serving when the
+  stage has no `ACTIVE.json`: it restores the values that release ran. A `helm status` that fails for any reason
+  other than `release: not found` now refuses the upgrade before anything changes, instead of reading as "no
+  release" and uninstalling on failure (#1522).
 - `olf infra deploy` from a checkout now verifies each Helm chart against the sha256 pinned in
   `release/component-catalog.yaml`, on a cache hit and after a download, as an installed distribution already did.
   Only a `<CHART>_CHART_PACKAGE_PATH` override skips the check: it names the operator's own archive, which `olf`
