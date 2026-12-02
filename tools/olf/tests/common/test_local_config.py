@@ -132,6 +132,25 @@ def test_installed_default_project_still_pins_the_catalog_chart_digest(tmp_path:
     assert config.charts["trino"].package_path == tmp_path / "cache/helm" / f"{digest}.tgz"
 
 
+def test_installed_chart_version_override_does_not_reuse_the_catalog_addressed_package(tmp_path: Path) -> None:
+    # The catalog digest names the catalog version's archive: a cache hit on that path would deploy it
+    # instead of failing verification for the version the operator asked for.
+    digest = "a" * 64
+    _write_full_catalog(tmp_path / "payload", overrides={"trino": digest})
+    context = DeploymentContext.local(
+        repo_root=tmp_path / "payload",
+        distribution_root=tmp_path / "payload",
+        state_root=tmp_path / "state",
+        work_root=tmp_path / "work",
+        cache_root=tmp_path / "cache",
+    )
+
+    config = LocalDeploymentConfig.from_environment({"TRINO_CHART_VERSION": "0.0.1"}, context=context)
+
+    assert config.charts["trino"].package_path.name == "trino-0.0.1.tgz"
+    assert config.charts["trino"].sha256 == digest
+
+
 def test_source_checkout_pins_chart_digests(tmp_path: Path) -> None:
     # A checkout is how CI and contributors deploy; an unverified chart there reaches the cluster just the same.
     _write_full_catalog(tmp_path, overrides={"trino": "a" * 64})

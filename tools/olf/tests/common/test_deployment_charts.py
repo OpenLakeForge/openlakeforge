@@ -171,6 +171,19 @@ def test_an_operator_supplied_chart_is_used_as_given(tmp_path: Path, prepare) ->
 
 
 @pytest.mark.parametrize("prepare", [prepare_cached_chart, prepare_cached_dagster_chart_no_schema])
+def test_an_operator_supplied_chart_takes_no_cache_lock(tmp_path: Path, prepare) -> None:  # noqa: ANN001
+    # Its directory may be read-only; the lock file would be created beside it.
+    request = _supplied(_request(tmp_path))
+    request.package_path.parent.mkdir(parents=True)
+    request.package_path.write_bytes(b"operator chart")
+    helm = Helm(_ShowOkRunner(b"upstream"), PathExecutableResolver(overrides={"helm": Path("helm")}))
+
+    prepare(request, helm=helm, paths=DeploymentContext.local(repo_root=tmp_path).paths, env={}, retry_policy=_POLICY)
+
+    assert [p.name for p in request.package_path.parent.iterdir()] == [request.package_path.name]
+
+
+@pytest.mark.parametrize("prepare", [prepare_cached_chart, prepare_cached_dagster_chart_no_schema])
 @pytest.mark.parametrize("content", [None, b"corrupt"], ids=["missing", "unreadable"])
 def test_an_operator_supplied_chart_is_never_downloaded_into(
     tmp_path: Path,

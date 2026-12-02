@@ -110,6 +110,10 @@ def _chart_cache_lock(request: ChartRequest) -> Iterator[None]:
     """
     import fcntl
 
+    if request.supplied:
+        # The operator's archive is read, never written; its directory may be read-only.
+        yield
+        return
     request.package_path.parent.mkdir(parents=True, exist_ok=True)
     lock_path = request.package_path.with_name(f".{request.package_path.name}.lock")
     with lock_path.open("a+") as handle:
@@ -421,9 +425,11 @@ def resolve_chart_setting(
     catalog_chart = CatalogChart.load(catalog_path, name) if catalog_path.is_file() else None
     version = _env_lookup(environ, f"{slug}_CHART_VERSION", catalog_chart.version if catalog_chart else default.version)
     fallback_filename = f"{name}-{version}-{default.variant}.tgz" if default.variant else f"{name}-{version}.tgz"
+    # A version override has no catalog-addressed package: the pinned digest names the catalog version's archive,
+    # so a cache hit there would deploy that version instead of failing verification for the requested one.
     default_package_path = (
         catalog_chart.request(cache_root=cache_root, variant=default.variant).package_path
-        if installed and catalog_chart is not None
+        if installed and catalog_chart is not None and version == catalog_chart.version
         else helm_cache_dir / fallback_filename
     )
     fallback_repository = catalog_chart.repository if catalog_chart is not None else default.repository
