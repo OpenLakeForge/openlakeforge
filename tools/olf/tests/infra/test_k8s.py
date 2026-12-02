@@ -297,6 +297,44 @@ def test_exec_succeeds_and_resource_exists_use_the_explicit_environ(env_probe_ku
         k8s.exec_succeeds("dep", "ns", ["true"])
 
 
+@pytest.fixture
+def cluster_kubectl(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """A kubectl that behaves like the real one for `get`: a present object prints a row, a missing one is
+    `NotFound` (exit 1) unless `--ignore-not-found`, and an unreachable API server fails every call."""
+    script = tmp_path / "kubectl"
+    script.write_text(
+        "#!/bin/sh\n"
+        'if [ -n "$FAKE_UNREACHABLE" ]; then\n'
+        '  echo "Unable to connect to the server: dial tcp 127.0.0.1:6443: connect: connection refused" >&2\n'
+        "  exit 1\n"
+        "fi\n"
+        'case " $* " in *" present "*) echo "NAME AGE"; echo "present 1d"; exit 0;; esac\n'
+        'case " $* " in *" --ignore-not-found "*) exit 0;; esac\n'
+        'echo "Error from server (NotFound): secrets \\"missing\\" not found" >&2\n'
+        "exit 1\n"
+    )
+    script.chmod(0o755)
+    monkeypatch.setattr(k8s, "_kubectl_executable", lambda: str(script))
+    monkeypatch.setenv("KUBE_CONTEXT", "ctx")
+    return script
+
+
+def test_resource_exists_reports_a_present_and_a_missing_object(cluster_kubectl: Path) -> None:
+    assert k8s.resource_exists("secret", "present", "ns") is True
+    assert k8s.resource_exists("secret", "missing", "ns") is False
+
+
+def test_resource_exists_raises_when_kubectl_cannot_answer(
+    monkeypatch: pytest.MonkeyPatch, cluster_kubectl: Path
+) -> None:
+    # Read as "absent", an unreachable cluster made Polaris bootstrap rotate live credentials and the stage
+    # isolation check skip its probe.
+    monkeypatch.setenv("FAKE_UNREACHABLE", "1")
+
+    with pytest.raises(k8s.KubectlError, match="Unable to connect to the server"):
+        k8s.resource_exists("secret", "present", "ns")
+
+
 def test_port_forward_child_sees_the_explicit_environ(env_probe_kubectl: dict[str, str], tmp_path: Path) -> None:
     log = tmp_path / "pf.log"
     # The probe exits at once, so the failure carries the child's log: the env it saw.
