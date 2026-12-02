@@ -128,11 +128,11 @@ def foundation_down(
 
     # Deliberately independent of cluster_reachable(): that cloud API probe
     # can fail transiently (or on a permissions gap) without the cluster
-    # actually being gone. The removed teardown scripts ran this kubectl
-    # check unconditionally, so a failed/skipped kubeconfig refresh must not
+    # actually being gone, so a failed/skipped kubeconfig refresh must not
     # silently authorize destroying a foundation with platform resources
-    # still present - only kubectl itself failing to reach the namespace
-    # (e.g. because the cluster is genuinely gone) waives the guard.
+    # still present. The guard fails closed: only kubectl reporting the
+    # namespace NotFound waives it. A timeout, an auth error or an API
+    # allowlist that excludes this runner says nothing about the namespace.
     if not force:
         namespace_result = tools.kubectl.get(
             "namespace",
@@ -141,6 +141,8 @@ def foundation_down(
             kubeconfig=config.paths.kubeconfig_path,
             env=env,
             check=False,
+            # Unbounded on purpose: a timeout must not read as "cluster gone".
+            request_timeout=None,
         )
         if namespace_result.ok:
             raise DeploymentPreconditionError(
@@ -148,6 +150,14 @@ def foundation_down(
                 f"'olf infra destroy --provider {backend.scope} --phase platform' before destroying the "
                 f"{backend.scope} foundation. Pass --force only if you intentionally want to delete "
                 "the foundation with platform resources still present."
+            )
+        detail = (namespace_result.stderr or namespace_result.stdout).strip()
+        if "NotFound" not in detail and "not found" not in detail:
+            raise DeploymentPreconditionError(
+                f"could not confirm that namespace '{config.namespace}' is gone from '{facts.kube_context}': "
+                f"{detail or 'kubectl returned a non-zero status'}. Refusing to destroy the {backend.scope} "
+                "foundation without knowing whether platform resources remain. Re-run with --force once you "
+                "have confirmed the platform is removed."
             )
 
     log.step(f"Destroying Terraform {backend.scope} foundation...")

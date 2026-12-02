@@ -18,6 +18,9 @@ for how a release is cut and verified.
 
 ### Fixed
 
+- The cloud foundation destroy guard fails closed: it proceeds to `terraform destroy` only when kubectl reports the
+  platform namespace `NotFound`. A timeout, an auth error or an unreachable API server now stops with an error and
+  a pointer to `--force`, and the guards' namespace reads are no longer time-bounded (#1556, #1539, #1541).
 - `olf` no longer hangs on an API server that stops answering: each `kubectl get` it runs carries
   `--request-timeout=60s`, and its `helm status`, `helm get values` and `helm list` calls stop after 120 seconds
   with an error (#1523). Applies, waits, rollouts, port-forwards and Helm installs keep their own timeouts.
