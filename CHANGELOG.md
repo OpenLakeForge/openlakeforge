@@ -18,6 +18,9 @@ for how a release is cut and verified.
 
 ### Changed
 
+- Azure: the AKS foundation runs Calico, so NetworkPolicies are enforced, and
+  requires `api_server_authorized_ip_ranges`, the addresses allowed to reach
+  the API server, which was open to every address (#1527).
 - AWS: the EKS foundation turns on the API's private endpoint, so nodes reach
   it inside the VPC, and requires `public_access_cidrs` instead of defaulting
   the public endpoint to `0.0.0.0/0`. Kubernetes Secrets are envelope-encrypted
@@ -28,12 +31,24 @@ for how a release is cut and verified.
 
 ### Migration notes
 
+- Azure: add `api_server_authorized_ip_ranges = ["<your address>/32"]` to the
+  file `AZURE_TFVARS_FILE` names before the next `olf infra deploy` or
+  `olf infra destroy`, and include every address you run `olf` from: the
+  apply locks any other address out of the API.
+- Azure: `olf infra deploy` applies without asking, and the Calico change can
+  replace the AKS cluster. azurerm adds Calico in place when the foundation
+  state records no network policy, but destroys and recreates the cluster,
+  with every workload and in-cluster database on it, when the state records
+  any other value, `none` included. Run
+  `olf infra plan --provider azure --phase foundation` first; if it shows the
+  cluster being replaced, back up or redeploy from scratch instead.
 - AWS: add `public_access_cidrs = ["<your address>/32"]` to the file
   `AWS_TFVARS_FILE` names (or the foundation's `sandbox.tfvars`) before the
   next `olf infra deploy` or `olf infra destroy`; the foundation refuses to
   plan without it. The next apply updates the cluster in place to add the
   private endpoint and Secrets encryption, which takes several minutes, and
   cannot be undone: EKS does not remove Secrets encryption from a cluster.
+
 ### Fixed
 
 - The cloud foundation destroy guard fails closed: it proceeds to `terraform destroy` only when kubectl reports the
