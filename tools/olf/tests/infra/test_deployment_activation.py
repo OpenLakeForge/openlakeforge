@@ -1469,6 +1469,8 @@ def test_a_live_release_without_a_pointer_is_restored_not_uninstalled(
     """No `ACTIVE.json` does not mean nothing is running: the ops bucket can lose its pointers while the release
     keeps serving. A failed activation must put that release back, not leave the stage with no code location."""
     harness.deploy("dev")
+    # Marks the live release with what no new activation renders, so only a restore can bring it back.
+    harness.helm.installed["olf-dev"]["deployments"][0]["env"].append({"name": "LIVE_ONLY", "value": "1"})
     ran = copy.deepcopy(harness.helm.installed["olf-dev"])
     (tmp_path / "store" / project_activation.active_key(StageName.DEV)).unlink()
     monkeypatch.setattr(
