@@ -127,6 +127,7 @@ class Kubectl:
         extra_args: Sequence[str] = (),
         env: Mapping[str, str] | None = None,
         check: bool = True,
+        request_timeout: str | None = READ_REQUEST_TIMEOUT,
     ) -> CommandResult:
         args = ["get", resource]
         if name is not None:
@@ -136,7 +137,8 @@ class Kubectl:
         if output is not None:
             args += ["-o", output]
         args.extend(extra_args)
-        args.append(f"--request-timeout={READ_REQUEST_TIMEOUT}")
+        if request_timeout is not None:
+            args.append(f"--request-timeout={request_timeout}")
         return self._run(args, context=context, kubeconfig=kubeconfig, env=env, check=check)
 
     def delete(

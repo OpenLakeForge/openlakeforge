@@ -25,6 +25,9 @@ for how a release is cut and verified.
   it inside the VPC, and requires `public_access_cidrs` instead of defaulting
   the public endpoint to `0.0.0.0/0`. Kubernetes Secrets are envelope-encrypted
   with a new KMS key (#1526).
+- **Breaking:** the minimum Terraform version is now 1.11.0 (was 1.10.0). The foundation test files use
+  `override_during` in `mock_provider` blocks, which Terraform 1.11.0 added (#1539, #1541). `olf` runs its managed
+  Terraform 1.16.4, so it is unaffected; only a self-run Terraform older than 1.11 must be upgraded.
 
 ### Migration notes
 
@@ -48,6 +51,12 @@ for how a release is cut and verified.
 
 ### Fixed
 
+- The cloud foundation destroy guard fails closed: it proceeds to `terraform destroy` only when kubectl reports the
+  server `NotFound` for the platform namespace. A timeout, an auth error, a missing credential helper or an
+  unreachable API server now stops with an error and a pointer to `--force`. The local guard's namespace reads are
+  not time-bounded (#1556, #1539, #1541).
+- The project-code image bumps `semver` to 3.1.3 (via `dlt`) for CVE-2026-140095 (#1558 bumped it only in
+  `tools/olf/uv.lock`).
 - `olf` no longer hangs on an API server that stops answering: each `kubectl get` it runs carries
   `--request-timeout=60s`, and its `helm status`, `helm get values` and `helm list` calls stop after 120 seconds
   with an error (#1523). Applies, waits, rollouts, port-forwards and Helm installs keep their own timeouts.
