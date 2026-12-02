@@ -90,15 +90,35 @@ resource "helm_release" "superset" {
         port = var.http_port
       }
 
+      # Any redis_password makes the chart's config read REDIS_PASSWORD; the
+      # real one reaches the pods through extraEnvRaw, which takes precedence
+      # over the chart's env Secret.
       supersetNode = {
         connections = {
-          db_type  = "postgresql"
-          db_host  = var.postgresql_contract.host
-          db_port  = tostring(var.postgresql_contract.port)
-          db_user  = var.postgresql_contract.superset_db_user
-          db_pass  = "managed-by-${var.postgresql_contract.superset_credentials_secret_name}"
-          db_name  = var.postgresql_contract.superset_db_name
-          db_extra = var.postgresql_ssl_mode == "disable" ? "" : "?sslmode=${var.postgresql_ssl_mode}"
+          db_type        = "postgresql"
+          db_host        = var.postgresql_contract.host
+          db_port        = tostring(var.postgresql_contract.port)
+          db_user        = var.postgresql_contract.superset_db_user
+          db_pass        = "managed-by-${var.postgresql_contract.superset_credentials_secret_name}"
+          db_name        = var.postgresql_contract.superset_db_name
+          redis_password = "managed-by-${local.credentials_secret_name}"
+          db_extra       = var.postgresql_ssl_mode == "disable" ? "" : "?sslmode=${var.postgresql_ssl_mode}"
+        }
+      }
+
+      # The AWS and Azure roots render no NetworkPolicy, so Redis, which holds
+      # the cache, the Celery queue and query results, requires a password.
+      # The subchart puts it in REDIS_PASSWORD, which Kubernetes expands in
+      # the args; redis-server runs directly because the subchart's start
+      # script is Bitnami-specific.
+      redis = {
+        auth = {
+          enabled                   = true
+          existingSecret            = local.credentials_secret_name
+          existingSecretPasswordKey = "redis-password"
+        }
+        master = {
+          args = ["--save", "", "--appendonly", "no", "--requirepass", "$(REDIS_PASSWORD)"]
         }
       }
 
@@ -158,6 +178,15 @@ resource "helm_release" "superset" {
             secretKeyRef = {
               name = local.credentials_secret_name
               key  = "admin-password"
+            }
+          }
+        },
+        {
+          name = "REDIS_PASSWORD"
+          valueFrom = {
+            secretKeyRef = {
+              name = local.credentials_secret_name
+              key  = "redis-password"
             }
           }
         },

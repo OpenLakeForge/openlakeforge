@@ -18,6 +18,10 @@ for how a release is cut and verified.
 
 ### Fixed
 
+- Superset's web, worker and init pods run as the image's `superset` user
+  (uid 1000) instead of root, and its Redis requires a password, generated
+  in-cluster into `superset-credentials` (`redis-password`). Redis was open to
+  every pod on AWS and Azure, whose roots render no NetworkPolicy (#1529).
 - The demo's `mart_customer_health_score` is one row per account again when an
   account holds several subscriptions: subscriptions are rolled up first (the
   latest one's status, the summed MRR of active, trialing and past-due ones,
