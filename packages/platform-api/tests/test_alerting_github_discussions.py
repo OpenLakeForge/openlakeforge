@@ -639,6 +639,13 @@ DISABLED = {
             "token", reply(401, {"message": "Bad credentials"}), 401, "app id and private key", id="bad-credentials"
         ),
         pytest.param("token", reply(422, {"message": "x"}), 422, "cannot be granted", id="permission-not-grantable"),
+        pytest.param(
+            "token",
+            reply(422, {"message": "Validation Failed", "errors": [{"resource": "Permission", "code": "invalid"}]}),
+            422,
+            "cannot be granted",
+            id="rest-validation-errors",
+        ),
         pytest.param("repository", reply(200, DISABLED), 200, "Discussions are not enabled", id="discussions-disabled"),
         pytest.param(
             "repository", reply(200, {"data": {"repository": None}}), 200, "was not found", id="repository-not-visible"
@@ -647,7 +654,13 @@ DISABLED = {
             "repository", graphql_errors("FORBIDDEN"), 200, "lacks discussions: write", id="graphql-forbidden"
         ),
         pytest.param("repository", graphql_errors("NOT_FOUND"), 200, "could not find", id="graphql-not-found"),
-        pytest.param("repository", graphql_errors("WEIRD"), 200, "errors of type WEIRD", id="graphql-other"),
+        pytest.param(
+            "repository",
+            graphql_errors("FORBIDDEN", "WEIRD"),
+            200,
+            "lacks discussions: write",
+            id="graphql-forbidden-among-others",
+        ),
         pytest.param(
             "create", graphql_errors("FORBIDDEN", status=403), 403, "lacks discussions: write", id="forbidden-non-200"
         ),
@@ -712,6 +725,10 @@ def test_a_category_the_repository_lacks_is_rejected_naming_it(
         pytest.param(requests.ConnectionError("https://api.github.com refused"), id="connection"),
         pytest.param(requests.Timeout("slow"), id="timeout"),
         pytest.param(reply(200, {"data": None}), id="no-data"),
+        pytest.param(graphql_errors("WEIRD"), id="graphql-unknown-type"),
+        pytest.param(
+            reply(200, {"data": None, "errors": [{"message": "Something went wrong"}]}), id="graphql-typeless"
+        ),
     ],
 )
 def test_transient_failures_are_retried_and_exhaustion_is_retryable(
