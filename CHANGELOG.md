@@ -18,6 +18,12 @@ for how a release is cut and verified.
 
 ### Fixed
 
+- The demo's `mart_customer_health_score` is one row per account again when an
+  account holds several subscriptions: subscriptions are rolled up first (the
+  latest one's status, the summed MRR of active, trialing and past-due ones,
+  the past-due penalty when any is past due), and an account with no
+  subscription keeps its row. `mart_churn_risk_by_segment` no longer counts
+  such an account's ARR once per subscription (#1535).
 - A GitHub Discussions receiver retries a GraphQL error that has no type or a
   type other than `FORBIDDEN` or `NOT_FOUND`, instead of dropping the
   notification as rejected after one attempt (#1531).
