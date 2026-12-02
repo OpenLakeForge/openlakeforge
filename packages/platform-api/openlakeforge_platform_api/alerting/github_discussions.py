@@ -116,6 +116,8 @@ class _Session(Protocol):
 
 
 _REQUEST_SECONDS = CONNECT_TIMEOUT_SECONDS + READ_TIMEOUT_SECONDS
+# The GraphQL error types that will not change on retry: the App may not, or the target does not exist.
+_PERMANENT_ERRORS = frozenset({"FORBIDDEN", "NOT_FOUND"})
 
 
 class _Retryable(Exception):
@@ -435,8 +437,13 @@ class GitHubDiscussionsNotifier:
         limited = status == 403 and (asked_to_wait or "rate limit" in _message(response))
         if limited or "RATE_LIMITED" in types:
             raise _Retryable("GitHub rate-limited the request", status, wait)
-        if types:
+        if types & _PERMANENT_ERRORS:
             raise _Rejected(_graphql_cause(types, f"{self._owner}/{self._repo}"), status)
+        if types and status < 400:
+            # GitHub documents no list of its GraphQL error types, and a failure on its side can come typeless:
+            # settling it as rejected would drop the alert for good, while a retry costs at most the queue's expiry.
+            # A 4xx is left to the status below: the REST calls (installation, token) list typeless `errors` too.
+            raise _Retryable(f"GitHub answered GraphQL errors of type {', '.join(sorted(types))}", status, wait)
         if status == 401:
             # A cached token may have been revoked; the next send mints a new one.
             self._token = None
@@ -470,9 +477,7 @@ def _message(response: requests.Response) -> str:
 def _graphql_cause(types: set[str], repository: str) -> str:
     if "FORBIDDEN" in types:
         return f"the GitHub App lacks discussions: write on {repository}"
-    if "NOT_FOUND" in types:
-        return f"GitHub could not find the discussion or repository on {repository}"
-    return f"GitHub answered GraphQL errors of type {', '.join(sorted(types))}"
+    return f"GitHub could not find the discussion or repository on {repository}"
 
 
 def _expiry(value: object, now: float) -> float:

@@ -344,9 +344,15 @@ jobs:
         env:
           PROFILE_YAML: ${{ inputs.profile }}
           PROFILE_PATH: ${{ inputs.profile_path }}
+          CHECKS: ${{ inputs.checks }}
+          RESTORE_DRILL: ${{ inputs.restore_drill }}
+          STAGE_SCOPE: ${{ inputs.stage_scope || 'dev+prod' }}
+          ACCESS_TLS: ${{ inputs.access_tls || 'local-ca' }}
+          STAGE_DRILL: ${{ inputs.stage_drill }}
+          REGISTRY_PULL_CHECK: ${{ inputs.registry_pull_check }}
         run: |
           set -euo pipefail
-          if [ "${{ inputs.checks }}" = "none" ] && [ "${{ inputs.restore_drill }}" = "true" ]; then
+          if [ "${CHECKS}" = "none" ] && [ "${RESTORE_DRILL}" = "true" ]; then
             # The drill's baseline needs the default product's Silver and Gold tables, which only the suite's pipelines build.
             echo "::error::restore_drill needs data in the lake: use checks core or all, not none"
             exit 1
@@ -372,14 +378,14 @@ jobs:
             custom=true
           else
             cp "${GITHUB_WORKSPACE}/openlakeforge.conformance.yaml" openlakeforge.yaml
-            if [ "${{ inputs.stage_scope || 'dev+prod' }}" = "dev-only" ]; then
+            if [ "${STAGE_SCOPE}" = "dev-only" ]; then
               sed -i '/^    prod:$/,/^      enabled: true$/d' openlakeforge.yaml
             fi
-            if [ "${{ inputs.access_tls || 'local-ca' }}" = "none" ]; then
+            if [ "${ACCESS_TLS}" = "none" ]; then
               sed -i 's/^    tls: local-ca$/    tls: none/' openlakeforge.yaml
               grep -qx '    tls: none' openlakeforge.yaml
             fi
-            if [ "${{ inputs.access_tls || 'local-ca' }}" = "external" ]; then
+            if [ "${ACCESS_TLS}" = "external" ]; then
               sed -i 's/^    tls: local-ca$/    tls: external\n    base_domain: olf.example.test\n    trusted_proxies: [10.244.0.0\/16]/' openlakeforge.yaml
               grep -qx '    tls: external' openlakeforge.yaml
               # The fixture edge is a pod, so Traefik sees it from kind's default pod CIDR.
@@ -399,7 +405,7 @@ jobs:
             python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); bad = [s["name"] for s in d["stages"] if s["enabled"] and s["name"] not in ("dev", "prod")]; sys.exit("::error::this workflow activates dev and prod only; the profile also enables " + ", ".join(bad) if bad else 0)' "${RUNNER_TEMP}/resolved-profile.json"
             python3 -c 'import json, sys; sys.exit("::error::a custom profile must not declare spec.project: the workflow pushes the revision to its own GHCR repository" if json.load(open(sys.argv[1]))["project"]["source"] == "profile" else 0)' "${RUNNER_TEMP}/resolved-profile.json"
             # Both edit the conformance profile's text (sed, and an appended `project:` block), not parsed YAML.
-            if [ "${{ inputs.stage_drill }}" = "true" ] || [ "${{ inputs.registry_pull_check }}" = "true" ]; then
+            if [ "${STAGE_DRILL}" = "true" ] || [ "${REGISTRY_PULL_CHECK}" = "true" ]; then
               echo "::error::stage_drill and registry_pull_check edit the conformance profile and do not support a custom profile"
               exit 1
             fi
@@ -438,13 +444,17 @@ jobs:
         # never credentials.
         if: (inputs.suite || 'full') != 'smoke'
         working-directory: ${{ env.PROJECT_DIR }}
+        env:
+          PROFILE_CUSTOM: ${{ steps.profile.outputs.custom }}
+          PROFILE_PROD: ${{ steps.profile.outputs.prod }}
+          ACCESS_TLS: ${{ inputs.access_tls || 'local-ca' }}
         run: |
           set -euo pipefail
           mkdir -p "${GITHUB_WORKSPACE}/.tmp/rendered-contract"
           contract="${GITHUB_WORKSPACE}/.tmp/rendered-contract/provider-contracts.json"
           olf infra platform contract -f openlakeforge.yaml > "${contract}"
           grep -q '"stages"' "${contract}"
-          if [ "${{ steps.profile.outputs.custom }}" = "false" ] && [ "${{ steps.profile.outputs.prod }}" = "true" ] && [ "${{ inputs.access_tls || 'local-ca' }}" = "local-ca" ]; then
+          if [ "${PROFILE_CUSTOM}" = "false" ] && [ "${PROFILE_PROD}" = "true" ] && [ "${ACCESS_TLS}" = "local-ca" ]; then
             python3 -c "import json, sys; sys.exit(json.load(open(sys.argv[1])) != json.load(open(sys.argv[2])))" \
               "${contract}" "${GITHUB_WORKSPACE}/tools/olf/tests/fixtures/conformance-provider-contracts.json" \
               || { echo "::error::the rendered contract differs from tools/olf/tests/fixtures/conformance-provider-contracts.json; refresh it from this run's rendered-provider-contract artifact"; exit 1; }
@@ -699,15 +709,20 @@ jobs:
 
       - name: Write run summary
         if: always()
+        env:
+          SUITE: ${{ inputs.suite || 'full' }}
+          STAGE_SCOPE_LABEL: ${{ (inputs.suite || 'full') == 'smoke' && 'dev' || (steps.profile.outputs.prod == 'true' && 'dev+prod' || 'dev-only') }}
+          PROFILE_LABEL: ${{ (inputs.suite || 'full') == 'smoke' && 'slim profile' || (steps.profile.outputs.custom == 'true' && 'custom' || 'conformance') }}
+          ACCESS_TLS_LABEL: ${{ (inputs.suite || 'full') == 'smoke' && 'slim profile' || steps.profile.outputs.custom == 'true' && 'from the profile' || (inputs.access_tls || 'local-ca') }}
         run: |
           {
-            echo "## Local ${{ inputs.suite || 'full' }} e2e -- ${{ job.status }}"
+            echo "## Local ${SUITE} e2e -- ${{ job.status }}"
             echo ""
-            echo "- Ref: \`${{ github.ref }}\`"
+            echo "- Ref: \`${GITHUB_REF}\`"
             echo "- Commit: \`${{ github.sha }}\`"
-            echo "- Stage scope: \`${{ (inputs.suite || 'full') == 'smoke' && 'dev' || (steps.profile.outputs.prod == 'true' && 'dev+prod' || 'dev-only') }}\`"
-            echo "- Profile: \`${{ (inputs.suite || 'full') == 'smoke' && 'slim profile' || (steps.profile.outputs.custom == 'true' && 'custom' || 'conformance') }}\`"
-            echo "- Access TLS: \`${{ (inputs.suite || 'full') == 'smoke' && 'slim profile' || steps.profile.outputs.custom == 'true' && 'from the profile' || (inputs.access_tls || 'local-ca') }}\`"
+            echo "- Stage scope: \`${STAGE_SCOPE_LABEL}\`"
+            echo "- Profile: \`${PROFILE_LABEL}\`"
+            echo "- Access TLS: \`${ACCESS_TLS_LABEL}\`"
             echo "- Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           } >> "${GITHUB_STEP_SUMMARY}"
 
@@ -716,12 +731,13 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
+          SUITE: ${{ inputs.suite || 'full' }}
         run: |
           set -euo pipefail
-          pr_number="$(gh pr list --head "${{ github.ref_name }}" --json number --jq '.[0].number // empty')"
+          pr_number="$(gh pr list --head "${GITHUB_REF_NAME}" --json number --jq '.[0].number // empty')"
           if [[ -n "${pr_number}" ]]; then
             gh pr comment "${pr_number}" --body \
-              "Local ${{ inputs.suite || 'full' }} e2e run finished with status **${{ job.status }}** ([run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}))"
+              "Local ${SUITE} e2e run finished with status **${{ job.status }}** ([run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}))"
           fi
 
       - name: Stage ingress drill evidence for upload

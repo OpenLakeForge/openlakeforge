@@ -133,6 +133,21 @@ def test_a_stage_that_is_not_enabled_is_refused(api: TestClient, mint: Mint, pat
     assert api.get(path.replace("/dev/", "/staging/"), headers=_as(mint, "platform-admin")).status_code == 404
 
 
+def test_the_last_success_is_the_run_that_completed_last_wherever_it_is_reported(
+    api: TestClient, mint: Mint, dagster: ScheduledDagster
+) -> None:
+    # A is created first and finishes last; B starts and finishes inside A's run.
+    slow = {**_run("a", "SUCCESS", 3 * HOUR), "endTime": NOW - HOUR}
+    quick = {**_run("b", "SUCCESS", 2.5 * HOUR), "endTime": NOW - 2.25 * HOUR}
+    dagster.runs = [quick, slow]
+
+    (pipeline,) = api.get(PIPELINES, headers=_as(mint, "data-engineer")).json()["pipelines"]
+
+    assert pipeline["last_success"]["run_id"] == "a"
+    assert datetime.fromisoformat(pipeline["freshness"]["last_success_at"]).timestamp() == pytest.approx(NOW - HOUR)
+    assert next(s for s in pipeline["signals"] if s["kind"] == "latest_success")["run"] == "a"
+
+
 def test_a_healthy_scheduled_pipeline_reports_its_runs_and_freshness(
     api: TestClient, mint: Mint, dagster: ScheduledDagster
 ) -> None:

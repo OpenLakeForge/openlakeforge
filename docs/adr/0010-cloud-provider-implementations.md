@@ -48,9 +48,12 @@ the shared catalog cannot be scoped per stage). Trino's file-based access
 control adds a `tables` rule granting a stage's identity full privileges only
 on `<prefix>_.*` schemas and denying everything else; the `catalogs` rule
 alone only gates which catalog a client may use, and every stage's schemas
-are physically visible from every Glue stage's catalog. Enforced by:
-`infra/terraform/environments/aws-poc/main.tf` (IAM) and
-`infra/terraform/modules/query/trino/main.tf` (`tables`).
+are physically visible from every Glue stage's catalog. The shared Trino's
+own role spans every stage's prefixes, so a query through Trino meets only the
+`tables` rule, which matches the claimed Trino user name
+([technical debt](../technical-debt.md)). OpenMetadata has a separate
+read-only role. Enforced by: `infra/terraform/environments/aws-poc/main.tf`
+(IAM) and `infra/terraform/modules/query/trino/main.tf` (`tables`).
 
 **D4. AWS stage contracts carry no credentials, and runtime access is
 stage-scoped.** A contract carries the Glue region, the catalog ID (the bare
@@ -113,3 +116,6 @@ privilege and external secrets belong to the secure beta profile.
 - 2026-08-31 (#114): D2 and D3 replace the catalog-per-stage design, which
   the account's Glue service does not support.
 - 2026-11-22 (#1384): Rewritten in the standard form; no decision changed.
+- 2026-12-01 (#1518): D3 records that IAM does not isolate stages through the
+  shared Trino, whose Glue access is now limited to the stage prefixes, and
+  that OpenMetadata reads through its own read-only role.
