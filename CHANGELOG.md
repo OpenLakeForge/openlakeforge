@@ -16,8 +16,29 @@ for how a release is cut and verified.
 
 ## [Unreleased]
 
+### Changed
+
+- AWS: the EKS foundation turns on the API's private endpoint, so nodes reach
+  it inside the VPC, and requires `public_access_cidrs` instead of defaulting
+  the public endpoint to `0.0.0.0/0`. Kubernetes Secrets are envelope-encrypted
+  with a new KMS key (#1526).
+
+### Migration notes
+
+- AWS: add `public_access_cidrs = ["<your address>/32"]` to the file
+  `AWS_TFVARS_FILE` names (or the foundation's `sandbox.tfvars`) before the
+  next `olf infra deploy` or `olf infra destroy`; the foundation refuses to
+  plan without it. The next apply updates the cluster in place to add the
+  private endpoint and Secrets encryption, which takes several minutes, and
+  cannot be undone: EKS does not remove Secrets encryption from a cluster.
 ### Fixed
 
+- The cloud foundation destroy guard fails closed: it proceeds to `terraform destroy` only when kubectl reports the
+  server `NotFound` for the platform namespace. A timeout, an auth error, a missing credential helper or an
+  unreachable API server now stops with an error and a pointer to `--force`. The local guard's namespace reads are
+  not time-bounded (#1556, #1539, #1541).
+- The project-code image bumps `semver` to 3.1.3 (via `dlt`) for CVE-2026-140095 (#1558 bumped it only in
+  `tools/olf/uv.lock`).
 - `olf` no longer hangs on an API server that stops answering: each `kubectl get` it runs carries
   `--request-timeout=60s`, and its `helm status`, `helm get values` and `helm list` calls stop after 120 seconds
   with an error (#1523). Applies, waits, rollouts, port-forwards and Helm installs keep their own timeouts.

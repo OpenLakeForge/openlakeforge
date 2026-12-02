@@ -203,6 +203,26 @@ def test_foundation_down_refuses_when_namespace_still_present(tmp_path: Path) ->
         foundation.foundation_down(config, tools, env={})
 
 
+def test_foundation_down_owned_namespace_reads_carry_no_request_timeout(tmp_path: Path) -> None:
+    """A timed-out read fails like a gone namespace and would waive the guard, so it is unbounded."""
+    config = _config(tmp_path)
+    runner = _ScriptedRunner(
+        rules=[
+            (lambda argv: "state" in argv, _ok()),
+            (lambda argv: argv[:2] == ["kind", "get"], _ok("openlakeforge-local\n")),
+            (lambda argv: "namespace" in argv and "get" in argv and "-l" in argv, _ok()),
+            (lambda argv: "namespace" in argv and "get" in argv, _fail()),
+        ],
+        default=_ok(),
+    )
+
+    foundation.foundation_down(config, _toolkit_with_runner(runner), env={})
+
+    reads = [c.argv for c in runner.calls if "namespace" in c.argv and "get" in c.argv and "-l" not in c.argv]
+    assert reads
+    assert all(not arg.startswith("--request-timeout") for argv in reads for arg in argv)
+
+
 def test_foundation_down_force_overrides_namespace_check(tmp_path: Path) -> None:
     config = _config(tmp_path)
     runner = _ScriptedRunner(
