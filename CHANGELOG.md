@@ -18,6 +18,9 @@ for how a release is cut and verified.
 
 ### Fixed
 
+- `olf` no longer hangs on an API server that stops answering: each `kubectl get` it runs carries
+  `--request-timeout=60s`, and its `helm status`, `helm get values` and `helm list` calls stop after 120 seconds
+  with an error (#1523). Applies, waits, rollouts, port-forwards and Helm installs keep their own timeouts.
 - `SupersetClient` no longer defaults to the `admin`/`admin` credential: a
   caller must pass both the username and the password (#1536).
 - `GET /api/v1/stages/{stage}/health/pipelines` reports as `last_success` the

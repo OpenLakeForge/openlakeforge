@@ -238,11 +238,11 @@ def fake_kubectl(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 def test_kubectl_captures_output_and_raises_with_stderr_on_failure(
     monkeypatch: pytest.MonkeyPatch, fake_kubectl: Path
 ) -> None:
-    assert k8s._kubectl(["get", "pods"], capture=True, kube_context="ctx") == "args: --context ctx get pods\n"
+    assert k8s._kubectl(["logs", "pod"], capture=True, kube_context="ctx") == "args: --context ctx logs pod\n"
 
     monkeypatch.setenv("FAKE_KUBECTL_RC", "1")
-    with pytest.raises(k8s.KubectlError, match=r"--context ctx get pods failed: err$"):
-        k8s._kubectl(["get", "pods"], capture=True, kube_context="ctx")
+    with pytest.raises(k8s.KubectlError, match=r"--context ctx logs pod failed: err$"):
+        k8s._kubectl(["logs", "pod"], capture=True, kube_context="ctx")
 
 
 def test_kubectl_uncaptured_output_reaches_the_terminal(capfd: pytest.CaptureFixture[str], fake_kubectl: Path) -> None:
@@ -287,7 +287,17 @@ def env_probe_kubectl(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[s
 def test_kubectl_child_sees_the_explicit_environ(env_probe_kubectl: dict[str, str]) -> None:
     out = k8s._kubectl(["get", "pods"], capture=True, environ=env_probe_kubectl)
 
-    assert out == "args: --context explicit-ctx get pods kubeconfig=/explicit/kubeconfig mode=host\n"
+    assert out == (
+        "args: --context explicit-ctx get pods --request-timeout=60s kubeconfig=/explicit/kubeconfig mode=host\n"
+    )
+
+
+def test_only_a_get_carries_a_request_timeout(fake_kubectl: Path) -> None:
+    # A hung API server would otherwise hang every read; a per-request bound on a rollout wait would cut it short.
+    assert k8s._kubectl(["get", "pods"], capture=True, kube_context="ctx").endswith(" --request-timeout=60s\n")
+    assert k8s._kubectl(["rollout", "status", "deploy/x"], capture=True, kube_context="ctx") == (
+        "args: --context ctx rollout status deploy/x\n"
+    )
 
 
 def test_exec_succeeds_and_resource_exists_use_the_explicit_environ(env_probe_kubectl: dict[str, str]) -> None:
