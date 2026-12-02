@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import json
 import ssl
-from collections.abc import Callable, Mapping
+import threading
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -105,7 +107,7 @@ def _failed(run_id: str = "run-1") -> DagsterRun:
 def _evaluate(
     settings: EvaluatorSettings,
     bucket: FakeBucket,
-    dagster: Mapping[str, FakeDagster],
+    dagster: Mapping[str, DagsterClient],
     notifiers: Mapping[str, FakeNotifier],
     now: datetime = NOW,
 ) -> Any:
@@ -715,6 +717,86 @@ def test_one_or_two_unreadable_evaluations_do_not_alert() -> None:
     _evaluate(settings, bucket, {"dev": dagster}, {"ops": notifier}, NOW + timedelta(minutes=15))
 
     assert notifier.sent == []
+
+
+class _RestartingDagster(BaseHTTPRequestHandler):
+    """What a Dagster webserver that is still starting, or a proxy in front of it, answers: 200 with an HTML page."""
+
+    def do_POST(self) -> None:  # noqa: N802 - http.server's handler name
+        page = b"<html><body>Dagster is starting</body></html>"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.send_header("Content-Length", str(len(page)))
+        self.end_headers()
+        self.wfile.write(page)
+
+    def log_message(self, *args: object) -> None:
+        pass
+
+
+@pytest.fixture
+def restarting_dagster() -> Iterator[DagsterClient]:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _RestartingDagster)
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+    yield DagsterClient(f"http://127.0.0.1:{server.server_address[1]}/graphql")
+    server.shutdown()
+    server.server_close()
+
+
+def test_a_stage_whose_dagster_answers_html_is_unreadable_and_the_others_are_still_evaluated(
+    restarting_dagster: DagsterClient,
+) -> None:
+    bucket, notifier = FakeBucket(), FakeNotifier()
+    dagster = {"dev": restarting_dagster, "prod": FakeDagster([_failed()])}
+    settings = _settings(A, stages=("dev", "prod"))
+
+    for run in range(3):
+        _evaluate(settings, bucket, dagster, {"ops": notifier}, NOW + timedelta(minutes=5 * run))
+
+    assert sorted(_told(notifier)) == [("dev", "stage_unreadable", "opened"), ("prod", "run_failed", "opened")]
+
+
+def test_a_stage_whose_read_fails_unexpectedly_is_unreadable_and_the_others_are_still_evaluated() -> None:
+    class Broken(FakeDagster):
+        def list_jobs(self) -> list[DagsterJob]:
+            raise KeyError("data")
+
+    bucket, notifier = FakeBucket(), FakeNotifier()
+    dagster = {"dev": Broken(), "prod": FakeDagster([_failed()])}
+    settings = _settings(A, stages=("dev", "prod"))
+
+    for run in range(3):
+        _evaluate(settings, bucket, dagster, {"ops": notifier}, NOW + timedelta(minutes=5 * run))
+
+    assert sorted(_told(notifier)) == [("dev", "stage_unreadable", "opened"), ("prod", "run_failed", "opened")]
+
+
+def test_a_stage_whose_dagster_stalls_is_unreadable_within_its_bound_and_the_others_are_still_evaluated() -> None:
+    released = threading.Event()
+
+    class Stalled(FakeDagster):
+        def list_runs(self, *, job_name: str = "", limit: int = 20) -> list[DagsterRun]:
+            released.wait(timeout=30)
+            return []
+
+    bucket, notifier = FakeBucket(), FakeNotifier()
+    dagster = {"dev": Stalled(), "prod": FakeDagster([_failed()])}
+    settings = _settings(A, stages=("dev", "prod"))
+    declare_everything(bucket, settings.stages, ["ops"])
+    try:
+        for run in range(3):
+            run_once(
+                settings=settings,
+                store=AlertStore(bucket, BASE),
+                dagster=dagster,
+                notifiers={"ops": notifier},
+                now=NOW + timedelta(minutes=5 * run),
+                stage_read_seconds=0.05,
+            )
+    finally:
+        released.set()
+
+    assert sorted(_told(notifier)) == [("dev", "stage_unreadable", "opened"), ("prod", "run_failed", "opened")]
 
 
 def test_a_fixed_clock_names_the_incident_and_the_history_day() -> None:

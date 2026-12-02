@@ -10,6 +10,7 @@ from openlakeforge_services.dagster import (
     DagsterJob,
     DagsterRun,
     DagsterSchedule,
+    DagsterTransientError,
 )
 
 
@@ -253,6 +254,44 @@ def test_a_lost_launch_response_is_found_by_the_callers_own_key_tag(monkeypatch:
     assert lookups == [{"tag": "openlakeforge/launch-key", "key": "req-1"}]
 
 
+@pytest.mark.parametrize(
+    "lookup",
+    [
+        pytest.param(DagsterTransientError("connection reset"), id="lookup-unreachable"),
+        pytest.param({"data": {"runsOrError": {"__typename": "PythonError", "message": "boom"}}}, id="lookup-error"),
+        pytest.param({"data": {"runsOrError": {"__typename": "Runs"}}}, id="lookup-without-results"),
+        pytest.param({"data": {"runsOrError": {"__typename": "Runs", "results": None}}}, id="lookup-null-results"),
+        pytest.param({"data": {"runsOrError": {"__typename": "Runs", "results": [{"runId": None}]}}}, id="null-run-id"),
+        pytest.param({"data": {"runsOrError": {"__typename": "Runs", "results": [{"runId": ""}]}}}, id="empty-run-id"),
+        pytest.param({"data": {"runsOrError": {"__typename": "Runs", "results": [{}]}}}, id="missing-run-id"),
+    ],
+)
+def test_a_lost_launch_reply_whose_run_cannot_be_looked_up_is_not_sent_again(
+    monkeypatch: pytest.MonkeyPatch, lookup: Exception | Mapping[str, Any]
+) -> None:
+    from openlakeforge_services import dagster as dagster_module
+
+    launches: list[Mapping[str, Any] | None] = []
+
+    def request_json(query: str, variables: Mapping[str, Any] | None = None) -> Mapping[str, Any]:
+        if "ExistingRun" in query:
+            if isinstance(lookup, Exception):
+                raise lookup
+            return lookup
+        launches.append(variables)
+        # Accepted, but the reply is not Dagster's: a proxy answered for the restarting webserver.
+        return {}
+
+    monkeypatch.setattr(dagster_module, "LAUNCH_RETRY_DELAY_SECONDS", 0)
+    client = DagsterClient("http://dagster/graphql", request_json=request_json)
+
+    with pytest.raises(ServiceClientError, match="is unconfirmed") as raised:
+        client.launch("job", repository=("loc", "repo"), launch_key="req-1", key_tag="openlakeforge/launch-key")
+
+    assert not isinstance(raised.value, DagsterTransientError)
+    assert len(launches) == 1
+
+
 def _reload_entry(image: str | None, *, load_error: str | None = None) -> dict[str, Any]:
     metadata = [{"key": "host", "value": "openlakeforge-dagster"}]
     if image is not None:
@@ -326,3 +365,11 @@ def test_run_failures_reports_an_event_log_dagster_could_not_read() -> None:
 
     with pytest.raises(ServiceClientError, match="event log of run run-1: run run-1 not found"):
         client.run_failures("run-1")
+
+
+@pytest.mark.parametrize("reply", [{}, {"data": None}, {"data": {}}], ids=["empty-object", "null-data", "empty-data"])
+def test_a_reply_that_is_not_a_graphql_response_is_transient(reply: Mapping[str, Any]) -> None:
+    client = DagsterClient("http://dagster/graphql", request_json=lambda _query, _variables=None: reply)
+
+    with pytest.raises(DagsterTransientError, match="not a GraphQL response"):
+        client.list_jobs()

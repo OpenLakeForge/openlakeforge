@@ -768,8 +768,10 @@ suspends the deadline (`not_applicable`) and closes an open incident without a n
 ### stage_unreadable
 
 Critical, to the platform receivers only. Dagster for a stage could not be
-read in 3 consecutive evaluations. While it lasts, that stage's open incidents
-are held, not resolved.
+read in 3 consecutive evaluations. A stage whose jobs, schedules and runs take
+longer than 40 seconds to read counts as unreadable too, so a slow Dagster
+cannot keep the evaluator past its deadline. While it lasts, that stage's open
+incidents are held, not resolved.
 
 - **In the Portal:** the stage's overview reads its pipelines as unknown, with
   the reason, and the **Services** table shows Dagster's workloads and read API
@@ -777,8 +779,8 @@ are held, not resolved.
 - **On the command line:** the stage's Dagster webserver:
   `kubectl -n <stage-namespace> get pods -l app.kubernetes.io/name=dagster`,
   and the `dagster.read-api` row of `olf health <stage>`.
-- **Common causes:** the webserver is down or restarting, or no code location
-  is loaded.
+- **Common causes:** the webserver is down, restarting or overloaded, or no
+  code location is loaded.
 - **Recovery:** see [`dagster.read-api`](service-health.md#dagsterread-api).
   It resolves on the first evaluation that reads the stage.
 

@@ -42,11 +42,14 @@ from openlakeforge_platform_api.alerting.service_health import HealthReadError, 
 from openlakeforge_platform_api.alerting.settings import EvaluatorSettings, LinkSettings
 from openlakeforge_platform_api.alerting.sla import read_declarations, sla_signals
 from openlakeforge_platform_api.alerting.store import AlertStore, PendingRecord
+from openlakeforge_platform_api.models import IntegrationStatus
 from openlakeforge_platform_api.pipeline_health import read_stage_pipelines
 from openlakeforge_platform_api.quality_health import QualityReader
 from openlakeforge_platform_api.sla_compliance import SlaDeclarations
 
 log = logging.getLogger(__name__)
+
+_UNREADABLE = IntegrationStatus(name="dagster", status="unavailable", reason="the stage's pipelines could not be read")
 
 HISTORY_SCHEMA = "openlakeforge.alert_history.v1"
 # The Dagster read signal is observed now and judged now; the bound only has to be positive.
@@ -55,6 +58,10 @@ _READ_SIGNAL_MAX_AGE = timedelta(minutes=5)
 # alerts/main.tf): one send can take about 65 s (`notify.py`), so the last one begun at the budget still ends before
 # the deadline kills the pod. Keep the two in step.
 DELIVERY_BUDGET_SECONDS = 150.0
+# How long one stage's Dagster jobs, schedules and runs may take to read before the stage counts as unreadable. The
+# delivery budget above is counted from the start of the run, reads included: three stages (dev, uat, prod) that all
+# overrun spend 120 s of it and still leave sends the rest. A healthy Dagster answers a stage in a few seconds.
+STAGE_READ_SECONDS = 40.0
 
 
 @dataclass(frozen=True)
@@ -79,6 +86,7 @@ def run_once(
     health: StageHealthReader | None = None,
     delivery_budget: float = DELIVERY_BUDGET_SECONDS,
     monotonic: Callable[[], float] = time.monotonic,
+    stage_read_seconds: float = STAGE_READ_SECONDS,
 ) -> RunSummary:
     started = monotonic()
     now = now.astimezone(UTC)
@@ -88,7 +96,9 @@ def run_once(
     policy_unreadable, stage_policies = _read_policies(settings, store, now, policy_override)
     policy = {stage: found.resolved for stage, found in stage_policies.items() if _usable(found)}
     declarations = {stage: read_declarations(store, stage) for stage in settings.stages}
-    signals, scopes = _read_stages(settings, dagster, quality or {}, previous, now, policy, declarations)
+    signals, scopes = _read_stages(
+        settings, dagster, quality or {}, previous, now, policy, declarations, stage_read_seconds
+    )
     signals += [_policy_signal(stage, stage in policy_unreadable, now) for stage in settings.stages]
     if health is not None:
         for stage in settings.stages:
@@ -279,6 +289,7 @@ def _read_stages(
     now: datetime,
     policy: Mapping[str, ResolvedPolicy],
     declarations: Mapping[str, SlaDeclarations | None],
+    read_seconds: float,
 ) -> tuple[list[Signal], list[Scope]]:
     """Signals of every enabled stage, and the products that still exist in the stages that could be read.
 
@@ -288,7 +299,15 @@ def _read_stages(
     signals: list[Signal] = []
     scopes: list[Scope] = []
     for stage in settings.stages:
-        status, pipelines = read_stage_pipelines(dagster.get(stage), stage, now, quality.get(stage), policy.get(stage))
+        try:
+            status, pipelines = read_stage_pipelines(
+                dagster.get(stage), stage, now, quality.get(stage), policy.get(stage), read_seconds=read_seconds
+            )
+        except Exception:  # noqa: BLE001 - the guard that keeps one stage's read from stopping the others
+            # The state is saved once, after every stage: an error raised here would evaluate no stage, save nothing
+            # and never advance this stage's unreadable counter, so nothing would say that the evaluator is blind.
+            log.warning("stage %s could not be read for alerting", stage, exc_info=True)
+            status, pipelines = _UNREADABLE, []
         readable = status.status == "available"
         # Exactly one per stage and evaluation: a stage with none would have its unreadable counter reset.
         signals.append(

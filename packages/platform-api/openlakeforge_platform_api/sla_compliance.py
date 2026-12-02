@@ -26,7 +26,13 @@ from openlakeforge_services.dagster import DagsterClient, DagsterRun
 
 from openlakeforge_platform_api.declared_source import DeclaredProject
 from openlakeforge_platform_api.models import IntegrationStatus
-from openlakeforge_platform_api.pipeline_health import PipelineEvaluation, at, read_stage_pipelines
+from openlakeforge_platform_api.pipeline_health import (
+    PipelineEvaluation,
+    at,
+    completed_at,
+    last_success,
+    read_stage_pipelines,
+)
 from openlakeforge_platform_api.quality_health import QualityReader
 from openlakeforge_platform_api.schedules import latest_due
 
@@ -128,23 +134,14 @@ def _successes(pipeline: PipelineEvaluation) -> tuple[SuccessfulRun, ...]:
     )
 
 
-def _last_success(pipeline: PipelineEvaluation) -> DagsterRun | None:
-    # The latest completion, not the newest-created: overlapping runs can finish out of creation order.
-    done = [run for run in pipeline.runs if run.status == "SUCCESS"]
-    return max(done, key=lambda run: run.ended_at or run.started_at or run.created_at, default=None)
-
-
-def _completed(run: DagsterRun | None) -> datetime | None:
-    return None if run is None else at(run.ended_at or run.started_at or run.created_at)
-
-
 def _ran_since(pipeline: PipelineEvaluation, due: datetime) -> bool:
     return bool(pipeline.runs) and at(pipeline.runs[0].created_at) >= due
 
 
 def _bare_evidence(pipeline: PipelineEvaluation) -> ProductEvidence:
+    latest = last_success(pipeline.runs)
     return ProductEvidence(
-        _state(pipeline), last_success_at=_completed(_last_success(pipeline)), successes=_successes(pipeline)
+        _state(pipeline), last_success_at=completed_at(latest) if latest else None, successes=_successes(pipeline)
     )
 
 
@@ -172,10 +169,10 @@ def sla_evidence(pipeline: PipelineEvaluation, sla: ProductSla, now: datetime) -
             else:
                 owed = due
     floor = _ready_floor(sla, now) if sla.ready_by and sla.timezone else None
-    latest = _last_success(pipeline)
+    latest = last_success(pipeline.runs)
     return ProductEvidence(
         state,
-        last_success_at=_completed(latest),
+        last_success_at=completed_at(latest) if latest else None,
         successes=_successes(pipeline),
         owed_due=owed,
         availability_unobserved=unobserved,

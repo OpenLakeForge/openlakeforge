@@ -209,7 +209,7 @@ def test_chart_settings_pins_digests_from_catalog_when_installed(tmp_path: Path)
     assert settings["dagster"].version == "1.13.31"
 
 
-def test_chart_settings_does_not_pin_digests_in_source_mode_even_with_a_catalog(tmp_path: Path) -> None:
+def test_chart_settings_pins_digests_in_source_mode_too(tmp_path: Path) -> None:
     catalog_path = _write_catalog(tmp_path, trino_sha256="a" * 64, dagster_sha256="b" * 64)
 
     settings = CloudChartSettings.from_environment(
@@ -222,8 +222,8 @@ def test_chart_settings_does_not_pin_digests_in_source_mode_even_with_a_catalog(
         features=_FULL_FEATURES,
     )
 
-    assert settings["trino"].sha256 is None
-    assert settings["dagster"].sha256 is None
+    assert settings["trino"].sha256 == "a" * 64
+    assert settings["dagster"].sha256 == "b" * 64
 
 
 def test_aws_terraform_settings_uses_default_tfvars_only_if_it_exists(tmp_path: Path) -> None:

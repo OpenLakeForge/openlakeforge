@@ -16,7 +16,7 @@ distribution:
     binding_fingerprint: sha256:2375e20795a643bf034214e15b56966bea1e14fa1ab3aa2cb39b3c415122b466
 components:
   terraform:
-    required_version: ">= 1.10.0"
+    required_version: ">= 1.11.0"
     providers:
       hashicorp/aws: 6.62.0
       hashicorp/azurerm: 4.77.0
@@ -127,6 +127,7 @@ components:
     polaris_admin_tool: apache/polaris-admin-tool:1.9.0@sha256:9ec2467615132f6a837b13fcbb8be23d770c0ffa5a8bb90faf8ebdf513ab14a0
     trino: trinodb/trino:484@sha256:2704eb53935af5e582d63d6033e9bf99d20c325e9b0e30b1016ef59a4773979f
     openmetadata_ingestion: docker.io/openmetadata/ingestion-base:1.13.6@sha256:29f8dcafc52bdbdb60dc3901569d9cd752cd10cb942375f5e08b53d38b05239e
+    openmetadata_server: docker.io/openmetadata/server:1.13.6@sha256:a6505716f264ea54c1bbd3cc4a82ccf052e3b172ec53bd17a5271323f0e61bab
     traefik: docker.io/traefik:v3.7.19@sha256:a6c0194dda77bcb804824580f36fa7edc56e315b1acfe933366c8b52844a78a4
     portal: ghcr.io/openlakeforge/openlakeforge-portal:0.7.7@sha256:b503f7a8ed4c2108bfbd6fea8b41e424230df3691e96a0fe41a371dfef5f0bf2
     cert_manager_controller: quay.io/jetstack/cert-manager-controller:v1.21.3@sha256:9f4f96a33c7774cef24466fcd85031997531a03a8d117f151126baa8d1290dcc

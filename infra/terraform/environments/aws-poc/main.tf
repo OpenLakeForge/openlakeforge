@@ -2,7 +2,7 @@ terraform {
   # >= 1.7.0 for the `removed` block in modules/catalog/aws-glue (ADR 0002):
   # Glue database lifecycle moved to Phase 2, and `removed` is how existing
   # deployments hand those databases to olf without Terraform destroying them.
-  required_version = ">= 1.10.0"
+  required_version = ">= 1.11.0"
 
   required_providers {
     aws = {
@@ -164,14 +164,28 @@ locals {
       }
     } : {},
   )
-  # EKS Pod Identity: Trino and OpenMetadata are one shared service reading
-  # every enabled stage's Glue catalog and S3 buckets, so their role stays
-  # broad by necessity (Trino enforces per-stage isolation itself, via its
-  # own file-based access control - see modules/query/trino). Dagster is
+  # EKS Pod Identity: Trino is one shared coordinator serving every enabled
+  # stage, so its role spans every stage's buckets and prefixed Glue
+  # databases; IAM cannot tell stages apart through it, and per-stage
+  # isolation there rests on Trino's own `tables` rules (modules/query/trino).
+  # OpenMetadata only reads, so it gets its own read-only role. Dagster is
   # stage-scoped and gets its own per-stage role below, confined to only its
-  # own stage's bucket ARNs and Glue catalog ARN: on AWS this is real IAM
+  # own stage's bucket ARNs and Glue prefixes: on AWS this is real IAM
   # enforcement, not app-level configuration.
-  shared_service_accounts = ["trino", "openmetadata", "openmetadata-bootstrap"]
+  shared_service_accounts = ["trino"]
+  # Every enabled stage's databases, tables and functions in the account's one
+  # Glue catalog. The catalog cannot be scoped per stage (ADR 0010 D2), so the
+  # bare `catalog` ARN is the parent every Glue call also needs. DeleteDatabase
+  # also needs the database's userDefinedFunction ARNs, or dropping a stage
+  # database is denied.
+  glue_catalog_arn = "arn:aws:glue:${local.aws_region}:${local.foundation_contract.aws_account_id}:catalog"
+  stage_glue_arns = {
+    for name in keys(local.enabled_stages) : name => [
+      "arn:aws:glue:${local.aws_region}:${local.foundation_contract.aws_account_id}:database/${local.stage_catalogs_desired[name].catalog_name}_*",
+      "arn:aws:glue:${local.aws_region}:${local.foundation_contract.aws_account_id}:table/${local.stage_catalogs_desired[name].catalog_name}_*/*",
+      "arn:aws:glue:${local.aws_region}:${local.foundation_contract.aws_account_id}:userDefinedFunction/${local.stage_catalogs_desired[name].catalog_name}_*/*",
+    ]
+  }
 }
 
 resource "kubernetes_namespace_v1" "shared" {
@@ -285,9 +299,12 @@ moved {
   to   = module.rds_postgresql.kubernetes_secret_v1.database_credentials["openmetadata/olf-system"]
 }
 
-# The broad, shared-service IAM role: Trino (every stage's catalog/buckets)
-# and OpenMetadata (governance across every stage). Never bound to a
-# stage-scoped Dagster service account - see aws_iam_role.stage below.
+# The shared Trino role: every stage's buckets and prefixed Glue databases,
+# because one coordinator serves them all and writes Gold. Never bound to a
+# stage-scoped Dagster service account - see aws_iam_role.stage_workloads below.
+# The description still names OpenMetadata, which has its own role now: the
+# provider replaces a policy whose description changes, which would detach
+# Trino's grants mid-apply.
 resource "aws_iam_policy" "shared_workloads" {
   name        = "${local.foundation_contract.cluster_name}-openlakeforge-shared"
   description = "OpenLakeForge AWS POC shared-service (Trino/OpenMetadata) access to every stage's S3 and Glue resources"
@@ -343,7 +360,7 @@ resource "aws_iam_policy" "shared_workloads" {
           "glue:UpdatePartition",
           "glue:DeletePartition",
         ]
-        Resource = "*"
+        Resource = concat([local.glue_catalog_arn], flatten(values(local.stage_glue_arns)))
       },
     ]
   })
@@ -379,6 +396,95 @@ resource "aws_eks_pod_identity_association" "shared_workloads" {
   namespace       = kubernetes_namespace_v1.shared.metadata[0].name
   service_account = each.value
   role_arn        = aws_iam_role.shared_workloads.arn
+}
+
+# OpenMetadata reads bucket and table metadata for every stage and writes none.
+# Its Fernet-key Job (openmetadata-bootstrap) calls no AWS API, so it has no
+# association at all.
+resource "aws_iam_policy" "governance_workloads" {
+  count = local.governance_enabled ? 1 : 0
+
+  name        = "${local.foundation_contract.cluster_name}-openlakeforge-governance"
+  description = "OpenLakeForge AWS POC OpenMetadata read-only access to every stage's S3 buckets and prefixed Glue databases"
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "s3:ListBucket",
+          "s3:GetBucketLocation",
+        ]
+        Resource = flatten([for arns in values(module.s3.stage_bucket_arns) : values(arns)])
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["s3:GetObject"]
+        Resource = [for arn in flatten([for arns in values(module.s3.stage_bucket_arns) : values(arns)]) : "${arn}/*"]
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "glue:GetCatalog",
+          "glue:GetDatabase",
+          "glue:GetDatabases",
+          "glue:GetTable",
+          "glue:GetTables",
+          "glue:GetPartition",
+          "glue:GetPartitions",
+          "glue:BatchGetPartition",
+        ]
+        Resource = concat([local.glue_catalog_arn], flatten(values(local.stage_glue_arns)))
+      },
+    ]
+  })
+}
+
+resource "aws_iam_role" "governance_workloads" {
+  count = local.governance_enabled ? 1 : 0
+
+  name = "${local.foundation_contract.cluster_name}-openlakeforge-governance"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect    = "Allow"
+        Principal = { Service = "pods.eks.amazonaws.com" }
+        Action = [
+          "sts:AssumeRole",
+          "sts:TagSession",
+        ]
+      },
+    ]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "governance_workloads" {
+  count = local.governance_enabled ? 1 : 0
+
+  role       = aws_iam_role.governance_workloads[0].name
+  policy_arn = aws_iam_policy.governance_workloads[0].arn
+}
+
+resource "aws_eks_pod_identity_association" "governance_workloads" {
+  count = local.governance_enabled ? 1 : 0
+
+  cluster_name    = local.foundation_contract.cluster_name
+  namespace       = kubernetes_namespace_v1.shared.metadata[0].name
+  service_account = "openmetadata"
+  role_arn        = aws_iam_role.governance_workloads[0].arn
+
+  # Switch the existing association only once the new role carries its policy.
+  depends_on = [aws_iam_role_policy_attachment.governance_workloads]
+}
+
+# The association keeps its identity and only changes role; one for the
+# Fernet-key Job is destroyed.
+moved {
+  from = aws_eks_pod_identity_association.shared_workloads["openmetadata"]
+  to   = aws_eks_pod_identity_association.governance_workloads[0]
 }
 
 # One IAM role per stage, scoped to only that stage's three bucket ARNs and
@@ -467,11 +573,7 @@ resource "aws_iam_policy" "stage_workloads" {
         # catalog_name ("lakehouse_dev_sales_silver", never bare
         # "sales_silver"), so a `database/<prefix>_*` / `table/<prefix>_*`
         # wildcard is what actually scopes this policy to one stage.
-        Resource = [
-          "arn:aws:glue:${local.aws_region}:${local.foundation_contract.aws_account_id}:catalog",
-          "arn:aws:glue:${local.aws_region}:${local.foundation_contract.aws_account_id}:database/${local.stage_catalogs_desired[each.key].catalog_name}_*",
-          "arn:aws:glue:${local.aws_region}:${local.foundation_contract.aws_account_id}:table/${local.stage_catalogs_desired[each.key].catalog_name}_*/*",
-        ]
+        Resource = concat([local.glue_catalog_arn], local.stage_glue_arns[each.key])
       },
     ]
   })
@@ -559,7 +661,8 @@ module "openmetadata" {
   depends_on = [
     module.glue,
     module.rds_postgresql,
-    aws_eks_pod_identity_association.shared_workloads,
+    aws_iam_role_policy_attachment.governance_workloads,
+    aws_eks_pod_identity_association.governance_workloads,
   ]
 }
 

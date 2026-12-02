@@ -34,6 +34,16 @@ variable "kubernetes_version" {
   default     = null
 }
 
+variable "api_server_authorized_ip_ranges" {
+  description = "CIDR ranges allowed to reach the AKS API server: the addresses olf and kubectl run from. Required, so the API is never open to every address by default."
+  type        = list(string)
+
+  validation {
+    condition     = length(var.api_server_authorized_ip_ranges) > 0 && alltrue([for cidr in var.api_server_authorized_ip_ranges : can(cidrnetmask(cidr))])
+    error_message = "api_server_authorized_ip_ranges must list at least one IPv4 CIDR, such as \"203.0.113.10/32\"."
+  }
+}
+
 variable "node_count" {
   description = "Default AKS node pool size."
   type        = number
