@@ -35,9 +35,15 @@ variable "vpc_cidr" {
 }
 
 variable "public_access_cidrs" {
-  description = "CIDR blocks allowed to reach the public EKS API endpoint."
+  description = "CIDR blocks allowed to reach the public EKS API endpoint: the addresses olf and kubectl run from. Required, so the API is never open to every address by default; nodes reach it through the private endpoint."
   type        = list(string)
-  default     = ["0.0.0.0/0"]
+
+  # An empty list is not "no access": the provider treats it as unset and EKS
+  # then opens the endpoint to 0.0.0.0/0.
+  validation {
+    condition     = length(var.public_access_cidrs) > 0 && alltrue([for cidr in var.public_access_cidrs : can(cidrnetmask(cidr))])
+    error_message = "public_access_cidrs must list at least one IPv4 CIDR, such as \"203.0.113.10/32\"."
+  }
 }
 
 variable "node_desired_size" {

@@ -2,7 +2,9 @@
 # PostgreSQL is provided by the shared PostgreSQL module; Redis remains
 # chart-managed for local cache and worker support.
 
-runAsUser: 0
+# The image's own `superset` user (uid 1000 in apache/superset, which owns
+# HOME=/app/superset_home); the chart's default is root.
+runAsUser: 1000
 
 bootstrapScript: |
   #!/bin/bash
@@ -31,14 +33,11 @@ redis:
     registry: docker.io
     repository: redis
     tag: "7.4.12-bookworm@sha256:2e3eb11462c4e3759e6972678dd051d150ff54b1e60714b3c33b701260172a90"
-  auth:
-    enabled: false
   master:
     # The subchart's default start script is Bitnami-specific, so run the
-    # official image's redis-server directly. Protected mode would refuse the
-    # Superset pods; the stage NetworkPolicy limits who can reach port 6379.
+    # official image's redis-server directly. Its password and arguments come
+    # from modules/analytics/superset, which knows the credentials Secret.
     command: [redis-server]
-    args: [--save, "", --appendonly, "no", --protected-mode, "no"]
     persistence:
       enabled: false
     resources:

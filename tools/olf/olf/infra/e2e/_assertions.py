@@ -48,7 +48,8 @@ def superset_client(cfg: E2EConfig) -> Iterator[SupersetClient]:
         if not k8s.http_wait(f"{route.url}/health", attempts=90, delay=2, session=route.session()):
             raise E2EError("Superset endpoint did not become reachable.")
         password = superset.admin_password_for(cfg.namespace, kube_context=cfg.kube_context, environ=cfg.environ)
-        yield route.client(SupersetClient, password=password)
+        username = config.env("SUPERSET_ADMIN_USERNAME", "admin", environ=cfg_environ(cfg))
+        yield route.client(SupersetClient, username=username, password=password)
 
 
 def check_superset_dashboards(cfg: E2EConfig) -> None:
