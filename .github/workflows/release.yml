@@ -25,12 +25,9 @@ on:
         type: boolean
         default: true
 
+# Read-only by default; each job that publishes names what it writes.
 permissions:
-  actions: read
-  contents: write
-  packages: write
-  id-token: write
-  attestations: write
+  contents: read
 
 # A tag push and a non-dry manual dispatch can target the same immutable
 # release tag. They must not concurrently build and retag the versioned images:
@@ -44,6 +41,11 @@ jobs:
   prepare:
     name: Resolve release version and validate readiness
     runs-on: ubuntu-latest
+    # actions: the green-main check reads checks.yml runs; contents: write
+    # deletes a draft Release a failed run left behind.
+    permissions:
+      actions: read
+      contents: write
     outputs:
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
@@ -59,16 +61,18 @@ jobs:
 
       - name: Determine dry-run mode
         id: mode
+        env:
+          DRY_RUN_INPUT: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
           if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            dry_run="${{ inputs.dry_run }}"
+            dry_run="${DRY_RUN_INPUT}"
             # A real publish must originate from the tag ref it claims to be:
             # keyless cosign derives the certificate identity from the running
             # ref, and `olf release verify-install` only accepts
             # identities ending in refs/tags/<tag>.
-            if [[ "${dry_run}" != "true" && "${{ github.ref_type }}" != "tag" ]]; then
-              echo "::error::Refusing to publish from ${{ github.ref }}." \
+            if [[ "${dry_run}" != "true" && "${GITHUB_REF_TYPE}" != "tag" ]]; then
+              echo "::error::Refusing to publish from ${GITHUB_REF}." \
                 "A non-dry-run release must be triggered by pushing the release tag" \
                 "(or dispatched with the tag selected as the ref), otherwise the keyless" \
                 "cosign identity records refs/heads/... and signature verification fails." >&2
@@ -316,6 +320,10 @@ jobs:
     needs: [prepare, python-packages, build]
     runs-on: ubuntu-latest
     environment: pypi-core
+    # Trusted Publishing and PyPI attestations use the job's OIDC token.
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - name: Download core distribution
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
@@ -348,6 +356,10 @@ jobs:
     needs: [prepare, python-packages, build]
     runs-on: ubuntu-latest
     environment: pypi-lakehouse-services
+    # Trusted Publishing and PyPI attestations use the job's OIDC token.
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - name: Download lakehouse-services distribution
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
@@ -368,6 +380,10 @@ jobs:
     needs: [prepare, python-packages, build]
     runs-on: ubuntu-latest
     environment: pypi-runtime
+    # Trusted Publishing and PyPI attestations use the job's OIDC token.
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - name: Download runtime distribution
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
@@ -388,6 +404,10 @@ jobs:
     needs: [prepare, python-packages, build, publish-pypi-runtime]
     runs-on: ubuntu-latest
     environment: pypi-openlakeforge
+    # Trusted Publishing and PyPI attestations use the job's OIDC token.
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - name: Download openlakeforge distribution
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
@@ -407,6 +427,12 @@ jobs:
     name: Build, sign, and attest ${{ matrix.image }}
     needs: [prepare, security]
     runs-on: ubuntu-latest
+    # Push to GHCR, keyless cosign signatures and build provenance.
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
     strategy:
       fail-fast: false
       matrix:
@@ -567,6 +593,10 @@ jobs:
     name: Assemble and publish the release bundle
     needs: [prepare, python-packages, publish-pypi-core, publish-pypi-lakehouse-services, publish-pypi-runtime, publish-pypi-openlakeforge, build]
     runs-on: ubuntu-latest
+    # Create and publish the GitHub Release; sign the checksums keyless.
+    permissions:
+      contents: write
+      id-token: write
     steps:
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
