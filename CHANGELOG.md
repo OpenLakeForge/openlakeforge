@@ -51,6 +51,12 @@ for how a release is cut and verified.
 
 ### Fixed
 
+- A Dagster reply that is not JSON, such as the HTML page a restarting
+  webserver or its proxy answers with, no longer stops the alert evaluator: that
+  stage counts as unreadable and every other stage is still evaluated. The
+  platform API's job and run reads answer 502 for it instead of 500 (#1519).
+  A run lookup by tag that lists a run without a usable id, or a reply with empty
+  `data`, is treated as unconfirmed or transient rather than a success.
 - The cloud foundation destroy guard fails closed: it proceeds to `terraform destroy` only when kubectl reports the
   server `NotFound` for the platform namespace. A timeout, an auth error, a missing credential helper or an
   unreachable API server now stops with an error and a pointer to `--force`. The local guard's namespace reads are
