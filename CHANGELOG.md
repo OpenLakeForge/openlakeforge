@@ -22,6 +22,52 @@ for how a release is cut and verified.
   component catalog as `openmetadata_server`, so `olf check components` and
   the catalog-image scan cover it; the server, its trust-store init container
   and the kind prefetch all run that one reference (#1528).
+### Changed
+
+- AWS: the EKS foundation turns on the API's private endpoint, so nodes reach
+  it inside the VPC, and requires `public_access_cidrs` instead of defaulting
+  the public endpoint to `0.0.0.0/0`. Kubernetes Secrets are envelope-encrypted
+  with a new KMS key (#1526).
+
+### Migration notes
+
+- AWS: add `public_access_cidrs = ["<your address>/32"]` to the file
+  `AWS_TFVARS_FILE` names (or the foundation's `sandbox.tfvars`) before the
+  next `olf infra deploy` or `olf infra destroy`; the foundation refuses to
+  plan without it. The next apply updates the cluster in place to add the
+  private endpoint and Secrets encryption, which takes several minutes, and
+  cannot be undone: EKS does not remove Secrets encryption from a cluster.
+### Fixed
+
+- The project-code image bumps `semver` to 3.1.3 (via `dlt`) for CVE-2026-140095 (#1558 bumped it only in
+  `tools/olf/uv.lock`).
+- `olf` no longer hangs on an API server that stops answering: each `kubectl get` it runs carries
+  `--request-timeout=60s`, and its `helm status`, `helm get values` and `helm list` calls stop after 120 seconds
+  with an error (#1523). Applies, waits, rollouts, port-forwards and Helm installs keep their own timeouts.
+- `SupersetClient` no longer defaults to the `admin`/`admin` credential: a
+  caller must pass both the username and the password (#1536).
+- `GET /api/v1/stages/{stage}/health/pipelines` reports as `last_success` the
+  successful run that completed last, as the `latest_success` signal and SLA
+  compliance already did, rather than the newest-created one; with overlapping
+  runs the two disagreed (#1533).
+- Superset's web, worker and init pods run as the image's `superset` user
+  (uid 1000) instead of root, and its Redis requires a password, generated
+  in-cluster into `superset-credentials` (`redis-password`). Redis was open to
+  every pod on AWS and Azure, whose roots render no NetworkPolicy (#1529).
+- The demo's `mart_customer_health_score` is one row per account again when an
+  account holds several subscriptions: subscriptions are rolled up first (the
+  latest one's status, the summed MRR of active, trialing and past-due ones,
+  the past-due penalty when any is past due), and an account with no
+  subscription keeps its row. `mart_churn_risk_by_segment` no longer counts
+  such an account's ARR once per subscription (#1535).
+- A GitHub Discussions receiver retries a GraphQL error that has no type or a
+  type other than `FORBIDDEN` or `NOT_FOUND`, instead of dropping the
+  notification as rejected after one attempt (#1531).
+- AWS: the shared Trino role's Glue access is limited to the stage databases
+  and tables (`database/lakehouse_<stage>_*`, `table/lakehouse_<stage>_*/*`)
+  instead of every Glue resource in the account, and OpenMetadata moves to its
+  own read-only role; the OpenMetadata Fernet-key Job loses its unused Pod
+  Identity association (#1518).
 
 ## [0.7.5-beta.1] - 2026-11-29
 

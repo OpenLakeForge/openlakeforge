@@ -39,7 +39,8 @@ with open(os.environ["FAKE_KUBECTL_LOG"], "a") as log:
                           "marker": os.environ.get("STAGE_MARKER")}}) + "\\n")
 if "secret" in args:
     secret = args[args.index("secret") + 1]
-    key = args[-1].removeprefix("jsonpath={{.data.").removesuffix("}}")
+    jsonpath = next(arg for arg in args if arg.startswith("jsonpath="))
+    key = jsonpath.removeprefix("jsonpath={{.data.").removesuffix("}}")
     print(base64.b64encode(f"{{secret}}:{{key}}".encode()).decode(), end="")
 elif "exec" in args:
     print("rows-from-trino")

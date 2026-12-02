@@ -12,6 +12,12 @@ def _client(server: FakeSuperset) -> SupersetClient:
     return SupersetClient(server.url, username="admin", password="secret")
 
 
+@pytest.mark.parametrize("given", [{"username": "admin"}, {"password": "secret"}], ids=["no-password", "no-username"])
+def test_a_client_has_no_default_credential(given: dict[str, str]) -> None:
+    with pytest.raises(TypeError, match="required keyword-only argument"):
+        SupersetClient("http://superset", **given)
+
+
 def test_dashboards_logs_in_then_lists(fake_superset: FakeSuperset) -> None:
     fake_superset.dashboards["orders"] = 7
 

@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
-from _tooling_support import RecordingRunner
+import pytest
+from _tooling_support import RecordingRunner, write_sleeping_executable
 
+from olf.common.deployment.errors import CommandTimeoutError
+from olf.common.tooling import helm as helm_module
 from olf.common.tooling.helm import Helm
+from olf.common.tooling.process import ProcessRunner
 from olf.common.tooling.resolver import PathExecutableResolver
 
 
@@ -107,6 +112,27 @@ def test_status_defaults_to_check_false_and_builds_exact_argv() -> None:
         "lakehouse",
     ]
     assert runner.last_call.kwargs["check"] is False
+
+
+@pytest.mark.parametrize(
+    "read",
+    [
+        lambda helm: helm.status("trino", namespace="olf-system"),
+        lambda helm: helm.get_values("trino", namespace="olf-system"),
+        lambda helm: helm.list_unhealthy_releases(namespace="olf-system"),
+    ],
+    ids=["status", "get_values", "list"],
+)
+def test_a_read_against_an_api_server_that_never_answers_times_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, read: Callable[[Helm], object]
+) -> None:
+    # Helm has no per-request timeout flag: a hung API server would otherwise hang the deploy with it.
+    monkeypatch.setattr(helm_module, "READ_TIMEOUT_SECONDS", 0.2)
+    hung = write_sleeping_executable(tmp_path / "helm", seconds=30)
+    helm = Helm(ProcessRunner(), PathExecutableResolver(overrides={"helm": hung}))
+
+    with pytest.raises(CommandTimeoutError):
+        read(helm)
 
 
 def test_uninstall_builds_exact_argv() -> None:
