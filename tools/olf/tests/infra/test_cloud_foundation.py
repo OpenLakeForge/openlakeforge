@@ -16,7 +16,6 @@ from olf.infra.deployment.cloud.aws import AwsBackend
 from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 
-_NOT_FOUND = 'Error from server (NotFound): namespaces "olf" not found'
 _TOOLS = ("terraform", "docker", "kind", "kubectl", "helm", "aws", "az")
 
 
@@ -51,6 +50,10 @@ def _toolkit(runner: RecordingRunner) -> Toolkit:
 
 def _ok(stdout: str = "") -> CommandResult:
     return CommandResult(argv=(), returncode=0, stdout=stdout, stderr="", duration_seconds=0.0)
+
+
+def _not_found(config: CloudDeploymentConfig) -> str:
+    return f'Error from server (NotFound): namespaces "{config.namespace}" not found'
 
 
 def _fail(stderr: str = "") -> CommandResult:
@@ -126,7 +129,7 @@ def test_foundation_down_honors_explicit_var_file_override_for_azure(tmp_path: P
     runner = _ScriptedRunner(
         rules=[
             (lambda argv: "state" in argv, _ok()),
-            (lambda argv: "namespace" in argv and "get" in argv, _fail(_NOT_FOUND)),
+            (lambda argv: "namespace" in argv and "get" in argv, _fail(_not_found(config))),
         ],
         default=_ok(),
     )
@@ -235,7 +238,7 @@ def test_foundation_down_calls_preflight_after_confirming_state_exists(tmp_path:
     runner = _ScriptedRunner(
         rules=[
             (lambda argv: "state" in argv, _ok()),
-            (lambda argv: "namespace" in argv and "get" in argv, _fail(_NOT_FOUND)),
+            (lambda argv: "namespace" in argv and "get" in argv, _fail(_not_found(config))),
         ],
         default=_ok(),
     )
@@ -280,23 +283,24 @@ def test_foundation_down_force_overrides_namespace_check(tmp_path: Path) -> None
     assert any(c.argv[2:3] == ["destroy"] for c in runner.calls if c.argv and c.argv[0] == "terraform")
 
 
-def test_foundation_down_guard_read_carries_no_request_timeout(tmp_path: Path) -> None:
-    """A timed-out read fails like a gone cluster and would waive the guard, so it is unbounded."""
+def test_foundation_down_guard_read_keeps_the_default_request_timeout(tmp_path: Path) -> None:
+    """The guard fails closed, so a timeout blocks the destroy and the read can safely be bounded."""
     config = _config(tmp_path)
     backend = FakeCloudBackend(scope="aws", cluster_reachable_result=True)
     runner = _ScriptedRunner(
         rules=[
             (lambda argv: "state" in argv, _ok()),
-            (lambda argv: "namespace" in argv and "get" in argv, _fail(_NOT_FOUND)),
+            (lambda argv: "namespace" in argv and "get" in argv, _fail("error: timed out waiting for the condition")),
         ],
         default=_ok(),
     )
 
-    foundation.foundation_down(config, _toolkit(runner), backend, environ={}, env={})
+    with pytest.raises(DeploymentPreconditionError, match="could not confirm"):
+        foundation.foundation_down(config, _toolkit(runner), backend, environ={}, env={})
 
     reads = [c.argv for c in runner.calls if c.argv and "namespace" in c.argv and "get" in c.argv]
     assert reads
-    assert all(not arg.startswith("--request-timeout") for argv in reads for arg in argv)
+    assert all("--request-timeout=60s" in argv for argv in reads)
 
 
 @pytest.mark.parametrize(
@@ -307,6 +311,9 @@ def test_foundation_down_guard_read_carries_no_request_timeout(tmp_path: Path) -
         "The connection to the server was refused - did you specify the right host or port?",
         'Error from server (Forbidden): namespaces "olf" is forbidden: User "x" cannot get resource',
         "error: You must be logged in to the server (Unauthorized)",
+        "Unable to connect to the server: getting credentials: exec: executable kubelogin not found",
+        'Error from server (NotFound): namespaces "other" not found',
+        'Error from server (NotFound): pods "olf" not found',
         "",
     ],
 )
@@ -360,7 +367,7 @@ def test_foundation_down_skips_kubeconfig_refresh_but_still_checks_namespace_whe
     runner = _ScriptedRunner(
         rules=[
             (lambda argv: "state" in argv, _ok()),
-            (lambda argv: "namespace" in argv and "get" in argv, _fail(_NOT_FOUND)),
+            (lambda argv: "namespace" in argv and "get" in argv, _fail(_not_found(config))),
         ],
         default=_ok(),
     )

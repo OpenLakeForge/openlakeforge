@@ -34,8 +34,9 @@ for how a release is cut and verified.
 ### Fixed
 
 - The cloud foundation destroy guard fails closed: it proceeds to `terraform destroy` only when kubectl reports the
-  platform namespace `NotFound`. A timeout, an auth error or an unreachable API server now stops with an error and
-  a pointer to `--force`, and the guards' namespace reads are no longer time-bounded (#1556, #1539, #1541).
+  server `NotFound` for the platform namespace. A timeout, an auth error, a missing credential helper or an
+  unreachable API server now stops with an error and a pointer to `--force`. The local guard's namespace reads are
+  not time-bounded (#1556, #1539, #1541).
 - The project-code image bumps `semver` to 3.1.3 (via `dlt`) for CVE-2026-140095 (#1558 bumped it only in
   `tools/olf/uv.lock`).
 - `olf` no longer hangs on an API server that stops answering: each `kubectl get` it runs carries

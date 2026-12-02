@@ -141,8 +141,6 @@ def foundation_down(
             kubeconfig=config.paths.kubeconfig_path,
             env=env,
             check=False,
-            # Unbounded on purpose: a timeout must not read as "cluster gone".
-            request_timeout=None,
         )
         if namespace_result.ok:
             raise DeploymentPreconditionError(
@@ -152,7 +150,9 @@ def foundation_down(
                 "the foundation with platform resources still present."
             )
         detail = (namespace_result.stderr or namespace_result.stdout).strip()
-        if "NotFound" not in detail and "not found" not in detail:
+        # Only the API server's own NotFound for this namespace counts; "not found" alone also
+        # matches e.g. a missing exec credential helper ("executable kubelogin not found").
+        if not ("Error from server (NotFound)" in detail and f'namespaces "{config.namespace}" not found' in detail):
             raise DeploymentPreconditionError(
                 f"could not confirm that namespace '{config.namespace}' is gone from '{facts.kube_context}': "
                 f"{detail or 'kubectl returned a non-zero status'}. Refusing to destroy the {backend.scope} "
