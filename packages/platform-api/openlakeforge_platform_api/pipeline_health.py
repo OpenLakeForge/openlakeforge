@@ -6,7 +6,10 @@ Takes a Dagster client rather than a request so a caller outside the HTTP app, s
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+import threading
+from collections.abc import Callable, Mapping
+from concurrent.futures import Future
+from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 
@@ -38,7 +41,7 @@ from openlakeforge_core.health import (
 )
 from openlakeforge_core.quality import QualityManifest, is_plain_name
 from openlakeforge_services.base import ServiceClientError
-from openlakeforge_services.dagster import DagsterClient, DagsterRun, DagsterSchedule
+from openlakeforge_services.dagster import DagsterClient, DagsterJob, DagsterRun, DagsterSchedule, DagsterTransientError
 
 from openlakeforge_platform_api.models import IntegrationStatus
 from openlakeforge_platform_api.quality_health import QualityReader, quality_signal
@@ -421,6 +424,35 @@ def _stage_runs(client: DagsterClient, stage: str, since: datetime) -> list[Dags
         return None
 
 
+def _within[T](read: Callable[[], T], seconds: float) -> T:
+    """`read`'s answer, or DagsterTransientError once `seconds` have passed without one.
+
+    The read runs on a daemon thread that is left to finish on its own: it never holds the process's exit, and each
+    of its calls still ends on the client's own timeout.
+    """
+    answer: Future[T] = Future()
+
+    def run() -> None:
+        try:
+            answer.set_result(read())
+        except BaseException as exc:  # noqa: BLE001 - handed to the caller, which re-raises it
+            answer.set_exception(exc)
+
+    threading.Thread(target=run, name="dagster-stage-read", daemon=True).start()
+    try:
+        return answer.result(timeout=seconds)
+    except FutureTimeout as exc:
+        raise DagsterTransientError(f"Dagster did not answer the stage's reads within {seconds:g} s") from exc
+
+
+def _read_dagster(
+    client: DagsterClient,
+) -> tuple[list[DagsterJob], list[DagsterSchedule], dict[str, list[DagsterRun]]]:
+    listed = client.list_jobs()
+    schedules = client.list_schedules()
+    return listed, schedules, {job.name: client.list_runs(job_name=job.name, limit=RUN_WINDOW) for job in listed}
+
+
 def read_stage_pipelines(
     client: DagsterClient | None,
     stage: str,
@@ -428,6 +460,7 @@ def read_stage_pipelines(
     quality: QualityReader | None = None,
     policy: ResolvedPolicy | None = None,
     since: datetime | None = None,
+    read_seconds: float | None = None,
 ) -> tuple[IntegrationStatus, list[PipelineEvaluation]]:
     """The stage's pipelines, and whether Dagster could be read; an unreadable Dagster yields no pipelines.
 
@@ -439,20 +472,24 @@ def read_stage_pipelines(
     read does not reach back to `since`, one stage-wide read of the runs created after it, capped at RUN_CAP. The
     signals are evaluated from the job's RUN_WINDOW runs either way, so the window never changes a state, and a failed
     stage-wide read leaves the pipelines and their signals as read, with no count where it was needed.
+
+    With `read_seconds` the jobs, schedules and runs must all be read within that many seconds, or Dagster counts as
+    unreadable: each call has its own timeout, but a job list of any length makes their sum unbounded.
     """
     if client is None:
         absent = IntegrationStatus(name="dagster", status="disabled", reason="no Dagster is configured for this stage")
         return absent, []
     try:
-        listed = client.list_jobs()
-        jobs = [job.name for job in listed]
-        tags = {job.name: job.tags for job in listed}
-        schedules = client.list_schedules()
-        runs = {job: client.list_runs(job_name=job, limit=RUN_WINDOW) for job in jobs}
+        if read_seconds is None:
+            listed, schedules, runs = _read_dagster(client)
+        else:
+            listed, schedules, runs = _within(lambda: _read_dagster(client), read_seconds)
     except ServiceClientError as exc:
         # The service's own message goes to the log, not the caller: a Dagster PythonError can carry a stack trace.
         log.warning("Dagster for stage %s could not be read for health: %s", stage, exc)
         return IntegrationStatus(name="dagster", status="unavailable", reason="Dagster could not be read"), []
+    jobs = [job.name for job in listed]
+    tags = {job.name: job.tags for job in listed}
     # A running schedule wins over a stopped one aimed at the same job: it is written last.
     by_job: dict[str, DagsterSchedule] = {}
     for schedule in sorted(schedules, key=lambda item: item.status == "RUNNING"):

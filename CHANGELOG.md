@@ -68,6 +68,10 @@ for how a release is cut and verified.
   platform API's job and run reads answer 502 for it instead of 500 (#1519).
   A run lookup by tag that lists a run without a usable id, or a reply with empty
   `data`, is treated as unconfirmed or transient rather than a success.
+- The alert evaluator gives each stage 40 seconds to read its Dagster jobs,
+  schedules and runs; a stage that takes longer counts as unreadable, so a slow
+  Dagster can no longer keep the evaluator past its CronJob deadline before it
+  saves its state (#1543).
 - The cloud foundation destroy guard fails closed: it proceeds to `terraform destroy` only when kubectl reports the
   server `NotFound` for the platform namespace. A timeout, an auth error, a missing credential helper or an
   unreachable API server now stops with an error and a pointer to `--force`. The local guard's namespace reads are
