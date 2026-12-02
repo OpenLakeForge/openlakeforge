@@ -51,6 +51,10 @@ for how a release is cut and verified.
 
 ### Fixed
 
+- The OpenMetadata server image is pinned by digest and recorded in the
+  component catalog as `openmetadata_server`, so `olf check components` and
+  the catalog-image scan cover it; the server, its trust-store init container
+  and the kind prefetch all run that one reference (#1528).
 - A Dagster reply that is not JSON, such as the HTML page a restarting
   webserver or its proxy answers with, no longer stops the alert evaluator: that
   stage counts as unreadable and every other stage is still evaluated. The
