@@ -16,6 +16,21 @@ for how a release is cut and verified.
 
 ## [Unreleased]
 
+### Changed
+
+- AWS: the EKS foundation turns on the API's private endpoint, so nodes reach
+  it inside the VPC, and requires `public_access_cidrs` instead of defaulting
+  the public endpoint to `0.0.0.0/0`. Kubernetes Secrets are envelope-encrypted
+  with a new KMS key (#1526).
+
+### Migration notes
+
+- AWS: add `public_access_cidrs = ["<your address>/32"]` to the file
+  `AWS_TFVARS_FILE` names (or the foundation's `sandbox.tfvars`) before the
+  next `olf infra deploy` or `olf infra destroy`; the foundation refuses to
+  plan without it. The next apply updates the cluster in place to add the
+  private endpoint and Secrets encryption, which takes several minutes, and
+  cannot be undone: EKS does not remove Secrets encryption from a cluster.
 ### Fixed
 
 - `olf` no longer hangs on an API server that stops answering: each `kubectl get` it runs carries

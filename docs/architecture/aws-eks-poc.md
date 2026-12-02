@@ -37,7 +37,10 @@ model from always-on compute to pay-per-data-scanned queries.
 `infra/terraform/foundations/aws-eks` creates:
 
 - VPC, internet gateway, route table, and two public subnets.
-- EKS control plane and managed node group.
+- EKS control plane and managed node group. The API has a private endpoint
+  for the nodes and a public one limited to `public_access_cidrs`, which has
+  no default.
+- A KMS key that envelope-encrypts Kubernetes Secrets.
 - EKS VPC CNI, CoreDNS, kube-proxy, EBS CSI, and Pod Identity agent add-ons.
 - An ECR repository for project-code.
 - An EKS Pod Identity role/association for the EBS CSI driver (see ADR 0010).

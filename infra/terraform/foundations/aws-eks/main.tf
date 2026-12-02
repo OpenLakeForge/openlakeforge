@@ -155,22 +155,69 @@ resource "aws_iam_role_policy_attachment" "node_ebs_csi" {
   policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/service-role/AmazonEBSCSIDriverPolicy"
 }
 
+# Envelope encryption for Kubernetes Secrets, which hold every generated
+# service password, with a key this account controls and can audit.
+resource "aws_kms_key" "secrets" {
+  description             = "${var.cluster_name} EKS Secrets encryption"
+  enable_key_rotation     = true
+  deletion_window_in_days = 7
+
+  tags = local.common_tags
+}
+
+resource "aws_kms_alias" "secrets" {
+  name          = "alias/${var.cluster_name}-eks-secrets"
+  target_key_id = aws_kms_key.secrets.key_id
+}
+
+resource "aws_iam_role_policy" "cluster_secrets_encryption" {
+  name = "secrets-encryption"
+  role = aws_iam_role.cluster.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "kms:Encrypt",
+          "kms:Decrypt",
+          "kms:ListGrants",
+          "kms:DescribeKey",
+        ]
+        Resource = aws_kms_key.secrets.arn
+      },
+    ]
+  })
+}
+
 resource "aws_eks_cluster" "this" {
   name     = var.cluster_name
   role_arn = aws_iam_role.cluster.arn
   version  = var.kubernetes_version
 
+  # The private endpoint lets nodes reach the API inside the VPC, so the
+  # public endpoint can be limited to the operators' addresses without
+  # listing every node's public IP.
   vpc_config {
     subnet_ids              = values(aws_subnet.public)[*].id
-    endpoint_private_access = false
+    endpoint_private_access = true
     endpoint_public_access  = true
     public_access_cidrs     = var.public_access_cidrs
+  }
+
+  encryption_config {
+    resources = ["secrets"]
+    provider {
+      key_arn = aws_kms_key.secrets.arn
+    }
   }
 
   tags = local.common_tags
 
   depends_on = [
     aws_iam_role_policy_attachment.cluster,
+    aws_iam_role_policy.cluster_secrets_encryption,
   ]
 }
 
