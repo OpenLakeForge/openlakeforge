@@ -22,6 +22,9 @@ for how a release is cut and verified.
   it inside the VPC, and requires `public_access_cidrs` instead of defaulting
   the public endpoint to `0.0.0.0/0`. Kubernetes Secrets are envelope-encrypted
   with a new KMS key (#1526).
+- **Breaking:** the minimum Terraform version is now 1.11.0 (was 1.10.0). The foundation test files use
+  `override_during` in `mock_provider` blocks, which Terraform 1.11.0 added (#1539, #1541). `olf` runs its managed
+  Terraform 1.16.4, so it is unaffected; only a self-run Terraform older than 1.11 must be upgraded.
 
 ### Migration notes
 
@@ -174,9 +177,6 @@ calendar, and marts built on them.
   Money is summed from `decimal(18,2)` amounts and cast to `double`, so totals can differ from before in the last cent.
 - A generic dbt test runs only in the job of the product that owns the model it is declared on, so a consumer's
   relationships or reconciliation test no longer makes the upstream product's job wait on the consumer.
-- **Breaking:** the minimum Terraform version is now 1.11.0 (was 1.10.0). The foundation test files use
-  `override_during` in `mock_provider` blocks, which Terraform 1.11.0 added (#1539, #1541). `olf` runs its managed
-  Terraform 1.16.4, so it is unaffected; only a self-run Terraform older than 1.11 must be upgraded.
 
 ### Fixed
 
