@@ -42,11 +42,14 @@ from openlakeforge_platform_api.alerting.service_health import HealthReadError, 
 from openlakeforge_platform_api.alerting.settings import EvaluatorSettings, LinkSettings
 from openlakeforge_platform_api.alerting.sla import read_declarations, sla_signals
 from openlakeforge_platform_api.alerting.store import AlertStore, PendingRecord
+from openlakeforge_platform_api.models import IntegrationStatus
 from openlakeforge_platform_api.pipeline_health import read_stage_pipelines
 from openlakeforge_platform_api.quality_health import QualityReader
 from openlakeforge_platform_api.sla_compliance import SlaDeclarations
 
 log = logging.getLogger(__name__)
+
+_UNREADABLE = IntegrationStatus(name="dagster", status="unavailable", reason="the stage's pipelines could not be read")
 
 HISTORY_SCHEMA = "openlakeforge.alert_history.v1"
 # The Dagster read signal is observed now and judged now; the bound only has to be positive.
@@ -288,7 +291,15 @@ def _read_stages(
     signals: list[Signal] = []
     scopes: list[Scope] = []
     for stage in settings.stages:
-        status, pipelines = read_stage_pipelines(dagster.get(stage), stage, now, quality.get(stage), policy.get(stage))
+        try:
+            status, pipelines = read_stage_pipelines(
+                dagster.get(stage), stage, now, quality.get(stage), policy.get(stage)
+            )
+        except Exception:  # noqa: BLE001 - the guard that keeps one stage's read from stopping the others
+            # The state is saved once, after every stage: an error raised here would evaluate no stage, save nothing
+            # and never advance this stage's unreadable counter, so nothing would say that the evaluator is blind.
+            log.warning("stage %s could not be read for alerting", stage, exc_info=True)
+            status, pipelines = _UNREADABLE, []
         readable = status.status == "available"
         # Exactly one per stage and evaluation: a stage with none would have its unreadable counter reset.
         signals.append(

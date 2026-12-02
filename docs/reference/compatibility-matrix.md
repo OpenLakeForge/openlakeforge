@@ -20,7 +20,7 @@ Generated from `release/component-catalog.yaml`. Every version below is the exac
 
 | Component | Required version |
 | --- | --- |
-| Terraform | >= 1.10.0 |
+| Terraform | >= 1.11.0 |
 
 ## Project revision runtime contract
 

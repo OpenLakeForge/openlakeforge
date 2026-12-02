@@ -18,25 +18,53 @@ for how a release is cut and verified.
 
 ### Changed
 
+- Azure: the AKS foundation runs Calico, so NetworkPolicies are enforced, and
+  requires `api_server_authorized_ip_ranges`, the addresses allowed to reach
+  the API server, which was open to every address (#1527).
 - AWS: the EKS foundation turns on the API's private endpoint, so nodes reach
   it inside the VPC, and requires `public_access_cidrs` instead of defaulting
   the public endpoint to `0.0.0.0/0`. Kubernetes Secrets are envelope-encrypted
   with a new KMS key (#1526).
+- **Breaking:** the minimum Terraform version is now 1.11.0 (was 1.10.0). The foundation test files use
+  `override_during` in `mock_provider` blocks, which Terraform 1.11.0 added (#1539, #1541). `olf` runs its managed
+  Terraform 1.16.4, so it is unaffected; only a self-run Terraform older than 1.11 must be upgraded.
 
 ### Migration notes
 
+- Azure: add `api_server_authorized_ip_ranges = ["<your address>/32"]` to the
+  file `AZURE_TFVARS_FILE` names before the next `olf infra deploy` or
+  `olf infra destroy`, and include every address you run `olf` from: the
+  apply locks any other address out of the API.
+- Azure: `olf infra deploy` applies without asking, and the Calico change can
+  replace the AKS cluster. azurerm adds Calico in place when the foundation
+  state records no network policy, but destroys and recreates the cluster,
+  with every workload and in-cluster database on it, when the state records
+  any other value, `none` included. Run
+  `olf infra plan --provider azure --phase foundation` first; if it shows the
+  cluster being replaced, back up or redeploy from scratch instead.
 - AWS: add `public_access_cidrs = ["<your address>/32"]` to the file
   `AWS_TFVARS_FILE` names (or the foundation's `sandbox.tfvars`) before the
   next `olf infra deploy` or `olf infra destroy`; the foundation refuses to
   plan without it. The next apply updates the cluster in place to add the
   private endpoint and Secrets encryption, which takes several minutes, and
   cannot be undone: EKS does not remove Secrets encryption from a cluster.
+
 ### Fixed
 
 - The OpenMetadata server image is pinned by digest and recorded in the
   component catalog as `openmetadata_server`, so `olf check components` and
   the catalog-image scan cover it; the server, its trust-store init container
   and the kind prefetch all run that one reference (#1528).
+- A Dagster reply that is not JSON, such as the HTML page a restarting
+  webserver or its proxy answers with, no longer stops the alert evaluator: that
+  stage counts as unreadable and every other stage is still evaluated. The
+  platform API's job and run reads answer 502 for it instead of 500 (#1519).
+  A run lookup by tag that lists a run without a usable id, or a reply with empty
+  `data`, is treated as unconfirmed or transient rather than a success.
+- The cloud foundation destroy guard fails closed: it proceeds to `terraform destroy` only when kubectl reports the
+  server `NotFound` for the platform namespace. A timeout, an auth error, a missing credential helper or an
+  unreachable API server now stops with an error and a pointer to `--force`. The local guard's namespace reads are
+  not time-bounded (#1556, #1539, #1541).
 - The project-code image bumps `semver` to 3.1.3 (via `dlt`) for CVE-2026-140095 (#1558 bumped it only in
   `tools/olf/uv.lock`).
 - `olf` no longer hangs on an API server that stops answering: each `kubectl get` it runs carries

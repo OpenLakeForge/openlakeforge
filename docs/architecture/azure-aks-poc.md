@@ -29,7 +29,8 @@ The shell running the Azure workflow needs:
 
 Foundation configuration:
 
-- Resource group name, ownership, region, and permitted node VM size: local `sandbox.tfvars`
+- Resource group name, ownership, region, permitted node VM size, and the
+  ranges allowed to reach the API server: local `sandbox.tfvars`
 - Default Terraform-owned resource group: `rg-openlakeforge-azure-poc`
 - AKS cluster: `aks-openlakeforge-poc`
 - Node pool size: 3 nodes
@@ -41,7 +42,8 @@ gitignored so a temporary company sandbox resource-group name stays local:
 ```bash
 cd infra/terraform/foundations/azure-aks
 cp sandbox.tfvars.example sandbox.tfvars
-# Edit resource_group_name, create_resource_group, location, and node_vm_size.
+# Edit resource_group_name, create_resource_group, location, node_vm_size,
+# and api_server_authorized_ip_ranges.
 cd ../../../..
 olf infra deploy --provider azure --var-file infra/terraform/foundations/azure-aks/sandbox.tfvars
 ```

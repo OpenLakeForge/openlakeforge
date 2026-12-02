@@ -16,7 +16,7 @@ distribution:
     binding_fingerprint: sha256:2375e20795a643bf034214e15b56966bea1e14fa1ab3aa2cb39b3c415122b466
 components:
   terraform:
-    required_version: ">= 1.10.0"
+    required_version: ">= 1.11.0"
     providers:
       hashicorp/aws: 6.62.0
       hashicorp/azurerm: 4.77.0

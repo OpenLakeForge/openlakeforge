@@ -212,7 +212,15 @@ class DagsterClient:
                 break
             except DagsterTransientError as exc:
                 last_error = exc
-                existing = self.find_run_by_tag(launch_key, key_tag=key_tag)
+                try:
+                    existing = self.find_run_by_tag(launch_key, key_tag=key_tag)
+                except ServiceClientError as lookup:
+                    # The launch may have been accepted. Only a lookup that answered can say it was not, so an
+                    # unanswered one stops here: sending the launch again could start the job twice.
+                    raise ServiceClientError(
+                        f"Dagster launch for {job_name} is unconfirmed: its reply was lost ({exc}) and the run tagged"
+                        f" {key_tag}={launch_key} could not be looked up: {lookup}"
+                    ) from lookup
                 if existing:
                     return existing
                 if attempt + 1 == LAUNCH_RETRY_ATTEMPTS:
@@ -227,23 +235,36 @@ class DagsterClient:
         return result["run"]["runId"]
 
     def find_run_by_tag(self, launch_key: str, *, key_tag: str = E2E_KEY_TAG) -> str | None:
-        """Find a run created before an ambiguous HTTP response."""
-        try:
-            result = self.graphql(
-                """
-                query ExistingRun($tag: String!, $key: String!) {
-                  runsOrError(filter: {tags: [{key: $tag, value: $key}]}, limit: 1) {
-                    __typename
-                    ... on Runs { results { runId } }
-                  }
-                }
-                """,
-                {"tag": key_tag, "key": launch_key},
-            )["runsOrError"]
-            runs = result.get("results", [])
-            return str(runs[0]["runId"]) if runs else None
-        except ServiceClientError:
+        """Find a run created before an ambiguous HTTP response; None only when Dagster answered that there is none.
+
+        A lookup that fails raises ServiceClientError rather than answering None: read as "no run", it would have a
+        launch sent again that may already have started.
+        """
+        result = self.graphql(
+            """
+            query ExistingRun($tag: String!, $key: String!) {
+              runsOrError(filter: {tags: [{key: $tag, value: $key}]}, limit: 1) {
+                __typename
+                ... on Runs { results { runId } }
+                ... on PythonError { message }
+              }
+            }
+            """,
+            {"tag": key_tag, "key": launch_key},
+        )["runsOrError"]
+        if result.get("__typename") != "Runs":
+            raise ServiceClientError(f"Dagster could not list runs by tag: {result.get('message', result)}")
+        runs = result.get("results")
+        # Only a list says there is no such run; a missing or null one says nothing.
+        if not isinstance(runs, list):
+            raise ServiceClientError(f"Dagster listed runs by tag without their results: {result}")
+        if not runs:
             return None
+        run = runs[0]
+        run_id = run.get("runId") if isinstance(run, Mapping) else None
+        if not isinstance(run_id, str) or not run_id:
+            raise ServiceClientError(f"Dagster listed a run by tag without a valid runId: {run}")
+        return run_id
 
     def list_jobs(self) -> list[DagsterJob]:
         """Every job the loaded code locations define, without Dagster's implicit asset jobs."""
@@ -601,7 +622,12 @@ class DagsterClient:
         data = self._request_json(query, variables)
         if data.get("errors"):
             raise ServiceClientError(json.dumps(data["errors"], indent=2))
-        return data["data"]
+        answer = data.get("data")
+        if not isinstance(answer, Mapping) or not answer:
+            # Dagster answers every query it ran with `data` or `errors`; a reply with neither came from something in
+            # front of it, such as a proxy while the webserver restarts.
+            raise DagsterTransientError("Dagster GraphQL answered something that is not a GraphQL response")
+        return answer
 
     def _requests_graphql(self, query: str, variables: Mapping[str, Any] | None) -> Mapping[str, Any]:
         try:
@@ -612,11 +638,17 @@ class DagsterClient:
                 timeout=30,
             )
             response.raise_for_status()
+            body = response.json()
         except requests.HTTPError as exc:
             status = exc.response.status_code if exc.response is not None else None
             if status is not None and 500 <= status < 600:
                 raise DagsterTransientError(f"Dagster GraphQL HTTP {status}: {exc}") from exc
             raise DagsterHTTPError(f"Dagster GraphQL HTTP {status}: {exc}") from exc
-        except (requests.ConnectionError, requests.Timeout) as exc:
+        except requests.RequestException as exc:
+            # Besides a refused or timed-out connection, this is a body cut off mid-transfer or one that is not JSON
+            # (requests' JSONDecodeError is a RequestException): a webserver that is restarting, or the proxy in front
+            # of it, answers 200 with an HTML page. Every caller handles ServiceClientError and nothing else.
             raise DagsterTransientError(f"Dagster GraphQL request failed: {exc}") from exc
-        return response.json()
+        if not isinstance(body, dict):
+            raise DagsterTransientError("Dagster GraphQL answered something that is not a GraphQL response")
+        return body
