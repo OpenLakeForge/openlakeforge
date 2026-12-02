@@ -218,12 +218,11 @@ class CloudChartSettings:
         scope: str,
         features: DeploymentFeatures,
     ) -> CloudChartSettings:
-        """An installed distribution pins each chart's digest from the
-        component catalog, so a downloaded archive is verified before use
-        exactly as the local provider's charts already are
+        """Each chart's digest is pinned from the component catalog in both
+        run modes, so a downloaded archive is verified before use exactly as
+        the local provider's charts are
         (`prepare_cached_chart`/`prepare_cached_dagster_chart_no_schema`).
-        Source-mode runs (`installed=False`) keep resolving purely from each
-        chart's `<SLUG>_CHART_VERSION` override, with `sha256=None`.
+        Only a `<SLUG>_CHART_PACKAGE_PATH` override leaves `sha256=None`.
         """
         return cls(
             settings=resolve_chart_settings(

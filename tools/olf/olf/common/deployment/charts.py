@@ -38,6 +38,10 @@ class ChartRequest:
     version: str
     package_path: Path
     sha256: str | None = None
+    # Named by `<CHART>_CHART_PACKAGE_PATH`: used as given and never downloaded into. Filling it would make the next
+    # run read a downloaded file as the operator's, and a file that vanished after resolution would be replaced
+    # unpinned.
+    supplied: bool = False
 
 
 @dataclass(frozen=True)
@@ -138,6 +142,8 @@ def _prepare_cached_chart(
 ) -> Path:
     repository_config = paths.helm_repository_config
     repository_cache = paths.helm_repository_cache
+    if request.supplied:
+        return _supplied_chart(request, helm=helm, paths=paths, env=env)
 
     cache_has_expected_digest = request.package_path.is_file() and (
         request.sha256 is None or _digest(request.package_path) == request.sha256
@@ -179,18 +185,34 @@ def _prepare_cached_chart(
         env=env,
         retry_policy=retry_policy,
     )
-    if request.sha256 is None:
-        return request.package_path
-
     chart_name = request.chart_ref.rsplit("/", 1)[-1]
     downloaded = paths.helm_cache_dir / f"{chart_name}-{request.version}.tgz"
-    if not downloaded.is_file() or _digest(downloaded) != request.sha256:
+    if request.sha256 is not None and (not downloaded.is_file() or _digest(downloaded) != request.sha256):
         downloaded.unlink(missing_ok=True)
         raise ValueError(f"{request.display_name} chart digest does not match the component catalog")
-    request.package_path.parent.mkdir(parents=True, exist_ok=True)
-    staged = request.package_path.with_name(f".{request.sha256}.{os.getpid()}.tgz")
-    downloaded.replace(staged)
-    os.replace(staged, request.package_path)
+    # `helm pull` names the archive after the chart; a content-addressed or overridden package path is elsewhere.
+    if downloaded != request.package_path:
+        request.package_path.parent.mkdir(parents=True, exist_ok=True)
+        staged = request.package_path.with_name(f".{request.package_path.name}.{os.getpid()}.tmp")
+        downloaded.replace(staged)
+        os.replace(staged, request.package_path)
+    return request.package_path
+
+
+def _supplied_chart(request: ChartRequest, *, helm: Helm, paths: DeploymentPaths, env: Mapping[str, str]) -> Path:
+    variable = f"{_env_slug(request.display_name)}_CHART_PACKAGE_PATH"
+    readable = request.package_path.is_file() and helm.show_chart(
+        request.package_path,
+        repository_config=paths.helm_repository_config,
+        repository_cache=paths.helm_repository_cache,
+        env=env,
+    ).ok
+    if not readable:
+        raise ValueError(
+            f"{variable} names {request.package_path}, which is not a Helm chart archive. Put the chart there, "
+            f"or unset {variable} to use the catalog's pinned chart."
+        )
+    log.step(f"Using the {request.display_name} Helm chart {variable} names: {request.package_path}")
     return request.package_path
 
 
@@ -198,7 +220,7 @@ def _derivative_digest_sidecar(package_path: Path) -> Path:
     return package_path.with_name(package_path.name + ".sha256")
 
 
-def _cached_derivative_is_trustworthy(package_path: Path) -> bool:
+def _cached_derivative_is_trustworthy(package_path: Path, upstream_sha256: str) -> bool:
     """A repacked derivative's own digest can never match the catalog pin
     (its content changed by stripping the schema), so cache-hit integrity
     is checked against a digest sidecar this function itself wrote when it
@@ -206,13 +228,18 @@ def _cached_derivative_is_trustworthy(package_path: Path) -> bool:
     replaced-but-still-Helm-parseable cached file in the writable shared
     cache would be reused indefinitely, since `helm show chart` only checks
     structural validity, not content.
+
+    The sidecar also records the upstream digest the derivative was built
+    from. A checkout's derivative path carries only the chart version, so a
+    catalog pin that changes without a version change would otherwise reuse
+    a derivative of the archive the catalog no longer names.
     """
     sidecar = _derivative_digest_sidecar(package_path)
     try:
-        expected = sidecar.read_text().strip()
+        recorded = sidecar.read_text().split()
     except OSError:
         return False
-    return bool(expected) and _digest(package_path) == expected
+    return recorded == [_digest(package_path), upstream_sha256]
 
 
 def prepare_cached_dagster_chart_no_schema(
@@ -246,8 +273,8 @@ def _prepare_cached_dagster_chart_no_schema(
     package_path` (distinct from the plain `helm pull` output name, since
     that name collides with `prepare_cached_chart`'s Dagster-less callers).
 
-    When `request.sha256` is set (an installed distribution's catalog-pinned
-    chart), the downloaded archive is verified against it *before* being
+    When `request.sha256` is set (the catalog-pinned chart, in either run
+    mode), the downloaded archive is verified against it *before* being
     unpacked and re-packaged - the repacked artifact's own digest can never
     match the catalog pin (its content changed), so this is the only point
     where the upstream chart's integrity can be checked at all. The
@@ -257,11 +284,13 @@ def _prepare_cached_dagster_chart_no_schema(
     """
     repository_config = paths.helm_repository_config
     repository_cache = paths.helm_repository_cache
+    if request.supplied:
+        return _supplied_chart(request, helm=helm, paths=paths, env=env)
     digest_sidecar = _derivative_digest_sidecar(request.package_path)
 
     cache_is_trustworthy = (
         request.package_path.is_file()
-        and (request.sha256 is None or _cached_derivative_is_trustworthy(request.package_path))
+        and (request.sha256 is None or _cached_derivative_is_trustworthy(request.package_path, request.sha256))
         and helm.show_chart(
             request.package_path, repository_config=repository_config, repository_cache=repository_cache, env=env
         ).ok
@@ -320,7 +349,7 @@ def _prepare_cached_dagster_chart_no_schema(
         request.package_path.parent.mkdir(parents=True, exist_ok=True)
         packaged_path.rename(request.package_path)
         if request.sha256 is not None:
-            digest_sidecar.write_text(_digest(request.package_path) + "\n")
+            digest_sidecar.write_text(f"{_digest(request.package_path)} {request.sha256}\n")
 
     return request.package_path
 def _env_slug(name: str) -> str:
@@ -359,6 +388,7 @@ class ChartSetting:
     sha256: str | None
     repack: bool
     variant: str | None
+    supplied: bool = False
 
     def request(self) -> ChartRequest:
         return ChartRequest(
@@ -369,6 +399,7 @@ class ChartSetting:
             version=self.version,
             package_path=self.package_path,
             sha256=self.sha256,
+            supplied=self.supplied,
         )
 
 
@@ -396,15 +427,19 @@ def resolve_chart_setting(
         else helm_cache_dir / fallback_filename
     )
     fallback_repository = catalog_chart.repository if catalog_chart is not None else default.repository
+    package_override = environ.get(f"{slug}_CHART_PACKAGE_PATH")
     return ChartSetting(
         name=name,
         repository_url=_env_lookup(environ, f"{slug}_CHART_REPOSITORY", fallback_repository),
         chart_ref=default.chart_ref,
         version=version,
-        package_path=Path(_env_lookup(environ, f"{slug}_CHART_PACKAGE_PATH", str(default_package_path))),
-        sha256=catalog_chart.sha256 if installed and catalog_chart is not None else None,
+        package_path=Path(package_override or default_package_path),
+        # Verified in both run modes: a checkout is how CI and contributors deploy, so an unverified chart there
+        # reaches a cluster just the same. Only a package the operator supplies is theirs to vouch for.
+        sha256=catalog_chart.sha256 if catalog_chart is not None and not package_override else None,
         repack=default.repack,
         variant=default.variant,
+        supplied=bool(package_override),
     )
 
 
