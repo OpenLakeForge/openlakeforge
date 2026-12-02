@@ -18,6 +18,8 @@ for how a release is cut and verified.
 
 ### Fixed
 
+- `SupersetClient` no longer defaults to the `admin`/`admin` credential: a
+  caller must pass both the username and the password (#1536).
 - `GET /api/v1/stages/{stage}/health/pipelines` reports as `last_success` the
   successful run that completed last, as the `latest_success` signal and SLA
   compliance already did, rather than the newest-created one; with overlapping
