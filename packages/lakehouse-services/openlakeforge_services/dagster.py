@@ -258,7 +258,13 @@ class DagsterClient:
         # Only a list says there is no such run; a missing or null one says nothing.
         if not isinstance(runs, list):
             raise ServiceClientError(f"Dagster listed runs by tag without their results: {result}")
-        return str(runs[0]["runId"]) if runs else None
+        if not runs:
+            return None
+        run = runs[0]
+        run_id = run.get("runId") if isinstance(run, Mapping) else None
+        if not isinstance(run_id, str) or not run_id:
+            raise ServiceClientError(f"Dagster listed a run by tag without a valid runId: {run}")
+        return run_id
 
     def list_jobs(self) -> list[DagsterJob]:
         """Every job the loaded code locations define, without Dagster's implicit asset jobs."""
@@ -617,7 +623,7 @@ class DagsterClient:
         if data.get("errors"):
             raise ServiceClientError(json.dumps(data["errors"], indent=2))
         answer = data.get("data")
-        if not isinstance(answer, Mapping):
+        if not isinstance(answer, Mapping) or not answer:
             # Dagster answers every query it ran with `data` or `errors`; a reply with neither came from something in
             # front of it, such as a proxy while the webserver restarts.
             raise DagsterTransientError("Dagster GraphQL answered something that is not a GraphQL response")

@@ -37,6 +37,8 @@ for how a release is cut and verified.
   webserver or its proxy answers with, no longer stops the alert evaluator: that
   stage counts as unreadable and every other stage is still evaluated. The
   platform API's job and run reads answer 502 for it instead of 500 (#1519).
+  A run lookup by tag that lists a run without a usable id, or a reply with empty
+  `data`, is treated as unconfirmed or transient rather than a success.
 - The project-code image bumps `semver` to 3.1.3 (via `dlt`) for CVE-2026-140095 (#1558 bumped it only in
   `tools/olf/uv.lock`).
 - `olf` no longer hangs on an API server that stops answering: each `kubectl get` it runs carries

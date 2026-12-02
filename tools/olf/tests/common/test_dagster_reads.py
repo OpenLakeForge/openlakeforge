@@ -261,6 +261,9 @@ def test_a_lost_launch_response_is_found_by_the_callers_own_key_tag(monkeypatch:
         pytest.param({"data": {"runsOrError": {"__typename": "PythonError", "message": "boom"}}}, id="lookup-error"),
         pytest.param({"data": {"runsOrError": {"__typename": "Runs"}}}, id="lookup-without-results"),
         pytest.param({"data": {"runsOrError": {"__typename": "Runs", "results": None}}}, id="lookup-null-results"),
+        pytest.param({"data": {"runsOrError": {"__typename": "Runs", "results": [{"runId": None}]}}}, id="null-run-id"),
+        pytest.param({"data": {"runsOrError": {"__typename": "Runs", "results": [{"runId": ""}]}}}, id="empty-run-id"),
+        pytest.param({"data": {"runsOrError": {"__typename": "Runs", "results": [{}]}}}, id="missing-run-id"),
     ],
 )
 def test_a_lost_launch_reply_whose_run_cannot_be_looked_up_is_not_sent_again(
@@ -364,7 +367,7 @@ def test_run_failures_reports_an_event_log_dagster_could_not_read() -> None:
         client.run_failures("run-1")
 
 
-@pytest.mark.parametrize("reply", [{}, {"data": None}], ids=["empty-object", "null-data"])
+@pytest.mark.parametrize("reply", [{}, {"data": None}, {"data": {}}], ids=["empty-object", "null-data", "empty-data"])
 def test_a_reply_that_is_not_a_graphql_response_is_transient(reply: Mapping[str, Any]) -> None:
     client = DagsterClient("http://dagster/graphql", request_json=lambda _query, _variables=None: reply)
 
