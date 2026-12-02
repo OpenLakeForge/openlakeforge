@@ -1,5 +1,5 @@
 terraform {
-  required_version = ">= 1.10.0"
+  required_version = ">= 1.11.0"
 
   required_providers {
     azurerm = {
@@ -76,8 +76,17 @@ resource "azurerm_kubernetes_cluster" "this" {
     type = "SystemAssigned"
   }
 
+  # An empty range list is not sent to AKS, which leaves the API open; the
+  # variable's validation refuses one.
+  api_server_access_profile {
+    authorized_ip_ranges = var.api_server_authorized_ip_ranges
+  }
+
+  # Without a policy engine AKS accepts NetworkPolicies and enforces none.
+  # Calico is the engine AKS supports with kubenet.
   network_profile {
     network_plugin = "kubenet"
+    network_policy = "calico"
   }
 }
 

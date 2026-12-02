@@ -54,6 +54,13 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
+    def html(self, page: bytes) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.send_header("Content-Length", str(len(page)))
+        self.end_headers()
+        self.wfile.write(page)
+
 
 class FakeDagster(_Server):
     """Answers the Jobs, Runs and Run queries by operation name, as Dagster 1.13 shapes them."""
@@ -66,6 +73,8 @@ class FakeDagster(_Server):
         ]
         self.fail_status: int | None = None
         self.graphql_errors: list[dict[str, Any]] = []
+        # A webserver still starting, or a proxy in front of it, answers 200 with an HTML page.
+        self.restarting = False
         self.variables: list[dict[str, Any]] = []
         server = self
 
@@ -75,6 +84,8 @@ class FakeDagster(_Server):
                 server.variables.append(request["variables"])
                 if server.fail_status:
                     return self.reply(server.fail_status, {"message": "down"})
+                if server.restarting:
+                    return self.html(b"<html><body>Dagster is starting</body></html>")
                 if server.graphql_errors:
                     return self.reply(200, {"data": None, "errors": server.graphql_errors})
                 self.reply(200, {"data": server.answer(request["query"], request["variables"])})
@@ -294,6 +305,18 @@ def test_an_unknown_run_is_not_found(api: TestClient, mint: Mint) -> None:
 @pytest.mark.parametrize("path", DAGSTER_PATHS)
 def test_an_unreachable_dagster_is_a_bad_gateway(settings: Settings, mint: Mint, path: str) -> None:
     api = TestClient(create_app(_settings(settings, dagster_graphql_urls={"dev": f"{UNREACHABLE}/graphql"})))
+
+    response = api.get(path, headers=_as(mint, "data-engineer"))
+
+    assert response.status_code == 502
+    assert response.json() == {"detail": "Dagster for stage 'dev' is unreachable"}
+
+
+@pytest.mark.parametrize("path", DAGSTER_PATHS)
+def test_a_dagster_answering_an_html_page_is_an_unreachable_bad_gateway(
+    api: TestClient, dagster: FakeDagster, mint: Mint, path: str
+) -> None:
+    dagster.restarting = True
 
     response = api.get(path, headers=_as(mint, "data-engineer"))
 

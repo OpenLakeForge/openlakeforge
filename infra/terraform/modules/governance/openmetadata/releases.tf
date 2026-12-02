@@ -6,6 +6,10 @@ locals {
   repository      = var.chart_package_path != null ? null : var.chart_repository
   version         = var.chart_package_path != null ? null : var.chart_version
 
+  # The server image the chart runs, read from the values file that pins it, so
+  # the init container cannot drift from the server.
+  server_image = "${yamldecode(file(var.base_values_file)).image.repository}:${yamldecode(file(var.base_values_file)).image.tag}"
+
   # Jetty's 8 KiB default rejects the request (431) once the perimeter's
   # chunked session cookies and per-request CSRF cookies on .<base_domain> add
   # up. Helm replaces lists, so every extraEnvs entry lives here.
@@ -99,7 +103,7 @@ resource "helm_release" "openmetadata" {
       ]
       preMigrateInitContainers = [{
         name            = "olf-java-trust"
-        image           = "docker.io/openmetadata/server:${var.chart_version}"
+        image           = local.server_image
         imagePullPolicy = "IfNotPresent"
         command         = ["/bin/sh", "-ec"]
         args = [<<-EOT

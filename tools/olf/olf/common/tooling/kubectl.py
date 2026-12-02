@@ -14,6 +14,11 @@ from olf.common.tooling.process import CommandResult, ProcessRunner
 from olf.common.tooling.resolver import ExecutableResolver
 from olf.common.tooling.retry import RetryPolicy, RetryPredicate
 
+# kubectl's own default is no limit, so a `get` an unresponsive API server never answers hangs the command. Applied
+# to `get` alone: on `wait`, `rollout status`, `logs -f`, `exec` or `port-forward` the bound would cut off a stream
+# that is meant to stay open.
+READ_REQUEST_TIMEOUT = "60s"
+
 
 class KubeContextUnreachableError(ToolingError):
     def __init__(self, context: str, *, reason: str) -> None:
@@ -122,6 +127,7 @@ class Kubectl:
         extra_args: Sequence[str] = (),
         env: Mapping[str, str] | None = None,
         check: bool = True,
+        request_timeout: str | None = READ_REQUEST_TIMEOUT,
     ) -> CommandResult:
         args = ["get", resource]
         if name is not None:
@@ -131,6 +137,8 @@ class Kubectl:
         if output is not None:
             args += ["-o", output]
         args.extend(extra_args)
+        if request_timeout is not None:
+            args.append(f"--request-timeout={request_timeout}")
         return self._run(args, context=context, kubeconfig=kubeconfig, env=env, check=check)
 
     def delete(

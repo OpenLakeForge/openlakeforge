@@ -81,7 +81,9 @@ def proxy_in_the_environment(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[t
 def _clients(route: access.Route) -> dict[str, Callable[[], Any]]:
     return {
         "OpenMetadataClient": lambda: route.client(OpenMetadataClient, token="t").request("GET", "/api/v1/ping"),
-        "SupersetClient": lambda: route.client(SupersetClient).request("GET", "/api/v1/ping"),
+        "SupersetClient": lambda: route.client(SupersetClient, username="u", password="p").request(
+            "GET", "/api/v1/ping"
+        ),
         "JsonHttpClient": lambda: route.client(JsonHttpClient).send("GET", "/api/v1/ping"),
         "Dagster GraphQL": lambda: _dagster._graphql_over(route)("{ version }", None),
         "http_wait": lambda: k8s.http_wait(f"{route.url}/api/v1/ping", attempts=1, session=route.session()),

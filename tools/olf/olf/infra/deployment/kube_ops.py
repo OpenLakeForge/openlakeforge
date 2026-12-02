@@ -11,7 +11,7 @@ from pathlib import Path
 
 from olf.common import log
 from olf.common.deployment.errors import DeploymentPreconditionError
-from olf.common.tooling.kubectl import Kubectl
+from olf.common.tooling.kubectl import READ_REQUEST_TIMEOUT, Kubectl
 from olf.common.tooling.terraform import Terraform
 
 
@@ -63,8 +63,17 @@ def namespace_exists(
     context: str,
     kubeconfig: Path,
     env: Mapping[str, str] | None = None,
+    request_timeout: str | None = READ_REQUEST_TIMEOUT,
 ) -> bool:
-    result = kubectl.get("namespace", name=namespace, context=context, kubeconfig=kubeconfig, env=env, check=False)
+    result = kubectl.get(
+        "namespace",
+        name=namespace,
+        context=context,
+        kubeconfig=kubeconfig,
+        env=env,
+        check=False,
+        request_timeout=request_timeout,
+    )
     return result.ok
 
 
