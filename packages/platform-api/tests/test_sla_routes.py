@@ -9,7 +9,7 @@ from __future__ import annotations
 import time
 from collections.abc import Iterator
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -163,10 +163,25 @@ def test_a_stopped_schedule_is_not_applicable_instead_of_a_breach(
     assert states["sales_core"] == ("not_applicable", "schedule_stopped")
 
 
+def _hours_since_a_settled_two_am_utc() -> float:
+    """The sample project's `order_revenue` runs at 02:00 UTC with a 06:00 Paris `readyBy`, so a run placed a fixed
+    number of hours ago misses one of them for part of every day; runs after the last 02:00 UTC meet both.
+
+    Within the hour after 02:00 the previous day's tick is used instead: the runs need room to finish one after the
+    other, and that day's 02:00 run is still inside its grace period.
+    """
+    now = datetime.fromtimestamp(NOW, UTC)
+    tick = now.replace(hour=2, minute=0, second=0, microsecond=0)
+    while now - tick < timedelta(hours=1):
+        tick -= timedelta(days=1)
+    return (now - tick).total_seconds() / HOUR
+
+
 def test_a_declared_quality_minimum_with_no_quality_reader_is_unknown_never_compliant(
     settings: Settings, dagster: ScheduledDagster, mint: Mint
 ) -> None:
-    _ran(dagster, sales_core=10, order_revenue=9)
+    since = _hours_since_a_settled_two_am_utc()
+    _ran(dagster, sales_core=since * 2 / 3, order_revenue=since / 3)
 
     states = _states(_api(settings, f"{dagster.url}/graphql", whole_sla=True), mint)
 

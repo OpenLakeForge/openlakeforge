@@ -30,6 +30,7 @@ def test_get_builds_exact_argv() -> None:
         "pods",
         "-n",
         "lakehouse",
+        "--request-timeout=60s",
     ]
 
 
@@ -47,7 +48,18 @@ def test_get_with_name_and_output() -> None:
         "lakehouse",
         "-o",
         "json",
+        "--request-timeout=60s",
     ]
+
+
+def test_long_running_calls_carry_no_request_timeout() -> None:
+    # A per-request bound would cut a rollout wait or a port-forward stream short, not just a hung read.
+    kubectl, runner = _kubectl()
+
+    kubectl.rollout_status("deployment/trino", namespace="olf-dev", timeout="10m")
+    kubectl.wait("pod/trino-0", for_condition="condition=Ready", namespace="olf-dev", timeout="5m")
+
+    assert all(not arg.startswith("--request-timeout") for call in runner.calls for arg in call.argv)
 
 
 def test_kubeconfig_is_passed_via_scoped_environment_not_argv() -> None:

@@ -10,7 +10,7 @@ import io
 import json
 import time
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import quote
@@ -23,8 +23,10 @@ from .base import JsonHttpClient, ServiceClientError, TransientServiceError
 class SupersetClient(JsonHttpClient):
     """Superset REST API client authenticated as a database user."""
 
-    username: str = "admin"
-    password: str = "admin"
+    # Required, never defaulted: a default would be a credential in code, and a caller that forgot one would sign in
+    # with it rather than fail. Keyword-only because the base class's fields all have defaults.
+    username: str = field(kw_only=True)
+    password: str = field(kw_only=True)
 
     def login(self, *, attempts: int = 60) -> None:
         """Log in and set the bearer token, waiting out a Superset that is still starting.

@@ -121,10 +121,10 @@ models:
         description: Annual recurring revenue of the account.
       - name: subscription_status
         data_type: varchar
-        description: Status of the account's subscription.
+        description: Status of the account's most recently started subscription; null without one.
       - name: monthly_recurring_revenue
         data_type: double
-        description: Monthly recurring revenue of the account's subscription.
+        description: Summed monthly recurring revenue of the account's active, trialing and past-due subscriptions; 0 without one.
       - name: ticket_count
         data_type: bigint
         description: Support tickets opened by the account.
@@ -139,7 +139,7 @@ models:
         description: Average NPS score; 7 without responses.
       - name: health_score
         data_type: double
-        description: Composite score from NPS, SLA rate, ticket count and past-due status.
+        description: Composite score from NPS, SLA rate, ticket count and whether any of the account's subscriptions is past due.
   - name: mart_churn_risk_by_segment
     description: Churn risk and ARR exposure grouped by account segment and region. One row per segment, region and churn risk band.
     data_tests:
@@ -214,3 +214,25 @@ models:
       - name: sla_rate
         data_type: double
         description: Share of tickets that met their SLA.
+
+unit_tests:
+  # Silver keys subscriptions by subscription_id, so an account can hold several, or none yet.
+  - name: mart_customer_health_score_is_one_row_per_account
+    model: mart_customer_health_score
+    given:
+      - input: ref('dim_account')
+        rows:
+          - {account_id: A-1, account_name: Two subscriptions, segment: mid_market, account_region: emea, arr: 120000}
+          - {account_id: A-2, account_name: No subscription, segment: smb, account_region: emea, arr: 0}
+      - input: ref('fct_subscriptions')
+        rows:
+          - {subscription_id: S-1, account_id: A-1, status: active, start_date: 2025-01-01, monthly_recurring_revenue: 6000}
+          - {subscription_id: S-2, account_id: A-1, status: past_due, start_date: 2025-06-01, monthly_recurring_revenue: 4000}
+      - input: ref('fct_support_tickets')
+        rows: []
+      - input: ref('fct_nps_responses')
+        rows: []
+    expect:
+      rows:
+        - {account_id: A-1, arr: 120000, subscription_status: past_due, monthly_recurring_revenue: 10000, health_score: 71}
+        - {account_id: A-2, arr: 0, subscription_status: null, monthly_recurring_revenue: 0, health_score: 91}
