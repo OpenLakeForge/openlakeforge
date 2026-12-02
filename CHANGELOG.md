@@ -21,6 +21,11 @@ for how a release is cut and verified.
 - A GitHub Discussions receiver retries a GraphQL error that has no type or a
   type other than `FORBIDDEN` or `NOT_FOUND`, instead of dropping the
   notification as rejected after one attempt (#1531).
+- AWS: the shared Trino role's Glue access is limited to the stage databases
+  and tables (`database/lakehouse_<stage>_*`, `table/lakehouse_<stage>_*/*`)
+  instead of every Glue resource in the account, and OpenMetadata moves to its
+  own read-only role; the OpenMetadata Fernet-key Job loses its unused Pod
+  Identity association (#1518).
 
 ## [0.7.5-beta.1] - 2026-11-29
 
