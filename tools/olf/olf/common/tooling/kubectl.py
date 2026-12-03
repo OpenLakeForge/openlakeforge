@@ -45,7 +45,7 @@ class Kubectl:
         if context is not None:
             argv += ["--context", context]
         argv.extend(args)
-        if read_timeout is not None and args[:1] == ["get"]:
+        if read_timeout is not None and args and args[0] == "get":
             argv.append(f"--request-timeout={read_timeout}")
         return argv
 
