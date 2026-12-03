@@ -27,8 +27,8 @@ show *how* it runs.
 > Purple splits three ways by **what creates the Job**, which is also how chart 1 groups
 > them. *Per pipeline run*: Dagster's `K8sRunLauncher` creates the run pod, which creates
 > one Floe Job per domain — both TTL-collected within the hour, so the pipeline scales
-> to zero between runs. *Bootstrap*: for one stage with the access, sign-in, governance
-> and analytics layers on, eighteen Terraform `kubernetes_job_v1` Jobs across nine modules
+> to zero between runs. *Bootstrap*: for one stage on the local Full preset with access,
+> the GitHub (Dex) issuer, governance and analytics on, eighteen Terraform `kubernetes_job_v1` Jobs across nine modules
 > (PostgreSQL 2, SeaweedFS 6, Polaris 2, OpenMetadata 1, Superset 2, Dex 1, perimeter 1,
 > platform API 2, in-cluster resolution 1) plus two Helm hooks (Superset's init,
 > cert-manager's startup API check), twenty Jobs in all. SeaweedFS's bucket Job uses
@@ -98,7 +98,8 @@ on kind.
 The purple band underneath is everything that is *not* in that 35, split by what creates
 it. **Per pipeline run**: the run pod and its Floe Jobs, TTL-collected within the hour,
 so ingestion scales to zero between runs — Gold is the exception, running as SQL inside
-the long-lived Trino coordinator above rather than in a Job. **Bootstrap**: ten groups of one-shot Jobs, twenty for one stage with sign-in on
+the long-lived Trino coordinator above rather than in a Job. **Bootstrap**: ten groups of one-shot Jobs, twenty for one stage on the local Full
+preset with access, the GitHub (Dex) issuer, governance and analytics on
 (`olf` bootstraps the Polaris catalogs and principals and OpenMetadata after the apply,
 with no Job): PostgreSQL (credentials, bootstrap), SeaweedFS (credentials, one per
 bucket, object retention), Polaris (metastore, token key), OpenMetadata (Fernet key),
