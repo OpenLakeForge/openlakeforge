@@ -6,9 +6,10 @@ ACR for images, with the same in-cluster storage (SeaweedFS), catalog
 not change; only the Deployment Profile does.
 
 > [!WARNING]
-> Azure is a preview. It runs the same platform modules as local, but its
-> latest changes are checked with `terraform validate` and `plan` only, not
-> yet deployed to a live subscription. It creates billable resources. Read
+> Azure is a preview. It runs a subset of local's platform modules (no network
+> policy, identity, ingress or node log collector), and its latest changes are
+> checked with `terraform validate` and `plan` only, not yet deployed to a live
+> subscription. It creates billable resources. Read
 > [Limitations and costs](#limitations-and-costs) first, and tear it down when
 > you are done.
 

@@ -6,8 +6,10 @@ Iceberg catalog. Your `lakehouse_code/` does not change; only the Deployment
 Profile does.
 
 > [!WARNING]
-> The AWS deployment is alpha. It has passed the end-to-end suite in a test
-> account but is not production-hardened, and it creates billable resources.
+> AWS is a preview. It runs a subset of local's platform modules (no network
+> policy, identity, ingress or node log collector). It has passed the
+> end-to-end suite in a test account but is not production-hardened, and it
+> creates billable resources.
 > Read [Limitations and costs](#limitations-and-costs) first, and tear it
 > down when you are done.
 
