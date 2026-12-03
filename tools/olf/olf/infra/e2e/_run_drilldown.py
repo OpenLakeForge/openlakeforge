@@ -1,4 +1,4 @@
-"""A failed product run read back through the platform API after its pods are gone (#794, scenario 2).
+"""A failed product run read back through the platform API after its pods are gone (scenario 2).
 
 The drill makes the run itself. It launches a product's job over its Silver and Gold assets with Floe's
 full refresh, so the Floe Job reads every landed Bronze file and records its checks and reports, and with an

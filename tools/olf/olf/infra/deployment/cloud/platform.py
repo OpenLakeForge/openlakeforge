@@ -1,6 +1,6 @@
 """Cloud (AWS/Azure) static platform Terraform orchestration.
 
-Port of `scripts/{aws,azure}/stack/platform-up.sh`. Reuses `deployment.
+Reuses `deployment.
 charts.prepare_cached_chart`/`prepare_cached_dagster_chart_no_schema` and
 `deployment.kube_ops` exactly as the local provider does; only the
 Terraform variables differ by provider, routed through `CloudBackend`.
@@ -30,8 +30,8 @@ _NAMESPACE_RESOURCE_ADDR = "kubernetes_namespace_v1.shared"
 _POLARIS_JOB_PREFIXES = ("polaris-metastore-bootstrap-", "postgresql-credentials-")
 
 
-def _retry_if_logging(description: str, policy: RetryPolicy):  # noqa: ANN202
-    def _predicate(exc: CommandExecutionError, attempt: int) -> bool:  # noqa: ARG001
+def _retry_if_logging(description: str, policy: RetryPolicy):
+    def _predicate(exc: CommandExecutionError, attempt: int) -> bool:
         if attempt < policy.max_attempts:
             delay = policy.delay_for_attempt(attempt)
             log.warn(f"{description} failed on attempt {attempt}/{policy.max_attempts}; retrying in {delay:g}s...")

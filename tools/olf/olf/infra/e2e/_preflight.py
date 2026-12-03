@@ -11,7 +11,7 @@ from olf.infra.e2e._trino import stage_catalog_name
 def check_aws_provider_contracts(cfg: E2EConfig) -> None:
     log.step("Checking AWS provider contracts...")
     provider_contracts = load_provider_contracts_or_raise(cfg)
-    # storage/catalog are per-stage in the native v3 contract (#114); pick
+    # storage/catalog are per-stage in the native v3 contract; pick
     # any enabled stage - every stage shares the same provider/implementation
     # strings regardless of which one this check happens to land on.
     stage_name = next(iter(provider_contracts["stages"]))

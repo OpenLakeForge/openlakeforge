@@ -1,4 +1,4 @@
-"""What `olf infra restore` (#911) checks before it changes anything: the backup directory and the platform.
+"""What `olf infra restore` checks before it changes anything: the backup directory and the platform.
 
 A backup is restored onto a platform of the same release and profile that is already deployed. Secrets are never
 pre-seeded before the platform's first deploy: a new Polaris principal deletes a Secret that is already there

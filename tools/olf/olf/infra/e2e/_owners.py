@@ -1,4 +1,4 @@
-"""The Full e2e's check that OpenMetadata shows the owners, experts and reviewers `governance.yml` declares (#1128)."""
+"""The Full e2e's check that OpenMetadata shows the owners, experts and reviewers `governance.yml` declares."""
 
 from __future__ import annotations
 

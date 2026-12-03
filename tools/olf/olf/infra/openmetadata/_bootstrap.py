@@ -1,7 +1,6 @@
 """The authentication half of the OpenMetadata bootstrap: admin, automation bot, ingestion bot.
 
-Ports the first steps of the governance module's former `bootstrap.sh.tftpl` (#562). Every step
-is idempotent, so a run that died half-way reruns from the top.
+Every step is idempotent, so a run that died half-way reruns from the top.
 """
 
 from __future__ import annotations
@@ -39,7 +38,7 @@ def new_admin_password() -> str:
 
 
 def ensure_admin_password(namespace: str, environ: Mapping[str, str] | None = None) -> str:
-    """The admin password, created only if missing so Terraform never holds it (#400).
+    """The admin password, created only if missing so Terraform never holds it.
 
     Stored before OpenMetadata is told about it: a Job that dies in between retries
     with the Secret, never without the password.
@@ -116,7 +115,7 @@ def admin_client(route: Route, email: str, password: str, stored_token: str | No
 
 
 def reconcile_admin_password(client: OpenMetadataClient, route: Route, email: str, password: str) -> None:
-    """Make the Secret's password log the built-in admin in whenever basic login is on (#1281).
+    """Make the Secret's password log the built-in admin in whenever basic login is on.
 
     `admin_client` changes the default password only on its basic-login fallback, so a stack first
     deployed with SSO, which always takes the bot-token path, kept `admin` / `admin` once basic

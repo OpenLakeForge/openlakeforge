@@ -1,9 +1,8 @@
 """Provider-neutral dynamic artifact deployment steps.
 
-Port of the shared portion of `scripts/{local,aws,azure}/stack/
-deploy-artifacts.sh`: catalog namespace reconciliation and optional
-Superset/OpenMetadata layer deployment, kept out of `olf.common.deployment.local`
-so the AWS/Azure providers (#125) reuse it unmodified.
+Catalog namespace reconciliation and optional Superset/OpenMetadata layer
+deployment, kept out of `olf.common.deployment.local`
+so the AWS/Azure providers reuse it unmodified.
 """
 
 from __future__ import annotations

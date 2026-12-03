@@ -124,7 +124,7 @@ class FilesystemRevisionStore:
         path = self._root / key
         return path.read_bytes() if path.is_file() else None
 
-    def write(self, key: str, content: bytes, *, content_type: str) -> None:  # noqa: ARG002
+    def write(self, key: str, content: bytes, *, content_type: str) -> None:
         path = self._root / key
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)

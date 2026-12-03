@@ -144,7 +144,7 @@ def deploy_reports(
     # must still fail loudly, and validate_report_registry already does that
     # (raises before returning) whenever declared_report_dirs is given, so
     # reaching the empty check below means every declared dashboard really
-    # is missing -- i.e. none are declared at all (#228's scaffolded-but-
+    # is missing -- i.e. none are declared at all (a scaffolded-but-
     # undeclared draft, or any project that simply has no dashboards yet).
     # That is a legitimate state, not a misconfiguration: importing nothing
     # is the correct outcome, not an error to wait for a live Superset

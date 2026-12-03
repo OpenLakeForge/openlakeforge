@@ -1,7 +1,6 @@
 """The catalog half of the OpenMetadata bootstrap: OpenLineage, the lakehouse service, stage databases.
 
-Ports the middle steps of the governance module's former `bootstrap.sh.tftpl` (#562). Every call is a
-PUT upsert, so a rerun converges.
+Every call is a PUT upsert, so a rerun converges.
 """
 
 from __future__ import annotations
@@ -68,7 +67,7 @@ def ensure_stage_databases(client: OpenMetadataClient, seed: CatalogSeed) -> Non
     """A `<service>.<database>` entity per governed stage, with its schemas.
 
     `deploy-metadata` seeds a stage's tables under that root and OpenMetadata rejects a
-    schema whose database does not resolve (#211).
+    schema whose database does not resolve.
     """
     for database in seed.databases:
         client.request(

@@ -1,4 +1,4 @@
-"""Registry pull check (#537): user-code pods pull their image through the stage's pull Secret.
+"""Registry pull check: user-code pods pull their image through the stage's pull Secret.
 
 A private customer image must stay pullable after the operator and the CI runner are gone, and on a node that has
 never seen it. On kind that is not true by default: activation pulls the image on the host and loads it into every
@@ -176,7 +176,7 @@ def _names_image(name: str, repository: str, digest: str) -> bool:
     """Whether a CRI name refers to the image: under its repository, or any repository at its pinned digest.
 
     The purge and the check that the purge worked must use this one test: when they differed, a record that kept only
-    another repository's name at the digest was found lingering but never selected for removal (#1144).
+    another repository's name at the digest was found lingering but never selected for removal.
     """
     return name.startswith((f"{repository}:", f"{repository}@")) or bool(digest and name.endswith(f"@{digest}"))
 
@@ -361,7 +361,7 @@ def purge_image(cfg: E2EConfig, image: str) -> None:
     """Remove the image from every node and prove it is gone from each, retrying a node a bounded number of times.
 
     `_purge_node` is one pass; the listing afterwards is the proof, because a pass that exits 0 has left the image
-    behind before (#1096). Fails naming the node and digest if a node still holds it after `PURGE_ATTEMPTS` passes.
+    behind before. Fails naming the node and digest if a node still holds it after `PURGE_ATTEMPTS` passes.
     """
     with _without_host_credentials(cfg) as docker:
         for node in _nodes(cfg):

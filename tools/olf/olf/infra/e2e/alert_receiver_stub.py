@@ -1,4 +1,4 @@
-"""A stand-in for an alert webhook receiver, for the alert evaluator's e2e (#1173).
+"""A stand-in for an alert webhook receiver, for the alert evaluator's e2e.
 
 This file is also the program the e2e pod runs (`python3 -c`), so it imports nothing outside the standard library.
 
@@ -70,7 +70,7 @@ def make_handler(receiver: Receiver) -> type[BaseHTTPRequestHandler]:
                 receiver.status = int(code)
             self._send(204)
 
-        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        def log_message(self, format: str, *args: object) -> None:
             pass
 
     return Handler

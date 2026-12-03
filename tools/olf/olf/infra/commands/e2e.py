@@ -53,8 +53,7 @@ def e2e_run(
     """Run end-to-end validation for a deployed OpenLakeForge environment.
 
     Self-sufficient: resolves and applies the provider-contract environment
-    itself (the in-process equivalent of sourcing `scripts/contracts/
-    load-runtime-env.sh` before this ran), so `olf infra e2e run --env aws` needs
+    itself in-process, so `olf infra e2e run --env aws` needs
     no shell wrapper around it.
 
     Resolves the same installed-vs-source runtime layout `olf infra deploy` does
@@ -113,7 +112,7 @@ def e2e_run(
             )
     except (e2e.E2EError, DeploymentError) as exc:
         # DeploymentError covers a managed-toolchain provisioning failure
-        # (#127) raised while resolving the provider-contract environment,
+        # raised while resolving the provider-contract environment,
         # before e2e.run() (and its own E2EError-only preflight) is ever
         # reached - it must fail the same clean way, not escape as a raw
         # traceback.
@@ -260,7 +259,7 @@ def stage_drill_crawl(
     """Check the Trino crawl's Polaris credential copy (`polaris-om-creds`) and its CronJob and Jobs per stage.
 
     A stage with governance on must hold the Secret and the CronJob; one with it off must hold none of the Secret,
-    the CronJob and the Jobs (#1049). `--stage` selects the deployment to read, not a stage to check.
+    the CronJob and the Jobs. `--stage` selects the deployment to read, not a stage to check.
     """
     _run_stage_drill_check(
         "crawl", present, absent, stage=stage, profile_file=profile_file, project_root=project_root

@@ -11,7 +11,7 @@ from typing import Any
 import requests
 from openlakeforge_core import Product
 from openlakeforge_services.base import ServiceClientError
-from openlakeforge_services.dagster import (  # noqa: F401 - re-exported
+from openlakeforge_services.dagster import (  # re-exported
     DagsterClient,
     DagsterHTTPError,
     DagsterTransientError,
@@ -28,7 +28,7 @@ DAGSTER_JOB_TIMEOUT_SECONDS = 1800
 # No root overrides modules/orchestration/dagster's `release_name`: each stage
 # runs its own "dagster" release, and its namespace is what tells them apart.
 # The contract carries no service name, and reading one from Terraform output
-# would tie e2e to platform state a contract-file run does not have (#278).
+# would tie e2e to platform state a contract-file run does not have.
 DAGSTER_RELEASE_NAME = "dagster"
 DAGSTER_WEBSERVER_SERVICE_NAME = f"{DAGSTER_RELEASE_NAME}-dagster-webserver"
 

@@ -1,7 +1,7 @@
 """Provider-neutral Kubernetes/Terraform reconciliation helpers.
 
-Port of `scripts/lib/kube.sh`. Kept out of `olf.common.deployment.local` so #125 can
-reuse it verbatim for AWS/Azure platform orchestration.
+Kept out of `olf.common.deployment.local` so the AWS/Azure
+providers can reuse it verbatim for platform orchestration.
 """
 
 from __future__ import annotations

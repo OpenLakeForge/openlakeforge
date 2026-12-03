@@ -1,6 +1,6 @@
 """Local port-forward target selection.
 
-Port of the inline `local-forward` Makefile target. Slim excludes Superset
+Slim excludes Superset
 and OpenMetadata, matching `DeploymentFeatures.analytics_enabled`/
 `governance_enabled`.
 """
@@ -21,7 +21,7 @@ def resolve_dagster_webserver_pod(
     *,
     namespace: str,
     context: str,
-    kubeconfig,  # noqa: ANN001 - Path, avoided import cycle noise
+    kubeconfig,
     env: Mapping[str, str] | None,
 ) -> str | None:
     result = tools.kubectl.get(

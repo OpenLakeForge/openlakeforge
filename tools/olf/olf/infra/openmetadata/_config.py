@@ -42,7 +42,7 @@ class OpenMetadataConfig(MetadataConfig):
         # an applied contract -- never read from
         # OPENLAKEFORGE_CATALOG_DATABASE_FQN, which only restates the same
         # root and is inherited on exactly the same terms as everything else
-        # (#131). A schema FQN map left behind by another stage is then
+        # A schema FQN map left behind by another stage is then
         # rejected against this root rather than trusted for defining it.
         catalog_database_fqn = f"{catalog_service}.{catalog_database}"
         silver_schema_fqns_raw = environ.get("OPENLAKEFORGE_CATALOG_SILVER_SCHEMA_FQNS_JSON")
@@ -90,7 +90,7 @@ def _require_applied_contract(environ, catalog_database: str) -> None:
     default-only assignments that follow -- so a PROD run started from a shell
     still holding a complete DEV contract environment would resolve a DEV
     catalog that every check downstream then agrees with. One OpenMetadata
-    deployment holds every governed stage's entities (#131), so unverifiable
+    deployment holds every governed stage's entities, so unverifiable
     contract state fails closed here instead.
 
     Provenance is the precondition, not the name source: the database name

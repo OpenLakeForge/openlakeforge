@@ -1,4 +1,4 @@
-"""A person's dashboard data through Superset (ADR 0019 D11, #987).
+"""A person's dashboard data through Superset (ADR 0019 D11).
 
 The other Superset checks use the local `admin`, which holds no Dex token and
 cannot query Trino by design. This one signs in as a person through the
@@ -102,7 +102,7 @@ def check_person_chart_data(
     if denied is None or denied not in logins:
         log.info(f"Skipping the refused-reader chart check on {stage}: every mapped role reads its Gold.")
         return
-    # Right after the reader's request, so a result cached across users would answer it (#970).
+    # Right after the reader's request, so a result cached across users would answer it.
     log.step(f"Checking {denied} gets no rows of the same chart on {stage}, after {role} read it...")
     reply, _ = _chart_data(base, denied, stage, logins[denied], sign_in)
     if _rows(reply):

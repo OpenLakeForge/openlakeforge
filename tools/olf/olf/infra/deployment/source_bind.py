@@ -1,4 +1,4 @@
-"""Write a stage's source bindings: the ConfigMap and Secret `source.yaml`'s `runtime` block names (#760).
+"""Write a stage's source bindings: the ConfigMap and Secret `source.yaml`'s `runtime` block names.
 
 `missing_source_bindings` reads them at activation; this is the one writer, so the object names, the key
 names and the labels have one definition. Reports carry key names only, never values.

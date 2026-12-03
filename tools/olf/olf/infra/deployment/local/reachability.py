@@ -31,7 +31,7 @@ def unreachable_context_message(
     """Why `olf infra <action>` cannot reach the cluster, naming the state it read.
 
     The source-tree and installed `olf` keep separate state roots for the same
-    kind cluster (#1282), so a run in the mode that did not deploy reads the
+    kind cluster, so a run in the mode that did not deploy reads the
     other mode's stale kubeconfig. This does not refresh that kubeconfig from
     kind: the Terraform state beside it belongs to the earlier deployment too, and
     applying or destroying with it would act on the wrong state. It points at the

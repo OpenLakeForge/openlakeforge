@@ -1,4 +1,4 @@
-"""Live check of OpenMetadata profiling (#1465): policy-selected tables have statistics, nothing else does."""
+"""Live check of OpenMetadata profiling: policy-selected tables have statistics, nothing else does."""
 
 from __future__ import annotations
 

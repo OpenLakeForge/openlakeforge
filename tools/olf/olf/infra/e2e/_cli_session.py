@@ -1,4 +1,4 @@
-"""The Platform CLI's own session (#536): `olf login`, `olf whoami` and `olf logout` against the deployment's Dex.
+"""The Platform CLI's own session: `olf login`, `olf whoami` and `olf logout` against the deployment's Dex.
 
 The checks call the functions those commands are made of: `login.login` runs the
 Authorization Code + PKCE flow with its own loopback listener, `session.active_session`
@@ -82,7 +82,7 @@ def _sign_in(
         try:
             with user_trust_environment(route):
                 outcome["session"] = login_flow.login(instance, open_browser=False, announce=announced.put, home=home)
-        except Exception as exc:  # noqa: BLE001 - reported in the caller's thread
+        except Exception as exc:  # reported in the caller's thread
             outcome["error"] = exc
 
     worker = threading.Thread(target=run, daemon=True)

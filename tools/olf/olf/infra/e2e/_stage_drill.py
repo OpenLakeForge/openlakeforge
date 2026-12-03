@@ -1,4 +1,4 @@
-"""Assertions for the stage lifecycle drill (#1049, #1050).
+"""Assertions for the stage lifecycle drill.
 
 The drill reconfigures the profile and redeploys (`.github/actions/stage-drill`), so these checks run between its
 deploys instead of inside a suite. Each takes the stages that must have a thing and the stages that must not, and

@@ -1,4 +1,4 @@
-"""Identity credential exposure scan (#181).
+"""Identity credential exposure scan.
 
 The identity Secrets are generated in-cluster and Terraform never reads them
 (docs/architecture/identity/identity-credentials.md), so any copy of their value in
@@ -35,7 +35,7 @@ COOKIE_SECRET = ("oauth2-proxy-cookie", "cookie-secret")
 POLARIS_TOKEN_KEY_SECRET = ("polaris-token-broker", "symmetric.key")
 # Created in-cluster by the OpenMetadata module: "<release>-fernet-key", release "openmetadata".
 OPENMETADATA_FERNET_SECRET = ("openmetadata-fernet-key", "fernet-key")
-# Generated in-cluster by Jobs since #400, so they are in no Terraform state: (Secret, key) in the platform
+# Generated in-cluster by Jobs, so they are in no Terraform state: (Secret, key) in the platform
 # namespace, then in every scanned namespace. The database Secrets are listed because their names carry the stage.
 MIGRATED_PLATFORM_SECRETS = (
     ("postgresql-admin-creds", "postgres-password"),
@@ -49,7 +49,7 @@ DATABASE_SECRET = re.compile(r"postgresql-.+-creds")
 STAGE_S3_SECRET = re.compile(r"seaweedfs-.+-s3-creds")
 # One Secret per Polaris principal, written by olf's bootstrap into the namespace that uses it: a stage's
 # processing and deployer principals, its coordinator's catalog credential, OpenMetadata's crawler. olf pipes
-# the processing one to `kubectl exec` on stdin for every Trino call (#982), so a regression would log it.
+# the processing one to `kubectl exec` on stdin for every Trino call, so a regression would log it.
 POLARIS_PRINCIPAL_SECRET = re.compile(r"polaris-.+-creds")
 POLARIS_CLIENT_SECRET_SUFFIX = "_CLIENT_SECRET"
 LOG_TAIL_LINES = 2000

@@ -1,9 +1,8 @@
 """Kubernetes helpers that shell out to kubectl.
 
-Shell scripts stay the orchestrators for terraform/kubectl/helm/docker, but the
-image-bookkeeping and port-forward logic used to be copy-pasted (as Python
-heredocs) across the Azure and AWS artifact deploy scripts. This module is the
-single implementation. The JSON-shaping helpers are kept pure so they can be
+`olf` is the only orchestrator for terraform/kubectl/helm/docker (ADR 0008);
+this module is the single implementation of the image-bookkeeping and
+port-forward logic. The JSON-shaping helpers are kept pure so they can be
 unit tested without a cluster.
 """
 
@@ -65,7 +64,7 @@ def kubectl_command(
 
 
 def _kubectl_executable(environ: Mapping[str, str] | None = None) -> str:
-    """The resolved (possibly managed, #127) kubectl executable path.
+    """The resolved (possibly managed) kubectl executable path.
 
     A separate function so tests can substitute a literal `"kubectl"`
     without exercising real toolchain resolution.

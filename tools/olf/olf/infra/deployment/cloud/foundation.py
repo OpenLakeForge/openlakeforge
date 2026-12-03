@@ -1,6 +1,6 @@
 """Cloud (AWS/Azure) foundation Terraform lifecycle.
 
-Port of `scripts/{aws,azure}/foundation/{up,down}.sh`. Terraform remains the
+Terraform remains the
 owner of the EKS/AKS cluster and registry - this module only orchestrates
 Terraform/kubectl/aws-or-az calls through `CloudBackend`, mirroring
 `olf.infra.deployment.local.foundation` for the local kind cluster.
@@ -175,11 +175,9 @@ def require_foundation_facts(
 ) -> FoundationFacts:
     """Resolve foundation facts for a phase that requires the foundation to already exist.
 
-    Port of `prepare_eks_context`/`prepare_aks_context`'s precondition
-    checks in `platform-up.sh`/`deploy-artifacts.sh`/`teardown.sh`: the
-    foundation state file must exist, and the resulting Kubernetes context
-    must be reachable, before any platform-level Terraform or kubectl call
-    runs. Used by every phase after foundation - platform, artifacts,
+    The foundation state file must exist, and the resulting Kubernetes
+    context must be reachable, before any platform-level Terraform or kubectl
+    call runs. Used by every phase after foundation - platform, artifacts,
     teardown, status, forward.
     """
     if not config.paths.foundation_state_path.is_file():

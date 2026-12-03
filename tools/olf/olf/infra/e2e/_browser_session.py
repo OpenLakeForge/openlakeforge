@@ -1,4 +1,4 @@
-"""A browser session reaches the platform API with its cookie alone (#799).
+"""A browser session reaches the platform API with its cookie alone.
 
 The perimeter's proxy returns the session's ID token as `Authorization` on the
 `/api` route only, and the API accepts only audience `olf-cli`: a 200 from

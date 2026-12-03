@@ -1,4 +1,4 @@
-"""The metrics backend's outage drill and footprint record (ADR 0024, slice M-f, #21).
+"""The metrics backend's outage drill and footprint record (ADR 0024, slice M-f).
 
 `check_metrics_outage` scales Prometheus to zero. Every Prometheus series, the catalog and the stage health route's
 `metrics` integration must then read `unavailable` within the API's read deadline, never `available` and never an
@@ -148,7 +148,7 @@ def check_metrics_outage(cfg: E2EConfig) -> None:
     if not metrics.metrics_on(metrics.metrics_contract(cfg)):
         log.info("Skipping the metrics outage drill: metrics are not served on this deployment.")
         return
-    stage = metrics._stage(cfg)  # noqa: SLF001 - one helper, one home
+    stage = metrics._stage(cfg)
     with metrics.api_session(cfg) as api:
         if api is None:
             return

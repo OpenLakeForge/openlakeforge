@@ -155,8 +155,8 @@ def login_aws(
     url = device["verificationUriComplete"]
     opened = webbrowser.open(url) if open_browser else False
     if not opened:
-        print(f"Open this AWS sign-in page: {device['verificationUri']}")  # noqa: T201
-        print(f"Enter code: {device['userCode']}")  # noqa: T201
+        print(f"Open this AWS sign-in page: {device['verificationUri']}")
+        print(f"Enter code: {device['userCode']}")
     deadline = time.monotonic() + int(device["expiresIn"])
     interval = int(device.get("interval", 5))
     while True:

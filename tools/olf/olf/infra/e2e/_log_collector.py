@@ -1,4 +1,4 @@
-"""Log collector assertions (ADR 0022, #1123): what the node collector keeps that the polling CronJob could not.
+"""Log collector assertions (ADR 0022): what the node collector keeps that the polling CronJob could not.
 
 Both checks read the archive the way the platform API does, through `LogArchive`, with the run id as the only key.
 The emitters are Jobs in the stage namespace labelled `dagster/run-id`, the label the collector's Lua filter turns into
@@ -338,7 +338,7 @@ def _collector_ready(cfg: E2EConfig) -> bool:
 
 
 def check_short_lived_pod_output(cfg: E2EConfig) -> None:
-    """A failing pod deleted by its Job TTL leaves all its output in the archive, found by run id alone (#1121)."""
+    """A failing pod deleted by its Job TTL leaves all its output in the archive, found by run id alone."""
     log.step("Checking a failed pod deleted by TTL keeps its full output in the log archive...")
     started = datetime.now(UTC)
     name, run_id, token = _start_emitter(

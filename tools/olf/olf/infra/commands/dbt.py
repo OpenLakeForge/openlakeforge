@@ -55,7 +55,7 @@ def parse(
             tools = Toolkit.default(environ=contract)
             dbt = str(tools.resolver.resolve("dbt"))
             # Outside the project: a profiles.yml left in it is a stage
-            # binding sitting next to the frozen dbt sources (#546).
+            # binding sitting next to the frozen dbt sources.
             with tempfile.TemporaryDirectory(prefix="olf-dbt-profiles-") as profiles_dir:
                 write_profile(project, output_dir=Path(profiles_dir))
                 for command in ("deps", "parse"):

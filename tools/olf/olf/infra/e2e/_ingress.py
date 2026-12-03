@@ -1,4 +1,4 @@
-"""Ingress drills (#268): Traefik restart and certificate renewal on the local stack.
+"""Ingress drills: Traefik restart and certificate renewal on the local stack.
 
 Both drive the stage's Dagster route, the one route every stage has, and keep
 what they observed under `.tmp/e2e-evidence/` for the workflow to upload.

@@ -1,4 +1,4 @@
-"""NetworkPolicy and RBAC conformance (#46; ADR 0017 D1, D2 and D5).
+"""NetworkPolicy and RBAC conformance (ADR 0017 D1, D2 and D5).
 
 Positive: every flow row tagged T whose two ends are pods (or the API server)
 connects, from a probe pod carrying the source's namespace and labels.
@@ -90,7 +90,7 @@ E1_PINS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("publish-local-ca", ("local-ca",)),
     # The platform API's Superset service-user passwords: the source in olf-system, the copy in each stage namespace.
     ("platform-api-superset-users", ("platform-api-superset-*", "platform-api-superset")),
-    # ADR 0017 F36 (#800): the Job that mints the query signing key reads only that Secret.
+    # ADR 0017 F36: the Job that mints the query signing key reads only that Secret.
     ("platform-api-query-signing-key", ("platform-api-query-signing-key",)),
 )
 # ADR 0017 E2 to E5: (role kind, role glob, subject glob, the only resources a risky rule may name).

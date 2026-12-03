@@ -1,6 +1,6 @@
 """Cloud (AWS/Azure) project-code image build/push.
 
-Port of `scripts/{aws,azure}/images/build-push-project-code.sh`. Unlike the local provider (which loads images into
+Unlike the local provider (which loads images into
 kind), cloud images are pushed to the provider's registry (ECR/ACR) after
 `CloudBackend.registry_login`.
 """
@@ -20,8 +20,7 @@ from olf.infra.deployment.cloud.config import CloudDeploymentConfig, CloudImageS
 def resolve_effective_images(images: CloudImageSettings, facts: FoundationFacts) -> CloudImageSettings:
     """Fill empty repository fields from the foundation's registry.
 
-    Port of the shell scripts' `${PROJECT_CODE_IMAGE_REPOSITORY:-$(terraform
-    output ...)}` fallback: an explicit env override always wins; otherwise
+    An explicit env override always wins; otherwise
     the ECR/ACR repository derived from the foundation's Terraform outputs
     applies.
     """

@@ -1,6 +1,6 @@
 """`Operations` bound to a deployed local stack: kubectl for PostgreSQL, Secrets and the daemon, S3 for the buckets.
 
-Not yet run against a live stack (#910): the pod, container and Deployment names below are the Terraform modules'.
+Not yet run against a live stack: the pod, container and Deployment names below are the Terraform modules'.
 """
 
 from __future__ import annotations

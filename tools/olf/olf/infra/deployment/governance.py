@@ -1,4 +1,4 @@
-"""The Polaris and OpenMetadata bootstraps, run by the platform phase once `terraform apply` has finished (#562).
+"""The Polaris and OpenMetadata bootstraps, run by the platform phase once `terraform apply` has finished.
 
 Operator-side, as `olf infra catalog sync-namespaces` is: no olf image runs in the cluster. Their
 inputs come from the applied provider contract alone, never from `lakehouse_code/`, so the platform

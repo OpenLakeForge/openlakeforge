@@ -1,4 +1,4 @@
-"""Immutable, stage-bound activation records for ProjectRevisions (#115).
+"""Immutable, stage-bound activation records for ProjectRevisions.
 
 The record, its keys and the readers live in `openlakeforge_core` so the alert evaluator can read them without
 `olf`; this module keeps what writes them and turns a store failure into `ProjectActivationError`.

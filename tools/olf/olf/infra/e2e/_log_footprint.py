@@ -1,4 +1,4 @@
-"""What the log collector costs per node at three log rates, measured on the running cluster (ADR 0022, #1123).
+"""What the log collector costs per node at three log rates, measured on the running cluster (ADR 0022).
 
 ADR 0022 declines to state the collector's CPU and memory because upstream publishes none for this configuration, so
 the numbers come from here. Four phases run on the node of one collector pod: the stack's own background logging
@@ -286,7 +286,7 @@ def _emitter_namespace(cfg: E2EConfig) -> str:
 
 
 def _target(cfg: E2EConfig) -> Target:
-    api = delivery._api_pod(cfg) if delivery._has_probe(cfg) else None  # noqa: SLF001
+    api = delivery._api_pod(cfg) if delivery._has_probe(cfg) else None
     return Target(_collector_pod(cfg), collector.PLATFORM_ROUTE, api)
 
 
@@ -340,7 +340,7 @@ def _start_emitter(cfg: E2EConfig, node: str, size: Size) -> tuple[str, str]:
     manifest = collector.emitter_manifest(
         name,
         _emitter_namespace(cfg),
-        image=collector._emitter_image(cfg),  # noqa: SLF001
+        image=collector._emitter_image(cfg),
         run_id=run_id,
         token=token,
         lines=1,
@@ -393,7 +393,7 @@ def _measure(cfg: E2EConfig, target: Target, size: Size | None) -> tuple[PhaseSt
     # Everything after the Job exists is in the cleanup scope: a pending Job has no TTL and could start emitting later.
     try:
         if size is not None:
-            collector._wait_until(lambda: _emitter_running(cfg, str(name)), f"{name} to run", 180, poll_seconds=2.0)  # noqa: SLF001
+            collector._wait_until(lambda: _emitter_running(cfg, str(name)), f"{name} to run", 180, poll_seconds=2.0)
         samples.append(_take(cfg, target))
         if size is None:
             deadline = time.monotonic() + IDLE_SECONDS
@@ -421,7 +421,7 @@ def _scan_archive(
     """Read the platform route's v2 objects written since `since`; an object is immutable once written, so it is
     fetched once."""
     prefix = f"{collector.PLATFORM_V2_PREFIX}namespace={_emitter_namespace(cfg)}/"
-    with collector._s3(cfg) as (client, bucket):  # noqa: SLF001
+    with collector._s3(cfg) as (client, bucket):
         for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix):
             for item in page.get("Contents", []):
                 if item["LastModified"] >= since and item["Key"] not in cache:

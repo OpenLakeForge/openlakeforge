@@ -6,7 +6,7 @@ positive control: a pair that cannot connect for another reason would read as
 same pair and must each block, because a dataplane can enforce one direction
 and not the other. Last, an ingress deny must block, adding a rule allowing
 the client must connect, and removing that rule must block again: a dataplane
-can drop everything a policy selects and still fail to admit what it allows (#622).
+can drop everything a policy selects and still fail to admit what it allows.
 """
 
 from __future__ import annotations

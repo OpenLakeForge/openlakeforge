@@ -1,4 +1,4 @@
-"""Quality evidence of a real product run (#345, #346): its Dagster asset checks, its quality manifest and, with
+"""Quality evidence of a real product run: its Dagster asset checks, its quality manifest and, with
 governance, its OpenMetadata test case results.
 
 `_quality_publication` proves the publisher with synthetic manifests. This module reads what a real product run left

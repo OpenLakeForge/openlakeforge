@@ -1,4 +1,4 @@
-"""Check a stage's source bindings before an activation rolls out (#546).
+"""Check a stage's source bindings before an activation rolls out.
 
 A source's `source.yaml` names the settings and credentials its loader reads
 (`runtime.config` / `runtime.secrets`); the stage binds their values in a

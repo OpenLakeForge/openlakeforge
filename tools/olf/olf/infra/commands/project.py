@@ -22,11 +22,11 @@ if TYPE_CHECKING:
 
 app = typer.Typer(help="Build, deploy and verify writable OpenLakeForge data projects.")
 
-revision_app = typer.Typer(help="Inspect and verify a published ProjectRevision (#154).")
+revision_app = typer.Typer(help="Inspect and verify a published ProjectRevision.")
 app.add_typer(revision_app, name="revision")
 
 
-def _profile_provider(context, *, var_file: str = ""):  # noqa: ANN001, ANN202
+def _profile_provider(context, *, var_file: str = ""):
     from olf.common.deployment.errors import DeploymentError
     from olf.common.tooling.toolkit import Toolkit
     from olf.infra.deployment.engine import build_provider

@@ -1,4 +1,4 @@
-"""Failure injection for the log archive's delivery signals (ADR 0022, decision 2, #1189).
+"""Failure injection for the log archive's delivery signals (ADR 0022, decision 2).
 
 The Fluent Bit S3 output buffers into `store_dir` and returns success, so an unreachable object store leaves the
 engine's error counters at zero. Two drills prove the signals the stage health route reads instead:
@@ -154,7 +154,7 @@ def describe_loss(seen: set[int], expected: int) -> str:
     missing = [n for n in range(1, expected + 1) if n not in seen]
     if not missing:
         return f"all {expected} lines archived"
-    return f"{len(missing)} of {expected} lines missing: {collector._ranges(missing)}"  # noqa: SLF001 - one helper, one home
+    return f"{len(missing)} of {expected} lines missing: {collector._ranges(missing)}"
 
 
 def fill_script(token: str, lines: int) -> str:
@@ -258,7 +258,7 @@ def _read_spool(cfg: E2EConfig) -> list[SpoolObservation]:
 def _newest_age(cfg: E2EConfig, now: datetime) -> timedelta | None:
     stage = _stage(cfg)
     newest: datetime | None = None
-    with collector._s3(cfg) as (client, bucket):  # noqa: SLF001
+    with collector._s3(cfg) as (client, bucket):
         for back in range(2):
             day = (now - timedelta(days=back)).date().isoformat()
             prefix = f"activations/{stage}/logs/v2/namespace={cfg.namespace}/date={day}/"
@@ -452,12 +452,12 @@ def check_delivery_signals_follow_an_outage(cfg: E2EConfig) -> None:
         return
     log.step("Checking the log archive's delivery signals through an object-store outage...")
     started = datetime.now(UTC)
-    _, base_run, base_token = collector._start_emitter(  # noqa: SLF001
+    _, base_run, base_token = collector._start_emitter(
         cfg, lines=BASELINE_LINES, interval=0, ttl=3600, fail=False
     )
-    with collector._archive(cfg) as archive:  # noqa: SLF001
+    with collector._archive(cfg) as archive:
         collector.await_exactly_once(
-            lambda: collector._run_lines(archive, cfg, base_run, base_token, started),  # noqa: SLF001
+            lambda: collector._run_lines(archive, cfg, base_run, base_token, started),
             BASELINE_LINES,
             what=f"baseline run {base_run}",
         )
@@ -467,7 +467,7 @@ def check_delivery_signals_follow_an_outage(cfg: E2EConfig) -> None:
 
     with _s3_unreachable(cfg):
         blocked_at = datetime.now(UTC)
-        _, run_id, token = collector._start_emitter(  # noqa: SLF001
+        _, run_id, token = collector._start_emitter(
             cfg, lines=OUTAGE_LINES, interval=0, ttl=3600, fail=False
         )
         signals = _wait_signals(
@@ -487,9 +487,9 @@ def check_delivery_signals_follow_an_outage(cfg: E2EConfig) -> None:
 
     _wait_drained(cfg, at_restore, DRAIN_TIMEOUT_SECONDS)
     log.info(f"Recovered: {_describe(_signals(cfg))}")
-    with collector._archive(cfg) as archive:  # noqa: SLF001
+    with collector._archive(cfg) as archive:
         collector.await_exactly_once(
-            lambda: collector._run_lines(archive, cfg, run_id, token, blocked_at),  # noqa: SLF001
+            lambda: collector._run_lines(archive, cfg, run_id, token, blocked_at),
             OUTAGE_LINES,
             what=f"run {run_id} written during the outage",
         )
@@ -500,7 +500,7 @@ def _archived_numbers(cfg: E2EConfig, token: str, since: datetime) -> set[int]:
     prefix = f"activations/{_stage(cfg)}/logs/v2/namespace={cfg.namespace}/"
     pattern = re.compile(rf"{re.escape(token)} line (\d+) ")
     seen: set[int] = set()
-    with collector._s3(cfg) as (client, bucket):  # noqa: SLF001
+    with collector._s3(cfg) as (client, bucket):
         pages = client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix)
         for page in pages:
             for item in page.get("Contents", []):
@@ -599,7 +599,7 @@ def check_spool_limit_is_the_loss_point(cfg: E2EConfig) -> None:
             kubectl(cfg, ["delete", "job", name, "-n", cfg.namespace, "--ignore-not-found", "--wait=false"])
         at_restore = spool_files(cfg)
     _wait_drained(cfg, at_restore, DRAIN_TIMEOUT_SECONDS)
-    collector._wait_until(lambda: collector._collector_ready(cfg), "the collector to be Ready", 120)  # noqa: SLF001
+    collector._wait_until(lambda: collector._collector_ready(cfg), "the collector to be Ready", 120)
     if (restarts := _restarts(cfg)) != restarts_before:
         raise E2EError(f"the collector restarted while the spool filled ({restarts_before} -> {restarts})")
     seen = await_stable(
@@ -620,7 +620,7 @@ def _start_fill(cfg: E2EConfig, lines: int) -> tuple[str, str]:
     manifest = collector.emitter_manifest(
         name,
         cfg.namespace,
-        image=collector._emitter_image(cfg),  # noqa: SLF001
+        image=collector._emitter_image(cfg),
         run_id=run_id,
         token=token,
         lines=1,

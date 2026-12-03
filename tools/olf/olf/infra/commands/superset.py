@@ -151,13 +151,13 @@ def export_superset_reports(stage: str = "", environ: Mapping[str, str] | None =
     if override is not None:
         _validate_report_target_dir(project.root, override)
     if inventory.dashboards:
-        # Unchanged from before #229: the first declared dashboard is always
+        # Unchanged from before the override existed: the first declared dashboard is always
         # the bundle-name source, even when an override targets a different
         # (declared or undeclared) bundle.
         default_dashboard = inventory.dashboards[0]
         report_source_dir = override or default_dashboard.report_source_dir
     elif override:
-        # Nothing declared yet (e.g. a scaffolded --with-report draft, #205):
+        # Nothing declared yet (e.g. a scaffolded --with-report draft):
         # a named target is still exportable, but only if it already exists,
         # so a typo doesn't silently create a bundle.
         if not (project.root / override).is_dir():

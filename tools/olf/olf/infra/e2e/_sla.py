@@ -82,7 +82,7 @@ def pods_not_ready(listing: Mapping[str, Any]) -> list[str]:
 
 
 def check_platform_api_ready(cfg: E2EConfig) -> None:
-    """The platform API's pods are Running and Ready: the first Full run to carry the API's /tmp volume (#1487)."""
+    """The platform API's pods are Running and Ready: the first Full run to carry the API's /tmp volume."""
     listing = json.loads(
         kubectl(
             cfg,

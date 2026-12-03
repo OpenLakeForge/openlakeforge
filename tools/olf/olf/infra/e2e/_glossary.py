@@ -1,4 +1,4 @@
-"""Live check of glossary publication (#919): terms and links exist, and a second deploy writes nothing."""
+"""Live check of glossary publication: terms and links exist, and a second deploy writes nothing."""
 
 from __future__ import annotations
 

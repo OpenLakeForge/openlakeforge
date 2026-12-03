@@ -1,4 +1,4 @@
-"""Reindex OpenMetadata search when OpenSearch has come back empty (#909).
+"""Reindex OpenMetadata search when OpenSearch has come back empty.
 
 OpenSearch runs without a volume, so a pod restart, an upgrade or a restore empties the index
 while the entities survive in the OpenMetadata database. The bootstrap probes search for a

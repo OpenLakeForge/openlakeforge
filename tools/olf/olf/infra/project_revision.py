@@ -1,4 +1,4 @@
-"""Build, publish, and verify the immutable `ProjectRevision` (#154).
+"""Build, publish, and verify the immutable `ProjectRevision`.
 
 A project revision identifies the complete promotable data project by
 content: descriptors, Floe contracts, dbt, Dagster orchestration code, report
@@ -56,10 +56,10 @@ _ALL_COMPONENT_NAMES = _REQUIRED_COMPONENT_NAMES | {"reports"}
 _EXCLUDED_DIR_NAMES = frozenset({"target", "dbt_packages", "logs", "__pycache__", ".venv", ".pytest_cache"})
 _EXCLUDED_FILE_NAMES = frozenset({".user.yml", "package-lock.yml", "profiles.yml"})
 _DIGEST_TAG_PATTERN = re.compile(r"@sha256:[0-9a-f]{64}$")
-# Schema 3 records the runtime contract version the revision was built for (#992). The value also sits in the
+# Schema 3 records the runtime contract version the revision was built for. The value also sits in the
 # `distribution` component so the revision digest binds it. Older sidecars carry none and stay exact-match only.
 _CONTRACT_ENTRY = "runtime-contract"
-# Schema 2 lets a revision name an image that was only built and kind-loaded, never pushed (#558). Its digest is the
+# Schema 2 lets a revision name an image that was only built and kind-loaded, never pushed. Its digest is the
 # image's config Id, which is no registry digest: the reserved host keeps such a reference from ever resolving
 # against a registry, and marks it for every consumer without a second manifest field.
 LOCAL_IMAGE_REPOSITORY = "olf.local/project-code"
@@ -380,7 +380,7 @@ def _descriptors_component(project: ProjectSpec, inventory: Any) -> ComponentEnt
         paths.append(project.bronze_root / source.name / "source.yaml")
     # The loaded inventory resolves term links against them, so a revision without them cannot be loaded.
     paths.extend(glossary.path for glossary in inventory.glossaries)
-    # The platform API serves metrics and join paths from the activated revision (#922), which has no working tree to
+    # The platform API serves metrics and join paths from the activated revision, which has no working tree to
     # read them from. A project without `semantic/` adds no entry, so its digest is what it was before this.
     paths.extend(path for _, path in discover_semantic_files(project.code_root, [p.id for p in inventory.products])[0])
     entries = {
@@ -435,8 +435,8 @@ def _reports_component(project: ProjectSpec, inventory: Any) -> ComponentEntries
     from olf.common.report_bundles import validate_report_bundles
 
     # Report bundles are the one component promotion never re-derives: PROD
-    # imports what DEV exported, and #130 forbids exporting from PROD to
-    # repair it. A bundle with a dangling or duplicated identity has to be
+    # imports what DEV exported, and exporting from PROD to
+    # repair it is forbidden. A bundle with a dangling or duplicated identity has to be
     # rejected before it is frozen into a revision, not after it fails to
     # import into the stage that has no other source of truth.
     violations = validate_report_bundles(

@@ -1,4 +1,4 @@
-"""The whole OpenMetadata bootstrap, and the inputs the platform phase reads for it from the contract (#562).
+"""The whole OpenMetadata bootstrap, and the inputs the platform phase reads for it from the contract.
 
 `olf infra deploy` runs it after the platform apply; `olf infra openmetadata bootstrap` runs it with
 the inputs given as flags. Every step is idempotent, so a rerun converges.
@@ -81,7 +81,7 @@ def retire_governance(
     email: str,
     environ: Mapping[str, str] | None = None,
 ) -> None:
-    """No stage is governed: remove every credential the bootstrap issued to the stages (#1323).
+    """No stage is governed: remove every credential the bootstrap issued to the stages.
 
     The bootstrap does not run then, so it cannot retire them a stage at a time. The roots remove
     OpenMetadata in the same apply, so `reach` is normally None and the bots are left: one that

@@ -1,4 +1,4 @@
-"""Time-boxed, recorded access to a service while the issuer is down (#177).
+"""Time-boxed, recorded access to a service while the issuer is down.
 
 Authority is the operator's kubeconfig, so nothing is created that outlives
 the command: a port-forward (or an in-pod shell for the services that only

@@ -9,7 +9,7 @@ from olf.infra.auth import aws_process_credentials
 
 
 def main() -> None:
-    print(json.dumps(aws_process_credentials(os.environ)))  # noqa: T201 - credential_process protocol requires stdout JSON.
+    print(json.dumps(aws_process_credentials(os.environ)))  # credential_process protocol requires stdout JSON
 
 
 if __name__ == "__main__":

@@ -308,7 +308,7 @@ def gold_models_without_inputs(gold_root: Path) -> set[str]:
 def assert_openmetadata_stage_lineage(
     client: OpenMetadataClient, *, stage: str, database_fqn: str, tables: Iterable[str]
 ) -> None:
-    """Every governed stage emits its own lineage (#131), and OpenMetadata
+    """Every governed stage emits its own lineage, and OpenMetadata
     resolves each dataset by `<service>.<database>.<schema>.<table>` (1.13+).
     So this stage's Gold tables must have upstream lineage, and none of it may
     reach another stage's database: a dataset name that lost its database
@@ -385,7 +385,7 @@ def assert_openmetadata_product_graph(
 def assert_openmetadata_stage_roots(
     client: OpenMetadataClient, *, stage: str, stage_contract: Mapping[str, Any], database_fqn: str
 ) -> None:
-    """The shared OpenMetadata represents this stage under its own roots (#131):
+    """The shared OpenMetadata represents this stage under its own roots:
     its `<catalog service>.lakehouse_<stage>` database, its `dagster_<stage>`
     pipeline service, and its `superset_<stage>` dashboard service when the
     stage runs analytics -- and the unqualified services every deployment

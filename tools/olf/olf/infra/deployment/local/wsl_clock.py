@@ -1,11 +1,11 @@
-"""Detect two time sources fighting over a WSL2 clock (#937).
+"""Detect two time sources fighting over a WSL2 clock.
 
 WSL2 sets its clock from Windows through Hyper-V time sync, by speeding the kernel
 clock up or slowing it down. With systemd-timesyncd also running, NTP steps it back
 every poll whenever Windows and NTP disagree. Every kind node shares that clock, so a
 token Polaris issues just before a step looks issued in the future after it. Polaris
 1.9.0 accepts up to 5 s of skew on a token's `iat` (apache/polaris#5766) and the steps
-measured on WSL2 are about 1.4 s (#941), so this is reported as information, not a fault.
+measured on WSL2 are about 1.4 s, so this is reported as information, not a fault.
 """
 
 from __future__ import annotations

@@ -184,7 +184,7 @@ class CloudProvider:
         facts = self.foundation_facts
         spec = forward_module.cloud_forward_spec(self.config, self.backend, kube_context=facts.kube_context)
         for line in spec.banner:
-            print(line)  # noqa: T201 - user-facing CLI banner
+            print(line)
         supervisor = PortForwardSupervisor(self.tools.kubectl, log_prefix=self.config.paths.port_forward_log_prefix)
         supervisor.run(spec, env=self.env)
 
@@ -267,7 +267,7 @@ class CloudProvider:
         if phase in (DeploymentPhase.ALL, DeploymentPhase.FOUNDATION):
             foundation_dir = self.config.paths.foundation_terraform_dir
             try:
-                tfvars = foundation._resolve_foundation_tfvars_file(  # noqa: SLF001 - shared foundation resolver.
+                tfvars = foundation._resolve_foundation_tfvars_file(  # shared foundation resolver
                     self.config, self.backend, self._environ, foundation_dir
                 )
             except DeploymentError as exc:

@@ -1,13 +1,11 @@
 """Provider-contract runtime environment resolution.
 
-Single implementation of the logic that used to live in
-scripts/local/contracts/load-runtime-env.sh (fallback defaults + provider
-branching) and scripts/local/contracts/emit-contract-env.py (Terraform
-`provider_contracts` output normalization). The shell wrapper evaluates the
-`export`/`unset` lines this module prints, so exported variable names and
-values must stay byte-identical for every provider.
+Fallback defaults, provider branching and normalization of the Terraform
+`provider_contracts` output. The `export`/`unset` lines this module prints
+are evaluated by a shell, so exported variable names and values must stay
+byte-identical for every provider.
 
-Semantics preserved from the shell implementation:
+Semantics:
 - Defaults apply where a variable is unset OR empty (bash ``${VAR:-default}``).
 - Every shared-service default names the namespace it runs in: a stage-scoped
   pod cannot resolve a bare service name in another namespace (ADR 0011).

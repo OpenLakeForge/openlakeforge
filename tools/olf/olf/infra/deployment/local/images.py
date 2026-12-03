@@ -1,9 +1,7 @@
 """Local Superset and project-code image build/load.
 
-Port of `scripts/local/images/{build,load}-{superset,project-code}.sh`. The
-`kind`-less Docker-node fallback in the removed shell `load-*.sh` scripts is
-not ported here: the local provider already hard-requires `kind` (kubeconfig
-export, `kind get nodes` during prefetch).
+There is no `kind`-less Docker-node fallback: the local provider already
+hard-requires `kind` (kubeconfig export, `kind get nodes` during prefetch).
 """
 
 from __future__ import annotations
@@ -62,7 +60,7 @@ def load_digest_image_into_kind(
     manifest it writes is not the registry's, so after a plain `kind load` the
     node holds the layers but nothing called `repo@sha256:...`. Kubelet then
     pulls from the registry with no credentials: a public image hides this,
-    a private one fails `unauthorized` (#280). Loading under a tag and naming
+    a private one fails `unauthorized`. Loading under a tag and naming
     the result after the digest in each node's containerd closes that gap
     without handing registry credentials to the cluster.
     """

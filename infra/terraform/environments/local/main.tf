@@ -333,8 +333,9 @@ module "seaweedfs" {
   ]
 }
 
-# ADR 0022: continuous pod log collection, in Slim and Full alike. The polling
-# CronJob stays until the API reads v2 (slice c), so there is no cutover here.
+# ADR 0022: continuous pod log collection, in Slim and Full alike. On local, `olf`
+# activation does not render the polling log-archive CronJob, since this collector
+# already archives every pod's output.
 module "log_collector" {
   source = "../../modules/observability/log-collector"
 
