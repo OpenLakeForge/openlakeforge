@@ -15,6 +15,18 @@ from botocore.exceptions import BotoCoreError, ClientError
 from olf.infra import k8s
 
 
+def s3_client(endpoint: str, *, access_key_id: str, secret_access_key: str, region: str) -> Any:
+    """A path-style S3 client against `endpoint`."""
+    return boto3.client(
+        "s3",
+        endpoint_url=endpoint,
+        aws_access_key_id=access_key_id,
+        aws_secret_access_key=secret_access_key,
+        region_name=region,
+        config=Config(s3={"addressing_style": "path"}),
+    )
+
+
 @contextlib.contextmanager
 def port_forward_client(
     bucket: str,
@@ -26,31 +38,42 @@ def port_forward_client(
     secret_access_key: str,
     region: str,
     environ: Mapping[str, str] | None = None,
+    local_port: int | None = None,
+    kube_context: str | None = None,
+    log_path: str | None = None,
+    bucket_error: type[Exception] = RuntimeError,
 ) -> Iterator[Any]:
-    """Yield an S3 client connected to in-cluster object storage."""
-    source = os.environ if environ is None else environ
-    log_prefix = source.get("OPENLAKEFORGE_PORT_FORWARD_LOG_PREFIX", "/tmp/openlakeforge")
-    log_path = f"{log_prefix}-seaweedfs-port-forward.log"
-    with k8s.port_forward(service, remote_port, namespace, log_path=log_path, environ=environ) as local_port:
-        endpoint = f"http://127.0.0.1:{local_port}"
-        client = boto3.client(
-            "s3",
-            endpoint_url=endpoint,
-            aws_access_key_id=access_key_id,
-            aws_secret_access_key=secret_access_key,
-            region_name=region,
-            config=Config(s3={"addressing_style": "path"}),
-        )
-        _wait_for_bucket(client, bucket, endpoint)
+    """Yield an S3 client connected to in-cluster object storage.
+
+    `bucket_error` is the exception raised when the bucket never becomes available.
+    """
+    if log_path is None:
+        source = os.environ if environ is None else environ
+        log_prefix = source.get("OPENLAKEFORGE_PORT_FORWARD_LOG_PREFIX", "/tmp/openlakeforge")
+        log_path = f"{log_prefix}-seaweedfs-port-forward.log"
+    with k8s.port_forward(
+        service,
+        remote_port,
+        namespace,
+        local_port=local_port,
+        log_path=log_path,
+        kube_context=kube_context,
+        environ=environ,
+    ) as port:
+        endpoint = f"http://127.0.0.1:{port}"
+        client = s3_client(endpoint, access_key_id=access_key_id, secret_access_key=secret_access_key, region=region)
+        _wait_for_bucket(client, bucket, endpoint, error=bucket_error)
         yield client
 
 
-def _wait_for_bucket(client, bucket: str, endpoint: str, *, attempts: int = 60, delay: float = 2.0) -> None:
+def _wait_for_bucket(
+    client, bucket: str, endpoint: str, *, error: type[Exception] = RuntimeError, attempts: int = 60, delay: float = 2.0
+) -> None:
     for attempt in range(1, attempts + 1):
         try:
             client.head_bucket(Bucket=bucket)
             return
         except (ClientError, BotoCoreError):
             if attempt == attempts:
-                raise RuntimeError(f"bucket '{bucket}' did not become available through {endpoint}.") from None
+                raise error(f"bucket '{bucket}' did not become available through {endpoint}.") from None
             time.sleep(delay)

@@ -30,9 +30,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
-import boto3
 import yaml
-from botocore.config import Config
 from openlakeforge_core.quality import (
     PipelineOutcome,
     QualityManifest,
@@ -47,7 +45,7 @@ from olf.common import log
 from olf.infra import k8s
 from olf.infra.access import contract_access
 from olf.infra.deployment.alert_job import EVALUATOR, evaluator_job, job_outcome
-from olf.infra.e2e._artifacts import wait_for_bucket
+from olf.infra.e2e._artifacts import seaweedfs_ops_client
 from olf.infra.e2e._dagster import dagster_client, launch_and_poll
 from olf.infra.e2e._secret_exposure import find_exposures, secret_values
 from olf.infra.e2e._shell import E2EConfig, E2EError, kubectl, load_provider_contracts_or_raise
@@ -656,31 +654,7 @@ def _ops_bucket(cfg: E2EConfig) -> Iterator[tuple[Any, str]]:
     if cfg.seaweedfs_local_port is None:
         raise E2EError("the alert check needs the SeaweedFS local port")
     bucket = load_provider_contracts_or_raise(cfg)["shared"]["ops_storage"]["bucket_name"]
-    credentials = {
-        key: k8s.secret_value(
-            "seaweedfs-s3-creds", key, cfg.platform_namespace, kube_context=cfg.kube_context, environ=cfg.environ
-        )
-        for key in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")
-    }
-    with k8s.port_forward(
-        "seaweedfs-s3",
-        8333,
-        cfg.platform_namespace,
-        local_port=cfg.seaweedfs_local_port,
-        log_path=f"/tmp/openlakeforge-{cfg.env}-seaweedfs-s3-alerts-port-forward.log",
-        kube_context=cfg.kube_context,
-        environ=cfg.environ,
-    ):
-        endpoint = f"http://127.0.0.1:{cfg.seaweedfs_local_port}"
-        client = boto3.client(
-            "s3",
-            endpoint_url=endpoint,
-            aws_access_key_id=credentials["AWS_ACCESS_KEY_ID"],
-            aws_secret_access_key=credentials["AWS_SECRET_ACCESS_KEY"],
-            region_name="us-east-1",
-            config=Config(s3={"addressing_style": "path"}),
-        )
-        wait_for_bucket(client, bucket, endpoint)
+    with seaweedfs_ops_client(cfg, bucket, log_name="seaweedfs-s3-alerts-port-forward") as client:
         yield client, bucket
 
 

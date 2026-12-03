@@ -7,8 +7,6 @@ import time
 from collections.abc import Callable, Iterator
 from typing import Any
 
-import boto3
-from botocore.config import Config
 from openlakeforge_core import LakehouseInventory
 
 from olf.common import log
@@ -22,6 +20,7 @@ from olf.infra.e2e._shell import (
     kubectl,
     load_provider_contracts_or_raise,
 )
+from olf.infra.s3 import port_forward_client
 
 # Dagster's own compute-log archive path, relative to this stage's own
 # activations/<stage> prefix (modules/orchestration/dagster/release.tf
@@ -75,14 +74,8 @@ def _pod_log_layout(cfg: E2EConfig) -> str:
 
 
 @contextlib.contextmanager
-def ops_bucket_client(cfg: E2EConfig) -> Iterator[tuple[Any, str]]:
-    """An S3 client for the shared ops bucket, through the provider's own access path, and the bucket's name."""
-    provider_contracts = load_provider_contracts_or_raise(cfg)
-    bucket = provider_contracts["shared"]["ops_storage"]["bucket_name"]
-    if cfg.env == "aws":
-        yield aws_session(cfg_environ(cfg), region=aws_stack_region(cfg)).client("s3"), bucket
-        return
-
+def seaweedfs_ops_client(cfg: E2EConfig, bucket: str, *, log_name: str) -> Iterator[Any]:
+    """An S3 client for `bucket` through the SeaweedFS port-forward on `cfg.seaweedfs_local_port`."""
     assert cfg.seaweedfs_local_port is not None
     access_key_id = k8s.secret_value(
         "seaweedfs-s3-creds",
@@ -98,26 +91,33 @@ def ops_bucket_client(cfg: E2EConfig) -> Iterator[tuple[Any, str]]:
         kube_context=cfg.kube_context,
         environ=cfg.environ,
     )
-    log_path = f"/tmp/openlakeforge-{cfg.env}-seaweedfs-s3-port-forward.log"
-    with k8s.port_forward(
-        "seaweedfs-s3",
-        8333,
-        cfg.platform_namespace,
-        local_port=cfg.seaweedfs_local_port,
-        log_path=log_path,
-        kube_context=cfg.kube_context,
+    with port_forward_client(
+        bucket,
+        service="seaweedfs-s3",
+        remote_port=8333,
+        namespace=cfg.platform_namespace,
+        access_key_id=access_key_id,
+        secret_access_key=secret_access_key,
+        region="us-east-1",
         environ=cfg.environ,
-    ):
-        endpoint = f"http://127.0.0.1:{cfg.seaweedfs_local_port}"
-        client = boto3.client(
-            "s3",
-            endpoint_url=endpoint,
-            aws_access_key_id=access_key_id,
-            aws_secret_access_key=secret_access_key,
-            region_name="us-east-1",
-            config=Config(s3={"addressing_style": "path"}),
-        )
-        wait_for_bucket(client, bucket, endpoint)
+        local_port=cfg.seaweedfs_local_port,
+        kube_context=cfg.kube_context,
+        log_path=f"/tmp/openlakeforge-{cfg.env}-{log_name}.log",
+        bucket_error=E2EError,
+    ) as client:
+        yield client
+
+
+@contextlib.contextmanager
+def ops_bucket_client(cfg: E2EConfig) -> Iterator[tuple[Any, str]]:
+    """An S3 client for the shared ops bucket, through the provider's own access path, and the bucket's name."""
+    provider_contracts = load_provider_contracts_or_raise(cfg)
+    bucket = provider_contracts["shared"]["ops_storage"]["bucket_name"]
+    if cfg.env == "aws":
+        yield aws_session(cfg_environ(cfg), region=aws_stack_region(cfg)).client("s3"), bucket
+        return
+
+    with seaweedfs_ops_client(cfg, bucket, log_name="seaweedfs-s3-port-forward") as client:
         yield client, bucket
 
 
@@ -178,17 +178,6 @@ def assert_ops_artifacts(
         pod_log_prefix(namespace, pod_log_layout),
     ):
         require_s3_prefix(client, bucket, prefix)
-
-
-def wait_for_bucket(client: Any, bucket: str, endpoint: str, *, attempts: int = 60, delay: float = 2.0) -> None:
-    for attempt in range(1, attempts + 1):
-        try:
-            client.head_bucket(Bucket=bucket)
-            return
-        except Exception as exc:
-            if attempt == attempts:
-                raise E2EError(f"bucket '{bucket}' did not become available through {endpoint}.") from exc
-            time.sleep(delay)
 
 
 def require_s3_prefix(client: Any, bucket: str, prefix: str) -> None:
