@@ -885,7 +885,7 @@ def test_authentication_off_is_allowed_on_local_with_or_without_access() -> None
     assert validate_deployment_profile(document).identity is None
 
 
-# --- spec.project (#538) ---------------------------------------------------
+# --- spec.project ---------------------------------------------------
 
 _CODE = "ghcr.io/acme/code"
 _GHCR = {"repository": "https://github.com/acme/lakehouse.git", "image": {"repository": "ghcr.io/acme/lakehouse-code"}}

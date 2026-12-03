@@ -154,7 +154,7 @@ def test_connectors_built_on_the_helpers_load_incrementally(tmp_path: Path, tabl
             yield from newest_first_pages(api.fetch, t, cursor_field="t", key="code", page_size=2, max_pages=5)
 
         @dlt.resource(name="orders")
-        def orders(id: Any = dlt.sources.incremental("id", initial_value=0)) -> Iterator[Any]:  # noqa: A002, B008
+        def orders(id: Any = dlt.sources.incremental("id", initial_value=0)) -> Iterator[Any]:  # noqa: B008
             with table.connect() as connection:
                 yield from keyset_batches(connection, sa.text(_QUERY), id, cursor_field="id", batch_size=3, max_rows=4)
 

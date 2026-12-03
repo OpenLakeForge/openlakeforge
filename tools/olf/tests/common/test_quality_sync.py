@@ -1,4 +1,4 @@
-"""Backoff, state and summary rules of quality publication (#797)."""
+"""Backoff, state and summary rules of quality publication."""
 
 from __future__ import annotations
 

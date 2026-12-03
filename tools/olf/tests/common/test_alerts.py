@@ -554,7 +554,7 @@ def test_every_condition_has_a_runbook_section_its_link_anchors_at() -> None:
 
 
 def test_the_default_runbook_link_names_a_ref_at_which_the_runbook_exists() -> None:
-    """#1344: the default linked v<distribution.version>, a tag cut before the guide existed, so every link was a 404.
+    """The default linked v<distribution.version>, a tag cut before the guide existed, so every link was a 404.
     `main` must hold this tree's guide; any other ref must hold it in git, and a ref this checkout cannot resolve
     (a shallow clone without tags, a version interpolated at plan time) fails rather than passes unproven."""
     repo = Path(__file__).resolve().parents[4]

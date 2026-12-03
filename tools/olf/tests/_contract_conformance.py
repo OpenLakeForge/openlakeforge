@@ -1,6 +1,6 @@
 """Shared classification data for provider-contract conformance suites.
 
-`test_provider_conformance.py` and `test_multi_stage_conformance.py` (#155)
+`test_provider_conformance.py` and `test_multi_stage_conformance.py`
 both compare a `build_contract_env` result against a real captured provider
 contract, and both need to know which emitted variables are stage-bound
 (must equal the contract), derived from a stage-bound one, or gated on a
@@ -97,7 +97,7 @@ STAGE_DERIVED_EXPORTS = frozenset(
         "OPENLAKEFORGE_CATALOG_SILVER_NAMESPACES_JSON",
         "OPENLAKEFORGE_CATALOG_SILVER_SCHEMA_FQNS_JSON",
         "OPENLAKEFORGE_QUERY_SQLALCHEMY_URI",
-        "OPENLAKEFORGE_QUERY_TRINO_HOST",  # the stage's own coordinator Service since #1021
+        "OPENLAKEFORGE_QUERY_TRINO_HOST",  # the stage's own coordinator Service
     }
 )
 

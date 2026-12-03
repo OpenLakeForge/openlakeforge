@@ -115,7 +115,7 @@ def test_an_operation_is_offered_exactly_where_its_route_admits_the_caller(
 
 
 def test_the_failed_run_reads_are_offered_where_a_run_may_be_opened(settings: Settings, mint: Mint) -> None:
-    # The Portal's Failed-run screen (#1324) learns from this answer whether it may open a run and its failure.
+    # The Portal's Failed-run screen learns from this answer whether it may open a run and its failure.
     body = _api(_configured(settings)).get(PATH, headers=_as(mint, "data-engineer")).json()
 
     assert [entry["stage"] for entry in body["stages"]] == STAGES

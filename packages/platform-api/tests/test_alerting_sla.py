@@ -1,4 +1,4 @@
-"""The `sla` condition in the alert evaluator (#921): breached SLAs open `sla_breach`, unknown ones hold what is open.
+"""The `sla` condition in the alert evaluator: breached SLAs open `sla_breach`, unknown ones hold what is open.
 
 The revision is the sample project's own (`sales_core`, and `order_revenue` which reads it) with each SLA cut to its
 tier and maximumAge, the Dagster is the loopback one of the health tests, and the evaluator is `run_once` itself.

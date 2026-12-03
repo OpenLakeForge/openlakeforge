@@ -40,7 +40,7 @@ def test_small_is_the_single_node_trino_the_local_values_file_already_sets() -> 
 
 @pytest.mark.parametrize("size", list(Size))
 def test_every_size_lifts_the_stage_limit_past_a_75_table_gold_query(size: Size) -> None:
-    # A query reads about two stages per table; 75 tables stopped at 152 stages under Trino's default of 150 (#706).
+    # A query reads about two stages per table; 75 tables stopped at 152 stages under Trino's default of 150.
     assert load_query_sizing(E2E_REPO_ROOT, size).max_stage_count >= 2 * 75 + 2
 
 
@@ -74,7 +74,7 @@ def test_every_node_can_hold_the_per_node_query_limit(size: Size) -> None:
         assert _gigabytes(node.heap) < _gigabytes(node.memory_limit)
 
 
-def _write_sizes(root: Path, mutate) -> Path:  # noqa: ANN001
+def _write_sizes(root: Path, mutate) -> Path:
     release = root / "release"
     release.mkdir(parents=True)
     document = yaml.safe_load((E2E_REPO_ROOT / QUERY_SIZES_PATH).read_text())
@@ -99,7 +99,7 @@ def _write_sizes(root: Path, mutate) -> Path:  # noqa: ANN001
         (Size.MEDIUM, lambda sizes: sizes["medium"]["worker"].pop("heap"), "must set exactly"),
     ],
 )
-def test_a_malformed_mapping_is_refused_by_name(tmp_path: Path, size: Size, mutate, message: str) -> None:  # noqa: ANN001
+def test_a_malformed_mapping_is_refused_by_name(tmp_path: Path, size: Size, mutate, message: str) -> None:
     with pytest.raises(QuerySizingError, match=message):
         load_query_sizing(_write_sizes(tmp_path, mutate), size)
 
@@ -109,7 +109,7 @@ def test_a_missing_mapping_is_refused(tmp_path: Path) -> None:
         load_query_sizing(tmp_path, Size.SMALL)
 
 
-def _topology(size: Size):  # noqa: ANN202
+def _topology(size: Size):
     # The profile still accepts only `small` (#324), so the larger tiers are set on the resolved topology.
     document = yaml.safe_load((E2E_REPO_ROOT / "openlakeforge.yaml").read_text())
     topology = resolve_topology(validate_deployment_profile(document))
@@ -170,7 +170,7 @@ def test_a_size_change_never_reaches_the_project_image_or_revision(tmp_path: Pat
     assert small == medium == large
 
 
-def _local_config(tmp_path: Path, topology):  # noqa: ANN001, ANN202
+def _local_config(tmp_path: Path, topology):
     from olf.common.deployment.local.config import LocalDeploymentConfig
 
     context = DeploymentContext.local(repo_root=tmp_path, distribution_root=E2E_REPO_ROOT, topology=topology)

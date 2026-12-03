@@ -1,4 +1,4 @@
-"""The per-stage quality counts route (#1257) against a loopback Dagster and a fake manifest store."""
+"""The per-stage quality counts route against a loopback Dagster and a fake manifest store."""
 
 from __future__ import annotations
 
@@ -478,7 +478,7 @@ def test_a_read_past_the_deadline_is_unavailable_and_nothing_is_counted(
     monkeypatch: pytest.MonkeyPatch, settings: Settings, mint: Mint, dagster: Dagster
 ) -> None:
     class Hung(FakeBucket):
-        def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:  # noqa: N803
+        def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
             time.sleep(1)
             return super().get_object(Bucket=Bucket, Key=Key)
 

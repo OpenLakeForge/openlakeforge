@@ -1,4 +1,4 @@
-"""The run failure summary route (#1271) against a loopback Dagster and a fake manifest store."""
+"""The run failure summary route against a loopback Dagster and a fake manifest store."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ class Dagster(FakeDagster):
     def __init__(self) -> None:
         super().__init__()
         self.runs = [FAILED]
-        # The product job's definition tags name its domain and product (#1272).
+        # The product job's definition tags name its domain and product.
         self.jobs = [
             {
                 "name": "orders_pipeline",
@@ -352,7 +352,7 @@ def test_a_job_that_is_not_a_product_pipeline_reads_no_manifest(
 def test_a_job_deployed_before_the_product_tag_reads_no_manifest(
     api: TestClient, mint: Mint, dagster: Dagster, bucket: FakeBucket
 ) -> None:
-    # The domain tag alone: the name is never parsed for the product (#1272).
+    # The domain tag alone: the name is never parsed for the product.
     dagster.jobs[0]["tags"] = [{"key": DOMAIN_TAG, "value": "sales"}]
     _store(bucket, _floe("orders", "not_null", rejected_rows=2, accepted_rows=8))
 
@@ -375,7 +375,7 @@ def test_the_answer_names_the_jobs_domain_and_product(api: TestClient, mint: Min
     [
         ("gold_maintenance", None, (None, None)),
         ("no_longer_listed", None, (None, None)),
-        # Deployed before the product tag (#1272): the domain is known, the name is never parsed for the product.
+        # Deployed before the product tag: the domain is known, the name is never parsed for the product.
         ("orders_pipeline", [{"key": DOMAIN_TAG, "value": "sales"}], ("sales", None)),
         (
             "orders_pipeline",

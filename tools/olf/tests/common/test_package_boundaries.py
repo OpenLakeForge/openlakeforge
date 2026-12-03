@@ -1,6 +1,6 @@
 """`olf.common` needs no permissions; `olf.platform` builds only on it (ADR 0020).
 
-Also: `subprocess` is imported only by `olf.common.tooling` (#560).
+Also: `subprocess` is imported only by `olf.common.tooling`.
 """
 
 from __future__ import annotations

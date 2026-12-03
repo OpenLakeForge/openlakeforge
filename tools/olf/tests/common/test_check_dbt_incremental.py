@@ -1,4 +1,4 @@
-"""`olf check dbt` validates incremental models without a warehouse (#752).
+"""`olf check dbt` validates incremental models without a warehouse.
 
 Needs a real dbt, which only the `olf check dbt` environment installs, so the
 plain test gate skips this module where `dbt` is not on PATH.

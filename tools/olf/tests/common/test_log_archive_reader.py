@@ -23,10 +23,10 @@ class _ObjectStore:
         self.objects: dict[tuple[str, str], bytes] = {}
         self.page_size = page_size
 
-    def put_object(self, *, Bucket: str, Key: str, Body: bytes, **_: Any) -> None:  # noqa: N803 - boto3's names
+    def put_object(self, *, Bucket: str, Key: str, Body: bytes, **_: Any) -> None:
         self.objects[(Bucket, Key)] = Body
 
-    def list_objects_v2(  # noqa: N803 - boto3's names
+    def list_objects_v2(
         self, *, Bucket: str, Prefix: str, Delimiter: str = "", ContinuationToken: str = ""
     ) -> dict[str, Any]:
         entries = sorted(
@@ -47,7 +47,7 @@ class _ObjectStore:
             **({"NextContinuationToken": str(start + self.page_size)} if more else {}),
         }
 
-    def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:  # noqa: N803
+    def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
         return {"Body": io.BytesIO(self.objects[(Bucket, Key)])}
 
 

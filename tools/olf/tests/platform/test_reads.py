@@ -97,10 +97,10 @@ class FakeAPI:
         api_ = self
 
         class Handler(BaseHTTPRequestHandler):
-            def do_GET(self) -> None:  # noqa: N802 - http.server's handler name
+            def do_GET(self) -> None:
                 self.answer(ANSWERS, 200)
 
-            def do_POST(self) -> None:  # noqa: N802
+            def do_POST(self) -> None:
                 self.answer(POST_ANSWERS, 202)
 
             def answer(self, answers: dict[str, Any], ok: int) -> None:

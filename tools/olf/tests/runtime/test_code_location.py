@@ -4,8 +4,8 @@ import pytest
 
 pytest.importorskip("dagster")
 
-from openlakeforge_runtime.code_location import ProductOverrides, product_specs  # noqa: E402
-from openlakeforge_runtime.product_dagster import ProductCadence  # noqa: E402
+from openlakeforge_runtime.code_location import ProductOverrides, product_specs
+from openlakeforge_runtime.product_dagster import ProductCadence
 
 _INVENTORY = SimpleNamespace(
     products=(

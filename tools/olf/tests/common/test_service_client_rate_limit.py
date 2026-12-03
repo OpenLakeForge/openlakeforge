@@ -40,7 +40,7 @@ class Limited(ThreadingHTTPServer):
                 self.end_headers()
                 self.wfile.write(payload)
 
-            do_GET = do_POST = _answer  # noqa: N815 - BaseHTTPRequestHandler API
+            do_GET = do_POST = _answer
 
             def log_message(self, *args: object) -> None:
                 pass

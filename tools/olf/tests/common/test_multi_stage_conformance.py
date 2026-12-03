@@ -33,8 +33,8 @@ from olf.infra.commands._shared import deployment_context_for_profile
 from olf.infra.contracts import build_contract_env
 
 # The provider contract the local root rendered from openlakeforge.conformance.yaml
-# itself, captured unmodified by the multi-stage nightly that applies that file
-# (#220). Refresh it from that run's `rendered-provider-contract` artifact when
+# itself, captured unmodified by the multi-stage nightly that applies that file.
+# Refresh it from that run's `rendered-provider-contract` artifact when
 # the root's derivation changes; the nightly's isolation probes run against the
 # live rendering, so a drifted fixture cannot hide a rendering regression.
 _LOCAL_CONTRACT_FIXTURE = Path(__file__).parents[1] / "fixtures" / "conformance-provider-contracts.json"
@@ -54,7 +54,7 @@ def test_conformance_profile_resolves_a_non_vacuous_local_baseline() -> None:
 
     assert topology.provider == Provider.LOCAL
     # 'full', so the nightly that applies this file can run the Superset and
-    # OpenMetadata assertions in both stages (#220).
+    # OpenMetadata assertions in both stages.
     assert topology.preset == Preset.FULL
     assert enabled == CONFORMANCE_STAGES
     assert all(
@@ -85,10 +85,10 @@ def test_terraform_receives_the_resolver_bucket_names_for_both_stages() -> None:
     assert set(names) == {stage.value for stage in CONFORMANCE_STAGES}
 
 
-def _parsed_conformance_contract():  # noqa: ANN202 - olf.common.provider_contracts.ProviderContracts
+def _parsed_conformance_contract():
     """The generated local runtime configuration for both of the conformance
     profile's stages, parsed against the topology `openlakeforge.conformance.yaml`
-    itself resolves to (#155's negative-isolation slice).
+    itself resolves to (the negative-isolation slice).
 
     `stage` is irrelevant to `DeploymentContext.topology` -- `deployment_context_for_profile`
     resolves the whole profile regardless of which stage is selected -- so DEV's
@@ -158,7 +158,7 @@ def test_stage_generated_configuration_addresses_only_that_stage() -> None:
     `test_provider_conformance.py` proves this shape with.
 
     Both the topology and the bindings come from the conformance profile: the
-    contract is the one the local root rendered from it (#220), so these are
+    contract is the one the local root rendered from it, so these are
     the bindings applying that profile actually produces.
     """
     topology = deployment_context_for_profile(str(CONFORMANCE_PROFILE), stage=StageName.DEV.value).topology

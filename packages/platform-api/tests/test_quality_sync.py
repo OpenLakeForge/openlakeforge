@@ -1,4 +1,4 @@
-"""The quality reconciler's settings and one pass over a stage's manifests (#797, ADR 0007)."""
+"""The quality reconciler's settings and one pass over a stage's manifests (ADR 0007)."""
 
 from __future__ import annotations
 
@@ -38,19 +38,19 @@ class Bucket:
         self.objects: dict[str, bytes] = {}
         self.down = False
 
-    def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:  # noqa: N803
+    def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
         if self.down:
             raise RuntimeError("bucket down")
         if Key not in self.objects:
             raise ClientError({"Error": {"Code": "NoSuchKey", "Message": "x"}}, "GetObject")
         return {"Body": io.BytesIO(self.objects[Key])}
 
-    def put_object(self, *, Bucket: str, Key: str, Body: bytes, ContentType: str) -> None:  # noqa: N803
+    def put_object(self, *, Bucket: str, Key: str, Body: bytes, ContentType: str) -> None:
         if self.down:
             raise RuntimeError("bucket down")
         self.objects[Key] = Body
 
-    def list_objects_v2(  # noqa: N803
+    def list_objects_v2(
         self, *, Bucket: str, Prefix: str = "", ContinuationToken: str = ""
     ) -> dict[str, Any]:
         if self.down:

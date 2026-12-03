@@ -266,7 +266,7 @@ def _activated(cron: str, started: datetime, runs: list[DagsterRun], now: dateti
 
 
 def test_a_schedule_activated_after_its_due_time_owes_no_run_until_tomorrow() -> None:
-    # #1345: PROD activated at 10:00, after the day's 02:00 occurrence, and the pipeline run once by hand.
+    # PROD activated at 10:00, after the day's 02:00 occurrence, and the pipeline run once by hand.
     signals = _activated("0 2 * * *", _utc(16, 10), [_success(_utc(16, 10, 30))], _utc(16, 11))
 
     assert signals["freshness"] == ("healthy", "no scheduled run due yet; next run due 02:00 UTC tomorrow")

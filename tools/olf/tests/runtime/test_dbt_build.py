@@ -5,8 +5,8 @@ import pytest
 
 pytest.importorskip("dagster_dbt")
 
-from dagster_dbt.errors import DagsterDbtCliRuntimeError  # noqa: E402
-from openlakeforge_runtime import dbt_build  # noqa: E402
+from dagster_dbt.errors import DagsterDbtCliRuntimeError
+from openlakeforge_runtime import dbt_build
 
 MANIFEST = {
     "metadata": {"project_name": "gold"},

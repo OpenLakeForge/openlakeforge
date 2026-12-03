@@ -10,7 +10,7 @@ import pytest
 
 pytest.importorskip("dagster")
 
-import openlakeforge_runtime  # noqa: E402
+import openlakeforge_runtime
 
 # Frozen with the v1beta1 promise: do not remove an entry; see the docs page for the process.
 _PUBLISHED = {

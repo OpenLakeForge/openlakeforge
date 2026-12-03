@@ -158,8 +158,8 @@ def test_resolve_current_engine_endpoint_falls_back_to_default_colima_socket_whe
 def test_resolve_current_engine_endpoint_falls_back_when_resolved_socket_is_dead() -> None:
     """A daemon can exit without unlinking its socket file, so the endpoint
     `docker context inspect` reports can still look like a valid socket on
-    disk while nothing actually accepts a connection - #156's exact failure
-    mode with a stale Docker Desktop socket. `is_socket()` alone would miss
+    disk while nothing actually accepts a connection - the failure
+    mode of a stale Docker Desktop socket. `is_socket()` alone would miss
     this; connecting to it must not."""
     with tempfile.TemporaryDirectory(dir="/tmp") as home:
         stale_socket = Path(home) / "stale" / "docker.sock"

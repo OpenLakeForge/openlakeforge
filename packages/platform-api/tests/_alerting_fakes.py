@@ -22,19 +22,19 @@ class FakeBucket:
         # Key prefixes whose writes fail, to stand for a store that fails part-way through a run.
         self.failing_writes: tuple[str, ...] = ()
 
-    def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:  # noqa: N803
+    def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
         self._check()
         if Key not in self.objects:
             raise ClientError({"Error": {"Code": "NoSuchKey", "Message": "x"}}, "GetObject")
         return {"Body": io.BytesIO(self.objects[Key])}
 
-    def put_object(self, *, Bucket: str, Key: str, Body: bytes, ContentType: str) -> None:  # noqa: N803
+    def put_object(self, *, Bucket: str, Key: str, Body: bytes, ContentType: str) -> None:
         self._check()
         if Key.startswith(self.failing_writes) and self.failing_writes:
             raise EndpointConnectionError(endpoint_url="http://store.invalid")
         self.objects[Key] = Body
 
-    def list_objects_v2(  # noqa: N803
+    def list_objects_v2(
         self, *, Bucket: str, Prefix: str = "", Delimiter: str = "", ContinuationToken: str = ""
     ) -> dict[str, Any]:
         raise NotImplementedError

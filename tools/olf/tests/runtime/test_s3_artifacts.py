@@ -10,11 +10,11 @@ class _FakeS3:
         self.objects = objects or {}
         self.uploads: list[tuple[str, str, str, dict[str, str]]] = []
 
-    def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:  # noqa: N803
+    def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
         body = self.objects[(Bucket, Key)]
         return {"Body": type("Body", (), {"read": lambda _self: body})()}
 
-    def upload_file(self, filename: str, bucket: str, key: str, ExtraArgs: dict[str, str]) -> None:  # noqa: N803
+    def upload_file(self, filename: str, bucket: str, key: str, ExtraArgs: dict[str, str]) -> None:
         self.uploads.append((filename, bucket, key, ExtraArgs))
 
 

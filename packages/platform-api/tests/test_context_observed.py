@@ -357,7 +357,7 @@ def test_the_state_rolls_the_parts_up_without_inventing_one() -> None:
     from openlakeforge_platform_api.context_models import ObservedProfiles, ObservedSla
 
     def parts(profile: str, sla: str) -> Any:
-        return observed_reads._rollup(  # noqa: SLF001
+        return observed_reads._rollup(
             [ObservedProfiles(state=profile, reason=profile), ObservedSla(state=sla, reason=sla)]  # type: ignore[arg-type]
         )
 

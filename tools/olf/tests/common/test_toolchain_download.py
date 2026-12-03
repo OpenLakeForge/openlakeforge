@@ -117,7 +117,7 @@ def test_fetch_verified_serializes_concurrent_stale_cache_replacement(
 
     real_unlink = Path.unlink
 
-    def _slow_unlink(self: Path, *args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+    def _slow_unlink(self: Path, *args, **kwargs):
         if self == destination:
             time.sleep(0.05)
         return real_unlink(self, *args, **kwargs)
@@ -133,7 +133,7 @@ def test_fetch_verified_serializes_concurrent_stale_cache_replacement(
         start_barrier.wait(timeout=5)
         try:
             result = fetch_verified(_FakeDownloader(), spec, cache_root=tmp_path)
-        except BaseException as exc:  # noqa: BLE001 - captured for the assertion below
+        except BaseException as exc:
             errors.append(exc)
         else:
             with results_lock:

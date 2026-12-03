@@ -35,12 +35,12 @@ class _Store:
     def put(self, key: str, records: list[dict[str, Any]]) -> None:
         self.objects[key] = gzip.compress("".join(json.dumps(record) + "\n" for record in records).encode())
 
-    def list_objects_v2(  # noqa: N803 - boto3's names
+    def list_objects_v2(
         self, *, Bucket: str, Prefix: str, Delimiter: str = "", ContinuationToken: str = ""
     ) -> dict[str, Any]:
         return {"Contents": [{"Key": key} for key in sorted(self.objects) if key.startswith(Prefix)]}
 
-    def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:  # noqa: N803
+    def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
         with self._lock:
             self.fetched.append(Key)
             self.in_flight += 1
@@ -156,7 +156,7 @@ def test_a_read_past_its_deadline_starts_no_more_gets() -> None:
     now = [0.0]
     get_object = store.get_object
 
-    def passing_the_deadline(*, Bucket: str, Key: str) -> dict[str, Any]:  # noqa: N803
+    def passing_the_deadline(*, Bucket: str, Key: str) -> dict[str, Any]:
         now[0] = 10.0
         return get_object(Bucket=Bucket, Key=Key)
 
@@ -177,7 +177,7 @@ def test_a_cancelled_read_stops_before_its_next_object_and_starts_no_more_gets()
     cancelled = threading.Event()
     get_object = store.get_object
 
-    def cancelling(*, Bucket: str, Key: str) -> dict[str, Any]:  # noqa: N803
+    def cancelling(*, Bucket: str, Key: str) -> dict[str, Any]:
         cancelled.set()
         return get_object(Bucket=Bucket, Key=Key)
 
@@ -225,7 +225,7 @@ def test_a_read_waiting_on_a_hung_get_stops_without_waiting_for_it(stop: str) ->
         store.put(_v2_key(f"dev-{n}"), [_v2(f"2026-11-16T09:00:{n:02d}Z", f"line {n}")])
     get_object = store.get_object
 
-    def hung(*, Bucket: str, Key: str) -> dict[str, Any]:  # noqa: N803
+    def hung(*, Bucket: str, Key: str) -> dict[str, Any]:
         release.wait(10)
         return get_object(Bucket=Bucket, Key=Key)
 
@@ -266,7 +266,7 @@ def test_fetches_queued_behind_another_read_do_not_start_after_their_deadline() 
     get_busy = busy.get_object
     holding: list[str] = []
 
-    def held(*, Bucket: str, Key: str) -> dict[str, Any]:  # noqa: N803
+    def held(*, Bucket: str, Key: str) -> dict[str, Any]:
         holding.append(Key)
         release.wait(5)
         return get_busy(Bucket=Bucket, Key=Key)

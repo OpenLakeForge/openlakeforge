@@ -1,4 +1,4 @@
-"""The run quality route (#1325) and its report download, against a loopback Dagster and fake object stores."""
+"""The run quality route and its report download, against a loopback Dagster and fake object stores."""
 
 from __future__ import annotations
 

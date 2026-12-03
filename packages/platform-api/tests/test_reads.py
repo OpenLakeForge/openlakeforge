@@ -79,7 +79,7 @@ class FakeDagster(_Server):
         server = self
 
         class Handler(_Handler):
-            def do_POST(self) -> None:  # noqa: N802 - http.server's handler name
+            def do_POST(self) -> None:
                 request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 server.variables.append(request["variables"])
                 if server.fail_status:
@@ -122,7 +122,7 @@ class FakeOpenMetadata(_Server):
         server = self
 
         class Handler(_Handler):
-            def do_GET(self) -> None:  # noqa: N802 - http.server's handler name
+            def do_GET(self) -> None:
                 server.authorizations.append(self.headers.get("Authorization"))
                 if server.fail_status:
                     return self.reply(server.fail_status, {"code": server.fail_status, "message": "refused"})
@@ -135,7 +135,7 @@ class FakeOpenMetadata(_Server):
                     return self.reply(404, {"message": "not found"})
                 self.reply(200, {"data": collection[path], "paging": {"total": len(collection[path])}})
 
-            def do_POST(self) -> None:  # noqa: N802
+            def do_POST(self) -> None:
                 assert urllib.parse.urlsplit(self.path).path == "/api/v1/users"
                 server.authorizations.append(self.headers.get("Authorization"))
                 user = json.loads(self.rfile.read(int(self.headers["Content-Length"])))

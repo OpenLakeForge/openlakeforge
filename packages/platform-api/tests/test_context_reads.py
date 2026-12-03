@@ -1,4 +1,4 @@
-"""Governed context reads (#922): declared glossary, metrics and product context from the activated revision."""
+"""Governed context reads: declared glossary, metrics and product context from the activated revision."""
 
 from __future__ import annotations
 

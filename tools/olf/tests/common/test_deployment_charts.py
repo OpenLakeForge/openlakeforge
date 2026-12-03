@@ -155,7 +155,7 @@ class _ShowOkRunner(_FailingShowRunner):
 
 
 @pytest.mark.parametrize("prepare", [prepare_cached_chart, prepare_cached_dagster_chart_no_schema])
-def test_an_operator_supplied_chart_is_used_as_given(tmp_path: Path, prepare) -> None:  # noqa: ANN001
+def test_an_operator_supplied_chart_is_used_as_given(tmp_path: Path, prepare) -> None:
     request = _supplied(_request(tmp_path))
     request.package_path.parent.mkdir(parents=True)
     request.package_path.write_bytes(b"operator chart")
@@ -171,7 +171,7 @@ def test_an_operator_supplied_chart_is_used_as_given(tmp_path: Path, prepare) ->
 
 
 @pytest.mark.parametrize("prepare", [prepare_cached_chart, prepare_cached_dagster_chart_no_schema])
-def test_an_operator_supplied_chart_takes_no_cache_lock(tmp_path: Path, prepare) -> None:  # noqa: ANN001
+def test_an_operator_supplied_chart_takes_no_cache_lock(tmp_path: Path, prepare) -> None:
     # Its directory may be read-only; the lock file would be created beside it.
     request = _supplied(_request(tmp_path))
     request.package_path.parent.mkdir(parents=True)
@@ -188,7 +188,7 @@ def test_an_operator_supplied_chart_takes_no_cache_lock(tmp_path: Path, prepare)
 def test_an_operator_supplied_chart_is_never_downloaded_into(
     tmp_path: Path,
     prepare,
-    content: bytes | None,  # noqa: ANN001
+    content: bytes | None,
 ) -> None:
     # Filling the path would make the next run read a downloaded file as the operator's, unpinned from then on.
     request = _supplied(_request(tmp_path))

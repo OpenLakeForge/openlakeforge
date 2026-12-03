@@ -1,4 +1,4 @@
-"""The external project e2e workflow (#557) keeps its order and stays off GHCR and off secrets."""
+"""The external project e2e workflow keeps its order and stays off GHCR and off secrets."""
 
 from __future__ import annotations
 

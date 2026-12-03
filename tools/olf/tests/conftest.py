@@ -50,7 +50,7 @@ def _isolate_toolchain(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest
     """Every test defaults to host-mode executable resolution with an
     isolated `OLF_HOME`.
 
-    `olf.common.tooling.resolver.build_resolver()` provisions managed tools (#127)
+    `olf.common.tooling.resolver.build_resolver()` provisions managed tools
     over the network into `OLF_HOME` (`~/.openlakeforge` by default) unless
     told otherwise. Without this guard, any test that exercises a real
     (unmocked) `kubectl`/`terraform` execution path - directly or via
@@ -81,9 +81,9 @@ def _pin_project_roots(monkeypatch: pytest.MonkeyPatch) -> None:
     first; a test that stubs out the hydration does reach it, and then
     resolves whichever directory pytest happened to be started from - which
     is why nine CLI tests passed from the repository root and failed from
-    `tools/olf` (#190). `OLF_DISTRIBUTION_ROOT` and `OPENLAKEFORGE_PROJECT_ROOT`
+    `tools/olf`. `OLF_DISTRIBUTION_ROOT` and `OPENLAKEFORGE_PROJECT_ROOT`
     both outrank `OPENLAKEFORGE_REPO_ROOT` in `config.py`, so an ambient
-    export of either would shadow the pin below and reintroduce #190 - they
+    export of either would shadow the pin below and reintroduce that bug - they
     are deleted, not pinned, because pinning `OLF_DISTRIBUTION_ROOT` globally
     would itself shadow the project root a test selects for itself. A test
     that needs one sets it locally afterwards, and monkeypatch tears down
@@ -105,7 +105,7 @@ def _query_sizes_in_stub_roots(monkeypatch: pytest.MonkeyPatch) -> None:
     from olf.common.deployment import context
     from olf.common.query_sizing import QUERY_SIZES_PATH, load_query_sizing
 
-    def load(distribution_root: Path, size):  # noqa: ANN001, ANN202
+    def load(distribution_root: Path, size):
         present = (distribution_root / QUERY_SIZES_PATH).is_file()
         return load_query_sizing(distribution_root if present else E2E_REPO_ROOT, size)
 
@@ -114,7 +114,7 @@ def _query_sizes_in_stub_roots(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _services_are_ready(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A port-forward waits for a Ready pod behind its Service (#1090); tests fake kubectl, so none is ever Ready.
+    """A port-forward waits for a Ready pod behind its Service; tests fake kubectl, so none is ever Ready.
 
     `tests/infra/test_k8s.py` tests the wait itself through the function it saves at import.
     """
@@ -260,7 +260,7 @@ class _FakeSupersetHandler(BaseHTTPRequestHandler):
     def _authorized(self) -> bool:
         return self.headers.get("Authorization") == "Bearer fake-token"
 
-    def do_POST(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
+    def do_POST(self) -> None:
         body = self.rfile.read(int(self.headers["Content-Length"]))
         if self.path == "/api/v1/security/login":
             self.server.login_attempts += 1
@@ -306,7 +306,7 @@ class _FakeSupersetHandler(BaseHTTPRequestHandler):
             return self._reply(200, {"result": "ok"})
         self._reply(404, {"message": "Not found"})
 
-    def do_PUT(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
+    def do_PUT(self) -> None:
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         target = re.fullmatch(r"/api/v1/(dashboard|chart|dataset)/(\d+)", self.path)
         if not target or not self._authorized():
@@ -318,7 +318,7 @@ class _FakeSupersetHandler(BaseHTTPRequestHandler):
         self.server.owner_puts.append((target[1], int(target[2]), list(body["owners"])))
         return self._reply(200, {"id": int(target[2]), "result": body})
 
-    def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
+    def do_GET(self) -> None:
         url = urllib.parse.urlsplit(self.path)
         if not self._authorized():
             return self._reply(401, {"msg": "Missing Authorization Header"})
@@ -425,7 +425,7 @@ class _FakeOpenMetadataHandler(BaseHTTPRequestHandler):
         self.server.requests.append((self.command, url.path))
         return url
 
-    def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
+    def do_GET(self) -> None:
         url = self._record()
         if self.headers.get("Authorization") != f"Bearer {self.server.token}":
             return self._reply(401, {"message": "Not authorized"})
@@ -451,7 +451,7 @@ class _FakeOpenMetadataHandler(BaseHTTPRequestHandler):
         self._record()
         self._reply(405, {"message": "Method not allowed"})
 
-    do_POST = do_PUT = do_PATCH = do_DELETE = _refuse  # noqa: N815 - BaseHTTPRequestHandler API
+    do_POST = do_PUT = do_PATCH = do_DELETE = _refuse
 
 
 @pytest.fixture
