@@ -7,6 +7,7 @@ embedded once per (kind, variant) as a <symbol> wrapping a base64 data-URI
 GitHub and under the Artifact CSP. K8s blue #326ce5 is string-replaced for
 the purple "ephemeral" variant before encoding.
 """
+
 import base64
 import re
 from pathlib import Path
@@ -47,8 +48,7 @@ def _halo(on):
     through a label that sits on top of one."""
     if not on:
         return ""
-    return (f' paint-order="stroke" stroke="{C["plate"]}" stroke-width="4"'
-            f' stroke-linejoin="round"')
+    return f' paint-order="stroke" stroke="{C["plate"]}" stroke-width="4" stroke-linejoin="round"'
 
 
 def text_width(s, size, bold=False, mono=False):
@@ -79,12 +79,12 @@ class Chart:
         self.body = []
         if title:
             self.body.append(
-                f'<text x="{width/2}" y="46" text-anchor="middle" font-family="{FONT}" '
+                f'<text x="{width / 2}" y="46" text-anchor="middle" font-family="{FONT}" '
                 f'font-size="24" font-weight="700" fill="{C["ink"]}">{escape(title)}</text>'
             )
         if subtitle:
             self.body.append(
-                f'<text x="{width/2}" y="70" text-anchor="middle" font-family="{MONO}" '
+                f'<text x="{width / 2}" y="70" text-anchor="middle" font-family="{MONO}" '
                 f'font-size="13" fill="{C["dim"]}">{escape(subtitle)}</text>'
             )
 
@@ -115,8 +115,7 @@ class Chart:
         return key
 
     # ---------- primitives ----------
-    def box(self, x, y, w, h, title=None, color="platform", fill=None, dashed=False,
-            title_size=15, radius=10):
+    def box(self, x, y, w, h, title=None, color="platform", fill=None, dashed=False, title_size=15, radius=10):
         stroke = C.get(color, color)
         f = fill if fill is not None else "none"
         dash = ' stroke-dasharray="9 6"' if dashed else ""
@@ -127,18 +126,15 @@ class Chart:
         if title:
             for i, line in enumerate(wrap(title, w - 32, title_size, bold=True)):
                 self.body.append(
-                    f'<text x="{x+16}" y="{y+26+i*(title_size+4)}" font-family="{FONT}" '
+                    f'<text x="{x + 16}" y="{y + 26 + i * (title_size + 4)}" font-family="{FONT}" '
                     f'font-size="{title_size}" font-weight="700" fill="{stroke}">'
                     f"{escape(line)}</text>"
                 )
 
-    def icon(self, cx, top, kind, label, size=58, variant="blue", label2=None,
-             label_color=None):
+    def icon(self, cx, top, kind, label, size=58, variant="blue", label2=None, label_color=None):
         key = self._symbol(kind, variant)
         ih = size * ICON_AR
-        self.body.append(
-            f'<use href="#{key}" x="{cx-size/2}" y="{top}" width="{size}" height="{ih}"/>'
-        )
+        self.body.append(f'<use href="#{key}" x="{cx - size / 2}" y="{top}" width="{size}" height="{ih}"/>')
         lc = label_color or C["ink"]
         ly = top + ih + 16
         self.body.append(
@@ -148,28 +144,25 @@ class Chart:
         )
         if label2:
             self.body.append(
-                f'<text x="{cx}" y="{ly+15}" text-anchor="middle" font-family="{MONO}" '
+                f'<text x="{cx}" y="{ly + 15}" text-anchor="middle" font-family="{MONO}" '
                 f'font-size="10.5" fill="{C["dim"]}"{_halo(True)}>{escape(label2)}</text>'
             )
 
     def badge(self, x, y, w, h, lines, color="control", text_color="#FFFFFF", size=14):
         fill = C.get(color, color)
-        self.body.append(
-            f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="10" fill="{fill}"/>'
-        )
+        self.body.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="10" fill="{fill}"/>')
         n = len(lines)
         lh = size + 6
         y0 = y + h / 2 - (n - 1) * lh / 2 + size / 3
         for i, line in enumerate(lines):
             weight = "700" if i == 0 else "500"
             self.body.append(
-                f'<text x="{x+w/2}" y="{y0+i*lh}" text-anchor="middle" '
+                f'<text x="{x + w / 2}" y="{y0 + i * lh}" text-anchor="middle" '
                 f'font-family="{FONT}" font-size="{size}" font-weight="{weight}" '
                 f'fill="{text_color}">{escape(line)}</text>'
             )
 
-    def label(self, x, y, text, size=13, color=None, anchor="start", mono=False,
-              weight="500", halo=True):
+    def label(self, x, y, text, size=13, color=None, anchor="start", mono=False, weight="500", halo=True):
         fam = MONO if mono else FONT
         c = color or C["dim"]
         self.body.append(
@@ -178,8 +171,7 @@ class Chart:
             f"{escape(text)}</text>"
         )
 
-    def edge(self, points, color="dim", dashed=False, label=None, label_dy=-7,
-             width=2):
+    def edge(self, points, color="dim", dashed=False, label=None, label_dy=-7, width=2):
         c = C.get(color, color)
         marker = self._arrow_marker(c)
         pts = " ".join(f"{px},{py}" for px, py in points)
@@ -203,12 +195,12 @@ class Chart:
         top = cy - h / 2
         bot = cy + h / 2
         self.body.append(
-            f'<path d="M {cx-w/2} {top+ry} A {w/2} {ry} 0 0 1 {cx+w/2} {top+ry} '
-            f'L {cx+w/2} {bot-ry} A {w/2} {ry} 0 0 1 {cx-w/2} {bot-ry} Z" '
+            f'<path d="M {cx - w / 2} {top + ry} A {w / 2} {ry} 0 0 1 {cx + w / 2} {top + ry} '
+            f'L {cx + w / 2} {bot - ry} A {w / 2} {ry} 0 0 1 {cx - w / 2} {bot - ry} Z" '
             f'fill="{stroke}" fill-opacity="0.12" stroke="{stroke}" stroke-width="2"/>'
         )
         self.body.append(
-            f'<ellipse cx="{cx}" cy="{top+ry}" rx="{w/2}" ry="{ry}" fill="{stroke}" '
+            f'<ellipse cx="{cx}" cy="{top + ry}" rx="{w / 2}" ry="{ry}" fill="{stroke}" '
             f'fill-opacity="0.25" stroke="{stroke}" stroke-width="2"/>'
         )
         ty = cy + 5 if sub is None else cy
@@ -218,7 +210,7 @@ class Chart:
         )
         if sub:
             self.body.append(
-                f'<text x="{cx}" y="{cy+17}" text-anchor="middle" font-family="{FONT}" '
+                f'<text x="{cx}" y="{cy + 17}" text-anchor="middle" font-family="{FONT}" '
                 f'font-size="11" fill="{C["dim"]}">{escape(sub)}</text>'
             )
 
@@ -227,19 +219,19 @@ class Chart:
         stroke = C.get(color, color)
         fold = 16
         self.body.append(
-            f'<path d="M {x} {y} L {x+w-fold} {y} L {x+w} {y+fold} L {x+w} {y+h} '
-            f'L {x} {y+h} Z" fill="#FFFFFF" stroke="{stroke}" stroke-width="2"/>'
-            f'<path d="M {x+w-fold} {y} L {x+w-fold} {y+fold} L {x+w} {y+fold}" '
+            f'<path d="M {x} {y} L {x + w - fold} {y} L {x + w} {y + fold} L {x + w} {y + h} '
+            f'L {x} {y + h} Z" fill="#FFFFFF" stroke="{stroke}" stroke-width="2"/>'
+            f'<path d="M {x + w - fold} {y} L {x + w - fold} {y + fold} L {x + w} {y + fold}" '
             f'fill="{stroke}" fill-opacity="0.18" stroke="{stroke}" stroke-width="1.5"/>'
         )
         ty = y + h / 2 + (0 if sub else 5)
         self.body.append(
-            f'<text x="{x+w/2}" y="{ty}" text-anchor="middle" font-family="{MONO}" '
+            f'<text x="{x + w / 2}" y="{ty}" text-anchor="middle" font-family="{MONO}" '
             f'font-size="12" font-weight="700" fill="{C["ink"]}">{escape(title)}</text>'
         )
         if sub:
             self.body.append(
-                f'<text x="{x+w/2}" y="{ty+16}" text-anchor="middle" font-family="{FONT}" '
+                f'<text x="{x + w / 2}" y="{ty + 16}" text-anchor="middle" font-family="{FONT}" '
                 f'font-size="10.5" fill="{C["dim"]}">{escape(sub)}</text>'
             )
 
@@ -249,10 +241,10 @@ class Chart:
         dash = ' stroke-dasharray="5 4"' if dashed else ""
         fam = MONO if mono else FONT
         self.body.append(
-            f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{h/2}" '
+            f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{h / 2}" '
             f'fill="{stroke}" fill-opacity="0.14" stroke="{stroke}" '
             f'stroke-width="1.5"{dash}/>'
-            f'<text x="{x+w/2}" y="{y+h/2+4}" text-anchor="middle" font-family="{fam}" '
+            f'<text x="{x + w / 2}" y="{y + h / 2 + 4}" text-anchor="middle" font-family="{fam}" '
             f'font-size="11" font-weight="600" fill="{C["ink"]}">{escape(text)}</text>'
         )
 
@@ -266,12 +258,12 @@ class Chart:
         )
         ty = y + h / 2 + (0 if sub else 4)
         self.body.append(
-            f'<text x="{x+w/2}" y="{ty}" text-anchor="middle" font-family="{FONT}" '
+            f'<text x="{x + w / 2}" y="{ty}" text-anchor="middle" font-family="{FONT}" '
             f'font-size="12" font-weight="700" fill="{C["ink"]}">{escape(title)}</text>'
         )
         if sub:
             self.body.append(
-                f'<text x="{x+w/2}" y="{ty+16}" text-anchor="middle" '
+                f'<text x="{x + w / 2}" y="{ty + 16}" text-anchor="middle" '
                 f'font-family="{MONO}" font-size="10" fill="{C["dim"]}">'
                 f"{escape(sub)}</text>"
             )
@@ -285,8 +277,8 @@ class Chart:
             f'<svg xmlns="http://www.w3.org/2000/svg" width="{self.w}" height="{self.h}" '
             f'viewBox="0 0 {self.w} {self.h}" font-family="{FONT}">'
             f'<rect width="{self.w}" height="{self.h}" fill="{C["plate"]}" rx="14"/>'
-            f'<defs>{"".join(self.defs.values())}</defs>'
-            f'{"".join(self.body)}</svg>'
+            f"<defs>{''.join(self.defs.values())}</defs>"
+            f"{''.join(self.body)}</svg>"
         )
         Path(path).write_text(svg, encoding="utf-8")
         return len(svg)

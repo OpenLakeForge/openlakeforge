@@ -147,10 +147,8 @@ jobs:
           uv run --project tools/olf ruff check
           tools/olf packages/core packages/runtime packages/lakehouse-services
 
-      - name: Check formatting of tooling and the shared packages
-        run: >
-          uv run --project tools/olf ruff format --check
-          tools/olf packages/core packages/runtime packages/lakehouse-services
+      - name: Check formatting of all Python in the repository
+        run: uv run --project tools/olf ruff format --check .
 
       # The path is explicit because this job runs from the repository root,
       # where the config's own relative `files` entry does not resolve.

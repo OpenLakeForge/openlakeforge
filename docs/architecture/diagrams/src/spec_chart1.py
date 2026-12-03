@@ -4,11 +4,16 @@ project's own values files and Terraform modules: 35 pods at rest for the
 Full preset with DEV and PROD and identity on, on the default two-worker kind
 cluster (26 Deployments, 7 StatefulSets, 2 DaemonSet pods).
 Dagster, Superset and Trino repeat per stage; the icons show one stage's pods."""
+
 from pathlib import Path
 from k8ssvg import Chart
 
-c = Chart(1180, 1780, "Cluster Pod Census",
-          "Full preset · DEV + PROD · identity on · olf-system + one olf-<stage> per stage · kind cluster openlakeforge-local")
+c = Chart(
+    1180,
+    1780,
+    "Cluster Pod Census",
+    "Full preset · DEV + PROD · identity on · olf-system + one olf-<stage> per stage · kind cluster openlakeforge-local",
+)
 
 # namespace boundary
 c.box(28, 92, 1124, 1658, "namespaces: olf-system (shared) + olf-<stage>", color="control", title_size=14)
@@ -47,9 +52,14 @@ c.icon(690, ROW2 + IY1, "deploy", "catalog", label2=":8181 · JDBC")
 c.box(790, ROW2, 168, 180, "Trino — 2 (1 per stage)", color="platform", fill="#FFFFFF")
 c.icon(874, ROW2 + IY1, "deploy", "coordinator", label2="workers: 0 · 2G heap")
 
-c.badge(978, ROW2, 164, 380,
-        ["35 pods", "at steady state", "", "26 Deployments", "7 StatefulSets", "2 DaemonSet pods"],
-        color="control")
+c.badge(
+    978,
+    ROW2,
+    164,
+    380,
+    ["35 pods", "at steady state", "", "26 Deployments", "7 StatefulSets", "2 DaemonSet pods"],
+    color="control",
+)
 
 # --- Ingress row: olf-system only; routes are Ingress objects ---
 c.box(52, ROW_ING, 906, 180, "Ingress — 5 pods · olf-system", color="platform", fill="#FFFFFF")
@@ -76,9 +86,17 @@ c.icon(OBS[1], ROW_OBS + IY1, "deploy", "kube-state-metrics", label2="metrics on
 c.icon(OBS[2], ROW_OBS + IY1, "pod", "fluent-bit", label2="DaemonSet · x2 worker nodes")
 
 # --- Row 3: ephemeral, grouped by what creates each Job ---
-c.box(52, ROW3, 1090, 470,
-      "Ephemeral workloads — created on demand, never part of the 35",
-      color="ephemeral", fill="#FAF6FC", dashed=True)
+c.box(
+    52,
+    ROW3,
+    1090,
+    470,
+    "Ephemeral workloads — created on demand, never part of the 35",
+    color="ephemeral",
+    fill="#FAF6FC",
+    dashed=True,
+)
+
 
 # each sub-box spaces its own icons evenly, so a label never hangs off the group
 # it belongs to (lint_charts.py enforces this)
@@ -89,32 +107,33 @@ def cols(x, w, n):
 PER_RUN = cols(68, 434, 2)
 SCHEDULED = cols(518, 608, 3)
 BOOTSTRAP = cols(68, 1058, 5)
-EY1 = ROW3 + 82   # icon top, upper sub-boxes
+EY1 = ROW3 + 82  # icon top, upper sub-boxes
 EY2 = ROW3 + 240  # icon top, first bootstrap row
-EY3 = EY2 + 110   # second bootstrap row
+EY3 = EY2 + 110  # second bootstrap row
 
 # upper left — the per-run pair, the only Jobs tied to a pipeline run
-c.box(68, ROW3 + 44, 434, 148, "Per pipeline run · Dagster creates these",
-      color="ephemeral", title_size=13)
+c.box(68, ROW3 + 44, 434, 148, "Per pipeline run · Dagster creates these", color="ephemeral", title_size=13)
 c.icon(PER_RUN[0], EY1, "job", "dagster run pod", variant="ephemeral", label2="TTL 1h")
-c.icon(PER_RUN[1], EY1, "job", "floe job", variant="ephemeral",
-       label2="1 per domain · TTL 1h")
+c.icon(PER_RUN[1], EY1, "job", "floe job", variant="ephemeral", label2="1 per domain · TTL 1h")
 
 # upper right — everything on a clock, whether K8s' or OpenMetadata's
-c.box(518, ROW3 + 44, 608, 148, "Scheduled · cluster clock",
-      color="ephemeral", title_size=13)
-c.icon(SCHEDULED[0], EY1, "cronjob", "alert evaluator", variant="ephemeral",
-       label2="*/5 min · with a receiver")
-c.icon(SCHEDULED[1], EY1, "cronjob", "quality reconciler", variant="ephemeral",
-       label2="*/5 min · per governed stage")
-c.icon(SCHEDULED[2], EY1, "job", "OM ingestion", variant="ephemeral",
-       label2="OM scheduler · ttl 3600s")
+c.box(518, ROW3 + 44, 608, 148, "Scheduled · cluster clock", color="ephemeral", title_size=13)
+c.icon(SCHEDULED[0], EY1, "cronjob", "alert evaluator", variant="ephemeral", label2="*/5 min · with a receiver")
+c.icon(SCHEDULED[1], EY1, "cronjob", "quality reconciler", variant="ephemeral", label2="*/5 min · per governed stage")
+c.icon(SCHEDULED[2], EY1, "job", "OM ingestion", variant="ephemeral", label2="OM scheduler · ttl 3600s")
 
 # lower — one-shot, created by Terraform (or a Helm hook) at platform apply; counted for one stage with
 # sign-in on (the access, identity, governance and analytics layers). Superset repeats per stage and
 # SeaweedFS adds three buckets per stage.
-c.box(68, ROW3 + 202, 1058, 252, "Bootstrap · 20 one-shot Jobs per platform apply, one stage (Phase 2)",
-      color="ephemeral", title_size=13)
+c.box(
+    68,
+    ROW3 + 202,
+    1058,
+    252,
+    "Bootstrap · 20 one-shot Jobs per platform apply, one stage (Phase 2)",
+    color="ephemeral",
+    title_size=13,
+)
 BOOT = [
     ("postgresql", "2 · credentials, bootstrap"),
     ("seaweedfs", "6 · creds, 4 buckets, retention"),
