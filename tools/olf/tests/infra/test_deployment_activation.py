@@ -74,12 +74,15 @@ class _Helm:
         self.secret_suffix = "creds"
         self.fails = False
         self.status_error: str | None = None
+        # Each namespace's revisions as (chart, values): Helm keeps the chart a revision was installed with.
+        self.history: dict[str, list[tuple[Path, dict]]] = {}
 
-    def status(self, release: str, *, namespace: str, kube_context=None, env=None):
+    def status(self, release: str, *, namespace: str, kube_context=None, env=None, json_output=False):
         if self.status_error is not None:
             return SimpleNamespace(ok=False, stdout="", stderr=self.status_error)
         if namespace in self.ready:
-            return SimpleNamespace(ok=True, stdout="STATUS: deployed", stderr="")
+            revision = len(self.history.get(namespace, ()))
+            return SimpleNamespace(ok=True, stdout=json.dumps({"version": revision}), stderr="")
         return SimpleNamespace(ok=False, stdout="", stderr="Error: release: not found")
 
     def platform_globals(self, namespace: str) -> dict[str, str]:
@@ -101,7 +104,13 @@ class _Helm:
         rendered = yaml.safe_load(values.read_text())
         self.rollouts.append((namespace, rendered))
         self.installed[namespace] = rendered
+        self.history.setdefault(namespace, []).append((chart, rendered))
         self.ready.add(namespace)
+
+    def rollback(self, release, revision, *, namespace, kube_context=None, env=None):
+        restored = self.history[namespace][revision - 1]
+        self.history[namespace].append(restored)
+        self.installed[namespace] = copy.deepcopy(restored[1])
 
     def uninstall(self, release, *, namespace, kube_context=None, env=None) -> None:
         self.uninstalled.append(namespace)
@@ -1484,6 +1493,30 @@ def test_a_live_release_without_a_pointer_is_restored_not_uninstalled(
 
     assert harness.helm.uninstalled == []
     assert harness.helm.installed["olf-dev"] == ran
+
+
+def test_a_release_without_a_pointer_is_restored_with_the_chart_it_was_installed_with(
+    harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Replaying the live values with the chart the new activation pins would render another workload when the pin
+    moved in between, so the restore goes back to the live Helm revision, chart included."""
+    harness.deploy("dev")
+    live_chart = harness.helm.history["olf-dev"][-1][0]
+    harness.helm.installed["olf-dev"]["deployments"][0]["env"].append({"name": "LIVE_ONLY", "value": "1"})
+    (tmp_path / "store" / project_activation.active_key(StageName.DEV)).unlink()
+    new_chart = tmp_path / "new-chart"
+    monkeypatch.setattr(activation_module, "_user_chart", lambda chart, work_root: new_chart)
+    monkeypatch.setattr(
+        activation_module,
+        "commit_active",
+        lambda *a, **k: (_ for _ in ()).throw(project_activation.ProjectActivationError("pointer write failed")),
+    )
+
+    with pytest.raises(project_activation.ProjectActivationError):
+        harness.deploy("dev")
+
+    restored_chart = harness.helm.history["olf-dev"][-1][0]
+    assert restored_chart == live_chart != new_chart
 
 
 def test_an_unreadable_release_status_refuses_the_upgrade(harness) -> None:

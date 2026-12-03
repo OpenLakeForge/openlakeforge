@@ -716,8 +716,9 @@ class _RollbackTarget:
 
     image: str
     locations: tuple[CodeLocation, ...]
-    # The release's values as Helm returned them, for a rollback with no `ACTIVE.json` to re-render from.
-    values: Mapping[str, Any]
+    # Helm revision to restore when there is no `ACTIVE.json` to re-render from. Helm keeps that revision's chart
+    # as well as its values, so the restore cannot pair old values with the chart this activation pins.
+    revision: int
     pull_secret: str | None = None
 
 
@@ -752,7 +753,7 @@ def _rollback_target(provider: DeploymentProvider, *, namespace: str, env: Mappi
     """
     helm = provider.tools.helm
     kube_context = _kube_context(provider)
-    status = helm.status(_RELEASE, namespace=namespace, kube_context=kube_context, env=env)
+    status = helm.status(_RELEASE, namespace=namespace, kube_context=kube_context, env=env, json_output=True)
     if not status.ok:
         if _RELEASE_NOT_FOUND in status.stderr:
             return None
@@ -760,6 +761,13 @@ def _rollback_target(provider: DeploymentProvider, *, namespace: str, env: Mappi
             f"cannot read the status of the {_RELEASE!r} release in {namespace} ({status.stderr.strip()}), so a "
             "failed activation could not be rolled back onto what it is running. Refusing to upgrade."
         )
+    try:
+        revision = int(json.loads(status.stdout)["version"])
+    except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+        raise _RollbackUncapturable(
+            f"the current {_RELEASE!r} release in {namespace} reported no readable revision, so a failed "
+            "activation could not be rolled back onto what it is running. Refusing to upgrade."
+        ) from exc
     result = helm.get_values(_RELEASE, namespace=namespace, kube_context=kube_context, env=env)
     if not result.ok:
         raise _RollbackUncapturable(
@@ -802,7 +810,7 @@ def _rollback_target(provider: DeploymentProvider, *, namespace: str, env: Mappi
     # a rollback restores what ran, and that Secret may since have been dropped.
     pull_secrets = [item.get("name") for item in (values or {}).get("imagePullSecrets") or []]
     return _RollbackTarget(
-        image=images.pop(), locations=tuple(locations), values=values, pull_secret=(pull_secrets or [None])[0]
+        image=images.pop(), locations=tuple(locations), revision=revision, pull_secret=(pull_secrets or [None])[0]
     )
 
 
@@ -1080,15 +1088,12 @@ def deploy_revision(
                     )
                 elif previous is None:
                     # A release was serving but no pointer names its
-                    # activation, so it cannot be re-rendered: put back the
-                    # values it ran, as Helm returned them.
-                    rollback_values = Path(temporary) / "rollback-values.yaml"
-                    rollback_values.write_text(yaml.safe_dump(dict(rollback.values), sort_keys=False))
-                    provider.tools.helm.upgrade_install(
+                    # activation, so it cannot be re-rendered: have Helm put back
+                    # the revision it ran, chart included.
+                    provider.tools.helm.rollback(
                         _RELEASE,
-                        chart,
+                        rollback.revision,
                         namespace=context.namespace,
-                        values=rollback_values,
                         kube_context=kube_context,
                         env=env,
                     )

@@ -77,9 +77,10 @@ class Helm:
         kube_context: str | None = None,
         env: Mapping[str, str] | None = None,
         check: bool = False,
+        json_output: bool = False,
     ) -> CommandResult:
         return self._run(
-            ["status", release, "-n", namespace],
+            ["status", release, "-n", namespace, *(["--output", "json"] if json_output else [])],
             kube_context=kube_context,
             env=env,
             check=check,
@@ -96,6 +97,23 @@ class Helm:
     ) -> CommandResult:
         return self._run(
             ["uninstall", release, "-n", namespace],
+            kube_context=kube_context,
+            env=env,
+        )
+
+    def rollback(
+        self,
+        release: str,
+        revision: int,
+        *,
+        namespace: str,
+        kube_context: str | None = None,
+        env: Mapping[str, str] | None = None,
+        timeout: str = DEFAULT_ATOMIC_TIMEOUT,
+    ) -> CommandResult:
+        """Restore a release's chart, values and manifests as they were at `revision`."""
+        return self._run(
+            ["rollback", release, str(revision), "-n", namespace, "--wait", "--timeout", timeout],
             kube_context=kube_context,
             env=env,
         )
