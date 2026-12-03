@@ -282,10 +282,9 @@ class Kubectl:
     ) -> list[str]:
         """Build the full `kubectl [--context ...] port-forward ...` argv.
 
-        Exposed separately from `port_forward` so callers that need a
-        long-lived, backgrounded child process (see
-        `olf.infra.deployment.portforward.PortForwardSupervisor`) can build the
-        exact argv without going through this adapter's blocking call.
+        For callers that need a long-lived, backgrounded child process (see
+        `olf.infra.deployment.portforward.PortForwardSupervisor` and
+        `olf.infra.k8s.supervised_port_forward`) and so own the `popen` themselves.
         """
         argv = [str(self._executable())]
         if context is not None:
@@ -295,28 +294,6 @@ class Kubectl:
         if namespace is not None:
             argv += ["-n", namespace]
         return argv
-
-    def port_forward(
-        self,
-        resource: str,
-        ports: Sequence[str],
-        *,
-        namespace: str | None = None,
-        context: str | None = None,
-        kubeconfig: Path | None = None,
-        env: Mapping[str, str] | None = None,
-        timeout_seconds: float | None = None,
-    ) -> CommandResult:
-        args = ["port-forward", resource, *ports]
-        if namespace is not None:
-            args += ["-n", namespace]
-        return self._run(
-            args,
-            context=context,
-            kubeconfig=kubeconfig,
-            env=env,
-            timeout_seconds=timeout_seconds,
-        )
 
     def require_context_reachable(
         self,

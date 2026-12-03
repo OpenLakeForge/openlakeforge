@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from olf.common.deployment.errors import CommandExecutionError
-from olf.common.tooling.kubectl import READ_REQUEST_TIMEOUT
+from olf.common.tooling.kubectl import READ_REQUEST_TIMEOUT, Kubectl
 from olf.common.tooling.process import STDOUT, Popen, ProcessRunner, TimeoutExpired, unsets_of
 from olf.common.tooling.resolver import build_resolver
 from olf.common.tooling.toolkit import Toolkit
@@ -70,6 +70,17 @@ def _kubectl_executable(environ: Mapping[str, str] | None = None) -> str:
     without exercising real toolchain resolution.
     """
     return str(build_resolver(environ=environ).resolve("kubectl"))
+
+
+class _ResolvedKubectl:
+    """An `ExecutableResolver` answering with `_kubectl_executable`, so `Kubectl` argv builders honour it."""
+
+    def __init__(self, environ: Mapping[str, str] | None) -> None:
+        self._environ = environ
+
+    def resolve(self, tool: str) -> Path:
+        # Called bare when no environ is given: tests substitute a zero-argument stand-in.
+        return Path(_kubectl_executable() if self._environ is None else _kubectl_executable(self._environ))
 
 
 def _resolved_kubectl_argv(
@@ -620,10 +631,9 @@ def supervised_port_forward(
     """
     wait_for_service_ready(service, namespace, kube_context=kube_context, environ=environ)
     port = local_port or _free_local_port()
-    command = _resolved_kubectl_argv(
-        ["port-forward", f"svc/{service}", f"{port}:{remote_port}", "-n", namespace],
-        kube_context=kube_context,
-        environ=environ,
+    context = kubectl_command([], kube_context=kube_context, environ=environ)[2]
+    command = Kubectl(ProcessRunner(), _ResolvedKubectl(environ)).port_forward_argv(
+        f"svc/{service}", [f"{port}:{remote_port}"], namespace=namespace, context=context
     )
 
     launched = False

@@ -4,10 +4,8 @@ Backgrounds one `kubectl port-forward` child per service, and stops every
 registered child on exit, exception, or `SIGINT`/`SIGTERM`. A signal that lands
 between spawning a child and registering it can leave that one child running.
 
-`Kubectl.port_forward` is a blocking, single-call adapter method (used for
-one-shot waits elsewhere); it is the wrong shape for N concurrent,
-long-lived, backgrounded forwards, so this module builds argv through
-`Kubectl.port_forward_argv` and owns the `ProcessRunner.popen` lifecycle itself.
+This module builds argv through `Kubectl.port_forward_argv` and owns the
+`ProcessRunner.popen` lifecycle itself: N concurrent, long-lived, backgrounded forwards.
 """
 
 from __future__ import annotations
