@@ -7,11 +7,11 @@ Dagster, Superset and Trino repeat per stage; the icons show one stage's pods.""
 from pathlib import Path
 from k8ssvg import Chart
 
-c = Chart(1180, 1670, "Cluster Pod Census",
+c = Chart(1180, 1780, "Cluster Pod Census",
           "Full preset · DEV + PROD · identity on · olf-system + one olf-<stage> per stage · kind cluster openlakeforge-local")
 
 # namespace boundary
-c.box(28, 92, 1124, 1548, "namespaces: olf-system (shared) + olf-<stage>", color="control", title_size=14)
+c.box(28, 92, 1124, 1658, "namespaces: olf-system (shared) + olf-<stage>", color="control", title_size=14)
 
 ROW1, ROW2, ROW_ING, ROW_ID, ROW_OBS, ROW3 = 150, 436, 636, 836, 1040, 1240
 IY1, IY2 = 46, 152  # icon y-offsets inside a row-1 card
@@ -76,7 +76,7 @@ c.icon(OBS[1], ROW_OBS + IY1, "deploy", "kube-state-metrics", label2="metrics on
 c.icon(OBS[2], ROW_OBS + IY1, "pod", "fluent-bit", label2="DaemonSet · x2 worker nodes")
 
 # --- Row 3: ephemeral, grouped by what creates each Job ---
-c.box(52, ROW3, 1090, 360,
+c.box(52, ROW3, 1090, 470,
       "Ephemeral workloads — created on demand, never part of the 35",
       color="ephemeral", fill="#FAF6FC", dashed=True)
 
@@ -88,9 +88,10 @@ def cols(x, w, n):
 
 PER_RUN = cols(68, 434, 2)
 SCHEDULED = cols(518, 608, 3)
-BOOTSTRAP = cols(68, 1058, 6)
+BOOTSTRAP = cols(68, 1058, 5)
 EY1 = ROW3 + 82   # icon top, upper sub-boxes
-EY2 = ROW3 + 240  # icon top, lower sub-box
+EY2 = ROW3 + 240  # icon top, first bootstrap row
+EY3 = EY2 + 110   # second bootstrap row
 
 # upper left — the per-run pair, the only Jobs tied to a pipeline run
 c.box(68, ROW3 + 44, 434, 148, "Per pipeline run · Dagster creates these",
@@ -109,19 +110,25 @@ c.icon(SCHEDULED[1], EY1, "cronjob", "quality reconciler", variant="ephemeral",
 c.icon(SCHEDULED[2], EY1, "job", "OM ingestion", variant="ephemeral",
        label2="OM scheduler · ttl 3600s")
 
-# lower — one-shot, created by Terraform (or a Helm hook) at platform apply
-c.box(68, ROW3 + 202, 1058, 142, "Bootstrap · once per platform apply (Phase 1)",
+# lower — one-shot, created by Terraform (or a Helm hook) at platform apply; counted for one stage with
+# sign-in on (the access, identity, governance and analytics layers). Superset repeats per stage and
+# SeaweedFS adds three buckets per stage.
+c.box(68, ROW3 + 202, 1058, 252, "Bootstrap · 20 one-shot Jobs per platform apply, one stage (Phase 2)",
       color="ephemeral", title_size=13)
-c.icon(BOOTSTRAP[0], EY2, "job", "polaris metastore", variant="ephemeral", label2="no TTL")
-c.icon(BOOTSTRAP[1], EY2, "job", "seaweedfs buckets", variant="ephemeral",
-       label2="x4 buckets · no TTL")
-c.icon(BOOTSTRAP[2], EY2, "job", "postgresql bootstrap", variant="ephemeral", label2="no TTL")
-c.icon(BOOTSTRAP[3], EY2, "job", "openmetadata fernet key", variant="ephemeral",
-       label2="no TTL")
-c.icon(BOOTSTRAP[4], EY2, "job", "superset init", variant="ephemeral",
-       label2="Helm hook · gone on success")
-c.icon(BOOTSTRAP[5], EY2, "job", "cert-manager check", variant="ephemeral",
-       label2="post-install hook only")
+BOOT = [
+    ("postgresql", "2 · credentials, bootstrap"),
+    ("seaweedfs", "6 · creds, 4 buckets, retention"),
+    ("polaris", "2 · metastore, token key"),
+    ("openmetadata", "1 · fernet key"),
+    ("superset", "3 · creds, OIDC, init hook"),
+    ("dex", "1 · credentials"),
+    ("perimeter", "1 · cookie secret"),
+    ("platform api", "2 · signing key, users"),
+    ("in-cluster resolution", "1 · publishes the local CA"),
+    ("cert-manager", "1 · startup check hook"),
+]
+for k, (name, detail) in enumerate(BOOT):
+    c.icon(BOOTSTRAP[k % 5], EY2 if k < 5 else EY3, "job", name, variant="ephemeral", label2=detail)
 
 n = c.write(str(Path(__file__).resolve().parent.parent / "chart1-cluster-pod-census.svg"))
 print("chart1 svg:", n, "bytes")

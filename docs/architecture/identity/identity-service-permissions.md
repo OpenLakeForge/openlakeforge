@@ -323,10 +323,10 @@ token.
 
 ## Test plan
 
-Added to `olf infra e2e run --env local`, reusing the throwaway per-role users and
-sign-in of `e2e/_identity_github.py` and `e2e/_perimeter.py`. Each case signs in as the
-role, acts through the service's own API with that session, and asserts the
-status (2xx or 403).
+Added to `olf infra e2e run --env local`, reusing the throwaway per-role GitHub
+stub logins and sign-in of `e2e/_identity_github.py` and `e2e/_perimeter.py`. Each
+case signs in as the role, acts through the service's own API with that session,
+and asserts the status (2xx or 403).
 
 | ID | Actor | Action | Expect |
 | --- | --- | --- | --- |
@@ -338,7 +338,7 @@ status (2xx or 403).
 | SS-6 | Each role | Read the role set Superset stored for the user | Equals the table row (catches a mapped-but-wrong role) |
 | SS-7 | platform-admin demoted to viewer, session open | Admin-only call after the session age passes 15 min; and with continuous activity throughout | Deny; the activity must not extend it |
 | SS-8 | data-engineer role removed | Request through the perimeter; then the stale native session | Perimeter 403 within 5 min; native cookie refused by 15 min |
-| SS-9 | User with no role, perimeter bypassed by port-forward | Complete the Superset login | Native 403 page, no redirect loop, no `olf_no_access` session |
+| SS-9 | An identity Dex admits that carries no Superset role, perimeter bypassed by port-forward. No current fixture provides it: the stub's no-team login is refused by Dex at its callback (`e2e/_perimeter.py`), so it never reaches Superset | Complete the Superset login | Native 403 page, no redirect loop, no `olf_no_access` session |
 | SS-10 | Two users on one browser, logout between | Second user reads first user's data | Deny (no surviving session) |
 | SS-11 | Automation | `olf infra report import` and the OpenMetadata Superset ingestion run with SSO on | Succeed unattended |
 | OM-1 | viewer, analyst | Search and read an asset | Allow |
