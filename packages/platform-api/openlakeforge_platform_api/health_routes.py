@@ -183,7 +183,7 @@ def _probe(request: Request, stage: str, now: datetime) -> tuple[IntegrationStat
     )
     try:
         signals: list[Signal] = prober.probe(targets)
-    except Exception:  # noqa: BLE001 - a probe that could not look must read unknown, never fail the whole answer
+    except Exception:
         log.warning("service probes for stage %s failed", stage, exc_info=True)
         failed = service_signal(
             Scope(stage=stage),

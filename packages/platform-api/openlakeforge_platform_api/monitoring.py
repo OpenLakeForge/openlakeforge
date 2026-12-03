@@ -1,4 +1,4 @@
-"""The monitoring capabilities document (#1259): the stages a caller may monitor, and which sources each stage has.
+"""The monitoring capabilities document: the stages a caller may monitor, and which sources each stage has.
 
 Built from the settings and the permission matrix alone. Nothing is probed or read here, so a client may ask on every
 page load; whether a source answers is the health routes' to say. No reason names a host, URI or bucket.

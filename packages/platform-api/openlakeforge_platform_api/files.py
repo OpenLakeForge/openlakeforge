@@ -54,22 +54,22 @@ class FileStore(Protocol):
     """The S3 calls the files routes make; boto3's S3 client satisfies it."""
 
     def list_buckets(self) -> Any: ...
-    def list_objects_v2(  # noqa: N803 - boto3's names
+    def list_objects_v2(
         self, *, Bucket: str, Prefix: str, Delimiter: str, MaxKeys: int, ContinuationToken: str = ...
     ) -> Any: ...
 
-    def get_object(self, *, Bucket: str, Key: str) -> Any: ...  # noqa: N803
+    def get_object(self, *, Bucket: str, Key: str) -> Any: ...
 
     # The upload route's calls.
-    def head_object(self, *, Bucket: str, Key: str) -> Any: ...  # noqa: N803
-    def put_object(  # noqa: N803
+    def head_object(self, *, Bucket: str, Key: str) -> Any: ...
+    def put_object(
         self, *, Bucket: str, Key: str, Body: bytes, IfNoneMatch: str = ...
     ) -> Any: ...
-    def create_multipart_upload(self, *, Bucket: str, Key: str) -> Any: ...  # noqa: N803
-    def upload_part(  # noqa: N803
+    def create_multipart_upload(self, *, Bucket: str, Key: str) -> Any: ...
+    def upload_part(
         self, *, Bucket: str, Key: str, UploadId: str, PartNumber: int, Body: bytes
     ) -> Any: ...
-    def complete_multipart_upload(  # noqa: N803
+    def complete_multipart_upload(
         self,
         *,
         Bucket: str,
@@ -78,10 +78,10 @@ class FileStore(Protocol):
         MultipartUpload: dict[str, Any],
         IfNoneMatch: str = ...,
     ) -> Any: ...
-    def abort_multipart_upload(self, *, Bucket: str, Key: str, UploadId: str) -> Any: ...  # noqa: N803
+    def abort_multipart_upload(self, *, Bucket: str, Key: str, UploadId: str) -> Any: ...
 
     # The folder, rename and delete routes' calls.
-    def copy_object(  # noqa: N803
+    def copy_object(
         self,
         *,
         Bucket: str,
@@ -90,8 +90,8 @@ class FileStore(Protocol):
         IfNoneMatch: str = ...,
         CopySourceIfMatch: str = ...,
     ) -> Any: ...
-    def delete_object(self, *, Bucket: str, Key: str, IfMatch: str = ...) -> Any: ...  # noqa: N803
-    def delete_objects(self, *, Bucket: str, Delete: dict[str, Any]) -> Any: ...  # noqa: N803
+    def delete_object(self, *, Bucket: str, Key: str, IfMatch: str = ...) -> Any: ...
+    def delete_objects(self, *, Bucket: str, Delete: dict[str, Any]) -> Any: ...
 
 
 def files_store(request: Request) -> FileStore:
@@ -253,7 +253,7 @@ def list_objects(
     bucket: str,
     prefix: str = "",
     cursor: str | None = None,
-    limit: int = Query(default=DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),  # noqa: B008 - FastAPI's dependency API
+    limit: int = Query(default=DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
 ) -> Objects:
     """One page of the folders and files directly under `prefix`."""
     store = files_store(request)
@@ -292,7 +292,7 @@ def _chunks(body: Any) -> Iterator[bytes]:
         body.close()
 
 
-def download_object(request: Request, stage: str, bucket: str, key: str = Query()) -> StreamingResponse:  # noqa: B008
+def download_object(request: Request, stage: str, bucket: str, key: str = Query()) -> StreamingResponse:
     """The object's bytes, streamed in chunks, never read whole."""
     store = files_store(request)
     require_bucket(request, stage, bucket)

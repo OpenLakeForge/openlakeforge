@@ -1,4 +1,4 @@
-"""The quality checks of one run (#1325), and the reports it retained, from the run's quality manifest (ADR 0023).
+"""The quality checks of one run, and the reports it retained, from the run's quality manifest (ADR 0023).
 
 A sub-resource of `get_run` beside `/failure`: the failure answer stays a bounded summary, and a run that did not fail
 has checks too. The manifest is the only input, read with the same reader and the same job-tag lookup as the failure

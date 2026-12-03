@@ -3,7 +3,7 @@
 The manifest is the only input. One signal per pipeline, scoped like its other signals, so the health routes and the
 alert evaluator join it to them: the worst outcome in the manifest wins, and a missing, unreadable, stale,
 incomplete or partly unreported manifest is `unknown`, never `healthy`. Table identity is not used: a manifest
-written from the baked dbt manifest names no table (#1166), and a product-level signal reads the same either way.
+written from the baked dbt manifest names no table, and a product-level signal reads the same either way.
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ _MISSING = frozenset({"NoSuchKey", "404"})
 class ManifestStore(Protocol):
     """The one call the reader makes; boto3's S3 client satisfies it."""
 
-    def get_object(self, *, Bucket: str, Key: str) -> Mapping[str, Any]: ...  # noqa: N803 - boto3's names
+    def get_object(self, *, Bucket: str, Key: str) -> Mapping[str, Any]: ...
 
 
 def s3_quality_reader(

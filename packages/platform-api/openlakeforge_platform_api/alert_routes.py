@@ -1,4 +1,4 @@
-"""A stage's open alert incidents and their notification delivery (#1258), read from the evaluator's state.
+"""A stage's open alert incidents and their notification delivery, read from the evaluator's state.
 
 The evaluator is the only writer of `alerts/` (ADR 0023, decision 3), and this route never writes: a state that does not
 parse is answered `unavailable` and left for the evaluator, which keeps the corrupt copy, rather than through
@@ -6,10 +6,10 @@ parse is answered `unavailable` and left for the evaluator, which keeps the corr
 the notification payload allowlist and its delivery: counts, and each receiver by its profile name with where the
 notification landed when the receiver has a page for it (a GitHub discussion), never a webhook URL or header. Of the
 payload's links
-it carries the runbook (#1344), built from this API's own `runbook_base_url` as the evaluator builds it from the same
+it carries the runbook, built from this API's own `runbook_base_url` as the evaluator builds it from the same
 URL, and not the run link, which names the stage's Dagster.
 
-The one other read is the stage's Dagster job list, for each incident's domain and product (#1272): an incident is
+The one other read is the stage's Dagster job list, for each incident's domain and product: an incident is
 scoped by job name, which the state keeps and its fingerprint includes, so the mapping is looked up when answering and
 never written into the state.
 """
@@ -66,7 +66,7 @@ StateName = Literal["available", "unavailable", "not_provided"]
 class StateStore(Protocol):
     """The one S3 call the route makes; boto3's S3 client satisfies it."""
 
-    def get_object(self, *, Bucket: str, Key: str) -> Any: ...  # noqa: N803 - boto3's argument names
+    def get_object(self, *, Bucket: str, Key: str) -> Any: ...
 
 
 class _Unavailable(Exception):

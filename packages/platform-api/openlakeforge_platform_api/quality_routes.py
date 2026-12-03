@@ -1,4 +1,4 @@
-"""Per-stage data quality counts (#1257): the outcome counts of the manifest behind each product pipeline's signal.
+"""Per-stage data quality counts: the outcome counts of the manifest behind each product pipeline's signal.
 
 There is no second reader. The route takes the `read_stage_pipelines` pass `/health/pipelines` makes, and counts the
 manifest that pass already read for the quality signal, so a pipeline's `state` here is its `quality` signal there.

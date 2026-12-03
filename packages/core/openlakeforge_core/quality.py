@@ -46,7 +46,7 @@ class PipelineOutcome(StrEnum):
     UNKNOWN = "unknown"
 
 
-# Row payloads, sample values and secrets must never reach the normalized record (#796). The record has no
+# Row payloads, sample values and secrets must never reach the normalized record. The record has no
 # field for them, so the guard is on the way in: a payload smuggled into the JSON or the metrics is refused.
 _FORBIDDEN_KEYS = frozenset(
     "row rows sample samples sample_values value values payload record records secret password token "

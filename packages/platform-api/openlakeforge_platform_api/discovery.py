@@ -147,7 +147,7 @@ def list_schemas(
     stage: str,
     q: str = "",
     cursor: str | None = None,
-    limit: int = Query(default=DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),  # noqa: B008 - FastAPI's parameter API
+    limit: int = Query(default=DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
     identity: TrinoIdentity = Depends(trino_identity),  # noqa: B008
 ) -> Schemas:
     rows, next_cursor = _page(request, identity, stage, "schema_name", "schemata", [], q, cursor, limit)
@@ -160,7 +160,7 @@ def list_tables(
     schema: str,
     q: str = "",
     cursor: str | None = None,
-    limit: int = Query(default=DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),  # noqa: B008
+    limit: int = Query(default=DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
     identity: TrinoIdentity = Depends(trino_identity),  # noqa: B008
 ) -> Tables:
     where = [f"table_schema = {literal(schema)}"]

@@ -312,7 +312,7 @@ class MetadataReconciler:
 
         One OpenMetadata deployment represents every governed stage, and the
         only thing separating their catalog entities is the
-        `<service>.lakehouse_<stage>` database root (#131). The schemas and
+        `<service>.lakehouse_<stage>` database root. The schemas and
         tables a deploy seeds arrive on their own environment channel
         (OPENLAKEFORGE_CATALOG_{SILVER,GOLD}_SCHEMA_FQNS_JSON), which
         `build_contract_env` leaves alone once it is set; one left behind by

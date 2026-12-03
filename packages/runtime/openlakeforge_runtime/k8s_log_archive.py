@@ -53,7 +53,7 @@ def main() -> None:
                             "line": line,
                         }
                     )
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 records.append(
                     {
                         "schema": "openlakeforge.k8s_log.v1",

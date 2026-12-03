@@ -1,4 +1,4 @@
-"""`python -m openlakeforge_platform_api.quality_sync`: one bounded quality publication pass for one stage (#797).
+"""`python -m openlakeforge_platform_api.quality_sync`: one bounded quality publication pass for one stage.
 
 The CronJob of `modules/governance/quality-reconciler` runs this on the platform API image, as the alert evaluator
 does, because that image already holds the service clients and boto3. It is the same `QualityPublisher` the operator

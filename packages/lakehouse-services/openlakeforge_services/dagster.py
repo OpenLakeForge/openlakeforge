@@ -562,7 +562,7 @@ class DagsterClient:
         must not replace the run failure being reported."""
         try:
             failures = self.run_failures(run_id)
-        except Exception:  # noqa: BLE001
+        except Exception:
             return ""
         lines = []
         for failure in failures:

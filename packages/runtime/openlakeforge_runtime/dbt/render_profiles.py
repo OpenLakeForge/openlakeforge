@@ -10,14 +10,14 @@ from pathlib import Path
 PROJECT_ROOT_ENV = "OPENLAKEFORGE_PROJECT_ROOT"
 PROFILE_TEMPLATE_DIR = Path(__file__).resolve().parent / "profiles"
 # Where the image bakes the profile and the code location reads it: outside
-# lakehouse_code/, so it never enters a project revision (#546).
+# lakehouse_code/, so it never enters a project revision.
 BAKED_PROFILES_SUBDIR = Path("generated") / "dbt-profiles"
 # A check of a customer project renders that project's profiles elsewhere:
 # the distribution's baked file names only the products it was built with.
 PROFILES_DIR_ENV = "OPENLAKEFORGE_DBT_PROFILES_DIR"
 # Each product's packages.yml names the shared openlakeforge_dbt package
 # through this variable, because a path relative to the product cannot name
-# the installed distribution from a customer repository (#627). Every dbt
+# the installed distribution from a customer repository. Every dbt
 # command renders packages.yml, so whatever runs dbt sets it to this
 # distribution's own.
 PACKAGES_DIR_ENV = "OPENLAKEFORGE_DBT_PACKAGES_DIR"

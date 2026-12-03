@@ -197,7 +197,7 @@ _SLA_BREACH_CAUSES = frozenset(
     }
 )
 _UPSTREAM_CAUSE = re.compile(r"upstream:[A-Za-z0-9_.-]{1,128}")
-# These already say why the output is stale, so a second notification would be the duplicate #23 forbids.
+# These already say why the output is stale, so a second notification would be the duplicate the alert design forbids.
 _STALE_CAUSES = frozenset({AlertKind.RUN_FAILED, AlertKind.MISSED_RUN})
 
 

@@ -101,7 +101,7 @@ def read_stage_policy(
         fresh = _read_revision(store, active.activation_revision, active.project_revision)
     except (StoreError, ProjectActivationError, ProjectRevisionError, _PolicyUnusable) as error:
         return _fallback(stage, cached, receivers, str(error))
-    except Exception as error:  # noqa: BLE001 - the guard that keeps one stage's data from stopping the others
+    except Exception as error:
         # Bytes that are not UTF-8, a field of the wrong type, anything the readers did not foresee: it degrades
         # this stage to its last good policy and a warning, and the evaluation of every other stage goes on.
         log.warning("alert policy of stage %s failed unexpectedly", stage, exc_info=True)
@@ -232,7 +232,7 @@ def _read_cache(stage: str, store: PolicyStore) -> _Cached | None:
         cached = _Cached(str(document["revision"]), document["alerts"], dict(document["governance"]))
         if cached.alerts is not None:
             validate_alert_policy(parse_alert_policy(cached.alerts), cached.governance)
-    except Exception as error:  # noqa: BLE001 - a cache of any shape is no worse than none
+    except Exception as error:
         # A cache that cannot be used is no worse than none: the next clean read rewrites it.
         log.warning("cached alert policy of stage %s is unusable: %s", stage, error)
         return None
@@ -250,6 +250,6 @@ def _write_cache(stage: str, store: PolicyStore, cached: _Cached, now: datetime)
     }
     try:
         store.write_policy_cache(stage, json.dumps(document, sort_keys=True, separators=(",", ":")).encode())
-    except Exception as error:  # noqa: BLE001 - serialising or storing the cache must never cost the policy
+    except Exception as error:
         # The policy just read is good and is used now; only the fallback for a later failure is lost.
         log.warning("alert policy cache of stage %s was not written: %s", stage, error)

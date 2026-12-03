@@ -89,11 +89,11 @@ Position = tuple[int, int, str, str, int]
 class ObjectStore(Protocol):
     """The two calls of a boto3 S3 client the reader makes, with the arguments it passes."""
 
-    def list_objects_v2(  # noqa: N803 - boto3's argument names
+    def list_objects_v2(
         self, *, Bucket: str, Prefix: str = ..., Delimiter: str = ..., ContinuationToken: str = ...
     ) -> Mapping[str, Any]: ...
 
-    def get_object(self, *, Bucket: str, Key: str) -> Mapping[str, Any]: ...  # noqa: N803
+    def get_object(self, *, Bucket: str, Key: str) -> Mapping[str, Any]: ...
 
 
 @dataclass(frozen=True)

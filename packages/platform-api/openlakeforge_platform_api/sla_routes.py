@@ -1,4 +1,4 @@
-"""The observed SLA compliance of a stage's products (#921), and the `observed` section of a product's context (#922).
+"""The observed SLA compliance of a stage's products, and the `observed` section of a product's context.
 
 Declared SLAs and the product dependencies come from the stage's activated project revision, exactly as the governed
 context reads do (`context_reads._declared`); what was observed comes from Dagster and the quality manifests through

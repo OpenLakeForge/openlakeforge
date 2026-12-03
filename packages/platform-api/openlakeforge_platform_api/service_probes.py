@@ -339,7 +339,7 @@ class ServiceProbes:
                 results[name] = _Outcome(HealthState.UNKNOWN, "probe timed out")
             except ProbeError as exc:
                 results[name] = _Outcome(HealthState.UNKNOWN, str(exc))
-            except Exception as exc:  # noqa: BLE001 - a probe bug must degrade one signal, not the whole answer
+            except Exception as exc:
                 log.warning("service probe %s failed unexpectedly", name, exc_info=True)
                 results[name] = _Outcome(HealthState.UNKNOWN, f"probe failed: {type(exc).__name__}")
         return results
@@ -599,7 +599,7 @@ class _Once:
             if not self._done:
                 try:
                     self._value = self._read()
-                except Exception as exc:  # noqa: BLE001 - re-raised by each caller, where it becomes `unknown`
+                except Exception as exc:
                     self._value = exc
                 self._done = True
             assert self._value is not None

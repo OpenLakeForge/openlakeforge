@@ -30,7 +30,7 @@ STATE_OBJECT = ("state", "v1", "state.json")
 class AlertObjectStore(ObjectStore, Protocol):
     """The reads of the log archive plus the one write this evaluator adds; boto3's S3 client satisfies it."""
 
-    def put_object(self, *, Bucket: str, Key: str, Body: bytes, ContentType: str) -> Any: ...  # noqa: N803
+    def put_object(self, *, Bucket: str, Key: str, Body: bytes, ContentType: str) -> Any: ...
 
 
 # (UTC day of the event, history object name, record): replayable without the evaluation that produced it.

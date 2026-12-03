@@ -117,7 +117,7 @@ class RunObservation:
 class ScheduleObservation:
     state: ScheduleState
     observed_at: datetime
-    # When the most recent run should have started, from the schedule input (#1058); None before the first tick.
+    # When the most recent run should have started, from the schedule input; None before the first tick.
     last_expected_at: datetime | None = None
     # Start of the latest run actually seen, whatever its outcome.
     last_run_started_at: datetime | None = None

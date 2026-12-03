@@ -116,7 +116,7 @@ def validate_semantic_model(
     dbt: Mapping[tuple[str, str], DbtModel],
     dependencies: ProductDependencies,
 ) -> list[SemanticDiagnostic]:
-    """Rules 2 to 6 of issue #920 for one parsed model."""
+    """Rules 2 to 6 for one parsed model."""
     problems: list[SemanticDiagnostic] = []
 
     def fail(path: tuple[str | int, ...], rule: str, message: str, severity: str = "error") -> None:

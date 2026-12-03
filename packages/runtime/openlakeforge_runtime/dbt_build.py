@@ -265,7 +265,7 @@ def build_by_generation(
     Independent models still build, and the first failure is raised once the rest are done.
 
     `between`, when given, runs before each generation after the first and before its token is minted.
-    The e2e uses it to outlast a shortened token lifetime deterministically (#1061).
+    The e2e uses it to outlast a shortened token lifetime deterministically.
     """
     if not dependencies:
         # A selection of checks alone names no model, and dbt still has to run them.

@@ -340,7 +340,7 @@ def cancel_query(
     request: Request,
     stage: str,
     query_id: str,
-    identity: TrinoIdentity = Depends(trino_identity),  # noqa: B008
+    identity: TrinoIdentity = Depends(trino_identity),  # noqa: B008 - FastAPI's dependency API
 ) -> QueryResult:
     ctx = _context(request, stage, identity)
     started = time.monotonic()
@@ -390,8 +390,8 @@ def export_query(
     request: Request,
     stage: str,
     query_id: str,
-    format: str = Query(pattern="^(csv|json)$"),  # noqa: A002, B008 - the contract's parameter name
-    identity: TrinoIdentity = Depends(trino_identity),  # noqa: B008
+    format: str = Query(pattern="^(csv|json)$"),
+    identity: TrinoIdentity = Depends(trino_identity),  # noqa: B008 - FastAPI's dependency API
 ) -> StreamingResponse:
     ctx = _context(request, stage, identity)
     record = _open(ctx, "id", query_id)

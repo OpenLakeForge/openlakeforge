@@ -1,4 +1,4 @@
-"""Building blocks for incremental dlt connectors (#342).
+"""Building blocks for incremental dlt connectors.
 
 A connector reads its source, and `openlakeforge_runtime.bronze_dlt.load_dlt_source` lands
 what it reads in Bronze as `source.yaml` declares. These helpers cover the two

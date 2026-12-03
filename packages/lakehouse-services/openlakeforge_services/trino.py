@@ -121,7 +121,7 @@ def _origin(url: str) -> tuple[str, str, int | None]:
 
 def _describe(exc: BaseException, headers: Mapping[str, str]) -> str:
     """The exception class and text, with its causes: `IncompleteRead(742 bytes read, ...)` against a bad chunk
-    length is what tells a truncated body from broken framing (#1366). Anything of the person's in `headers` is
+    length is what tells a truncated body from broken framing. Anything of the person's in `headers` is
     blanked, since a library may echo what it was given."""
     parts: list[str] = []
     seen: set[int] = set()

@@ -49,7 +49,7 @@ from openlakeforge_platform_api.schedules import latest_due, next_due
 
 log = logging.getLogger(__name__)
 
-# Provisional (#1127), and only for a pipeline with no running schedule: a manual pipeline untouched for longer reads
+# Provisional, and only for a pipeline with no running schedule: a manual pipeline untouched for longer reads
 # `unknown`, which is the honest answer about it. A scheduled pipeline's bound is its own cadence (`_run_max_age`).
 RUN_MAX_AGE = timedelta(days=7)
 # The schedule is read as it is evaluated, so its max_age only matters to the evaluator's contract.
@@ -286,7 +286,7 @@ def _quality(
     failure between an old success and a Silver-only retry still speaks. The first success answers with its own
     manifest (`unknown` while that is incomplete) and ends the walk.
 
-    A newer run can stop that success from answering `healthy` (#1346): one whose manifest exists but cannot be read
+    A newer run can stop that success from answering `healthy`: one whose manifest exists but cannot be read
     may be hiding a failure, and one that ended unsuccessfully without completing its manifest never finished its
     checks, so the older pass is not the current quality. Either answers `unknown` in its place, naming the newest
     such run, with its partial manifest where it has one. A run still in progress hides nothing: it may yet finish.
@@ -435,7 +435,7 @@ def _within[T](read: Callable[[], T], seconds: float) -> T:
     def run() -> None:
         try:
             answer.set_result(read())
-        except BaseException as exc:  # noqa: BLE001 - handed to the caller, which re-raises it
+        except BaseException as exc:
             answer.set_exception(exc)
 
     threading.Thread(target=run, name="dagster-stage-read", daemon=True).start()

@@ -45,7 +45,7 @@ class DeclaredUnavailable(Exception):
 
 
 class ObjectStore(Protocol):
-    def get_object(self, *, Bucket: str, Key: str) -> Any: ...  # noqa: N803 - boto3's names
+    def get_object(self, *, Bucket: str, Key: str) -> Any: ...
 
 
 @dataclass(frozen=True)

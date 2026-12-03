@@ -18,7 +18,7 @@ def source_binding_env(sources: Iterable[Source]) -> list[dict[str, Any]]:
 
     Each entry is a ConfigMap or Secret key reference, never a value: the
     stage's namespace holds the binding, so the same image and revision read
-    DEV's endpoint in DEV and PROD's in PROD (#546).
+    DEV's endpoint in DEV and PROD's in PROD.
     """
     env: list[dict[str, Any]] = []
     for source in sources:

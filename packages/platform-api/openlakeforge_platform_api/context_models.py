@@ -1,4 +1,4 @@
-"""Response models of the governed-context reads (#922): glossary terms, Ossie metrics and a product's context.
+"""Response models of the governed-context reads: glossary terms, Ossie metrics and a product's context.
 
 Every resource answers the same three sections. `declared` is what Git says, read from the stage's activated project
 revision; `published` is what OpenMetadata holds; `observed` is what the runtime measured (quality, freshness,
@@ -212,7 +212,7 @@ class TermDetail(TermSummary):
     parent: str | None
     owner: OwnerRef | None
     # Where each of these is declared: products and domains by their `glossaryTerms`, columns by their dbt
-    # `meta.openlakeforge.glossaryTerms`, metrics by the columns they read (the rule the publisher uses, #1481).
+    # `meta.openlakeforge.glossaryTerms`, metrics by the columns they read (the rule the publisher uses).
     products: list[str]
     domains: list[str]
     columns: list[ColumnLink]

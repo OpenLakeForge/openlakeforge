@@ -1,4 +1,4 @@
-"""What publishing quality results to a catalog needs to decide and to remember (#797).
+"""What publishing quality results to a catalog needs to decide and to remember.
 
 Pure data and rules, no I/O: how an outcome becomes an OpenMetadata status, what a case is called, when a failed
 publication is tried again, and the per-run state and stage summary the reconciler keeps in the ops bucket. The
@@ -210,7 +210,7 @@ class RunSync:
 
 @dataclass(frozen=True)
 class SyncSummary:
-    """One stage's publication health, in the one object a health reader needs (#798).
+    """One stage's publication health, in the one object a health reader needs.
 
     `lag_seconds` is how long the oldest unpublished result has been waiting, None when nothing is. A failed
     publication is a state of its own: data quality is read from the manifest, never from this.
@@ -313,7 +313,7 @@ PUBLICATION_COMPONENT = "quality-sync.publication"
 
 @dataclass(frozen=True)
 class PublicationThresholds:
-    """When the publication signal turns `warning` and `critical` (#798).
+    """When the publication signal turns `warning` and `critical`.
 
     The reconciler runs every 5 minutes and a pass stops after 240 seconds, so a working one leaves a summary at most
     about 9 minutes old: the staleness warning is three schedule intervals (two passes missed in a row), critical is

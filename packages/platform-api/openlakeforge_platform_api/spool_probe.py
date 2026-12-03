@@ -88,7 +88,7 @@ def build_report(root: Path, stages: Mapping[str, str], limit_bytes: int, *, now
 
 def _handler(root: Path, stages: Mapping[str, str], limit_bytes: int) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:  # noqa: N802 - the stdlib's name
+        def do_GET(self) -> None:
             if self.path != PATH:
                 self.send_error(404)
                 return
@@ -99,13 +99,13 @@ def _handler(root: Path, stages: Mapping[str, str], limit_bytes: int) -> type[Ba
             self.end_headers()
             self.wfile.write(body)
 
-        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - the stdlib's signature
+        def log_message(self, format: str, *args: Any) -> None:
             pass
 
     return Handler
 
 
-def serve(root: Path, stages: Mapping[str, str], limit_bytes: int, *, host: str = "0.0.0.0", port: int = PORT) -> None:  # noqa: S104
+def serve(root: Path, stages: Mapping[str, str], limit_bytes: int, *, host: str = "0.0.0.0", port: int = PORT) -> None:
     ThreadingHTTPServer((host, port), _handler(root, stages, limit_bytes)).serve_forever()
 
 

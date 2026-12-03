@@ -303,7 +303,7 @@ def _read_stages(
             status, pipelines = read_stage_pipelines(
                 dagster.get(stage), stage, now, quality.get(stage), policy.get(stage), read_seconds=read_seconds
             )
-        except Exception:  # noqa: BLE001 - the guard that keeps one stage's read from stopping the others
+        except Exception:
             # The state is saved once, after every stage: an error raised here would evaluate no stage, save nothing
             # and never advance this stage's unreadable counter, so nothing would say that the evaluator is blind.
             log.warning("stage %s could not be read for alerting", stage, exc_info=True)
