@@ -1,4 +1,4 @@
-"""Build and publish the ProjectRevision for a project (#558).
+"""Build and publish the ProjectRevision for a project.
 
 Shared by `olf infra project build` and the deploy phases, so neither depends on the CLI layer.
 """

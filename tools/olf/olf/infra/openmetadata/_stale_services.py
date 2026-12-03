@@ -1,6 +1,6 @@
-"""Removing OpenMetadata services that no longer report to governance, for the bootstrap (#562).
+"""Removing OpenMetadata services that no longer report to governance, for the bootstrap.
 
-Ports `remove_service` from the governance module's former `bootstrap.sh.tftpl`. Look up by name,
+Look up by name,
 delete by id, the pipeline before the service that owns it -- so the common path issues no
 delete at all, and a rerun after a partial removal finishes it.
 """
@@ -14,7 +14,7 @@ from openlakeforge_services.openmetadata import OpenMetadataClient, OpenMetadata
 
 from olf.common import log
 
-# The unqualified services every deployment registered before #131: (kind, service, pipeline).
+# The unqualified services every deployment registered before services were per stage: (kind, service, pipeline).
 LEGACY_SERVICES = (
     ("pipelineServices", "dagster", "dagster-metadata-ingestion"),
     ("dashboardServices", "superset", "superset-metadata-ingestion"),

@@ -1,4 +1,4 @@
-"""Restore a backup (#911) onto a platform of the same release and profile that is already deployed.
+"""Restore a backup onto a platform of the same release and profile that is already deployed.
 
 The order is the point. Nothing is changed until `_preflight.preflight` has passed. The Dagster daemons are scaled
 to 0 first and the runs already launched (separate Kubernetes Jobs that scaling a Deployment does not stop) are
@@ -8,7 +8,7 @@ principals whose credentials only the restored Secrets hold. Then each database 
 bucket is made equal to the backup's. Scaling back up is the last step; the reconcile `olf infra deploy` is the
 caller's, so that the Polaris bootstrap keeps the restored principals instead of minting new ones.
 
-A restored `local-ca` does not reach what was built from the old one on its own (#929). Before the reconcile the
+A restored `local-ca` does not reach what was built from the old one on its own. Before the reconcile the
 Job that publishes the `olf-local-ca` ConfigMaps is deleted, so the apply runs it again, and the Secret of every
 Certificate the CA issued is deleted, so cert-manager signs them again. `reissue_after_reconcile` then waits for
 those Certificates and restarts the workloads that mount the CA or a Certificate's Secret.
@@ -49,7 +49,7 @@ def database_statements(name: str, owner: str) -> tuple[list[str], list[str]]:
     """The SQL that recreates a database as `postgresql/templates/init.sh.tftpl` makes it.
 
     Returns the statements for the `postgres` database and those for the new one. PostgreSQL grants CONNECT on
-    a new database to PUBLIC, so every other stage's role could otherwise sign in to it (#225).
+    a new database to PUBLIC, so every other stage's role could otherwise sign in to it.
     """
     for identifier in (name, owner):
         if not _IDENTIFIER.fullmatch(identifier):

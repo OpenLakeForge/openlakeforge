@@ -1,4 +1,4 @@
-"""The v0.7.5 exit gate (#1128): the business-governance chain end to end, and the drills the gate names.
+"""The v0.7.5 exit gate: the business-governance chain end to end, and the drills the gate names.
 
 `check_exit_chain` walks the chain on this run's stage through the platform API and prints every hop, reusing the
 published and observed readers of `_context`. The other assertions here are the gate's drills: DEV and PROD each carry

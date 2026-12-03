@@ -1,10 +1,10 @@
-"""The read-only baseline SSO self-signup relies on, for the bootstrap (#562).
+"""The read-only baseline SSO self-signup relies on, for the bootstrap.
 
-Ports the SSO block at the end of the governance module's former `bootstrap.sh.tftpl`. Self-signup
+Self-signup
 makes every admitted person a user, and every user inherits the Organization default role
 (DataConsumer, which edits descriptions, tags and tiers) and may take ownership of unowned
 assets. Read-only is the Organization policy without either (identity-service-permissions.md).
-The switch to SSO itself is `deploy-metadata`'s: the issuer only resolves once Traefik exists (#432).
+The switch to SSO itself is `deploy-metadata`'s: the issuer only resolves once Traefik exists.
 """
 
 from __future__ import annotations

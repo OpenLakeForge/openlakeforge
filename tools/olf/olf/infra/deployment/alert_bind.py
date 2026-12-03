@@ -1,4 +1,4 @@
-"""Write and report alert receiver webhook URLs (#1425).
+"""Write and report alert receiver webhook URLs.
 
 The evaluator reads each receiver's URL through `secretKeyRef` from the Secret its `secret_ref` names, in the shared
 namespace (ADR 0023, decision 4). This is the one writer; `olf infra deploy` reads the same Secrets through

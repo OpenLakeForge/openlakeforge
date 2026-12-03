@@ -81,7 +81,7 @@ class PolarisClient:
             f"{self.config.base_url}{path}", data=data, method=method, headers=headers
         )
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310 - localhost forward
+            with urllib.request.urlopen(request, timeout=30) as response:
                 body = response.read().decode("utf-8")
                 status = response.status
         except urllib.error.HTTPError as err:
@@ -124,7 +124,7 @@ class PolarisClient:
         )
         for attempt in range(1, TOKEN_REQUEST_ATTEMPTS + 1):
             try:
-                with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310 - localhost forward
+                with urllib.request.urlopen(request, timeout=30) as response:
                     body = json.loads(response.read().decode("utf-8"))
                 break
             except urllib.error.HTTPError as err:

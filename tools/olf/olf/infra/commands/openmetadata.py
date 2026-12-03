@@ -389,7 +389,7 @@ def openmetadata_bootstrap(
 
     With --dagster-url, registers each governed stage's Dagster and Superset services with paused
     ingestion pipelines. Also removes the unqualified `dagster` and `superset` services registered
-    before #131.
+    before services were per stage.
     """
     from olf.infra import k8s
     from olf.infra import openmetadata as om

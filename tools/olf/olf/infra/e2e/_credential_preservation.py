@@ -1,7 +1,7 @@
-"""Redeploy preservation drill (#400).
+"""Redeploy preservation drill.
 
 The credentials that moved out of Terraform state are created only when missing: by in-cluster Jobs, and the
-OpenMetadata admin password by olf's bootstrap after the apply (#562). The drill deletes those Jobs so the platform
+OpenMetadata admin password by olf's bootstrap after the apply. The drill deletes those Jobs so the platform
 apply has to run their scripts again, reruns the bootstrap as `olf infra deploy` does, then checks that every value
 is unchanged. Values are compared, never printed.
 """

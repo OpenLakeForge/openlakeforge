@@ -1,4 +1,4 @@
-"""The Dex adapter's e2e login (#384): Dex's real GitHub connector against a stub.
+"""The Dex adapter's e2e login: Dex's real GitHub connector against a stub.
 
 CI cannot sign in to github.com. The deployment sets `spec.identity.github.host`
 to `STUB_NAME.<shared namespace>.svc`, and this module runs the stub there for

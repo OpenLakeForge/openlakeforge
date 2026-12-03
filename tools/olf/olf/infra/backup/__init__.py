@@ -1,4 +1,4 @@
-"""`olf infra backup`: a restorable copy of the data a deployment holds (#910), and what `restore` reads (#911)."""
+"""`olf infra backup`: a restorable copy of the data a deployment holds, and what `restore` reads."""
 
 from __future__ import annotations
 

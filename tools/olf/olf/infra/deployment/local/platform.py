@@ -1,8 +1,7 @@
 """Local static platform Terraform orchestration.
 
-Port of `scripts/local/stack/platform-up.sh`. Preserves the exact drift
-recovery, namespace adoption, Polaris job cleanup, and bounded-retry
-semantics of the shell script.
+Handles drift recovery, namespace adoption, Polaris job cleanup, and
+bounded retries.
 """
 
 from __future__ import annotations
@@ -84,7 +83,7 @@ def topology_variables(config: LocalDeploymentConfig) -> dict[str, str]:
     """The resolved topology, as the platform root's typed Terraform inputs.
 
     See `olf.common.deployment.context.topology_variables` - shared with the AWS
-    and Azure roots (#114), which took on the same `stages` input.
+    and Azure roots, which took on the same `stages` input.
     """
     return _topology_variables(config.context)
 
@@ -166,7 +165,7 @@ def identity_variables(config: LocalDeploymentConfig) -> dict[str, str]:
     return variables
 
 
-def _read_github_secret(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str], output: str):  # noqa: ANN202
+def _read_github_secret(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str], output: str):
     identity = config.context.topology.identity
     assert identity is not None and identity.github is not None
     return tools.kubectl.get(
@@ -642,7 +641,7 @@ def require_no_bucket_rename(config: DeploymentConfig, tools: Toolkit, *, env: M
 
     A bucket's name is the key of its data: Terraform creates the new bucket empty, Polaris keeps the old
     `allowedLocations` and every table's metadata pointer, and a backup names the old buckets. Nothing carries the
-    objects over, so the upgrade from `lakehouse-<stage>-<layer>` names is a fresh deployment (#993).
+    objects over, so the upgrade from `lakehouse-<stage>-<layer>` names is a fresh deployment.
     `--allow-stage-removal` is the same accept-the-loss opt-in `require_no_shared_namespace_replacement` uses.
     """
     renamed = renamed_buckets(config, tools, env=env)
@@ -716,7 +715,7 @@ def null_identity_instances(state: Mapping[str, Any]) -> list[NullIdentityInstan
 
     hashicorp/kubernetes 2.38 records an identity per resource, and a create that fails after the object exists
     (a rollout wait that times out) stores it with every field null. The next refresh reads the real identity,
-    Terraform rejects it as an "Unexpected Identity Change", and every later apply aborts before planning (#759).
+    Terraform rejects it as an "Unexpected Identity Change", and every later apply aborts before planning.
     Terraform accepts a refreshed identity when none was stored, so a re-import clears it. The import id of a
     `kubernetes_*` resource is its `namespace/name` id; other providers' ids differ (helm_release imports as
     `namespace/name` but stores the bare name), so they are left alone.
@@ -819,8 +818,8 @@ def reset_drifted_platform_if_needed(config: LocalDeploymentConfig, tools: Toolk
     return True
 
 
-def _retry_if_logging(description: str, policy: RetryPolicy):  # noqa: ANN202
-    def _predicate(exc: CommandExecutionError, attempt: int) -> bool:  # noqa: ARG001
+def _retry_if_logging(description: str, policy: RetryPolicy):
+    def _predicate(exc: CommandExecutionError, attempt: int) -> bool:
         if attempt < policy.max_attempts:
             delay = policy.delay_for_attempt(attempt)
             log.warn(f"{description} failed on attempt {attempt}/{policy.max_attempts}; retrying in {delay:g}s...")

@@ -44,7 +44,7 @@ def plan_from_contract(
     provider = contracts.deployment.get("provider")
     if provider != "local":
         # The names below are the local root's; a cloud root names its databases and catalog differently, and
-        # its managed services back up their own state (#531: cloud restore follows #47).
+        # its managed services back up their own state (cloud restore is tracked in #47).
         raise BackupError(f"olf infra backup supports the local provider only; this deployment is {provider!r}.")
     shared = contracts.shared.values
     stages = sorted(contracts.stages.values(), key=lambda stage: stage.name.value)

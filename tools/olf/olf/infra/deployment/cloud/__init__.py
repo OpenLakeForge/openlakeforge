@@ -1,1 +1,1 @@
-"""AWS/Azure cloud deployment provider (issue #125)."""
+"""AWS/Azure cloud deployment provider."""

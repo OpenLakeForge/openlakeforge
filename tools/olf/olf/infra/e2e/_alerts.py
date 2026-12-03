@@ -1,4 +1,4 @@
-"""Alert evaluator e2e (#1173, ADR 0023): a stub webhook receiver, the evaluator run as Jobs, and what reaches the stub.
+"""Alert evaluator e2e (ADR 0023): a stub webhook receiver, the evaluator run as Jobs, and what reaches the stub.
 
 Every incident is made on the `gold_maintenance` job, which every stage has and whose runs are cheap: a retention
 below Trino's minimum fails the run at once, a dry run succeeds, and PROD carries its weekly schedule (stopped by
@@ -723,7 +723,7 @@ def check_alert_delivery(cfg: E2EConfig) -> None:
         h.clear_state()
         try:
             # A real failure of the job as its latest run would hold its run_failed incident open, and the cases'
-            # failures would deduplicate into it (#1279); a success first makes the job start from resolved.
+            # failures would deduplicate into it; a success first makes the job start from resolved.
             h.succeed_a_run(token)
             # Whatever else is already firing in the stage is told once here, so the cases below see only their own.
             logs = h.evaluate()

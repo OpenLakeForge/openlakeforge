@@ -3,7 +3,7 @@
 OpenMetadata builds its SSO handler when it applies the security configuration
 (and at every start) and never retries a discovery that failed. The issuer's
 host resolves in the cluster only once Traefik exists, which is after the
-platform apply, so the governance Terraform module cannot do this (#432). It
+platform apply, so the governance Terraform module cannot do this. It
 only publishes the configuration (no secret) in a ConfigMap; this runs in the
 dynamic phase of `olf infra deploy`.
 """
@@ -113,7 +113,7 @@ def _restore_basic(
             environ=environ,
         )
 
-    # A stack first deployed with identity still has the default password (#1281): the platform
+    # A stack first deployed with identity still has the default password: the platform
     # bootstrap reconciles it only while basic login is on, and this deploy's ran under SSO.
     password = ensure_admin_password(namespace, environ)
     with route() as current:

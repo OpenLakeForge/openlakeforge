@@ -41,9 +41,8 @@ _DEFAULT_PYTHON_BASE_IMAGE = {
 
 
 def _git_sha_tag(repo_root: Path) -> str | None:
-    """Port of `scripts/lib/common.sh::git_or_time_tag`'s git branch, made
-    optional so callers can try other stable sources before resorting to a
-    timestamp."""
+    """The short git SHA, or None so callers can try other stable sources before
+    resorting to a timestamp."""
     try:
         result = ProcessRunner().run(["git", "-C", str(repo_root), "rev-parse", "--short", "HEAD"])
     except (CommandExecutionError, ExecutableNotFoundError):
@@ -268,7 +267,7 @@ class CloudTerraformSettings:
     ) -> CloudTerraformSettings:
         resolved: Path | None = None
         if scope == "aws":
-            # AWS's stack/platform-up.sh reuses the same AWS_TFVARS_FILE (mandatory
+            # AWS's platform apply reuses the same AWS_TFVARS_FILE (mandatory
             # account tags) as the foundation apply - unlike Azure, whose platform
             # Terraform root declares no foundation-only variables at all
             # (resource_group_name, location, node_vm_size, ...) and would fail
@@ -298,7 +297,7 @@ class CloudDeploymentConfig:
     force_foundation_down: bool
 
     @property
-    def paths(self):  # noqa: ANN201 - DeploymentPaths, avoided import cycle noise
+    def paths(self):
         return self.context.paths
 
     @property
@@ -310,7 +309,7 @@ class CloudDeploymentConfig:
         return self.context.kube_context
 
     @property
-    def features(self):  # noqa: ANN201 - DeploymentFeatures
+    def features(self):
         return self.context.features
 
     @classmethod

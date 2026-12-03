@@ -1,4 +1,4 @@
-"""Workload-secret rotation (#178): `olf infra secrets rotate`.
+"""Workload-secret rotation: `olf infra secrets rotate`.
 
 Runs the documented procedure (docs/guides/identity/rotate-secrets.md, "Rotate
 secrets") in one command. It reads a Secret's identity (uid and
@@ -179,7 +179,7 @@ def portal_url(context: Any) -> str | None:
         tools = Toolkit.default(environ=env)
         contracts = load_provider_contracts(str(directory.resolve()), environ=env, resolver=tools.resolver)
         return str((contracts or {})["shared"]["access"]["routes"][PORTAL_ROUTE]["url"])
-    except Exception:  # noqa: BLE001 - the URL only improves the closing line; the rotation is already done
+    except Exception:  # the URL only improves the closing line; the rotation is already done
         return None
 
 

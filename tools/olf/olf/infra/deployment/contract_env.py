@@ -1,6 +1,6 @@
 """Provider-neutral contract-environment resolution.
 
-Replaces sourcing `scripts/contracts/load-runtime-env.sh`: calls
+Calls
 `olf.common.contract_state.load_provider_contracts`/`build_contract_env` directly and
 yields the resulting environment as a `ContractEnvironment` for the duration of a
 block. The process environment is never written: every reader takes the mapping

@@ -107,15 +107,14 @@ class CloudBackend(Protocol):
 
     def platform_destroy_variables(self, config: CloudDeploymentConfig, facts: FoundationFacts) -> dict[str, str]:
         """A strict subset of `platform_apply_variables`: namespace/context/kubeconfig/foundation-state
-        (plus `aws_region` for AWS) - the shell `teardown.sh` scripts never pass image or chart variables
-        to `terraform destroy`.
+        (plus `aws_region` for AWS) - image and chart variables are never passed to
+        `terraform destroy`.
         """
 
     def cleanup_polaris_jobs_before_apply(self) -> bool:
         """Whether to delete failed `polaris-*-bootstrap-*` jobs before each apply retry.
 
-        Azure's `stack/platform-up.sh` does this; AWS's does not. Preserved
-        as-is rather than unified - see the PR description.
+        Azure does this; AWS does not.
         """
 
     def forward_base_targets(self) -> tuple[ForwardTarget, ...]:

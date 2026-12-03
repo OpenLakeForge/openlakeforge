@@ -1,4 +1,4 @@
-"""A Gold build that outlasts the Polaris token (#1061).
+"""A Gold build that outlasts the Polaris token.
 
 A dbt process holds the Polaris token it started with and Trino hands it to Polaris at every commit, so a
 build whose commits run past the token's lifetime failed at its first commit after expiry. The proof cannot

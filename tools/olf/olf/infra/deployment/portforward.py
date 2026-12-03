@@ -1,9 +1,8 @@
 """Provider-neutral multi-target `kubectl port-forward` supervision.
 
-Port of the Makefile's inline `local-forward` target: backgrounds one
-`kubectl port-forward` child per service, and guarantees every child is
-cleaned up on exit, exception, or `SIGINT`/`SIGTERM` - the Python equivalent
-of the shell target's `trap ... INT TERM EXIT; wait`.
+Backgrounds one `kubectl port-forward` child per service, and stops every
+registered child on exit, exception, or `SIGINT`/`SIGTERM`. A signal that lands
+between spawning a child and registering it can leave that one child running.
 
 `Kubectl.port_forward` is a blocking, single-call adapter method (used for
 one-shot waits elsewhere); it is the wrong shape for N concurrent,
@@ -85,7 +84,7 @@ class PortForwardSupervisor:
         """
         argv = self._kubectl_argv(target, spec)
         log_path = Path(f"{self._log_prefix}-{target.label}-port-forward.log")
-        log_file = open(log_path, "w")  # noqa: SIM115 - lifetime tied to the child process
+        log_file = open(log_path, "w")  # lifetime tied to the child process
         process = self._popen(argv, stdout=log_file, stderr=STDOUT, env=env or None)
         self._processes.append(process)
         self._log_files.append(log_file)
@@ -148,7 +147,7 @@ class PortForwardSupervisor:
     ) -> None:
         installed = [(sig, signal.getsignal(sig)) for sig in (signal.SIGINT, signal.SIGTERM)]
 
-        def _handle_signal(signum, frame):  # noqa: ANN001, ARG001
+        def _handle_signal(signum, frame):
             self.stop_all()
             raise SystemExit(0)
 

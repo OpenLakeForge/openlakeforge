@@ -32,8 +32,7 @@ def applied_contract_environment(
 ) -> Iterator[contract_env.ContractEnvironment]:
     """Yield the resolved provider-contract environment for a local deployment.
 
-    Thin local-config adapter over `olf.infra.deployment.contract_env`, which
-    replaces sourcing `scripts/contracts/load-runtime-env.sh`.
+    Thin local-config adapter over `olf.infra.deployment.contract_env`.
     """
     resolved_contract_terraform_dir = contract_terraform_dir or Path(
         (environ or os.environ).get("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", config.paths.platform_terraform_dir)

@@ -1,4 +1,4 @@
-"""Added latency of the perimeter (#176) on an interactive dashboard load.
+"""Added latency of the perimeter on an interactive dashboard load.
 
 The same dashboard load (the dashboard, then each chart's dataset) is timed
 through Traefik + forwardAuth + oauth2-proxy with a signed-in session cookie,
@@ -144,7 +144,7 @@ def _dashboard_load(
         send(lambda: session.get(f"{base}/api/v1/dashboard/{slug}", headers=headers, timeout=REQUEST_TIMEOUT))
         for dataset in datasets:
             # Each chart's dataset, not its data: `admin` is a local account with no Trino token of its own, and
-            # Superset now queries Trino as the signed-in person (#987). The perimeter cost is per request either way.
+            # Superset now queries Trino as the signed-in person. The perimeter cost is per request either way.
             send(
                 functools.partial(
                     session.get, f"{base}/api/v1/dataset/{dataset['id']}", headers=headers, timeout=REQUEST_TIMEOUT

@@ -1,4 +1,4 @@
-"""Live check of the governed-context reads (#922): the platform API pod is Ready and `published` is read.
+"""Live check of the governed-context reads: the platform API pod is Ready and `published` is read.
 
 The reads take the stage's OpenMetadata database from the `openmetadata_databases` setting and write their declared
 project to a `/tmp` volume; a wrong value or a missing volume stops the pod or empties the sections, so this reads

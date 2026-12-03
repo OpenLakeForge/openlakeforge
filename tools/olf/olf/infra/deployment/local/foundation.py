@@ -1,6 +1,6 @@
 """Local kind cluster foundation lifecycle.
 
-Port of `scripts/local/foundation/{up,down}.sh`. Terraform remains the owner
+Terraform remains the owner
 of the kind cluster (`terraform_data.kind_cluster` in
 `infra/terraform/foundations/local-kind`) - this module only orchestrates
 Terraform/kind/kubectl calls, it never creates or deletes the cluster
@@ -28,7 +28,7 @@ def foundation_apply_variables(config: LocalDeploymentConfig, tools: Toolkit) ->
     local-kind/main.tf`) through the same resolver every other `olf`-invoked
     tool uses, instead of it invoking bare `kind`/`kubectl` from whatever
     happens to be on PATH when Terraform runs - which, under the managed
-    toolchain (#127), is not the same binary this `Toolkit` resolved.
+    toolchain, is not the same binary this `Toolkit` resolved.
     """
     return {
         "cluster_name": config.cluster.name,
@@ -56,7 +56,7 @@ def discard_state_of_missing_cluster(config: LocalDeploymentConfig, tools: Toolk
     A `kind delete cluster` or Docker reset outside olf leaves state that only
     describes resources that no longer exist; applying it updates the cluster
     in place instead of recreating it, and destroying it needs the cluster
-    (#1350). Returns whether anything was removed.
+    to exist. Returns whether anything was removed.
     """
     paths = config.paths
     # get_clusters raises when kind or Docker cannot answer: only a successful listing proves absence.
@@ -116,7 +116,7 @@ def _require_docker_reachable(tools: Toolkit, *, env: Mapping[str, str]) -> None
     """Fail with an actionable message before Terraform's local-exec
     provisioner (`infra/terraform/foundations/local-kind/main.tf`) hits its
     own generic "Docker daemon is not running or not accessible" check - the
-    actual cause in #156 was a stale Docker Desktop socket surviving under a
+    actual cause was a stale Docker Desktop socket surviving under a
     scoped, context-less DOCKER_CONFIG on a Colima-only host.
     """
     try:
@@ -131,7 +131,7 @@ def _require_docker_reachable(tools: Toolkit, *, env: Mapping[str, str]) -> None
 
 
 def _require_ingress_preconditions(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> None:
-    """Fail before kind runs on what the ingress needs (ADR 0013, #268).
+    """Fail before kind runs on what the ingress needs (ADR 0013).
 
     The profile already validated `base_domain`'s syntax. The issuer is checked
     by the platform root's variable validation too, but only after a cluster

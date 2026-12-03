@@ -1,4 +1,4 @@
-"""The operator journey through the deployed Portal (#794): overview, failed run, logs, quality, runs, metrics.
+"""The operator journey through the deployed Portal: overview, failed run, logs, quality, runs, metrics.
 
 A real Chromium, driven by Playwright, signs in through the perimeter as the browser checks do: Dex's GitHub connector
 against the e2e stub, whose authorize page the browser cannot reach. Playwright's `route` cannot answer that page: it

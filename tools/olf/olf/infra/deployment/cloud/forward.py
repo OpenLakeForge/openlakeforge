@@ -1,9 +1,8 @@
 """Cloud (AWS/Azure) port-forward target selection.
 
-Port of the `aws-forward`/`azure-forward` Makefile targets. Unlike local
-(which discovers the running `dagster-webserver` pod by name), cloud always
-targets the stable `svc/dagster-dagster-webserver` Service directly - the
-shell scripts this replaces do the same.
+Unlike local (which discovers the running `dagster-webserver` pod by name),
+cloud always targets the stable `svc/dagster-dagster-webserver` Service
+directly.
 """
 
 from __future__ import annotations

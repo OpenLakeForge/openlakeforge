@@ -1,4 +1,4 @@
-"""`olf infra secrets rotate`: rotate a workload secret in one command (#178)."""
+"""`olf infra secrets rotate`: rotate a workload secret in one command."""
 
 from __future__ import annotations
 

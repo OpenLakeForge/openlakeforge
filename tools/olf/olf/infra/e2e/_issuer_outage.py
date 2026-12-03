@@ -1,10 +1,10 @@
-"""Issuer-outage recovery drill (#177): Dex is down, break-glass still reaches the services.
+"""Issuer-outage recovery drill: Dex is down, break-glass still reaches the services.
 
 Dex is scaled to zero, a fresh perimeter sign-in must fail, Trino and Dagster
 must answer through recorded break-glass sessions, a person's query is refused
 while the workload path still answers (ADR 0019), and after Dex is restored a
 fresh sign-in must work again and a person's query must run as that person
-(#1011: Trino keeps running through the outage). Dex is always restored, even when a step fails.
+(Trino keeps running through the outage). Dex is always restored, even when a step fails.
 The two timings it logs are the ones recorded in
 docs/architecture/identity/identity-sessions-and-recovery.md.
 """
@@ -129,7 +129,7 @@ def check_issuer_outage(cfg: E2EConfig) -> None:
     reason = f"{REASON} {secrets.token_hex(3)}"
     issuer_host = urlsplit(identity["issuer_url"]).hostname
     stage = next(iter(contracts["stages"]))
-    # The stage's own coordinator (#976), as `olf infra break-glass trino` opens it.
+    # The stage's own coordinator, as `olf infra break-glass trino` opens it.
     trino_service = trino.contract_service(contracts, stage, namespace=namespace)
     cluster = break_glass.Cluster(
         Toolkit.default(environ=cfg.environ).kubectl, cfg.kube_context, None, namespace, cfg.namespace, cfg.environ

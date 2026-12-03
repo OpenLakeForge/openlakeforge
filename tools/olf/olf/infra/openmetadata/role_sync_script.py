@@ -1,4 +1,4 @@
-"""Reconcile OpenMetadata roles from GitHub team membership (ADR 0014, #25).
+"""Reconcile OpenMetadata roles from GitHub team membership (ADR 0014).
 
 This file runs inside the pinned `ingestion-base` image, which has no `olf`: it is mounted from a
 ConfigMap, so it imports the standard library only. `_app_jwt` is a copy of the signing in
@@ -72,7 +72,7 @@ def _request(
     )
     path = urllib.parse.urlsplit(url).path
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310 - URLs come from our own config
+        with urllib.request.urlopen(request, timeout=30) as response:
             raw = response.read()
             return (json.loads(raw) if raw else {}), response.headers.get("Link", "")
     except urllib.error.HTTPError as exc:

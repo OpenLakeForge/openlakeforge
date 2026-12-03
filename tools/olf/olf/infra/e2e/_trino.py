@@ -194,7 +194,7 @@ def check_polaris_restart_recovery(cfg: E2EConfig) -> None:
         ],
     )
     # Write first: a read-only recheck passed while commits failed with "Not
-    # authorized" (#412) because Polaris signed tokens with a per-start key.
+    # authorized" because Polaris signed tokens with a per-start key.
     retry_until_deadline(lambda: check_trino_write(cfg))
     retry_until_deadline(lambda: check_trino_tables_and_marts(cfg))
 
@@ -202,7 +202,7 @@ def check_polaris_restart_recovery(cfg: E2EConfig) -> None:
 def check_trino_write(cfg: E2EConfig) -> None:
     """Append a row to a scratch Iceberg table through the long-lived Trino coordinator, then
     create and drop the temporary view a dbt incremental merge builds and drops on every run
-    after its first (#741: Polaris refused that drop until stage catalogs allowed purge).
+    after its first (Polaris refuses that drop unless the stage catalog allows purge).
 
     The scratch schema keeps the table out of the Silver and Gold counts.
     """

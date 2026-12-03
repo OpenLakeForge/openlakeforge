@@ -1,4 +1,4 @@
-"""Bearer-token checks at the perimeter (#536): a token issued to the public
+"""Bearer-token checks at the perimeter: a token issued to the public
 `olf-cli` client is accepted on a protected API route, and the role floor still decides.
 
 The token comes from the same stub sign-in as the browser checks, through the
@@ -301,7 +301,7 @@ def check_platform_reads(
     precedence: Sequence[str],
 ) -> None:
     """The read routes `olf jobs`, `olf runs list|show`, `olf domain list` and `olf product list` call, each
-    decided per role as its permissions.toml row says (#668). The suite has run the stage's pipelines by now,
+    decided per role as its permissions.toml row says. The suite has run the stage's pipelines by now,
     so a run exists to show; OpenMetadata answers with the caller's own token."""
     log.step("Checking the platform API's read routes for each role...")
     dagster = precedence.index(DAGSTER_READS_FLOOR)

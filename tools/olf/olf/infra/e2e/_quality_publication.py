@@ -1,4 +1,4 @@
-"""OpenMetadata quality publication assertions (#797): real OpenMetadata, real ops bucket, synthetic manifests.
+"""OpenMetadata quality publication assertions: real OpenMetadata, real ops bucket, synthetic manifests.
 
 The manifests are written here instead of waiting for a pipeline to warn or fail, because the demo data passes.
 They use check ids no engine emits and run ids no Dagster run has, so no real result or alert can collide with

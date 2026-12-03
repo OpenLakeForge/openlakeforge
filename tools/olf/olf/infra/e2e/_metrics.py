@@ -1,4 +1,4 @@
-"""The metrics read path's acceptance (ADR 0024, slice M-f, #21): series through the API, labels, budget, metrics off.
+"""The metrics read path's acceptance (ADR 0024, slice M-f): series through the API, labels, budget, metrics off.
 
 On a deployment with metrics on, every source of decision 2 answers at least one non-empty series through the
 secured platform API, for a role at the routes' floor, and a role below it gets the same 403 as the stage health
@@ -340,7 +340,7 @@ def check_metrics_reads(cfg: E2EConfig) -> None:
 def _prometheus_get(cfg: E2EConfig, query_url: str, path: str, params: Mapping[str, str]) -> str:
     """GET Prometheus's HTTP API from a platform API pod: F45 admits that pod and nothing else."""
     url = f"{query_url.rstrip('/')}{path}?{urllib.parse.urlencode(params)}"
-    api_pod = delivery._api_pod(cfg)  # noqa: SLF001 - one helper, one home
+    api_pod = delivery._api_pod(cfg)
     return kubectl(cfg, delivery.exec_get_args(cfg.platform_namespace, api_pod, url), capture=True)
 
 

@@ -24,14 +24,14 @@ def contracts_env(
     """Print `export`/`unset` lines for the runtime contract environment.
 
     Falls back to local defaults when the Terraform stack has not been applied
-    yet. Intended for `eval` from scripts/contracts/load-runtime-env.sh.
+    yet. Intended for `eval` from a shell.
     """
     from olf.common.deployment.errors import DeploymentError
 
     try:
         provider_contracts = contract_state.load_provider_contracts(terraform_dir)
     except DeploymentError as exc:
-        # A managed-toolchain provisioning failure (#127) resolving
+        # A managed-toolchain provisioning failure resolving
         # terraform is a real operational problem, not "not applied yet" -
         # load_provider_contracts() already distinguishes the two and lets
         # this propagate; normalize it into the same clean CLI failure

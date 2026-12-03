@@ -1,4 +1,4 @@
-"""Stage activation of a verified ProjectRevision (#115)."""
+"""Stage activation of a verified ProjectRevision."""
 
 from __future__ import annotations
 
@@ -50,10 +50,6 @@ _RELEASE_NOT_FOUND = "release: not found"
 _LOG_ARCHIVE = "openlakeforge-k8s-log-archive"
 _PLATFORM_RELEASE = "dagster"
 _ACTIVATION_LABEL = "openlakeforge.io/activation-revision"
-# Stamped when a rollback restores the previous activation: the renderer that
-# produced its manifests is not known here, and stamping the current one would
-# make the next attempt mistake the rolled-back release for an up-to-date one
-# and skip the regeneration the retry exists to perform.
 # Everything `openlakeforge_runtime.k8s_log_archive` reads, directly or through
 # `openlakeforge_runtime.s3_artifacts.s3_client`, and nothing else. Handing it the code server's
 # environment would give a log-processing container the governance JWT and the
@@ -125,7 +121,7 @@ def _plain(value: Any) -> Any:
     return value
 
 
-def _selected_stage(  # noqa: ANN001
+def _selected_stage(
     raw_contract: Mapping[str, Any], *, topology, stage: StageName, distribution_root: Path | None = None
 ) -> tuple[Mapping[str, Any], StageContract]:
     """The stage's parsed bindings, refusing a platform activation cannot serve."""
@@ -163,7 +159,7 @@ def stage_code_locations(
     *,
     topology,
     stage: StageName,
-    distribution_root: Path | None = None,  # noqa: ANN001
+    distribution_root: Path | None = None,
 ) -> tuple[CodeLocation, ...]:
     """The stage's contracted code locations, for callers comparing a release
     against the set it is supposed to be running."""
@@ -171,7 +167,7 @@ def stage_code_locations(
     return tuple(selected[1].code_locations)
 
 
-def provider_binding_digest(raw_contract: Mapping[str, Any], *, topology, stage: StageName) -> str:  # noqa: ANN001
+def provider_binding_digest(raw_contract: Mapping[str, Any], *, topology, stage: StageName) -> str:
     """Hash the selected non-secret provider contract binding deterministically."""
     return _binding_digest(*_selected_stage(raw_contract, topology=topology, stage=stage))
 
@@ -639,7 +635,7 @@ def await_locations_serving(
     The webserver caches each location's snapshot, and a run launched from it
     takes its image and container context from that snapshot. Without a reload,
     a webserver that loaded the location before the rollout keeps launching the
-    previous revision (#740). The daemon refreshes its own workspace on a timer
+    previous revision. The daemon refreshes its own workspace on a timer
     (dagster/_daemon/controller.py, RELOAD_WORKSPACE_INTERVAL), so only the
     webserver has to be told.
     """
@@ -994,7 +990,7 @@ def deploy_revision(
             # binds per stage but this stage has not bound would only fail
             # later, as a run pod that cannot start.
             _require_source_bindings(provider, root=root, namespace=context.namespace, env=env)
-            # Report import (#130) must run inside this stage-scoped contract
+            # Report import must run inside this stage-scoped contract
             # environment: it is what makes `deploy_optional_layer_artifacts`
             # below read the revision `materialize()`d above, under `root`,
             # rather than the operator's checkout -- move this call outside

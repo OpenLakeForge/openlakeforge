@@ -75,7 +75,7 @@ def wait_for_code(
     server: HTTPServer
 
     class Handler(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:  # noqa: N802
+        def do_GET(self) -> None:
             url = urllib.parse.urlsplit(self.path)
             query = urllib.parse.parse_qs(url.query)
             location = None
@@ -99,7 +99,7 @@ def wait_for_code(
             self.end_headers()
             self.wfile.write(body)
 
-        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        def log_message(self, format: str, *args: object) -> None:
             pass  # request lines carry the one-time code
 
     server = HTTPServer(("127.0.0.1", 0), Handler)
@@ -127,7 +127,7 @@ def convert_code(code: str, *, host: str) -> dict[str, Any]:
         headers={"Accept": "application/vnd.github+json"},
     )
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310 - https URL built above
+        with urllib.request.urlopen(request, timeout=30) as response:
             data: dict[str, Any] = json.load(response)
     except (OSError, ValueError) as exc:
         raise GitHubConnectError(f"GitHub rejected the manifest code: {type(exc).__name__}") from exc
@@ -199,11 +199,11 @@ def app_installed(*, host: str, organization: str, app_id: int | str, pem: str) 
             f"{api_base(host)}/orgs/{urllib.parse.quote(organization, safe='')}/installation",
             headers={"Accept": "application/vnd.github+json", "Authorization": f"Bearer {app_jwt(app_id, pem)}"},
         )
-        with urllib.request.urlopen(request, timeout=15):  # noqa: S310 - https URL built above
+        with urllib.request.urlopen(request, timeout=15):
             return True
     except urllib.error.HTTPError as exc:
         return False if exc.code == 404 else None
-    except Exception:  # noqa: BLE001 - any other failure (network, a malformed key) means unknown
+    except Exception:  # any other failure (network, a malformed key) means unknown
         return None
 
 

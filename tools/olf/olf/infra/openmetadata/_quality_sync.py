@@ -1,4 +1,4 @@
-"""Operator replay of quality results into OpenMetadata, without rerunning the pipeline (#797, ADR 0007).
+"""Operator replay of quality results into OpenMetadata, without rerunning the pipeline (ADR 0007).
 
 The same `QualityPublisher` the periodic reconciler runs, driven by hand: for a run that failed to publish, a run
 older than the reconciler's window, or results given up on. A governance-disabled stage is a no-op that touches

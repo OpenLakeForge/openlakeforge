@@ -1,4 +1,4 @@
-"""Perimeter checks (#176): authentication and role authorization at the ingress.
+"""Perimeter checks: authentication and role authorization at the ingress.
 
 These drive the public hostnames on purpose: they test the perimeter itself,
 signing in through Dex's GitHub connector against a stub as per-role users

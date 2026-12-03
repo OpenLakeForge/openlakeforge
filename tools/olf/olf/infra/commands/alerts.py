@@ -1,4 +1,4 @@
-"""`olf infra alerts bind|bindings|test`: bind receiver webhook URLs (#1425) and prove a receiver works (#1431)."""
+"""`olf infra alerts bind|bindings|test`: bind receiver webhook URLs and prove a receiver works."""
 
 from __future__ import annotations
 
@@ -20,13 +20,13 @@ app = typer.Typer(help="Bind alert receivers' webhook URLs in the shared namespa
 _PROFILE = typer.Option(..., "--file", "-f", help="Deployment Profile v1 path.")
 
 
-def _context(profile_file: str):  # noqa: ANN202
+def _context(profile_file: str):
     from olf.infra.commands._shared import deployment_context_for_profile
 
     return deployment_context_for_profile(profile_file)
 
 
-def _cluster(context) -> StageCluster:  # noqa: ANN001
+def _cluster(context) -> StageCluster:
     from olf.infra.commands.project import _profile_provider
 
     provider = _profile_provider(context)
@@ -136,7 +136,7 @@ _TEST_TIMEOUT_SECONDS = 180
 _POLL_SECONDS = 3
 
 
-def _heard_stages(receiver, context) -> list[str]:  # noqa: ANN001
+def _heard_stages(receiver, context) -> list[str]:
     """The stages a receiver hears about: its `stages`, or every enabled stage when it names none."""
     return [str(stage) for stage in (receiver.stages or context.enabled_stages)]
 

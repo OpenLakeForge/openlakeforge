@@ -83,7 +83,7 @@ def check_claimed_user(
     run: Callable[..., Outcome],
 ) -> None:
     """Trino has no authentication, so `X-Trino-User` is a claim: a person who names another gets only what their
-    own token reaches (#970). Needs two roles whose access to the probe table differs on `stage`."""
+    own token reaches. Needs two roles whose access to the probe table differs on `stage`."""
     probes = {
         "SHOW SCHEMAS": lambda row: "ok" if row else "refused",
         f"SELECT count(*) FROM {PROBE_TABLE}": lambda row: expected(row, None, write=False),
@@ -110,7 +110,7 @@ def failed_query_id(error: str) -> str | None:
 
 
 def dump_query_route_state(cfg: E2EConfig, stage: str, sql: str, error: str = "") -> None:
-    """A person's query broke in transit (#1088): print what each hop saw, since the failure leaves no other trace.
+    """A person's query broke in transit: print what each hop saw, since the failure leaves no other trace.
     Best effort; the query's own error is what the run reports."""
     query_id = failed_query_id(error)
     log.error(
@@ -160,7 +160,7 @@ def dump_query_route_state(cfg: E2EConfig, stage: str, sql: str, error: str = ""
     for label, args in probes.items():
         try:
             text = kubectl(cfg, args, capture=True)
-        except Exception as exc:  # noqa: BLE001 - a probe that fails must not hide the others
+        except Exception as exc:  # a probe that fails must not hide the others
             text = f"(unavailable: {exc})"
         log.info(f"--- {label}\n{text}")
     if query_id:
@@ -173,7 +173,7 @@ def dump_query_route_state(cfg: E2EConfig, stage: str, sql: str, error: str = ""
                 capture=True,
             )
             text = "\n".join(line for line in lines.splitlines() if query_id in line) or "(no line yet)"
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             text = f"(unavailable: {exc})"
         log.info(f"--- Trino log lines for {query_id}\n{text}")
 

@@ -1,6 +1,6 @@
 """Local kind image prefetch.
 
-Port of `scripts/local/cluster/prefetch-images.sh`: pre-pulls heavy images
+Pre-pulls heavy images
 into every kind node's containerd store so Helm releases don't time out on
 first deploy. Catalog images are pulled by each node through CRI; the rest go
 through the host's Docker - see `_prefetch_one_image`.
@@ -22,8 +22,7 @@ from olf.common.release._manifest import load_catalog
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.local.images import containerd_name, split_digest_reference
 
-# arch -> (polaris image, polaris-admin-tool image), verbatim from
-# scripts/local/cluster/prefetch-images.sh. The fallback branch's Polaris
+# arch -> (polaris image, polaris-admin-tool image). The fallback branch's Polaris
 # image is deliberately left without a digest pin - do not "fix" this.
 _POLARIS_IMAGES: dict[str, tuple[str, str]] = {
     "arm64": (
@@ -115,7 +114,7 @@ def archive_filename(image: str) -> str:
     return f"{translated}.tar"
 
 
-def image_present_on_all_nodes(docker, image: str, nodes: list[str], *, env: Mapping[str, str]) -> bool:  # noqa: ANN001
+def image_present_on_all_nodes(docker, image: str, nodes: list[str], *, env: Mapping[str, str]) -> bool:
     for node in nodes:
         result = docker.exec_(node, ["crictl", "inspecti", image], env=env, check=False)
         if not result.ok:
@@ -211,8 +210,8 @@ def _prefetch_one_image(
     if in_node and not tools.docker.image_exists(image, env=env):
         # A CRI pull keeps the compressed layer blobs and, with the node image's `discard_unpacked_layers`, drops
         # them once unpacked. `ctr images import` of a `docker save` archive stores uncompressed blobs and keeps
-        # them, so each worker held every image twice (#1373). The pull is anonymous and uses neither the host's
-        # registry mirrors, proxy nor `docker login` (#757), so a failure (a Docker Hub 429, a node with no
+        # them, so each worker held every image twice. The pull is anonymous and uses neither the host's
+        # registry mirrors, proxy nor `docker login`, so a failure (a Docker Hub 429, a node with no
         # egress) falls back to the host path, which has the full pull retry policy.
         try:
             _run_on_nodes(nodes, lambda node: _pull_in_node(image, tools, node, env=env))
@@ -238,7 +237,7 @@ def _prefetch_one_image(
     # Docker before 29.9 with the containerd image store skips a layer's blob on pull when a snapshot with the
     # same diff ID is already unpacked, and `docker save` then leaves the blob out of the archive. kube-state-metrics
     # shares its distroless base layers with cert-manager under other blob digests, so on the CI runner's Docker
-    # 29.4.2 its archive lacked the amd64 content and `ctr import` failed "content digest ...: not found" (#21).
+    # 29.4.2 its archive lacked the amd64 content and `ctr import` failed "content digest ...: not found".
     # Another pull cannot repair the store, so the nodes pull such an image at its pin themselves.
     try:
         tools.docker.save(archive_image, output_path=archive, env=env)
@@ -270,7 +269,7 @@ def _prefetch_one_image(
             return
         if archive_image != image:
             # The import names only the tag. `crictl pull` would add the digest name too, but it resolves
-            # the digest against the registry first, which fails on a node with no egress (#757).
+            # the digest against the registry first, which fails on a node with no egress.
             tools.docker.exec_(node, ["ctr", "--namespace=k8s.io", "images", "tag", "--force", *digest_names], env=env)
 
     _run_on_nodes(nodes, load)
@@ -284,7 +283,7 @@ def _run_on_nodes(nodes: list[str], fn: Callable[[str], None]) -> None:
     def guarded(node: str) -> None:
         try:
             fn(node)
-        except BaseException as exc:  # noqa: BLE001 - re-raised on the main thread below
+        except BaseException as exc:  # re-raised on the main thread below
             errors.append(exc)
 
     # Each node unpacks into its own containerd, so loading them together is ~1.7x faster than one by one.

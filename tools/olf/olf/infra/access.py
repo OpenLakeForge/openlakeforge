@@ -1,4 +1,4 @@
-"""How olf's own clients reach a routed service (ADR 0013, #267).
+"""How olf's own clients reach a routed service (ADR 0013).
 
 Every client goes through `service_route`: the contract's ingress route when
 there is one, a `kubectl port-forward` when there is not (AWS and Azure
@@ -194,7 +194,7 @@ def service_route(
             ) as port:
                 yield Route(f"http://127.0.0.1:{port}")
         return
-    # A deliberate ambient pin, process-wide and never restored; outside the scope of #559.
+    # A deliberate ambient pin, process-wide and never restored.
     socket.getaddrinfo = _pinned_getaddrinfo
     # requests picks a proxy from the hostname before resolving it, so an
     # HTTPS_PROXY would carry the request away from the pinned loopback.

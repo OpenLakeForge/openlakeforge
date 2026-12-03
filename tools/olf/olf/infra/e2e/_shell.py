@@ -104,7 +104,7 @@ def user_trust_environment(route: access.Route) -> Iterator[None]:
 
 
 def _kubectl_executable(environ: Mapping[str, str] | None = None) -> str:
-    """The resolved (possibly managed, #127) kubectl executable path.
+    """The resolved (possibly managed) kubectl executable path.
 
     A separate function so tests can substitute a literal `"kubectl"`
     without exercising real toolchain resolution.
@@ -113,7 +113,7 @@ def _kubectl_executable(environ: Mapping[str, str] | None = None) -> str:
 
 
 def _terraform_executable(environ: Mapping[str, str] | None = None) -> str:
-    """The resolved (possibly managed, #127) terraform executable path. See
+    """The resolved (possibly managed) terraform executable path. See
     `_kubectl_executable`."""
     return str(build_resolver(environ=environ).resolve("terraform"))
 

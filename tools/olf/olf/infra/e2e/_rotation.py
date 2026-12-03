@@ -1,4 +1,4 @@
-"""Workload-secret rotation drill (#178): `olf infra secrets rotate` on the perimeter's Dex client.
+"""Workload-secret rotation drill: `olf infra secrets rotate` on the perimeter's Dex client.
 
 The command regenerates the Secret and restarts Dex and the perimeter. The
 drill waits until the old pods are gone and Dex answers promptly through the

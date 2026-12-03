@@ -64,8 +64,7 @@ class LocalProvider:
     def env(self) -> dict[str, str]:
         """The command-scoped environment overlay, built once per provider instance.
 
-        Reproduces `scripts/lib/common.sh::configure_deployment_scope`'s
-        ordering exactly: resolve the ambient Docker context's real engine
+        Order matters: resolve the ambient Docker context's real engine
         endpoint (only when `DOCKER_HOST` isn't already set) before scoping
         `DOCKER_CONFIG`, so an isolated config can't silently fall back to
         `/var/run/docker.sock`.
@@ -248,7 +247,7 @@ class LocalProvider:
 
         spec = forward_module.local_forward_spec(self.config, self.tools, env=self.env)
         for line in spec.banner:
-            print(line)  # noqa: T201 - user-facing CLI banner
+            print(line)
         supervisor = PortForwardSupervisor(self.tools.kubectl, log_prefix=self.config.paths.port_forward_log_prefix)
         supervisor.run(spec, env=self.env)
 

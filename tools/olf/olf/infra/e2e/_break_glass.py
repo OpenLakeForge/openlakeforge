@@ -1,4 +1,4 @@
-"""Break-glass check (#177): one recorded use with Dex and the perimeter up.
+"""Break-glass check: one recorded use with Dex and the perimeter up.
 
 The path must work without the ingress and leave no trace beyond its record,
 so the check compares the Ingress list before and after and reads the record.

@@ -20,7 +20,7 @@ def health_namespaces(cfg: E2EConfig) -> tuple[str, ...]:
     """Every namespace a deployment's required workloads can live in.
 
     Shared services and the selected stage's services are separate
-    namespaces since #133; the cloud POC roots still collapse both into one,
+    namespaces; the cloud POC roots still collapse both into one,
     which `dict.fromkeys` deduplicates.
     """
     return tuple(dict.fromkeys((cfg.platform_namespace, cfg.namespace)))

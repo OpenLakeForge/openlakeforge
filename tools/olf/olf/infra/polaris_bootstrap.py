@@ -1,4 +1,4 @@
-"""The Polaris bootstrap: stage catalogs, workload principals and their grants, and people's roles (#562).
+"""The Polaris bootstrap: stage catalogs, workload principals and their grants, and people's roles.
 
 The platform phase runs it once `terraform apply` has finished; it replaced the catalog module's
 `polaris-bootstrap-<revision>` Job and its shell templates. Every step reads the current state and
@@ -180,7 +180,7 @@ def ensure_catalog(client: PolarisClient, stage: StageCatalog, sts: CatalogSts |
     """Create the stage catalog, or give an existing one the required properties it lacks.
 
     Trino drops tables with purge, and Polaris drops a view only with purge, answering 403 unless the
-    catalog allows it (#741). A stage catalog's `allowedLocations` are its own stage's buckets, so a
+    catalog allows it. A stage catalog's `allowedLocations` are its own stage's buckets, so a
     purge cannot reach another stage's files (ADR 0004).
     """
     storage: dict[str, object] = {
@@ -512,7 +512,7 @@ def bootstrap_plan(contracts: ProviderContracts) -> BootstrapPlan | None:
     shared = polaris_service(contracts)[2]
     storage = stages[0].storage
     # A catalog vends credentials through the STS the storage contract names, which the parser requires
-    # beside a Polaris catalog (#984). SeaweedFS, the only storage behind Polaris, serves it on its S3 port.
+    # beside a Polaris catalog. SeaweedFS, the only storage behind Polaris, serves it on its S3 port.
     sts = (
         CatalogSts(SEAWEEDFS_VENDING_ROLE, storage["region"], storage["endpoint"], storage["sts_endpoint"])
         if storage.get("sts_endpoint")

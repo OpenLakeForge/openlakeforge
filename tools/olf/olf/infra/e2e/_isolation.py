@@ -1,11 +1,11 @@
 """Cross-stage isolation probes.
 
-Proves the acceptance criterion #114 exists for: "DEV runtime configuration
+Proves the acceptance criterion "DEV runtime configuration
 cannot read/write PROD, and vice versa." Every probe is paired with a
 positive control against the caller's own stage, so the suite cannot pass
 merely because the cluster is broken rather than because isolation holds.
 
-Each stage's suite probes every other enabled stage (#251), so the suites of
+Each stage's suite probes every other enabled stage, so the suites of
 an N-stage deployment together cover every ordered pair of stages. Each suite
 records what it found in `.tmp/e2e-evidence/stage-isolation-<namespace>.json`.
 
@@ -155,7 +155,7 @@ def _expect_trino_refused(cfg: E2EConfig, sql: str, *, what: str, markers: tuple
 
 
 def check_keyless_trino(cfg: E2EConfig, provider_contracts: dict[str, Any], this_stage: str, sibling: str) -> None:
-    """Polaris decides every table access on the keyless catalog, from the token the caller sends (#964, #982).
+    """Polaris decides every table access on the keyless catalog, from the token the caller sends.
 
     Each refusal is paired with the same statement succeeding with this stage's own token, so a broken
     coordinator cannot pass for a refusal.
@@ -208,7 +208,7 @@ def check_keyless_trino(cfg: E2EConfig, provider_contracts: dict[str, Any], this
                 trino_query(cfg, f"DROP TABLE IF EXISTS {schema}.{table}")
 
 
-def _expect_s3_denied(call, *, who: str, what: str) -> None:  # noqa: ANN001
+def _expect_s3_denied(call, *, who: str, what: str) -> None:
     """Require the call to fail specifically with an access denial.
 
     `HeadBucket` has no response body to carry a symbolic AWS error code, so
@@ -524,7 +524,7 @@ def _check_object_storage(
 def _check_quality_state(
     cfg: E2EConfig, local_port: int, region: str, ops_bucket: str, this_stage: str, other: str
 ) -> NotCompared | None:
-    """The stage's quality keys (ADR 0007, #1186) reach only the stage's own quality manifests and sync state: the
+    """The stage's quality keys (ADR 0007) reach only the stage's own quality manifests and sync state: the
     reconciler's key, which also writes `quality-sync/`, and the platform API's read-only quality key."""
     namespace = cfg.shared_namespace or "olf-system"
     keys = (

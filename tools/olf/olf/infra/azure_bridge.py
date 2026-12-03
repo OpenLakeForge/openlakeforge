@@ -88,7 +88,7 @@ def _option(args: list[str], name: str) -> str | None:
 
 
 def _emit(value: Any) -> None:
-    print(json.dumps(value))  # noqa: T201 - AzureRM consumes this protocol on stdout.
+    print(json.dumps(value))  # AzureRM consumes this protocol on stdout
 
 
 if __name__ == "__main__":

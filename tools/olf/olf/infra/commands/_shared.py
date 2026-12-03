@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 PROVIDER_HELP = "Defaults to the Deployment Profile's spec.provider.type."
 
 
-def resolve_topology(project_root: Path, *, provider, preset: str = ""):  # noqa: ANN001, ANN202
+def resolve_topology(project_root: Path, *, provider, preset: str = ""):
     """Resolve the run's effective `DeploymentTopology`.
 
     The project-root Deployment Profile names the provider (`spec.provider.type`),
@@ -84,7 +84,7 @@ def deployment_context(
     allow_stage_removal: bool = False,
     allow_platform_reset: bool = False,
     github_connect: bool = False,
-):  # noqa: ANN202
+):
     """Resolve the installed-vs-source runtime layout into a `DeploymentContext`.
 
     Shared by every command that needs provider paths - `olf infra deploy`/`plan`/
@@ -130,7 +130,7 @@ def deployment_context(
     topology = resolve_topology(layout.project_root, provider=requested_provider, preset=profile)
     resolved_provider = topology.provider
     if namespace:
-        # Every stage-aware root (local, azure, aws - #114) derives
+        # Every stage-aware root (local, azure, aws) derives
         # `olf-system` and `olf-<stage>` from the resolved topology, so an
         # override here would only rename what the artifacts and forwarding
         # paths look for -- never what Terraform creates. Rejecting it beats
@@ -180,10 +180,10 @@ def deployment_context_for_profile(
     var_file: str = "",
     allow_stage_removal: bool = False,
     allow_platform_reset: bool = False,
-):  # noqa: ANN202
+):
     """Resolve a profile file without requiring a writable data project.
 
-    #115 deliberately gives platform and activation commands a profile path:
+    Platform and activation commands take a profile path:
     a project revision may have been built in another checkout, and platform
     deployment must not inspect that checkout merely to find its topology.
     ``var_file`` is accepted by callers for a uniform command shape; Terraform
@@ -276,7 +276,7 @@ def default_kube_context(env: str, foundation_state_path: Path | None = None) ->
     return aws_cluster_name(os.environ, foundation_state_path)
 
 @contextmanager
-def applied_runtime_environment(context, *, env: str) -> Iterator[ContractEnvironment]:  # noqa: ANN001
+def applied_runtime_environment(context, *, env: str) -> Iterator[ContractEnvironment]:
     """Apply the stage's provider-contract environment and yield it (`.kube_context` is its kube context).
 
     What `olf infra e2e run` and `olf infra query` both need before talking to the

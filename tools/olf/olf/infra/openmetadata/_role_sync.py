@@ -1,4 +1,4 @@
-"""The CronJob that grants OpenMetadata roles from GitHub teams (ADR 0014, #25).
+"""The CronJob that grants OpenMetadata roles from GitHub teams (ADR 0014).
 
 OpenMetadata 1.13.6 cannot map roles from the token, so a job reads the mapped teams' members and patches
 users. It runs in-cluster on the pinned `ingestion-base` image (the only pinned image with Python and, in

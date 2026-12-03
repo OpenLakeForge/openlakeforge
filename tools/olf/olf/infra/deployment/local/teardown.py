@@ -1,6 +1,6 @@
 """Local platform teardown.
 
-Port of `scripts/local/stack/teardown.sh`. Destroys the Terraform-managed
+Destroys the Terraform-managed
 platform (Helm releases, namespaces) while leaving the kind cluster running;
 foundation teardown is a separate step (`olf.infra.deployment.local.foundation`).
 """

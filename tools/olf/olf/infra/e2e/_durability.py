@@ -1,4 +1,4 @@
-"""Read-only durability check (#908): what a stage held before an upgrade or a restore, and what is still there.
+"""Read-only durability check: what a stage held before an upgrade or a restore, and what is still there.
 
 `e2e run` launches the product pipelines first, and that rebuilds whatever was lost. `capture` only reads the
 stage into a baseline file and `verify` reads it again and reports every difference, so a lost run, table,

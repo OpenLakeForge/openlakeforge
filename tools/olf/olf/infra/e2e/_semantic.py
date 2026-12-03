@@ -1,4 +1,4 @@
-"""The Full e2e's check of the Ossie models published to OpenMetadata (#920)."""
+"""The Full e2e's check of the Ossie models published to OpenMetadata."""
 
 from __future__ import annotations
 

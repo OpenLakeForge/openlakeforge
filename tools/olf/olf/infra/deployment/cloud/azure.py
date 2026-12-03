@@ -1,7 +1,6 @@
 """`CloudBackend` for Azure AKS/ACR.
 
-Port of the Azure-specific branches of `scripts/azure/{foundation,stack,
-images}/*.sh`: subscription-login preflight, AKS Terraform variables,
+Subscription-login preflight, AKS Terraform variables,
 `az aks get-credentials`, and ACR login.
 """
 
@@ -87,8 +86,8 @@ class AzureBackend:
         operation (they drive the kubeconfig/kube_context every command
         needs). `acr_login_server`/`acr_name` are only ever consumed as a
         fallback in `resolve_effective_images`, used solely by
-        `platform_up`/`artifacts_deploy` - the removed `teardown.sh`/
-        `platform-down`/status/forward paths never read them, so a
+        `platform_up`/`artifacts_deploy` - the teardown, status and
+        forward paths never read them, so a
         foundation missing (or not yet recording) that output must not
         block recovery commands that don't need a registry at all.
         """
@@ -126,7 +125,7 @@ class AzureBackend:
     def registry_login(
         self,
         tools: Toolkit,
-        facts: FoundationFacts,  # noqa: ARG002 - the ACR name is derived from `repository`, not the foundation facts
+        facts: FoundationFacts,  # the ACR name is derived from `repository`, not the foundation facts
         *,
         repository: str,
         env: Mapping[str, str],

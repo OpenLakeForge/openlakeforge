@@ -1,4 +1,4 @@
-"""Profile-driven static platform commands (#115)."""
+"""Profile-driven static platform commands."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from olf.infra.commands._shared import deployment_context_for_profile
 app = typer.Typer(help="Plan and apply static foundation/platform infrastructure.")
 
 
-def _engine(context, *, var_file: str):  # noqa: ANN001, ANN202
+def _engine(context, *, var_file: str):
     from olf.common.deployment.errors import DeploymentError
     from olf.common.tooling.toolkit import Toolkit
     from olf.infra.deployment.engine import DeploymentEngine, build_provider
@@ -32,7 +32,7 @@ def _engine(context, *, var_file: str):  # noqa: ANN001, ANN202
         raise typer.Exit(code=fail(str(exc))) from exc
 
 
-def _phase(value: str):  # noqa: ANN202
+def _phase(value: str):
     from olf.infra.deployment.engine import DeploymentPhase
 
     if value not in {"all", "foundation", "platform"}:
@@ -68,7 +68,7 @@ def contract(
 
     It names Secrets and keys, never their values. A job that deploys a
     project revision without the platform's Terraform state points
-    OPENLAKEFORGE_PROVIDER_CONTRACTS_FILE at a copy of it (#119).
+    OPENLAKEFORGE_PROVIDER_CONTRACTS_FILE at a copy of it.
     """
     import json
 

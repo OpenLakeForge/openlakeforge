@@ -31,7 +31,7 @@ def _progress_to_stderr(json_output: bool) -> contextlib.AbstractContextManager[
     return contextlib.redirect_stdout(sys.stderr) if json_output else contextlib.nullcontext()
 
 
-def _build_engine(context, *, var_file: str):  # noqa: ANN001, ANN202
+def _build_engine(context, *, var_file: str):
     from olf.common.deployment.errors import DeploymentError
     from olf.common.tooling.toolkit import Toolkit
     from olf.infra.deployment.engine import DeploymentEngine, build_provider
@@ -49,7 +49,7 @@ def _build_engine(context, *, var_file: str):  # noqa: ANN001, ANN202
     return DeploymentEngine(provider)
 
 
-def _resolve_phase(phase: str, *, valid: tuple[str, ...]):  # noqa: ANN202
+def _resolve_phase(phase: str, *, valid: tuple[str, ...]):
     from olf.infra.deployment.engine import DeploymentPhase
 
     if phase not in valid:

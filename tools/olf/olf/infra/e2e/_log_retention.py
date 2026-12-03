@@ -1,4 +1,4 @@
-"""The log archive's retention is applied by the object store, not only reported (ADR 0022, decision 6, #22).
+"""The log archive's retention is applied by the object store, not only reported (ADR 0022, decision 6).
 
 SeaweedFS 4.48 accepts and returns a lifecycle rule put through the S3 API but creates no TTL for it, so the local
 adapter sets a filer path TTL (`fs.configure -ttl`, modules/storage/seaweedfs). Three facts are checked on the
@@ -140,7 +140,7 @@ def check_archive_retention(cfg: E2EConfig) -> None:
     rules = retention_rules(json.loads(_filer_get(cfg, "/etc/seaweedfs/filer.conf")))
     if missing := missing_rules(rules, bucket, prefixes, ttl_rule):
         raise E2EError(f"the filer has no {ttl_rule} TTL rule for {missing}; it has {rules}")
-    with collector._s3(cfg) as (client, _bucket):  # noqa: SLF001
+    with collector._s3(cfg) as (client, _bucket):
         key = _newest_v2_key(client, bucket, cfg)
         entry = json.loads(_filer_get(cfg, f"/buckets/{bucket}/{key}?metadata=true"))
         ttl = entry_ttl_seconds(entry)

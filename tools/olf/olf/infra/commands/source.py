@@ -1,4 +1,4 @@
-"""`olf infra source bind|unbind` -- write a stage's source bindings from `source.yaml` (#760)."""
+"""`olf infra source bind|unbind` -- write a stage's source bindings from `source.yaml`."""
 
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ def _stdin_is_tty() -> bool:
     return sys.stdin.isatty()
 
 
-def _load_stage(profile_file: str, stage: str):  # noqa: ANN202
+def _load_stage(profile_file: str, stage: str):
     from openlakeforge_core import load_lakehouse_inventory
 
     from olf.infra.commands._shared import deployment_context_for_profile
@@ -70,7 +70,7 @@ def _load_stage(profile_file: str, stage: str):  # noqa: ANN202
     return sources, cluster
 
 
-def _load(profile_file: str, stage: str, source_id: str):  # noqa: ANN202
+def _load(profile_file: str, stage: str, source_id: str):
     sources, cluster = _load_stage(profile_file, stage)
     source = next((candidate for candidate in sources if candidate.name == source_id), None)
     if source is None:

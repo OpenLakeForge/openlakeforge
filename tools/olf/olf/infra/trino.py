@@ -80,8 +80,8 @@ def stage_catalog_name(environ: Mapping[str, str] | None = None) -> str:
 
     Reads the already-resolved `OPENLAKEFORGE_QUERY_TRINO_CATALOG`, which
     `applied_contract_environment` exports before any caller runs. The local
-    root provisions one Polaris catalog per stage, named `lakehouse_<stage>`
-    (#114); the AWS/Azure roots are not yet stage-aware and still resolve the
+    root provisions one Polaris catalog per stage, named `lakehouse_<stage>`;
+    the AWS/Azure roots are not yet stage-aware and still resolve the
     single legacy `iceberg` catalog, which is the default here.
     """
     source = os.environ if environ is None else environ
@@ -120,7 +120,7 @@ def stage_from_catalog(catalog: str) -> str:
 
 
 def glue_namespace_prefix(provider: str, catalog: str) -> str:
-    """Physical-namespace prefix for AWS's shared default Glue catalog (#114).
+    """Physical-namespace prefix for AWS's shared default Glue catalog.
 
     This account cannot create a custom Glue catalog per stage, so every
     stage's databases live in the one default catalog and are kept
@@ -135,7 +135,7 @@ def cli_script(*, stage: str | None = None, catalog: str | None = None) -> str:
     """The shell the coordinator pod runs: the Trino CLI on its plain HTTP listener (ADR 0016).
 
     With a `stage` and `catalog`, stdin starts with the stage processing principal's client id and secret, one
-    line each, and the CLI carries the token minted from them as the `token` extra credential (#967). Two empty
+    line each, and the CLI carries the token minted from them as the `token` extra credential. Two empty
     lines send no token.
     """
     props = f"{TRINO_CATALOG_DIR}/{catalog}.properties"

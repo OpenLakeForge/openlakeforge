@@ -1,7 +1,6 @@
 """`CloudBackend` for AWS EKS/ECR.
 
-Port of the AWS-specific branches of `scripts/aws/{foundation,stack,images}/
-*.sh`: caller-identity preflight, EKS Terraform variables, `eks update-
+Caller-identity preflight, EKS Terraform variables, `eks update-
 kubeconfig`, and ECR login.
 """
 
@@ -83,8 +82,8 @@ class AwsBackend:
         drive the kubeconfig/kube_context every command needs). The ECR
         repository outputs are only ever consumed as a fallback in
         `resolve_effective_images`, used solely by `platform_up`/
-        `artifacts_deploy` - the removed `teardown.sh`/`platform-down`/
-        status/forward paths never read them. A foundation apply that left
+        `artifacts_deploy` - the teardown, status and forward paths
+        never read them. A foundation apply that left
         the cluster in state but failed before those outputs were recorded
         (or an older/custom foundation that omits them, with explicit image
         overrides supplied instead) must not block recovery commands that

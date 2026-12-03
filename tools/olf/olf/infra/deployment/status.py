@@ -1,7 +1,7 @@
 """Provider-neutral cluster status reporting.
 
-Port of the `local-status` Make target (`kubectl get pods/svc/pvc`); kept
-provider-neutral so #125 can reuse it verbatim for AWS/Azure.
+Reports `kubectl get pods/svc/pvc`; kept
+provider-neutral so the AWS/Azure providers can reuse it verbatim.
 """
 
 from __future__ import annotations
@@ -101,7 +101,7 @@ def _certificate_section(
     kubeconfig: Path,
     env: Mapping[str, str] | None,
 ) -> StatusSection:
-    """cert-manager Certificates that are not Ready, with their Ready condition's reason (#268).
+    """cert-manager Certificates that are not Ready, with their Ready condition's reason.
 
     A failed renewal keeps the old certificate served until it expires, so
     nothing else in the report would show it.

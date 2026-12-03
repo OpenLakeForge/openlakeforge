@@ -1,4 +1,4 @@
-"""A stand-in for GitHub Enterprise Server, for Dex's `github` connector (#384).
+"""A stand-in for GitHub Enterprise Server, for Dex's `github` connector.
 
 Only the endpoints Dex v2.46.0 calls with `hostName` set are served. This file
 is also the program the e2e pod runs (`python3 -c`), so it imports nothing
@@ -64,7 +64,7 @@ def make_handler(users: dict[str, list[str]]) -> type[BaseHTTPRequestHandler]:
                 return self._send(204)
             self._send(404)
 
-        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        def log_message(self, format: str, *args: object) -> None:
             pass
 
     return Handler

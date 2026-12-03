@@ -83,7 +83,7 @@ class AzureSdk:
             "state": str(selected.state) if selected.state else "Enabled",
         }
 
-    def account_set(self, subscription: str, *, env: Mapping[str, str] | None = None) -> CommandResult:  # noqa: ARG002
+    def account_set(self, subscription: str, *, env: Mapping[str, str] | None = None) -> CommandResult:
         self._subscription_id = subscription
         return CommandResult(argv=(), returncode=0, stdout="", stderr="", duration_seconds=0.0)
 
@@ -99,7 +99,7 @@ class AzureSdk:
         *,
         resource_group: str,
         kubeconfig_path: Path,
-        overwrite: bool = True,  # noqa: ARG002 - SDK returns the complete kubeconfig.
+        overwrite: bool = True,  # SDK returns the complete kubeconfig
         env: Mapping[str, str] | None = None,
     ) -> CommandResult:
         result = self._aks_client(env).managed_clusters.list_cluster_user_credentials(resource_group, cluster_name)

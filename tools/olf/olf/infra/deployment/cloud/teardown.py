@@ -1,6 +1,6 @@
 """Cloud (AWS/Azure) platform teardown.
 
-Port of `scripts/{aws,azure}/stack/teardown.sh`. Destroys the
+Destroys the
 Terraform-managed platform (Helm releases, namespace) while leaving the
 foundation (EKS/AKS, ECR/ACR) running; foundation teardown is a separate
 step (`olf.infra.deployment.cloud.foundation`).
