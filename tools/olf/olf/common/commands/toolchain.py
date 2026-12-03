@@ -1,4 +1,4 @@
-"""`olf toolchain`: inspect and manage the versioned managed toolchain (#127).
+"""`olf toolchain`: inspect and manage the versioned managed toolchain.
 
 Terraform/Helm/kubectl/kind are provisioned from `release/component-catalog.yaml`
 into `OLF_HOME` (default `~/.openlakeforge`), scoped per distribution version
@@ -16,7 +16,7 @@ from olf.common.log import fail
 app = typer.Typer(help="Inspect and manage the managed CLI toolchain (Terraform, Helm, kubectl, kind).")
 
 
-def _manager():  # noqa: ANN202
+def _manager():
     """Resolve the catalog through the active runtime layout.
 
     `olf toolchain` is a top-level command, so it runs *outside* the scoped
@@ -75,7 +75,7 @@ def install_tools(
             typer.echo(f"{name} -> {path}")
     except typer.Exit:
         raise
-    except Exception as exc:  # noqa: BLE001 - this command calls ToolchainManager
+    except Exception as exc:
         # directly, bypassing ManagedExecutableResolver's catch-and-wrap, so
         # provisioning failures here can be anything the manager's own I/O
         # raises natively (PermissionError, a full disk, a corrupt archive
@@ -99,7 +99,7 @@ def path(
         typer.echo(str(manager.resolve(tool)))
     except typer.Exit:
         raise
-    except Exception as exc:  # noqa: BLE001 - see install_tools
+    except Exception as exc:
         raise typer.Exit(code=fail(str(exc))) from exc
 
 
@@ -124,7 +124,7 @@ def clean(
         )
     except typer.Exit:
         raise
-    except Exception as exc:  # noqa: BLE001 - see install_tools
+    except Exception as exc:
         raise typer.Exit(code=fail(str(exc))) from exc
     if not removed:
         typer.echo("Nothing to remove.")

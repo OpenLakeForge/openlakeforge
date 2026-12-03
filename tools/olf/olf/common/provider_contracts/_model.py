@@ -12,7 +12,7 @@ from olf.common.profile import StageName
 from olf.common.provider_contracts._validation import _mapping, _stage_name
 
 # What a stage runs when its contract predates the field. A platform applied
-# before #185 has a persisted 3.0.0 orchestration object with only the two
+# before the field existed has a persisted 3.0.0 orchestration object with only the two
 # refs, and its Dagster release is running the Terraform module's own default
 # (modules/orchestration/dagster/variables.tf). Requiring the field instead
 # would make every artifacts-phase deploy against that state demand a platform
@@ -59,7 +59,7 @@ class StageContract:
         """The stage's Dagster code locations, in contract order.
 
         A contract that predates the field (v2, or a v3 document emitted before
-        #185) resolves to the single merged location those platforms are
+        the field) resolves to the single merged location those platforms are
         actually running, so a code commit can still deploy against Terraform
         state nobody has re-applied.
         """
@@ -147,7 +147,7 @@ class ProviderContracts:
     @property
     def governed_stages(self) -> Mapping[StageName, StageContract]:
         """Every enabled stage whose governance capability is on, keyed by
-        stage name. #131: the shared OpenMetadata instance's single Iceberg/
+        stage name. The shared OpenMetadata instance's single Iceberg/
         Dagster/Superset connection today comes from Terraform collapsing
         this same set to one stage (main.tf's governance_dagster_stage); this
         map is what a future bootstrap loops over for the database and

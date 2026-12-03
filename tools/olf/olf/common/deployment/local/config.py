@@ -289,7 +289,7 @@ class LocalDeploymentConfig:
     force_foundation_down: bool
 
     @property
-    def paths(self):  # noqa: ANN201 - DeploymentPaths, avoided import cycle noise
+    def paths(self):
         return self.context.paths
 
     @property
@@ -301,11 +301,11 @@ class LocalDeploymentConfig:
         return self.context.kube_context
 
     @property
-    def features(self):  # noqa: ANN201 - DeploymentFeatures
+    def features(self):
         return self.context.features
 
     @property
-    def platform_features(self):  # noqa: ANN201 - DeploymentFeatures
+    def platform_features(self):
         return self.context.platform_features
 
     @classmethod

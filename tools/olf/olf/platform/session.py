@@ -144,7 +144,7 @@ def claims(token: str) -> dict[str, Any]:
 
 
 def session_path(instance: Instance, home: Path | None = None) -> Path:
-    # ponytail: a 0600 file is the v0.6 ceiling; the OS keyring is the follow-up (#536).
+    # ponytail: a 0600 file is the v0.6 ceiling; the OS keyring is the upgrade path.
     return (home or default_home()) / "sessions" / f"{instance.base_domain}.json"
 
 

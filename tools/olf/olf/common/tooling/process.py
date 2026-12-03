@@ -174,7 +174,7 @@ class ProcessRunner:
 
             log.step(f"run: {' '.join(redact_argv(argv))}")
         try:
-            return subprocess.Popen(  # noqa: S603 - argv is structured, shell=False
+            return subprocess.Popen(
                 argv,
                 cwd=cmd.cwd,
                 env=_child_env(cmd.env, cmd.unset),
@@ -197,14 +197,14 @@ class ProcessRunner:
             log.step(f"run: {sanitized}")
 
         started = time.perf_counter()
-        stdin_file = open(command.stdin_path, "rb") if command.stdin_path is not None else None  # noqa: SIM115
+        stdin_file = open(command.stdin_path, "rb") if command.stdin_path is not None else None
         try:
             if stream_output:
                 returncode, stdout_text, stderr_text = self._run_streaming(
                     argv, cwd=command.cwd, env=full_env, timeout_seconds=command.timeout_seconds
                 )
             else:
-                completed = subprocess.run(  # noqa: S603 - argv is structured, shell=False
+                completed = subprocess.run(
                     argv,
                     cwd=command.cwd,
                     env=full_env,
@@ -266,7 +266,7 @@ class ProcessRunner:
         tees each stream to the real terminal as it arrives while still
         collecting it for `CommandResult`.
         """
-        process = subprocess.Popen(  # noqa: S603 - argv is structured, shell=False
+        process = subprocess.Popen(
             argv,
             cwd=cwd,
             env=env,
@@ -280,7 +280,7 @@ class ProcessRunner:
         stdout_lines: list[str] = []
         stderr_lines: list[str] = []
 
-        def _pump(source, sink, dest_stream) -> None:  # noqa: ANN001
+        def _pump(source, sink, dest_stream) -> None:
             for line in iter(source.readline, ""):
                 dest_stream.write(line)
                 dest_stream.flush()
@@ -310,7 +310,7 @@ class ProcessRunner:
         return returncode, "".join(stdout_lines), "".join(stderr_lines)
 
 
-def _terminate_streaming_process(process) -> None:  # noqa: ANN001
+def _terminate_streaming_process(process) -> None:
     """Stop a streamed child and its descendants without involving a shell."""
     if process.poll() is not None:
         return

@@ -1,11 +1,10 @@
 """Thin Docker adapter.
 
-Preserves the "resolve the selected engine endpoint before scoping
-DOCKER_CONFIG" behavior from `scripts/lib/common.sh::configure_deployment_scope`
+Resolves the selected engine endpoint before scoping DOCKER_CONFIG,
 so an isolated DOCKER_CONFIG cannot silently fall back to
 `/var/run/docker.sock` on hosts using Colima or another non-default context.
 When that resolution itself misses (e.g. it returns a stale Docker Desktop
-socket on a Colima-only host - #156), `resolve_current_engine_endpoint` falls
+socket on a Colima-only host), `resolve_current_engine_endpoint` falls
 back to probing Colima's own on-disk socket convention.
 """
 
@@ -45,8 +44,8 @@ def _is_reachable_unix_endpoint(endpoint: str) -> bool:
     """Whether a `unix://` endpoint's socket actually accepts a connection.
 
     Non-unix schemes (tcp://, npipe://, ssh://) are trusted without validation -
-    remote/Windows engines are out of scope here. Catches the #156 failure
-    mode: a stale Docker Desktop socket at the default endpoint that
+    remote/Windows engines are out of scope here. Catches the failure
+    mode of a stale Docker Desktop socket at the default endpoint that
     `docker context inspect` still reports, even though nothing listens on it.
     """
     if not endpoint.startswith("unix://"):
@@ -203,7 +202,7 @@ class Docker:
         failing command), since Docker-independent operations (status,
         platform/foundation teardown) also resolve a command environment.
 
-        When the resolved endpoint isn't actually reachable - #156's stale
+        When the resolved endpoint isn't actually reachable - a stale
         Docker Desktop socket surviving under a scoped, context-less
         DOCKER_CONFIG on a Colima-only host - probes Colima's on-disk socket
         convention rather than handing the caller a dead endpoint. Falls back

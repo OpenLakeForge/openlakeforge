@@ -32,7 +32,7 @@ def _reason(pipeline: dict[str, Any]) -> str:
     return "; ".join(reasons) or "-"
 
 
-# An API older than #1287 sends none of `display_name`, `service`, `service_display_name` or `last_success_at`. Its
+# An older API sends none of `display_name`, `service`, `service_display_name` or `last_success_at`. Its
 # rows still print, under this heading and with the component key as their name, rather than under an invented service.
 _NO_SERVICE = "(service not reported)"
 # A component with no durable-write evidence, or an API that does not report it. Never the probe time.

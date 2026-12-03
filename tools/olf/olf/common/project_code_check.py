@@ -468,7 +468,7 @@ def _environment(values: Mapping[str, str]) -> Iterator[None]:
 
 
 def _verify_bronze_dlt_stage_state() -> None:
-    """One dlt source, promoted unchanged, keeps each stage's bindings and state its own (#546).
+    """One dlt source, promoted unchanged, keeps each stage's bindings and state its own.
 
     A mocked external API stands in for a real one, so the check needs no
     network: it serves different records per base URL. DEV and PROD run the
@@ -562,7 +562,7 @@ resources:
 
 
 def _verify_bronze_dlt_load_modes() -> None:
-    """`source.yaml` load modes drive what a dlt load writes to Bronze (#343).
+    """`source.yaml` load modes drive what a dlt load writes to Bronze.
 
     An incremental resource appends only the rows past its cursor, and a run
     with nothing new writes nothing; a full resource replaces its files. Newer

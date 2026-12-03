@@ -1,6 +1,6 @@
 """`olf glossary`, `olf metric` and `olf product context`: the platform API's governed context, shown, not derived.
 
-The API owns every definition and state (#922): this module renders what it answers. Each answer has a `declared`
+The API owns every definition and state: this module renders what it answers. Each answer has a `declared`
 section (Git, from the stage's activated revision), a `published` one (OpenMetadata) and an `observed` one (runtime),
 each with its own state. A state that is not `ok` prints as itself with its reason, so a section the API could not read
 is never mistaken for an empty one. The command exits 1 when `declared` cannot be read, since there is then nothing

@@ -38,7 +38,7 @@ def prune(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, st
     for reference in references:
         try:
             result = tools.docker.rmi(reference, env=env)
-        except Exception as exc:  # noqa: BLE001 - cleanup must not fail a destroy
+        except Exception as exc:
             log.warn(f"Could not remove host image {reference}: {exc}")
             continue
         if not result.ok:

@@ -35,11 +35,11 @@ def load_provider_contracts(
     Returns the raw v2 or v3 payload; version dispatch belongs to
     `parse_provider_contracts`, and a v3 payload only resolves once its
     caller supplies a `DeploymentTopology` and selects a stage
-    (`build_contract_env`). The local platform root still exports v2 -- #114
-    switches it to v3 once every stage owns its storage and catalog.
+    (`build_contract_env`). The local platform root still exports v2 until it
+    switches to v3 once every stage owns its storage and catalog.
 
     Only a missing executable (`ExecutableNotFoundError`) is treated as
-    "not applied yet" - matching this function's pre-#127 behaviour, where
+    "not applied yet" - matching its behaviour before the managed toolchain, where
     `terraform` simply not being on `PATH` fell into the same `OSError`
     branch below. A managed-toolchain provisioning failure
     (`ToolchainError`: a bad digest, a broken download, a malformed
@@ -52,7 +52,7 @@ def load_provider_contracts(
     With OPENLAKEFORGE_PROVIDER_CONTRACTS_FILE set, the contract is read from
     that file instead (`olf infra platform contract` writes it): a CI job deploying
     a project revision to an applied platform has no access to the
-    platform's Terraform state (#119). The file was named deliberately, so a
+    platform's Terraform state. The file was named deliberately, so a
     missing or malformed one fails closed rather than reading as "not
     applied yet".
 
@@ -64,7 +64,7 @@ def load_provider_contracts(
     A caller that already holds a `Toolkit` passes its `resolver`, so the
     contract read finds `terraform` exactly as the caller's own commands do.
     Without one a resolver is built from `environ`, and a scoped `environ`
-    that omits `OLF_TOOLCHAIN_MODE` selects managed provisioning (#233).
+    that omits `OLF_TOOLCHAIN_MODE` selects managed provisioning.
     """
     base_environ = environ if environ is not None else os.environ
     # Scoped provider envs drop ambient variables, so fall back to the process

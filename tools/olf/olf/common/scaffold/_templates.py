@@ -410,7 +410,7 @@ models:
     +database: "{{{{ env_var('OPENLAKEFORGE_CATALOG_NAME') }}}}"
     +materialized: table
     +on_table_exists: replace
-    # A definer view is re-read by Polaris without the caller's token (#967).
+    # A definer view is re-read by Polaris without the caller's token.
     +view_security: invoker
     # Another product can ref() a model only once its owner marks it public.
     +access: private
@@ -439,7 +439,7 @@ def render_dbt_product_block(*, product: str) -> str:
 
 def render_dbt_packages_yml() -> str:
     # The package ships with the distribution, not the project; olf and the
-    # project-code image set the variable to where it is installed (#627).
+    # project-code image set the variable to where it is installed.
     return "packages:\n  - local: \"{{ env_var('OPENLAKEFORGE_DBT_PACKAGES_DIR') }}/openlakeforge_dbt\"\n"
 
 

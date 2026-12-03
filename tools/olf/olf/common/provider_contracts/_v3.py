@@ -54,7 +54,7 @@ from olf.common.provider_contracts._validation import (
 _ACCESS_INGRESS_FIELDS = {"base_domain", "tls", "tls_mode", "routes"}
 # Contracts already in Terraform state carry the v1alpha1 name of `tls`, like `code_locations`.
 _ACCESS_LEGACY_TLS_FIELD = "issuer"
-# Observability capabilities (#332). A contract already in state predates them, so they are optional as a group.
+# Observability capabilities. A contract already in state predates them, so they are optional as a group.
 _OBSERVABILITY_FIELDS = {"logs", "metrics", "grafana", "alerts"}
 _METRICS_QUERY_FIELDS = frozenset({"query_api", "query_url"})
 _METRICS_QUERY_APIS = frozenset({"prometheus-http-v1"})
@@ -479,7 +479,7 @@ def _parse_shared(
         != ops_storage["bucket_name"]
     ):
         raise ProviderContractError("shared.ops_storage.artifact_base_uri must address its own bucket_name")
-    # AWS generates a suffixed ops bucket until the global-uniqueness question on its bucket names is settled (#993).
+    # AWS generates a suffixed ops bucket until the global-uniqueness question on its bucket names is settled.
     if topology.provider != Provider.AWS and ops_storage["bucket_name"] != topology.ops_bucket_name():
         raise ProviderContractError(
             f"shared.ops_storage.bucket_name {ops_storage['bucket_name']!r} must be {topology.ops_bucket_name()!r}, "
@@ -749,7 +749,7 @@ def _parse_stage(
     )
     _http_host_port_uri(query["endpoint"], where=f"stages.{name.value}.query.endpoint")
     # Both shapes are accepted while AWS and Azure keep one shared Trino and the
-    # local root moves to one Trino per stage (#965).
+    # local root moves to one Trino per stage.
     own_query_ref = f"stage/{name.value}/query"
     query_ref = _reference(
         query["service_ref"], where=f"stages.{name.value}.query.service_ref", allowed=("shared/", "stage/")
@@ -793,7 +793,7 @@ def _parse_stage(
     )
     # Every enabled stage runs its own Dagster instance regardless of
     # governance, so this deterministic root name lives on orchestration,
-    # not gated behind the governance block below. #131: a future OpenMetadata
+    # not gated behind the governance block below. A future OpenMetadata
     # bootstrap loops over the governed subset of `stages` and needs each
     # one's pipeline-service root without re-deriving it from the stage name.
     # Optional because a persisted v3 contract from before this field (same
@@ -867,7 +867,7 @@ def _parse_stage(
             stage=name,
             path="endpoints/reporting",
         )
-        # Deterministic OpenMetadata dashboard-service root (#131), same
+        # Deterministic OpenMetadata dashboard-service root, same
         # backward-compat optionality as orchestration.pipeline_service_name
         # above - only present on an analytics stage, since that is the only
         # case Terraform has a Superset instance to name.
@@ -1004,7 +1004,7 @@ def _parse_v3(
             physical_storage.add(physical_id)
             bucket_name = layer_binding["bucket_name"]
             # AWS keeps its generated, suffixed names (and DEV its v0.2 names) until the global-uniqueness
-            # question on S3 bucket names is settled (#993).
+            # question on S3 bucket names is settled.
             derived = topology.bucket_names()[name.value][layer]
             if topology.provider != Provider.AWS and bucket_name != derived:
                 raise ProviderContractError(

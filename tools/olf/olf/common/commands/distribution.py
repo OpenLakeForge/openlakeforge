@@ -12,7 +12,7 @@ from olf.common.log import fail
 app = typer.Typer(help="Inspect and maintain the OpenLakeForge platform distribution.")
 
 
-def _layout():  # noqa: ANN202
+def _layout():
     return runtime_layout()
 
 

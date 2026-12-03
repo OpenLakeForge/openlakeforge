@@ -87,8 +87,7 @@ class DeploymentPreconditionError(DeploymentError):
     """Raised when a deployment lifecycle step's precondition/safety check fails.
 
     Covers missing Terraform state, an unreachable Kubernetes context, and the
-    explicit "refuse to destroy" safety checks ported from the local shell
-    scripts (e.g. an adoptable-but-unmanaged kind cluster, or a namespace that
+    explicit "refuse to destroy" safety checks (e.g. an adoptable-but-unmanaged kind cluster, or a namespace that
     still has platform resources).
     """
 
@@ -98,7 +97,7 @@ class UnsupportedProviderError(DeploymentError):
 
 
 class ToolchainError(ToolingError):
-    """Raised when the managed toolchain (#127) cannot resolve or provision a
+    """Raised when the managed toolchain cannot resolve or provision a
     tool: unsupported host platform, digest verification failure, or a
     download failure. Never falls back to an unmanaged host binary; the
     message names the `OLF_TOOLCHAIN_MODE=host` escape hatch.

@@ -45,10 +45,10 @@ def _extract(archive_path: Path, spec: ToolSpec, *, staging_dir: Path) -> Path:
 
     if spec.archive == "zip":
         with zipfile.ZipFile(archive_path) as archive:
-            archive.extractall(staging_dir)  # noqa: S202 - archive_path is a digest-verified upstream release
+            archive.extractall(staging_dir)
     elif spec.archive == "tar.gz":
         with tarfile.open(archive_path, mode="r:gz") as archive:
-            archive.extractall(staging_dir, filter="data")  # noqa: S202 - see above
+            archive.extractall(staging_dir, filter="data")
     else:
         raise ValueError(f"unsupported archive kind: {spec.archive!r}")
 

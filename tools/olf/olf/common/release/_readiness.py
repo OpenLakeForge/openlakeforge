@@ -157,7 +157,7 @@ def _check_catalog_charts(repo_root: Path, catalog: dict[str, Any]) -> CheckResu
 
 
 def _check_toolchain_pinned(catalog: dict[str, Any]) -> CheckResult:
-    """Every managed tool (#127) has a concrete version - never `latest` -
+    """Every managed tool has a concrete version - never `latest` -
     and a well-formed digest for every supported platform."""
     from olf.common.toolchain.spec import MANAGED_TOOLS
 
@@ -515,8 +515,8 @@ _IMAGE_SOURCE_PIN_PATTERN = re.compile(r"^sha256:[0-9a-f]{64}$")
 # are inputs to that build. `superset` is the only one today: its digest is
 # pinned while a release builds the image from `images/superset`, so a change
 # to that directory ships only when someone remembers to republish and repin
-# - #999 edited the directory and shipped three days before anyone noticed,
-# and a deploy from `main` crashed Superset with ImportError (#1018). The
+# - an edit to the directory once shipped three days before anyone noticed,
+# and a deploy from `main` crashed Superset with ImportError. The
 # recorded fingerprint turns that skew into a failing check.
 _IMAGE_SOURCE_PINS: dict[str, tuple[str, ...]] = {
     "superset": ("superset_base",),
@@ -661,9 +661,9 @@ def _check_chart_versions_match_deployment_wrappers(repo_root: Path) -> CheckRes
     """Ensure every catalog-routed chart's fallback default and Terraform
     module default stay aligned, and that the two chart sets match exactly.
 
-    Every deployment provider (#124 local, #125 AWS/Azure) now resolves
+    Every deployment provider (local, AWS, Azure) resolves
     every deployed chart through `olf.common.chart_pins.CHART_DEFAULTS`
-    rather than a Trino/Dagster-only pair of hardcoded fields (#147) - a
+    rather than a Trino/Dagster-only pair of hardcoded fields - a
     chart added to a Terraform module without a matching `CHART_DEFAULTS`
     entry would otherwise fetch straight from its upstream repository,
     unverified against the component catalog, and go unnoticed exactly as
@@ -714,8 +714,7 @@ def run_release_check(
     effective wrapper chart versions match the rendered Terraform-module
     values, no Dockerfile FROM/ARG is unpinned outside of build-arg
     indirection, and the compatibility matrix doc matches a fresh render.
-    Lockfile/pyproject.toml sync is validated separately by
-    `scripts/test/check-lockfiles.sh` using `uv` directly.
+    Lockfile/pyproject.toml sync is validated separately, using `uv` directly.
     """
     root = Path(repo_root).resolve()
     catalog = load_catalog(root / catalog_path)

@@ -55,7 +55,7 @@ def disruption_errors(root: Path) -> list[str]:
     """Messages for replicated workloads without a PodDisruptionBudget.
 
     A single-replica pod is deliberately left without one: `minAvailable: 1` on a single pod blocks every
-    node drain, and the v0.6 decision on #351 limits budgets to replicated services.
+    node drain, and the v0.6 decision limits budgets to replicated services.
     """
     errors: list[str] = []
     for module in sorted({path.parent for path in (root / "infra/terraform/modules").rglob("*.tf")}):

@@ -1,4 +1,4 @@
-"""Repository validation commands replacing ``scripts/test/*.sh``.
+"""Repository validation commands.
 
 One module per `olf check` target; this package only registers them.
 """

@@ -337,7 +337,7 @@ def structure(repo_root: str = typer.Option("", "--repo-root", help="Checkout ro
     typer.echo("Repository structure is valid.")
 
 
-# Shell that Terraform renders into a Job or a container hook, by template -> why it stays shell (#562).
+# Shell that Terraform renders into a Job or a container hook, by template -> why it stays shell.
 # A ratchet: a new `*.sh.tftpl` fails until it is listed here with a reason, and an entry whose file is gone
 # fails until it is removed. Every one runs inside the apply, before the release that reads its output, so an
 # `olf` step after the apply (the platform phase) would make that release wait on `olf`, as Polaris had to.
