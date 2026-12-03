@@ -2,11 +2,14 @@ import base64
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
 
 import pytest
 
 from olf.common.deployment.errors import ToolchainError
+from olf.common.tooling.kubectl import Kubectl
+from olf.common.tooling.process import ProcessRunner
 from olf.infra import k8s
 
 _REAL_WAIT_FOR_SERVICE_READY = k8s.wait_for_service_ready
@@ -90,16 +93,10 @@ def test_port_forward_uses_explicit_kube_context(monkeypatch: pytest.MonkeyPatch
     ) as local_port:
         assert local_port == 18088
 
-    assert popen.call_args.args[0] == [
-        "kubectl",
-        "--context",
-        "kind-openlakeforge-local",
-        "port-forward",
-        "svc/superset",
-        "18088:8088",
-        "-n",
-        "lakehouse",
-    ]
+    expected = Kubectl(ProcessRunner(), SimpleNamespace(resolve=lambda _tool: Path("kubectl"))).port_forward_argv(
+        "svc/superset", ["18088:8088"], namespace="lakehouse", context="kind-openlakeforge-local"
+    )
+    assert popen.call_args.args[0] == expected
     process.terminate.assert_called_once_with()
     process.wait.assert_called_once_with(timeout=10)
 

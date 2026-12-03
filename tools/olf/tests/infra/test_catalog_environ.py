@@ -116,7 +116,7 @@ def test_polaris_sync_forwards_and_authenticates_from_the_contract_environment(
     assert forward[:3] == ["--context", "kind-contract", "port-forward"]
     assert forward[3] == "svc/polaris"
     assert forward[4].endswith(":9191")
-    assert forward[5:] == ["-n", "shared-ns"]
+    assert forward[5:] == ["--address", "127.0.0.1", "-n", "shared-ns"]
     assert all(call["kubeconfig"] == "/contract/kubeconfig" for call in calls)
     assert (tmp_path / "pf-polaris-port-forward.log").exists()
     (client,) = clients

@@ -203,7 +203,7 @@ def test_port_forward_artifact_client_resolves_the_store_from_the_contract(
     assert forward[:3] == ["--context", "kind-contract", "port-forward"]
     assert forward[3] == "svc/s3-svc"
     assert forward[4].endswith(":9444")
-    assert forward[5:] == ["-n", "shared-ns"]
+    assert forward[5:] == ["--address", "127.0.0.1", "-n", "shared-ns"]
     secrets = [call["argv"] for call in calls if "secret" in call["argv"]]
     assert {argv[argv.index("secret") + 1] for argv in secrets} == {"ops-creds"}
     assert all(argv[argv.index("-n") + 1] == "shared-ns" for argv in secrets)
@@ -262,7 +262,7 @@ def test_activation_webserver_forward_runs_kubectl_under_the_contract_environmen
 
     (call,) = _calls(kubectl_log)
     assert call["argv"][:3] == ["--context", "kind-contract", "port-forward"]
-    assert call["argv"][5:] == ["-n", "stage-ns"]
+    assert call["argv"][5:] == ["--address", "127.0.0.1", "-n", "stage-ns"]
     assert call["kubeconfig"] == "/contract/kubeconfig"
 
 
