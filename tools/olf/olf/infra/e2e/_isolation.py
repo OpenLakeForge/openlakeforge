@@ -31,6 +31,7 @@ from olf.infra import k8s, trino
 from olf.infra.e2e._dagster import DAGSTER_WEBSERVER_SERVICE_NAME
 from olf.infra.e2e._shell import E2EConfig, E2EError, load_provider_contracts_or_raise
 from olf.infra.e2e._trino import PROBE_SCHEMA, list_tables, processing_credential, trino_query
+from olf.infra.s3 import s3_client
 
 ProbeStatus = Literal["passed", "failed", "deferred", "skipped"]
 REPORT_SCHEMA_VERSION = 1
@@ -251,16 +252,8 @@ def _s3_identity(
 
 
 def _s3_client(access_key: str, secret_key: str, *, local_port: int, region: str):
-    import boto3
-    from botocore.config import Config
-
-    return boto3.client(
-        "s3",
-        endpoint_url=f"http://127.0.0.1:{local_port}",
-        aws_access_key_id=access_key,
-        aws_secret_access_key=secret_key,
-        region_name=region,
-        config=Config(s3={"addressing_style": "path"}),
+    return s3_client(
+        f"http://127.0.0.1:{local_port}", access_key_id=access_key, secret_access_key=secret_key, region=region
     )
 
 

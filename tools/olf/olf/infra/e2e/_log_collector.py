@@ -22,14 +22,11 @@ from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-import boto3
 import yaml
-from botocore.config import Config
 from openlakeforge_services.logs import LogArchive
 
 from olf.common import log
-from olf.infra import k8s
-from olf.infra.e2e._artifacts import wait_for_bucket
+from olf.infra.e2e._artifacts import seaweedfs_ops_client
 from olf.infra.e2e._shell import E2EConfig, E2EError, kubectl, load_provider_contracts_or_raise
 
 COLLECTOR = "log-collector"
@@ -169,31 +166,7 @@ def _s3(cfg: E2EConfig) -> Iterator[tuple[Any, str]]:
     if cfg.seaweedfs_local_port is None:
         raise E2EError("the log collector check needs the SeaweedFS local port")
     bucket = load_provider_contracts_or_raise(cfg)["shared"]["ops_storage"]["bucket_name"]
-    credentials = {
-        key: k8s.secret_value(
-            "seaweedfs-s3-creds", key, cfg.platform_namespace, kube_context=cfg.kube_context, environ=cfg.environ
-        )
-        for key in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")
-    }
-    with k8s.port_forward(
-        "seaweedfs-s3",
-        8333,
-        cfg.platform_namespace,
-        local_port=cfg.seaweedfs_local_port,
-        log_path=f"/tmp/openlakeforge-{cfg.env}-seaweedfs-s3-log-collector-port-forward.log",
-        kube_context=cfg.kube_context,
-        environ=cfg.environ,
-    ):
-        endpoint = f"http://127.0.0.1:{cfg.seaweedfs_local_port}"
-        client = boto3.client(
-            "s3",
-            endpoint_url=endpoint,
-            aws_access_key_id=credentials["AWS_ACCESS_KEY_ID"],
-            aws_secret_access_key=credentials["AWS_SECRET_ACCESS_KEY"],
-            region_name="us-east-1",
-            config=Config(s3={"addressing_style": "path"}),
-        )
-        wait_for_bucket(client, bucket, endpoint)
+    with seaweedfs_ops_client(cfg, bucket, log_name="seaweedfs-s3-log-collector-port-forward") as client:
         yield client, bucket
 
 

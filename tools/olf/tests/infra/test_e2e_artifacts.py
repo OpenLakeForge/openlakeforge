@@ -10,7 +10,7 @@ from olf.infra.e2e._shell import E2EConfig, E2EError
 
 
 def test_check_ops_artifacts_uses_configured_bucket_for_local(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    bucket_waits: list[tuple[str, str]] = []
+    bucket_waits: list[tuple[str, dict[str, Any]]] = []
     artifact_checks: list[tuple[str, str, str]] = []
 
     class FakeS3Client:
@@ -37,15 +37,11 @@ def test_check_ops_artifacts_uses_configured_bucket_for_local(monkeypatch: pytes
     )
     monkeypatch.setattr(_artifacts.k8s, "secret_value", lambda *_args, **_kwargs: "secret")
     monkeypatch.setattr(
-        _artifacts.k8s,
-        "port_forward",
-        lambda *_args, **_kwargs: __import__("contextlib").nullcontext(),
-    )
-    monkeypatch.setattr(_artifacts.boto3, "client", lambda *_args, **_kwargs: FakeS3Client())
-    monkeypatch.setattr(
         _artifacts,
-        "wait_for_bucket",
-        lambda _client, bucket, endpoint: bucket_waits.append((bucket, endpoint)),
+        "port_forward_client",
+        lambda bucket, **kwargs: __import__("contextlib").nullcontext(
+            bucket_waits.append((bucket, kwargs)) or FakeS3Client()
+        ),
     )
     first_object_waits: list[tuple[str, str]] = []
     monkeypatch.setattr(
@@ -61,7 +57,14 @@ def test_check_ops_artifacts_uses_configured_bucket_for_local(monkeypatch: pytes
 
     _artifacts.check_ops_artifacts(local_cfg)
 
-    assert bucket_waits == [("custom-ops-bucket", "http://127.0.0.1:19000")]
+    assert len(bucket_waits) == 1
+    bucket, kwargs = bucket_waits[0]
+    assert bucket == "custom-ops-bucket"
+    assert (kwargs["local_port"], kwargs["kube_context"], kwargs["bucket_error"]) == (
+        19000,
+        "kind-openlakeforge-local",
+        E2EError,
+    )
     assert first_object_waits == [("custom-ops-bucket", "activations/lakehouse/logs/v2/namespace=lakehouse/")]
     assert artifact_checks == [("custom-ops-bucket", "lakehouse")]
 
