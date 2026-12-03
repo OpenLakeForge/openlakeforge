@@ -16,6 +16,8 @@ for how a release is cut and verified.
 
 ## [Unreleased]
 
+## [0.7.5-beta.2] - 2026-12-03
+
 ### Changed
 
 - Azure: the AKS foundation runs Calico, so NetworkPolicies are enforced, and
@@ -48,20 +50,28 @@ for how a release is cut and verified.
   plan without it. The next apply updates the cluster in place to add the
   private endpoint and Secrets encryption, which takes several minutes, and
   cannot be undone: EKS does not remove Secrets encryption from a cluster.
+- Upgrade a self-run Terraform older than 1.11 to 1.11 or newer before running `terraform` against the foundation
+  roots yourself; `olf` runs its managed Terraform and needs no action.
 - A local deploy that recovered from lost Terraform state on its own now needs `--allow-platform-reset` to do
   so, and that reset still deletes the platform's data.
 
 ### Fixed
 
+- A Dagster chart sidecar that is not valid UTF-8 is now a cache miss, and the chart is rebuilt. It used to raise
+  `UnicodeDecodeError`, failing chart preparation on every retry until the file was deleted by hand (#1595).
+- `olf` no longer reads a `kubectl get` that fails (an unreachable, forbidden or timed-out API server) as "the object is
+  absent". Polaris bootstrap used to rotate the credentials of a principal whose Secret it could not read, and the
+  stage-isolation e2e dropped a sibling stage from its probes and still passed; both now stop with an error (#1550).
 - A project activation that fails after its Helm upgrade no longer uninstalls a release that was serving when the
-  stage has no `ACTIVE.json`: it restores the values that release ran. A `helm status` that fails for any reason
-  other than `release: not found` now refuses the upgrade before anything changes, instead of reading as "no
-  release" and uninstalling on failure (#1522).
+  stage has no `ACTIVE.json`: it rolls that release back to its own Helm revision, which restores the chart, values
+  and manifests it ran. A `helm status` that fails for any reason other than `release: not found` now refuses the
+  upgrade before anything changes, instead of reading as "no release" and uninstalling on failure (#1522, #1596).
 - `olf infra deploy` from a checkout now verifies each Helm chart against the sha256 pinned in
   `release/component-catalog.yaml`, on a cache hit and after a download, as an installed distribution already did.
   Only a `<CHART>_CHART_PACKAGE_PATH` override skips the check: it names the operator's own archive, which `olf`
   uses as given and never downloads into, so a missing or unreadable file there now fails the deploy naming the
-  variable. A `<CHART>_CHART_VERSION` override that is not the catalog's version now fails the check (#1524). The
+  variable, and takes no cache lock, so it works from a read-only mount. A `<CHART>_CHART_VERSION` override that is
+  not the catalog's version now fails the check, on a cache hit too (#1524, #1568). The
   cached Dagster chart records the upstream digest it was built from and is rebuilt when the pin changes, so a
   Dagster chart cached by an earlier run is downloaded again once.
 - The OpenMetadata server image is pinned by digest and recorded in the
