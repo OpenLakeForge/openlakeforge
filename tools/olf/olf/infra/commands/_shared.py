@@ -238,6 +238,8 @@ def deployment_context_for_profile(
         )
     except DeploymentPreconditionError as exc:
         raise typer.Exit(code=fail(str(exc))) from exc
+
+
 def resolve_kubeconfig_path(env: str, default: Path) -> Path:
     """Mirror `olf.infra.e2e._runner.configure_kubeconfig`'s override precedence.
 
@@ -274,6 +276,7 @@ def default_kube_context(env: str, foundation_state_path: Path | None = None) ->
     if env == "azure":
         return config.env("AZURE_CLUSTER_NAME", "aks-openlakeforge-poc")
     return aws_cluster_name(os.environ, foundation_state_path)
+
 
 @contextmanager
 def applied_runtime_environment(context, *, env: str) -> Iterator[ContractEnvironment]:

@@ -35,9 +35,7 @@ def principal_stage(principal: str) -> str | None:
     return next(group for group in match.groups() if group) if match else None
 
 
-def crawl_problems(
-    held: Mapping[str, Collection[str]], present: Sequence[str], absent: Sequence[str]
-) -> list[str]:
+def crawl_problems(held: Mapping[str, Collection[str]], present: Sequence[str], absent: Sequence[str]) -> list[str]:
     """`held` maps a stage to the `Kind/name` of what its namespace holds of the crawl.
 
     A stage that must have the crawl needs its Secret and its CronJob (the Jobs come and go with the schedule); one

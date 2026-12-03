@@ -27,6 +27,7 @@ _EXTERNAL_IDENTITY = {
     "role_mapping": {"platform-admin": ["olf-admins"]},
 }
 
+
 def _stage_environment(fixture_name: str, stage: str, base: dict[str, str] | None = None) -> dict[str, str]:
     """One stage's hydrated contract environment, as the CLI would see it.
 
@@ -80,9 +81,7 @@ def _stage_environment(fixture_name: str, stage: str, base: dict[str, str] | Non
 
 
 def test_resolve_stage_report_target_reads_the_named_stages_own_bindings() -> None:
-    dev = superset.resolve_stage_report_target(
-        _stage_environment("aws-provider-contracts-v3.json", "dev"), stage="dev"
-    )
+    dev = superset.resolve_stage_report_target(_stage_environment("aws-provider-contracts-v3.json", "dev"), stage="dev")
     prod = superset.resolve_stage_report_target(
         _stage_environment("aws-provider-contracts-v3.json", "prod"), stage="prod"
     )
@@ -252,9 +251,7 @@ def test_build_report_bundle_rewrites_database_uri(tmp_path: Path, source_uri: s
     source = tmp_path / "report"
     (source / "databases").mkdir(parents=True)
     (source / "dashboards").mkdir()
-    (source / "databases" / "trino.yaml").write_text(
-        f"database_name: trino\n{source_uri}\nuuid: database-id\n"
-    )
+    (source / "databases" / "trino.yaml").write_text(f"database_name: trino\n{source_uri}\nuuid: database-id\n")
     (source / "dashboards" / "d.yaml").write_text("dashboard_title: X\n")
     (source / "README.md").write_text("ignored")
 
@@ -354,8 +351,7 @@ def test_unpack_export_bundle_replaces_managed_assets(tmp_path: Path) -> None:
 
 def _bundle_documents(bundle: Path) -> dict[str, object]:
     return {
-        path.relative_to(bundle).as_posix(): yaml.safe_load(path.read_text())
-        for path in sorted(bundle.rglob("*.yaml"))
+        path.relative_to(bundle).as_posix(): yaml.safe_load(path.read_text()) for path in sorted(bundle.rglob("*.yaml"))
     }
 
 

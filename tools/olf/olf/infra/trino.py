@@ -159,7 +159,7 @@ def processing_credential_args(environ: Mapping[str, str] | None, namespace: str
         source.get(f"OPENLAKEFORGE_CATALOG_FLOE_CLIENT_{field}_KEY") or f"POLARIS_PROCESSING_CLIENT_{field}"
         for field in ("ID", "SECRET")
     ]
-    jsonpath = "".join(f"{{.data.{key}}}{{\"\\n\"}}" for key in keys)
+    jsonpath = "".join(f'{{.data.{key}}}{{"\\n"}}' for key in keys)
     return ["get", "secret", secret, "-n", namespace, "-o", f"jsonpath={jsonpath}"]
 
 

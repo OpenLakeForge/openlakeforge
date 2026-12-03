@@ -77,9 +77,7 @@ class PolarisClient:
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
 
-        request = urllib.request.Request(
-            f"{self.config.base_url}{path}", data=data, method=method, headers=headers
-        )
+        request = urllib.request.Request(f"{self.config.base_url}{path}", data=data, method=method, headers=headers)
         try:
             with urllib.request.urlopen(request, timeout=30) as response:
                 body = response.read().decode("utf-8")
@@ -106,12 +104,10 @@ class PolarisClient:
 
     def login(self) -> None:
         """Exchange the deployer client credentials for a bearer token."""
-        form = urllib.parse.urlencode(
-            {"grant_type": "client_credentials", "scope": self.config.oauth_scope}
-        ).encode("utf-8")
-        basic = base64.b64encode(
-            f"{self.config.client_id}:{self.config.client_secret}".encode()
-        ).decode("ascii")
+        form = urllib.parse.urlencode({"grant_type": "client_credentials", "scope": self.config.oauth_scope}).encode(
+            "utf-8"
+        )
+        basic = base64.b64encode(f"{self.config.client_id}:{self.config.client_secret}".encode()).decode("ascii")
         request = urllib.request.Request(
             f"{self.config.base_url}{self.config.token_path}",
             data=form,
@@ -248,6 +244,4 @@ class PolarisClient:
         try:
             self._request("DELETE", self._namespace_path(name), ok_statuses=(200, 204, 404))
         except PolarisError as err:
-            raise PolarisError(
-                f"Polaris refused to remove metadata for namespace {name!r}: {err}."
-            ) from err
+            raise PolarisError(f"Polaris refused to remove metadata for namespace {name!r}: {err}.") from err

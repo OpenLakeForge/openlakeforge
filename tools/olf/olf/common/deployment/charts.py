@@ -150,12 +150,15 @@ def _prepare_cached_chart(
     cache_has_expected_digest = request.package_path.is_file() and (
         request.sha256 is None or _digest(request.package_path) == request.sha256
     )
-    cache_has_valid_chart = cache_has_expected_digest and helm.show_chart(
-        request.package_path,
-        repository_config=repository_config,
-        repository_cache=repository_cache,
-        env=env,
-    ).ok
+    cache_has_valid_chart = (
+        cache_has_expected_digest
+        and helm.show_chart(
+            request.package_path,
+            repository_config=repository_config,
+            repository_cache=repository_cache,
+            env=env,
+        ).ok
+    )
     if cache_has_valid_chart:
         log.step(f"Using cached {request.display_name} Helm chart: {request.package_path}")
         return request.package_path
@@ -203,12 +206,15 @@ def _prepare_cached_chart(
 
 def _supplied_chart(request: ChartRequest, *, helm: Helm, paths: DeploymentPaths, env: Mapping[str, str]) -> Path:
     variable = f"{_env_slug(request.display_name)}_CHART_PACKAGE_PATH"
-    readable = request.package_path.is_file() and helm.show_chart(
-        request.package_path,
-        repository_config=paths.helm_repository_config,
-        repository_cache=paths.helm_repository_cache,
-        env=env,
-    ).ok
+    readable = (
+        request.package_path.is_file()
+        and helm.show_chart(
+            request.package_path,
+            repository_config=paths.helm_repository_config,
+            repository_cache=paths.helm_repository_cache,
+            env=env,
+        ).ok
+    )
     if not readable:
         raise ValueError(
             f"{variable} names {request.package_path}, which is not a Helm chart archive. Put the chart there, "
@@ -353,6 +359,8 @@ def _prepare_cached_dagster_chart_no_schema(
             digest_sidecar.write_text(f"{_digest(request.package_path)} {request.sha256}\n")
 
     return request.package_path
+
+
 def _env_slug(name: str) -> str:
     return name.upper().replace("-", "_")
 

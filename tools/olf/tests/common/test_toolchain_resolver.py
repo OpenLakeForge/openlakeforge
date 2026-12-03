@@ -162,9 +162,7 @@ def test_build_resolver_managed_mode_resolves_the_catalog_outside_the_current_di
 
     with pytest.MonkeyPatch.context() as mp:
         mp.chdir(elsewhere)
-        resolver = build_resolver(
-            environ={"OLF_TOOLCHAIN_MODE": "managed", "OLF_HOME": str(tmp_path / "home")}
-        )
+        resolver = build_resolver(environ={"OLF_TOOLCHAIN_MODE": "managed", "OLF_HOME": str(tmp_path / "home")})
 
     assert isinstance(resolver, ManagedExecutableResolver)
     assert set(resolver.manager.specs) == {"terraform", "helm", "kubectl", "kind"}

@@ -185,4 +185,3 @@ def load_source_descriptor(path: str | Path) -> dict[str, Any]:
         raise LakehouseDescriptorError(f"{source}: descriptor must contain a YAML object")
     validate_source_descriptor(document, source=source)
     return document
-

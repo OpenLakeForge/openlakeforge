@@ -85,7 +85,8 @@ def plan_namespace_sync(
     legacy_namespace_names = sorted(
         namespace.name.removeprefix(namespace_prefix)
         for namespace in desired
-        if namespace_prefix and namespace.name.startswith(namespace_prefix)
+        if namespace_prefix
+        and namespace.name.startswith(namespace_prefix)
         and namespace.name.removeprefix(namespace_prefix) in existing
     )
     if legacy_namespace_names:
@@ -101,11 +102,7 @@ def plan_namespace_sync(
         if not namespace_prefix or name.startswith(namespace_prefix)
     }
     canonical_silver = {namespace.name for namespace in desired if namespace.name.endswith("_silver")}
-    noncanonical_silver = sorted(
-        name
-        for name in live
-        if name.endswith("_silver") and name not in canonical_silver
-    )
+    noncanonical_silver = sorted(name for name in live if name.endswith("_silver") and name not in canonical_silver)
     if noncanonical_silver:
         raise NamespaceSyncError(
             "Catalog contains noncanonical legacy Silver namespace(s) "
@@ -136,9 +133,13 @@ def plan_namespace_sync(
     managed_orphans = tuple(sorted(name for name, state in live.items() if state.managed and name not in declared))
     foreign = tuple(sorted(name for name, state in live.items() if not state.managed and name not in declared))
     return NamespaceSyncPlan(
-        create=tuple(create), adopt=tuple(adopt), update=tuple(update),
-        delete=managed_orphans if prune else (), unchanged=tuple(unchanged),
-        orphans=managed_orphans, foreign=foreign,
+        create=tuple(create),
+        adopt=tuple(adopt),
+        update=tuple(update),
+        delete=managed_orphans if prune else (),
+        unchanged=tuple(unchanged),
+        orphans=managed_orphans,
+        foreign=foreign,
     )
 
 

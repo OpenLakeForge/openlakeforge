@@ -73,9 +73,7 @@ _FORBIDDEN_BUNDLE_VALUES: tuple[tuple[re.Pattern[str], str], ...] = (
         # A negative lookahead on letters and digits admits the suffix while
         # still refusing `lakehouse_development`.
         re.compile(
-            r"(?<![a-z0-9])(?:lakehouse|olf)[_-](?:"
-            + "|".join(stage.value for stage in StageName)
-            + r")(?![a-z0-9])",
+            r"(?<![a-z0-9])(?:lakehouse|olf)[_-](?:" + "|".join(stage.value for stage in StageName) + r")(?![a-z0-9])",
             re.IGNORECASE,
         ),
         "a stage-bound physical name",

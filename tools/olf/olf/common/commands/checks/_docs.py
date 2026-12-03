@@ -189,6 +189,8 @@ def _default_slug(page: str) -> str:
     if path == "README" or path.endswith("/README"):
         path = path.removesuffix("README").rstrip("/")
     return path
+
+
 def _within(page: str, entry: str) -> bool:
     entry = entry.rstrip("/")
     return page == entry or page.startswith(entry + "/")
@@ -334,7 +336,5 @@ def _github_slug(heading: str) -> str:
     text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
     text = html.unescape(text)
     text = text.lower()
-    kept = "".join(
-        char for char in text if char in " -_" or unicodedata.category(char)[0] in {"L", "N"}
-    )
+    kept = "".join(char for char in text if char in " -_" or unicodedata.category(char)[0] in {"L", "N"})
     return kept.replace(" ", "-")

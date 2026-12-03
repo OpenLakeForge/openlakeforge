@@ -86,9 +86,7 @@ def gold_models(models_dir: Path) -> dict[str, set[str]]:
     Comments are dropped first, and a model never depends on itself, so a `ref()` in a comment cannot make a cycle.
     """
     sources = {path.stem: _COMMENT.sub("", path.read_text()) for path in models_dir.rglob("*.sql")}
-    return {
-        name: {ref for ref in _REF.findall(sql) if ref in sources and ref != name} for name, sql in sources.items()
-    }
+    return {name: {ref for ref in _REF.findall(sql) if ref in sources and ref != name} for name, sql in sources.items()}
 
 
 def model_generations(models_dir: Path) -> list[list[str]]:

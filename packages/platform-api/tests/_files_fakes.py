@@ -89,9 +89,7 @@ class FakeS3:
             raise _client_error("404")
         return {"ContentLength": len(self.objects[(Bucket, Key)][0]), "ETag": self.etag(Bucket, Key)}
 
-    def put_object(
-        self, *, Bucket: str, Key: str, Body: bytes, IfNoneMatch: str | None = None
-    ) -> dict[str, Any]:
+    def put_object(self, *, Bucket: str, Key: str, Body: bytes, IfNoneMatch: str | None = None) -> dict[str, Any]:
         self._call("put_object")
         self._create(Bucket, Key, Body, IfNoneMatch)
         return {}
@@ -102,9 +100,7 @@ class FakeS3:
         self.uploads[upload_id] = []
         return {"UploadId": upload_id}
 
-    def upload_part(
-        self, *, Bucket: str, Key: str, UploadId: str, PartNumber: int, Body: bytes
-    ) -> dict[str, Any]:
+    def upload_part(self, *, Bucket: str, Key: str, UploadId: str, PartNumber: int, Body: bytes) -> dict[str, Any]:
         self._call("upload_part")
         assert PartNumber == len(self.uploads[UploadId]) + 1
         self.uploads[UploadId].append(Body)

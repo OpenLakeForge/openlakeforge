@@ -316,9 +316,7 @@ def test_aws_preflight_builds_its_session_from_the_contract_environment(
 
 def test_the_kube_context_check_runs_kubectl_with_the_contract_environment(tmp_path: Path, kubectl_log: Path) -> None:
     """`olf infra product run` checks the context before launching, so the check must reach the contract's cluster."""
-    cfg = replace(
-        e2e_cfg(tmp_path), kube_context="ctx-from-contract", environ=_runtime_contract(tmp_path, kubectl_log)
-    )
+    cfg = replace(e2e_cfg(tmp_path), kube_context="ctx-from-contract", environ=_runtime_contract(tmp_path, kubectl_log))
 
     _runner.prepare_kube_context(cfg, tmp_path / "contract/kubeconfig")
 

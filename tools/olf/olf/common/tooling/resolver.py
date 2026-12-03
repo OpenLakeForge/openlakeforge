@@ -113,9 +113,7 @@ def build_resolver(
         # every olf lifecycle command's boundary only catches DeploymentError
         # (ToolchainError's base), so this must raise that family too rather
         # than a plain ValueError, or it escapes as a raw traceback.
-        raise ToolchainError(
-            "OLF_TOOLCHAIN_MODE", reason=f"unknown value {mode!r} (expected 'managed' or 'host')"
-        )
+        raise ToolchainError("OLF_TOOLCHAIN_MODE", reason=f"unknown value {mode!r} (expected 'managed' or 'host')")
 
     from olf.common.toolchain.manager import ToolchainManager
     from olf.common.toolchain.platform import UnsupportedPlatformError

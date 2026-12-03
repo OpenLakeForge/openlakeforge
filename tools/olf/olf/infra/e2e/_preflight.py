@@ -54,10 +54,7 @@ def check_aws_storage_and_glue(cfg: E2EConfig) -> None:
     namespace_prefix = f"{stage['catalog']['catalog_name']}_"
     expected_schemas = {
         f"{namespace_prefix}{name}"
-        for name in (
-            cfg.inventory.silver_namespace_names
-            | cfg.inventory.gold_namespace_names
-        )
+        for name in (cfg.inventory.silver_namespace_names | cfg.inventory.gold_namespace_names)
     }
     try:
         session = aws_session(cfg_environ(cfg), region=region)

@@ -151,4 +151,3 @@ def test_strict_counts_an_owner_inherited_from_the_domain(tmp_path: Path) -> Non
     no_owner = RICH.replace("    owner: {type: team, ref: sales_data}\n", "")
     missing = _check_governance_conformance(_project(tmp_path / "x", no_owner), schema_root=SCHEMAS, strict=True)
     assert "product 'sales_core' is missing owner" in missing.detail
-

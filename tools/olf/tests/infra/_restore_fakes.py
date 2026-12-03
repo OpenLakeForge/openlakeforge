@@ -132,7 +132,7 @@ class DataPlane:
         if self.secret_error:
             raise k8s.KubectlError(f"{self.secret_error} {data}")
         if (namespace, name) in self.secrets and not kwargs["overwrite"]:
-            raise k8s.KubectlError(f"secrets \"{name}\" already exists")
+            raise k8s.KubectlError(f'secrets "{name}" already exists')
         self.secrets[(namespace, name)] = (kwargs["secret_type"], data)
 
     def exec_in_pod(self, pod: str, namespace: str, argv: list[str], **kwargs: Any) -> None:

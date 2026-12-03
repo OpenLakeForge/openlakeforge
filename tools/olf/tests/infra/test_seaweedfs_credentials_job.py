@@ -213,9 +213,7 @@ LOG_READER = {
     "name": "openlakeforge-platform-api-logs",
     "secret": "platform-api-log-reader-s3-creds",
     "namespace": "olf-system",
-    "actions": [
-        f"{verb}:ops/activations/{stage}/logs/k8s/*" for stage in ("dev", "prod") for verb in ("Read", "List")
-    ],
+    "actions": [f"{verb}:ops/activations/{stage}/logs/k8s/*" for stage in ("dev", "prod") for verb in ("Read", "List")],
 }
 
 
@@ -230,9 +228,7 @@ def test_the_log_reader_gets_its_own_key_in_olf_system_and_only_read_and_list(tm
     ]
     assert identity["actions"] == LOG_READER["actions"]
     assert {action.split(":")[0] for action in identity["actions"]} == {"Read", "List"}
-    others = {
-        (tmp_path / "secrets" / str(i["namespace"]) / str(i["secret"]) / KEYS[0]).read_text() for i in IDENTITIES
-    }
+    others = {(tmp_path / "secrets" / str(i["namespace"]) / str(i["secret"]) / KEYS[0]).read_text() for i in IDENTITIES}
     assert (key / KEYS[0]).read_text() not in others
 
 
@@ -257,9 +253,7 @@ def test_the_audit_writer_gets_its_own_key_beside_the_log_reader_and_only_write_
     ]
     assert identity["actions"] == ["Write:ops/audit/platform-api/*"]
     reader = tmp_path / "secrets/olf-system/platform-api-log-reader-s3-creds"
-    others = {
-        (tmp_path / "secrets" / str(i["namespace"]) / str(i["secret"]) / KEYS[0]).read_text() for i in IDENTITIES
-    }
+    others = {(tmp_path / "secrets" / str(i["namespace"]) / str(i["secret"]) / KEYS[0]).read_text() for i in IDENTITIES}
     assert (key / KEYS[0]).read_text() not in others | {(reader / KEYS[0]).read_text()}
 
 

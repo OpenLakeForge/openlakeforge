@@ -177,8 +177,17 @@ def workload_ports(document: dict[str, Any], workload: str) -> list[int]:
 def _pod_ip(cfg: E2EConfig, namespace: str, labels: dict[str, str]) -> str | None:
     out = kubectl(
         cfg,
-        ["get", "pod", "-n", namespace, "-l", _selector(labels), "--field-selector=status.phase=Running",
-         "-o", "jsonpath={.items[*].status.podIP}"],
+        [
+            "get",
+            "pod",
+            "-n",
+            namespace,
+            "-l",
+            _selector(labels),
+            "--field-selector=status.phase=Running",
+            "-o",
+            "jsonpath={.items[*].status.podIP}",
+        ],
         capture=True,
     ).split()
     # `items[0]` on an empty list is a kubectl error; a workload that is not deployed is not one.
@@ -194,9 +203,9 @@ def _apiserver(cfg: E2EConfig) -> str:
 
 @contextlib.contextmanager
 def _probe_pod(cfg: E2EConfig, namespace: str, labels: dict[str, str], name: str) -> Iterator[str]:
-    image = yaml.safe_load((cfg.distribution_root / "release/component-catalog.yaml").read_text())[
-        "components"
-    ]["images"]["k8s_bootstrap"]
+    image = yaml.safe_load((cfg.distribution_root / "release/component-catalog.yaml").read_text())["components"][
+        "images"
+    ]["k8s_bootstrap"]
     run = ["run", name, "-n", namespace, "--restart=Never", f"--image={image}"]
     if labels:
         run.append(f"--labels={_selector(labels)}")

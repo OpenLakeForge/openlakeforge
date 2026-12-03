@@ -114,9 +114,7 @@ def _write_catalog(tmp_path: Path, *, trino_sha256: str, dagster_sha256: str) ->
 def test_chart_settings_defaults_trino_and_dagster_package_paths(tmp_path: Path) -> None:
     helm_cache_dir = tmp_path / "helm/aws/charts"
 
-    settings = CloudChartSettings.from_environment(
-        {}, helm_cache_dir=helm_cache_dir, **_no_catalog_kwargs(tmp_path)
-    )
+    settings = CloudChartSettings.from_environment({}, helm_cache_dir=helm_cache_dir, **_no_catalog_kwargs(tmp_path))
 
     assert settings["trino"].package_path == helm_cache_dir / "trino-1.45.0.tgz"
     assert settings["dagster"].package_path == helm_cache_dir / "dagster-1.13.31-no-schema.tgz"
@@ -245,7 +243,7 @@ def test_aws_terraform_settings_uses_default_tfvars_only_if_it_exists(tmp_path: 
 def test_azure_terraform_settings_has_no_default_var_file(tmp_path: Path) -> None:
     platform_dir = tmp_path / "infra/terraform/environments/azure-poc"
     platform_dir.mkdir(parents=True)
-    (platform_dir / "sandbox.tfvars").write_text("resource_group = \"rg\"\n")
+    (platform_dir / "sandbox.tfvars").write_text('resource_group = "rg"\n')
 
     settings = CloudTerraformSettings.from_environment(
         {}, repo_root=tmp_path, platform_terraform_dir=platform_dir, scope="azure"
@@ -273,7 +271,7 @@ def test_terraform_settings_ignores_azure_tfvars_file_for_the_platform_apply(tmp
     validation on every azure-up/azure-platform-up/platform teardown.
     """
     foundation_tfvars = tmp_path / "sandbox.tfvars"
-    foundation_tfvars.write_text("resource_group_name = \"rg\"\n")
+    foundation_tfvars.write_text('resource_group_name = "rg"\n')
 
     azure_settings = CloudTerraformSettings.from_environment(
         {"AZURE_TFVARS_FILE": str(foundation_tfvars)},

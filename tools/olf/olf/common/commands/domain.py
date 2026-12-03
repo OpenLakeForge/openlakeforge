@@ -31,9 +31,7 @@ def domain_new(
         project = layout.project
         inputs = tuple(parse_source_resource(value) for value in input_)
         plan = plan_domain_new(project.root, domain=domain, display_name=display_name, inputs=inputs)
-        commit_plan(
-            project.root, plan, schema_root=project.schema_root, allow_transitional=True
-        )
+        commit_plan(project.root, plan, schema_root=project.schema_root, allow_transitional=True)
     except (RuntimeError, ScaffoldError) as exc:
         raise typer.Exit(code=fail(str(exc))) from exc
     for line in plan.summary:

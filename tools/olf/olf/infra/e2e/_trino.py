@@ -19,6 +19,7 @@ POLARIS_QUERY_RETRY_SECONDS = 60
 PROBE_SCHEMA = "zz_olf_e2e_probe"
 POLARIS_QUERY_RETRY_INTERVAL_SECONDS = 5
 
+
 def stage_catalog_name(cfg: E2EConfig) -> str:
     """The Iceberg catalog this run's stage is served under (see `olf.infra.trino.stage_catalog_name`)."""
     return trino.stage_catalog_name(cfg.environ)
@@ -26,6 +27,7 @@ def stage_catalog_name(cfg: E2EConfig) -> str:
 
 def _glue_namespace_prefix(cfg: E2EConfig) -> str:
     return trino.glue_namespace_prefix(cfg.env, stage_catalog_name(cfg))
+
 
 def check_trino_catalog(cfg: E2EConfig) -> None:
     log.step("Checking Trino catalogs...")
@@ -42,11 +44,7 @@ def check_catalog_namespaces(cfg: E2EConfig) -> None:
     prefix = _glue_namespace_prefix(cfg)
     namespaces = set(trino_query(cfg, f"SHOW SCHEMAS FROM {catalog}").splitlines())
     expected = {
-        f"{prefix}{name}"
-        for name in (
-            cfg.inventory.silver_namespace_names
-            | cfg.inventory.gold_namespace_names
-        )
+        f"{prefix}{name}" for name in (cfg.inventory.silver_namespace_names | cfg.inventory.gold_namespace_names)
     }
     missing = sorted(expected - namespaces)
     if missing:
@@ -274,6 +272,7 @@ def trino_query(
         retry_transient=True,
         input_text=stdin,
     )
+
 
 def processing_credential(cfg: E2EConfig, lookup: list[str]) -> str:
     """The processing credential `lookup` (`trino.processing_credential_args`) prints, as `cli_script` reads it."""

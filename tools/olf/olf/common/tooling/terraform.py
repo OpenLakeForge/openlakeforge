@@ -72,9 +72,10 @@ class Terraform:
         if state_path is not None:
             command_env.update(overlay)
             if command_args and command_args[0] == "init":
-                if command_env.get(
-                    "OPENLAKEFORGE_TERRAFORM_READONLY_LOCKFILE"
-                ) == "true" and (terraform_dir / ".terraform.lock.hcl").is_file():
+                if (
+                    command_env.get("OPENLAKEFORGE_TERRAFORM_READONLY_LOCKFILE") == "true"
+                    and (terraform_dir / ".terraform.lock.hcl").is_file()
+                ):
                     # Terraform rejects `-lockfile=readonly` outright when no
                     # dependency lock file exists yet - true for
                     # `foundations/local-kind`, which declares no providers
@@ -126,9 +127,7 @@ class Terraform:
             args.append("-auto-approve")
         args.extend(self._var_args(var_files, variables))
         args.extend(extra_args)
-        return self._run(
-            terraform_dir, args, env=env, retry_policy=retry_policy, retry_if=retry_if, stream_output=True
-        )
+        return self._run(terraform_dir, args, env=env, retry_policy=retry_policy, retry_if=retry_if, stream_output=True)
 
     def plan(
         self,
@@ -173,9 +172,7 @@ class Terraform:
             args.append("-auto-approve")
         args.extend(self._var_args(var_files, variables))
         args.extend(extra_args)
-        return self._run(
-            terraform_dir, args, env=env, retry_policy=retry_policy, retry_if=retry_if, stream_output=True
-        )
+        return self._run(terraform_dir, args, env=env, retry_policy=retry_policy, retry_if=retry_if, stream_output=True)
 
     def output_raw(self, terraform_dir: Path, name: str, *, env: Mapping[str, str] | None = None) -> str:
         result = self._run(terraform_dir, ["output", "-raw", name], env=env)

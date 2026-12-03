@@ -69,27 +69,18 @@ def verify(directory: str | None = None) -> None:
         )
         connection.execute("CREATE SECRET (TYPE iceberg, TOKEN 'offline-check')")
     except Exception as exc:  # duckdb raises its own error hierarchy
-        raise RuntimeError(
-            f"DuckDB extensions for Floe merges do not load offline: {exc}"
-        ) from exc
+        raise RuntimeError(f"DuckDB extensions for Floe merges do not load offline: {exc}") from exc
     loaded = {
-        row[0]
-        for row in connection.execute(
-            "SELECT extension_name FROM duckdb_extensions() WHERE loaded"
-        ).fetchall()
+        row[0] for row in connection.execute("SELECT extension_name FROM duckdb_extensions() WHERE loaded").fetchall()
     }
     missing = sorted(set(EXTENSIONS) - loaded)
     if missing:
-        raise RuntimeError(
-            f"DuckDB extensions for Floe merges did not load offline: {', '.join(missing)}"
-        )
+        raise RuntimeError(f"DuckDB extensions for Floe merges did not load offline: {', '.join(missing)}")
 
 
 def main(argv: list[str]) -> None:
     if len(argv) not in (1, 2) or argv[0] not in ("install", "verify"):
-        raise SystemExit(
-            "usage: python -m openlakeforge_runtime.duckdb_extensions install|verify [DIRECTORY]"
-        )
+        raise SystemExit("usage: python -m openlakeforge_runtime.duckdb_extensions install|verify [DIRECTORY]")
     directory = argv[1] if len(argv) == 2 else None
     try:
         (install if argv[0] == "install" else verify)(directory)
@@ -98,9 +89,7 @@ def main(argv: list[str]) -> None:
     if argv[0] == "verify":
         import duckdb
 
-        print(
-            f"DuckDB {duckdb.__version__} loads {', '.join(EXTENSIONS)} with no network."
-        )
+        print(f"DuckDB {duckdb.__version__} loads {', '.join(EXTENSIONS)} with no network.")
 
 
 if __name__ == "__main__":

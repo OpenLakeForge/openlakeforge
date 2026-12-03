@@ -40,9 +40,13 @@ def flow_errors(flows_file: Path, table_file: Path) -> list[str]:
     if not isinstance(flows, list) or not flows:
         return [f"{flows_file.name}: flows must be a non-empty list"]
     workloads = document.get("workloads")
-    if not isinstance(workloads, dict) or not workloads or not all(
-        isinstance(labels, dict) and labels and all(isinstance(v, str) for v in labels.values())
-        for labels in workloads.values()
+    if (
+        not isinstance(workloads, dict)
+        or not workloads
+        or not all(
+            isinstance(labels, dict) and labels and all(isinstance(v, str) for v in labels.values())
+            for labels in workloads.values()
+        )
     ):
         return [f"{flows_file.name}: workloads must map names to non-empty label maps"]
     ingress = workloads.get(INGRESS_WORKLOAD)
@@ -69,8 +73,10 @@ def flow_errors(flows_file: Path, table_file: Path) -> list[str]:
                 errors.append(f"{label} from: a whole stage namespace may not reach the ingress; name the pods")
         errors += _endpoint_errors(f"{label} to", row.get("to"))
         ports = row.get("ports")
-        if not isinstance(ports, list) or not ports or not all(
-            isinstance(p, int) and not isinstance(p, bool) and 0 < p < 65536 for p in ports
+        if (
+            not isinstance(ports, list)
+            or not ports
+            or not all(isinstance(p, int) and not isinstance(p, bool) and 0 < p < 65536 for p in ports)
         ):
             errors.append(f"{label}: ports must be a non-empty list of port numbers")
         if not set(row.get("protocols", ["TCP"])) <= PROTOCOLS:

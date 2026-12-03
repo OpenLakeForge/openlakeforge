@@ -170,9 +170,7 @@ def test_desired_namespaces_honour_custom_buckets() -> None:
     namespaces = catalog.desired_namespaces(REPO_ROOT, silver_bucket="poc-silver", gold_bucket="poc-gold")
 
     locations = {namespace.location for namespace in namespaces}
-    assert all(
-        location.startswith(("s3://poc-silver/", "s3://poc-gold/")) for location in locations
-    )
+    assert all(location.startswith(("s3://poc-silver/", "s3://poc-gold/")) for location in locations)
 
 
 class FakeClient:

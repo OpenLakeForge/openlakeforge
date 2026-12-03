@@ -126,9 +126,7 @@ def _state(pipeline: PipelineEvaluation) -> ScheduleState:
 
 def _successes(pipeline: PipelineEvaluation) -> tuple[SuccessfulRun, ...]:
     return tuple(
-        SuccessfulRun(
-            at(run.started_at or run.created_at), at(run.ended_at or run.started_at or run.created_at)
-        )
+        SuccessfulRun(at(run.started_at or run.created_at), at(run.ended_at or run.started_at or run.created_at))
         for run in pipeline.runs
         if run.status == "SUCCESS"
     )

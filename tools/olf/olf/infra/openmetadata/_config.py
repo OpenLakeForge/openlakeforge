@@ -136,9 +136,7 @@ def _lakehouse_descriptor_paths(lakehouse_path: Path) -> list[Path]:
     return [lakehouse_path, *source_paths]
 
 
-def resolve_metadata_descriptor_paths(
-    metadata_root: Path, metadata_source_dir: str
-) -> tuple[list[Path], Path, bool]:
+def resolve_metadata_descriptor_paths(metadata_root: Path, metadata_source_dir: str) -> tuple[list[Path], Path, bool]:
     """Resolve the descriptors an OpenMetadata deploy will actually read.
 
     ``metadata_source_dir`` may name a single ``governance.yml`` file, a
@@ -184,18 +182,14 @@ def _default_schema_fqns(
     source descriptor), so an OPENMETADATA_METADATA_SOURCE_DIR override that
     names a different lakehouse still gets matching defaults.
     """
-    descriptor_paths, source_label, _ = resolve_metadata_descriptor_paths(
-        Path(metadata_root), metadata_source_dir
-    )
+    descriptor_paths, source_label, _ = resolve_metadata_descriptor_paths(Path(metadata_root), metadata_source_dir)
     lakehouse_path = descriptor_paths[0]
     source_paths = descriptor_paths[1:]
     if not source_paths:
         raise OpenMetadataError(
             f"OpenMetadata metadata source has no bronze/*/source.yaml descriptors next to {lakehouse_path}"
         )
-    inventory = load_lakehouse_inventory_from_descriptors(
-        lakehouse_path, source_paths, source_label=source_label
-    )
+    inventory = load_lakehouse_inventory_from_descriptors(lakehouse_path, source_paths, source_label=source_label)
     physical = inventory.resolve_physical_names(
         catalog_database_fqn=catalog_database_fqn,
         silver_bucket="",

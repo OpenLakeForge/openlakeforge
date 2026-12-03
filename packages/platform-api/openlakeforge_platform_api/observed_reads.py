@@ -163,9 +163,7 @@ def profiles(request: Request, stage: str, project: DeclaredProject, product: Pr
             state="ok", as_of=max(stamps) if stamps else None, tables=shown, tables_reason="; ".join(notes)
         )
 
-    return published_reads._section(
-        request, ObservedProfiles, f"profiles of product {product.id}", read
-    )
+    return published_reads._section(request, ObservedProfiles, f"profiles of product {product.id}", read)
 
 
 def _rollup(parts: Sequence[Section]) -> Section:

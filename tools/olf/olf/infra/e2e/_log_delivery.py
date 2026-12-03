@@ -161,8 +161,7 @@ def fill_script(token: str, lines: int) -> str:
     # A literal width: the emitter image's BusyBox awk rejects `%*s`, and the fill then wrote no line at all while its
     # Job still completed. `|| exit 1` turns such a failure into a failed Job, which the drill reports.
     awk = (
-        'BEGIN{p=sprintf("%' + str(FILL_LINE_PADDING) + 's",""); gsub(/ /,"x",p); '
-        'for(n=s;n<=e;n++) print t,"line",n,p}'
+        'BEGIN{p=sprintf("%' + str(FILL_LINE_PADDING) + 's",""); gsub(/ /,"x",p); for(n=s;n<=e;n++) print t,"line",n,p}'
     )
     return (
         f'i=1; while [ "$i" -le {lines} ]; do end=$((i+{FILL_LINES_PER_SECOND}-1)); '
@@ -452,9 +451,7 @@ def check_delivery_signals_follow_an_outage(cfg: E2EConfig) -> None:
         return
     log.step("Checking the log archive's delivery signals through an object-store outage...")
     started = datetime.now(UTC)
-    _, base_run, base_token = collector._start_emitter(
-        cfg, lines=BASELINE_LINES, interval=0, ttl=3600, fail=False
-    )
+    _, base_run, base_token = collector._start_emitter(cfg, lines=BASELINE_LINES, interval=0, ttl=3600, fail=False)
     with collector._archive(cfg) as archive:
         collector.await_exactly_once(
             lambda: collector._run_lines(archive, cfg, base_run, base_token, started),
@@ -467,9 +464,7 @@ def check_delivery_signals_follow_an_outage(cfg: E2EConfig) -> None:
 
     with _s3_unreachable(cfg):
         blocked_at = datetime.now(UTC)
-        _, run_id, token = collector._start_emitter(
-            cfg, lines=OUTAGE_LINES, interval=0, ttl=3600, fail=False
-        )
+        _, run_id, token = collector._start_emitter(cfg, lines=OUTAGE_LINES, interval=0, ttl=3600, fail=False)
         signals = _wait_signals(
             cfg,
             lambda s: _unhealthy(s["spool-age"]) and _unhealthy(s["newest-object"]),

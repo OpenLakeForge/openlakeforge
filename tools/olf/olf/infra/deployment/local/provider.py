@@ -83,9 +83,7 @@ class LocalProvider:
             # already carries the scoped OLF-owned one, which has none. A
             # Rancher Desktop or remote-engine context would otherwise be
             # invisible and every command target the default socket.
-            docker_host = self.tools.docker.resolve_current_engine_endpoint(
-                env=ambient_registry_env(self._environ)
-            )
+            docker_host = self.tools.docker.resolve_current_engine_endpoint(env=ambient_registry_env(self._environ))
         self.context.prepare_directories()
         return self.context.command_env(docker_host=docker_host)
 

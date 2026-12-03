@@ -33,15 +33,11 @@ class FakeCloudBackend:
     def foundation_state_resource_addr(self) -> str:
         return "fake_cluster.this"
 
-    def foundation_apply_variables(
-        self, config: CloudDeploymentConfig, environ: Mapping[str, str]
-    ) -> dict[str, str]:
+    def foundation_apply_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
         self.calls.append("foundation_apply_variables")
         return {"cluster_name": "fake-cluster"}
 
-    def foundation_destroy_variables(
-        self, config: CloudDeploymentConfig, environ: Mapping[str, str]
-    ) -> dict[str, str]:
+    def foundation_destroy_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
         self.calls.append("foundation_destroy_variables")
         return {"cluster_name": "fake-cluster"}
 
@@ -69,9 +65,7 @@ class FakeCloudBackend:
             project_code_repository="registry/project-code",
         )
 
-    def cluster_reachable(
-        self, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
-    ) -> bool:
+    def cluster_reachable(self, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]) -> bool:
         self.calls.append("cluster_reachable")
         return self.cluster_reachable_result
 

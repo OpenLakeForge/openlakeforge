@@ -109,6 +109,7 @@ def test_a_spool_the_probe_could_not_read_is_unknown_never_healthy(evaluate) -> 
     assert signal.state is HealthState.UNKNOWN
     assert "could not read" in signal.reason
 
+
 @pytest.mark.parametrize(
     ("age", "state"),
     [
@@ -127,8 +128,6 @@ def test_the_age_of_the_newest_archive_object_sets_the_state(age: timedelta | No
 
 
 def test_a_stale_newest_object_listing_is_unknown() -> None:
-    signal = evaluate_newest_object(
-        "dev", timedelta(minutes=1), observed_at=NOW - MAX_AGE, now=NOW, max_age=MAX_AGE
-    )
+    signal = evaluate_newest_object("dev", timedelta(minutes=1), observed_at=NOW - MAX_AGE, now=NOW, max_age=MAX_AGE)
 
     assert signal.state is HealthState.UNKNOWN

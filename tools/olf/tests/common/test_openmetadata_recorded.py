@@ -64,7 +64,7 @@ def test_a_new_revision_patches_only_the_recorded_marker() -> None:
 def test_text_the_server_returns_html_escaped_is_not_a_difference() -> None:
     stored = {"description": "the run&#39;s &#34;manifest&#34;"}
 
-    assert patch_operations(stored, {"description": "the run's \"manifest\""}) == []
+    assert patch_operations(stored, {"description": 'the run\'s "manifest"'}) == []
 
 
 def test_a_recorded_product_matches_when_its_fields_match() -> None:

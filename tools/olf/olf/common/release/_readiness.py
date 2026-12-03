@@ -113,9 +113,7 @@ def _check_floe_pins(repo_root: Path, catalog: dict[str, Any]) -> CheckResult:
     pinned = {m[1]: m[2] for d in dependencies if (m := re.fullmatch(r"([\w.-]+)(?:\[[^\]]*\])?==(.+)", d))}
     recorded = (catalog.get("components") or {}).get("floe") or {}
     problems = [
-        f"components.floe.{name} is missing"
-        for name in ("floe-python", "dagster-floe")
-        if name not in recorded
+        f"components.floe.{name} is missing" for name in ("floe-python", "dagster-floe") if name not in recorded
     ]
     problems.extend(
         f"{name}: catalog {version!r}, {pyproject.relative_to(repo_root)} {pinned.get(name)!r}"
@@ -187,9 +185,7 @@ def _check_toolchain_pinned(catalog: dict[str, Any]) -> CheckResult:
         missing_platforms = [p for p in _TOOLCHAIN_PLATFORMS if p not in platforms]
         if missing_platforms:
             problems.append(f"{tool}.platforms is missing {', '.join(missing_platforms)}")
-        malformed = sorted(
-            p for p, digest in platforms.items() if not _TOOLCHAIN_SHA256_PATTERN.match(str(digest))
-        )
+        malformed = sorted(p for p, digest in platforms.items() if not _TOOLCHAIN_SHA256_PATTERN.match(str(digest)))
         if malformed:
             problems.append(f"{tool}.platforms has malformed digest(s) for {', '.join(malformed)}")
 

@@ -104,9 +104,7 @@ class QualityCatalog:
             ok_statuses=(200, 201),
         )
 
-    def upsert_case(
-        self, *, name: str, definition: str, table_fqn: str, column: str | None, description: str
-    ) -> str:
+    def upsert_case(self, *, name: str, definition: str, table_fqn: str, column: str | None, description: str) -> str:
         """The case's FQN as OpenMetadata names it. It is not `<table>.<name>`: `FullyQualifiedName.add` quotes a
         segment that contains a dot, and case names do, so every later call addresses the case by this value."""
         link = f"<#E::table::{table_fqn}" + (f"::columns::{column}>" if column else ">")
@@ -291,7 +289,13 @@ class QualityPublisher:
         return run
 
     def _merge(
-        self, manifest: QualityManifest, ref: ManifestRef, state: RunSync | None, now: datetime, *, reset: bool,
+        self,
+        manifest: QualityManifest,
+        ref: ManifestRef,
+        state: RunSync | None,
+        now: datetime,
+        *,
+        reset: bool,
         retry_failed: bool,
     ) -> RunSync:
         results: dict[str, ResultSync] = {}

@@ -39,9 +39,7 @@ def _declared_cursor(resource: Any) -> str | None:
     return argument.default.cursor_path if argument is not None else None
 
 
-def bronze_pipeline(
-    source: str, *, environ: Mapping[str, str] | None = None, bucket_url: str | None = None
-) -> Any:
+def bronze_pipeline(source: str, *, environ: Mapping[str, str] | None = None, bucket_url: str | None = None) -> Any:
     """The source's pipeline; files land at `<bucket>/<source>/<resource>/`, where Floe reads Bronze.
 
     `bucket_url` replaces the stage's bucket, for a run against another

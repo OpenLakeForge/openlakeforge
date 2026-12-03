@@ -302,9 +302,7 @@ def require_alert_receiver_secrets(
         )
     app_problems = _github_app_problems(config, tools, env=env, receivers=receivers)
     if app_problems:
-        raise DeploymentPreconditionError(
-            "spec.observability.alerts.receivers:\n  " + "\n  ".join(app_problems)
-        )
+        raise DeploymentPreconditionError("spec.observability.alerts.receivers:\n  " + "\n  ".join(app_problems))
 
 
 def _github_app_problems(

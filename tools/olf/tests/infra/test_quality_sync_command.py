@@ -77,7 +77,6 @@ def test_a_non_stage_catalog_is_refused():
         )
 
 
-
 def test_a_malformed_schema_mapping_is_refused():
     with pytest.raises(QualitySyncError):
         run_quality_sync(

@@ -29,8 +29,7 @@ def write_report_bundle(
         f"database_name: Trino\nsqlalchemy_uri: trino://superset@trino:8080/iceberg\nuuid: {database_uuid}\n"
     )
     (bundle / "datasets" / "mart.yaml").write_text(
-        f"table_name: mart_orders\nschema: order_revenue_gold\nuuid: {dataset_uuid}\n"
-        f"database_uuid: {database_uuid}\n"
+        f"table_name: mart_orders\nschema: order_revenue_gold\nuuid: {dataset_uuid}\ndatabase_uuid: {database_uuid}\n"
     )
     (bundle / "charts" / "chart.yaml").write_text(
         f"slice_name: Orders\nuuid: {chart_uuid}\ndataset_uuid: {dataset_uuid}\n"

@@ -299,13 +299,7 @@ class DistributionManager:
             for member in bundle.getmembers():
                 name = member.name
                 relative = PurePosixPath(name)
-                if (
-                    not name
-                    or relative.is_absolute()
-                    or ".." in relative.parts
-                    or name in names
-                    or not member.isfile()
-                ):
+                if not name or relative.is_absolute() or ".." in relative.parts or name in names or not member.isfile():
                     raise DistributionError(f"unsafe embedded payload member: {name!r}")
                 names.add(name)
                 destination = (target / relative).resolve()
@@ -385,6 +379,7 @@ def runtime_layout(environ: dict[str, str] | None = None) -> RuntimeLayout:
     mode = env.get("OLF_DISTRIBUTION_MODE", "")
     if mode not in {"", "source", "installed"}:
         raise DistributionError("OLF_DISTRIBUTION_MODE must be 'source' or 'installed'")
+
     def checkout_root() -> Path | None:
         candidates = [Path.cwd()]
         try:

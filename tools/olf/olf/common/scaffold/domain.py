@@ -151,7 +151,7 @@ def build_domain_artifacts(
     silver_dir = f"lakehouse_code/silver/{domain}"
     files = (
         ScaffoldFile(f"{silver_dir}/__init__.py", ""),
-        ScaffoldFile(f"{silver_dir}/domain.yml",_templates.render_floe_domain(domain=domain)),
+        ScaffoldFile(f"{silver_dir}/domain.yml", _templates.render_floe_domain(domain=domain)),
         *floe_entity_files(repo_root, domain=domain, inputs=inputs),
         ScaffoldFile(
             f"{silver_dir}/README.md",

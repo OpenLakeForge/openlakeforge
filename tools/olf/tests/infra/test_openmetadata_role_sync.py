@@ -140,7 +140,10 @@ def test_installation_token_mints_from_the_org_installation() -> None:
     ).decode()
 
     assert script.installation_token("https://gh", "acme", "1", pem, http) == "inst"
-    assert calls == [("GET", "https://gh/orgs/acme/installation"), ("POST", "https://gh/app/installations/7/access_tokens")]
+    assert calls == [
+        ("GET", "https://gh/orgs/acme/installation"),
+        ("POST", "https://gh/app/installations/7/access_tokens"),
+    ]
 
 
 def test_main_names_what_is_missing_without_leaking_values() -> None:

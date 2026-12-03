@@ -213,9 +213,7 @@ def test_the_command_refuses_a_profile_that_is_not_local_github(
     assert kubectl.calls == []
 
 
-def test_a_profile_file_selects_the_profile_driven_context(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_profile_file_selects_the_profile_driven_context(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from olf.infra.commands import secrets as command
 
     kubectl = FakeKubectl()

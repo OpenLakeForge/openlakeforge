@@ -41,5 +41,3 @@ def contracts_env(
     output = contracts_module.render_shell_exports(exports, unsets)
     if output:
         typer.echo(output)
-
-

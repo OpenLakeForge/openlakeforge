@@ -60,9 +60,7 @@ def _resolve_phase(phase: str, *, valid: tuple[str, ...]):
 def deploy(
     provider: str = typer.Option("", "--provider", help=PROVIDER_HELP),
     profile: str = typer.Option("", "--profile", help="Deprecated single-DEV preset shorthand: 'full' or 'slim'."),
-    phase: str = typer.Option(
-        "all", "--phase", help="'all', 'foundation', 'prefetch', 'platform', or 'artifacts'."
-    ),
+    phase: str = typer.Option("all", "--phase", help="'all', 'foundation', 'prefetch', 'platform', or 'artifacts'."),
     namespace: str = typer.Option("", "--namespace", help="Kubernetes namespace override."),
     stage: str = typer.Option("", "--stage", help="Stage to select: dev, uat, or prod. Defaults to dev."),
     cluster_name: str = typer.Option("", "--cluster-name", help="Local kind cluster name override."),
@@ -228,9 +226,7 @@ def destroy(
         "", "--project-root", help="Writable project root; defaults to the current directory."
     ),
     var_file: str = typer.Option("", "--var-file", help="Terraform tfvars file override."),
-    force: bool = typer.Option(
-        False, "--force", help="Destroy the foundation even if platform resources remain."
-    ),
+    force: bool = typer.Option(False, "--force", help="Destroy the foundation even if platform resources remain."),
 ) -> None:
     """Tear down a provider's lifecycle, or a single phase of it."""
     from olf.common.deployment.errors import DeploymentError

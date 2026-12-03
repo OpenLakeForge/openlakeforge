@@ -388,9 +388,7 @@ def _check_hcl_phase_two_invariants(repo_root: Path) -> CheckResult:
 
     for env in _ENVIRONMENT_ROOTS:
         terraform_dir = repo_root / "infra/terraform/environments" / env
-        contracts = contract_state.load_provider_contracts(
-            str(terraform_dir), environ=_installed_contract_environ(env)
-        )
+        contracts = contract_state.load_provider_contracts(str(terraform_dir), environ=_installed_contract_environ(env))
         if contracts is None:
             skipped_environments.append(env)
             continue

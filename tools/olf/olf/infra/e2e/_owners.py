@@ -79,9 +79,7 @@ def check_openmetadata_owners(cfg: E2EConfig) -> None:
     with no write."""
     inventory = cfg.inventory
     domains = [(d.name, _declared(d.owner), _declared(*d.experts)) for d in inventory.domains]
-    products = [
-        (p.id, _declared(p.owner), _declared(*p.experts), _declared(*p.reviewers)) for p in inventory.products
-    ]
+    products = [(p.id, _declared(p.owner), _declared(*p.experts), _declared(*p.reviewers)) for p in inventory.products]
     if not declares_people(domains, products):
         log.info("No domain or data product declares an owner, expert or reviewer; nothing to check.")
         return

@@ -180,9 +180,7 @@ def append_product_to_domain(text: str, domain: str, product_block: str, *, sour
     item_indent = " " * (indent + 4)
     addition = _lines("".join(f"{item_indent}{line}" if line.strip() else line for line in _lines(product_block)))
 
-    products_at = next(
-        (i for i in range(start, entry_end) if re.match(rf"^{key_indent}products:", lines[i])), None
-    )
+    products_at = next((i for i in range(start, entry_end) if re.match(rf"^{key_indent}products:", lines[i])), None)
     if products_at is None:
         insert_at = entry_end
         while insert_at > start + 1 and not _is_content(lines[insert_at - 1]):

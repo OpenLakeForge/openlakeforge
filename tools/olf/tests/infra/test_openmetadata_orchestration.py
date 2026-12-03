@@ -17,7 +17,6 @@ APPLIED_DEV_CONTRACT = {
 }
 
 
-
 def test_storage_bucket_specs_dedup() -> None:
     cfg = om.OpenMetadataConfig.from_environment(
         {
@@ -106,9 +105,7 @@ domains:
     cfg = om.OpenMetadataConfig.from_environment(
         {
             **APPLIED_DEV_CONTRACT,
-            "OPENLAKEFORGE_CATALOG_SILVER_SCHEMA_FQNS_JSON": (
-                '{"sales": "polaris.lakehouse_dev.sales_silver"}'
-            ),
+            "OPENLAKEFORGE_CATALOG_SILVER_SCHEMA_FQNS_JSON": ('{"sales": "polaris.lakehouse_dev.sales_silver"}'),
             "OPENLAKEFORGE_CATALOG_GOLD_SCHEMA_FQNS_JSON": (
                 '{"customer_health": "polaris.lakehouse_dev.customer_health_gold"}'
             ),
@@ -252,9 +249,7 @@ domains:
     return om.OpenMetadataDeployer(cfg, om.OpenMetadataClient(cfg.base_url))
 
 
-def test_deploy_does_not_touch_the_unscoped_legacy_database(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_deploy_does_not_touch_the_unscoped_legacy_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     deployer = _single_product_deployer(tmp_path)
 
     monkeypatch.setattr(deployer, "wait_for_openmetadata", lambda: None)
@@ -364,6 +359,7 @@ def test_deploy_refuses_another_stages_schemas_before_any_write(
 
     monkeypatch.setattr(deployer, "wait_for_openmetadata", lambda: None)
     monkeypatch.setattr(deployer, "login", lambda: None)
+
     def request(method: str, path: str, **_kwargs):
         requests.append((method, path))
         return {"id": "t", "fullyQualifiedName": "t"}

@@ -190,9 +190,7 @@ def test_platform_guards_use_the_foundation_kube_context(tmp_path: Path) -> None
     platform.platform_up(config, _toolkit(runner), FakeCloudBackend(scope="aws"), _FACTS, env={})
 
     guard_calls = [
-        call
-        for call in runner.calls
-        if call.argv[0] == "kubectl" and ("-l" in call.argv or "lakehouse" in call.argv)
+        call for call in runner.calls if call.argv[0] == "kubectl" and ("-l" in call.argv or "lakehouse" in call.argv)
     ]
     assert guard_calls
     assert all(call.argv[1:3] == ["--context", _FACTS.kube_context] for call in guard_calls)
@@ -207,7 +205,7 @@ def test_platform_up_never_passes_var_file_to_azure_apply_even_with_explicit_ove
     0027).
     """
     explicit = tmp_path / "explicit.tfvars"
-    explicit.write_text("resource_group = \"rg\"\n")
+    explicit.write_text('resource_group = "rg"\n')
     context = DeploymentContext.azure(repo_root=tmp_path, profile=Profile.SLIM)
     config = CloudDeploymentConfig.from_environment({}, context=context, var_file=explicit)
     config.paths.helm_cache_dir.mkdir(parents=True, exist_ok=True)

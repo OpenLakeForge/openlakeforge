@@ -263,9 +263,7 @@ def test_aws_command_env_uses_the_profile_region(tmp_path: Path) -> None:
         )
     )
 
-    env = DeploymentContext.aws(repo_root=tmp_path, topology=topology).command_env(
-        base={"AWS_REGION": "eu-west-1"}
-    )
+    env = DeploymentContext.aws(repo_root=tmp_path, topology=topology).command_env(base={"AWS_REGION": "eu-west-1"})
 
     assert env["AWS_REGION"] == "eu-west-3"
     assert env["AWS_DEFAULT_REGION"] == "eu-west-3"

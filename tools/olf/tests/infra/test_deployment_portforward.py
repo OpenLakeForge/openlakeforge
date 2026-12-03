@@ -112,7 +112,6 @@ def test_run_stops_all_children_when_the_wait_callable_raises(tmp_path: Path) ->
     def _boom() -> None:
         raise RuntimeError("boom")
 
-
     with pytest.raises(RuntimeError):
         supervisor.run(spec, wait=_boom)
 

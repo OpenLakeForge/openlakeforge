@@ -123,8 +123,6 @@ class ObservedSla(Section):
     sla: SlaStatus | None = None
 
 
-
-
 class ObservedColumn(BaseModel):
     """One column's statistics, as OpenMetadata's profiler stored them. A number the stored metric list withheld (a
     Confidential product keeps no min, max or mean) is None, never a stand-in."""

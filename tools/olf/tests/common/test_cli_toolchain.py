@@ -42,6 +42,7 @@ def test_clean_surfaces_manager_construction_failures_too(monkeypatch: pytest.Mo
     """`clean` must be able to report a construction failure cleanly even
     though its own job is removing old cached toolchains - it shouldn't
     need a working platform/catalog to at least report the error."""
+
     def _raise() -> None:
         raise UnsupportedPlatformError("Windows", "x86_64")
 

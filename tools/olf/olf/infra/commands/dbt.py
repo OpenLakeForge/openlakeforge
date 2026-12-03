@@ -71,4 +71,3 @@ def parse(
                     )
     except DeploymentError as exc:
         raise typer.Exit(code=fail(str(exc))) from exc
-

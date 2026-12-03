@@ -76,9 +76,7 @@ def _catalog_and_digests(version: str = "1.0.0") -> tuple[dict, dict[str, str]]:
     catalog = {
         "distribution": {"version": "0.1.0-alpha.1"},
         "components": {
-            "toolchain": {
-                tool: {"version": version, "platforms": {_PLATFORM.key: digests[tool]}} for tool in _TOOLS
-            }
+            "toolchain": {tool: {"version": version, "platforms": {_PLATFORM.key: digests[tool]}} for tool in _TOOLS}
         },
     }
     return catalog, digests
@@ -472,9 +470,7 @@ def test_resolve_repairs_a_malformed_receipt_instead_of_crashing(tmp_path: Path)
         {"version": "", "sha256": "sha256:" + "a" * 64},
     ],
 )
-def test_installed_treats_a_receipt_with_a_malformed_field_as_absent(
-    tmp_path: Path, malformed_fields: dict
-) -> None:
+def test_installed_treats_a_receipt_with_a_malformed_field_as_absent(tmp_path: Path, malformed_fields: dict) -> None:
     """A structurally valid dict entry can still carry a malformed field
     (e.g. `sha256: null`) - activated_filename() would otherwise crash on
     a None/non-digest value instead of this disposable cache entry being
