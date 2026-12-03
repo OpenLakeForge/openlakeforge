@@ -34,6 +34,12 @@ def test_get_builds_exact_argv() -> None:
     ]
 
 
+def test_argv_applies_read_timeout_to_a_tuple_get() -> None:
+    kubectl, _ = _kubectl()
+
+    assert kubectl.argv(("get", "pods"), read_timeout="60s") == ["kubectl", "get", "pods", "--request-timeout=60s"]
+
+
 def test_get_with_name_and_output() -> None:
     kubectl, runner = _kubectl()
 

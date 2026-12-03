@@ -55,12 +55,16 @@ def kubectl_command(
 
     `environ` (default `os.environ`) supplies `KUBE_CONTEXT` when no context is given.
     """
+    command = ["kubectl", "--context", _kube_context(kube_context, environ)]
+    command.extend(args)
+    return command
+
+
+def _kube_context(kube_context: str | None, environ: Mapping[str, str] | None) -> str:
     context = kube_context or (os.environ if environ is None else environ).get("KUBE_CONTEXT")
     if not context:
         raise KubectlError("KUBE_CONTEXT is required for Kubernetes operations.")
-    command = ["kubectl", "--context", context]
-    command.extend(args)
-    return command
+    return context
 
 
 def _kubectl_executable(environ: Mapping[str, str] | None = None) -> str:
@@ -83,6 +87,10 @@ class _ResolvedKubectl:
         return Path(_kubectl_executable() if self._environ is None else _kubectl_executable(self._environ))
 
 
+def _kubectl_adapter(environ: Mapping[str, str] | None = None) -> Kubectl:
+    return Kubectl(ProcessRunner(), _ResolvedKubectl(environ))
+
+
 def _resolved_kubectl_argv(
     args: list[str], *, kube_context: str | None = None, environ: Mapping[str, str] | None = None
 ) -> list[str]:
@@ -91,12 +99,9 @@ def _resolved_kubectl_argv(
     `kubectl_command` itself stays a pure argv builder so callers/tests that
     only need the command shape never pay for resolution.
     """
-    if args[:1] == ["get"]:
-        args = [*args, f"--request-timeout={READ_REQUEST_TIMEOUT}"]
-    command = kubectl_command(args, kube_context=kube_context, environ=environ)
-    # Called bare when no environ is given: tests substitute a zero-argument stand-in.
-    command[0] = _kubectl_executable() if environ is None else _kubectl_executable(environ)
-    return command
+    return _kubectl_adapter(environ).argv(
+        args, context=_kube_context(kube_context, environ), read_timeout=READ_REQUEST_TIMEOUT
+    )
 
 
 def _kubectl(
@@ -631,9 +636,8 @@ def supervised_port_forward(
     """
     wait_for_service_ready(service, namespace, kube_context=kube_context, environ=environ)
     port = local_port or _free_local_port()
-    context = kubectl_command([], kube_context=kube_context, environ=environ)[2]
-    command = Kubectl(ProcessRunner(), _ResolvedKubectl(environ)).port_forward_argv(
-        f"svc/{service}", [f"{port}:{remote_port}"], namespace=namespace, context=context
+    command = _kubectl_adapter(environ).port_forward_argv(
+        f"svc/{service}", [f"{port}:{remote_port}"], namespace=namespace, context=_kube_context(kube_context, environ)
     )
 
     launched = False

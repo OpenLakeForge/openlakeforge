@@ -35,6 +35,20 @@ class Kubectl:
     def _executable(self) -> Path:
         return self._resolver.resolve("kubectl")
 
+    def argv(self, args: Sequence[str], *, context: str | None = None, read_timeout: str | None = None) -> list[str]:
+        """The full kubectl argv: resolved executable, `--context`, then `args`.
+
+        `read_timeout` adds `--request-timeout` to a `get` (and only a `get`; see `READ_REQUEST_TIMEOUT`). The one
+        place kubectl argv is built, for `_run` and for callers that own the process (`olf.infra.k8s._kubectl`).
+        """
+        argv = [str(self._executable())]
+        if context is not None:
+            argv += ["--context", context]
+        argv.extend(args)
+        if read_timeout is not None and args and args[0] == "get":
+            argv.append(f"--request-timeout={read_timeout}")
+        return argv
+
     def _run(
         self,
         args: Sequence[str],
@@ -47,11 +61,9 @@ class Kubectl:
         retry_policy: RetryPolicy | None = None,
         retry_if: RetryPredicate | None = None,
         input_text: str | None = None,
+        read_timeout: str | None = None,
     ) -> CommandResult:
-        argv = [str(self._executable())]
-        if context is not None:
-            argv += ["--context", context]
-        argv.extend(args)
+        argv = self.argv(args, context=context, read_timeout=read_timeout)
 
         merged_env: dict[str, str] = dict(env or {})
         if kubeconfig is not None:
@@ -137,9 +149,9 @@ class Kubectl:
         if output is not None:
             args += ["-o", output]
         args.extend(extra_args)
-        if request_timeout is not None:
-            args.append(f"--request-timeout={request_timeout}")
-        return self._run(args, context=context, kubeconfig=kubeconfig, env=env, check=check)
+        return self._run(
+            args, context=context, kubeconfig=kubeconfig, env=env, check=check, read_timeout=request_timeout
+        )
 
     def delete(
         self,
