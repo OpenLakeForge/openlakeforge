@@ -27,13 +27,15 @@ show *how* it runs.
 > Purple splits three ways by **what creates the Job**, which is also how chart 1 groups
 > them. *Per pipeline run*: Dagster's `K8sRunLauncher` creates the run pod, which creates
 > one Floe Job per domain — both TTL-collected within the hour, so the pipeline scales
-> to zero between runs. *Bootstrap*: for one full stage, four Terraform
-> `kubernetes_job_v1` resource blocks (Polaris's metastore, OpenMetadata's Fernet key,
-> PostgreSQL, SeaweedFS) plus two Helm hooks (Superset's init, cert-manager's startup
-> API check) — the SeaweedFS block uses `for_each` over four bucket names, so it alone
-> creates four Jobs, for nine Jobs total. Terraform's Jobs and Superset's hook run per platform
-> apply; cert-manager's hook is `post-install` only, so it runs on the first apply. The
-> Helm hooks are deleted on success and the rest persist until the next apply.
+> to zero between runs. *Bootstrap*: for one stage with the access, sign-in, governance
+> and analytics layers on, eighteen Terraform `kubernetes_job_v1` Jobs across nine modules
+> (PostgreSQL 2, SeaweedFS 6, Polaris 2, OpenMetadata 1, Superset 2, Dex 1, perimeter 1,
+> platform API 2, in-cluster resolution 1) plus two Helm hooks (Superset's init,
+> cert-manager's startup API check), twenty Jobs in all. SeaweedFS's bucket Job uses
+> `for_each` over the bucket names (bronze, silver and gold per stage, plus the ops
+> bucket), so each extra stage adds three. Terraform's Jobs and Superset's hook run per
+> platform apply; cert-manager's hook is `post-install` only, so it runs on the first
+> apply. The Helm hooks are deleted on success and the rest persist until the next apply.
 > *Scheduled*: `kubernetes_cron_job_v1` resources on the cluster clock — the
 > quality reconciler (every 5 min, one per governed stage) and, only with an alert
 > receiver, the alert evaluator (every 5 min), each keeping 1 succeeded / 1 failed
@@ -96,13 +98,15 @@ on kind.
 The purple band underneath is everything that is *not* in that 35, split by what creates
 it. **Per pipeline run**: the run pod and its Floe Jobs, TTL-collected within the hour,
 so ingestion scales to zero between runs — Gold is the exception, running as SQL inside
-the long-lived Trino coordinator above rather than in a Job. **Bootstrap**: six grouped
-categories — Polaris (its metastore; `olf` bootstraps the catalogs and principals
-after the apply, with no Job), SeaweedFS (one Job per bucket, four buckets),
-PostgreSQL, OpenMetadata (its Fernet key; `olf` bootstraps OpenMetadata after the
-apply, with no Job), Superset's Helm hook, and cert-manager's startup API check hook
-— nine one-shot Jobs for one full stage, firing once per platform
-apply (phase 2), except cert-manager's check, which runs only on first install.
+the long-lived Trino coordinator above rather than in a Job. **Bootstrap**: ten groups of one-shot Jobs, twenty for one stage with sign-in on
+(`olf` bootstraps the Polaris catalogs and principals and OpenMetadata after the apply,
+with no Job): PostgreSQL (credentials, bootstrap), SeaweedFS (credentials, one per
+bucket, object retention), Polaris (metastore, token key), OpenMetadata (Fernet key),
+Superset (credentials, OIDC secret, plus its init Helm hook), Dex (credentials), the
+perimeter (cookie secret), the platform API (query signing key, Superset users),
+in-cluster resolution (publishes the local CA) and cert-manager's startup API check
+hook — firing once per platform apply (phase 2), except cert-manager's check, which
+runs only on first install.
 **Scheduled**: the CronJobs on the cluster clock (quality reconciler per governed
 stage, alert evaluator when a receiver is configured, both every 5 minutes).
 

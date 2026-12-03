@@ -141,10 +141,14 @@ is not the control.
 Two cases differ:
 
 - A test of the **perimeter or issuer itself** (redirects, role refusal,
-  logout) has to use the public hostnames. It signs in as **per-role test
-  users** created for the run through the admin API and deleted afterwards, as
-  `olf e2e` already does for the role claim (`e2e/_identity_github.py`). They hold
-  canonical roles and are never used by a deploy or pipeline path.
+  logout) has to use the public hostnames. It signs in through Dex's real GitHub
+  connector against a stub GitHub Enterprise Server (`e2e/github_stub.py`), a
+  throwaway pod that serves the e2e's **per-role test logins** and is removed
+  afterwards (`e2e/_identity_github.py`). A login is a name mapped to the
+  profile's `role_mapping` teams (one per mapped role, plus one in no mapped
+  team who must be refused); no account is created at an issuer. They hold
+  canonical roles through those teams and are never used by a deploy or pipeline
+  path.
 - The cloud and `issuer: external` cases are unchanged: the runner needs the
   Kubernetes RBAC and the operator-provided Secrets.
 
