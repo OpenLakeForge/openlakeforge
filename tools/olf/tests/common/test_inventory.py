@@ -23,7 +23,7 @@ domains:
     description: {domain} domain.
     products:
       - id: {product_id}
-        displayName: {product_id.replace('_', ' ').title()}
+        displayName: {product_id.replace("_", " ").title()}
         description: {product_id} product.
 """
 
@@ -108,8 +108,6 @@ def test_seed_inventory_derives_every_product_expectation() -> None:
     assert inventory.dashboards[0].report_source_dir == "lakehouse_code/dashboards/superset/sales_customer_health"
 
 
-
-
 def test_governance_yml_alone_names_the_inventory(tmp_path: Path) -> None:
     code = tmp_path / "lakehouse_code"
     (code / "bronze" / "crm").mkdir(parents=True)
@@ -132,16 +130,12 @@ def test_governance_yml_alone_names_the_inventory(tmp_path: Path) -> None:
     assert [(d.name, d.products) for d in inventory.dashboards] == [("revenue_board", ("revenue",))]
 
 
-
-
 def test_an_empty_project_without_governance_yml_loads_only_when_incomplete_is_allowed(tmp_path: Path) -> None:
     (tmp_path / "lakehouse_code").mkdir()
 
     with pytest.raises(LakehouseDescriptorError, match="no governance.yml"):
         load_lakehouse_inventory(tmp_path)
     assert load_lakehouse_inventory(tmp_path, allow_incomplete=True).domains == ()
-
-
 
 
 def test_inventory_for_caches_by_resolved_repo_root() -> None:
@@ -160,9 +154,7 @@ def test_inventory_resolves_provider_physical_names() -> None:
     assert names.catalog_namespaces[0].name == "sales_silver"
     assert names.catalog_namespaces[0].location == "s3://openlakeforge-poc-silver/sales_silver/"
     assert names.silver_schema_fqns["sales"] == "aws_glue.lakehouse_dev.sales_silver"
-    assert names.gold_schema_fqns["inventory_reliability"] == (
-        "aws_glue.lakehouse_dev.inventory_reliability_gold"
-    )
+    assert names.gold_schema_fqns["inventory_reliability"] == ("aws_glue.lakehouse_dev.inventory_reliability_gold")
 
 
 def test_renaming_descriptor_product_changes_discovered_work_without_shared_code(tmp_path: Path) -> None:

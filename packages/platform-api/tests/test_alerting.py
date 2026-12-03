@@ -1183,7 +1183,7 @@ def test_a_test_send_posts_one_synthetic_payload_and_touches_no_state(
 
     assert code == 0
     assert json.loads(out) == {"receiver": "ops", "status": "delivered", "http_status": 201, "attempts": 1}
-    (payload, delivery_id), = notifier.sent
+    ((payload, delivery_id),) = notifier.sent
     assert payload["schema"] == "openlakeforge.alert.v1"
     assert (payload["event"], payload["stage"], payload["summary"]) == ("test", "dev", "OpenLakeForge alert test")
     assert payload["incident_id"].startswith("test-")

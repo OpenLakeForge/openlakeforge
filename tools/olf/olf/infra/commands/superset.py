@@ -166,8 +166,7 @@ def export_superset_reports(stage: str = "", environ: Mapping[str, str] | None =
         default_dashboard = Dashboard(name=Path(override).name, products=())
     else:
         raise typer.BadParameter(
-            "no dashboard bundle has a metadata.yaml yet; "
-            "set SUPERSET_REPORT_SOURCE_DIR to export into a new bundle"
+            "no dashboard bundle has a metadata.yaml yet; set SUPERSET_REPORT_SOURCE_DIR to export into a new bundle"
         )
 
     if config.env("SUPERSET_DASHBOARD_TITLE", environ=environ):

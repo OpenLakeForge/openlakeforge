@@ -343,7 +343,9 @@ _inventory = SimpleNamespace(products=[SimpleNamespace(id="order_revenue", domai
 defs = Definitions.merge(*(build_product_definitions(spec) for spec in product_specs(_inventory, PRODUCTS).values()))
 """
 
-_DEFINITIONS_OWN_SCHEDULE = _DEFINITIONS + """
+_DEFINITIONS_OWN_SCHEDULE = (
+    _DEFINITIONS
+    + """
 from dagster import DefaultScheduleStatus, ScheduleDefinition
 
 own = ScheduleDefinition(
@@ -352,8 +354,11 @@ own = ScheduleDefinition(
 )
 defs = Definitions.merge(defs, Definitions(schedules=[own]))
 """
+)
 
-_DEFINITIONS_RUNNING_SENSOR = _DEFINITIONS + """
+_DEFINITIONS_RUNNING_SENSOR = (
+    _DEFINITIONS
+    + """
 from dagster import DefaultSensorStatus, RunRequest, sensor
 
 
@@ -364,10 +369,14 @@ def every_minute():
 
 defs = Definitions.merge(defs, Definitions(sensors=[every_minute]))
 """
+)
 
-_DEFINITIONS_DROPS_SCHEDULES = _DEFINITIONS + """
+_DEFINITIONS_DROPS_SCHEDULES = (
+    _DEFINITIONS
+    + """
 defs = Definitions(jobs=defs.jobs)
 """
+)
 
 
 def _fixture_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, definitions: str) -> SimpleNamespace:
@@ -391,9 +400,7 @@ def _fixture_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, definition
 def _check_fixture_project(project: SimpleNamespace) -> None:
     inventory = SimpleNamespace(products=project.products)
     specs = project_code_check._product_specs(project.library, inventory)
-    stages = {
-        stage: project_code_check._load_stage_definitions(stage) for stage in project_code_check._SCHEDULE_STAGES
-    }
+    stages = {stage: project_code_check._load_stage_definitions(stage) for stage in project_code_check._SCHEDULE_STAGES}
     project_code_check._verify_stage_sensors(stages)
     project_code_check._verify_stage_schedules(
         inventory,
@@ -493,10 +500,7 @@ def test_private_runtime_modules_and_names_are_reported_with_their_location(tmp_
     assert project_code_check.private_runtime_imports(root, _PUBLIC) == [
         "lakehouse_code/pipelines/orders.py:1: openlakeforge_runtime.product_dagster._floe_profile "
         "is not in the module's public API",
-        "lakehouse_code/pipelines/orders.py:2: openlakeforge_runtime.s3_artifacts "
-        "is not a public runtime module",
-        "lakehouse_code/pipelines/orders.py:3: openlakeforge_runtime.floe_profile "
-        "is not a public runtime module",
-        "lakehouse_code/pipelines/orders.py:4: openlakeforge_runtime.gold_maintenance "
-        "is not a public runtime module",
+        "lakehouse_code/pipelines/orders.py:2: openlakeforge_runtime.s3_artifacts is not a public runtime module",
+        "lakehouse_code/pipelines/orders.py:3: openlakeforge_runtime.floe_profile is not a public runtime module",
+        "lakehouse_code/pipelines/orders.py:4: openlakeforge_runtime.gold_maintenance is not a public runtime module",
     ]

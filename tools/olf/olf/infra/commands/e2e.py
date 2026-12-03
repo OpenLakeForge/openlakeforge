@@ -261,9 +261,7 @@ def stage_drill_crawl(
     A stage with governance on must hold the Secret and the CronJob; one with it off must hold none of the Secret,
     the CronJob and the Jobs. `--stage` selects the deployment to read, not a stage to check.
     """
-    _run_stage_drill_check(
-        "crawl", present, absent, stage=stage, profile_file=profile_file, project_root=project_root
-    )
+    _run_stage_drill_check("crawl", present, absent, stage=stage, profile_file=profile_file, project_root=project_root)
 
 
 @stage_drill_app.command("namespaces")

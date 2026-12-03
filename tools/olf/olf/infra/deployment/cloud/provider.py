@@ -274,9 +274,7 @@ class CloudProvider:
                 items.append(DoctorItem(f"{self.backend.scope} foundation tfvars", False, str(exc)))
             else:
                 if tfvars is not None:
-                    items.append(
-                        DoctorItem(f"{self.backend.scope} foundation tfvars", tfvars.is_file(), str(tfvars))
-                    )
+                    items.append(DoctorItem(f"{self.backend.scope} foundation tfvars", tfvars.is_file(), str(tfvars)))
         if phase in (DeploymentPhase.ALL, DeploymentPhase.PLATFORM):
             tfvars = self.config.terraform.var_file
             if tfvars is not None:

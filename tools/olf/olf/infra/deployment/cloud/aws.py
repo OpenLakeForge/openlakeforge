@@ -53,14 +53,10 @@ class AwsBackend:
             "node_instance_types": instance_types,
         }
 
-    def foundation_apply_variables(
-        self, config: CloudDeploymentConfig, environ: Mapping[str, str]
-    ) -> dict[str, str]:
+    def foundation_apply_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
         return self._foundation_variables(config, environ)
 
-    def foundation_destroy_variables(
-        self, config: CloudDeploymentConfig, environ: Mapping[str, str]
-    ) -> dict[str, str]:
+    def foundation_destroy_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
         return self._foundation_variables(config, environ)
 
     def foundation_tfvars_file(
@@ -126,22 +122,27 @@ class AwsBackend:
         from olf.infra.deployment.cloud.images import resolve_effective_images
 
         images = resolve_effective_images(config.images, facts)
-        return topology_variables(config.context) | observability_variables(config.context) | {
-            "aws_region": facts.aws_region or "",
-            "kube_context": facts.kube_context,
-            "kubeconfig_path": str(config.paths.kubeconfig_path),
-            # See local/platform.py::platform_apply_variables: the Terraform
-            # helm provider's own repository cache/config default lives
-            # beneath the Terraform root, which for an installed
-            # distribution is the read-only payload.
-            "helm_repository_cache_path": str(config.paths.helm_repository_cache),
-            "helm_repository_config_path": str(config.paths.helm_repository_config),
-            "foundation_state_path": str(config.paths.foundation_state_path),
-            "project_code_image_repository": images.project_code_repository,
-            "project_code_image_tag": images.project_code_tag,
-            "project_code_image_pull_policy": images.project_code_pull_policy,
-            "project_code_image_revision": images.project_code_revision,
-        } | {TERRAFORM_VARIABLE_KEY[setting.name]: str(setting.package_path) for setting in config.charts.values()}
+        return (
+            topology_variables(config.context)
+            | observability_variables(config.context)
+            | {
+                "aws_region": facts.aws_region or "",
+                "kube_context": facts.kube_context,
+                "kubeconfig_path": str(config.paths.kubeconfig_path),
+                # See local/platform.py::platform_apply_variables: the Terraform
+                # helm provider's own repository cache/config default lives
+                # beneath the Terraform root, which for an installed
+                # distribution is the read-only payload.
+                "helm_repository_cache_path": str(config.paths.helm_repository_cache),
+                "helm_repository_config_path": str(config.paths.helm_repository_config),
+                "foundation_state_path": str(config.paths.foundation_state_path),
+                "project_code_image_repository": images.project_code_repository,
+                "project_code_image_tag": images.project_code_tag,
+                "project_code_image_pull_policy": images.project_code_pull_policy,
+                "project_code_image_revision": images.project_code_revision,
+            }
+            | {TERRAFORM_VARIABLE_KEY[setting.name]: str(setting.package_path) for setting in config.charts.values()}
+        )
 
     def platform_destroy_variables(self, config: CloudDeploymentConfig, facts: FoundationFacts) -> dict[str, str]:
         return topology_variables(config.context) | {
@@ -161,7 +162,6 @@ class AwsBackend:
 
     def artifact_transport(self) -> str:
         return "direct"
-
 
 
 def _region(facts: FoundationFacts) -> str:

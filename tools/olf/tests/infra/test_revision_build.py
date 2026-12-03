@@ -121,6 +121,7 @@ def test_activate_deploy_project_takes_the_profile_name_and_pull_secret_from_the
     from olf.common.profile import ProjectImageSpec, ProjectSpec, Provider
 
     seen: dict[str, Any] = {}
+
     def activate(_provider: object, project: str, **kwargs: Any) -> None:
         seen.update(project=project, **kwargs)
 

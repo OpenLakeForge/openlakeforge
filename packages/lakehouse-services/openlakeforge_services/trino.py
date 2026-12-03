@@ -65,9 +65,7 @@ class TrinoQueryError(TrinoError):
     def __init__(self, error: Mapping[str, Any]) -> None:
         self.error = dict(error)
         self.messages = list(dict.fromkeys(failure_messages(error)))
-        super().__init__(
-            "\n".join(self.messages) or "the query failed without an error message."
-        )
+        super().__init__("\n".join(self.messages) or "the query failed without an error message.")
 
     @property
     def denied(self) -> bool:
@@ -132,9 +130,7 @@ def _describe(exc: BaseException, headers: Mapping[str, str]) -> str:
         cause = cause.__cause__ or cause.__context__
     text = " <- ".join(parts)
     secrets = [headers.get("Authorization", "").removeprefix("Bearer ")]
-    secrets += [
-        pair.partition("=")[2] for pair in headers.get("X-Trino-Extra-Credential", "").split(",")
-    ]
+    secrets += [pair.partition("=")[2] for pair in headers.get("X-Trino-Extra-Credential", "").split(",")]
     for secret in filter(None, secrets):
         text = text.replace(secret, "***")
     return text[:600]
@@ -156,15 +152,11 @@ class TrinoStatementClient:
     # The default schema for unqualified names (`X-Trino-Schema`); None sends no header, as `olf query` does.
     schema: str | None = None
 
-    def submit(
-        self, sql: str, bearer: str, extra_credentials: Mapping[str, str] | None = None
-    ) -> TrinoPage:
+    def submit(self, sql: str, bearer: str, extra_credentials: Mapping[str, str] | None = None) -> TrinoPage:
         """The extra credentials ride only here: Polaris captures them when the query starts."""
         headers = self._headers(bearer)
         if extra_credentials:
-            headers["X-Trino-Extra-Credential"] = ",".join(
-                f"{k}={v}" for k, v in extra_credentials.items()
-            )
+            headers["X-Trino-Extra-Credential"] = ",".join(f"{k}={v}" for k, v in extra_credentials.items())
         return self._page("POST", self.url, headers, sql.encode("utf-8"))
 
     def follow(self, next_uri: str, bearer: str) -> TrinoPage:
@@ -191,9 +183,7 @@ class TrinoStatementClient:
         query_id: str | None = None
         try:
             token = bearer()
-            page = self.submit(
-                sql, token, extra_credentials(token) if extra_credentials else None
-            )
+            page = self.submit(sql, token, extra_credentials(token) if extra_credentials else None)
             query_id = page.query_id
             columns = page.columns
             rows: list[list[Any]] = []
@@ -241,18 +231,12 @@ class TrinoStatementClient:
             )
         return uri
 
-    def _page(
-        self, method: str, url: str, headers: dict[str, str], data: bytes | None = None
-    ) -> TrinoPage:
+    def _page(self, method: str, url: str, headers: dict[str, str], data: bytes | None = None) -> TrinoPage:
         body = self._call(method, url, headers, data)
         error = body.get("error")
         if error is not None:
-            cancelled = (
-                isinstance(error, dict) and error.get("errorName") == "USER_CANCELED"
-            )
-            raise (TrinoCancelledError if cancelled else TrinoQueryError)(
-                error if isinstance(error, dict) else {}
-            )
+            cancelled = isinstance(error, dict) and error.get("errorName") == "USER_CANCELED"
+            raise (TrinoCancelledError if cancelled else TrinoQueryError)(error if isinstance(error, dict) else {})
         described = body.get("columns") or []
         stats = body.get("stats")
         return TrinoPage(
@@ -264,9 +248,7 @@ class TrinoStatementClient:
             stats.get("state") if isinstance(stats, dict) else None,
         )
 
-    def _call(
-        self, method: str, url: str, headers: dict[str, str], data: bytes | None
-    ) -> dict[str, Any]:
+    def _call(self, method: str, url: str, headers: dict[str, str], data: bytes | None) -> dict[str, Any]:
         host = urlsplit(url).hostname
         try:
             # No redirects: one would carry the bearer to wherever it points.
@@ -281,13 +263,9 @@ class TrinoStatementClient:
         except requests.exceptions.SSLError as exc:
             raise TrinoTlsError(f"cannot verify the TLS certificate of {host}") from exc
         except requests.Timeout as exc:
-            raise TrinoTimeoutError(
-                f"cannot reach Trino at {host}: {_describe(exc, headers)}"
-            ) from exc
+            raise TrinoTimeoutError(f"cannot reach Trino at {host}: {_describe(exc, headers)}") from exc
         except requests.RequestException as exc:
-            raise TrinoUnreachableError(
-                f"cannot reach Trino at {host}: {_describe(exc, headers)}"
-            ) from exc
+            raise TrinoUnreachableError(f"cannot reach Trino at {host}: {_describe(exc, headers)}") from exc
         status = response.status_code
         refusals: dict[int, type[TrinoError]] = {
             401: TrinoAuthError,
@@ -303,7 +281,5 @@ class TrinoStatementClient:
         except ValueError:
             body = None
         if not isinstance(body, dict):
-            raise TrinoProtocolError(
-                f"Trino answered HTTP {status} without a query result", status=status
-            )
+            raise TrinoProtocolError(f"Trino answered HTTP {status} without a query result", status=status)
         return body

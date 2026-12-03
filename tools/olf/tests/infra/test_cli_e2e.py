@@ -85,9 +85,7 @@ def test_e2e_run_rejects_unknown_suite() -> None:
     assert "unknown --suite" in result.output
 
 
-def test_e2e_run_is_self_sufficient_no_shell_wrapper_needed(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_e2e_run_is_self_sufficient_no_shell_wrapper_needed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     calls: list[dict] = []
 
     def _fake_run(

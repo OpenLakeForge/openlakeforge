@@ -213,10 +213,7 @@ def test_cert_manager_documented_grants_pass() -> None:
 def test_no_flow_row_names_the_stage_coordinators_as_a_shared_workload() -> None:
     assert "trino" not in FLOWS["workloads"]
     assert "trino-credentials" not in FLOWS["workloads"]
-    assert all(
-        "trino" not in str(row["to"].get("pods", {}).get("app.kubernetes.io/name"))
-        for row in FLOWS["flows"]
-    )
+    assert all("trino" not in str(row["to"].get("pods", {}).get("app.kubernetes.io/name")) for row in FLOWS["flows"])
 
 
 def test_a_positive_probe_that_times_out_once_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -230,6 +227,8 @@ def test_a_positive_probe_that_times_out_twice_is_a_drop(monkeypatch: pytest.Mon
     monkeypatch.setattr(_network, "_connect", lambda *_a: 28)
     monkeypatch.setattr(_network, "POLICY_LAG_RETRY_SECONDS", 0)
     assert _network._connect_after_policy_lag(SimpleNamespace(), "olf-system", "p", "10.0.0.1", 8333) == 28  # type: ignore[arg-type]
+
+
 def test_a_labelled_probe_pod_has_a_controller_so_no_workload_adopts_it(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[list[str]] = []
 

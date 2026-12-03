@@ -20,9 +20,7 @@ def _repo_with_schemas(tmp_path: Path) -> Path:
     schema_dir.mkdir(parents=True)
     shutil.copy(ROOT / "docs/schema/governance.schema.json", schema_dir / "governance.schema.json")
     shutil.copy(ROOT / "docs/schema/source.schema.json", schema_dir / "source.schema.json")
-    shutil.copy(
-        ROOT / "docs/schema/deployment-profile.schema.json", schema_dir / "deployment-profile.schema.json"
-    )
+    shutil.copy(ROOT / "docs/schema/deployment-profile.schema.json", schema_dir / "deployment-profile.schema.json")
     return tmp_path
 
 
@@ -31,9 +29,7 @@ def _write_descriptor(repo_root: Path, lakehouse_fixture: str, source_fixture: s
     lakehouse_code = repo_root / "lakehouse_code"
     source_dir = lakehouse_code / "bronze" / "crm"
     source_dir.mkdir(parents=True, exist_ok=True)
-    (lakehouse_code / "governance.yml").write_text(
-        (FIXTURES / "descriptors" / lakehouse_fixture).read_text()
-    )
+    (lakehouse_code / "governance.yml").write_text((FIXTURES / "descriptors" / lakehouse_fixture).read_text())
     (source_dir / "source.yaml").write_text((FIXTURES / "descriptors" / source_fixture).read_text())
 
 
@@ -46,16 +42,6 @@ def test_descriptor_schema_conformance_passes_for_valid_governance(tmp_path: Pat
     assert result.ok, result.detail
 
 
-
-
-
-
-
-
-
-
-
-
 def test_descriptor_schema_conformance_rejects_provider_field_at_lakehouse_root(tmp_path: Path) -> None:
     repo_root = _repo_with_schemas(tmp_path)
     _write_descriptor(repo_root, "invalid_governance_provider_field.yml")
@@ -64,8 +50,6 @@ def test_descriptor_schema_conformance_rejects_provider_field_at_lakehouse_root(
 
     assert not result.ok
     assert "catalog" in result.detail.lower() or "provider-neutral" in result.detail.lower()
-
-
 
 
 def test_descriptor_schema_conformance_rejects_physical_path_in_source(tmp_path: Path) -> None:
@@ -232,7 +216,8 @@ def test_provider_contract_fixtures_carry_no_secret_values(fixture: Path) -> Non
 
 
 def test_hcl_phase_two_invariants_rejects_secret_valued_contract_field(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setattr("olf.common.contract_state.load_provider_contracts",
+    monkeypatch.setattr(
+        "olf.common.contract_state.load_provider_contracts",
         lambda terraform_dir, *, environ=None: {"catalog": {}, "storage": {"secret_access_key": "hunter2"}},
     )
 
@@ -501,8 +486,6 @@ def test_run_contracts_check_passes_for_an_installed_project_layout(tmp_path: Pa
     assert report.ok, report.render()
 
 
-
-
 def test_governance_schema_accepts_a_product_less_domain() -> None:
     """A domain may be declared before its first product."""
     schema = json.loads((ROOT / "docs/schema/governance.schema.json").read_text())
@@ -529,10 +512,6 @@ def test_allow_incomplete_accepts_a_project_without_governance_yml(tmp_path: Pat
     assert contracts_check.descriptor_schema_errors(repo_root, allow_incomplete=True) == []
 
 
-
-
-
-
 def test_allow_incomplete_does_not_relax_source_descriptors(tmp_path: Path) -> None:
     repo_root = _repo_with_schemas(tmp_path)
     lakehouse_code = repo_root / "lakehouse_code"
@@ -553,15 +532,11 @@ def test_schema_root_resolves_schemas_outside_the_project(tmp_path: Path) -> Non
     project = tmp_path / "project"
     _write_descriptor(project, "valid_governance.yml")
 
-    assert contracts_check.descriptor_schema_errors(
-        project, schema_root=distribution / "docs" / "schema"
-    ) == []
+    assert contracts_check.descriptor_schema_errors(project, schema_root=distribution / "docs" / "schema") == []
 
 
 def _write_profile(repo_root: Path, fixture_name: str) -> None:
-    (repo_root / "openlakeforge.yaml").write_text(
-        (FIXTURES / "profiles" / fixture_name).read_text(), encoding="utf-8"
-    )
+    (repo_root / "openlakeforge.yaml").write_text((FIXTURES / "profiles" / fixture_name).read_text(), encoding="utf-8")
 
 
 def test_deployment_profile_schema_conformance_passes_for_a_valid_profile(tmp_path: Path) -> None:
@@ -623,9 +598,7 @@ def test_deployment_profile_schema_root_resolves_schemas_outside_the_project(tmp
     project.mkdir()
     _write_profile(project, "valid_slim_local.yaml")
 
-    assert (
-        contracts_check.profile_schema_errors(project, schema_root=distribution / "docs" / "schema") == []
-    )
+    assert contracts_check.profile_schema_errors(project, schema_root=distribution / "docs" / "schema") == []
 
 
 def test_hcl_structured_contracts_rejects_credential_handling_in_an_identity_module(tmp_path: Path) -> None:

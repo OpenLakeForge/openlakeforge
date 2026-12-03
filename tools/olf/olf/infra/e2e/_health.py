@@ -142,9 +142,7 @@ def classify_pod_health(payload: Mapping[str, Any]) -> list[str]:
     return bad
 
 
-def classify_job_health(
-    payload: Mapping[str, Any], *, suite_jobs: Sequence[str] = ()
-) -> tuple[list[str], list[str]]:
+def classify_job_health(payload: Mapping[str, Any], *, suite_jobs: Sequence[str] = ()) -> tuple[list[str], list[str]]:
     """Return blocking bootstrap Job failures and warnings for non-blocking Jobs."""
     bad: list[str] = []
     warned: list[str] = []
@@ -188,9 +186,7 @@ def job_state(item: Mapping[str, Any]) -> str:
     )
     if completed:
         return "Complete"
-    failed = any(
-        condition.get("type") == "Failed" and condition.get("status") == "True" for condition in conditions
-    )
+    failed = any(condition.get("type") == "Failed" and condition.get("status") == "True" for condition in conditions)
     if failed:
         return "Failed"
     if item.get("status", {}).get("active"):

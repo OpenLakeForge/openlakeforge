@@ -1329,9 +1329,7 @@ def test_a_rewritten_manifest_keeps_the_first_observation_time_of_an_execution()
             observed_at=at,
             dagster_run_id="r1",
         )
-        return QualityManifest(
-            stage="dev", domain="sales", product="revenue", dagster_run_id="r1", results=(result,)
-        )
+        return QualityManifest(stage="dev", domain="sales", product="revenue", dagster_run_id="r1", results=(result,))
 
     first = datetime(2026, 11, 16, 10, tzinfo=UTC)
     merged = product_dagster._without_regressions(manifest(datetime(2026, 11, 16, 10, 9, tzinfo=UTC)), manifest(first))

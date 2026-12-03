@@ -77,9 +77,7 @@ def test_platform_down_uses_facts_kube_context_not_config_kube_context(tmp_path:
 
     teardown.platform_down(config, tools, backend, _FACTS, env={})
 
-    assert all(
-        c.argv[1:3] != ["--context", ""] for c in runner.calls if c.argv and c.argv[0] == "kubectl"
-    )
+    assert all(c.argv[1:3] != ["--context", ""] for c in runner.calls if c.argv and c.argv[0] == "kubectl")
     context_calls = [c for c in runner.calls if c.argv[0] == "kubectl" and "--context" in c.argv]
     assert context_calls
     for call in context_calls:

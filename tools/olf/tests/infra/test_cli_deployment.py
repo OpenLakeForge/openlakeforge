@@ -496,8 +496,16 @@ def test_the_single_dev_shorthand_still_works_on_cloud(tmp_path: Path, monkeypat
     result = runner.invoke(
         app,
         [
-            "infra", "deploy", "--provider", "aws", "--profile", "slim", "--phase", "foundation",
-            "--project-root", str(tmp_path),
+            "infra",
+            "deploy",
+            "--provider",
+            "aws",
+            "--profile",
+            "slim",
+            "--phase",
+            "foundation",
+            "--project-root",
+            str(tmp_path),
         ],
     )
 

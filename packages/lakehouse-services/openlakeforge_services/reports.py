@@ -351,7 +351,6 @@ def bundle_schema_perms(bundle_path: Path, *, with_catalog: bool = False) -> set
     }
 
 
-
 def bundle_dashboard_uuids(bundle_path: Path) -> list[str]:
     """The uuid of each dashboard in a report bundle, in archive order."""
     uuids: list[str] = []

@@ -40,20 +40,23 @@ def test_unhealthy_pod_messages_reports_unready_and_failed_pods() -> None:
 
 
 def test_classify_pod_health_ignores_job_attempt_pods() -> None:
-    assert _health.classify_pod_health(
-        {
-            "items": [
-                {
-                    "metadata": {
-                        "name": "om-job-pod",
-                        "ownerReferences": [{"kind": "Job", "name": "om-job-aws-glue-metadata-ingestion"}],
-                        "labels": {"job-name": "om-job-aws-glue-metadata-ingestion"},
-                    },
-                    "status": {"phase": "Failed"},
-                }
-            ]
-        }
-    ) == []
+    assert (
+        _health.classify_pod_health(
+            {
+                "items": [
+                    {
+                        "metadata": {
+                            "name": "om-job-pod",
+                            "ownerReferences": [{"kind": "Job", "name": "om-job-aws-glue-metadata-ingestion"}],
+                            "labels": {"job-name": "om-job-aws-glue-metadata-ingestion"},
+                        },
+                        "status": {"phase": "Failed"},
+                    }
+                ]
+            }
+        )
+        == []
+    )
 
 
 def test_classify_job_health_accepts_completed_job_with_failed_retry_pod() -> None:
@@ -62,11 +65,7 @@ def test_classify_job_health_accepts_completed_job_with_failed_retry_pod() -> No
             "items": [
                 {
                     "metadata": {"name": "postgresql-bootstrap"},
-                    "spec": {
-                        "template": {
-                            "metadata": {"labels": {"openlakeforge.io/readiness": "required"}}
-                        }
-                    },
+                    "spec": {"template": {"metadata": {"labels": {"openlakeforge.io/readiness": "required"}}}},
                     "status": {
                         "failed": 2,
                         "succeeded": 1,
@@ -86,11 +85,7 @@ def test_classify_job_health_blocks_failed_platform_bootstrap_job() -> None:
             "items": [
                 {
                     "metadata": {"name": "polaris-bootstrap"},
-                    "spec": {
-                        "template": {
-                            "metadata": {"labels": {"openlakeforge.io/readiness": "required"}}
-                        }
-                    },
+                    "spec": {"template": {"metadata": {"labels": {"openlakeforge.io/readiness": "required"}}}},
                     "status": {"conditions": [{"type": "Failed", "status": "True"}]},
                 }
             ]
@@ -115,9 +110,7 @@ def test_classify_job_health_warns_for_historical_cron_job_failure() -> None:
     )
 
     assert bad == []
-    assert warned == [
-        "openmetadata-polaris-refresh-old: non-blocking Job is Failed; continuing E2E readiness"
-    ]
+    assert warned == ["openmetadata-polaris-refresh-old: non-blocking Job is Failed; continuing E2E readiness"]
 
 
 def test_classify_job_health_blocks_active_suite_job() -> None:
@@ -221,11 +214,7 @@ def test_check_pods_ready_uses_job_completion_not_retry_pod_phase(
             "items": [
                 {
                     "metadata": {"name": "postgresql-bootstrap"},
-                    "spec": {
-                        "template": {
-                            "metadata": {"labels": {"openlakeforge.io/readiness": "required"}}
-                        }
-                    },
+                    "spec": {"template": {"metadata": {"labels": {"openlakeforge.io/readiness": "required"}}}},
                     "status": {"conditions": [{"type": "Complete", "status": "True"}]},
                 }
             ]
@@ -258,8 +247,5 @@ def test_pod_diagnostics_use_configured_namespace(monkeypatch: pytest.MonkeyPatc
     calls: list[list[str]] = []
     monkeypatch.setattr(_health, "kubectl", lambda _cfg, args, capture=False: calls.append(args) or "pod log")
 
-    assert (
-        _health._bounded_pod_diagnostics(e2e_cfg(tmp_path), ["trino-coordinator"])
-        == "trino-coordinator:\npod log"
-    )
+    assert _health._bounded_pod_diagnostics(e2e_cfg(tmp_path), ["trino-coordinator"]) == "trino-coordinator:\npod log"
     assert calls == [["logs", "-n", "lakehouse", "pod/trino-coordinator", "--all-containers", "--tail=80"]]

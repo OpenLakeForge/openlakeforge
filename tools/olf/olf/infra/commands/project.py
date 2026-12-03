@@ -214,9 +214,7 @@ def status(
                     # unreadable platform release is an answer, not a reason to
                     # skip the comparison. Reported rather than raised: status
                     # exists to describe a broken stage.
-                    platform_globals = read_platform_globals(
-                        provider, kube_context=kube_context, env=provider.env
-                    )
+                    platform_globals = read_platform_globals(provider, kube_context=kube_context, env=provider.env)
                     # Presence and agreement are different facts: a release that
                     # exists but runs another activation must not be reported
                     # the same way as one that is gone, and the no-pointer

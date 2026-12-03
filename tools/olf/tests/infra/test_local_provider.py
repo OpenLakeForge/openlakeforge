@@ -288,7 +288,6 @@ def test_the_image_command_returns_the_published_example_without_building(tmp_pa
 
     from _local_config_support import _PIN, _published_config
 
-
     monkeypatch.setattr(platform, "machine", lambda: "x86_64")
     monkeypatch.setattr("olf.common.image_build.build_project_code_image", lambda *a, **k: pytest.fail("built"))
     provider = LocalProvider.create(_published_config(tmp_path), toolkit=_toolkit(), environ={})
@@ -347,7 +346,10 @@ def _github_provider(tmp_path: Path) -> LocalProvider:
     [
         (True, "GitHub App installed on acme"),
         (False, "Install the GitHub App on acme: https://github.com/apps/olf/installations/new"),
-        (None, "Install the GitHub App on acme (if not installed; GitHub could not confirm): https://github.com/apps/olf/installations/new"),
+        (
+            None,
+            "Install the GitHub App on acme (if not installed; GitHub could not confirm): https://github.com/apps/olf/installations/new",
+        ),
     ],
     ids=["installed", "not-installed", "unknown"],
 )
@@ -392,6 +394,7 @@ def test_the_github_flow_runs_before_the_foundation_and_platform_reuses_its_app(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from olf.infra import github_app
+
     app = github_app.GitHubApp(7, "olf", "cid", "csecret", "pem")
     calls: list[str] = []
     seen: dict[str, object] = {}

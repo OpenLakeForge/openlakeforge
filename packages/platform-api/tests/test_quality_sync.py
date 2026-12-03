@@ -50,9 +50,7 @@ class Bucket:
             raise RuntimeError("bucket down")
         self.objects[Key] = Body
 
-    def list_objects_v2(
-        self, *, Bucket: str, Prefix: str = "", ContinuationToken: str = ""
-    ) -> dict[str, Any]:
+    def list_objects_v2(self, *, Bucket: str, Prefix: str = "", ContinuationToken: str = "") -> dict[str, Any]:
         if self.down:
             raise RuntimeError("bucket down")
         keys = sorted(k for k in self.objects if k.startswith(Prefix))

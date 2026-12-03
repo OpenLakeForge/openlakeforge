@@ -16,7 +16,6 @@ APPLIED_DEV_CONTRACT = {
 }
 
 
-
 def _single_product_reconciler(tmp_path: Path) -> MetadataReconciler:
     (tmp_path / "bronze" / "crm").mkdir(parents=True)
     (tmp_path / "bronze" / "crm" / "source.yaml").write_text(
@@ -96,9 +95,7 @@ def test_list_schema_tables_follows_paging(tmp_path: Path, monkeypatch: pytest.M
     ]
 
 
-def test_ensure_database_schema_is_reconciled_once_per_schema(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_ensure_database_schema_is_reconciled_once_per_schema(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     reconciler = _single_product_reconciler(tmp_path)
     fake = FakeOpenMetadata()
     monkeypatch.setattr(reconciler.client, "request", fake.request)
@@ -117,18 +114,14 @@ def test_ensure_database_schema_rejects_a_malformed_fqn(tmp_path: Path) -> None:
         reconciler.ensure_database_schema("sales_order_revenue_silver")
 
 
-def test_write_primitives_refuse_another_stages_entities(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_write_primitives_refuse_another_stages_entities(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Every governed stage shares one OpenMetadata, separated only by the
     `<service>.lakehouse_<stage>` database root, so a reconcile scoped to one
     stage must not create or claim entities under another's."""
     reconciler = _single_product_reconciler(tmp_path)
     requests: list[str] = []
 
-    monkeypatch.setattr(
-        reconciler.client, "request", lambda method, path, **_kwargs: requests.append(path) or {}
-    )
+    monkeypatch.setattr(reconciler.client, "request", lambda method, path, **_kwargs: requests.append(path) or {})
 
     for call in (
         lambda: reconciler.ensure_database_schema("polaris.lakehouse_prod.sales_silver"),

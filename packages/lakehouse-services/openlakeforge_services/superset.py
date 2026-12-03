@@ -91,9 +91,7 @@ class SupersetClient(JsonHttpClient):
         if database_password:
             with ZipFile(io.BytesIO(content)) as archive:
                 names = [PurePosixPath(*PurePosixPath(n).parts[1:]).as_posix() for n in archive.namelist()]
-            form["passwords"] = json.dumps(
-                {name: database_password for name in names if name.startswith("databases/")}
-            )
+            form["passwords"] = json.dumps({name: database_password for name in names if name.startswith("databases/")})
         self.send(
             "POST",
             "/api/v1/assets/import/",

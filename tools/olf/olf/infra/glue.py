@@ -81,9 +81,7 @@ class GlueClient:
     def update_namespace_location(self, namespace: CatalogNamespace) -> None:
         existing = self._databases.get(namespace.name)
         if existing is None:
-            existing = self._client.get_database(
-                CatalogId=self.config.catalog_id, Name=namespace.name
-            )["Database"]
+            existing = self._client.get_database(CatalogId=self.config.catalog_id, Name=namespace.name)["Database"]
         self._client.update_database(
             CatalogId=self.config.catalog_id,
             Name=namespace.name,

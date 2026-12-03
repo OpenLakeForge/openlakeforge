@@ -339,9 +339,7 @@ def test_init_reports_a_missing_docker_cli(tmp_path: Path) -> None:
 
     layout = _layout(tmp_path)
     docker = SimpleNamespace(
-        resolve_current_engine_endpoint=lambda **_kwargs: (_ for _ in ()).throw(
-            ExecutableNotFoundError("docker")
-        ),
+        resolve_current_engine_endpoint=lambda **_kwargs: (_ for _ in ()).throw(ExecutableNotFoundError("docker")),
     )
     tools = SimpleNamespace(docker=docker, resolver=SimpleNamespace(resolve=lambda _name: Path("/usr/bin/tool")))
     initializer = ProjectInitializer(
@@ -407,18 +405,14 @@ def test_empty_init_is_not_deployable_until_it_has_a_product(tmp_path: Path) -> 
     assert "governance.yml" in reason
 
 
-def test_cli_init_empty_prints_the_scaffold_sequence(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_cli_init_empty_prints_the_scaffold_sequence(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     from olf.common.initialization import InitializationResult
 
     captured: dict[str, bool] = {}
 
     def _fake(*, empty: bool, **_kwargs: object) -> InitializationResult:
         captured["empty"] = empty
-        return InitializationResult(
-            project_root=tmp_path, lakehouse_root=tmp_path / "lakehouse_code", empty=empty
-        )
+        return InitializationResult(project_root=tmp_path, lakehouse_root=tmp_path / "lakehouse_code", empty=empty)
 
     monkeypatch.setattr("olf.common.commands.init.initialize_project", _fake)
 

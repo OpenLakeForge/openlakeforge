@@ -1267,9 +1267,8 @@ def test_unknown_receiver_types_are_rejected(receiver_type: str) -> None:
     with pytest.raises(DeploymentProfileError) as exc:
         validate_deployment_profile(document)
 
-    assert (
-        "spec.observability.alerts.receivers[0].type must be one of ['webhook', 'github-discussions']"
-        in str(exc.value)
+    assert "spec.observability.alerts.receivers[0].type must be one of ['webhook', 'github-discussions']" in str(
+        exc.value
     )
 
 

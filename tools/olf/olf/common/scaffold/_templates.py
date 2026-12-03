@@ -394,7 +394,7 @@ GOLD_DBT_PROJECT_NAME = "gold"
 def render_dbt_project_yml(*, products: tuple[str, ...]) -> str:
     """The Gold dbt project every product shares (ADR 0004); it ends with the product blocks
     so `olf product new` can append one."""
-    return f'''name: {GOLD_DBT_PROJECT_NAME}
+    return f"""name: {GOLD_DBT_PROJECT_NAME}
 version: "1.0.0"
 config-version: 2
 
@@ -415,7 +415,7 @@ models:
     # Another product can ref() a model only once its owner marks it public.
     +access: private
     # One block per product: its folder under models/ joins its dbt group.
-''' + "".join(render_dbt_product_block(product=product) for product in products)
+""" + "".join(render_dbt_product_block(product=product) for product in products)
 
 
 GOLD_SCHEMA_MACRO_PATH = "macros/generate_schema_name.sql"

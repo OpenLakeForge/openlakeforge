@@ -121,7 +121,7 @@ def _security(monkeypatch: pytest.MonkeyPatch, claims: dict[str, Any]) -> tuple[
     flask.current_app = types.SimpleNamespace(config={"OLF_SIGN_OUT_URL": SIGN_OUT})  # type: ignore[attr-defined]
     base = types.ModuleType("superset.security")
     fab = types.ModuleType("flask_appbuilder")
-    fab.expose = lambda *_a, **_k: (lambda f: f)  # type: ignore[attr-defined]
+    fab.expose = lambda *_a, **_k: lambda f: f  # type: ignore[attr-defined]
     views = types.ModuleType("flask_appbuilder.security.views")
 
     class AuthOAuthView:
@@ -194,8 +194,8 @@ def test_user_info_reads_the_contract_claim_and_prefixes_the_username(monkeypatc
 def test_superset_signs_visitors_in_as_admin_only_without_an_issuer() -> None:
     main = (ROOT / "infra/terraform/modules/analytics/superset/main.tf").read_text()
 
-    assert 'var.oidc != null || !var.public_admin ? [] :' in main
-    assert 'login_user(user)' in main
+    assert "var.oidc != null || !var.public_admin ? [] :" in main
+    assert "login_user(user)" in main
 
 
 def test_logout_ends_the_perimeter_session_too(monkeypatch: pytest.MonkeyPatch) -> None:

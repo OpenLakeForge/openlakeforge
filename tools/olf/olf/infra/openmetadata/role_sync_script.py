@@ -145,7 +145,14 @@ def reconcile(om: str, token: str, held: Mapping[str, str], http: Http = _reques
 
 def main(environ: Mapping[str, str] = os.environ) -> None:
     required = (
-        "GITHUB_API", "GITHUB_ORG", "ROLE_TEAMS", "ROLE_PRECEDENCE", "OM_URL", "OM_JWT", "APP_ID", "PRIVATE_KEY"
+        "GITHUB_API",
+        "GITHUB_ORG",
+        "ROLE_TEAMS",
+        "ROLE_PRECEDENCE",
+        "OM_URL",
+        "OM_JWT",
+        "APP_ID",
+        "PRIVATE_KEY",
     )
     missing = [key for key in required if not environ.get(key)]
     if missing:

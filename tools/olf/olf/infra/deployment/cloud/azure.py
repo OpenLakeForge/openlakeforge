@@ -107,9 +107,7 @@ class AzureBackend:
         )
 
     def cluster_reachable(self, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]) -> bool:
-        return self._azure.aks_show(
-            facts.cluster_name, resource_group=_resource_group(facts), env=env, check=False
-        ).ok
+        return self._azure.aks_show(facts.cluster_name, resource_group=_resource_group(facts), env=env, check=False).ok
 
     def update_kubeconfig(
         self, tools: Toolkit, facts: FoundationFacts, *, kubeconfig_path: Path, env: Mapping[str, str]
@@ -152,32 +150,40 @@ class AzureBackend:
         from olf.infra.deployment.cloud.images import resolve_effective_images
 
         images = resolve_effective_images(config.images, facts)
-        return topology_variables(config.context) | storage_variables(config.context) | observability_variables(
-            config.context
-        ) | {
-            "kube_context": facts.kube_context,
-            "kubeconfig_path": str(config.paths.kubeconfig_path),
-            # See local/platform.py::platform_apply_variables: the Terraform
-            # helm provider's own repository cache/config default lives
-            # beneath the Terraform root, which for an installed
-            # distribution is the read-only payload.
-            "helm_repository_cache_path": str(config.paths.helm_repository_cache),
-            "helm_repository_config_path": str(config.paths.helm_repository_config),
-            "foundation_state_path": str(config.paths.foundation_state_path),
-            "project_code_image_repository": images.project_code_repository,
-            "project_code_image_tag": images.project_code_tag,
-            "project_code_image_pull_policy": images.project_code_pull_policy,
-            "project_code_image_revision": images.project_code_revision,
-        } | {TERRAFORM_VARIABLE_KEY[setting.name]: str(setting.package_path) for setting in config.charts.values()}
+        return (
+            topology_variables(config.context)
+            | storage_variables(config.context)
+            | observability_variables(config.context)
+            | {
+                "kube_context": facts.kube_context,
+                "kubeconfig_path": str(config.paths.kubeconfig_path),
+                # See local/platform.py::platform_apply_variables: the Terraform
+                # helm provider's own repository cache/config default lives
+                # beneath the Terraform root, which for an installed
+                # distribution is the read-only payload.
+                "helm_repository_cache_path": str(config.paths.helm_repository_cache),
+                "helm_repository_config_path": str(config.paths.helm_repository_config),
+                "foundation_state_path": str(config.paths.foundation_state_path),
+                "project_code_image_repository": images.project_code_repository,
+                "project_code_image_tag": images.project_code_tag,
+                "project_code_image_pull_policy": images.project_code_pull_policy,
+                "project_code_image_revision": images.project_code_revision,
+            }
+            | {TERRAFORM_VARIABLE_KEY[setting.name]: str(setting.package_path) for setting in config.charts.values()}
+        )
 
     def platform_destroy_variables(self, config: CloudDeploymentConfig, facts: FoundationFacts) -> dict[str, str]:
-        return topology_variables(config.context) | bucket_variables(config.context) | {
-            "kube_context": facts.kube_context,
-            "kubeconfig_path": str(config.paths.kubeconfig_path),
-            "helm_repository_cache_path": str(config.paths.helm_repository_cache),
-            "helm_repository_config_path": str(config.paths.helm_repository_config),
-            "foundation_state_path": str(config.paths.foundation_state_path),
-        }
+        return (
+            topology_variables(config.context)
+            | bucket_variables(config.context)
+            | {
+                "kube_context": facts.kube_context,
+                "kubeconfig_path": str(config.paths.kubeconfig_path),
+                "helm_repository_cache_path": str(config.paths.helm_repository_cache),
+                "helm_repository_config_path": str(config.paths.helm_repository_config),
+                "foundation_state_path": str(config.paths.foundation_state_path),
+            }
+        )
 
     def cleanup_polaris_jobs_before_apply(self) -> bool:
         return True
@@ -193,12 +199,9 @@ class AzureBackend:
         return "port-forward"
 
 
-
 def _resource_group(facts: FoundationFacts) -> str:
     # `FoundationFacts` is shared by every cloud backend, so the field is
     # optional; Azure facts resolved by `resolve_foundation_facts` always set it.
     if not facts.azure_resource_group:
-        raise DeploymentPreconditionError(
-            "Azure foundation facts carry no resource group; re-run the foundation apply"
-        )
+        raise DeploymentPreconditionError("Azure foundation facts carry no resource group; re-run the foundation apply")
     return facts.azure_resource_group

@@ -91,9 +91,7 @@ def test_defaults_without_contracts_match_local_profile() -> None:
     # catalog access by this exact user string, so a mismatched literal would
     # be denied once a stage-aware root provisions that access control.
     assert exports["OPENLAKEFORGE_DBT_TRINO_USER"] == "openlakeforge-dbt"
-    assert (
-        exports["OPENLAKEFORGE_QUERY_SQLALCHEMY_URI"] == "trino://openlakeforge-dbt@trino.olf-system:8080/iceberg"
-    )
+    assert exports["OPENLAKEFORGE_QUERY_SQLALCHEMY_URI"] == "trino://openlakeforge-dbt@trino.olf-system:8080/iceberg"
     assert unsets == []
 
 
@@ -254,9 +252,7 @@ def test_provenance_is_recorded_only_for_an_applied_contract() -> None:
     """A stage marker left in the caller's shell must not survive a run whose
     Terraform output was unavailable, or a consumer would read it as proof
     that the synthesized defaults came from a real contract."""
-    exports, unsets = build_contract_env(
-        {"OPENLAKEFORGE_CONTRACT_STAGE": "prod"}, None, repo_root=REPO_ROOT
-    )
+    exports, unsets = build_contract_env({"OPENLAKEFORGE_CONTRACT_STAGE": "prod"}, None, repo_root=REPO_ROOT)
 
     assert "OPENLAKEFORGE_CONTRACT_STAGE" not in exports
     assert "OPENLAKEFORGE_CONTRACT_STAGE" in unsets

@@ -165,9 +165,7 @@ def stage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(artifact_store, "artifact_storage_client", _client)
     monkeypatch.setattr(artifact_store, "S3RevisionStore", lambda *a, **k: object())
     monkeypatch.setattr(project_activation, "active", lambda *a, **k: activation)
-    monkeypatch.setattr(
-        activation_module, "read_platform_globals", lambda *a, **k: _GLOBALS
-    )
+    monkeypatch.setattr(activation_module, "read_platform_globals", lambda *a, **k: _GLOBALS)
     return SimpleNamespace(state=state, activation=activation, locations=locations)
 
 

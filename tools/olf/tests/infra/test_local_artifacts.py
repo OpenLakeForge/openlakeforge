@@ -23,9 +23,7 @@ def _config(tmp_path: Path, *, profile: Profile = Profile.FULL) -> LocalDeployme
 
 
 def _toolkit() -> Toolkit:
-    return Toolkit.default(
-        overrides={t: Path(t) for t in ("terraform", "docker", "kind", "kubectl", "helm")}
-    )
+    return Toolkit.default(overrides={t: Path(t) for t in ("terraform", "docker", "kind", "kubectl", "helm")})
 
 
 def test_applied_contract_environment_yields_the_local_contract(
@@ -70,7 +68,6 @@ def test_applied_contract_environment_honors_contract_root_override(
         pass
 
     assert captured["contract_terraform_dir"] == override
-
 
 
 def _fake_provider(repo_root: Path, *, image: str, pushes: list[bool], **extra: Any) -> Any:

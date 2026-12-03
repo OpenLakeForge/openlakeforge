@@ -126,9 +126,7 @@ def test_aws_device_polling_retries_pending_and_slowdown(monkeypatch: pytest.Mon
     monkeypatch.setattr(
         boto3,
         "Session",
-        lambda *_a, **_k: SimpleNamespace(
-            client=lambda service, **_kwargs: oidc if service == "sso-oidc" else _Sso()
-        ),
+        lambda *_a, **_k: SimpleNamespace(client=lambda service, **_kwargs: oidc if service == "sso-oidc" else _Sso()),
     )
     monkeypatch.setattr(time, "sleep", pauses.append)
 
@@ -143,9 +141,7 @@ def test_aws_device_polling_reports_denial(monkeypatch: pytest.MonkeyPatch, tmp_
     monkeypatch.setattr(
         boto3,
         "Session",
-        lambda *_a, **_k: SimpleNamespace(
-            client=lambda service, **_kwargs: oidc if service == "sso-oidc" else _Sso()
-        ),
+        lambda *_a, **_k: SimpleNamespace(client=lambda service, **_kwargs: oidc if service == "sso-oidc" else _Sso()),
     )
 
     with pytest.raises(auth.AuthenticationError, match="denied"):
@@ -217,9 +213,7 @@ def test_aws_session_does_not_force_a_profile_when_automation_credentials_are_pr
     adapters would then authenticate as two different identities.
     """
     calls: list[dict[str, object]] = []
-    monkeypatch.setattr(
-        boto3, "Session", lambda **kwargs: calls.append(kwargs) or object()
-    )
+    monkeypatch.setattr(boto3, "Session", lambda **kwargs: calls.append(kwargs) or object())
 
     auth.aws_session({"AWS_ACCESS_KEY_ID": "automation", "AWS_PROFILE": "company-sso"}, region="eu-west-1")
 
@@ -439,9 +433,7 @@ def test_aws_process_credentials_carries_the_real_sso_expiration(
             }
         },
     )()
-    monkeypatch.setattr(
-        boto3, "Session", lambda *_a, **_k: SimpleNamespace(client=lambda _service, **_kwargs: sso)
-    )
+    monkeypatch.setattr(boto3, "Session", lambda *_a, **_k: SimpleNamespace(client=lambda _service, **_kwargs: sso))
 
     credentials = auth.aws_process_credentials(env)
 
@@ -546,9 +538,7 @@ def test_auth_home_is_absolute_for_a_relative_olf_home() -> None:
     assert resolved.name == "auth"
 
 
-def test_aws_login_rejects_a_role_the_session_does_not_offer(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_aws_login_rejects_a_role_the_session_does_not_offer(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """A typo'd `--role-name` must fail at login, not much later inside
     `get_role_credentials` where the cause is unrecognisable.
     """
@@ -572,9 +562,7 @@ def test_aws_login_rejects_a_role_the_session_does_not_offer(
     assert auth.load_state("aws") is None
 
 
-def test_aws_login_accepts_an_offered_role_without_prompting(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_aws_login_accepts_an_offered_role_without_prompting(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("OLF_HOME", str(tmp_path))
     monkeypatch.setattr(
         boto3,
@@ -766,8 +754,20 @@ def test_azure_arm_certificate_automation_is_detected_and_translated(tmp_path: P
     cert_path = tmp_path / "cert.pem"
     subprocess.run(
         [
-            "openssl", "req", "-x509", "-newkey", "rsa:2048", "-keyout", str(cert_path), "-out", str(cert_path),
-            "-days", "1", "-nodes", "-subj", "/CN=olf-test",
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-keyout",
+            str(cert_path),
+            "-out",
+            str(cert_path),
+            "-days",
+            "1",
+            "-nodes",
+            "-subj",
+            "/CN=olf-test",
         ],
         check=True,
         capture_output=True,
@@ -838,9 +838,7 @@ def test_azure_browser_login_accepts_an_offered_subscription_without_prompting(
     record = type("Record", (), {"serialize": lambda *_args: "record", "username": "user@example.com"})()
     credential = type("Credential", (), {"authenticate": lambda *_args, **_kwargs: record})()
     one = type("Subscription", (), {"subscription_id": "sub-id", "display_name": "One", "tenant_id": "tenant-id"})()
-    two = type(
-        "Subscription", (), {"subscription_id": "other-id", "display_name": "Two", "tenant_id": "tenant-id"}
-    )()
+    two = type("Subscription", (), {"subscription_id": "other-id", "display_name": "Two", "tenant_id": "tenant-id"})()
     monkeypatch.setattr(azure.identity, "InteractiveBrowserCredential", lambda **_kwargs: credential)
     monkeypatch.setattr(
         azure.mgmt.resource.subscriptions,

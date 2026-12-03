@@ -185,9 +185,7 @@ def test_installed_layout_keeps_platform_assets_in_the_payload_when_a_project_is
     monkeypatch.setattr("olf.common.distribution.DistributionManager.from_embedded", lambda **_kwargs: Manager())
     monkeypatch.chdir(tmp_path)
 
-    layout = runtime_layout(
-        {"OLF_DISTRIBUTION_MODE": "installed", "OPENLAKEFORGE_PROJECT_ROOT": str(project)}
-    )
+    layout = runtime_layout({"OLF_DISTRIBUTION_MODE": "installed", "OPENLAKEFORGE_PROJECT_ROOT": str(project)})
 
     assert layout.project_root == project.resolve()
     assert layout.distribution_root == payload
@@ -232,7 +230,6 @@ def test_the_payload_ships_every_repo_file_a_terraform_root_reads(tmp_path: Path
             assert path in shipped, f"{tf.name} reads {path}, not in the payload"
 
 
-
 def test_the_payload_ships_every_path_the_platform_api_image_copies(tmp_path: Path) -> None:
     import re
 
@@ -245,9 +242,7 @@ def test_the_payload_ships_every_path_the_platform_api_image_copies(tmp_path: Pa
     with tarfile.open(tmp_path / "payload.tar.gz") as bundle:
         shipped = bundle.getnames()
     sources = [
-        source
-        for line in re.findall(r"^COPY\s+(?!--)(.+)$", dockerfile, re.MULTILINE)
-        for source in line.split()[:-1]
+        source for line in re.findall(r"^COPY\s+(?!--)(.+)$", dockerfile, re.MULTILINE) for source in line.split()[:-1]
     ]
     assert sources, "the Dockerfile copies nothing from its context"
     for source in sources:

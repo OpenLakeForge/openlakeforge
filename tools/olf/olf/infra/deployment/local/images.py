@@ -71,9 +71,7 @@ def load_digest_image_into_kind(
     load_image_into_kind(tagged, config, tools, env=env)
     source, target = containerd_name(tagged), containerd_name(f"{repository}@{digest}")
     for node in tools.kind.get_nodes(config.cluster.name, env=env):
-        tools.docker.exec_(
-            node, ["ctr", "--namespace=k8s.io", "images", "tag", "--force", source, target], env=env
-        )
+        tools.docker.exec_(node, ["ctr", "--namespace=k8s.io", "images", "tag", "--force", source, target], env=env)
 
 
 def load_local_image_into_kind(

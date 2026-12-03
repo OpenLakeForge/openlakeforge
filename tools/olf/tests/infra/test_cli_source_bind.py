@@ -305,9 +305,7 @@ def test_unbind_cleans_up_objects_after_runtime_is_removed(cluster: FakeCluster)
     assert cluster.objects == {}
 
 
-def test_admission_failure_does_not_echo_secret_values(
-    cluster: FakeCluster, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_admission_failure_does_not_echo_secret_values(cluster: FakeCluster, monkeypatch: pytest.MonkeyPatch) -> None:
     from olf.common.deployment.errors import CommandExecutionError
 
     original = cluster.run

@@ -43,10 +43,7 @@ class ToolSpec:
 
 
 def _terraform_url(version: str, platform: Platform) -> str:
-    return (
-        f"https://releases.hashicorp.com/terraform/{version}/"
-        f"terraform_{version}_{platform.os}_{platform.arch}.zip"
-    )
+    return f"https://releases.hashicorp.com/terraform/{version}/terraform_{version}_{platform.os}_{platform.arch}.zip"
 
 
 def _helm_url(version: str, platform: Platform) -> str:
@@ -58,10 +55,7 @@ def _kubectl_url(version: str, platform: Platform) -> str:
 
 
 def _kind_url(version: str, platform: Platform) -> str:
-    return (
-        f"https://github.com/kubernetes-sigs/kind/releases/download/v{version}/"
-        f"kind-{platform.os}-{platform.arch}"
-    )
+    return f"https://github.com/kubernetes-sigs/kind/releases/download/v{version}/kind-{platform.os}-{platform.arch}"
 
 
 _BUILDERS: dict[str, tuple[Any, ArchiveKind, str | None]] = {

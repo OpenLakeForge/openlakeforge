@@ -56,13 +56,10 @@ def resolve_stage_report_target(environ: Mapping[str, str], *, stage: str = "") 
     """
     resolved_stage = stage or environ.get(CONTRACT_STAGE_ENV, "")
     if not layers.enabled(environ, "analytics"):
-        raise ReportStageError(
-            f"stage {resolved_stage!r} has analytics disabled: it provisions no Superset instance."
-        )
+        raise ReportStageError(f"stage {resolved_stage!r} has analytics disabled: it provisions no Superset instance.")
     namespace = environ.get("OPENLAKEFORGE_KUBE_NAMESPACE", "")
     connection = {
-        name: environ.get(name, "")
-        for name in ("OPENLAKEFORGE_QUERY_TRINO_HOST", "OPENLAKEFORGE_QUERY_TRINO_PORT")
+        name: environ.get(name, "") for name in ("OPENLAKEFORGE_QUERY_TRINO_HOST", "OPENLAKEFORGE_QUERY_TRINO_PORT")
     }
     missing = [name for name, value in (("OPENLAKEFORGE_KUBE_NAMESPACE", namespace), *connection.items()) if not value]
     if missing:

@@ -225,14 +225,10 @@ def send_test(
         )
         if found.returncode != 0:
             if "NotFound" in found.stderr:
-                raise SourceBindingError(
-                    "no alert receivers are deployed; declare one and run `olf infra deploy`"
-                )
+                raise SourceBindingError("no alert receivers are deployed; declare one and run `olf infra deploy`")
             raise SourceBindingError(f"could not read the {EVALUATOR} CronJob: {found.stderr.strip()}")
         name = f"alert-test-{uuid.uuid4().hex[:8]}"
-        job = evaluator_job(
-            json.loads(found.stdout), name, ["--test-receiver", receiver_name, "--test-stage", stage]
-        )
+        job = evaluator_job(json.loads(found.stdout), name, ["--test-receiver", receiver_name, "--test-stage", stage])
         # A failed send must not be retried: every retry would be another discussion.
         job["spec"]["backoffLimit"] = 0
         apply_manifest(cluster, json.dumps(job), "Job", name)

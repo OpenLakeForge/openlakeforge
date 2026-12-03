@@ -104,9 +104,7 @@ def render_compatibility_matrix(catalog: dict[str, Any], repo_root: str | Path =
 
     terraform_root = root / "infra" / "terraform"
     lockfile_paths = sorted(terraform_root.rglob(".terraform.lock.hcl")) if terraform_root.is_dir() else []
-    lockfiles = {
-        path.relative_to(root).as_posix(): _terraform_lock_provider_versions(path) for path in lockfile_paths
-    }
+    lockfiles = {path.relative_to(root).as_posix(): _terraform_lock_provider_versions(path) for path in lockfile_paths}
     if lockfiles:
         lines.append("### Terraform providers by root")
         lines.append("")
@@ -217,9 +215,7 @@ def _check_compatibility_matrix_up_to_date(repo_root: Path, catalog: dict[str, A
 
 
 _TERRAFORM_BLOCK_PATTERN = re.compile(r"^terraform\s*\{(?P<body>.*?)^\}", re.MULTILINE | re.DOTALL)
-_REQUIRED_VERSION_PATTERN = re.compile(
-    r'^\s*required_version\s*=\s*"(?P<version>[^"]+)"\s*$', re.MULTILINE
-)
+_REQUIRED_VERSION_PATTERN = re.compile(r'^\s*required_version\s*=\s*"(?P<version>[^"]+)"\s*$', re.MULTILINE)
 _REQUIRED_PROVIDERS_PATTERN = re.compile(r"\brequired_providers\s*\{")
 
 
@@ -245,9 +241,7 @@ def _provider_using_terraform_roots(repo_root: Path) -> list[Path]:
 
 def _check_terraform_required_versions_match_catalog(repo_root: Path, catalog: dict[str, Any]) -> CheckResult:
     """Every Terraform root must declare the catalog's advertised constraint."""
-    catalog_required_version = ((catalog.get("components") or {}).get("terraform") or {}).get(
-        "required_version"
-    )
+    catalog_required_version = ((catalog.get("components") or {}).get("terraform") or {}).get("required_version")
     if not isinstance(catalog_required_version, str) or not catalog_required_version:
         return CheckResult(
             "Terraform required versions match the component catalog",
@@ -289,14 +283,9 @@ def _check_terraform_required_versions_match_catalog(repo_root: Path, catalog: d
                 continue
             actual_version = found.group("version")
             if actual_version != catalog_required_version:
-                problems.append(
-                    f"{relative_path}: catalog={catalog_required_version!r}, "
-                    f"terraform={actual_version!r}"
-                )
+                problems.append(f"{relative_path}: catalog={catalog_required_version!r}, terraform={actual_version!r}")
     if problems:
-        return CheckResult(
-            "Terraform required versions match the component catalog", False, "; ".join(problems)
-        )
+        return CheckResult("Terraform required versions match the component catalog", False, "; ".join(problems))
     return CheckResult(
         "Terraform required versions match the component catalog", True, f"{roots_checked} root(s) checked"
     )

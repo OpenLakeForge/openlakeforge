@@ -30,9 +30,7 @@ _VALID_TOOLCHAIN_ENTRY = {
 def _valid_toolchain_catalog() -> dict:
     return {
         "components": {
-            "toolchain": {
-                tool: dict(_VALID_TOOLCHAIN_ENTRY) for tool in ("terraform", "helm", "kubectl", "kind")
-            }
+            "toolchain": {tool: dict(_VALID_TOOLCHAIN_ENTRY) for tool in ("terraform", "helm", "kubectl", "kind")}
         }
     }
 
@@ -265,14 +263,10 @@ def test_check_images_match_deployment_sources_catches_a_repository_override(
     values_dir.mkdir(parents=True)
     digest = "a" * 64
     (values_dir / "polaris.yaml").write_text(
-        'image:\n  repository: mirror.example.com/apache/polaris\n  tag: "1.4.0@sha256:'
-        + digest
-        + '"\n'
+        'image:\n  repository: mirror.example.com/apache/polaris\n  tag: "1.4.0@sha256:' + digest + '"\n'
     )
 
-    catalog = {
-        "components": {"images": {"polaris": "apache/polaris:1.4.0@sha256:" + digest}}
-    }
+    catalog = {"components": {"images": {"polaris": "apache/polaris:1.4.0@sha256:" + digest}}}
     result = _readiness._check_images_match_deployment_sources(tmp_path, catalog)
 
     assert not result.ok
@@ -342,7 +336,7 @@ def test_check_images_match_deployment_sources_flags_a_drifted_dagster_init_imag
         path.write_text(f'image = "{postgres_ref}"\n')
     (values_dir / "dagster.yaml").write_text(
         f"postgresql:\n  image:\n    registry: docker.io\n    repository: library/postgres\n"
-        f"    tag: \"14.6@sha256:{'b' * 64}\"\n"
+        f'    tag: "14.6@sha256:{"b" * 64}"\n'
     )
 
     catalog = {"components": {"images": {"postgres": postgres_ref}}}
@@ -367,7 +361,7 @@ def test_check_images_match_deployment_sources_reads_the_dagster_postgres_regist
     def dagster_values(registry: str) -> None:
         (values_dir / "dagster.yaml").write_text(
             f"postgresql:\n  image:\n    registry: {registry}\n    repository: library/postgres\n"
-            f"    tag: \"16-alpine@sha256:{'a' * 64}\"\n"
+            f'    tag: "16-alpine@sha256:{"a" * 64}"\n'
         )
 
     dagster_values("docker.io")
@@ -386,9 +380,7 @@ def test_check_images_match_deployment_sources_flags_bootstrap_image_drift(tmp_p
     openmetadata_dir.mkdir(parents=True)
     bootstrap_ref = "alpine/k8s:1.30.0@sha256:" + "a" * 64
     stale_ref = "alpine/k8s:1.30.0@sha256:" + "b" * 64
-    (polaris_dir / "variables.tf").write_text(
-        f'variable "bootstrap_job_image" {{\n  default = "{bootstrap_ref}"\n}}\n'
-    )
+    (polaris_dir / "variables.tf").write_text(f'variable "bootstrap_job_image" {{\n  default = "{bootstrap_ref}"\n}}\n')
     (openmetadata_dir / "variables.tf").write_text(
         f'variable "bootstrap_job_image" {{\n  default = "{stale_ref}"\n}}\n'
     )
@@ -426,8 +418,7 @@ def test_check_images_match_deployment_sources_flags_chart_managed_image_drift(
     opensearch_ref = "opensearchproject/opensearch:3.3.2@sha256:" + "a" * 64
     stale_redis_ref = "docker.io/redis:7.0.10@sha256:" + "b" * 64
     (helm_values / "openmetadata-deps.yaml").write_text(
-        "opensearch:\n  image:\n    repository: opensearchproject/opensearch\n"
-        f'    tag: "3.3.2@sha256:{"a" * 64}"\n'
+        f'opensearch:\n  image:\n    repository: opensearchproject/opensearch\n    tag: "3.3.2@sha256:{"a" * 64}"\n'
     )
     (helm_values / "superset.yaml").write_text(
         "redis:\n  image:\n    registry: docker.io\n    repository: redis\n"
@@ -559,12 +550,8 @@ def test_check_actions_flags_a_mismatch_masked_by_a_later_cataloged_occurrence(t
     workflows = tmp_path / ".github" / "workflows"
     workflows.mkdir(parents=True)
     stale, cataloged = "b" * 40, "c" * 40
-    (workflows / "checks.yml").write_text(
-        f"jobs:\n  a:\n    steps:\n      - uses: actions/checkout@{stale}\n"
-    )
-    (workflows / "release.yml").write_text(
-        f"jobs:\n  a:\n    steps:\n      - uses: actions/checkout@{cataloged}\n"
-    )
+    (workflows / "checks.yml").write_text(f"jobs:\n  a:\n    steps:\n      - uses: actions/checkout@{stale}\n")
+    (workflows / "release.yml").write_text(f"jobs:\n  a:\n    steps:\n      - uses: actions/checkout@{cataloged}\n")
 
     result = _readiness._check_actions_sha_pinned(
         tmp_path, {"components": {"actions": {"actions/checkout": cataloged}}}
@@ -582,9 +569,7 @@ def test_check_actions_passes_when_every_occurrence_matches_the_catalog(tmp_path
     for name in ("checks.yml", "release.yml"):
         (workflows / name).write_text(f"jobs:\n  a:\n    steps:\n      - uses: actions/checkout@{sha}\n")
 
-    result = _readiness._check_actions_sha_pinned(
-        tmp_path, {"components": {"actions": {"actions/checkout": sha}}}
-    )
+    result = _readiness._check_actions_sha_pinned(tmp_path, {"components": {"actions": {"actions/checkout": sha}}})
 
     assert result.ok
     assert "2 action reference(s)" in result.detail
@@ -594,9 +579,7 @@ def test_check_actions_flags_unused_catalog_entry(tmp_path: Path) -> None:
     workflows = tmp_path / ".github" / "workflows"
     workflows.mkdir(parents=True)
     sha = "d" * 40
-    (workflows / "release.yml").write_text(
-        f"jobs:\n  a:\n    steps:\n      - uses: actions/checkout@{sha}\n"
-    )
+    (workflows / "release.yml").write_text(f"jobs:\n  a:\n    steps:\n      - uses: actions/checkout@{sha}\n")
 
     result = _readiness._check_actions_sha_pinned(
         tmp_path,

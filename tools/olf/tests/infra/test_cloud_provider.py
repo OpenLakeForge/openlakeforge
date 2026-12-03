@@ -94,9 +94,7 @@ def test_env_raises_before_foundation_exists(tmp_path: Path) -> None:
         _ = provider.env
 
 
-def test_env_resolves_kube_context_from_foundation_facts(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_env_resolves_kube_context_from_foundation_facts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     config = _config(tmp_path)
     backend = FakeCloudBackend(scope="aws", facts=_FACTS)
     provider = CloudProvider.create(config, backend, toolkit=_toolkit(), environ={})
@@ -183,9 +181,7 @@ def test_doctor_reports_azure_authenticated_after_login_with_multiple_subscripti
     assert auth_item.ok is True
 
 
-def test_env_is_cached_and_facts_are_resolved_only_once(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_env_is_cached_and_facts_are_resolved_only_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     config = _config(tmp_path)
     backend = FakeCloudBackend(scope="aws", facts=_FACTS)
     provider = CloudProvider.create(config, backend, toolkit=_toolkit(), environ={})
@@ -203,9 +199,7 @@ def test_env_is_cached_and_facts_are_resolved_only_once(
     assert len(calls) == 1
 
 
-def test_foundation_up_does_not_require_pre_existing_facts(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_foundation_up_does_not_require_pre_existing_facts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """`foundation_up` must use `_base_env`, not `env` - there is no foundation yet to derive a
     kube_context from, so reading `env` here would raise before the foundation exists.
     """
@@ -225,9 +219,7 @@ def test_foundation_up_does_not_require_pre_existing_facts(
     assert calls == ["foundation_up"]
 
 
-def test_platform_up_after_foundation_up_resolves_fresh_facts(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_platform_up_after_foundation_up_resolves_fresh_facts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The exact sequence `DeploymentEngine.deploy()` (phase=ALL) exercises on one provider
     instance: foundation_up() then platform_up(), with platform_up() needing the
     just-created foundation's facts.
@@ -414,8 +406,11 @@ def test_doctor_resolves_the_active_docker_context_for_the_engine_check(tmp_path
     provider.tools.docker.resolve_current_engine_endpoint = (  # type: ignore[method-assign]
         lambda **_kwargs: "unix:///Users/dev/.colima/default/docker.sock"
     )
-    provider.tools.docker.version = lambda *, env: seen.update(env) or SimpleNamespace(  # type: ignore[method-assign]
-        ok=True, stdout="Docker Engine", stderr=""
+    provider.tools.docker.version = lambda *, env: (
+        seen.update(env)
+        or SimpleNamespace(  # type: ignore[method-assign]
+            ok=True, stdout="Docker Engine", stderr=""
+        )
     )
 
     provider.doctor(DeploymentPhase.ARTIFACTS)
@@ -426,9 +421,7 @@ def test_doctor_resolves_the_active_docker_context_for_the_engine_check(tmp_path
 def test_doctor_keeps_an_explicit_docker_host_override(tmp_path: Path) -> None:
     config = _config(tmp_path)
     backend = FakeCloudBackend(scope="aws", facts=_FACTS)
-    provider = CloudProvider.create(
-        config, backend, toolkit=_toolkit(), environ={"DOCKER_HOST": "tcp://explicit:2375"}
-    )
+    provider = CloudProvider.create(config, backend, toolkit=_toolkit(), environ={"DOCKER_HOST": "tcp://explicit:2375"})
     resolved: list[str] = []
     provider.tools.docker.resolve_current_engine_endpoint = (  # type: ignore[method-assign]
         lambda **_kwargs: resolved.append("called") or "unix:///should/not/be/used.sock"

@@ -139,9 +139,7 @@ def test_drop_namespace_deletes_an_empty_database() -> None:
         {"TableList": []},
         {"CatalogId": "123456789012", "DatabaseName": "retired_silver", "MaxResults": 1},
     )
-    stubber.add_response(
-        "delete_database", {}, {"CatalogId": "123456789012", "Name": "retired_silver"}
-    )
+    stubber.add_response("delete_database", {}, {"CatalogId": "123456789012", "Name": "retired_silver"})
 
     with stubber:
         client.drop_namespace("retired_silver")
