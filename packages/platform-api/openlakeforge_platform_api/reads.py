@@ -115,7 +115,7 @@ def list_runs(
     request: Request,
     stage: str,
     job: str = "",
-    limit: int = Query(default=20, ge=1, le=MAX_RUNS),  # noqa: B008 - FastAPI's parameter API
+    limit: int = Query(default=20, ge=1, le=MAX_RUNS),
 ) -> Runs:
     with _dagster_errors(stage):
         runs = _dagster(request, stage).list_runs(job_name=job, limit=limit)
@@ -134,7 +134,7 @@ async def list_logs(
     request: Request,
     stage: str,
     day: date = Query(alias="date"),  # noqa: B008 - FastAPI's parameter API
-    hour: int | None = Query(default=None, ge=0, le=23),  # noqa: B008
+    hour: int | None = Query(default=None, ge=0, le=23),
     pod: str = "",
     container: str = "",
     component: str = "",
@@ -144,7 +144,7 @@ async def list_logs(
     q: str | None = LOG_SEARCH,
     since: datetime | None = None,
     until: datetime | None = None,
-    limit: int = Query(default=500, ge=1, le=MAX_LOG_LINES),  # noqa: B008
+    limit: int = Query(default=500, ge=1, le=MAX_LOG_LINES),
 ) -> Logs:
     """The stage's archived pod log lines for a UTC day or one hour of it, oldest first.
 
@@ -176,7 +176,7 @@ async def list_logs(
 async def list_platform_logs(
     request: Request,
     day: date = Query(alias="date"),  # noqa: B008 - FastAPI's parameter API
-    hour: int | None = Query(default=None, ge=0, le=23),  # noqa: B008
+    hour: int | None = Query(default=None, ge=0, le=23),
     pod: str = "",
     container: str = "",
     component: str = "",
@@ -184,7 +184,7 @@ async def list_platform_logs(
     q: str | None = LOG_SEARCH,
     since: datetime | None = None,
     until: datetime | None = None,
-    limit: int = Query(default=500, ge=1, le=MAX_LOG_LINES),  # noqa: B008
+    limit: int = Query(default=500, ge=1, le=MAX_LOG_LINES),
 ) -> Logs:
     """The shared platform services' archived pod log lines for a UTC day or one hour of it, oldest first.
 

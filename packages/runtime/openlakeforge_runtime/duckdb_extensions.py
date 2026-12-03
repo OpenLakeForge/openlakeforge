@@ -1,4 +1,4 @@
-"""DuckDB extensions Floe's merge write modes load, baked into the project-code image (#725).
+"""DuckDB extensions Floe's merge write modes load, baked into the project-code image.
 
 Floe 0.8 runs `merge_scd1`/`merge_scd2` through DuckDB: an S3 secret, then
 `ATTACH ... (TYPE iceberg)`. DuckDB resolves the extensions those need on first

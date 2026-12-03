@@ -4,7 +4,7 @@ Order matters: every glossary and term is created (and carries the `olfManaged` 
 product, domain or column is tagged with one. All writes go through `MetadataReconciler.reconcile`
 or a JSON Patch that only appends the missing glossary tags, so a repeat deploy of the same revision
 writes nothing. Nothing is deleted: a term or link removed from Git is reported in
-`GlossaryReport`, which is the hook the drift report (#1472) reads.
+`GlossaryReport`, which is the hook the drift report reads.
 """
 
 from __future__ import annotations

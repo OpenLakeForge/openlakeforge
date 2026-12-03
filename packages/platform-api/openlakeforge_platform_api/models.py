@@ -29,7 +29,7 @@ class Job(BaseModel):
     repository: str
     name: str
     description: str
-    # The domain and data product the job loads, from its definition tags (#1272): plain names, the same as
+    # The domain and data product the job loads, from its definition tags: plain names, the same as
     # `/data-products` names, never a display name. Null for a job of no product, such as a maintenance job, and for a
     # tag that is not a plain name.
     domain: str | None
@@ -203,7 +203,7 @@ class MonitoringStage(BaseModel):
     stage: str
     operations: list[str]
     capabilities: list[MonitoringCapability]
-    # How many days the stage's log archive keeps a line (#1327), as the provider applies it; null when the stage has
+    # How many days the stage's log archive keeps a line, as the provider applies it; null when the stage has
     # no archive or the provider applies no retention, never a default.
     log_retention_days: int | None
 
@@ -423,7 +423,7 @@ class RunFailure(BaseModel):
 
     run_id: str
     job: str
-    # The job's domain and data product as on `Job`, from its definition tags (#1328); null for a job of no product,
+    # The job's domain and data product as on `Job`, from its definition tags; null for a job of no product,
     # one no longer listed, and when Dagster's job list cannot be read within the route's deadline.
     domain: str | None
     product: str | None
@@ -444,7 +444,7 @@ class QualityCheck(BaseModel):
     # `floe` or `dbt`: the adapter's engine name, verbatim.
     engine: str
     check_id: str
-    # Null where the adapter could not name it, such as a dbt test read from the baked dbt manifest (#1166).
+    # Null where the adapter could not name it, such as a dbt test read from the baked dbt manifest.
     table: str | None
     column: str | None
     # The engine's own severity or policy (`reject`, `warn`, `error`...), never normalized.

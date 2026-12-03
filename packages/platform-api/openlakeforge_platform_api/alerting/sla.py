@@ -1,4 +1,4 @@
-"""The SLA signals of a stage for the evaluator (#921): one per product that declares an `sla`.
+"""The SLA signals of a stage for the evaluator: one per product that declares an `sla`.
 
 The declarations come from the revision the stage is running, as the alert policy does (`policy.py`); the judgement
 is `read_stage_compliance`'s, over the pipelines the evaluator has already read, so Dagster is read once. A stage whose
@@ -47,7 +47,7 @@ def read_declarations(store: AlertStore, stage: str) -> SlaDeclarations | None:
     except DeclaredUnavailable as error:
         log.warning("stage %s: its declared SLAs could not be read, so none is evaluated: %s", stage, error)
         return None
-    except Exception as error:  # noqa: BLE001 - one stage's unreadable revision must not stop the evaluation
+    except Exception as error:
         log.warning(
             "stage %s: its declared SLAs could not be read (unexpected %s), so none is evaluated: %s",
             stage,

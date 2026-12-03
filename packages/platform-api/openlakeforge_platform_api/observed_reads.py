@@ -1,12 +1,12 @@
-"""The `observed` section of a product's context (#922): what the runtime measured, from OpenMetadata and Dagster.
+"""The `observed` section of a product's context: what the runtime measured, from OpenMetadata and Dagster.
 
 Two parts, each with its own state, so one unreadable source never hides the other:
 
-- `profiles`: the statistics OpenMetadata's profiler stored for the product's Gold tables (#1465), read with the
+- `profiles`: the statistics OpenMetadata's profiler stored for the product's Gold tables, read with the
   caller's own token through `published_reads._section`, so OpenMetadata decides what that person may read. Only the
   tables the product's profiling policy covers are read; the stored metric list already withheld what the product's
   classification forbids. An old profile is returned with `stale` set, never as current.
-- `sla`: whether the product met the SLA it declares (#921), from the same compliance read as `GET /stages/{stage}/sla`.
+- `sla`: whether the product met the SLA it declares, from the same compliance read as `GET /stages/{stage}/sla`.
 
 Neither part fabricates a number: a section that cannot be read says why and carries none.
 """
@@ -163,7 +163,7 @@ def profiles(request: Request, stage: str, project: DeclaredProject, product: Pr
             state="ok", as_of=max(stamps) if stamps else None, tables=shown, tables_reason="; ".join(notes)
         )
 
-    return published_reads._section(  # noqa: SLF001 - one helper, one home for the state mapping
+    return published_reads._section(
         request, ObservedProfiles, f"profiles of product {product.id}", read
     )
 

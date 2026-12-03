@@ -106,7 +106,7 @@ for _name, _value in dbt_environment().items():
 # per table because Floe's Job is one per domain, and it holds however many products a domain has.
 SILVER_DOMAIN_TAG = "openlakeforge/silver-domain"
 # The product the job loads, beside its domain: the platform API maps a job to its domain and product from these two
-# definition tags (#1272), so nothing parses the job name. A job without them belongs to no product.
+# definition tags, so nothing parses the job name. A job without them belongs to no product.
 PRODUCT_TAG = "openlakeforge/product"
 
 _STAGE_ENV = "OPENLAKEFORGE_STAGE"
@@ -129,7 +129,7 @@ class ProductCadence:
     A cadence does not switch the schedule on by itself: it ships `STOPPED` unless `enabled_in_prod` is set. The
     flag sets the schedule's default status, so the repository records whether PROD is meant to run. It is not a
     lock: a status set in the Dagster UI overrides it until it is reset with Dagster's "reset to default schedule
-    status" action, so the health cross-check (#1148) should flag a mismatch.
+    status" action, so the health cross-check should flag a mismatch.
     Dagster rejects an invalid cron or timezone when the definitions load, which fails `olf check project-code`.
     """
 
@@ -565,7 +565,7 @@ def build_product_definitions(spec: ProductDefinitionSpec) -> Definitions:
         @contextmanager
         def generation_token():
             with polaris_token_env():
-                # The e2e reads these events' times: a token's life starts here (#1061).
+                # The e2e reads these events' times: a token's life starts here.
                 context.log.info(TOKEN_MINTED_MESSAGE)
                 yield
 
@@ -666,7 +666,7 @@ def _require_upstream_products_ready(instance, product: str, upstream: dict[str,
     consumer checks the instance it runs on (each stage has its own) and fails with the cause instead of waiting:
     a run that holds a slot for another job's hour is worse than a red one the next schedule tick repairs.
 
-    It checks that each model was materialised at some point, not that it is fresh (#921).
+    It checks that each model was materialised at some point, not that it is fresh.
     """
     stage = os.environ.get(_STAGE_ENV, "unknown")
     problems: list[str] = []
@@ -730,7 +730,7 @@ def _product_schedule(name: str, spec: ProductDefinitionSpec, cadence: ProductCa
 
 
 def _quality_manifest_hooks(spec: ProductDefinitionSpec, silver_inputs: tuple[str, ...]) -> set:
-    """Hooks that publish the run's quality manifest after each step, failed or not (#1162).
+    """Hooks that publish the run's quality manifest after each step, failed or not.
 
     A Floe abort fails its step before the dbt step starts, so no single step sees both engines: each hook
     rebuilds the whole manifest from what the run holds so far and the last one wins, except that a record the

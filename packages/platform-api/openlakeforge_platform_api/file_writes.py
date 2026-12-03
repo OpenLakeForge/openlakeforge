@@ -208,8 +208,8 @@ async def upload_object(
     request: Request,
     stage: str,
     bucket: str,
-    key: str = Query(),  # noqa: B008 - FastAPI's dependency API
-    overwrite: bool = Query(default=False),  # noqa: B008
+    key: str = Query(),
+    overwrite: bool = Query(default=False),
 ) -> UploadedObject:
     """Store the request body as `key`, streamed to S3 (multipart above one part) and never held whole."""
     store = files_store(request)

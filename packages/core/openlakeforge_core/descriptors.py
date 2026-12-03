@@ -149,7 +149,7 @@ def _validate_resource_load(load: object, *, field: str, source: str) -> None:
 
 def _validate_source_runtime(runtime: object, *, source: str) -> None:
     # Key names only: their values are a stage's to bind, in its own ConfigMap
-    # and Secret, so a revision promotes unchanged from DEV to PROD (#546).
+    # and Secret, so a revision promotes unchanged from DEV to PROD.
     if not isinstance(runtime, Mapping):
         raise LakehouseDescriptorError(f"{source}: runtime must be an object")
     unexpected = set(runtime) - {"config", "secrets"}

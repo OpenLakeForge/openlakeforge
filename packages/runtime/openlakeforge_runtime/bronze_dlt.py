@@ -3,7 +3,7 @@
 For sources that are real dlt sources (an API, a database) rather than the
 CSV fixtures `openlakeforge_runtime.bronze_csv` uploads. dlt keeps a pipeline's incremental
 state in its destination, so state lives in the stage's own bucket under a
-stage-named pipeline: a DEV run can never move PROD's cursor (#546). The
+stage-named pipeline: a DEV run can never move PROD's cursor. The
 working directory is fresh on every run; the state is restored from the
 bucket, not from a pod's disk.
 """

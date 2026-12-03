@@ -1,4 +1,4 @@
-"""Maps the dbt test results of a run to `quality_result` records (#1125).
+"""Maps the dbt test results of a run to `quality_result` records.
 
 A run's `run_results.json` names each test only by `unique_id`; the table, column and severity live in the
 `manifest.json` of the same run, so the two are joined here and never against another run's.

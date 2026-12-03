@@ -1,4 +1,4 @@
-"""Read routes for governed business context (#922): glossary terms, Ossie metrics and a product's semantic context.
+"""Read routes for governed business context: glossary terms, Ossie metrics and a product's semantic context.
 
 Declared content comes from the stage's activated project revision (`declared_source`), so it is the same on Slim and
 Full and never touches OpenMetadata. The stage in the path is what the permission matrix checks, so no filter can
@@ -174,9 +174,9 @@ def _score(term: GlossaryTerm, needle: str) -> int | None:
 def search_glossary(
     request: Request,
     stage: str,
-    q: str = Query(default="", max_length=MAX_QUERY),  # noqa: B008 - FastAPI's parameter API
-    limit: int = Query(default=20, ge=1, le=MAX_PAGE),  # noqa: B008
-    offset: int = Query(default=0, ge=0),  # noqa: B008
+    q: str = Query(default="", max_length=MAX_QUERY),
+    limit: int = Query(default=20, ge=1, le=MAX_PAGE),
+    offset: int = Query(default=0, ge=0),
 ) -> GlossarySearch:
     """The stage's glossary terms whose name, synonym or description contains `q`, best match first.
 
@@ -202,7 +202,7 @@ def search_glossary(
 
 
 def _metric_terms_by_metric(project: DeclaredProject) -> dict[tuple[str, str], tuple[tuple[str, ...], str]]:
-    """`(model name, metric)` -> the glossary terms the publisher tags it with and why none, by #1481's own rule."""
+    """`(model name, metric)` -> the glossary terms the publisher tags it with and why none, by the publisher's own rule."""
     inventory = project.inventory
     column_terms = {
         column: [term.fqn for term in terms]
@@ -294,9 +294,9 @@ def _metrics(project: DeclaredProject, product: str | None) -> list[tuple[Semant
 def list_metrics(
     request: Request,
     stage: str,
-    product: str = Query(default="", max_length=MAX_QUERY),  # noqa: B008 - FastAPI's parameter API
-    limit: int = Query(default=50, ge=1, le=MAX_PAGE),  # noqa: B008
-    offset: int = Query(default=0, ge=0),  # noqa: B008
+    product: str = Query(default="", max_length=MAX_QUERY),
+    limit: int = Query(default=50, ge=1, le=MAX_PAGE),
+    offset: int = Query(default=0, ge=0),
 ) -> MetricList:
     """The stage's Ossie metrics, by product then name; `product` keeps one product's."""
     project, fields = _declared(request, stage)
@@ -312,7 +312,7 @@ def get_metric(
     request: Request,
     stage: str,
     name: str,
-    product: str = Query(default="", max_length=MAX_QUERY),  # noqa: B008 - FastAPI's parameter API
+    product: str = Query(default="", max_length=MAX_QUERY),
 ) -> MetricContext:
     """One metric: its expression, `ai_context`, the stage's source table, glossary terms and provenance.
 

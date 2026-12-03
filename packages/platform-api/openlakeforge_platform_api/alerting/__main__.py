@@ -55,7 +55,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--now", type=_aware, help="fix the evaluation clock")
     parser.add_argument("--state-prefix", help="keep state and history under this prefix of the ops bucket")
     parser.add_argument("--policy-file", help="evaluate every stage by this alerts.yml instead of its revision's")
-    # `olf infra alerts test` only (#1431); the CronJob never passes these.
+    # `olf infra alerts test` only; the CronJob never passes these.
     parser.add_argument("--test-receiver", help="send one test notification to this receiver and exit")
     parser.add_argument("--test-stage", help="the stage the test notification names (default: the first it hears)")
     args = parser.parse_args(argv)

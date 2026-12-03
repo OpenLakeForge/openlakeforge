@@ -1,8 +1,8 @@
 """Observed SLA compliance of a stage's products, from the same Dagster and quality reads the pipeline health uses.
 
 `openlakeforge_core.sla_compliance` judges; this module reads. It takes `read_stage_pipelines`, so the missed-schedule
-and quality evidence of #23 is the evidence an SLA is judged by, and nothing is collected a second time. Takes a Dagster
-client rather than a request so the alert evaluator and #922's reads can call it as the health routes do.
+and quality evidence of the pipeline health is the evidence an SLA is judged by, and nothing is collected a second time. Takes a Dagster
+client rather than a request so the alert evaluator and the context reads can call it as the health routes do.
 """
 
 from __future__ import annotations

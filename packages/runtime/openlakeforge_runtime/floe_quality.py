@@ -1,4 +1,4 @@
-"""Maps the Floe check results of a run to `quality_result` records (#1124).
+"""Maps the Floe check results of a run to `quality_result` records.
 
 dagster-floe already turns each entity's `run.json` into five Dagster asset checks and decides which are
 failed and which are warnings. This module reads those results, and the entity report only for its policy,

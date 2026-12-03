@@ -45,7 +45,7 @@ Phase = Literal["attempted", "refused", "succeeded", "failed"]
 class ObjectWriter(Protocol):
     """The one object-store call the audit sink makes; boto3's S3 client satisfies it."""
 
-    def put_object(self, *, Bucket: str, Key: str, Body: bytes, ContentType: str) -> Any: ...  # noqa: N803
+    def put_object(self, *, Bucket: str, Key: str, Body: bytes, ContentType: str) -> Any: ...
 
 
 class AuditUnavailable(Exception):

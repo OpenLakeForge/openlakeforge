@@ -1,4 +1,4 @@
-"""The archived pod log lines of one run's window (#1326): its start to its end, across UTC days.
+"""The archived pod log lines of one run's window: its start to its end, across UTC days.
 
 The log read of `reads.list_logs` covers one UTC day, so a run that crosses midnight showed only its first. Here the
 window comes from the run itself, as `get_run` reads it, and every archive day it touches is read in one ordering. The
@@ -81,10 +81,10 @@ async def list_run_logs(
     match_run: bool = False,
     since: datetime | None = None,
     until: datetime | None = None,
-    after: str | None = Query(  # noqa: B008 - FastAPI's parameter API
+    after: str | None = Query(
         default=None, description="The `next` of the previous page, with the same filters: continues exactly past it."
     ),
-    limit: int = Query(default=500, ge=1, le=MAX_LOG_LINES),  # noqa: B008
+    limit: int = Query(default=500, ge=1, le=MAX_LOG_LINES),
 ) -> RunLogs:
     """The stage's archived pod log lines from the run's start to its end, oldest first, across UTC days.
 

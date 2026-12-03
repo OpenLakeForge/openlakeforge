@@ -67,8 +67,6 @@ FILES_SECRET_KEY_ENV = "OPENLAKEFORGE_FILES_SECRET_ACCESS_KEY"
 ALERTS_ACCESS_KEY_ENV = "OPENLAKEFORGE_ALERTS_ACCESS_KEY_ID"
 ALERTS_SECRET_KEY_ENV = "OPENLAKEFORGE_ALERTS_SECRET_ACCESS_KEY"
 
-# Every service probe, and the S3 client it lists with, is bounded by this (ADR 0021, decision 7).
-
 _BINARY_ZIP: dict[str, object] = {
     "description": "A stage-neutral assets bundle.",
     "content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}},

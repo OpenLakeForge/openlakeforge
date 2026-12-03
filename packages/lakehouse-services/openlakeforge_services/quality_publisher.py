@@ -1,4 +1,4 @@
-"""Publishes a stage's quality manifests to OpenMetadata as test case results (#797, ADR 0007).
+"""Publishes a stage's quality manifests to OpenMetadata as test case results (ADR 0007).
 
 The manifest in the ops bucket is the evidence; this module only replays it. It never runs a check, never
 creates a table, and a failure here is a state in the bucket, not an exception into whatever called it. One
@@ -53,7 +53,7 @@ _MISSING = frozenset({"NoSuchKey", "404"})
 
 
 class SyncStore(ObjectStore, Protocol):
-    def put_object(self, *, Bucket: str, Key: str, Body: bytes, ContentType: str) -> Any: ...  # noqa: N803
+    def put_object(self, *, Bucket: str, Key: str, Body: bytes, ContentType: str) -> Any: ...
 
 
 class StoreUnavailableError(Exception):

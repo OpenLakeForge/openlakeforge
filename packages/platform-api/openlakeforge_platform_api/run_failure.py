@@ -1,4 +1,4 @@
-"""The failure summary of one run (#1271): its failed steps, its own failure message and the rows Floe rejected.
+"""The failure summary of one run: its failed steps, its own failure message and the rows Floe rejected.
 
 The health routes stay free of error text; this sub-resource of `get_run` is where a client reads it, for the runs it
 shows. Error text is bounded and redacted on the way out: only the first line of a step's innermost cause, at most
@@ -117,7 +117,7 @@ def _sum_rows(manifest: QualityManifest) -> RunRows | None:
 
 
 def _job_tags(client: DagsterClient, stage: str, run: DagsterRun, expires: float) -> Mapping[str, str] | None:
-    """The definition tags of the run's job, which name its domain and product (#1272); the job name is never parsed
+    """The definition tags of the run's job, which name its domain and product; the job name is never parsed
     for them. Empty for a job no longer listed, None when the jobs cannot be read in time."""
     try:
         jobs = _within(expires, client.list_jobs)
