@@ -324,7 +324,7 @@ token.
 ## Test plan
 
 Added to `olf infra e2e run --env local`, reusing the throwaway per-role users and
-sign-in of `e2e/_identity.py` and `e2e/_perimeter.py`. Each case signs in as the
+sign-in of `e2e/_identity_github.py` and `e2e/_perimeter.py`. Each case signs in as the
 role, acts through the service's own API with that session, and asserts the
 status (2xx or 403).
 

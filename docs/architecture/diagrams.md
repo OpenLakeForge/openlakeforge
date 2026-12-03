@@ -9,16 +9,16 @@ They use the official Kubernetes icon language and complement the
 [Architecture](overview.md) page, which shows *what* the platform does; these
 show *how* it runs.
 
-| **31** | **1+N** | **3** | **0** |
+| **35** | **1+N** | **3** | **0** |
 | --- | --- | --- | --- |
-| pods at steady state — Full preset, DEV + PROD, identity on: 24 Deployments, 7 StatefulSets | nested ephemeral Kubernetes Jobs per ingestion run — one run pod, one Floe Job per domain | deployment targets sharing one contract — kind, AKS, EKS | run/Floe pods between runs (Gold runs in Trino) |
+| pods at steady state — Full preset, DEV + PROD, identity on, default two-worker kind cluster: 26 Deployments, 7 StatefulSets, 2 DaemonSet pods | nested ephemeral Kubernetes Jobs per ingestion run — one run pod, one Floe Job per domain | deployment targets sharing one contract — kind, AKS, EKS | run/Floe pods between runs (Gold runs in Trino) |
 
 ### Reading key — used identically in every chart
 
 | Signal | Means |
 | --- | --- |
 | Blue heptagon icon | Kubernetes workload — the badge names the kind (`deploy`, `sts`, `svc`, `secret`) |
-| **Purple icon / dashed purple border** | **On-demand Job or CronJob** — created by something other than a Deployment, and never counted in the 20 |
+| **Purple icon / dashed purple border** | **On-demand Job or CronJob** — created by something other than a Deployment, and never counted in the 35 |
 | Green box | Long-lived service, grouped by Helm release |
 | Blue box / badge | Control plane — Terraform, contracts, `olf` |
 | Cylinder | Bucket or datastore; bronze / grey / amber follow the medallion layers |
@@ -34,10 +34,11 @@ show *how* it runs.
 > creates four Jobs, for nine Jobs total. Terraform's Jobs and Superset's hook run per platform
 > apply; cert-manager's hook is `post-install` only, so it runs on the first apply. The
 > Helm hooks are deleted on success and the rest persist until the next apply.
-> *Scheduled*: two `kubernetes_cron_job_v1`
-> resources on the cluster clock (log-archive every 15 min keeping 1 succeeded / 3 failed,
-> OM catalog refresh hourly keeping 3 / 3), plus OpenMetadata's ingestion pipelines, which
-> its own scheduler creates — not Terraform, and not Dagster.
+> *Scheduled*: `kubernetes_cron_job_v1` resources on the cluster clock — the
+> quality reconciler (every 5 min, one per governed stage) and, only with an alert
+> receiver, the alert evaluator (every 5 min), each keeping 1 succeeded / 1 failed
+> Job — plus OpenMetadata's ingestion pipelines, which its own scheduler creates,
+> not Terraform and not Dagster.
 
 ---
 
@@ -46,8 +47,10 @@ show *how* it runs.
 *Every pod across the deployment's namespaces, grouped by service — counted from this repo's Terraform
 modules and Helm values (`infra/terraform/environments/local/main.tf`, `infra/helm/values/local/`).*
 
-Thirty pods run at steady state for the Full preset with DEV and PROD and
-`spec.identity` set (the shape of `openlakeforge.conformance.yaml`). Per stage,
+35 pods run at steady state for the Full preset with DEV and PROD and
+`spec.identity` set (the shape of `openlakeforge.conformance.yaml`), on the
+default kind cluster: one control-plane node and two workers
+(`infra/kind/local/kind-cluster.yaml`). Per stage,
 Dagster runs three (webserver, daemon, and the merged `openlakeforge-dagster`
 code server loading `lakehouse_code.pipelines.definitions`) and Superset runs three (node,
 worker and Redis); the Dagster and Superset modules are instantiated once per
@@ -64,7 +67,14 @@ controller, cainjector, and webhook, and the portal, which serves the landing
 page at the base domain. With `spec.identity` the identity row adds four more:
 Dex, one oauth2-proxy per distinct role floor (two: `viewer` and
 `data-engineer`, from `release/identity-roles.yaml`) and the platform API,
-answering `/api` on the base domain. The icons show one stage's Dagster and
+answering `/api` on the base domain. Observability adds four in `olf-system`:
+Prometheus and kube-state-metrics, one Deployment each and present only when
+`spec.observability.metrics.enabled` is on (the Full preset;
+[ADR 0024](../adr/0024-metrics-prometheus-reference-and-read-path.md)), and the
+Fluent Bit log collector, a DaemonSet with one pod per schedulable node, in Slim
+and Full alike ([ADR 0022](../adr/0022-pod-log-collection-and-archive-format.md)).
+It sets no tolerations, so on the default cluster it runs on the two workers
+and not the control-plane node. The icons show one stage's Dagster and
 Superset pods; a profile with fewer stages, no analytics or governance, or no ingress or identity runs fewer.
 
 The ingress, the portal and the platform API request, all in `olf-system`
@@ -83,7 +93,7 @@ The platform API's request is set from about 41 MiB resident, measured in
 Docker (read-only root filesystem, as `nobody`, after 200 requests), not yet
 on kind.
 
-The purple band underneath is everything that is *not* in that 30, split by what creates
+The purple band underneath is everything that is *not* in that 35, split by what creates
 it. **Per pipeline run**: the run pod and its Floe Jobs, TTL-collected within the hour,
 so ingestion scales to zero between runs — Gold is the exception, running as SQL inside
 the long-lived Trino coordinator above rather than in a Job. **Bootstrap**: six grouped
@@ -93,8 +103,8 @@ PostgreSQL, OpenMetadata (its Fernet key; `olf` bootstraps OpenMetadata after th
 apply, with no Job), Superset's Helm hook, and cert-manager's startup API check hook
 — nine one-shot Jobs for one full stage, firing once per platform
 apply (phase 2), except cert-manager's check, which runs only on first install.
-**Scheduled**: the two CronJobs on the cluster clock (log archive every 15 minutes,
-OpenMetadata catalog refresh hourly).
+**Scheduled**: the CronJobs on the cluster clock (quality reconciler per governed
+stage, alert evaluator when a receiver is configured, both every 5 minutes).
 
 ![Cluster Pod Census](diagrams/chart1-cluster-pod-census.svg)
 
@@ -238,7 +248,7 @@ in order: build + push (or, with no repository of its own, build + load) `projec
 and publish its ProjectRevision → `deploy_revision`, which runs `olf infra catalog sync-namespaces` →
 `olf infra report import` (analytics layer on) → `olf infra openmetadata deploy-metadata` (governance
 layer on) → the Dagster rollout of the `openlakeforge-project` release, which carries the
-run launcher's image, every code location, and the log-archive CronJob. The Floe contracts ship inside the project-code image; nothing
+run launcher's image, every code location and, on AWS and Azure only, the log-archive CronJob. The Floe contracts ship inside the project-code image; nothing
 Floe-specific is compiled or uploaded.
 CI validates structure, infrastructure, contracts, project-code, tooling, dbt, and
 release readiness; pull requests also run the bounded slim kind smoke.
@@ -263,8 +273,11 @@ storage keys entirely with EKS Pod Identity
 
 ## Observability — object storage is the sink
 
-No Loki/Grafana/Prometheus in v1 (`observability.object_log_archive`). Ephemeral pods
-are deleted on TTL; their evidence is not:
+Logs and run evidence land in object storage. With `spec.observability.metrics`
+on (the Full preset) a Prometheus reference in `olf-system` adds metrics
+([ADR 0024](../adr/0024-metrics-prometheus-reference-and-read-path.md)); there
+is no Loki or tracing, and no adapter implements Grafana yet. Ephemeral pods are deleted
+on TTL; their evidence is not:
 
 ```text
 s3://openlakeforge-ops/
@@ -272,7 +285,8 @@ s3://openlakeforge-ops/
 └── activations/{stage}/
     ├── floe/reports/{domain}/run_{id}/                         ← the domain's Floe Job
     ├── logs/dagster/compute/                                   ← S3ComputeLogManager
-    ├── logs/k8s/namespace={ns}/date={YYYY-MM-DD}/hour={HH}/    ← log-archive CronJob
+    ├── logs/v2/namespace={ns}/date={YYYY-MM-DD}/hour={HH}/     ← Fluent Bit collector (local)
+    ├── logs/k8s/namespace={ns}/date={YYYY-MM-DD}/hour={HH}/    ← log-archive CronJob (AWS, Azure)
     └── run-artifacts/dbt/{domain}/{product}/{dagster_run_id}/  ← run pod, post-dbt-build
 ```
 
@@ -280,9 +294,10 @@ The dbt run-artifacts are keyed by Dagster run ID (`run-artifacts/dbt/{domain}/
 {product}/{dagster_run_id}/`) and each Floe Job writes its reports under its own
 `floe/reports/{domain}/run_{id}/` (the project's `report.path` beneath the stage's
 artifact prefix, `openlakeforge_runtime/floe_profile.py`), so both stay isolable per run after the pods
-are gone. The archived Kubernetes pod logs are partitioned only by namespace / date /
-hour (`openlakeforge_runtime/k8s_log_archive.py`), so isolating a single run from raw pod logs needs a
-timestamp, not just a prefix.
+are gone. The polling archiver's logs (`logs/k8s/`, `openlakeforge_runtime/k8s_log_archive.py`) are
+partitioned only by namespace / date / hour, so isolating a single run from them needs a
+timestamp, not just a prefix; the collector's v2 records are partitioned by their own
+timestamp ([ADR 0022](../adr/0022-pod-log-collection-and-archive-format.md)).
 
 ## Medallion-oriented code structure — the dynamic code
 

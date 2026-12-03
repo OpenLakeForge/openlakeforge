@@ -63,7 +63,7 @@ URL, see [its own section](#send-alerts-to-github-discussions).
                key: webhook-url
    ```
 
-2. On a first deploy, run `olf infra deploy -f openlakeforge.yaml` now. It creates
+2. On a first deploy, run `olf infra deploy` now. It creates
    `olf-system`, then stops at the missing Secret and names
    `olf infra alerts bind`. `bind` never creates the namespace and fails when it
    is absent. On a stack that is already deployed, go straight to the next step.

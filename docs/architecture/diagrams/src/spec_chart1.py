@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
 """Chart 1 — Cluster Pod Census. Verified via `helm template` with the
-project's own values files and Terraform modules: 31 pods at rest for the
-Full preset with DEV and PROD and identity on (24 Deployments, 7 StatefulSets).
+project's own values files and Terraform modules: 35 pods at rest for the
+Full preset with DEV and PROD and identity on, on the default two-worker kind
+cluster (26 Deployments, 7 StatefulSets, 2 DaemonSet pods).
 Dagster, Superset and Trino repeat per stage; the icons show one stage's pods."""
 from pathlib import Path
 from k8ssvg import Chart
 
-c = Chart(1180, 1470, "Cluster Pod Census",
+c = Chart(1180, 1670, "Cluster Pod Census",
           "Full preset · DEV + PROD · identity on · olf-system + one olf-<stage> per stage · kind cluster openlakeforge-local")
 
 # namespace boundary
-c.box(28, 92, 1124, 1348, "namespaces: olf-system (shared) + olf-<stage>", color="control", title_size=14)
+c.box(28, 92, 1124, 1548, "namespaces: olf-system (shared) + olf-<stage>", color="control", title_size=14)
 
-ROW1, ROW2, ROW_ING, ROW_ID, ROW3 = 150, 436, 636, 836, 1040
+ROW1, ROW2, ROW_ING, ROW_ID, ROW_OBS, ROW3 = 150, 436, 636, 836, 1040, 1240
 IY1, IY2 = 46, 152  # icon y-offsets inside a row-1 card
 
 # --- Row 1 ---
@@ -47,7 +48,7 @@ c.box(790, ROW2, 168, 180, "Trino — 2 (1 per stage)", color="platform", fill="
 c.icon(874, ROW2 + IY1, "deploy", "coordinator", label2="workers: 0 · 2G heap")
 
 c.badge(978, ROW2, 164, 380,
-        ["31 pods", "at steady state", "", "24 Deployments", "7 StatefulSets"],
+        ["35 pods", "at steady state", "", "26 Deployments", "7 StatefulSets", "2 DaemonSet pods"],
         color="control")
 
 # --- Ingress row: olf-system only; routes are Ingress objects ---
@@ -67,9 +68,16 @@ c.icon(IDN[1], ROW_ID + IY1, "deploy", "oauth2-proxy", label2="viewer floor")
 c.icon(IDN[2], ROW_ID + IY1, "deploy", "oauth2-proxy", label2="data-engineer floor")
 c.icon(IDN[3], ROW_ID + IY1, "deploy", "platform API", label2="/api")
 
+# --- Observability row: olf-system only; Prometheus and kube-state-metrics need metrics on (Full), the collector runs in Slim too ---
+c.box(52, ROW_OBS, 906, 180, "Observability — 4 pods · olf-system", color="platform", fill="#FFFFFF")
+OBS = [52 + 906 * (i + 0.5) / 3 for i in range(3)]
+c.icon(OBS[0], ROW_OBS + IY1, "deploy", "prometheus", label2="metrics on · ADR 0024")
+c.icon(OBS[1], ROW_OBS + IY1, "deploy", "kube-state-metrics", label2="metrics on · ADR 0024")
+c.icon(OBS[2], ROW_OBS + IY1, "pod", "fluent-bit", label2="DaemonSet · x2 worker nodes")
+
 # --- Row 3: ephemeral, grouped by what creates each Job ---
 c.box(52, ROW3, 1090, 360,
-      "Ephemeral workloads — created on demand, never part of the 30",
+      "Ephemeral workloads — created on demand, never part of the 35",
       color="ephemeral", fill="#FAF6FC", dashed=True)
 
 # each sub-box spaces its own icons evenly, so a label never hangs off the group
@@ -94,10 +102,10 @@ c.icon(PER_RUN[1], EY1, "job", "floe job", variant="ephemeral",
 # upper right — everything on a clock, whether K8s' or OpenMetadata's
 c.box(518, ROW3 + 44, 608, 148, "Scheduled · cluster clock",
       color="ephemeral", title_size=13)
-c.icon(SCHEDULED[0], EY1, "cronjob", "k8s-log-archive", variant="ephemeral",
-       label2="*/15 min · keeps 1")
-c.icon(SCHEDULED[1], EY1, "cronjob", "OM catalog refresh", variant="ephemeral",
-       label2="hourly · keeps 3")
+c.icon(SCHEDULED[0], EY1, "cronjob", "alert evaluator", variant="ephemeral",
+       label2="*/5 min · with a receiver")
+c.icon(SCHEDULED[1], EY1, "cronjob", "quality reconciler", variant="ephemeral",
+       label2="*/5 min · per governed stage")
 c.icon(SCHEDULED[2], EY1, "job", "OM ingestion", variant="ephemeral",
        label2="OM scheduler · ttl 3600s")
 

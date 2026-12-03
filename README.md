@@ -38,7 +38,8 @@ It is built for:
 - 🪶 **Run by a small data team** — assembled, pinned and tested, so you don't need a platform engineer to start.
 - 🔁 **Build once, promote to production** — a change becomes an immutable project revision, tested in DEV and activated unchanged in PROD.
 - 🧩 **Modular** — use the core data platform alone, or add governance and analytics.
-- ☁️ **Deploy anywhere** — local Kubernetes, AWS and Azure share the same platform contracts.
+- ☁️ **Deploy anywhere** — the local stack is complete; the AWS and Azure previews
+  implement the same contracts for a subset of it.
 - 🧊 **Open table format** — Apache Iceberg keeps storage independent from the engines that use it.
 - 🏗️ **Infrastructure included** — Kubernetes, Terraform and Helm come with the platform.
 
@@ -63,8 +64,10 @@ Dagster orchestrates every run. Around that path sit the shared services:
 |Governance and lineage|OpenMetadata _(optional)_|
 |Dashboards|Superset _(optional)_|
 
-Infrastructure sits behind provider-neutral contracts, so local, AWS and Azure
-expose the same platform capabilities with different implementations.
+Infrastructure sits behind provider-neutral contracts. The local provider
+implements all of them; the AWS and Azure previews implement the storage,
+catalog, query, orchestration, governance and analytics ones, with no network
+policy, identity, ingress or node log collector yet.
 → [How the providers differ](/docs/architecture/overview.md#providers)
 
 ### Is it a good fit?
@@ -136,7 +139,7 @@ it: [CI/CD and environment promotion](/docs/guides/promote-dev-to-prod.md).
 
 The same project runs in your own cloud account:
 
-- ☁️ **AWS** — EKS, ECR, S3, RDS PostgreSQL and Glue:
+- ☁️ **AWS** _(preview)_ — EKS, ECR, S3, RDS PostgreSQL and Glue:
   [Deploy to AWS](/docs/guides/cloud/deploy-to-aws.md)
 - ☁️ **Azure** _(preview)_ — AKS and ACR with the in-cluster platform services:
   [Deploy to Azure](/docs/guides/cloud/deploy-to-azure.md)
@@ -155,8 +158,9 @@ The same project runs in your own cloud account:
 
 OpenLakeForge is **beta** and under active development. The beta covers the
 local provider with the Slim and Full presets; AWS and Azure are previews
-([lifecycle stages](/docs/release/releasing.md#lifecycle-stages)). Local, AWS and
-Azure exercise the same platform; their validation and support maturity differ.
+([lifecycle stages](/docs/release/releasing.md#lifecycle-stages)). The local provider is complete;
+the AWS and Azure adapters cover a subset of its modules and their validation
+and support maturity differ.
 Follow the [milestones](https://github.com/OpenLakeForge/openlakeforge/milestones)
 for the current direction.
 

@@ -96,7 +96,7 @@ resolved only when all of these are true:
 
 ## References
 
-- [ADR 0007: OpenMetadata Lineage Integration Deferred](../adr/0007-governance-and-lineage.md)
+- [ADR 0007: Governance and lineage](../adr/0007-governance-and-lineage.md)
 - [Technical Debt: Upstream-Related Debt](../technical-debt.md#upstream-related-debt)
 - [Floe issue #382](https://github.com/malon64/floe/issues/382)
 - [Floe releases](https://github.com/malon64/floe/releases)

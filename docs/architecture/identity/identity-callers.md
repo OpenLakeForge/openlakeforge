@@ -143,7 +143,7 @@ Two cases differ:
 - A test of the **perimeter or issuer itself** (redirects, role refusal,
   logout) has to use the public hostnames. It signs in as **per-role test
   users** created for the run through the admin API and deleted afterwards, as
-  `olf e2e` already does for the role claim (`e2e/_identity.py`). They hold
+  `olf e2e` already does for the role claim (`e2e/_identity_github.py`). They hold
   canonical roles and are never used by a deploy or pipeline path.
 - The cloud and `issuer: external` cases are unchanged: the runner needs the
   Kubernetes RBAC and the operator-provided Secrets.
