@@ -110,3 +110,24 @@ def test_collect_dumps_the_configuration_of_each_stage_coordinator(monkeypatch, 
     probed = [call[call.index("exec") + 2] for call in calls if "exec" in call]
     assert probed == ["olf-dev", "olf-prod"]
     assert (tmp_path / "trino-config-olf-prod.txt").is_file()
+
+
+def test_collect_runs_kubectl_through_the_resolved_executable(monkeypatch, tmp_path: Path) -> None:
+    calls: list[list[str]] = []
+
+    class Resolver:
+        def resolve(self, name: str) -> Path:
+            return Path("/managed/bin") / name
+
+    class Runner:
+        def run(self, argv, **kwargs):
+            calls.append(argv)
+            return SimpleNamespace(stdout="", stderr="")
+
+    monkeypatch.setattr(diagnostics.Toolkit, "default", lambda: SimpleNamespace(resolver=Resolver(), runner=Runner()))
+
+    diagnostics.collect(tmp_path, namespace="lakehouse")
+
+    kubectl_calls = [call for call in calls if "kubectl" in call[0]]
+    assert kubectl_calls
+    assert {call[0] for call in kubectl_calls} == {"/managed/bin/kubectl"}
