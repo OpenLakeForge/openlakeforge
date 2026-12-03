@@ -1,0 +1,3 @@
+# Python outside tools/olf and packages/* (docs, images, lakehouse_code) has no ruff
+# table of its own; without this file ruff would format it with its defaults.
+extend = "tools/olf/pyproject.toml"

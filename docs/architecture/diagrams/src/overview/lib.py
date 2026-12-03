@@ -30,18 +30,42 @@ MONO = "ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace"
 
 THEMES = {
     "light": {
-        "surface": "#ffffff", "zone": "#e9edf2", "ink": "#17202b", "muted": "#5b6878",
-        "line": "#c9d1dc", "accent": "#2f6fd6", "lineage": "#7a52d1", "prod": "#b4235a",
-        "bronze": "#b06a35", "bronze-bg": "#f6e7da", "silver": "#6f7f92", "silver-bg": "#e8edf3",
-        "gold": "#b98b0e", "gold-bg": "#fbf1d0", "ops-bg": "#eef0f3",
-        "chip": "#ffffff", "chip-line": "#dbe1e9",
+        "surface": "#ffffff",
+        "zone": "#e9edf2",
+        "ink": "#17202b",
+        "muted": "#5b6878",
+        "line": "#c9d1dc",
+        "accent": "#2f6fd6",
+        "lineage": "#7a52d1",
+        "prod": "#b4235a",
+        "bronze": "#b06a35",
+        "bronze-bg": "#f6e7da",
+        "silver": "#6f7f92",
+        "silver-bg": "#e8edf3",
+        "gold": "#b98b0e",
+        "gold-bg": "#fbf1d0",
+        "ops-bg": "#eef0f3",
+        "chip": "#ffffff",
+        "chip-line": "#dbe1e9",
     },
     "dark": {
-        "surface": "#18202a", "zone": "#141b24", "ink": "#e6ebf2", "muted": "#96a3b4",
-        "line": "#334152", "accent": "#6ea2ff", "lineage": "#b096f5", "prod": "#f27aa6",
-        "bronze": "#e09a63", "bronze-bg": "#3a2a1e", "silver": "#aab6c5", "silver-bg": "#262f3a",
-        "gold": "#e7c048", "gold-bg": "#3a3218", "ops-bg": "#1f2731",
-        "chip": "#f4f6f9", "chip-line": "#2b3644",
+        "surface": "#18202a",
+        "zone": "#141b24",
+        "ink": "#e6ebf2",
+        "muted": "#96a3b4",
+        "line": "#334152",
+        "accent": "#6ea2ff",
+        "lineage": "#b096f5",
+        "prod": "#f27aa6",
+        "bronze": "#e09a63",
+        "bronze-bg": "#3a2a1e",
+        "silver": "#aab6c5",
+        "silver-bg": "#262f3a",
+        "gold": "#e7c048",
+        "gold-bg": "#3a3218",
+        "ops-bg": "#1f2731",
+        "chip": "#f4f6f9",
+        "chip-line": "#2b3644",
     },
 }
 
@@ -102,8 +126,10 @@ def reset() -> None:
 def defs() -> None:
     a("<defs>")
     for k in ("data", "ctl", "lin"):
-        a(f'<marker id="ah-{k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" '
-          f'orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 Z" class="ah-{k}"/></marker>')
+        a(
+            f'<marker id="ah-{k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" '
+            f'orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 Z" class="ah-{k}"/></marker>'
+        )
     a("</defs>")
 
 
@@ -117,16 +143,26 @@ def image(logo: str, x: float, y: float, w: float, h: float) -> None:
     a(f'<use href="#lg-{logo}" x="{x}" y="{y}" width="{w}" height="{h}"/>')
 
 
-def chip(x: float, y: float, s: float, logo: str, pad: float = 7, w: float | None = None,
-         optional: bool = False) -> None:
+def chip(
+    x: float, y: float, s: float, logo: str, pad: float = 7, w: float | None = None, optional: bool = False
+) -> None:
     w = w or s
     a(f'<rect class="chip{" opt" if optional else ""}" x="{x}" y="{y}" width="{w}" height="{s}" rx="10"/>')
     image(logo, x + pad, y + pad, w - 2 * pad, s - 2 * pad)
 
 
 def node(
-    x: float, y: float, w: float, h: float, logo: str | None, stage: str, title: str, subs: list[str],
-    optional: bool = False, tcls: str = "title", cs: float = 50,
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    logo: str | None,
+    stage: str,
+    title: str,
+    subs: list[str],
+    optional: bool = False,
+    tcls: str = "title",
+    cs: float = 50,
 ) -> None:
     a(f'<rect class="card{" opt" if optional else ""}" x="{x}" y="{y}" width="{w}" height="{h}" rx="14"/>')
     if logo:
@@ -136,7 +172,7 @@ def node(
         tx = x + 14
     text(tx, y + 29, stage, "stage")
     star = '<tspan class="star"> *</tspan>' if optional else ""
-    a(f'<text class="{tcls}" x="{tx}" y="{y+52}">{E(title)}{star}</text>')
+    a(f'<text class="{tcls}" x="{tx}" y="{y + 52}">{E(title)}{star}</text>')
     for i, s in enumerate(subs):
         text(x + 14, y + 82 + i * 16, s)
 
@@ -156,7 +192,7 @@ def bucket(cx: float, top: float, w: float, name: str, sub: str, tier: str, iceb
     rx, ry, h = w / 2, 9, 78
     x0, x1 = cx - rx, cx + rx
     a(f'<g class="{tier}">')
-    a(f'<path class="cyl" d="M{x0},{top} L{x0},{top+h} A{rx},{ry} 0 0 0 {x1},{top+h} L{x1},{top} Z"/>')
+    a(f'<path class="cyl" d="M{x0},{top} L{x0},{top + h} A{rx},{ry} 0 0 0 {x1},{top + h} L{x1},{top} Z"/>')
     a(f'<ellipse class="cyltop" cx="{cx}" cy="{top}" rx="{rx}" ry="{ry}"/>')
     a("</g>")
     text(cx, top + 32, name, "bname", "middle")
@@ -186,10 +222,10 @@ LEGEND = {
 def legend(y: float, kinds: tuple[str, ...], x: float = 24) -> None:
     for kind in kinds:
         if kind in ("data", "ctl", "lin"):
-            a(f'<g class="edge {kind}"><path d="M{x},{y} L{x+30},{y}" marker-end="url(#ah-{kind})"/></g>')
+            a(f'<g class="edge {kind}"><path d="M{x},{y} L{x + 30},{y}" marker-end="url(#ah-{kind})"/></g>')
         else:
             cls = {"opt": "card opt", "dev": "ns dev", "prod": "ns prod"}[kind]
-            a(f'<rect class="{cls}" x="{x}" y="{y-8}" width="30" height="16" rx="4"/>')
+            a(f'<rect class="{cls}" x="{x}" y="{y - 8}" width="30" height="16" rx="4"/>')
         label = LEGEND[kind]
         text(x + 40, y + 4, label, "legend")
         x += 40 + int(len(label) * 7.0) + 28
@@ -213,8 +249,8 @@ def export(name: str, width: int, height: int, title: str, desc: str) -> list[Pa
             f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" '
             f'height="{height}" role="img" aria-labelledby="t d">'
             f'<title id="t">{E(title)}</title><desc id="d">{E(desc)}</desc><style>{css}</style>'
-            f'<defs>{symbols}</defs>'
-            f'<rect class="bg" x="0.5" y="0.5" width="{width-1}" height="{height-1}" rx="20"/>{body}</svg>\n'
+            f"<defs>{symbols}</defs>"
+            f'<rect class="bg" x="0.5" y="0.5" width="{width - 1}" height="{height - 1}" rx="20"/>{body}</svg>\n'
         )
         path = ASSETS / f"{name}-{theme}.svg"
         path.write_text(doc)

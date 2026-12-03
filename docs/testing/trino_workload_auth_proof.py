@@ -169,9 +169,16 @@ class Server:
         subprocess.run(["docker", "rm", "-f", NAME, TRAEFIK_NAME], capture_output=True)
         subprocess.run(["docker", "network", "rm", NETWORK], capture_output=True)
 
-    def statement(self, sql: str, *, creds: tuple[str, str] | None = None, header_user: str | None = None,
-                  plain_http: bool = False, headers: dict[str, str] | None = None,
-                  via_traefik: bool = False) -> tuple[bool, str]:
+    def statement(
+        self,
+        sql: str,
+        *,
+        creds: tuple[str, str] | None = None,
+        header_user: str | None = None,
+        plain_http: bool = False,
+        headers: dict[str, str] | None = None,
+        via_traefik: bool = False,
+    ) -> tuple[bool, str]:
         """POST a statement the way every Trino client does: (succeeded, first value or error text)."""
         headers = {"X-Trino-Source": "olf-proof", **(headers or {})}
         if header_user:
@@ -211,8 +218,10 @@ class Server:
             except (OSError, http.client.HTTPException):
                 pass
             time.sleep(2)
-        raise SystemExit("trino did not become ready: " + subprocess.run(["docker", "logs", "--tail", "20", NAME],
-                                                                          capture_output=True, text=True).stderr)
+        raise SystemExit(
+            "trino did not become ready: "
+            + subprocess.run(["docker", "logs", "--tail", "20", NAME], capture_output=True, text=True).stderr
+        )
 
 
 class Report:
@@ -232,8 +241,12 @@ def baseline_cases(server: Server, report: Report) -> None:
     result = server.statement(sql, header_user=prod, plain_http=True)
     report.case("0a BEFORE, no authentication: X-Trino-User PROD alone, plain HTTP", True, result, "25")
     # TLS can be introduced first: callers can move to HTTPS while still sending only the header.
-    report.case("0b BEFORE, HTTPS listener without authentication: header only", True,
-                server.statement(sql, header_user=prod), "25")
+    report.case(
+        "0b BEFORE, HTTPS listener without authentication: header only",
+        True,
+        server.statement(sql, header_user=prod),
+        "25",
+    )
     # A caller sending a password is refused until authentication is enabled: the cutover is one step.
     result = server.statement(sql, creds=(prod, "x"), header_user=prod)
     report.case("0c BEFORE: a caller already sending a password, HTTPS", False, result, "insecure authentication")
@@ -248,33 +261,60 @@ def server_cases(server: Server, report: Report) -> None:
 
     ask("a1 DEV credential reads the DEV catalog", True, "25", "lakehouse_dev", creds=dev)
     ask("a2 DEV credential reads the PROD catalog", False, "Cannot access catalog", "lakehouse_prod", creds=dev)
-    ask("b1 DEV credential claims PROD (X-Trino-User)", False, "cannot become user", "lakehouse_prod", creds=dev,
-        header_user=prod_user)
+    ask(
+        "b1 DEV credential claims PROD (X-Trino-User)",
+        False,
+        "cannot become user",
+        "lakehouse_prod",
+        creds=dev,
+        header_user=prod_user,
+    )
     ask("c1 X-Trino-User only, HTTPS", False, "HTTP 401", "lakehouse_prod", header_user=prod_user)
-    ask("c2 X-Trino-User only, plain HTTP port", False, "HTTP 403", "lakehouse_prod", header_user=prod_user,
-        plain_http=True)
+    ask(
+        "c2 X-Trino-User only, plain HTTP port",
+        False,
+        "HTTP 403",
+        "lakehouse_prod",
+        header_user=prod_user,
+        plain_http=True,
+    )
     ask("c3 right user, wrong password", False, "HTTP 401", "lakehouse_prod", creds=(prod_user, "wrong"))
     ask("c4 valid credential over plain HTTP", False, "HTTP 403", "lakehouse_prod", creds=prod, plain_http=True)
     ask("d  PROD workload reads the PROD catalog", True, "25", "lakehouse_prod", creds=prod)
     probe = http.client.HTTPConnection("localhost", HTTP_PORT, timeout=30)  # what the chart's probes do
     probe.request("GET", "/v1/info")
     answer = probe.getresponse()
-    report.case("h  chart probe: GET /v1/info on the HTTP port, no credential", True,
-                (answer.status == 200, f"HTTP {answer.status} {answer.read().decode()[:80]}"), "ACTIVE")
+    report.case(
+        "h  chart probe: GET /v1/info on the HTTP port, no credential",
+        True,
+        (answer.status == 200, f"HTTP {answer.status} {answer.read().decode()[:80]}"),
+        "ACTIVE",
+    )
 
     old = server.passwords[prod_user]
     server.passwords[prod_user] = secrets.token_urlsafe(24)
     server.write_passwords()
     time.sleep(3)  # file.refresh-period is 1s; no restart
     ask("e1 after rotation: old PROD password", False, "HTTP 401", "lakehouse_prod", creds=(prod_user, old))
-    ask("e2 after rotation: new PROD password", True, "25", "lakehouse_prod",
-        creds=(prod_user, server.passwords[prod_user]))
+    ask(
+        "e2 after rotation: new PROD password",
+        True,
+        "25",
+        "lakehouse_prod",
+        creds=(prod_user, server.passwords[prod_user]),
+    )
 
     server.write_rules(access_rules(acts_as=("dev", "alice")))
     time.sleep(3)  # security.refresh-period is 1s
     ask("g1 DEV credential acting as alice, DEV catalog", True, "25", "lakehouse_dev", creds=dev, header_user="alice")
-    ask("g2 DEV credential acting as alice, PROD catalog", False, "Cannot access catalog", "lakehouse_prod",
-        creds=dev, header_user="alice")
+    ask(
+        "g2 DEV credential acting as alice, PROD catalog",
+        False,
+        "Cannot access catalog",
+        "lakehouse_prod",
+        creds=dev,
+        header_user="alice",
+    )
     ask("g3 DEV credential acting as bob", False, "cannot become user", "lakehouse_dev", creds=dev, header_user="bob")
 
 
@@ -291,22 +331,38 @@ def deployed_cases(server: Server, report: Report) -> None:
         server.wait_ready(creds=dev)
 
     restart(http=True)
-    report.case("k0 CONTROL, HTTP listener on with process-forwarded: a spoofed X-Forwarded-Proto gets a password "
-                "accepted over plain HTTP", True,
-                server.statement(sql(catalog="lakehouse_prod"), creds=prod, plain_http=True, headers=spoof), "25")
+    report.case(
+        "k0 CONTROL, HTTP listener on with process-forwarded: a spoofed X-Forwarded-Proto gets a password "
+        "accepted over plain HTTP",
+        True,
+        server.statement(sql(catalog="lakehouse_prod"), creds=prod, plain_http=True, headers=spoof),
+        "25",
+    )
     restart(http=False)
-    report.case("k1 deployed shape (HTTPS only, CombinedPEM keystore, secret from the environment): DEV reads DEV",
-                True, server.statement(sql(catalog="lakehouse_dev"), creds=dev), "25")
+    report.case(
+        "k1 deployed shape (HTTPS only, CombinedPEM keystore, secret from the environment): DEV reads DEV",
+        True,
+        server.statement(sql(catalog="lakehouse_dev"), creds=dev),
+        "25",
+    )
     try:
         http.client.HTTPConnection("localhost", HTTP_PORT, timeout=5).request("GET", "/v1/info")
         refused = (False, "the HTTP port answered")
     except OSError as error:
         refused = (True, type(error).__name__)
     report.case("k2 no HTTP listener: the HTTP port refuses the connection", True, refused, "")
-    report.case("k3 forwarded headers as Traefik sends them, valid PROD credential, HTTPS", True,
-                server.statement(sql(catalog="lakehouse_prod"), creds=prod, headers=spoof), "25")
-    report.case("k4 forwarded headers, X-Trino-User only, HTTPS", False,
-                server.statement(sql(catalog="lakehouse_prod"), header_user=prod[0], headers=spoof), "HTTP 401")
+    report.case(
+        "k3 forwarded headers as Traefik sends them, valid PROD credential, HTTPS",
+        True,
+        server.statement(sql(catalog="lakehouse_prod"), creds=prod, headers=spoof),
+        "25",
+    )
+    report.case(
+        "k4 forwarded headers, X-Trino-User only, HTTPS",
+        False,
+        server.statement(sql(catalog="lakehouse_prod"), header_user=prod[0], headers=spoof),
+        "HTTP 401",
+    )
     # The chart's readiness and startup probes run the image's health-check, which uses HTTPS once HTTP is disabled.
     check = subprocess.run(["docker", "exec", NAME, "/usr/lib/trino/bin/health-check"], capture_output=True, text=True)
     context = ssl.create_default_context(cafile=str(server.pub / "ca.crt"))
@@ -314,14 +370,25 @@ def deployed_cases(server: Server, report: Report) -> None:
     probe.request("GET", "/v1/info")
     answer = probe.getresponse()
     body = answer.read().decode()
-    report.case("h2 chart probes: health-check exits 0 and GET /v1/info on HTTPS needs no credential", True,
-                (check.returncode == 0 and answer.status == 200, f"exit {check.returncode}, HTTP {answer.status} "
-                                                                   f"{body[:60]}"), "ACTIVE")
+    report.case(
+        "h2 chart probes: health-check exits 0 and GET /v1/info on HTTPS needs no credential",
+        True,
+        (check.returncode == 0 and answer.status == 200, f"exit {check.returncode}, HTTP {answer.status} {body[:60]}"),
+        "ACTIVE",
+    )
     for stage in STAGES:
-        report.case(f"o1 OpenMetadata credential reads the {stage.upper()} catalog", True,
-                    server.statement(sql(catalog=f"lakehouse_{stage}"), creds=om), "25")
-    report.case("o2 OpenMetadata credential claims olf-prod-runtime", False,
-                server.statement(sql(catalog="lakehouse_prod"), creds=om, header_user=prod[0]), "cannot become user")
+        report.case(
+            f"o1 OpenMetadata credential reads the {stage.upper()} catalog",
+            True,
+            server.statement(sql(catalog=f"lakehouse_{stage}"), creds=om),
+            "25",
+        )
+    report.case(
+        "o2 OpenMetadata credential claims olf-prod-runtime",
+        False,
+        server.statement(sql(catalog="lakehouse_prod"), creds=om, header_user=prod[0]),
+        "cannot become user",
+    )
     traefik_cases(server, report)
 
 
@@ -354,10 +421,15 @@ def traefik_cases(server: Server, report: Report) -> None:
         except (OSError, http.client.HTTPException):
             pass
         time.sleep(2)
-    report.case("t1 through Traefik to the HTTPS port, verified against the CA: DEV credential reads DEV", True,
-                result, "25")
-    report.case("t2 through Traefik, X-Trino-User only", False,
-                server.statement(sql, header_user=dev[0], headers=headers, via_traefik=True), "HTTP 401")
+    report.case(
+        "t1 through Traefik to the HTTPS port, verified against the CA: DEV credential reads DEV", True, result, "25"
+    )
+    report.case(
+        "t2 through Traefik, X-Trino-User only",
+        False,
+        server.statement(sql, header_user=dev[0], headers=headers, via_traefik=True),
+        "HTTP 401",
+    )
 
 
 def client_cases(server: Server, report: Report) -> None:
@@ -365,7 +437,10 @@ def client_cases(server: Server, report: Report) -> None:
     user = principal("dev")
     password = server.passwords[user]
     sql = COUNT.format(catalog="lakehouse_dev")
-    project_code, superset = "ghcr.io/openlakeforge/openlakeforge/project-code:local", "ghcr.io/openlakeforge/superset:local"
+    project_code, superset = (
+        "ghcr.io/openlakeforge/openlakeforge/project-code:local",
+        "ghcr.io/openlakeforge/superset:local",
+    )
 
     def run(label: str, image: str, entrypoint: str, args: list[str], expect: str = "25", mount: str = "") -> None:
         cmd = ["docker", "run", "--rm", "--network", f"container:{NAME}", "-e", f"U={user}", "-e", f"P={password}"]

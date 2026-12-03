@@ -3,11 +3,16 @@
 service DNS names from the provider contracts on the wires. Dagster and
 Superset are stage-scoped (one instance per enabled stage in `olf-<stage>`);
 everything else runs once in `olf-system`."""
+
 from pathlib import Path
 from k8ssvg import Chart, C
 
-c = Chart(1180, 990, "Namespace Runtime Topology",
-          "olf-system shared · olf-<stage> per stage · service DNS from the provider contracts · dashed purple = per-run")
+c = Chart(
+    1180,
+    990,
+    "Namespace Runtime Topology",
+    "olf-system shared · olf-<stage> per stage · service DNS from the provider contracts · dashed purple = per-run",
+)
 
 
 def svc_tag(x, y, w, dns):
@@ -51,8 +56,7 @@ c.icon(782, 525, "secret", "creds ×4", size=48, label2="no dbt principal")
 
 c.box(862, 470, 280, 170, "PostgreSQL", color="platform", fill="#FFFFFF")
 svc_tag(862, 470, 280, "postgresql.olf-system:5432")
-c.icon(1000, 525, "sts", "shared metadata db", size=48,
-       label2="one database per stage service")
+c.icon(1000, 525, "sts", "shared metadata db", size=48, label2="one database per stage service")
 
 # ---------- Row C ----------
 c.box(52, 710, 700, 230, "SeaweedFS — object storage", color="platform", fill="#FFFFFF")
@@ -101,8 +105,7 @@ c.edge([(752, 825), (772, 825)], color="storage")
 c.edge([(752, 305), (772, 305)], color="dim", dashed=True)
 c.label(762, 291, "floe: lineage", size=9.5, mono=True, anchor="middle", color=C["dim"])
 
-c.edge([(560, 470), (560, 450), (1155, 450), (1155, 270), (1142, 270)],
-       color="dim", dashed=True)
+c.edge([(560, 470), (560, 450), (1155, 450), (1155, 270), (1142, 270)], color="dim", dashed=True)
 c.label(1150, 360, "dbt-trino: lineage", size=9.5, mono=True, anchor="end", color=C["dim"])
 
 n = c.write(str(Path(__file__).resolve().parent.parent / "chart2-namespace-topology.svg"))
