@@ -22,6 +22,7 @@ from olf.common.tooling.process import ProcessRunner, unsets_of
 from olf.common.tooling.resolver import build_resolver
 from olf.common.tooling.terraform import external_state_options
 from olf.infra import access
+from olf.infra.k8s import _kubectl_executable
 
 Environment = Literal["local", "azure", "aws"]
 Suite = Literal["full", "smoke"]
@@ -103,18 +104,9 @@ def user_trust_environment(route: access.Route) -> Iterator[None]:
                 os.environ[name] = value
 
 
-def _kubectl_executable(environ: Mapping[str, str] | None = None) -> str:
-    """The resolved (possibly managed) kubectl executable path.
-
-    A separate function so tests can substitute a literal `"kubectl"`
-    without exercising real toolchain resolution.
-    """
-    return str(build_resolver(environ=environ).resolve("kubectl"))
-
-
 def _terraform_executable(environ: Mapping[str, str] | None = None) -> str:
     """The resolved (possibly managed) terraform executable path. See
-    `_kubectl_executable`."""
+    `olf.infra.k8s._kubectl_executable`."""
     return str(build_resolver(environ=environ).resolve("terraform"))
 
 
