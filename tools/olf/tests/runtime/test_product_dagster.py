@@ -11,7 +11,7 @@ import yaml
 
 pytest.importorskip("dagster")
 
-from dagster import (  # noqa: E402
+from dagster import (
     AssetCheckResult,
     AssetCheckSeverity,
     AssetCheckSpec,
@@ -26,13 +26,13 @@ from dagster import (  # noqa: E402
     materialize,
     multi_asset,
 )
-from openlakeforge_core import FULL_REFRESH_TAG, full_refresh_tags  # noqa: E402
-from openlakeforge_core.quality import PipelineOutcome, QualityManifest, QualityOutcome, QualityResult  # noqa: E402
-from openlakeforge_runtime import product_dagster  # noqa: E402
-from openlakeforge_runtime.bronze_csv import BronzeLoadResult  # noqa: E402
-from openlakeforge_runtime.dbt_quality import DbtRunEvidence  # noqa: E402
-from openlakeforge_runtime.floe_quality import FloeCheckEvidence, FloeEntityEvidence  # noqa: E402
-from openlakeforge_runtime.product_dagster import (  # noqa: E402
+from openlakeforge_core import FULL_REFRESH_TAG, full_refresh_tags
+from openlakeforge_core.quality import PipelineOutcome, QualityManifest, QualityOutcome, QualityResult
+from openlakeforge_runtime import product_dagster
+from openlakeforge_runtime.bronze_csv import BronzeLoadResult
+from openlakeforge_runtime.dbt_quality import DbtRunEvidence
+from openlakeforge_runtime.floe_quality import FloeCheckEvidence, FloeEntityEvidence
+from openlakeforge_runtime.product_dagster import (
     ProductCadence,
     ProductDefinitionSpec,
     ResolvedProductInputs,
@@ -871,7 +871,7 @@ def test_the_run_queue_admits_one_run_per_silver_domain() -> None:
     ]
 
 
-def _product_defs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **spec_fields) -> Definitions:  # noqa: ANN003
+def _product_defs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **spec_fields) -> Definitions:
     monkeypatch.setenv("OPENLAKEFORGE_DBT_PROFILES_DIR", str(tmp_path))
     spec = ProductDefinitionSpec(domain="sales", product="order_revenue", **spec_fields)
     return product_dagster.build_product_definitions(spec)

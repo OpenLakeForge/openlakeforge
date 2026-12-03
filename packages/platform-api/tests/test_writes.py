@@ -42,7 +42,7 @@ class AuditStore:
         self.objects: dict[str, dict[str, Any]] = {}
         self.fail_after: int | None = None
 
-    def put_object(self, *, Bucket: str, Key: str, Body: bytes, ContentType: str) -> dict[str, Any]:  # noqa: N803
+    def put_object(self, *, Bucket: str, Key: str, Body: bytes, ContentType: str) -> dict[str, Any]:
         if self.fail_after is not None and len(self.objects) >= self.fail_after:
             raise ConnectionError("seaweedfs.olf-system.svc:8333 refused the connection")
         assert Bucket == "ops" and ContentType == "application/json"

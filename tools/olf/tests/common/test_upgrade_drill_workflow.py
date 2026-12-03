@@ -1,4 +1,4 @@
-"""The upgrade drill workflow (#912) keeps its order: capture before the upgrade, verify after it."""
+"""The upgrade drill workflow keeps its order: capture before the upgrade, verify after it."""
 
 from __future__ import annotations
 

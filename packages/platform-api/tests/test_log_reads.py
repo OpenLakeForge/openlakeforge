@@ -42,7 +42,7 @@ class GatedStore(ObjectStore):
         self.delay = 0.0
         self._lock = threading.Lock()
 
-    def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:  # noqa: N803
+    def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
         with self._lock:
             answer = super().get_object(Bucket=Bucket, Key=Key)
         self.gate.wait(timeout=30)

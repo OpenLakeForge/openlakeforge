@@ -52,7 +52,7 @@ class FakeSuperset(ThreadingHTTPServer):
                 self.end_headers()
                 self.wfile.write(payload)
 
-            def do_POST(self) -> None:  # noqa: N802 - http.server's handler name
+            def do_POST(self) -> None:
                 body = self.rfile.read(int(self.headers["Content-Length"]))
                 if self.path == "/api/v1/security/login":
                     login = json.loads(body)
@@ -71,7 +71,7 @@ class FakeSuperset(ThreadingHTTPServer):
                     return self.reply(200, {"message": "OK"})
                 self.reply(404, {"message": "Not found"})
 
-            def do_GET(self) -> None:  # noqa: N802
+            def do_GET(self) -> None:
                 if self.headers.get("Authorization") != "Bearer t":
                     return self.reply(401, {"msg": "Missing Authorization Header"})
                 url = urllib.parse.urlsplit(self.path)
@@ -100,7 +100,7 @@ class AuditStore:
     def __init__(self) -> None:
         self.records: list[dict[str, Any]] = []
 
-    def put_object(self, *, Bucket: str, Key: str, Body: bytes, ContentType: str) -> dict[str, Any]:  # noqa: N803
+    def put_object(self, *, Bucket: str, Key: str, Body: bytes, ContentType: str) -> dict[str, Any]:
         self.records.append(json.loads(Body))
         return {}
 

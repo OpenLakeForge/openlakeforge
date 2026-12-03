@@ -1,4 +1,4 @@
-"""`moved_alias` warns on stderr and leaves stdout, options and exit codes alone (#536)."""
+"""`moved_alias` warns on stderr and leaves stdout, options and exit codes alone."""
 
 from __future__ import annotations
 

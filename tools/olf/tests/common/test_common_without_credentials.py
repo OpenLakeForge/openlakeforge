@@ -1,4 +1,4 @@
-"""Every common command runs with no cluster, cloud or platform credential (#536, ADR 0020).
+"""Every common command runs with no cluster, cloud or platform credential (ADR 0020).
 
 Each command visible on the common surface is run with `KUBECONFIG` pointing at
 nothing, no `AWS_*` or `AZURE_*` variable, and an empty `OLF_HOME`, so there is

@@ -209,7 +209,7 @@ def test_an_expired_notification_is_undeliverable_and_a_dropped_one_unrouted() -
 
 
 def test_a_state_written_before_outcomes_were_kept_reads_and_writes_back_unchanged() -> None:
-    # The evaluator before #1258 wrote neither key. Writing such a state back must give the same text, since the
+    # The evaluator before delivery wrote neither key. Writing such a state back must give the same text, since the
     # platform API tags pending history with a digest of it.
     document = _document()
     assert "delivery" not in document["incidents"][0] and "rejected" not in document["outbox"][0]

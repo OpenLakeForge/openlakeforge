@@ -121,7 +121,7 @@ def test_a_query_carries_the_person_token_twice_and_their_email_and_stage(trino:
 
 
 def test_a_query_needs_no_cluster_access(trino: FakeTrino, monkeypatch: pytest.MonkeyPatch) -> None:
-    # #671: the platform path reaches Trino's public route with the person's token, never kubectl.
+    # The platform path reaches Trino's public route with the person's token, never kubectl.
     monkeypatch.setenv("KUBECONFIG", "/nonexistent")
     _sign_in(trino.token)
 

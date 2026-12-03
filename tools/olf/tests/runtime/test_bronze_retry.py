@@ -10,7 +10,7 @@ class DagsterExecutionInterruptedError(BaseException):
     """Stands in for Dagster's, which is matched by name and is a BaseException too."""
 
 
-class _Wrapped(Exception):  # noqa: N818
+class _Wrapped(Exception):
     """Like dlt's PipelineStepFailed: keeps the original as `exception`."""
 
     def __init__(self, exception: BaseException) -> None:

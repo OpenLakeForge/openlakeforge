@@ -372,7 +372,7 @@ def test_a_v1beta1_status_is_not_carried_into_v1beta2() -> None:
         migrate_governance_text(text)
 
 
-# What 0.7.0-beta.2's `olf init` wrote: a v1beta2 file with the `status` that #918 removed.
+# What 0.7.0-beta.2's `olf init` wrote: a v1beta2 file with the `status` that was later removed.
 BETA2_GOVERNANCE = """\
 apiVersion: openlakeforge.io/v1beta2
 kind: Governance

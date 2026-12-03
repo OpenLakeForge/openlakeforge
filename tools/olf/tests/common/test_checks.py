@@ -45,7 +45,7 @@ def test_project_code_cache_digest_includes_source_paths_and_contents(tmp_path: 
 
 
 def test_project_code_installs_core_from_a_read_only_payload(tmp_path: Path) -> None:
-    """An installed `olf` payload is read-only; the build must not write into it (#626)."""
+    """An installed `olf` payload is read-only; the build must not write into it."""
     repo = Path(__file__).resolve().parents[4]
     payload = tmp_path / "payload" / "core"
     ignore = shutil.ignore_patterns("__pycache__", "*.egg-info", "build")

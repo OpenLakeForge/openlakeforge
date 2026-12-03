@@ -8,7 +8,7 @@ class _FakeS3:
     def __init__(self) -> None:
         self.uploads: list[dict] = []
 
-    def upload_file(self, Filename: str, Bucket: str, Key: str, ExtraArgs: dict | None = None) -> None:  # noqa: N803
+    def upload_file(self, Filename: str, Bucket: str, Key: str, ExtraArgs: dict | None = None) -> None:
         # Snapshot the bytes now: the real client streams the file at call time.
         self.uploads.append(
             {"Bucket": Bucket, "Key": Key, "Body": Path(Filename).read_bytes(), "ExtraArgs": ExtraArgs or {}}

@@ -2,7 +2,7 @@
 and unscannable images.
 
 The step's own script runs against stand-ins for `uv`, `trivy` and `sleep` on PATH, because the job only runs
-when the component catalog changes, so a pull request's CI rarely exercises it (#1250).
+when the component catalog changes, so a pull request's CI rarely exercises it.
 """
 
 from __future__ import annotations

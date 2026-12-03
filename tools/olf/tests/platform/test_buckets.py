@@ -61,7 +61,7 @@ class FakeAPI:
                 self.end_headers()
                 self.wfile.write(payload)
 
-            do_GET = do_PUT = do_POST = handle_any  # noqa: N815 - http.server dispatches on these names
+            do_GET = do_PUT = do_POST = handle_any
 
             def log_message(self, *args: object) -> None:
                 pass
@@ -87,7 +87,7 @@ def fake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[FakeAPI]:
     server.server.shutdown()
 
 
-def _olf(*args: str, input: str | None = None) -> Any:  # noqa: A002 - CliRunner's own parameter name
+def _olf(*args: str, input: str | None = None) -> Any:
     return CliRunner().invoke(app, ["bucket", *args, "-f", GITHUB_PROFILE], input=input)
 
 

@@ -162,7 +162,7 @@ def test_a_failure_still_stands_beside_a_check_that_never_reported() -> None:
 
 
 def test_a_manifest_without_table_identity_still_counts() -> None:
-    # The baked dbt manifest names no table (#1166): the result carries none, and the failure is still the product's.
+    # The baked dbt manifest names no table: the result carries none, and the failure is still the product's.
     blocked = _result(QualityOutcome.ERROR, PipelineOutcome.BLOCKED, table=None)
 
     assert _state(_store(blocked)) == "critical"
@@ -205,7 +205,7 @@ def test_a_tag_that_is_not_a_plain_name_never_becomes_a_key_segment(tag: str, va
     requested: list[str] = []
 
     class Spy(FakeBucket):
-        def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:  # noqa: N803
+        def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
             requested.append(Key)
             return super().get_object(Bucket=Bucket, Key=Key)
 
@@ -266,7 +266,7 @@ def test_a_jobs_domain_and_product_never_re_key_its_incidents(tags: dict[str, st
     )
 
     opened = {payload["condition"]: payload for _, payload in notifier.sent}
-    # The fingerprints of `Scope(stage="dev", product=JOB)` before #1272: the scope names the job, whatever its tags.
+    # The fingerprints of `Scope(stage="dev", product=JOB)` before job tags: the scope names the job, whatever its tags.
     pinned = {"run_failed": "1c0286ead372c62a", "quality": "4ba0651cd835f470"}
     # Only a job that names its product has a quality signal to open an incident from.
     expected = pinned if tags == PRODUCT_JOB else {"run_failed": pinned["run_failed"]}

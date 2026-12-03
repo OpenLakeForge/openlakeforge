@@ -1,4 +1,4 @@
-"""A customer project's Gold dbt project parses against the distribution (#627).
+"""A customer project's Gold dbt project parses against the distribution.
 
 The project sits in its own repository: no `openlakeforge_runtime/` beside `lakehouse_code/`,
 and products the distribution's own project has never seen. Only
@@ -15,9 +15,9 @@ import yaml
 if shutil.which("dbt") is None:
     pytest.skip("dbt is installed only in the project-code check environment", allow_module_level=True)
 
-from openlakeforge_runtime.dbt import render_profiles  # noqa: E402
+from openlakeforge_runtime.dbt import render_profiles
 
-from olf.common.scaffold import _templates  # noqa: E402
+from olf.common.scaffold import _templates
 
 _PRODUCTS = {"food_quality": ("quality", "inspections"), "rna_catalog": ("genomics", "samples")}
 

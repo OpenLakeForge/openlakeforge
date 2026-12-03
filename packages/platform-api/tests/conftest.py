@@ -50,7 +50,7 @@ class FakeIssuer:
         issuer = self
 
         class Handler(BaseHTTPRequestHandler):
-            def do_GET(self) -> None:  # noqa: N802 - http.server's handler name
+            def do_GET(self) -> None:
                 issuer.requests += 1
                 issuer.paths.append(self.path)
                 if issuer.down:

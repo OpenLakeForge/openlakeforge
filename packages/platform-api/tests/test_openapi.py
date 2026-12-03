@@ -91,7 +91,7 @@ def test_jobs_log_lines_and_data_products_keep_their_wire_form() -> None:
     ]
     product = ServiceDataProduct("orders", "Orders", ("sales", "finance"))
 
-    # The job's tags are read for its domain and product (#1272), never answered.
+    # The job's tags are read for its domain and product, never answered.
     legacy_job = {name: value for name, value in asdict(job).items() if name != "tags"}
     assert _typed(models.Jobs(jobs=[reads._job(job)])) == _wire(
         {"jobs": [{**legacy_job, "domain": None, "product": None}]}

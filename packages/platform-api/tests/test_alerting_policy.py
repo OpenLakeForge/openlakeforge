@@ -182,7 +182,7 @@ def test_a_pointer_to_a_missing_activation_is_unreadable() -> None:
 class _RevisionsDown(FakeBucket):
     """Answers the alert objects but not the activations: a grant that was withdrawn, or a partial outage."""
 
-    def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:  # noqa: N803
+    def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
         if Key.startswith(("activations/", "project/")):
             raise ClientError({"Error": {"Code": "AccessDenied", "Message": "x"}}, "GetObject")
         return super().get_object(Bucket=Bucket, Key=Key)
@@ -322,7 +322,7 @@ def test_a_wrongly_typed_activation_field_is_unreadable_not_fatal() -> None:
 
 
 class _Exploding(FakeBucket):
-    def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:  # noqa: N803
+    def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
         if Key.startswith("activations/"):
             raise RuntimeError("the client library broke")
         return super().get_object(Bucket=Bucket, Key=Key)

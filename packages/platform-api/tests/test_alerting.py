@@ -506,7 +506,7 @@ def test_a_store_outage_after_the_read_still_delivers_nothing() -> None:
     bucket, notifier = FakeBucket(), FakeNotifier()
     original = bucket.get_object
 
-    def read_then_fail(*, Bucket: str, Key: str) -> dict[str, Any]:  # noqa: N803
+    def read_then_fail(*, Bucket: str, Key: str) -> dict[str, Any]:
         try:
             return original(Bucket=Bucket, Key=Key)
         finally:
@@ -722,7 +722,7 @@ def test_one_or_two_unreadable_evaluations_do_not_alert() -> None:
 class _RestartingDagster(BaseHTTPRequestHandler):
     """What a Dagster webserver that is still starting, or a proxy in front of it, answers: 200 with an HTML page."""
 
-    def do_POST(self) -> None:  # noqa: N802 - http.server's handler name
+    def do_POST(self) -> None:
         page = b"<html><body>Dagster is starting</body></html>"
         self.send_response(200)
         self.send_header("Content-Type", "text/html")

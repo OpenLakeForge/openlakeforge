@@ -20,7 +20,7 @@ _PLATFORM = Platform(os="linux", arch="amd64")
 _TOOLS = ("terraform", "helm", "kubectl", "kind")
 
 
-def _archive_bytes(tool: str, spec) -> bytes:  # noqa: ANN001
+def _archive_bytes(tool: str, spec) -> bytes:
     """Build a real zip/tar.gz/raw payload matching `spec`'s own archive
     layout, so the fake downloader exercises the same extraction code path
     a real download would.
@@ -283,7 +283,7 @@ def test_concurrent_resolves_of_different_tools_do_not_clobber_each_others_recei
         barrier.wait(timeout=5)
         try:
             manager.resolve(tool)
-        except BaseException as exc:  # noqa: BLE001 - captured for the assertion below
+        except BaseException as exc:
             errors.append(exc)
 
     threads = [threading.Thread(target=_resolve, args=(tool,)) for tool in ("terraform", "helm")]
@@ -307,7 +307,7 @@ class _TimingDownloader:
     whether `fetch()` calls happen to interleave.
     """
 
-    def __init__(self, inner: _FakeDownloader, intervals: list, lock) -> None:  # noqa: ANN001
+    def __init__(self, inner: _FakeDownloader, intervals: list, lock) -> None:
         self._inner = inner
         self._intervals = intervals
         self._lock = lock
@@ -357,7 +357,7 @@ def test_concurrent_resolves_of_different_versions_never_leave_a_binary_receipt_
         start_barrier.wait(timeout=5)
         try:
             manager.resolve("kubectl")
-        except BaseException as exc:  # noqa: BLE001 - captured for the assertion below
+        except BaseException as exc:
             errors.append(exc)
 
     threads = [threading.Thread(target=_resolve, args=(m,)) for m in (manager_a, manager_b)]

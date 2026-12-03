@@ -111,10 +111,10 @@ def test_the_server_answers_the_spool_path_only(tmp_path: Path) -> None:
     thread.start()
     base = f"http://127.0.0.1:{server.server_address[1]}"
     try:
-        with urllib.request.urlopen(base + spool_probe.PATH, timeout=5) as response:  # noqa: S310
+        with urllib.request.urlopen(base + spool_probe.PATH, timeout=5) as response:
             observed = parse_spool_report(json.load(response))
         with pytest.raises(urllib.error.HTTPError) as missing:
-            urllib.request.urlopen(base + "/", timeout=5)  # noqa: S310
+            urllib.request.urlopen(base + "/", timeout=5)
     finally:
         server.shutdown()
         server.server_close()

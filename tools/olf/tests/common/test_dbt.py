@@ -37,7 +37,7 @@ def test_the_gold_profile_takes_its_stage_from_the_environment() -> None:
 
 
 def test_every_gold_session_may_plan_a_75_table_union() -> None:
-    # About two stages per table read; Trino's default of 150 refused 75 tables at 152 stages (#706).
+    # About two stages per table read; Trino's default of 150 refused 75 tables at 152 stages.
     assert _runtime_output()["session_properties"]["query_max_stage_count"] >= 2 * 75 + 2
 
 

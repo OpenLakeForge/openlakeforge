@@ -40,7 +40,7 @@ class ObjectStore:
         if modified is not None:
             self.modified[key] = modified
 
-    def list_objects_v2(  # noqa: N803 - boto3's names
+    def list_objects_v2(
         self, *, Bucket: str, Prefix: str = "", Delimiter: str = "", ContinuationToken: str = ""
     ) -> dict[str, Any]:
         if self.fail:
@@ -58,7 +58,7 @@ class ObjectStore:
         prefixes = sorted({Prefix + key.removeprefix(Prefix).split(Delimiter)[0] + Delimiter for key in nested})
         return {"Contents": contents, "CommonPrefixes": [{"Prefix": p} for p in prefixes], "IsTruncated": False}
 
-    def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:  # noqa: N803
+    def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
         self.opened.append(Key)
         return {"Body": io.BytesIO(self.objects[(Bucket, Key)])}
 

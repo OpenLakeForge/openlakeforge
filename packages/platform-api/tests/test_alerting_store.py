@@ -36,7 +36,7 @@ def test_a_state_round_trips_through_the_bucket() -> None:
     assert stored == json.loads(state_to_json(state))
 
 
-# A state as the evaluator wrote it before incidents kept their delivery outcome (#1258): no `delivery` on the
+# A state as the evaluator wrote it before incidents kept their delivery outcome: no `delivery` on the
 # incident and no `rejected` on the outbox entry. Written out literally so the current serializer cannot shape it.
 LEGACY_STATE = (
     '{"incidents":[{"component":null,"fingerprint":"2b329680eea01263","id":"2b329680eea01263-1794830400-1",'

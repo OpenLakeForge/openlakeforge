@@ -83,26 +83,26 @@ class FakeS3:
                 raise _client_error("PreconditionFailed")
             self.objects[(bucket, key)] = (data, None)
 
-    def head_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:  # noqa: N803
+    def head_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
         self._call("head_object")
         if (Bucket, Key) not in self.objects:
             raise _client_error("404")
         return {"ContentLength": len(self.objects[(Bucket, Key)][0]), "ETag": self.etag(Bucket, Key)}
 
-    def put_object(  # noqa: N803
+    def put_object(
         self, *, Bucket: str, Key: str, Body: bytes, IfNoneMatch: str | None = None
     ) -> dict[str, Any]:
         self._call("put_object")
         self._create(Bucket, Key, Body, IfNoneMatch)
         return {}
 
-    def create_multipart_upload(self, *, Bucket: str, Key: str) -> dict[str, Any]:  # noqa: N803
+    def create_multipart_upload(self, *, Bucket: str, Key: str) -> dict[str, Any]:
         self._call("create_multipart_upload")
         upload_id = f"upload-{len(self.uploads) + 1}"
         self.uploads[upload_id] = []
         return {"UploadId": upload_id}
 
-    def upload_part(  # noqa: N803
+    def upload_part(
         self, *, Bucket: str, Key: str, UploadId: str, PartNumber: int, Body: bytes
     ) -> dict[str, Any]:
         self._call("upload_part")
@@ -111,7 +111,7 @@ class FakeS3:
         self.part_sizes.append(len(Body))
         return {"ETag": f"etag-{PartNumber}"}
 
-    def complete_multipart_upload(  # noqa: N803
+    def complete_multipart_upload(
         self,
         *,
         Bucket: str,
@@ -128,13 +128,13 @@ class FakeS3:
         del self.uploads[UploadId]
         return {}
 
-    def abort_multipart_upload(self, *, Bucket: str, Key: str, UploadId: str) -> dict[str, Any]:  # noqa: N803
+    def abort_multipart_upload(self, *, Bucket: str, Key: str, UploadId: str) -> dict[str, Any]:
         self._call("abort_multipart_upload")
         self.uploads.pop(UploadId, None)
         self.aborted.append(UploadId)
         return {}
 
-    def copy_object(  # noqa: N803
+    def copy_object(
         self,
         *,
         Bucket: str,
@@ -156,7 +156,7 @@ class FakeS3:
         self._create(Bucket, Key, self.objects[source][0], IfNoneMatch)
         return {"CopyObjectResult": {"ETag": self.etag(Bucket, Key)}}
 
-    def delete_object(self, *, Bucket: str, Key: str, IfMatch: str | None = None) -> dict[str, Any]:  # noqa: N803
+    def delete_object(self, *, Bucket: str, Key: str, IfMatch: str | None = None) -> dict[str, Any]:
         self._call("delete_object")
         if IfMatch is not None and (
             Key.endswith("/") or (Bucket, Key) not in self.objects or self.etag(Bucket, Key) != IfMatch
@@ -165,7 +165,7 @@ class FakeS3:
         self.objects.pop((Bucket, Key), None)
         return {}
 
-    def delete_objects(self, *, Bucket: str, Delete: dict[str, Any]) -> dict[str, Any]:  # noqa: N803
+    def delete_objects(self, *, Bucket: str, Delete: dict[str, Any]) -> dict[str, Any]:
         self._call("delete_objects")
         assert len(Delete["Objects"]) <= 1000
         errors = []
@@ -195,7 +195,7 @@ class FakeS3:
             raise _client_error("AccessDenied")
         return {"Buckets": [{"Name": name, "CreationDate": WHEN} for name in ("olf-dev-bronze", OPS)]}
 
-    def list_objects_v2(  # noqa: N803 - boto3's names
+    def list_objects_v2(
         self, *, Bucket: str, Prefix: str = "", Delimiter: str = "", MaxKeys: int = 1000, ContinuationToken: str = ""
     ) -> dict[str, Any]:
         if self.fail:
@@ -231,7 +231,7 @@ class FakeS3:
             result["NextContinuationToken"] = str(start + MaxKeys)
         return result
 
-    def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:  # noqa: N803
+    def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
         if self.fail:
             raise self.fail()
         if (Bucket, Key) not in self.objects:
@@ -290,7 +290,7 @@ class AuditStore:
         self.parked = threading.Event()
         self.stalled = False
 
-    def put_object(self, *, Bucket: str, Key: str, Body: bytes, ContentType: str) -> dict[str, Any]:  # noqa: N803
+    def put_object(self, *, Bucket: str, Key: str, Body: bytes, ContentType: str) -> dict[str, Any]:
         if self.down:
             raise ConnectionError("seaweedfs refused the connection")
         if self.hold is not None and not self.parked.is_set():

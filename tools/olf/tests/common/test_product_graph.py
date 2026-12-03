@@ -266,7 +266,7 @@ def test_a_model_takes_its_role_from_the_prefix_or_from_its_declared_meta(tmp_pa
 def test_a_gold_model_without_a_role_fails_the_contracts_check(tmp_path: Path) -> None:
     _project(tmp_path / "lakehouse_code", {"sales_core": {"fct_order_lines": "select 1", "orders": "select 1"}})
 
-    result = contracts_check._check_gold_roles(tmp_path)  # noqa: SLF001
+    result = contracts_check._check_gold_roles(tmp_path)
 
     assert not result.ok
     assert "sales_core.orders: no role" in result.detail

@@ -24,7 +24,7 @@ class FakePrometheus(ThreadingHTTPServer):
         server = self
 
         class Handler(BaseHTTPRequestHandler):
-            def do_GET(self) -> None:  # noqa: N802 - http.server's handler name
+            def do_GET(self) -> None:
                 parts = urlsplit(self.path)
                 server.requests.append((parts.path, parse_qs(parts.query)))
                 payload = server.body if isinstance(server.body, bytes) else json.dumps(server.body).encode()

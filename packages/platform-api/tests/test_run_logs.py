@@ -239,7 +239,7 @@ def test_lines_that_share_one_timestamp_are_paged_through_without_loss_or_repeat
 def test_a_short_run_after_a_busy_day_opens_only_the_objects_uploaded_since_it_started(
     api: TestClient, dagster: FakeDagster, store: ObjectStore, mint: Mint
 ) -> None:
-    # The e2e drill-down of #1326: hours of the stage's objects before a run of a few minutes.
+    # The e2e drill-down: hours of the stage's objects before a run of a few minutes.
     dagster.runs = [_run("2026-10-31T10:00:00+00:00", "2026-10-31T10:04:00+00:00")]
     store.objects.clear()
     earlier = datetime(2026, 10, 31, 8, 0, tzinfo=UTC)
@@ -264,7 +264,7 @@ def test_a_short_run_after_a_busy_day_opens_only_the_objects_uploaded_since_it_s
 def test_a_short_run_after_an_outage_flush_lists_and_opens_only_its_own_hour(
     api: TestClient, dagster: FakeDagster, store: ObjectStore, mint: Mint
 ) -> None:
-    # Run 44754438238 of #1338: the spool-limit drill flushed hours of spooled lines during a run of a few minutes, so
+    # An e2e run: the spool-limit drill flushed hours of spooled lines during a run of a few minutes, so
     # their upload time is inside the run's window and the upload skip cannot rule them out.
     dagster.runs = [_run("2026-10-31T10:00:00+00:00", "2026-10-31T10:04:00+00:00")]
     store.objects.clear()

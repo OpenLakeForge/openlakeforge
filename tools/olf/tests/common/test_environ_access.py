@@ -1,4 +1,4 @@
-"""`olf` does not write the process environment, and reads it only by the names listed here (#559).
+"""`olf` does not write the process environment, and reads it only by the names listed here.
 
 Contract values travel as a mapping (`environ=`) and reach a child process as `env=`; a write to `os.environ`
 would make them ambient again and let one deployment's values leak into the next block.

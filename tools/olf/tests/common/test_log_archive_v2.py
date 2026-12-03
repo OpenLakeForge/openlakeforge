@@ -33,7 +33,7 @@ class _Store:
         if modified is not None:
             self.modified[key] = modified
 
-    def list_objects_v2(  # noqa: N803 - boto3's names
+    def list_objects_v2(
         self, *, Bucket: str, Prefix: str, Delimiter: str = "", ContinuationToken: str = ""
     ) -> dict[str, Any]:
         self.listed.append(Prefix)
@@ -53,7 +53,7 @@ class _Store:
             ],
         }
 
-    def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:  # noqa: N803
+    def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
         self.opened.append(Key)
         return {"Body": io.BytesIO(self.objects[Key])}
 
@@ -367,7 +367,7 @@ def test_a_scan_past_its_deadline_stops_before_reading_the_rest(store: _Store) -
     fetched: list[str] = []
     get_object = store.get_object
 
-    def counting(*, Bucket: str, Key: str) -> dict[str, Any]:  # noqa: N803
+    def counting(*, Bucket: str, Key: str) -> dict[str, Any]:
         fetched.append(Key)
         return get_object(Bucket=Bucket, Key=Key)
 
@@ -518,7 +518,7 @@ def test_the_deadline_still_stops_a_long_scan_of_objects_inside_the_window(store
     assert len(store.opened) <= 3
 
 
-# Hour partitions (#1326): the collector keys an object by the date and hour of its records.
+# Hour partitions: the collector keys an object by the date and hour of its records.
 TEMPLATE = Path(__file__).resolve().parents[4] / (
     "infra/terraform/modules/observability/log-collector/templates/fluent-bit.conf.tftpl"
 )
@@ -553,7 +553,7 @@ def test_the_collector_key_for_a_record_tag_is_the_partition_the_reader_lists(st
 
 
 def test_a_window_lists_only_the_hours_it_touches_however_much_the_others_hold(store: _Store) -> None:
-    # The incident of #1326: an outage drill flushed hours of spooled lines, all uploaded during a short run.
+    # The incident: an outage drill flushed hours of spooled lines, all uploaded during a short run.
     flushed = _at("2026-11-16T10:01:00")
     for hour in (h for h in range(24) if h != 10):
         for n in range(50):
@@ -662,7 +662,7 @@ def test_paging_across_hour_partitions_dedups_replays_and_overlap_and_misses_no_
     assert seen == ["nine", "replayed", "ten", "2026-11-16T10:10:00Z v1 only"]
 
 
-# Text search (#1347): a filter like the others, read from the message.
+# Text search: a filter like the others, read from the message.
 def test_text_keeps_the_lines_whose_message_holds_it_ignoring_case_and_combines_with_severity(store: _Store) -> None:
     store.put(
         _v2_key("dev-a"),

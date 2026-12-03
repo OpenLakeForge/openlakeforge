@@ -24,7 +24,7 @@ def test_manager_construction_failures_surface_as_a_clean_cli_error(
 ) -> None:
     """`_manager()` failing with either error - an unsupported host or a
     missing/malformed catalog - must produce the same actionable exit
-    rather than an uncaught traceback, since both are ToolchainError (#127)
+    rather than an uncaught traceback, since both are ToolchainError
     regardless of which internal module raised them."""
 
     def _raise() -> None:
@@ -79,10 +79,10 @@ def test_provisioning_failures_normalize_to_a_clean_cli_error(
     class _FailingManager:
         specs = {"terraform": object()}
 
-        def resolve(self, tool: str):  # noqa: ANN202
+        def resolve(self, tool: str):
             raise native_error
 
-        def ensure_all(self):  # noqa: ANN202
+        def ensure_all(self):
             raise native_error
 
     monkeypatch.setattr(toolchain, "_manager", lambda: _FailingManager())
@@ -96,7 +96,7 @@ def test_provisioning_failures_normalize_to_a_clean_cli_error(
 
 def test_clean_normalizes_a_prune_failure_to_a_clean_cli_error(monkeypatch: pytest.MonkeyPatch) -> None:
     class _FailingManager:
-        def prune(self, **kwargs):  # noqa: ANN003, ANN202
+        def prune(self, **kwargs):
             raise OSError("no space left on device")
 
     monkeypatch.setattr(toolchain, "_manager", lambda: _FailingManager())

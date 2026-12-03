@@ -95,7 +95,7 @@ class FakeEntities(_Server):
         server = self
 
         class Handler(_Handler):
-            def do_GET(self) -> None:  # noqa: N802 - http.server's handler name
+            def do_GET(self) -> None:
                 url = urllib.parse.urlsplit(self.path)
                 path = urllib.parse.unquote(url.path)
                 server.seen.append(
@@ -111,7 +111,7 @@ class FakeEntities(_Server):
                 status, body = answer if isinstance(answer, tuple) else (200, answer)
                 self.reply(status, body)
 
-            def do_POST(self) -> None:  # noqa: N802
+            def do_POST(self) -> None:
                 user = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 server.registered.append(user)
                 server.unknown.discard(user["name"])

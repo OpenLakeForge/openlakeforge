@@ -1,4 +1,4 @@
-"""The alert incidents route (#1258) against an in-memory ops bucket holding states the evaluator's own code wrote."""
+"""The alert incidents route against an in-memory ops bucket holding states the evaluator's own code wrote."""
 
 from __future__ import annotations
 
@@ -460,7 +460,7 @@ def test_the_job_lookup_gets_only_what_the_state_read_left_of_the_deadline(
     monkeypatch: pytest.MonkeyPatch, settings: Settings, mint: Mint
 ) -> None:
     class Slow(FakeBucket):
-        def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:  # noqa: N803
+        def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
             time.sleep(0.3)
             return super().get_object(Bucket=Bucket, Key=Key)
 
@@ -585,7 +585,7 @@ def test_a_read_past_the_deadline_is_unavailable(
     monkeypatch: pytest.MonkeyPatch, settings: Settings, mint: Mint
 ) -> None:
     class Hung(FakeBucket):
-        def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:  # noqa: N803
+        def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
             time.sleep(1)
             return super().get_object(Bucket=Bucket, Key=Key)
 

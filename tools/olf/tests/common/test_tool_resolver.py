@@ -40,7 +40,7 @@ def test_override_takes_precedence_over_path_lookup() -> None:
 
 def test_resolver_satisfies_the_protocol_used_by_adapters() -> None:
     # Adapters only ever call `.resolve(tool)`; any object satisfying that
-    # shape can substitute a managed-toolchain resolver (#127) later.
+    # shape can substitute a managed-toolchain resolver later.
     class FakeManagedResolver:
         def resolve(self, tool: str) -> Path:
             return Path(f"/managed/{tool}")

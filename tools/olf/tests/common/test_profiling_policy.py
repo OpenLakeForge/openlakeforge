@@ -48,7 +48,7 @@ def _project(tmp_path: Path, text: str = GOVERNANCE) -> Path:
     return tmp_path
 
 
-def _products(tmp_path: Path, text: str = GOVERNANCE):  # noqa: ANN202
+def _products(tmp_path: Path, text: str = GOVERNANCE):
     inventory = load_lakehouse_inventory(_project(tmp_path, text) / "lakehouse_code", allow_incomplete=True)
     return inventory.products
 

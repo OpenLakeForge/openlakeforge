@@ -123,10 +123,10 @@ def test_stream_output_kills_child_when_an_external_deadline_interrupts_wait(
         stderr = StringIO()
         killed = False
 
-        def poll(self):  # noqa: ANN201
+        def poll(self):
             return None if not self.killed else -9
 
-        def wait(self, timeout=None):  # noqa: ANN001, ANN201
+        def wait(self, timeout=None):
             if not self.killed:
                 raise DeadlineExpired()
             return -9

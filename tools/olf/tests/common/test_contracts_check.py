@@ -162,7 +162,7 @@ def test_hcl_structured_contracts_rejects_missing_check_block(tmp_path: Path) ->
 
 
 def test_hcl_structured_contracts_counts_checks_inherited_from_the_shared_module(tmp_path: Path) -> None:
-    """#561: a root that calls the shared provider-contract module gets the
+    """A root that calls the shared provider-contract module gets the
     stage-isolation checks from it, but only the root that calls it."""
     repo_root = _repo_with_local_contracts(tmp_path, "valid_local_contracts.tf")
     contracts_tf = repo_root / "infra/terraform/environments/local/contracts.tf"
@@ -246,7 +246,7 @@ def test_hcl_phase_two_invariants_rejects_secret_valued_contract_field(tmp_path:
 def test_hcl_structured_contracts_requires_the_stage_isolation_invariants_of_every_provider(
     tmp_path: Path, env: str
 ) -> None:
-    """#134: a cloud root that stops pinning each stage's services to their own
+    """A cloud root that stops pinning each stage's services to their own
     namespace and metadata database is one where DEV and PROD share a Dagster
     control plane. The invariant was only demanded of `local` while the split
     was landing, so a cloud regression passed every gate."""

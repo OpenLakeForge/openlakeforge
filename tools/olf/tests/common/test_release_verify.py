@@ -12,7 +12,7 @@ from olf.common.deployment.local.config import ImageSettings
 
 
 class _Runner:
-    def run(self, *args, **kwargs):  # noqa: ANN002,ANN003
+    def run(self, *args, **kwargs):
         return None
 
 
@@ -74,7 +74,7 @@ def test_write_local_sboms_uses_syft_before_checksums(tmp_path: Path) -> None:
     calls: list[list[str]] = []
 
     class Runner:
-        def run(self, argv, **kwargs):  # noqa: ANN001, ANN003
+        def run(self, argv, **kwargs):
             calls.append(argv)
 
     class Resolver:
@@ -126,7 +126,7 @@ def test_verify_clean_checkout_uses_a_fresh_temporary_directory_per_run(tmp_path
     calls: list[tuple[list[str], Path | None]] = []
 
     class Runner:
-        def run(self, argv, *, cwd=None, **kwargs):  # noqa: ANN001, ANN003
+        def run(self, argv, *, cwd=None, **kwargs):
             calls.append((argv, cwd))
             stdout = "expected-sha\n" if argv[1:3] == ["rev-parse", "HEAD"] else ""
             return type("Result", (), {"stdout": stdout})()
@@ -177,7 +177,7 @@ def test_require_green_main_accepts_the_latest_successful_main_checks_run() -> N
     calls: list[list[str]] = []
 
     class Runner:
-        def run(self, argv, **kwargs):  # noqa: ANN001, ANN003
+        def run(self, argv, **kwargs):
             calls.append(argv)
             if "compare" in argv[2]:
                 return type("Result", (), {"stdout": "ahead\n"})()
@@ -210,7 +210,7 @@ def test_require_green_main_accepts_the_latest_successful_main_checks_run() -> N
 
 def test_require_green_main_rejects_a_newer_failed_checks_run() -> None:
     class Runner:
-        def run(self, argv, **kwargs):  # noqa: ANN001, ANN003
+        def run(self, argv, **kwargs):
             if "compare" in argv[2]:
                 return type("Result", (), {"stdout": "identical\n"})()
             return type(

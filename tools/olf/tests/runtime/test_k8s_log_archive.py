@@ -6,7 +6,7 @@ import pytest
 
 pytest.importorskip("kubernetes")
 
-from openlakeforge_runtime import k8s_log_archive  # noqa: E402
+from openlakeforge_runtime import k8s_log_archive
 
 
 class _Core:

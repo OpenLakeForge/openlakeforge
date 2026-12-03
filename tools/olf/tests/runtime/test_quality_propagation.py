@@ -1,4 +1,4 @@
-"""Silver's Floe outcomes against what Gold really does (#345).
+"""Silver's Floe outcomes against what Gold really does.
 
 The rule is documented in docs/architecture/floe-validation.md: a `warn` or `reject` check result leaves the
 Silver step successful, so Gold runs, and only a Floe run that ends `failed` or `aborted` fails the step and
@@ -20,12 +20,12 @@ import pytest
 pytest.importorskip("dagster")
 pytest.importorskip("floe_dagster")
 
-from dagster import AssetKey, asset, materialize  # noqa: E402
-from floe_dagster.runner import Runner, RunResult  # noqa: E402
-from openlakeforge_core.quality import PipelineOutcome, QualityOutcome  # noqa: E402
-from openlakeforge_runtime import product_dagster  # noqa: E402
-from openlakeforge_runtime.floe_profile import write_profile  # noqa: E402
-from openlakeforge_runtime.floe_quality import (  # noqa: E402
+from dagster import AssetKey, asset, materialize
+from floe_dagster.runner import Runner, RunResult
+from openlakeforge_core.quality import PipelineOutcome, QualityOutcome
+from openlakeforge_runtime import product_dagster
+from openlakeforge_runtime.floe_profile import write_profile
+from openlakeforge_runtime.floe_quality import (
     FloeCheckEvidence,
     FloeEntityEvidence,
     floe_quality_manifest,

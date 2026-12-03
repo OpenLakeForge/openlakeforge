@@ -1,4 +1,4 @@
-"""Tests for `olf source|domain|product new` (issue #40 golden-path scaffolding).
+"""Tests for `olf source|domain|product new` (golden-path scaffolding).
 
 Every test seeds a throwaway copy of the real `lakehouse_code` tree plus the
 JSON Schemas into `tmp_path`, then drives the scaffold engine or its Typer
@@ -617,8 +617,8 @@ def test_product_new_requires_at_least_one_gold_table(tmp_path: Path) -> None:
 
 
 def test_product_new_with_report_generates_a_draft_bundle_the_scaffold_can_build(tmp_path: Path) -> None:
-    """#205: a scaffold-fresh `--with-report` bundle has no dashboard, so
-    #201's promotion-contract rule ('exports no Superset dashboard') would
+    """A scaffold-fresh `--with-report` bundle has no dashboard, so
+    the promotion-contract rule ('exports no Superset dashboard') would
     fail it immediately. The scaffold must leave it undeclared and without
     `metadata.yaml` -- what makes a directory a bundle to
     `discover_report_dirs`/`validate_report_registry` -- so the draft is
@@ -647,7 +647,7 @@ def test_product_new_with_report_generates_a_draft_bundle_the_scaffold_can_build
     readme = (dashboard_dir / "README.md").read_text(encoding="utf-8")
     assert "SUPERSET_REPORT_SOURCE_DIR=lakehouse_code/dashboards/superset/order_summary" in readme
     assert "metadata.yaml" in readme
-    # #229: `olf infra report export` accepts an explicit, existing SUPERSET_REPORT_SOURCE_DIR
+    # `olf infra report export` accepts an explicit, existing SUPERSET_REPORT_SOURCE_DIR
     # even with zero declared dashboards, so the README no longer needs a
     # declare-before-export ordering workaround for a project's first dashboard.
     assert "do step 2 before step 1" not in readme

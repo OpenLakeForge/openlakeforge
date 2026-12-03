@@ -36,7 +36,7 @@ class FakePrometheus(_Server):
         server = self
 
         class Handler(_Handler):
-            def do_GET(self) -> None:  # noqa: N802 - http.server's handler name
+            def do_GET(self) -> None:
                 parts = urllib.parse.urlsplit(self.path)
                 params = dict(urllib.parse.parse_qsl(parts.query))
                 server.queries.append({"path": parts.path, **params})

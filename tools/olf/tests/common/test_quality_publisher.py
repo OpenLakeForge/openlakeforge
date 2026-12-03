@@ -1,4 +1,4 @@
-"""The quality publisher against an in-memory OpenMetadata and ops bucket (#797)."""
+"""The quality publisher against an in-memory OpenMetadata and ops bucket."""
 
 from __future__ import annotations
 
@@ -95,7 +95,7 @@ class FakeBucket:
     def put(self, key: str, body: str, modified: datetime) -> None:
         self.objects[key] = (body.encode(), modified, f'"{abs(hash(body))}"')
 
-    def get_object(self, *, Bucket: str, Key: str) -> dict:  # noqa: N803
+    def get_object(self, *, Bucket: str, Key: str) -> dict:
         if self.down:
             raise RuntimeError("bucket down")
         if Key not in self.objects:
@@ -104,12 +104,12 @@ class FakeBucket:
             raise error
         return {"Body": _Body(self.objects[Key][0])}
 
-    def put_object(self, *, Bucket: str, Key: str, Body: bytes, ContentType: str) -> None:  # noqa: N803
+    def put_object(self, *, Bucket: str, Key: str, Body: bytes, ContentType: str) -> None:
         if self.down:
             raise RuntimeError("bucket down")
         self.put(Key, Body.decode(), datetime.now(UTC))
 
-    def list_objects_v2(self, *, Bucket: str, Prefix: str = "", ContinuationToken: str = "") -> dict:  # noqa: N803
+    def list_objects_v2(self, *, Bucket: str, Prefix: str = "", ContinuationToken: str = "") -> dict:
         if self.down:
             raise RuntimeError("bucket down")
         keys = sorted(k for k in self.objects if k.startswith(Prefix))

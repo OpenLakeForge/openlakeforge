@@ -160,7 +160,7 @@ def test_check_image_source_pins_passes_on_real_repo_catalog() -> None:
 
 
 def test_check_image_source_pins_flags_edited_source_without_repin(tmp_path: Path) -> None:
-    """The #1018 regression: #999 edited images/superset and shipped without
+    """The regression: an edit to images/superset shipped without
     republishing the image, and a deploy of main crashed Superset on the
     ImportError. The recorded fingerprint is what makes the skew visible.
     """

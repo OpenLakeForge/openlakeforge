@@ -33,7 +33,7 @@ def _synthetic_multi_capability_contract() -> dict:
     infra/terraform/environments/local/contracts.tf) governs no stage at all,
     and `aws-provider-contracts-v3.json` is a hand-authored capture standing
     in for `aws-poc/contracts.tf`, which does not emit either field yet (that
-    adapter work is deliberately still open in #131). Building this input
+    adapter work is deliberately still open). Building this input
     from local's dev stage - the one root that is honest about these fields -
     keeps the test from asserting behaviour no real provider produces.
     """
@@ -202,7 +202,7 @@ def test_stage_environment_carries_only_shared_and_its_own_routes() -> None:
 
 def test_each_governed_stage_emits_lineage_under_its_own_pipeline_service() -> None:
     """OpenMetadata auto-creates pipelines named after the OpenLineage
-    namespace, so each stage's must be its own root (#131)."""
+    namespace, so each stage's must be its own root."""
     contract = _fixture("conformance-provider-contracts.json")
     topology = _topology(contract)
 
@@ -275,7 +275,7 @@ def test_fixtures_declare_metrics_support_as_each_root_renders_it() -> None:
     """The local root implements metrics with Prometheus (ADR 0024) and
     publishes its query endpoint only when the profile enables them; aws-poc
     has no metrics adapter yet, so its contract keeps metrics unsupported
-    even though the profile asks for them (#1300)."""
+    even though the profile asks for them."""
     conformance = _fixture("conformance-provider-contracts.json")["shared"]["observability"]["metrics"]
     assert conformance["enabled"] and conformance["supported"]
     assert (conformance["query_api"], conformance["query_url"]) == (
@@ -479,7 +479,7 @@ def test_an_ops_bucket_that_is_not_the_derived_one_is_rejected() -> None:
 
 
 def test_aws_bucket_names_are_not_held_to_the_derived_rule() -> None:
-    """AWS keeps its generated, suffixed names and DEV's v0.2 names (#993)."""
+    """AWS keeps its generated, suffixed names and DEV's v0.2 names."""
     contract = _fixture("aws-provider-contracts-v3.json")
     topology = _topology(contract)
     for stage, suffix in (("dev", "legacy"), ("uat", "ab12cd34"), ("prod", "ab12cd34")):
@@ -1207,7 +1207,7 @@ def test_governance_service_ref_must_be_the_shared_governance_service_specifical
 
 
 def test_two_governed_stages_each_expose_their_own_deterministic_service_roots() -> None:
-    """#131: a contract declaring more than one governed stage must parse as
+    """A contract declaring more than one governed stage must parse as
     that many entries, each with its own lakehouse_<stage>/dagster_<stage>/
     superset_<stage> service roots - not collapse to Terraform's single
     selected stage the way main.tf's governance_dagster_stage/
@@ -1293,7 +1293,7 @@ def test_glue_stage_does_not_leak_local_polaris_token_and_scope_aliases() -> Non
 
 
 def test_a_v2_contract_is_refused_with_the_supported_versions_and_the_remedy() -> None:
-    """Platform state written before v0.3 (schema 2.0.0) is no longer supported (#114)."""
+    """Platform state written before v0.3 (schema 2.0.0) is no longer supported."""
     with pytest.raises(ProviderContractError, match=r"'2\.0\.0' is unsupported.*3\.0\.0.*lakehouse.*stage-removal"):
         parse_provider_contracts(_fixture("local-provider-contracts.json"))
 
@@ -1347,7 +1347,7 @@ def test_stage_carries_its_contracted_code_locations() -> None:
 
 
 def test_contract_emitted_before_the_field_resolves_the_merged_default() -> None:
-    """A platform last applied before #185 has a persisted 3.0.0 contract with
+    """A platform last applied before the field existed has a persisted 3.0.0 contract with
     no code_locations. Rejecting it would make a code commit demand a platform
     apply -- ADR 0002 keeps those two lifecycles apart -- so it resolves to the
     single merged location that state is actually running."""
@@ -1473,7 +1473,7 @@ def test_deployment_region_mismatch_names_both_values() -> None:
 
 
 def test_analytics_stages_are_tracked_separately_from_governed_stages() -> None:
-    """#131: analytics and governance are independent per-stage capabilities
+    """Analytics and governance are independent per-stage capabilities
     (ADR 0011), so the dashboard roots OpenMetadata registers cannot be found
     by iterating the governed set. A stage with analytics and no governance
     owns the only `superset_<stage>` that exists; looping `governed_stages`
@@ -2193,7 +2193,7 @@ def test_artifact_registry_rejects_an_ambiguous_or_credentialed_repository(repos
 
 @pytest.mark.parametrize("fixture", ["local-provider-contracts-v3.json", "azure-provider-contracts-v3.json"])
 def test_a_polaris_stage_on_a_store_without_sts_is_refused(fixture: str) -> None:
-    """Keyless catalogs read only with credentials Polaris vends through the store's STS (#984)."""
+    """Keyless catalogs read only with credentials Polaris vends through the store's STS."""
     contract = _fixture(fixture)
     topology = _topology(contract)
     del contract["stages"]["dev"]["storage"]["sts_endpoint"]
