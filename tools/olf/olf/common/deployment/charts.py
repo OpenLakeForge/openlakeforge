@@ -245,7 +245,7 @@ def _cached_derivative_is_trustworthy(package_path: Path, upstream_sha256: str) 
     sidecar = _derivative_digest_sidecar(package_path)
     try:
         recorded = sidecar.read_text().split()
-    except OSError:
+    except (OSError, UnicodeError):
         return False
     return recorded == [_digest(package_path), upstream_sha256]
 

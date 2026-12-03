@@ -431,3 +431,19 @@ def test_dagster_chart_redownloads_when_a_pinned_cache_entry_has_no_sidecar(tmp_
     assert result == request.package_path
     assert request.package_path.read_bytes() == b"fake-chart"  # freshly re-packaged, not the corrupted bytes
     assert any(c.argv[1:3] == ["pull", "dagster/dagster"] for c in runner.calls)
+
+
+def test_dagster_chart_rebuilds_when_the_digest_sidecar_is_not_decodable(tmp_path: Path) -> None:
+    archive_bytes = _fake_dagster_archive_bytes()
+    request = _dagster_request(tmp_path)
+    request = ChartRequest(**{**request.__dict__, "sha256": hashlib.sha256(archive_bytes).hexdigest()})
+    request.package_path.parent.mkdir(parents=True)
+    request.package_path.write_bytes(b"cached-derivative")
+    request.package_path.with_name(request.package_path.name + ".sha256").write_bytes(b"\xff")
+    runner = _DagsterPackagingRunner(archive_bytes=archive_bytes)
+    helm = Helm(runner, PathExecutableResolver(overrides={"helm": Path("helm")}))
+    context = DeploymentContext.local(repo_root=tmp_path)
+
+    prepare_cached_dagster_chart_no_schema(request, helm=helm, paths=context.paths, env={}, retry_policy=_POLICY)
+
+    assert request.package_path.read_bytes() == b"fake-chart"
