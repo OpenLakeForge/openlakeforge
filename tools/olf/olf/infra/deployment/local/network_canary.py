@@ -169,38 +169,73 @@ def require_policy_enforcement(config: LocalDeploymentConfig, tools: Toolkit, *,
     catalog = yaml.safe_load((config.context.paths.distribution_root / "release/component-catalog.yaml").read_text())
     image = catalog["components"]["images"]["k8s_bootstrap"]
     kubectl = tools.kubectl
-    target = {"context": config.kube_context, "kubeconfig": config.paths.kubeconfig_path, "env": env}
+    context, kubeconfig = config.kube_context, config.paths.kubeconfig_path
 
     log.step("Checking that the cluster enforces NetworkPolicy...")
-    kubectl.delete("namespace", _NAMESPACE, **target)
+    kubectl.delete("namespace", _NAMESPACE, context=context, kubeconfig=kubeconfig, env=env)
     # The gate runs before the prefetch phase, so without this the kubelet
     # pulls the image itself and the readiness wait below times out on a slow network.
     prefetch.load_image_into_nodes(config, tools, image, env=env)
     try:
-        kubectl.create_from_manifest(_pods(image), **target)
+        kubectl.create_from_manifest(_pods(image), context=context, kubeconfig=kubeconfig, env=env)
         for pod in ("server", "client"):
-            kubectl.wait(f"pod/{pod}", for_condition="condition=Ready", namespace=_NAMESPACE, timeout="180s", **target)
-        ip = kubectl.get("pod", name="server", namespace=_NAMESPACE, output="jsonpath={.status.podIP}", **target)
+            kubectl.wait(
+                f"pod/{pod}",
+                for_condition="condition=Ready",
+                namespace=_NAMESPACE,
+                timeout="180s",
+                context=context,
+                kubeconfig=kubeconfig,
+                env=env,
+            )
+        ip = kubectl.get(
+            "pod",
+            name="server",
+            namespace=_NAMESPACE,
+            output="jsonpath={.status.podIP}",
+            context=context,
+            kubeconfig=kubeconfig,
+            env=env,
+        )
         # The shell swallows curl's exit code so a blocked connection is not
         # confused with a failed exec, which must raise instead.
         script = f"curl -s -o /dev/null -m 3 http://{ip.stdout.strip()}:{_PORT}/ && echo connected || echo blocked"
 
         def connects() -> bool:
-            return "connected" in kubectl.exec("client", ["sh", "-c", script], namespace=_NAMESPACE, **target).stdout
+            return (
+                "connected"
+                in kubectl.exec(
+                    "client",
+                    ["sh", "-c", script],
+                    namespace=_NAMESPACE,
+                    context=context,
+                    kubeconfig=kubeconfig,
+                    env=env,
+                ).stdout
+            )
 
         def deny(direction: str) -> tuple[str, Callable[[], object], Callable[[], object]]:
             return (
                 direction,
-                lambda: kubectl.create_from_manifest(_deny(direction), **target),
-                lambda: kubectl.delete("networkpolicy", f"deny-{direction}", namespace=_NAMESPACE, **target),
+                lambda: kubectl.create_from_manifest(_deny(direction), context=context, kubeconfig=kubeconfig, env=env),
+                lambda: kubectl.delete(
+                    "networkpolicy",
+                    f"deny-{direction}",
+                    namespace=_NAMESPACE,
+                    context=context,
+                    kubeconfig=kubeconfig,
+                    env=env,
+                ),
             )
 
         _, apply_deny, remove_deny = deny("ingress")
         allow = (
-            lambda: kubectl.create_from_manifest(_allow_client(), **target),
-            lambda: kubectl.delete("networkpolicy", "allow-client", namespace=_NAMESPACE, **target),
+            lambda: kubectl.create_from_manifest(_allow_client(), context=context, kubeconfig=kubeconfig, env=env),
+            lambda: kubectl.delete(
+                "networkpolicy", "allow-client", namespace=_NAMESPACE, context=context, kubeconfig=kubeconfig, env=env
+            ),
         )
         verdict(connects, [deny("ingress"), deny("egress")], ((apply_deny, remove_deny), allow))
     finally:
-        kubectl.delete("namespace", _NAMESPACE, **target)
+        kubectl.delete("namespace", _NAMESPACE, context=context, kubeconfig=kubeconfig, env=env)
     log.step("NetworkPolicy is enforced.")
