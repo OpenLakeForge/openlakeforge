@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from olf.common.deployment.charts import ChartSetting, resolve_chart_settings
-from olf.common.deployment.context import DeploymentContext, DeploymentFeatures
+from olf.common.deployment.context import DeploymentContext, DeploymentFeatures, DeploymentPaths
 from olf.common.deployment.env_settings import env as _env
 from olf.common.deployment.env_settings import float_env as _float_env
 from olf.common.deployment.env_settings import int_env as _int_env
@@ -289,7 +289,7 @@ class LocalDeploymentConfig:
     force_foundation_down: bool
 
     @property
-    def paths(self):
+    def paths(self) -> DeploymentPaths:
         return self.context.paths
 
     @property
@@ -301,11 +301,11 @@ class LocalDeploymentConfig:
         return self.context.kube_context
 
     @property
-    def features(self):
+    def features(self) -> DeploymentFeatures:
         return self.context.features
 
     @property
-    def platform_features(self):
+    def platform_features(self) -> DeploymentFeatures:
         return self.context.platform_features
 
     @classmethod
