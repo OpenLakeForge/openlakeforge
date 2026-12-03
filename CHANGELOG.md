@@ -16,6 +16,8 @@ for how a release is cut and verified.
 
 ## [Unreleased]
 
+## [0.7.5-beta.2] - 2026-12-03
+
 ### Changed
 
 - Azure: the AKS foundation runs Calico, so NetworkPolicies are enforced, and
@@ -48,11 +50,24 @@ for how a release is cut and verified.
   plan without it. The next apply updates the cluster in place to add the
   private endpoint and Secrets encryption, which takes several minutes, and
   cannot be undone: EKS does not remove Secrets encryption from a cluster.
+- Upgrade a self-run Terraform older than 1.11 to 1.11 or newer before running `terraform` against the foundation
+  roots yourself; `olf` runs its managed Terraform and needs no action.
 - A local deploy that recovered from lost Terraform state on its own now needs `--allow-platform-reset` to do
   so, and that reset still deletes the platform's data.
 
 ### Fixed
 
+- A project activation that fails with a release serving and no `ACTIVE.json` now rolls that release back to its own
+  Helm revision, which restores the chart, values and manifests it ran. It used to replay the live values through the
+  chart the new activation pins, so a moved chart pin rendered the new templates from the old values (#1596).
+- A Dagster chart sidecar that is not valid UTF-8 is now a cache miss, and the chart is rebuilt. It used to raise
+  `UnicodeDecodeError`, failing chart preparation on every retry until the file was deleted by hand (#1595).
+- A `<CHART>_CHART_VERSION` override that differs from the catalog no longer accepts the cached catalog archive in an
+  installed distribution: the download is verified against the pin and fails. A `<CHART>_CHART_PACKAGE_PATH` archive
+  takes no cache lock, so it works from a read-only mount (#1568).
+- `olf` no longer reads a `kubectl get` that fails (an unreachable, forbidden or timed-out API server) as "the object is
+  absent". Polaris bootstrap used to rotate the credentials of a principal whose Secret it could not read, and the
+  stage-isolation e2e dropped a sibling stage from its probes and still passed; both now stop with an error (#1550).
 - A project activation that fails after its Helm upgrade no longer uninstalls a release that was serving when the
   stage has no `ACTIVE.json`: it restores the values that release ran. A `helm status` that fails for any reason
   other than `release: not found` now refuses the upgrade before anything changes, instead of reading as "no
