@@ -20,7 +20,8 @@ Profile does.
 - A running Docker engine: the deploy builds and pushes images.
 - An AWS identity allowed to create a VPC, an EKS cluster and its node group,
   an ECR repository, a KMS key, IAM roles and EKS Pod Identity associations,
-  an RDS instance, S3 buckets and Glue databases. `AdministratorAccess` in a
+  an RDS instance with its Secrets Manager master-password secret, S3
+  buckets and Glue databases. `AdministratorAccess` in a
   dedicated account is the simplest choice.
 
 You do not need the AWS CLI, Terraform, Helm or kubectl: `olf` uses the AWS SDK
