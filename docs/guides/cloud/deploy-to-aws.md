@@ -7,7 +7,9 @@ Profile does.
 
 > [!WARNING]
 > AWS is a preview. It runs a subset of local's platform modules (no network
-> policy, identity, X but is not production-hardened, and it creates billable resources.
+> policy, identity, ingress or node log collector). It has passed the
+> end-to-end suite in a test account but is not production-hardened, and it
+> creates billable resources.
 > Read [Limitations and costs](#limitations-and-costs) first, and tear it
 > down when you are done.
 
