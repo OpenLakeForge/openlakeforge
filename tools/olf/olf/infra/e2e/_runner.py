@@ -72,7 +72,6 @@ from olf.infra.e2e._shell import (
     E2EError,
     Environment,
     Suite,
-    _kubectl_executable,
     _run,
     _run_retry,
     terraform_output,
@@ -88,6 +87,7 @@ from olf.infra.e2e._trino import (
     check_trino_tables_and_marts,
 )
 from olf.infra.e2e._walkthrough import check_operator_journey_screenshots
+from olf.infra.k8s import _kubectl_executable
 
 
 @dataclass(frozen=True)

@@ -22,7 +22,7 @@ from olf.common.tooling.process import ProcessRunner, unsets_of
 from olf.common.tooling.resolver import build_resolver
 from olf.common.tooling.terraform import external_state_options
 from olf.infra import access
-from olf.infra.k8s import _kubectl_executable
+from olf.infra.k8s import _kubectl_adapter
 
 Environment = Literal["local", "azure", "aws"]
 Suite = Literal["full", "smoke"]
@@ -118,9 +118,7 @@ def kubectl(
     retry_transient: bool = False,
     input_text: str | None = None,
 ) -> str:
-    # Called bare when no environ is given: tests substitute a zero-argument stand-in.
-    executable = _kubectl_executable() if cfg.environ is None else _kubectl_executable(cfg.environ)
-    command = [executable, "--context", cfg.kube_context, *args]
+    command = _kubectl_adapter(cfg.environ).argv(args, context=cfg.kube_context)
     if retry_transient:
         return _run_retry_transient_kubectl(command, capture=capture, input_text=input_text, env=cfg.environ)
     return _run(command, capture=capture, input_text=input_text, env=cfg.environ)

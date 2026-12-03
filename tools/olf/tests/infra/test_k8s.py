@@ -73,6 +73,20 @@ def test_kubectl_command_requires_context(monkeypatch: pytest.MonkeyPatch) -> No
         k8s.kubectl_command(["get", "pods"])
 
 
+def test_kubectl_get_builds_the_same_argv_as_the_kubectl_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(k8s, "_kubectl_executable", lambda *_a: "kubectl")
+    run = Mock(return_value=SimpleNamespace(returncode=0, stdout="", stderr=""))
+    monkeypatch.setattr(k8s.ProcessRunner, "run", run)
+    adapter = Kubectl(ProcessRunner(), SimpleNamespace(resolve=lambda _tool: Path("kubectl")))
+
+    k8s._kubectl(["get", "pods", "-n", "lakehouse"], kube_context="kind-x")
+
+    recorded = Mock(return_value=SimpleNamespace(stdout=""))
+    monkeypatch.setattr(ProcessRunner, "run", recorded)
+    adapter.get("pods", namespace="lakehouse", context="kind-x")
+    assert list(run.call_args.args[0]) == list(recorded.call_args.args[0])
+
+
 def test_port_forward_uses_explicit_kube_context(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     process = Mock()
     process.poll.return_value = 0
