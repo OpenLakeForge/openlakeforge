@@ -110,14 +110,14 @@ def test_the_emitter_rate_is_paced_against_the_clock() -> None:
 def test_an_emitter_without_a_pod_yet_is_still_starting(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(fp, "kubectl", lambda *_a, **_k: "")
 
-    assert fp._emitter_running(cast(Any, _cfg()), "job") is False  # noqa: SLF001
+    assert fp._emitter_running(cast(Any, _cfg()), "job") is False
 
 
 def test_a_failed_emitter_pod_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(fp, "kubectl", lambda *_a, **_k: "Pending Failed")
 
     with pytest.raises(E2EError):
-        fp._emitter_running(cast(Any, _cfg()), "job")  # noqa: SLF001
+        fp._emitter_running(cast(Any, _cfg()), "job")
 
 
 def _observation(stage: str, size: int, *, unreadable: bool = False) -> Any:
@@ -130,10 +130,10 @@ def test_an_unreadable_spool_is_unknown_not_empty(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(fp, "kubectl", lambda *_a, **_k: "{}")
 
     monkeypatch.setattr(fp, "parse_spool_report", lambda _b: [_observation("dev", 0, unreadable=True)])
-    assert fp._spool_bytes(cfg, target) is None  # noqa: SLF001
+    assert fp._spool_bytes(cfg, target) is None
 
     monkeypatch.setattr(fp, "parse_spool_report", lambda _b: [_observation("dev", 5), _observation("prod", 7)])
-    assert fp._spool_bytes(cfg, target) == 5  # noqa: SLF001
+    assert fp._spool_bytes(cfg, target) == 5
 
 
 def test_an_emitter_that_never_starts_is_deleted(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -148,7 +148,7 @@ def test_an_emitter_that_never_starts_is_deleted(monkeypatch: pytest.MonkeyPatch
     target = fp.Target(pod={"spec": {"nodeName": "n"}}, stage="dev", api_pod=None)
 
     with pytest.raises(E2EError):
-        fp._measure(cast(Any, _cfg()), target, fp.SIZES[0])  # noqa: SLF001
+        fp._measure(cast(Any, _cfg()), target, fp.SIZES[0])
 
     assert ["delete", "job", "olf-e2e-log-x", "-n", "olf-platform", "--ignore-not-found", "--wait=false"] in deleted
 
@@ -162,7 +162,7 @@ def test_the_emitters_run_in_the_platform_namespace_on_the_measured_node(monkeyp
     monkeypatch.setattr(fp.collector, "_emitter_image", lambda _cfg: "busybox@sha256:0")
     monkeypatch.setattr(fp, "kubectl", lambda _cfg, _args, input_text="", **_k: applied.append(json.loads(input_text)))
 
-    name, token = fp._start_emitter(cast(Any, _cfg()), "node-1", fp.SIZES[0])  # noqa: SLF001
+    name, token = fp._start_emitter(cast(Any, _cfg()), "node-1", fp.SIZES[0])
 
     (job,) = applied
     assert (job["metadata"]["name"], job["metadata"]["namespace"]) == (name, "olf-platform")
@@ -184,7 +184,7 @@ def test_the_archive_is_read_from_the_platform_route(monkeypatch: pytest.MonkeyP
 
     monkeypatch.setattr(fp.collector, "_s3", s3)
 
-    fp._scan_archive(cast(Any, _cfg()), datetime.now(UTC), ["tok"], {})  # noqa: SLF001
+    fp._scan_archive(cast(Any, _cfg()), datetime.now(UTC), ["tok"], {})
 
     assert prefixes == ["platform/logs/v2/namespace=olf-platform/"]
 
@@ -193,12 +193,12 @@ def test_the_spool_measured_is_the_platform_routes(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(fp, "_collector_pod", lambda _cfg: {"spec": {"nodeName": "n"}})
     monkeypatch.setattr(fp.delivery, "_has_probe", lambda _cfg: False)
 
-    assert fp._target(cast(Any, _cfg())).stage == "platform"  # noqa: SLF001
+    assert fp._target(cast(Any, _cfg())).stage == "platform"
 
 
 def test_without_a_platform_namespace_apart_from_the_stage_the_drill_refuses() -> None:
     with pytest.raises(E2EError, match="platform namespace"):
-        fp._emitter_namespace(cast(Any, _cfg(platform_namespace="olf-dev")))  # noqa: SLF001
+        fp._emitter_namespace(cast(Any, _cfg(platform_namespace="olf-dev")))
 
 
 def test_the_platform_route_is_the_one_the_local_environment_gives_the_collector() -> None:

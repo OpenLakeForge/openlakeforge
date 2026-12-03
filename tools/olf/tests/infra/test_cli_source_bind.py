@@ -1,4 +1,4 @@
-"""`olf infra source bind|unbind` write a stage's source bindings without ever exposing a secret value (#760).
+"""`olf infra source bind|unbind` write a stage's source bindings without ever exposing a secret value.
 
 Only the cluster is faked: a runner standing in for `kubectl` that keeps the objects it is applied. The real
 `Kubectl` adapter builds the argv, so what the tests inspect is what a process list would show.

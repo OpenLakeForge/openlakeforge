@@ -1,4 +1,4 @@
-"""The RDS bootstrap Job (#400) creates each database password only when missing and never stores the master one."""
+"""The RDS bootstrap Job creates each database password only when missing and never stores the master one."""
 
 from __future__ import annotations
 

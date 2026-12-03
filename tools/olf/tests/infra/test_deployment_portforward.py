@@ -12,7 +12,7 @@ from olf.infra.deployment.portforward import ForwardSpec, ForwardTarget, PortFor
 
 
 class _FakePopen:
-    def __init__(self, argv, **kwargs) -> None:  # noqa: ANN001, ARG002
+    def __init__(self, argv, **kwargs) -> None:
         self.argv = argv
         self.terminated = False
         self.killed = False
@@ -30,7 +30,7 @@ class _FakePopen:
         self.killed = True
         self._returncode = -9
 
-    def wait(self, timeout=None):  # noqa: ANN001
+    def wait(self, timeout=None):
         self.waited = True
         return self._returncode
 
@@ -56,7 +56,7 @@ def _spec() -> ForwardSpec:
 def test_start_builds_argv_via_kubectl_adapter_and_logs_per_target(tmp_path: Path) -> None:
     popens: list[_FakePopen] = []
 
-    def fake_popen(argv, **kwargs):  # noqa: ANN001
+    def fake_popen(argv, **kwargs):
         popen = _FakePopen(argv, **kwargs)
         popens.append(popen)
         return popen
@@ -84,7 +84,7 @@ def test_start_builds_argv_via_kubectl_adapter_and_logs_per_target(tmp_path: Pat
 def test_run_starts_every_target_and_stops_all_on_normal_exit(tmp_path: Path) -> None:
     popens: list[_FakePopen] = []
 
-    def fake_popen(argv, **kwargs):  # noqa: ANN001
+    def fake_popen(argv, **kwargs):
         popen = _FakePopen(argv, **kwargs)
         popens.append(popen)
         return popen
@@ -101,7 +101,7 @@ def test_run_starts_every_target_and_stops_all_on_normal_exit(tmp_path: Path) ->
 def test_run_stops_all_children_when_the_wait_callable_raises(tmp_path: Path) -> None:
     popens: list[_FakePopen] = []
 
-    def fake_popen(argv, **kwargs):  # noqa: ANN001
+    def fake_popen(argv, **kwargs):
         popen = _FakePopen(argv, **kwargs)
         popens.append(popen)
         return popen
@@ -126,7 +126,7 @@ def test_run_default_wait_raises_when_a_later_target_dies(tmp_path: Path) -> Non
     class _DiesAfterOnePoll(_FakePopen):
         """Simulates a healthy start followed by an early, unattended exit."""
 
-        def __init__(self, argv, **kwargs) -> None:  # noqa: ANN001
+        def __init__(self, argv, **kwargs) -> None:
             super().__init__(argv, **kwargs)
             self._polls = 0
 
@@ -138,7 +138,7 @@ def test_run_default_wait_raises_when_a_later_target_dies(tmp_path: Path) -> Non
 
     popens: list[_FakePopen] = []
 
-    def fake_popen(argv, **kwargs):  # noqa: ANN001
+    def fake_popen(argv, **kwargs):
         # Only the second target ("polaris" - port 8181) is flaky.
         cls = _DiesAfterOnePoll if "8181:8181" in argv else _FakePopen
         popen = cls(argv, **kwargs)
@@ -161,7 +161,7 @@ def test_run_default_wait_raises_when_a_later_target_dies(tmp_path: Path) -> Non
 
 
 def test_stop_all_is_idempotent(tmp_path: Path) -> None:
-    def fake_popen(argv, **kwargs):  # noqa: ANN001
+    def fake_popen(argv, **kwargs):
         return _FakePopen(argv, **kwargs)
 
     supervisor = PortForwardSupervisor(_kubectl(), log_prefix=tmp_path / "openlakeforge-local", popen=fake_popen)
@@ -174,10 +174,10 @@ def test_stop_all_is_idempotent(tmp_path: Path) -> None:
 
 def test_stop_all_kills_processes_that_do_not_terminate_in_time(tmp_path: Path) -> None:
     class _StubbornPopen(_FakePopen):
-        def wait(self, timeout=None):  # noqa: ANN001
+        def wait(self, timeout=None):
             raise subprocess.TimeoutExpired(cmd="kubectl", timeout=timeout or 0)
 
-    def fake_popen(argv, **kwargs):  # noqa: ANN001
+    def fake_popen(argv, **kwargs):
         return _StubbornPopen(argv, **kwargs)
 
     supervisor = PortForwardSupervisor(_kubectl(), log_prefix=tmp_path / "openlakeforge-local", popen=fake_popen)
@@ -212,7 +212,7 @@ def test_default_launch_layers_env_overrides_over_the_ambient_environment(
 def test_start_passes_none_env_when_no_overrides_given(tmp_path: Path) -> None:
     popens: list[_FakePopen] = []
 
-    def fake_popen(argv, **kwargs):  # noqa: ANN001
+    def fake_popen(argv, **kwargs):
         popen = _FakePopen(argv, **kwargs)
         popen.env = kwargs.get("env")
         popens.append(popen)

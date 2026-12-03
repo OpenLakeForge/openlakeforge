@@ -1,4 +1,4 @@
-"""Suspending CronJobs around a restore (#911): what each CronJob holds afterwards, against a stateful kubectl."""
+"""Suspending CronJobs around a restore: what each CronJob holds afterwards, against a stateful kubectl."""
 
 from __future__ import annotations
 

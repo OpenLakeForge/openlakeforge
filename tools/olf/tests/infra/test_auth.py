@@ -21,10 +21,10 @@ from olf.infra.azure_bridge import main as azure_bridge_main
 
 
 class _Pager:
-    def __init__(self, pages):  # noqa: ANN001
+    def __init__(self, pages):
         self.pages = pages
 
-    def paginate(self, **_kwargs):  # noqa: ANN003, ANN202
+    def paginate(self, **_kwargs):
         return self.pages
 
 
@@ -36,10 +36,10 @@ class _Oidc:
 
         class AccessDeniedException(Exception): ...
 
-    def register_client(self, **_kwargs):  # noqa: ANN003, ANN202
+    def register_client(self, **_kwargs):
         return {"clientId": "client", "clientSecret": "secret", "clientSecretExpiresAt": 3600}
 
-    def start_device_authorization(self, **_kwargs):  # noqa: ANN003, ANN202
+    def start_device_authorization(self, **_kwargs):
         return {
             "verificationUri": "https://device.aws",
             "verificationUriComplete": "https://device.aws/?code=abc",
@@ -49,22 +49,22 @@ class _Oidc:
             "interval": 1,
         }
 
-    def create_token(self, **_kwargs):  # noqa: ANN003, ANN202
+    def create_token(self, **_kwargs):
         return {"accessToken": "access", "refreshToken": "refresh", "expiresIn": 3600}
 
 
 class _Sso:
-    def get_paginator(self, name: str):  # noqa: ANN201
+    def get_paginator(self, name: str):
         if name == "list_accounts":
             return _Pager([{"accountList": [{"accountId": "123"}]}])
         return _Pager([{"roleList": [{"roleName": "Administrator"}]}])
 
 
 class _PollingOidc(_Oidc):
-    def __init__(self, outcomes):  # noqa: ANN001
+    def __init__(self, outcomes):
         self.outcomes = iter(outcomes)
 
-    def create_token(self, **_kwargs):  # noqa: ANN003, ANN202
+    def create_token(self, **_kwargs):
         outcome = next(self.outcomes)
         if isinstance(outcome, Exception):
             raise outcome
@@ -185,7 +185,7 @@ def test_azure_status_translates_an_expired_sdk_token_into_a_clean_cli_error(
     auth.save_state("azure", {"source": "azure-cli", "subscription_id": "sub-id"})
 
     class _ExpiredCredential:
-        def get_token(self, *_args, **_kwargs):  # noqa: ANN002, ANN003, ANN202
+        def get_token(self, *_args, **_kwargs):
             raise ClientAuthenticationError(message="token cache expired")
 
     monkeypatch.setattr(auth_command, "azure_credential", lambda *_args: _ExpiredCredential())
@@ -278,7 +278,7 @@ def test_olf_generated_credential_process_profile_remains_managed(tmp_path: Path
         "AWS_CONFIG_FILE": str(tmp_path / "auth" / "aws-terraform-config"),
     }
 
-    assert not auth.aws._uses_external_aws_profile(env)  # noqa: SLF001
+    assert not auth.aws._uses_external_aws_profile(env)
 
 
 def test_credential_selection_environment_excludes_unrelated_values() -> None:
@@ -521,7 +521,7 @@ def test_azure_bridge_rejects_unsupported_commands_before_resolving_credentials(
     """
     import olf.infra.azure_bridge as bridge
 
-    def _fail(*_args, **_kwargs):  # noqa: ANN002, ANN003, ANN202
+    def _fail(*_args, **_kwargs):
         raise AssertionError("credentials must not be resolved for an unsupported command")
 
     monkeypatch.setattr(bridge, "load_state", _fail)
@@ -670,7 +670,7 @@ def test_user_assigned_azure_managed_identity_takes_precedence_over_saved_browse
     credential = auth.azure_credential(env)
 
     assert type(credential).__name__ == "ManagedIdentityCredential"
-    assert auth.azure._uses_azure_automation(env)  # noqa: SLF001
+    assert auth.azure._uses_azure_automation(env)
     assert auth.terraform_auth_environment("azure", env) == {}
 
 
@@ -698,7 +698,7 @@ def test_aws_instance_profile_probe_is_bounded_and_offline_safe() -> None:
     import time
 
     start = time.monotonic()
-    available = auth.aws._aws_instance_profile_available()  # noqa: SLF001
+    available = auth.aws._aws_instance_profile_available()
     elapsed = time.monotonic() - start
 
     assert available is False
@@ -737,7 +737,7 @@ def test_sso_client_survives_a_config_file_set_after_an_earlier_bare_boto3_call(
     monkeypatch.setenv("AWS_PROFILE", "openlakeforge")
     monkeypatch.setenv("AWS_CONFIG_FILE", config_path)
 
-    client = auth.aws._sso_client("sso", region="eu-west-1")  # noqa: SLF001 - regression coverage for the fix itself.
+    client = auth.aws._sso_client("sso", region="eu-west-1")
 
     assert client is not None
 
@@ -751,7 +751,7 @@ def test_azure_arm_client_secret_automation_is_detected_and_translated() -> None
     """
     env = {"ARM_CLIENT_ID": "client-id", "ARM_TENANT_ID": "tenant-id", "ARM_CLIENT_SECRET": "secret"}
 
-    assert auth.azure._uses_azure_automation(env)  # noqa: SLF001
+    assert auth.azure._uses_azure_automation(env)
     credential = auth.azure_credential(env)
 
     assert type(credential).__name__ == "ClientSecretCredential"
@@ -794,12 +794,12 @@ def test_azure_arm_oidc_token_file_automation_reads_the_file(tmp_path: Path) -> 
 
     credential = auth.azure_credential(env)
 
-    assert credential._func() == "jwt-from-file"  # noqa: SLF001 - exercising the assertion callable directly.
+    assert credential._func() == "jwt-from-file"
 
 
 def test_azure_arm_automation_requires_both_client_id_and_tenant_id() -> None:
-    assert not auth.azure._uses_azure_automation({"ARM_CLIENT_SECRET": "secret"})  # noqa: SLF001
-    assert not auth.azure._uses_azure_automation({"ARM_CLIENT_ID": "client-id"})  # noqa: SLF001
+    assert not auth.azure._uses_azure_automation({"ARM_CLIENT_SECRET": "secret"})
+    assert not auth.azure._uses_azure_automation({"ARM_CLIENT_ID": "client-id"})
 
 
 def test_azure_browser_login_rejects_an_inaccessible_subscription_id(monkeypatch: pytest.MonkeyPatch) -> None:

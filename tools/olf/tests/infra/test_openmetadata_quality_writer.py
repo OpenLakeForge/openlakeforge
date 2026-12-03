@@ -114,7 +114,7 @@ class _Handler(BaseHTTPRequestHandler):
             return self._reply(200, user)
         self._reply(404, {})
 
-    do_GET = do_PUT = do_POST = do_PATCH = do_DELETE = _handle  # noqa: N815 - BaseHTTPRequestHandler API
+    do_GET = do_PUT = do_POST = do_PATCH = do_DELETE = _handle
 
 
 @pytest.fixture

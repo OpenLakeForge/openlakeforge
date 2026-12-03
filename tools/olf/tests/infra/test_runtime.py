@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from olf.infra.commands import runtime
 
 
-def test_standalone_contract_context_honors_custom_contract_root(monkeypatch, tmp_path) -> None:  # noqa: ANN001
+def test_standalone_contract_context_honors_custom_contract_root(monkeypatch, tmp_path) -> None:
     default = tmp_path / "default-contracts"
     override = tmp_path / "custom-contracts"
     monkeypatch.setenv("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", str(override))
@@ -15,7 +15,7 @@ def test_standalone_contract_context_honors_custom_contract_root(monkeypatch, tm
     assert runtime._contract_terraform_dir(default) == override
 
 
-def test_standalone_local_contract_context_honors_custom_contract_root(monkeypatch, tmp_path) -> None:  # noqa: ANN001
+def test_standalone_local_contract_context_honors_custom_contract_root(monkeypatch, tmp_path) -> None:
     from olf.common.deployment.context import DeploymentContext
     from olf.common.deployment.local.config import LocalDeploymentConfig
     from olf.common.tooling.toolkit import Toolkit
@@ -46,7 +46,7 @@ def test_standalone_local_contract_context_honors_custom_contract_root(monkeypat
     assert captured["contract_terraform_dir"] == override
 
 
-def test_provider_contract_environment_threads_project_root_to_build_context(monkeypatch, tmp_path) -> None:  # noqa: ANN001
+def test_provider_contract_environment_threads_project_root_to_build_context(monkeypatch, tmp_path) -> None:
     """A custom --project-root must reach `_build_context`, not just the bundled-demo default.
 
     Standalone commands (`olf infra report import`, `olf infra dbt parse`, etc.)
@@ -88,7 +88,7 @@ def test_provider_contract_environment_threads_project_root_to_build_context(mon
     assert captured["project_root"] == str(tmp_path / "my-project")
 
 
-def test_provider_contract_environment_yields_the_contract_environment(monkeypatch, tmp_path) -> None:  # noqa: ANN001
+def test_provider_contract_environment_yields_the_contract_environment(monkeypatch, tmp_path) -> None:
     from contextlib import contextmanager
 
     from olf.common.deployment.context import DeploymentContext
@@ -110,7 +110,7 @@ def test_provider_contract_environment_yields_the_contract_environment(monkeypat
     )
 
     @contextmanager
-    def fake(config, *, contract_terraform_dir, environ=None):  # noqa: ANN001, ANN202
+    def fake(config, *, contract_terraform_dir, environ=None):
         yield expected
 
     monkeypatch.setattr("olf.infra.commands.deployment._build_context", lambda *args, **kwargs: context)

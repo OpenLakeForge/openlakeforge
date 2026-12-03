@@ -1,4 +1,4 @@
-"""`olf infra backup`'s cluster bindings that decide what reaches disk (#910)."""
+"""`olf infra backup`'s cluster bindings that decide what reaches disk."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from olf.infra.backup._cluster import _copy_bucket, cluster_operations
 @contextlib.contextmanager
 def _server(label: str, hits: list[str]) -> Iterator[str]:
     class Handler(BaseHTTPRequestHandler):
-        def do_POST(self) -> None:  # noqa: N802 - http.server's name
+        def do_POST(self) -> None:
             hits.append(label)
             self.rfile.read(int(self.headers.get("Content-Length", 0)))
             body = json.dumps({"data": {"runsOrError": {"__typename": "Runs", "results": []}}}).encode()

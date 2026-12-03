@@ -23,7 +23,7 @@ def _no_real_contract_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def test_run_uses_deployment_engine_and_e2e_without_make(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:  # noqa: ANN001
+def test_run_uses_deployment_engine_and_e2e_without_make(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     calls: list[object] = []
     monkeypatch.setattr(smoke.config, "repo_root", lambda: tmp_path)
     contexts: list[object] = []
@@ -50,7 +50,7 @@ def test_run_uses_deployment_engine_and_e2e_without_make(monkeypatch: pytest.Mon
     assert calls[1][1]["kube_context"] == "kind-openlakeforge-pr-123"
 
 
-def test_run_derives_its_namespaces_from_the_topology(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:  # noqa: ANN001
+def test_run_derives_its_namespaces_from_the_topology(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     """A NAMESPACE override cannot move what the local root creates, so the
     smoke suite must validate the namespaces the deploy actually made."""
     contexts: list[object] = []
@@ -70,7 +70,7 @@ def test_run_derives_its_namespaces_from_the_topology(monkeypatch: pytest.Monkey
     assert e2e_calls[0]["namespace"] == "olf-dev"
 
 
-def test_run_tells_e2e_where_the_shared_services_live(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:  # noqa: ANN001
+def test_run_tells_e2e_where_the_shared_services_live(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     """Trino, Polaris, and SeaweedFS are deployed once, outside the stage
     namespace. Without the shared namespace the suite looks for them beside
     Dagster and fails with `deployments.apps "trino-coordinator" not found`."""
@@ -108,7 +108,7 @@ def test_run_hands_the_provider_contract_environment_to_e2e(
     monkeypatch.setattr(smoke.config, "repo_root", lambda: tmp_path)
     monkeypatch.setattr(smoke, "build_provider", lambda *args, **kwargs: object())
     monkeypatch.setattr(smoke.DeploymentEngine, "deploy", lambda *args: None)
-    def _capture_catalog(*args, environ, **kwargs) -> None:  # noqa: ANN002, ANN003
+    def _capture_catalog(*args, environ, **kwargs) -> None:
         observed["catalog"] = environ.get("OPENLAKEFORGE_QUERY_TRINO_CATALOG")
 
     monkeypatch.setattr(smoke.e2e, "run", _capture_catalog)
@@ -142,7 +142,7 @@ def test_run_hands_the_supplied_environment_to_e2e_without_deploying_through_the
     for key in supplied:
         monkeypatch.delenv(key, raising=False)
 
-    def _capture_e2e(*args, environ, **kwargs) -> None:  # noqa: ANN002, ANN003
+    def _capture_e2e(*args, environ, **kwargs) -> None:
         e2e_environ.update(environ)
 
     monkeypatch.setattr(smoke.e2e, "run", _capture_e2e)
@@ -167,7 +167,7 @@ def test_deadline_interrupts_blocking_work(monkeypatch: pytest.MonkeyPatch) -> N
         timer_calls: list[tuple[object, ...]] = []
 
         @classmethod
-        def getsignal(cls, _signal: int):  # noqa: ANN206
+        def getsignal(cls, _signal: int):
             return "previous"
 
         @classmethod

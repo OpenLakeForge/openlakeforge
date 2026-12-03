@@ -33,7 +33,7 @@ def contract_env_calls(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
 
     calls: list[dict] = []
 
-    def _build_contract_env(base, contracts_value, *, repo_root, topology=None, stage=None, **_):  # noqa: ANN001, ANN202, ARG001
+    def _build_contract_env(base, contracts_value, *, repo_root, topology=None, stage=None, **_):
         calls.append({"repo_root": repo_root, "topology": topology, "stage": stage})
         return ({}, [])
 
@@ -90,7 +90,7 @@ def test_e2e_run_is_self_sufficient_no_shell_wrapper_needed(
 ) -> None:
     calls: list[dict] = []
 
-    def _fake_run(  # noqa: ANN001
+    def _fake_run(
         env,
         *,
         suite,
@@ -135,7 +135,7 @@ def test_e2e_run_falls_back_to_provider_cluster_name_when_kube_context_unset(
     """
     calls: list[dict] = []
 
-    def _fake_run(  # noqa: ANN001
+    def _fake_run(
         env,
         *,
         suite,
@@ -172,7 +172,7 @@ def test_e2e_run_honors_provider_kubeconfig_path_override(monkeypatch: pytest.Mo
     override = tmp_path / "custom/aws-kubeconfig.yaml"
     seen: dict = {}
 
-    def _fake_run(  # noqa: ANN001, ARG001
+    def _fake_run(
         env,
         *,
         suite,
@@ -223,7 +223,7 @@ def test_e2e_run_resolves_installed_layout_via_deployment_context(
 
     captured_context_call: dict = {}
 
-    def _fake_deployment_context(env_arg, *, profile, namespace, cluster_name, project_root, stage):  # noqa: ANN001
+    def _fake_deployment_context(env_arg, *, profile, namespace, cluster_name, project_root, stage):
         captured_context_call.update(
             env=env_arg, profile=profile, namespace=namespace, cluster_name=cluster_name, project_root=project_root
         )
@@ -231,7 +231,7 @@ def test_e2e_run_resolves_installed_layout_via_deployment_context(
 
     contract_dirs_seen: list[str] = []
 
-    def _fake_load_contracts(terraform_dir, *, environ=None):  # noqa: ANN001, ARG001
+    def _fake_load_contracts(terraform_dir, *, environ=None):
         contract_dirs_seen.append(terraform_dir)
         return None
 
@@ -240,7 +240,7 @@ def test_e2e_run_resolves_installed_layout_via_deployment_context(
 
     calls: list[dict] = []
 
-    def _fake_run(  # noqa: ANN001
+    def _fake_run(
         env,
         *,
         suite,
@@ -280,7 +280,7 @@ def test_e2e_run_resolves_installed_layout_via_deployment_context(
 def test_e2e_run_maps_e2e_error_to_exit_1(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     from olf.infra import e2e
 
-    def _raise(*a, **k):  # noqa: ANN002, ANN003, ARG001
+    def _raise(*a, **k):
         raise e2e.E2EError("cluster not reachable")
 
     monkeypatch.setenv("OPENLAKEFORGE_REPO_ROOT", str(tmp_path))
@@ -295,13 +295,13 @@ def test_e2e_run_maps_e2e_error_to_exit_1(monkeypatch: pytest.MonkeyPatch, tmp_p
 def test_e2e_run_surfaces_a_toolchain_failure_from_contract_resolution_cleanly(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """A managed-toolchain provisioning failure (#127) raised while
+    """A managed-toolchain provisioning failure raised while
     resolving the provider-contract environment - before e2e.run() and its
     own E2EError-only preflight are ever reached - must fail the same clean
     way as an E2EError, not escape as a raw ToolchainError traceback."""
     from olf.common.deployment.errors import ToolchainError
 
-    def _raise(terraform_dir, *, environ=None):  # noqa: ANN001, ANN202
+    def _raise(terraform_dir, *, environ=None):
         raise ToolchainError("terraform", reason="digest mismatch")
 
     monkeypatch.setattr("olf.common.contract_state.load_provider_contracts", _raise)
@@ -368,7 +368,7 @@ def test_e2e_run_profile_shorthand_resolves_the_topology_olf_deploy_profile_appl
 ) -> None:
     """`olf infra deploy --profile full` records the "legacy" topology in the v3
     contract; without the shorthand here, `olf infra e2e run` re-resolved the
-    project profile and `_parse_v3` refused the name mismatch (#581)."""
+    project profile and `_parse_v3` refused the name mismatch."""
     _write_profile(tmp_path / "openlakeforge.yaml", name="project-default", preset="slim")
 
     monkeypatch.setenv("OPENLAKEFORGE_REPO_ROOT", str(tmp_path))
@@ -413,7 +413,7 @@ def test_e2e_run_rejects_a_stage_the_profile_file_does_not_enable(tmp_path: Path
 def test_e2e_stage_buckets_prints_sorted_json_the_nightly_diffs(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[tuple] = []
 
-    def _listing(contracts, stage, layers, *, namespace):  # noqa: ANN001
+    def _listing(contracts, stage, layers, *, namespace):
         seen.append((contracts, stage, layers, namespace))
         return {"b/z": '"2"', "a/y": '"1"'}
 
@@ -439,7 +439,7 @@ def test_e2e_stage_buckets_fails_before_the_stack_is_deployed(monkeypatch: pytes
 def test_e2e_stage_buckets_reports_a_listing_failure_as_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
     from olf.infra.e2e import E2EError
 
-    def _broken(*_args, **_kwargs):  # noqa: ANN002, ANN003
+    def _broken(*_args, **_kwargs):
         raise E2EError("seaweedfs-s3-creds not found")
 
     monkeypatch.setattr("olf.common.contract_state.load_provider_contracts", lambda *_a, **_k: {"version": 3})

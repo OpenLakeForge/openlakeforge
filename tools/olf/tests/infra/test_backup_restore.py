@@ -1,4 +1,4 @@
-"""`olf infra restore` (#911): what the whole restore leaves behind, against a fake cluster that keeps its state.
+"""`olf infra restore`: what the whole restore leaves behind, against a fake cluster that keeps its state.
 
 The fake refuses the states that would corrupt a restore (data replaced while a client runs or a CronJob can
 start, a run launched while the daemon runs, a daemon resumed before the services it needs), so the tests check

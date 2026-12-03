@@ -110,7 +110,7 @@ def test_the_local_stack_is_checked_for_collector_archives_and_others_for_pollin
     seen: list[str] = []
 
     class Bucket:
-        def list_objects_v2(self, *, Bucket: str, Prefix: str, MaxKeys: int) -> dict[str, Any]:  # noqa: N803
+        def list_objects_v2(self, *, Bucket: str, Prefix: str, MaxKeys: int) -> dict[str, Any]:
             seen.append(Prefix)
             return {"Contents": [{"Key": Prefix + "x"}]}
 

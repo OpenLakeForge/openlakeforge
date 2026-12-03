@@ -533,10 +533,10 @@ def test_launch_and_poll_dagster_jobs_defaults_to_previous_shell_timeout(
             self.expected_location_names = expected_location_names
             received_location_names.extend(expected_location_names)
 
-        def launch(self, _job: str, *, tags=None, run_config=None) -> str:  # noqa: ANN001
+        def launch(self, _job: str, *, tags=None, run_config=None) -> str:
             return "run-1"
 
-        def poll(self, _job: str, _run_id: str, *, timeout_seconds: int, on_status=None, failure_details=None) -> None:  # noqa: ANN001
+        def poll(self, _job: str, _run_id: str, *, timeout_seconds: int, on_status=None, failure_details=None) -> None:
             timeouts.append(timeout_seconds)
 
     monkeypatch.delenv("DAGSTER_JOB_TIMEOUT_SECONDS", raising=False)
@@ -661,7 +661,7 @@ def test_dagster_launch_sends_the_run_config() -> None:
     assert [call["executionParams"]["runConfigData"] for call in calls] == [run_config, {}]
 
 
-def _dead_then_alive_session(route_url: str, failures: int, error: Exception | None = None):  # noqa: ANN202
+def _dead_then_alive_session(route_url: str, failures: int, error: Exception | None = None):
     import requests
     from urllib3.exceptions import MaxRetryError, NewConnectionError
 

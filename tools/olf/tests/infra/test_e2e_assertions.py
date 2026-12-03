@@ -34,7 +34,7 @@ def test_openmetadata_data_product_candidates_try_short_and_domain_names() -> No
 
 
 def test_two_product_fixture_repo_drives_exactly_its_own_jobs_dashboards_and_marts(tmp_path: Path) -> None:
-    """A descriptor change alone must move e2e's discovered work, per issue #39."""
+    """A descriptor change alone must move e2e's discovered work."""
     write_two_product_fixture(
         tmp_path,
         dashboards=(
@@ -389,7 +389,7 @@ def test_openmetadata_check_skips_stage_roots_for_a_v2_contract(
     from conftest import e2e_cfg
 
     @contextmanager
-    def _port_forward(*_args, **_kwargs):  # noqa: ANN202
+    def _port_forward(*_args, **_kwargs):
         yield 18585
 
     def _secret_value(name: str, *_args: object, **_kwargs: object) -> str:

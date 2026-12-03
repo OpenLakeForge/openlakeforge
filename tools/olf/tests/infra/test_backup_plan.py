@@ -1,4 +1,4 @@
-"""What `olf infra backup` holds is derived from the applied provider contract (#910)."""
+"""What `olf infra backup` holds is derived from the applied provider contract."""
 
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ def test_a_full_contract_plans_the_data_bound_secrets_and_the_local_ca() -> None
     assert {(ref.namespace, ref.name) for ref in plan.secrets} == {
         ("olf-system", "polaris-bootstrap-credentials"),
         ("olf-system", "polaris-om-creds"),
-        # Beside each stage's own Trino (#1021), which reads them through a namespace-local secretKeyRef.
+        # Beside each stage's own Trino, which reads them through a namespace-local secretKeyRef.
         ("olf-dev", "polaris-dev-trino-catalog-creds"),
         ("olf-prod", "polaris-prod-trino-catalog-creds"),
         ("olf-dev", "polaris-dev-processing-creds"),

@@ -17,7 +17,7 @@ class _Response:
 def test_the_record_is_read_with_the_runs_environment_not_the_operators(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The records are written through the deployment's kubeconfig, so they must be read through it too (#559)."""
+    """The records are written through the deployment's kubeconfig, so they must be read through it too."""
     environ = {"KUBECONFIG": str(tmp_path / "deployment.yaml")}
     cfg = replace(e2e_cfg(tmp_path), environ=environ)
     reads: list[dict[str, Any]] = []

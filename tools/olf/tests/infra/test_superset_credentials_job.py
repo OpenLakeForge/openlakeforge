@@ -1,4 +1,4 @@
-"""The Superset credentials Job (#400) creates the SECRET_KEY and admin password only when missing."""
+"""The Superset credentials Job creates the SECRET_KEY and admin password only when missing."""
 
 from __future__ import annotations
 

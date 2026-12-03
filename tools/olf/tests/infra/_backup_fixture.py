@@ -1,4 +1,4 @@
-"""A backup directory in the format `olf infra backup` writes, shared by the restore tests (#911)."""
+"""A backup directory in the format `olf infra backup` writes, shared by the restore tests."""
 
 from __future__ import annotations
 

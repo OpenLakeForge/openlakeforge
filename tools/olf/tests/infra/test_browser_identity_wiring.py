@@ -1,4 +1,4 @@
-"""The platform API may reach Trino for a browser session's queries (#799).
+"""The platform API may reach Trino for a browser session's queries.
 
 How the local root wires the token and the query endpoints is planned in
 infra/terraform/environments/local/tests/wiring.tftest.hcl (run by `olf check infra`).

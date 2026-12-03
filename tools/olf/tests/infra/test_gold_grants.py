@@ -31,7 +31,7 @@ class FakePolaris:
         self.role_exists = role_exists
         self.grant_writes: list[tuple[str, str]] = []
 
-    def respond(self, request) -> tuple[int, dict]:  # noqa: ANN001 - urllib request
+    def respond(self, request) -> tuple[int, dict]:
         method, path = request.get_method(), request.full_url.split("127.0.0.1:8181", 1)[1]
         body = json.loads(request.data) if request.data else {}
         if path.endswith(f"/catalog-roles/{ROLE}/grants"):
@@ -90,7 +90,7 @@ class FakeResponse:
 
 
 def connect(monkeypatch: pytest.MonkeyPatch, fake: FakePolaris) -> polaris.PolarisClient:
-    def urlopen(request, timeout=0):  # noqa: ANN001, ARG001 - urllib signature
+    def urlopen(request, timeout=0):
         status, body = fake.respond(request)
         if status >= 400:
             raise urllib.error.HTTPError(request.full_url, status, "", {}, io.BytesIO(json.dumps(body).encode()))

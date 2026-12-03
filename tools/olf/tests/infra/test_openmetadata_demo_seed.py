@@ -55,12 +55,12 @@ class _Handler(BaseHTTPRequestHandler):
     def _body(self) -> object:
         return json.loads(self.rfile.read(int(self.headers["Content-Length"])))
 
-    def do_GET(self) -> None:  # noqa: N802
+    def do_GET(self) -> None:
         _, _, _, collection, _, name = urlsplit(self.path).path.split("/")
         entity = self.server.entities.get((collection, unquote(name)))
         self._reply(200 if entity else 404, entity or {})
 
-    def do_POST(self) -> None:  # noqa: N802
+    def do_POST(self) -> None:
         collection = urlsplit(self.path).path.split("/")[3]
         body = self._body()
         assert isinstance(body, dict)
@@ -73,7 +73,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.server.writes.append(("POST", collection, body))
         self._reply(201, entity)
 
-    def do_PATCH(self) -> None:  # noqa: N802
+    def do_PATCH(self) -> None:
         team_id = urlsplit(self.path).path.split("/")[-1]
         operations = self._body()
         assert isinstance(operations, list)

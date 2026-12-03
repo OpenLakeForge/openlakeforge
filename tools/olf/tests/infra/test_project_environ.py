@@ -107,7 +107,7 @@ class _S3Probe:
         self._heads = heads
         self._puts = puts
 
-    def head_bucket(self, *, Bucket: str) -> None:  # noqa: N803 - boto3's own keyword
+    def head_bucket(self, *, Bucket: str) -> None:
         self._heads.append(Bucket)
 
     def put_object(self, **kwargs: Any) -> None:

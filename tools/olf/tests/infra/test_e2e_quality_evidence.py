@@ -1,4 +1,4 @@
-"""The e2e reading of a real run's quality evidence (#345, #346): Dagster checks, manifest, OpenMetadata."""
+"""The e2e reading of a real run's quality evidence: Dagster checks, manifest, OpenMetadata."""
 
 from __future__ import annotations
 

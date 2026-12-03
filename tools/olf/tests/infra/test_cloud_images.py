@@ -56,7 +56,7 @@ def _ok(stdout: str = "") -> CommandResult:
 class _RecordingBackend(FakeCloudBackend):
     login_repositories: list[str] = field(default_factory=list)
 
-    def registry_login(self, tools, facts, *, repository, env):  # noqa: ANN001, ANN202, ARG002
+    def registry_login(self, tools, facts, *, repository, env):
         self.calls.append("registry_login")
         self.login_repositories.append(repository)
 

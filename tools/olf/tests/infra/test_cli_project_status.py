@@ -41,7 +41,7 @@ def _contract() -> dict:
     return json.loads((FIXTURES / "local-provider-contracts-v3.json").read_text())
 
 
-def _topology(contract: dict):  # noqa: ANN202
+def _topology(contract: dict):
     return resolve_topology(
         validate_deployment_profile(
             {
@@ -71,7 +71,7 @@ def _topology(contract: dict):  # noqa: ANN202
 
 
 @pytest.fixture
-def stage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):  # noqa: ANN201
+def stage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """A DEV stage whose pointer and release agree, with the knobs to break either."""
     contract = _contract()
     topology = _topology(contract)
@@ -106,10 +106,10 @@ def stage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):  # noqa: ANN201
         ]
 
     class _Helm:
-        def status(self, release, **kwargs):  # noqa: ANN001, ANN202, ARG002
+        def status(self, release, **kwargs):
             return SimpleNamespace(ok=True)
 
-        def get_values(self, release, **kwargs):  # noqa: ANN001, ANN202, ARG002
+        def get_values(self, release, **kwargs):
             return SimpleNamespace(
                 ok=True,
                 stdout=json.dumps(
@@ -147,7 +147,7 @@ def stage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):  # noqa: ANN201
     from olf.infra.deployment import contract_env
 
     @contextmanager
-    def _env(**kwargs):  # noqa: ANN003, ANN202
+    def _env(**kwargs):
         yield {
             "OPENLAKEFORGE_KUBE_NAMESPACE": kwargs["namespace"],
             "OPENLAKEFORGE_OPS_BUCKET_NAME": "ops-from-contract",
@@ -158,7 +158,7 @@ def stage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):  # noqa: ANN201
     monkeypatch.delenv("OPENLAKEFORGE_ARTIFACT_BUCKET_NAME", raising=False)
 
     @contextmanager
-    def _client(_via, bucket, **k):  # noqa: ANN001, ANN003, ANN202, ARG001
+    def _client(_via, bucket, **k):
         state.buckets.append(bucket)
         yield object()
 
@@ -171,14 +171,14 @@ def stage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):  # noqa: ANN201
     return SimpleNamespace(state=state, activation=activation, locations=locations)
 
 
-def test_status_opens_the_bucket_the_contract_environment_names(stage) -> None:  # noqa: ANN001
+def test_status_opens_the_bucket_the_contract_environment_names(stage) -> None:
     result = runner.invoke(app, ["infra", "project", "status", "-f", "openlakeforge.yaml", "--stage", "dev", "--json"])
 
     assert result.exit_code == 0, result.output
     assert stage.state.buckets == ["ops-from-contract"]
 
 
-def test_status_reports_a_stage_whose_release_matches_its_pointer(stage) -> None:  # noqa: ANN001
+def test_status_reports_a_stage_whose_release_matches_its_pointer(stage) -> None:
     result = runner.invoke(app, ["infra", "project", "status", "-f", "openlakeforge.yaml", "--stage", "dev", "--json"])
 
     assert result.exit_code == 0, result.output
@@ -187,7 +187,7 @@ def test_status_reports_a_stage_whose_release_matches_its_pointer(stage) -> None
     assert report["state"] == "active"
 
 
-def test_status_compares_the_release_with_the_profiles_pull_secret(stage) -> None:  # noqa: ANN001
+def test_status_compares_the_release_with_the_profiles_pull_secret(stage) -> None:
     stage.state.pull_secret, stage.state.release_pull_secrets = "ghcr-pull", ["ghcr-pull"]
     args = ["infra", "project", "status", "-f", "openlakeforge.yaml", "--stage", "dev", "--json"]
 
@@ -197,7 +197,7 @@ def test_status_compares_the_release_with_the_profiles_pull_secret(stage) -> Non
     assert json.loads(runner.invoke(app, args).output)["stages"][0]["state"] == "drifted"
 
 
-def test_status_reports_drift_when_a_contracted_location_is_missing(stage) -> None:  # noqa: ANN001
+def test_status_reports_drift_when_a_contracted_location_is_missing(stage) -> None:
     """The release runs the recorded activation on the locations it still has.
 
     Reporting that as `active` would hide exactly the drift a redeploy exists
@@ -214,10 +214,10 @@ def test_status_reports_drift_when_a_contracted_location_is_missing(stage) -> No
     assert json.loads(result.output)["stages"][0]["state"] == "drifted"
 
 
-def test_status_fails_cleanly_on_an_unreadable_contract(stage, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ANN001
+def test_status_fails_cleanly_on_an_unreadable_contract(stage, monkeypatch: pytest.MonkeyPatch) -> None:
     from olf.common.provider_contracts import ProviderContractError
 
-    def _unreadable(*_a, **_k):  # noqa: ANN002, ANN003, ANN202
+    def _unreadable(*_a, **_k):
         raise ProviderContractError("OPENLAKEFORGE_PROVIDER_CONTRACTS_FILE=/gone.json: No such file")
 
     monkeypatch.setattr("olf.common.contract_state.load_provider_contracts", _unreadable)

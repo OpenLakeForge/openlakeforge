@@ -57,7 +57,7 @@ def test_exec_args_set_the_stage_catalog_as_the_session_default() -> None:
     ],
 )
 def test_run_sql_explains_failures(stderr: str, expected: str) -> None:
-    def runner(command, stdin):  # noqa: ANN001, ANN202
+    def runner(command, stdin):
         return _result(command, 1, stdout="", stderr=stderr)
 
     with pytest.raises(trino.TrinoQueryError, match=expected):
@@ -72,7 +72,7 @@ def test_run_sql_explains_failures(stderr: str, expected: str) -> None:
     ],
 )
 def test_run_sql_falls_back_when_stderr_is_empty(stdout: str, stderr: str, expected: str) -> None:
-    def runner(command, stdin):  # noqa: ANN001, ANN202, ARG001
+    def runner(command, stdin):
         return _result(command, 1, stdout=stdout, stderr=stderr)
 
     with pytest.raises(trino.TrinoQueryError) as exc_info:
@@ -84,7 +84,7 @@ def test_run_sql_falls_back_when_stderr_is_empty(stdout: str, stderr: str, expec
 def test_run_sql_returns_output_and_targets_the_kube_context() -> None:
     seen: list[list[str]] = []
 
-    def runner(command, stdin):  # noqa: ANN001, ANN202
+    def runner(command, stdin):
         seen.append(list(command))
         return _result(command, 0, stdout="" if "get" in command else "42\n", stderr="")
 
@@ -96,7 +96,7 @@ def test_run_sql_reads_no_secret_and_sends_no_credential_without_a_named_one(mon
     monkeypatch.delenv("OPENLAKEFORGE_CATALOG_FLOE_CREDENTIALS_SECRET_NAME", raising=False)
     calls: list[tuple[list[str], str]] = []
 
-    def runner(command, stdin):  # noqa: ANN001, ANN202
+    def runner(command, stdin):
         calls.append((list(command), stdin))
         return _result(command, 0, stdout="1\n", stderr="")
 
@@ -115,7 +115,7 @@ def test_run_sql_sends_the_stage_processing_credential_on_stdin_never_in_the_arg
     monkeypatch.setenv("OPENLAKEFORGE_CATALOG_FLOE_CREDENTIALS_SECRET_NAME", "polaris-prod-processing-creds")
     calls: list[tuple[list[str], str]] = []
 
-    def runner(command, stdin):  # noqa: ANN001, ANN202
+    def runner(command, stdin):
         calls.append((list(command), stdin))
         encoded = "\n".join(base64.b64encode(value).decode() for value in (b"the-id", b"the-secret"))
         return _result(command, 0, stdout=encoded if "get" in command else "1\n", stderr="")
@@ -151,7 +151,7 @@ def test_run_sql_stops_when_the_processing_credential_cannot_be_read(monkeypatch
     monkeypatch.setenv("OPENLAKEFORGE_CATALOG_FLOE_CREDENTIALS_SECRET_NAME", "polaris-prod-processing-creds")
     calls: list[list[str]] = []
 
-    def runner(command, stdin):  # noqa: ANN001, ANN202, ARG001
+    def runner(command, stdin):
         calls.append(list(command))
         return _result(command, 1, stdout="", stderr="forbidden")
 
@@ -166,7 +166,7 @@ def test_run_sql_reads_the_processing_credential_secret_from_the_given_environ(
     monkeypatch.setenv("OPENLAKEFORGE_CATALOG_FLOE_CREDENTIALS_SECRET_NAME", "from-os-environ")
     calls: list[list[str]] = []
 
-    def runner(command, stdin):  # noqa: ANN001, ANN202, ARG001
+    def runner(command, stdin):
         calls.append(list(command))
         return _result(command, 0, stdout="1\n", stderr="")
 

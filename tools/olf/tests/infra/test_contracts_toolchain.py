@@ -1,4 +1,4 @@
-"""`load_provider_contracts`'s managed-toolchain resolution behaviour (#127).
+"""`load_provider_contracts`'s managed-toolchain resolution behaviour.
 
 Split from `test_contracts.py`, which covers `build_contract_env`/
 `render_shell_exports` against fixture contracts and never touches
@@ -19,7 +19,7 @@ from olf.common.tooling.process import CommandResult
 
 def test_missing_terraform_executable_is_treated_as_not_applied_yet(monkeypatch: pytest.MonkeyPatch) -> None:
     class _Resolver:
-        def resolve(self, tool: str):  # noqa: ANN001, ANN202
+        def resolve(self, tool: str):
             raise ExecutableNotFoundError(tool, searched="PATH")
 
     monkeypatch.setattr("olf.common.tooling.resolver.build_resolver", lambda: _Resolver())
@@ -35,7 +35,7 @@ def test_a_real_toolchain_failure_propagates_instead_of_being_swallowed(monkeypa
     failing closed."""
 
     class _Resolver:
-        def resolve(self, tool: str):  # noqa: ANN001, ANN202
+        def resolve(self, tool: str):
             raise ToolchainError(tool, reason="digest mismatch")
 
     monkeypatch.setattr("olf.common.tooling.resolver.build_resolver", lambda: _Resolver())
@@ -57,10 +57,10 @@ def test_external_state_root_is_translated_into_terraform_state_and_data_dir(
     captured: dict = {}
 
     class _Resolver(ExecutableResolver):
-        def resolve(self, tool: str):  # noqa: ANN001, ANN202
+        def resolve(self, tool: str):
             return Path("/usr/local/bin/terraform")
 
-    def _fake_run(_self, argv, **kwargs):  # noqa: ANN001, ANN202
+    def _fake_run(_self, argv, **kwargs):
         captured["argv"] = argv
         captured["env"] = kwargs.get("env")
         return CommandResult(tuple(argv), 0, '{"schema_version": "3.0.0"}', "", 0.0)
@@ -98,10 +98,10 @@ def test_a_native_v3_terraform_output_is_returned_for_a_stage_aware_caller(
     from olf.infra.contracts import build_contract_env
 
     class _Resolver(ExecutableResolver):
-        def resolve(self, tool: str):  # noqa: ANN001, ANN202
+        def resolve(self, tool: str):
             return Path("/usr/local/bin/terraform")
 
-    def _fake_run(_self, argv, **kwargs):  # noqa: ANN001, ANN202
+    def _fake_run(_self, argv, **kwargs):
         return CommandResult(tuple(argv), 0, '{"schema_version": "3.0.0"}', "", 0.0)
 
     monkeypatch.setattr("olf.common.tooling.resolver.build_resolver", lambda environ=None: _Resolver())
@@ -123,10 +123,10 @@ def test_without_external_state_root_behaviour_is_unchanged(monkeypatch: pytest.
     captured: dict = {}
 
     class _Resolver(ExecutableResolver):
-        def resolve(self, tool: str):  # noqa: ANN001, ANN202
+        def resolve(self, tool: str):
             return Path("/usr/local/bin/terraform")
 
-    def _fake_run(_self, argv, **kwargs):  # noqa: ANN001, ANN202
+    def _fake_run(_self, argv, **kwargs):
         captured["argv"] = argv
         captured["env"] = kwargs.get("env")
         return CommandResult(tuple(argv), 0, '{"schema_version": "3.0.0"}', "", 0.0)
@@ -165,10 +165,10 @@ def test_strict_state_reports_only_a_missing_output_as_not_applied(
     from olf.common.tooling.resolver import ExecutableResolver
 
     class _Resolver(ExecutableResolver):
-        def resolve(self, tool: str):  # noqa: ANN001, ANN202
+        def resolve(self, tool: str):
             return Path("/usr/local/bin/terraform")
 
-    def _fake_run(_self, argv, **kwargs):  # noqa: ANN001, ANN202
+    def _fake_run(_self, argv, **kwargs):
         raise CommandExecutionError(argv, 1, stderr=stderr)
 
     monkeypatch.setattr("olf.common.tooling.resolver.build_resolver", lambda environ=None: _Resolver())
@@ -188,10 +188,10 @@ def test_a_terraform_binary_that_vanishes_before_the_read_is_treated_as_not_appl
     from olf.common.tooling.resolver import ExecutableResolver
 
     class _Resolver(ExecutableResolver):
-        def resolve(self, tool: str):  # noqa: ANN001, ANN202
+        def resolve(self, tool: str):
             return Path("/usr/local/bin/terraform")
 
-    def _missing(_self, argv, **kwargs):  # noqa: ANN001, ANN202
+    def _missing(_self, argv, **kwargs):
         raise ExecutableNotFoundError(argv[0])
 
     monkeypatch.setattr("olf.common.tooling.resolver.build_resolver", lambda environ=None: _Resolver())

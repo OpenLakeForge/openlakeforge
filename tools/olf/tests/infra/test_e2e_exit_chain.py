@@ -293,7 +293,7 @@ def test_the_schedule_is_found_by_the_product_s_job_not_by_the_product_id() -> N
 
 
 def test_the_demo_project_declares_everything_the_exit_chain_reads(tmp_path: Path) -> None:
-    assert _exit_chain._undeclared_chain(e2e_cfg(tmp_path)) is None  # noqa: SLF001
+    assert _exit_chain._undeclared_chain(e2e_cfg(tmp_path)) is None
 
 
 def test_a_project_without_the_join_the_chain_walks_skips_the_gate_instead_of_failing(
@@ -309,7 +309,7 @@ def test_a_project_without_the_join_the_chain_walks_skips_the_gate_instead_of_fa
         products=[SimpleNamespace(id="order_revenue")], semantic_inventory=SimpleNamespace(models=[model])
     )
 
-    absent = _exit_chain._undeclared_chain(replace(e2e_cfg(tmp_path), inventory=inventory))  # noqa: SLF001
+    absent = _exit_chain._undeclared_chain(replace(e2e_cfg(tmp_path), inventory=inventory))
 
     assert absent is not None and "dim_account" in absent
 

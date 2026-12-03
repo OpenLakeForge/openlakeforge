@@ -1,4 +1,4 @@
-"""Dex overrides only error.html, and names the GitHub causes of a refused sign-in (#438)."""
+"""Dex overrides only error.html, and names the GitHub causes of a refused sign-in."""
 
 from __future__ import annotations
 

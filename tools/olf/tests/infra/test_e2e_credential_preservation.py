@@ -86,7 +86,7 @@ def test_unchanged_credentials_pass_once_the_jobs_are_recreated_and_the_openmeta
 def test_a_bootstrap_that_regenerates_the_admin_password_fails_the_drill(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The admin password is olf's bootstrap's to keep (#562): the drill must rerun it and catch a regeneration."""
+    """The admin password is olf's bootstrap's to keep: the drill must rerun it and catch a regeneration."""
     with pytest.raises(E2EError) as raised:
         _run(monkeypatch, tmp_path, Cluster(bootstrap_keeps=False))
 

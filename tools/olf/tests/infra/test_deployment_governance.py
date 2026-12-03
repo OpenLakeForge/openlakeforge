@@ -1,4 +1,4 @@
-"""The platform phase bootstraps Polaris and OpenMetadata from the applied provider contract (#562)."""
+"""The platform phase bootstraps Polaris and OpenMetadata from the applied provider contract."""
 
 from __future__ import annotations
 
@@ -99,7 +99,7 @@ def test_the_platform_phase_bootstraps_openmetadata_after_the_apply_from_the_con
     assert given["seed"] == CatalogSeed(
         service="polaris",
         display_name="Lakehouse catalogs (Trino)",
-        # Each stage's own coordinator (#1021), DEV (the canonical stage) first.
+        # Each stage's own coordinator, DEV (the canonical stage) first.
         trino_namespaces=("trino://trino.olf-dev:8080", "trino://trino.olf-prod:8080"),
         pipeline_service="dagster_dev",
         databases=("lakehouse_dev", "lakehouse_prod"),
@@ -150,10 +150,10 @@ def test_nothing_is_bootstrapped_when_no_stage_is_governed_but_the_crawl_and_cre
 
     bootstrap_from_contract(contracts, environ={"OPENLAKEFORGE_SHARED_NAMESPACE": "olf-system"})
 
-    # The apply removed OpenMetadata: its Service is gone, so nothing is forwarded and the Secrets go alone (#1323).
+    # The apply removed OpenMetadata: its Service is gone, so nothing is forwarded and the Secrets go alone.
     assert cluster["calls"] == ["retire"] and "forwarded" not in cluster
     assert cluster["retired"] == ("olf-system", ("olf-dev", "olf-prod"), None)
-    # The `openmetadata` Polaris principal outlives the last governed stage, so its copies must not (#1049).
+    # The `openmetadata` Polaris principal outlives the last governed stage, so its copies must not.
     assert cluster["crawl_revoked"] == ("olf-system", ("olf-dev", "olf-prod"))
 
 
@@ -208,7 +208,7 @@ def test_a_failed_polaris_bootstrap_stops_the_platform_phase_before_openmetadata
 def test_every_governed_stage_trino_is_mapped_canonical_first() -> None:
     seed, _ = _platform.bootstrap_inputs(_parsed())  # type: ignore[misc]
 
-    # One coordinator per stage (#1021): each is mapped, and the canonical stage's comes first.
+    # One coordinator per stage: each is mapped, and the canonical stage's comes first.
     assert seed.trino_namespaces == ("trino://trino.olf-dev:8080", "trino://trino.olf-prod:8080")
 
 

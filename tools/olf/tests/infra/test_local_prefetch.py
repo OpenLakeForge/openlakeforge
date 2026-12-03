@@ -219,7 +219,7 @@ def test_prefetch_pulls_catalog_images_in_the_node_not_through_the_host(tmp_path
 
     prefetch.prefetch_images(config, _toolkit(runner), env={}, work_dir=tmp_path / "scratch")
 
-    # A `docker save` import would keep uncompressed blobs the node never drops (#1373).
+    # A `docker save` import would keep uncompressed blobs the node never drops.
     polaris_image = prefetch.polaris_images("amd64", _CATALOG)[0]
     assert ["docker", "exec", "node-a", "crictl", "pull", polaris_image] in [c.argv for c in runner.calls]
     host_verbs = {c.argv[1] for c in runner.calls if c.argv[0] == "docker"}
@@ -389,7 +389,7 @@ def test_prefetch_deletes_each_archive_once_every_node_loaded_it(tmp_path: Path)
     tools = _toolkit(_ScriptedRunner(image_already_present=set()))
     real_save = tools.docker.save
 
-    def save(image: str, *, output_path: Path, env=None):  # noqa: ANN001, ANN202
+    def save(image: str, *, output_path: Path, env=None):
         output_path.write_bytes(b"archive")
         return real_save(image, output_path=output_path, env=env)
 

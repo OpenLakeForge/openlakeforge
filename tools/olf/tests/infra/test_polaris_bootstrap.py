@@ -1,4 +1,4 @@
-"""olf's Polaris bootstrap: catalogs, principal credentials, grants and people's roles (#562)."""
+"""olf's Polaris bootstrap: catalogs, principal credentials, grants and people's roles."""
 
 from __future__ import annotations
 
@@ -343,7 +343,7 @@ def test_a_fresh_stack_gets_every_principal_role_grant_and_secret(
     for s in STAGES:
         expected |= _secret(f"olf-{s}", f"polaris-{s}-processing-creds", "POLARIS_PROCESSING", f"olf-{s}-processing")
         expected |= _secret(f"olf-{s}", f"polaris-{s}-deployer-creds", "POLARIS_DEPLOYER", f"deployer-{s}")
-        # Beside the stage's own Trino, which reads it (#1021).
+        # Beside the stage's own Trino, which reads it.
         expected |= _secret(f"olf-{s}", f"polaris-{s}-trino-catalog-creds", "POLARIS", f"trino-catalog-{s}")
     expected |= _secret("olf-system", "polaris-om-creds", "POLARIS_OM", "openmetadata")
     assert cluster.state(fake) == expected
@@ -544,7 +544,7 @@ def forwarded(polaris: tuple[FakePolaris, PolarisClient], monkeypatch: pytest.Mo
     return calls
 
 
-# Each stage runs its own Trino in its own namespace (#1021), reading that namespace's Polaris credentials.
+# Each stage runs its own Trino in its own namespace, reading that namespace's Polaris credentials.
 _TRINO_DEV = ("deployment/olf-dev/trino-coordinator", "deployment/olf-dev/trino-worker")
 _TRINO_PROD = ("deployment/olf-prod/trino-coordinator", "deployment/olf-prod/trino-worker")
 _TRINO = (*_TRINO_DEV, *_TRINO_PROD)
@@ -659,7 +659,7 @@ def test_every_deploy_waits_for_trino_which_helm_no_longer_waits_for(
 
     bootstrap_from_contract(_contracts(), environ=_ENVIRON)
 
-    # Each stage runs its own Trino in its own namespace (#1021): the deploy waits for each, and for none in olf-system.
+    # Each stage runs its own Trino in its own namespace: the deploy waits for each, and for none in olf-system.
     waited = [argv[6] for argv in cluster.argv if argv[0] == "rollout"]
     assert sorted(waited) == ["olf-dev", "olf-prod"]
 

@@ -1,4 +1,4 @@
-"""The checks `olf infra restore` makes before it changes anything (#911): what is refused, and what passes."""
+"""The checks `olf infra restore` makes before it changes anything: what is refused, and what passes."""
 
 from __future__ import annotations
 

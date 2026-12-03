@@ -22,7 +22,7 @@ def forwarded(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     calls: list[str] = []
 
     @contextlib.contextmanager
-    def _port_forward(service, remote_port, namespace, **_kwargs):  # noqa: ANN001, ANN202
+    def _port_forward(service, remote_port, namespace, **_kwargs):
         calls.append(service)
         yield 18088
 
@@ -68,7 +68,7 @@ def test_contract_access_lists_the_protected_routes_only_when_the_perimeter_is_e
     assert "protected" not in access.contract_access(contracts)
 
 
-def _reach(ref: str = "stage/dev/reporting", **kwargs):  # noqa: ANN003, ANN202
+def _reach(ref: str = "stage/dev/reporting", **kwargs):
     return access.service_route(
         ref,
         service="superset",

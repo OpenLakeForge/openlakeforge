@@ -190,7 +190,7 @@ def test_check_pods_ready_retries_until_pods_are_ready(monkeypatch: pytest.Monke
         ]
     )
 
-    def kubectl(_cfg, args, capture=False):  # noqa: ANN001, ARG001 - test double
+    def kubectl(_cfg, args, capture=False):
         return next(pod_payloads) if args[1] == "pods" else '{"items":[]}'
 
     monkeypatch.setattr(_health, "kubectl", kubectl)
@@ -232,7 +232,7 @@ def test_check_pods_ready_uses_job_completion_not_retry_pod_phase(
         }
     )
 
-    def kubectl(_cfg, args, capture=False):  # noqa: ANN001, ARG001 - test double
+    def kubectl(_cfg, args, capture=False):
         calls.append(args)
         return pod_payload if args[1] == "pods" else job_payload
 

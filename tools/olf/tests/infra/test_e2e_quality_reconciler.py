@@ -1,4 +1,4 @@
-"""The e2e's handling of the quality reconciler CronJob (#797): found, paused around the manifests, run once."""
+"""The e2e's handling of the quality reconciler CronJob: found, paused around the manifests, run once."""
 
 from __future__ import annotations
 

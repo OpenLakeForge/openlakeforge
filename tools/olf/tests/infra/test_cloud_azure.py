@@ -31,19 +31,19 @@ class _Azure:
         self.reachable = reachable
         self.fail_account = fail_account
 
-    def account_show(self, *args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+    def account_show(self, *args, **kwargs):
         if self.fail_account:
             raise RuntimeError("not authenticated")
         return {"id": "sub-id"}
 
-    def aks_get_credentials(self, *args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+    def aks_get_credentials(self, *args, **kwargs):
         self.calls.append(("kubeconfig", args, kwargs))
 
-    def acr_login(self, *args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+    def acr_login(self, *args, **kwargs):
         self.calls.append(("acr", args, kwargs))
         return "acr-token"
 
-    def aks_show(self, *args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+    def aks_show(self, *args, **kwargs):
         self.calls.append(("show", args, kwargs))
         return CommandResult(argv=(), returncode=0 if self.reachable else 1, stdout="", stderr="", duration_seconds=0)
 
@@ -242,7 +242,7 @@ def test_update_kubeconfig_uses_aks_get_credentials(tmp_path: Path) -> None:
     assert azure.calls[0][1] == ("aks-openlakeforge-poc",)
 
 
-def test_registry_login_uses_acr_login_with_acr_name(tmp_path: Path) -> None:  # noqa: ARG001
+def test_registry_login_uses_acr_login_with_acr_name(tmp_path: Path) -> None:
     runner = RecordingRunner(_ok())
     tools = _toolkit(runner)
     azure = _Azure()
@@ -255,7 +255,7 @@ def test_registry_login_uses_acr_login_with_acr_name(tmp_path: Path) -> None:  #
     assert next(c for c in runner.calls if c.argv[:2] == ["docker", "login"]).kwargs["input_text"] == "acr-token"
 
 
-def test_registry_login_derives_acr_name_from_an_overridden_repository(tmp_path: Path) -> None:  # noqa: ARG001
+def test_registry_login_derives_acr_name_from_an_overridden_repository(tmp_path: Path) -> None:
     """AZURE_PROJECT_CODE_IMAGE_REPOSITORY
     can point at a different ACR than the foundation's default - the login
     must target *that* registry, matching the AWS backend's equivalent fix,
@@ -302,7 +302,7 @@ def test_cluster_reachable_refuses_facts_without_a_resource_group() -> None:
         AzureBackend(_Azure()).cluster_reachable(tools, replace(_FACTS, azure_resource_group=None), env={})
 
 
-def test_cluster_reachable_uses_aks_show(tmp_path: Path) -> None:  # noqa: ARG001
+def test_cluster_reachable_uses_aks_show(tmp_path: Path) -> None:
     runner = RecordingRunner(_fail())
     tools = _toolkit(runner)
     backend = AzureBackend(_Azure(reachable=False))

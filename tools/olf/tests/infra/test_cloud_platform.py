@@ -26,7 +26,7 @@ _FACTS = FoundationFacts(
 
 
 def _config(
-    tmp_path: Path, *, enable_analytics: str = "true", topology=None, provider: Provider = Provider.AWS  # noqa: ANN001
+    tmp_path: Path, *, enable_analytics: str = "true", topology=None, provider: Provider = Provider.AWS
 ) -> CloudDeploymentConfig:
     profile = Profile.FULL if enable_analytics == "true" else Profile.SLIM
     context_factory = DeploymentContext.aws if provider is Provider.AWS else DeploymentContext.azure
@@ -34,7 +34,7 @@ def _config(
     return CloudDeploymentConfig.from_environment({}, context=context)
 
 
-def _topology(*, dev_analytics: bool, prod_analytics: bool):  # noqa: ANN202
+def _topology(*, dev_analytics: bool, prod_analytics: bool):
     from olf.common.profile import (
         DeploymentProfile,
         Preset,

@@ -1,4 +1,4 @@
-"""The backup manifest and SHA256SUMS (#910)."""
+"""The backup manifest and SHA256SUMS."""
 
 from __future__ import annotations
 

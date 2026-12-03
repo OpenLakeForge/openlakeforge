@@ -3,7 +3,7 @@
 Chart 1.45.0 reads free-form config.properties lines only from the top-level
 additionalConfigProperties; a coordinator-level list is ignored. query.max-stage-count
 once rode in such a list, so Trino kept its default of 150 and refused a Gold
-query over 75 tables at 152 stages (#706).
+query over 75 tables at 152 stages.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ output "properties" { value = local.config_properties }
 """
 
 STAGES = "query.max-stage-count=300"
-# The base line, uncompressed responses (#1088) and ADR 0024's heap bean, rendered whatever the sizing and UI.
+# The base line, uncompressed responses and ADR 0024's heap bean, rendered whatever the sizing and UI.
 BASE = [
     "http-server.process-forwarded=true",
     "http-server.compression.enabled=false",
