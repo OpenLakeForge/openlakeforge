@@ -141,7 +141,7 @@ def bucket_variables(context: DeploymentContext) -> dict[str, str]:
     """The resolver's bucket names, for the roots that self-host object storage (local, azure).
 
     AWS buckets keep their generated, suffixed names (and DEV its v0.2 names) until the global-uniqueness question
-    on S3 bucket names is settled (#993): `<metadata.name>-<stage>-<layer>` could collide with another account's
+    on S3 bucket names is settled: `<metadata.name>-<stage>-<layer>` could collide with another account's
     bucket, which a self-hosted SeaweedFS cannot."""
     topology = context.topology
     return {
@@ -175,7 +175,7 @@ def _resolve_foundation_state_path(foundation_terraform_dir: Path) -> Path:
 def _resolved_namespaces(*, stage: StageName) -> tuple[str, str]:
     """The (stage, shared) namespaces for one run.
 
-    Every root (local, aws, azure - #114) is stage-aware and derives both
+    Every root (local, aws, azure) is stage-aware and derives both
     from the resolved topology; neither is overridable (`_shared.py` rejects
     `--namespace` for exactly this reason).
     """

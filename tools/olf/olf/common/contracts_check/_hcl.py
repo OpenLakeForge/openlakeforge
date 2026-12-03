@@ -66,7 +66,7 @@ _REQUIRED_TOPOLOGY_LOCALS = (
 # The stage-isolation invariants are required of every root: without a
 # namespace per stage, its service instances pinned to it, and a metadata
 # database nobody else holds, two stages' Dagster run history and schedule
-# state mix (#134).
+# state mix.
 _REQUIRED_STAGE_CONTRACT_CHECKS = (
     "stage_namespaces_are_distinct",
     "stage_services_stay_in_their_own_stage",
@@ -107,7 +107,7 @@ _FORBIDDEN_PHASE_TWO_FIELDS = (
 )
 
 
-# #181: roots and the provider contract carry Secret *references* (name/key),
+# Roots and the provider contract carry Secret *references* (name/key),
 # never values. A key that names a secret but is not a reference is a value.
 _SECRET_KEY = re.compile(r"secret|password|token|credential", re.IGNORECASE)
 _REFERENCE_KEY_SUFFIXES = ("_name", "_ref", "_uri", "_url", "_mode")
@@ -159,8 +159,8 @@ def _root_output_errors(env: str, tf_path: Path) -> list[str]:
     return errors
 
 
-# Modules whose credentials an in-cluster Job creates (#181, #400). The rest of
-# #400 adds a module here as it migrates.
+# Modules whose credentials an in-cluster Job creates. The rest of
+# the modules are added here as they migrate.
 _JOB_CREDENTIAL_MODULES = (
     "identity",
     "storage/postgresql",
@@ -171,7 +171,7 @@ _JOB_CREDENTIAL_MODULES = (
 
 
 def _job_credential_module_errors(repo_root: Path) -> list[str]:
-    """#181, #400: these modules never generate or read a credential. An
+    """These modules never generate or read a credential. An
     in-cluster Job creates the Secret; Terraform only names it. A `random_*`
     resource, a Terraform-written Secret or a read of one puts the value in
     state."""
@@ -214,8 +214,8 @@ def _declared_checks(document: dict[str, Any]) -> set[str]:
 
 
 def _shared_module_checks(repo_root: Path, document: dict[str, Any]) -> set[str]:
-    """Checks a root inherits by calling the shared provider-contract module
-    (#561): the module declares them once, so the root need not repeat them."""
+    """Checks a root inherits by calling the shared provider-contract module;
+    the module declares them once, so the root need not repeat them."""
     calls_module = any(
         _SHARED_CONTRACT_MODULE in str(body.get("source", ""))
         for block in document.get("module", [])

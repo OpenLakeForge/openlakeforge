@@ -1,4 +1,4 @@
-"""Warning wrapper for the hidden aliases left behind by the `olf infra` move (#536)."""
+"""Warning wrapper for the hidden aliases left behind by the `olf infra` move."""
 
 from __future__ import annotations
 

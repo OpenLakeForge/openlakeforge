@@ -40,7 +40,7 @@ def retry_policy(
     default_attempts: int = 3,
     default_delay: float = 10.0,
 ) -> RetryPolicy:
-    """Port of `scripts/lib/docker.sh`'s two-tier `SPECIFIC:-GENERIC:-default` fallback."""
+    """A two-tier `SPECIFIC:-GENERIC:-default` fallback."""
     attempts = int_env(environ, specific_attempts, int_env(environ, generic_attempts, default_attempts))
     delay = float_env(environ, specific_delay, float_env(environ, generic_delay, default_delay))
     return RetryPolicy(max_attempts=attempts, delay_seconds=delay)

@@ -2,11 +2,10 @@
 
 Tool adapters must resolve executables through an `ExecutableResolver`
 rather than calling `shutil.which` directly. `ManagedExecutableResolver`
-(#127) is the managed-toolchain resolver this docstring originally
-anticipated: managed tool names (`terraform`, `helm`, `kubectl`, `kind`) are
+is the managed-toolchain resolver: managed tool names (`terraform`, `helm`, `kubectl`, `kind`) are
 provisioned from `release/component-catalog.yaml` under `OLF_HOME`; every
 other name (`docker`, `aws`, `az`, `uv`, `git`, ...) falls through to the
-host `PATH`, unchanged from before #127.
+host `PATH`.
 """
 
 from __future__ import annotations
@@ -51,7 +50,7 @@ class PathExecutableResolver:
 
 
 class ManagedExecutableResolver:
-    """Resolves managed tools (#127) from a private, version-scoped
+    """Resolves managed tools from a private, version-scoped
     toolchain; delegates every other tool to a `PathExecutableResolver`.
 
     Never falls back to an unmanaged host binary for a managed tool name —
@@ -86,7 +85,7 @@ class ManagedExecutableResolver:
             return self.manager.resolve(tool)
         except ExecutableNotFoundError:
             raise
-        except Exception as exc:  # noqa: BLE001 - every toolchain failure funnels through one typed error
+        except Exception as exc:
             raise ToolchainError(tool, reason=str(exc)) from exc
 
 
@@ -100,7 +99,7 @@ def build_resolver(
     `OLF_TOOLCHAIN_MODE` selects the strategy: `managed` (the default)
     provisions Terraform/Helm/kubectl/kind from the release catalog;
     `host` restores plain `PATH` resolution for every tool, matching
-    behaviour before #127. `overrides` always wins over either strategy -
+    behaviour before the managed toolchain. `overrides` always wins over either strategy -
     every existing test that pins a tool path via `overrides` keeps working
     unchanged.
     """

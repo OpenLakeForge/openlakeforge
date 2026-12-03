@@ -40,7 +40,7 @@ RUNTIME_ALIASES = (
 # The stage contract values the project-code runtime reads (openlakeforge_runtime/, the dbt
 # profile and projects, lakehouse_code/), and nothing else. Forwarding every
 # OPENLAKEFORGE_* name in the operator's process also shipped workstation
-# paths, deployer Secret names and settings no workload reads (#546). The
+# paths, deployer Secret names and settings no workload reads. The
 # *_SECRET_NAME and *_KEY names are Secret and key names the Floe Job spec
 # references, never credential values. tests/infra/test_deployment_activation.py
 # fails when runtime code reads a name this list does not account for.

@@ -63,7 +63,7 @@ def dbt(repo_root: str = typer.Option("", "--repo-root", help="Checkout or proje
         **dbt_environment(),
     }
     # Rendered outside the checkout so the check never leaves a
-    # profiles.yml behind for the next `olf infra project build` (#546).
+    # profiles.yml behind for the next `olf infra project build`.
     with tempfile.TemporaryDirectory(prefix="olf-dbt-profiles-") as profiles_dir:
         write_profile(project, output_dir=Path(profiles_dir))
         _check_project(dbt_bin, project, profiles_dir=profiles_dir, cwd=project_spec.root, env=env)
@@ -76,7 +76,7 @@ def _check_project(dbt_bin: str, project: Path, *, profiles_dir: str, cwd: Path,
     _run([dbt_bin, "parse", "--project-dir", str(project), "--profiles-dir", profiles_dir], cwd=cwd, env=env)
     # `is_incremental()` asks the adapter whether `{{ this }}` exists, and this
     # check has no warehouse: compiling an incremental model fails with
-    # "connection never acquired for thread" (#752). Those models are covered
+    # "connection never acquired for thread". Those models are covered
     # by `parse` (Jinja, refs, sources) but their SQL is never rendered here.
     _run(
         [
@@ -123,7 +123,7 @@ def _validate_dbt_relation_contract(project: Path, *, root: Path, catalog: str) 
         relation = (node.get("database"), node.get("schema"))
         if relation != (catalog, f"{product}_gold"):
             details.append(f"Gold models must use {catalog}.{product}_gold: {name}: {relation[0]}.{relation[1]}")
-        # Polaris re-reads a definer view without the caller's token, which breaks a keyless catalog (#967).
+        # Polaris re-reads a definer view without the caller's token, which breaks a keyless catalog.
         if node.get("config", {}).get("view_security") != "invoker":
             details.append(f"Gold models must set view_security: invoker: {name}")
         details.extend(

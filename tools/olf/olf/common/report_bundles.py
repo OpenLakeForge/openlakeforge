@@ -40,7 +40,7 @@ def validate_report_registry(repo_root: Path, declared_report_dirs: Sequence[str
     return sorted(declared)
 
 
-# The promotion contract for a source-controlled bundle (#130). Superset
+# The promotion contract for a source-controlled bundle. Superset
 # matches assets across instances by `uuid`, so a bundle whose identities are
 # missing, duplicated, or dangling imports into DEV and then silently forks or
 # fails in PROD -- the one stage nothing re-exports from. These directories are
@@ -60,7 +60,7 @@ _SHAREABLE_ASSET_DIRS = frozenset({"databases"})
 # import time by `build_report_bundle`, so a checked-in stage-bound physical
 # name (`lakehouse_<stage>` catalogs, `olf-<stage>` namespaces) would survive
 # promotion and point PROD at another stage's data. `ws_<user>_` is a personal
-# workspace identity, which #111 excludes from promotable dependencies
+# workspace identity, which promotion excludes from promotable dependencies
 # outright. `s3://`, `http://`, and credential literals are already rejected
 # for every revision component by olf.infra.project_revision.
 _FORBIDDEN_BUNDLE_VALUES: tuple[tuple[re.Pattern[str], str], ...] = (

@@ -71,8 +71,8 @@ def project_code(repo_root: str = typer.Option("", "--repo-root", help="Checkout
         _install_core(project.distribution_root / "packages/core", site, cwd=project.root)
         (site / ".complete").touch()
     # The distribution's baked profiles name only the products it was built
-    # with; loading the definitions renders this project's own here instead
-    # (#627). Emptied each run so a renamed or added product gets its profile.
+    # with; loading the definitions renders this project's own here instead.
+    # Emptied each run so a renamed or added product gets its profile.
     dbt_profiles = cache / "dbt-profiles"
     shutil.rmtree(dbt_profiles, ignore_errors=True)
     env = {
@@ -100,7 +100,7 @@ def project_code(repo_root: str = typer.Option("", "--repo-root", help="Checkout
         "OPENLAKEFORGE_DBT_PACKAGES_DIR": str(project.distribution_root / "packages/runtime/openlakeforge_runtime/dbt"),
     }
     _run([sys.executable, "-m", "olf.common.project_code_check", str(project.root)], cwd=project.root, env=env)
-    # The image build runs the same two commands (#725). The install is the
+    # The image build runs the same two commands. The install is the
     # only step with network; the verify loads every extension with
     # downloads disabled. Cached per DuckDB version, which is in the path.
     extensions = str(site.parent / "duckdb-extensions")
@@ -116,7 +116,7 @@ def project_code(repo_root: str = typer.Option("", "--repo-root", help="Checkout
 
 
 def _install_core(source: Path, site: Path, *, cwd: Path) -> None:
-    """Install the domain model from a writable copy of `source` (#626).
+    """Install the domain model from a writable copy of `source`.
 
     setuptools writes `egg-info` into the directory it builds, and an installed
     `olf` payload under `OLF_HOME` is read-only (ADR 0009). Copying also keeps

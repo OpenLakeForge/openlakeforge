@@ -15,7 +15,7 @@ The rewrite is textual so comments, ordering and untouched formatting survive,
 and it is checked against the same migration computed on the parsed data: if
 the two disagree the file is refused rather than guessed at.
 
-``status`` was removed from governance domains and products (#918). A domain's
+``status`` was removed from governance domains and products. A domain's
 ``status`` line is dropped; a product's becomes ``lifecycle`` with the value its
 free-text status names (``planned`` -> ``DEVELOPMENT``, as the demo project
 migrated), and a status with no lifecycle equivalent is refused. This runs on

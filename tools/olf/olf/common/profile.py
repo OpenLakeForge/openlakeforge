@@ -6,7 +6,7 @@ implementation details (ADR 0011). ``DeploymentProfile`` models what the user
 wrote; ``DeploymentTopology`` is the separately typed, deterministically
 resolved effective shape. Neither type derives concrete endpoints,
 namespaces, or Helm/Terraform inputs -- that mapping is the provider-contract
-resolver (#153) and the stage-aware platform root (#133).
+resolver and the stage-aware platform root.
 """
 
 from __future__ import annotations
@@ -96,7 +96,7 @@ _STAGE_FIELDS = {"enabled", "capabilities", "source_egress", "query"}
 _SOURCE_EGRESS_FIELDS = {"ports"}
 _CAPABILITIES_FIELDS = {"analytics", "governance"}
 
-# spec.observability (ADR 0011, #332): capability switches, never a backend product. Retention is a day count
+# spec.observability (ADR 0011): capability switches, never a backend product. Retention is a day count
 # because the archive and metrics adapters each map it onto their own store.
 _OBSERVABILITY_FIELDS = {"logs", "metrics", "grafana", "alerts"}
 _LOGS_FIELDS = {"archive", "search"}
@@ -296,7 +296,7 @@ class IdentitySpec:
 class ProjectImageSpec:
     """Where the customer's project-code image lives. `pull_secret_name` names a
     Kubernetes `kubernetes.io/dockerconfigjson` Secret created out-of-band; the
-    profile never carries the credential (#540 consumes the reference)."""
+    profile never carries the credential."""
 
     repository: str
     pull_secret_name: str | None = None
@@ -381,7 +381,7 @@ class ObservabilitySpec:
 
 @dataclass(frozen=True)
 class ResolvedObservability:
-    """Platform-wide, not per stage: shared observability services run once where enabled (#332)."""
+    """Platform-wide, not per stage: shared observability services run once where enabled."""
 
     archive_retention_days: int = DEFAULT_ARCHIVE_RETENTION_DAYS
     search_enabled: bool = False

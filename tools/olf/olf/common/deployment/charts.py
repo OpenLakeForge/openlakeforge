@@ -1,11 +1,9 @@
 """Provider-neutral Helm chart cache management.
 
-Port of `scripts/lib/helm.sh::prepare_cached_chart` and
-`prepare_cached_dagster_chart_no_schema`. Kept out of `olf.common.deployment.local`
-so the AWS/Azure providers (#125) reuse both verbatim - the Dagster chart
+Kept out of `olf.common.deployment.local`
+so the AWS/Azure providers reuse it - the Dagster chart
 ships a `values.schema.json` that rejects the OpenLakeForge values overlay,
-so the cached package is re-packed without it, exactly as the shell helper
-did.
+so the cached package is re-packed without it.
 """
 
 from __future__ import annotations
@@ -270,8 +268,7 @@ def _prepare_cached_dagster_chart_no_schema(
 ) -> Path:
     """Cache the Dagster Helm chart with `values.schema.json` stripped.
 
-    Port of `scripts/lib/helm.sh::prepare_cached_dagster_chart_no_schema`: the
-    upstream Dagster chart ships a schema that rejects the OpenLakeForge
+    The upstream Dagster chart ships a schema that rejects the OpenLakeForge
     values overlay, so the cached package is untarred, has every
     `values.schema.json` deleted, and is re-packaged under `request.
     package_path` (distinct from the plain `helm pull` output name, since
