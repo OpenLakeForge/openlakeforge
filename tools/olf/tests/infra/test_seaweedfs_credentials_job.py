@@ -1,4 +1,4 @@
-"""The SeaweedFS credentials Job (#400) creates each S3 key pair only when missing and builds the gateway config."""
+"""The SeaweedFS credentials Job creates each S3 key pair only when missing and builds the gateway config."""
 
 from __future__ import annotations
 

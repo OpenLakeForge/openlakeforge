@@ -55,7 +55,7 @@ class _Handler(BaseHTTPRequestHandler):
         del srv.entities[key]
         self._reply(200, {})
 
-    do_GET = do_DELETE = _handle  # noqa: N815 - BaseHTTPRequestHandler API
+    do_GET = do_DELETE = _handle
 
 
 @pytest.fixture

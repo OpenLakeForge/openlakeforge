@@ -132,18 +132,18 @@ def test_artifacts_deploy_activates_a_revision_instead_of_patching_dagster(
     assert pushed == [pushes]
 
 
-def _fake_contextmanager(on_enter):  # noqa: ANN001, ANN202
+def _fake_contextmanager(on_enter):
     from contextlib import contextmanager
 
     @contextmanager
-    def _cm(config, *, environ=None):  # noqa: ANN001, ARG001
+    def _cm(config, *, environ=None):
         on_enter()
         yield dict(os.environ)
 
     return _cm
 
 
-def _empty_contract_environment():  # noqa: ANN202
+def _empty_contract_environment():
     from contextlib import nullcontext
 
     return nullcontext({})

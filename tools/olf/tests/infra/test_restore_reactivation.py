@@ -1,4 +1,4 @@
-"""`olf infra restore` hands each stage back its restored revision instead of deploying the checkout (#930)."""
+"""`olf infra restore` hands each stage back its restored revision instead of deploying the checkout."""
 
 from __future__ import annotations
 
@@ -60,7 +60,7 @@ def platform(monkeypatch: pytest.MonkeyPatch) -> _Platform:
         return object()
 
     @contextmanager
-    def runtime(_context: object, *, env: str):  # noqa: ANN202
+    def runtime(_context: object, *, env: str):
         yield {}
 
     monkeypatch.setattr(restore_command, "_build_context", context)

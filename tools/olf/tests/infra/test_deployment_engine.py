@@ -168,7 +168,7 @@ def test_status_and_forward_delegate_to_provider(tmp_path: Path) -> None:
     assert provider.calls == ["status", "forward"]
 
 
-def test_build_provider_rejects_unsupported_providers(tmp_path) -> None:  # noqa: ANN001
+def test_build_provider_rejects_unsupported_providers(tmp_path) -> None:
     # Every real `Provider` enum member is supported now (local, aws, azure); this exercises
     # the guard clause itself, which protects against a future enum member missing a branch.
     context = replace(DeploymentContext.local(repo_root=tmp_path), provider="gcp")
@@ -177,7 +177,7 @@ def test_build_provider_rejects_unsupported_providers(tmp_path) -> None:  # noqa
         build_provider(context)
 
 
-def test_build_provider_returns_local_provider(tmp_path) -> None:  # noqa: ANN001
+def test_build_provider_returns_local_provider(tmp_path) -> None:
     context = DeploymentContext.local(repo_root=tmp_path)
 
     provider = build_provider(context, environ={})
@@ -185,7 +185,7 @@ def test_build_provider_returns_local_provider(tmp_path) -> None:  # noqa: ANN00
     assert provider.context is context
 
 
-def test_build_provider_returns_cloud_provider_for_aws_and_azure(tmp_path) -> None:  # noqa: ANN001
+def test_build_provider_returns_cloud_provider_for_aws_and_azure(tmp_path) -> None:
     for provider_enum in (Provider.AWS, Provider.AZURE):
         context = DeploymentContext.for_provider(provider_enum, repo_root=tmp_path)
 

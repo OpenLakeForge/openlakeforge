@@ -51,7 +51,7 @@ class _Namespace:
         self.objects = objects
         self.outputs: list[str] = []
 
-    def get(self, kind, *, name, namespace, output, **kwargs):  # noqa: ANN001, ANN003, ANN202, ARG002
+    def get(self, kind, *, name, namespace, output, **kwargs):
         self.outputs.append(output)
         data = self.objects.get((kind, name))
         if data is None:

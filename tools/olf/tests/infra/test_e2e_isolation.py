@@ -34,21 +34,21 @@ class _S3Client:
             return any(key.startswith(prefix) for prefix in self.prefixes)
         return bucket in self.buckets
 
-    def head_bucket(self, *, Bucket: str) -> None:  # noqa: N803
+    def head_bucket(self, *, Bucket: str) -> None:
         if not self._allowed(Bucket):
             raise ClientError({"Error": {"Code": "403", "Message": ""}}, "HeadBucket")
 
-    def list_objects_v2(self, *, Bucket: str, Prefix: str, MaxKeys: int) -> dict:  # noqa: N803, ARG002
+    def list_objects_v2(self, *, Bucket: str, Prefix: str, MaxKeys: int) -> dict:
         if not self._allowed(Bucket, Prefix):
             raise _denied("ListObjectsV2")
         return {}
 
-    def put_object(self, *, Bucket: str, Key: str, Body: bytes) -> None:  # noqa: N803
+    def put_object(self, *, Bucket: str, Key: str, Body: bytes) -> None:
         if not self._allowed(Bucket, Key):
             raise _denied("PutObject")
         self.objects[(Bucket, Key)] = Body
 
-    def delete_object(self, *, Bucket: str, Key: str) -> None:  # noqa: N803
+    def delete_object(self, *, Bucket: str, Key: str) -> None:
         self.objects.pop((Bucket, Key), None)
 
 
@@ -92,20 +92,20 @@ def _cluster(
         grants[secret][0].update(extra)
         grants[secret][1].update(extra)
 
-    def _identity(_namespace: str, secret: str, **_kw) -> tuple[str, str] | None:  # noqa: ANN003
+    def _identity(_namespace: str, secret: str, **_kw) -> tuple[str, str] | None:
         return (secret, "secret") if secret in grants else None
 
-    def _client(access_key: str, _secret: str, **_kw) -> _S3Client:  # noqa: ANN003
+    def _client(access_key: str, _secret: str, **_kw) -> _S3Client:
         return _S3Client(*grants[access_key], objects)
 
-    def _trino_query(cfg, sql: str, **_kw) -> str:  # noqa: ANN001, ANN003
+    def _trino_query(cfg, sql: str, **_kw) -> str:
         own = cfg.namespace.removeprefix("olf-")
         if any(f"lakehouse_{stage}." in sql for stage in stages if stage != own):
             raise E2EError("Query failed: Access Denied: Cannot access catalog")
         return "1"
 
     @contextmanager
-    def _port_forward(*_args, **_kwargs):  # noqa: ANN202
+    def _port_forward(*_args, **_kwargs):
         yield 8333
 
     present = {f"olf-{stage}" for stage in (stages if namespaces is None else namespaces)}
@@ -126,7 +126,7 @@ def _cluster(
     return objects
 
 
-def _stage_cfg(tmp_path: Path, stage: str):  # noqa: ANN202
+def _stage_cfg(tmp_path: Path, stage: str):
     return replace(e2e_cfg(tmp_path), namespace=f"olf-{stage}", shared_namespace="olf-system")
 
 
@@ -212,7 +212,7 @@ def test_a_kubectl_failure_in_one_probe_is_recorded_and_the_other_pairs_still_ru
     """A sibling whose Dagster has no Ready endpoint fails its port-forward with KubectlError, not E2EError."""
     _cluster(monkeypatch, ("dev", "uat", "prod"))
 
-    def _dagster(_cfg, _stage: str, other: str) -> None:  # noqa: ANN001
+    def _dagster(_cfg, _stage: str, other: str) -> None:
         if other == "prod":
             raise _isolation.k8s.KubectlError("kubectl port-forward exited before localhost:3000 became ready.")
 
@@ -301,7 +301,7 @@ def _keyless(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, tokenless_reads
     """A stand-in for DEV's keyless catalog: Polaris answers only DEV's own token, and no location outside DEV."""
     statements: list[str] = []
 
-    def _trino_query(_cfg, sql: str, credential: str | None = None, **_kw) -> str:  # noqa: ANN001, ANN003
+    def _trino_query(_cfg, sql: str, credential: str | None = None, **_kw) -> str:
         statements.append(sql)
         if "lakehouse-prod-silver" in sql:
             raise E2EError("Query failed: Location not allowed")
@@ -342,7 +342,7 @@ def test_trino_isolation_probe_rejects_a_non_denial_failure(monkeypatch: pytest.
     other than access control - the probe must not read that as isolation."""
     cfg = replace(e2e_cfg(tmp_path), namespace="olf-dev", shared_namespace="olf-system")
 
-    def _trino_query(_cfg, sql: str, **_identity) -> str:  # noqa: ANN001, ANN003
+    def _trino_query(_cfg, sql: str, **_identity) -> str:
         if "lakehouse_prod" in sql:
             raise E2EError("Query failed: Catalog 'lakehouse_prod' does not exist")
         return ""
@@ -361,7 +361,7 @@ def test_a_coordinator_that_has_no_sibling_catalog_counts_as_isolated(
     """DEV's own Trino holds no PROD catalog (ADR 0019 D8), so Trino answers 'not found'."""
     cfg = replace(e2e_cfg(tmp_path), namespace="olf-dev", shared_namespace="olf-system")
 
-    def _trino_query(_cfg, sql: str, **_identity) -> str:  # noqa: ANN001, ANN003
+    def _trino_query(_cfg, sql: str, **_identity) -> str:
         raise E2EError("Query failed: line 1:15: Catalog 'lakehouse_prod' not found")
 
     monkeypatch.setattr(_isolation, "trino_query", _trino_query)
@@ -403,13 +403,13 @@ def _listed_tables(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_isolation, "list_tables", lambda _cfg, _schema, catalog=None: ["alpha", "beta"])
 
 
-def _materialized(cfg) -> list[tuple[str, str]]:  # noqa: ANN001
+def _materialized(cfg) -> list[tuple[str, str]]:
     return _isolation._materialized_tables(cfg, "lakehouse_prod")
 
 
 def _stub_files(
     monkeypatch: pytest.MonkeyPatch,
-    cfg,  # noqa: ANN001
+    cfg,
     overrides: dict[str, str],
     sibling_objects: set[str] | None = None,
     unregistered: frozenset[str] = frozenset(),
@@ -423,7 +423,7 @@ def _stub_files(
     }
     queried: list[str] = []
 
-    def _trino_query(_cfg, sql: str, **_identity) -> str:  # noqa: ANN001, ANN003
+    def _trino_query(_cfg, sql: str, **_identity) -> str:
         schema, name = re.search(r'lakehouse_prod\.(\w+)\."(\w+)\$files"', sql).groups()  # type: ignore[union-attr]
         queried.append(f"{schema}.{name}")
         return overrides.get(f"{schema}.{name}", own[f"{schema}.{name}"])
@@ -524,7 +524,7 @@ def _stub_runs(monkeypatch: pytest.MonkeyPatch, runs: dict[str, set[str]]) -> No
 
 def test_bucket_listing_failure_surfaces_as_an_e2e_error(monkeypatch: pytest.MonkeyPatch) -> None:
     class _DeniedPaginator:
-        def paginate(self, **_kwargs):  # noqa: ANN202
+        def paginate(self, **_kwargs):
             raise ClientError({"Error": {"Code": "403", "Message": "denied"}}, "ListObjectsV2")
 
     class _Client:
@@ -532,7 +532,7 @@ def test_bucket_listing_failure_surfaces_as_an_e2e_error(monkeypatch: pytest.Mon
             return _DeniedPaginator()
 
     @contextmanager
-    def _port_forward(*_args, **_kwargs):  # noqa: ANN202
+    def _port_forward(*_args, **_kwargs):
         yield 8333
 
     monkeypatch.setattr(_isolation, "_s3_identity", lambda *_args, **_kwargs: ("key", "secret"))
@@ -554,10 +554,10 @@ def test_dagster_run_listing_failure_surfaces_as_an_e2e_error(monkeypatch: pytes
     from openlakeforge_services.dagster import DagsterClient
 
     @contextmanager
-    def _port_forward(*_args, **_kwargs):  # noqa: ANN202
+    def _port_forward(*_args, **_kwargs):
         yield 18080
 
-    def _graphql(*_args, **_kwargs):  # noqa: ANN202
+    def _graphql(*_args, **_kwargs):
         raise ServiceClientError("HTTP 502")
 
     monkeypatch.setattr(_isolation.k8s, "port_forward", _port_forward)

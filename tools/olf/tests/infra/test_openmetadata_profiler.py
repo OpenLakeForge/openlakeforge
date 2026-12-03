@@ -202,7 +202,7 @@ class _Cluster:
         monkeypatch.setattr(k8s, "delete_job", lambda name, _ns, **_: self.live.discard(name))
         monkeypatch.setattr(_profiler, "copy_polaris_secret", lambda *_a, **_k: None)
 
-        def run_job(job, **_):  # noqa: ANN001, ANN003, ANN202
+        def run_job(job, **_):
             self.jobs.append(job["metadata"]["name"])
             self.run_manifests.append(job)
             self.live.add(job["metadata"]["name"])
@@ -305,7 +305,7 @@ class _OpenMetadata:
     def __init__(self, seen: set[str]) -> None:
         self.seen = seen
 
-    def request(self, _method, path, **_kwargs):  # noqa: ANN001, ANN003, ANN201
+    def request(self, _method, path, **_kwargs):
         from urllib.parse import unquote
 
         fqn = unquote(path.rsplit("/", 1)[1])

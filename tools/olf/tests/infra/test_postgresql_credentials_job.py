@@ -1,4 +1,4 @@
-"""The PostgreSQL credentials Job (#400) creates each Secret only when missing, so Terraform holds no password."""
+"""The PostgreSQL credentials Job creates each Secret only when missing, so Terraform holds no password."""
 
 from __future__ import annotations
 

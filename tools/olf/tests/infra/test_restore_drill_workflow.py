@@ -1,4 +1,4 @@
-"""The restore drill (#913) is a composite action that the nightly full e2e runs; nothing runs it before GitHub does.
+"""The restore drill is a composite action that the nightly full e2e runs; nothing runs it before GitHub does.
 
 These tests read the checked-in YAML for the properties that must not regress: the order of the steps, the
 passphrase never appearing unmasked, and the backup directory never leaving the runner.
@@ -115,7 +115,7 @@ def test_the_drill_publishes_only_its_report_and_the_report_holds_only_the_manif
 
 
 def test_access_tls_none_switches_only_the_conformance_profiles_access_tls() -> None:
-    """#958: a dispatch can run the drill on the plain-HTTP local default; the nightly keeps local-ca."""
+    """A dispatch can run the drill on the plain-HTTP local default; the nightly keeps local-ca."""
     access_tls = WORKFLOW[True]["workflow_dispatch"]["inputs"]["access_tls"]
     init = next(step for step in JOB_STEPS if "openlakeforge.conformance.yaml" in step.get("run", ""))["run"]
     profile_text = (ROOT / "openlakeforge.conformance.yaml").read_text()

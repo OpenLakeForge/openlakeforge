@@ -76,7 +76,7 @@ def test_port_forward_uses_explicit_kube_context(monkeypatch: pytest.MonkeyPatch
     popen = Mock(return_value=process)
     monkeypatch.setattr(k8s.ProcessRunner, "popen", popen)
     monkeypatch.setattr(k8s, "_wait_for_port_forward", Mock())
-    # Executable resolution (#127) is covered by test_toolchain_resolver.py;
+    # Executable resolution is covered by test_toolchain_resolver.py;
     # here only the argv shape matters.
     monkeypatch.setattr(k8s, "_kubectl_executable", lambda: "kubectl")
 
@@ -170,7 +170,7 @@ def test_port_forward_cleans_up_after_readiness_failure(monkeypatch: pytest.Monk
 
 
 def _job_kubectl(status: str, log: str = ""):
-    def fake(args, **_kwargs):  # noqa: ANN001, ANN003, ANN202
+    def fake(args, **_kwargs):
         return {"get": status, "logs": log}.get(args[0], "")
 
     return fake
@@ -572,7 +572,7 @@ def forwarder(monkeypatch: pytest.MonkeyPatch) -> _FakeForwarder:
     return fake
 
 
-def _forward(tmp_path: Path):  # noqa: ANN202
+def _forward(tmp_path: Path):
     return k8s.supervised_port_forward(
         "dagster-webserver", 80, "lakehouse", local_port=18000, log_path=str(tmp_path / "pf.log"), kube_context="ctx"
     )

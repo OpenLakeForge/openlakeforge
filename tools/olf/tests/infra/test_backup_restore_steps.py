@@ -1,4 +1,4 @@
-"""The steps of `olf infra restore` (#911): what Secrets, databases and buckets hold afterwards."""
+"""The steps of `olf infra restore`: what Secrets, databases and buckets hold afterwards."""
 
 from __future__ import annotations
 

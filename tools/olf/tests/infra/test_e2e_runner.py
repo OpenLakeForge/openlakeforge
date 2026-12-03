@@ -42,7 +42,7 @@ def test_prepare_config_derives_terraform_roots_from_distribution_root(
 
 
 def test_prepare_config_distribution_root_defaults_to_repo_root(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Source-mode checkouts (the pre-#127/#145 behaviour) have one root -
+    """Source-mode checkouts (the behaviour before the managed toolchain) have one root -
     unset `distribution_root` must fall back to `repo_root` exactly."""
     monkeypatch.delenv("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", raising=False)
 
@@ -642,7 +642,7 @@ def test_terraform_output_honors_external_state_root(monkeypatch: pytest.MonkeyP
     (region, cluster name) silently targets the payload's absent state."""
     captured: dict = {}
 
-    def run(args: list[str], *, capture: bool = False, env=None) -> str:  # noqa: ANN001
+    def run(args: list[str], *, capture: bool = False, env=None) -> str:
         captured["args"] = args
         captured["env"] = env
         return "us-east-1"
@@ -666,7 +666,7 @@ def test_terraform_output_without_external_state_root_is_unchanged(
 ) -> None:
     captured: dict = {}
 
-    def run(args: list[str], *, capture: bool = False, env=None) -> str:  # noqa: ANN001
+    def run(args: list[str], *, capture: bool = False, env=None) -> str:
         captured["args"] = args
         captured["env"] = env
         return "us-east-1"
@@ -706,7 +706,7 @@ def test_run_retry_transient_kubectl_retries_tls_timeout(monkeypatch: pytest.Mon
         *,
         capture: bool = False,
         input_text: str | None = None,
-        env=None,  # noqa: ANN001
+        env=None,
     ) -> str:
         nonlocal attempts
         attempts += 1
@@ -731,7 +731,7 @@ def test_run_retry_transient_kubectl_does_not_retry_query_errors(
         *,
         capture: bool = False,
         input_text: str | None = None,
-        env=None,  # noqa: ANN001
+        env=None,
     ) -> str:
         nonlocal attempts
         attempts += 1

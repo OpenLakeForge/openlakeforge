@@ -219,7 +219,7 @@ def test_foundation_down_does_not_require_cloud_login_when_no_state_exists(tmp_p
     config = _config(tmp_path)
 
     class _RaisingPreflightBackend(FakeCloudBackend):
-        def preflight(self, tools, *, env):  # noqa: ANN001, ARG002
+        def preflight(self, tools, *, env):
             self.calls.append("preflight")
             raise DeploymentPreconditionError("not authenticated")
 

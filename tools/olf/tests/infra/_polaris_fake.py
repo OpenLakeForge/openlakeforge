@@ -62,7 +62,7 @@ def conformance_plan(*, person_access: bool = True, sts: bool = True) -> Any:
                 f"olf-{stage}",
                 recreatable=True,
             ),
-            # Each stage runs its own Trino (#1021), which reads it through a namespace-local secretKeyRef.
+            # Each stage runs its own Trino, which reads it through a namespace-local secretKeyRef.
             catalog=credential(
                 f"trino-catalog-{stage}",
                 f"polaris-{stage}-trino-catalog-creds",

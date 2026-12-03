@@ -1,4 +1,4 @@
-"""The platform phase copies the ingestion-bot Secret into governed stage namespaces (#562)."""
+"""The platform phase copies the ingestion-bot Secret into governed stage namespaces."""
 
 from __future__ import annotations
 
@@ -211,7 +211,7 @@ def test_the_shared_namespace_keeps_the_crawl_credential_the_governed_stages_cop
 
 def test_with_no_governed_stage_the_crawl_and_every_stage_credential_are_revoked(cluster: _Cluster) -> None:
     # The `openmetadata` principal outlives the last governed stage, so its copy must go even though
-    # there is no OpenMetadata left to bootstrap; so must the bot tokens it issued (#1323).
+    # there is no OpenMetadata left to bootstrap; so must the bot tokens it issued.
     cluster.secrets[("olf-prod", _SECRET)] = _secret("olf-prod", {"OPENMETADATA_INGESTION_BOT_JWT": _JWT})
     for name in ("openmetadata-quality-writer-dev", "openmetadata-quality-writer-prod", "openmetadata-admin"):
         cluster.secrets[("olf-system", name)] = {**_secret("olf-system", {}), "metadata": {"name": name}}

@@ -44,11 +44,11 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
-    def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
+    def do_GET(self) -> None:
         entity = self.server.entities.get(urlsplit(self.path).path)
         self._reply(200 if entity is not None else 404, entity or {})
 
-    def do_PATCH(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
+    def do_PATCH(self) -> None:
         srv = self.server
         ops = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         srv.patches.append((self.path, self.headers["Content-Type"], ops))

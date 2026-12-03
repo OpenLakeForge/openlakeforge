@@ -1,4 +1,4 @@
-"""Every oauth2-proxy instance of the perimeter keeps one CSRF cookie per login attempt (#437)."""
+"""Every oauth2-proxy instance of the perimeter keeps one CSRF cookie per login attempt."""
 
 from __future__ import annotations
 

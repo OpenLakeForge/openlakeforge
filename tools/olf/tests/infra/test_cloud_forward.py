@@ -17,7 +17,7 @@ from olf.infra.deployment.cloud.forward import cloud_forward_spec
     ],
 )
 def test_cloud_forward_targets_use_their_service_namespace(
-    tmp_path, context_factory, backend, shared_targets  # noqa: ANN001
+    tmp_path, context_factory, backend, shared_targets
 ) -> None:
     context = context_factory(repo_root=tmp_path, profile=Profile.FULL)
     config = CloudDeploymentConfig.from_environment({}, context=context)

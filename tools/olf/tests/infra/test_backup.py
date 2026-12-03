@@ -1,4 +1,4 @@
-"""The order of `olf infra backup` and what it always undoes (#910). The cluster is a fake `Operations`."""
+"""The order of `olf infra backup` and what it always undoes. The cluster is a fake `Operations`."""
 
 from __future__ import annotations
 

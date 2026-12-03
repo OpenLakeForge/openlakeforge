@@ -75,7 +75,7 @@ class _Helm:
         self.fails = False
         self.status_error: str | None = None
 
-    def status(self, release: str, *, namespace: str, kube_context=None, env=None):  # noqa: ANN001, ANN202, ARG002
+    def status(self, release: str, *, namespace: str, kube_context=None, env=None):
         if self.status_error is not None:
             return SimpleNamespace(ok=False, stdout="", stderr=self.status_error)
         if namespace in self.ready:
@@ -85,7 +85,7 @@ class _Helm:
     def platform_globals(self, namespace: str) -> dict[str, str]:
         return {"postgresqlSecretName": f"postgresql-dagster-{namespace}-{self.secret_suffix}"}
 
-    def get_values(self, release, *, namespace, kube_context=None, env=None):  # noqa: ANN001, ANN202, ARG002
+    def get_values(self, release, *, namespace, kube_context=None, env=None):
         if release == "dagster":
             # The platform release the activation inherits its globals from.
             return SimpleNamespace(
@@ -95,7 +95,7 @@ class _Helm:
         installed = self.installed.get(namespace)
         return SimpleNamespace(ok=installed is not None, stdout=json.dumps(installed or {}))
 
-    def upgrade_install(self, release, chart, *, namespace, values, kube_context=None, env=None):  # noqa: ANN001, ANN202, ARG002
+    def upgrade_install(self, release, chart, *, namespace, values, kube_context=None, env=None):
         if self.fails:
             raise RuntimeError("helm upgrade --atomic rolled back")
         rendered = yaml.safe_load(values.read_text())
@@ -103,7 +103,7 @@ class _Helm:
         self.installed[namespace] = rendered
         self.ready.add(namespace)
 
-    def uninstall(self, release, *, namespace, kube_context=None, env=None) -> None:  # noqa: ANN001, ARG002
+    def uninstall(self, release, *, namespace, kube_context=None, env=None) -> None:
         self.uninstalled.append(namespace)
         self.installed.pop(namespace, None)
         self.ready.discard(namespace)
@@ -116,14 +116,14 @@ class _Kubectl:
         self.secrets: dict[str, dict] = {}
         self.account_secrets: list[str] = []
 
-    def get(self, kind, *, name, namespace, output, **kwargs):  # noqa: ANN001, ANN003, ANN202, ARG002
+    def get(self, kind, *, name, namespace, output, **kwargs):
         if kind == "serviceaccount":
             return SimpleNamespace(ok=True, stdout=" ".join(self.account_secrets))
         if kind == "secret" and name in self.secrets:
             return SimpleNamespace(ok=True, stdout=json.dumps(self.secrets[name]))
         return SimpleNamespace(ok=False, stdout="", stderr=f"{kind} {name!r} not found")
 
-    def patch(self, kind, name, patch, **kwargs):  # noqa: ANN001, ANN003, ANN202, ARG002
+    def patch(self, kind, name, patch, **kwargs):
         assert (kind, name) == ("serviceaccount", "dagster")
         self.account_secrets = [item["name"] for item in json.loads(patch)["imagePullSecrets"]]
 
@@ -150,7 +150,7 @@ class _Webserver:
         return None
 
     def client(self, namespace: str) -> DagsterClient:
-        def request_json(query: str, variables=None):  # noqa: ANN001, ANN202
+        def request_json(query: str, variables=None):
             assert "reloadRepositoryLocation" in query
             name = (variables or {})["repositoryLocationName"]
             self.reloads.append((namespace, name))
@@ -172,7 +172,7 @@ def _install_webserver(monkeypatch: pytest.MonkeyPatch, helm: _Helm) -> _Webserv
     webserver = _Webserver(helm)
 
     @contextmanager
-    def _stage_webserver(namespace, **_kwargs):  # noqa: ANN001, ANN003, ANN202
+    def _stage_webserver(namespace, **_kwargs):
         yield webserver.client(namespace)
 
     monkeypatch.setattr(activation_module, "_stage_webserver", _stage_webserver)
@@ -195,7 +195,7 @@ class _Provider:
 
 
 @pytest.fixture
-def harness(external_project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):  # noqa: ANN201
+def harness(external_project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """A published revision plus an activation path with its I/O collaborators stubbed.
 
     Image pulls, chart preparation and the contract environment all reach a
@@ -232,7 +232,7 @@ def harness(external_project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPa
     )
 
     @contextmanager
-    def _contract_environment(**kwargs):  # noqa: ANN003, ANN202
+    def _contract_environment(**kwargs):
         yield {"OPENLAKEFORGE_KUBE_NAMESPACE": kwargs["namespace"]}
 
     monkeypatch.setattr(activation_module.contract_env, "applied_contract_environment", _contract_environment)
@@ -256,7 +256,7 @@ def harness(external_project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPa
 
     def deploy(
         stage: str, pull_secret: str | None = None, revision: str | None = None, provider_kind: Provider | None = None
-    ):  # noqa: ANN202
+    ):
         provider = make_provider(stage, provider_kind)
         return activation_module.deploy_revision(
             provider,
@@ -341,7 +341,7 @@ def _build_report_harness(contract: dict, *, external_project: Path, tmp_path: P
 
     report_calls: list[dict] = []
 
-    def _fake_deploy_reports(repo_root, namespace, sqlalchemy_uri, **kwargs):  # noqa: ANN001, ANN202
+    def _fake_deploy_reports(repo_root, namespace, sqlalchemy_uri, **kwargs):
         # `repo_root` is a scratch directory that `deploy_revision`'s own
         # `TemporaryDirectory` removes once this call returns, so what the
         # bundle actually contained has to be captured now, not after.
@@ -377,7 +377,7 @@ def _build_report_harness(contract: dict, *, external_project: Path, tmp_path: P
 
     monkeypatch.setattr(openmetadata_commands, "deploy_openmetadata_metadata", _fake_deploy_metadata)
 
-    def deploy(stage: str, provider_kind: Provider | None = None):  # noqa: ANN202
+    def deploy(stage: str, provider_kind: Provider | None = None):
         context = DeploymentContext.local(
             repo_root=external_project,
             distribution_root=ROOT,
@@ -410,14 +410,14 @@ def _build_report_harness(contract: dict, *, external_project: Path, tmp_path: P
 
 
 @pytest.fixture
-def report_harness(external_project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):  # noqa: ANN201
+def report_harness(external_project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """`_build_report_harness` against a contract with `reporting` enabled for dev/prod."""
     return _build_report_harness(
         _contract_with_reporting(), external_project=external_project, tmp_path=tmp_path, monkeypatch=monkeypatch
     )
 
 
-def test_activating_a_revision_imports_the_frozen_reports_not_the_checkout(report_harness) -> None:  # noqa: ANN001
+def test_activating_a_revision_imports_the_frozen_reports_not_the_checkout(report_harness) -> None:
     report_harness.deploy("prod")
 
     assert len(report_harness.report_calls) == 1
@@ -429,7 +429,7 @@ def test_activating_a_revision_imports_the_frozen_reports_not_the_checkout(repor
     assert call["dashboard_description"] != _MUTATION_MARKER
 
 
-def test_activating_a_revision_imports_into_the_activated_stages_superset(report_harness) -> None:  # noqa: ANN001
+def test_activating_a_revision_imports_into_the_activated_stages_superset(report_harness) -> None:
     report_harness.deploy("dev")
     report_harness.deploy("prod")
 
@@ -442,7 +442,7 @@ def test_activating_a_revision_imports_into_the_activated_stages_superset(report
     ]
 
 
-def test_reactivating_the_same_revision_does_not_reimport_reports(report_harness) -> None:  # noqa: ANN001
+def test_reactivating_the_same_revision_does_not_reimport_reports(report_harness) -> None:
     """Re-promoting an already-active revision imports its reports once, not
     twice -- promotion is replayed routinely, and a second import is how
     dashboards get duplicated."""
@@ -535,7 +535,7 @@ def test_an_operator_can_still_require_the_gold_tables_at_activation(
     assert harness.environ_seen == ["false"]
 
 
-def test_reapplying_the_active_revision_changes_nothing(harness) -> None:  # noqa: ANN001
+def test_reapplying_the_active_revision_changes_nothing(harness) -> None:
     first = harness.deploy("dev")
     second = harness.deploy("dev")
 
@@ -551,7 +551,7 @@ def test_reapplying_the_active_revision_changes_nothing(harness) -> None:  # noq
 
 def test_the_same_revision_on_a_newer_distribution_is_rolled_out_again(
     harness,
-    monkeypatch: pytest.MonkeyPatch,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     first = harness.deploy("dev")
     monkeypatch.setattr(activation_module, "distribution_version_at", lambda root: "9.9.9-alpha.1")
@@ -564,8 +564,8 @@ def test_the_same_revision_on_a_newer_distribution_is_rolled_out_again(
     assert len(harness.helm.rollouts) == 2
 
 
-def test_activation_reloads_every_contracted_location_in_the_stage_webserver(harness) -> None:  # noqa: ANN001
-    """A webserver restarted before the rollout keeps the previous snapshot until reloaded (#740)."""
+def test_activation_reloads_every_contracted_location_in_the_stage_webserver(harness) -> None:
+    """A webserver restarted before the rollout keeps the previous snapshot until reloaded."""
     harness.contract["stages"]["dev"]["orchestration"]["code_locations"] = [
         {"name": "sales-dagster", "definitions_module": "lakehouse_code.sales"},
         {"name": "food-dagster", "definitions_module": "lakehouse_code.food"},
@@ -577,7 +577,7 @@ def test_activation_reloads_every_contracted_location_in_the_stage_webserver(har
     assert project_activation.active(harness.store, stage=StageName.DEV) == activation
 
 
-def test_a_webserver_still_serving_the_previous_image_fails_the_activation(harness) -> None:  # noqa: ANN001
+def test_a_webserver_still_serving_the_previous_image_fails_the_activation(harness) -> None:
     stale = "ghcr.io/openlakeforge/project-code@sha256:" + "f" * 64
     harness.webserver.stale = stale
 
@@ -590,7 +590,7 @@ def test_a_webserver_still_serving_the_previous_image_fails_the_activation(harne
     assert harness.helm.uninstalled == ["olf-dev"]
 
 
-def test_a_stale_webserver_restores_the_previous_activation(harness) -> None:  # noqa: ANN001
+def test_a_stale_webserver_restores_the_previous_activation(harness) -> None:
     active = harness.deploy("dev")
     drifted = harness.helm.installed["olf-dev"]
     drifted["deployments"][0]["deploymentLabels"]["openlakeforge.io/activation-revision"] = "sha256:" + "9" * 64
@@ -604,7 +604,7 @@ def test_a_stale_webserver_restores_the_previous_activation(harness) -> None:  #
     assert labels["openlakeforge.io/activation-revision"] == active.activation_revision
 
 
-def test_promoting_one_revision_to_another_stage_reuses_the_project_revision(harness) -> None:  # noqa: ANN001
+def test_promoting_one_revision_to_another_stage_reuses_the_project_revision(harness) -> None:
     dev = harness.deploy("dev")
     prod = harness.deploy("prod")
 
@@ -616,7 +616,7 @@ def test_promoting_one_revision_to_another_stage_reuses_the_project_revision(har
 
 
 @pytest.fixture
-def restored(harness, monkeypatch: pytest.MonkeyPatch):  # noqa: ANN001, ANN201
+def restored(harness, monkeypatch: pytest.MonkeyPatch):
     """A restore's starting point: dev's ops bucket holds a pointer to a revision, the cluster runs nothing, and the
     checkout would build a different revision (`builds` records every build it is asked for)."""
     from olf.infra.deployment import revision_build
@@ -632,7 +632,7 @@ def restored(harness, monkeypatch: pytest.MonkeyPatch):  # noqa: ANN001, ANN201
         raise AssertionError("a restore must not build the checkout")
 
     @contextmanager
-    def open_store(*_a: object, **_k: object):  # noqa: ANN202
+    def open_store(*_a: object, **_k: object):
         yield harness.store
 
     monkeypatch.setattr(revision_build, "build_stage_revision", build)
@@ -641,7 +641,7 @@ def restored(harness, monkeypatch: pytest.MonkeyPatch):  # noqa: ANN001, ANN201
     return harness
 
 
-def test_reactivating_a_restored_stage_runs_the_pointers_revision_and_builds_nothing(restored) -> None:  # noqa: ANN001
+def test_reactivating_a_restored_stage_runs_the_pointers_revision_and_builds_nothing(restored) -> None:
     from olf.infra.deployment.revision_build import reactivate_active_revision
 
     pointer = project_activation.active(restored.store, stage=StageName.DEV)
@@ -657,7 +657,7 @@ def test_reactivating_a_restored_stage_runs_the_pointers_revision_and_builds_not
     assert project_activation.active(restored.store, stage=StageName.DEV) == result
 
 
-def test_a_restored_stage_without_a_pointer_is_left_alone(restored) -> None:  # noqa: ANN001
+def test_a_restored_stage_without_a_pointer_is_left_alone(restored) -> None:
     from olf.infra.deployment.revision_build import reactivate_active_revision
 
     assert reactivate_active_revision(restored.make_provider("prod")) is None
@@ -669,7 +669,7 @@ def test_a_restored_stage_without_a_pointer_is_left_alone(restored) -> None:  # 
 
 def test_a_missing_image_fails_the_reactivation_naming_the_stage_revision_and_image(
     restored, monkeypatch: pytest.MonkeyPatch
-) -> None:  # noqa: ANN001
+) -> None:
     from olf.common.deployment.errors import DeploymentPreconditionError
     from olf.infra.deployment.revision_build import reactivate_active_revision
 
@@ -692,7 +692,7 @@ def test_a_missing_image_fails_the_reactivation_naming_the_stage_revision_and_im
     assert project_activation.active(restored.store, stage=StageName.DEV) == pointer
 
 
-def test_failed_rollout_leaves_the_previous_revision_active(harness) -> None:  # noqa: ANN001
+def test_failed_rollout_leaves_the_previous_revision_active(harness) -> None:
     active = harness.deploy("dev")
     harness.helm.fails = True
 
@@ -703,7 +703,7 @@ def test_failed_rollout_leaves_the_previous_revision_active(harness) -> None:  #
     assert project_activation.active(harness.store, stage=StageName.PROD) is None
 
 
-def test_a_pointer_that_will_not_commit_uninstalls_a_first_activation(harness, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ANN001
+def test_a_pointer_that_will_not_commit_uninstalls_a_first_activation(harness, monkeypatch: pytest.MonkeyPatch) -> None:
     """The release is live before ACTIVE.json moves. If the pointer never lands,
     a stage with no previous activation must not be left running an unreferenced one."""
     monkeypatch.setattr(
@@ -721,7 +721,7 @@ def test_a_pointer_that_will_not_commit_uninstalls_a_first_activation(harness, m
 
 def test_a_pointer_that_will_not_commit_restores_the_previous_activation(
     harness, monkeypatch: pytest.MonkeyPatch
-) -> None:  # noqa: ANN001
+) -> None:
     """With an activation already live, the rollback reinstalls it rather than
     uninstalling the stage."""
     active = harness.deploy("dev")
@@ -745,7 +745,7 @@ def test_a_pointer_that_will_not_commit_restores_the_previous_activation(
 
 def test_a_pre_floe_08_activation_is_not_restored_when_the_pointer_will_not_commit(
     harness, monkeypatch: pytest.MonkeyPatch
-) -> None:  # noqa: ANN001
+) -> None:
     """A schema-1 activation ran Floe 0.6 from published manifests the platform
     no longer serves; restoring it would install a code location that cannot
     load, so the healthy new release stays and the deploy can be rerun."""
@@ -772,7 +772,7 @@ def test_a_pre_floe_08_activation_is_not_restored_when_the_pointer_will_not_comm
     assert project_activation.active(harness.store, stage=StageName.DEV) == legacy
 
 
-def test_rollout_inherits_the_platform_release_globals(harness) -> None:  # noqa: ANN001
+def test_rollout_inherits_the_platform_release_globals(harness) -> None:
     """The subchart installed standalone would otherwise default to a secret name no stage uses."""
     harness.deploy("prod")
 
@@ -781,7 +781,7 @@ def test_rollout_inherits_the_platform_release_globals(harness) -> None:  # noqa
     assert values["global"]["postgresqlSecretName"] == "postgresql-dagster-olf-prod-creds"
 
 
-def test_the_local_provider_renders_no_polling_log_archiver(harness) -> None:  # noqa: ANN001
+def test_the_local_provider_renders_no_polling_log_archiver(harness) -> None:
     """The node collector covers local (ADR 0022); a second capture path would write every line twice."""
     harness.deploy("dev")
 
@@ -790,7 +790,7 @@ def test_the_local_provider_renders_no_polling_log_archiver(harness) -> None:  #
     assert values["extraManifests"] == []
 
 
-def test_rollout_carries_the_activated_image_into_the_log_archiver(harness) -> None:  # noqa: ANN001
+def test_rollout_carries_the_activated_image_into_the_log_archiver(harness) -> None:
     activation = harness.deploy("dev", provider_kind=Provider.AWS)
 
     _, values = harness.helm.rollouts[0]
@@ -802,7 +802,7 @@ def test_rollout_carries_the_activated_image_into_the_log_archiver(harness) -> N
     assert archiver["metadata"]["namespace"] == "olf-dev"
 
 
-def test_reapplying_repairs_a_release_that_drifted_to_another_activation(harness) -> None:  # noqa: ANN001
+def test_reapplying_repairs_a_release_that_drifted_to_another_activation(harness) -> None:
     """A healthy-but-wrong release must not be mistaken for an idempotent no-op."""
     activation = harness.deploy("dev")
     drifted = harness.helm.installed["olf-dev"]
@@ -814,7 +814,7 @@ def test_reapplying_repairs_a_release_that_drifted_to_another_activation(harness
     assert len(harness.helm.rollouts) == 2
 
 
-def test_rollout_keeps_contract_runtime_aliases(external_project: Path, tmp_path: Path, monkeypatch) -> None:  # noqa: ANN001
+def test_rollout_keeps_contract_runtime_aliases(external_project: Path, tmp_path: Path, monkeypatch) -> None:
     """Non-prefixed aliases reach the pod: openlakeforge_runtime.s3_artifacts reads AWS_ENDPOINT_URL_S3 itself."""
     from olf.infra.deployment.activation import _user_values
     from olf.infra.project_activation import ProjectActivation
@@ -885,7 +885,7 @@ def _values(contract_extra: dict[str, str] | None = None, **capabilities: bool) 
 
 
 def test_only_runtime_settings_reach_the_code_server() -> None:
-    """The operator's shell and deployer-only settings stay on the workstation (#546)."""
+    """The operator's shell and deployer-only settings stay on the workstation."""
     env = {
         entry["name"]: entry.get("value")
         for entry in _values(
@@ -1064,7 +1064,7 @@ def test_log_archiver_only_receives_storage_credentials() -> None:
     }
 
 
-def test_reapplying_reconciles_globals_the_platform_rebound(harness) -> None:  # noqa: ANN001
+def test_reapplying_reconciles_globals_the_platform_rebound(harness) -> None:
     """A platform apply can rename the credentials Secret without moving any activation input."""
     activation = harness.deploy("dev")
     installed = harness.helm.installed["olf-dev"]
@@ -1099,7 +1099,7 @@ class _Docker:
     def __init__(self) -> None:
         self.pulls: list[tuple[str, str | None, dict]] = []
 
-    def pull(self, image: str, *, platform=None, env=None) -> None:  # noqa: ANN001
+    def pull(self, image: str, *, platform=None, env=None) -> None:
         self.pulls.append((image, platform, dict(env or {})))
 
 
@@ -1107,11 +1107,11 @@ class _Backend:
     def __init__(self) -> None:
         self.logins: list[str] = []
 
-    def registry_login(self, tools, facts, *, repository: str, env) -> None:  # noqa: ANN001, ARG002
+    def registry_login(self, tools, facts, *, repository: str, env) -> None:
         self.logins.append(repository)
 
 
-def _image_provider(provider_kind, *, project_code_repository: str = ""):  # noqa: ANN001, ANN202
+def _image_provider(provider_kind, *, project_code_repository: str = ""):
     docker = _Docker()
     backend = _Backend()
     return SimpleNamespace(
@@ -1143,7 +1143,7 @@ def test_local_image_pull_loads_the_image_into_kind(monkeypatch: pytest.MonkeyPa
 def test_local_pull_of_a_private_registry_uses_the_callers_docker_logins(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The scoped config holds no registry logins; a private revision is reachable only with the user's (#280)."""
+    """The scoped config holds no registry logins; a private revision is reachable only with the user's."""
     from olf.infra.deployment.local import images as local_images
 
     user_config = tmp_path / "user-docker"
@@ -1194,7 +1194,7 @@ def _deployed_locations(values: dict) -> list[tuple[str, list[str], int]]:
     return [(entry["name"], entry["dagsterApiGrpcArgs"], entry["port"]) for entry in values["deployments"]]
 
 
-def test_rollout_serves_the_default_merged_code_location(harness) -> None:  # noqa: ANN001
+def test_rollout_serves_the_default_merged_code_location(harness) -> None:
     """ADR 0006's shipped default: one location aggregating every product."""
     harness.deploy("dev")
 
@@ -1205,7 +1205,7 @@ def test_rollout_serves_the_default_merged_code_location(harness) -> None:  # no
     ]
 
 
-def test_rollout_follows_a_renamed_code_location(harness) -> None:  # noqa: ANN001
+def test_rollout_follows_a_renamed_code_location(harness) -> None:
     """The platform's workspace names the location's host; a Service under the
     old name would leave the webserver pointing at nothing."""
     harness.contract["stages"]["dev"]["orchestration"]["code_locations"] = [
@@ -1219,7 +1219,7 @@ def test_rollout_follows_a_renamed_code_location(harness) -> None:  # noqa: ANN0
     assert _deployed_locations(values) == [("acme-dagster", ["--module-name", "acme_code.definitions"], 3030)]
 
 
-def test_rollout_creates_one_deployment_per_split_code_location(harness) -> None:  # noqa: ANN001
+def test_rollout_creates_one_deployment_per_split_code_location(harness) -> None:
     """Split locations render N workspace servers on the platform side, so N
     Services have to exist -- rendering only the first leaves the rest unreachable."""
     harness.contract["stages"]["dev"]["orchestration"]["code_locations"] = [
@@ -1239,7 +1239,7 @@ def test_rollout_creates_one_deployment_per_split_code_location(harness) -> None
     assert {entry["image"]["digest"] for entry in values["deployments"]} == {_IMAGE.split("@", 1)[1]}
 
 
-def test_each_stage_gets_its_own_contracted_code_locations(harness) -> None:  # noqa: ANN001
+def test_each_stage_gets_its_own_contracted_code_locations(harness) -> None:
     harness.contract["stages"]["prod"]["orchestration"]["code_locations"] = [
         {"name": "sales", "definitions_module": "lakehouse_code.sales_definitions"}
     ]
@@ -1254,7 +1254,7 @@ def test_each_stage_gets_its_own_contracted_code_locations(harness) -> None:  # 
     assert rendered == {"olf-dev": ["openlakeforge-dagster"], "olf-prod": ["sales"]}
 
 
-def test_changing_the_code_locations_rolls_the_stage_out_again(harness) -> None:  # noqa: ANN001
+def test_changing_the_code_locations_rolls_the_stage_out_again(harness) -> None:
     """Renaming a location moves nothing else about the revision, so without the
     contract binding covering it a redeploy would skip as an idempotent no-op."""
     first = harness.deploy("dev")
@@ -1268,7 +1268,7 @@ def test_changing_the_code_locations_rolls_the_stage_out_again(harness) -> None:
     assert [entry["name"] for entry in harness.helm.rollouts[1][1]["deployments"]] == ["acme-dagster"]
 
 
-def test_a_rollback_restores_the_pairs_the_previous_release_ran(harness, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ANN001
+def test_a_rollback_restores_the_pairs_the_previous_release_ran(harness, monkeypatch: pytest.MonkeyPatch) -> None:
     """A deploy that changes `definitions_module` and then fails to commit must
     put back the pair that was actually running.
 
@@ -1301,7 +1301,7 @@ def test_a_rollback_restores_the_pairs_the_previous_release_ran(harness, monkeyp
     assert [entry["name"] for entry in restored] == ["openlakeforge-dagster"]
 
 
-def test_a_release_missing_one_contracted_location_is_not_skipped(harness) -> None:  # noqa: ANN001
+def test_a_release_missing_one_contracted_location_is_not_skipped(harness) -> None:
     """A redeploy must repair a release that lost one of several code locations.
 
     The label check accepted a release where any one deployment matched, which
@@ -1327,7 +1327,7 @@ def test_a_release_missing_one_contracted_location_is_not_skipped(harness) -> No
     ]
 
 
-def test_a_rollback_matches_modules_by_name_not_position(harness, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ANN001
+def test_a_rollback_matches_modules_by_name_not_position(harness, monkeypatch: pytest.MonkeyPatch) -> None:
     """Reordering a multi-location contract must not shuffle modules between hosts.
 
     Pairing the contracted list with the release's by position hands each
@@ -1358,7 +1358,7 @@ def test_a_rollback_matches_modules_by_name_not_position(harness, monkeypatch: p
     assert restored == {"alpha-dagster": "lakehouse_code.alpha", "beta-dagster": "lakehouse_code.beta"}
 
 
-def test_an_unreadable_release_refuses_the_upgrade_before_it_starts(harness, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ANN001
+def test_an_unreadable_release_refuses_the_upgrade_before_it_starts(harness, monkeypatch: pytest.MonkeyPatch) -> None:
     """With no way to learn what the release runs, there is no safe rollback.
 
     Failing here costs nothing -- the upgrade has not begun. Proceeding would
@@ -1382,7 +1382,7 @@ def test_an_unreadable_release_refuses_the_upgrade_before_it_starts(harness, mon
     assert len(harness.helm.rollouts) == rollouts
 
 
-def test_a_rollback_does_not_give_the_previous_image_a_new_module(harness, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ANN001
+def test_a_rollback_does_not_give_the_previous_image_a_new_module(harness, monkeypatch: pytest.MonkeyPatch) -> None:
     """Growing a stage from one code location to two must not break recovery.
 
     The added name has no module in the running release, so pairing it with
@@ -1408,7 +1408,7 @@ def test_a_rollback_does_not_give_the_previous_image_a_new_module(harness, monke
     assert all("lakehouse_code.brand_new" not in entry["dagsterApiGrpcArgs"] for entry in restored)
 
 
-def test_a_rollback_restores_the_image_that_ran_the_modules(harness, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ANN001
+def test_a_rollback_restores_the_image_that_ran_the_modules(harness, monkeypatch: pytest.MonkeyPatch) -> None:
     """The rollback target is one observation, not two sources spliced.
 
     A release manually rolled back to another activation runs modules the
@@ -1441,7 +1441,7 @@ def test_a_rollback_restores_the_image_that_ran_the_modules(harness, monkeypatch
     assert {entry["image"]["digest"] for entry in restored} == {digest}
 
 
-def test_a_deleted_release_is_uninstalled_rather_than_restored(harness, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ANN001
+def test_a_deleted_release_is_uninstalled_rather_than_restored(harness, monkeypatch: pytest.MonkeyPatch) -> None:
     """A pointer is not a running deployment.
 
     With `ACTIVE.json` naming an activation whose release was deleted, there is
@@ -1465,7 +1465,7 @@ def test_a_deleted_release_is_uninstalled_rather_than_restored(harness, monkeypa
 
 def test_a_live_release_without_a_pointer_is_restored_not_uninstalled(
     harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:  # noqa: ANN001
+) -> None:
     """No `ACTIVE.json` does not mean nothing is running: the ops bucket can lose its pointers while the release
     keeps serving. A failed activation must put that release back, not leave the stage with no code location."""
     harness.deploy("dev")
@@ -1486,7 +1486,7 @@ def test_a_live_release_without_a_pointer_is_restored_not_uninstalled(
     assert harness.helm.installed["olf-dev"] == ran
 
 
-def test_an_unreadable_release_status_refuses_the_upgrade(harness) -> None:  # noqa: ANN001
+def test_an_unreadable_release_status_refuses_the_upgrade(harness) -> None:
     """Only `release: not found` means there is no release. Reading an unreachable cluster as "nothing installed"
     would turn a failed activation into an uninstall of the release that was serving."""
     harness.deploy("dev")
@@ -1516,13 +1516,13 @@ def test_run_pods_can_bind_floe_domain_jobs_to_their_own_image_namespace_and_sec
 
 def test_a_revision_whose_source_is_not_bound_in_the_stage_is_not_rolled_out(
     harness, monkeypatch: pytest.MonkeyPatch
-) -> None:  # noqa: ANN001
+) -> None:
     """A missing stage binding would surface only as a run pod that cannot start."""
     from openlakeforge_core.inventory import Source
 
     real = activation_module.load_lakehouse_inventory
 
-    def with_a_bound_source(path):  # noqa: ANN001, ANN202
+    def with_a_bound_source(path):
         inventory = real(path)
         bound = Source(
             descriptor_path=Path("source.yaml"),
@@ -1549,7 +1549,7 @@ def _pull_secret(*hosts: str, secret_type: str = "kubernetes.io/dockerconfigjson
     return {"type": secret_type, "data": {".dockerconfigjson": base64.b64encode(json.dumps(config).encode()).decode()}}
 
 
-def test_without_a_pull_secret_no_pod_references_one(harness) -> None:  # noqa: ANN001
+def test_without_a_pull_secret_no_pod_references_one(harness) -> None:
     harness.deploy("dev", provider_kind=Provider.AWS)
 
     _, values = harness.helm.rollouts[0]
@@ -1560,7 +1560,7 @@ def test_without_a_pull_secret_no_pod_references_one(harness) -> None:  # noqa: 
     assert harness.kubectl.account_secrets == []
 
 
-def test_every_project_code_pod_pulls_with_the_secret(harness) -> None:  # noqa: ANN001
+def test_every_project_code_pod_pulls_with_the_secret(harness) -> None:
     """Code servers and (through them) run pods, the log archiver, and the account Floe Jobs run as."""
     harness.kubectl.secrets["ghcr-pull"] = _pull_secret("ghcr.io")
     harness.kubectl.account_secrets = ["registry-credentials"]
@@ -1588,7 +1588,7 @@ def test_docker_hub_credentials_match_a_docker_io_image() -> None:
     )
 
 
-def test_an_unusable_pull_secret_stops_the_activation_before_any_rollout(harness) -> None:  # noqa: ANN001
+def test_an_unusable_pull_secret_stops_the_activation_before_any_rollout(harness) -> None:
     previous = harness.deploy("dev")
     harness.kubectl.secrets["wrong-type"] = _pull_secret("ghcr.io", secret_type="Opaque")
     harness.kubectl.secrets["wrong-registry"] = _pull_secret("quay.io")
@@ -1608,7 +1608,7 @@ def test_an_unusable_pull_secret_stops_the_activation_before_any_rollout(harness
     assert harness.kubectl.account_secrets == []
 
 
-def test_adding_a_pull_secret_to_the_active_revision_rolls_it_out_again(harness) -> None:  # noqa: ANN001
+def test_adding_a_pull_secret_to_the_active_revision_rolls_it_out_again(harness) -> None:
     harness.kubectl.secrets["ghcr-pull"] = _pull_secret("ghcr.io")
     harness.deploy("dev")
 
@@ -1618,7 +1618,7 @@ def test_adding_a_pull_secret_to_the_active_revision_rolls_it_out_again(harness)
     assert len(harness.helm.rollouts) == 2
 
 
-def test_rollback_keeps_the_pull_secret_the_live_release_used(harness, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ANN001
+def test_rollback_keeps_the_pull_secret_the_live_release_used(harness, monkeypatch: pytest.MonkeyPatch) -> None:
     harness.kubectl.secrets["ghcr-pull"] = _pull_secret("ghcr.io")
     harness.deploy("dev", pull_secret="ghcr-pull")
     monkeypatch.setattr(
@@ -1638,7 +1638,7 @@ def _reloading_client(replies: list[object]) -> tuple[DagsterClient, list[str]]:
     """Each reload answers with the next reply: an image, or an exception to raise."""
     reloaded: list[str] = []
 
-    def request_json(_query: str, variables=None):  # noqa: ANN001, ANN202
+    def request_json(_query: str, variables=None):
         reloaded.append((variables or {})["repositoryLocationName"])
         reply = replies.pop(0)
         if isinstance(reply, Exception):
@@ -1695,7 +1695,7 @@ def test_the_wait_is_bounded_and_names_what_the_location_served() -> None:
     assert len(reloaded) == 3  # at 0s, 5s and 10s
 
 
-def _publish_local_image_revision(harness) -> str:  # noqa: ANN001
+def _publish_local_image_revision(harness) -> str:
     manifest = project_revision.build_project_revision(
         harness.spec,
         image=f"{project_revision.LOCAL_IMAGE_REPOSITORY}@sha256:" + "c" * 64,
@@ -1705,7 +1705,7 @@ def _publish_local_image_revision(harness) -> str:  # noqa: ANN001
     return manifest.revision
 
 
-def test_a_local_image_revision_activates_locally_without_ever_pulling(harness) -> None:  # noqa: ANN001
+def test_a_local_image_revision_activates_locally_without_ever_pulling(harness) -> None:
     """The no-registry loop: the image is on the kind nodes, so every pod must refuse to pull it."""
     revision = _publish_local_image_revision(harness)
 
@@ -1717,7 +1717,7 @@ def test_a_local_image_revision_activates_locally_without_ever_pulling(harness) 
     assert harness.image_calls == [activation.project_code_image]
 
 
-def test_a_registry_image_revision_keeps_pulling_when_missing(harness) -> None:  # noqa: ANN001
+def test_a_registry_image_revision_keeps_pulling_when_missing(harness) -> None:
     harness.deploy("dev")
 
     _namespace, values = harness.helm.rollouts[-1]
@@ -1727,7 +1727,7 @@ def test_a_registry_image_revision_keeps_pulling_when_missing(harness) -> None: 
 @pytest.mark.parametrize("provider_kind", [Provider.AWS, Provider.AZURE])
 def test_a_local_image_revision_is_refused_where_a_registry_serves_the_stage(
     harness,
-    provider_kind: Provider,  # noqa: ANN001
+    provider_kind: Provider,
 ) -> None:
     revision = _publish_local_image_revision(harness)
 
@@ -1766,7 +1766,7 @@ rules:
 """
 
 
-def _with_receivers(provider, *names: str) -> None:  # noqa: ANN001
+def _with_receivers(provider, *names: str) -> None:
     from olf.common.profile import AlertReceiver, SecretRef
 
     topology = provider.context.topology
@@ -1775,7 +1775,7 @@ def _with_receivers(provider, *names: str) -> None:  # noqa: ANN001
     provider.context = replace(provider.context, topology=replace(topology, observability=observability))
 
 
-def _publish_with_alerts(harness, external_project: Path) -> str:  # noqa: ANN001
+def _publish_with_alerts(harness, external_project: Path) -> str:
     (external_project / "lakehouse_code" / "alerts.yml").write_text(_ALERTS)
     manifest = project_revision.build_project_revision(
         harness.spec,
@@ -1787,7 +1787,7 @@ def _publish_with_alerts(harness, external_project: Path) -> str:  # noqa: ANN00
     return manifest.revision
 
 
-def test_activation_refuses_a_route_to_a_receiver_the_profile_does_not_declare(harness, external_project: Path) -> None:  # noqa: ANN001
+def test_activation_refuses_a_route_to_a_receiver_the_profile_does_not_declare(harness, external_project: Path) -> None:
     revision = _publish_with_alerts(harness, external_project)
     provider = harness.make_provider("dev")
     _with_receivers(provider, "chat")
@@ -1798,7 +1798,7 @@ def test_activation_refuses_a_route_to_a_receiver_the_profile_does_not_declare(h
     assert project_activation.active(harness.store, stage=StageName.DEV) is None
 
 
-def test_activation_accepts_routes_to_declared_receivers(harness, external_project: Path) -> None:  # noqa: ANN001
+def test_activation_accepts_routes_to_declared_receivers(harness, external_project: Path) -> None:
     revision = _publish_with_alerts(harness, external_project)
     provider = harness.make_provider("dev")
     _with_receivers(provider, "chat", "pager")
@@ -1810,7 +1810,7 @@ def test_activation_accepts_routes_to_declared_receivers(harness, external_proje
 
 def test_activation_skips_the_route_check_when_the_profile_declares_no_receiver(
     harness, external_project: Path
-) -> None:  # noqa: ANN001
+) -> None:
     revision = _publish_with_alerts(harness, external_project)
 
     activation_module.deploy_revision(
@@ -1820,7 +1820,7 @@ def test_activation_skips_the_route_check_when_the_profile_declares_no_receiver(
     assert project_activation.active(harness.store, stage=StageName.DEV) is not None
 
 
-def test_activation_refuses_an_alerts_yml_it_cannot_read_when_receivers_exist(harness, external_project: Path) -> None:  # noqa: ANN001
+def test_activation_refuses_an_alerts_yml_it_cannot_read_when_receivers_exist(harness, external_project: Path) -> None:
     (external_project / "lakehouse_code" / "alerts.yml").write_text("kind: nope\n")
     manifest = project_revision.build_project_revision(
         harness.spec,
@@ -1838,7 +1838,7 @@ def test_activation_refuses_an_alerts_yml_it_cannot_read_when_receivers_exist(ha
         )
 
 
-def test_a_redeploy_rechecks_routes_after_the_profile_drops_a_receiver(harness, external_project: Path) -> None:  # noqa: ANN001
+def test_a_redeploy_rechecks_routes_after_the_profile_drops_a_receiver(harness, external_project: Path) -> None:
     revision = _publish_with_alerts(harness, external_project)
     first = harness.make_provider("dev")
     _with_receivers(first, "pager")

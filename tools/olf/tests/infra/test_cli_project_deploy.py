@@ -3,7 +3,7 @@
 The revision store is opened under a contract environment that stays in
 `os.environ` underneath the one activation applies. Opened for the default
 stage, it left DEV's defaulted OpenMetadata catalog database behind, and PROD's
-governance seeding refused to run (#208's nightly, run 35876524353).
+governance seeding refused to run in the nightly.
 
 The contract environment itself is real here, resolved from the checked-in v3
 contract; only the cluster, the store, and the activation body are stubbed, the
@@ -48,7 +48,7 @@ def test_prod_activation_sees_prods_openmetadata_catalog(monkeypatch: pytest.Mon
         )
 
     @contextmanager
-    def store(**_kwargs: object):  # noqa: ANN202
+    def store(**_kwargs: object):
         yield object()
 
     seen: list[str] = []
@@ -148,7 +148,7 @@ def test_deploy_reads_the_role_model_from_the_resolved_distribution_not_cwd(
     seen: list[str] = []
 
     @contextmanager
-    def store(*_args: object, **_kwargs: object):  # noqa: ANN202
+    def store(*_args: object, **_kwargs: object):
         yield object()
 
     def deploy_revision(_provider: object, *, profile_name: str, **_kwargs: object) -> SimpleNamespace:

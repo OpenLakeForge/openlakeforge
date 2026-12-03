@@ -33,7 +33,7 @@ from olf.infra.e2e._shell import E2EError, user_trust_environment
 @contextlib.contextmanager
 def _server(label: str, hits: list[tuple[str, str]], *, tls: tuple[Path, Path] | None = None) -> Iterator[str]:
     class Handler(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:  # noqa: N802 - http.server's name
+        def do_GET(self) -> None:
             hits.append((label, self.path))
             self._answer()
 

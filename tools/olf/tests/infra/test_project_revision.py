@@ -164,7 +164,7 @@ def test_build_resolves_a_mutable_tag_through_the_injected_resolver(external_pro
         _spec(external_project),
         image="ghcr.io/openlakeforge/openlakeforge-project-code:local",
         distribution_version=_DISTRIBUTION_VERSION,
-        resolve_image_digest_with=lambda image: resolved,  # noqa: ARG005
+        resolve_image_digest_with=lambda image: resolved,
     )
 
     assert manifest.project_code_image == resolved
@@ -271,7 +271,7 @@ def test_a_revision_runs_on_a_patch_release_that_accepts_its_contract(external_p
 def test_a_revision_built_before_the_trino_tls_and_password_reads_were_dropped_still_activates(
     external_project: Path, tmp_path: Path
 ) -> None:
-    """#1051 removed optional reads nothing sets since #983, so contract 1 is still accepted, unchanged.
+    """Optional reads nothing sets were removed, so contract 1 is still accepted, unchanged.
 
     The shipped catalog is the authority: a revision built at contract 1 verifies against it, and its old
     runtime package finds every variable it reads either still supplied or defaulted (plain HTTP, no password).
@@ -420,7 +420,7 @@ def test_resolve_image_digest_rejects_a_local_config_id_without_a_repo_digest(
     from olf.common.tooling.process import CommandResult
 
     class _FakeDocker:
-        def image_inspect(self, image: str, *, check: bool = False) -> CommandResult:  # noqa: ARG002
+        def image_inspect(self, image: str, *, check: bool = False) -> CommandResult:
             import json as _json
 
             payload = _json.dumps([{"Id": "sha256:" + "0" * 64, "RepoDigests": []}])
@@ -736,7 +736,7 @@ def test_resolve_image_digest_selects_the_repo_digest_matching_the_requested_rep
     right_repo_digest = "ghcr.io/openlakeforge/openlakeforge-project-code@sha256:" + "2" * 64
 
     class _FakeDocker:
-        def image_inspect(self, image: str, *, check: bool = False) -> CommandResult:  # noqa: ARG002
+        def image_inspect(self, image: str, *, check: bool = False) -> CommandResult:
             import json as _json
 
             payload = _json.dumps([{"Id": "sha256:" + "0" * 64, "RepoDigests": [wrong_repo_digest, right_repo_digest]}])
@@ -759,7 +759,7 @@ def test_resolve_image_digest_fails_when_no_repo_digest_matches_the_requested_re
     from olf.common.tooling.process import CommandResult
 
     class _FakeDocker:
-        def image_inspect(self, image: str, *, check: bool = False) -> CommandResult:  # noqa: ARG002
+        def image_inspect(self, image: str, *, check: bool = False) -> CommandResult:
             import json as _json
 
             payload = _json.dumps(
@@ -836,7 +836,7 @@ def rnacentral(password: str = dlt.secrets.value, token=None):
 
 
 def test_build_allows_a_python_secret_passthrough(external_project: Path) -> None:
-    """A dlt connector forwards a secret it read through `dlt.secrets.value`; names are not values (#659)."""
+    """A dlt connector forwards a secret it read through `dlt.secrets.value`; names are not values."""
     connector = external_project / "lakehouse_code/bronze/crm/dlt/crm.py"
     connector.write_text(connector.read_text() + _RNACENTRAL_PASSTHROUGH)
 

@@ -1,4 +1,4 @@
-"""Stateful fakes for the data a restore replaces: Secrets, PostgreSQL databases and object storage (#911)."""
+"""Stateful fakes for the data a restore replaces: Secrets, PostgreSQL databases and object storage."""
 
 from __future__ import annotations
 

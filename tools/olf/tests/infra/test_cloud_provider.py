@@ -74,7 +74,7 @@ def test_status_reports_every_owned_namespace(tmp_path: Path, monkeypatch: pytes
     provider.__dict__["env"] = {}
     captured: dict[str, object] = {}
 
-    def _collect_status(_kubectl, *, namespaces, **_kwargs):  # noqa: ANN001
+    def _collect_status(_kubectl, *, namespaces, **_kwargs):
         captured["namespaces"] = namespaces
         return StatusReport(sections=())
 
@@ -191,7 +191,7 @@ def test_env_is_cached_and_facts_are_resolved_only_once(
     provider = CloudProvider.create(config, backend, toolkit=_toolkit(), environ={})
     calls: list[int] = []
 
-    def _fake_require(cfg, tools, be, *, env):  # noqa: ANN001, ARG001
+    def _fake_require(cfg, tools, be, *, env):
         calls.append(1)
         return _FACTS
 
@@ -214,7 +214,7 @@ def test_foundation_up_does_not_require_pre_existing_facts(
     provider = CloudProvider.create(config, backend, toolkit=_toolkit(), environ={})
     calls: list[str] = []
 
-    def _fake_foundation_up(cfg, tools, be, *, environ, env):  # noqa: ANN001, ARG001
+    def _fake_foundation_up(cfg, tools, be, *, environ, env):
         calls.append("foundation_up")
         return _FACTS
 
@@ -238,16 +238,16 @@ def test_platform_up_after_foundation_up_resolves_fresh_facts(
 
     monkeypatch.setattr(
         "olf.infra.deployment.cloud.foundation.foundation_up",
-        lambda cfg, tools, be, *, environ, env: _FACTS,  # noqa: ARG005
+        lambda cfg, tools, be, *, environ, env: _FACTS,
     )
     monkeypatch.setattr(
         "olf.infra.deployment.cloud.foundation.require_foundation_facts",
-        lambda cfg, tools, be, *, env: _FACTS,  # noqa: ARG005
+        lambda cfg, tools, be, *, env: _FACTS,
     )
     seen_facts = []
     monkeypatch.setattr(
         "olf.infra.deployment.cloud.platform.platform_up",
-        lambda cfg, tools, be, facts, *, env: seen_facts.append(facts),  # noqa: ARG005
+        lambda cfg, tools, be, facts, *, env: seen_facts.append(facts),
     )
 
     provider.foundation_up()
@@ -444,7 +444,7 @@ def test_doctor_keeps_an_explicit_docker_host_override(tmp_path: Path) -> None:
 
 def test_doctor_reads_contracts_through_the_toolkit_resolver(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A scoped `environ` lacks OLF_TOOLCHAIN_MODE, so a resolver rebuilt from
-    it selects managed provisioning and reaches the network (#233)."""
+    it selects managed provisioning and reaches the network."""
 
     def _no_rebuild(**_kwargs: object) -> None:
         raise AssertionError("doctor must not build a second resolver")

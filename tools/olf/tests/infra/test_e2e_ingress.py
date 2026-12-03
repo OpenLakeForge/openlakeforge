@@ -171,7 +171,7 @@ def test_a_route_behind_the_perimeter_answers_only_with_a_redirect_to_login_from
     for status, location, answered in cases:
 
         class Handler(BaseHTTPRequestHandler):
-            def do_GET(self, status: int = status, location: str = location) -> None:  # noqa: N802 - http.server's name
+            def do_GET(self, status: int = status, location: str = location) -> None:
                 self.send_response(status)
                 if location:
                     self.send_header("Location", location)

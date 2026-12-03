@@ -72,7 +72,7 @@ class _Handler(BaseHTTPRequestHandler):
         srv.entities[key] = {**body, "id": existing["id"] if existing else f"id-{len(srv.calls)}"}
         self._reply(200 if existing else 201, srv.entities[key])
 
-    do_GET = do_PUT = do_POST = do_DELETE = _handle  # noqa: N815 - BaseHTTPRequestHandler API
+    do_GET = do_PUT = do_POST = do_DELETE = _handle
 
 
 @pytest.fixture

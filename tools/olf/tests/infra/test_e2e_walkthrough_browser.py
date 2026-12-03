@@ -41,7 +41,7 @@ class Perimeter(ThreadingHTTPServer):
 class _PerimeterHandler(BaseHTTPRequestHandler):
     server: Perimeter
 
-    def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
+    def do_GET(self) -> None:
         host = (self.headers["Host"] or "").split(":")[0]
         url = urllib.parse.urlsplit(self.path)
         query = urllib.parse.parse_qs(url.query)

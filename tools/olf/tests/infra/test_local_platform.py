@@ -23,7 +23,7 @@ from olf.infra.deployment.local import platform
 _TOOLS = ("terraform", "docker", "kind", "kubectl", "helm")
 
 
-def _topology(*, dev: bool = True, uat: bool = False, prod: bool = False, analytics: bool = True):  # noqa: ANN202
+def _topology(*, dev: bool = True, uat: bool = False, prod: bool = False, analytics: bool = True):
     from olf.common.profile import (
         DeploymentProfile,
         Preset,
@@ -53,7 +53,7 @@ def _config(
     tmp_path: Path,
     *,
     profile: Profile = Profile.FULL,
-    topology=None,  # noqa: ANN001 - DeploymentTopology
+    topology=None,
     allow_stage_removal: bool = False,
     allow_platform_reset: bool = False,
 ) -> LocalDeploymentConfig:
@@ -891,7 +891,7 @@ class _SecretRunner(RecordingRunner):
         return _ok()
 
 
-def _github_config(tmp_path: Path):  # noqa: ANN202
+def _github_config(tmp_path: Path):
     from dataclasses import replace
 
     from olf.common.profile import GitHubOAuthRef, GitHubSpec, IdentitySpec
@@ -990,7 +990,7 @@ def test_github_connect_is_needed_only_when_interactive_and_the_secret_is_absent
     tty,
     ci,
     flag,
-    expected,  # noqa: ANN001
+    expected,
 ) -> None:
     _interactive(monkeypatch, tty=tty, ci=ci)
     assert _needed(tmp_path, runner, cluster=cluster, flag=flag) is expected
@@ -1093,7 +1093,7 @@ class _StateShowRunner(RecordingRunner):
         self._state = state
         self._error = error
 
-    def run(self, command, **kwargs):  # type: ignore[override]  # noqa: ANN001, ANN003, ANN201
+    def run(self, command, **kwargs):  # type: ignore[override]
         result = super().run(command, **kwargs)
         argv = self.last_call.argv
         if argv[0] != "terraform" or "state" not in argv or "show" not in argv:
@@ -1248,7 +1248,7 @@ def test_source_egress_reaches_the_root_only_for_enabled_stages_that_declare_por
     assert json.loads(variables["stage_source_egress_ports"]) == {"dev": [443, 5432]}
 
 
-def _receivers_config(tmp_path: Path, *refs: tuple[str, str, str]):  # noqa: ANN202
+def _receivers_config(tmp_path: Path, *refs: tuple[str, str, str]):
     from dataclasses import replace
 
     from olf.common.profile import AlertReceiver, ResolvedObservability, SecretRef
@@ -1321,7 +1321,7 @@ def test_a_missing_receiver_secret_or_key_fails_the_deploy_before_apply(
     assert "kubectl" not in str(error.value)
 
 
-def _discussions_config(tmp_path: Path, *webhooks: tuple[str, str, str]):  # noqa: ANN202
+def _discussions_config(tmp_path: Path, *webhooks: tuple[str, str, str]):
     from dataclasses import replace
 
     from olf.common.profile import (

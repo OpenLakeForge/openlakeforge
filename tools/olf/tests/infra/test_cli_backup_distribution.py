@@ -1,4 +1,4 @@
-"""`olf infra backup` from an installed olf: `release/` lives in the distribution payload, not the project (#412).
+"""`olf infra backup` from an installed olf: `release/` lives in the distribution payload, not the project.
 
 The restore drill runs from a customer project outside any checkout; the role model the contract parser
 checks must come from the payload the context resolved, not from the working directory.

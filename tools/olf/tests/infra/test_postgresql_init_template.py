@@ -1,5 +1,5 @@
 """Regression guard for the PostgreSQL bootstrap templates' cross-stage
-`CONNECT` isolation (#225).
+`CONNECT` isolation.
 
 Postgres grants `CONNECT` on every new database to `PUBLIC` by default. Any
 role that can authenticate to the shared server - e.g. `dagster_dev`'s

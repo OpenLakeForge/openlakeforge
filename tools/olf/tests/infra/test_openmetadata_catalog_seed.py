@@ -30,7 +30,7 @@ class _Handler(BaseHTTPRequestHandler):
     def log_message(self, *_args: object) -> None:
         pass
 
-    def do_PUT(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
+    def do_PUT(self) -> None:
         srv = self.server
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         srv.calls.append(("PUT", self.path))

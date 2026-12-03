@@ -1,4 +1,4 @@
-"""The encrypted Secrets bundle (#910)."""
+"""The encrypted Secrets bundle."""
 
 from __future__ import annotations
 

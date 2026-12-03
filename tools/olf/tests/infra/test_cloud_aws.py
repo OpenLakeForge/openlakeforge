@@ -31,14 +31,14 @@ class _Aws:
         self.calls: list[tuple[str, tuple, dict]] = []
         self.reachable = reachable
 
-    def eks_update_kubeconfig(self, *args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+    def eks_update_kubeconfig(self, *args, **kwargs):
         self.calls.append(("kubeconfig", args, kwargs))
 
-    def ecr_get_login_password(self, *args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+    def ecr_get_login_password(self, *args, **kwargs):
         self.calls.append(("ecr", args, kwargs))
         return "ecr-password"
 
-    def eks_describe_cluster(self, *args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+    def eks_describe_cluster(self, *args, **kwargs):
         self.calls.append(("describe", args, kwargs))
         return CommandResult(argv=(), returncode=0 if self.reachable else 1, stdout="", stderr="", duration_seconds=0)
 

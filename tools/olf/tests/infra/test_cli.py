@@ -115,7 +115,7 @@ def test_superset_report_commands_hydrate_the_named_stage(monkeypatch: pytest.Mo
 
 def test_superset_export_reports_requires_an_explicit_stage(monkeypatch: pytest.MonkeyPatch) -> None:
     """Export overwrites the checked-in bundle from whichever Superset it
-    reads, and #130 forbids rebuilding report state from PROD's UI. Naming
+    reads, and report state is never rebuilt from PROD's UI. Naming
     the source stage is therefore the operator's decision, never a default.
 
     Asserted as the exit code rather than the message: Typer renders the
@@ -175,7 +175,7 @@ def test_dbt_parse_hydrates_selected_provider_contracts(monkeypatch: pytest.Monk
     commands: list[list[str]] = []
 
     class Runner:
-        def run(self, argv, **kwargs):  # noqa: ANN001, ANN003
+        def run(self, argv, **kwargs):
             commands.append(argv)
 
     class Resolver:
@@ -235,7 +235,7 @@ def test_dbt_parse_finds_the_gold_project_under_the_contract_environments_repo_r
     commands: list[list[str]] = []
 
     class Runner:
-        def run(self, argv, **kwargs):  # noqa: ANN001, ANN003
+        def run(self, argv, **kwargs):
             commands.append(argv)
 
     class Resolver:
@@ -246,7 +246,7 @@ def test_dbt_parse_finds_the_gold_project_under_the_contract_environments_repo_r
     tools = SimpleNamespace(runner=Runner(), resolver=Resolver())
 
     @contextmanager
-    def fake_provider_contract_environment(**kwargs):  # noqa: ANN003, ANN202
+    def fake_provider_contract_environment(**kwargs):
         monkeypatch.setenv("OPENLAKEFORGE_REPO_ROOT", kwargs["project_root"])
         # The selected project root holds no `openlakeforge_runtime`, which stays
         # distribution-owned; without this the render_profiles import below
@@ -283,7 +283,7 @@ def test_dbt_parse_imports_runtime_from_the_distribution_not_the_project_root(
     parsed_profiles: list[str] = []
 
     class Runner:
-        def run(self, argv, **kwargs):  # noqa: ANN001, ANN003
+        def run(self, argv, **kwargs):
             commands.append(argv)
             if "parse" in argv:
                 profiles_dir = Path(argv[argv.index("--profiles-dir") + 1])
@@ -297,7 +297,7 @@ def test_dbt_parse_imports_runtime_from_the_distribution_not_the_project_root(
     tools = SimpleNamespace(runner=Runner(), resolver=Resolver())
 
     @contextmanager
-    def fake_provider_contract_environment(**kwargs):  # noqa: ANN003, ANN202
+    def fake_provider_contract_environment(**kwargs):
         monkeypatch.setenv("OPENLAKEFORGE_REPO_ROOT", kwargs["project_root"])
         monkeypatch.setenv("OLF_DISTRIBUTION_ROOT", str(distribution_root))
         yield dict(os.environ)
@@ -310,7 +310,7 @@ def test_dbt_parse_imports_runtime_from_the_distribution_not_the_project_root(
     assert result.exit_code == 0
     assert parsed_profiles and parsed_profiles[0].startswith("demo:")
     # The rendered profile is a stage binding, so it must not land in the
-    # project the revision freezes (#546).
+    # project the revision freezes.
     assert not (project / "profiles.yml").exists()
 
 
@@ -422,7 +422,7 @@ domains:
 
 
 def _seed_project_with_no_declared_dashboards(tmp_path: Path, *, bundle_dir_name: str) -> Path:
-    """A project like #205's `--with-report` scaffold: one declared product,
+    """A project like a `--with-report` scaffold: one declared product,
     zero declared dashboards, and an undeclared report bundle directory that
     has no `dashboards/*.yaml` yet -- the draft state export-reports must be
     able to target."""
@@ -495,7 +495,7 @@ def test_superset_export_reports_refuses_a_target_that_is_not_an_existing_direct
 def test_superset_export_reports_exports_an_undeclared_target_named_explicitly(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """#229: a project's first dashboard has no declared entry yet, but the
+    """A project's first dashboard has no declared entry yet, but the
     scaffolded bundle directory already exists -- naming it explicitly must
     be enough to export it."""
     repo_root = _seed_project_with_no_declared_dashboards(tmp_path, bundle_dir_name="orders")
@@ -598,7 +598,7 @@ def test_superset_export_reports_refuses_an_out_of_tree_override_with_declared_d
     """The same destructive `unpack_export_bundle` call is reached from the
     declared-dashboard branch too -- an override there was previously used
     unvalidated, so this guard has to cover both branches, not just the one
-    #229 added."""
+    for a project with no declared dashboard."""
     from olf.common import config
 
     monkeypatch.setenv("SUPERSET_REPORT_SOURCE_DIR", str(tmp_path))
@@ -747,16 +747,16 @@ class _Engine:
         self.planned: list[str] = []
         self.deployed: list[str] = []
 
-    def plan(self, phase) -> bool:  # noqa: ANN001
+    def plan(self, phase) -> bool:
         self.planned.append(phase.value)
         return self.changes
 
-    def deploy(self, phase) -> None:  # noqa: ANN001
+    def deploy(self, phase) -> None:
         self.deployed.append(phase.value)
 
 
 @pytest.fixture
-def platform_cli(monkeypatch: pytest.MonkeyPatch):  # noqa: ANN201
+def platform_cli(monkeypatch: pytest.MonkeyPatch):
     """`olf platform` with its profile resolution and provider construction stubbed."""
     from olf.infra.commands import platform as platform_module
 
@@ -766,7 +766,7 @@ def platform_cli(monkeypatch: pytest.MonkeyPatch):  # noqa: ANN201
     return engine
 
 
-def test_platform_plan_reports_a_clean_tree_without_a_detailed_exit_code(platform_cli) -> None:  # noqa: ANN001
+def test_platform_plan_reports_a_clean_tree_without_a_detailed_exit_code(platform_cli) -> None:
     result = runner.invoke(app, ["infra", "platform", "plan", "--file", "openlakeforge.yaml"])
 
     assert result.exit_code == 0
@@ -774,7 +774,7 @@ def test_platform_plan_reports_a_clean_tree_without_a_detailed_exit_code(platfor
     assert platform_cli.planned == ["all"]
 
 
-def test_platform_plan_returns_two_only_when_asked_for_a_detailed_exit_code(platform_cli) -> None:  # noqa: ANN001
+def test_platform_plan_returns_two_only_when_asked_for_a_detailed_exit_code(platform_cli) -> None:
     """CI distinguishes "drift" from "failed" by this code, so a pending plan
     must stay exit 0 unless the caller opted into the third outcome."""
     platform_cli.changes = True
@@ -787,7 +787,7 @@ def test_platform_plan_returns_two_only_when_asked_for_a_detailed_exit_code(plat
     assert "pending" in detailed.output
 
 
-def test_platform_apply_all_runs_the_static_phases_in_order(platform_cli) -> None:  # noqa: ANN001
+def test_platform_apply_all_runs_the_static_phases_in_order(platform_cli) -> None:
     """Artifacts are deliberately absent: `olf platform` owns only what Terraform owns."""
     result = runner.invoke(app, ["infra", "platform", "apply", "-f", "openlakeforge.yaml"])
 
@@ -795,14 +795,14 @@ def test_platform_apply_all_runs_the_static_phases_in_order(platform_cli) -> Non
     assert platform_cli.deployed == ["foundation", "prefetch", "platform"]
 
 
-def test_platform_apply_a_single_phase_runs_only_that_phase(platform_cli) -> None:  # noqa: ANN001
+def test_platform_apply_a_single_phase_runs_only_that_phase(platform_cli) -> None:
     result = runner.invoke(app, ["infra", "platform", "apply", "-f", "openlakeforge.yaml", "--phase", "foundation"])
 
     assert result.exit_code == 0
     assert platform_cli.deployed == ["foundation"]
 
 
-def test_platform_rejects_a_phase_it_does_not_own(platform_cli) -> None:  # noqa: ANN001
+def test_platform_rejects_a_phase_it_does_not_own(platform_cli) -> None:
     """`artifacts` is a real DeploymentPhase, which is exactly why it is rejected here."""
     result = runner.invoke(app, ["infra", "platform", "apply", "-f", "openlakeforge.yaml", "--phase", "artifacts"])
 
@@ -810,11 +810,11 @@ def test_platform_rejects_a_phase_it_does_not_own(platform_cli) -> None:  # noqa
     assert platform_cli.deployed == []
 
 
-def test_platform_plan_reports_a_deployment_error_as_a_failure(platform_cli, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ANN001
+def test_platform_plan_reports_a_deployment_error_as_a_failure(platform_cli, monkeypatch: pytest.MonkeyPatch) -> None:
     """A provider that cannot plan is a failed command, never a clean tree."""
     from olf.common.deployment.errors import DeploymentError
 
-    def _raise(phase):  # noqa: ANN001, ANN202
+    def _raise(phase):
         raise DeploymentError("terraform init failed")
 
     monkeypatch.setattr(platform_cli, "plan", _raise)
@@ -825,10 +825,10 @@ def test_platform_plan_reports_a_deployment_error_as_a_failure(platform_cli, mon
     assert "no changes" not in result.output
 
 
-def test_platform_apply_reports_a_deployment_error_as_a_failure(platform_cli, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ANN001
+def test_platform_apply_reports_a_deployment_error_as_a_failure(platform_cli, monkeypatch: pytest.MonkeyPatch) -> None:
     from olf.common.deployment.errors import DeploymentError
 
-    def _raise(phase):  # noqa: ANN001, ANN202
+    def _raise(phase):
         raise DeploymentError("terraform apply failed")
 
     monkeypatch.setattr(platform_cli, "deploy", _raise)
@@ -850,7 +850,7 @@ def test_platform_surfaces_a_provider_it_cannot_build_as_a_failure(monkeypatch: 
         lambda _file: SimpleNamespace(command_env=lambda *, base: dict(base)),
     )
 
-    def _unbuildable(context, **kwargs):  # noqa: ANN001, ANN003, ANN202, ARG001
+    def _unbuildable(context, **kwargs):
         raise UnsupportedProviderError("provider 'gcp' has no adapter")
 
     monkeypatch.setattr(engine_module, "build_provider", _unbuildable)
@@ -906,7 +906,7 @@ def test_superset_export_reports_refuses_a_directory_nested_inside_a_bundle(
     assert "directly under" in result.output
 
 
-def test_platform_contract_prints_the_applied_contract(platform_cli, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ANN001
+def test_platform_contract_prints_the_applied_contract(platform_cli, monkeypatch: pytest.MonkeyPatch) -> None:
     import json
 
     from olf.infra.commands import platform as platform_module
@@ -945,7 +945,7 @@ def test_platform_contract_fails_cleanly_when_the_contract_cannot_be_read(
     monkeypatch.setattr(platform_module, "deployment_context_for_profile", lambda _file, **_kwargs: context)
 
     class _Broken(ExecutableResolver):
-        def resolve(self, tool: str):  # noqa: ANN001, ANN202
+        def resolve(self, tool: str):
             raise ToolchainError(tool, reason="digest mismatch")
 
     monkeypatch.setattr("olf.common.tooling.resolver.build_resolver", lambda environ=None: _Broken())
@@ -955,10 +955,10 @@ def test_platform_contract_fails_cleanly_when_the_contract_cannot_be_read(
     assert "digest mismatch" in result.output
 
     class _Terraform(ExecutableResolver):
-        def resolve(self, tool: str):  # noqa: ANN001, ANN202
+        def resolve(self, tool: str):
             return Path("/usr/local/bin/terraform")
 
-    def _corrupt_state(_self, argv, **_kwargs):  # noqa: ANN001, ANN202
+    def _corrupt_state(_self, argv, **_kwargs):
         raise CommandExecutionError(argv, 1, stderr="Error: Unsupported state file format")
 
     monkeypatch.setattr("olf.common.tooling.resolver.build_resolver", lambda environ=None: _Terraform())

@@ -1,4 +1,4 @@
-"""Finding what a restored `local-ca` touches (#929), against a kubectl that serves the objects it is asked for."""
+"""Finding what a restored `local-ca` touches, against a kubectl that serves the objects it is asked for."""
 
 from __future__ import annotations
 

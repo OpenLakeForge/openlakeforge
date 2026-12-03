@@ -90,7 +90,7 @@ def test_config_from_environment_reads_schema_fqns() -> None:
 def test_config_from_environment_rejects_a_non_string_schema_fqn_value() -> None:
     """A schema-FQN map value that isn't a string must fail closed at parse time,
     not surface as an AttributeError once `MetadataReconciler` calls `.startswith`
-    on it (#218)."""
+    on it."""
     environ = {
         **APPLIED_DEV_CONTRACT,
         "OPENLAKEFORGE_CATALOG_SILVER_SCHEMA_FQNS_JSON": '{"order_revenue": null}',
@@ -256,12 +256,12 @@ def test_openmetadata_command_anchors_its_default_metadata_root_to_the_project(
     monkeypatch.setattr(k8s, "configmap_data", lambda *_args, **_kwargs: None)
 
     @contextmanager
-    def _port_forward(*_args, **_kwargs):  # noqa: ANN002, ANN003, ANN202
+    def _port_forward(*_args, **_kwargs):
         yield 18585
 
     monkeypatch.setattr(k8s, "port_forward", _port_forward)
 
-    def _config(*_args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+    def _config(*_args, **kwargs):
         captured["metadata_root"] = kwargs["metadata_root"]
         return SimpleNamespace(base_url=kwargs["base_url"], catalog_service="polaris")
 
@@ -295,10 +295,10 @@ def test_openmetadata_command_reports_configuration_errors(
     monkeypatch.setattr(k8s, "configmap_data", lambda *_args, **_kwargs: None)
 
     @contextmanager
-    def _port_forward(*_args, **_kwargs):  # noqa: ANN002, ANN003, ANN202
+    def _port_forward(*_args, **_kwargs):
         yield 18585
 
-    def _invalid_config(*_args, **_kwargs):  # noqa: ANN002, ANN003, ANN202
+    def _invalid_config(*_args, **_kwargs):
         raise openmetadata.OpenMetadataError("bad contract")
 
     monkeypatch.setattr(k8s, "port_forward", _port_forward)

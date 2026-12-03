@@ -48,7 +48,7 @@ def env(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     FakeClient.calls, FakeClient.current, FakeClient.admin = [], {}, {"id": "u1", "isAdmin": True}
 
     @contextmanager
-    def service_route(*_a: Any, **_k: Any):  # noqa: ANN202
+    def service_route(*_a: Any, **_k: Any):
         yield FakeRoute()
 
     def restart(*_a: Any, **_k: Any) -> None:
@@ -163,7 +163,7 @@ def test_without_identity_a_server_left_on_sso_is_put_back_on_the_releases_basic
     assert "oidcConfiguration" not in put[0][2]["authenticationConfiguration"]
     assert put[0][2]["authorizerConfiguration"]["adminPrincipals"] == ["admin"]
     assert env["restarts"] == 1
-    # On the restarted server, which is the first to accept basic login (#1281).
+    # On the restarted server, which is the first to accept basic login.
     assert env["reconciled"] == [(1, "admin@open-metadata.org", "from-the-secret")]
 
 

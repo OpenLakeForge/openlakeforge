@@ -43,7 +43,7 @@ class _Pair:
             return False
         return True
 
-    def _policy(self, name: str):  # noqa: ANN202
+    def _policy(self, name: str):
         def remove() -> None:
             if name in self.enforces:
                 self.lingering = self.lingers
@@ -56,7 +56,7 @@ class _Pair:
 
         return apply, remove
 
-    def deny(self, direction: str):  # noqa: ANN201
+    def deny(self, direction: str):
         return (direction, *self._policy(direction))
 
     def run(self) -> None:
@@ -108,7 +108,7 @@ def test_deny_enforced_but_allow_ignored_fails() -> None:
 
 
 def test_slow_dataplane_that_ignores_the_allow_still_fails() -> None:
-    # Every policy takes effect one probe late, so a probe right after deny and allow sees neither (#622 review).
+    # Every policy takes effect one probe late, so a probe right after deny and allow sees neither.
     with pytest.raises(PolicyNotEnforcedError, match="blocks traffic a NetworkPolicy allows"):
         _Pair(enforces={"ingress", "egress"}, honours_allow=False, lag=1).run()
 

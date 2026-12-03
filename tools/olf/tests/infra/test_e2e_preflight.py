@@ -50,7 +50,7 @@ def test_aws_storage_and_glue_smoke_check_uses_bucket_and_databases(
     )
 
     class Session:
-        def client(self, name, **_kwargs):  # noqa: ANN001, ANN003, ANN202
+        def client(self, name, **_kwargs):
             if name == "s3":
                 return type("S3", (), {"head_bucket": lambda _self, *, Bucket: calls.append(("bucket", Bucket))})()
             return type("Glue", (), {"get_database": lambda _self, *, Name: calls.append(("database", Name))})()
@@ -83,7 +83,7 @@ def test_aws_storage_and_glue_smoke_check_uses_the_requested_stage(
     )
 
     class Session:
-        def client(self, name, **_kwargs):  # noqa: ANN001, ANN003, ANN202
+        def client(self, name, **_kwargs):
             if name == "s3":
                 return type("S3", (), {"head_bucket": lambda _self, **_kwargs: None})()
             return type("Glue", (), {"get_database": lambda _self, *, Name: calls.append(Name)})()

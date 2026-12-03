@@ -154,7 +154,7 @@ _DIGEST = "sha256:" + "a" * 64
 def test_private_digest_image_is_resolvable_on_every_node_without_a_registry(
     tmp_path: Path, image: str, tagged: str, containerd_source: str, containerd_target: str
 ) -> None:
-    """Kubelet must find `repo@sha256:...` locally, or it pulls a private image with no credentials (#280)."""
+    """Kubelet must find `repo@sha256:...` locally, or it pulls a private image with no credentials."""
     config = _config(tmp_path)
     runner = _ScriptedRunner()
     tools = _toolkit(runner)

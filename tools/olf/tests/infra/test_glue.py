@@ -21,12 +21,12 @@ def make_client() -> tuple[glue.GlueClient, Stubber]:
     return client, stubber
 
 
-def test_default_client_uses_the_selected_olf_aws_session(monkeypatch) -> None:  # noqa: ANN001
+def test_default_client_uses_the_selected_olf_aws_session(monkeypatch) -> None:
     calls: list[object] = []
     sdk_client = object()
 
     class Session:
-        def client(self, service: str, **kwargs):  # noqa: ANN003, ANN201
+        def client(self, service: str, **kwargs):
             calls.append((service, kwargs))
             return sdk_client
 

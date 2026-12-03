@@ -26,7 +26,7 @@ class FakeOpenMetadata:
     def __init__(self, users: list[dict]) -> None:
         self.users = {u["id"]: u for u in users}
 
-    def __call__(self, method: str, url: str, token: str, body=None, content_type: str = ""):  # noqa: ANN001, ANN204
+    def __call__(self, method: str, url: str, token: str, body=None, content_type: str = ""):
         if "/roles/name/" in url:
             return {"id": "role-ds"}, ""
         if method == "GET":
@@ -99,7 +99,7 @@ def test_team_roles_takes_the_highest_role_and_follows_pagination() -> None:
 
 
 def test_a_mapped_team_with_child_teams_stops_the_sync() -> None:
-    def http(_method: str, url: str, _token: str, *_a):  # noqa: ANN002, ANN202
+    def http(_method: str, url: str, _token: str, *_a):
         assert url.endswith("/teams?per_page=1"), "members must not be read for a parent team"
         return [{"slug": "interns"}], ""
 
@@ -130,7 +130,7 @@ def test_app_jwt_is_a_verifiable_rs256_token() -> None:
 def test_installation_token_mints_from_the_org_installation() -> None:
     calls: list[tuple[str, str]] = []
 
-    def http(method: str, url: str, _token: str, *_a):  # noqa: ANN002, ANN202
+    def http(method: str, url: str, _token: str, *_a):
         calls.append((method, url))
         return ({"id": 7} if method == "GET" else {"token": "inst"}), ""
 
@@ -182,7 +182,7 @@ def test_github_dot_com_uses_the_api_subdomain(host: str | None) -> None:
     assert _role_sync.github_api(host) == "https://api.github.com"
 
 
-def _apply(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, identity, app_id: str | None) -> tuple[str, list[dict]]:  # noqa: ANN001
+def _apply(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, identity, app_id: str | None) -> tuple[str, list[dict]]:
     applied: list[dict] = []
     (tmp_path / "openlakeforge.yaml").write_text("")
     monkeypatch.setenv("OPENLAKEFORGE_PROJECT_ROOT", str(tmp_path))

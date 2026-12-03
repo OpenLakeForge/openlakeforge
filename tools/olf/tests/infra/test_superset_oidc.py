@@ -252,7 +252,7 @@ def test_the_sign_in_token_names_trino_only_with_a_stage_catalog() -> None:
 
 def test_superset_metadata_uri_carries_no_password() -> None:
     # Superset 6.1.0 prints its metadata URI with str() on a SQLAlchemy 1.4 URL when the first
-    # query fails, and that keeps the password (#1048). The chart takes SQLALCHEMY_DATABASE_URI
+    # query fails, and that keeps the password. The chart takes SQLALCHEMY_DATABASE_URI
     # verbatim, so the password must reach libpq through PGPASSWORD and never a string.
     main = (ROOT / "infra/terraform/modules/analytics/superset/main.tf").read_text()
     uri = re.search(r'name\s*=\s*"SQLALCHEMY_DATABASE_URI"\s*value\s*=\s*"([^"]+)"', main)

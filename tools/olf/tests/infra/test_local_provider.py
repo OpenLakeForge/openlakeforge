@@ -25,7 +25,7 @@ from olf.infra.deployment.local.provider import LocalProvider
 _TOOLS = ("terraform", "docker", "kind", "kubectl", "helm")
 
 
-def _topology():  # noqa: ANN202
+def _topology():
     from test_local_platform import _topology as topology
 
     return topology()
@@ -111,7 +111,7 @@ def test_env_resolves_docker_host_from_ambient_context_when_unset(tmp_path: Path
 def test_env_falls_back_to_colima_socket_when_ambient_context_resolution_is_dead(tmp_path: Path) -> None:
     """The endpoint `docker context show`/`inspect` returns can point at a
     socket file left behind by a daemon that exited without unlinking it -
-    #156's stale Docker Desktop socket. `LocalProvider.env` must not accept
+    a stale Docker Desktop socket. `LocalProvider.env` must not accept
     it just because the inode exists; it must fall back to a live Colima
     socket."""
     with tempfile.TemporaryDirectory(dir="/tmp") as home:
@@ -152,7 +152,7 @@ def test_env_falls_back_to_colima_socket_when_ambient_context_resolution_is_dead
             assert provider.env["DOCKER_HOST"] == f"unix://{default_socket}"
 
 
-def test_foundation_doctor_does_not_require_helm(tmp_path: Path, monkeypatch) -> None:  # noqa: ANN001
+def test_foundation_doctor_does_not_require_helm(tmp_path: Path, monkeypatch) -> None:
     provider = LocalProvider.create(_config(tmp_path), toolkit=_toolkit(), environ={})
     required: list[str] = []
     health_calls: list[str] = []
@@ -171,7 +171,7 @@ def test_foundation_doctor_does_not_require_helm(tmp_path: Path, monkeypatch) ->
     assert health_calls == ["docker"]
 
 
-def test_doctor_reports_a_competing_wsl_time_source_without_failing(tmp_path: Path, monkeypatch) -> None:  # noqa: ANN001
+def test_doctor_reports_a_competing_wsl_time_source_without_failing(tmp_path: Path, monkeypatch) -> None:
     provider = LocalProvider.create(_config(tmp_path), toolkit=_toolkit(), environ={})
     monkeypatch.setattr("olf.infra.deployment.local.provider.base_report", lambda **kwargs: [])
     monkeypatch.setattr("olf.infra.deployment.local.provider.docker_health", lambda *args, **kwargs: None)
@@ -188,7 +188,7 @@ def test_doctor_reports_a_competing_wsl_time_source_without_failing(tmp_path: Pa
     assert "systemd-timesyncd" in clock.detail
 
 
-def test_artifacts_doctor_does_not_require_helm(tmp_path: Path, monkeypatch) -> None:  # noqa: ANN001
+def test_artifacts_doctor_does_not_require_helm(tmp_path: Path, monkeypatch) -> None:
     provider = LocalProvider.create(_config(tmp_path), toolkit=_toolkit(), environ={})
     required: list[str] = []
     monkeypatch.setattr(
@@ -203,7 +203,7 @@ def test_artifacts_doctor_does_not_require_helm(tmp_path: Path, monkeypatch) -> 
     assert required == ["terraform", "kubectl", "docker", "kind"]
 
 
-def test_artifacts_doctor_requires_platform_provider_contracts(tmp_path: Path, monkeypatch) -> None:  # noqa: ANN001
+def test_artifacts_doctor_requires_platform_provider_contracts(tmp_path: Path, monkeypatch) -> None:
     provider = LocalProvider.create(_config(tmp_path), toolkit=_toolkit(), environ={})
     monkeypatch.setattr("olf.infra.deployment.local.provider.docker_health", lambda *args, **kwargs: None)
     monkeypatch.setattr("olf.common.contract_state.load_provider_contracts", lambda *_args, **_kwargs: None)
@@ -216,7 +216,7 @@ def test_artifacts_doctor_requires_platform_provider_contracts(tmp_path: Path, m
     assert contracts_item.ok is False
 
 
-def test_artifacts_doctor_uses_the_configured_contract_root(tmp_path: Path, monkeypatch) -> None:  # noqa: ANN001
+def test_artifacts_doctor_uses_the_configured_contract_root(tmp_path: Path, monkeypatch) -> None:
     contract_root = tmp_path / "custom-platform"
     observed: list[str] = []
     provider = LocalProvider.create(
@@ -237,7 +237,7 @@ def test_artifacts_doctor_uses_the_configured_contract_root(tmp_path: Path, monk
     assert contracts_item.ok is True
 
 
-def test_platform_plan_prepares_cached_chart(tmp_path: Path, monkeypatch) -> None:  # noqa: ANN001
+def test_platform_plan_prepares_cached_chart(tmp_path: Path, monkeypatch) -> None:
     config = _config(tmp_path)
     config.paths.foundation_state_path.parent.mkdir(parents=True, exist_ok=True)
     config.paths.foundation_state_path.write_text("{}")
@@ -252,7 +252,7 @@ def test_platform_plan_prepares_cached_chart(tmp_path: Path, monkeypatch) -> Non
     assert calls == ["charts"]
 
 
-def test_build_project_image_pushes_so_a_revision_can_name_a_digest(tmp_path: Path, monkeypatch) -> None:  # noqa: ANN001
+def test_build_project_image_pushes_so_a_revision_can_name_a_digest(tmp_path: Path, monkeypatch) -> None:
     """Local has no registry of its own; a revision still needs a pullable digest.
 
     A kind-only image has just a local config Id, which `olf infra project build`
@@ -283,7 +283,7 @@ def test_build_project_image_pushes_so_a_revision_can_name_a_digest(tmp_path: Pa
     assert pushed == []
 
 
-def test_the_image_command_returns_the_published_example_without_building(tmp_path: Path, monkeypatch) -> None:  # noqa: ANN001
+def test_the_image_command_returns_the_published_example_without_building(tmp_path: Path, monkeypatch) -> None:
     import platform
 
     from _local_config_support import _PIN, _published_config

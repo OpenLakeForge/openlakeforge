@@ -33,7 +33,7 @@ def test_list_namespaces_skips_nested_namespaces(monkeypatch: pytest.MonkeyPatch
     )
     client = polaris.PolarisClient(config, token="t")
 
-    def fake_urlopen(request, timeout=0):  # noqa: ANN001, ARG001 - urllib signature
+    def fake_urlopen(request, timeout=0):
         if request.full_url.endswith("/namespaces"):
             return FakeResponse({"namespaces": [["sales_silver"], ["sales", "nested"]]})
         return FakeResponse({"properties": {"location": "s3://silver/sales_silver/"}})
@@ -57,7 +57,7 @@ def test_login_retries_until_polaris_accepts_connections(monkeypatch: pytest.Mon
     attempts = 0
     delays: list[int] = []
 
-    def fake_urlopen(request, timeout=0):  # noqa: ANN001, ARG001 - urllib signature
+    def fake_urlopen(request, timeout=0):
         nonlocal attempts
         attempts += 1
         if attempts < 3:
@@ -84,7 +84,7 @@ def test_login_fails_after_retry_limit(monkeypatch: pytest.MonkeyPatch) -> None:
         )
     )
 
-    def fake_urlopen(request, timeout=0):  # noqa: ANN001, ARG001 - urllib signature
+    def fake_urlopen(request, timeout=0):
         raise urllib.error.URLError(ConnectionRefusedError("Polaris is starting"))
 
     monkeypatch.setattr(polaris, "TOKEN_REQUEST_ATTEMPTS", 2)
@@ -102,7 +102,7 @@ def test_a_rejected_token_is_replaced_once_and_the_request_retried(monkeypatch: 
     client = polaris.PolarisClient(config, token="minted-before-the-clock-stepped-back")
     seen: list[str | None] = []
 
-    def fake_urlopen(request, timeout=0):  # noqa: ANN001, ARG001 - urllib signature
+    def fake_urlopen(request, timeout=0):
         if request.full_url.endswith("/oauth/tokens"):
             return FakeResponse({"access_token": "fresh"})
         seen.append(request.get_header("Authorization"))
@@ -123,7 +123,7 @@ def test_a_token_rejected_again_after_relogin_fails(monkeypatch: pytest.MonkeyPa
     client = polaris.PolarisClient(config, token="t")
     logins = 0
 
-    def fake_urlopen(request, timeout=0):  # noqa: ANN001, ARG001 - urllib signature
+    def fake_urlopen(request, timeout=0):
         nonlocal logins
         if request.full_url.endswith("/oauth/tokens"):
             logins += 1

@@ -3,7 +3,7 @@
 The per-module tests next to this one each cover one adapter. Nothing before
 this suite asserted that *every* adapter satisfies the same contract, so an
 adapter could diverge and only fail at runtime, on the provider nobody
-exercises locally (issue #188).
+exercises locally.
 
 The parameter list is `olf.common.profile.Provider` itself rather than a
 literal list, so a provider is enrolled the moment the enum names it: adding
@@ -247,7 +247,7 @@ def _context(provider: Provider, repo_root: Path, **kwargs: Any) -> DeploymentCo
     return factory(repo_root=repo_root, **kwargs)
 
 
-def _adapter(provider: Provider, repo_root: Path, runner: RecordingRunner | None = None, **kwargs: Any):  # noqa: ANN202
+def _adapter(provider: Provider, repo_root: Path, runner: RecordingRunner | None = None, **kwargs: Any):
     """The provider's adapter, built the way `olf infra deploy` builds it."""
     context = _context(provider, repo_root, **kwargs)
     return build_provider(context, toolkit=_toolkit(runner or RecordingRunner()), environ={})
@@ -271,7 +271,7 @@ def _contract(provider: Provider) -> dict[str, Any]:
     return document
 
 
-def _topology_of(contract: dict[str, Any]):  # noqa: ANN202 - DeploymentTopology
+def _topology_of(contract: dict[str, Any]):
     """The Deployment Profile that contract claims to serve, resolved."""
     deployment = contract["deployment"]
     return resolve_topology(
@@ -309,7 +309,7 @@ def _topology_of(contract: dict[str, Any]):  # noqa: ANN202 - DeploymentTopology
     )
 
 
-def _single_stage_topology(provider: Provider, *, enabled: tuple[StageName, ...]):  # noqa: ANN202
+def _single_stage_topology(provider: Provider, *, enabled: tuple[StageName, ...]):
     contract = _contract(provider)
     deployment = contract["deployment"]
     return resolve_topology(
@@ -356,7 +356,7 @@ def _root_locals(terraform_root: Path) -> dict[str, Any]:
 
 def _shared_module_surface(terraform_root: Path, document: dict[str, Any]) -> dict[str, Any]:
     """A root that builds its contract through the shared provider-contract
-    module (#561) has the document in the module's output; the root contributes
+    module has the document in the module's output; the root contributes
     the `stages` input. The two expressions are joined so a presence check sees
     both the module's stage interpolation and the root's `local.enabled_stages`."""
     # Text, not hcl2: the module's output uses constructs hcl2 cannot parse.
@@ -379,7 +379,7 @@ def _guard_runner(
     namespaces labelled as this deployment's."""
 
     class _Runner(RecordingRunner):
-        def run(self, command, **kwargs):  # type: ignore[override]  # noqa: ANN001, ANN202
+        def run(self, command, **kwargs):  # type: ignore[override]
             argv = list(command.argv) if hasattr(command, "argv") else [str(part) for part in command]
             self.calls.append(RecordedCall(argv=argv, kwargs=kwargs))
             if "provider_contracts" in argv:
@@ -695,7 +695,7 @@ def test_physical_stage_storage_stays_isolated_per_stage(provider: Provider) -> 
 
 @every_provider
 def test_contract_environment_resolves_only_the_stage_it_was_built_for(provider: Provider) -> None:
-    """#134, at the layer `olf` itself owns: the environment `build_contract_env`
+    """At the layer `olf` itself owns: the environment `build_contract_env`
     resolves for one stage names that stage's bindings and no other's. Every
     `olf` command and the activation rollout configure themselves from it.
 
@@ -815,7 +815,7 @@ def _stage_pod_env(contract: dict[str, Any], topology: Any, stage: Any) -> dict[
 
 @pytest.mark.parametrize("provider", [Provider.LOCAL, Provider.AZURE])
 def test_each_stage_renders_a_floe_profile_bound_to_its_own_contract(provider: Provider) -> None:
-    """The last hop #546 asks to prove: contract, then activation's pod env, then the Floe profile.
+    """The last hop to prove: contract, then activation's pod env, then the Floe profile.
 
     The export-level test above stops at the contract environment. This one
     renders the profile from what activation actually puts on the pod, so a
@@ -932,7 +932,7 @@ def test_logical_stage_identities_are_identical_across_providers() -> None:
         )
 
 
-def _apply_ready_adapter(provider: Provider, tmp_path: Path, runner: RecordingRunner, **kwargs: Any):  # noqa: ANN202
+def _apply_ready_adapter(provider: Provider, tmp_path: Path, runner: RecordingRunner, **kwargs: Any):
     """An adapter whose platform apply can run as far as the guards."""
     adapter = _adapter(
         provider,
@@ -1033,7 +1033,7 @@ def _record_steps(adapter_class: type, monkeypatch: pytest.MonkeyPatch, calls: l
             f"every provider; a provider with nothing to do there implements it as a no-op rather than omitting it."
         )
 
-        def _recorder(self, *args: Any, step: str = step, **kwargs: Any) -> None:  # noqa: ANN001, ARG001
+        def _recorder(self, *args: Any, step: str = step, **kwargs: Any) -> None:
             calls.append(step)
 
         monkeypatch.setattr(adapter_class, step, _recorder)

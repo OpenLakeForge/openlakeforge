@@ -263,7 +263,7 @@ def test_provenance_is_recorded_only_for_an_applied_contract() -> None:
 
 
 def test_a_contract_file_replaces_terraform_state_and_fails_closed_when_missing(tmp_path: Path) -> None:
-    """A CI deploy job has no platform Terraform state (#119); a file it named
+    """A CI deploy job has no platform Terraform state; a file it named
     but cannot read must never read as "not applied yet"."""
     from olf.common.contract_state import PROVIDER_CONTRACTS_FILE_ENV, load_provider_contracts
     from olf.common.provider_contracts import ProviderContractError

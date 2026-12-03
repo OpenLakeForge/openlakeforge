@@ -141,7 +141,7 @@ def test_shared_services_are_queried_in_the_shared_namespace(
 
     commands: list[list[str]] = []
 
-    def _fake_kubectl(_cfg, args, **_kwargs):  # noqa: ANN001, ANN202
+    def _fake_kubectl(_cfg, args, **_kwargs):
         commands.append(args)
         return "" if args[0] == "get" else "trino-coordinator-1\n"
 
@@ -162,7 +162,7 @@ def test_trino_query_runs_the_cli_on_the_plain_http_listener(monkeypatch: pytest
     stub.chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
 
-    def _run_in_pod(_cfg, args, **kwargs):  # noqa: ANN001, ANN202
+    def _run_in_pod(_cfg, args, **kwargs):
         if args[0] != "exec":
             return ""
         return subprocess.run(
@@ -181,7 +181,7 @@ def test_trino_query_runs_the_cli_on_the_plain_http_listener(monkeypatch: pytest
 def test_check_trino_write_appends_and_drops_a_dbt_temporary_view(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """#741: an incremental model's second run drops `<model>__dbt_tmp`; the probe makes the same drop."""
+    """An incremental model's second run drops `<model>__dbt_tmp`; the probe makes the same drop."""
     sql: list[str] = []
     monkeypatch.setattr(_trino, "trino_query", lambda _cfg, statement: sql.append(statement) or "")
 
@@ -193,7 +193,7 @@ def test_check_trino_write_appends_and_drops_a_dbt_temporary_view(
 
 
 def test_polaris_token_key_is_created_in_cluster_and_wired_by_name() -> None:
-    """#412: a per-start key voids Trino's token on restart; #181: the key must stay out of Terraform state."""
+    """A per-start key voids Trino's token on restart; the key must stay out of Terraform state."""
     import hcl2
 
     text = (Path(__file__).parents[4] / "infra/terraform/modules/catalog/polaris/release.tf").read_text()
@@ -213,7 +213,7 @@ def test_trino_query_reads_no_credential_unless_the_contract_names_one(
 ) -> None:
     calls: list[tuple[list[str], dict]] = []
 
-    def _fake_kubectl(_cfg, args, **kwargs):  # noqa: ANN001, ANN202
+    def _fake_kubectl(_cfg, args, **kwargs):
         calls.append((args, kwargs))
         return "trino-coordinator-1\n"
 

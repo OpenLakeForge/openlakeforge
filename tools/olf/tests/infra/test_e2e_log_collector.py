@@ -135,7 +135,7 @@ class _Bucket:
         }
         self.modified = modified
 
-    def list_objects_v2(self, *, Bucket: str, Prefix: str, Delimiter: str = "", **_: str) -> dict[str, Any]:  # noqa: N803
+    def list_objects_v2(self, *, Bucket: str, Prefix: str, Delimiter: str = "", **_: str) -> dict[str, Any]:
         under = sorted(key for key in self.objects if key.startswith(Prefix))
         nested = [key for key in under if Delimiter and Delimiter in key.removeprefix(Prefix)]
         return {
@@ -148,7 +148,7 @@ class _Bucket:
     def get_paginator(self, _name: str) -> SimpleNamespace:
         return SimpleNamespace(paginate=lambda **kwargs: [self.list_objects_v2(**kwargs)])
 
-    def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:  # noqa: N803
+    def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
         return {"Body": io.BytesIO(self.objects[Key])}
 
 
@@ -207,4 +207,4 @@ def test_the_drill_reads_a_run_from_the_hours_since_it_started(monkeypatch: pyte
     archive = LogArchive(_Bucket(objects, now), "s3://ops/activations/dev/logs")
     cfg = SimpleNamespace(namespace="olf-dev")
 
-    assert _log_collector._run_lines(archive, cfg, "r-1", "tok", now) == [1]  # type: ignore[arg-type]  # noqa: SLF001
+    assert _log_collector._run_lines(archive, cfg, "r-1", "tok", now) == [1]  # type: ignore[arg-type]

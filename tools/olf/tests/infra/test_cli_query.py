@@ -40,7 +40,7 @@ def _unexpected_toolchain_lookup(**_kwargs: object) -> None:
 def calls(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
     seen: list[dict] = []
 
-    def run_sql(target, sql, *, output_format, kubectl, runner=None, environ=None):  # noqa: ANN001, ANN202, ARG001
+    def run_sql(target, sql, *, output_format, kubectl, runner=None, environ=None):
         seen.append({"target": target, "sql": sql, "format": output_format})
         return "ok\n"
 
@@ -167,7 +167,7 @@ def test_query_reports_an_invalid_provider_contract_without_a_traceback(
 ) -> None:
     from olf.common.provider_contracts import ProviderContractError
 
-    def invalid(*_a, **_k):  # noqa: ANN002, ANN003, ANN202
+    def invalid(*_a, **_k):
         raise ProviderContractError("unsupported provider contract schema")
 
     monkeypatch.setattr("olf.common.contract_state.load_provider_contracts", invalid)

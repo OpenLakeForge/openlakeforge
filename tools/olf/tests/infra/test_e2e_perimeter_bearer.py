@@ -130,7 +130,7 @@ HEALTHY = {
     "/api/v1/stages/dev/logs": lambda role: (200, {"lines": []}) if role == "platform-admin" else (403, {}),
     # The launch route's data-engineer floor: an absent job is 404 once the attempt is stored.
     "POST /api/v1/stages/dev/runs": lambda role: (404, {}) if role == "platform-admin" else (403, {}),
-    # The read routes (#668): Dagster's at data-engineer, OpenMetadata's at viewer.
+    # The read routes: Dagster's at data-engineer, OpenMetadata's at viewer.
     "/api/v1/stages/dev/jobs": lambda role: (200, {"jobs": []}) if role == "platform-admin" else (403, {}),
     "/api/v1/stages/dev/runs": lambda role: (
         (200, {"runs": [{"run_id": "r1"}]}) if role == "platform-admin" else (403, {})

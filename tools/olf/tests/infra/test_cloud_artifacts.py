@@ -32,9 +32,9 @@ def _toolkit() -> Toolkit:
     return Toolkit.default(overrides={t: Path(t) for t in ("terraform", "docker", "kind", "kubectl", "helm")})
 
 
-def _fake_contract_env(on_enter):  # noqa: ANN001, ANN202
+def _fake_contract_env(on_enter):
     @contextmanager
-    def _cm(**kwargs):  # noqa: ANN003
+    def _cm(**kwargs):
         on_enter()
         yield dict(os.environ)
 

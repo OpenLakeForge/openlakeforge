@@ -9,7 +9,7 @@ from olf.infra.openmetadata._ingestion import ingestion_cronjob, ingestion_job
 REPO_ROOT = Path(__file__).resolve().parents[4]
 
 # An explicit environ replaces os.environ, so the repo-root pin conftest sets would not reach
-# `config.distribution_root`, which then falls back to the working directory (#1301).
+# `config.distribution_root`, which then falls back to the working directory.
 BASE = {
     "OPENLAKEFORGE_REPO_ROOT": str(REPO_ROOT),
     "OPENLAKEFORGE_QUERY_TRINO_HOST": "trino.olf-system",

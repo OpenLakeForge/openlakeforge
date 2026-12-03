@@ -1,4 +1,4 @@
-"""A stateful stand-in for what `local-ca` signs and publishes (#929): the publish Job, the trust ConfigMap, the
+"""A stateful stand-in for what `local-ca` signs and publishes: the publish Job, the trust ConfigMap, the
 Certificates and their Secrets, and the workloads that mount them. It models only the rules a restore depends on:
 Terraform runs the publish Job only when it is missing, and cert-manager signs a Certificate only when its Secret is
 missing."""

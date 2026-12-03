@@ -23,15 +23,15 @@ class _FakeEngine:
         self.plan_changes = False
         self.doctor_items: tuple = ()
 
-    def deploy(self, phase):  # noqa: ANN001
+    def deploy(self, phase):
         self.deploy_calls.append(phase)
         if self.raise_on_deploy is not None:
             raise self.raise_on_deploy
 
-    def destroy(self, phase, *, force=False):  # noqa: ANN001
+    def destroy(self, phase, *, force=False):
         self.destroy_calls.append((phase, force))
 
-    def status(self):  # noqa: ANN202
+    def status(self):
         from olf.infra.deployment.status import StatusReport, StatusSection
 
         return StatusReport(sections=(StatusSection(title="Pods", output="no resources"),))
@@ -39,14 +39,14 @@ class _FakeEngine:
     def forward(self) -> None:
         self.forward_called = True
 
-    def doctor(self, phase):  # noqa: ANN001, ANN202
+    def doctor(self, phase):
         from olf.common.deployment.inspection import DoctorReport
 
-        print("==> provisioning terraform")  # noqa: T201 - stands in for toolchain progress on stdout
+        print("==> provisioning terraform")
         return DoctorReport(items=self.doctor_items)
 
-    def plan(self, phase) -> bool:  # noqa: ANN001
-        print("Terraform will perform the following actions:")  # noqa: T201 - stands in for streamed plan output
+    def plan(self, phase) -> bool:
+        print("Terraform will perform the following actions:")
         if self.raise_on_plan is not None:
             raise self.raise_on_plan
         return self.plan_changes
@@ -73,7 +73,7 @@ def fake_engine(monkeypatch: pytest.MonkeyPatch) -> _FakeEngine:
 def test_deploy_forwards_kubeconfig_path_to_build_context(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[dict] = []
 
-    def _capture_build_context(*args, **kwargs):  # noqa: ANN002, ANN003
+    def _capture_build_context(*args, **kwargs):
         calls.append(kwargs)
         return object()
 
@@ -142,7 +142,7 @@ def test_platform_apply_opts_into_stage_removal_only_when_asked(
 
     contexts: list = []
 
-    def resolve(profile_file: str, **kwargs):  # noqa: ANN003, ANN202
+    def resolve(profile_file: str, **kwargs):
         contexts.append(deployment_context_for_profile(profile_file, **kwargs))
         return contexts[-1]
 
@@ -178,7 +178,7 @@ def test_platform_apply_opts_into_a_platform_reset_only_when_asked(
 
     contexts: list = []
 
-    def resolve(profile_file: str, **kwargs):  # noqa: ANN003, ANN202
+    def resolve(profile_file: str, **kwargs):
         contexts.append(deployment_context_for_profile(profile_file, **kwargs))
         return contexts[-1]
 
@@ -344,7 +344,7 @@ def test_profile_full_and_slim_are_accepted(fake_engine: _FakeEngine) -> None:
     assert runner.invoke(app, ["infra", "deploy", "--profile", "slim"]).exit_code == 0
 
 
-def test_deploy_accepts_aws_and_azure_providers(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:  # noqa: ANN001
+def test_deploy_accepts_aws_and_azure_providers(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     """Exercises the real `_build_context` (no subprocess calls - pure data) for both cloud
     providers, only mocking `_build_engine` to avoid touching real Terraform/AWS/Azure CLIs.
     """
@@ -476,7 +476,7 @@ def test_local_rejects_a_namespace_override(tmp_path: Path) -> None:
 def test_a_multi_stage_profile_is_accepted_on_the_stage_aware_cloud_roots(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The aws-poc and azure-poc roots became stage-aware (#114), so a
+    """The aws-poc and azure-poc roots became stage-aware, so a
     multi-stage profile no longer needs the single-DEV shorthand."""
     _write_profile(tmp_path, provider="aws", stages="    dev:\n      enabled: true\n    prod:\n      enabled: true\n")
     monkeypatch.setattr("olf.infra.commands.deployment._build_engine", lambda *a, **k: _FakeEngine())
@@ -507,7 +507,7 @@ def test_the_single_dev_shorthand_still_works_on_cloud(tmp_path: Path, monkeypat
 def test_profile_context_keeps_an_external_checkout_separate_from_the_distribution(
     external_project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#115 deploys a project built in another checkout, so the two roots must not collapse.
+    """A project built in another checkout is deployed, so the two roots must not collapse.
 
     A profile outside the distribution is the shape that hid a bug: reading the
     running distribution version through `runtime_layout()` resolved the project

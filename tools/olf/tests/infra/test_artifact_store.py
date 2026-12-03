@@ -5,7 +5,7 @@ import pytest
 from olf.infra import artifact_store
 
 
-def test_filesystem_revision_store_round_trips_content(tmp_path) -> None:  # noqa: ANN001
+def test_filesystem_revision_store_round_trips_content(tmp_path) -> None:
     store = artifact_store.FilesystemRevisionStore(tmp_path)
 
     assert store.read("some/key.json") is None

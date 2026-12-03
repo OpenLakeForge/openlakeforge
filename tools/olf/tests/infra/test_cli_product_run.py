@@ -32,7 +32,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def launches(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
     seen: list[dict] = []
 
-    def launch_and_poll(cfg, *, products=None, tags=None):  # noqa: ANN001, ANN202
+    def launch_and_poll(cfg, *, products=None, tags=None):
         seen.append({"products": [product.id for product in products], "tags": tags})
 
     monkeypatch.setattr("olf.infra.e2e._dagster.launch_and_poll_dagster_jobs", launch_and_poll)

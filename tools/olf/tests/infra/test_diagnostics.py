@@ -7,7 +7,7 @@ from olf.common.deployment.errors import ExecutableNotFoundError
 from olf.infra.commands import diagnostics
 
 
-def test_collect_keeps_kubernetes_diagnostics_when_docker_is_missing(monkeypatch, tmp_path: Path) -> None:  # noqa: ANN001
+def test_collect_keeps_kubernetes_diagnostics_when_docker_is_missing(monkeypatch, tmp_path: Path) -> None:
     calls: list[list[str]] = []
 
     class Resolver:
@@ -18,7 +18,7 @@ def test_collect_keeps_kubernetes_diagnostics_when_docker_is_missing(monkeypatch
             return Path("kubectl")
 
     class Runner:
-        def run(self, argv, **kwargs):  # noqa: ANN001, ANN003
+        def run(self, argv, **kwargs):
             calls.append(argv)
             return SimpleNamespace(stdout="", stderr="")
 
@@ -33,7 +33,7 @@ def test_collect_keeps_kubernetes_diagnostics_when_docker_is_missing(monkeypatch
     assert any(call[0] == "kubectl" for call in calls)
 
 
-def test_collect_keeps_partial_diagnostics_when_kubectl_is_missing(monkeypatch, tmp_path: Path) -> None:  # noqa: ANN001
+def test_collect_keeps_partial_diagnostics_when_kubectl_is_missing(monkeypatch, tmp_path: Path) -> None:
     class Resolver:
         def resolve(self, name: str) -> Path:
             if name == "kubectl":
@@ -42,7 +42,7 @@ def test_collect_keeps_partial_diagnostics_when_kubectl_is_missing(monkeypatch, 
             return Path("docker")
 
     class Runner:
-        def run(self, argv, **kwargs):  # noqa: ANN001, ANN003
+        def run(self, argv, **kwargs):
             return SimpleNamespace(stdout="", stderr="")
 
     monkeypatch.setattr(diagnostics.Toolkit, "default", lambda: SimpleNamespace(resolver=Resolver(), runner=Runner()))
@@ -58,7 +58,7 @@ def test_collect_keeps_partial_diagnostics_when_kubectl_is_missing(monkeypatch, 
         assert "kubectl" in text
 
 
-def test_collect_dumps_the_trino_coordinator_configuration(monkeypatch, tmp_path: Path) -> None:  # noqa: ANN001
+def test_collect_dumps_the_trino_coordinator_configuration(monkeypatch, tmp_path: Path) -> None:
     calls: list[list[str]] = []
 
     class Resolver:
@@ -66,7 +66,7 @@ def test_collect_dumps_the_trino_coordinator_configuration(monkeypatch, tmp_path
             return Path(name)
 
     class Runner:
-        def run(self, argv, **kwargs):  # noqa: ANN001, ANN003
+        def run(self, argv, **kwargs):
             calls.append(argv)
             names = "pod/trino-coordinator-abc\npod/other-1\n" if "name" in argv else ""
             return SimpleNamespace(stdout=names, stderr="")
@@ -83,7 +83,7 @@ def test_collect_dumps_the_trino_coordinator_configuration(monkeypatch, tmp_path
     assert (tmp_path / "trino-config.txt").is_file()
 
 
-def test_collect_dumps_the_configuration_of_each_stage_coordinator(monkeypatch, tmp_path: Path) -> None:  # noqa: ANN001
+def test_collect_dumps_the_configuration_of_each_stage_coordinator(monkeypatch, tmp_path: Path) -> None:
     calls: list[list[str]] = []
 
     class Resolver:
@@ -91,7 +91,7 @@ def test_collect_dumps_the_configuration_of_each_stage_coordinator(monkeypatch, 
             return Path(name)
 
     class Runner:
-        def run(self, argv, **kwargs):  # noqa: ANN001, ANN003
+        def run(self, argv, **kwargs):
             calls.append(argv)
             return SimpleNamespace(stdout="pod/trino-coordinator-x\n" if "name" in argv else "", stderr="")
 

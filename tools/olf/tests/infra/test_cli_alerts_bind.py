@@ -1,4 +1,4 @@
-"""`olf infra alerts bind|bindings` write a receiver's webhook URL without ever exposing it (#1425).
+"""`olf infra alerts bind|bindings` write a receiver's webhook URL without ever exposing it.
 
 Only the cluster is faked: a runner standing in for `kubectl` that keeps the objects it is applied. The real
 `Kubectl` adapter builds the argv, so what the tests inspect is what a process list would show.

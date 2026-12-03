@@ -124,7 +124,7 @@ def _fail_if_called(*_args: object, **_kwargs: object) -> None:
 def test_deploy_reports_with_no_declared_dashboards_imports_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#228: `olf product new --with-report` leaves its draft bundle
+    """`olf product new --with-report` leaves its draft bundle
     undeclared, so a Full profile's first artifacts deploy runs with zero
     declared dashboards. That is a legitimate 'nothing to import' state, not
     a misconfiguration -- deploying must succeed, and without ever waiting
