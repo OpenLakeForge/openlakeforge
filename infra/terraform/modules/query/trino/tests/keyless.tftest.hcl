@@ -15,6 +15,7 @@ variables {
     region                  = "us-east-1"
     path_style_access       = true
     credentials_secret_name = "seaweedfs-s3-credentials"
+    sts_endpoint            = "http://seaweedfs-s3.olf-system:8333"
   }
   catalog_contract = {}
   stage_catalog_contracts = {
@@ -104,4 +105,75 @@ run "authentication_off_uses_the_catalogs_own_credential" {
     ]))
     error_message = "without keyless, the catalog uses its own credential and still reads only vended credentials"
   }
+}
+
+# ADR 0019 D4, keyed mode (#1611): a store without STS vends nothing, so the stage's own key, named by the contract,
+# reads the files. Everything that makes the catalog keyless in D3 stays.
+run "a_store_without_sts_reads_with_the_stages_key" {
+  command = plan
+
+  variables {
+    storage_contract = {
+      endpoint                = "https://s3.fr-par.scw.cloud"
+      region                  = "fr-par"
+      path_style_access       = true
+      credentials_secret_name = "olf-dev-trino-s3"
+      access_key_id_key       = "access-key"
+      secret_access_key_key   = "secret-key"
+    }
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for doc in helm_release.trino.values : [
+        for properties in values(try(yamldecode(doc).catalogs, {})) : [
+          strcontains(properties, "iceberg.rest-catalog.vended-credentials-enabled=false"),
+          strcontains(properties, "s3.aws-access-key=$${ENV:OPENLAKEFORGE_S3_ACCESS_KEY_ID}"),
+          strcontains(properties, "s3.aws-secret-key=$${ENV:OPENLAKEFORGE_S3_SECRET_ACCESS_KEY}"),
+          strcontains(properties, "iceberg.rest-catalog.session=USER"),
+          strcontains(properties, "iceberg.rest-catalog.session-timeout=0s"),
+          strcontains(properties, "iceberg.rest-catalog.oauth2.token-refresh-enabled=false"),
+        ]
+      ]
+    ]))
+    error_message = "a keyed catalog is still per-person, and reads with the stage's key by reference"
+  }
+
+  assert {
+    condition = sort(flatten([
+      for doc in helm_release.trino.values : [
+        for entry in try(yamldecode(doc).env, []) :
+        "${entry.name}=${entry.valueFrom.secretKeyRef.name}/${entry.valueFrom.secretKeyRef.key}" if startswith(entry.name, "OPENLAKEFORGE_S3_")
+      ]
+    ])) == tolist(["OPENLAKEFORGE_S3_ACCESS_KEY_ID=olf-dev-trino-s3/access-key", "OPENLAKEFORGE_S3_SECRET_ACCESS_KEY=olf-dev-trino-s3/secret-key"])
+    error_message = "the key pair comes from the Secret the contract names, by reference, and nothing else of storage"
+  }
+
+  assert {
+    condition = alltrue([
+      for doc in helm_release.trino.values : length(regexall("AWS_", doc)) == 0 && length(try(yamldecode(doc).serviceAccount.annotations, {})) == 0
+    ])
+    error_message = "the key is named OPENLAKEFORGE_S3_*, never AWS_*, and the service account carries no role"
+  }
+
+  assert {
+    condition = alltrue([
+      for doc in helm_release.trino.values : !can(yamldecode(doc).accessControl)
+    ])
+    error_message = "a keyed catalog is keyless in D3's sense: Polaris decides, Trino carries no rules"
+  }
+}
+
+run "a_keyed_catalog_needs_the_key_secret" {
+  command = plan
+
+  variables {
+    storage_contract = {
+      endpoint          = "https://s3.fr-par.scw.cloud"
+      region            = "fr-par"
+      path_style_access = true
+    }
+  }
+
+  expect_failures = [helm_release.trino]
 }

@@ -13,11 +13,19 @@ locals {
   })
 
   # A Glue catalog has no vended credentials and keeps reading with the storage
-  # key until AWS moves to Polaris (#681). Named, not AWS_*: the keyless REST
-  # catalogs read only with what Polaris vends, and the S3 client's default
-  # chain would otherwise find this key in the environment (ADR 0019).
+  # key until AWS moves to Polaris (#681). Named, not AWS_*: the REST catalogs
+  # of a store with STS read only with what Polaris vends, and the S3 client's
+  # default chain would otherwise find this key in the environment (ADR 0019).
   glue_enabled = anytrue([for contract in values(local.stage_catalog_contracts) : try(contract.catalog_type, "rest") == "glue"])
-  storage_secret_env = var.storage_contract.credentials_secret_name == null || !local.glue_enabled ? [] : [
+
+  # Keyed mode (ADR 0019 D4, #1611): a store without STS vends nothing, so the
+  # stage's own key, from the Secret its contract names, reads and writes the
+  # files. The contract decides, not a switch of this module: the parser admits
+  # a Polaris stage without `sts_endpoint` only for the generic adapter. Each
+  # stage has its own coordinator and storage contract, so the key is its own.
+  keyed = var.storage_contract.sts_endpoint == null && anytrue([for contract in values(local.stage_catalog_contracts) : try(contract.catalog_type, "rest") != "glue"])
+
+  storage_secret_env = var.storage_contract.credentials_secret_name == null || !(local.glue_enabled || local.keyed) ? [] : [
     for name, key in {
       OPENLAKEFORGE_S3_ACCESS_KEY_ID     = coalesce(var.storage_contract.access_key_id_key, "AWS_ACCESS_KEY_ID")
       OPENLAKEFORGE_S3_SECRET_ACCESS_KEY = coalesce(var.storage_contract.secret_access_key_key, "AWS_SECRET_ACCESS_KEY")
@@ -54,7 +62,7 @@ locals {
     var.storage_contract.path_style_access == null ? "" : "s3.path-style-access=${var.storage_contract.path_style_access}",
     "s3.region=${var.storage_contract.region}",
   ]))
-  glue_s3_properties = join("\n", compact([
+  static_key_s3_properties = join("\n", compact([
     local.s3_properties,
     length(local.storage_secret_env) == 0 ? "" : "s3.aws-access-key=$${ENV:OPENLAKEFORGE_S3_ACCESS_KEY_ID}",
     length(local.storage_secret_env) == 0 ? "" : "s3.aws-secret-key=$${ENV:OPENLAKEFORGE_S3_SECRET_ACCESS_KEY}",
@@ -90,9 +98,9 @@ locals {
       # which swaps the caller for trino-catalog-<stage>. Off, an expired
       # token reaches Polaris as itself and is refused (#1012).
       iceberg.rest-catalog.oauth2.token-refresh-enabled=false
-      iceberg.rest-catalog.vended-credentials-enabled=true
+      iceberg.rest-catalog.vended-credentials-enabled=${!local.keyed}
       iceberg.rest-catalog.nested-namespace-enabled=true
-      ${local.s3_properties}
+      ${local.keyed ? local.static_key_s3_properties : local.s3_properties}
     CATALOG
     if try(contract.catalog_type, "rest") != "glue"
   }
@@ -105,7 +113,7 @@ locals {
         iceberg.catalog.type=glue
         hive.metastore.glue.region=${coalesce(try(contract.glue_region, null), var.storage_contract.region)}
         hive.metastore.glue.catalogid=${try(contract.glue_catalog_id, "")}
-        ${local.glue_s3_properties}
+        ${local.static_key_s3_properties}
       CATALOG
       : local.rest_catalog_properties[stage]
     )
@@ -241,6 +249,10 @@ resource "helm_release" "trino" {
   )
 
   lifecycle {
+    precondition {
+      condition     = !local.keyed || var.storage_contract.credentials_secret_name != null
+      error_message = "A Trino catalog on a store without STS reads with the stage's key: set storage_contract.credentials_secret_name."
+    }
     # A keyless catalog reads through the AWS SDK default chain outside vended
     # credentials (#963), so a role on the pods would read storage with it.
     precondition {
