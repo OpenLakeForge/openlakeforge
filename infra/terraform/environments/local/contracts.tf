@@ -39,11 +39,15 @@ locals {
     workload_identity    = "kubernetes-service-account"
   }
 
+  # The generic adapter is the contract an external S3 endpoint is consumed through (#334). Local selects it only
+  # to conform that contract against SeaweedFS's own S3 port: the same endpoint and Secrets, relabelled.
+  storage_implementation = var.storage_adapter == "s3_compatible" ? "storage.s3_compatible.generic" : "storage.s3_compatible.seaweedfs"
+
   stage_storage_contracts = {
     for name, binding in local.stage_storage : name => merge(module.seaweedfs.contract, {
       provider                = local.local_provider_name
-      implementation          = "storage.s3_compatible.seaweedfs"
-      adapter                 = "storage.s3_compatible.seaweedfs"
+      implementation          = local.storage_implementation
+      adapter                 = local.storage_implementation
       logical_name            = "stage/${name}/storage"
       protocol                = "s3"
       auth_mode               = "static-access-key-secret"
@@ -66,8 +70,8 @@ locals {
   # workloads below receive only the corresponding stage_storage_contract.
   storage_contract = merge(module.seaweedfs.contract, {
     provider              = local.local_provider_name
-    implementation        = "storage.s3_compatible.seaweedfs"
-    adapter               = "storage.s3_compatible.seaweedfs"
+    implementation        = local.storage_implementation
+    adapter               = local.storage_implementation
     logical_name          = "lakehouse_storage"
     protocol              = "s3"
     auth_mode             = "static-access-key-secret"
@@ -680,7 +684,7 @@ module "provider_contract" {
       dashboard_service_name = stage.analytics ? local.stage_databases["superset_${name}"].db_name : null
       storage = {
         provider                = local.local_provider_name
-        implementation          = "storage.s3_compatible.seaweedfs"
+        implementation          = local.stage_storage_contracts[name].implementation
         protocol                = "s3"
         region                  = var.s3_region
         endpoint                = local.stage_storage_contracts[name].endpoint
@@ -693,6 +697,7 @@ module "provider_contract" {
         s3_service_name         = local.stage_storage_contracts[name].s3_service_name
         s3_service_port         = local.stage_storage_contracts[name].s3_service_port
         sts_endpoint            = local.stage_storage_contracts[name].sts_endpoint
+        sts_role_arn            = local.stage_storage_contracts[name].sts_role_arn
         identity_ref            = "stage/${name}/runtime_identity"
         bronze = {
           physical_id = local.stage_storage[name].bronze_bucket_name

@@ -138,6 +138,17 @@ variable "ops_bucket_name" {
   default     = "openlakeforge-ops"
 }
 
+variable "storage_adapter" {
+  description = "Storage adapter the provider contract names: seaweedfs, or s3_compatible to conform the generic S3 adapter (#334) against the in-cluster SeaweedFS S3 endpoint. Either way SeaweedFS is deployed; an external endpoint arrives with #803."
+  type        = string
+  default     = "seaweedfs"
+
+  validation {
+    condition     = contains(["seaweedfs", "s3_compatible"], var.storage_adapter)
+    error_message = "storage_adapter must be seaweedfs or s3_compatible."
+  }
+}
+
 variable "s3_region" {
   description = "S3 region used by local S3-compatible storage clients."
   type        = string

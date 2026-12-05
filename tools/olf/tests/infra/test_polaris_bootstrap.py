@@ -24,6 +24,7 @@ from olf.infra.polaris import PolarisClient, PolarisConfig, PolarisError
 from olf.infra.polaris_bootstrap import (
     DROP_WITH_PURGE,
     NAMESPACE_CUSTOM_LOCATION,
+    SEAWEEDFS_VENDING_ROLE,
     BootstrapPlan,
     CatalogSts,
     Credential,
@@ -487,6 +488,19 @@ def _contracts(**stage_changes: dict[str, Any]) -> ProviderContracts:
 def test_the_plan_from_the_contract_names_every_stage_principal_and_secret() -> None:
     # conformance_plan() holds the catalogs, principals and Secrets the local root's DEV and PROD stages use.
     assert bootstrap_plan(_contracts()) == conformance_plan()
+
+
+def test_a_store_names_the_role_polaris_assumes_in_its_contract() -> None:
+    base = _contracts()
+    storage = {**base.stages[StageName.DEV].storage, "sts_role_arn": "arn:aws:iam::000000000000:role/vending"}
+
+    named = bootstrap_plan(_contracts(dev={"storage": storage}))
+    default = bootstrap_plan(base)
+
+    assert named is not None and named.sts is not None
+    assert default is not None and default.sts is not None
+    assert named.sts.role_arn == "arn:aws:iam::000000000000:role/vending"
+    assert default.sts.role_arn == SEAWEEDFS_VENDING_ROLE
 
 
 def test_a_stage_coordinators_credentials_are_written_beside_it() -> None:

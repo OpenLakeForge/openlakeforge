@@ -10,7 +10,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from olf.common.contract_validation import ProviderContractError, _string
-from olf.common.profile import Provider, StageName
+from olf.common.profile import Provider, StageName, is_secret_key, is_secret_name
 
 
 def aws_catalog_name(profile_name: str, stage: StageName | str) -> str:
@@ -141,11 +141,40 @@ _CATALOG_PROVIDER_BY_TOPOLOGY_PROVIDER = {
     Provider.AZURE: "polaris",
     Provider.AWS: "aws-glue",
 }
-_STORAGE_IMPLEMENTATION_BY_TOPOLOGY_PROVIDER = {
-    Provider.LOCAL: "storage.s3_compatible.seaweedfs",
-    Provider.AZURE: "storage.s3_compatible.seaweedfs_on_aks",
-    Provider.AWS: "storage.aws_s3",
+# One adapter for every S3-API endpoint OLF does not run itself (#334). The local root selects it against
+# SeaweedFS's own S3 port so the contract is exercised without a second component; Azure and AWS keep their one
+# adapter until a cloud root can be deployed through it.
+GENERIC_S3_STORAGE = "storage.s3_compatible.generic"
+_STORAGE_IMPLEMENTATIONS_BY_TOPOLOGY_PROVIDER = {
+    Provider.LOCAL: frozenset({"storage.s3_compatible.seaweedfs", GENERIC_S3_STORAGE}),
+    Provider.AZURE: frozenset({"storage.s3_compatible.seaweedfs_on_aks"}),
+    Provider.AWS: frozenset({"storage.aws_s3"}),
 }
+
+
+def _check_generic_s3_storage(storage: Mapping[str, Any], *, where: str) -> None:
+    """The fields a stage needs when its store is an S3 endpoint OLF did not deploy.
+
+    SeaweedFS's contract can leave some of these implicit because its module owns the Secrets and the Service;
+    an external endpoint cannot, so each is required here instead of defaulted by a consumer. Secrets are named,
+    never carried: `_fields` already rejects any key or token field the schema does not list.
+    """
+    for field in ("endpoint", "credentials_secret_name", "access_key_id_key", "secret_access_key_key"):
+        _string(storage.get(field), where=f"{where}.{field}")
+    if not is_secret_name(storage["credentials_secret_name"]):
+        raise ProviderContractError(f"{where}.credentials_secret_name must be a Kubernetes Secret name")
+    for field in ("access_key_id_key", "secret_access_key_key"):
+        if not is_secret_key(storage[field]):
+            raise ProviderContractError(f"{where}.{field} must be a Kubernetes Secret data key")
+    # Polaris's catalog bootstrap writes pathStyleAccess=true unconditionally, so a virtual-host contract would
+    # be accepted here and silently run path-style. Lift this with that bootstrap, not before.
+    if storage.get("path_style_access") is not True:
+        raise ProviderContractError(
+            f"{where}.path_style_access must be true: virtual-host addressing is not supported yet"
+        )
+    # The role Polaris assumes is the store's, not OLF's: nothing but the contract can name it.
+    if ("sts_endpoint" in storage) != ("sts_role_arn" in storage):
+        raise ProviderContractError(f"{where}.sts_endpoint and sts_role_arn must be declared together")
 
 
 _SERVICE_NAME_PATTERN = re.compile(r"[a-z]([a-z0-9-]{0,61}[a-z0-9])?")

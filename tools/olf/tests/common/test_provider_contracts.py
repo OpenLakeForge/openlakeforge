@@ -1155,6 +1155,81 @@ def test_storage_implementation_must_match_the_deployment_topology_provider(
         parse_provider_contracts(contract, topology)
 
 
+def _generic_local_contract() -> dict:
+    """The local fixture pointed at an S3 endpoint through the generic adapter, as `storage_adapter =
+    s3_compatible` emits it: the same endpoint and Secrets, plus the role the store's STS is assumed with."""
+    contract = _fixture("local-provider-contracts-v3.json")
+    storage = contract["stages"]["dev"]["storage"]
+    storage["implementation"] = "storage.s3_compatible.generic"
+    storage["sts_role_arn"] = "arn:aws:iam::000000000000:role/polaris-vending"
+    return contract
+
+
+def test_the_generic_s3_adapter_is_a_valid_local_storage_binding() -> None:
+    contract = _generic_local_contract()
+
+    jsonschema.validate(contract, SCHEMA)
+    parsed = parse_provider_contracts(contract, _topology(contract))
+
+    storage = parsed.for_stage("dev").storage
+    assert storage["implementation"] == "storage.s3_compatible.generic"
+    assert storage["sts_role_arn"] == "arn:aws:iam::000000000000:role/polaris-vending"
+
+
+@pytest.mark.parametrize("field", ["endpoint", "credentials_secret_name", "access_key_id_key", "secret_access_key_key"])
+def test_the_generic_s3_adapter_requires_what_a_consumer_cannot_default(field: str) -> None:
+    """SeaweedFS's module owns its Service and Secrets, so its contract can lean on defaults; an endpoint OLF
+    did not deploy has no default to lean on."""
+    contract = _generic_local_contract()
+    del contract["stages"]["dev"]["storage"][field]
+
+    with pytest.raises(ProviderContractError, match=rf"stages\.dev\.storage\.{field}"):
+        parse_provider_contracts(contract, _topology(contract))
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "match"),
+    [
+        ("credentials_secret_name", "Not A Secret", "Kubernetes Secret name"),
+        ("access_key_id_key", "bad key", "Kubernetes Secret data key"),
+        ("path_style_access", False, "virtual-host addressing is not supported"),
+    ],
+)
+def test_the_generic_s3_adapter_rejects_what_a_pod_cannot_consume(field: str, value: object, match: str) -> None:
+    contract = _generic_local_contract()
+    contract["stages"]["dev"]["storage"][field] = value
+
+    with pytest.raises(ProviderContractError, match=match):
+        parse_provider_contracts(contract, _topology(contract))
+
+
+@pytest.mark.parametrize("missing", ["sts_endpoint", "sts_role_arn"])
+def test_the_generic_s3_adapter_declares_its_sts_endpoint_and_role_together(missing: str) -> None:
+    contract = _generic_local_contract()
+    del contract["stages"]["dev"]["storage"][missing]
+
+    with pytest.raises(ProviderContractError, match="sts_endpoint and sts_role_arn must be declared together"):
+        parse_provider_contracts(contract, _topology(contract))
+
+
+@pytest.mark.parametrize("field", ["access_key_id", "secret_access_key", "session_token"])
+def test_the_generic_s3_adapter_carries_no_credential_value(field: str) -> None:
+    contract = _generic_local_contract()
+    contract["stages"]["dev"]["storage"][field] = "AKIAEXAMPLE"
+
+    with pytest.raises(ProviderContractError, match="unsupported fields"):
+        parse_provider_contracts(contract, _topology(contract))
+
+
+@pytest.mark.parametrize("fixture_name", ["aws-provider-contracts-v3.json", "azure-provider-contracts-v3.json"])
+def test_the_generic_s3_adapter_is_not_yet_offered_on_cloud_roots(fixture_name: str) -> None:
+    contract = _fixture(fixture_name)
+    contract["stages"]["dev"]["storage"]["implementation"] = "storage.s3_compatible.generic"
+
+    with pytest.raises(ProviderContractError, match="storage.implementation must match DeploymentTopology.provider"):
+        parse_provider_contracts(contract, _topology(contract))
+
+
 def test_catalog_physical_id_must_be_a_non_empty_string() -> None:
     """catalog.physical_id feeds the cross-stage catalog_ids dedupe set in
     _parse_v3 without prior type validation, unlike storage physical_id, which

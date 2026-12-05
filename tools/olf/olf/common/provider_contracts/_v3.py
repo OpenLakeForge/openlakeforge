@@ -34,8 +34,10 @@ from olf.common.provider_contracts._validation import (
     _CATALOG_PROVIDERS,
     _CATALOG_TYPE_BY_PROVIDER,
     _CATALOG_TYPES,
-    _STORAGE_IMPLEMENTATION_BY_TOPOLOGY_PROVIDER,
+    _STORAGE_IMPLEMENTATIONS_BY_TOPOLOGY_PROVIDER,
+    GENERIC_S3_STORAGE,
     _canonical_stage_reference,
+    _check_generic_s3_storage,
     _check_glue_catalog_id,
     _code_locations,
     _fields,
@@ -593,14 +595,17 @@ def _parse_stage(
             "s3_service_namespace",
             "s3_service_port",
             "sts_endpoint",
+            "sts_role_arn",
         },
     )
     if storage["provider"] != topology.provider.value:
         raise ProviderContractError(f"stages.{name.value}.storage.provider must match DeploymentTopology.provider")
-    if storage["implementation"] != _STORAGE_IMPLEMENTATION_BY_TOPOLOGY_PROVIDER[topology.provider]:
+    if storage["implementation"] not in _STORAGE_IMPLEMENTATIONS_BY_TOPOLOGY_PROVIDER[topology.provider]:
         raise ProviderContractError(
             f"stages.{name.value}.storage.implementation must match DeploymentTopology.provider"
         )
+    if storage["implementation"] == GENERIC_S3_STORAGE:
+        _check_generic_s3_storage(storage, where=f"stages.{name.value}.storage")
     _string(storage["region"], where=f"stages.{name.value}.storage.region")
     if topology.region is not None and storage["region"] != topology.region:
         raise ProviderContractError(f"stages.{name.value}.storage.region must match DeploymentTopology.region")

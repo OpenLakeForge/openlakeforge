@@ -579,3 +579,47 @@ run "a_github_discussions_receiver_reaches_the_evaluator" {
     error_message = "the receiver's type and destination must reach the evaluator's settings"
   }
 }
+
+# #334: the generic S3 adapter is conformed against SeaweedFS's own S3 port, so
+# selecting it must relabel the contract and nothing else: same endpoint, same
+# Secret references, and the STS role the catalog assumes.
+run "the_generic_s3_adapter_keeps_the_seaweedfs_endpoint_and_secrets" {
+  command = plan
+
+  variables {
+    storage_adapter = "s3_compatible"
+  }
+
+  assert {
+    condition     = output.provider_contracts.stages.dev.storage.implementation == "storage.s3_compatible.generic"
+    error_message = "storage_adapter = s3_compatible must emit the generic implementation"
+  }
+
+  assert {
+    condition = (
+      output.provider_contracts.stages.dev.storage.endpoint == output.storage_contract.endpoint
+      && output.provider_contracts.stages.dev.storage.sts_role_arn == output.storage_contract.sts_role_arn
+      && output.provider_contracts.stages.dev.storage.credentials_secret_name == "seaweedfs-dev-s3-creds"
+    )
+    error_message = "the generic adapter must name the in-cluster endpoint, the STS role and the stage's own Secret"
+  }
+}
+
+run "the_default_storage_adapter_is_seaweedfs" {
+  command = plan
+
+  assert {
+    condition     = output.provider_contracts.stages.dev.storage.implementation == "storage.s3_compatible.seaweedfs"
+    error_message = "SeaweedFS stays the default local adapter"
+  }
+}
+
+run "an_unknown_storage_adapter_is_refused" {
+  command = plan
+
+  variables {
+    storage_adapter = "minio"
+  }
+
+  expect_failures = [var.storage_adapter]
+}
