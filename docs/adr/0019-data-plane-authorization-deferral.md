@@ -69,9 +69,9 @@ who may read or write a table in both modes; only the storage-level fence
 differs. The mode is derived from the provider contract, never chosen by a
 separate switch.
 
-*Store with STS* (SeaweedFS; Ceph and AWS when they qualify): no engine holds
-a storage key, and data files are read and written only with credentials
-Polaris vends for the table. The engine asks for vended credentials
+*Store with STS* (SeaweedFS; Ceph and AWS when they qualify): Trino holds no
+storage key, and reads and writes data files only with credentials Polaris
+vends for the table. The engine asks for vended credentials
 (`X-Iceberg-Access-Delegation`), and Polaris issues them through the store's
 STS `AssumeRole`, scoped by a session policy to the table's location, only
 when the active roles hold the data privilege: read-only for
@@ -84,9 +84,9 @@ table, enforced by the store.
 
 *Store without STS* (Scaleway, OVHcloud, a customer store; the generic
 adapter with no `sts_endpoint`): Polaris creates the catalog with
-`stsUnavailable: true` and vends nothing. Trino, Floe and dlt read and write
-with the stage's own S3 key, named in the contract by `credentials_secret_name`
-and mounted from that Secret, limited to the stage's Bronze, Silver and Gold
+`stsUnavailable: true` and vends nothing. Trino reads and writes with the
+stage's own S3 key, as the stage's Dagster runs do in both modes, named in
+the contract by `credentials_secret_name` and mounted from that Secret, limited to the stage's Bronze, Silver and Gold
 buckets and its own `activations/<stage>/` prefix of the ops bucket, as in
 [Storage identities](../reference/storage-identities.md). The fence is per
 stage, not per table: an engine holding the key can read any file of its stage
@@ -256,11 +256,13 @@ query` needs `issuer: github`, which AWS has no adapter for. Enforced by:
 - A stage catalog created before STS was available vends nothing: Polaris
   refuses to add a role ARN to an existing catalog, so such a stack must be
   redeployed from scratch.
-- On a store without STS the storage fence is per stage: a compromised Trino
-  or Floe pod of a stage reads that stage's buckets whatever Polaris grants,
-  and rotating a stage key restarts every consumer of that stage. A store
-  with STS keeps the per-table fence. Keys come from the cloud foundation's
-  Terraform or, on premises, from Secrets the operator supplies.
+- On a store without STS Trino's storage fence is per stage: a compromised
+  Trino pod of a stage reads that stage's buckets whatever Polaris grants, and
+  rotating a stage key restarts every consumer of that stage. A store with STS
+  keeps Trino's per-table fence. Floe, dlt and dbt runs hold the stage key in
+  both modes, so their fence is per stage either way. Keys come from the
+  cloud foundation's Terraform or, on premises, from Secrets the operator
+  supplies.
 - A Gold generation must build within the processing token's lifetime (one
   hour), start-up included.
 - Polaris denials reach a Superset chart as Trino's generic error; Superset has

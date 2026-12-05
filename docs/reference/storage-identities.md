@@ -6,10 +6,14 @@ today; a store without that gateway (Scaleway, OVHcloud, a customer-run store)
 needs the same set, created by the cloud foundation's Terraform or supplied by
 the operator as Kubernetes Secrets.
 
-Each Secret holds an access key and a secret key under the key names the
-provider contract's `stages.<stage>.storage` names (`access_key_id_key`,
-`secret_access_key_key`); SeaweedFS uses `AWS_ACCESS_KEY_ID` and
-`AWS_SECRET_ACCESS_KEY`. Secret names below are the local root's. Every
+Each Secret holds an access key and a secret key. The stage identity's Secret
+and its key names are the ones the provider contract's `stages.<stage>.storage`
+names (`credentials_secret_name`, `access_key_id_key`,
+`secret_access_key_key`). Every other Secret is named by the deployment root's
+wiring, not the contract, and holds the keys its module reads:
+`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in every module today (the log
+collector, for one, reads nothing else). Secret
+names below are the local root's. Every
 identity lives in the shared namespace (`olf-system`) except the stage
 identity, which lives in its stage's namespace.
 
@@ -50,7 +54,7 @@ never another stage's.
 
 Nothing here is created by OpenLakeForge on such a store: the operator, or the
 cloud foundation's Terraform, creates one key per row above that applies to the
-deployment and stores it in the Secret the contract names. The platform
+deployment and stores it in that row's Secret, under the key names above. The platform
 identity is the broadest: on a store whose IAM cannot express it, Polaris holds
 a key with access to every stage's buckets, in keyed mode as with STS.
 
