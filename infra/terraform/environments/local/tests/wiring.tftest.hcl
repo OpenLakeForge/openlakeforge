@@ -605,6 +605,74 @@ run "the_generic_s3_adapter_keeps_the_seaweedfs_endpoint_and_secrets" {
   }
 }
 
+# ADR 0019 D4, keyed mode (#1611): the generic adapter without STS is a store like Scaleway or OVHcloud. The contract
+# names no STS (the mode is that absence), the stage's own Secret by reference, and carries no key value.
+run "the_generic_s3_adapter_without_sts_runs_keyed_mode" {
+  command = plan
+
+  variables {
+    storage_adapter = "s3_compatible"
+    storage_sts     = false
+  }
+
+  assert {
+    condition = (
+      output.provider_contracts.stages.dev.storage.implementation == "storage.s3_compatible.generic"
+      && !contains(keys(output.provider_contracts.stages.dev.storage), "sts_endpoint")
+      && !contains(keys(output.provider_contracts.stages.dev.storage), "sts_role_arn")
+      && !contains(keys(output.provider_contracts.stages.prod.storage), "sts_endpoint")
+      && !contains(keys(output.storage_contract), "sts_endpoint")
+      && !contains(keys(output.storage_contract), "sts_role_arn")
+    )
+    error_message = "keyed mode names no STS in any storage contract"
+  }
+
+  assert {
+    condition = (
+      output.provider_contracts.stages.dev.storage.endpoint == output.storage_contract.endpoint
+      && output.provider_contracts.stages.dev.storage.credentials_secret_name == "seaweedfs-dev-s3-creds"
+      && output.provider_contracts.stages.prod.storage.credentials_secret_name == "seaweedfs-prod-s3-creds"
+    )
+    error_message = "each keyed stage reads with its own Secret"
+  }
+
+  assert {
+    condition = alltrue([
+      for stage in values(output.provider_contracts.stages) : alltrue([
+        for field in keys(stage.storage) :
+        !can(regex("(?i)secret|password|token", field)) || contains(["credentials_secret_name", "access_key_id_key", "secret_access_key_key"], field)
+      ])
+    ])
+    error_message = "a storage contract holds Secret references only, never a key value"
+  }
+}
+
+run "storage_sts_defaults_to_the_stores_sts" {
+  command = plan
+
+  variables {
+    storage_adapter = "s3_compatible"
+  }
+
+  assert {
+    condition = (
+      contains(keys(output.provider_contracts.stages.dev.storage), "sts_endpoint")
+      && contains(keys(output.provider_contracts.stages.dev.storage), "sts_role_arn")
+    )
+    error_message = "without storage_sts = false the contract keeps the store's STS"
+  }
+}
+
+run "the_seaweedfs_adapter_always_names_its_sts" {
+  command = plan
+
+  variables {
+    storage_sts = false
+  }
+
+  expect_failures = [var.storage_sts]
+}
+
 run "the_default_storage_adapter_is_seaweedfs" {
   command = plan
 

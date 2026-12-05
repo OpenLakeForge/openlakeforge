@@ -83,7 +83,8 @@ endpoint OLF does not run. It requires `endpoint`, `credentials_secret_name`,
 values) and `path_style_access: true`, and declares `sts_endpoint` and
 `sts_role_arn` together or neither. The local root emits it with
 `storage_adapter = "s3_compatible"` in its tfvars, against the in-cluster
-SeaweedFS endpoint.
+SeaweedFS endpoint. With `storage_sts = false` as well it omits `sts_endpoint` and
+`sts_role_arn`, which runs keyed mode (ADR 0019 D4) against the same endpoint.
 
 Each stage owns its namespace, distinct Bronze/Silver/Gold storage bindings,
 catalog and query bindings, orchestration, capability-dependent reporting and

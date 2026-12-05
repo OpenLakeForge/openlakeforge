@@ -94,6 +94,18 @@ def test_a_decision_against_the_row_fails_the_check(override: dict[Any, person.O
         _check(Polaris(overrides=override))
 
 
+def test_keyed_mode_expects_polaris_to_refuse_a_write_the_row_denies() -> None:
+    """No credential is vended without STS, so the engine's key writes the files and Polaris refuses the commit."""
+
+    def keyed_run(role: str, stage: str, sql: str) -> person.Outcome:
+        got = Polaris().run(role, stage, sql)
+        return "refused" if got == "read-only" else got
+
+    person.check_person_decisions(["dev", "prod"], DATA_ACCESS, TABLES, keyed_run, keyed=True)
+    with pytest.raises(E2EError, match="expected refused, got read-only"):
+        person.check_person_decisions(["dev", "prod"], DATA_ACCESS, TABLES, Polaris().run, keyed=True)
+
+
 def test_a_stage_no_role_writes_fails_rather_than_passing_on_refusals() -> None:
     data_access = {**DATA_ACCESS, "platform-admin": {"dev": DATA_ACCESS["platform-admin"]["dev"]}}
     with pytest.raises(E2EError, match="no role writes on prod"):

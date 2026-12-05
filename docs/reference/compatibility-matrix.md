@@ -122,7 +122,7 @@ Terraform, Helm, kubectl, and kind are provisioned by `olf toolchain` (#127) rat
 | Azure POC (preview) | AKS | SeaweedFS (in-cluster), STS on | Polaris (in-cluster) | PostgreSQL (in-cluster) |
 | AWS POC (preview) | EKS | S3 | AWS Glue | RDS PostgreSQL |
 
-Trino reaches a Polaris catalog's data files in one of two modes (ADR 0019 D4); the catalog is keyless in both. On a store with STS (SeaweedFS), Trino holds no storage key and Polaris vends table-scoped credentials (provider contract `stages.<stage>.storage.sts_endpoint`). On a store without STS, Trino reads with the stage's key from a Secret; the contract accepts that only for the generic S3-compatible adapter, no deployment root emits it yet, and no store is qualified for it (#1611, #336, #337). AWS on Polaris (#681) is not qualified yet.
+Trino reaches a Polaris catalog's data files in one of two modes (ADR 0019 D4); the catalog is keyless in both. On a store with STS (SeaweedFS), Trino holds no storage key and Polaris vends table-scoped credentials (provider contract `stages.<stage>.storage.sts_endpoint`). On a store without STS, Trino reads with the stage's key from a Secret; the contract accepts that only for the generic S3-compatible adapter, the local root proves it against SeaweedFS's S3 port (`storage_sts = false`), and no external store is qualified for it (#336, #337). AWS on Polaris (#681) is not qualified yet.
 
 ## Supported upgrade paths
 

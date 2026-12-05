@@ -2284,6 +2284,7 @@ def test_the_generic_s3_adapter_without_sts_is_keyed_mode() -> None:
     for field in ("sts_endpoint", "sts_role_arn"):
         del contract["stages"]["dev"]["storage"][field]
 
+    jsonschema.validate(contract, SCHEMA)  # what `storage_sts = false` in the local root emits
     parsed = parse_provider_contracts(contract, _topology(contract))
 
     storage = parsed.for_stage("dev").storage
