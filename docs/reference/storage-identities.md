@@ -15,10 +15,12 @@ identity, which lives in its stage's namespace.
 
 ## Which mode needs which identities
 
-A store with STS runs keyless: the engines hold no key, and only the identities
-that are not engines are needed besides the platform's. A store without STS
-runs keyed ([ADR 0019](../adr/0019-data-plane-authorization-deferral.md) D4):
-Trino, Floe and dlt also use the stage identity, so the storage-level fence is
+Every mode needs every identity below: the stage's Dagster runs (Floe, dlt,
+dbt) read and write with the stage identity whether or not the store has STS.
+The mode changes only Trino
+([ADR 0019](../adr/0019-data-plane-authorization-deferral.md) D4). With STS,
+Trino holds no storage key and reads with credentials Polaris vends per table.
+Without STS, Trino also uses the stage identity, so its storage-level fence is
 per stage instead of per table. The mode follows the provider contract: the
 generic S3-compatible adapter (`storage.s3_compatible.generic`) without an
 `sts_endpoint` is keyed; every other Polaris stage needs one.
