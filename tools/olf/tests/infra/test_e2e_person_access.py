@@ -101,9 +101,25 @@ def test_keyed_mode_expects_polaris_to_refuse_a_write_the_row_denies() -> None:
         got = Polaris().run(role, stage, sql)
         return "refused" if got == "read-only" else got
 
-    person.check_person_decisions(["dev", "prod"], DATA_ACCESS, TABLES, keyed_run, keyed=True)
+    both = frozenset({"dev", "prod"})
+    person.check_person_decisions(["dev", "prod"], DATA_ACCESS, TABLES, keyed_run, keyed_stages=both)
     with pytest.raises(E2EError, match="expected refused, got read-only"):
-        person.check_person_decisions(["dev", "prod"], DATA_ACCESS, TABLES, Polaris().run, keyed=True)
+        person.check_person_decisions(["dev", "prod"], DATA_ACCESS, TABLES, Polaris().run, keyed_stages=both)
+
+
+def test_each_stage_is_checked_in_its_own_storage_mode() -> None:
+    """A contract may give each stage its own STS settings: a keyed DEV and a vended PROD in one deployment."""
+
+    def mixed_run(role: str, stage: str, sql: str) -> person.Outcome:
+        got = Polaris().run(role, stage, sql)
+        return "refused" if stage == "dev" and got == "read-only" else got
+
+    person.check_person_decisions(["dev", "prod"], DATA_ACCESS, TABLES, mixed_run, keyed_stages=frozenset({"dev"}))
+    # One mode for every stage, as when any keyed stage made them all keyed, expects PROD's vended refusal wrong.
+    with pytest.raises(E2EError, match="on prod: .* expected refused, got read-only"):
+        person.check_person_decisions(
+            ["dev", "prod"], DATA_ACCESS, TABLES, mixed_run, keyed_stages=frozenset({"dev", "prod"})
+        )
 
 
 def test_a_stage_no_role_writes_fails_rather_than_passing_on_refusals() -> None:

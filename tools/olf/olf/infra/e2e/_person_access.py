@@ -52,9 +52,10 @@ def check_person_decisions(
     tables: Mapping[str, str],
     run: Callable[[str, str, str], Outcome],
     *,
-    keyed: bool = False,
+    keyed_stages: frozenset[str] = frozenset(),
 ) -> None:
-    """`tables` maps a layer to a `<schema>.<table>` on `stages[0]`; `run(role, stage, sql)` runs as that role."""
+    """`tables` maps a layer to a `<schema>.<table>` on `stages[0]`; `run(role, stage, sql)` runs as that role.
+    `keyed_stages`: the stages whose store has no STS (each stage's storage decides its own mode)."""
     roles = list(data_access)
 
     def require(role: str, stage: str, sql: str, want: Outcome) -> None:
@@ -64,7 +65,9 @@ def check_person_decisions(
 
     for stage in stages:
         writers = [
-            role for role in roles if expected(data_access[role].get(stage, {}), None, write=True, keyed=keyed) == "ok"
+            role
+            for role in roles
+            if expected(data_access[role].get(stage, {}), None, write=True, keyed=stage in keyed_stages) == "ok"
         ]
         if not writers:
             raise E2EError(f"no role writes on {stage}; the write cases would pass on refusals alone")
@@ -78,7 +81,8 @@ def check_person_decisions(
             row = data_access[role].get(stage, {})
             require(role, stage, "SHOW SCHEMAS", "ok" if row else "refused")
             require(role, stage, f"SELECT count(*) FROM {PROBE_TABLE}", expected(row, None, write=False))
-            require(role, stage, f"INSERT INTO {PROBE_TABLE} VALUES (1)", expected(row, None, write=True, keyed=keyed))
+            insert = expected(row, None, write=True, keyed=stage in keyed_stages)
+            require(role, stage, f"INSERT INTO {PROBE_TABLE} VALUES (1)", insert)
             admitted = admitted or bool(row)
         for layer, table in tables.items():
             allowed = expected(data_access[role].get(stages[0], {}), layer, write=False)
@@ -248,10 +252,11 @@ def check_person_access(
     ordered = [run_stage, *(stage for stage in stages if stage != run_stage)]
     # No sts_endpoint in a stage's storage: the store vends nothing and the engines read with the stage's key.
     contracts = load_provider_contracts_or_raise(cfg)
-    keyed = any("sts_endpoint" not in contracts["stages"][stage]["storage"] for stage in stages)
-    check_person_decisions(ordered, {role: data_access[role] for role in roles}, layer_tables(cfg), run, keyed=keyed)
-    check_claimed_user(run_stage, {role: data_access[role] for role in roles}, run, keyed=keyed)
-    if keyed:
+    keyed_stages = frozenset(stage for stage in stages if "sts_endpoint" not in contracts["stages"][stage]["storage"])
+    access_rows = {role: data_access[role] for role in roles}
+    check_person_decisions(ordered, access_rows, layer_tables(cfg), run, keyed_stages=keyed_stages)
+    check_claimed_user(run_stage, access_rows, run, keyed=run_stage in keyed_stages)
+    if keyed_stages:
         log.info("Keyed mode: a write the row denies is refused by Polaris at commit, not by a read-only credential.")
     else:
         log.info(
