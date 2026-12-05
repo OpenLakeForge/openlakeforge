@@ -497,10 +497,60 @@ def test_a_store_names_the_role_polaris_assumes_in_its_contract() -> None:
     named = bootstrap_plan(_contracts(dev={"storage": storage}))
     default = bootstrap_plan(base)
 
-    assert named is not None and named.sts is not None
-    assert default is not None and default.sts is not None
-    assert named.sts.role_arn == "arn:aws:iam::000000000000:role/vending"
-    assert default.sts.role_arn == SEAWEEDFS_VENDING_ROLE
+    assert named is not None and default is not None
+    named_dev, default_dev = named.stages[0], default.stages[0]
+    assert named_dev.sts is not None and default_dev.sts is not None
+    assert named_dev.sts.role_arn == "arn:aws:iam::000000000000:role/vending"
+    assert default_dev.sts.role_arn == SEAWEEDFS_VENDING_ROLE
+
+
+def test_each_stage_carries_the_sts_settings_of_its_own_storage() -> None:
+    # PROD's store has its own STS endpoint and role; DEV's settings must not be applied to PROD's catalog.
+    base = _contracts()
+    dev, prod = base.stages[StageName.DEV].storage, base.stages[StageName.PROD].storage
+    prod_storage = {
+        **prod,
+        "sts_endpoint": "http://other-store.olf-prod:8333",
+        "sts_role_arn": "arn:aws:iam::000000000000:role/prod-vending",
+    }
+
+    plan = bootstrap_plan(_contracts(prod={"storage": prod_storage}))
+
+    assert plan is not None
+    by_stage = {stage.stage: stage.sts for stage in plan.stages}
+    assert by_stage["dev"] == CatalogSts(SEAWEEDFS_VENDING_ROLE, dev["region"], dev["endpoint"], dev["sts_endpoint"])
+    assert by_stage["prod"] == CatalogSts(
+        "arn:aws:iam::000000000000:role/prod-vending",
+        prod["region"],
+        prod["endpoint"],
+        "http://other-store.olf-prod:8333",
+    )
+
+
+def test_a_stage_without_sts_is_keyed_while_a_stage_with_it_still_vends() -> None:
+    base = _contracts()
+    keyed = {k: v for k, v in base.stages[StageName.PROD].storage.items() if k != "sts_endpoint"}
+
+    plan = bootstrap_plan(_contracts(prod={"storage": keyed}))
+
+    assert plan is not None
+    assert {stage.stage: stage.sts is None for stage in plan.stages} == {"dev": False, "prod": True}
+
+
+def test_a_keyed_stage_gets_a_catalog_that_vends_nothing_beside_a_vending_one(
+    polaris: tuple[FakePolaris, PolarisClient], cluster: Cluster
+) -> None:
+    fake, client = polaris
+    plan = conformance_plan()
+    keyed = replace(plan.stages[1], sts=None)
+
+    _bootstrap(client, replace(plan, stages=(plan.stages[0], keyed)))
+
+    storage = {name: catalog["storageConfigInfo"] for name, catalog in fake.state()["catalogs"].items()}
+    assert storage["lakehouse_dev"]["stsUnavailable"] is False
+    assert storage["lakehouse_dev"]["roleArn"] == STS["role_arn"]
+    assert storage["lakehouse_prod"]["stsUnavailable"] is True
+    assert "roleArn" not in storage["lakehouse_prod"]
 
 
 def test_a_stage_coordinators_credentials_are_written_beside_it() -> None:

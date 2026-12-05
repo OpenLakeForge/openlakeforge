@@ -70,6 +70,7 @@ def conformance_plan(*, person_access: bool = True, sts: bool = True) -> Any:
                 f"olf-{stage}",
                 recreatable=True,
             ),
+            sts=pb.CatalogSts(**STS) if sts else None,
             legacy=(
                 credential(f"trino-{stage}", f"polaris-{stage}-trino-creds", "POLARIS_TRINO", f"olf-{stage}"),
                 credential(f"floe-{stage}", f"polaris-{stage}-floe-creds", "POLARIS_FLOE", f"olf-{stage}"),
@@ -82,7 +83,6 @@ def conformance_plan(*, person_access: bool = True, sts: bool = True) -> Any:
         shared_namespace="olf-system",
         stages=stages,
         openmetadata=credential("openmetadata", "polaris-om-creds", "POLARIS_OM", "olf-system"),
-        sts=pb.CatalogSts(**STS) if sts else None,
         person_access=pb.PersonAccess("github", ASSIGNED) if person_access else None,
     )
 

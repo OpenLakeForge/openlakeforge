@@ -166,9 +166,12 @@ def render_compatibility_matrix(catalog: dict[str, Any], repo_root: str | Path =
     lines.append("| AWS POC (preview) | EKS | S3 | AWS Glue | RDS PostgreSQL |")
     lines.append("")
     lines.append(
-        "A Polaris catalog reads only with the credentials Polaris vends through the object store's STS, so its "
-        "store must offer one (provider contract `stages.<stage>.storage.sts_endpoint`). A generic S3-compatible "
-        "store (#803) and AWS on Polaris (#681) are not qualified yet."
+        "Trino reaches a Polaris catalog's data files in one of two modes (ADR 0019 D4); the catalog is keyless "
+        "in both. On a store with STS (SeaweedFS), Trino holds no storage key and Polaris vends table-scoped "
+        "credentials (provider contract `stages.<stage>.storage.sts_endpoint`). On a store without STS, Trino "
+        "reads with the stage's key from a Secret; the contract accepts that only for the generic S3-compatible "
+        "adapter, no deployment root emits it yet, and no store is qualified for it (#1611, #336, #337). AWS on "
+        "Polaris (#681) is not qualified yet."
     )
     lines.append("")
 

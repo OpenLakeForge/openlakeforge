@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Status | Binding |
-| Built | local ✔ (people #674, every caller #960) · AWS ✘: Glue, no per-person path, until Polaris (#681) · Azure: keyless shared coordinator; no person path until a Dex adapter (#180) |
+| Built | local ✔ (people #674, every caller #960) · keyed mode (D4, #1611): contract and Polaris ✔, Trino catalog ✘ until its own change · AWS ✘: Glue, no per-person path, until Polaris (#681) · Azure: keyless shared coordinator; no person path until a Dex adapter (#180) |
 
 ## Context
 
@@ -57,21 +57,54 @@ workload, presents its own Polaris identity on every table request. Enforced
 by: `infra/terraform/modules/query/trino/main.tf` (no rules on a keyless
 catalog), ADR 0016 D2.
 
-**D4. No engine holds a storage key: data files are read and written only with
-credentials Polaris vends for the table.** The engine asks for vended
-credentials (`X-Iceberg-Access-Delegation`), and Polaris issues them through
-the object store's STS `AssumeRole`, scoped by a session policy to the table's
-location, only when the active roles hold the data privilege: read-only for
-`TABLE_READ_DATA`, writable for `CATALOG_MANAGE_CONTENT`. STS is therefore a
-requirement of the object-store adapter behind Polaris, and the contract
-parser refuses a Polaris stage without `sts_endpoint`. Vended credentials last
-15 minutes and are cached for 5. Trino pods carry no AWS or storage key in
-their environment and no service-account annotation, and the stage's
+A catalog is *keyless* when the engine holds no Polaris grant of its own: each
+request carries the caller's token (`session=USER`, D9), the catalog's own
+credential holds no privilege, and the engine has no access rules. The word is
+about who Polaris answers, not about storage keys: a catalog is keyless in
+both storage modes of D4.
+
+**D4. How an engine reaches data files depends on whether the object store
+has STS: credentials Polaris vends with it, one key per stage without it.** Polaris decides
+who may read or write a table in both modes; only the storage-level fence
+differs. The mode is derived from the provider contract, never chosen by a
+separate switch.
+
+*Store with STS* (SeaweedFS; Ceph and AWS when they qualify): Trino holds no
+storage key, and reads and writes data files only with credentials Polaris
+vends for the table. The engine asks for vended credentials
+(`X-Iceberg-Access-Delegation`), and Polaris issues them through the store's
+STS `AssumeRole`, scoped by a session policy to the table's location, only
+when the active roles hold the data privilege: read-only for
+`TABLE_READ_DATA`, writable for `CATALOG_MANAGE_CONTENT`. Vended credentials
+last 15 minutes and are cached for 5. Trino pods carry no AWS or storage key
+in their environment and no service-account annotation, and the stage's
 default-deny NetworkPolicy gives them no route to an instance metadata
-endpoint, so the AWS SDK's default chain finds nothing. Floe is the one caller
-that still reads with the stage's S3 key, without delegation. Enforced by:
-`modules/query/trino/tests/keyless.tftest.hcl`, `sts_endpoint` in
-`tools/olf/olf/common/provider_contracts/_v3.py`,
+endpoint, so the AWS SDK's default chain finds nothing. The fence is per
+table, enforced by the store.
+
+*Store without STS* (Scaleway, OVHcloud, a customer store; the generic
+adapter with no `sts_endpoint`): Polaris creates the catalog with
+`stsUnavailable: true` and vends nothing. Trino reads and writes with the
+stage's own S3 key, as the stage's Dagster runs do in both modes, named in
+the contract by `credentials_secret_name` and mounted from that Secret, limited to the stage's Bronze, Silver and Gold
+buckets and its own `activations/<stage>/` prefix of the ops bucket, as in
+[Storage identities](../reference/storage-identities.md). The fence is per
+stage, not per table: an engine holding the key can read any file of its stage
+whatever Polaris would answer, so a Polaris denial binds only the callers that
+go through Polaris. What does not change: every caller presents its own
+Polaris identity (D3), Polaris answers every table request from it, and a
+key never reaches another stage's namespace. Polaris itself holds the
+platform key, as it does with STS, for its own storage calls.
+
+The contract parser refuses a Polaris stage without `sts_endpoint` unless its
+storage is the generic adapter, so SeaweedFS and AWS never fall back to keyed
+mode silently. A catalog never changes mode in place: Polaris refuses to add a
+role ARN to an existing catalog, so a stack is redeployed to move between
+modes. Floe reads with the stage's S3 key, without delegation, in both modes.
+Enforced by: `modules/query/trino/tests/keyless.tftest.hcl` (STS),
+`GENERIC_S3_STORAGE` and `sts_endpoint` in
+`tools/olf/olf/common/provider_contracts/_v3.py`, `_catalog_sts` in
+`tools/olf/olf/infra/polaris_bootstrap.py`,
 `STORAGE_CREDENTIAL_DURATION_SECONDS` in
 `infra/terraform/modules/catalog/polaris/release.tf`.
 
@@ -134,22 +167,26 @@ NetworkPolicy; there is no fallback credential. AWS and Azure keep one shared
 coordinator until their cloud milestone. Enforced by: `module "trino"` in
 `infra/terraform/environments/local/main.tf`, `release/network-flows.yaml`.
 
-**D9. Every Trino catalog is keyless: one `lakehouse_<stage>` per stage,
+**D9. Every Trino catalog is one `lakehouse_<stage>` per stage,
 `session=USER`, and a catalog credential with no grant.** The catalog sets
 `iceberg.rest-catalog.session=USER`, `session-timeout=0s` (so each query builds
-its session from the token it carries, not the first one cached),
+its session from the token it carries, not the first one cached) and
 `oauth2.token-refresh-enabled=false` (so an expired token reaches Polaris as
-itself instead of being swapped for the catalog's credential),
-`vended-credentials-enabled=true` and no static S3 key. Its OAuth2 credential,
+itself instead of being swapped for the catalog's credential). On a store with
+STS it also sets `vended-credentials-enabled=true` and no static S3 key. On a store without STS (D4) it sets
+`vended-credentials-enabled=false` and reads with the stage's key from a
+Secret-backed environment variable, never a value in the rendered
+configuration; nothing else about the catalog differs, and it is keyless (D3)
+in both modes. Its OAuth2 credential,
 `trino-catalog-<stage>`, holds no catalog role and serves only the
 configuration call; a request without a `token` extra credential falls through
 to a token exchange Polaris refuses, and fails closed. Every caller sends its
 own Polaris token as the `token` extra credential. One exception: with
 authentication off (no `spec.identity`, ADR 0021 decision 8) no caller holds a
 token, so the catalog takes `session=NONE` and `trino-catalog-<stage>` holds
-`CATALOG_MANAGE_CONTENT`; vended credentials and the absence of a key are
-unchanged. Enforced by: `rest_catalog_properties` and `keyless` in
-`infra/terraform/modules/query/trino`, `tools/olf/olf/infra/polaris_bootstrap.py`.
+`CATALOG_MANAGE_CONTENT`; the storage mode is unchanged. Enforced by:
+`rest_catalog_properties` and `keyless` in `infra/terraform/modules/query/trino`,
+`tools/olf/olf/infra/polaris_bootstrap.py`.
 
 **D10. Each stage has one Polaris writer, `olf-<stage>-processing`, used by
 dbt and Floe.** It holds `CATALOG_MANAGE_CONTENT` on its own stage catalog
@@ -219,7 +256,13 @@ query` needs `issuer: github`, which AWS has no adapter for. Enforced by:
 - A stage catalog created before STS was available vends nothing: Polaris
   refuses to add a role ARN to an existing catalog, so such a stack must be
   redeployed from scratch.
-- An S3-compatible store without STS (#803) cannot run the keyless engine.
+- On a store without STS Trino's storage fence is per stage: a compromised
+  Trino pod of a stage reads that stage's buckets whatever Polaris grants, and
+  rotating a stage key restarts every consumer of that stage. A store with STS
+  keeps Trino's per-table fence. Floe, dlt and dbt runs hold the stage key in
+  both modes, so their fence is per stage either way. Keys come from the
+  cloud foundation's Terraform or, on premises, from Secrets the operator
+  supplies.
 - A Gold generation must build within the processing token's lifetime (one
   hour), start-up included.
 - Polaris denials reach a Superset chart as Trino's generic error; Superset has
@@ -281,3 +324,8 @@ query` needs `issuer: github`, which AWS has no adapter for. Enforced by:
   (10, 11) are D7 and its catalog steps (7 to 9) D9; section 9's points 1 to 5
   are D8, D10, D9, D11 and D12, and point 6 is in D1 and D2. No decision
   changed.
+- 2026-12-05 (#1611): D4 and D9 state both storage modes: vended credentials
+  with STS, one key per stage without it (the generic adapter,
+  `stsUnavailable: true`). The consequence that a store without STS cannot run
+  the engine is replaced. D3 defines a keyless catalog (no Polaris grant held
+  by the engine), which holds in both modes.

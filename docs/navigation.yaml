@@ -70,6 +70,7 @@ sections:
       - docs/reference/metrics.md
       - docs/reference/components.md
       - docs/reference/compatibility-matrix.md
+      - docs/reference/storage-identities.md
       - docs/reference/glossary.md
   - label: Architecture
     items:

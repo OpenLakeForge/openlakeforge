@@ -2267,11 +2267,34 @@ def test_artifact_registry_rejects_an_ambiguous_or_credentialed_repository(repos
 
 
 @pytest.mark.parametrize("fixture", ["local-provider-contracts-v3.json", "azure-provider-contracts-v3.json"])
-def test_a_polaris_stage_on_a_store_without_sts_is_refused(fixture: str) -> None:
-    """Keyless catalogs read only with credentials Polaris vends through the store's STS."""
+def test_a_seaweedfs_stage_without_sts_is_refused(fixture: str) -> None:
+    """A store with STS keeps the keyless engine; dropping `sts_endpoint` must not silently turn on keyed mode."""
     contract = _fixture(fixture)
     topology = _topology(contract)
     del contract["stages"]["dev"]["storage"]["sts_endpoint"]
 
-    with pytest.raises(ProviderContractError, match=r"stages\.dev\.storage has no sts_endpoint.*#803.*#681"):
+    with pytest.raises(
+        ProviderContractError, match=r"stages\.dev\.storage has no sts_endpoint.*s3_compatible\.generic"
+    ):
         parse_provider_contracts(contract, topology)
+
+
+def test_the_generic_s3_adapter_without_sts_is_keyed_mode() -> None:
+    contract = _generic_local_contract()
+    for field in ("sts_endpoint", "sts_role_arn"):
+        del contract["stages"]["dev"]["storage"][field]
+
+    parsed = parse_provider_contracts(contract, _topology(contract))
+
+    storage = parsed.for_stage("dev").storage
+    assert "sts_endpoint" not in storage
+    assert storage["credentials_secret_name"]
+
+
+@pytest.mark.parametrize("fixture", ["local-provider-contracts-v3.json", "_generic"])
+def test_a_role_arn_must_be_a_string_for_every_storage(fixture: str) -> None:
+    contract = _generic_local_contract() if fixture == "_generic" else _fixture(fixture)
+    contract["stages"]["dev"]["storage"]["sts_role_arn"] = 7
+
+    with pytest.raises(ProviderContractError, match=r"stages\.dev\.storage\.sts_role_arn"):
+        parse_provider_contracts(contract, _topology(contract))
