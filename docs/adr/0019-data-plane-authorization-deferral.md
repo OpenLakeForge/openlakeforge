@@ -57,8 +57,14 @@ workload, presents its own Polaris identity on every table request. Enforced
 by: `infra/terraform/modules/query/trino/main.tf` (no rules on a keyless
 catalog), ADR 0016 D2.
 
+A catalog is *keyless* when the engine holds no Polaris grant of its own: each
+request carries the caller's token (`session=USER`, D9), the catalog's own
+credential holds no privilege, and the engine has no access rules. The word is
+about who Polaris answers, not about storage keys: a catalog is keyless in
+both storage modes of D4.
+
 **D4. How an engine reaches data files depends on whether the object store
-has STS: keyless with it, one key per stage without it.** Polaris decides
+has STS: credentials Polaris vends with it, one key per stage without it.** Polaris decides
 who may read or write a table in both modes; only the storage-level fence
 differs. The mode is derived from the provider contract, never chosen by a
 separate switch.
@@ -167,11 +173,11 @@ coordinator until their cloud milestone. Enforced by: `module "trino"` in
 its session from the token it carries, not the first one cached) and
 `oauth2.token-refresh-enabled=false` (so an expired token reaches Polaris as
 itself instead of being swapped for the catalog's credential). On a store with
-STS it also sets `vended-credentials-enabled=true` and no static S3 key
-(keyless). On a store without STS (D4) it sets
+STS it also sets `vended-credentials-enabled=true` and no static S3 key. On a store without STS (D4) it sets
 `vended-credentials-enabled=false` and reads with the stage's key from a
 Secret-backed environment variable, never a value in the rendered
-configuration; nothing else about the catalog differs. Its OAuth2 credential,
+configuration; nothing else about the catalog differs, and it is keyless (D3)
+in both modes. Its OAuth2 credential,
 `trino-catalog-<stage>`, holds no catalog role and serves only the
 configuration call; a request without a `token` extra credential falls through
 to a token exchange Polaris refuses, and fails closed. Every caller sends its
@@ -316,6 +322,8 @@ query` needs `issuer: github`, which AWS has no adapter for. Enforced by:
   (10, 11) are D7 and its catalog steps (7 to 9) D9; section 9's points 1 to 5
   are D8, D10, D9, D11 and D12, and point 6 is in D1 and D2. No decision
   changed.
-- 2026-12-05 (#1611): D4 and D9 state both storage modes: keyless with STS,
-  one key per stage without it (the generic adapter, `stsUnavailable: true`).
-  The consequence that a store without STS cannot run the engine is replaced.
+- 2026-12-05 (#1611): D4 and D9 state both storage modes: vended credentials
+  with STS, one key per stage without it (the generic adapter,
+  `stsUnavailable: true`). The consequence that a store without STS cannot run
+  the engine is replaced. D3 defines a keyless catalog (no Polaris grant held
+  by the engine), which holds in both modes.
