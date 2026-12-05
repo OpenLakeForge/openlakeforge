@@ -122,7 +122,7 @@ Terraform, Helm, kubectl, and kind are provisioned by `olf toolchain` (#127) rat
 | Azure POC (preview) | AKS | SeaweedFS (in-cluster), STS on | Polaris (in-cluster) | PostgreSQL (in-cluster) |
 | AWS POC (preview) | EKS | S3 | AWS Glue | RDS PostgreSQL |
 
-A Polaris catalog reads only with the credentials Polaris vends through the object store's STS, so its store must offer one (provider contract `stages.<stage>.storage.sts_endpoint`). A generic S3-compatible store (#803) and AWS on Polaris (#681) are not qualified yet.
+A Polaris catalog reads in one of two modes (ADR 0019 D4). A store with STS (SeaweedFS) runs keyless: engines hold no storage key and Polaris vends table-scoped credentials (provider contract `stages.<stage>.storage.sts_endpoint`). A store without STS runs keyed, with one key per stage from a Secret; the contract accepts that only for the generic S3-compatible adapter, no deployment root emits it yet, and no store is qualified for it (#1611, #336, #337). AWS on Polaris (#681) is not qualified yet.
 
 ## Supported upgrade paths
 

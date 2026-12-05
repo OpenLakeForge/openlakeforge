@@ -86,11 +86,12 @@ run.** `storage.s3_compatible.generic` names an endpoint, region, path-style
 addressing and, per stage, the Secret holding its static key; the contract
 carries references, never key material. `sts_endpoint` and `sts_role_arn` are
 declared together or not at all, because the role Polaris assumes belongs to
-the store, and a Polaris stage still requires them (ADR 0019 D4). Only the
-local root offers the adapter so far, pointed at SeaweedFS's own S3 port with
-`storage_adapter = "s3_compatible"`; a cloud root gains it with its provider
-(#336, #337). How an external store's static keys are scoped per consumer, and
-how Trino reads a store with no STS, are not decided here.
+the store. A Polaris stage on this adapter may declare neither: it then runs
+keyed, with the stage's static key in the engines (ADR 0019 D4), and no other
+adapter may. Only the local root offers the adapter so far, pointed at
+SeaweedFS's own S3 port with `storage_adapter = "s3_compatible"`; a cloud root
+gains it with its provider (#336, #337). The identities a store's keys must cover are listed in
+[Storage identities](../reference/storage-identities.md).
 
 ## Consequences
 
@@ -132,3 +133,5 @@ how Trino reads a store with no STS, are not decided here.
   that OpenMetadata reads through its own read-only role.
 - 2026-12-05 (#334): D8 adds the generic S3-compatible storage adapter
   contract; no adapter outside local uses it yet.
+- 2026-12-05 (#1611): D8 admits a Polaris stage without `sts_endpoint` for
+  this adapter (keyed mode, ADR 0019 D4) and points to the identity list.

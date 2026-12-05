@@ -16,6 +16,7 @@ import re
 import urllib.parse
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from olf.common import log
 from olf.common.provider_contracts import ProviderContracts, StageContract
@@ -118,6 +119,9 @@ class StageCatalog:
     catalog: Credential
     # The Trino and Floe credentials of earlier deployments, removed once the stage has `processing`.
     legacy: tuple[Credential, ...] = ()
+    # None is keyed mode: the stage's store has no STS, so its catalog vends nothing (ADR 0019 D4). Per stage,
+    # because each stage's storage binding is its own.
+    sts: CatalogSts | None = None
 
 
 @dataclass(frozen=True)
@@ -132,7 +136,6 @@ class BootstrapPlan:
     shared_namespace: str
     stages: tuple[StageCatalog, ...]
     openmetadata: Credential
-    sts: CatalogSts | None = None
     person_access: PersonAccess | None = None
     # Authentication off (ADR 0021, decision 8): each stage Trino's catalog credential serves every request, so it
     # holds the catalog's content, what platform-admin holds. A local test stack only; with identity it holds none.
@@ -393,7 +396,7 @@ def run_bootstrap(
 ) -> None:
     """Every step, in order. `client` is logged in as the root principal."""
     for stage in plan.stages:
-        ensure_catalog(client, stage, plan.sts)
+        ensure_catalog(client, stage, stage.sts)
     for stage in plan.stages:
         ensure_credential(client, stage.processing, environ=environ)
         # No CATALOG_MANAGE_ACCESS and no grant on another stage's catalog: a stage's writer cannot reach PROD from DEV.
@@ -497,6 +500,20 @@ def _person_access(contracts: ProviderContracts, stages: Mapping[str, str]) -> P
     return PersonAccess(DEX_CONNECTOR, assigned)
 
 
+def _catalog_sts(storage: Mapping[str, Any]) -> CatalogSts | None:
+    # A catalog vends credentials through the STS the storage contract names. SeaweedFS serves it on its S3 port
+    # with a fixed role its contract does not carry; any other store names its role in `sts_role_arn`. Without
+    # `sts_endpoint` the stage is keyed (the parser admits that only for the generic adapter).
+    if not storage.get("sts_endpoint"):
+        return None
+    return CatalogSts(
+        storage.get("sts_role_arn", SEAWEEDFS_VENDING_ROLE),
+        storage["region"],
+        storage["endpoint"],
+        storage["sts_endpoint"],
+    )
+
+
 def bootstrap_plan(contracts: ProviderContracts) -> BootstrapPlan | None:
     """The plan for every enabled stage whose catalog is Polaris; None when none is (Glue needs no bootstrap).
 
@@ -510,20 +527,6 @@ def bootstrap_plan(contracts: ProviderContracts) -> BootstrapPlan | None:
     if not stages:
         return None
     shared = polaris_service(contracts)[2]
-    storage = stages[0].storage
-    # A catalog vends credentials through the STS the storage contract names, which the parser requires
-    # beside a Polaris catalog. SeaweedFS serves it on its S3 port with a fixed role its contract does not
-    # carry; any other store names its role in `sts_role_arn`.
-    sts = (
-        CatalogSts(
-            storage.get("sts_role_arn", SEAWEEDFS_VENDING_ROLE),
-            storage["region"],
-            storage["endpoint"],
-            storage["sts_endpoint"],
-        )
-        if storage.get("sts_endpoint")
-        else None
-    )
     catalogs = {stage.name.value: stage.catalog["catalog_name"] for stage in stages}
     # Trino reads these Secrets from its own namespace: the stage's, or the shared one where AWS and Azure keep a
     # single coordinator. The stage's query endpoint host says which.
@@ -542,6 +545,7 @@ def bootstrap_plan(contracts: ProviderContracts) -> BootstrapPlan | None:
                 stage.storage["bronze"]["bucket_name"],
                 stage.storage["silver"]["bucket_name"],
                 stage.storage["gold"]["bucket_name"],
+                sts=_catalog_sts(stage.storage),
                 # The contract names one Secret for Trino and Floe (`trino_*` and `floe_*` are the same), in the
                 # namespace both run in.
                 processing=_stage_credential(stage, "floe", f"olf-{stage.name.value}-processing"),
@@ -577,7 +581,6 @@ def bootstrap_plan(contracts: ProviderContracts) -> BootstrapPlan | None:
             for stage in stages
         ),
         openmetadata=_credential("openmetadata", "polaris-om-creds", "POLARIS_OM", shared),
-        sts=sts,
         person_access=_person_access(contracts, catalogs),
         anonymous=(contracts.shared.values.get("identity") or {}).get("implementation") == "identity.none",
     )

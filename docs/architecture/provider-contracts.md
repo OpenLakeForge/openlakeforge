@@ -65,19 +65,25 @@ Every v3 document has these top-level fields:
 - `stages`: one entry for every enabled DEV/UAT/PROD stage, and no disabled
   stages.
 
-A stage whose catalog is Polaris must name its object store's STS endpoint in
-`stages.<name>.storage.sts_endpoint`: Trino's catalogs hold no storage key and
-read only with the credentials Polaris vends through STS `AssumeRole` (ADR 0019
-D4), so the parser refuses a Polaris stage on a store without one.
-SeaweedFS serves STS on its S3 port (local and Azure). A generic S3-compatible
-store (#803) and AWS on Polaris (#681) are not qualified yet.
+A stage whose catalog is Polaris names its object store's STS endpoint in
+`stages.<name>.storage.sts_endpoint`, or runs keyed (ADR 0019 D4). With an
+endpoint, Trino's catalogs hold no storage key and read only with the
+credentials Polaris vends through STS `AssumeRole`; SeaweedFS serves STS on its
+S3 port (local and Azure). Without one, Polaris creates the catalog with
+`stsUnavailable: true` and the stage's engines read with the stage key named by
+`credentials_secret_name`. The parser admits the second shape only for
+`storage.s3_compatible.generic`, so a SeaweedFS stage that loses its endpoint
+is refused rather than downgraded. The mode is this one field, never a
+separate switch; each stage carries its own STS settings, so Polaris stages may
+differ. AWS on Polaris (#681) is not qualified yet.
 
 `storage.s3_compatible.generic` (ADR 0010 D8) is the storage binding for an S3
 endpoint OLF does not run. It requires `endpoint`, `credentials_secret_name`,
 `access_key_id_key` and `secret_access_key_key` (Secret references, never key
 values) and `path_style_access: true`, and declares `sts_endpoint` and
-`sts_role_arn` together. The local root emits it with `storage_adapter =
-"s3_compatible"` in its tfvars, against the in-cluster SeaweedFS endpoint.
+`sts_role_arn` together or neither. The local root emits it with
+`storage_adapter = "s3_compatible"` in its tfvars, against the in-cluster
+SeaweedFS endpoint.
 
 Each stage owns its namespace, distinct Bronze/Silver/Gold storage bindings,
 catalog and query bindings, orchestration, capability-dependent reporting and

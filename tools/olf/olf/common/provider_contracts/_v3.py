@@ -615,6 +615,8 @@ def _parse_stage(
         _absolute_http_uri(storage["endpoint"], where=f"stages.{name.value}.storage.endpoint")
     if "sts_endpoint" in storage:
         _absolute_http_uri(storage["sts_endpoint"], where=f"stages.{name.value}.storage.sts_endpoint")
+    if "sts_role_arn" in storage:
+        _string(storage["sts_role_arn"], where=f"stages.{name.value}.storage.sts_role_arn")
     _reference(storage["identity_ref"], where=f"stages.{name.value}.storage.identity_ref", allowed=("stage/",))
     physical_storage: set[str] = set()
     for layer in ("bronze", "silver", "gold"):
@@ -684,13 +686,17 @@ def _parse_stage(
             f"stages.{name.value}.catalog.catalog_provider {catalog_provider!r} does not match "
             f"DeploymentTopology.provider {topology.provider.value!r}"
         )
-    # Polaris catalogs are keyless: Trino reads only with the credentials Polaris vends through the store's STS
-    # AssumeRole (ADR 0019 D4), so a store without one cannot serve them.
-    if catalog_provider == "polaris" and "sts_endpoint" not in storage:
+    # A store with STS keeps the keyless engine (ADR 0019 D4). A store without one can only be the generic
+    # adapter, which then runs keyed: SeaweedFS and AWS never lose the per-table fence silently.
+    if (
+        catalog_provider == "polaris"
+        and "sts_endpoint" not in storage
+        and storage["implementation"] != GENERIC_S3_STORAGE
+    ):
         raise ProviderContractError(
             f"stages.{name.value}.storage has no sts_endpoint, and its Polaris catalog reads only with the "
-            "credentials Polaris vends through the object store's STS: use an object store whose adapter offers "
-            "STS. A generic S3-compatible store (#803) and AWS on Polaris (#681) are not qualified yet."
+            f"credentials Polaris vends through the object store's STS: {storage['implementation']} must offer "
+            f"one. Only {GENERIC_S3_STORAGE} runs a Polaris catalog without STS (keyed mode, ADR 0019 D4)."
         )
     expected_catalog = f"lakehouse_{name.value}"
     if catalog["catalog_name"] != expected_catalog:

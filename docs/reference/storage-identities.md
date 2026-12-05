@@ -1,0 +1,61 @@
+# Storage identities
+
+Every S3 identity OpenLakeForge uses on an object store: its Secret and the
+buckets and prefixes it needs. SeaweedFS mints these identities in the cluster
+today; a store without that gateway (Scaleway, OVHcloud, a customer-run store)
+needs the same set, created by the cloud foundation's Terraform or supplied by
+the operator as Kubernetes Secrets.
+
+Each Secret holds an access key and a secret key under the key names the
+provider contract's `stages.<stage>.storage` names (`access_key_id_key`,
+`secret_access_key_key`); SeaweedFS uses `AWS_ACCESS_KEY_ID` and
+`AWS_SECRET_ACCESS_KEY`. Secret names below are the local root's. Every
+identity lives in the shared namespace (`olf-system`) except the stage
+identity, which lives in its stage's namespace.
+
+## Which mode needs which identities
+
+A store with STS runs keyless: the engines hold no key, and only the identities
+that are not engines are needed besides the platform's. A store without STS
+runs keyed ([ADR 0019](../adr/0019-data-plane-authorization-deferral.md) D4):
+Trino, Floe and dlt also use the stage identity, so the storage-level fence is
+per stage instead of per table. The mode follows the provider contract: the
+generic S3-compatible adapter (`storage.s3_compatible.generic`) without an
+`sts_endpoint` is keyed; every other Polaris stage needs one.
+
+## The identities
+
+`<stage>` is `dev`, `uat` or `prod`; `<ops>` is the ops bucket. A grant of
+`Read, Write, List` on a prefix covers every object under it.
+
+| Identity | Secret | Grant | Used by | When |
+| --- | --- | --- | --- | --- |
+| `openlakeforge-platform` | `seaweedfs-s3-creds` | Admin on every bucket | Polaris: its own storage calls and, with STS, the `AssumeRole` that vends table credentials | Always |
+| `openlakeforge-<stage>` | `seaweedfs-<stage>-s3-creds`, in the stage namespace | Read, Write, List on the stage's Bronze, Silver and Gold buckets and on `<ops>/activations/<stage>/*` | The stage's Dagster runs (Floe, dlt, dbt); in keyed mode also the stage's Trino | One per enabled stage |
+| `openlakeforge-log-collector` | `log-collector-s3-creds` | Write on `<ops>/activations/<stage>/logs/v2/*` for each stage and on `<ops>/platform/logs/v2/*` | Log collector | Always |
+| `openlakeforge-platform-api-logs` | `platform-api-log-reader-s3-creds` | Read, List on `<ops>/activations/<stage>/logs/k8s/*` and `.../logs/v2/*` for each stage, and on `<ops>/platform/logs/v2/*` | Platform API, archived logs | With the platform API |
+| `openlakeforge-platform-api-quality-<stage>` | `platform-api-quality-reader-<stage>-s3-creds` | Read, List on `<ops>/activations/<stage>/run-artifacts/quality/*` | Platform API, quality summaries | With the platform API; one per stage |
+| `openlakeforge-quality-sync-<stage>` | `quality-reconciler-<stage>-s3-creds` | Read, List on `<ops>/activations/<stage>/run-artifacts/quality/*`; Read, Write, List on `<ops>/activations/<stage>/quality-sync/*` | Quality reconciler | One per governed stage |
+| `openlakeforge-platform-api-audit` | `platform-api-audit-writer-s3-creds` | Write on `<ops>/audit/platform-api/*` | Platform API, audit records | With the platform API |
+| `openlakeforge-platform-api-files` | `platform-api-files-s3-creds` | Read, Write, List on every stage's Bronze, Silver and Gold buckets and on `<ops>` | Platform API, files explorer | With the platform API |
+| `openlakeforge-alerts` | `alert-evaluator-s3-creds` | Read, Write, List on `<ops>/alerts/*`; Read, List on `<ops>/activations/<stage>/run-artifacts/quality/*` for each stage; Read on `<ops>/activations/<stage>/ACTIVE.json*`, `<ops>/activations/<stage>/revisions/*` and `<ops>/project/revisions/*` | Alert evaluator | With alert receivers |
+| `openlakeforge-platform-api-alerts` | `platform-api-alert-state-s3-creds` | Read, List on `<ops>/alerts/state/*` | Platform API, open incidents | With the platform API and alert receivers |
+
+A stage identity names its own three layer buckets and its own ops prefix,
+never another stage's.
+
+## What a store without STS must provide
+
+Nothing here is created by OpenLakeForge on such a store: the operator, or the
+cloud foundation's Terraform, creates one key per row above that applies to the
+deployment and stores it in the Secret the contract names. The platform
+identity is the broadest: on a store whose IAM cannot express it, Polaris holds
+a key with access to every stage's buckets, in keyed mode as with STS.
+
+## Where this comes from
+
+| Fact | Source |
+| --- | --- |
+| Identity names and grants | `infra/terraform/modules/storage/seaweedfs/credentials.tf` |
+| Secret names, buckets and prefixes | `infra/terraform/environments/local/main.tf` |
+| Mode, and the Secret-reference fields | [Provider contracts](../architecture/provider-contracts.md), `stages.<name>.storage` |
