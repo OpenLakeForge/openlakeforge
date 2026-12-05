@@ -512,9 +512,15 @@ def bootstrap_plan(contracts: ProviderContracts) -> BootstrapPlan | None:
     shared = polaris_service(contracts)[2]
     storage = stages[0].storage
     # A catalog vends credentials through the STS the storage contract names, which the parser requires
-    # beside a Polaris catalog. SeaweedFS, the only storage behind Polaris, serves it on its S3 port.
+    # beside a Polaris catalog. SeaweedFS serves it on its S3 port with a fixed role its contract does not
+    # carry; any other store names its role in `sts_role_arn`.
     sts = (
-        CatalogSts(SEAWEEDFS_VENDING_ROLE, storage["region"], storage["endpoint"], storage["sts_endpoint"])
+        CatalogSts(
+            storage.get("sts_role_arn", SEAWEEDFS_VENDING_ROLE),
+            storage["region"],
+            storage["endpoint"],
+            storage["sts_endpoint"],
+        )
         if storage.get("sts_endpoint")
         else None
     )

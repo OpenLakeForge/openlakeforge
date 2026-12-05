@@ -72,6 +72,13 @@ D4), so the parser refuses a Polaris stage on a store without one.
 SeaweedFS serves STS on its S3 port (local and Azure). A generic S3-compatible
 store (#803) and AWS on Polaris (#681) are not qualified yet.
 
+`storage.s3_compatible.generic` (ADR 0010 D8) is the storage binding for an S3
+endpoint OLF does not run. It requires `endpoint`, `credentials_secret_name`,
+`access_key_id_key` and `secret_access_key_key` (Secret references, never key
+values) and `path_style_access: true`, and declares `sts_endpoint` and
+`sts_role_arn` together. The local root emits it with `storage_adapter =
+"s3_compatible"` in its tfvars, against the in-cluster SeaweedFS endpoint.
+
 Each stage owns its namespace, distinct Bronze/Silver/Gold storage bindings,
 catalog and query bindings, orchestration, capability-dependent reporting and
 governance bindings, runtime identity, activation prefix, and endpoint

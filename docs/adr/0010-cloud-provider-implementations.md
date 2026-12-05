@@ -81,6 +81,17 @@ Kubernetes Secrets, port-forward access, no ingress/TLS, no external secret
 manager and no Lake Formation. Secure state, private networking, least
 privilege and external secrets belong to the secure beta profile.
 
+**D8. One generic S3-compatible adapter serves every store OLF does not
+run.** `storage.s3_compatible.generic` names an endpoint, region, path-style
+addressing and, per stage, the Secret holding its static key; the contract
+carries references, never key material. `sts_endpoint` and `sts_role_arn` are
+declared together or not at all, because the role Polaris assumes belongs to
+the store, and a Polaris stage still requires them (ADR 0019 D4). Only the
+local root offers the adapter so far, pointed at SeaweedFS's own S3 port with
+`storage_adapter = "s3_compatible"`; a cloud root gains it with its provider
+(#336, #337). How an external store's static keys are scoped per consumer, and
+how Trino reads a store with no STS, are not decided here.
+
 ## Consequences
 
 - No new Iceberg catalog technology: Polaris for local and Azure, Glue for
@@ -119,3 +130,5 @@ privilege and external secrets belong to the secure beta profile.
 - 2026-12-01 (#1518): D3 records that IAM does not isolate stages through the
   shared Trino, whose Glue access is now limited to the stage prefixes, and
   that OpenMetadata reads through its own read-only role.
+- 2026-12-05 (#334): D8 adds the generic S3-compatible storage adapter
+  contract; no adapter outside local uses it yet.
