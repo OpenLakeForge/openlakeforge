@@ -125,7 +125,7 @@ def test_a_new_stage_catalog_is_confined_to_its_buckets_and_allows_drop_with_pur
 
 
 def test_an_existing_catalog_gains_the_required_properties_and_keeps_its_other_properties(
-    polaris: tuple[FakePolaris, PolarisClient], capsys: pytest.CaptureFixture[str]
+    polaris: tuple[FakePolaris, PolarisClient],
 ) -> None:
     fake, client = polaris
     before = {"default-base-location": "s3://lakehouse-dev-silver/", "operator-set": "kept"}
@@ -136,15 +136,43 @@ def test_an_existing_catalog_gains_the_required_properties_and_keeps_its_other_p
         "entityVersion": 3,
     }
 
-    ensure_catalog(client, _DEV, CatalogSts(**STS))
+    ensure_catalog(client, _DEV, None)
 
     assert fake.catalogs["lakehouse_dev"]["properties"] == {
         **before,
         DROP_WITH_PURGE: "true",
         NAMESPACE_CUSTOM_LOCATION: "true",
     }
-    # Polaris will not add a role ARN to an existing catalog, so the operator is told.
-    assert "Catalog lakehouse_dev was created without STS" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("existing", "sts", "message"),
+    [
+        ({"stsUnavailable": True}, CatalogSts(**STS), "is keyed but the contract asks for vended"),
+        (
+            {"stsUnavailable": False, "roleArn": STS["role_arn"], "stsEndpoint": STS["sts_endpoint"]},
+            None,
+            "vends credentials but the contract asks for keyed",
+        ),
+    ],
+    ids=["keyed-to-vended", "vended-to-keyed"],
+)
+def test_an_adopted_catalog_in_the_other_storage_mode_stops_the_bootstrap(
+    polaris: tuple[FakePolaris, PolarisClient], existing: dict[str, Any], sts: CatalogSts | None, message: str
+) -> None:
+    fake, client = polaris
+    fake.catalogs["lakehouse_dev"] = {
+        "name": "lakehouse_dev",
+        "properties": {},
+        "storageConfigInfo": {"storageType": "S3", **existing},
+        "entityVersion": 3,
+    }
+
+    with pytest.raises(PolarisError, match=message) as raised:
+        run_bootstrap(client, conformance_plan(sts=sts is not None), environ=_ENVIRON)
+
+    assert "olf infra destroy" in str(raised.value)
+    assert fake.writes == ["POST /api/management/v1/catalogs"]  # the 409, and nothing after it
 
 
 def test_a_catalog_from_before_polaris_1_8_gains_namespace_custom_locations(

@@ -100,7 +100,9 @@ The contract parser refuses a Polaris stage without `sts_endpoint` unless its
 storage is the generic adapter, so SeaweedFS and AWS never fall back to keyed
 mode silently. A catalog never changes mode in place: Polaris refuses to add a
 role ARN to an existing catalog, so a stack is redeployed to move between
-modes. Floe reads with the stage's S3 key, without delegation, in both modes.
+modes, and bootstrap refuses an adopted catalog in the other mode. Removing a
+stage does not drop its catalog; no command drops one, so the recovery is
+`olf infra destroy` and a new deploy. Floe reads with the stage's S3 key, without delegation, in both modes.
 Enforced by: `modules/query/trino/tests/keyless.tftest.hcl` (both modes),
 `environments/local/tests/wiring.tftest.hcl` (keyed contract),
 `keyed` in `tools/olf/olf/infra/e2e/_person_access.py`, `GENERIC_S3_STORAGE` and `sts_endpoint` in
@@ -335,3 +337,7 @@ query` needs `issuer: github`, which AWS has no adapter for. Enforced by:
   `storage_mode` input of `local-full-e2e.yml`). With no vended credential, a
   write a person's role denies is refused by Polaris at commit, not by a
   read-only credential; the full e2e expects that in keyed mode.
+- 2026-12-06 (#1613): D4 gains that the parser requires `endpoint` with
+  `sts_endpoint` on a Polaris stage, and that bootstrap stops on an adopted
+  catalog in the other storage mode, naming `olf infra destroy` as the
+  recovery.

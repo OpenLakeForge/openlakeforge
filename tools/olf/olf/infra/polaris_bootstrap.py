@@ -179,6 +179,23 @@ def _present(client: PolarisClient, path: str, field: str, value: str) -> bool:
     )
 
 
+def _require_same_storage_mode(stage: StageCatalog, config: Mapping[str, Any], *, vended: bool) -> None:
+    """Refuse an adopted catalog in the other storage mode: Polaris fixes the mode when it creates the catalog.
+
+    A catalog vends credentials when `stsUnavailable` is false or it carries a role ARN, and is keyed otherwise. Polaris will not add or drop a role ARN on an existing catalog (ADR 0019 D4).
+    """
+    vends = config.get("stsUnavailable") is False or bool(config.get("roleArn"))
+    if vends != vended:
+        have, want = ("is keyed", "vended") if vended else ("vends credentials", "keyed")
+        raise PolarisError(
+            f"Catalog {stage.catalog_name} {have} but the contract asks for {want} storage, and Polaris cannot change "
+            "that on an existing catalog. Removing the stage does not drop the catalog, and re-enabling it reuses "
+            "the name. No olf command drops a single catalog: run `olf infra destroy` and deploy the stack again "
+            "(this loses the Polaris catalog and its tables' metadata; back up first with `olf infra backup`), "
+            "or restore the storage mode the catalog was created with."
+        )
+
+
 def ensure_catalog(client: PolarisClient, stage: StageCatalog, sts: CatalogSts | None) -> None:
     """Create the stage catalog, or give an existing one the required properties it lacks.
 
@@ -223,13 +240,7 @@ def ensure_catalog(client: PolarisClient, stage: StageCatalog, sts: CatalogSts |
         return
     path = f"/catalogs/{_q(stage.catalog_name)}"
     current = client.management("GET", path)
-    if sts is not None and (current.get("storageConfigInfo") or {}).get("stsUnavailable") is not False:
-        # Polaris refuses to add a role ARN to an existing catalog (ADR 0019).
-        log.warn(
-            f"Catalog {stage.catalog_name} was created without STS and vends no credentials, so every query on "
-            "its keyless Trino catalog fails with 'no credentials are available'. Remove the stage "
-            "(`olf infra deploy --allow-stage-removal` without it) or the stack, and deploy again to recreate it."
-        )
+    _require_same_storage_mode(stage, current.get("storageConfigInfo") or {}, vended=sts is not None)
     properties = current.get("properties") or {}
     if any(properties.get(key) != value for key, value in REQUIRED_CATALOG_PROPERTIES.items()):
         # Polaris replaces the whole property map on update, so the current one is kept.
