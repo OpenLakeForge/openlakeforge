@@ -698,7 +698,8 @@ def _parse_stage(
             f"credentials Polaris vends through the object store's STS: {storage['implementation']} must offer "
             f"one. Only {GENERIC_S3_STORAGE} runs a Polaris catalog without STS (keyed mode, ADR 0019 D4)."
         )
-    # Bootstrap builds the catalog's STS settings from `endpoint` (`_catalog_sts`), so a stage that names an STS needs one.
+    # Bootstrap builds the catalog's STS settings from `endpoint` (`_catalog_sts`), so a stage that names an STS
+    # needs one.
     if catalog_provider == "polaris" and "sts_endpoint" in storage and "endpoint" not in storage:
         raise ProviderContractError(
             f"stages.{name.value}.storage declares sts_endpoint, so it must also declare endpoint: the Polaris "
