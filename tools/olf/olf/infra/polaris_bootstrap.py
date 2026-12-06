@@ -182,10 +182,12 @@ def _present(client: PolarisClient, path: str, field: str, value: str) -> bool:
 def _require_same_storage_mode(stage: StageCatalog, config: Mapping[str, Any], *, vended: bool) -> None:
     """Refuse an adopted catalog in the other storage mode: Polaris fixes the mode when it creates the catalog.
 
-    A catalog vends credentials when `stsUnavailable` is false or it carries a role ARN, and is keyed otherwise.
-    Polaris will not add or drop a role ARN on an existing catalog (ADR 0019 D4).
+    A catalog is keyed when `stsUnavailable` is true, whatever role ARN it carries: Polaris then calls no STS.
+    Otherwise it vends credentials when `stsUnavailable` is false or it carries a role ARN, and is keyed if
+    neither holds. Polaris will not add or drop a role ARN on an existing catalog (ADR 0019 D4).
     """
-    vends = config.get("stsUnavailable") is False or bool(config.get("roleArn"))
+    sts_unavailable = config.get("stsUnavailable")
+    vends = sts_unavailable is False or (sts_unavailable is not True and bool(config.get("roleArn")))
     if vends != vended:
         have, want = ("is keyed", "vended") if vended else ("vends credentials", "keyed")
         raise PolarisError(

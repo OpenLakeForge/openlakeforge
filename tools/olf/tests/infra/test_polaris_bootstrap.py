@@ -175,6 +175,23 @@ def test_an_adopted_catalog_in_the_other_storage_mode_stops_the_bootstrap(
     assert fake.writes == ["POST /api/management/v1/catalogs"]  # the 409, and nothing after it
 
 
+def test_an_adopted_keyed_catalog_with_a_placeholder_role_arn_stays_keyed(
+    polaris: tuple[FakePolaris, PolarisClient],
+) -> None:
+    # Polaris calls no STS when stsUnavailable is true, so a role ARN an operator set does not make it vend.
+    fake, client = polaris
+    fake.catalogs["lakehouse_dev"] = {
+        "name": "lakehouse_dev",
+        "properties": {},
+        "storageConfigInfo": {"storageType": "S3", "stsUnavailable": True, "roleArn": STS["role_arn"]},
+        "entityVersion": 3,
+    }
+
+    ensure_catalog(client, _DEV, None)
+
+    assert fake.catalogs["lakehouse_dev"]["properties"][DROP_WITH_PURGE] == "true"
+
+
 def test_a_catalog_from_before_polaris_1_8_gains_namespace_custom_locations(
     polaris: tuple[FakePolaris, PolarisClient],
 ) -> None:
