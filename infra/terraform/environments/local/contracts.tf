@@ -43,8 +43,13 @@ locals {
   # to conform that contract against SeaweedFS's own S3 port: the same endpoint and Secrets, relabelled.
   storage_implementation = var.storage_adapter == "s3_compatible" ? "storage.s3_compatible.generic" : "storage.s3_compatible.seaweedfs"
 
+  # Keyed mode (ADR 0019 D4, #1611): with `storage_sts = false` the contract names no STS, as an external store without
+  # one (Scaleway, OVHcloud) does, so Polaris vends nothing and each engine reads with its stage's own key. The mode is
+  # the contract's: nothing downstream reads this variable.
+  seaweedfs_contract = { for key, value in module.seaweedfs.contract : key => value if var.storage_sts || !startswith(key, "sts_") }
+
   stage_storage_contracts = {
-    for name, binding in local.stage_storage : name => merge(module.seaweedfs.contract, {
+    for name, binding in local.stage_storage : name => merge(local.seaweedfs_contract, {
       provider                = local.local_provider_name
       implementation          = local.storage_implementation
       adapter                 = local.storage_implementation
@@ -68,7 +73,7 @@ locals {
 
   # Shared platform services keep their own administrative S3 binding. Runtime
   # workloads below receive only the corresponding stage_storage_contract.
-  storage_contract = merge(module.seaweedfs.contract, {
+  storage_contract = merge(local.seaweedfs_contract, {
     provider              = local.local_provider_name
     implementation        = local.storage_implementation
     adapter               = local.storage_implementation
@@ -682,7 +687,7 @@ module "provider_contract" {
       # the two never drift.
       pipeline_service_name  = local.stage_databases["dagster_${name}"].db_name
       dashboard_service_name = stage.analytics ? local.stage_databases["superset_${name}"].db_name : null
-      storage = {
+      storage = merge({
         provider                = local.local_provider_name
         implementation          = local.stage_storage_contracts[name].implementation
         protocol                = "s3"
@@ -696,8 +701,6 @@ module "provider_contract" {
         secret_access_key_key   = local.stage_storage_contracts[name].secret_access_key_key
         s3_service_name         = local.stage_storage_contracts[name].s3_service_name
         s3_service_port         = local.stage_storage_contracts[name].s3_service_port
-        sts_endpoint            = local.stage_storage_contracts[name].sts_endpoint
-        sts_role_arn            = local.stage_storage_contracts[name].sts_role_arn
         identity_ref            = "stage/${name}/runtime_identity"
         bronze = {
           physical_id = local.stage_storage[name].bronze_bucket_name
@@ -714,7 +717,12 @@ module "provider_contract" {
           bucket_name = local.stage_storage[name].gold_bucket_name
           uri         = "s3://${local.stage_storage[name].gold_bucket_name}"
         }
-      }
+        }, {
+        for key, value in {
+          sts_endpoint = try(local.stage_storage_contracts[name].sts_endpoint, null)
+          sts_role_arn = try(local.stage_storage_contracts[name].sts_role_arn, null)
+        } : key => value if var.storage_sts
+      })
       catalog = {
         logical_name                     = "iceberg_catalog"
         implementation                   = local.stage_catalog_contracts[name].implementation

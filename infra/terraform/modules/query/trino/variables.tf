@@ -58,7 +58,7 @@ variable "base_values_file" {
 }
 
 variable "storage_contract" {
-  description = "S3-compatible storage contract consumed by Trino."
+  description = "S3-compatible storage contract consumed by Trino. A Polaris catalog without sts_endpoint reads with the key credentials_secret_name names (ADR 0019 D4)."
   type = object({
     endpoint                = optional(string)
     region                  = string
@@ -66,6 +66,7 @@ variable "storage_contract" {
     credentials_secret_name = optional(string)
     access_key_id_key       = optional(string)
     secret_access_key_key   = optional(string)
+    sts_endpoint            = optional(string)
     provider                = optional(string)
     implementation          = optional(string)
     auth_mode               = optional(string)

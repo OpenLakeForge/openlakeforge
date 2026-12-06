@@ -3,7 +3,8 @@ the way `olf query` sends it, reaches exactly what the role's `data_access` row 
 
 Each role reads a table of every layer on the run's stage, lists every stage's schemas, and writes a probe
 table on every stage. A role that may read but not write gets a read-only vended credential, so its write is
-refused by storage rather than by Polaris; the check tells the two apart.
+refused by storage rather than by Polaris; the check tells the two apart. On a store without STS (keyed mode,
+ADR 0019 D4) nothing is vended and the engine's key can write, so Polaris refuses that write when Trino commits it.
 """
 
 from __future__ import annotations
@@ -17,7 +18,13 @@ from typing import Any, Literal
 from olf.common import log
 from olf.infra import access, trino
 from olf.infra.e2e._perimeter_bearer import CLI_CLIENT, issue_id_token
-from olf.infra.e2e._shell import E2EConfig, E2EError, kubectl, user_trust_environment
+from olf.infra.e2e._shell import (
+    E2EConfig,
+    E2EError,
+    kubectl,
+    load_provider_contracts_or_raise,
+    user_trust_environment,
+)
 from olf.infra.e2e._trino import PROBE_SCHEMA, list_tables, stage_catalog_name
 from olf.platform import query, session
 
@@ -29,13 +36,14 @@ SCOPE = "openid email profile groups federated:id"
 TOKEN_REUSE_SECONDS = 180
 
 
-def expected(row: Mapping[str, str], layer: str | None, *, write: bool) -> Outcome:
+def expected(row: Mapping[str, str], layer: str | None, *, write: bool, keyed: bool = False) -> Outcome:
     """What a role's row on a stage allows on a table of `layer`; None is a namespace outside the layers, which
-    only a row naming every layer reaches (Gold read alone is granted per Gold namespace)."""
+    only a row naming every layer reaches (Gold read alone is granted per Gold namespace). `keyed`: no credential
+    is vended, so a write the row denies is Polaris's refusal."""
     access = row.get(layer) if layer else (row.get("gold") if len(row) == len(LAYERS) else None)
     if access is None:
         return "refused"
-    return "ok" if not write or access == "write" else "read-only"
+    return "ok" if not write or access == "write" else "refused" if keyed else "read-only"
 
 
 def check_person_decisions(
@@ -43,8 +51,11 @@ def check_person_decisions(
     data_access: Mapping[str, Mapping[str, Mapping[str, str]]],
     tables: Mapping[str, str],
     run: Callable[[str, str, str], Outcome],
+    *,
+    keyed_stages: frozenset[str] = frozenset(),
 ) -> None:
-    """`tables` maps a layer to a `<schema>.<table>` on `stages[0]`; `run(role, stage, sql)` runs as that role."""
+    """`tables` maps a layer to a `<schema>.<table>` on `stages[0]`; `run(role, stage, sql)` runs as that role.
+    `keyed_stages`: the stages whose store has no STS (each stage's storage decides its own mode)."""
     roles = list(data_access)
 
     def require(role: str, stage: str, sql: str, want: Outcome) -> None:
@@ -53,7 +64,11 @@ def check_person_decisions(
             raise E2EError(f"{role} on {stage}: {sql!r} expected {want}, got {got}")
 
     for stage in stages:
-        writers = [role for role in roles if expected(data_access[role].get(stage, {}), None, write=True) == "ok"]
+        writers = [
+            role
+            for role in roles
+            if expected(data_access[role].get(stage, {}), None, write=True, keyed=stage in keyed_stages) == "ok"
+        ]
         if not writers:
             raise E2EError(f"no role writes on {stage}; the write cases would pass on refusals alone")
         log.step(f"Creating {stage}.{PROBE_TABLE} as {writers[0]}...")
@@ -66,7 +81,8 @@ def check_person_decisions(
             row = data_access[role].get(stage, {})
             require(role, stage, "SHOW SCHEMAS", "ok" if row else "refused")
             require(role, stage, f"SELECT count(*) FROM {PROBE_TABLE}", expected(row, None, write=False))
-            require(role, stage, f"INSERT INTO {PROBE_TABLE} VALUES (1)", expected(row, None, write=True))
+            insert = expected(row, None, write=True, keyed=stage in keyed_stages)
+            require(role, stage, f"INSERT INTO {PROBE_TABLE} VALUES (1)", insert)
             admitted = admitted or bool(row)
         for layer, table in tables.items():
             allowed = expected(data_access[role].get(stages[0], {}), layer, write=False)
@@ -81,13 +97,15 @@ def check_claimed_user(
     stage: str,
     data_access: Mapping[str, Mapping[str, Mapping[str, str]]],
     run: Callable[..., Outcome],
+    *,
+    keyed: bool = False,
 ) -> None:
     """Trino has no authentication, so `X-Trino-User` is a claim: a person who names another gets only what their
     own token reaches. Needs two roles whose access to the probe table differs on `stage`."""
     probes = {
         "SHOW SCHEMAS": lambda row: "ok" if row else "refused",
         f"SELECT count(*) FROM {PROBE_TABLE}": lambda row: expected(row, None, write=False),
-        f"INSERT INTO {PROBE_TABLE} VALUES (1)": lambda row: expected(row, None, write=True),
+        f"INSERT INTO {PROBE_TABLE} VALUES (1)": lambda row: expected(row, None, write=True, keyed=keyed),
     }
     roles = list(data_access)
     for sql, want in probes.items():
@@ -232,12 +250,19 @@ def check_person_access(
     roles = {role for role in logins if role is not None and role in data_access}
     run_stage = trino.stage_from_catalog(stage_catalog_name(cfg))
     ordered = [run_stage, *(stage for stage in stages if stage != run_stage)]
-    check_person_decisions(ordered, {role: data_access[role] for role in roles}, layer_tables(cfg), run)
-    check_claimed_user(run_stage, {role: data_access[role] for role in roles}, run)
-    log.info(
-        "Not checking a vended credential against another table's location: SQL cannot address a path, and "
-        "SeaweedFS enforcing the session policy is verification item 1."
-    )
+    # No sts_endpoint in a stage's storage: the store vends nothing and the engines read with the stage's key.
+    contracts = load_provider_contracts_or_raise(cfg)
+    keyed_stages = frozenset(stage for stage in stages if "sts_endpoint" not in contracts["stages"][stage]["storage"])
+    access_rows = {role: data_access[role] for role in roles}
+    check_person_decisions(ordered, access_rows, layer_tables(cfg), run, keyed_stages=keyed_stages)
+    check_claimed_user(run_stage, access_rows, run, keyed=run_stage in keyed_stages)
+    if keyed_stages:
+        log.info("Keyed mode: a write the row denies is refused by Polaris at commit, not by a read-only credential.")
+    else:
+        log.info(
+            "Not checking a vended credential against another table's location: SQL cannot address a path, and "
+            "SeaweedFS enforcing the session policy is verification item 1."
+        )
 
 
 def person_runner(

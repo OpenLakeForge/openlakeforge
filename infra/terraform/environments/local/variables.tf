@@ -149,6 +149,17 @@ variable "storage_adapter" {
   }
 }
 
+variable "storage_sts" {
+  description = "Whether the storage contract names the store's STS, so Polaris vends table-scoped credentials. false runs keyed mode (ADR 0019 D4): the contract names no STS, as an external store without one does, Polaris vends nothing and every engine reads with its stage's own key. Only with storage_adapter = s3_compatible: the SeaweedFS adapter always names its STS."
+  type        = bool
+  default     = true
+
+  validation {
+    condition     = var.storage_sts || var.storage_adapter == "s3_compatible"
+    error_message = "storage_sts = false requires storage_adapter = s3_compatible: only the generic adapter may omit the STS."
+  }
+}
+
 variable "s3_region" {
   description = "S3 region used by local S3-compatible storage clients."
   type        = string

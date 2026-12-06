@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Status | Binding |
-| Built | local ✔ (people #674, every caller #960) · keyed mode (D4, #1611): contract and Polaris ✔, Trino catalog ✘ until its own change · AWS ✘: Glue, no per-person path, until Polaris (#681) · Azure: keyless shared coordinator; no person path until a Dex adapter (#180) |
+| Built | local ✔ (people #674, every caller #960) · keyed mode (D4, #1611): contract, Polaris, Trino catalog and local proof ✔ (an external store: #336, #337) · AWS ✘: Glue, no per-person path, until Polaris (#681) · Azure: keyless shared coordinator; no person path until a Dex adapter (#180) |
 
 ## Context
 
@@ -101,8 +101,9 @@ storage is the generic adapter, so SeaweedFS and AWS never fall back to keyed
 mode silently. A catalog never changes mode in place: Polaris refuses to add a
 role ARN to an existing catalog, so a stack is redeployed to move between
 modes. Floe reads with the stage's S3 key, without delegation, in both modes.
-Enforced by: `modules/query/trino/tests/keyless.tftest.hcl` (STS),
-`GENERIC_S3_STORAGE` and `sts_endpoint` in
+Enforced by: `modules/query/trino/tests/keyless.tftest.hcl` (both modes),
+`environments/local/tests/wiring.tftest.hcl` (keyed contract),
+`keyed` in `tools/olf/olf/infra/e2e/_person_access.py`, `GENERIC_S3_STORAGE` and `sts_endpoint` in
 `tools/olf/olf/common/provider_contracts/_v3.py`, `_catalog_sts` in
 `tools/olf/olf/infra/polaris_bootstrap.py`,
 `STORAGE_CREDENTIAL_DURATION_SECONDS` in
@@ -329,3 +330,8 @@ query` needs `issuer: github`, which AWS has no adapter for. Enforced by:
   `stsUnavailable: true`). The consequence that a store without STS cannot run
   the engine is replaced. D3 defines a keyless catalog (no Polaris grant held
   by the engine), which holds in both modes.
+- 2026-12-05 (#1611): the Trino catalog renders keyed mode (D9) and the local
+  root proves it (`storage_sts = false` with the generic adapter, run by the
+  `storage_mode` input of `local-full-e2e.yml`). With no vended credential, a
+  write a person's role denies is refused by Polaris at commit, not by a
+  read-only credential; the full e2e expects that in keyed mode.

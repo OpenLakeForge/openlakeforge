@@ -165,6 +165,20 @@ on:
           - none
           - external
         default: local-ca
+      storage_mode:
+        description: >
+          'full' suite only. 'vended' (default; the nightly always uses it) runs the stores-with-STS mode: Polaris
+          vends table-scoped credentials. 'keyed' (ADR 0019 D4, #1611) runs the mode for a store without STS:
+          the generic S3 adapter against SeaweedFS's S3 port with the contract naming no STS, so Polaris vends
+          nothing and Trino reads with each stage's own key. The whole suite runs in it, including the
+          person-authorization and stage-isolation checks. It sets LOCAL_TFVARS_FILE, so it does not combine
+          with a var file of your own. The provider-contract fixture describes 'vended', so a 'keyed' run skips
+          that comparison.
+        type: choice
+        options:
+          - vended
+          - keyed
+        default: vended
       governance_probe:
         description: >
           'full' suite only. After DEV is activated and its suite has built the Gold tables, run
@@ -348,6 +362,7 @@ jobs:
           RESTORE_DRILL: ${{ inputs.restore_drill }}
           STAGE_SCOPE: ${{ inputs.stage_scope || 'dev+prod' }}
           ACCESS_TLS: ${{ inputs.access_tls || 'local-ca' }}
+          STORAGE_MODE: ${{ inputs.storage_mode || 'vended' }}
           STAGE_DRILL: ${{ inputs.stage_drill }}
           REGISTRY_PULL_CHECK: ${{ inputs.registry_pull_check }}
         run: |
@@ -359,6 +374,11 @@ jobs:
           fi
           mkdir -p "${PROJECT_DIR}"
           cd "${PROJECT_DIR}"
+          if [ "${STORAGE_MODE}" = "keyed" ]; then
+            # The local root's generic adapter without STS: the contract names no sts_endpoint, which is what makes it keyed.
+            printf 'storage_adapter = "s3_compatible"\nstorage_sts     = false\n' > "${RUNNER_TEMP}/keyed-storage.tfvars"
+            echo "LOCAL_TFVARS_FILE=${RUNNER_TEMP}/keyed-storage.tfvars" >> "${GITHUB_ENV}"
+          fi
           olf version --json
           olf init
           custom=false
@@ -448,13 +468,14 @@ jobs:
           PROFILE_CUSTOM: ${{ steps.profile.outputs.custom }}
           PROFILE_PROD: ${{ steps.profile.outputs.prod }}
           ACCESS_TLS: ${{ inputs.access_tls || 'local-ca' }}
+          STORAGE_MODE: ${{ inputs.storage_mode || 'vended' }}
         run: |
           set -euo pipefail
           mkdir -p "${GITHUB_WORKSPACE}/.tmp/rendered-contract"
           contract="${GITHUB_WORKSPACE}/.tmp/rendered-contract/provider-contracts.json"
           olf infra platform contract -f openlakeforge.yaml > "${contract}"
           grep -q '"stages"' "${contract}"
-          if [ "${PROFILE_CUSTOM}" = "false" ] && [ "${PROFILE_PROD}" = "true" ] && [ "${ACCESS_TLS}" = "local-ca" ]; then
+          if [ "${PROFILE_CUSTOM}" = "false" ] && [ "${PROFILE_PROD}" = "true" ] && [ "${ACCESS_TLS}" = "local-ca" ] && [ "${STORAGE_MODE}" = "vended" ]; then
             python3 -c "import json, sys; sys.exit(json.load(open(sys.argv[1])) != json.load(open(sys.argv[2])))" \
               "${contract}" "${GITHUB_WORKSPACE}/tools/olf/tests/fixtures/conformance-provider-contracts.json" \
               || { echo "::error::the rendered contract differs from tools/olf/tests/fixtures/conformance-provider-contracts.json; refresh it from this run's rendered-provider-contract artifact"; exit 1; }
