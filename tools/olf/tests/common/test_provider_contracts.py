@@ -2279,6 +2279,17 @@ def test_a_seaweedfs_stage_without_sts_is_refused(fixture: str) -> None:
         parse_provider_contracts(contract, topology)
 
 
+@pytest.mark.parametrize("fixture", ["local-provider-contracts-v3.json", "azure-provider-contracts-v3.json"])
+def test_a_polaris_stage_with_sts_and_no_endpoint_is_refused(fixture: str) -> None:
+    """Bootstrap reads `storage.endpoint` to build the catalog's STS settings, so the parser must require it."""
+    contract = _fixture(fixture)
+    topology = _topology(contract)
+    del contract["stages"]["dev"]["storage"]["endpoint"]
+
+    with pytest.raises(ProviderContractError, match=r"stages\.dev\.storage declares sts_endpoint.*endpoint"):
+        parse_provider_contracts(contract, topology)
+
+
 def test_the_generic_s3_adapter_without_sts_is_keyed_mode() -> None:
     contract = _generic_local_contract()
     for field in ("sts_endpoint", "sts_role_arn"):
