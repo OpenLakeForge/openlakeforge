@@ -96,6 +96,13 @@ Polaris identity (D3), Polaris answers every table request from it, and a
 key never reaches another stage's namespace. Polaris itself holds the
 platform key, as it does with STS, for its own storage calls.
 
+Trino's key in this mode is an interim. The target is Iceberg REST remote
+signing: Polaris keeps the stage's key and signs each S3 request Trino
+sends, so Trino holds no key and the fence is per table again. It waits for
+Polaris's `/sign` endpoint, which answers 501 in 1.9, and for Trino remote
+signing that works with `session=USER` (D9); Trino's open implementation
+requires `session=NONE` (#1630).
+
 The contract parser refuses a Polaris stage without `sts_endpoint` unless its
 storage is the generic adapter, so SeaweedFS and AWS never fall back to keyed
 mode silently. A catalog never changes mode in place: Polaris refuses to add a
@@ -259,8 +266,9 @@ query` needs `issuer: github`, which AWS has no adapter for. Enforced by:
 - A stage catalog created before STS was available vends nothing: Polaris
   refuses to add a role ARN to an existing catalog, so such a stack must be
   redeployed from scratch.
-- On a store without STS Trino's storage fence is per stage: a compromised
-  Trino pod of a stage reads that stage's buckets whatever Polaris grants, and
+- On a store without STS Trino's storage fence is per stage, until remote
+  signing (D4, #1630): a compromised Trino pod of a stage reads that stage's
+  buckets whatever Polaris grants, and
   rotating a stage key restarts every consumer of that stage. A store with STS
   keeps Trino's per-table fence. Floe, dlt and dbt runs hold the stage key in
   both modes, so their fence is per stage either way. Keys come from the
@@ -289,7 +297,7 @@ query` needs `issuer: github`, which AWS has no adapter for. Enforced by:
 | Option | Why not |
 | --- | --- |
 | Trino file-based rules keyed by canonical role (this record's first decision, #179) | Trino 480 reads no groups from a token, so roles would need a group file synced from GitHub; policy in one engine is rewritten for every other, and DuckDB has none |
-| The engine reads a person's tables with its own storage key | Polaris would decide only metadata, and the guarantee would depend on every engine never exposing a path to its key |
+| The engine reads a person's tables with its own storage key | Polaris would decide only metadata, and the guarantee would depend on every engine never exposing a path to its key. Kept only on a store without STS, until remote signing replaces it (D4, #1630) |
 | A fallback credential with a grant on Trino's catalog (#964) | An expired or missing token would read with it; keeping the catalog credential grantless makes the fallback inert |
 | One Polaris principal per person | Needs a job copying GitHub membership into Polaris, with revocation as late as the job runs; the token's `groups` already carry the role |
 | One Polaris principal per role, chosen by Trino | A Trino catalog has one credential and cannot pick one per user |
@@ -341,3 +349,7 @@ query` needs `issuer: github`, which AWS has no adapter for. Enforced by:
   `sts_endpoint` on a Polaris stage, and that bootstrap stops on an adopted
   catalog in the other storage mode, naming `olf infra destroy` as the
   recovery.
+- 2026-12-06 (#1630): D4 names Trino's stage key on a store without STS an
+  interim, with Polaris remote signing as the target once Polaris and Trino
+  support it with `session=USER`; the rejected alternative of an engine key
+  notes that exception.
