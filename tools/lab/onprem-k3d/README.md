@@ -86,17 +86,26 @@ stack, which can keep running if memory allows.
 
 ## Deploy OpenLakeForge
 
-`olf` has no `onprem` provider yet: #904 adds `spec.provider.type: onprem`
-and #802 the existing-cluster deploy. Until they land, this cluster is the
-target those changes are developed against. Images built locally go through
-the registry, never into the nodes:
+Images built locally go through the registry, never into the nodes. Pods pull
+from `olf-registry.localhost:5101`, so make that name reach the registry from
+the workstation too, once:
 
 ```bash
-docker tag <image> localhost:5101/<repository>:<tag>
-docker push localhost:5101/<repository>:<tag>
+echo "127.0.0.1 olf-registry.localhost" | sudo tee -a /etc/hosts
 ```
 
-Pods reference the image as `olf-registry.localhost:5101/<repository>:<tag>`.
+Then deploy with the on-prem fixture. A source checkout has no published
+example image, so the profile names the lab registry for the project image:
+
+```bash
+export ONPREM_KUBECONFIG_PATH="$PWD/.tmp/kubeconfigs/onprem-k3d.yaml"
+cp tools/olf/tests/fixtures/profiles/valid_slim_onprem.yaml openlakeforge.yaml
+printf '  project:\n    image:\n      repository: olf-registry.localhost:5101/olf-test/project-code\n' >> openlakeforge.yaml
+uv run --project tools/olf olf infra deploy
+uv run --project tools/olf olf infra destroy --yes
+```
+
+The Slim deploy takes about 8 minutes on a fresh cluster.
 
 ## Drills
 
