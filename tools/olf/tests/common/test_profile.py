@@ -1644,5 +1644,5 @@ def test_every_cloud_provider_requires_a_region_and_resolves_to_it(provider: str
 
     document["spec"]["provider"]["region"] = "somewhere-1"
     if provider in ("scaleway", "ovhcloud"):
-        document["spec"]["project"] = {"image": "registry.example/acme/x:1"}
+        document["spec"]["project"] = {"image": {"repository": "registry.example/acme/x"}}
     assert resolve_topology(validate_deployment_profile(document)).region == "somewhere-1"
