@@ -199,9 +199,13 @@ run "a_write_only_identity_cannot_read_or_list_objects" {
   assert {
     condition = (
       toset(flatten([for s in jsondecode([for i in output.identities : i if i.name == "openlakeforge-platform-api-audit"][0].policy).Statement : s.Action]))
+      == toset(["s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts", "s3:GetObject"])
+      && toset(flatten([for s in jsondecode([for i in output.identities : i if i.name == "openlakeforge-platform-api-audit"][0].policy).Statement : s.Action if s.Effect == "Allow"]))
       == toset(["s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"])
+      && anytrue([for s in jsondecode([for i in output.identities : i if i.name == "openlakeforge-platform-api-audit"][0].policy).Statement : s.Effect == "Deny" && s.Action == ["s3:GetObject"] && s.Resource == ["arn:aws:s3:::ops/audit/platform-api/*"]])
+      && anytrue([for s in jsondecode([for i in output.identities : i if i.name == "openlakeforge-log-collector"][0].policy).Statement : s.Effect == "Deny" && s.Action == ["s3:GetObject"]])
     )
-    error_message = "the audit key writes under its prefix and cannot read, list objects or list uploads in progress"
+    error_message = "a write-only key writes under its prefix, cannot list, and is explicitly denied reads of what it wrote"
   }
 
   assert {
