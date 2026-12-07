@@ -1,0 +1,171 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import boto3
+import pytest
+from botocore.stub import Stubber
+
+from olf.common.deployment.errors import DeploymentPreconditionError
+from olf.common.terraform_state import (
+    S3StateBackend,
+    backend_credentials,
+    ensure_state_bucket,
+    s3_state_backend,
+    state_status,
+)
+from olf.common.tooling.terraform import declares_remote_backend
+
+REPO_ROOT = Path(__file__).resolve().parents[4]
+PROJECT = "1a2b3c4d-1111-4111-8111-111111111111"
+SECRET = "super-secret-value"
+ENVIRON = {"SCW_ACCESS_KEY": "SCWXXXXXXXXXXXXXXXXX", "SCW_SECRET_KEY": SECRET, "SCW_DEFAULT_PROJECT_ID": PROJECT}
+
+
+def _backend() -> S3StateBackend:
+    return s3_state_backend("scaleway", deployment="acme", region="fr-par", environ=ENVIRON)
+
+
+def test_scaleway_state_lives_in_a_project_scoped_bucket_with_one_key_per_scope() -> None:
+    backend = _backend()
+
+    assert backend.bucket == "acme-tfstate-1a2b3c4d"
+    assert backend.endpoint == "https://s3.fr-par.scw.cloud"
+    assert backend.key("foundation") == "openlakeforge/acme/foundation.tfstate"
+    assert backend.key("platform") == "openlakeforge/acme/platform.tfstate"
+
+
+def test_an_explicit_bucket_needs_no_project() -> None:
+    backend = s3_state_backend("scaleway", deployment="acme", region="nl-ams", environ={}, bucket="my-state")
+
+    assert backend.bucket == "my-state"
+    assert backend.endpoint == "https://s3.nl-ams.scw.cloud"
+
+
+def test_the_default_bucket_needs_the_project() -> None:
+    with pytest.raises(DeploymentPreconditionError, match="SCW_DEFAULT_PROJECT_ID"):
+        s3_state_backend("scaleway", deployment="acme", region="fr-par", environ={})
+
+
+def test_a_provider_without_a_remote_backend_is_refused() -> None:
+    with pytest.raises(DeploymentPreconditionError, match="no remote Terraform state backend"):
+        s3_state_backend("local", deployment="acme", region="fr-par", environ=ENVIRON)
+
+
+def test_backend_file_locks_with_a_lockfile_and_holds_no_credential(tmp_path: Path) -> None:
+    path = _backend().write_backend_config("foundation", tmp_path)
+    body = path.read_text()
+
+    assert 'bucket       = "acme-tfstate-1a2b3c4d"' in body
+    assert 'key          = "openlakeforge/acme/foundation.tfstate"' in body
+    assert 'endpoints    = { s3 = "https://s3.fr-par.scw.cloud" }' in body
+    assert "use_lockfile = true" in body
+    assert "skip_requesting_account_id = true" in body
+    assert SECRET not in body and ENVIRON["SCW_ACCESS_KEY"] not in body
+
+
+def test_unknown_scope_is_rejected() -> None:
+    with pytest.raises(ValueError, match="unknown state scope"):
+        _backend().key("stage")
+
+
+def test_credentials_map_scaleway_keys_to_the_names_the_backend_reads() -> None:
+    assert backend_credentials("scaleway", ENVIRON) == {
+        "AWS_ACCESS_KEY_ID": ENVIRON["SCW_ACCESS_KEY"],
+        "AWS_SECRET_ACCESS_KEY": SECRET,
+    }
+
+
+def test_missing_credentials_name_the_variables_only() -> None:
+    with pytest.raises(DeploymentPreconditionError, match="SCW_SECRET_KEY") as error:
+        backend_credentials("scaleway", {"SCW_ACCESS_KEY": "SCWXXXXXXXXXXXXXXXXX"})
+    assert "SCWXXXXXXXXXXXXXXXXX" not in str(error.value)
+
+
+def _stubbed() -> tuple[Any, Stubber]:
+    client = boto3.client(
+        "s3",
+        region_name="fr-par",
+        endpoint_url="https://s3.fr-par.scw.cloud",
+        aws_access_key_id="x",
+        aws_secret_access_key="y",
+    )
+    return client, Stubber(client)
+
+
+def _absent_objects(stubber: Stubber, count: int) -> None:
+    for _ in range(count):
+        stubber.add_client_error("head_object", service_error_code="404", http_status_code=404)
+
+
+def test_init_creates_a_missing_bucket_and_turns_versioning_on() -> None:
+    backend = _backend()
+    client, stubber = _stubbed()
+    stubber.add_client_error("head_bucket", service_error_code="404", http_status_code=404)
+    stubber.add_response(
+        "create_bucket",
+        {},
+        {"Bucket": backend.bucket, "CreateBucketConfiguration": {"LocationConstraint": "fr-par"}},
+    )
+    stubber.add_response("get_bucket_versioning", {}, {"Bucket": backend.bucket})
+    stubber.add_response(
+        "put_bucket_versioning", {}, {"Bucket": backend.bucket, "VersioningConfiguration": {"Status": "Enabled"}}
+    )
+    stubber.add_response("head_bucket", {}, {"Bucket": backend.bucket})
+    stubber.add_response("get_bucket_versioning", {"Status": "Enabled"}, {"Bucket": backend.bucket})
+    _absent_objects(stubber, 4)
+
+    with stubber:
+        status = ensure_state_bucket(backend, client)
+
+    stubber.assert_no_pending_responses()
+    assert status.bucket_exists and status.versioning == "Enabled"
+    assert status.states == {"foundation": False, "platform": False}
+
+
+def test_init_on_a_ready_bucket_changes_nothing() -> None:
+    backend = _backend()
+    client, stubber = _stubbed()
+    stubber.add_response("head_bucket", {}, {"Bucket": backend.bucket})
+    stubber.add_response("get_bucket_versioning", {"Status": "Enabled"}, {"Bucket": backend.bucket})
+    stubber.add_response("head_bucket", {}, {"Bucket": backend.bucket})
+    stubber.add_response("get_bucket_versioning", {"Status": "Enabled"}, {"Bucket": backend.bucket})
+    _absent_objects(stubber, 4)
+
+    with stubber:
+        ensure_state_bucket(backend, client)
+
+    stubber.assert_no_pending_responses()
+
+
+def test_status_reports_states_and_held_locks_without_content() -> None:
+    backend = _backend()
+    client, stubber = _stubbed()
+    stubber.add_response("head_bucket", {}, {"Bucket": backend.bucket})
+    stubber.add_response("get_bucket_versioning", {"Status": "Enabled"}, {"Bucket": backend.bucket})
+    stubber.add_response("head_object", {}, {"Bucket": backend.bucket, "Key": backend.key("foundation")})
+    stubber.add_client_error("head_object", service_error_code="404", http_status_code=404)
+    stubber.add_response("head_object", {}, {"Bucket": backend.bucket, "Key": backend.key("foundation") + ".tflock"})
+    stubber.add_client_error("head_object", service_error_code="404", http_status_code=404)
+
+    with stubber:
+        report = state_status(backend, client).as_dict()
+
+    assert report["states"] == {"foundation": True, "platform": False}
+    assert report["locked"] == {"foundation": True, "platform": False}
+    assert report["keys"]["platform"] == "openlakeforge/acme/platform.tfstate"
+    assert SECRET not in str(report)
+
+
+def test_a_bucket_owned_by_another_account_is_named_not_created() -> None:
+    client, stubber = _stubbed()
+    stubber.add_client_error("head_bucket", service_error_code="403", http_status_code=403)
+
+    with stubber, pytest.raises(DeploymentPreconditionError, match="bucket names are global"):
+        ensure_state_bucket(_backend(), client)
+
+
+def test_the_scaleway_foundation_keeps_its_state_remotely() -> None:
+    assert declares_remote_backend(REPO_ROOT / "infra/terraform/foundations/scaleway-kapsule")
+    assert not declares_remote_backend(REPO_ROOT / "infra/terraform/foundations/local-kind")

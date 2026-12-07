@@ -117,7 +117,7 @@ def _terraform_provider_contracts(
     args = ["output", "-json", "provider_contracts"]
     if state_path is not None:
         args.insert(1, f"-state={state_path}")
-    if state_path is not None:
+    if overlay:
         command_env: dict[str, str] | None = {**dict(base_environ), **overlay}
     elif environ is not None:
         command_env = dict(environ)
