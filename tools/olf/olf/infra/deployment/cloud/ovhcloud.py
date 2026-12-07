@@ -70,7 +70,7 @@ class OvhcloudBackend:
         return {
             "ovh_endpoint": _env(environ, "OVH_ENDPOINT", "ovh-eu"),
             "service_name": environ["OVH_CLOUD_PROJECT_SERVICE"],
-            "region": deployment_region(self.scope, topology.region),
+            "region": str(topology.region),
             "cluster_name": f"k8s-{topology.profile_name}",
             "flavor_name": _env(environ, "OVH_FLAVOR", "b3-16"),
             "node_count": _env(environ, "OVH_NODE_COUNT", "2"),

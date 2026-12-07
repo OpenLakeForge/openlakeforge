@@ -211,7 +211,7 @@ _DEFAULT_ADAPTERS = {
     Provider.OVHCLOUD: CapabilityAdapters("mks", "s3_compatible", "polaris", "postgresql", state="s3"),
 }
 # A region the profile may omit; every consumer of the resolved topology sees it, so contracts and deploy agree.
-DEFAULT_REGIONS = {Provider.SCALEWAY: "fr-par", Provider.OVHCLOUD: "GRA11"}
+DEFAULT_REGIONS = {Provider.SCALEWAY: "fr-par"}
 _ADAPTER_TRACKERS = {
     "cluster": "#802 (existing Kubernetes)",
     "storage": "#803 (external S3-compatible storage)",
@@ -640,6 +640,8 @@ def _validate_provider(document: object, *, source: str) -> ProviderSpec:
         raise DeploymentProfileError(
             f"{source}: spec.provider.region must not be set when spec.provider.type is '{provider.value}'"
         )
+    if provider == Provider.OVHCLOUD and not region:
+        raise DeploymentProfileError(f"{source}: spec.provider.region is required for ovhcloud (e.g. GRA11)")
     cluster = document.get("cluster")
     if provider != Provider.ONPREM:
         if "cluster" in document:

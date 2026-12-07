@@ -151,11 +151,9 @@ def test_foundation_variables_take_sizing_from_the_environment(tmp_path: Path) -
     assert (variables["flavor_name"], variables["node_count"]) == ("b3-8", "3")
 
 
-def test_a_profile_without_a_region_gets_the_default_region_never_an_empty_one(tmp_path: Path) -> None:
-    config = _config(tmp_path, region=None)
-
-    assert OvhcloudBackend().foundation_apply_variables(config, _ENV)["region"] == "GRA11"
-    assert OvhcloudBackend(_ENV).platform_apply_variables(config, _FACTS)["foundation_state_region"] == "gra"
+def test_an_ovhcloud_profile_without_a_region_is_rejected(tmp_path: Path) -> None:
+    with pytest.raises(Exception, match=r"provider\.region is required for ovhcloud \(e\.g\. GRA11\)"):
+        _config(tmp_path, region=None)
 
 
 @pytest.mark.parametrize("endpoint", ["ovh-ca", "ovh-us"])

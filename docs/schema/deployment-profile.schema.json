@@ -92,6 +92,7 @@
         {
           "if": {"properties": {"provider": {"properties": {"type": {"const": "ovhcloud"}}}}},
           "then": {"properties": {
+            "provider": {"required": ["region"]},
             "cluster": {"properties": {"adapter": {"const": "mks"}}},
             "storage": {"properties": {"adapter": {"const": "s3_compatible"}, "size": false}},
             "catalog": {"properties": {"adapter": {"const": "polaris"}}},
