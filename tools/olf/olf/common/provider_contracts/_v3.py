@@ -18,6 +18,7 @@ from olf.common.contract_validation import (
     _oidc_issuer_url,
     _string,
 )
+from olf.common.terraform_state import STATE_PROVIDERS
 from olf.common.profile import (
     _BASE_DOMAIN_PATTERN,
     _IMAGE_REPOSITORY_PATTERN,
@@ -607,7 +608,10 @@ def _parse_stage(
     if storage["implementation"] == GENERIC_S3_STORAGE:
         _check_generic_s3_storage(storage, where=f"stages.{name.value}.storage")
     _string(storage["region"], where=f"stages.{name.value}.storage.region")
-    if topology.region is not None and storage["region"] != topology.region:
+    # The store names its region differently from the profile where the provider says so (OVHcloud: `GRA11` -> `gra`).
+    state_row = STATE_PROVIDERS.get(topology.provider.value)
+    expected_region = state_row.state_region(topology.region) if state_row and topology.region else topology.region
+    if expected_region is not None and storage["region"] != expected_region:
         raise ProviderContractError(f"stages.{name.value}.storage.region must match DeploymentTopology.region")
     if "s3_service_port" in storage:
         _tcp_port(storage["s3_service_port"], where=f"stages.{name.value}.storage.s3_service_port")
