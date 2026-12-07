@@ -330,7 +330,9 @@ def prepare_kube_context(cfg: E2EConfig, kubeconfig: Path) -> None:
         environ = _foundation_environ("ovhcloud", cfg_environ(cfg))
         tools, backend = Toolkit.default(), OvhcloudBackend(environ)
         # The foundation publishes the kubeconfig as a sensitive output; the backend writes it, mode 0600.
-        facts = backend.resolve_foundation_facts(tools, foundation_terraform_dir=cfg.foundation_terraform_dir, env=environ)
+        facts = backend.resolve_foundation_facts(
+            tools, foundation_terraform_dir=cfg.foundation_terraform_dir, env=environ
+        )
         backend.update_kubeconfig(tools, facts, kubeconfig_path=kubeconfig, env=environ)
     _run_retry(
         [_kubectl_executable(cfg.environ), "cluster-info", "--context", cfg.kube_context],

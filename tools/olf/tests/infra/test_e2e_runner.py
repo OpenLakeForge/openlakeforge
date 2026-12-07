@@ -891,7 +891,9 @@ def test_prepare_kube_context_writes_the_ovhcloud_kubeconfig_through_the_backend
     monkeypatch.setattr(_shell.time, "sleep", lambda _delay: None)
     monkeypatch.setattr(_runner, "_kubectl_executable", lambda *_: "kubectl")
     monkeypatch.setattr(_runner, "_foundation_environ", lambda _provider, environ: dict(environ))
-    facts = FoundationFacts(cluster_name="k8s-demo", kube_context="kubernetes-admin@k8s-demo", project_code_repository="")
+    facts = FoundationFacts(
+        cluster_name="k8s-demo", kube_context="kubernetes-admin@k8s-demo", project_code_repository=""
+    )
     monkeypatch.setattr(
         "olf.infra.deployment.cloud.ovhcloud.OvhcloudBackend.resolve_foundation_facts", lambda *_args, **_kwargs: facts
     )

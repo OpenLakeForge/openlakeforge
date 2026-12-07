@@ -40,7 +40,9 @@ def _select(values: list[str], label: str) -> str:
 
 @app.command()
 def login(
-    provider: str = typer.Option(..., "--provider", help="aws, azure, scaleway or ovhcloud (the last two environment only)."),
+    provider: str = typer.Option(
+        ..., "--provider", help="aws, azure, scaleway or ovhcloud (the last two environment only)."
+    ),
     profile: str = typer.Option("", "--profile", help="Existing AWS profile to adopt."),
     start_url: str = typer.Option("", "--start-url", help="AWS IAM Identity Center start URL."),
     sso_region: str = typer.Option("", "--sso-region", help="AWS IAM Identity Center region."),
