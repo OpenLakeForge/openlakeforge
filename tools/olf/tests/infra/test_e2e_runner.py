@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from conftest import E2E_INVENTORY, E2E_REPO_ROOT, e2e_cfg
 
+from olf.common.contract_validation import ProviderContractError
 from olf.infra.e2e import _runner, _shell
 from olf.infra.e2e._shell import E2EError, Environment
 
@@ -98,6 +99,35 @@ def test_aws_explicit_smoke_suite_skips_full_checks(monkeypatch: pytest.MonkeyPa
     _runner.run("aws", suite="smoke", repo_root=E2E_REPO_ROOT, environ={"KUBECONFIG": str(tmp_path / "kc.yaml")})
 
     assert calls == ["smoke"]
+
+
+def _broken_contract_file(_cfg: object) -> dict[str, object]:
+    raise ProviderContractError("OPENLAKEFORGE_PROVIDER_CONTRACTS_FILE=/gone.json: missing")
+
+
+def test_smoke_never_reads_the_contract_snapshot(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    calls: list[str] = []
+
+    monkeypatch.setattr(_runner, "check_commands", lambda _cfg: None)
+    monkeypatch.setattr(_runner, "prepare_kube_context", lambda _cfg, _kubeconfig: None)
+    monkeypatch.setattr(_runner, "check_pods_ready", lambda _cfg: None)
+    monkeypatch.setattr(_runner, "load_provider_contracts_or_raise", _broken_contract_file)
+    monkeypatch.setattr(_runner, "run_smoke", lambda _cfg: calls.append("smoke"))
+
+    _runner.run("aws", suite="smoke", repo_root=E2E_REPO_ROOT, environ={"KUBECONFIG": str(tmp_path / "kc.yaml")})
+
+    assert calls == ["smoke"]
+
+
+def test_full_fails_closed_on_a_broken_named_contract_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(_runner, "check_commands", lambda _cfg: None)
+    monkeypatch.setattr(_runner, "prepare_kube_context", lambda _cfg, _kubeconfig: None)
+    monkeypatch.setattr(_runner, "check_pods_ready", lambda _cfg: None)
+    monkeypatch.setattr(_runner, "load_provider_contracts_or_raise", _broken_contract_file)
+    monkeypatch.setattr(_runner, "run_full", lambda _cfg: pytest.fail("full ran without its contract snapshot"))
+
+    with pytest.raises(ProviderContractError):
+        _runner.run("local", repo_root=E2E_REPO_ROOT, environ={"KUBECONFIG": str(tmp_path / "kc.yaml")})
 
 
 def test_local_smoke_runs_the_default_product_and_the_products_it_reads(

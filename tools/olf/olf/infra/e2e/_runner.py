@@ -161,11 +161,13 @@ def run(
         environ=environ,
     )
     check_pods_ready(cfg)
-    with contextlib.suppress(E2EError):  # unreadable contracts leave the gates to the environment table
-        cfg = dataclasses.replace(cfg, provider_contracts=load_provider_contracts_or_raise(cfg))
     if cfg.suite == "smoke":
         run_smoke(cfg)
     else:
+        # An unapplied root leaves the gates to the environment table; a broken
+        # named contract file (ProviderContractError) fails closed.
+        with contextlib.suppress(E2EError):
+            cfg = dataclasses.replace(cfg, provider_contracts=load_provider_contracts_or_raise(cfg))
         if cfg.spec.smoke_preflight:
             run_smoke(cfg)
         run_full(cfg)
