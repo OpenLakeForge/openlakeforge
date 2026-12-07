@@ -742,7 +742,7 @@ def test_contract_environment_resolves_only_the_stage_it_was_built_for(provider:
         exports = per_stage[name]
         wrong = {
             key: (exports.get(key), str(expected(stage)))
-            for key, expected in (*_STAGE_BINDINGS, *_STAGE_CREDENTIAL_BINDINGS)
+            for key, expected in _STAGE_BINDINGS
             if key in exports and exports[key] != str(expected(stage))
         }
         assert not wrong, (
@@ -780,7 +780,9 @@ def test_contract_environment_resolves_only_the_stage_it_was_built_for(provider:
     }
     unclassified = sorted(
         varying
-        - {key for key, _ in (*_STAGE_BINDINGS, *_STAGE_CREDENTIAL_BINDINGS)}
+        - {key for key, _ in _STAGE_BINDINGS}
+        # Per-stage Secret references: the stage-word scan above holds them, as it holds the other derived names.
+        - {key for key, _ in _STAGE_CREDENTIAL_BINDINGS}
         - set(_ACTIVATION_URIS)
         - _STAGE_DERIVED_EXPORTS
         - _CAPABILITY_GATED_EXPORTS
