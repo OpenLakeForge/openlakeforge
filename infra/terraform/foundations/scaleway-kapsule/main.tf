@@ -37,6 +37,7 @@ resource "scaleway_k8s_cluster" "this" {
 resource "scaleway_k8s_pool" "this" {
   cluster_id = scaleway_k8s_cluster.this.id
   name       = "default"
+  zone       = coalesce(var.zone, "${var.region}-1")
   node_type  = var.node_type
   size       = var.node_count
 }

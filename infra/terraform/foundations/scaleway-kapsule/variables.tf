@@ -4,6 +4,12 @@ variable "region" {
   default     = "fr-par"
 }
 
+variable "zone" {
+  description = "Zone of the node pool. Null uses the region's first zone (for example nl-ams-1), not the provider's fr-par-1 default."
+  type        = string
+  default     = null
+}
+
 variable "project_id" {
   description = "Scaleway project ID. Null uses the provider's default project (SCW_DEFAULT_PROJECT_ID or the active profile)."
   type        = string

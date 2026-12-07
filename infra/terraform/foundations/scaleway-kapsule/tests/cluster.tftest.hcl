@@ -68,3 +68,16 @@ run "outputs_carry_no_credential" {
     error_message = "no credential may appear in the contract"
   }
 }
+
+run "the_pool_zone_follows_the_region" {
+  command = plan
+
+  variables {
+    region = "nl-ams"
+  }
+
+  assert {
+    condition     = scaleway_k8s_pool.this.zone == "nl-ams-1"
+    error_message = "the pool must default to the region's first zone, not the provider's fr-par-1"
+  }
+}
