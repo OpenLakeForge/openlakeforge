@@ -104,6 +104,9 @@ every_provider = pytest.mark.parametrize("provider", tuple(Provider), ids=[p.val
 _WIRED = tuple(p for p in Provider if p is not Provider.SCALEWAY)
 every_wired_provider = pytest.mark.parametrize("provider", _WIRED, ids=[p.value for p in _WIRED])
 
+# The operator's cluster, which provider `onprem` is told by the profile and never invents.
+_ONPREM_CONTEXT = "kind-openlakeforge-local"
+
 _FAKE_TOOLS = ("terraform", "docker", "kind", "kubectl", "helm", "aws", "az")
 
 # What a cloud foundation reports once applied. Only the cloud platform
@@ -251,6 +254,8 @@ def _context(provider: Provider, repo_root: Path, **kwargs: Any) -> DeploymentCo
         "it is how shared code resolves that provider's paths, kube context, and scoped command environment "
         "without knowing which provider it is running against."
     )
+    if provider is Provider.ONPREM and "topology" not in kwargs:
+        kwargs.setdefault("kube_context", _ONPREM_CONTEXT)
     return factory(repo_root=repo_root, **kwargs)
 
 
@@ -291,6 +296,7 @@ def _topology_of(contract: dict[str, Any]):
                     "provider": {
                         "type": deployment["provider"],
                         **({"region": deployment["region"]} if deployment["region"] else {}),
+                        **({"cluster": {"context": _ONPREM_CONTEXT}} if deployment["provider"] == "onprem" else {}),
                     },
                     "preset": "slim",
                     **(
@@ -299,7 +305,7 @@ def _topology_of(contract: dict[str, Any]):
                         else {}
                     ),
                     # Authentication off is local-only, so cloud fixtures carry an identity block.
-                    **({"identity": _EXTERNAL_IDENTITY} if deployment["provider"] != "local" else {}),
+                    **({"identity": _EXTERNAL_IDENTITY} if deployment["provider"] not in ("local", "onprem") else {}),
                     "stages": {
                         name: {
                             "enabled": True,
@@ -329,6 +335,7 @@ def _single_stage_topology(provider: Provider, *, enabled: tuple[StageName, ...]
                     "provider": {
                         "type": deployment["provider"],
                         **({"region": deployment["region"]} if deployment["region"] else {}),
+                        **({"cluster": {"context": _ONPREM_CONTEXT}} if deployment["provider"] == "onprem" else {}),
                     },
                     "preset": "slim",
                     **(
@@ -337,7 +344,7 @@ def _single_stage_topology(provider: Provider, *, enabled: tuple[StageName, ...]
                         else {}
                     ),
                     # Authentication off is local-only, so cloud fixtures carry an identity block.
-                    **({"identity": _EXTERNAL_IDENTITY} if deployment["provider"] != "local" else {}),
+                    **({"identity": _EXTERNAL_IDENTITY} if deployment["provider"] not in ("local", "onprem") else {}),
                     "stages": {stage.value: {"enabled": True} for stage in enabled},
                 },
             }
@@ -434,7 +441,7 @@ def _platform_apply(provider: Provider, adapter: Any) -> None:
     directly instead would leave this suite green if a provider's apply stopped
     calling them, which is the regression that matters.
     """
-    if provider is Provider.LOCAL:
+    if provider in (Provider.LOCAL, Provider.ONPREM):
         from unittest import mock
 
         from olf.infra.deployment.local import images
@@ -517,7 +524,7 @@ def test_adapter_exposes_the_command_environment_shared_callers_use(
         f"{type(adapter).__name__} has no `env`. Stage activation drives Helm and Docker through the provider's "
         f"own command-environment overlay; without it, activation cannot run against this provider."
     )
-    if provider is not Provider.LOCAL:
+    if provider not in (Provider.LOCAL, Provider.ONPREM):
         from olf.infra.deployment.cloud import foundation
 
         monkeypatch.setattr(foundation, "require_foundation_facts", lambda *a, **k: _FOUNDATION_FACTS)
@@ -1095,6 +1102,12 @@ def test_deploying_everything_runs_the_adr_0002_order(
     calls: list[str] = []
     _record_steps(type(adapter), monkeypatch, calls)
 
+    if provider is Provider.ONPREM:
+        # The cluster is the operator's: a whole deploy is refused before its first step (#802).
+        with pytest.raises(DeploymentPreconditionError, match="#802"):
+            DeploymentEngine(adapter).deploy()
+        assert calls == []
+        return
     DeploymentEngine(adapter).deploy()
 
     ordered = [call for call in calls if call in {_PHASE_STEP[phase] for phase in _ADR_0002_PHASES}]

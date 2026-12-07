@@ -221,6 +221,9 @@ def test_storage_adapter_preserves_sizing(tmp_path) -> None:
         ("invalid_prod_without_dev.yaml", "cannot be enabled while 'dev' is disabled"),
         ("invalid_local_with_region.yaml", "region must not be set"),
         ("invalid_unknown_provider_type.yaml", "spec.provider.type must be one of"),
+        ("invalid_onprem_without_context.yaml", "spec.provider.cluster must be an object"),
+        ("invalid_local_with_cluster_context.yaml", "spec.provider.cluster is only valid"),
+        ("invalid_local_with_null_cluster.yaml", "spec.provider.cluster is only valid"),
         ("invalid_unknown_capability_field.yaml", "must not contain"),
     ],
 )
@@ -229,6 +232,20 @@ def test_validate_deployment_profile_rejects_every_illegal_shape(fixture_name: s
 
     with pytest.raises(DeploymentProfileError, match=match):
         validate_deployment_profile(document)
+
+
+def test_an_onprem_profile_resolves_its_cluster_context_and_the_existing_adapter() -> None:
+    topology = resolve_topology(validate_deployment_profile(_load_fixture("valid_slim_onprem.yaml")))
+
+    assert topology.provider.value == "onprem"
+    assert topology.cluster_context == "k3d-olf-onprem"
+    assert json.loads(topology.render_json())["adapters"]["cluster"] == "existing"
+
+
+def test_the_schema_agrees_with_the_parser_on_the_onprem_cluster_context(tmp_path: Path) -> None:
+    assert not _schema_errors(_load_fixture("valid_slim_onprem.yaml"), tmp_path)
+    for rejected in ("invalid_onprem_without_context.yaml", "invalid_local_with_cluster_context.yaml"):
+        assert _schema_errors(_load_fixture(rejected), tmp_path)
 
 
 def test_validate_deployment_profile_rejects_wrong_kind() -> None:

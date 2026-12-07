@@ -94,27 +94,41 @@ spec:
 
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `type` | `local`, `aws`, `azure` or `scaleway` | yes | The deployment target. `local` is a kind cluster on this machine. `aws`, `azure` and `scaleway` are preview: the schema accepts them, but the beta compatibility promise covers `local` only (see [releasing.md](../release/releasing.md#lifecycle-stages)). `olf profile validate` prints a notice for them. |
-| `region` | string, non-empty | no | Cloud region. Rejected when `type` is `local`. Used for `aws`; when unset, `AWS_REGION` and then `eu-west-1` apply. For `azure` the region comes from the foundation tfvars (`AZURE_TFVARS_FILE`). For `scaleway` it is the Kapsule and Object Storage region, such as `fr-par`. |
+| `type` | `local`, `aws`, `azure`, `onprem` or `scaleway` | yes | The deployment target. `local` is a kind cluster on this machine. `aws`, `azure`, `onprem` and `scaleway` are preview: the schema accepts them, but the beta compatibility promise covers `local` only (see [releasing.md](../release/releasing.md#lifecycle-stages)). `olf profile validate` prints a notice for them. |
+| `region` | string, non-empty | no | Cloud region. Rejected when `type` is `local` or `onprem`. Used for `aws`; when unset, `AWS_REGION` and then `eu-west-1` apply. For `azure` the region comes from the foundation tfvars (`AZURE_TFVARS_FILE`). For `scaleway` it is the Kapsule and Object Storage region, such as `fr-par`. |
+| `cluster.context` | string, non-empty | `onprem` only | The kubeconfig context of your own cluster. Every kubectl, Helm and Terraform call uses it; the kubeconfig's current context is never read. Rejected on every other type. The kubeconfig is `ONPREM_KUBECONFIG_PATH`, else the first path of `KUBECONFIG`, else `~/.kube/config`. |
+
+`onprem` runs the local platform on a cluster you operate. There is no
+foundation: olf creates no cluster, so only the `platform` and `artifacts`
+phases exist. `olf infra plan`, `doctor`, `status` and `forward` work against
+the named context. `olf infra deploy` refuses an `onprem` profile before
+changing anything, until #802 removes the kind-only steps. `olf infra destroy`
+removes only what olf created: the namespaces carrying olf's
+`openlakeforge.io/managed-by` and `openlakeforge.io/profile` labels, and the
+Terraform-managed resources. If one of the profile's namespaces exists without
+those labels, it refuses before changing anything. It never patches CoreDNS, and it fails closed, keeping all state, if
+the cluster is unreachable. It lists what it deletes and needs `--yes` (or an
+interactive yes); PVCs in those namespaces go with them and PVs follow the
+StorageClass reclaim policy. `--phase foundation` is refused.
 
 `type` selects the deployment target and the default adapter for each
 capability. The optional selectors below currently accept only those
 defaults. Unsupported selections name their implementation issue; they never
 silently deploy the provider default instead.
 
-| Field under `spec` | Local | AWS (preview) | Azure (preview) | Scaleway (preview) | Other selections |
-| --- | --- | --- | --- | --- | --- |
-| `cluster.adapter` | `kind` | `eks` | `aks` | `kapsule` | Existing Kubernetes: #802 |
-| `storage.adapter` | `seaweedfs` | `s3` | `seaweedfs` | `s3_compatible` | External S3-compatible: #803 |
-| `catalog.adapter` | `polaris` | `glue` | `polaris` | `polaris` | AWS Polaris: #681 |
-| `metadata_database.adapter` | `postgresql` | `rds` | `postgresql` | `postgresql` | External PostgreSQL: #335 |
-| `state.backend` | `local` | `local` | `local` | `s3` | Remote state elsewhere: #905/#132 |
+| Field under `spec` | Local | AWS (preview) | Azure (preview) | Onprem (preview) | Scaleway (preview) | Other selections |
+| --- | --- | --- | --- | --- | --- | --- |
+| `cluster.adapter` | `kind` | `eks` | `aks` | `existing` | `kapsule` | |
+| `storage.adapter` | `seaweedfs` | `s3` | `seaweedfs` | `seaweedfs` | `s3_compatible` | External S3-compatible: #803 |
+| `catalog.adapter` | `polaris` | `glue` | `polaris` | `polaris` | `polaris` | AWS Polaris: #681 |
+| `metadata_database.adapter` | `postgresql` | `rds` | `postgresql` | `postgresql` | `postgresql` | External PostgreSQL: #335 |
+| `state.backend` | `local` | `local` | `local` | `local` | `s3` | Remote state elsewhere: #905/#132 |
 
 `olf profile resolve --project . --json` includes an `adapters` object with
 all five resolved choices. Omitting the selectors has the same effect as
-writing the provider defaults. These selectors add no support for existing
-clusters or external services yet; their connection settings arrive with the
-corresponding implementation.
+writing the provider defaults. These selectors add no support for external
+services yet; their connection settings arrive with the corresponding
+implementation.
 
 ### `spec.preset`
 

@@ -138,6 +138,7 @@ _CATALOG_PROVIDERS = frozenset({"polaris", "aws-glue"})
 _CATALOG_TYPE_BY_PROVIDER = {"polaris": "rest", "aws-glue": "glue"}
 _CATALOG_PROVIDER_BY_TOPOLOGY_PROVIDER = {
     Provider.LOCAL: "polaris",
+    Provider.ONPREM: "polaris",
     Provider.AZURE: "polaris",
     Provider.AWS: "aws-glue",
     Provider.SCALEWAY: "polaris",
@@ -148,6 +149,7 @@ _CATALOG_PROVIDER_BY_TOPOLOGY_PROVIDER = {
 GENERIC_S3_STORAGE = "storage.s3_compatible.generic"
 _STORAGE_IMPLEMENTATIONS_BY_TOPOLOGY_PROVIDER = {
     Provider.LOCAL: frozenset({"storage.s3_compatible.seaweedfs", GENERIC_S3_STORAGE}),
+    Provider.ONPREM: frozenset({"storage.s3_compatible.seaweedfs", GENERIC_S3_STORAGE}),
     Provider.AZURE: frozenset({"storage.s3_compatible.seaweedfs_on_aks"}),
     Provider.AWS: frozenset({"storage.aws_s3"}),
     Provider.SCALEWAY: frozenset({GENERIC_S3_STORAGE}),

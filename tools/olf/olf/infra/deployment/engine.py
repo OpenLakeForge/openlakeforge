@@ -140,7 +140,7 @@ def is_cloud_provider(provider: DeploymentProvider) -> TypeGuard[CloudDeployment
 
 
 def is_local_provider(provider: DeploymentProvider) -> TypeGuard[LocalDeploymentProvider]:
-    return provider.context.provider is Provider.LOCAL
+    return provider.context.provider in (Provider.LOCAL, Provider.ONPREM)
 
 
 @dataclass
@@ -171,7 +171,8 @@ class DeploymentEngine:
     def destroy(self, phase: DeploymentPhase = DeploymentPhase.ALL, *, force: bool = False) -> None:
         if phase == DeploymentPhase.ALL:
             self.provider.platform_down()
-            self.provider.foundation_down(force=force)
+            if self.provider.context.has_foundation:  # onprem: the cluster is the customer's
+                self.provider.foundation_down(force=force)
             return
         if phase == DeploymentPhase.PLATFORM:
             self.provider.platform_down()
@@ -251,7 +252,7 @@ def build_provider(
     var_file: Path | None = None,
 ) -> DeploymentProvider:
     """Build the `DeploymentProvider` for `context.provider`."""
-    if context.provider == Provider.LOCAL:
+    if context.provider in (Provider.LOCAL, Provider.ONPREM):
         from olf.common.deployment.local.config import LocalDeploymentConfig
         from olf.infra.deployment.local.provider import LocalProvider
 

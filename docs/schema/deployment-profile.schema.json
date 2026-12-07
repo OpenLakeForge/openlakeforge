@@ -25,7 +25,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["provider", "preset", "stages"],
-      "if": {"properties": {"provider": {"properties": {"type": {"const": "local"}}}}},
+      "if": {"properties": {"provider": {"properties": {"type": {"enum": ["local", "onprem"]}}}}},
       "then": {"dependentRequired": {"identity": ["access"]}, "properties": {"project": {"required": ["image"]}}},
       "allOf": [
         {
@@ -49,6 +49,17 @@
             "catalog": {"properties": {"adapter": {"const": "polaris"}}},
             "metadata_database": {"properties": {"adapter": {"const": "postgresql"}}}
           }}
+        },
+        {
+          "if": {"properties": {"provider": {"properties": {"type": {"const": "onprem"}}}}},
+          "then": {"properties": {
+            "provider": {"required": ["cluster"], "properties": {"region": false}},
+            "cluster": {"properties": {"adapter": {"const": "existing"}}},
+            "storage": {"properties": {"adapter": {"const": "seaweedfs"}}},
+            "catalog": {"properties": {"adapter": {"const": "polaris"}}},
+            "metadata_database": {"properties": {"adapter": {"const": "postgresql"}}}
+          }},
+          "else": {"properties": {"provider": {"properties": {"cluster": false}}}}
         },
         {
           "if": {"properties": {"provider": {"properties": {"type": {"const": "azure"}}}}},
@@ -79,18 +90,25 @@
           "required": ["type"],
           "properties": {
             "type": {
-              "enum": ["local", "aws", "azure", "scaleway"],
-              "description": "The deployment target, and the default adapter for each capability (storage, metadata database, catalog). Only `local` is covered by the v1beta1 compatibility promise; `aws`, `azure` and `scaleway` are accepted as preview."
+              "enum": ["local", "aws", "azure", "onprem", "scaleway"],
+              "description": "The deployment target, and the default adapter for each capability (storage, metadata database, catalog). Only `local` is covered by the v1beta1 compatibility promise; `aws`, `azure`, `onprem` and `scaleway` are accepted as preview."
             },
-            "region": {"type": "string", "minLength": 1}
+            "region": {"type": "string", "minLength": 1},
+            "cluster": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["context"],
+              "description": "Provider `onprem` only: the operator's own cluster.",
+              "properties": {"context": {"type": "string", "minLength": 1, "description": "The kubeconfig context every kubectl, Helm and Terraform call uses."}}
+            }
           }
         },
         "preset": {"enum": ["slim", "full"]},
         "cluster": {
           "type": "object",
           "additionalProperties": false,
-          "description": "The provider's cluster adapter only. Existing-cluster selection waits on #802.",
-          "properties": {"adapter": {"enum": ["kind", "eks", "aks", "kapsule"]}}
+          "description": "The provider's cluster adapter only: `existing` is provider `onprem`'s.",
+          "properties": {"adapter": {"enum": ["kind", "eks", "aks", "existing", "kapsule"]}}
         },
         "catalog": {
           "type": "object",

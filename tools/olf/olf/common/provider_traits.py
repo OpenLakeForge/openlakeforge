@@ -25,6 +25,7 @@ class ProviderTraits:
 
 PROVIDER_TRAITS: dict[Provider, ProviderTraits] = {
     Provider.LOCAL: ProviderTraits(False, True, True, None, (), False),
+    Provider.ONPREM: ProviderTraits(False, True, True, None, (), False),
     Provider.AWS: ProviderTraits(
         True,
         False,

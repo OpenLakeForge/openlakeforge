@@ -1,0 +1,13 @@
+apiVersion: openlakeforge.io/v1beta1
+kind: DeploymentProfile
+
+metadata:
+  name: fixture
+
+spec:
+  provider:
+    type: onprem
+  preset: slim
+  stages:
+    dev:
+      enabled: true

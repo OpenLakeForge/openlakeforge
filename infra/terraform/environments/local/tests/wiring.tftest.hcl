@@ -8,7 +8,7 @@ mock_provider "helm" {}
 mock_provider "random" {}
 
 override_data {
-  target = data.terraform_remote_state.local_foundation
+  target = data.terraform_remote_state.local_foundation[0]
   values = {
     outputs = {
       foundation_contract = {
@@ -751,5 +751,26 @@ run "services_read_the_object_store_through_one_seam" {
   assert {
     condition     = local.stage_storage_contracts.dev.credentials_secret_name == "dev-creds" && local.stage_storage_contracts.dev.endpoint == "http://store.test"
     error_message = "the stage contract must read its Secret and endpoint through local.object_store"
+  }
+}
+
+# Provider onprem has no foundation: the context variable is the whole cluster, and no foundation state is read.
+run "no_foundation_names_the_cluster_by_its_context" {
+  command = plan
+
+  variables {
+    foundation_enabled = false
+    provider_name      = "onprem"
+    kube_context       = "k3d-olf-onprem"
+  }
+
+  assert {
+    condition     = local.kubernetes_platform_contract.kube_context == "k3d-olf-onprem" && local.foundation_contract.cluster_type == "existing"
+    error_message = "the cluster is the operator's, named by kube_context alone"
+  }
+
+  assert {
+    condition     = output.provider_contracts.deployment.provider == "onprem"
+    error_message = "the contract names the provider it was applied for"
   }
 }
