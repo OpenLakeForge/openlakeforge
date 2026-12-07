@@ -16,6 +16,7 @@ from openlakeforge_core import load_lakehouse_inventory
 from openlakeforge_services.dagster import DagsterClient
 
 from olf.common.deployment.context import DeploymentContext
+from olf.common.deployment.errors import CommandExecutionError
 from olf.common.distribution import distribution_version_at
 from olf.common.profile import Provider, StageName, resolve_topology, validate_deployment_profile
 from olf.common.project import ProjectSpec
@@ -1493,6 +1494,34 @@ def test_a_live_release_without_a_pointer_is_restored_not_uninstalled(
 
     assert harness.helm.uninstalled == []
     assert harness.helm.installed["olf-dev"] == ran
+
+
+def test_a_failed_restore_of_a_release_without_a_pointer_reports_both_failures(
+    harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`helm rollback` has no `--atomic`: when it fails, nothing puts the release back. The operator needs the
+    reason the activation failed, not only Helm's, and the stage is left for a rerun rather than reapplied."""
+    harness.deploy("dev")
+    (tmp_path / "store" / project_activation.active_key(StageName.DEV)).unlink()
+    monkeypatch.setattr(
+        activation_module,
+        "commit_active",
+        lambda *a, **k: (_ for _ in ()).throw(project_activation.ProjectActivationError("pointer write failed")),
+    )
+
+    def rollback(release, revision, *, namespace, kube_context=None, env=None):
+        raise CommandExecutionError(["helm", "rollback", release, str(revision)], 1, stderr="timed out waiting")
+
+    monkeypatch.setattr(harness.helm, "rollback", rollback)
+
+    with pytest.raises(activation_module.ActivationError) as failure:
+        harness.deploy("dev")
+
+    assert "pointer write failed" in str(failure.value)
+    assert "timed out waiting" in str(failure.value)
+    assert harness.helm.uninstalled == []
+    assert len(harness.helm.rollouts) == 2  # the first deploy and the failed one; nothing reapplied after the rollback
+    assert project_activation.active(harness.store, stage=StageName.DEV) is None
 
 
 def test_a_release_without_a_pointer_is_restored_with_the_chart_it_was_installed_with(

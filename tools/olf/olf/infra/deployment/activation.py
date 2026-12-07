@@ -25,7 +25,7 @@ from openlakeforge_services.dagster import DagsterClient
 from olf.common import contract_state
 from olf.common.deployment.charts import prepare_chart
 from olf.common.deployment.context import DeploymentContext
-from olf.common.deployment.errors import DeploymentPreconditionError
+from olf.common.deployment.errors import DeploymentPreconditionError, ToolingError
 from olf.common.distribution import distribution_version_at
 from olf.common.profile import StageName
 from olf.common.provider_contracts import CodeLocation, ProviderContractError, StageContract, parse_provider_contracts
@@ -1090,13 +1090,28 @@ def deploy_revision(
                     # A release was serving but no pointer names its
                     # activation, so it cannot be re-rendered: have Helm put back
                     # the revision it ran, chart included.
-                    provider.tools.helm.rollback(
-                        _RELEASE,
-                        rollback.revision,
-                        namespace=context.namespace,
-                        kube_context=kube_context,
-                        env=env,
-                    )
+                    try:
+                        provider.tools.helm.rollback(
+                            _RELEASE,
+                            rollback.revision,
+                            namespace=context.namespace,
+                            kube_context=kube_context,
+                            env=env,
+                        )
+                    except ToolingError as rollback_exc:
+                        # Unlike `upgrade --atomic`, a failed rollback is not
+                        # undone: Helm keeps it as a `failed` revision with
+                        # its manifests partly applied. Reapplying the new
+                        # release would serve an activation no pointer names,
+                        # so the release stays as Helm left it, for a rerun.
+                        raise ActivationError(
+                            f"could not activate {activation.activation_revision} in {context.stage.value} ({exc}), "
+                            f"and rolling the {_RELEASE!r} release in {context.namespace} back to revision "
+                            f"{rollback.revision} also failed ({rollback_exc}). No ACTIVE.json names an activation "
+                            f"for this stage; `helm history {_RELEASE} -n {context.namespace}` shows the state the "
+                            "release was left in. Rerun the deploy once the cause is fixed: its upgrade replaces "
+                            "the failed revision."
+                        ) from rollback_exc
                 else:
                     rollback_values = Path(temporary) / "rollback-values.yaml"
                     rollback_values.write_text(
