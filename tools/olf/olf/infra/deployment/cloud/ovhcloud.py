@@ -22,7 +22,7 @@ from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
-from olf.infra.deployment.cloud.state import deployment_region, deployment_state_backend
+from olf.infra.deployment.cloud.state import deployment_state_backend
 from olf.infra.deployment.portforward import ForwardTarget
 
 API = "https://eu.api.ovh.com/1.0"
