@@ -878,3 +878,32 @@ def test_run_failure_carries_stderr_only_when_captured(capfd: pytest.CaptureFixt
 def test_run_uncaptured_returns_empty_and_echoes_stdout(capfd: pytest.CaptureFixture[str]) -> None:
     assert _shell._run(["sh", "-c", "echo hello"]) == ""
     assert "hello" in capfd.readouterr().out
+
+
+def test_prepare_kube_context_writes_the_scaleway_kubeconfig_through_the_backend(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    kubeconfig = tmp_path / "scaleway.yaml"
+    monkeypatch.setenv("KUBECONFIG", str(kubeconfig))
+    monkeypatch.setattr(_runner, "_run", lambda *_args, **_kwargs: "")
+    monkeypatch.setattr(_shell.time, "sleep", lambda _delay: None)
+    monkeypatch.setattr(_runner, "_kubectl_executable", lambda *_: "kubectl")
+    outputs = {
+        "cluster_name": "k8s-demo",
+        "kube_context": "k8s-demo-11111111-2222-3333-4444-555555555555",
+    }
+    monkeypatch.setattr(_runner, "terraform_output", lambda _dir, name, **_: outputs[name])
+    monkeypatch.setattr(_runner, "terraform_output_json", lambda *_args, **_kwargs: {"region": "fr-par"})
+    monkeypatch.setattr(_runner, "_scaleway_environ", dict)
+    calls: list[dict] = []
+    monkeypatch.setattr(
+        "olf.infra.deployment.cloud.scaleway.ScalewayBackend.update_kubeconfig",
+        lambda _self, _tools, facts, **kwargs: calls.append({"facts": facts, **kwargs}),
+    )
+
+    cfg = e2e_cfg(tmp_path, env="scaleway")
+    _runner.prepare_kube_context(cfg, _runner.configure_kubeconfig(cfg))
+
+    assert calls[0]["facts"].kube_context == outputs["kube_context"]
+    assert calls[0]["facts"].scaleway_region == "fr-par"
+    assert calls[0]["kubeconfig_path"] == kubeconfig

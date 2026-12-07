@@ -288,13 +288,18 @@ class CloudProvider:
             if tfvars is not None:
                 items.append(DoctorItem(f"{self.backend.scope} platform tfvars", tfvars.is_file(), str(tfvars)))
         if phase in (DeploymentPhase.PLATFORM, DeploymentPhase.ARTIFACTS):
-            items.append(
-                DoctorItem(
-                    "foundation state",
-                    not local_foundation_state_missing(self.config),
-                    str(self.config.paths.foundation_state_path),
-                )
-            )
+            detail = str(self.config.paths.foundation_state_path)
+            missing = local_foundation_state_missing(self.config)
+            try:
+                # A remote foundation has no file to look for: ask Terraform, as the plan path does.
+                if not missing and remote_foundation_missing(
+                    self.config, self.tools, self.backend.foundation_state_resource_addr(), env=self._base_env
+                ):
+                    missing = True
+                    detail = "no foundation in the remote state; run olf infra deploy --phase foundation"
+            except DeploymentError as exc:
+                missing, detail = True, str(exc)
+            items.append(DoctorItem("foundation state", not missing, detail))
         if phase in (DeploymentPhase.ALL, DeploymentPhase.ARTIFACTS):
             from olf.common.contract_state import load_provider_contracts
             from olf.common.provider_contracts import ProviderContractError

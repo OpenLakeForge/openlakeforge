@@ -54,4 +54,8 @@ def terraform_auth_environment(provider: str, environ: Mapping[str, str]) -> dic
         return aws.terraform_auth_environment(environ)
     if provider == "azure":
         return azure.terraform_auth_environment(environ)
+    if provider == "scaleway":
+        # The provider also reads the operator's CLI profile; a path that never exists keeps it to the process's
+        # SCW_* values. The credentials themselves come through `credential_selection_environment`.
+        return {"SCW_CONFIG_PATH": str(auth_home(environ) / "scaleway-no-profile")}
     return {}

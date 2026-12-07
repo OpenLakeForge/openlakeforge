@@ -462,3 +462,36 @@ def test_the_image_command_returns_the_published_example_without_building(
 
     assert provider.build_project_image() == _PIN
     assert provider.build_project_image(push=False) == _PIN
+
+
+@pytest.mark.parametrize(
+    ("outcome", "ok", "detail"),
+    [
+        (True, False, "no foundation in the remote state; run olf infra deploy --phase foundation"),
+        (False, True, ""),
+        (DeploymentPreconditionError("could not read the remote foundation state"), False, "could not read"),
+    ],
+)
+def test_doctor_checks_a_remote_foundation_instead_of_assuming_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: object, ok: bool, detail: str
+) -> None:
+    provider = CloudProvider.create(
+        _config(tmp_path),
+        FakeCloudBackend(scope="aws", facts=_FACTS),
+        toolkit=_toolkit(),
+        environ={"DOCKER_HOST": "unix:///docker.sock"},
+    )
+    monkeypatch.setattr("olf.infra.deployment.cloud.provider.local_foundation_state_missing", lambda _config: False)
+
+    def remote_missing(*_args: object, **_kwargs: object) -> bool:
+        if isinstance(outcome, Exception):
+            raise outcome
+        return bool(outcome)
+
+    monkeypatch.setattr("olf.infra.deployment.cloud.provider.remote_foundation_missing", remote_missing)
+
+    report = provider.doctor(DeploymentPhase.PLATFORM)
+
+    item = next(item for item in report.items if item.name == "foundation state")
+    assert item.ok is ok
+    assert detail in item.detail

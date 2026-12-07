@@ -76,7 +76,9 @@ from olf.infra.e2e._shell import (
     _run,
     _run_retry,
     load_provider_contracts_or_raise,
+    cfg_environ,
     terraform_output,
+    terraform_output_json,
 )
 from olf.infra.e2e._silver_serialization import check_silver_writes_serialized
 from olf.infra.e2e._sla import check_sla_compliance
@@ -211,12 +213,15 @@ def prepare_config(
     spec = ENVIRONMENTS.get(env)
     if spec is None:
         raise E2EError(f"unsupported e2e environment: {env}")
+    kube_context = kube_context or source.get("KUBE_CONTEXT", spec.default_context(source, None))
+    if not kube_context and spec.kube_cloud == "scaleway":
+        kube_context = terraform_output(dist_root / spec.foundation, "kube_context", environ=_scaleway_environ(source))
     return E2EConfig(
         env=env,
         suite=actual_suite,
         namespace=namespace,
         shared_namespace=shared_namespace,
-        kube_context=kube_context or source.get("KUBE_CONTEXT", spec.default_context(source, None)),
+        kube_context=kube_context,
         repo_root=root,
         distribution_root=dist_root,
         foundation_terraform_dir=dist_root / spec.foundation,
@@ -258,6 +263,13 @@ def check_commands(cfg: E2EConfig) -> None:
         raise E2EError(f"missing required command(s): {', '.join(missing)}")
 
 
+def _scaleway_environ(environ: Mapping[str, str]) -> dict[str, str]:
+    """The foundation is in remote state: reading it needs the state bucket's keys too."""
+    from olf.common.terraform_state import backend_credentials
+
+    return {**environ, **backend_credentials("scaleway", environ)}
+
+
 def prepare_kube_context(cfg: E2EConfig, kubeconfig: Path) -> None:
     if cfg.spec.reuse_ready_context and kube_context_is_ready(cfg.kube_context, environ=cfg.environ):
         return
@@ -285,6 +297,27 @@ def prepare_kube_context(cfg: E2EConfig, kubeconfig: Path) -> None:
 
         AwsSdk().eks_update_kubeconfig(
             cluster_name, region=region, kubeconfig_path=kubeconfig, alias=cfg.kube_context, env=cfg.environ
+        )
+    elif cfg.spec.kube_cloud == "scaleway":
+        if cfg.foundation_terraform_dir is None:
+            raise E2EError("Scaleway e2e requires a foundation Terraform directory.")
+        from olf.common.tooling.toolkit import Toolkit
+        from olf.infra.deployment.cloud.backend import FoundationFacts
+        from olf.infra.deployment.cloud.scaleway import ScalewayBackend
+
+        environ = _scaleway_environ(cfg_environ(cfg))
+        foundation = cfg.foundation_terraform_dir
+        # The backend writes the kubeconfig from the API: the facts name the cluster and its region.
+        ScalewayBackend(environ).update_kubeconfig(
+            Toolkit.default(),
+            FoundationFacts(
+                cluster_name=terraform_output(foundation, "cluster_name", environ=environ),
+                kube_context=terraform_output(foundation, "kube_context", environ=environ),
+                project_code_repository="",
+                scaleway_region=terraform_output_json(foundation, "foundation_contract", environ=environ)["region"],
+            ),
+            kubeconfig_path=kubeconfig,
+            env=environ,
         )
     _run_retry(
         [_kubectl_executable(cfg.environ), "cluster-info", "--context", cfg.kube_context],
