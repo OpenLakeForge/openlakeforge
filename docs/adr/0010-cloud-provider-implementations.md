@@ -96,7 +96,9 @@ first root to do this. OVHcloud keeps its state at `https://s3.<region>.io.cloud
 the Managed Kubernetes region mapped to the Object Storage one (`GRA11` to
 `gra`, `EU-WEST-PAR` to `eu-west-par`), with the first 8 characters of
 `OVH_CLOUD_PROJECT_SERVICE` in the bucket name and the keys in `OVH_S3_ACCESS_KEY`
-and `OVH_S3_SECRET_KEY`.
+and `OVH_S3_SECRET_KEY`. Scaleway's state bucket also gets a policy that
+admits only the operator's key; OVHcloud's has none yet, since its access is
+set by per-user policies rather than bucket policies (a gap, not a decision).
 
 **D8. One generic S3-compatible adapter serves every store OLF does not
 run.** `storage.s3_compatible.generic` names an endpoint, region, path-style
