@@ -42,8 +42,9 @@ def test_activation_hash_is_deterministic_and_round_trips() -> None:
     assert project_activation.ProjectActivation.from_json(first.to_json()) == first
 
 
-def test_a_scaleway_activation_round_trips() -> None:
-    resolved = replace(_activation(), provider="scaleway").resolved()
+@pytest.mark.parametrize("provider", ["scaleway", "ovhcloud"])
+def test_a_cloud_activation_round_trips(provider: str) -> None:
+    resolved = replace(_activation(), provider=provider).resolved()
 
     assert project_activation.ProjectActivation.from_json(resolved.to_json()) == resolved
 
