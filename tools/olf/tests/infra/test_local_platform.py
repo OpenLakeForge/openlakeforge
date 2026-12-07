@@ -89,6 +89,12 @@ def _ok(stdout: str = "") -> CommandResult:
     return CommandResult(argv=(), returncode=0, stdout=stdout, stderr="", duration_seconds=0.0)
 
 
+def _not_found() -> CommandResult:
+    return CommandResult(
+        argv=(), returncode=1, stdout="", stderr="Error from server (NotFound): namespaces not found", duration_seconds=0.0
+    )
+
+
 def _fail() -> CommandResult:
     return CommandResult(argv=(), returncode=1, stdout="", stderr="", duration_seconds=0.0)
 
@@ -381,8 +387,8 @@ class _PlatformScriptedRunner(RecordingRunner):
             return _ok("kind-openlakeforge-local\n")
         if argv[0] == "kubectl" and "namespace" in argv and "get" in argv and "jsonpath" not in " ".join(argv):
             if "lakehouse" in argv:
-                return _ok() if self._legacy_namespace_exists else _fail()
-            return _ok() if self._namespace_exists else _fail()
+                return _ok() if self._legacy_namespace_exists else _not_found()
+            return _ok() if self._namespace_exists else _not_found()
         if argv[0] == "terraform" and "state" in argv and "module.seaweedfs.helm_release.seaweedfs" in argv:
             return _ok() if self._seaweedfs_in_state else _not_in_state()
         if argv[0] == "terraform" and "state" in argv and "kubernetes_namespace_v1.shared" in argv:

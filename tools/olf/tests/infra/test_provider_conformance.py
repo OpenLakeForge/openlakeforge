@@ -173,8 +173,8 @@ def _ok(stdout: str = "") -> CommandResult:
     return CommandResult(argv=(), returncode=0, stdout=stdout, stderr="", duration_seconds=0.0)
 
 
-def _fail() -> CommandResult:
-    return CommandResult(argv=(), returncode=1, stdout="", stderr="", duration_seconds=0.0)
+def _fail(stderr: str = "") -> CommandResult:
+    return CommandResult(argv=(), returncode=1, stdout="", stderr=stderr, duration_seconds=0.0)
 
 
 def _toolkit(runner: RecordingRunner) -> Toolkit:
@@ -408,7 +408,7 @@ def _guard_runner(
             if "namespace" in argv and "-l" in argv:
                 return _ok(labelled_namespaces)
             if argv[0] == "kubectl" and "namespace" in argv and "get" in argv:
-                return _fail()
+                return _fail("Error from server (NotFound): namespaces not found")
             # A cache hit, so a platform apply reaching the guards never pulls
             # or repacks a real chart.
             if argv[0] == "helm" and argv[1:3] == ["show", "chart"]:
