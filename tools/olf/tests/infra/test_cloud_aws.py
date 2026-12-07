@@ -48,7 +48,7 @@ def _config(tmp_path: Path, *, profile: Profile = Profile.FULL) -> CloudDeployme
         DeploymentProfile(
             name="acceptance",
             provider=ProviderSpec(type=Provider.AWS, region="eu-west-1"),
-            preset=Preset.SLIM,
+            preset=Preset.FULL,
             stages=(StageSpec(name=StageName.DEV),),
         )
     )
