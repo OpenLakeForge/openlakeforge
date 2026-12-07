@@ -90,9 +90,8 @@ def _ok(stdout: str = "") -> CommandResult:
 
 
 def _not_found() -> CommandResult:
-    return CommandResult(
-        argv=(), returncode=1, stdout="", stderr="Error from server (NotFound): namespaces not found", duration_seconds=0.0
-    )
+    stderr = "Error from server (NotFound): namespaces not found"
+    return CommandResult(argv=(), returncode=1, stdout="", stderr=stderr, duration_seconds=0.0)
 
 
 def _fail() -> CommandResult:
