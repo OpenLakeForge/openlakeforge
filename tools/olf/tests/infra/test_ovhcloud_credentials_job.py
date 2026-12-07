@@ -89,6 +89,9 @@ elif path.endswith("/s3Credentials") and method == "POST":
     n = len(load("minted.json", []))
     save("minted.json", load("minted.json", []) + [uid])
     print(json.dumps({{"access": f"AK{{uid}}x{{n}}", "secret": f"SK{{uid}}x{{n}}", "userId": uid}}))
+elif method == "GET" and path.endswith("/s3Credentials"):
+    uid = path.split("/")[2]
+    print(json.dumps([{{"access": f"AK{{u}}x{{n}}"}} for n, u in enumerate(load("minted.json", [])) if u == uid]))
 elif method == "GET" and path.startswith("/user/"):
     print(json.dumps(next(u for u in users if str(u["id"]) == path.split("/")[2])))
 else:
@@ -192,7 +195,7 @@ def test_a_rerun_finds_its_users_by_description_and_rotates_nothing(tmp_path: Pa
     assert (first.returncode, second.returncode) == (0, 0), first.stderr + second.stderr
     assert {path: path.read_text() for path in before} == before
     assert "POST /user" not in calls
-    assert not any(call.endswith("/s3Credentials") for call in calls)
+    assert not any(call.startswith("POST ") and call.endswith("/s3Credentials") for call in calls)
     imports = sorted(call for call in calls if call.endswith("/policy"))
     assert imports == ["POST /user/100/policy", "POST /user/101/policy"]
     assert not any(call.startswith("aws create-bucket") for call in calls)
@@ -240,7 +243,7 @@ def test_a_namespace_missing_its_copy_gets_the_existing_key_and_none_is_minted(t
 
     assert result.returncode == 0, result.stderr
     assert _secret(tmp_path, "olf-extra", "ovhcloud-s3-creds") == key
-    assert not any(call.endswith("/s3Credentials") for call in _calls(tmp_path))
+    assert not any(call.startswith("POST ") and call.endswith("/s3Credentials") for call in _calls(tmp_path))
 
 
 def test_no_key_or_api_secret_is_printed(tmp_path: Path) -> None:
@@ -259,4 +262,18 @@ def test_a_failed_secret_read_stops_the_job_instead_of_minting_a_key(tmp_path: P
     result = _run_job(tmp_path, fail_get_in="olf-dev")
 
     assert result.returncode != 0
-    assert not any(call.endswith("/s3Credentials") for call in _calls(tmp_path))
+    assert not any(call.startswith("POST ") and call.endswith("/s3Credentials") for call in _calls(tmp_path))
+
+
+def test_a_secret_holding_another_users_key_stops_the_job(tmp_path: Path) -> None:
+    _run_job(tmp_path)
+    users = json.loads((tmp_path / "api/users.json").read_text())
+    for user in users:
+        if user["description"].endswith("openlakeforge-dev"):
+            user["status"] = "deleted"
+    (tmp_path / "api/users.json").write_text(json.dumps(users))
+
+    result = _run_job(tmp_path)
+
+    assert result.returncode != 0
+    assert "ovh-dev-s3-creds" in result.stderr and "olf-dev" in result.stderr
