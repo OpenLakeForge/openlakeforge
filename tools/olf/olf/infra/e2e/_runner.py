@@ -7,6 +7,7 @@ imports from every capability module, to sequence them into `run()`.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import os
 from collections.abc import Callable, Mapping
@@ -18,7 +19,6 @@ from openlakeforge_core import inventory_for
 
 from olf.common import log
 from olf.common.project import ProjectSpec
-from olf.infra.deployment.cloud.cluster_name import aws_cluster_name
 from olf.infra.e2e._alerts import check_alert_delivery
 from olf.infra.e2e._artifacts import check_ops_artifacts
 from olf.infra.e2e._assertions import (
@@ -67,6 +67,7 @@ from olf.infra.e2e._run_drilldown import check_failed_run_drilldown
 from olf.infra.e2e._secret_exposure import check_secret_exposure
 from olf.infra.e2e._semantic import check_openmetadata_semantic_publication
 from olf.infra.e2e._shell import (
+    ENVIRONMENTS,
     Checks,
     E2EConfig,
     E2EError,
@@ -74,6 +75,7 @@ from olf.infra.e2e._shell import (
     Suite,
     _run,
     _run_retry,
+    load_provider_contracts_or_raise,
     terraform_output,
 )
 from olf.infra.e2e._silver_serialization import check_silver_writes_serialized
@@ -159,10 +161,12 @@ def run(
         environ=environ,
     )
     check_pods_ready(cfg)
+    with contextlib.suppress(E2EError):  # unreadable contracts leave the gates to the environment table
+        cfg = dataclasses.replace(cfg, provider_contracts=load_provider_contracts_or_raise(cfg))
     if cfg.suite == "smoke":
         run_smoke(cfg)
     else:
-        if cfg.env == "aws":
+        if cfg.spec.smoke_preflight:
             run_smoke(cfg)
         run_full(cfg)
     log.info(f"{cfg.env.capitalize()} OpenLakeForge {cfg.suite} e2e validation passed.")
@@ -202,64 +206,27 @@ def prepare_config(
     dist_root = project.distribution_root
     actual_suite = suite or default_suite(env)
     inventory = inventory_for(root)
-    if env == "local":
-        cluster_name = source.get("CLUSTER_NAME", "openlakeforge-local")
-        return E2EConfig(
-            env=env,
-            suite=actual_suite,
-            namespace=namespace,
-            shared_namespace=shared_namespace,
-            kube_context=kube_context or source.get("KUBE_CONTEXT", f"kind-{cluster_name}"),
-            repo_root=root,
-            distribution_root=dist_root,
-            foundation_terraform_dir=dist_root / "infra/terraform/foundations/local-kind",
-            contract_terraform_dir=_contract_dir(dist_root, "infra/terraform/environments/local", source),
-            inventory=inventory,
-            environ=environ,
-            dagster_local_port=int(source.get("DAGSTER_LOCAL_PORT", "13000")),
-            superset_local_port=int(source.get("SUPERSET_LOCAL_PORT", "18088")),
-            openmetadata_local_port=int(source.get("OPENMETADATA_LOCAL_PORT", "18585")),
-            seaweedfs_local_port=int(source.get("SEAWEEDFS_LOCAL_PORT", "19000")),
-        )
-    if env == "azure":
-        cluster_name = source.get("AZURE_CLUSTER_NAME", "aks-openlakeforge-poc")
-        return E2EConfig(
-            env=env,
-            suite=actual_suite,
-            namespace=namespace,
-            shared_namespace=shared_namespace,
-            kube_context=kube_context or source.get("KUBE_CONTEXT", cluster_name),
-            repo_root=root,
-            distribution_root=dist_root,
-            foundation_terraform_dir=dist_root / "infra/terraform/foundations/azure-aks",
-            contract_terraform_dir=_contract_dir(dist_root, "infra/terraform/environments/azure-poc", source),
-            inventory=inventory,
-            environ=environ,
-            dagster_local_port=int(source.get("DAGSTER_LOCAL_PORT", "13000")),
-            superset_local_port=int(source.get("SUPERSET_LOCAL_PORT", "18088")),
-            openmetadata_local_port=int(source.get("OPENMETADATA_LOCAL_PORT", "18585")),
-            seaweedfs_local_port=int(source.get("SEAWEEDFS_LOCAL_PORT", "19000")),
-        )
-    if env == "aws":
-        cluster_name = aws_cluster_name(source)
-        return E2EConfig(
-            env=env,
-            suite=actual_suite,
-            namespace=namespace,
-            shared_namespace=shared_namespace,
-            kube_context=kube_context or source.get("KUBE_CONTEXT", cluster_name),
-            repo_root=root,
-            distribution_root=dist_root,
-            foundation_terraform_dir=dist_root / "infra/terraform/foundations/aws-eks",
-            contract_terraform_dir=_contract_dir(dist_root, "infra/terraform/environments/aws-poc", source),
-            inventory=inventory,
-            environ=environ,
-            aws_region=source.get("AWS_REGION"),
-            dagster_local_port=int(source.get("DAGSTER_LOCAL_PORT", "13000")),
-            superset_local_port=int(source.get("SUPERSET_LOCAL_PORT", "18088")),
-            openmetadata_local_port=int(source.get("OPENMETADATA_LOCAL_PORT", "18585")),
-        )
-    raise E2EError(f"unsupported e2e environment: {env}")
+    spec = ENVIRONMENTS.get(env)
+    if spec is None:
+        raise E2EError(f"unsupported e2e environment: {env}")
+    return E2EConfig(
+        env=env,
+        suite=actual_suite,
+        namespace=namespace,
+        shared_namespace=shared_namespace,
+        kube_context=kube_context or source.get("KUBE_CONTEXT", spec.default_context(source, None)),
+        repo_root=root,
+        distribution_root=dist_root,
+        foundation_terraform_dir=dist_root / spec.foundation,
+        contract_terraform_dir=_contract_dir(dist_root, spec.contract, source),
+        inventory=inventory,
+        environ=environ,
+        aws_region=source.get("AWS_REGION") if spec.aws_region else None,
+        dagster_local_port=int(source.get("DAGSTER_LOCAL_PORT", "13000")),
+        superset_local_port=int(source.get("SUPERSET_LOCAL_PORT", "18088")),
+        openmetadata_local_port=int(source.get("OPENMETADATA_LOCAL_PORT", "18585")),
+        seaweedfs_local_port=int(source.get("SEAWEEDFS_LOCAL_PORT", "19000")) if spec.seaweedfs else None,
+    )
 
 
 def _contract_dir(distribution_root: Path, default: str, source: Mapping[str, str]) -> Path:
@@ -290,10 +257,10 @@ def check_commands(cfg: E2EConfig) -> None:
 
 
 def prepare_kube_context(cfg: E2EConfig, kubeconfig: Path) -> None:
-    if cfg.env == "local" and kube_context_is_ready(cfg.kube_context, environ=cfg.environ):
+    if cfg.spec.reuse_ready_context and kube_context_is_ready(cfg.kube_context, environ=cfg.environ):
         return
 
-    if cfg.env == "azure":
+    if cfg.spec.kube_cloud == "azure":
         if cfg.foundation_terraform_dir is None:
             raise E2EError("Azure e2e requires a foundation Terraform directory.")
         resource_group = terraform_output(cfg.foundation_terraform_dir, "resource_group_name", environ=cfg.environ)
@@ -307,7 +274,7 @@ def prepare_kube_context(cfg: E2EConfig, kubeconfig: Path) -> None:
             overwrite=True,
             env=cfg.environ,
         )
-    elif cfg.env == "aws":
+    elif cfg.spec.kube_cloud == "aws":
         if cfg.foundation_terraform_dir is None:
             raise E2EError("AWS e2e requires a foundation Terraform directory.")
         region = terraform_output(cfg.foundation_terraform_dir, "aws_region", environ=cfg.environ)
@@ -349,12 +316,12 @@ def kube_context_is_ready(kube_context: str, *, environ: Mapping[str, str] | Non
 
 
 def run_smoke(cfg: E2EConfig) -> None:
-    if cfg.env == "aws":
+    if cfg.spec.smoke_preflight:
         check_aws_provider_contracts(cfg)
         check_aws_storage_and_glue(cfg)
     check_trino_catalog(cfg)
     check_catalog_namespaces(cfg)
-    if cfg.env == "local":
+    if cfg.spec.kind_drills:
         product = cfg.inventory.default_product
         log.step(f"Running smoke path for descriptor-selected product {product.id}...")
         # The product reads other products' public models, which only their own jobs build.
@@ -390,7 +357,7 @@ def run_full(cfg: E2EConfig) -> None:
             assertion.check(cfg)
         except Exception:
             # A failed run is when logs and diagnostics are most likely to hold a leaked value.
-            if cfg.env == "local" and assertion.check is not check_secret_exposure:
+            if cfg.spec.kind_drills and assertion.check is not check_secret_exposure:
                 _scan_after_failure(cfg)
             raise
     if skipped:
@@ -405,6 +372,16 @@ def _scan_after_failure(cfg: E2EConfig) -> None:
         log.error(f"Exposure scan after the failed assertion: {exc}")
 
 
+def _publishes(cfg: E2EConfig, what: Literal["routes", "perimeter"]) -> bool:
+    """Whether the contract publishes routes or an enabled perimeter; with no contract read, the table's expectation."""
+    if cfg.provider_contracts is None:
+        return cfg.spec.ingress
+    access = cfg.provider_contracts["shared"]["access"]
+    if what == "routes":
+        return "routes" in access
+    return bool((access.get("perimeter") or {}).get("enabled"))
+
+
 def full_assertions(cfg: E2EConfig) -> tuple[FullAssertion, ...]:
     """Return the full-suite assertion inventory for the deployed profile."""
     assertions = [
@@ -415,14 +392,22 @@ def full_assertions(cfg: E2EConfig) -> tuple[FullAssertion, ...]:
         FullAssertion("Silver and Gold maintenance", check_iceberg_maintenance),
         FullAssertion("Gold build past the Polaris token lifetime", check_gold_outlasts_polaris_token),
     ]
-    if cfg.env == "local":
+    drills = cfg.spec.kind_drills
+    routes = _publishes(cfg, "routes")
+    perimeter = _publishes(cfg, "perimeter")
+    if drills:
         assertions.append(FullAssertion("Polaris restart recovery", check_polaris_restart_recovery, tier="drill"))
         assertions.append(FullAssertion("Traefik restart recovery", check_traefik_restart_recovery, tier="drill"))
         assertions.append(FullAssertion("route certificate renewal", check_certificate_renewal, tier="drill"))
+    if cfg.spec.network_policy:
         assertions.append(FullAssertion("network flows and service-account RBAC", check_network_and_rbac, tier="drill"))
+    if routes:
         assertions.append(FullAssertion("landing page routes", check_portal_lists_routes))
+    if perimeter:
         assertions.append(FullAssertion("identity sign-in and perimeter role decisions", check_perimeter))
+    if drills:
         assertions.append(FullAssertion("recorded break-glass access", check_break_glass, tier="drill"))
+    if perimeter:
         assertions.append(
             FullAssertion("perimeter dashboard latency", check_perimeter_latency, layer="analytics", tier="drill")
         )
@@ -470,7 +455,7 @@ def full_assertions(cfg: E2EConfig) -> tuple[FullAssertion, ...]:
             FullAssertion("ops bucket artifacts", check_ops_artifacts),
         ]
     )
-    if cfg.env == "local":
+    if drills:
         # After the pipelines ran, so the run series have points; each skips when metrics are off.
         assertions.append(FullAssertion("metrics series through the platform API", check_metrics_reads))
         assertions.append(FullAssertion("metrics labels and series budget", check_metrics_cardinality))
@@ -488,7 +473,7 @@ def full_assertions(cfg: E2EConfig) -> tuple[FullAssertion, ...]:
         assertions.append(
             FullAssertion("log collector footprint at three log rates", check_collection_footprint, tier="drill")
         )
-    if cfg.env == "local":
+    if drills:
         assertions.append(FullAssertion("alert notifications reach a receiver", check_alert_delivery))
         # After the alert drill, whose quality case needs the product's latest run to be a success: this one leaves a
         # failed run as the latest, for the screenshots that follow to show.
@@ -512,7 +497,7 @@ def full_assertions(cfg: E2EConfig) -> tuple[FullAssertion, ...]:
             )
         )
     assertions.append(FullAssertion("cross-stage isolation", check_stage_isolation))
-    if cfg.env == "local":
+    if drills:
         # The scan sees only current values, so it runs before the rotation replaces the credential the whole run used.
         assertions.append(FullAssertion("identity credential exposure", check_secret_exposure))
         assertions.append(

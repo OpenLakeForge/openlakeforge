@@ -13,6 +13,7 @@ from olf.common import log
 from olf.infra import k8s
 from olf.infra.auth import aws_session
 from olf.infra.e2e._shell import (
+    ENVIRONMENTS,
     E2EConfig,
     E2EError,
     aws_stack_region,
@@ -37,10 +38,10 @@ FIRST_V2_OBJECT_POLL_SECONDS = 15.0
 def check_ops_artifacts(cfg: E2EConfig) -> None:
     log.step("Checking ops artifact bucket contents...")
     # The local stack has no polling CronJob: the node collector archives pod logs (ADR 0022).
-    if cfg.env != "local":
+    if not ENVIRONMENTS[cfg.env].node_log_collector:
         trigger_log_archive_job(cfg)
     with ops_bucket_client(cfg) as (client, bucket):
-        if cfg.env == "local":
+        if ENVIRONMENTS[cfg.env].node_log_collector:
             wait_for_first_object(client, bucket, pod_log_prefix(cfg.namespace, "v2"))
         assert_ops_artifacts(client, bucket, cfg.namespace, cfg.inventory, pod_log_layout=_pod_log_layout(cfg))
 
@@ -70,7 +71,7 @@ def wait_for_first_object(
 
 def _pod_log_layout(cfg: E2EConfig) -> str:
     # The node collector writes v2 on local; the polling CronJob writes v1 (`k8s`) elsewhere.
-    return "v2" if cfg.env == "local" else "k8s"
+    return "v2" if ENVIRONMENTS[cfg.env].node_log_collector else "k8s"
 
 
 @contextlib.contextmanager
@@ -113,7 +114,7 @@ def ops_bucket_client(cfg: E2EConfig) -> Iterator[tuple[Any, str]]:
     """An S3 client for the shared ops bucket, through the provider's own access path, and the bucket's name."""
     provider_contracts = load_provider_contracts_or_raise(cfg)
     bucket = provider_contracts["shared"]["ops_storage"]["bucket_name"]
-    if cfg.env == "aws":
+    if not ENVIRONMENTS[cfg.env].seaweedfs:
         yield aws_session(cfg_environ(cfg), region=aws_stack_region(cfg)).client("s3"), bucket
         return
 

@@ -36,7 +36,7 @@ from olf.infra.e2e._dagster import (
     dagster_client,
     launch_and_poll,
 )
-from olf.infra.e2e._shell import E2EConfig, E2EError, _run, cfg_environ, kubectl
+from olf.infra.e2e._shell import ENVIRONMENTS, E2EConfig, E2EError, _run, cfg_environ, kubectl
 
 # What the activation renders and keeps: their pod templates change with every activation. Jobs and Pods are not
 # here on purpose: a Job's template is immutable, so the Dagster run Jobs of an earlier suite keep the spec they were
@@ -588,7 +588,7 @@ def check(cfg: E2EConfig, *, allow_public: bool = False, static_only: bool = Fal
     require_private(image, allow_public=allow_public)
     if static_only:
         return
-    if cfg.env != "local":
+    if not ENVIRONMENTS[cfg.env].kind_drills:
         raise E2EError(
             "the live part removes images from kind nodes and runs only on the local provider; use --static-only."
         )

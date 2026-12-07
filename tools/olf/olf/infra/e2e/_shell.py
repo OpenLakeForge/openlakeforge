@@ -10,21 +10,22 @@ from __future__ import annotations
 import contextlib
 import os
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
 from openlakeforge_core import LakehouseInventory
 
-from olf.common import contract_state, log
+from olf.common import config, contract_state, log
 from olf.common.tooling.process import ProcessRunner, unsets_of
 from olf.common.tooling.resolver import build_resolver
 from olf.common.tooling.terraform import external_state_options
 from olf.infra import access
+from olf.infra.deployment.cloud.cluster_name import aws_cluster_name
 from olf.infra.k8s import _kubectl_adapter
 
-Environment = Literal["local", "azure", "aws"]
+Environment = str
 Suite = Literal["full", "smoke"]
 Layer = Literal["governance", "analytics"]
 Checks = Literal["core", "all"]
@@ -67,6 +68,12 @@ class E2EConfig:
     checks: Checks = "all"
     # The contract environment `olf infra e2e run` and `olf infra product run` resolved; None reads `os.environ`.
     environ: Mapping[str, str] | None = None
+    # The applied provider contracts when the run read them; the gates the contract can answer prefer them.
+    provider_contracts: Mapping[str, Any] | None = None
+
+    @property
+    def spec(self) -> EnvSpec:
+        return ENVIRONMENTS[self.env]
 
     @property
     def platform_namespace(self) -> str:
@@ -233,3 +240,80 @@ def aws_stack_region(cfg: E2EConfig) -> str:
     if region := cfg_environ(cfg).get("AWS_REGION"):
         return region
     raise E2EError("AWS e2e requires a stack region from Terraform output or AWS_REGION.")
+
+
+def _local_context(environ: Mapping[str, str], _state: Path | None) -> str:
+    return f"kind-{config.env('CLUSTER_NAME', 'openlakeforge-local', environ=environ)}"
+
+
+def _azure_context(environ: Mapping[str, str], _state: Path | None) -> str:
+    return config.env("AZURE_CLUSTER_NAME", "aks-openlakeforge-poc", environ=environ)
+
+
+def _aws_context(environ: Mapping[str, str], state: Path | None) -> str:
+    return aws_cluster_name(environ, state)
+
+
+@dataclass(frozen=True)
+class EnvSpec:
+    """One e2e environment: where its Terraform roots live and which gates its stack can answer."""
+
+    name: str
+    foundation: str
+    contract: str
+    default_context: Callable[[Mapping[str, str], Path | None], str]
+    # The cloud whose CLI fetches cluster credentials into the kubeconfig; None for a local cluster.
+    kube_cloud: Literal["azure", "aws"] | None = None
+    # A kube context that already answers is used as is, without fetching credentials.
+    reuse_ready_context: bool = False
+    # The stack runs SeaweedFS behind a port-forward; otherwise the ops bucket is the cloud's own object store.
+    seaweedfs: bool = True
+    aws_region: bool = False
+    # Smoke runs first on a full suite, behind the AWS contract and Glue preflight.
+    smoke_preflight: bool = False
+    # Kind-cluster drills: restarts, certificates, break-glass, alerts, logs, metrics, secrets, screenshots.
+    kind_drills: bool = False
+    # The stack deploys NetworkPolicies, so network flows and service-account RBAC are asserted.
+    network_policy: bool = False
+    # Expected to publish routes and a perimeter when no contract was read to say so.
+    ingress: bool = False
+    # A node collector archives pod logs in the v2 layout; otherwise the polling CronJob writes the k8s layout.
+    node_log_collector: bool = False
+    # The local platform root deploys the demo seed and the governance reconciler CronJob.
+    local_stack: bool = False
+
+
+ENVIRONMENTS: dict[str, EnvSpec] = {
+    spec.name: spec
+    for spec in (
+        EnvSpec(
+            "local",
+            "infra/terraform/foundations/local-kind",
+            "infra/terraform/environments/local",
+            _local_context,
+            reuse_ready_context=True,
+            kind_drills=True,
+            network_policy=True,
+            ingress=True,
+            node_log_collector=True,
+            local_stack=True,
+        ),
+        EnvSpec(
+            "azure",
+            "infra/terraform/foundations/azure-aks",
+            "infra/terraform/environments/azure-poc",
+            _azure_context,
+            kube_cloud="azure",
+        ),
+        EnvSpec(
+            "aws",
+            "infra/terraform/foundations/aws-eks",
+            "infra/terraform/environments/aws-poc",
+            _aws_context,
+            kube_cloud="aws",
+            seaweedfs=False,
+            aws_region=True,
+            smoke_preflight=True,
+        ),
+    )
+}

@@ -29,7 +29,7 @@ from openlakeforge_services.base import ServiceClientError
 from olf.common import config, log
 from olf.infra import k8s, trino
 from olf.infra.e2e._dagster import DAGSTER_WEBSERVER_SERVICE_NAME
-from olf.infra.e2e._shell import E2EConfig, E2EError, load_provider_contracts_or_raise
+from olf.infra.e2e._shell import ENVIRONMENTS, E2EConfig, E2EError, load_provider_contracts_or_raise
 from olf.infra.e2e._trino import PROBE_SCHEMA, list_tables, processing_credential, trino_query
 from olf.infra.s3 import s3_client
 
@@ -624,7 +624,7 @@ def check_stage_isolation(cfg: E2EConfig) -> None:
     catalog, lakehouse buckets, ops-bucket activation prefix, quality state or Dagster run store -- and, as a
     positive control, that they still reach their own. Every pair is probed before the first failure is raised,
     and the report is written either way."""
-    if cfg.env != "local":
+    if not ENVIRONMENTS[cfg.env].kind_drills:
         log.info(f"Skipping stage isolation probe: not yet wired for {cfg.env}.")
         return
     provider_contracts = load_provider_contracts_or_raise(cfg)

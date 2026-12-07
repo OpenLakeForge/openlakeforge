@@ -26,7 +26,14 @@ from olf.common import config, log
 from olf.infra.e2e._alerts import job_outcome
 from olf.infra.e2e._artifacts import ops_bucket_client
 from olf.infra.e2e._assertions import _openmetadata_e2e_login, openmetadata_client
-from olf.infra.e2e._shell import E2EConfig, E2EError, cfg_environ, kubectl, load_provider_contracts_or_raise
+from olf.infra.e2e._shell import (
+    ENVIRONMENTS,
+    E2EConfig,
+    E2EError,
+    cfg_environ,
+    kubectl,
+    load_provider_contracts_or_raise,
+)
 from olf.infra.e2e._trino import product_gold_tables, stage_catalog_name
 from olf.infra.openmetadata._auth import admin_password
 from olf.infra.openmetadata._quality_sync import schema_map
@@ -211,7 +218,7 @@ def _reconciler_cronjob(cfg: E2EConfig, stage: str) -> dict[str, Any] | None:
     if listing.strip():
         found: dict[str, Any] = json.loads(listing)
         return found
-    if cfg.env == "local":
+    if ENVIRONMENTS[cfg.env].local_stack:
         raise E2EError(f"stage {stage} has governance but no {RECONCILER}-{stage} CronJob in {cfg.platform_namespace}")
     log.info(f"No {RECONCILER}-{stage} CronJob on this stack; the scheduled pass is not checked.")
     return None

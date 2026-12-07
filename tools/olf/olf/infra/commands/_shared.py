@@ -13,7 +13,6 @@ import typer
 
 from olf.common import config
 from olf.common.log import fail
-from olf.infra.deployment.cloud.cluster_name import aws_cluster_name
 
 if TYPE_CHECKING:
     from olf.infra.deployment.contract_env import ContractEnvironment
@@ -270,12 +269,9 @@ def default_kube_context(env: str, foundation_state_path: Path | None = None) ->
     to resolve the same fallback here to avoid exporting an empty string
     for `aws-e2e`/`azure-e2e`, which don't set `KUBE_CONTEXT` themselves.
     """
-    if env == "local":
-        cluster_name = config.env("CLUSTER_NAME", "openlakeforge-local")
-        return f"kind-{cluster_name}"
-    if env == "azure":
-        return config.env("AZURE_CLUSTER_NAME", "aks-openlakeforge-poc")
-    return aws_cluster_name(os.environ, foundation_state_path)
+    from olf.infra.e2e._shell import ENVIRONMENTS
+
+    return ENVIRONMENTS[env].default_context(os.environ, foundation_state_path)
 
 
 @contextmanager
