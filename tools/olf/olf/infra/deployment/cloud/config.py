@@ -30,14 +30,9 @@ from olf.common.deployment.env_settings import retry_policy as _retry_policy
 from olf.common.deployment.env_settings import truthy as _truthy
 from olf.common.deployment.errors import CommandExecutionError, ExecutableNotFoundError
 from olf.common.deployment.project_code import published_example_image, split_published_image
+from olf.common.provider_traits import provider_traits
 from olf.common.tooling.process import ProcessRunner
 from olf.common.tooling.retry import RetryPolicy
-
-_DEFAULT_PYTHON_BASE_IMAGE_DIGEST = "sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b"
-_DEFAULT_PYTHON_BASE_IMAGE = {
-    "aws": f"public.ecr.aws/docker/library/python:3.12.16-slim@{_DEFAULT_PYTHON_BASE_IMAGE_DIGEST}",
-    "azure": f"python:3.12.16-slim@{_DEFAULT_PYTHON_BASE_IMAGE_DIGEST}",
-}
 
 
 def _git_sha_tag(repo_root: Path) -> str | None:
@@ -145,7 +140,7 @@ class CloudImageSettings:
                 environ,
                 scope=scope,
                 name="PROJECT_CODE_PYTHON_BASE_IMAGE",
-                default=_DEFAULT_PYTHON_BASE_IMAGE[scope],
+                default=provider_traits(scope).default_python_base_image or "",
             ),
             image_platform=_env(environ, f"{scope.upper()}_IMAGE_PLATFORM", "linux/amd64"),
             pull_retry=_retry_policy(
@@ -162,7 +157,6 @@ class CloudImageSettings:
 
 
 _CLOUD_ALWAYS_CHARTS = ("trino", "dagster")
-_CLOUD_IN_CLUSTER_STORAGE_CHARTS = ("seaweedfs", "polaris")
 _CLOUD_GOVERNANCE_CHARTS = ("openmetadata", "openmetadata-dependencies")
 _CLOUD_ANALYTICS_CHARTS = ("superset",)
 
@@ -170,14 +164,17 @@ _CLOUD_ANALYTICS_CHARTS = ("superset",)
 def _cloud_chart_names(scope: str, features: DeploymentFeatures) -> tuple[str, ...]:
     """Every chart a given cloud scope deploys.
 
-    AWS replaces SeaweedFS/Polaris with S3/Glue, so it never installs those
-    two charts at all - unlike Azure, which (like local) runs both
-    in-cluster. Governance/analytics follow the same optional-layer gating
-    as the local provider.
+    A scope that uses a managed object store or catalog (AWS: S3/Glue) never
+    installs SeaweedFS/Polaris; one that self-hosts them (Azure, like local)
+    does. Governance/analytics follow the same optional-layer gating as the
+    local provider.
     """
+    traits = provider_traits(scope)
     names = list(_CLOUD_ALWAYS_CHARTS)
-    if scope != "aws":
-        names.extend(_CLOUD_IN_CLUSTER_STORAGE_CHARTS)
+    if traits.self_hosted_object_store:
+        names.append("seaweedfs")
+    if traits.in_cluster_catalog:
+        names.append("polaris")
     if features.governance_enabled:
         names.extend(_CLOUD_GOVERNANCE_CHARTS)
     if features.analytics_enabled:
@@ -266,7 +263,7 @@ class CloudTerraformSettings:
         cls, environ: Mapping[str, str], *, repo_root: Path, platform_terraform_dir: Path, scope: str
     ) -> CloudTerraformSettings:
         resolved: Path | None = None
-        if scope == "aws":
+        if provider_traits(scope).platform_reuses_tfvars:
             # AWS's platform apply reuses the same AWS_TFVARS_FILE (mandatory
             # account tags) as the foundation apply - unlike Azure, whose platform
             # Terraform root declares no foundation-only variables at all
@@ -347,7 +344,7 @@ class CloudDeploymentConfig:
             # platform (var_file); Azure's platform apply must NEVER see a
             # tfvars file (docs/guides/cloud/deploy-to-azure.md), so the override travels through
             # foundation_var_file only, leaving var_file untouched (None).
-            if scope == "aws":
+            if provider_traits(scope).platform_reuses_tfvars:
                 terraform = CloudTerraformSettings(
                     var_file=var_file, apply_retry=terraform.apply_retry, foundation_var_file=var_file
                 )

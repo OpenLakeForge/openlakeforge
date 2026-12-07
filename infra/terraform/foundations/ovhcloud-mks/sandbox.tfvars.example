@@ -1,0 +1,11 @@
+# OVHcloud Managed Kubernetes foundation — sandbox-specific configuration template.
+#
+# Copy this file to `sandbox.tfvars` in the same directory (it is gitignored).
+# Credentials are not set here: export OVH_APPLICATION_KEY,
+# OVH_APPLICATION_SECRET and OVH_CONSUMER_KEY (or OVH_CLIENT_ID and
+# OVH_CLIENT_SECRET).
+
+service_name = "replace-with-your-public-cloud-project-id"
+region       = "GRA11"
+flavor_name  = "b3-8"
+node_count   = 3
