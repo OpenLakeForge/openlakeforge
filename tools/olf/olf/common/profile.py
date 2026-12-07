@@ -892,7 +892,8 @@ def _validate_project(document: object, *, source: str, provider: Provider) -> P
             repository=_image_repository(raw["repository"], where=f"{where}.image.repository"),
             pull_secret_name=pull_secret_name,
         )
-    # AWS and Azure have a registry of their own to default to; kind, an operator's cluster, Scaleway and OVHcloud have none.
+    # AWS and Azure have a registry of their own to default to; kind, an operator's cluster and the
+    # S3-compatible clouds (Scaleway, OVHcloud) have none.
     if provider in (*_LOCAL_LIKE, Provider.SCALEWAY, Provider.OVHCLOUD) and image is None:
         raise DeploymentProfileError(
             f"{where}.image is required on provider '{provider.value}' (there is no default registry)"
@@ -1236,7 +1237,11 @@ def validate_deployment_profile(
                 "'github-discussions' receiver, which posts as the GitHub App: it requires "
                 "spec.identity.issuer 'github'"
             )
-    if provider.type in (Provider.AWS, Provider.SCALEWAY, Provider.OVHCLOUD) and "storage" in spec and "size" in spec["storage"]:
+    if (
+        provider.type in (Provider.AWS, Provider.SCALEWAY, Provider.OVHCLOUD)
+        and "storage" in spec
+        and "size" in spec["storage"]
+    ):
         raise DeploymentProfileError(
             f"{source}: spec.storage is not available on provider '{provider.type.value}': object storage is "
             "managed there, so there is no self-hosted volume to size; remove spec.storage"

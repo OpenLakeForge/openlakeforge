@@ -413,7 +413,7 @@ def _check_hcl_phase_two_invariants(repo_root: Path) -> CheckResult:
     checked_environments: list[str] = []
     skipped_environments: list[str] = []
 
-    for env, provider in ((env, provider) for env in _ENVIRONMENT_ROOTS for provider in _ENV_TO_PROVIDERS[env]):
+    for env, provider in [(root, name) for root in _ENVIRONMENT_ROOTS for name in _ENV_TO_PROVIDERS[root]]:
         terraform_dir = repo_root / "infra/terraform/environments" / env
         environ = _installed_contract_environ(env, provider)
         if environ is None and provider != _ENV_TO_PROVIDERS[env][0]:
