@@ -114,6 +114,13 @@ target. Enforced by: `packages/core/openlakeforge_core/project_activation.py`.
   a provider-contract value means activating the same revision again.
 - The move to Floe 0.8 is one-way: a deploy whose pointer fails to commit over
   a schema-1 activation keeps its new release and asks to be rerun.
+- A failed activation over a live release that no `ACTIVE.json` names is
+  undone with `helm rollback`, which is not atomic. If that rollback fails too,
+  the release stays as Helm left it, the error names both failures, and a
+  rerun of the deploy replaces the failed revision. A rollback can also leave
+  the revision `pending-rollback` (when it is interrupted, or when a rollback
+  hook fails), which blocks that upgrade until `helm rollback` is run again;
+  the error says what to do for each status.
 
 ## Boundaries
 
@@ -156,3 +163,5 @@ target. Enforced by: `packages/core/openlakeforge_core/project_activation.py`.
 - 2026-11-23: Rewritten in the standard form; no decision changed.
 - 2026-11-28 (#922): D1 changed: `descriptors` also freezes `semantic/<product>/*.ossie.yaml`, so the platform API can
   serve metrics and join paths from the activated revision. A project without Ossie files keeps its digest.
+- 2026-12-07 (#1598): Consequences: a failed rollback of a release with no
+  `ACTIVE.json` leaves the release as Helm left it and reports both failures.

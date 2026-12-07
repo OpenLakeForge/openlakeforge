@@ -76,10 +76,23 @@ connectivity, validation and runtime contracts.
 
 **D7. The cloud roots stay at proof-of-concept scope.** Account-specific
 tags, ownership, region and cluster naming stay in ignored `sandbox.tfvars`
-files or environment variables. The roots keep local Terraform state,
-Kubernetes Secrets, port-forward access, no ingress/TLS, no external secret
-manager and no Lake Formation. Secure state, private networking, least
+files or environment variables. The AWS and Azure roots keep local Terraform
+state, Kubernetes Secrets, port-forward access, no ingress/TLS, no external
+secret manager and no Lake Formation. Secure state, private networking, least
 privilege and external secrets belong to the secure beta profile.
+
+**D9. A sovereign-cloud foundation keeps its state in the provider's Object
+Storage.** The foundation creates the cluster, so its state can live neither
+there nor on one workstation. A root that keeps remote state declares an
+empty `backend "s3" {}` in `backend.tf`; `olf` completes it at init from a
+backend file with no credential in it. Each deployment gets one versioned
+bucket, `<name>-tfstate-<first block of the project ID>` (bucket names are
+global), with one key per lifecycle state, `openlakeforge/<name>/foundation.tfstate`
+and `.../platform.tfstate`. Locking is S3-native (`use_lockfile`): Scaleway
+refuses a second writer's conditional write with `PreconditionFailed`.
+Keys come from the provider's own environment variables only, and
+`olf infra destroy` never deletes the bucket. Scaleway's foundation is the
+first root to do this; OVHcloud adds its row to `olf.common.terraform_state`.
 
 **D8. One generic S3-compatible adapter serves every store OLF does not
 run.** `storage.s3_compatible.generic` names an endpoint, region, path-style
@@ -135,3 +148,6 @@ gains it with its provider (#336, #337). The identities a store's keys must cove
   contract; no adapter outside local uses it yet.
 - 2026-12-05 (#1611): D8 admits a Polaris stage without `sts_endpoint` for
   this adapter (keyed mode, ADR 0019 D4) and points to the identity list.
+- 2026-12-07 (#1599): D9 records remote Terraform state in the provider's
+  Object Storage, starting with the Scaleway foundation; D7 now names the
+  AWS and Azure roots as the ones keeping local state.

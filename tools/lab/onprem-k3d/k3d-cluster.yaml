@@ -1,0 +1,61 @@
+# A customer-owned K3s cluster on one Docker host, for developing the on-prem
+# target (#802, #803, #904, #905, #352). Not a qualification environment: #804
+# requires independent hosts, which is the #1600 cloud lab. See README.md.
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: olf-onprem
+
+# #804's reference topology is three combined servers: embedded etcd quorum,
+# every node eligible for workloads. The two agents are the small workers that
+# expose placement and memory-floor problems kind's roomy nodes hide.
+servers: 3
+agents: 2
+
+# Same Kubernetes minor as kind 0.32's default node (v1.36), so a difference
+# between the two clusters is a distribution difference, not a version one.
+image: rancher/k3s:v1.36.7-k3s1@sha256:554a006738a9a290295ac4bcd3c14ec850e75da3bec7b112da4131d5f9ab202f
+
+# Loopback only: v0.8 on-prem access is private (#804). A fixed port keeps the
+# kubeconfig stable across re-creates.
+kubeAPI:
+  hostIP: "127.0.0.1"
+  hostPort: "6550"
+
+# A fixed subnet lets the customer's S3 store (README.md) run outside the
+# cluster at a known address. Pods cannot resolve other containers' names on
+# this network, so the alias below reaches nodes and CoreDNS. 192.168.233.0/24
+# avoids Docker's 172.x defaults and the 172.16/12 range WSL2 draws eth0 from.
+subnet: "192.168.233.0/24"
+hostAliases:
+  - ip: 192.168.233.200
+    hostnames:
+      - s3.customer.internal
+
+# On-prem never loads images into nodes (#904): everything is pulled from a
+# registry. This one holds images built locally, such as project-code.
+registries:
+  create:
+    name: olf-registry.localhost
+    host: "127.0.0.1"
+    hostPort: "5101"
+
+options:
+  k3s:
+    extraArgs:
+      # The platform installs its own Traefik. Drop this argument to rehearse a
+      # cluster that already runs an ingress controller (#802 preflight).
+      - arg: "--disable=traefik"
+        nodeFilters:
+          - server:*
+  kubeconfig:
+    # #802: never touch or switch the operator's default context. Write a
+    # dedicated kubeconfig with `k3d kubeconfig get` instead.
+    updateDefaultKubeconfig: false
+    switchCurrentContext: false
+  runtime:
+    # A Floe domain Job is limited to 6 GiB with DuckDB capped at 4 GB
+    # (docs/architecture/floe-validation.md); 4g nodes run the demo data, not
+    # that ceiling. Raise these to find the floor, lower them to hit it.
+    serversMemory: "4g"
+    agentsMemory: "4g"
