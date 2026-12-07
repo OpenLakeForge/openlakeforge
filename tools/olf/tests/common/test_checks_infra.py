@@ -132,3 +132,31 @@ def test_other_module_tests_get_no_variable(tmp_path: Path) -> None:
     module = _module(tmp_path, "storage/y", 'run "plan" {\n  command = plan\n}\n')
 
     assert _tested_module_argv(tmp_path, module)[2:] == ["test"]
+
+
+def _locked_work_dir(root: Path, module: Path) -> Path:
+    (root / "infra/terraform/environments/local").mkdir(parents=True)
+    (root / "infra/terraform/environments/local/.terraform.lock.hcl").write_text('provider "hashicorp/kubernetes" {}\n')
+    scaleway = root / "infra/terraform/foundations/scaleway-kapsule/.terraform.lock.hcl"
+    scaleway.parent.mkdir(parents=True)
+    scaleway.write_text('provider "scaleway/scaleway" { version = "2.94.1" }\n')
+    _tested_module_argv(root, module)
+    return root / ".tmp/check-terraform-test" / module.relative_to(root / "infra/terraform/modules")
+
+
+def test_a_module_that_requires_scaleway_is_tested_on_the_foundations_provider_pin(tmp_path: Path) -> None:
+    module = _module(tmp_path, "storage/z", 'run "plan" {\n  command = plan\n}\n')
+    (module / "main.tf").write_text('required_providers { scaleway = { source = "scaleway/scaleway" } }\n')
+
+    lock = (_locked_work_dir(tmp_path, module) / ".terraform.lock.hcl").read_text()
+
+    assert 'version = "2.94.1"' in lock
+    assert "hashicorp/kubernetes" in lock
+
+
+def test_other_modules_are_tested_on_the_local_roots_lock_alone(tmp_path: Path) -> None:
+    module = _module(tmp_path, "storage/w", 'run "plan" {\n  command = plan\n}\n')
+
+    lock = (_locked_work_dir(tmp_path, module) / ".terraform.lock.hcl").read_text()
+
+    assert "scaleway" not in lock

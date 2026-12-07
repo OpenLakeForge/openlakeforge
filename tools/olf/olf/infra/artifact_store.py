@@ -95,6 +95,9 @@ class S3RevisionStore:
 
         try:
             response = self._client.get_object(Bucket=self._bucket, Key=key)
+            # The body streams after the request succeeds, so a dropped
+            # connection surfaces here, not from `get_object`.
+            content = response["Body"].read()
         except ClientError as exc:
             code = str((exc.response.get("Error") or {}).get("Code", ""))
             if code in {"404", "NoSuchKey", "NotFound"}:
@@ -102,7 +105,6 @@ class S3RevisionStore:
             raise ArtifactStoreError(f"failed to read s3://{self._bucket}/{key}") from exc
         except BotoCoreError as exc:
             raise ArtifactStoreError(f"failed to read s3://{self._bucket}/{key}") from exc
-        content = response["Body"].read()
         return content if isinstance(content, bytes) else content.encode("utf-8")
 
     def write(self, key: str, content: bytes, *, content_type: str) -> None:
@@ -122,7 +124,10 @@ class FilesystemRevisionStore:
 
     def read(self, key: str) -> bytes | None:
         path = self._root / key
-        return path.read_bytes() if path.is_file() else None
+        try:
+            return path.read_bytes() if path.is_file() else None
+        except OSError as exc:
+            raise ArtifactStoreError(f"failed to read {path}") from exc
 
     def write(self, key: str, content: bytes, *, content_type: str) -> None:
         path = self._root / key

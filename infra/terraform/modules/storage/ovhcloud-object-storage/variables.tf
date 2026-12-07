@@ -38,12 +38,28 @@ variable "api_base_url" {
   description = "OVHcloud API root. The EU endpoint is the default; the CA and US endpoints differ."
   type        = string
   default     = "https://eu.api.ovh.com/1.0"
+
+  validation {
+    condition     = startswith(var.api_base_url, "https://")
+    error_message = "api_base_url must be https: the Job sends a bearer token to it."
+  }
 }
 
 variable "api_token_url" {
   description = "OAuth2 token endpoint of the service account."
   type        = string
   default     = "https://www.ovh.com/auth/oauth2/token"
+
+  validation {
+    condition     = startswith(var.api_token_url, "https://")
+    error_message = "api_token_url must be https: the Job sends the service account's client secret to it."
+  }
+}
+
+variable "bootstrap_job_image" {
+  description = "Image of the Job that makes the buckets and the keys, pinned by digest (release/component-catalog.yaml, `k8s_bootstrap`). It needs `curl`, `jq`, `kubectl` and the AWS CLI."
+  type        = string
+  default     = "alpine/k8s:1.31.13@sha256:7a319b15cfc99c9aaa27ec9891d6b4ca24632b795908591c7b0ba89b03549e0a"
 }
 
 variable "bucket_names" {

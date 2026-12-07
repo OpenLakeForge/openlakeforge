@@ -816,6 +816,22 @@ def _rollback_target(provider: DeploymentProvider, *, namespace: str, env: Mappi
     )
 
 
+def _pointer_after_failure(store: RevisionStore, failed: ProjectActivation) -> str:
+    """What ACTIVE.json names now, read again: a store can commit the pointer write and lose the response."""
+    try:
+        current = active_activation(store, stage=failed.stage)
+    except ProjectActivationError as exc:
+        return f"Whether ACTIVE.json names an activation for this stage is unknown ({exc}); check it before rerunning."
+    if current is None:
+        return "No ACTIVE.json names an activation for this stage."
+    if current.activation_revision == failed.activation_revision:
+        return (
+            f"ACTIVE.json for this stage names {current.activation_revision}, the activation that failed: its write "
+            "landed despite the error, so reconcile it with the release before rerunning."
+        )
+    return f"ACTIVE.json for this stage names {current.activation_revision}."
+
+
 def release_runs_activation(
     provider: DeploymentProvider,
     activation_revision: str,
@@ -1123,8 +1139,9 @@ def deploy_revision(
                         raise ActivationError(
                             f"could not activate {activation.activation_revision} in {context.stage.value} ({exc}), "
                             f"and rolling the {_RELEASE!r} release in {context.namespace} back to revision "
-                            f"{rollback.revision} also failed ({rollback_exc}). No ACTIVE.json names an activation "
-                            f"for this stage; `{history}` shows the state the "
+                            f"{rollback.revision} also failed ({rollback_exc}). "
+                            f"{_pointer_after_failure(store, activation)} "
+                            f"`{history}` shows the state the "
                             "release was left in. Once the cause is fixed, rerun the deploy: its upgrade replaces "
                             "a `failed` revision. If the newest revision is `pending-rollback` instead, Helm refuses "
                             "that upgrade until the rollback is run again, so first run "
