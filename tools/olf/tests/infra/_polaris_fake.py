@@ -292,12 +292,28 @@ class Cluster:
                 {
                     "metadata": {"name": key.removeprefix(prefix)},
                     "spec": {"template": {"metadata": {"annotations": data}}},
-                    "status": {} if key in self.starting else {"availableReplicas": 1},
                 }
                 for key, data in objects.items()
                 if key.startswith(prefix)
             ]
             stdout = json.dumps({"items": items})
+        elif argv[:2] == ["get", "pods"]:  # one pod per Deployment, waiting on its image while it is starting
+            prefix = f"deployment/{argv[5]}/"
+            pods = [
+                {
+                    "metadata": {"ownerReferences": [{"name": f"{key.removeprefix(prefix)}-5d8f7c9b6"}]},
+                    "status": {
+                        "containerStatuses": [
+                            {"state": {"waiting": {"reason": "ContainerCreating"}}}
+                            if key in self.starting
+                            else {"state": {"running": {}}, "ready": False}
+                        ]
+                    },
+                }
+                for key in objects
+                if key.startswith(prefix)
+            ]
+            stdout = json.dumps({"items": pods})
         elif argv[0] == "get":
             data = objects.get(f"{argv[1]}/{argv[4]}/{argv[2]}")
             stdout = "" if data is None else json.dumps({"data": data}) if "json" in argv else "found\n"
