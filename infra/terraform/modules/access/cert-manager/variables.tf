@@ -54,7 +54,7 @@ variable "acme_server" {
   default     = null
 
   validation {
-    condition     = var.issuer != "acme" || (var.acme_server != null && startswith(coalesce(var.acme_server, ""), "https://"))
+    condition     = var.issuer != "acme" || try(startswith(var.acme_server, "https://"), false)
     error_message = "acme_server must be an https:// URL when issuer is acme."
   }
 }

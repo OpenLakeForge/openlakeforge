@@ -77,3 +77,15 @@ run "acme_needs_a_contact_email" {
 
   expect_failures = [var.acme_email]
 }
+
+run "acme_rejects_an_empty_server_with_its_own_message" {
+  command = plan
+
+  variables {
+    issuer      = "acme"
+    acme_server = ""
+    acme_email  = "ops@example.com"
+  }
+
+  expect_failures = [var.acme_server]
+}
