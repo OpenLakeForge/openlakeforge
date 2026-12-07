@@ -281,3 +281,20 @@ def test_a_bucket_owned_by_another_account_is_named_not_created() -> None:
 def test_the_scaleway_foundation_keeps_its_state_remotely() -> None:
     assert declares_remote_backend(REPO_ROOT / "infra/terraform/foundations/scaleway-kapsule")
     assert not declares_remote_backend(REPO_ROOT / "infra/terraform/foundations/local-kind")
+
+
+def test_ovhcloud_init_and_status_never_touch_a_bucket_policy() -> None:
+    # OVHcloud Object Storage has no bucket policies; a read could fail with NotImplemented after the bucket exists.
+    backend = s3_state_backend("ovhcloud", deployment="olf-poc", region="GRA11", environ=OVH_ENVIRON)
+    client, stubber = _stubbed()
+    stubber.add_response("head_bucket", {}, {"Bucket": backend.bucket})
+    stubber.add_response("get_bucket_versioning", {"Status": "Enabled"}, {"Bucket": backend.bucket})
+    stubber.add_response("head_bucket", {}, {"Bucket": backend.bucket})
+    stubber.add_response("get_bucket_versioning", {"Status": "Enabled"}, {"Bucket": backend.bucket})
+    _absent_objects(stubber, 4)
+
+    with stubber:
+        status = ensure_state_bucket(backend, client)
+
+    stubber.assert_no_pending_responses()
+    assert status.policy is None and status.as_dict()["policy"] is None

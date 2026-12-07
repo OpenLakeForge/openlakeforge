@@ -196,7 +196,8 @@ class StateStatus:
     backend: S3StateBackend
     bucket_exists: bool
     versioning: str | None
-    policy: bool
+    # None where the provider's store has no bucket policies (OVHcloud): not applicable, rather than absent.
+    policy: bool | None
     states: Mapping[str, bool]
     locks: Mapping[str, bool]
 
@@ -297,7 +298,7 @@ def state_status(backend: S3StateBackend, client: Any) -> StateStatus:
         backend,
         bucket_exists=True,
         versioning=client.get_bucket_versioning(Bucket=backend.bucket).get("Status"),
-        policy=_has_bucket_policy(client, backend.bucket),
+        policy=_has_bucket_policy(client, backend.bucket) if state_provider(backend.provider).key_principal else None,
         states={scope: _object_exists(client, backend.bucket, backend.key(scope)) for scope in STATE_SCOPES},
         locks={
             scope: _object_exists(client, backend.bucket, backend.key(scope) + _LOCK_SUFFIX) for scope in STATE_SCOPES
