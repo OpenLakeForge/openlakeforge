@@ -1519,6 +1519,9 @@ def test_a_failed_restore_of_a_release_without_a_pointer_reports_both_failures(
 
     assert "pointer write failed" in str(failure.value)
     assert "timed out waiting" in str(failure.value)
+    # An interrupted rollback can leave the newest revision pending, which blocks the rerun's upgrade.
+    assert "pending-rollback" in str(failure.value)
+    assert f"helm rollback {activation_module._RELEASE} " in str(failure.value)
     assert harness.helm.uninstalled == []
     assert len(harness.helm.rollouts) == 2  # the first deploy and the failed one; nothing reapplied after the rollback
     assert project_activation.active(harness.store, stage=StageName.DEV) is None
