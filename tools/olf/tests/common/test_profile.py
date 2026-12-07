@@ -1627,3 +1627,22 @@ def test_invalid_receiver_stages_fail_with_the_offending_path(stages: object) ->
         validate_deployment_profile(document)
 
     assert "spec.observability.alerts.receivers[1].stages" in str(exc.value)
+
+
+_CLOUD_REGIONS = {"aws": "eu-west-1", "azure": "westeurope", "scaleway": "fr-par", "ovhcloud": "GRA11"}
+
+
+@pytest.mark.parametrize("provider", _CLOUD_REGIONS)
+def test_every_cloud_provider_requires_a_region_and_resolves_to_it(provider: str, tmp_path) -> None:
+    document = _load_fixture("valid_slim_local.yaml")
+    document["spec"]["provider"] = {"type": provider}
+    example = _CLOUD_REGIONS[provider]
+
+    with pytest.raises(DeploymentProfileError, match=rf"spec.provider.region is required for {provider} \(e.g. {example}\)"):
+        validate_deployment_profile(document)
+    assert any("region" in error for error in _schema_errors(document, tmp_path))
+
+    document["spec"]["provider"]["region"] = "somewhere-1"
+    if provider in ("scaleway", "ovhcloud"):
+        document["spec"]["project"] = {"image": "registry.example/acme/x:1"}
+    assert resolve_topology(validate_deployment_profile(document)).region == "somewhere-1"
