@@ -16,6 +16,7 @@ from openlakeforge_core import load_lakehouse_inventory
 from openlakeforge_services.dagster import DagsterClient
 
 from olf.common.deployment.context import DeploymentContext
+from olf.common.deployment.errors import CommandExecutionError
 from olf.common.distribution import distribution_version_at
 from olf.common.profile import Provider, StageName, resolve_topology, validate_deployment_profile
 from olf.common.project import ProjectSpec
@@ -949,22 +950,32 @@ _RUNTIME_NAMES_SET_ELSEWHERE = {
 }
 
 
-def _names_runtime_code_reads() -> set[str]:
+def _names_runtime_code_reads(checkout: Path = ROOT) -> set[str]:
     import re
 
     pattern = re.compile(r"OPENLAKEFORGE_[A-Z0-9_]+")
     roots = [
-        ROOT / "packages/runtime/openlakeforge_runtime",
-        ROOT / "lakehouse_code",
-        ROOT / "packages/core/openlakeforge_core",
+        checkout / "packages/runtime/openlakeforge_runtime",
+        checkout / "lakehouse_code",
+        checkout / "packages/core/openlakeforge_core",
     ]
+    # dbt's gitignored output is not runtime code, and its `target/` holds a directory named after each schema.yml.
     return {
         name
         for root in roots
         for path in root.rglob("*")
-        if path.suffix in {".py", ".yml", ".yaml", ".sql"} and "dbt_packages" not in path.parts
+        if path.suffix in {".py", ".yml", ".yaml", ".sql"}
+        and not {"dbt_packages", "target"}.intersection(path.relative_to(root).parts)
         for name in pattern.findall(path.read_text(encoding="utf-8"))
     }
+
+
+def test_the_runtime_name_scan_skips_what_olf_check_dbt_leaves_in_the_checkout(tmp_path: Path) -> None:
+    compiled = tmp_path / "lakehouse_code/gold/target/compiled/gold/models/sales_core/schema.yml"
+    compiled.mkdir(parents=True)
+    (compiled / "not_null_fct.sql").write_text("-- OPENLAKEFORGE_COMPILED_NAME\n")
+
+    assert _names_runtime_code_reads(tmp_path) == set()
 
 
 def test_every_name_the_runtime_reads_has_a_source() -> None:
@@ -1493,6 +1504,45 @@ def test_a_live_release_without_a_pointer_is_restored_not_uninstalled(
 
     assert harness.helm.uninstalled == []
     assert harness.helm.installed["olf-dev"] == ran
+
+
+def test_a_failed_restore_of_a_release_without_a_pointer_reports_both_failures(
+    harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`helm rollback` has no `--atomic`: when it fails, nothing puts the release back. The operator needs the
+    reason the activation failed, not only Helm's, and the stage is left for a rerun rather than reapplied."""
+    harness.deploy("dev")
+    (tmp_path / "store" / project_activation.active_key(StageName.DEV)).unlink()
+    monkeypatch.setattr(
+        activation_module,
+        "commit_active",
+        lambda *a, **k: (_ for _ in ()).throw(project_activation.ProjectActivationError("pointer write failed")),
+    )
+
+    attempted: list[tuple[int, str]] = []
+
+    def rollback(release, revision, *, namespace, kube_context=None, env=None):
+        attempted.append((revision, namespace))
+        raise CommandExecutionError(["helm", "rollback", release, str(revision)], 1, stderr="timed out waiting")
+
+    monkeypatch.setattr(harness.helm, "rollback", rollback)
+
+    with pytest.raises(activation_module.ActivationError) as failure:
+        harness.deploy("dev")
+
+    assert "pointer write failed" in str(failure.value)
+    assert "timed out waiting" in str(failure.value)
+    # A rerun replaces a `failed` revision, but a `pending-rollback` one - an interrupted rollback or a failed
+    # rollback hook - blocks its upgrade until the same rollback is run again. The advice follows the status, not a
+    # guessed cause.
+    [(revision, namespace)] = attempted
+    assert "a `failed` revision" in str(failure.value)
+    assert "`pending-rollback`" in str(failure.value)
+    assert f"`helm rollback {activation_module._RELEASE} {revision} -n {namespace}`" in str(failure.value)
+    assert "interrupted" not in str(failure.value)
+    assert harness.helm.uninstalled == []
+    assert len(harness.helm.rollouts) == 2  # the first deploy and the failed one; nothing reapplied after the rollback
+    assert project_activation.active(harness.store, stage=StageName.DEV) is None
 
 
 def test_a_release_without_a_pointer_is_restored_with_the_chart_it_was_installed_with(

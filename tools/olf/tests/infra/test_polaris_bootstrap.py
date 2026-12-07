@@ -481,12 +481,27 @@ def test_a_stage_removal_revokes_the_principals_of_the_stage_that_left(
     gone = {"olf-prod-processing", "deployer-prod", "trino-catalog-prod"}
 
     run_bootstrap(client, left, environ=_ENVIRON)
-    assert gone <= set(fake.principals)
-
-    run_bootstrap(client, left, environ=_ENVIRON, remove_stages=True)
 
     assert not gone & set(fake.principals)
     assert {"olf-dev-processing", "deployer-dev", "openmetadata"} <= set(fake.principals)
+
+
+def test_a_failing_bootstrap_still_revokes_a_removed_stage_and_narrowed_person_access(
+    polaris: tuple[FakePolaris, PolarisClient], cluster: Cluster
+) -> None:
+    fake, client = polaris
+    _bootstrap(client)
+    full = conformance_plan()
+    narrowed = PersonAccess("github", {**ASSIGNED, "olf-data-engineer": {"lakehouse_dev": "olf-read"}})
+    left = replace(full, stages=full.stages[:1], person_access=narrowed)
+    # An earlier step fails: DEV's catalog is keyed, and the contract now asks for vended storage.
+    fake.catalogs["lakehouse_dev"]["storageConfigInfo"] = {"storageType": "S3", "stsUnavailable": True}
+
+    with pytest.raises(PolarisError, match="is keyed but the contract asks for vended"):
+        run_bootstrap(client, left, environ=_ENVIRON)
+
+    assert not {"olf-prod-processing", "deployer-prod", "trino-catalog-prod"} & set(fake.principals)
+    assert fake.principal_roles["olf-data-engineer"]["lakehouse_dev"] == []
 
 
 def test_without_people_the_deployer_keeps_its_narrower_privilege(

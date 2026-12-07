@@ -67,7 +67,7 @@ def cluster(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     def revoke_crawl(shared: str, revoked: Any, **_: Any) -> None:
         seen["crawl_revoked"] = (shared, tuple(revoked))
 
-    def bootstrap_polaris(contracts: ProviderContracts, *, environ: Any, remove_stages: bool = False) -> None:
+    def bootstrap_polaris(contracts: ProviderContracts, *, environ: Any) -> None:
         seen["calls"].append("polaris")
         seen["polaris"] = (sorted(contracts.stages), environ["KUBECONFIG"])
 

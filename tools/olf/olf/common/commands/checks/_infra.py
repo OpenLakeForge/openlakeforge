@@ -29,6 +29,7 @@ def infra(repo_root: str = typer.Option("", "--repo-root", help="Checkout root t
         "infra/terraform/foundations/azure-aks",
         "infra/terraform/foundations/aws-eks",
         "infra/terraform/foundations/scaleway-kapsule",
+        "infra/terraform/foundations/ovhcloud-mks",
         "infra/terraform/environments/local",
         "infra/terraform/environments/azure-poc",
         "infra/terraform/environments/aws-poc",
