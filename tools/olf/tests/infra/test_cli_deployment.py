@@ -396,8 +396,11 @@ def _write_profile(root: Path, *, provider: str = "local", stages: str = "    de
         "metadata:\n"
         "  name: acme-data\n"
         "spec:\n"
-        f"  provider:\n    type: {provider}\n" + ("" if provider == "local" else "    region: eu-west-1\n") + "  preset: slim\n"
-        "  stages:\n" + stages + ("" if provider == "local" else _EXTERNAL_IDENTITY_YAML)
+        f"  provider:\n    type: {provider}\n"
+        + ("" if provider == "local" else "    region: eu-west-1\n")
+        + "  preset: slim\n  stages:\n"
+        + stages
+        + ("" if provider == "local" else _EXTERNAL_IDENTITY_YAML)
     )
 
 
