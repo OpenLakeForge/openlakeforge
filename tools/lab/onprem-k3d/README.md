@@ -109,14 +109,7 @@ uv run --project tools/olf olf infra deploy
 
 The Slim deploy takes about 8 minutes on a fresh cluster. It does not use the
 customer S3 store yet: the fixture keeps the in-cluster store, and the S3
-store waits for #803.
-
-To remove OpenLakeForge and restore the profile:
-
-```bash
-uv run --project tools/olf olf infra destroy --yes
-cp .tmp/openlakeforge.yaml.before-lab openlakeforge.yaml
-```
+store waits for #803. Remove it after the drills, under Destroy.
 
 ## Drills
 
@@ -130,6 +123,13 @@ cp .tmp/openlakeforge.yaml.before-lab openlakeforge.yaml
 | Customer data survives teardown | After an OLF teardown: `kubectl $ONPREM -n customer-app get configmap keep-me` | Still there. |
 
 ## Destroy
+
+If OpenLakeForge is deployed, remove it first and restore the profile:
+
+```bash
+uv run --project tools/olf olf infra destroy --yes
+cp .tmp/openlakeforge.yaml.before-lab openlakeforge.yaml
+```
 
 The S3 store goes first: while it is attached, k3d cannot remove the cluster's
 network. The registry is deleted with the cluster.
