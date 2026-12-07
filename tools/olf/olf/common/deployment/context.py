@@ -306,6 +306,7 @@ class DeploymentContext:
             Provider.LOCAL: cls.local,
             Provider.AWS: cls.aws,
             Provider.AZURE: cls.azure,
+            Provider.SCALEWAY: cls.scaleway,
         }
         return factories[resolved](repo_root=repo_root, **kwargs)
 
@@ -443,6 +444,46 @@ class DeploymentContext:
             kube_context=kube_context,
             foundation_terraform_dir=Path("infra/terraform/foundations/azure-aks"),
             platform_terraform_dir=Path("infra/terraform/environments/azure-poc"),
+        )
+        if kubeconfig_path is not None:
+            context = replace(context, paths=replace(context.paths, kubeconfig_path=Path(kubeconfig_path).resolve()))
+        return context
+
+    @classmethod
+    def scaleway(
+        cls,
+        *,
+        repo_root: Path,
+        profile: Profile = Profile.FULL,
+        distribution_root: Path | None = None,
+        state_root: Path | None = None,
+        work_root: Path | None = None,
+        cache_root: Path | None = None,
+        namespace: str = "",
+        kube_context: str = "",
+        kubeconfig_path: Path | None = None,
+        topology: DeploymentTopology | None = None,
+        stage: StageName | str | None = None,
+        allow_stage_removal: bool = False,
+    ) -> DeploymentContext:
+        """Build the Scaleway `DeploymentContext`; see `aws()` for `kubeconfig_path`."""
+        context = cls._build(
+            provider=Provider.SCALEWAY,
+            scope="scaleway",
+            repo_root=repo_root,
+            distribution_root=distribution_root,
+            state_root=state_root,
+            work_root=work_root,
+            cache_root=cache_root,
+            profile=profile,
+            namespace=namespace,
+            topology=topology,
+            stage=stage,
+            allow_stage_removal=allow_stage_removal,
+            stage_aware_namespaces=True,
+            kube_context=kube_context,
+            foundation_terraform_dir=Path("infra/terraform/foundations/scaleway-kapsule"),
+            platform_terraform_dir=Path("infra/terraform/environments/s3-cloud"),
         )
         if kubeconfig_path is not None:
             context = replace(context, paths=replace(context.paths, kubeconfig_path=Path(kubeconfig_path).resolve()))

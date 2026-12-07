@@ -145,6 +145,16 @@ def test_render_json_is_stable_across_repeated_resolutions() -> None:
                 "state": "local",
             },
         ),
+        (
+            "scaleway",
+            {
+                "cluster": "kapsule",
+                "storage": "s3_compatible",
+                "catalog": "polaris",
+                "metadata_database": "postgresql",
+                "state": "s3",
+            },
+        ),
     ],
 )
 def test_provider_defaults_can_be_named_explicitly_without_changing_topology(provider, adapters, tmp_path) -> None:
@@ -1044,6 +1054,41 @@ def test_unknown_or_raw_size_values_are_rejected(bad) -> None:
 def test_storage_is_rejected_on_aws_because_s3_is_managed() -> None:
     with pytest.raises(DeploymentProfileError, match="spec.storage is not available on provider 'aws'"):
         validate_deployment_profile(_with_sizes(_AWS, storage={"size": "small"}))
+
+
+def _scaleway(**spec: object) -> dict:
+    document = _load_fixture("valid_slim_local.yaml")
+    document["spec"] |= {"provider": {"type": "scaleway", "region": "fr-par"}, **spec}
+    return document
+
+
+def test_a_scaleway_profile_without_a_storage_block_selects_the_s3_compatible_store_and_s3_state(tmp_path) -> None:
+    document = _scaleway(query={"size": "small"})
+
+    topology = resolve_topology(validate_deployment_profile(document))
+
+    assert topology.provider == Provider.SCALEWAY
+    assert topology.region == "fr-par"
+    adapters = json.loads(topology.render_json())["adapters"]
+    assert adapters["storage"] == "s3_compatible"
+    assert adapters["state"] == "s3"
+    assert not _schema_errors(document, tmp_path)
+
+
+def test_storage_size_is_rejected_on_scaleway_by_the_parser_and_the_schema(tmp_path) -> None:
+    document = _scaleway(storage={"size": "small"})
+
+    with pytest.raises(DeploymentProfileError, match="spec.storage is not available on provider 'scaleway'"):
+        validate_deployment_profile(document)
+    assert _schema_errors(document, tmp_path)
+
+
+def test_a_scaleway_project_must_name_its_image_because_there_is_no_registry(tmp_path) -> None:
+    document = _scaleway(project={"repository": "https://github.com/acme/x.git"})
+
+    with pytest.raises(DeploymentProfileError, match="image is required on provider 'scaleway'"):
+        validate_deployment_profile(document)
+    assert _schema_errors(document, tmp_path)
 
 
 def test_the_schema_agrees_with_the_parser_on_sizes(tmp_path) -> None:

@@ -12,8 +12,8 @@ from olf.common import contract_state
 from olf.common.contracts_check._report import CheckResult
 
 # Terraform environment roots that carry a `contracts.tf` provider-contract
-# surface (ADR-defined; local/azure-poc/aws-poc are the only ones today).
-_ENVIRONMENT_ROOTS = ("local", "azure-poc", "aws-poc")
+# surface (ADR-defined; local, azure-poc, aws-poc and the shared s3-cloud root).
+_ENVIRONMENT_ROOTS = ("local", "azure-poc", "aws-poc", "s3-cloud")
 
 # The shared module that declares the cross-field checks for roots migrated to it.
 _SHARED_CONTRACT_MODULE = "contracts/provider-contract"
@@ -91,6 +91,11 @@ _REQUIRED_CONTRACT_CHECKS_BY_ENV = {
     "aws-poc": (
         "foundation_contract_matches_platform_context",
         "aws_contract_adapters_are_explicit",
+        "catalog_contract_consumer_support",
+    ),
+    # No per-provider adapter check: the root has no adapter choice, the shared module's checks are all it has.
+    "s3-cloud": (
+        "foundation_contract_matches_platform_context",
         "catalog_contract_consumer_support",
     ),
 }
@@ -339,7 +344,7 @@ def _check_hcl_structured_contracts(repo_root: Path) -> CheckResult:
     return CheckResult(name, ok=True, detail=f"{environments_checked} environment(s) validated")
 
 
-_ENV_TO_PROVIDER = {"local": "local", "azure-poc": "azure", "aws-poc": "aws"}
+_ENV_TO_PROVIDER = {"local": "local", "azure-poc": "azure", "aws-poc": "aws", "s3-cloud": "scaleway"}
 
 
 def _installed_contract_environ(env: str) -> dict[str, str] | None:

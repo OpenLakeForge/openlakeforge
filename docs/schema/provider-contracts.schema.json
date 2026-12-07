@@ -300,7 +300,7 @@
       "required": ["profile_name", "provider", "region"],
       "properties": {
         "profile_name": {"$ref": "#/definitions/nonEmptyString"},
-        "provider": {"enum": ["local", "aws", "azure"]},
+        "provider": {"enum": ["local", "aws", "azure", "scaleway"]},
         "region": {"type": ["string", "null"]}
       }
     },
@@ -359,7 +359,7 @@
         "gold"
       ],
       "properties": {
-        "provider": {"enum": ["local", "aws", "azure"]},
+        "provider": {"enum": ["local", "aws", "azure", "scaleway"]},
         "implementation": {"$ref": "#/definitions/nonEmptyString"},
         "protocol": {"$ref": "#/definitions/nonEmptyString"},
         "region": {"$ref": "#/definitions/nonEmptyString"},

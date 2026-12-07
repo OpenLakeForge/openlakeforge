@@ -97,6 +97,10 @@ FIXTURES = Path(__file__).parents[1] / "fixtures"
 
 every_provider = pytest.mark.parametrize("provider", tuple(Provider), ids=[p.value for p in Provider])
 
+# The adapter tests need a deploy backend, which lands with Scaleway's deploy wiring; its contract tests run now.
+_WIRED = tuple(p for p in Provider if p is not Provider.SCALEWAY)
+every_wired_provider = pytest.mark.parametrize("provider", _WIRED, ids=[p.value for p in _WIRED])
+
 _FAKE_TOOLS = ("terraform", "docker", "kind", "kubectl", "helm", "aws", "az")
 
 # What a cloud foundation reports once applied. Only the cloud platform
@@ -437,7 +441,7 @@ def _platform_apply(provider: Provider, adapter: Any) -> None:
         with mock.patch.object(images, "prepare_platform_api_image"):
             local_platform.platform_up(adapter.config, adapter.tools, env={})
         return
-    if provider in (Provider.AWS, Provider.AZURE):
+    if provider in (Provider.AWS, Provider.AZURE, Provider.SCALEWAY):
         from olf.infra.deployment.cloud import platform as cloud_platform
 
         cloud_platform.platform_up(
@@ -455,7 +459,7 @@ def _platform_apply(provider: Provider, adapter: Any) -> None:
     )
 
 
-@every_provider
+@every_wired_provider
 def test_adapter_satisfies_the_deployment_provider_protocol(provider: Provider, tmp_path: Path) -> None:
     """`build_provider` returns something that structurally *is* a
     `DeploymentProvider` - the seam architectural rule 1 makes shared code go
@@ -488,7 +492,7 @@ def test_adapter_satisfies_the_deployment_provider_protocol(provider: Provider, 
         )
 
 
-@every_provider
+@every_wired_provider
 def test_adapter_exposes_the_command_environment_shared_callers_use(
     provider: Provider, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -531,7 +535,7 @@ def test_adapter_exposes_the_command_environment_shared_callers_use(
     )
 
 
-@every_provider
+@every_wired_provider
 def test_adapter_config_carries_the_shared_settings_surface(provider: Provider, tmp_path: Path) -> None:
     """Stage activation prepares the Dagster chart and retries
     the apply off `provider.config`, whichever provider it was handed. The
@@ -945,7 +949,7 @@ def _apply_ready_adapter(provider: Provider, tmp_path: Path, runner: RecordingRu
     return adapter
 
 
-@every_provider
+@every_wired_provider
 def test_a_platform_apply_refuses_to_remove_an_applied_stage(provider: Provider, tmp_path: Path) -> None:
     """Driven through the provider's platform apply, not by calling the guard:
     a provider whose apply stops calling `require_no_stage_removal` has to fail
@@ -957,7 +961,7 @@ def test_a_platform_apply_refuses_to_remove_an_applied_stage(provider: Provider,
         _platform_apply(provider, adapter)
 
 
-@every_provider
+@every_wired_provider
 def test_a_platform_apply_refuses_a_stage_dropped_only_from_the_cluster(provider: Provider, tmp_path: Path) -> None:
     """The drift path: Terraform state is gone, so `stage_names` reports
     nothing applied, and the namespaces still labelled as this deployment's are
@@ -970,7 +974,7 @@ def test_a_platform_apply_refuses_a_stage_dropped_only_from_the_cluster(provider
         _platform_apply(provider, adapter)
 
 
-@every_provider
+@every_wired_provider
 def test_a_platform_apply_proceeds_past_removal_under_the_explicit_opt_in(provider: Provider, tmp_path: Path) -> None:
     """`--allow-stage-removal` is the one thing that lets the apply through,
     and it means the same on every provider."""
@@ -1000,7 +1004,7 @@ def test_a_platform_apply_refuses_a_storage_size_below_the_volumes_it_finds(prov
     assert not [call for call in runner.calls if "apply" in call.argv or "patch" in call.argv]
 
 
-@every_provider
+@every_wired_provider
 def test_a_platform_apply_refuses_to_replace_the_pre_v0_3_shared_namespace(provider: Provider, tmp_path: Path) -> None:
     """Every root's shared-services namespace was `lakehouse` before the
     stage-aware rewrite. A namespace name is immutable, so an apply against an
@@ -1012,7 +1016,7 @@ def test_a_platform_apply_refuses_to_replace_the_pre_v0_3_shared_namespace(provi
         _platform_apply(provider, adapter)
 
 
-@every_provider
+@every_wired_provider
 def test_a_platform_apply_proceeds_on_a_fresh_cluster(provider: Provider, tmp_path: Path) -> None:
     """Neither guard fires where there is nothing deployed to destroy."""
     adapter = _apply_ready_adapter(provider, tmp_path, _guard_runner())
@@ -1042,7 +1046,7 @@ def _record_steps(adapter_class: type, monkeypatch: pytest.MonkeyPatch, calls: l
     monkeypatch.setattr("olf.infra.deployment.governance.bootstrap_openmetadata", lambda _provider: None)
 
 
-@every_provider
+@every_wired_provider
 def test_every_deploy_phase_selects_its_own_adapter_step(
     provider: Provider, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1071,7 +1075,7 @@ def test_every_deploy_phase_selects_its_own_adapter_step(
         )
 
 
-@every_provider
+@every_wired_provider
 def test_deploying_everything_runs_the_adr_0002_order(
     provider: Provider, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

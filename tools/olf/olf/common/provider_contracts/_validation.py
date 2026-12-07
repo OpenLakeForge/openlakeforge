@@ -140,6 +140,7 @@ _CATALOG_PROVIDER_BY_TOPOLOGY_PROVIDER = {
     Provider.LOCAL: "polaris",
     Provider.AZURE: "polaris",
     Provider.AWS: "aws-glue",
+    Provider.SCALEWAY: "polaris",
 }
 # One adapter for every S3-API endpoint OLF does not run itself (#334). The local root selects it against
 # SeaweedFS's own S3 port so the contract is exercised without a second component; Azure and AWS keep their one
@@ -149,6 +150,7 @@ _STORAGE_IMPLEMENTATIONS_BY_TOPOLOGY_PROVIDER = {
     Provider.LOCAL: frozenset({"storage.s3_compatible.seaweedfs", GENERIC_S3_STORAGE}),
     Provider.AZURE: frozenset({"storage.s3_compatible.seaweedfs_on_aks"}),
     Provider.AWS: frozenset({"storage.aws_s3"}),
+    Provider.SCALEWAY: frozenset({GENERIC_S3_STORAGE}),
 }
 
 
