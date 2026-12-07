@@ -40,6 +40,20 @@ _REQUIRED_CONTRACT_LOCALS = (
     "provider_contracts",
 )
 
+# The shared module assembles these from the root's inputs, so a root that calls it declares no local for them.
+_SHARED_MODULE_CONTRACT_LOCALS = frozenset(
+    {
+        "kubernetes_platform_contract",
+        "artifact_registry_contract",
+        "artifact_bucket_contract",
+        "artifact_contract",
+        "secrets_contract",
+        "identity_contract",
+        "access_contract",
+        "observability_contract",
+    }
+)
+
 # Stage-scoped contract locals. Required of every root: all three now index
 # their per-stage service instances -- Dagster included -- off these.
 _REQUIRED_STAGE_CONTRACT_LOCALS = (
@@ -252,11 +266,13 @@ def _check_hcl_structured_contracts(repo_root: Path) -> CheckResult:
         document = _parse_hcl(contracts_path)
         locals_map = _merged_locals(document)
 
+        shared_checks = _shared_module_checks(repo_root, document)
+        inherited_locals = _SHARED_MODULE_CONTRACT_LOCALS if shared_checks else frozenset()
         for required_local in (*_REQUIRED_CONTRACT_LOCALS, *_REQUIRED_STAGE_CONTRACT_LOCALS):
-            if required_local not in locals_map:
+            if required_local not in locals_map and required_local not in inherited_locals:
                 errors.append(f"{env}/contracts.tf: missing required local {required_local!r}")
 
-        declared_checks = _declared_checks(document) | _shared_module_checks(repo_root, document)
+        declared_checks = _declared_checks(document) | shared_checks
         for required_check in (*_REQUIRED_STAGE_CONTRACT_CHECKS, *_REQUIRED_CONTRACT_CHECKS_BY_ENV.get(env, ())):
             if required_check not in declared_checks:
                 errors.append(f"{env}/contracts.tf: missing required check block {required_check!r}")
