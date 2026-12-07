@@ -1,0 +1,3 @@
+# Stand-in for infra/helm/values/local/cert-manager.yaml: the module test only reads the issuer values.
+crds:
+  enabled: true

@@ -1,0 +1,36 @@
+# Traefik behind a cloud LoadBalancer (Scaleway; OVHcloud reuses it). The LoadBalancer carries 80 and 443,
+# so there are no hostPorts and no node pinning.
+image:
+  registry: docker.io
+  repository: traefik
+  tag: "v3.7.19@sha256:a6c0194dda77bcb804824580f36fa7edc56e315b1acfe933366c8b52844a78a4"
+
+service:
+  spec:
+    type: LoadBalancer
+
+ports:
+  web:
+    exposedPort: 80
+    http:
+      redirections:
+        entryPoint:
+          to: websecure
+          scheme: https
+          # The redirect is a router on web. Priority 1 ranks it below every other router, so the
+          # temporary Ingress cert-manager creates for an ACME HTTP-01 challenge
+          # (/.well-known/acme-challenge/<token>) is matched first and answered over plain HTTP.
+          priority: 1
+  websecure:
+    exposedPort: 443
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+accessLog:
+  enabled: true
+  format: json

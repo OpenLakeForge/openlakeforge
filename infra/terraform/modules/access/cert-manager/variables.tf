@@ -36,3 +36,42 @@ variable "base_domain" {
   description = "Deployment Profile spec.access.base_domain; the probe certificate is issued for probe.<base_domain>."
   type        = string
 }
+
+variable "issuer" {
+  description = "Route certificate issuer: local-ca (self-signed chain, the local default) or acme (an ACME ClusterIssuer with an HTTP-01 solver on the Traefik ingress class)."
+  type        = string
+  default     = "local-ca"
+
+  validation {
+    condition     = contains(["local-ca", "acme"], var.issuer)
+    error_message = "issuer must be local-ca or acme."
+  }
+}
+
+variable "acme_server" {
+  description = "ACME directory URL, for example Let's Encrypt staging or production. Required when issuer is acme."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.issuer != "acme" || try(startswith(var.acme_server, "https://"), false)
+    error_message = "acme_server must be an https:// URL when issuer is acme."
+  }
+}
+
+variable "acme_email" {
+  description = "Contact email registered with the ACME account. Required when issuer is acme."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.issuer != "acme" || can(regex("^[^@\\s]+@[^@\\s]+$", coalesce(var.acme_email, "")))
+    error_message = "acme_email must be an email address when issuer is acme."
+  }
+}
+
+variable "ingress_class_name" {
+  description = "IngressClass the HTTP-01 solver's temporary Ingress uses: Traefik's."
+  type        = string
+  default     = "traefik"
+}
