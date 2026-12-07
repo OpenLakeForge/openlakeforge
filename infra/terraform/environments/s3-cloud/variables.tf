@@ -96,7 +96,7 @@ variable "stages" {
 }
 
 variable "kubeconfig_path" {
-  description = "Optional kubeconfig path. Null uses the default kubeconfig, where `scw k8s kubeconfig install` writes the foundation's context."
+  description = "Optional kubeconfig path. Null uses ~/.kube/config, where `scw k8s kubeconfig install` writes the foundation's context."
   type        = string
   default     = null
 }

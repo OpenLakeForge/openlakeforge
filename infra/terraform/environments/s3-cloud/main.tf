@@ -29,7 +29,7 @@ provider "scaleway" {
 }
 
 provider "kubernetes" {
-  config_path    = var.kubeconfig_path
+  config_path    = local.kubeconfig_path
   config_context = local.foundation_contract.kube_context
 }
 
@@ -38,12 +38,14 @@ provider "helm" {
   repository_config_path = var.helm_repository_config_path
 
   kubernetes = {
-    config_path    = var.kubeconfig_path
+    config_path    = local.kubeconfig_path
     config_context = local.foundation_contract.kube_context
   }
 }
 
 locals {
+  # The providers load no kubeconfig on their own, so null falls back to the standard path here.
+  kubeconfig_path = coalesce(var.kubeconfig_path, pathexpand("~/.kube/config"))
   # What differs between the providers this root serves. Everything below branches on none of it.
   providers = {
     scaleway = { s3_endpoint = "https://s3.%s.scw.cloud" }
@@ -273,10 +275,13 @@ module "openmetadata" {
   ]
 }
 
-check "openmetadata_governance_catalog_is_unambiguous" {
-  assert {
-    condition     = length(local.governed_stages) <= 1
-    error_message = "OpenMetadata currently has one Iceberg connection. Enable governance for one stage only; multi-stage OpenMetadata catalog connections are tracked by #131."
+# A precondition, not a check: a check only warns, and a second governed stage would get no OpenMetadata connection.
+resource "terraform_data" "one_governed_stage" {
+  lifecycle {
+    precondition {
+      condition     = length(local.governed_stages) <= 1
+      error_message = "OpenMetadata currently has one Iceberg connection. Enable governance for one stage only; multi-stage OpenMetadata catalog connections are tracked by #131."
+    }
   }
 }
 
