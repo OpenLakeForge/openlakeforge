@@ -12,6 +12,8 @@ from pathlib import Path
 
 from botocore.exceptions import ClientError
 
+from olf.common.deployment.context import DeploymentContext
+from olf.common.profile import DeploymentProfile, Preset, Provider, ProviderSpec, StageName, StageSpec, resolve_topology
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
@@ -167,3 +169,14 @@ class FakeCloudBackend:
 
     def artifact_transport(self) -> str:
         return self.transport
+
+
+def scaleway_context(repo_root: Path) -> DeploymentContext:
+    """A Scaleway context whose profile names fr-par, as every cloud profile must name its region."""
+    profile = DeploymentProfile(
+        name="legacy",
+        provider=ProviderSpec(type=Provider.SCALEWAY, region="fr-par"),
+        preset=Preset.SLIM,
+        stages=(StageSpec(name=StageName.DEV),),
+    )
+    return DeploymentContext.scaleway(repo_root=repo_root, topology=resolve_topology(profile))

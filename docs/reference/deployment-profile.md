@@ -95,7 +95,7 @@ spec:
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `type` | `local`, `aws`, `azure`, `onprem`, `scaleway` or `ovhcloud` | yes | The deployment target. `local` is a kind cluster on this machine. `aws`, `azure`, `onprem`, `scaleway` and `ovhcloud` are preview: the schema accepts them, but the beta compatibility promise covers `local` only (see [releasing.md](../release/releasing.md#lifecycle-stages)). `olf profile validate` prints a notice for them. |
-| `region` | string, non-empty | no | Cloud region. Rejected when `type` is `local` or `onprem`. Used for `aws`; when unset, `AWS_REGION` and then `eu-west-1` apply. For `azure` the region comes from the foundation tfvars (`AZURE_TFVARS_FILE`). For `scaleway` it is the Kapsule and Object Storage region, such as `fr-par`, which applies when unset. For `ovhcloud` it is the Managed Kubernetes region, such as `GRA11`, and it is required. |
+| `region` | string, non-empty | yes for `aws`, `azure`, `scaleway` and `ovhcloud` | Cloud region, with no default: a profile without one is rejected, whatever `AWS_REGION` says. Rejected when `type` is `local` or `onprem`. For `aws` it is the region of the cluster, buckets and Glue catalog, such as `eu-west-1`. For `azure`, such as `westeurope`, the foundation location still comes from the foundation tfvars (`AZURE_TFVARS_FILE`). For `scaleway` it is the Kapsule and Object Storage region, such as `fr-par`. For `ovhcloud` it is the Managed Kubernetes region, such as `GRA11`. |
 | `cluster.context` | string, non-empty | `onprem` only | The kubeconfig context of your own cluster. Every kubectl, Helm and Terraform call uses it; the kubeconfig's current context is never read. Rejected on every other type. The kubeconfig is `ONPREM_KUBECONFIG_PATH`, else the first path of `KUBECONFIG`, else `~/.kube/config`. |
 
 `onprem` runs the local platform on a cluster you operate. There is no
@@ -576,6 +576,7 @@ public client and has no Secret.
 | DEV gates the others | `uat` or `prod` is enabled while `dev` is disabled or absent: every promotion sources from DEV. |
 | Storage size is not for managed storage | `spec.storage.size` is set with `type: aws`, `scaleway` or `ovhcloud`: the object store is managed, so there is no volume to size. `storage.adapter: s3` (`aws`) and `s3_compatible` (`scaleway`, `ovhcloud`) are accepted. |
 | Region is cloud-only | `spec.provider.region` is set with `type: local`. |
+| Region is missing | `type` is `aws`, `azure`, `scaleway` or `ovhcloud` and `spec.provider.region` is not set. |
 | Identity needs access on local | `type: local` has `spec.identity` but no `spec.access`: sign-in needs the route hostnames. |
 | Authentication off publishes nothing | There is no `spec.identity`, and `spec.access` is declared on `aws` or `azure`, or with a `base_domain` not ending in `.localhost` on `local`. Without identity no one signs in, so it is allowed only where nothing is reachable beyond the operator's machine: locally on `*.localhost`, and on the clouds without `spec.access`, where services are reached with `olf infra forward`. |
 | A local, Scaleway or OVHcloud project names its image | `type: local`, `scaleway` or `ovhcloud` declares `spec.project` without `image.repository`: none has a default registry. |

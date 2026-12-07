@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 import requests
 import yaml
-from _cloud_support import SCALEWAY_ENV
+from _cloud_support import SCALEWAY_ENV, scaleway_context
 from _tooling_support import RecordingRunner
 
 from olf.common.deployment.context import DeploymentContext
@@ -60,7 +60,7 @@ def _response(status: int, body: Any = None) -> requests.Response:
 def _config(tmp_path: Path, environ: dict[str, str] | None = None) -> CloudDeploymentConfig:
     return CloudDeploymentConfig.from_environment(
         {"PROJECT_CODE_IMAGE_REPOSITORY": "ghcr.io/acme/code"} if environ is None else environ,
-        context=DeploymentContext.scaleway(repo_root=tmp_path),
+        context=scaleway_context(tmp_path),
     )
 
 
@@ -247,7 +247,7 @@ def test_an_image_the_profile_declares_is_the_project_repository(tmp_path: Path)
             "kind": "DeploymentProfile",
             "metadata": {"name": "acme"},
             "spec": {
-                "provider": {"type": "scaleway"},
+                "provider": {"type": "scaleway", "region": "fr-par"},
                 "preset": "slim",
                 "stages": {"dev": {"enabled": True}},
                 "project": {"image": {"repository": "ghcr.io/acme/code"}},

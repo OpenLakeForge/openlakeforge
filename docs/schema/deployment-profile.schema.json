@@ -39,6 +39,7 @@
         {
           "if": {"properties": {"provider": {"properties": {"type": {"const": "aws"}}}}},
           "then": {"properties": {
+            "provider": {"required": ["region"]},
             "cluster": {"properties": {"adapter": {"const": "eks"}}},
             "storage": {"properties": {"adapter": {"const": "s3"}, "size": false}},
             "catalog": {"properties": {"adapter": {"const": "glue"}}},
@@ -68,6 +69,7 @@
         {
           "if": {"properties": {"provider": {"properties": {"type": {"const": "azure"}}}}},
           "then": {"properties": {
+            "provider": {"required": ["region"]},
             "cluster": {"properties": {"adapter": {"const": "aks"}}},
             "storage": {"properties": {"adapter": {"const": "seaweedfs"}}},
             "catalog": {"properties": {"adapter": {"const": "polaris"}}},
@@ -77,6 +79,7 @@
         {
           "if": {"properties": {"provider": {"properties": {"type": {"const": "scaleway"}}}}},
           "then": {"properties": {
+            "provider": {"required": ["region"]},
             "cluster": {"properties": {"adapter": {"const": "kapsule"}}},
             "storage": {"properties": {"adapter": {"const": "s3_compatible"}, "size": false}},
             "catalog": {"properties": {"adapter": {"const": "polaris"}}},

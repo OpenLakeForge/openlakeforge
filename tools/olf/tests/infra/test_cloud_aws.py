@@ -44,7 +44,15 @@ class _Aws:
 
 
 def _config(tmp_path: Path, *, profile: Profile = Profile.FULL) -> CloudDeploymentConfig:
-    context = DeploymentContext.aws(repo_root=tmp_path, profile=profile)
+    topology = resolve_topology(
+        DeploymentProfile(
+            name="acceptance",
+            provider=ProviderSpec(type=Provider.AWS, region="eu-west-1"),
+            preset=Preset.FULL,
+            stages=(StageSpec(name=StageName.DEV),),
+        )
+    )
+    context = DeploymentContext.aws(repo_root=tmp_path, profile=profile, topology=topology)
     return CloudDeploymentConfig.from_environment({}, context=context)
 
 
