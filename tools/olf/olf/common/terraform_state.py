@@ -29,6 +29,16 @@ def _same_region(region: str) -> str:
     return region
 
 
+def _ovh_state_region(region: str) -> str:
+    """`GRA11` -> `gra`, `EU-WEST-PAR` -> `eu-west-par`; digits go only from a single-token code."""
+    region = region.lower()
+    return region if "-" in region else region.rstrip("0123456789")
+
+
+def _first_block(project: str) -> str:
+    return project.split("-", 1)[0]
+
+
 @dataclass(frozen=True)
 class StateProvider:
     """One provider's Object Storage, as the state backend sees it.
@@ -44,6 +54,8 @@ class StateProvider:
     project_env: str
     options: Mapping[str, bool]
     state_region: Callable[[str], str] = _same_region
+    # What of the project ID the default bucket name carries; OVHcloud's has no dash, so it is cut to fit.
+    project_suffix: Callable[[str], str] = _first_block
     # Who the operator's key is, for the state bucket's owner-only policy; None leaves the bucket without one.
     key_principal: Callable[[Mapping[str, str]], str] | None = None
     # Scaleway reads `<access key>@<project ID>` as "this key, in that project" for Object Storage calls.
@@ -66,6 +78,14 @@ STATE_PROVIDERS: Mapping[str, StateProvider] = {
         options=_COMPATIBLE_STORE_OPTIONS,
         key_principal=lambda environ: scaleway_key_principal(environ),
         project_scoped_key=True,
+    ),
+    "ovhcloud": StateProvider(
+        endpoint="https://s3.{region}.io.cloud.ovh.net",
+        credentials={"AWS_ACCESS_KEY_ID": "OVH_S3_ACCESS_KEY", "AWS_SECRET_ACCESS_KEY": "OVH_S3_SECRET_KEY"},
+        project_env="OVH_CLOUD_PROJECT_SERVICE",
+        options=_COMPATIBLE_STORE_OPTIONS,
+        state_region=_ovh_state_region,
+        project_suffix=lambda project: project[:8],
     ),
 }
 
@@ -127,7 +147,7 @@ def s3_state_backend(
     provider: str, *, deployment: str, region: str, environ: Mapping[str, str], bucket: str | None = None
 ) -> S3StateBackend:
     """The deployment's state location. Bucket names are global across every customer of the store, so the default
-    name carries the first block of the project ID: deterministic for one project, unlikely to collide outside it."""
+    name carries a short part of the project ID: deterministic for one project, unlikely to collide outside it."""
     row = state_provider(provider)
     state_region = row.state_region(region)
     if bucket is None:
@@ -136,7 +156,7 @@ def s3_state_backend(
             raise DeploymentPreconditionError(
                 f"set {row.project_env} to the project that holds the Terraform state bucket"
             )
-        suffix = f"-tfstate-{project.split('-', 1)[0]}"
+        suffix = f"-tfstate-{row.project_suffix(project)}"
         stem = deployment
         if len(deployment) + len(suffix) > _BUCKET_NAME_LIMIT:
             # A hash of the whole name keeps two long names that share a prefix in two buckets.
@@ -176,7 +196,8 @@ class StateStatus:
     backend: S3StateBackend
     bucket_exists: bool
     versioning: str | None
-    policy: bool
+    # None where the provider's store has no bucket policies (OVHcloud): not applicable, rather than absent.
+    policy: bool | None
     states: Mapping[str, bool]
     locks: Mapping[str, bool]
 
@@ -270,14 +291,16 @@ def scaleway_key_principal(environ: Mapping[str, str]) -> str:
 
 
 def state_status(backend: S3StateBackend, client: Any) -> StateStatus:
+    has_policies = state_provider(backend.provider).key_principal is not None
     if not _bucket_exists(client, backend.bucket):
         absent = {scope: False for scope in STATE_SCOPES}
-        return StateStatus(backend, bucket_exists=False, versioning=None, policy=False, states=absent, locks=absent)
+        policy = False if has_policies else None
+        return StateStatus(backend, bucket_exists=False, versioning=None, policy=policy, states=absent, locks=absent)
     return StateStatus(
         backend,
         bucket_exists=True,
         versioning=client.get_bucket_versioning(Bucket=backend.bucket).get("Status"),
-        policy=_has_bucket_policy(client, backend.bucket),
+        policy=_has_bucket_policy(client, backend.bucket) if has_policies else None,
         states={scope: _object_exists(client, backend.bucket, backend.key(scope)) for scope in STATE_SCOPES},
         locks={
             scope: _object_exists(client, backend.bucket, backend.key(scope) + _LOCK_SUFFIX) for scope in STATE_SCOPES

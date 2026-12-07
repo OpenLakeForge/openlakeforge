@@ -2,6 +2,8 @@
 # and the Secret that receives its key (minted in the cluster, ADR 0014). These runs pin that data and the outputs
 # the object-store seam reads (#1619).
 
+mock_provider "kubernetes" {}
+
 variables {
   namespace                   = "olf-system"
   service_name                = "0123456789abcdef0123456789abcdef"
