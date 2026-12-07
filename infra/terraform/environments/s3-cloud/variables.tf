@@ -24,7 +24,7 @@ variable "foundation_state_region" {
 }
 
 variable "organization_id" {
-  description = "Scaleway organization that owns the IAM applications the store module creates."
+  description = "Scaleway organization UUID that owns the IAM applications the store module creates; also the Scaleway provider's default organization."
   type        = string
 }
 
@@ -34,7 +34,7 @@ variable "admin_principal" {
 }
 
 variable "operator_secret_name" {
-  description = "Kubernetes Secret, in the shared namespace, holding the platform identity's S3 key. olf creates it; this root only names it."
+  description = "Kubernetes Secret, in the shared namespace, holding the operator's own Scaleway secret key under SCW_SECRET_KEY, which the store module's Job mints the S3 keys with. olf creates it before the apply; this root only names it."
   type        = string
 }
 

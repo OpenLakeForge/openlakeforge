@@ -177,11 +177,16 @@ module "scaleway_object_storage" {
   source = "../../modules/storage/scaleway-object-storage"
   count  = var.cloud_provider == "scaleway" ? 1 : 0
 
-  deployment_name         = var.profile_name
-  project_id              = local.foundation_contract.project_id
-  region                  = local.foundation_contract.region
-  admin_principal         = var.admin_principal
-  credentials_secret_name = var.operator_secret_name
+  deployment_name      = var.profile_name
+  project_id           = local.foundation_contract.project_id
+  region               = local.foundation_contract.region
+  admin_principal      = var.admin_principal
+  organization_id      = var.organization_id
+  namespace            = kubernetes_namespace_v1.shared.metadata[0].name
+  operator_secret_name = var.operator_secret_name
+  # The Job mints the platform identity's key into this Secret; olf only supplies the operator's own.
+  credentials_secret_name = "${var.cloud_provider}-platform-s3-creds"
+  bootstrap_job_image     = yamldecode(file("${path.root}/../../../../release/component-catalog.yaml")).components.images.k8s_bootstrap
   bucket_names = concat(flatten([
     for binding in values(local.stage_storage) : [
       binding.bronze_bucket_name,
@@ -201,6 +206,10 @@ module "scaleway_object_storage" {
       ops_bucket_name         = var.ops_bucket_name
     }
   }
+
+  depends_on = [
+    kubernetes_namespace_v1.stage,
+  ]
 }
 
 module "polaris" {

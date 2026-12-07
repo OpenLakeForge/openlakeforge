@@ -71,6 +71,17 @@ run "every_stage_reads_with_its_own_key_through_the_generic_adapter" {
     )
     error_message = "each stage names its own Secret"
   }
+
+  # The names the engines mount are the ones the store module's Job writes: the module's contract and the stage
+  # bindings both come from the names the root passes in.
+  assert {
+    condition = (
+      local.storage_contract.credentials_secret_name == "scaleway-platform-s3-creds"
+      && local.storage_contract.credentials_secret_name != var.operator_secret_name
+      && alltrue([for name, binding in local.stage_storage : local.stage_storage_contracts[name].credentials_secret_name == binding.credentials_secret_name])
+    )
+    error_message = "the platform Secret is minted, distinct from the operator's, and each stage contract names the Secret the Job writes"
+  }
 }
 
 # Trino turns vended credentials off when the storage contract it receives has no sts_endpoint
