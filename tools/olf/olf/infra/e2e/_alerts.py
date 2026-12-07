@@ -48,7 +48,7 @@ from olf.infra.deployment.alert_job import EVALUATOR, evaluator_job, job_outcome
 from olf.infra.e2e._artifacts import seaweedfs_ops_client
 from olf.infra.e2e._dagster import dagster_client, launch_and_poll
 from olf.infra.e2e._secret_exposure import find_exposures, secret_values
-from olf.infra.e2e._shell import E2EConfig, E2EError, kubectl, load_provider_contracts_or_raise
+from olf.infra.e2e._shell import ENVIRONMENTS, E2EConfig, E2EError, kubectl, load_provider_contracts_or_raise
 
 STUB_NAME = "olf-e2e-alert-receiver"
 # What the evaluator's NetworkPolicy names to let it reach the stub on 8443 (F41).
@@ -660,7 +660,7 @@ def _ops_bucket(cfg: E2EConfig) -> Iterator[tuple[Any, str]]:
 
 def check_alert_delivery(cfg: E2EConfig) -> None:
     """Failed, recovered, unreachable, quality and schedule incidents each reach the receiver exactly once."""
-    if cfg.env != "local":
+    if not ENVIRONMENTS[cfg.env].kind_drills:
         return
     namespace = cfg.platform_namespace
     listing = kubectl(

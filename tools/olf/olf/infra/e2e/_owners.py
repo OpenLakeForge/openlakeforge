@@ -11,7 +11,7 @@ from openlakeforge_services.openmetadata import OpenMetadataClient, OpenMetadata
 
 from olf.common import log
 from olf.infra.e2e._assertions import _admin_login, _openmetadata_e2e_login, _project, openmetadata_client
-from olf.infra.e2e._shell import E2EConfig, E2EError
+from olf.infra.e2e._shell import ENVIRONMENTS, E2EConfig, E2EError
 
 
 def _names(refs: Iterable[Mapping[str, Any]] | None) -> set[tuple[str, str]]:
@@ -88,7 +88,7 @@ def check_openmetadata_owners(cfg: E2EConfig) -> None:
         try:
             _openmetadata_e2e_login(client, _admin_login(cfg, token).get("admin_password", ""))
             problems, found = owner_problems(client, domains=domains, products=products)
-            if cfg.env == "local":
+            if ENVIRONMENTS[cfg.env].local_stack:
                 from olf.infra.openmetadata._demo_seed import DEMO_FILE, load_demo_seed, seed_demo_teams
 
                 path = _project(cfg).code_root / DEMO_FILE

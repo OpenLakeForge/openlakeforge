@@ -67,11 +67,11 @@ def e2e_run(
     """
     from olf.common.deployment.errors import DeploymentError
     from olf.infra import e2e
+    from olf.infra.e2e._shell import ENVIRONMENTS
 
-    valid_envs = {"local", "azure", "aws"}
     valid_suites = {"", "full", "smoke"}
-    if env not in valid_envs:
-        raise typer.Exit(code=fail(f"unknown --env {env!r}; expected one of: {', '.join(sorted(valid_envs))}."))
+    if env not in ENVIRONMENTS:
+        raise typer.Exit(code=fail(f"unknown --env {env!r}; expected one of: {', '.join(sorted(ENVIRONMENTS))}."))
     if checks not in {"core", "all"}:
         raise typer.Exit(code=fail(f"unknown --checks {checks!r}; expected 'core' or 'all'."))
     if suite not in valid_suites:
@@ -99,7 +99,7 @@ def e2e_run(
     try:
         with applied_runtime_environment(context, env=env) as contract:
             e2e.run(
-                env,  # type: ignore[arg-type]
+                env,
                 suite=suite or None,  # type: ignore[arg-type]
                 checks=checks,  # type: ignore[arg-type]
                 namespace=context.namespace,
