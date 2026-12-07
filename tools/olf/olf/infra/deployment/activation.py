@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import shlex
 import tarfile
 import tempfile
 import time
@@ -33,6 +34,7 @@ from olf.common.runtime_contract import RUNTIME_ALIASES as _RUNTIME_ALIASES
 from olf.common.runtime_contract import RUNTIME_ENV as _RUNTIME_ENV
 from olf.common.runtime_contract import RuntimeContractError, runtime_contract_at
 from olf.common.tooling import docker as docker_tooling
+from olf.common.tooling.helm import DEFAULT_ATOMIC_TIMEOUT
 from olf.infra import k8s
 from olf.infra.artifact_store import ArtifactStoreError, RevisionStore
 from olf.infra.deployment import contract_env
@@ -1101,18 +1103,32 @@ def deploy_revision(
                     except ToolingError as rollback_exc:
                         # Unlike `upgrade --atomic`, a failed rollback is not
                         # undone: Helm keeps it as a `failed` revision with
-                        # its manifests partly applied. Reapplying the new
+                        # its manifests partly applied, or as `pending-rollback`
+                        # when a rollback hook fails. Reapplying the new
                         # release would serve an activation no pointer names,
                         # so the release stays as Helm left it, for a rerun.
+                        # The printed commands carry the cluster and wait
+                        # the automated rollback used: the operator's shell
+                        # defaults can reach a same-named release elsewhere.
+                        kubeconfig = env.get("KUBECONFIG")
+                        target = [
+                            *(["--kube-context", kube_context] if kube_context else []),
+                            *(["--kubeconfig", kubeconfig] if kubeconfig else []),
+                        ]
+                        history = shlex.join(["helm", "history", _RELEASE, "-n", context.namespace, *target])
+                        restore = shlex.join(
+                            ["helm", "rollback", _RELEASE, str(rollback.revision), "-n", context.namespace]
+                            + ["--wait", "--timeout", DEFAULT_ATOMIC_TIMEOUT, *target]
+                        )
                         raise ActivationError(
                             f"could not activate {activation.activation_revision} in {context.stage.value} ({exc}), "
                             f"and rolling the {_RELEASE!r} release in {context.namespace} back to revision "
                             f"{rollback.revision} also failed ({rollback_exc}). No ACTIVE.json names an activation "
-                            f"for this stage; `helm history {_RELEASE} -n {context.namespace}` shows the state the "
+                            f"for this stage; `{history}` shows the state the "
                             "release was left in. Once the cause is fixed, rerun the deploy: its upgrade replaces "
                             "a `failed` revision. If the newest revision is `pending-rollback` instead, Helm refuses "
                             "that upgrade until the rollback is run again, so first run "
-                            f"`helm rollback {_RELEASE} {rollback.revision} -n {context.namespace}`."
+                            f"`{restore}`."
                         ) from rollback_exc
                 else:
                     rollback_values = Path(temporary) / "rollback-values.yaml"
