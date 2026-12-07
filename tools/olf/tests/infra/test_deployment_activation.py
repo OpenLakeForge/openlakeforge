@@ -949,22 +949,32 @@ _RUNTIME_NAMES_SET_ELSEWHERE = {
 }
 
 
-def _names_runtime_code_reads() -> set[str]:
+def _names_runtime_code_reads(checkout: Path = ROOT) -> set[str]:
     import re
 
     pattern = re.compile(r"OPENLAKEFORGE_[A-Z0-9_]+")
     roots = [
-        ROOT / "packages/runtime/openlakeforge_runtime",
-        ROOT / "lakehouse_code",
-        ROOT / "packages/core/openlakeforge_core",
+        checkout / "packages/runtime/openlakeforge_runtime",
+        checkout / "lakehouse_code",
+        checkout / "packages/core/openlakeforge_core",
     ]
+    # dbt's gitignored output is not runtime code, and its `target/` holds a directory named after each schema.yml.
     return {
         name
         for root in roots
         for path in root.rglob("*")
-        if path.suffix in {".py", ".yml", ".yaml", ".sql"} and "dbt_packages" not in path.parts
+        if path.suffix in {".py", ".yml", ".yaml", ".sql"}
+        and not {"dbt_packages", "target"}.intersection(path.relative_to(root).parts)
         for name in pattern.findall(path.read_text(encoding="utf-8"))
     }
+
+
+def test_the_runtime_name_scan_skips_what_olf_check_dbt_leaves_in_the_checkout(tmp_path: Path) -> None:
+    compiled = tmp_path / "lakehouse_code/gold/target/compiled/gold/models/sales_core/schema.yml"
+    compiled.mkdir(parents=True)
+    (compiled / "not_null_fct.sql").write_text("-- OPENLAKEFORGE_COMPILED_NAME\n")
+
+    assert _names_runtime_code_reads(tmp_path) == set()
 
 
 def test_every_name_the_runtime_reads_has_a_source() -> None:
