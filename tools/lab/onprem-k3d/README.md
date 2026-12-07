@@ -124,7 +124,8 @@ store waits for #803. Remove it after the drills, under Destroy.
 
 ## Destroy
 
-If OpenLakeForge is deployed, remove it first and restore the profile. The
+If you ran the deploy block, even one that failed, remove OpenLakeForge first
+and restore the profile. The
 profile stays the lab's until destroy succeeds, so a failed destroy can be
 rerun:
 
