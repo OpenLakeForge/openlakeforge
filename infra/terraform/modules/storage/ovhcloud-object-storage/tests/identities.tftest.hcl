@@ -197,9 +197,9 @@ run "a_write_only_identity_cannot_read_or_list_objects" {
   assert {
     condition = (
       toset(flatten([for s in jsondecode([for i in output.identities : i if i.name == "openlakeforge-platform-api-audit"][0].policy).Statement : s.Action]))
-      == toset(["s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts", "s3:ListBucketMultipartUploads"])
+      == toset(["s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"])
     )
-    error_message = "the audit key writes under its prefix and cannot read or list objects"
+    error_message = "the audit key writes under its prefix and cannot read, list objects or list uploads in progress"
   }
 
   assert {
@@ -313,6 +313,16 @@ run "a_prefix_grant_lists_only_its_prefix" {
       ] if !contains(["openlakeforge-platform", "openlakeforge-platform-api-files"], i.name)
     ]))
     error_message = "no identity scoped to a prefix of the ops bucket lists the whole bucket"
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for i in output.identities : [
+        for s in jsondecode(i.policy).Statement : !contains(s.Action, "s3:ListBucketMultipartUploads")
+        if contains(s.Resource, "arn:aws:s3:::ops")
+      ] if !contains(["openlakeforge-platform", "openlakeforge-platform-api-files"], i.name)
+    ]))
+    error_message = "no prefix-scoped writer lists the ops bucket's uploads in progress, which span every stage"
   }
 
   assert {
