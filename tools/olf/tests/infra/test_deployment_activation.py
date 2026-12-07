@@ -4,6 +4,7 @@ import base64
 import copy
 import json
 import os
+import shlex
 from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import replace
@@ -1544,13 +1545,21 @@ def test_a_failed_restore_of_a_release_without_a_pointer_reports_both_failures(
     assert "`pending-rollback`" in str(failure.value)
     # The printed commands reach the cluster OLF's own rollback reached, not the operator's shell defaults, and the
     # rollback waits as Helm.rollback does, so its success means the restored workloads are ready.
-    target = f"--kube-context {kube_context} --kubeconfig {kubeconfig}"
+    target = ["--kube-context", kube_context, "--kubeconfig", kubeconfig]
     release = activation_module._RELEASE
-    assert f"`helm history {release} -n {namespace} {target}`" in str(failure.value)
-    assert (
-        f"`helm rollback {release} {revision} -n {namespace} --wait --timeout {DEFAULT_ATOMIC_TIMEOUT} {target}`"
-        in str(failure.value)
-    )
+    assert f"`{shlex.join(['helm', 'history', release, '-n', namespace, *target])}`" in str(failure.value)
+    restore = [
+        "helm",
+        "rollback",
+        release,
+        str(revision),
+        "-n",
+        namespace,
+        "--wait",
+        "--timeout",
+        DEFAULT_ATOMIC_TIMEOUT,
+    ]
+    assert f"`{shlex.join([*restore, *target])}`" in str(failure.value)
     assert "interrupted" not in str(failure.value)
     assert harness.helm.uninstalled == []
     assert len(harness.helm.rollouts) == 2  # the first deploy and the failed one; nothing reapplied after the rollback
