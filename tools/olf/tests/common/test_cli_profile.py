@@ -215,7 +215,7 @@ def test_the_slim_shorthand_keeps_the_onprem_profiles_cluster_context(tmp_path: 
     assert context.kube_context == "k3d-olf-onprem"
 
 
-def test_every_mutating_infra_command_refuses_an_onprem_profile_without_running_a_tool(
+def test_destroy_and_artifacts_refuse_an_onprem_profile_without_running_a_tool(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     profile = tmp_path / "openlakeforge.yaml"
@@ -225,10 +225,8 @@ def test_every_mutating_infra_command_refuses_an_onprem_profile_without_running_
     monkeypatch.setattr(ProcessRunner, "popen", lambda self, command, **kwargs: ran.append(command))
 
     for argv in (
-        ["deploy", "--phase", "platform", "--project-root", str(tmp_path)],
+        ["deploy", "--phase", "artifacts", "--project-root", str(tmp_path)],
         ["destroy", "--project-root", str(tmp_path)],
-        ["platform", "apply", "-f", str(profile), "--phase", "platform"],
-        ["platform", "apply", "-f", str(profile)],
     ):
         result = runner.invoke(app, ["infra", *argv])
 

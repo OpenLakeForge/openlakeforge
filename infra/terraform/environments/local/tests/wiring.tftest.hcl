@@ -773,4 +773,15 @@ run "no_foundation_names_the_cluster_by_its_context" {
     condition     = output.provider_contracts.deployment.provider == "onprem"
     error_message = "the contract names the provider it was applied for"
   }
+
+  # No prefetch or kind load on an onprem cluster: the images are pulled, and the contract says so.
+  assert {
+    condition     = local.platform_image_pull_policy == "IfNotPresent"
+    error_message = "an onprem platform image must be pulled, not assumed on the node"
+  }
+
+  assert {
+    condition     = local.artifact_registry_contract.distribution_mode == "registry-pull" && local.artifact_contract.implementation == "artifacts.registry_pull_and_s3"
+    error_message = "the artifact contract must describe a registry pull without a foundation"
+  }
 }

@@ -163,7 +163,6 @@ class LocalProvider:
         images.load_image_into_kind(image, self.config, self.tools, env=self.env)
         return image
 
-    @_needs_owned_cluster
     def before_deploy(self) -> None:
         """Run the GitHub manifest flow now, while the operator is still at the terminal. The credentials stay in
         this object until `platform_up` writes the Secret."""
@@ -176,7 +175,6 @@ class LocalProvider:
             except github_app.GitHubConnectError as exc:
                 raise DeploymentPreconditionError(str(exc)) from exc
 
-    @_needs_owned_cluster
     def platform_up(self) -> None:
         from olf.infra.deployment.local import platform
 
@@ -365,15 +363,16 @@ class LocalProvider:
                     str(self.config.paths.foundation_state_path),
                 )
             )
-        if phase in (DeploymentPhase.ALL, DeploymentPhase.ARTIFACTS):
+        # Onprem has no foundation to apply first, so the platform phase of `all` creates what this reads.
+        if phase == DeploymentPhase.ARTIFACTS or (phase == DeploymentPhase.ALL and has_foundation):
             from olf.common.provider_contracts import ProviderContractError
 
             contract_dir = self._contract_dir()
             try:
                 provider_contracts = self._contracts()
             except ProviderContractError as exc:
-                items.append(DoctorItem("local platform provider contracts", False, str(exc)))
+                items.append(DoctorItem("platform provider contracts", False, str(exc)))
             else:
                 detail = str(contract_dir) if provider_contracts is not None else f"unavailable from {contract_dir}"
-                items.append(DoctorItem("local platform provider contracts", provider_contracts is not None, detail))
+                items.append(DoctorItem("platform provider contracts", provider_contracts is not None, detail))
         return DoctorReport(tuple(items))

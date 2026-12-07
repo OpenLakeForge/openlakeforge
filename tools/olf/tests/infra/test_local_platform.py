@@ -444,6 +444,31 @@ def test_platform_up_happy_path_applies_terraform(
     assert restored is not with_access
 
 
+def _onprem_config(tmp_path: Path, *, environ: dict[str, str] | None = None) -> LocalDeploymentConfig:
+    context = DeploymentContext.onprem(repo_root=tmp_path, profile=Profile.SLIM, kube_context="kind-openlakeforge-local")
+    return LocalDeploymentConfig.from_environment(environ or {}, context=context)
+
+
+def test_platform_up_on_an_onprem_cluster_changes_nothing_olf_does_not_own(tmp_path: Path) -> None:
+    runner = _PlatformScriptedRunner(namespace_exists=False, seaweedfs_in_state=True)
+
+    platform.platform_up(_onprem_config(tmp_path), _toolkit(runner), env={})
+
+    assert any(c.argv[0] == "terraform" and "apply" in c.argv for c in runner.calls)
+    assert not any(c.argv[0] in ("kind", "docker") for c in runner.calls)
+    assert not any("patch" in c.argv and "coredns" in c.argv for c in runner.calls)
+
+
+def test_platform_up_on_an_onprem_cluster_refuses_an_image_olf_would_build(tmp_path: Path) -> None:
+    runner = _PlatformScriptedRunner()
+    config = _onprem_config(tmp_path, environ={"BUILD_SUPERSET_IMAGE": "true"})
+
+    with pytest.raises(DeploymentPreconditionError, match="BUILD_SUPERSET_IMAGE"):
+        platform.platform_up(config, _toolkit(runner), env={})
+
+    assert not any(c.argv[0] == "terraform" and "apply" in c.argv for c in runner.calls)
+
+
 def test_platform_up_recovers_from_drifted_state_when_allowed(tmp_path: Path) -> None:
     config = _config(tmp_path, profile=Profile.SLIM, allow_platform_reset=True)
     config.paths.foundation_state_path.parent.mkdir(parents=True, exist_ok=True)

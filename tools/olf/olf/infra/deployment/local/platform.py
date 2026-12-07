@@ -880,6 +880,20 @@ def restore_stock_corefile(config: LocalDeploymentConfig, tools: Toolkit, *, env
     )
 
 
+def require_published_platform_images(config: LocalDeploymentConfig) -> None:
+    """Onprem has no `kind load`, so every image must come from a registry: refuse the two olf would build."""
+    if config.images.superset_build:
+        raise DeploymentPreconditionError(
+            "BUILD_SUPERSET_IMAGE builds Superset and loads it into kind, which an onprem cluster does not have; "
+            "unset it to deploy the release-pinned image."
+        )
+    if platform_api_variables(config):
+        raise DeploymentPreconditionError(
+            "this profile needs the platform API image (spec.access, alert receivers or governance), which olf builds "
+            "and loads into kind and no release publishes yet (#1404); an onprem cluster cannot deploy it."
+        )
+
+
 def platform_up(
     config: LocalDeploymentConfig,
     tools: Toolkit,
@@ -899,12 +913,14 @@ def platform_up(
         raise DeploymentPreconditionError(unreachable_context_message(config, tools, action="deploy", env=env)) from exc
 
     superset_tag = None
-    if config.platform_features.analytics_enabled:
+    if config.context.has_foundation and config.platform_features.analytics_enabled:
         from olf.infra.deployment.local import images
 
         superset_tag = images.prepare_superset_image(config, tools, env=env)
 
-    if platform_api_variables(config):
+    if not config.context.has_foundation:
+        require_published_platform_images(config)
+    elif platform_api_variables(config):
         from olf.infra.deployment.local import images
 
         images.prepare_platform_api_image(config, tools, env=env)
@@ -1001,7 +1017,8 @@ def platform_up(
     if config.context.topology.access is None:
         # Dropping spec.access destroys the in-cluster resolution module, which
         # deletes the whole Corefile key; CoreDNS would fail on its next reload.
-        restore_stock_corefile(config, tools, env=env)
+        if config.context.has_foundation:  # onprem never owned the kube-system Corefile
+            restore_stock_corefile(config, tools, env=env)
     else:
         log.step("Waiting for the local CA to issue its probe certificate...")
         tools.kubectl.wait(

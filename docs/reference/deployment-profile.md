@@ -101,9 +101,10 @@ spec:
 `onprem` runs the local platform on a cluster you operate. There is no
 foundation: olf creates no cluster, so only the `platform` and `artifacts`
 phases exist. `olf infra plan`, `doctor`, `status` and `forward` work against
-the named context. `olf infra deploy` and `olf infra destroy` refuse an
-`onprem` profile before changing anything, until #802 removes the kind-only
-steps and makes teardown ownership-safe.
+the named context. `olf infra deploy --phase platform` installs the platform
+without `spec.access`, which an `onprem` profile refuses until #1404; the
+artifacts phase and `olf infra destroy` refuse an `onprem` profile before
+changing anything, until #802 lands them.
 
 `type` selects the deployment target and the default adapter for each
 capability. The optional selectors below currently accept only those

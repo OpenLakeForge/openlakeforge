@@ -1093,16 +1093,12 @@ def test_deploying_everything_runs_the_adr_0002_order(
     calls: list[str] = []
     _record_steps(type(adapter), monkeypatch, calls)
 
-    if provider is Provider.ONPREM:
-        # The cluster is the operator's: a whole deploy is refused before its first step (#802).
-        with pytest.raises(DeploymentPreconditionError, match="#802"):
-            DeploymentEngine(adapter).deploy()
-        assert calls == []
-        return
     DeploymentEngine(adapter).deploy()
 
+    # The cluster is the operator's on onprem: there is no foundation to apply.
+    phases = _ADR_0002_PHASES[1:] if provider is Provider.ONPREM else _ADR_0002_PHASES
     ordered = [call for call in calls if call in {_PHASE_STEP[phase] for phase in _ADR_0002_PHASES}]
-    assert ordered == [_PHASE_STEP[phase] for phase in _ADR_0002_PHASES], (
+    assert ordered == [_PHASE_STEP[phase] for phase in phases], (
         f"`olf infra deploy --provider {provider.value}` ran {calls!r}. ADR 0002 fixes the order as "
         f"foundation -> platform -> artifacts: an artifact step that runs before the platform is applied has no "
         f"platform to deploy onto, and a platform apply that waits on one has made a code commit invoke Terraform."

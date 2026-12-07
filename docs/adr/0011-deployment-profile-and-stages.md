@@ -163,8 +163,9 @@ resolved topology and the selected stage. The provider is the profile's
 `--profile`, the profile is authoritative; `--profile slim|full` resolves to
 one enabled DEV stage with that preset's capability defaults on the
 profile's provider, the single-DEV case of the general model. `onprem`
-runs the platform and artifacts phases only; `olf infra deploy` and
-`destroy` refuse it until #802 removes the kind-only steps. A profile file
+runs the platform and artifacts phases only; `olf infra deploy --phase platform`
+works without `spec.access` (#1404 tracks access), while the artifacts phase and
+`destroy` refuse it until #802 lands them. A profile file
 that is invalid or names another provider fails closed, with or without
 `--profile`; with no profile file at all, the shorthand resolves on
 `--provider`, or `local`. Enforced by: `resolve_topology` in
@@ -243,3 +244,5 @@ that is invalid or names another provider fails closed, with or without
 - 2026-12-07 (#1655): D2, D12: existing Kubernetes is the `onprem` provider
   with the `existing` cluster adapter, not a selector; `onprem` has no
   foundation phase.
+- 2026-12-07 (#1671): D12: `olf infra deploy --phase platform` runs on `onprem`
+  without `spec.access`; `spec.access` is refused there.
