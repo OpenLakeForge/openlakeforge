@@ -524,10 +524,8 @@ def _onprem_config(tmp_path: Path) -> LocalDeploymentConfig:
     return LocalDeploymentConfig.from_environment({}, context=context)
 
 
-def test_onprem_platform_down_deletes_only_labelled_namespaces(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    runner = _OnpremRunner(labelled="olf-system\n")  # `olf-dev` exists but olf did not label it
+def test_onprem_platform_down_deletes_the_labelled_namespaces_and_touches_nothing_else(tmp_path: Path) -> None:
+    runner = _OnpremRunner(labelled="olf-system\nolf-dev\n")  # `customer-app` is not labelled and not ours
 
     teardown.platform_down(_onprem_config(tmp_path), _toolkit(runner), env={})
 
@@ -536,10 +534,20 @@ def test_onprem_platform_down_deletes_only_labelled_namespaces(
         for call in runner.calls
         if "namespace" in call.argv and "delete" in call.argv
     ]
-    assert deleted == ["olf-system"]
+    assert deleted == ["olf-system", "olf-dev"]
     assert any(c.argv[0] == "terraform" and "destroy" in c.argv for c in runner.calls)
     assert not any("patch" in c.argv or "coredns" in c.argv or c.argv[0] == "helm" for c in runner.calls)
-    assert "Keeping namespace 'olf-dev'" in capsys.readouterr().err
+
+
+def test_onprem_platform_down_refuses_before_any_change_when_an_owned_namespace_lacks_the_labels(
+    tmp_path: Path,
+) -> None:
+    runner = _OnpremRunner(labelled="olf-system\n")  # `olf-dev` exists without olf's labels
+
+    with pytest.raises(DeploymentPreconditionError, match="olf-dev.*cannot prove it owns"):
+        teardown.platform_down(_onprem_config(tmp_path), _toolkit(runner), env={})
+
+    assert not any(c.argv[0] == "terraform" or "delete" in c.argv for c in runner.calls)
 
 
 def test_onprem_platform_down_keeps_all_state_when_the_cluster_is_unreachable(tmp_path: Path) -> None:

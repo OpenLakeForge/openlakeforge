@@ -104,9 +104,9 @@ phases exist. `olf infra plan`, `doctor`, `status` and `forward` work against
 the named context. `olf infra deploy` refuses an `onprem` profile before
 changing anything, until #802 removes the kind-only steps. `olf infra destroy`
 removes only what olf created: the namespaces carrying olf's
-`openlakeforge.io/managed-by` and `openlakeforge.io/profile` labels (a
-same-named namespace without them is kept and named), and the Terraform-managed
-resources. It never patches CoreDNS, and it fails closed, keeping all state, if
+`openlakeforge.io/managed-by` and `openlakeforge.io/profile` labels, and the
+Terraform-managed resources. If one of the profile's namespaces exists without
+those labels, it refuses before changing anything. It never patches CoreDNS, and it fails closed, keeping all state, if
 the cluster is unreachable. It lists what it deletes and needs `--yes` (or an
 interactive yes); PVCs in those namespaces go with them and PVs follow the
 StorageClass reclaim policy. `--phase foundation` is refused.

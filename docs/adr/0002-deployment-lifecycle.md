@@ -141,6 +141,9 @@ by: `destroy` in `tools/olf/olf/infra/commands/deployment.py`.
   are not deprecated; only the `--profile` shorthand is (ADR 0011).
 - 2026-11-22: Rewritten in the standard form with D1 to D7; no decision
   changed.
+- 2026-12-07 (#1670): D7: `olf infra destroy` on `onprem` runs ownership-scoped:
+  platform teardown only, labelled namespaces only, no CoreDNS restore, fails
+  closed when the cluster is unreachable, needs `--yes`.
 
 Merges the earlier records 0008 (two-phase deploy), 0017 (shell/Python
 split), 0022 (catalog namespace reconciliation), 0025 (`olf` owns the local

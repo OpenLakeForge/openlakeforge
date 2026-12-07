@@ -77,18 +77,26 @@ def platform_down(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping
             "down the local platform."
         )
 
-    # Only a labelled namespace is proven ours; a same-named one without the labels is the customer's.
+    # Terraform destroys every namespace in its state whatever its labels, so refuse before any mutation if one
+    # of ours exists without the labels that prove olf created it.
     labelled = () if has_foundation else managed_namespaces(config, tools, env=env)
-    for namespace in () if has_foundation else owned_namespaces(config):
-        if namespace not in labelled and kube_ops.namespace_exists(
+    unproven = [
+        namespace
+        for namespace in () if has_foundation else owned_namespaces(config)
+        if namespace not in labelled
+        and kube_ops.namespace_exists(
             tools.kubectl, namespace, context=config.kube_context, kubeconfig=config.paths.kubeconfig_path, env=env
-        ):
-            log.warn(f"Keeping namespace '{namespace}': it does not carry olf's ownership labels.")
+        )
+    ]
+    if unproven:
+        raise DeploymentPreconditionError(
+            f"namespace(s) {', '.join(unproven)} exist without olf's ownership labels "
+            "(openlakeforge.io/managed-by, openlakeforge.io/profile); olf will not delete a namespace it cannot "
+            "prove it owns. Nothing was changed. Remove or label them yourself, then re-run."
+        )
 
     log.step("Removing completed Superset init hook jobs if present...")
     for stage in config.context.enabled_stages:
-        if not has_foundation and config.context.namespace_for(stage) not in labelled:
-            continue
         tools.kubectl.delete(
             "job",
             "superset-init-db",

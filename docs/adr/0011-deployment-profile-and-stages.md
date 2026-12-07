@@ -244,3 +244,6 @@ that is invalid or names another provider fails closed, with or without
 - 2026-12-07 (#1655): D2, D12: existing Kubernetes is the `onprem` provider
   with the `existing` cluster adapter, not a selector; `onprem` has no
   foundation phase.
+- 2026-12-07 (#1670): D2: `olf infra destroy` on `onprem` runs
+  ownership-scoped: platform teardown only, labelled namespaces only, no
+  CoreDNS restore, fails closed when the cluster is unreachable, needs `--yes`.
