@@ -15,7 +15,7 @@ from typing import Any
 
 from olf.common import log
 from olf.common.deployment.errors import DeploymentPreconditionError
-from olf.common.profile import Provider
+from olf.common.provider_traits import provider_traits
 from olf.common.storage_sizes import ObjectStoreVolumes, load_object_store_volumes, quantity_bytes
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.engine import DeploymentConfig
@@ -45,7 +45,7 @@ def plan_storage_resize(
     Read-only. Raises before any mutation when a volume would shrink or its StorageClass cannot expand.
     """
     context = config.context
-    if context.provider == Provider.AWS:  # object storage is managed S3: there is no volume
+    if not provider_traits(context.provider).self_hosted_object_store:  # managed object storage: no volume
         return ()
     claims = _seaweedfs_claims(config, tools, kube_context=kube_context, env=env)
     if not claims:  # first install: nothing to grow or shrink
@@ -95,7 +95,7 @@ def grow_seaweedfs_volumes(
     after a run that stopped between the patch and the delete still releases them.
     """
     growth = plan_storage_resize(config, tools, kube_context=kube_context, env=env)
-    if config.context.provider == Provider.AWS:
+    if not provider_traits(config.context.provider).self_hosted_object_store:
         return
     namespace = config.context.shared_namespace
     kubeconfig = config.paths.kubeconfig_path

@@ -9,7 +9,7 @@ belongs in this module.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -19,6 +19,7 @@ from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import DeploymentPreconditionError, UnsupportedProviderError
 from olf.common.deployment.inspection import DoctorReport, project_not_runnable_reason
 from olf.common.profile import Provider
+from olf.common.provider_traits import PROVIDER_TRAITS, provider_traits
 from olf.common.tooling.toolkit import Toolkit
 
 if TYPE_CHECKING:
@@ -135,7 +136,7 @@ class LocalDeploymentProvider(DeploymentProvider, Protocol):
 
 
 def is_cloud_provider(provider: DeploymentProvider) -> TypeGuard[CloudDeploymentProvider]:
-    return provider.context.provider in (Provider.AWS, Provider.AZURE)
+    return provider_traits(provider.context.provider).cloud
 
 
 def is_local_provider(provider: DeploymentProvider) -> TypeGuard[LocalDeploymentProvider]:
@@ -224,6 +225,24 @@ class DeploymentEngine:
             raise DeploymentPreconditionError(f"project is not runnable: {reason}")
 
 
+def _aws_backend() -> CloudBackend:
+    from olf.infra.deployment.cloud.aws import AwsBackend
+
+    return AwsBackend()
+
+
+def _azure_backend() -> CloudBackend:
+    from olf.infra.deployment.cloud.azure import AzureBackend
+
+    return AzureBackend()
+
+
+_CLOUD_BACKENDS: dict[Provider, Callable[[], CloudBackend]] = {
+    Provider.AWS: _aws_backend,
+    Provider.AZURE: _azure_backend,
+}
+
+
 def build_provider(
     context: DeploymentContext,
     *,
@@ -239,14 +258,13 @@ def build_provider(
         local_config = LocalDeploymentConfig.from_environment(environ or {}, context=context, var_file=var_file)
         return LocalProvider.create(local_config, toolkit=toolkit, environ=environ)
 
-    if context.provider in (Provider.AWS, Provider.AZURE):
-        from olf.infra.deployment.cloud.aws import AwsBackend
-        from olf.infra.deployment.cloud.azure import AzureBackend
+    traits = PROVIDER_TRAITS.get(context.provider)
+    if traits is not None and traits.cloud:
         from olf.infra.deployment.cloud.config import CloudDeploymentConfig
         from olf.infra.deployment.cloud.provider import CloudProvider
 
         cloud_config = CloudDeploymentConfig.from_environment(environ or {}, context=context, var_file=var_file)
-        backend = AwsBackend() if context.provider == Provider.AWS else AzureBackend()
+        backend = _CLOUD_BACKENDS[context.provider]()
         return CloudProvider.create(cloud_config, backend, toolkit=toolkit, environ=environ)
 
     raise UnsupportedProviderError(f"provider {context.provider!r} is not supported")
