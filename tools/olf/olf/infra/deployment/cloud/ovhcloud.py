@@ -30,7 +30,7 @@ TOKEN_URL = "https://www.ovh.com/auth/oauth2/token"
 OPERATOR_SECRET_NAME = "ovhcloud-api-credentials"
 # Not a namespace the platform root creates: Terraform cannot create one kubectl already made.
 OPERATOR_NAMESPACE = "olf-operator"
-REQUIRED_ENV = (
+REQUIRED_ENV: tuple[str, ...] = (
     "OVH_CLIENT_ID",
     "OVH_CLIENT_SECRET",
     "OVH_CLOUD_PROJECT_SERVICE",
