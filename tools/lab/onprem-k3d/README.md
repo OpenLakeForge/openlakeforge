@@ -135,7 +135,7 @@ if grep -q '^  name: fixture-onprem$' openlakeforge.yaml; then
     uv run --project tools/olf olf infra destroy --yes \
     && mv .tmp/openlakeforge.yaml.before-lab openlakeforge.yaml
 elif [ -e .tmp/openlakeforge.yaml.before-lab ]; then
-  rm .tmp/openlakeforge.yaml.before-lab  # the deploy stopped before replacing the profile
+  mv .tmp/openlakeforge.yaml.before-lab openlakeforge.yaml  # the deploy stopped before the lab profile was in place
 fi
 ```
 
