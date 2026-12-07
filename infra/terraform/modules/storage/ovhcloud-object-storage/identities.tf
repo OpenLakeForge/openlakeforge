@@ -165,6 +165,14 @@ locals {
             }] : [],
           )
         ],
+        # A key with no Read grant is denied reads of what it writes, explicitly: nothing here can rule out an
+        # object-owner grant OVHcloud applies to the uploader, and an explicit Deny wins over any Allow.
+        anytrue([for grant in local.grants[row.name] : grant.access == "Read"]) ? [] : [{
+          Sid      = "NoRead"
+          Effect   = "Deny"
+          Action   = ["s3:GetObject"]
+          Resource = distinct([for grant in local.grants[row.name] : "arn:aws:s3:::${grant.objects}" if grant.access == "Write"])
+        }],
         # Listing is on the bucket, so a prefix grant is a condition on the prefix being listed: without it the key
         # could list every key name in the bucket. One statement per bucket, all of the row's prefixes in it; a
         # whole-bucket List grant leaves the bucket unconditioned.
