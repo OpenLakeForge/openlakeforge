@@ -1638,7 +1638,8 @@ def test_every_cloud_provider_requires_a_region_and_resolves_to_it(provider: str
     document["spec"]["provider"] = {"type": provider}
     example = _CLOUD_REGIONS[provider]
 
-    with pytest.raises(DeploymentProfileError, match=rf"spec.provider.region is required for {provider} \(e.g. {example}\)"):
+    message = rf"spec.provider.region is required for {provider} \(e.g. {example}\)"
+    with pytest.raises(DeploymentProfileError, match=message):
         validate_deployment_profile(document)
     assert any("region" in error for error in _schema_errors(document, tmp_path))
 
