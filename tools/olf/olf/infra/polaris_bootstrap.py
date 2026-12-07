@@ -63,7 +63,7 @@ LEGACY_DBT_SECRET = "polaris-dbt-creds"
 # A stage's principals before `olf-<stage>-processing` (ADR 0019 D10): a Trino one and a Floe one, each with
 # its own principal role and catalog role. A stage keeps none of them.
 LEGACY_ROLES = (("data-engineer", "catalog-admin"), ("data-writer", "catalog-writer"))
-# What a removed stage leaves in Polaris, which `--allow-stage-removal` revokes: the principal name of each kind.
+# What a removed stage leaves in Polaris, which every bootstrap revokes: the principal name of each kind.
 STAGE_PRINCIPALS = re.compile(r"olf-(.+)-processing|deployer-(.+)|trino-(?:catalog|people)-(.+)")
 
 
@@ -372,12 +372,24 @@ def revoke_catalog_privilege(client: PolarisClient, catalog: str, catalog_role: 
         client.management("POST", path, payload={"grant": grant}, ok_statuses=(201,))
 
 
+def revoke_person_access(client: PolarisClient, access: PersonAccess, catalogs: tuple[str, ...]) -> None:
+    """Drop each catalog role a person role holds that its data_access row no longer names, which an add-only
+    bootstrap would leave in place."""
+    for catalog in catalogs:
+        for role in sorted(access.assigned):
+            wanted = access.assigned[role].get(catalog)
+            held = f"/principal-roles/{_q(role)}/catalog-roles/{_q(catalog)}"
+            for catalog_role in sorted(PERSON_CATALOG_ROLES):
+                if catalog_role != wanted and _present(client, held, "name", catalog_role):
+                    client.management("DELETE", f"{held}/{_q(catalog_role)}", ok_statuses=(204,))
+
+
 def reconcile_person_access(
     client: PolarisClient, access: PersonAccess, catalogs: tuple[str, ...], *, environ: Mapping[str, str] | None
 ) -> None:
     """People's access (ADR 0019): the one principal every person's token names, a principal role per
-    canonical role, and on each catalog exactly the catalog role its data_access row needs. A narrowed
-    row revokes the grant it no longer names, which an add-only bootstrap would leave in place."""
+    canonical role, and on each catalog the catalog role its data_access row needs. `revoke_person_access`
+    has already dropped the ones it no longer names."""
     _call(client, "POST", "/principals", {"principal": {"name": access.principal}}, ok=(201,), absent=(409,))
     roles = sorted(access.assigned)
     for role in roles:
@@ -388,12 +400,8 @@ def reconcile_person_access(
         for role in roles:
             wanted = access.assigned[role].get(catalog)
             held = f"/principal-roles/{_q(role)}/catalog-roles/{_q(catalog)}"
-            for catalog_role in sorted(PERSON_CATALOG_ROLES):
-                if _present(client, held, "name", catalog_role):
-                    if catalog_role != wanted:
-                        client.management("DELETE", f"{held}/{_q(catalog_role)}", ok_statuses=(204,))
-                elif catalog_role == wanted:
-                    _assign_catalog_role(client, role, catalog, catalog_role)
+            if wanted and not _present(client, held, "name", wanted):
+                _assign_catalog_role(client, role, catalog, wanted)
 
 
 def revoke_removed_stages(client: PolarisClient, stages: tuple[str, ...]) -> None:
@@ -405,10 +413,17 @@ def revoke_removed_stages(client: PolarisClient, stages: tuple[str, ...]) -> Non
             _call(client, "DELETE", f"/principals/{_q(entry['name'])}", ok=(204,), absent=(404,))
 
 
-def run_bootstrap(
-    client: PolarisClient, plan: BootstrapPlan, *, environ: Mapping[str, str] | None = None, remove_stages: bool = False
-) -> None:
-    """Every step, in order. `client` is logged in as the root principal."""
+def run_bootstrap(client: PolarisClient, plan: BootstrapPlan, *, environ: Mapping[str, str] | None = None) -> None:
+    """Every step, in order. `client` is logged in as the root principal.
+
+    The revocations come first, so a catalog or credential step that fails cannot leave a removed stage's principals
+    or a narrowed person's access in place until a later run gets through.
+    """
+    catalogs = tuple(stage.catalog_name for stage in plan.stages)
+    # The applied contract names every stage the preflight let stay; any other stage's principals are revoked.
+    revoke_removed_stages(client, tuple(stage.stage for stage in plan.stages))
+    if plan.person_access:
+        revoke_person_access(client, plan.person_access, catalogs)
     for stage in plan.stages:
         ensure_catalog(client, stage, stage.sts)
     for stage in plan.stages:
@@ -471,11 +486,7 @@ def run_bootstrap(
             )
 
     if plan.person_access:
-        reconcile_person_access(
-            client, plan.person_access, tuple(stage.catalog_name for stage in plan.stages), environ=environ
-        )
-    if remove_stages:
-        revoke_removed_stages(client, tuple(stage.stage for stage in plan.stages))
+        reconcile_person_access(client, plan.person_access, catalogs, environ=environ)
 
 
 def _credential(principal: str, secret: str, keys: str, namespace: str, *, recreatable: bool = False) -> Credential:
@@ -608,9 +619,7 @@ def polaris_service(contracts: ProviderContracts) -> tuple[str, int, str]:
     return service, parsed.port or 8181, namespace
 
 
-def bootstrap_from_contract(
-    contracts: ProviderContracts, *, environ: Mapping[str, str], remove_stages: bool = False
-) -> None:
+def bootstrap_from_contract(contracts: ProviderContracts, *, environ: Mapping[str, str]) -> None:
     """Bootstrap Polaris as root through a port-forward, from the applied contract. Nothing to do without it."""
     plan = bootstrap_plan(contracts)
     if plan is None:
@@ -629,7 +638,7 @@ def bootstrap_from_contract(
         )
         client = PolarisClient(root)
         client.login()
-        run_bootstrap(client, plan, environ=environ, remove_stages=remove_stages)
+        run_bootstrap(client, plan, environ=environ)
     _roll_trino_onto_its_credentials(plan, environ=environ)
     # Helm does not wait for Trino while it reads a Polaris credential, which exists only from here on
     # (modules/query/trino), so this is where a deploy finds out that Trino does not come up.
