@@ -155,8 +155,9 @@ locals {
               Action   = local.object_actions[grant.access]
               Resource = ["arn:aws:s3:::${grant.objects}"]
             }],
-            # A Write grant also lists and aborts the uploads it started.
-            grant.access == "Write" ? [{
+            # A whole-bucket Write grant also lists the bucket's uploads in progress. That is bucket-level, so a prefix
+            # grant leaves it out: it would list every stage's uploads in the shared ops bucket.
+            grant.access == "Write" && grant.key == "" ? [{
               Sid      = "Uploads${index}"
               Effect   = "Allow"
               Action   = ["s3:ListBucketMultipartUploads"]
