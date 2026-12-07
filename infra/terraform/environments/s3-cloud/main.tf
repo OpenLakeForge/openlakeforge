@@ -23,8 +23,9 @@ terraform {
 
 # The keys come from the process environment (SCW_ACCESS_KEY, SCW_SECRET_KEY), never from a variable.
 provider "scaleway" {
-  region          = local.foundation_contract.region
-  project_id      = local.foundation_contract.project_id
+  # Unused on ovhcloud: null leaves the provider on its defaults rather than handing it an OVHcloud region or project.
+  region          = var.cloud_provider == "scaleway" ? local.foundation_contract.region : null
+  project_id      = var.cloud_provider == "scaleway" ? local.foundation_contract.project_id : null
   organization_id = var.organization_id
 }
 

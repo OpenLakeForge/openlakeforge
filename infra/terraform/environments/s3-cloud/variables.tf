@@ -26,21 +26,45 @@ variable "foundation_state_region" {
 variable "organization_id" {
   description = "Scaleway organization UUID that owns the IAM applications the store module creates; also the Scaleway provider's default organization."
   type        = string
+  default     = null
+
+  validation {
+    condition     = var.cloud_provider != "scaleway" || var.organization_id != null
+    error_message = "organization_id is required when cloud_provider is scaleway."
+  }
 }
 
 variable "admin_principal" {
   description = "The principal the operator's own key acts as, `user_id:<uuid>` or `application_id:<uuid>`; passed to the store module, which grants it every bucket."
   type        = string
+  default     = null
+
+  validation {
+    condition     = var.cloud_provider != "scaleway" || var.admin_principal != null
+    error_message = "admin_principal is required when cloud_provider is scaleway."
+  }
 }
 
 variable "operator_secret_name" {
   description = "Kubernetes Secret, in operator_secret_namespace, holding the operator's own Scaleway secret key under SCW_SECRET_KEY, which the store module's Job mints the S3 keys with. olf creates it before the apply; this root only names it."
   type        = string
+  default     = null
+
+  validation {
+    condition     = var.cloud_provider != "scaleway" || var.operator_secret_name != null
+    error_message = "operator_secret_name is required when cloud_provider is scaleway."
+  }
 }
 
 variable "operator_secret_namespace" {
   description = "Namespace of operator_secret_name, where the store module's Job runs. olf creates it with the Secret before the apply, so it is not a namespace this root creates."
   type        = string
+  default     = null
+
+  validation {
+    condition     = var.cloud_provider != "scaleway" || var.operator_secret_namespace != null
+    error_message = "operator_secret_namespace is required when cloud_provider is scaleway."
+  }
 }
 
 variable "ovhcloud_api_credentials_secret_name" {

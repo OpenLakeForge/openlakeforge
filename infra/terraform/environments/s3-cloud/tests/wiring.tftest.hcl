@@ -139,6 +139,11 @@ run "ovhcloud_plans_its_own_store_with_the_mapped_region" {
   variables {
     cloud_provider          = "ovhcloud"
     foundation_state_region = "gra"
+    # None of the Scaleway inputs: an ovhcloud plan needs no Scaleway identity.
+    organization_id           = null
+    admin_principal           = null
+    operator_secret_name      = null
+    operator_secret_namespace = null
   }
 
   override_data {
@@ -208,6 +213,10 @@ run "a_multi_token_ovhcloud_region_is_only_lowercased" {
   variables {
     cloud_provider          = "ovhcloud"
     foundation_state_region = "eu-west-par"
+    organization_id           = null
+    admin_principal           = null
+    operator_secret_name      = null
+    operator_secret_namespace = null
   }
 
   override_data {
@@ -232,4 +241,14 @@ run "a_multi_token_ovhcloud_region_is_only_lowercased" {
     condition     = local.object_store_region == "eu-west-par"
     error_message = "EU-WEST-PAR is eu-west-par"
   }
+}
+
+run "scaleway_without_an_organization_is_refused" {
+  command = plan
+
+  variables {
+    organization_id = null
+  }
+
+  expect_failures = [var.organization_id]
 }
