@@ -50,7 +50,8 @@ stack, which can keep running if memory allows.
 
    ```bash
    mkdir -p .tmp/kubeconfigs
-   k3d kubeconfig get olf-onprem > .tmp/kubeconfigs/onprem-k3d.yaml
+   (umask 077 && k3d kubeconfig get olf-onprem > .tmp/kubeconfigs/onprem-k3d.yaml)
+   chmod 600 .tmp/kubeconfigs/onprem-k3d.yaml
    export ONPREM="--kubeconfig .tmp/kubeconfigs/onprem-k3d.yaml --context k3d-olf-onprem"
    kubectl $ONPREM get nodes
    ```
@@ -114,7 +115,7 @@ The S3 store goes first: while it is attached, k3d cannot remove the cluster's
 network. The registry is deleted with the cluster.
 
 ```bash
-docker rm -f olf-customer-s3 && docker volume rm olf-customer-s3
+docker rm -f olf-customer-s3; docker volume rm olf-customer-s3
 k3d cluster delete olf-onprem
 rm -f .tmp/kubeconfigs/onprem-k3d.yaml
 ```
