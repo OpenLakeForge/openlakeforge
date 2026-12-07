@@ -192,9 +192,7 @@ def ensure_state_bucket(backend: S3StateBackend, client: Any) -> StateStatus:
     recovery drill (#1599). New buckets are private on every provider here.
     """
     if not _bucket_exists(client, backend.bucket):
-        client.create_bucket(
-            Bucket=backend.bucket, CreateBucketConfiguration={"LocationConstraint": backend.region}
-        )
+        client.create_bucket(Bucket=backend.bucket, CreateBucketConfiguration={"LocationConstraint": backend.region})
     if client.get_bucket_versioning(Bucket=backend.bucket).get("Status") != "Enabled":
         client.put_bucket_versioning(Bucket=backend.bucket, VersioningConfiguration={"Status": "Enabled"})
     return state_status(backend, client)
