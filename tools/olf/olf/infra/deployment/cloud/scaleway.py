@@ -28,6 +28,8 @@ from olf.infra.deployment.portforward import ForwardTarget
 
 API = "https://api.scaleway.com"
 OPERATOR_SECRET_NAME = "scaleway-operator"
+# Not a namespace the platform root creates: Terraform cannot create one kubectl already made.
+OPERATOR_NAMESPACE = "olf-operator"
 _REQUIRED_ENV = ("SCW_ACCESS_KEY", "SCW_SECRET_KEY", "SCW_DEFAULT_PROJECT_ID", "SCW_DEFAULT_ORGANIZATION_ID")
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
@@ -120,8 +122,8 @@ class ScalewayBackend:
         self, config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
     ) -> None:
         """The store module's key-minting Job reads the operator's key from this Secret, so it is in the cluster
-        (#336). It goes on stdin, never argv; the namespace is created with it and adopted by the platform apply."""
-        namespace = config.context.shared_namespace
+        (#336). It goes on stdin, never argv, into a namespace of its own that the platform root never manages."""
+        namespace = OPERATOR_NAMESPACE
         manifest = {
             "apiVersion": "v1",
             "kind": "List",
@@ -157,6 +159,7 @@ class ScalewayBackend:
                 "organization_id": self._environ["SCW_DEFAULT_ORGANIZATION_ID"],
                 "admin_principal": scaleway_key_principal(self._environ),
                 "operator_secret_name": OPERATOR_SECRET_NAME,
+                "operator_secret_namespace": OPERATOR_NAMESPACE,
                 "kubeconfig_path": str(config.paths.kubeconfig_path),
                 "helm_repository_cache_path": str(config.paths.helm_repository_cache),
                 "helm_repository_config_path": str(config.paths.helm_repository_config),

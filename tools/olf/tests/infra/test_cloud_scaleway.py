@@ -20,7 +20,7 @@ from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud import scaleway
 from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
-from olf.infra.deployment.cloud.scaleway import OPERATOR_SECRET_NAME, ScalewayBackend
+from olf.infra.deployment.cloud.scaleway import OPERATOR_NAMESPACE, OPERATOR_SECRET_NAME, ScalewayBackend
 
 _TOOLS = ("terraform", "docker", "kind", "kubectl", "helm", "aws", "az")
 _CLUSTER_ID = "11111111-2222-3333-4444-555555555555"
@@ -202,7 +202,7 @@ def test_the_operator_key_reaches_the_cluster_on_stdin_never_in_argv(tmp_path: P
     assert call.argv[-2:] == ["-f", "-"]
     assert all(_SECRET not in part for part in call.argv)
     items = {item["kind"]: item for item in json.loads(call.kwargs["input_text"])["items"]}
-    assert items["Secret"]["metadata"] == {"name": OPERATOR_SECRET_NAME, "namespace": config.context.shared_namespace}
+    assert items["Secret"]["metadata"] == {"name": OPERATOR_SECRET_NAME, "namespace": OPERATOR_NAMESPACE}
     assert items["Secret"]["stringData"] == {"SCW_SECRET_KEY": _SECRET}
 
 
@@ -221,6 +221,7 @@ def test_platform_variables_fill_the_root_and_carry_no_secret(tmp_path: Path, mo
     assert variables["organization_id"] == _ENV["SCW_DEFAULT_ORGANIZATION_ID"]
     assert variables["admin_principal"] == "user_id:abc"
     assert variables["operator_secret_name"] == OPERATOR_SECRET_NAME
+    assert variables["operator_secret_namespace"] == OPERATOR_NAMESPACE
     assert json.loads(variables["bucket_names"])["dev"]["bronze"] == "legacy-dev-bronze"
     assert variables["ops_bucket_name"] == "legacy-ops"
     assert all(_SECRET not in value and _ENV["SCW_ACCESS_KEY"] not in value for value in variables.values())

@@ -34,7 +34,12 @@ variable "admin_principal" {
 }
 
 variable "operator_secret_name" {
-  description = "Kubernetes Secret, in the shared namespace, holding the operator's own Scaleway secret key under SCW_SECRET_KEY, which the store module's Job mints the S3 keys with. olf creates it before the apply; this root only names it."
+  description = "Kubernetes Secret, in operator_secret_namespace, holding the operator's own Scaleway secret key under SCW_SECRET_KEY, which the store module's Job mints the S3 keys with. olf creates it before the apply; this root only names it."
+  type        = string
+}
+
+variable "operator_secret_namespace" {
+  description = "Namespace of operator_secret_name, where the store module's Job runs. olf creates it with the Secret before the apply, so it is not a namespace this root creates."
   type        = string
 }
 

@@ -186,6 +186,7 @@ module "scaleway_object_storage" {
   organization_id      = var.organization_id
   namespace            = kubernetes_namespace_v1.shared.metadata[0].name
   operator_secret_name = var.operator_secret_name
+  operator_secret_namespace = var.operator_secret_namespace
   # The Job mints the platform identity's key into this Secret; olf only supplies the operator's own.
   credentials_secret_name = "${var.cloud_provider}-platform-s3-creds"
   bootstrap_job_image     = yamldecode(file("${path.root}/../../../../release/component-catalog.yaml")).components.images.k8s_bootstrap
