@@ -43,6 +43,17 @@ def local_foundation_state_missing(config: CloudDeploymentConfig) -> bool:
     )
 
 
+def remote_foundation_missing(
+    config: CloudDeploymentConfig, tools: Toolkit, resource_addr: str, *, env: Mapping[str, str]
+) -> bool:
+    """A remote foundation exists once its cluster is in the state; a bucket and an init alone are not one."""
+    foundation_dir = config.paths.foundation_terraform_dir
+    if not declares_remote_backend(foundation_dir):
+        return False
+    init_terraform(config, tools, foundation_dir, env=env)
+    return tools.terraform.state_show(foundation_dir, resource_addr, env=env, check=False).returncode != 0
+
+
 def init_terraform(
     config: CloudDeploymentConfig,
     tools: Toolkit,

@@ -191,6 +191,9 @@ def require_foundation_facts(
     # `terraform output` reads a remote state through the backend this init completes; a local one needs no init.
     if declares_remote_backend(config.paths.foundation_terraform_dir):
         init_terraform(config, tools, config.paths.foundation_terraform_dir, env=env)
+    # Every later phase reads the platform contract with `terraform output`, which needs this machine's init too.
+    if declares_remote_backend(config.paths.platform_terraform_dir):
+        init_terraform(config, tools, config.paths.platform_terraform_dir, env=env)
     facts = backend.resolve_foundation_facts(
         tools, foundation_terraform_dir=config.paths.foundation_terraform_dir, env=env
     )

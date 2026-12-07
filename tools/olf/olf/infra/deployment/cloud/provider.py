@@ -30,7 +30,7 @@ from olf.common.tooling import docker as docker_tooling
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.backend import CloudBackend, FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
-from olf.infra.deployment.cloud.state import init_terraform, local_foundation_state_missing
+from olf.infra.deployment.cloud.state import init_terraform, local_foundation_state_missing, remote_foundation_missing
 from olf.infra.deployment.engine import DeploymentPhase
 
 if TYPE_CHECKING:
@@ -214,7 +214,9 @@ class CloudProvider:
             )
             changes = changes or result.returncode == 2
         if phase in (DeploymentPhase.ALL, DeploymentPhase.PLATFORM):
-            if local_foundation_state_missing(self.config):
+            if local_foundation_state_missing(self.config) or remote_foundation_missing(
+                self.config, self.tools, self.backend.foundation_state_resource_addr(), env=self._base_env
+            ):
                 if phase == DeploymentPhase.PLATFORM:
                     raise DeploymentPreconditionError("foundation state is required before planning the cloud platform")
                 return changes

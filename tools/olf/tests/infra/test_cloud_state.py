@@ -137,3 +137,19 @@ def test_a_remote_foundation_is_not_missing_for_want_of_a_local_state_file(tmp_p
 
     assert state.local_foundation_state_missing(remote) is False
     assert state.local_foundation_state_missing(local) is True
+
+
+def test_a_remote_foundation_without_its_cluster_in_the_state_is_missing(
+    tmp_path: Path, store: FakeObjectStore
+) -> None:
+    from olf.common.tooling.process import CommandResult
+
+    config = _scaleway(tmp_path)
+    absent = CommandResult(argv=(), returncode=1, stdout="", stderr="No instance found", duration_seconds=0.0)
+
+    assert state.remote_foundation_missing(
+        config, _toolkit(RecordingRunner(absent)), "scaleway_k8s_cluster.this", env=SCALEWAY_ENV
+    )
+    assert not state.remote_foundation_missing(
+        config, _toolkit(RecordingRunner()), "scaleway_k8s_cluster.this", env=SCALEWAY_ENV
+    )
