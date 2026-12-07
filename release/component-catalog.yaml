@@ -24,6 +24,7 @@ components:
       hashicorp/kubernetes: 2.38.0
       hashicorp/random: 3.9.0
       hashicorp/tls: 4.3.0
+      ovh/ovh: 2.26.0
       scaleway/scaleway: 2.94.1
   toolchain:
     terraform:
