@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 import typer
 
 from olf.common.log import fail
+from olf.common.provider_traits import CLOUD_PROVIDER_NAMES
 from olf.infra.auth import (
     AuthenticationError,
     adopt_azure_cli,
@@ -97,7 +98,7 @@ def login(
 def status(provider: str = typer.Option(..., "--provider", help="aws or azure.")) -> None:
     """Show the selected authentication source without printing secrets."""
     try:
-        if provider not in {"aws", "azure"}:
+        if provider not in CLOUD_PROVIDER_NAMES:
             raise AuthenticationError("--provider must be 'aws' or 'azure'.")
         state = load_state(provider)
         if state is None:
@@ -142,7 +143,7 @@ def status(provider: str = typer.Option(..., "--provider", help="aws or azure.")
 @app.command()
 def logout(provider: str = typer.Option(..., "--provider", help="aws or azure.")) -> None:
     """Remove OLF-owned authentication state without touching vendor caches."""
-    if provider not in {"aws", "azure"}:
+    if provider not in CLOUD_PROVIDER_NAMES:
         raise typer.Exit(code=fail("--provider must be 'aws' or 'azure'."))
     clear_state(provider)
     typer.echo(f"Removed OLF-managed {provider} authentication state.")

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from olf.common.provider_traits import provider_traits
 from olf.infra.auth import aws, azure
 from olf.infra.auth.aws import aws_process_credentials, aws_session, client_options, login_aws
 from olf.infra.auth.azure import adopt_azure_cli, azure_credential, login_azure, selected_azure_subscription
@@ -40,7 +41,7 @@ def credential_selection_environment(provider: str, environ: Mapping[str, str]) 
     this narrow avoids putting unrelated user environment values in diagnostic
     output while preserving automation precedence.
     """
-    prefixes = ("AWS_",) if provider == "aws" else ("ARM_", "AZURE_", "IDENTITY_", "MSI_")
+    prefixes = provider_traits(provider).credential_env_prefixes
     selected = {name: value for name, value in environ.items() if name.startswith(prefixes)}
     if environ.get("OLF_HOME"):
         selected["OLF_HOME"] = environ["OLF_HOME"]
