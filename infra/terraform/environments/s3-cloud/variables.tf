@@ -140,3 +140,39 @@ variable "project_code_image_revision" {
   type        = string
   default     = "manual"
 }
+
+variable "trino_chart_package_path" {
+  description = "Optional local trino Helm chart package olf verifies and caches before the apply; null installs the upstream chart."
+  type        = string
+  default     = null
+}
+
+variable "dagster_chart_package_path" {
+  description = "Optional local dagster Helm chart package olf verifies and caches before the apply; null installs the upstream chart."
+  type        = string
+  default     = null
+}
+
+variable "polaris_chart_package_path" {
+  description = "Optional local polaris Helm chart package olf verifies and caches before the apply; null installs the upstream chart."
+  type        = string
+  default     = null
+}
+
+variable "openmetadata_chart_package_path" {
+  description = "Optional local openmetadata Helm chart package olf verifies and caches before the apply; null installs the upstream chart."
+  type        = string
+  default     = null
+}
+
+variable "superset_chart_package_path" {
+  description = "Optional local superset Helm chart package olf verifies and caches before the apply; null installs the upstream chart."
+  type        = string
+  default     = null
+}
+
+variable "openmetadata_deps_chart_package_path" {
+  description = "Optional local openmetadata-dependencies Helm chart package olf verifies and caches before the apply; null installs the upstream chart."
+  type        = string
+  default     = null
+}

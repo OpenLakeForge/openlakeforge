@@ -139,6 +139,9 @@ _LONGEST_STAGE_LAYER = max(len(f"-{stage.value}-{layer}") for stage in StageName
 AWS_BUCKET_SUFFIX_LENGTH = 8
 BUCKET_PREFIX_MAX_LENGTH = _BUCKET_NAME_LIMIT - _LONGEST_STAGE_LAYER
 AWS_BUCKET_PREFIX_MAX_LENGTH = BUCKET_PREFIX_MAX_LENGTH - len("-") - AWS_BUCKET_SUFFIX_LENGTH
+# `deployment_name` of modules/storage/scaleway-object-storage names IAM applications and policies; it fails the
+# platform apply, after the foundation exists, when longer.
+SCALEWAY_NAME_MAX_LENGTH = 31
 
 
 def bucket_name(prefix: str, stage: StageName | str, layer: str) -> str:
@@ -156,6 +159,11 @@ def validate_bucket_prefix(prefix: str, *, field: str, source: str, provider: Pr
             f"{source}: {field} is {len(prefix)} characters; on provider 'aws' the longest bucket name "
             f"'{prefix}-prod-bronze-<{AWS_BUCKET_SUFFIX_LENGTH}-character suffix>' would be {longest} characters, "
             f"over the {_BUCKET_NAME_LIMIT} S3 allows, so it may be at most {AWS_BUCKET_PREFIX_MAX_LENGTH}"
+        )
+    if provider == Provider.SCALEWAY and len(prefix) > SCALEWAY_NAME_MAX_LENGTH:
+        raise DeploymentProfileError(
+            f"{source}: {field} is {len(prefix)} characters; on provider 'scaleway' it is also the deployment name "
+            f"the object-storage module accepts, at most {SCALEWAY_NAME_MAX_LENGTH}"
         )
     if len(prefix) > BUCKET_PREFIX_MAX_LENGTH:
         raise DeploymentProfileError(

@@ -181,6 +181,36 @@ def test_direct_artifact_client_follows_the_contract_not_the_operators_shell(
         assert client.meta.endpoint_url == "http://contract-s3.invalid:8333"
 
 
+def test_direct_artifact_client_signs_with_the_scaleway_keys_the_environment_names(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    for name in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    contract = {
+        "OLF_HOME": str(tmp_path / "olf-home"),
+        "SCW_ACCESS_KEY": "SCWKEY",
+        "SCW_SECRET_KEY": "secret",
+        "SCW_DEFAULT_PROJECT_ID": "proj",
+        "AWS_ENDPOINT_URL_S3": "https://s3.fr-par.scw.cloud",
+        "AWS_REGION": "fr-par",
+    }
+
+    sessions: list[dict[str, object]] = []
+
+    class Session:
+        def client(self, service: str, **kwargs: object) -> object:
+            return object()
+
+    monkeypatch.setattr(boto3, "Session", lambda **kwargs: sessions.append(kwargs) or Session())
+
+    with artifact_store.artifact_storage_client("direct", "ops", environ=contract):
+        pass
+
+    assert sessions == [
+        {"aws_access_key_id": "SCWKEY@proj", "aws_secret_access_key": "secret", "region_name": "fr-par"}
+    ]
+
+
 def test_port_forward_artifact_client_resolves_the_store_from_the_contract(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, kubectl_log: Path
 ) -> None:

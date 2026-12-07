@@ -40,9 +40,21 @@ def artifact_storage_client(via: str, bucket: str, *, environ: Mapping[str, str]
 
         source = os.environ if environ is None else environ
         region = config.env("OPENLAKEFORGE_STORAGE_REGION", environ=environ) or None
-        yield aws_session(source, region=region).client(
-            "s3", **client_options(source, region=region, endpoint_variable="AWS_ENDPOINT_URL_S3")
-        )
+        options = client_options(source, region=region, endpoint_variable="AWS_ENDPOINT_URL_S3")
+        if source.get("SCW_ACCESS_KEY") and source.get("SCW_SECRET_KEY"):
+            # Scaleway's keys live in SCW_* in this process; botocore reads only AWS_* from it, so name them here.
+            import boto3
+
+            from olf.common.terraform_state import backend_credentials
+
+            keys = backend_credentials("scaleway", source)
+            yield boto3.Session(
+                aws_access_key_id=keys["AWS_ACCESS_KEY_ID"],
+                aws_secret_access_key=keys["AWS_SECRET_ACCESS_KEY"],
+                region_name=region,
+            ).client("s3", **options)
+            return
+        yield aws_session(source, region=region).client("s3", **options)
         return
     if via != "port-forward":
         raise ArtifactStoreError(f"unknown --via mode: {via!r} (expected 'port-forward' or 'direct')")

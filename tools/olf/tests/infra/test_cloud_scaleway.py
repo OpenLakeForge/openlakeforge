@@ -225,6 +225,7 @@ def test_platform_variables_fill_the_root_and_carry_no_secret(tmp_path: Path, mo
     assert variables["operator_secret_namespace"] == OPERATOR_NAMESPACE
     assert json.loads(variables["bucket_names"])["dev"]["bronze"] == "legacy-dev-bronze"
     assert variables["ops_bucket_name"] == "legacy-ops"
+    assert {"trino_chart_package_path", "dagster_chart_package_path", "polaris_chart_package_path"} <= set(variables)
     assert all(_SECRET not in value and _ENV["SCW_ACCESS_KEY"] not in value for value in variables.values())
     assert backend.platform_destroy_variables(config, _FACTS) == variables
 

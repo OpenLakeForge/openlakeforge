@@ -222,6 +222,7 @@ module "polaris" {
 
   namespace           = kubernetes_namespace_v1.shared.metadata[0].name
   base_values_file    = "${path.root}/../../../helm/values/local/polaris.yaml"
+  chart_package_path  = var.polaris_chart_package_path
   catalog_name        = "lakehouse_${local.selected_stage}"
   storage_contract    = local.storage_contract
   postgresql_contract = local.metadata_database_contract
@@ -244,6 +245,7 @@ module "trino" {
 
   namespace               = kubernetes_namespace_v1.shared.metadata[0].name
   base_values_file        = "${path.root}/../../../helm/values/local/trino.yaml"
+  chart_package_path      = var.trino_chart_package_path
   storage_contract        = local.storage_contract
   catalog_contract        = local.catalog_contract
   stage_catalog_contracts = local.stage_catalog_contracts
@@ -258,9 +260,11 @@ module "openmetadata" {
   source = "../../modules/governance/openmetadata"
   count  = local.governance_enabled ? 1 : 0
 
-  namespace        = kubernetes_namespace_v1.shared.metadata[0].name
-  base_values_file = "${path.root}/../../../helm/values/local/openmetadata.yaml"
-  deps_values_file = "${path.root}/../../../helm/values/local/openmetadata-deps.yaml"
+  namespace               = kubernetes_namespace_v1.shared.metadata[0].name
+  base_values_file        = "${path.root}/../../../helm/values/local/openmetadata.yaml"
+  deps_values_file        = "${path.root}/../../../helm/values/local/openmetadata-deps.yaml"
+  chart_package_path      = var.openmetadata_chart_package_path
+  deps_chart_package_path = var.openmetadata_deps_chart_package_path
   storage_contract = merge(local.storage_contract, {
     bucket_name        = local.stage_storage[local.governance_dagster_stage].bronze_bucket_name
     bronze_bucket_name = local.stage_storage[local.governance_dagster_stage].bronze_bucket_name
@@ -292,6 +296,7 @@ module "superset" {
 
   namespace           = kubernetes_namespace_v1.stage[each.key].metadata[0].name
   base_values_file    = "${path.root}/../../../helm/values/local/superset.yaml"
+  chart_package_path  = var.superset_chart_package_path
   bootstrap_job_image = yamldecode(file("${path.root}/../../../../release/component-catalog.yaml")).components.images.k8s_bootstrap
   postgresql_contract = local.stage_metadata_database_contracts[each.key]
 
@@ -308,6 +313,7 @@ module "dagster" {
 
   namespace                      = kubernetes_namespace_v1.stage[each.key].metadata[0].name
   base_values_file               = "${path.root}/../../../helm/values/local/dagster.yaml"
+  chart_package_path             = var.dagster_chart_package_path
   project_code_image_repository  = var.project_code_image_repository
   project_code_image_tag         = var.project_code_image_tag
   project_code_image_pull_policy = var.project_code_image_pull_policy
