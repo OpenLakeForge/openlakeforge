@@ -95,7 +95,7 @@ never deletes anything.
   the user to be `ok`, imports its S3 policy (Read is `s3:GetObject`; Write is `s3:PutObject`, `s3:DeleteObject` and
   the multipart actions; List is `s3:ListBucket` on the bucket), and only then creates one S3 credential and writes
   it to the row's Secret. A user with the role and no policy reaches every bucket of the project, so a failed
-  policy import fails the Job before any Secret. The policies are imported on every run, so they follow the inputs.
+  policy import fails the Job before that identity gets a new key or Secret (an existing one is left as it is). The policies are imported on every run, so they follow the inputs.
   A List grant on a prefix becomes `s3:ListBucket` on the bucket with a `StringLike` condition on `s3:prefix`, so a
   key lists only its own prefixes; whether OVHcloud enforces that condition key is to be checked on a live project.
 - **The operator's Secret.** The Job signs in to the OVHcloud API with an IAM service account's OAuth2 client
@@ -105,8 +105,9 @@ never deletes anything.
 - **Buckets.** Created with the platform identity's key, when `head-bucket` finds none.
 - **Rotation.** Delete a row's Secret in every namespace that holds a copy, then rerun the Job: it mints a new
   credential for the same user. A copy left in one namespace is copied back to the others instead, so the old key
-  stays in use (the platform identity's Secret has a copy in each workload namespace). The old credential stays
-  valid until it is deleted with `DELETE /cloud/project/{serviceName}/user/{userId}/s3Credentials/{access}`.
+  stays in use (the platform identity's Secret has a copy in each workload namespace). A pod reads the key when it
+  starts, so restart the workloads that use the Secret before revoking the old credential, which stays valid until
+  it is deleted with `DELETE /cloud/project/{serviceName}/user/{userId}/s3Credentials/{access}`.
 
 ## Where this comes from
 

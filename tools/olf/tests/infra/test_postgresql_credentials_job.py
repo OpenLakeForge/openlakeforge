@@ -20,9 +20,13 @@ ns = a[a.index("-n") + 1]
 d = root / ns / a[3 if a[0] == "create" else 2]
 
 if a[:2] == ["get", "secret"]:
+    if os.environ.get("FAIL_GET") == ns:
+        sys.exit("error: the server is currently unable to handle the request")
     if not d.is_dir():
         sys.exit(0 if "--ignore-not-found" in a else 1)
-    if "-o" in a:
+    if "-o" in a and a[a.index("-o") + 1] == "name":
+        sys.stdout.write("secret/" + d.name)
+    elif "-o" in a:
         f = d / re.search(r'index \\.data "([^"]+)"', a[a.index("-o") + 1]).group(1)
         sys.stdout.write(base64.b64encode(f.read_bytes()).decode() if f.is_file() else "")
 elif a[:3] == ["create", "secret", "generic"]:

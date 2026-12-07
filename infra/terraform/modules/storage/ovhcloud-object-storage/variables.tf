@@ -38,12 +38,22 @@ variable "api_base_url" {
   description = "OVHcloud API root. The EU endpoint is the default; the CA and US endpoints differ."
   type        = string
   default     = "https://eu.api.ovh.com/1.0"
+
+  validation {
+    condition     = startswith(var.api_base_url, "https://")
+    error_message = "api_base_url must be https: the Job sends a bearer token to it."
+  }
 }
 
 variable "api_token_url" {
   description = "OAuth2 token endpoint of the service account."
   type        = string
   default     = "https://www.ovh.com/auth/oauth2/token"
+
+  validation {
+    condition     = startswith(var.api_token_url, "https://")
+    error_message = "api_token_url must be https: the Job sends the service account's client secret to it."
+  }
 }
 
 variable "bootstrap_job_image" {

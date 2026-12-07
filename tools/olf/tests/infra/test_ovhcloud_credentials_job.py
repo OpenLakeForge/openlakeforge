@@ -115,7 +115,7 @@ if verb == "head-bucket":
 """
 
 
-def _run_job(tmp_path: Path, *, fail_policy_for: str = "") -> subprocess.CompletedProcess[str]:
+def _run_job(tmp_path: Path, *, fail_policy_for: str = "", fail_get_in: str = "") -> subprocess.CompletedProcess[str]:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     (tmp_path / "api").mkdir(exist_ok=True)
@@ -143,6 +143,7 @@ def _run_job(tmp_path: Path, *, fail_policy_for: str = "") -> subprocess.Complet
         "OVH_CLIENT_ID": "cid",
         "OVH_CLIENT_SECRET": "csecret",
         "FAIL_POLICY": fail_policy_for,
+        "FAIL_GET": fail_get_in,
     }
     return subprocess.run(["sh", "-ec", script], env=env, capture_output=True, text=True)
 
@@ -249,3 +250,13 @@ def test_no_key_or_api_secret_is_printed(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert values
     assert not any(value in result.stdout + result.stderr for value in [*values, "csecret"])
+
+
+def test_a_failed_secret_read_stops_the_job_instead_of_minting_a_key(tmp_path: Path) -> None:
+    _run_job(tmp_path)
+    (tmp_path / "api/calls.log").unlink()
+
+    result = _run_job(tmp_path, fail_get_in="olf-dev")
+
+    assert result.returncode != 0
+    assert not any(call.endswith("/s3Credentials") for call in _calls(tmp_path))
