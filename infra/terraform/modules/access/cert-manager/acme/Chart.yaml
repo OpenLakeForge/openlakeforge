@@ -1,0 +1,5 @@
+apiVersion: v2
+name: acme
+description: OpenLakeForge ACME ClusterIssuer with an HTTP-01 solver on the Traefik ingress class.
+type: application
+version: 0.1.0
