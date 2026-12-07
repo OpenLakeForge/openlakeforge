@@ -101,7 +101,9 @@ signing: Polaris keeps the stage's key and signs each S3 request Trino
 sends, so Trino holds no key and the fence is per table again. It waits for
 Polaris's `/sign` endpoint, which answers 501 in 1.9, and for Trino remote
 signing that works with `session=USER` (D9); Trino's open implementation
-requires `session=NONE` (#1630).
+requires `session=NONE` (#1630). Until then a shared Trino coordinator holds
+every stage's key as a separate environment variable, and a stage's catalog
+reads only with its own.
 
 The contract parser refuses a Polaris stage without `sts_endpoint` unless its
 storage is the generic adapter, so SeaweedFS and AWS never fall back to keyed
@@ -358,3 +360,6 @@ query` needs `issuer: github`, which AWS has no adapter for. Enforced by:
   Terraform, which would put them in state (ADR 0014). The Scaleway module
   keeps applications, IAM policies and bucket policies, which hold no
   secret, in Terraform.
+- 2026-12-08: D4's interim key is per stage: the Trino module mounts each
+  stage's own Secret and a catalog reads only with its stage's key
+  (`stage_storage_secrets`), not one key shared by every catalog.

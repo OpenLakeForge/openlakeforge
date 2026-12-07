@@ -177,3 +177,62 @@ run "a_keyed_catalog_needs_the_key_secret" {
 
   expect_failures = [helm_release.trino]
 }
+
+# One shared coordinator serves every stage on a keyed store, so each catalog must read with its own stage's key and
+# none with the platform's.
+run "each_keyed_catalog_reads_with_its_own_stage_key" {
+  command = plan
+
+  variables {
+    storage_contract = {
+      endpoint                = "https://s3.fr-par.scw.cloud"
+      region                  = "fr-par"
+      path_style_access       = true
+      credentials_secret_name = "platform-key"
+    }
+    stage_catalog_contracts = {
+      dev = {
+        catalog_name = "lakehouse_dev"
+        rest_uri     = "http://polaris.olf-system:8181/api/catalog"
+        warehouse    = "lakehouse_dev"
+        token_uri    = "http://polaris.olf-system:8181/api/catalog/v1/oauth/tokens"
+        oauth_scope  = "PRINCIPAL_ROLE:ALL"
+      }
+      prod = {
+        catalog_name = "lakehouse_prod"
+        rest_uri     = "http://polaris.olf-system:8181/api/catalog"
+        warehouse    = "lakehouse_prod"
+        token_uri    = "http://polaris.olf-system:8181/api/catalog/v1/oauth/tokens"
+        oauth_scope  = "PRINCIPAL_ROLE:ALL"
+      }
+    }
+    stage_storage_secrets = { dev = "scaleway-dev-s3-creds", prod = "scaleway-prod-s3-creds" }
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for doc in helm_release.trino.values : [
+        strcontains(yamldecode(doc).catalogs["lakehouse_dev"], "s3.aws-access-key=$${ENV:OPENLAKEFORGE_S3_DEV_ACCESS_KEY_ID}"),
+        strcontains(yamldecode(doc).catalogs["lakehouse_prod"], "s3.aws-secret-key=$${ENV:OPENLAKEFORGE_S3_PROD_SECRET_ACCESS_KEY}"),
+        !strcontains(yamldecode(doc).catalogs["lakehouse_dev"], "S3_PROD"),
+        !strcontains(yamldecode(doc).catalogs["lakehouse_prod"], "S3_DEV"),
+      ] if can(yamldecode(doc).catalogs)
+    ]))
+    error_message = "each catalog names its own stage's key variables"
+  }
+
+  assert {
+    condition = sort(flatten([
+      for doc in helm_release.trino.values : [
+        for entry in try(yamldecode(doc).env, []) :
+        "${entry.name}=${entry.valueFrom.secretKeyRef.name}" if startswith(entry.name, "OPENLAKEFORGE_S3_")
+      ]
+    ])) == tolist([
+      "OPENLAKEFORGE_S3_DEV_ACCESS_KEY_ID=scaleway-dev-s3-creds",
+      "OPENLAKEFORGE_S3_DEV_SECRET_ACCESS_KEY=scaleway-dev-s3-creds",
+      "OPENLAKEFORGE_S3_PROD_ACCESS_KEY_ID=scaleway-prod-s3-creds",
+      "OPENLAKEFORGE_S3_PROD_SECRET_ACCESS_KEY=scaleway-prod-s3-creds",
+    ])
+    error_message = "the coordinator mounts each stage's own Secret and not the platform key"
+  }
+}
