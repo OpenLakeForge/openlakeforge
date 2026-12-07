@@ -64,19 +64,31 @@ def platform_down(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping
     cluster_reachable = tools.kubectl.cluster_info(
         context=config.kube_context, kubeconfig=config.paths.kubeconfig_path, env=env, check=False
     ).ok
+    has_foundation = config.context.has_foundation
     if not cluster_reachable:
-        if foundation.discard_state_of_missing_cluster(config, tools, env=env):
+        # On a cluster olf did not create, an unreachable API is an outage, never a deleted cluster: keep the state.
+        if has_foundation and foundation.discard_state_of_missing_cluster(config, tools, env=env):
             return
         raise DeploymentPreconditionError(unreachable_context_message(config, tools, action="destroy", env=env))
-    if not config.paths.foundation_state_path.is_file():
+    if has_foundation and not config.paths.foundation_state_path.is_file():
         raise DeploymentPreconditionError(
             f"local foundation Terraform state is missing: {config.paths.foundation_state_path}. "
             "The platform state depends on the foundation contract; restore or recreate it before tearing "
             "down the local platform."
         )
 
+    # Only a labelled namespace is proven ours; a same-named one without the labels is the customer's.
+    labelled = () if has_foundation else managed_namespaces(config, tools, env=env)
+    for namespace in () if has_foundation else owned_namespaces(config):
+        if namespace not in labelled and kube_ops.namespace_exists(
+            tools.kubectl, namespace, context=config.kube_context, kubeconfig=config.paths.kubeconfig_path, env=env
+        ):
+            log.warn(f"Keeping namespace '{namespace}': it does not carry olf's ownership labels.")
+
     log.step("Removing completed Superset init hook jobs if present...")
     for stage in config.context.enabled_stages:
+        if not has_foundation and config.context.namespace_for(stage) not in labelled:
+            continue
         tools.kubectl.delete(
             "job",
             "superset-init-db",
@@ -98,15 +110,19 @@ def platform_down(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping
             env=env,
         )
     finally:
-        # Even a partial destroy may have deleted the module's Corefile key.
-        restore_stock_corefile(config, tools, env=env)
+        if has_foundation:  # onprem never patches CoreDNS, so there is nothing to restore
+            # Even a partial destroy may have deleted the module's Corefile key.
+            restore_stock_corefile(config, tools, env=env)
 
-    log.step("Removing legacy unmanaged Helm releases if present...")
-    cleanup_legacy_helm_releases(config, tools, env=env)
+    if has_foundation:  # the pre-v0.3 migration only ever existed on kind stacks
+        log.step("Removing legacy unmanaged Helm releases if present...")
+        cleanup_legacy_helm_releases(config, tools, env=env)
 
     # Union: the topology's namespaces plus whatever is still labelled as
-    # ours, so a stage removed from the profile is not left behind.
-    for namespace in dict.fromkeys((*owned_namespaces(config), *managed_namespaces(config, tools, env=env))):
+    # ours, so a stage removed from the profile is not left behind. Onprem
+    # deletes the labelled ones only.
+    candidates = (*owned_namespaces(config), *managed_namespaces(config, tools, env=env)) if has_foundation else labelled
+    for namespace in dict.fromkeys(candidates):
         log.step(f"Deleting namespace '{namespace}' if it still exists...")
         tools.kubectl.delete(
             "namespace",
@@ -117,4 +133,4 @@ def platform_down(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping
             env=env,
         )
 
-    log.step("Teardown complete. Kind cluster is still running.")
+    log.step("Teardown complete. " + ("Kind cluster is still running." if has_foundation else "Your cluster is still running."))

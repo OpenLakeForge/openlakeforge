@@ -226,7 +226,7 @@ def test_every_mutating_infra_command_refuses_an_onprem_profile_without_running_
 
     for argv in (
         ["deploy", "--phase", "platform", "--project-root", str(tmp_path)],
-        ["destroy", "--project-root", str(tmp_path)],
+        ["destroy", "--phase", "foundation", "--yes", "--project-root", str(tmp_path)],
         ["platform", "apply", "-f", str(profile), "--phase", "platform"],
         ["platform", "apply", "-f", str(profile)],
     ):
@@ -234,4 +234,18 @@ def test_every_mutating_infra_command_refuses_an_onprem_profile_without_running_
 
         assert result.exit_code == 1, argv
         assert "#802" in result.output, argv
+    assert ran == []
+
+
+def test_onprem_destroy_without_yes_on_a_non_tty_exits_before_any_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "openlakeforge.yaml").write_text(_ONPREM_PROFILE, encoding="utf-8")
+    ran: list[object] = []
+    monkeypatch.setattr(ProcessRunner, "run", lambda self, command, **kwargs: ran.append(command))
+
+    result = runner.invoke(app, ["infra", "destroy", "--project-root", str(tmp_path)])
+
+    assert result.exit_code == 1
+    assert "--yes" in result.output
     assert ran == []

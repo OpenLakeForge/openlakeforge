@@ -101,9 +101,15 @@ spec:
 `onprem` runs the local platform on a cluster you operate. There is no
 foundation: olf creates no cluster, so only the `platform` and `artifacts`
 phases exist. `olf infra plan`, `doctor`, `status` and `forward` work against
-the named context. `olf infra deploy` and `olf infra destroy` refuse an
-`onprem` profile before changing anything, until #802 removes the kind-only
-steps and makes teardown ownership-safe.
+the named context. `olf infra deploy` refuses an `onprem` profile before
+changing anything, until #802 removes the kind-only steps. `olf infra destroy`
+removes only what olf created: the namespaces carrying olf's
+`openlakeforge.io/managed-by` and `openlakeforge.io/profile` labels (a
+same-named namespace without them is kept and named), and the Terraform-managed
+resources. It never patches CoreDNS, and it fails closed, keeping all state, if
+the cluster is unreachable. It lists what it deletes and needs `--yes` (or an
+interactive yes); PVCs in those namespaces go with them and PVs follow the
+StorageClass reclaim policy. `--phase foundation` is refused.
 
 `type` selects the deployment target and the default adapter for each
 capability. The optional selectors below currently accept only those
