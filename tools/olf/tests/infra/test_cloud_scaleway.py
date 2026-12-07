@@ -67,6 +67,8 @@ def _config(tmp_path: Path, environ: dict[str, str] | None = None) -> CloudDeplo
 def test_a_deployment_without_a_project_image_repository_stops_before_the_cluster(tmp_path: Path) -> None:
     with pytest.raises(DeploymentPreconditionError, match="spec.project.image.repository"):
         ScalewayBackend().foundation_apply_variables(_config(tmp_path, {}), SCALEWAY_ENV)
+    # Teardown still works without one.
+    assert ScalewayBackend().foundation_destroy_variables(_config(tmp_path, {}), SCALEWAY_ENV)["region"] == "fr-par"
 
 
 def _toolkit(runner: RecordingRunner) -> Toolkit:

@@ -57,8 +57,6 @@ class ScalewayBackend:
         return "scaleway_k8s_cluster.this"
 
     def _foundation_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
-        # Checked before the cluster exists, so a deployment that cannot place its image costs nothing.
-        _require_project_repository(config.images.project_code_repository)
         topology = config.context.topology
         return {
             "region": deployment_region(self.scope, topology.region),
@@ -71,6 +69,9 @@ class ScalewayBackend:
         }
 
     def foundation_apply_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
+        # Checked before the cluster exists, so a deployment that cannot place its image costs nothing; destroy
+        # never needs it.
+        _require_project_repository(config.images.project_code_repository)
         return self._foundation_variables(config, environ)
 
     def foundation_destroy_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
@@ -145,10 +146,14 @@ class ScalewayBackend:
         )
 
     def platform_apply_variables(self, config: CloudDeploymentConfig, facts: FoundationFacts) -> dict[str, str]:
+        variables = self._platform_variables(config, facts)
+        _require_project_repository(variables["project_code_image_repository"])
+        return variables
+
+    def _platform_variables(self, config: CloudDeploymentConfig, facts: FoundationFacts) -> dict[str, str]:
         from olf.infra.deployment.cloud.images import resolve_effective_images
 
         images = resolve_effective_images(config.images, facts)
-        _require_project_repository(images.project_code_repository)
         topology = config.context.topology
         state = deployment_state_backend(self.scope, topology.profile_name, topology.region, self._environ)
         return (
@@ -177,8 +182,8 @@ class ScalewayBackend:
 
     def platform_destroy_variables(self, config: CloudDeploymentConfig, facts: FoundationFacts) -> dict[str, str]:
         # Not a subset: the root declares required variables (the state location, the principal, the image tag)
-        # that Terraform asks for on destroy too.
-        return self.platform_apply_variables(config, facts)
+        # that Terraform asks for on destroy too. Destroy never refuses for a missing image repository.
+        return self._platform_variables(config, facts)
 
     def cleanup_polaris_jobs_before_apply(self) -> bool:
         return False
