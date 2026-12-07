@@ -64,7 +64,10 @@ def namespace_exists(
     kubeconfig: Path,
     env: Mapping[str, str] | None = None,
     request_timeout: str | None = READ_REQUEST_TIMEOUT,
+    strict: bool = False,
 ) -> bool:
+    """`strict`: only NotFound means absent; any other failure raises, for a caller that must not read an outage as
+    "absent" and go on to adopt or delete a namespace."""
     result = kubectl.get(
         "namespace",
         name=namespace,
@@ -74,6 +77,10 @@ def namespace_exists(
         check=False,
         request_timeout=request_timeout,
     )
+    if strict and not result.ok and "NotFound" not in result.stderr:
+        raise DeploymentPreconditionError(
+            f"could not read namespace '{namespace}': {(result.stderr or result.stdout).strip() or 'kubectl failed'}"
+        )
     return result.ok
 
 

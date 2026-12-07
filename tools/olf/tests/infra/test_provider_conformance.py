@@ -95,6 +95,12 @@ from olf.infra.deployment.engine import (
 REPO_ROOT = Path(__file__).resolve().parents[4]
 FIXTURES = Path(__file__).parents[1] / "fixtures"
 
+@pytest.fixture(autouse=True)
+def _cluster_enforces_network_policy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Onprem's platform apply runs the NetworkPolicy canary, which needs a cluster; test_network_canary.py owns it."""
+    monkeypatch.setattr("olf.infra.deployment.local.network_canary.require_policy_enforcement", lambda *_, **__: None)
+
+
 every_provider = pytest.mark.parametrize("provider", tuple(Provider), ids=[p.value for p in Provider])
 
 # The operator's cluster, which provider `onprem` is told by the profile and never invents.
@@ -167,8 +173,8 @@ def _ok(stdout: str = "") -> CommandResult:
     return CommandResult(argv=(), returncode=0, stdout=stdout, stderr="", duration_seconds=0.0)
 
 
-def _fail() -> CommandResult:
-    return CommandResult(argv=(), returncode=1, stdout="", stderr="", duration_seconds=0.0)
+def _fail(stderr: str = "") -> CommandResult:
+    return CommandResult(argv=(), returncode=1, stdout="", stderr=stderr, duration_seconds=0.0)
 
 
 def _toolkit(runner: RecordingRunner) -> Toolkit:
@@ -402,7 +408,7 @@ def _guard_runner(
             if "namespace" in argv and "-l" in argv:
                 return _ok(labelled_namespaces)
             if argv[0] == "kubectl" and "namespace" in argv and "get" in argv:
-                return _fail()
+                return _fail("Error from server (NotFound): namespaces not found")
             # A cache hit, so a platform apply reaching the guards never pulls
             # or repacks a real chart.
             if argv[0] == "helm" and argv[1:3] == ["show", "chart"]:
@@ -1093,16 +1099,12 @@ def test_deploying_everything_runs_the_adr_0002_order(
     calls: list[str] = []
     _record_steps(type(adapter), monkeypatch, calls)
 
-    if provider is Provider.ONPREM:
-        # The cluster is the operator's: a whole deploy is refused before its first step (#802).
-        with pytest.raises(DeploymentPreconditionError, match="#802"):
-            DeploymentEngine(adapter).deploy()
-        assert calls == []
-        return
     DeploymentEngine(adapter).deploy()
 
+    # The cluster is the operator's on onprem: there is no foundation to apply.
+    phases = _ADR_0002_PHASES[1:] if provider is Provider.ONPREM else _ADR_0002_PHASES
     ordered = [call for call in calls if call in {_PHASE_STEP[phase] for phase in _ADR_0002_PHASES}]
-    assert ordered == [_PHASE_STEP[phase] for phase in _ADR_0002_PHASES], (
+    assert ordered == [_PHASE_STEP[phase] for phase in phases], (
         f"`olf infra deploy --provider {provider.value}` ran {calls!r}. ADR 0002 fixes the order as "
         f"foundation -> platform -> artifacts: an artifact step that runs before the platform is applied has no "
         f"platform to deploy onto, and a platform apply that waits on one has made a code commit invoke Terraform."

@@ -880,6 +880,48 @@ def restore_stock_corefile(config: LocalDeploymentConfig, tools: Toolkit, *, env
     )
 
 
+def require_no_unowned_namespaces(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> None:
+    """On the operator's own cluster, never import a namespace olf did not label: a later destroy would delete it."""
+    labelled = set(
+        kube_ops.managed_namespaces(
+            tools.kubectl,
+            profile_name=config.context.topology.profile_name,
+            context=config.kube_context,
+            kubeconfig=config.paths.kubeconfig_path,
+            env=env,
+        )
+    )
+    for namespace in config.context.owned_namespaces:
+        if namespace not in labelled and kube_ops.namespace_exists(
+            tools.kubectl,
+            namespace,
+            context=config.kube_context,
+            kubeconfig=config.paths.kubeconfig_path,
+            env=env,
+            strict=True,
+        ):
+            raise DeploymentPreconditionError(
+                f"namespace '{namespace}' already exists in cluster '{config.kube_context}' without olf's labels "
+                "(openlakeforge.io/managed-by and openlakeforge.io/profile), so it is not olf's to adopt: "
+                "olf would import it and a later destroy would delete it. Rename or remove it, or pick another "
+                "profile name or stage."
+            )
+
+
+def require_published_platform_images(config: LocalDeploymentConfig) -> None:
+    """Onprem has no `kind load`, so every image must come from a registry: refuse the two olf would build."""
+    if config.images.superset_build:
+        raise DeploymentPreconditionError(
+            "BUILD_SUPERSET_IMAGE builds Superset and loads it into kind, which an onprem cluster does not have; "
+            "unset it to deploy the release-pinned image."
+        )
+    if platform_api_variables(config):
+        raise DeploymentPreconditionError(
+            "this profile needs the platform API image (spec.access, alert receivers or governance), which olf builds "
+            "and loads into kind and no release publishes yet (#1404); an onprem cluster cannot deploy it."
+        )
+
+
 def platform_up(
     config: LocalDeploymentConfig,
     tools: Toolkit,
@@ -896,15 +938,28 @@ def platform_up(
     try:
         tools.kubectl.require_context_reachable(config.kube_context, kubeconfig=config.paths.kubeconfig_path, env=env)
     except KubeContextUnreachableError as exc:
+        if not config.context.has_foundation:  # there is no kind cluster to probe, and no foundation phase to run
+            raise DeploymentPreconditionError(
+                f"{exc} (kubeconfig {config.paths.kubeconfig_path}); nothing was changed."
+            ) from exc
         raise DeploymentPreconditionError(unreachable_context_message(config, tools, action="deploy", env=env)) from exc
 
+    if not config.context.has_foundation:
+        require_no_unowned_namespaces(config, tools, env=env)
+        # foundation_up runs this on kind; onprem has none, and unenforced policies leave Trino open (ADR 0017).
+        from olf.infra.deployment.local import network_canary
+
+        network_canary.require_policy_enforcement(config, tools, env=env)
+
     superset_tag = None
-    if config.platform_features.analytics_enabled:
+    if config.context.has_foundation and config.platform_features.analytics_enabled:
         from olf.infra.deployment.local import images
 
         superset_tag = images.prepare_superset_image(config, tools, env=env)
 
-    if platform_api_variables(config):
+    if not config.context.has_foundation:
+        require_published_platform_images(config)
+    elif platform_api_variables(config):
         from olf.infra.deployment.local import images
 
         images.prepare_platform_api_image(config, tools, env=env)
@@ -1001,7 +1056,8 @@ def platform_up(
     if config.context.topology.access is None:
         # Dropping spec.access destroys the in-cluster resolution module, which
         # deletes the whole Corefile key; CoreDNS would fail on its next reload.
-        restore_stock_corefile(config, tools, env=env)
+        if config.context.has_foundation:  # onprem never owned the kube-system Corefile
+            restore_stock_corefile(config, tools, env=env)
     else:
         log.step("Waiting for the local CA to issue its probe certificate...")
         tools.kubectl.wait(

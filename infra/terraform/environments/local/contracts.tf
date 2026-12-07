@@ -11,6 +11,9 @@ locals {
   local_provider_name   = var.provider_name
   foundation_state_path = var.foundation_state_path != null ? abspath(pathexpand(var.foundation_state_path)) : abspath("${path.root}/../../foundations/local-kind/terraform.tfstate")
 
+  # The platform images reach kind nodes by prefetch or `kind load`; an onprem cluster has neither and pulls them.
+  platform_image_pull_policy = var.foundation_enabled ? "Never" : "IfNotPresent"
+
   # No foundation (provider onprem): the cluster is the operator's, named by the context variable alone. `try` because
   # the two shapes are different objects, which a conditional cannot unify.
   foundation_outputs = try(data.terraform_remote_state.local_foundation[0].outputs.foundation_contract, {
@@ -291,12 +294,12 @@ locals {
 
   artifact_registry_contract = {
     provider                  = local.local_provider_name
-    implementation            = "artifacts.local_kind_image_load"
-    adapter                   = "artifacts.local_kind_image_load"
+    implementation            = var.foundation_enabled ? "artifacts.local_kind_image_load" : "artifacts.registry_pull"
+    adapter                   = var.foundation_enabled ? "artifacts.local_kind_image_load" : "artifacts.registry_pull"
     logical_name              = "runtime_images"
     project_code_image        = "${var.project_code_image_repository}:${var.project_code_image_tag}"
     project_code_image_policy = var.project_code_image_pull_policy
-    distribution_mode         = "kind-load"
+    distribution_mode         = var.foundation_enabled ? "kind-load" : "registry-pull"
     target_cluster            = local.kubernetes_platform_contract.cluster_name
     local_only                = true
     future_adapter_shapes     = ["artifacts.ecr"]
@@ -323,8 +326,8 @@ locals {
   }
 
   artifact_contract = merge(local.artifact_registry_contract, {
-    implementation        = "artifacts.local_kind_and_s3"
-    adapter               = "artifacts.local_kind_and_s3"
+    implementation        = var.foundation_enabled ? "artifacts.local_kind_and_s3" : "artifacts.registry_pull_and_s3"
+    adapter               = var.foundation_enabled ? "artifacts.local_kind_and_s3" : "artifacts.registry_pull_and_s3"
     ops_bucket_name       = local.artifact_bucket_contract.bucket_name
     artifact_base_uri     = local.artifact_bucket_contract.artifact_base_uri
     log_base_uri          = local.artifact_bucket_contract.log_base_uri

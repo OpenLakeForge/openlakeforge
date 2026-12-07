@@ -211,7 +211,7 @@ def test_artifacts_doctor_requires_platform_provider_contracts(tmp_path: Path, m
     report = provider.doctor(DeploymentPhase.ARTIFACTS)
 
     contracts_item = next(
-        item for item in report.items if item is not None and item.name == "local platform provider contracts"
+        item for item in report.items if item is not None and item.name == "platform provider contracts"
     )
     assert contracts_item.ok is False
 
@@ -232,7 +232,7 @@ def test_artifacts_doctor_uses_the_configured_contract_root(tmp_path: Path, monk
 
     assert observed == [str(contract_root.resolve())]
     contracts_item = next(
-        item for item in report.items if item is not None and item.name == "local platform provider contracts"
+        item for item in report.items if item is not None and item.name == "platform provider contracts"
     )
     assert contracts_item.ok is True
 

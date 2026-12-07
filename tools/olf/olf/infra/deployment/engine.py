@@ -163,6 +163,9 @@ class DeploymentEngine:
         if phase in (DeploymentPhase.ALL, DeploymentPhase.ARTIFACTS):
             self._require_runnable_project()
         phases = self._phase_deploy_order if phase == DeploymentPhase.ALL else (phase,)
+        if phase == DeploymentPhase.ALL and not self.provider.context.has_foundation:  # the cluster is the operator's
+            skipped = (DeploymentPhase.FOUNDATION, DeploymentPhase.PREFETCH)
+            phases = tuple(step for step in phases if step not in skipped)
         if phase == DeploymentPhase.ALL and (before := getattr(self.provider, "before_deploy", None)):
             before()  # interactive questions go first, so the long deploy that follows runs unattended
         for step in phases:

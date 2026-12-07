@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from _tooling_support import RecordedCall, RecordingRunner
 
-from olf.common.deployment.errors import CommandExecutionError
+from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
 from olf.common.tooling.kubectl import Kubectl
 from olf.common.tooling.process import CommandResult
 from olf.common.tooling.resolver import PathExecutableResolver
@@ -102,6 +102,15 @@ def test_cleanup_failed_jobs_by_prefix_only_deletes_failed_jobs() -> None:
     assert len(delete_calls) == 1
     assert "polaris-bootstrap-a" in delete_calls[0].argv
     assert "polaris-bootstrap-b" not in delete_calls[0].argv
+
+
+def test_a_strict_namespace_read_fails_on_anything_but_not_found() -> None:
+    kwargs = {"context": _CONTEXT, "kubeconfig": _KUBECONFIG, "strict": True}
+    not_found = _fail('Error from server (NotFound): namespaces "x" not found')
+
+    assert kube_ops.namespace_exists(_kubectl(RecordingRunner(not_found)), "x", **kwargs) is False
+    with pytest.raises(DeploymentPreconditionError, match="could not read namespace 'x'"):
+        kube_ops.namespace_exists(_kubectl(RecordingRunner(_fail("Unable to connect to the server"))), "x", **kwargs)
 
 
 def test_import_namespace_skips_when_already_in_state() -> None:

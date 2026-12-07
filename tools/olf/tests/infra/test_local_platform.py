@@ -89,6 +89,11 @@ def _ok(stdout: str = "") -> CommandResult:
     return CommandResult(argv=(), returncode=0, stdout=stdout, stderr="", duration_seconds=0.0)
 
 
+def _not_found() -> CommandResult:
+    stderr = "Error from server (NotFound): namespaces not found"
+    return CommandResult(argv=(), returncode=1, stdout="", stderr=stderr, duration_seconds=0.0)
+
+
 def _fail() -> CommandResult:
     return CommandResult(argv=(), returncode=1, stdout="", stderr="", duration_seconds=0.0)
 
@@ -381,8 +386,8 @@ class _PlatformScriptedRunner(RecordingRunner):
             return _ok("kind-openlakeforge-local\n")
         if argv[0] == "kubectl" and "namespace" in argv and "get" in argv and "jsonpath" not in " ".join(argv):
             if "lakehouse" in argv:
-                return _ok() if self._legacy_namespace_exists else _fail()
-            return _ok() if self._namespace_exists else _fail()
+                return _ok() if self._legacy_namespace_exists else _not_found()
+            return _ok() if self._namespace_exists else _not_found()
         if argv[0] == "terraform" and "state" in argv and "module.seaweedfs.helm_release.seaweedfs" in argv:
             return _ok() if self._seaweedfs_in_state else _not_in_state()
         if argv[0] == "terraform" and "state" in argv and "kubernetes_namespace_v1.shared" in argv:
@@ -442,6 +447,84 @@ def test_platform_up_happy_path_applies_terraform(
     # Dropping spec.access destroys the module that owns the Corefile key.
     restored = any("patch" in c.argv and "coredns" in c.argv for c in runner.calls)
     assert restored is not with_access
+
+
+def _onprem_config(tmp_path: Path, *, environ: dict[str, str] | None = None) -> LocalDeploymentConfig:
+    context = DeploymentContext.onprem(
+        repo_root=tmp_path, profile=Profile.SLIM, kube_context="kind-openlakeforge-local"
+    )
+    return LocalDeploymentConfig.from_environment(environ or {}, context=context)
+
+
+def _canary_result(monkeypatch: pytest.MonkeyPatch, error: Exception | None = None) -> None:
+    """The canary's own behaviour is test_network_canary.py's; here only what platform_up does with its verdict."""
+
+    def verdict(*_args: object, **_kwargs: object) -> None:
+        if error is not None:
+            raise error
+
+    monkeypatch.setattr("olf.infra.deployment.local.network_canary.require_policy_enforcement", verdict)
+
+
+def test_platform_up_on_an_unreachable_onprem_context_probes_no_kind_cluster(tmp_path: Path) -> None:
+    context = DeploymentContext.onprem(repo_root=tmp_path, profile=Profile.SLIM, kube_context="k3d-absent")
+    config = LocalDeploymentConfig.from_environment({}, context=context)
+    runner = _PlatformScriptedRunner()
+
+    with pytest.raises(DeploymentPreconditionError, match="k3d-absent") as raised:
+        platform.platform_up(config, _toolkit(runner), env={})
+
+    assert "foundation" not in str(raised.value)
+    assert not any(c.argv[0] == "kind" for c in runner.calls)
+
+
+def test_platform_up_on_an_onprem_cluster_refuses_when_policy_is_not_enforced(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from olf.infra.deployment.local.network_canary import PolicyNotEnforcedError
+
+    _canary_result(monkeypatch, PolicyNotEnforcedError("the cluster does not enforce NetworkPolicy"))
+    runner = _PlatformScriptedRunner()
+
+    with pytest.raises(PolicyNotEnforcedError):
+        platform.platform_up(_onprem_config(tmp_path), _toolkit(runner), env={})
+
+    assert not any(c.argv[0] in ("terraform", "kind") for c in runner.calls)
+
+
+def test_platform_up_on_an_onprem_cluster_changes_nothing_olf_does_not_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _canary_result(monkeypatch)
+    runner = _PlatformScriptedRunner(namespace_exists=False, seaweedfs_in_state=True)
+
+    platform.platform_up(_onprem_config(tmp_path), _toolkit(runner), env={})
+
+    assert any(c.argv[0] == "terraform" and "apply" in c.argv for c in runner.calls)
+    assert not any(c.argv[0] in ("kind", "docker") for c in runner.calls)
+    assert not any("patch" in c.argv and "coredns" in c.argv for c in runner.calls)
+
+
+def test_platform_up_on_an_onprem_cluster_refuses_to_adopt_an_unlabelled_namespace(tmp_path: Path) -> None:
+    runner = _PlatformScriptedRunner(namespace_exists=True)
+
+    with pytest.raises(DeploymentPreconditionError, match="without olf's labels"):
+        platform.platform_up(_onprem_config(tmp_path), _toolkit(runner), env={})
+
+    assert not any(c.argv[0] == "terraform" and ("apply" in c.argv or "import" in c.argv) for c in runner.calls)
+
+
+def test_platform_up_on_an_onprem_cluster_refuses_an_image_olf_would_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _canary_result(monkeypatch)
+    runner = _PlatformScriptedRunner()
+    config = _onprem_config(tmp_path, environ={"BUILD_SUPERSET_IMAGE": "true"})
+
+    with pytest.raises(DeploymentPreconditionError, match="BUILD_SUPERSET_IMAGE"):
+        platform.platform_up(config, _toolkit(runner), env={})
+
+    assert not any(c.argv[0] == "terraform" and "apply" in c.argv for c in runner.calls)
 
 
 def test_platform_up_recovers_from_drifted_state_when_allowed(tmp_path: Path) -> None:

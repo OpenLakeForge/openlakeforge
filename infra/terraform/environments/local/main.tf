@@ -347,7 +347,7 @@ module "log_collector" {
   credentials_secret_name = local.object_store.log_collector_secret_name
   # The spool probe runs the platform API image, which olf loads into kind on every node.
   probe_image             = var.platform_api_image
-  probe_image_pull_policy = "Never"
+  probe_image_pull_policy = local.platform_image_pull_policy
 }
 
 # ADR 0023: the alert evaluator, only with a receiver to notify. It runs the
@@ -357,7 +357,7 @@ module "alerts" {
 
   namespace               = kubernetes_namespace_v1.shared.metadata[0].name
   image                   = var.platform_api_image
-  image_pull_policy       = "Never"
+  image_pull_policy       = local.platform_image_pull_policy
   stages                  = sort(keys(local.enabled_stages))
   dagster_graphql_urls    = local.dagster_graphql_urls
   state_base_uri          = "${local.artifact_base_uri}/${local.alerts_prefix}"
@@ -396,7 +396,7 @@ module "quality_reconciler" {
 
   namespace         = kubernetes_namespace_v1.shared.metadata[0].name
   image             = var.platform_api_image
-  image_pull_policy = "Never"
+  image_pull_policy = local.platform_image_pull_policy
   stages = {
     for name, secret in local.quality_reconciler_secrets : name => {
       artifact_base_uri       = "${local.artifact_base_uri}/activations/${name}/"
@@ -472,7 +472,7 @@ module "platform_api" {
 
   namespace           = kubernetes_namespace_v1.shared.metadata[0].name
   image               = var.platform_api_image
-  image_pull_policy   = "Never"
+  image_pull_policy   = local.platform_image_pull_policy
   issuer_url          = try(local.identity_oidc.issuer_url, null)
   internal_issuer_url = try(local.identity_oidc.internal_url, null)
   # Only olf-cli's audience, which a browser session's ID token carries too

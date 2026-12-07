@@ -101,15 +101,17 @@ spec:
 `onprem` runs the local platform on a cluster you operate. There is no
 foundation: olf creates no cluster, so only the `platform` and `artifacts`
 phases exist. `olf infra plan`, `doctor`, `status` and `forward` work against
-the named context. `olf infra deploy --phase artifacts` works against a
-platform that is already applied; a whole `olf infra deploy` still refuses an
-`onprem` profile before changing anything, until #802 lands the platform
-phase. `olf infra destroy`
+the named context. `olf infra deploy` (`--phase all`) runs the platform and then the
+artifacts phase for a Slim profile without `spec.access`, after checking that the
+cluster enforces NetworkPolicy; `--phase platform` and `--phase artifacts` run
+alone. `olf project deploy` works with a registry image. The foundation and
+prefetch phases do not exist, and a profile with `spec.access`, governance or alert
+receivers is refused (#1404). `olf infra destroy`
 removes only what olf created: the namespaces carrying olf's
 `openlakeforge.io/managed-by` and `openlakeforge.io/profile` labels, and the
 Terraform-managed resources. If one of the profile's namespaces exists without
-those labels, it refuses before changing anything. It never patches CoreDNS, and it fails closed, keeping all state, if
-the cluster is unreachable. It lists what it deletes and needs `--yes` (or an
+those labels, it refuses before changing anything. It never patches CoreDNS, and it fails closed,
+keeping all state, if the cluster is unreachable. It lists what it deletes and needs `--yes` (or an
 interactive yes); PVCs in those namespaces go with them and PVs follow the
 StorageClass reclaim policy. `--phase foundation` is refused.
 

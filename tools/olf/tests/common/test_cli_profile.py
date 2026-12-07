@@ -215,7 +215,7 @@ def test_the_slim_shorthand_keeps_the_onprem_profiles_cluster_context(tmp_path: 
     assert context.kube_context == "k3d-olf-onprem"
 
 
-def test_every_mutating_infra_command_refuses_an_onprem_profile_without_running_a_tool(
+def test_destroying_the_foundation_of_an_onprem_profile_is_refused_without_running_a_tool(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     profile = tmp_path / "openlakeforge.yaml"
@@ -224,16 +224,10 @@ def test_every_mutating_infra_command_refuses_an_onprem_profile_without_running_
     monkeypatch.setattr(ProcessRunner, "run", lambda self, command, **kwargs: ran.append(command))
     monkeypatch.setattr(ProcessRunner, "popen", lambda self, command, **kwargs: ran.append(command))
 
-    for argv in (
-        ["deploy", "--phase", "platform", "--project-root", str(tmp_path)],
-        ["destroy", "--phase", "foundation", "--yes", "--project-root", str(tmp_path)],
-        ["platform", "apply", "-f", str(profile), "--phase", "platform"],
-        ["platform", "apply", "-f", str(profile)],
-    ):
-        result = runner.invoke(app, ["infra", *argv])
+    result = runner.invoke(app, ["infra", "destroy", "--phase", "foundation", "--yes", "--project-root", str(tmp_path)])
 
-        assert result.exit_code == 1, argv
-        assert "#802" in result.output, argv
+    assert result.exit_code == 1
+    assert "#802" in result.output
     assert ran == []
 
 

@@ -88,7 +88,12 @@ def platform_down(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping
             for namespace in owned_namespaces(config)
             if namespace not in labelled
             and kube_ops.namespace_exists(
-                tools.kubectl, namespace, context=config.kube_context, kubeconfig=config.paths.kubeconfig_path, env=env
+                tools.kubectl,
+                namespace,
+                context=config.kube_context,
+                kubeconfig=config.paths.kubeconfig_path,
+                env=env,
+                strict=True,
             )
         ]
     if unproven:
