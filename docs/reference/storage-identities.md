@@ -103,8 +103,10 @@ never deletes anything.
   account needs these actions on the project: `publicCloudProject:apiovh:user/get`, `user/create`,
   `user/policy/create`, `user/s3Credentials/create` and `user/s3Credentials/get`.
 - **Buckets.** Created with the platform identity's key, when `head-bucket` finds none.
-- **Rotation.** Delete a row's Secret and rerun the Job: it mints a new credential for the same user. The old
-  credential stays valid until it is deleted with `DELETE /cloud/project/{serviceName}/user/{userId}/s3Credentials/{access}`.
+- **Rotation.** Delete a row's Secret in every namespace that holds a copy, then rerun the Job: it mints a new
+  credential for the same user. A copy left in one namespace is copied back to the others instead, so the old key
+  stays in use (the platform identity's Secret has a copy in each workload namespace). The old credential stays
+  valid until it is deleted with `DELETE /cloud/project/{serviceName}/user/{userId}/s3Credentials/{access}`.
 
 ## Where this comes from
 
