@@ -117,6 +117,8 @@ locals {
         access  = split(":", action)[0]
         bucket  = split("/", substr(action, length(split(":", action)[0]) + 1, -1))[0]
         objects = strcontains(action, "/") ? substr(action, length(split(":", action)[0]) + 1, -1) : "${substr(action, length(split(":", action)[0]) + 1, -1)}/*"
+        # The key pattern after the bucket (`activations/dev/*`), empty for a whole-bucket grant.
+        key = strcontains(action, "/") ? substr(action, length(split(":", action)[0]) + length(split("/", substr(action, length(split(":", action)[0]) + 1, -1))[0]) + 2, -1) : ""
       } if action != "Admin"
     ]
   }
@@ -145,21 +147,39 @@ locals {
   policies = {
     for row in local.rows : row.name => row.actions == ["Admin"] ? jsonencode({ Statement = local.admin_statements }) : jsonencode({
       Statement = flatten([
-        for index, grant in local.grants[row.name] : concat(
-          grant.access == "List" ? [] : [{
-            Sid      = "Objects${index}"
-            Effect   = "Allow"
-            Action   = local.object_actions[grant.access]
-            Resource = ["arn:aws:s3:::${grant.objects}"]
-          }],
-          # Listing is on the bucket; a Write grant also lists and aborts the uploads it started.
-          grant.access == "Read" ? [] : [{
-            Sid      = "Bucket${index}"
-            Effect   = "Allow"
-            Action   = grant.access == "List" ? ["s3:ListBucket"] : ["s3:ListBucketMultipartUploads"]
-            Resource = ["arn:aws:s3:::${grant.bucket}"]
-          }],
-        )
+        [
+          for index, grant in local.grants[row.name] : concat(
+            grant.access == "List" ? [] : [{
+              Sid      = "Objects${index}"
+              Effect   = "Allow"
+              Action   = local.object_actions[grant.access]
+              Resource = ["arn:aws:s3:::${grant.objects}"]
+            }],
+            # A Write grant also lists and aborts the uploads it started.
+            grant.access == "Write" ? [{
+              Sid      = "Uploads${index}"
+              Effect   = "Allow"
+              Action   = ["s3:ListBucketMultipartUploads"]
+              Resource = ["arn:aws:s3:::${grant.bucket}"]
+            }] : [],
+          )
+        ],
+        # Listing is on the bucket, so a prefix grant is a condition on the prefix being listed: without it the key
+        # could list every key name in the bucket. One statement per bucket, all of the row's prefixes in it; a
+        # whole-bucket List grant leaves the bucket unconditioned.
+        [
+          for index, bucket in distinct([for grant in local.grants[row.name] : grant.bucket if grant.access == "List"]) : merge(
+            {
+              Sid      = "List${index}"
+              Effect   = "Allow"
+              Action   = ["s3:ListBucket"]
+              Resource = ["arn:aws:s3:::${bucket}"]
+            },
+            anytrue([for grant in local.grants[row.name] : grant.key == "" if grant.access == "List" && grant.bucket == bucket]) ? {} : {
+              Condition = { StringLike = { "s3:prefix" = distinct([for grant in local.grants[row.name] : grant.key if grant.access == "List" && grant.bucket == bucket]) } }
+            },
+          )
+        ],
       ])
     })
   }

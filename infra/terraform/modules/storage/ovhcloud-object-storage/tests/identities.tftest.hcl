@@ -283,3 +283,40 @@ run "a_deployment_name_that_breaks_the_user_lookup_is_refused" {
 
   expect_failures = [var.deployment_name]
 }
+
+# Listing is a bucket-level action: a prefix grant must carry the prefix as a condition, or the key lists every key
+# name in the shared ops bucket (another stage's included).
+run "a_prefix_grant_lists_only_its_prefix" {
+  command = plan
+
+  assert {
+    condition = (
+      jsonencode([for s in jsondecode([for i in output.identities : i if i.name == "openlakeforge-dev"][0].policy).Statement : s.Condition if contains(s.Action, "s3:ListBucket") && contains(s.Resource, "arn:aws:s3:::ops")])
+      == jsonencode([{ StringLike = { "s3:prefix" = ["activations/dev/*"] } }])
+    )
+    error_message = "the dev stage lists ops/activations/dev/ only, so it cannot list uat's"
+  }
+
+  assert {
+    condition = alltrue([
+      for s in jsondecode([for i in output.identities : i if i.name == "openlakeforge-dev"][0].policy).Statement :
+      !contains(keys(s), "Condition") if contains(s.Action, "s3:ListBucket") && !contains(s.Resource, "arn:aws:s3:::ops")
+    ])
+    error_message = "a whole-bucket List grant (the stage's own layer buckets) stays unconditioned"
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for i in output.identities : [
+        for s in jsondecode(i.policy).Statement : contains(keys(s), "Condition")
+        if contains(s.Action, "s3:ListBucket") && contains(s.Resource, "arn:aws:s3:::ops")
+      ] if !contains(["openlakeforge-platform", "openlakeforge-platform-api-files"], i.name)
+    ]))
+    error_message = "no identity scoped to a prefix of the ops bucket lists the whole bucket"
+  }
+
+  assert {
+    condition     = jsonencode([for s in jsondecode([for i in output.identities : i if i.name == "openlakeforge-platform-api-logs"][0].policy).Statement : s.Condition if contains(s.Action, "s3:ListBucket")]) == jsonencode([{ StringLike = { "s3:prefix" = ["activations/dev/logs/k8s/*", "platform/logs/v2/*"] } }])
+    error_message = "one ListBucket statement per bucket carries every prefix of the row"
+  }
+}
