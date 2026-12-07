@@ -25,12 +25,30 @@ locals {
   # stage has its own coordinator and storage contract, so the key is its own.
   keyed = var.storage_contract.sts_endpoint == null && anytrue([for contract in values(local.stage_catalog_contracts) : try(contract.catalog_type, "rest") != "glue"])
 
-  storage_secret_env = var.storage_contract.credentials_secret_name == null || !(local.glue_enabled || local.keyed) ? [] : [
+  # In keyed mode a stage's catalog reads with that stage's own key, from the Secret stage_storage_secrets names, so
+  # the one shared coordinator holds every stage's key but each catalog reads with its own only. A stage with no
+  # entry reads with storage_contract's key, as does a Glue catalog.
+  rest_stages = [for stage, contract in local.stage_catalog_contracts : stage if try(contract.catalog_type, "rest") != "glue"]
+  stage_secrets = local.keyed ? {
+    for stage in local.rest_stages : stage => var.stage_storage_secrets[stage] if contains(keys(var.stage_storage_secrets), stage)
+  } : {}
+  shared_key_needed = local.glue_enabled || (local.keyed && length(local.stage_secrets) < length(local.rest_stages))
+
+  shared_secret_env = var.storage_contract.credentials_secret_name == null || !local.shared_key_needed ? [] : [
     for name, key in {
       OPENLAKEFORGE_S3_ACCESS_KEY_ID     = coalesce(var.storage_contract.access_key_id_key, "AWS_ACCESS_KEY_ID")
       OPENLAKEFORGE_S3_SECRET_ACCESS_KEY = coalesce(var.storage_contract.secret_access_key_key, "AWS_SECRET_ACCESS_KEY")
     } : { name = name, valueFrom = { secretKeyRef = { name = var.storage_contract.credentials_secret_name, key = key } } }
   ]
+  stage_secret_env = flatten([
+    for stage, secret in local.stage_secrets : [
+      for name, key in {
+        "OPENLAKEFORGE_S3_${upper(stage)}_ACCESS_KEY_ID"     = coalesce(var.storage_contract.access_key_id_key, "AWS_ACCESS_KEY_ID")
+        "OPENLAKEFORGE_S3_${upper(stage)}_SECRET_ACCESS_KEY" = coalesce(var.storage_contract.secret_access_key_key, "AWS_SECRET_ACCESS_KEY")
+      } : { name = name, valueFrom = { secretKeyRef = { name = secret, key = key } } }
+    ]
+  ])
+  storage_secret_env = concat(local.shared_secret_env, local.stage_secret_env)
 
   # The catalog's own credential, trino-catalog-<stage>, holds no grant.
   catalog_secret_env = flatten([
@@ -64,9 +82,17 @@ locals {
   ]))
   static_key_s3_properties = join("\n", compact([
     local.s3_properties,
-    length(local.storage_secret_env) == 0 ? "" : "s3.aws-access-key=$${ENV:OPENLAKEFORGE_S3_ACCESS_KEY_ID}",
-    length(local.storage_secret_env) == 0 ? "" : "s3.aws-secret-key=$${ENV:OPENLAKEFORGE_S3_SECRET_ACCESS_KEY}",
+    length(local.shared_secret_env) == 0 ? "" : "s3.aws-access-key=$${ENV:OPENLAKEFORGE_S3_ACCESS_KEY_ID}",
+    length(local.shared_secret_env) == 0 ? "" : "s3.aws-secret-key=$${ENV:OPENLAKEFORGE_S3_SECRET_ACCESS_KEY}",
   ]))
+
+  stage_key_s3_properties = {
+    for stage in keys(local.stage_secrets) : stage => join("\n", [
+      local.s3_properties,
+      "s3.aws-access-key=$${ENV:OPENLAKEFORGE_S3_${upper(stage)}_ACCESS_KEY_ID}",
+      "s3.aws-secret-key=$${ENV:OPENLAKEFORGE_S3_${upper(stage)}_SECRET_ACCESS_KEY}",
+    ])
+  }
 
   # Keyless (ADR 0019 D9): every table request carries the caller's own
   # Polaris token (the `token` extra credential) and reads files only with the
@@ -100,7 +126,7 @@ locals {
       iceberg.rest-catalog.oauth2.token-refresh-enabled=false
       iceberg.rest-catalog.vended-credentials-enabled=${!local.keyed}
       iceberg.rest-catalog.nested-namespace-enabled=true
-      ${local.keyed ? local.static_key_s3_properties : local.s3_properties}
+      ${local.keyed ? lookup(local.stage_key_s3_properties, stage, local.static_key_s3_properties) : local.s3_properties}
     CATALOG
     if try(contract.catalog_type, "rest") != "glue"
   }
@@ -250,8 +276,8 @@ resource "helm_release" "trino" {
 
   lifecycle {
     precondition {
-      condition     = !local.keyed || var.storage_contract.credentials_secret_name != null
-      error_message = "A Trino catalog on a store without STS reads with the stage's key: set storage_contract.credentials_secret_name."
+      condition     = !local.keyed || var.storage_contract.credentials_secret_name != null || length(local.stage_secrets) == length(local.rest_stages)
+      error_message = "A Trino catalog on a store without STS reads with the stage's key: name its Secret in stage_storage_secrets, or set storage_contract.credentials_secret_name."
     }
     # A keyless catalog reads through the AWS SDK default chain outside vended
     # credentials (#963), so a role on the pods would read storage with it.
