@@ -17,7 +17,7 @@
     "kind": {"const": "ProjectActivation"},
     "schema_version": {"enum": [1, 2]},
     "deployment_profile": {"type": "string", "minLength": 1},
-    "provider": {"enum": ["local", "aws", "azure"]},
+    "provider": {"enum": ["local", "onprem", "aws", "azure"]},
     "stage": {"enum": ["dev", "uat", "prod"]},
     "project_name": {"type": "string", "minLength": 1},
     "distribution_version": {"type": "string", "minLength": 1},
