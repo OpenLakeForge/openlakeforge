@@ -58,6 +58,32 @@ deployment and stores it in that row's Secret, under the key names above. The pl
 identity is the broadest: on a store whose IAM cannot express it, Polaris holds
 a key with access to every stage's buckets, in keyed mode as with STS.
 
+## What a store module outputs
+
+The local root reads its store module only through `local.object_store`
+(`infra/terraform/environments/local/contracts.tf`), an object that keeps the
+module's output names. Any store module, SeaweedFS today and a cloud store
+later, must output the same interface, so the services' wiring does not change:
+
+| Output | Holds |
+| --- | --- |
+| `contract` | The S3-compatible storage contract: endpoint, region, bucket names, path-style flag and, when the store has STS, `sts_endpoint` and `sts_role_arn` |
+| `stage_credentials` | Per stage: `credentials_secret_name`, `access_key_id_key`, `secret_access_key_key` (the stage identity) |
+| `log_collector_secret_name` | The log collector's Secret |
+| `log_reader_secret_name` | The platform API's archived-logs Secret |
+| `quality_reader_secret_names` | Stage to the platform API's quality-reader Secret |
+| `quality_sync_secret_names` | Stage to the quality reconciler's Secret, for governed stages |
+| `audit_writer_secret_name` | The platform API's audit Secret |
+| `files_secret_name` | The platform API's files-explorer Secret |
+| `alerts_secret_name` | The alert evaluator's Secret |
+| `alert_state_reader_secret_name` | The platform API's alert-state Secret |
+
+Each Secret name is that row's Secret in the table above. A name or map entry
+for an identity the deployment does not need is `null` or absent, as the
+SeaweedFS module does today. How the keys are created stays with the store
+module: SeaweedFS mints them in the cluster, never in Terraform state
+([ADR 0014](../adr/0014-identity-and-authorization.md)).
+
 ## Where this comes from
 
 | Fact | Source |
