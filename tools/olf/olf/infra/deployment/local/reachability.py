@@ -85,9 +85,12 @@ def unreachable_context_message(
     elif paths.installed and read_server != live_server:
         # Nothing outside a source checkout records where it is, so the installed
         # olf only sees its kubeconfig when the project root is that checkout.
+        # A bare deploy runs every phase and applies the foundation before it gets here, so the
+        # check is the platform phase alone.
+        check = f"{INSTALLED_OLF} infra {action}{' --phase platform' if action == 'deploy' else ''}"
         lines.append(
             f"If it was deployed from a source checkout, {_REMEDY[action]} with {SOURCE_OLF} infra {action} "
-            f"from that checkout's root; {INSTALLED_OLF} infra {action} --project-root <checkout> "
+            f"from that checkout's root; {check} --project-root <checkout> "
             "checks that checkout's kubeconfig against the running cluster."
         )
     return "\n".join(lines)

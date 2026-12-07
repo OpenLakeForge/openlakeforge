@@ -12,6 +12,7 @@ from olf.common.tooling.process import CommandResult
 from olf.common.tooling.resolver import PathExecutableResolver
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.local import teardown
+from olf.infra.deployment.local.reachability import unreachable_context_message
 
 _TOOLS = ("terraform", "docker", "kind", "kubectl", "helm")
 
@@ -171,6 +172,23 @@ def test_installed_teardown_outside_the_checkout_hints_at_a_source_tree_deployme
     assert "If it was deployed from a source checkout" in message
     assert "uv run --project tools/olf --locked olf infra destroy from that checkout's root" in message
     assert "olf infra destroy --project-root <checkout>" in message
+
+
+def test_the_installed_deploy_hint_checks_with_the_platform_phase_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A bare `olf infra deploy` runs every phase and applies the foundation before it reaches this check, so the
+    hint that offers a check must limit the deploy to the platform phase."""
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.chdir(project)
+    config = _installed_config(project, tmp_path / "olf-home" / "state")
+
+    message = unreachable_context_message(
+        config, _toolkit(_UnreachableRunner(live_port=34243)), action="deploy", env={}
+    )
+
+    assert "olf infra deploy --phase platform --project-root <checkout>" in message
 
 
 def test_installed_teardown_omits_the_hint_when_it_found_the_source_tree_kubeconfig(tmp_path: Path) -> None:
