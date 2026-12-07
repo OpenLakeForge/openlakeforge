@@ -82,6 +82,14 @@ def unreachable_context_message(
             f"The {other_mode} kubeconfig {other_kubeconfig} matches the running cluster; "
             f"{_REMEDY[action]} with the mode that deployed it: {other_command}."
         )
+    elif paths.installed and read_server != live_server:
+        # Nothing outside a source checkout records where it is, so the installed
+        # olf only sees its kubeconfig when the project root is that checkout.
+        lines.append(
+            f"If it was deployed from a source checkout, {_REMEDY[action]} with {SOURCE_OLF} infra {action} "
+            f"from that checkout's root; {INSTALLED_OLF} infra {action} --project-root <checkout> "
+            "checks that checkout's kubeconfig against the running cluster."
+        )
     return "\n".join(lines)
 
 
