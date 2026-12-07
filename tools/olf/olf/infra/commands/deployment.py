@@ -227,9 +227,11 @@ def destroy(
     ),
     var_file: str = typer.Option("", "--var-file", help="Terraform tfvars file override."),
     force: bool = typer.Option(False, "--force", help="Destroy the foundation even if platform resources remain."),
+    yes: bool = typer.Option(False, "--yes", help="Confirm the destroy on a cluster olf did not create (onprem)."),
 ) -> None:
     """Tear down a provider's lifecycle, or a single phase of it."""
     from olf.common.deployment.errors import DeploymentError
+    from olf.infra.deployment.engine import DeploymentPhase
 
     context = _build_context(
         provider,
@@ -242,6 +244,18 @@ def destroy(
     )
     engine = _build_engine(context, var_file=var_file)
     resolved_phase = _resolve_phase(phase, valid=("all", "platform", "foundation"))
+    if not context.has_foundation and resolved_phase != DeploymentPhase.FOUNDATION and not yes:
+        owned = ", ".join(context.owned_namespaces)
+        notice = (
+            f"This deletes the namespaces labelled as OpenLakeForge's for profile "
+            f"'{context.topology.profile_name}' (of {owned}) on kube context '{context.kube_context}', with their "
+            "PVCs; PVs follow the StorageClass reclaim policy. If one of them exists without olf's labels, "
+            "destroy refuses and changes nothing."
+        )
+        if not sys.stdin.isatty():
+            raise typer.Exit(code=fail(f"{notice} Re-run with --yes to confirm."))
+        if not typer.confirm(f"{notice} Continue?"):
+            raise typer.Exit(code=fail("destroy cancelled"))
     try:
         engine.destroy(resolved_phase, force=force)
     except DeploymentError as exc:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import typer
@@ -65,7 +66,9 @@ _EXTERNAL_IDENTITY_YAML = (
 @pytest.fixture
 def fake_engine(monkeypatch: pytest.MonkeyPatch) -> _FakeEngine:
     engine = _FakeEngine()
-    monkeypatch.setattr("olf.infra.commands.deployment._build_context", lambda *a, **k: object())
+    monkeypatch.setattr(
+        "olf.infra.commands.deployment._build_context", lambda *a, **k: SimpleNamespace(has_foundation=True)
+    )
     monkeypatch.setattr("olf.infra.commands.deployment._build_engine", lambda *a, **k: engine)
     return engine
 
