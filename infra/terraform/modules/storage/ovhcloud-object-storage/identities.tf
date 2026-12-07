@@ -2,125 +2,47 @@
 # exactly the row's grants. Only names, Secret references and policies are computed here: the keys are minted by a Job
 # in the cluster, so none enters Terraform state (ADR 0014).
 #
-# The rows and their `actions` are those of modules/storage/seaweedfs/credentials.tf, in its `Read|Write|List:<bucket>[/<prefix>*]`
-# notation, so a root feeds either module the same inputs and a reviewer can compare the two lists row by row.
-locals {
-  admin_namespaces = distinct(concat([var.namespace], var.workload_namespaces))
+# The rows are those of modules/storage/identities, which the Scaleway store reads too; this file turns each row's
+# grants into an S3 policy.
+module "identities" {
+  source = "../identities"
 
+  namespace                      = var.namespace
+  workload_namespaces            = var.workload_namespaces
+  credentials_secret_name        = var.credentials_secret_name
+  bucket_names                   = var.bucket_names
+  stage_credentials              = var.stage_credentials
+  log_reader_credentials         = var.log_reader_credentials
+  quality_reader_credentials     = var.quality_reader_credentials
+  quality_sync_credentials       = var.quality_sync_credentials
+  audit_writer_credentials       = var.audit_writer_credentials
+  log_collector_credentials      = var.log_collector_credentials
+  alerts_credentials             = var.alerts_credentials
+  alert_state_reader_credentials = var.alert_state_reader_credentials
+  files_credentials              = var.files_credentials
+}
+
+locals {
   # S3 actions a grant stands for. A prefix grant names the object keys under it, and listing is a bucket-level action.
   object_actions = {
     Read  = ["s3:GetObject"]
     Write = ["s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"]
   }
 
-  rows = concat(
-    [{
-      name       = "openlakeforge-platform"
-      secret     = var.credentials_secret_name
-      namespaces = local.admin_namespaces
-      actions    = ["Admin"]
-    }],
-    [for stage, binding in var.stage_credentials : {
-      name       = "openlakeforge-${stage}"
-      secret     = binding.credentials_secret_name
-      namespaces = [binding.namespace]
-      # Bronze, Silver and Gold are stage-exclusive; the ops bucket is shared, so its grant ends at this stage's
-      # prefix. The trailing `/` keeps `activations/dev/*` from reaching a stage named `dev2`.
-      actions = concat(
-        flatten([for bucket in [
-          binding.bronze_bucket_name,
-          binding.silver_bucket_name,
-          binding.gold_bucket_name,
-        ] : ["Read:${bucket}", "Write:${bucket}", "List:${bucket}"]]),
-        [for action in ["Read", "Write", "List"] : "${action}:${binding.ops_bucket_name}/activations/${stage}/*"],
-      )
-    }],
-    var.log_reader_credentials == null ? [] : [{
-      name       = "openlakeforge-platform-api-logs"
-      secret     = var.log_reader_credentials.credentials_secret_name
-      namespaces = [var.log_reader_credentials.namespace]
-      actions = flatten([
-        for prefix in var.log_reader_credentials.prefixes : [
-          for action in ["Read", "List"] : "${action}:${var.log_reader_credentials.ops_bucket_name}/${prefix}*"
-        ]
-      ])
-    }],
-    [for stage, reader in var.quality_reader_credentials : {
-      name       = "openlakeforge-platform-api-quality-${stage}"
-      secret     = reader.credentials_secret_name
-      namespaces = [reader.namespace]
-      actions    = [for action in ["Read", "List"] : "${action}:${reader.ops_bucket_name}/activations/${stage}/run-artifacts/quality/*"]
-    }],
-    [for stage, writer in var.quality_sync_credentials : {
-      name       = "openlakeforge-quality-sync-${stage}"
-      secret     = writer.credentials_secret_name
-      namespaces = [writer.namespace]
-      actions = concat(
-        [for action in ["Read", "List"] : "${action}:${writer.ops_bucket_name}/activations/${stage}/run-artifacts/quality/*"],
-        [for action in ["Read", "Write", "List"] : "${action}:${writer.ops_bucket_name}/activations/${stage}/quality-sync/*"],
-      )
-    }],
-    var.alert_state_reader_credentials == null ? [] : [{
-      name       = "openlakeforge-platform-api-alerts"
-      secret     = var.alert_state_reader_credentials.credentials_secret_name
-      namespaces = [var.alert_state_reader_credentials.namespace]
-      actions    = [for action in ["Read", "List"] : "${action}:${var.alert_state_reader_credentials.ops_bucket_name}/${var.alert_state_reader_credentials.prefix}*"]
-    }],
-    var.audit_writer_credentials == null ? [] : [{
-      name       = "openlakeforge-platform-api-audit"
-      secret     = var.audit_writer_credentials.credentials_secret_name
-      namespaces = [var.audit_writer_credentials.namespace]
-      actions    = ["Write:${var.audit_writer_credentials.ops_bucket_name}/${var.audit_writer_credentials.prefix}*"]
-    }],
-    var.log_collector_credentials == null ? [] : [{
-      name       = "openlakeforge-log-collector"
-      secret     = var.log_collector_credentials.credentials_secret_name
-      namespaces = [var.log_collector_credentials.namespace]
-      actions    = [for prefix in var.log_collector_credentials.prefixes : "Write:${var.log_collector_credentials.ops_bucket_name}/${prefix}*"]
-    }],
-    var.files_credentials == null ? [] : [{
-      name       = "openlakeforge-platform-api-files"
-      secret     = var.files_credentials.credentials_secret_name
-      namespaces = [var.files_credentials.namespace]
-      actions = flatten([
-        for bucket in var.files_credentials.bucket_names : [for action in ["Read", "Write", "List"] : "${action}:${bucket}"]
-      ])
-    }],
-    var.alerts_credentials == null ? [] : [{
-      name       = "openlakeforge-alerts"
-      secret     = var.alerts_credentials.credentials_secret_name
-      namespaces = [var.alerts_credentials.namespace]
-      actions = concat(
-        [for action in ["Read", "Write", "List"] : "${action}:${var.alerts_credentials.ops_bucket_name}/${var.alerts_credentials.prefix}*"],
-        flatten([
-          for prefix in var.alerts_credentials.quality_prefixes : [
-            for action in ["Read", "List"] : "${action}:${var.alerts_credentials.ops_bucket_name}/${prefix}*"
-          ]
-        ]),
-        # Read only, no List: the evaluator follows keys it derives.
-        flatten([
-          for stage in var.alerts_credentials.policy_stages : [
-            "Read:${var.alerts_credentials.ops_bucket_name}/activations/${stage}/ACTIVE.json*",
-            "Read:${var.alerts_credentials.ops_bucket_name}/activations/${stage}/revisions/*",
-          ]
-        ]),
-        length(var.alerts_credentials.policy_stages) == 0 ? [] : ["Read:${var.alerts_credentials.ops_bucket_name}/project/revisions/*"],
-      )
-    }],
-  )
-
-  # `Read:ops/alerts/*` becomes {access = Read, bucket = ops, objects = ops/alerts/*}; a whole-bucket grant covers
-  # every key (`bronze` becomes `bronze/*`).
+  # One entry per row, grant and verb: `Read` on `ops` with prefix `alerts/` is {access = Read, bucket = ops,
+  # objects = ops/alerts/*}. A whole-bucket grant covers every key (`bronze` becomes `bronze/*`) and has an empty
+  # `key`, the pattern after the bucket (`activations/dev/*`) that a prefix grant lists under.
   grants = {
-    for row in local.rows : row.name => [
-      for action in row.actions : {
-        access  = split(":", action)[0]
-        bucket  = split("/", substr(action, length(split(":", action)[0]) + 1, -1))[0]
-        objects = strcontains(action, "/") ? substr(action, length(split(":", action)[0]) + 1, -1) : "${substr(action, length(split(":", action)[0]) + 1, -1)}/*"
-        # The key pattern after the bucket (`activations/dev/*`), empty for a whole-bucket grant.
-        key = strcontains(action, "/") ? substr(action, length(split(":", action)[0]) + length(split("/", substr(action, length(split(":", action)[0]) + 1, -1))[0]) + 2, -1) : ""
-      } if action != "Admin"
-    ]
+    for row in module.identities.rows : row.name => flatten([
+      for grant in row.grants : [
+        for verb in grant.verbs : {
+          access  = verb
+          bucket  = grant.bucket
+          objects = "${grant.bucket}/${grant.prefix}*"
+          key     = grant.prefix == "" ? "" : "${grant.prefix}*"
+        }
+      ]
+    ])
   }
 
   # The platform identity's grant: every action a client needs, plus bucket creation, on every bucket the module
@@ -145,7 +67,7 @@ locals {
 
   # JSON strings, as the API takes them: the two branches have different shapes.
   policies = {
-    for row in local.rows : row.name => row.actions == ["Admin"] ? jsonencode({ Statement = local.admin_statements }) : jsonencode({
+    for row in module.identities.rows : row.name => row.admin ? jsonencode({ Statement = local.admin_statements }) : jsonencode({
       Statement = flatten([
         [
           for index, grant in local.grants[row.name] : concat(
@@ -194,7 +116,7 @@ locals {
   }
 
   identities = [
-    for row in local.rows : {
+    for row in module.identities.rows : {
       name        = row.name
       description = "openlakeforge:${var.deployment_name}:${row.name}"
       secret      = row.secret

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 from pathlib import Path
 
@@ -123,6 +124,9 @@ def _module_lock(root: Path, module: Path) -> str:
     return lock
 
 
+_COPY_IGNORE = shutil.ignore_patterns(".terraform", ".terraform.lock.hcl")
+
+
 def _test_module(root: Path, module: Path, *, terraform: str, tools: Toolkit, env: dict[str, str]) -> None:
     """`terraform test` on a copy of the module carrying the local root's lock file.
 
@@ -132,7 +136,10 @@ def _test_module(root: Path, module: Path, *, terraform: str, tools: Toolkit, en
     """
     work = root / ".tmp/check-terraform-test" / module.relative_to(root / "infra/terraform/modules")
     shutil.rmtree(work, ignore_errors=True)
-    shutil.copytree(module, work, ignore=shutil.ignore_patterns(".terraform", ".terraform.lock.hcl"))
+    shutil.copytree(module, work, ignore=_COPY_IGNORE)
+    # A module that sources a sibling (`source = "../identities"`) must find it next to the copy too.
+    for sibling in {m for tf in module.glob("*.tf") for m in re.findall(r'source\s*=\s*"\.\./([\w-]+)"', tf.read_text())}:
+        shutil.copytree(module.parent / sibling, work.parent / sibling, dirs_exist_ok=True, ignore=_COPY_IGNORE)
     (work / ".terraform.lock.hcl").write_text(_module_lock(root, module))
     tools.terraform.init(work, extra_args=("-backend=false", "-input=false"), env=env)
     tools.runner.run(

@@ -93,6 +93,7 @@ variable "stage_credentials" {
     silver_bucket_name      = string
     gold_bucket_name        = string
     ops_bucket_name         = string
+    extra_namespaces        = optional(list(string), [])
   }))
   default = {}
 

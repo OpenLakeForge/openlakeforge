@@ -1,0 +1,56 @@
+output "rows" {
+  description = "One row per identity: its name, the Secret that receives its key, the namespaces that Secret lands in, whether it is the platform identity, and its grants (bucket, key prefix, verbs)."
+  value       = local.rows
+}
+
+# The object-store seam: what the store modules re-export, so a root wires either store the same way.
+output "stage_credentials" {
+  description = "Stage-scoped S3 credential bindings for provider-contract construction."
+  value = {
+    for stage, binding in var.stage_credentials : stage => {
+      credentials_secret_name = binding.credentials_secret_name
+      access_key_id_key       = "AWS_ACCESS_KEY_ID"
+      secret_access_key_key   = "AWS_SECRET_ACCESS_KEY"
+    }
+  }
+}
+
+output "log_reader_secret_name" {
+  description = "Secret holding the platform API's read-only key for the log prefixes, or null when log_reader_credentials is."
+  value       = var.log_reader_credentials == null ? null : var.log_reader_credentials.credentials_secret_name
+}
+
+output "quality_reader_secret_names" {
+  description = "Each stage's read-only quality key Secret, keyed by stage; empty when quality_reader_credentials is."
+  value       = { for stage, reader in var.quality_reader_credentials : stage => reader.credentials_secret_name }
+}
+
+output "quality_sync_secret_names" {
+  description = "Each governed stage's quality reconciler key Secret, keyed by stage; empty when quality_sync_credentials is."
+  value       = { for stage, writer in var.quality_sync_credentials : stage => writer.credentials_secret_name }
+}
+
+output "audit_writer_secret_name" {
+  description = "Secret holding the platform API's write-only key for its audit prefix, or null when audit_writer_credentials is."
+  value       = var.audit_writer_credentials == null ? null : var.audit_writer_credentials.credentials_secret_name
+}
+
+output "log_collector_secret_name" {
+  description = "Secret holding the log collector's write-only key for the v2 archive prefixes, or null when log_collector_credentials is."
+  value       = var.log_collector_credentials == null ? null : var.log_collector_credentials.credentials_secret_name
+}
+
+output "files_secret_name" {
+  description = "Secret holding the platform API's files explorer key, or null when files_credentials is."
+  value       = var.files_credentials == null ? null : var.files_credentials.credentials_secret_name
+}
+
+output "alert_state_reader_secret_name" {
+  description = "Secret holding the platform API's read-only key for the alert evaluator's state, or null when alert_state_reader_credentials is."
+  value       = var.alert_state_reader_credentials == null ? null : var.alert_state_reader_credentials.credentials_secret_name
+}
+
+output "alerts_secret_name" {
+  description = "Secret holding the alert evaluator's key for its state prefix and the quality manifests, or null when alerts_credentials is."
+  value       = var.alerts_credentials == null ? null : var.alerts_credentials.credentials_secret_name
+}
