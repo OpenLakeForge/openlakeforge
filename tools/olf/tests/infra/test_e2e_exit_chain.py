@@ -220,8 +220,14 @@ def test_a_stop_that_leaves_the_schedule_running_fails_instead_of_passing() -> N
 
 
 def test_the_scratch_project_drops_the_metric_and_renames_the_term_and_still_loads(tmp_path: Path) -> None:
-    code = tmp_path / "lakehouse_code"
-    _exit_chain.shutil.copytree(E2E_REPO_ROOT / "lakehouse_code", code)
+    checkout = tmp_path / "checkout"
+    _exit_chain.shutil.copytree(E2E_REPO_ROOT / "lakehouse_code", checkout / "lakehouse_code")
+    # What `olf check dbt` leaves in a checkout: dbt names a directory after each compiled schema.yml.
+    (checkout / "lakehouse_code/gold/target/compiled/gold/models/sales_core/schema.yml").mkdir(
+        parents=True, exist_ok=True
+    )
+    scratch = tmp_path / "scratch"
+    code = _exit_chain._copy_project(checkout, scratch)
 
     drop_metric_and_rename_term(code)
 
@@ -231,7 +237,7 @@ def test_the_scratch_project_drops_the_metric_and_renames_the_term_and_still_loa
     assert "- name: GrossRevenueRenamed\n" in glossary and "sales.GrossRevenueRenamed" in glossary
     assert "sales.GrossRevenue\n" not in glossary and "sales.GrossRevenue," not in glossary
     assert "sales.GrossRevenueRenamed" in (code / "governance.yml").read_text()
-    inventory = load_lakehouse_inventory(tmp_path)
+    inventory = load_lakehouse_inventory(scratch)
     assert inventory.products
     metrics = {m.name for model in inventory.semantic_inventory.models for m in model.metrics}
     assert "net_revenue" not in metrics and "gross_revenue" in metrics
