@@ -249,7 +249,8 @@ def destroy(
         notice = (
             f"This deletes the namespaces labelled as OpenLakeForge's for profile "
             f"'{context.topology.profile_name}' (of {owned}) on kube context '{context.kube_context}', with their "
-            "PVCs; PVs follow the StorageClass reclaim policy. If one of them exists without olf's labels, destroy refuses and changes nothing."
+            "PVCs; PVs follow the StorageClass reclaim policy. If one of them exists without olf's labels, "
+            "destroy refuses and changes nothing."
         )
         if not sys.stdin.isatty():
             raise typer.Exit(code=fail(f"{notice} Re-run with --yes to confirm."))
