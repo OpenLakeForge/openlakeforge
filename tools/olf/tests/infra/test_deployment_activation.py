@@ -1509,7 +1509,10 @@ def test_a_failed_restore_of_a_release_without_a_pointer_reports_both_failures(
         lambda *a, **k: (_ for _ in ()).throw(project_activation.ProjectActivationError("pointer write failed")),
     )
 
+    attempted: list[tuple[int, str]] = []
+
     def rollback(release, revision, *, namespace, kube_context=None, env=None):
+        attempted.append((revision, namespace))
         raise CommandExecutionError(["helm", "rollback", release, str(revision)], 1, stderr="timed out waiting")
 
     monkeypatch.setattr(harness.helm, "rollback", rollback)
@@ -1519,9 +1522,14 @@ def test_a_failed_restore_of_a_release_without_a_pointer_reports_both_failures(
 
     assert "pointer write failed" in str(failure.value)
     assert "timed out waiting" in str(failure.value)
-    # An interrupted rollback can leave the newest revision pending, which blocks the rerun's upgrade.
-    assert "pending-rollback" in str(failure.value)
-    assert f"helm rollback {activation_module._RELEASE} " in str(failure.value)
+    # A rerun replaces a `failed` revision, but a `pending-rollback` one - an interrupted rollback or a failed
+    # rollback hook - blocks its upgrade until the same rollback is run again. The advice follows the status, not a
+    # guessed cause.
+    [(revision, namespace)] = attempted
+    assert "a `failed` revision" in str(failure.value)
+    assert "`pending-rollback`" in str(failure.value)
+    assert f"`helm rollback {activation_module._RELEASE} {revision} -n {namespace}`" in str(failure.value)
+    assert "interrupted" not in str(failure.value)
     assert harness.helm.uninstalled == []
     assert len(harness.helm.rollouts) == 2  # the first deploy and the failed one; nothing reapplied after the rollback
     assert project_activation.active(harness.store, stage=StageName.DEV) is None

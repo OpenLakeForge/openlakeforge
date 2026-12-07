@@ -1110,8 +1110,8 @@ def deploy_revision(
                             f"{rollback.revision} also failed ({rollback_exc}). No ACTIVE.json names an activation "
                             f"for this stage; `helm history {_RELEASE} -n {context.namespace}` shows the state the "
                             "release was left in. Once the cause is fixed, rerun the deploy: its upgrade replaces "
-                            "a `failed` revision. If the newest revision is still `pending-rollback` (the rollback "
-                            "was interrupted), Helm refuses that upgrade, so first run "
+                            "a `failed` revision. If the newest revision is `pending-rollback` instead, Helm refuses "
+                            "that upgrade until the rollback is run again, so first run "
                             f"`helm rollback {_RELEASE} {rollback.revision} -n {context.namespace}`."
                         ) from rollback_exc
                 else:

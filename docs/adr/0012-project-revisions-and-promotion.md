@@ -117,9 +117,10 @@ target. Enforced by: `packages/core/openlakeforge_core/project_activation.py`.
 - A failed activation over a live release that no `ACTIVE.json` names is
   undone with `helm rollback`, which is not atomic. If that rollback fails too,
   the release stays as Helm left it, the error names both failures, and a
-  rerun of the deploy replaces the failed revision. A rollback interrupted
-  before Helm records its result leaves the revision `pending-rollback`, which
-  blocks that upgrade until `helm rollback` is run again; the error says so.
+  rerun of the deploy replaces the failed revision. A rollback can also leave
+  the revision `pending-rollback` (when it is interrupted, or when a rollback
+  hook fails), which blocks that upgrade until `helm rollback` is run again;
+  the error says what to do for each status.
 
 ## Boundaries
 
