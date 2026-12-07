@@ -359,10 +359,6 @@ SHELL_TEMPLATES = {
         _CREDENTIALS_JOB + "`tests/infra/test_seaweedfs_credentials_job.py`; SeaweedFS and every S3 consumer "
         "read the keys it writes into their namespaces"
     ),
-    "infra/terraform/modules/storage/scaleway-object-storage/templates/keys.sh.tftpl": (
-        _CREDENTIALS_JOB + "`tests/infra/test_scaleway_keys_job.py`; Scaleway returns a key's secret once, so the Job "
-        "writes it straight into the Secrets every S3 consumer reads"
-    ),
     "infra/terraform/modules/storage/postgresql/templates/credentials.sh.tftpl": (
         _CREDENTIALS_JOB + "`tests/infra/test_postgresql_credentials_job.py`; the database and its clients read them"
     ),

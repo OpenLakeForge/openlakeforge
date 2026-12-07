@@ -4,16 +4,13 @@ terraform {
       source  = "scaleway/scaleway"
       version = "~> 2.94"
     }
-    kubernetes = {
-      source = "hashicorp/kubernetes"
-    }
   }
 }
 
 # Terraform owns everything on Scaleway that holds no secret: the buckets, one IAM
-# application per identity and the bucket policies that say what each may do. The
-# API keys are the only secret, so the in-cluster Job in credentials.tf mints them
-# and no key value enters state, outputs or the contract (ADR 0014).
+# application per identity and the policies that say what each may do. The API keys
+# are the only secret, so none is created here and no key value enters state,
+# outputs or the contract (ADR 0014).
 #
 # Verified live (2026-12-07): an application needs both. Without an IAM policy a
 # bucket policy alone gives it AccessDenied. The IAM policy is project-wide, so on a
@@ -22,15 +19,7 @@ terraform {
 # names. So every bucket this module creates carries a policy, and the permission
 # sets below are the ceiling, never the scope.
 locals {
-  labels = {
-    "app.kubernetes.io/name"       = "scaleway-object-storage"
-    "app.kubernetes.io/managed-by" = "terraform"
-    "openlakeforge.io/component"   = "storage"
-  }
-
   all_actions = ["Read", "Write", "List"]
-
-  platform_namespaces = distinct(concat([var.namespace], var.workload_namespaces))
 
   # Same identities and grants as the SeaweedFS module (storage/seaweedfs/credentials.tf),
   # one grant per bucket and key prefix. A prefix ends in `/` (variable validation), so the
@@ -39,15 +28,11 @@ locals {
     # The page's `Admin` is object access to every bucket here, not bucket-policy
     # management, so the key Polaris holds cannot widen its own grant.
     [{
-      name       = "openlakeforge-platform"
-      secret     = var.credentials_secret_name
-      namespaces = local.platform_namespaces
-      grants     = [for bucket in var.bucket_names : { bucket = bucket, prefix = "", verbs = local.all_actions }]
+      name   = "openlakeforge-platform"
+      grants = [for bucket in var.bucket_names : { bucket = bucket, prefix = "", verbs = local.all_actions }]
     }],
     [for stage, binding in var.stage_credentials : {
-      name       = "openlakeforge-${stage}"
-      secret     = binding.credentials_secret_name
-      namespaces = [binding.namespace]
+      name = "openlakeforge-${stage}"
       # Bronze/Silver/Gold are stage-exclusive buckets. The ops bucket is shared
       # by every stage's activation artifacts, so the grant stops at the stage's
       # own prefix; the trailing slash keeps `dev` from reaching `dev2`.
@@ -57,54 +42,38 @@ locals {
       )
     }],
     var.log_reader_credentials == null ? [] : [{
-      name       = "openlakeforge-platform-api-logs"
-      secret     = var.log_reader_credentials.credentials_secret_name
-      namespaces = [var.log_reader_credentials.namespace]
-      grants     = [for prefix in var.log_reader_credentials.prefixes : { bucket = var.log_reader_credentials.ops_bucket_name, prefix = prefix, verbs = ["Read", "List"] }]
+      name   = "openlakeforge-platform-api-logs"
+      grants = [for prefix in var.log_reader_credentials.prefixes : { bucket = var.log_reader_credentials.ops_bucket_name, prefix = prefix, verbs = ["Read", "List"] }]
     }],
     [for stage, reader in var.quality_reader_credentials : {
-      name       = "openlakeforge-platform-api-quality-${stage}"
-      secret     = reader.credentials_secret_name
-      namespaces = [reader.namespace]
-      grants     = [{ bucket = reader.ops_bucket_name, prefix = "activations/${stage}/run-artifacts/quality/", verbs = ["Read", "List"] }]
+      name   = "openlakeforge-platform-api-quality-${stage}"
+      grants = [{ bucket = reader.ops_bucket_name, prefix = "activations/${stage}/run-artifacts/quality/", verbs = ["Read", "List"] }]
     }],
     [for stage, writer in var.quality_sync_credentials : {
-      name       = "openlakeforge-quality-sync-${stage}"
-      secret     = writer.credentials_secret_name
-      namespaces = [writer.namespace]
+      name = "openlakeforge-quality-sync-${stage}"
       grants = [
         { bucket = writer.ops_bucket_name, prefix = "activations/${stage}/run-artifacts/quality/", verbs = ["Read", "List"] },
         { bucket = writer.ops_bucket_name, prefix = "activations/${stage}/quality-sync/", verbs = local.all_actions },
       ]
     }],
     var.alert_state_reader_credentials == null ? [] : [{
-      name       = "openlakeforge-platform-api-alerts"
-      secret     = var.alert_state_reader_credentials.credentials_secret_name
-      namespaces = [var.alert_state_reader_credentials.namespace]
-      grants     = [{ bucket = var.alert_state_reader_credentials.ops_bucket_name, prefix = var.alert_state_reader_credentials.prefix, verbs = ["Read", "List"] }]
+      name   = "openlakeforge-platform-api-alerts"
+      grants = [{ bucket = var.alert_state_reader_credentials.ops_bucket_name, prefix = var.alert_state_reader_credentials.prefix, verbs = ["Read", "List"] }]
     }],
     var.audit_writer_credentials == null ? [] : [{
-      name       = "openlakeforge-platform-api-audit"
-      secret     = var.audit_writer_credentials.credentials_secret_name
-      namespaces = [var.audit_writer_credentials.namespace]
-      grants     = [{ bucket = var.audit_writer_credentials.ops_bucket_name, prefix = var.audit_writer_credentials.prefix, verbs = ["Write"] }]
+      name   = "openlakeforge-platform-api-audit"
+      grants = [{ bucket = var.audit_writer_credentials.ops_bucket_name, prefix = var.audit_writer_credentials.prefix, verbs = ["Write"] }]
     }],
     var.log_collector_credentials == null ? [] : [{
-      name       = "openlakeforge-log-collector"
-      secret     = var.log_collector_credentials.credentials_secret_name
-      namespaces = [var.log_collector_credentials.namespace]
-      grants     = [for prefix in var.log_collector_credentials.prefixes : { bucket = var.log_collector_credentials.ops_bucket_name, prefix = prefix, verbs = ["Write"] }]
+      name   = "openlakeforge-log-collector"
+      grants = [for prefix in var.log_collector_credentials.prefixes : { bucket = var.log_collector_credentials.ops_bucket_name, prefix = prefix, verbs = ["Write"] }]
     }],
     var.files_credentials == null ? [] : [{
-      name       = "openlakeforge-platform-api-files"
-      secret     = var.files_credentials.credentials_secret_name
-      namespaces = [var.files_credentials.namespace]
-      grants     = [for bucket in var.files_credentials.bucket_names : { bucket = bucket, prefix = "", verbs = local.all_actions }]
+      name   = "openlakeforge-platform-api-files"
+      grants = [for bucket in var.files_credentials.bucket_names : { bucket = bucket, prefix = "", verbs = local.all_actions }]
     }],
     var.alerts_credentials == null ? [] : [{
-      name       = "openlakeforge-alerts"
-      secret     = var.alerts_credentials.credentials_secret_name
-      namespaces = [var.alerts_credentials.namespace]
+      name = "openlakeforge-alerts"
       grants = concat(
         [{ bucket = var.alerts_credentials.ops_bucket_name, prefix = var.alerts_credentials.prefix, verbs = local.all_actions }],
         [for prefix in var.alerts_credentials.quality_prefixes : { bucket = var.alerts_credentials.ops_bucket_name, prefix = prefix, verbs = ["Read", "List"] }],

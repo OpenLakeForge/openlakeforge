@@ -3,7 +3,7 @@
 Every S3 identity OpenLakeForge uses on an object store: its Secret and the
 buckets and prefixes it needs. SeaweedFS mints these identities in the cluster
 today; a store without that gateway (Scaleway, OVHcloud, a customer-run store)
-needs the same set, minted in the cluster by the store's module or supplied by
+needs the same set, created by the cloud foundation's Terraform or supplied by
 the operator as Kubernetes Secrets.
 
 Each Secret holds an access key and a secret key. The stage identity's Secret
@@ -52,42 +52,11 @@ never another stage's.
 
 ## What a store without STS must provide
 
-A store with no module of its own gets nothing from OpenLakeForge: the operator
-creates one key per row above that applies to the deployment and stores it in
-that row's Secret, under the key names above. A store module that has an
-identity API mints them instead, as the Scaleway module does below. The platform
+Nothing here is created by OpenLakeForge on such a store: the operator, or the
+cloud foundation's Terraform, creates one key per row above that applies to the
+deployment and stores it in that row's Secret, under the key names above. The platform
 identity is the broadest: on a store whose IAM cannot express it, Polaris holds
 a key with access to every stage's buckets, in keyed mode as with STS.
-
-## How keys are made on Scaleway
-
-The module `infra/terraform/modules/storage/scaleway-object-storage` splits the
-work by whether it holds a secret (ADR 0014: no key enters Terraform state, an
-output or the contract):
-
-| Piece | Made by | Why there |
-| --- | --- | --- |
-| Buckets, with `force_destroy = false` unless the operator opts in | Terraform | No secret; teardown never deletes data by default |
-| One IAM application per identity above, named `<deployment>-<identity>` | Terraform | No secret; `terraform destroy` removes it |
-| One project-scoped IAM policy per application, with the Object Storage permission sets its row needs (delete only where the row writes) | Terraform | No secret; without it a bucket policy alone gives AccessDenied |
-| One bucket policy per bucket, granting each application exactly its row | Terraform | No secret; a change shows in the plan |
-| One API key per application, written to that row's Secret in each namespace the row names | A Job in the cluster | Scaleway returns a key's secret once, at creation |
-
-The IAM policy covers the whole project, so the bucket policies scope access:
-on a bucket with a policy an application reaches only the prefixes the policy
-names, and on a bucket with none it reaches everything its permission sets
-allow. The module therefore gives every bucket it creates a policy. A bucket
-policy also denies every principal it does not list, so each one grants the
-operator's `admin_principal`, whose key Terraform runs with.
-
-The Job calls Scaleway's IAM API with the operator's key, read from a Secret
-the operator names (`operator_secret_name`); the key is never a Terraform
-value. It creates a Secret only when it is missing, so a redeploy reuses every
-key. To rotate one, delete its Secret and replace the module's
-`kubernetes_job_v1.credentials` (`terraform apply -replace=...`): the Job
-revokes the application's earlier keys, mints a new one and writes the Secret.
-Restart the Secret's consumers so they read it. The bucket policies grant by
-application, so a rotated key needs no policy change.
 
 ## What a store module outputs
 
@@ -119,6 +88,6 @@ module: SeaweedFS mints them in the cluster, never in Terraform state
 
 | Fact | Source |
 | --- | --- |
-| Identity names and grants | `infra/terraform/modules/storage/seaweedfs/credentials.tf`, and on Scaleway `infra/terraform/modules/storage/scaleway-object-storage/main.tf` |
+| Identity names and grants | `infra/terraform/modules/storage/seaweedfs/credentials.tf` |
 | Secret names, buckets and prefixes | `infra/terraform/environments/local/main.tf` |
 | Mode, and the Secret-reference fields | [Provider contracts](../architecture/provider-contracts.md), `stages.<name>.storage` |
