@@ -200,6 +200,10 @@ def test_long_deployment_names_keep_valid_and_distinct_buckets() -> None:
     assert len(first.bucket) <= 63 and len(other.bucket) <= 63
     assert first.bucket != other.bucket
     assert first.bucket.endswith("-tfstate-1a2b3c4d")
+    explicit = s3_state_backend(
+        "scaleway", deployment="a" * 45 + "-first", region="fr-par", environ=ENVIRON, bucket=first.bucket
+    )
+    assert first.key("foundation") == explicit.key("foundation") == f"openlakeforge/{"a" * 45}-first/foundation.tfstate"
 
 
 def test_a_name_that_fits_is_kept_whole() -> None:

@@ -137,11 +137,12 @@ def s3_state_backend(
                 f"set {row.project_env} to the project that holds the Terraform state bucket"
             )
         suffix = f"-tfstate-{project.split('-', 1)[0]}"
+        stem = deployment
         if len(deployment) + len(suffix) > _BUCKET_NAME_LIMIT:
             # A hash of the whole name keeps two long names that share a prefix in two buckets.
             digest = hashlib.sha256(deployment.encode()).hexdigest()[:6]
-            deployment = deployment[: _BUCKET_NAME_LIMIT - len(suffix) - len(digest) - 1].rstrip("-") + "-" + digest
-        bucket = deployment + suffix
+            stem = deployment[: _BUCKET_NAME_LIMIT - len(suffix) - len(digest) - 1].rstrip("-") + "-" + digest
+        bucket = stem + suffix
     return S3StateBackend(
         provider=provider,
         bucket=bucket,
