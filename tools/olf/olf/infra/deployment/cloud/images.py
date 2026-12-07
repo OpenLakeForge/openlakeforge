@@ -12,6 +12,8 @@ from dataclasses import replace
 
 from olf.common import log
 from olf.common.deployment.project_code import project_code_build_context
+from olf.common.provider_traits import provider_traits
+from olf.common.tooling.docker import ambient_registry_env
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.backend import CloudBackend, FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig, CloudImageSettings
@@ -63,5 +65,7 @@ def build_and_push_project_code_image(
         )
 
     log.step(f"Pushing project-code image: {images.project_code_image}")
-    tools.docker.push(images.project_code_image, env=env, retry_policy=images.push_retry)
+    # An external registry (GHCR) is reached with the operator's own docker login, not the scoped config.
+    push_env = env if provider_traits(backend.scope).own_registry else ambient_registry_env(env)
+    tools.docker.push(images.project_code_image, env=push_env, retry_policy=images.push_retry)
     return images.project_code_image

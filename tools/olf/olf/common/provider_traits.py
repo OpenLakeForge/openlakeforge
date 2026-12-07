@@ -21,6 +21,7 @@ class ProviderTraits:
     default_python_base_image: str | None  # cloud providers only
     credential_env_prefixes: tuple[str, ...]  # env vars that select the cloud credential source
     platform_reuses_tfvars: bool  # the platform Terraform root takes the foundation's tfvars file
+    own_registry: bool = True  # false: images go to an external registry, under the operator's own docker login
 
 
 PROVIDER_TRAITS: dict[Provider, ProviderTraits] = {
@@ -49,6 +50,7 @@ PROVIDER_TRAITS: dict[Provider, ProviderTraits] = {
         f"public.ecr.aws/docker/library/python:3.12.16-slim@{_PYTHON_BASE_IMAGE_DIGEST}",
         ("SCW_",),
         False,
+        own_registry=False,
     ),
 }
 

@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from olf.common.deployment.errors import DeploymentPreconditionError
+from olf.common.profile import DEFAULT_REGIONS, Provider
 from olf.common.terraform_state import (
     S3StateBackend,
     StateStatus,
@@ -24,12 +25,9 @@ from olf.common.tooling.terraform import declares_remote_backend, terraform_scop
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 
-# shortcut: one row, because Scaleway is the only cloud with remote state; the next one adds its own default.
-_DEFAULT_REGION = {"scaleway": "fr-par"}
-
 
 def deployment_region(provider: str, region: str | None) -> str:
-    return region or _DEFAULT_REGION[provider]
+    return region or DEFAULT_REGIONS[Provider(provider)]
 
 
 def deployment_state_backend(

@@ -14,6 +14,7 @@ from _tooling_support import RecordingRunner
 
 from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import DeploymentPreconditionError
+from olf.common.profile import resolve_topology, validate_deployment_profile
 from olf.common.tooling.process import CommandResult
 from olf.common.tooling.resolver import PathExecutableResolver
 from olf.common.tooling.toolkit import Toolkit
@@ -226,6 +227,37 @@ def test_platform_variables_fill_the_root_and_carry_no_secret(tmp_path: Path, mo
     assert variables["ops_bucket_name"] == "legacy-ops"
     assert all(_SECRET not in value and _ENV["SCW_ACCESS_KEY"] not in value for value in variables.values())
     assert backend.platform_destroy_variables(config, _FACTS) == variables
+
+
+def test_an_image_the_profile_declares_is_the_project_repository(tmp_path: Path) -> None:
+    profile = validate_deployment_profile(
+        {
+            "apiVersion": "openlakeforge.io/v1beta1",
+            "kind": "DeploymentProfile",
+            "metadata": {"name": "acme"},
+            "spec": {
+                "provider": {"type": "scaleway"},
+                "preset": "slim",
+                "stages": {"dev": {"enabled": True}},
+                "project": {"image": {"repository": "ghcr.io/acme/code"}},
+            },
+        }
+    )
+    context = DeploymentContext.scaleway(repo_root=tmp_path, topology=resolve_topology(profile))
+
+    config = CloudDeploymentConfig.from_environment({}, context=context)
+
+    assert config.images.project_code_repository == "ghcr.io/acme/code"
+    assert context.topology.region == "fr-par"
+
+
+def test_the_commands_environment_maps_scaleway_keys_to_the_state_backends_names(tmp_path: Path) -> None:
+    context = DeploymentContext.scaleway(repo_root=tmp_path)
+
+    env = context.command_env(base=_ENV)
+
+    assert env["AWS_SECRET_ACCESS_KEY"] == _SECRET
+    assert env["AWS_ACCESS_KEY_ID"].startswith(_ENV["SCW_ACCESS_KEY"])
 
 
 def test_scaleway_pulls_from_ghcr_and_forwards_trino_only(tmp_path: Path) -> None:

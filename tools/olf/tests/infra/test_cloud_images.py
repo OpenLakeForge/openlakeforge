@@ -101,3 +101,25 @@ def test_build_and_push_project_code_image_logs_in_to_the_foundation_default_whe
     build_and_push_project_code_image(config, tools, backend, _FACTS, env={})
 
     assert backend.login_repositories == [_FACTS.project_code_repository]
+
+
+def _push_docker_config(scope: str, tmp_path: Path, monkeypatch) -> str | None:
+    monkeypatch.setenv("DOCKER_CONFIG", "/operators/docker")
+    context = getattr(DeploymentContext, scope)(repo_root=tmp_path)
+    environ = {"PROJECT_CODE_IMAGE_REPOSITORY": "ghcr.io/acme/code"}
+    config = CloudDeploymentConfig.from_environment(environ, context=context)
+    runner = RecordingRunner(_ok())
+    backend = _RecordingBackend(scope=scope)
+
+    build_and_push_project_code_image(config, _toolkit(runner), backend, _FACTS, env={"DOCKER_CONFIG": "/olf/scoped"})
+
+    push = next(call for call in runner.calls if call.argv[1:2] == ["push"])
+    return push.kwargs["env"].get("DOCKER_CONFIG")
+
+
+def test_an_external_registry_push_uses_the_operators_docker_login(tmp_path: Path, monkeypatch) -> None:
+    assert _push_docker_config("scaleway", tmp_path, monkeypatch) == "/operators/docker"
+
+
+def test_a_provider_registry_push_keeps_the_scoped_docker_config(tmp_path: Path, monkeypatch) -> None:
+    assert _push_docker_config("aws", tmp_path, monkeypatch) == "/olf/scoped"

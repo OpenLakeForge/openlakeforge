@@ -19,7 +19,7 @@ on every provider.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -30,6 +30,7 @@ from olf.common.deployment.env_settings import retry_policy as _retry_policy
 from olf.common.deployment.env_settings import truthy as _truthy
 from olf.common.deployment.errors import CommandExecutionError, ExecutableNotFoundError
 from olf.common.deployment.project_code import published_example_image, split_published_image
+from olf.common.profile import resolve_declared_project
 from olf.common.provider_traits import provider_traits
 from olf.common.tooling.process import ProcessRunner
 from olf.common.tooling.retry import RetryPolicy
@@ -352,18 +353,23 @@ class CloudDeploymentConfig:
                 terraform = CloudTerraformSettings(
                     var_file=terraform.var_file, apply_retry=terraform.apply_retry, foundation_var_file=var_file
                 )
+        images = CloudImageSettings.from_environment(
+            environ,
+            scope=scope,
+            image_tag=tag,
+            published=published_example_image(context, environ)
+            if not environ.get(f"{scope.upper()}_PROJECT_CODE_IMAGE_TAG")
+            # The release image is amd64 only; any other requested platform is built.
+            and _env(environ, f"{scope.upper()}_IMAGE_PLATFORM", "linux/amd64") == "linux/amd64"
+            else None,
+        )
+        # An image the profile declares wins over the provider registry the foundation would fill in later.
+        declared = resolve_declared_project(context.topology.project, context.provider, environ)
+        if not images.project_code_repository and declared.source == "profile" and declared.image_repository:
+            images = replace(images, project_code_repository=declared.image_repository)
         return cls(
             context=context,
-            images=CloudImageSettings.from_environment(
-                environ,
-                scope=scope,
-                image_tag=tag,
-                published=published_example_image(context, environ)
-                if not environ.get(f"{scope.upper()}_PROJECT_CODE_IMAGE_TAG")
-                # The release image is amd64 only; any other requested platform is built.
-                and _env(environ, f"{scope.upper()}_IMAGE_PLATFORM", "linux/amd64") == "linux/amd64"
-                else None,
-            ),
+            images=images,
             charts=CloudChartSettings.from_environment(
                 environ,
                 helm_cache_dir=context.paths.helm_cache_dir,

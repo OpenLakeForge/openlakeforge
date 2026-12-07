@@ -200,6 +200,8 @@ _DEFAULT_ADAPTERS = {
     Provider.ONPREM: CapabilityAdapters("existing", "seaweedfs", "polaris", "postgresql"),
     Provider.SCALEWAY: CapabilityAdapters("kapsule", "s3_compatible", "polaris", "postgresql", state="s3"),
 }
+# A region the profile may omit; every consumer of the resolved topology sees it, so contracts and deploy agree.
+DEFAULT_REGIONS = {Provider.SCALEWAY: "fr-par"}
 _ADAPTER_TRACKERS = {
     "cluster": "#802 (existing Kubernetes)",
     "storage": "#803 (external S3-compatible storage)",
@@ -1305,7 +1307,7 @@ def resolve_topology(profile: DeploymentProfile) -> DeploymentTopology:
     return DeploymentTopology(
         profile_name=profile.name,
         provider=profile.provider.type,
-        region=profile.provider.region,
+        region=profile.provider.region or DEFAULT_REGIONS.get(profile.provider.type),
         preset=profile.preset,
         stages=tuple(resolved),
         access=profile.access,
