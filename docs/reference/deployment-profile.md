@@ -101,10 +101,12 @@ spec:
 `onprem` runs the local platform on a cluster you operate. There is no
 foundation: olf creates no cluster, so only the `platform` and `artifacts`
 phases exist. `olf infra plan`, `doctor`, `status` and `forward` work against
-the named context. `olf infra deploy --phase platform` installs the platform
-without `spec.access`, which an `onprem` profile refuses until #1404, after
-checking that the cluster enforces NetworkPolicy. The artifacts phase refuses an
-`onprem` profile before changing anything, until #802 lands it. `olf infra destroy`
+the named context. `olf infra deploy` (`--phase all`) runs the platform and then the
+artifacts phase for a Slim profile without `spec.access`, after checking that the
+cluster enforces NetworkPolicy; `--phase platform` and `--phase artifacts` run
+alone. `olf project deploy` works with a registry image. The foundation and
+prefetch phases do not exist, and a profile with `spec.access`, governance or alert
+receivers is refused (#1404). `olf infra destroy`
 removes only what olf created: the namespaces carrying olf's
 `openlakeforge.io/managed-by` and `openlakeforge.io/profile` labels, and the
 Terraform-managed resources. If one of the profile's namespaces exists without
@@ -112,6 +114,15 @@ those labels, it refuses before changing anything. It never patches CoreDNS, and
 keeping all state, if the cluster is unreachable. It lists what it deletes and needs `--yes` (or an
 interactive yes); PVCs in those namespaces go with them and PVs follow the
 StorageClass reclaim policy. `--phase foundation` is refused.
+
+On `onprem` the project-code image is always a registry reference and is never
+loaded into a node: the public example by digest, or a build that `olf` pushes to
+`spec.project.image.repository`. A local build that is not pushed (`--no-push`,
+or edited code with no repository) is refused. `olf` pushes through the host
+named in the repository and the cluster pulls the digest from that same host,
+so it must be reachable from both. Where it is not (the k3d lab pushes through
+`localhost:5101` but its pods pull `olf-registry.localhost:5101`), push the
+image yourself and pass the digest-pinned pull reference to `olf infra project build --image`.
 
 `type` selects the deployment target and the default adapter for each
 capability. The optional selectors below currently accept only those

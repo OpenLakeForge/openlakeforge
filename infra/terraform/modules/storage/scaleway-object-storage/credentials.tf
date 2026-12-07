@@ -10,8 +10,8 @@ locals {
 
   # Every namespace that receives a Secret, with the names the Job may read there.
   credential_secret_names = {
-    for namespace in distinct(flatten([for identity in local.identities : identity.namespaces])) : namespace => [
-      for identity in local.identities : identity.secret if contains(identity.namespaces, namespace)
+    for namespace in distinct(flatten([for identity in module.identities.rows : identity.namespaces])) : namespace => [
+      for identity in module.identities.rows : identity.secret if contains(identity.namespaces, namespace)
     ]
   }
 
@@ -19,7 +19,7 @@ locals {
     project_id      = var.project_id
     organization_id = var.organization_id
     identities = jsonencode([
-      for identity in local.identities : {
+      for identity in module.identities.rows : {
         name           = identity.name
         application_id = scaleway_iam_application.this[identity.name].id
         secret         = identity.secret

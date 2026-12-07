@@ -130,7 +130,6 @@ class LocalProvider:
 
         prefetch.prefetch_images(self.config, self.tools, env=self.env)
 
-    @_needs_owned_cluster
     def build_project_image(self, *, push: bool = True) -> str:
         """Build the project-code image, optionally push it, and load it into kind.
 
@@ -143,6 +142,7 @@ class LocalProvider:
         it, and it activates on this cluster alone, with pull policy `Never`.
 
         The unmodified example is already published by digest: that reference is the result, with no build.
+        On onprem there is no kind: the image is only a registry reference, pushed and never loaded.
         """
         from olf.common.image_build import build_project_code_image
         from olf.infra.deployment.local import images
@@ -155,12 +155,18 @@ class LocalProvider:
                 f"{self.config.images.project_code_repository}. Set spec.project.image.repository in the "
                 "Deployment Profile (or export PROJECT_CODE_IMAGE_REPOSITORY), or pass --no-push."
             )
+        if not push and not self.context.has_foundation:
+            raise DeploymentPreconditionError(
+                "an onprem cluster pulls the project image from a registry, so a local build cannot be used. "
+                "Set spec.project.image.repository to a registry the cluster can pull from."
+            )
         image = build_project_code_image(self.config, self.tools, env=self.env)
         if not push:
             return images.load_local_image_into_kind(image, self.config, self.tools, env=self.env)
         log.step(f"Pushing project-code image: {image}")
         self.tools.docker.push(image, env=ambient_registry_env(self.env), retry_policy=self.config.images.push_retry)
-        images.load_image_into_kind(image, self.config, self.tools, env=self.env)
+        if self.context.has_foundation:
+            images.load_image_into_kind(image, self.config, self.tools, env=self.env)
         return image
 
     def before_deploy(self) -> None:
@@ -187,7 +193,6 @@ class LocalProvider:
 
         teardown.platform_down(self.config, self.tools, env=self.env)
 
-    @_needs_owned_cluster
     def artifacts_deploy(self) -> None:
         from olf.infra.deployment.local import artifacts
 
