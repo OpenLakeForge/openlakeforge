@@ -110,6 +110,18 @@ def _pull_chart(tools: Toolkit, cache: Path, chart: str, version: str, *, env: d
     return tarball
 
 
+# The local root's lock file pins no Scaleway provider, so a module that requires it takes the pin from the
+# foundation that applies it; `terraform test` would otherwise resolve the newest release at init.
+_SCALEWAY_LOCK = "infra/terraform/foundations/scaleway-kapsule/.terraform.lock.hcl"
+
+
+def _module_lock(root: Path, module: Path) -> str:
+    lock = (root / "infra/terraform/environments/local/.terraform.lock.hcl").read_text()
+    if any("scaleway/scaleway" in source.read_text() for source in module.glob("*.tf")):
+        lock += "\n" + (root / _SCALEWAY_LOCK).read_text()
+    return lock
+
+
 def _test_module(root: Path, module: Path, *, terraform: str, tools: Toolkit, env: dict[str, str]) -> None:
     """`terraform test` on a copy of the module carrying the local root's lock file.
 
@@ -120,7 +132,7 @@ def _test_module(root: Path, module: Path, *, terraform: str, tools: Toolkit, en
     work = root / ".tmp/check-terraform-test" / module.relative_to(root / "infra/terraform/modules")
     shutil.rmtree(work, ignore_errors=True)
     shutil.copytree(module, work, ignore=shutil.ignore_patterns(".terraform", ".terraform.lock.hcl"))
-    shutil.copy2(root / "infra/terraform/environments/local/.terraform.lock.hcl", work / ".terraform.lock.hcl")
+    (work / ".terraform.lock.hcl").write_text(_module_lock(root, module))
     tools.terraform.init(work, extra_args=("-backend=false", "-input=false"), env=env)
     tools.runner.run(
         [terraform, f"-chdir={work}", "test", *_module_test_vars(root, module)], env=env, stream_output=True

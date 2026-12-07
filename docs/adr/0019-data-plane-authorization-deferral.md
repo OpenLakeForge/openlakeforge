@@ -271,9 +271,9 @@ query` needs `issuer: github`, which AWS has no adapter for. Enforced by:
   buckets whatever Polaris grants, and
   rotating a stage key restarts every consumer of that stage. A store with STS
   keeps Trino's per-table fence. Floe, dlt and dbt runs hold the stage key in
-  both modes, so their fence is per stage either way. Keys come from the
-  cloud foundation's Terraform or, on premises, from Secrets the operator
-  supplies.
+  both modes, so their fence is per stage either way. Keys are minted in the
+  cluster by a Job of the store's module (ADR 0014: no key enters Terraform
+  state) or, on premises, come from Secrets the operator supplies.
 - A Gold generation must build within the processing token's lifetime (one
   hour), start-up included.
 - Polaris denials reach a Superset chart as Trino's generic error; Superset has
@@ -353,3 +353,8 @@ query` needs `issuer: github`, which AWS has no adapter for. Enforced by:
   interim, with Polaris remote signing as the target once Polaris and Trino
   support it with `session=USER`; the rejected alternative of an engine key
   notes that exception.
+- 2026-12-07 (#1621): the consequence on where keys come from is corrected:
+  a store module mints them in the cluster, not the cloud foundation's
+  Terraform, which would put them in state (ADR 0014). The Scaleway module
+  keeps applications, IAM policies and bucket policies, which hold no
+  secret, in Terraform.
