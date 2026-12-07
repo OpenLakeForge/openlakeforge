@@ -21,9 +21,15 @@ locals {
   # The one seam to the object store (#1619): every read of a store module goes through here, under the module's own
   # output names (docs/reference/storage-identities.md). The rest of the root never branches on the provider.
   object_store = {
-    contract          = one(module.scaleway_object_storage[*].contract)
-    stage_credentials = one(module.scaleway_object_storage[*].stage_credentials)
+    contract          = one(concat(module.scaleway_object_storage[*].contract, module.ovhcloud_object_storage[*].contract))
+    stage_credentials = one(concat(module.scaleway_object_storage[*].stage_credentials, module.ovhcloud_object_storage[*].stage_credentials))
   }
+
+  # Where the store lives. Scaleway names its stores by the foundation's region as is. OVHcloud's contract carries the
+  # MKS code (GRA11, EU-WEST-PAR) and its Object Storage region is that code lowercased, minus the trailing digits of a
+  # single-token code: the rule of `_ovh_state_region` in olf, so both sides agree on one name.
+  foundation_region   = local.foundation_contract.region
+  object_store_region = var.cloud_provider == "ovhcloud" ? (length(split("-", local.foundation_region)) == 1 ? replace(lower(local.foundation_region), "/[0-9]+$/", "") : lower(local.foundation_region)) : local.foundation_region
 
   # The generic adapter is the contract an external S3 endpoint is consumed through (#334). The store has no STS, so the
   # contract names none and every engine reads with its stage's own key (ADR 0019 D4).

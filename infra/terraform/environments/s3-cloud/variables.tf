@@ -3,8 +3,8 @@ variable "cloud_provider" {
   type        = string
 
   validation {
-    condition     = contains(["scaleway"], var.cloud_provider)
-    error_message = "cloud_provider is scaleway."
+    condition     = contains(["scaleway", "ovhcloud"], var.cloud_provider)
+    error_message = "cloud_provider is scaleway or ovhcloud."
   }
 }
 
@@ -41,6 +41,12 @@ variable "operator_secret_name" {
 variable "operator_secret_namespace" {
   description = "Namespace of operator_secret_name, where the store module's Job runs. olf creates it with the Secret before the apply, so it is not a namespace this root creates."
   type        = string
+}
+
+variable "ovhcloud_api_credentials_secret_name" {
+  description = "ovhcloud only: Kubernetes Secret in the shared namespace holding OVH_CLIENT_ID and OVH_CLIENT_SECRET of the IAM service account the store module's Job calls the OVHcloud API with. olf creates it before the apply; this root only names it."
+  type        = string
+  default     = "ovhcloud-api-credentials"
 }
 
 variable "profile_name" {

@@ -126,8 +126,110 @@ run "an_unknown_provider_is_refused" {
   command = plan
 
   variables {
-    cloud_provider = "ovhcloud"
+    cloud_provider = "aws"
   }
 
   expect_failures = [var.cloud_provider]
+}
+
+# The foundation contract carries the MKS code (GRA11); the store and its endpoint name the Object Storage region (gra).
+run "ovhcloud_plans_its_own_store_with_the_mapped_region" {
+  command = plan
+
+  variables {
+    cloud_provider          = "ovhcloud"
+    foundation_state_region = "gra"
+  }
+
+  override_data {
+    target = data.terraform_remote_state.foundation
+    values = {
+      outputs = {
+        foundation_contract = {
+          provider       = "ovhcloud"
+          implementation = "mks"
+          cluster_name   = "test"
+          kube_context   = "test"
+          region         = "GRA11"
+          project_id     = "0123456789abcdef0123456789abcdef"
+          cluster_type   = "free"
+          plan           = "free"
+        }
+      }
+    }
+  }
+
+  assert {
+    condition     = length(module.ovhcloud_object_storage) == 1 && length(module.scaleway_object_storage) == 0
+    error_message = "ovhcloud plans the OVHcloud store and not the Scaleway one"
+  }
+
+  assert {
+    condition     = local.object_store_region == "gra"
+    error_message = "GRA11 is the Object Storage region gra"
+  }
+
+  assert {
+    condition = alltrue([
+      for stage in values(output.provider_contracts.stages) :
+      stage.storage.implementation == "storage.s3_compatible.generic"
+      && stage.storage.endpoint == "https://s3.gra.io.cloud.ovh.net"
+      && stage.storage.ssl_mode == "required"
+      && !contains(keys(stage.storage), "sts_endpoint")
+      && !contains(keys(stage.storage), "sts_role_arn")
+    ])
+    error_message = "every stage reads with its own key through the generic adapter at the regional endpoint"
+  }
+
+  assert {
+    condition = (
+      output.provider_contracts.stages.dev.storage.credentials_secret_name == "ovhcloud-dev-s3-creds"
+      && output.provider_contracts.stages.prod.storage.credentials_secret_name == "ovhcloud-prod-s3-creds"
+      && local.storage_contract.credentials_secret_name == "ovhcloud-platform-s3-creds"
+    )
+    error_message = "each stage names its own Secret, and the platform one is minted"
+  }
+
+  assert {
+    condition = alltrue([
+      for stage in values(output.provider_contracts.stages) : alltrue([
+        for field in keys(stage.storage) :
+        !can(regex("(?i)secret|password|token", field)) || contains(["credentials_secret_name", "access_key_id_key", "secret_access_key_key"], field)
+      ])
+    ])
+    error_message = "a storage contract holds Secret references only"
+  }
+}
+
+# A multi-token code keeps its dash and loses nothing else.
+run "a_multi_token_ovhcloud_region_is_only_lowercased" {
+  command = plan
+
+  variables {
+    cloud_provider          = "ovhcloud"
+    foundation_state_region = "eu-west-par"
+  }
+
+  override_data {
+    target = data.terraform_remote_state.foundation
+    values = {
+      outputs = {
+        foundation_contract = {
+          provider       = "ovhcloud"
+          implementation = "mks"
+          cluster_name   = "test"
+          kube_context   = "test"
+          region         = "EU-WEST-PAR"
+          project_id     = "0123456789abcdef0123456789abcdef"
+          cluster_type   = "free"
+          plan           = "free"
+        }
+      }
+    }
+  }
+
+  assert {
+    condition     = local.object_store_region == "eu-west-par"
+    error_message = "EU-WEST-PAR is eu-west-par"
+  }
 }
