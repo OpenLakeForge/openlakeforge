@@ -513,7 +513,7 @@ class _OnpremRunner(_TeardownScriptedRunner):
             self.calls.append(RecordedCall(argv=argv, kwargs=kwargs))
             if "-l" in argv:
                 return _ok(self.labelled)
-            return _ok() if argv[-1] in ("olf-system", "olf-dev", "customer-app") else _fail()
+            return _ok() if {"olf-system", "olf-dev", "customer-app"} & set(argv) else _fail()
         return super().run(command, **kwargs)
 
 
