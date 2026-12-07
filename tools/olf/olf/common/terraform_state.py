@@ -11,6 +11,7 @@ The state bucket is never one of the buckets OpenLakeForge manages, and nothing 
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -45,6 +46,8 @@ class StateProvider:
     state_region: Callable[[str], str] = _same_region
     # Who the operator's key is, for the state bucket's owner-only policy; None leaves the bucket without one.
     key_principal: Callable[[Mapping[str, str]], str] | None = None
+    # Scaleway reads `<access key>@<project ID>` as "this key, in that project" for Object Storage calls.
+    project_scoped_key: bool = False
 
 
 _COMPATIBLE_STORE_OPTIONS = {
@@ -62,6 +65,7 @@ STATE_PROVIDERS: Mapping[str, StateProvider] = {
         project_env="SCW_DEFAULT_PROJECT_ID",
         options=_COMPATIBLE_STORE_OPTIONS,
         key_principal=lambda environ: scaleway_key_principal(environ),
+        project_scoped_key=True,
     ),
 }
 
@@ -133,7 +137,11 @@ def s3_state_backend(
                 f"set {row.project_env} to the project that holds the Terraform state bucket"
             )
         suffix = f"-tfstate-{project.split('-', 1)[0]}"
-        bucket = deployment[: _BUCKET_NAME_LIMIT - len(suffix)].rstrip("-") + suffix
+        if len(deployment) + len(suffix) > _BUCKET_NAME_LIMIT:
+            # A hash of the whole name keeps two long names that share a prefix in two buckets.
+            digest = hashlib.sha256(deployment.encode()).hexdigest()[:6]
+            deployment = deployment[: _BUCKET_NAME_LIMIT - len(suffix) - len(digest) - 1].rstrip("-") + "-" + digest
+        bucket = deployment + suffix
     return S3StateBackend(
         provider=provider,
         bucket=bucket,
@@ -152,7 +160,12 @@ def backend_credentials(provider: str, environ: Mapping[str, str]) -> dict[str, 
         raise DeploymentPreconditionError(
             f"the {provider} Terraform state backend needs {', '.join(missing)} in the environment"
         )
-    return {target: environ[source] for target, source in row.credentials.items()}
+    credentials = {target: environ[source] for target, source in row.credentials.items()}
+    project = environ.get(row.project_env)
+    if row.project_scoped_key and project:
+        # Without it, Object Storage serves the key's own default project, which can differ from the one named.
+        credentials["AWS_ACCESS_KEY_ID"] += f"@{project}"
+    return credentials
 
 
 @dataclass(frozen=True)
@@ -162,6 +175,7 @@ class StateStatus:
     backend: S3StateBackend
     bucket_exists: bool
     versioning: str | None
+    policy: bool
     states: Mapping[str, bool]
     locks: Mapping[str, bool]
 
@@ -170,6 +184,7 @@ class StateStatus:
             **self.backend.as_dict(),
             "bucket_exists": self.bucket_exists,
             "versioning": self.versioning,
+            "policy": self.policy,
             "states": dict(self.states),
             "locked": dict(self.locks),
         }
@@ -256,11 +271,12 @@ def scaleway_key_principal(environ: Mapping[str, str]) -> str:
 def state_status(backend: S3StateBackend, client: Any) -> StateStatus:
     if not _bucket_exists(client, backend.bucket):
         absent = {scope: False for scope in STATE_SCOPES}
-        return StateStatus(backend, bucket_exists=False, versioning=None, states=absent, locks=absent)
+        return StateStatus(backend, bucket_exists=False, versioning=None, policy=False, states=absent, locks=absent)
     return StateStatus(
         backend,
         bucket_exists=True,
         versioning=client.get_bucket_versioning(Bucket=backend.bucket).get("Status"),
+        policy=_has_bucket_policy(client, backend.bucket),
         states={scope: _object_exists(client, backend.bucket, backend.key(scope)) for scope in STATE_SCOPES},
         locks={
             scope: _object_exists(client, backend.bucket, backend.key(scope) + _LOCK_SUFFIX) for scope in STATE_SCOPES

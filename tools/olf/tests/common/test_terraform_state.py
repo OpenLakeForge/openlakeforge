@@ -72,11 +72,17 @@ def test_unknown_scope_is_rejected() -> None:
         _backend().key("stage")
 
 
-def test_credentials_map_scaleway_keys_to_the_names_the_backend_reads() -> None:
+def test_credentials_map_scaleway_keys_to_the_names_the_backend_reads_in_the_named_project() -> None:
     assert backend_credentials("scaleway", ENVIRON) == {
-        "AWS_ACCESS_KEY_ID": ENVIRON["SCW_ACCESS_KEY"],
+        "AWS_ACCESS_KEY_ID": f"{ENVIRON['SCW_ACCESS_KEY']}@{PROJECT}",
         "AWS_SECRET_ACCESS_KEY": SECRET,
     }
+
+
+def test_without_a_project_the_key_keeps_its_default_project() -> None:
+    environ = {"SCW_ACCESS_KEY": "SCWXXXXXXXXXXXXXXXXX", "SCW_SECRET_KEY": SECRET}
+
+    assert backend_credentials("scaleway", environ)["AWS_ACCESS_KEY_ID"] == "SCWXXXXXXXXXXXXXXXXX"
 
 
 def test_missing_credentials_name_the_variables_only() -> None:
@@ -101,6 +107,20 @@ def _absent_objects(stubber: Stubber, count: int) -> None:
         stubber.add_client_error("head_object", service_error_code="404", http_status_code=404)
 
 
+def _policy_read(stubber: Stubber, backend: S3StateBackend, *, present: bool) -> None:
+    if present:
+        stubber.add_response("get_bucket_policy", {"Policy": "{}"}, {"Bucket": backend.bucket})
+    else:
+        stubber.add_client_error("get_bucket_policy", service_error_code="NoSuchBucketPolicy", http_status_code=404)
+
+
+def _status_reads(stubber: Stubber, backend: S3StateBackend, *, policy: bool) -> None:
+    stubber.add_response("head_bucket", {}, {"Bucket": backend.bucket})
+    stubber.add_response("get_bucket_versioning", {"Status": "Enabled"}, {"Bucket": backend.bucket})
+    _policy_read(stubber, backend, present=policy)
+    _absent_objects(stubber, 4)
+
+
 def test_init_creates_a_missing_bucket_and_turns_versioning_on() -> None:
     backend = _backend()
     client, stubber = _stubbed()
@@ -114,9 +134,7 @@ def test_init_creates_a_missing_bucket_and_turns_versioning_on() -> None:
     stubber.add_response(
         "put_bucket_versioning", {}, {"Bucket": backend.bucket, "VersioningConfiguration": {"Status": "Enabled"}}
     )
-    stubber.add_response("head_bucket", {}, {"Bucket": backend.bucket})
-    stubber.add_response("get_bucket_versioning", {"Status": "Enabled"}, {"Bucket": backend.bucket})
-    _absent_objects(stubber, 4)
+    _status_reads(stubber, backend, policy=False)
 
     with stubber:
         status = ensure_state_bucket(backend, client)
@@ -131,9 +149,7 @@ def test_init_on_a_ready_bucket_changes_nothing() -> None:
     client, stubber = _stubbed()
     stubber.add_response("head_bucket", {}, {"Bucket": backend.bucket})
     stubber.add_response("get_bucket_versioning", {"Status": "Enabled"}, {"Bucket": backend.bucket})
-    stubber.add_response("head_bucket", {}, {"Bucket": backend.bucket})
-    stubber.add_response("get_bucket_versioning", {"Status": "Enabled"}, {"Bucket": backend.bucket})
-    _absent_objects(stubber, 4)
+    _status_reads(stubber, backend, policy=False)
 
     with stubber:
         ensure_state_bucket(backend, client)
@@ -151,14 +167,13 @@ def test_init_closes_the_bucket_to_every_principal_but_the_operator() -> None:
     stubber.add_response(
         "put_bucket_policy", {}, {"Bucket": backend.bucket, "Policy": json.dumps(owner_only_policy(backend, owner))}
     )
-    stubber.add_response("head_bucket", {}, {"Bucket": backend.bucket})
-    stubber.add_response("get_bucket_versioning", {"Status": "Enabled"}, {"Bucket": backend.bucket})
-    _absent_objects(stubber, 4)
+    _status_reads(stubber, backend, policy=True)
 
     with stubber:
-        ensure_state_bucket(backend, client, owner_principal=owner)
+        status = ensure_state_bucket(backend, client, owner_principal=owner)
 
     stubber.assert_no_pending_responses()
+    assert status.policy
     (statement,) = owner_only_policy(backend, owner)["Statement"]
     assert statement["Principal"] == {"SCW": owner}
     assert statement["Resource"] == [backend.bucket, f"{backend.bucket}/*"]
@@ -170,9 +185,7 @@ def test_init_keeps_a_policy_an_operator_already_extended() -> None:
     stubber.add_response("head_bucket", {}, {"Bucket": backend.bucket})
     stubber.add_response("get_bucket_versioning", {"Status": "Enabled"}, {"Bucket": backend.bucket})
     stubber.add_response("get_bucket_policy", {"Policy": "{}"}, {"Bucket": backend.bucket})
-    stubber.add_response("head_bucket", {}, {"Bucket": backend.bucket})
-    stubber.add_response("get_bucket_versioning", {"Status": "Enabled"}, {"Bucket": backend.bucket})
-    _absent_objects(stubber, 4)
+    _status_reads(stubber, backend, policy=True)
 
     with stubber:
         ensure_state_bucket(backend, client, owner_principal="user_id:44444444-4444-4444-8444-444444444444")
@@ -180,11 +193,17 @@ def test_init_keeps_a_policy_an_operator_already_extended() -> None:
     stubber.assert_no_pending_responses()
 
 
-def test_a_long_deployment_name_still_gives_a_valid_bucket_name() -> None:
-    backend = s3_state_backend("scaleway", deployment="a" * 45 + "-" + "b" * 5, region="fr-par", environ=ENVIRON)
+def test_long_deployment_names_keep_valid_and_distinct_buckets() -> None:
+    first = s3_state_backend("scaleway", deployment="a" * 45 + "-first", region="fr-par", environ=ENVIRON)
+    other = s3_state_backend("scaleway", deployment="a" * 45 + "-other", region="fr-par", environ=ENVIRON)
 
-    assert len(backend.bucket) <= 63
-    assert backend.bucket == "a" * 45 + "-tfstate-1a2b3c4d"
+    assert len(first.bucket) <= 63 and len(other.bucket) <= 63
+    assert first.bucket != other.bucket
+    assert first.bucket.endswith("-tfstate-1a2b3c4d")
+
+
+def test_a_name_that_fits_is_kept_whole() -> None:
+    assert _backend().bucket == "acme-tfstate-1a2b3c4d"
 
 
 def test_status_reports_states_and_held_locks_without_content() -> None:
@@ -192,6 +211,7 @@ def test_status_reports_states_and_held_locks_without_content() -> None:
     client, stubber = _stubbed()
     stubber.add_response("head_bucket", {}, {"Bucket": backend.bucket})
     stubber.add_response("get_bucket_versioning", {"Status": "Enabled"}, {"Bucket": backend.bucket})
+    _policy_read(stubber, backend, present=False)
     stubber.add_response("head_object", {}, {"Bucket": backend.bucket, "Key": backend.key("foundation")})
     stubber.add_client_error("head_object", service_error_code="404", http_status_code=404)
     stubber.add_response("head_object", {}, {"Bucket": backend.bucket, "Key": backend.key("foundation") + ".tflock"})
@@ -203,6 +223,7 @@ def test_status_reports_states_and_held_locks_without_content() -> None:
     assert report["states"] == {"foundation": True, "platform": False}
     assert report["locked"] == {"foundation": True, "platform": False}
     assert report["keys"]["platform"] == "openlakeforge/acme/platform.tfstate"
+    assert report["policy"] is False
     assert SECRET not in str(report)
 
 
