@@ -156,7 +156,8 @@ class LocalProvider:
     def platform_up(self) -> None:
         from olf.infra.deployment.local import platform
 
-        if self.config.paths.foundation_state_path.is_file():  # else platform_up refuses; do not spend the App first
+        # Without the foundation state platform_up refuses; do not spend the App first.
+        if not self.context.has_foundation or self.config.paths.foundation_state_path.is_file():
             self.before_deploy()
         platform.platform_up(self.config, self.tools, env=self.env, github_app=self._github_app)
 
@@ -253,8 +254,9 @@ class LocalProvider:
         from olf.common.deployment.errors import DeploymentPreconditionError
         from olf.infra.deployment.local import foundation, platform
 
+        self._require_phase_exists(phase)
         changes = False
-        if phase in (DeploymentPhase.ALL, DeploymentPhase.FOUNDATION):
+        if self.context.has_foundation and phase in (DeploymentPhase.ALL, DeploymentPhase.FOUNDATION):
             self.context.prepare_directories()
             self.tools.terraform.init(self.config.paths.foundation_terraform_dir, env=self.env)
             result = self.tools.terraform.plan(
@@ -265,7 +267,7 @@ class LocalProvider:
             )
             changes = changes or result.returncode == 2
         if phase in (DeploymentPhase.ALL, DeploymentPhase.PLATFORM):
-            if not self.config.paths.foundation_state_path.is_file():
+            if self.context.has_foundation and not self.config.paths.foundation_state_path.is_file():
                 if phase == DeploymentPhase.PLATFORM:
                     raise DeploymentPreconditionError("foundation state is required before planning the local platform")
                 return changes
@@ -281,8 +283,30 @@ class LocalProvider:
             changes = changes or result.returncode == 2
         return changes
 
+    def _require_phase_exists(self, phase: DeploymentPhase) -> None:
+        from olf.common.deployment.errors import DeploymentPreconditionError
+
+        if not self.context.has_foundation and phase in (DeploymentPhase.FOUNDATION, DeploymentPhase.PREFETCH):
+            raise DeploymentPreconditionError(
+                f"--phase {phase.value} does not exist for provider 'onprem': the cluster is yours, "
+                "olf runs only the platform and artifacts phases"
+            )
+
+    def _kube_context_item(self) -> DoctorItem:
+        from olf.common.tooling.kubectl import KubeContextUnreachableError
+
+        try:
+            self.tools.kubectl.require_context_reachable(
+                self.config.kube_context, kubeconfig=self.config.paths.kubeconfig_path, env=self.env
+            )
+        except KubeContextUnreachableError as exc:
+            return DoctorItem("kube context", False, str(exc))
+        return DoctorItem("kube context", True, self.config.kube_context)
+
     def doctor(self, phase: DeploymentPhase) -> DoctorReport:
-        required = ["terraform", "kubectl", "docker", "kind"]
+        self._require_phase_exists(phase)
+        has_foundation = self.context.has_foundation
+        required = ["terraform", "kubectl", *(["docker", "kind"] if has_foundation else [])]
         if phase in (DeploymentPhase.ALL, DeploymentPhase.PLATFORM):
             required.append("helm")
         items = base_report(
@@ -291,23 +315,26 @@ class LocalProvider:
             tools=self.tools,
             required_tools=required,
         )
-        # See the cloud provider's doctor: a scoped DOCKER_CONFIG loses the
-        # user's `currentContext`, so resolve the active engine endpoint or a
-        # non-default context is falsely reported unreachable.
-        docker_host = None
-        if not self._environ.get("DOCKER_HOST"):
-            docker_host = self.tools.docker.resolve_current_engine_endpoint(env=dict(self._environ))
-        items.append(docker_health(self.tools, env=self.context.command_env(docker_host=docker_host)))
-        from olf.infra.deployment.local import wsl_clock
+        if not has_foundation:
+            items.append(self._kube_context_item())
+        else:
+            # See the cloud provider's doctor: a scoped DOCKER_CONFIG loses the
+            # user's `currentContext`, so resolve the active engine endpoint or a
+            # non-default context is falsely reported unreachable.
+            docker_host = None
+            if not self._environ.get("DOCKER_HOST"):
+                docker_host = self.tools.docker.resolve_current_engine_endpoint(env=dict(self._environ))
+            items.append(docker_health(self.tools, env=self.context.command_env(docker_host=docker_host)))
+            from olf.infra.deployment.local import wsl_clock
 
-        if wsl_clock.is_wsl():
-            problem = wsl_clock.competing_time_sync()
-            items.append(DoctorItem("WSL clock", True, problem or "one time source (Hyper-V)"))
+            if wsl_clock.is_wsl():
+                problem = wsl_clock.competing_time_sync()
+                items.append(DoctorItem("WSL clock", True, problem or "one time source (Hyper-V)"))
         if phase in (DeploymentPhase.ALL, DeploymentPhase.PLATFORM):
             tfvars = self.config.terraform.var_file
             if tfvars is not None:
                 items.append(DoctorItem("local platform tfvars", tfvars.is_file(), str(tfvars)))
-        if phase in (DeploymentPhase.PLATFORM, DeploymentPhase.ARTIFACTS):
+        if has_foundation and phase in (DeploymentPhase.PLATFORM, DeploymentPhase.ARTIFACTS):
             items.append(
                 DoctorItem(
                     "foundation state",

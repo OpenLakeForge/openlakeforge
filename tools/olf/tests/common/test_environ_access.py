@@ -38,6 +38,8 @@ READ_ALLOWLIST = {
     ("common/contract_state.py", "PROVIDER_CONTRACTS_FILE_ENV"): "CI selector a scoped provider env drops",
     ("common/deployment/context.py", "DOCKER_CONFIG"): "the developer's own Docker config, linked for cli-plugins",
     ("common/deployment/context.py", "FOUNDATION_STATE_PATH"): "operator override of the foundation state file",
+    ("common/deployment/context.py", "KUBECONFIG"): "onprem: the operator's own kubeconfig, never a file olf wrote",
+    ("common/deployment/context.py", "ONPREM_KUBECONFIG_PATH"): "onprem: per-provider kubeconfig override",
     ("common/project_code_check.py", "name"): "saved by `_environment` to restore on exit",
     ("common/toolchain/manager.py", "OLF_HOME"): "operator's OLF home",
     ("common/tooling/docker.py", "DOCKER_CONFIG"): "the developer's own Docker config, for registries OLF does not own",

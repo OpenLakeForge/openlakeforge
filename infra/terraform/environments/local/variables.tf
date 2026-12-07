@@ -126,6 +126,18 @@ variable "kube_context" {
   default     = "kind-openlakeforge-local"
 }
 
+variable "provider_name" {
+  description = "The provider the contract names: 'local' on the kind foundation, 'onprem' on the operator's own cluster."
+  type        = string
+  default     = "local"
+}
+
+variable "foundation_enabled" {
+  description = "False when no foundation was applied (provider onprem): the cluster is `kube_context` in the kubeconfig, and no foundation state is read."
+  type        = bool
+  default     = true
+}
+
 variable "foundation_state_path" {
   description = "Local Terraform state path for the local cluster foundation root."
   type        = string

@@ -350,7 +350,9 @@ def platform_apply_variables(config: LocalDeploymentConfig) -> dict[str, str]:
             # always pass the writable paths olf already resolved.
             "helm_repository_cache_path": str(config.paths.helm_repository_cache),
             "helm_repository_config_path": str(config.paths.helm_repository_config),
-            "foundation_state_path": str(config.paths.foundation_state_path),
+        }
+        | foundation_variables(config)
+        | {
             "project_code_image_repository": images.project_code_repository,
             "project_code_image_tag": images.project_code_tag,
             "project_code_image_pull_policy": images.project_code_pull_policy,
@@ -397,8 +399,8 @@ def platform_destroy_variables(config: LocalDeploymentConfig) -> dict[str, str]:
             "kubeconfig_path": str(config.paths.kubeconfig_path),
             "helm_repository_cache_path": str(config.paths.helm_repository_cache),
             "helm_repository_config_path": str(config.paths.helm_repository_config),
-            "foundation_state_path": str(config.paths.foundation_state_path),
         }
+        | foundation_variables(config)
         | cached_chart_variables(config)
     )
 
@@ -654,6 +656,13 @@ def require_no_bucket_rename(config: DeploymentConfig, tools: Toolkit, *, env: M
     )
 
 
+def foundation_variables(config: LocalDeploymentConfig) -> dict[str, str]:
+    """Where the root learns its cluster: the foundation's state, or, with none, the provider name."""
+    if config.context.has_foundation:
+        return {"foundation_state_path": str(config.paths.foundation_state_path)}
+    return {"foundation_enabled": "false", "provider_name": config.context.provider.value}
+
+
 def require_foundation_state(config: LocalDeploymentConfig) -> None:
     if not config.paths.foundation_state_path.is_file():
         raise DeploymentPreconditionError(
@@ -882,7 +891,8 @@ def platform_up(
     written as the identity Secret once the shared namespace exists."""
     platform_dir = config.paths.platform_terraform_dir
 
-    require_foundation_state(config)
+    if config.context.has_foundation:
+        require_foundation_state(config)
     try:
         tools.kubectl.require_context_reachable(config.kube_context, kubeconfig=config.paths.kubeconfig_path, env=env)
     except KubeContextUnreachableError as exc:

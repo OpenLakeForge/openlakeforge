@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import typer
@@ -65,7 +66,9 @@ _EXTERNAL_IDENTITY_YAML = (
 @pytest.fixture
 def fake_engine(monkeypatch: pytest.MonkeyPatch) -> _FakeEngine:
     engine = _FakeEngine()
-    monkeypatch.setattr("olf.infra.commands.deployment._build_context", lambda *a, **k: object())
+    monkeypatch.setattr(
+        "olf.infra.commands.deployment._build_context", lambda *a, **k: SimpleNamespace(has_foundation=True)
+    )
     monkeypatch.setattr("olf.infra.commands.deployment._build_engine", lambda *a, **k: engine)
     return engine
 
@@ -75,7 +78,7 @@ def test_deploy_forwards_kubeconfig_path_to_build_context(monkeypatch: pytest.Mo
 
     def _capture_build_context(*args, **kwargs):
         calls.append(kwargs)
-        return object()
+        return SimpleNamespace(has_foundation=True)
 
     engine = _FakeEngine()
     monkeypatch.setattr("olf.infra.commands.deployment._build_context", _capture_build_context)
@@ -123,7 +126,10 @@ def test_platform_apply_never_routes_to_artifacts(monkeypatch: pytest.MonkeyPatc
     from olf.infra.deployment.engine import DeploymentPhase
 
     engine = _FakeEngine()
-    monkeypatch.setattr("olf.infra.commands.platform.deployment_context_for_profile", lambda *a, **k: object())
+    monkeypatch.setattr(
+        "olf.infra.commands.platform.deployment_context_for_profile",
+        lambda *a, **k: SimpleNamespace(has_foundation=True),
+    )
     monkeypatch.setattr("olf.infra.commands.platform._engine", lambda *a, **k: engine)
 
     result = runner.invoke(app, ["infra", "platform", "apply", "-f", "openlakeforge.yaml"])
@@ -161,7 +167,10 @@ def test_deploy_opts_into_a_platform_reset_only_when_asked(
     monkeypatch: pytest.MonkeyPatch, flag: list[str], allowed: bool
 ) -> None:
     calls: list[dict] = []
-    monkeypatch.setattr("olf.infra.commands.deployment._build_context", lambda *a, **k: calls.append(k) or object())
+    monkeypatch.setattr(
+        "olf.infra.commands.deployment._build_context",
+        lambda *a, **k: calls.append(k) or SimpleNamespace(has_foundation=True),
+    )
     monkeypatch.setattr("olf.infra.commands.deployment._build_engine", lambda *a, **k: _FakeEngine())
 
     result = runner.invoke(app, ["infra", "deploy", *flag])

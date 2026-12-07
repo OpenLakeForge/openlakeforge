@@ -59,7 +59,7 @@ _SPEC_FIELDS = {
     "observability",
 }
 _SIZE_BLOCK_FIELDS = {"size"}
-_PROVIDER_FIELDS = {"type", "region"}
+_PROVIDER_FIELDS = {"type", "region", "cluster"}
 _ACCESS_FIELDS = {"base_domain", "tls", "trusted_proxies"}
 _TLS_MODES = ("none", "local-ca", "external")
 _IDENTITY_FIELDS = {"issuer", "issuer_url", "role_claim", "role_mapping", "client_ids", "github"}
@@ -176,6 +176,11 @@ class Provider(StrEnum):
     LOCAL = "local"
     AWS = "aws"
     AZURE = "azure"
+    ONPREM = "onprem"
+
+
+# Both run the local platform root on a cluster the operator can reach over loopback or their own network.
+_LOCAL_LIKE = (Provider.LOCAL, Provider.ONPREM)
 
 
 @dataclass(frozen=True)
@@ -191,6 +196,7 @@ _DEFAULT_ADAPTERS = {
     Provider.LOCAL: CapabilityAdapters("kind", "seaweedfs", "polaris", "postgresql"),
     Provider.AWS: CapabilityAdapters("eks", "s3", "glue", "rds"),
     Provider.AZURE: CapabilityAdapters("aks", "seaweedfs", "polaris", "postgresql"),
+    Provider.ONPREM: CapabilityAdapters("existing", "seaweedfs", "polaris", "postgresql"),
 }
 _ADAPTER_TRACKERS = {
     "cluster": "#802 (existing Kubernetes)",
@@ -217,6 +223,7 @@ _SIZE_TRACKER = {"query": "#324 (Trino workers)", "storage": "#326 (SeaweedFS vo
 class ProviderSpec:
     type: Provider
     region: str | None = None
+    cluster_context: str | None = None
 
 
 @dataclass(frozen=True)
@@ -475,6 +482,8 @@ class DeploymentTopology:
     query_size: Size = Size.SMALL
     storage_size: Size = Size.SMALL
     observability: ResolvedObservability = ResolvedObservability()
+    # The kubeconfig context of the operator's own cluster; set only for provider 'onprem'.
+    cluster_context: str | None = None
 
     def stage(self, name: StageName) -> ResolvedStage | None:
         return next((stage for stage in self.stages if stage.name == name), None)
@@ -497,6 +506,7 @@ class DeploymentTopology:
                 "profile_name": self.profile_name,
                 "provider": self.provider.value,
                 "region": self.region,
+                **({"cluster_context": self.cluster_context} if self.cluster_context else {}),
                 "preset": self.preset.value,
                 "stages": [stage.as_dict() for stage in self.stages],
                 "shared_services": list(self.shared_services),
@@ -612,11 +622,24 @@ def _validate_provider(document: object, *, source: str) -> ProviderSpec:
     region = document.get("region")
     if region is not None and not isinstance(region, str):
         raise DeploymentProfileError(f"{source}: spec.provider.region must be a string")
-    if provider == Provider.LOCAL and region is not None:
+    if provider in _LOCAL_LIKE and region is not None:
         raise DeploymentProfileError(
-            f"{source}: spec.provider.region must not be set when spec.provider.type is 'local'"
+            f"{source}: spec.provider.region must not be set when spec.provider.type is '{provider.value}'"
         )
-    return ProviderSpec(type=provider, region=region)
+    cluster = document.get("cluster")
+    if provider != Provider.ONPREM:
+        if cluster is not None:
+            raise DeploymentProfileError(
+                f"{source}: spec.provider.cluster is only valid when spec.provider.type is 'onprem'"
+            )
+        return ProviderSpec(type=provider, region=region)
+    if not isinstance(cluster, Mapping):
+        raise DeploymentProfileError(f"{source}: spec.provider.cluster must be an object with a 'context'")
+    _forbid_unexpected(cluster, {"context"}, where=f"{source}: spec.provider.cluster")
+    context = cluster.get("context")
+    if not isinstance(context, str) or not context:
+        raise DeploymentProfileError(f"{source}: spec.provider.cluster.context must be a non-empty string")
+    return ProviderSpec(type=provider, region=region, cluster_context=context)
 
 
 def _validate_size(spec: Mapping[str, Any], block: str, *, source: str) -> Size:
@@ -683,15 +706,15 @@ def _validate_access(document: object, *, source: str, provider: Provider) -> Ac
         raise DeploymentProfileError(f"{source}: spec.access.base_domain must be a lowercase DNS name with a dot")
     # Plain HTTP is only valid on the local provider, so the other providers (whose roots do not read the
     # block) default to the mode a real install would name.
-    default_tls = defaults.tls if provider == Provider.LOCAL else "local-ca"
+    default_tls = defaults.tls if provider in _LOCAL_LIKE else "local-ca"
     tls = document.get("tls", default_tls)
     if tls not in _TLS_MODES:
         raise DeploymentProfileError(f"{source}: spec.access.tls must be one of {list(_TLS_MODES)!r}, got {tls!r}")
     # Plain HTTP is safe only where the browser treats the host as loopback and a
     # secure context: *.localhost, on the local kind cluster (ADR 0013).
-    if tls == "none" and (provider != Provider.LOCAL or not base_domain.endswith(".localhost")):
+    if tls == "none" and (provider not in _LOCAL_LIKE or not base_domain.endswith(".localhost")):
         raise DeploymentProfileError(
-            f"{source}: spec.access.tls 'none' (plain HTTP) requires provider 'local' "
+            f"{source}: spec.access.tls 'none' (plain HTTP) requires provider 'local' or 'onprem' "
             "and a base_domain ending in '.localhost'"
         )
     # The customer's edge terminates HTTPS for a public name; nothing upstream can do that for *.localhost.
@@ -856,8 +879,10 @@ def _validate_project(document: object, *, source: str, provider: Provider) -> P
             pull_secret_name=pull_secret_name,
         )
     # The clouds have a registry of their own to default to; kind has none, so a local project must name one.
-    if provider == Provider.LOCAL and image is None:
-        raise DeploymentProfileError(f"{where}.image is required on provider 'local' (there is no default registry)")
+    if provider in _LOCAL_LIKE and image is None:
+        raise DeploymentProfileError(
+            f"{where}.image is required on provider '{provider.value}' (there is no default registry)"
+        )
     return ProjectSpec(repository=repository, image=image)
 
 
@@ -1161,7 +1186,7 @@ def validate_deployment_profile(
         else None
     )
     project = _validate_project(spec["project"], source=source, provider=provider.type) if "project" in spec else None
-    if provider.type == Provider.LOCAL and identity is not None and access is None:
+    if provider.type in _LOCAL_LIKE and identity is not None and access is None:
         raise DeploymentProfileError(
             f"{source}: spec.identity requires spec.access on the local provider (sign-in needs the route hostnames)"
         )
@@ -1171,7 +1196,7 @@ def validate_deployment_profile(
     # without spec.access they are reached only through `olf infra forward`; a
     # cloud spec.access asks for routes and so needs identity first.
     published = access is not None and (
-        provider.type != Provider.LOCAL or not access.base_domain.endswith(".localhost")
+        provider.type not in _LOCAL_LIKE or not access.base_domain.endswith(".localhost")
     )
     if identity is None and published:
         raise DeploymentProfileError(
@@ -1284,6 +1309,7 @@ def resolve_topology(profile: DeploymentProfile) -> DeploymentTopology:
         query_size=max((stage.query_size for stage in resolved if stage.enabled), key=list(Size).index),
         storage_size=profile.storage_size,
         observability=_resolve_observability(profile),
+        cluster_context=profile.provider.cluster_context,
     )
 
 

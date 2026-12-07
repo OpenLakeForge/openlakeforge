@@ -187,3 +187,25 @@ def test_profile_validate_names_the_path_of_an_invalid_observability_value(tmp_p
 
     assert result.exit_code == 1
     assert "spec.observability.logs.archive.enabled" in result.output
+
+
+_ONPREM_PROFILE = _VALID_PROFILE.replace("type: local", "type: onprem\n    cluster:\n      context: k3d-olf-onprem")
+
+
+def test_profile_resolve_names_the_onprem_context_and_its_phases(tmp_path: Path) -> None:
+    (tmp_path / "openlakeforge.yaml").write_text(_ONPREM_PROFILE, encoding="utf-8")
+
+    result = runner.invoke(app, ["profile", "resolve", "--project", str(tmp_path)])
+
+    assert result.exit_code == 0
+    assert "cluster=k3d-olf-onprem phases=platform,artifacts" in result.output
+
+
+def test_infra_deploy_and_destroy_refuse_an_onprem_profile_before_mutating(tmp_path: Path) -> None:
+    (tmp_path / "openlakeforge.yaml").write_text(_ONPREM_PROFILE, encoding="utf-8")
+
+    for verb in ("deploy", "destroy"):
+        result = runner.invoke(app, ["infra", verb, "--project-root", str(tmp_path)])
+
+        assert result.exit_code == 1
+        assert "#802" in result.output

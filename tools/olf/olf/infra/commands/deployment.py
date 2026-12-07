@@ -49,6 +49,19 @@ def _build_engine(context, *, var_file: str):
     return DeploymentEngine(provider)
 
 
+def _refuse_onprem(context) -> None:
+    """Before any mutation: deploy and destroy still run kind-only steps and a teardown that assumes olf made the
+    cluster."""
+    if not context.has_foundation:
+        raise typer.Exit(
+            code=fail(
+                f"provider {context.provider.value!r} cannot be deployed or destroyed yet: the cluster is yours and "
+                "olf's kind-only steps and ownership-safe teardown are tracked in #802. "
+                "plan, doctor, status and forward work."
+            )
+        )
+
+
 def _resolve_phase(phase: str, *, valid: tuple[str, ...]):
     from olf.infra.deployment.engine import DeploymentPhase
 
@@ -106,6 +119,7 @@ def deploy(
         allow_platform_reset=allow_platform_reset,
         github_connect=not no_github_connect,
     )
+    _refuse_onprem(context)
     engine = _build_engine(context, var_file=var_file)
     resolved_phase = _resolve_phase(phase, valid=("all", "foundation", "prefetch", "platform", "artifacts"))
     try:
@@ -240,6 +254,7 @@ def destroy(
         kubeconfig_path=kubeconfig_path,
         project_root=project_root,
     )
+    _refuse_onprem(context)
     engine = _build_engine(context, var_file=var_file)
     resolved_phase = _resolve_phase(phase, valid=("all", "platform", "foundation"))
     try:

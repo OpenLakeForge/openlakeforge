@@ -1,4 +1,5 @@
 data "terraform_remote_state" "local_foundation" {
+  count   = var.foundation_enabled ? 1 : 0
   backend = "local"
 
   config = {
@@ -7,17 +8,25 @@ data "terraform_remote_state" "local_foundation" {
 }
 
 locals {
-  local_provider_name   = "local"
+  local_provider_name   = var.provider_name
   foundation_state_path = var.foundation_state_path != null ? abspath(pathexpand(var.foundation_state_path)) : abspath("${path.root}/../../foundations/local-kind/terraform.tfstate")
 
-  foundation_contract = merge(data.terraform_remote_state.local_foundation.outputs.foundation_contract, {
+  # No foundation (provider onprem): the cluster is the operator's, named by the context variable alone. `try` because
+  # the two shapes are different objects, which a conditional cannot unify.
+  foundation_outputs = try(data.terraform_remote_state.local_foundation[0].outputs.foundation_contract, {
+    cluster_name    = var.kube_context
+    kube_context    = var.kube_context
+    kubeconfig_path = local.kubeconfig_path
+  })
+
+  foundation_contract = merge(local.foundation_outputs, {
     provider              = local.local_provider_name
-    implementation        = "foundation.kind"
-    adapter               = "foundation.kind"
-    cluster_type          = "kind"
+    implementation        = var.foundation_enabled ? "foundation.kind" : "foundation.existing"
+    adapter               = var.foundation_enabled ? "foundation.kind" : "foundation.existing"
+    cluster_type          = var.foundation_enabled ? "kind" : "existing"
     network_model         = "docker-bridge"
     platform_state_model  = "separate-terraform-root"
-    platform_apply_order  = "foundation-before-platform"
+    platform_apply_order  = var.foundation_enabled ? "foundation-before-platform" : "no-foundation"
     supported_environment = "local-dev"
   })
 
