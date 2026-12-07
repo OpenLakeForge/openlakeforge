@@ -360,10 +360,16 @@ def _check_hcl_structured_contracts(repo_root: Path) -> CheckResult:
     return CheckResult(name, ok=True, detail=f"{environments_checked} environment(s) validated")
 
 
-_ENV_TO_PROVIDER = {"local": "local", "azure-poc": "azure", "aws-poc": "aws", "s3-cloud": "scaleway"}
+# The s3-cloud root serves two providers, each with state of its own; the first is the one a source checkout reads.
+_ENV_TO_PROVIDERS = {
+    "local": ("local",),
+    "azure-poc": ("azure",),
+    "aws-poc": ("aws",),
+    "s3-cloud": ("scaleway", "ovhcloud"),
+}
 
 
-def _installed_contract_environ(env: str) -> dict[str, str] | None:
+def _installed_contract_environ(env: str, provider: str | None = None) -> dict[str, str] | None:
     """Overlay `OPENLAKEFORGE_TERRAFORM_{STATE,DATA}_ROOT` for an installed
     distribution, matching `DeploymentContext.command_env()` exactly.
 
@@ -385,7 +391,7 @@ def _installed_contract_environ(env: str) -> dict[str, str] | None:
     if layout.is_source:
         return None
     context = DeploymentContext.for_provider(
-        _ENV_TO_PROVIDER[env],
+        provider or _ENV_TO_PROVIDERS[env][0],
         repo_root=layout.project_root,
         distribution_root=layout.distribution_root,
         state_root=layout.state_root,
@@ -407,9 +413,12 @@ def _check_hcl_phase_two_invariants(repo_root: Path) -> CheckResult:
     checked_environments: list[str] = []
     skipped_environments: list[str] = []
 
-    for env in _ENVIRONMENT_ROOTS:
+    for env, provider in [(root, name) for root in _ENVIRONMENT_ROOTS for name in _ENV_TO_PROVIDERS[root]]:
         terraform_dir = repo_root / "infra/terraform/environments" / env
-        contracts = contract_state.load_provider_contracts(str(terraform_dir), environ=_installed_contract_environ(env))
+        environ = _installed_contract_environ(env, provider)
+        if environ is None and provider != _ENV_TO_PROVIDERS[env][0]:
+            continue  # a source checkout has one state per root; the first provider already read it
+        contracts = contract_state.load_provider_contracts(str(terraform_dir), environ=environ)
         if contracts is None:
             skipped_environments.append(env)
             continue

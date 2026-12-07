@@ -339,6 +339,31 @@ def test_installed_contract_environ_sets_state_and_data_roots_for_an_installed_l
     assert environ["OPENLAKEFORGE_TERRAFORM_DATA_ROOT"] == str(resolved / "work" / "local" / "terraform-data")
 
 
+def test_installed_contract_environ_scopes_the_shared_s3_cloud_root_by_provider(tmp_path: Path, monkeypatch) -> None:
+    from olf.common.distribution import RuntimeLayout
+
+    resolved = tmp_path.resolve()
+    layout = RuntimeLayout(
+        mode="installed",
+        distribution_root=resolved / "dist",
+        project_root=resolved / "project",
+        state_root=resolved / "state",
+        work_root=resolved / "work",
+        cache_root=resolved / "cache",
+        catalog_path=resolved / "catalog.yaml",
+        distribution_version="0.2.0",
+        payload_sha256="0" * 64,
+    )
+    monkeypatch.setattr("olf.common.distribution.runtime_layout", lambda *a, **k: layout)
+
+    scaleway = _hcl._installed_contract_environ("s3-cloud")
+    ovhcloud = _hcl._installed_contract_environ("s3-cloud", "ovhcloud")
+
+    assert scaleway is not None and ovhcloud is not None
+    assert scaleway["OPENLAKEFORGE_TERRAFORM_STATE_ROOT"] == str(resolved / "state" / "scaleway")
+    assert ovhcloud["OPENLAKEFORGE_TERRAFORM_STATE_ROOT"] == str(resolved / "state" / "ovhcloud")
+
+
 def test_hcl_phase_two_invariants_skips_when_no_applied_state(tmp_path: Path) -> None:
     result = contracts_check._check_hcl_phase_two_invariants(tmp_path)
 

@@ -155,6 +155,16 @@ def test_render_json_is_stable_across_repeated_resolutions() -> None:
                 "state": "s3",
             },
         ),
+        (
+            "ovhcloud",
+            {
+                "cluster": "mks",
+                "storage": "s3_compatible",
+                "catalog": "polaris",
+                "metadata_database": "postgresql",
+                "state": "local",
+            },
+        ),
     ],
 )
 def test_provider_defaults_can_be_named_explicitly_without_changing_topology(provider, adapters, tmp_path) -> None:
@@ -1124,6 +1134,48 @@ def test_a_scaleway_project_must_name_its_image_because_there_is_no_registry(tmp
     document = _scaleway(project={"repository": "https://github.com/acme/x.git"})
 
     with pytest.raises(DeploymentProfileError, match="image is required on provider 'scaleway'"):
+        validate_deployment_profile(document)
+    assert _schema_errors(document, tmp_path)
+
+
+def _ovhcloud(**spec: object) -> dict:
+    document = _load_fixture("valid_slim_local.yaml")
+    document["spec"] |= {"provider": {"type": "ovhcloud", "region": "GRA11"}, **spec}
+    return document
+
+
+def test_an_ovhcloud_profile_without_a_storage_block_selects_the_default_adapters(tmp_path) -> None:
+    document = _ovhcloud(query={"size": "small"})
+
+    topology = resolve_topology(validate_deployment_profile(document))
+
+    assert topology.provider == Provider.OVHCLOUD
+    assert topology.region == "GRA11"
+    adapters = json.loads(topology.render_json())["adapters"]
+    assert (adapters["cluster"], adapters["storage"], adapters["state"]) == ("mks", "s3_compatible", "local")
+    assert not _schema_errors(document, tmp_path)
+
+
+def test_a_cluster_adapter_of_another_provider_is_rejected_on_ovhcloud(tmp_path) -> None:
+    document = _ovhcloud(cluster={"adapter": "kapsule"})
+
+    with pytest.raises(DeploymentProfileError, match=r"spec\.cluster\.adapter"):
+        validate_deployment_profile(document)
+    assert _schema_errors(document, tmp_path)
+
+
+def test_storage_size_is_rejected_on_ovhcloud_by_the_parser_and_the_schema(tmp_path) -> None:
+    document = _ovhcloud(storage={"size": "small"})
+
+    with pytest.raises(DeploymentProfileError, match="spec.storage is not available on provider 'ovhcloud'"):
+        validate_deployment_profile(document)
+    assert _schema_errors(document, tmp_path)
+
+
+def test_an_ovhcloud_project_must_name_its_image_because_there_is_no_registry(tmp_path) -> None:
+    document = _ovhcloud(project={"repository": "https://github.com/acme/x.git"})
+
+    with pytest.raises(DeploymentProfileError, match="image is required on provider 'ovhcloud'"):
         validate_deployment_profile(document)
     assert _schema_errors(document, tmp_path)
 

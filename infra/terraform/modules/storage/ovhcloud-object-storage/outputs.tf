@@ -6,7 +6,7 @@ output "contract" {
     region                  = var.region
     bucket_name             = var.bucket_names[0]
     bucket_names            = var.bucket_names
-    path_style_access       = false
+    path_style_access       = true
     credentials_secret_name = var.credentials_secret_name
     access_key_id_key       = "AWS_ACCESS_KEY_ID"
     secret_access_key_key   = "AWS_SECRET_ACCESS_KEY"

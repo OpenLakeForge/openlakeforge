@@ -85,8 +85,8 @@ run "the_contract_is_keyed_https_for_the_region" {
   }
 
   assert {
-    condition     = output.contract.path_style_access == false
-    error_message = "OVHcloud Object Storage is addressed virtual-host style"
+    condition     = output.contract.path_style_access == true
+    error_message = "path-style, as the Polaris bootstrap writes pathStyleAccess=true and OVHcloud Object Storage accepts it"
   }
 
   assert {

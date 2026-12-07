@@ -85,6 +85,16 @@
             "project": {"required": ["image"]}
           }},
           "else": {"properties": {"state": {"properties": {"backend": {"const": "local"}}}}}
+        },
+        {
+          "if": {"properties": {"provider": {"properties": {"type": {"const": "ovhcloud"}}}}},
+          "then": {"properties": {
+            "cluster": {"properties": {"adapter": {"const": "mks"}}},
+            "storage": {"properties": {"adapter": {"const": "s3_compatible"}, "size": false}},
+            "catalog": {"properties": {"adapter": {"const": "polaris"}}},
+            "metadata_database": {"properties": {"adapter": {"const": "postgresql"}}},
+            "project": {"required": ["image"]}
+          }}
         }
       ],
       "properties": {
@@ -94,8 +104,8 @@
           "required": ["type"],
           "properties": {
             "type": {
-              "enum": ["local", "aws", "azure", "onprem", "scaleway"],
-              "description": "The deployment target, and the default adapter for each capability (storage, metadata database, catalog). Only `local` is covered by the v1beta1 compatibility promise; `aws`, `azure`, `onprem` and `scaleway` are accepted as preview."
+              "enum": ["local", "aws", "azure", "onprem", "scaleway", "ovhcloud"],
+              "description": "The deployment target, and the default adapter for each capability (storage, metadata database, catalog). Only `local` is covered by the v1beta1 compatibility promise; `aws`, `azure`, `onprem`, `scaleway` and `ovhcloud` are accepted as preview."
             },
             "region": {"type": "string", "minLength": 1},
             "cluster": {
@@ -112,7 +122,7 @@
           "type": "object",
           "additionalProperties": false,
           "description": "The provider's cluster adapter only: `existing` is provider `onprem`'s.",
-          "properties": {"adapter": {"enum": ["kind", "eks", "aks", "existing", "kapsule"]}}
+          "properties": {"adapter": {"enum": ["kind", "eks", "aks", "existing", "kapsule", "mks"]}}
         },
         "catalog": {
           "type": "object",
@@ -141,7 +151,7 @@
         "storage": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Object storage. Only the provider's default adapter is accepted; external S3-compatible storage waits on #803. Size applies only to self-hosted SeaweedFS, never AWS S3 or Scaleway Object Storage. Volume sizes are in release/storage-sizes.yaml.",
+          "description": "Object storage. Only the provider's default adapter is accepted; external S3-compatible storage waits on #803. Size applies only to self-hosted SeaweedFS, never AWS S3, Scaleway or OVHcloud Object Storage. Volume sizes are in release/storage-sizes.yaml.",
           "properties": {
             "adapter": {"enum": ["seaweedfs", "s3", "s3_compatible"]},
             "size": {"enum": ["small", "medium", "large"], "default": "small"}
