@@ -1,0 +1,285 @@
+from __future__ import annotations
+
+import base64
+import json
+import stat
+from pathlib import Path
+from typing import Any
+
+import pytest
+import requests
+import yaml
+from _cloud_support import SCALEWAY_ENV
+from _tooling_support import RecordingRunner
+
+from olf.common.deployment.context import DeploymentContext
+from olf.common.deployment.errors import DeploymentPreconditionError
+from olf.common.profile import resolve_topology, validate_deployment_profile
+from olf.common.tooling.process import CommandResult
+from olf.common.tooling.resolver import PathExecutableResolver
+from olf.common.tooling.toolkit import Toolkit
+from olf.infra.deployment.cloud import scaleway
+from olf.infra.deployment.cloud.backend import FoundationFacts
+from olf.infra.deployment.cloud.config import CloudDeploymentConfig
+from olf.infra.deployment.cloud.scaleway import OPERATOR_NAMESPACE, OPERATOR_SECRET_NAME, ScalewayBackend
+
+_TOOLS = ("terraform", "docker", "kind", "kubectl", "helm", "aws", "az")
+_CLUSTER_ID = "11111111-2222-3333-4444-555555555555"
+_ENV = SCALEWAY_ENV
+_SECRET = _ENV["SCW_SECRET_KEY"]
+_FACTS = FoundationFacts(
+    cluster_name="k8s-legacy",
+    kube_context=f"k8s-legacy-{_CLUSTER_ID}",
+    project_code_repository="",
+    scaleway_region="fr-par",
+)
+
+
+class _Api:
+    """`requests.get` stand-in: records each call and answers from a path-suffix table."""
+
+    def __init__(self, answers: dict[str, requests.Response]) -> None:
+        self.answers = answers
+        self.calls: list[tuple[str, dict[str, str]]] = []
+
+    def __call__(self, url: str, *, headers: dict[str, str], timeout: float) -> requests.Response:
+        self.calls.append((url, headers))
+        for suffix, response in self.answers.items():
+            if url.endswith(suffix):
+                return response
+        return _response(404)
+
+
+def _response(status: int, body: Any = None) -> requests.Response:
+    response = requests.Response()
+    response.status_code = status
+    response._content = json.dumps(body if body is not None else {}).encode()
+    return response
+
+
+def _config(tmp_path: Path, environ: dict[str, str] | None = None) -> CloudDeploymentConfig:
+    return CloudDeploymentConfig.from_environment(
+        {"PROJECT_CODE_IMAGE_REPOSITORY": "ghcr.io/acme/code"} if environ is None else environ,
+        context=DeploymentContext.scaleway(repo_root=tmp_path),
+    )
+
+
+def test_a_deployment_without_a_project_image_repository_stops_before_the_cluster(tmp_path: Path) -> None:
+    with pytest.raises(DeploymentPreconditionError, match="spec.project.image.repository"):
+        ScalewayBackend().foundation_apply_variables(_config(tmp_path, {}), SCALEWAY_ENV)
+    # Teardown still works without one.
+    assert ScalewayBackend().foundation_destroy_variables(_config(tmp_path, {}), SCALEWAY_ENV)["region"] == "fr-par"
+
+
+def _toolkit(runner: RecordingRunner) -> Toolkit:
+    from olf.common.tooling.docker import Docker
+    from olf.common.tooling.helm import Helm
+    from olf.common.tooling.kind import Kind
+    from olf.common.tooling.kubectl import Kubectl
+    from olf.common.tooling.terraform import Terraform
+
+    resolver = PathExecutableResolver(overrides={t: Path(t) for t in _TOOLS})
+    return Toolkit(
+        runner=runner,
+        resolver=resolver,
+        terraform=Terraform(runner, resolver),
+        helm=Helm(runner, resolver),
+        kubectl=Kubectl(runner, resolver),
+        docker=Docker(runner, resolver),
+        kind=Kind(runner, resolver),
+    )
+
+
+def test_preflight_names_every_missing_credential_variable(tmp_path: Path) -> None:
+    env = {name: value for name, value in _ENV.items() if name not in ("SCW_SECRET_KEY", "SCW_DEFAULT_ORGANIZATION_ID")}
+
+    with pytest.raises(DeploymentPreconditionError) as excinfo:
+        ScalewayBackend().preflight(_toolkit(RecordingRunner()), env=env)
+
+    assert "SCW_SECRET_KEY" in str(excinfo.value)
+    assert "SCW_DEFAULT_ORGANIZATION_ID" in str(excinfo.value)
+    assert "SCW_ACCESS_KEY" not in str(excinfo.value)
+
+
+def test_preflight_verifies_the_key_with_the_iam_api(monkeypatch: pytest.MonkeyPatch) -> None:
+    api = _Api({f"/api-keys/{_ENV['SCW_ACCESS_KEY']}": _response(200)})
+    monkeypatch.setattr(requests, "get", api)
+
+    ScalewayBackend().preflight(_toolkit(RecordingRunner()), env=_ENV)
+
+    assert api.calls == [
+        (f"https://api.scaleway.com/iam/v1alpha1/api-keys/{_ENV['SCW_ACCESS_KEY']}", {"X-Auth-Token": _SECRET})
+    ]
+
+
+def test_preflight_reports_a_key_scaleway_rejects(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(requests, "get", _Api({"": _response(403)}))
+
+    with pytest.raises(DeploymentPreconditionError, match="did not accept") as excinfo:
+        ScalewayBackend().preflight(_toolkit(RecordingRunner()), env=_ENV)
+
+    assert _SECRET not in str(excinfo.value)
+
+
+def test_foundation_variables_default_to_the_profile_region_and_the_cheapest_kapsule_node(tmp_path: Path) -> None:
+    variables = ScalewayBackend().foundation_apply_variables(_config(tmp_path), _ENV)
+
+    assert variables == {
+        "region": "fr-par",
+        "project_id": _ENV["SCW_DEFAULT_PROJECT_ID"],
+        "cluster_name": "k8s-legacy",
+        "private_network_name": "pn-legacy",
+        "node_type": "DEV1-XL",
+        "node_count": "2",
+    }
+    assert ScalewayBackend().foundation_destroy_variables(_config(tmp_path), _ENV) == variables
+
+
+def test_foundation_variables_take_node_sizing_from_the_environment(tmp_path: Path) -> None:
+    environ = {**_ENV, "SCW_NODE_TYPE": "PRO2-S", "SCW_NODE_COUNT": "3"}
+
+    variables = ScalewayBackend().foundation_apply_variables(_config(tmp_path), environ)
+
+    assert (variables["node_type"], variables["node_count"]) == ("PRO2-S", "3")
+
+
+def test_foundation_facts_come_from_the_foundation_outputs(tmp_path: Path) -> None:
+    contract = {"region": "nl-ams", "project_id": "x"}
+
+    class _Runner(RecordingRunner):
+        def run(self, command, **kwargs):  # type: ignore[override]
+            super().run(command, **kwargs)
+            argv = list(command.argv) if hasattr(command, "argv") else [str(part) for part in command]
+            name = argv[-1]
+            stdout = {
+                "cluster_name": "k8s-legacy",
+                "kube_context": _FACTS.kube_context,
+                "foundation_contract": json.dumps(contract),
+            }[name]
+            return CommandResult(argv=tuple(argv), returncode=0, stdout=stdout, stderr="", duration_seconds=0.0)
+
+    facts = ScalewayBackend().resolve_foundation_facts(_toolkit(_Runner()), foundation_terraform_dir=tmp_path, env=_ENV)
+
+    assert facts == FoundationFacts("k8s-legacy", _FACTS.kube_context, "", scaleway_region="nl-ams")
+
+
+def _kubeconfig() -> str:
+    document = {
+        "apiVersion": "v1",
+        "kind": "Config",
+        "current-context": "admin@k8s-legacy",
+        "contexts": [{"name": "admin@k8s-legacy", "context": {"cluster": "k8s-legacy", "user": "admin"}}],
+        "clusters": [{"name": "k8s-legacy", "cluster": {"server": "https://example.invalid"}}],
+        "users": [{"name": "admin", "user": {"token": "cluster-token"}}],
+    }
+    return base64.b64encode(yaml.safe_dump(document).encode()).decode()
+
+
+def test_the_kubeconfig_is_written_owner_only_under_the_foundations_context_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api = _Api({f"/clusters/{_CLUSTER_ID}/kubeconfig": _response(200, {"content": _kubeconfig()})})
+    monkeypatch.setattr(requests, "get", api)
+    path = tmp_path / "kubeconfigs" / "scaleway.yaml"
+    path.parent.mkdir()
+    path.write_text("stale")
+    path.chmod(0o644)
+
+    ScalewayBackend().update_kubeconfig(_toolkit(RecordingRunner()), _FACTS, kubeconfig_path=path, env=_ENV)
+
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    written = yaml.safe_load(path.read_text())
+    assert written["current-context"] == _FACTS.kube_context
+    assert [context["name"] for context in written["contexts"]] == [_FACTS.kube_context]
+    assert api.calls[0][0] == f"https://api.scaleway.com/k8s/v1/regions/fr-par/clusters/{_CLUSTER_ID}/kubeconfig"
+
+
+@pytest.mark.parametrize(("status", "reachable"), [(200, True), (404, False)])
+def test_a_cluster_is_reachable_when_the_api_still_knows_it(
+    monkeypatch: pytest.MonkeyPatch, status: int, reachable: bool
+) -> None:
+    monkeypatch.setattr(requests, "get", _Api({f"/clusters/{_CLUSTER_ID}": _response(status)}))
+
+    assert ScalewayBackend().cluster_reachable(_toolkit(RecordingRunner()), _FACTS, env=_ENV) is reachable
+
+
+def test_the_operator_key_reaches_the_cluster_on_stdin_never_in_argv(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    runner = RecordingRunner()
+
+    ScalewayBackend().before_platform_apply(config, _toolkit(runner), _FACTS, env=_ENV)
+
+    (call,) = runner.calls
+    assert call.argv[-2:] == ["-f", "-"]
+    assert all(_SECRET not in part for part in call.argv)
+    items = {item["kind"]: item for item in json.loads(call.kwargs["input_text"])["items"]}
+    assert items["Secret"]["metadata"] == {"name": OPERATOR_SECRET_NAME, "namespace": OPERATOR_NAMESPACE}
+    assert items["Secret"]["stringData"] == {"SCW_SECRET_KEY": _SECRET}
+
+
+def test_platform_variables_fill_the_root_and_carry_no_secret(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(scaleway, "scaleway_key_principal", lambda environ: "user_id:abc")
+    config = _config(tmp_path)
+    backend = ScalewayBackend(_ENV)
+
+    variables = backend.platform_apply_variables(config, _FACTS)
+
+    state_bucket = variables["foundation_state_bucket"]
+    assert state_bucket.startswith("legacy-tfstate-")
+    assert variables["foundation_state_key"] == "openlakeforge/legacy/foundation.tfstate"
+    assert variables["foundation_state_region"] == "fr-par"
+    assert variables["cloud_provider"] == "scaleway"
+    assert variables["organization_id"] == _ENV["SCW_DEFAULT_ORGANIZATION_ID"]
+    assert variables["admin_principal"] == "user_id:abc"
+    assert variables["operator_secret_name"] == OPERATOR_SECRET_NAME
+    assert variables["operator_secret_namespace"] == OPERATOR_NAMESPACE
+    assert json.loads(variables["bucket_names"])["dev"]["bronze"] == "legacy-dev-bronze"
+    assert variables["ops_bucket_name"] == "legacy-ops"
+    assert {"trino_chart_package_path", "dagster_chart_package_path", "polaris_chart_package_path"} <= set(variables)
+    assert all(_SECRET not in value and _ENV["SCW_ACCESS_KEY"] not in value for value in variables.values())
+    assert backend.platform_destroy_variables(config, _FACTS) == variables
+
+
+def test_an_image_the_profile_declares_is_the_project_repository(tmp_path: Path) -> None:
+    profile = validate_deployment_profile(
+        {
+            "apiVersion": "openlakeforge.io/v1beta1",
+            "kind": "DeploymentProfile",
+            "metadata": {"name": "acme"},
+            "spec": {
+                "provider": {"type": "scaleway"},
+                "preset": "slim",
+                "stages": {"dev": {"enabled": True}},
+                "project": {"image": {"repository": "ghcr.io/acme/code"}},
+            },
+        }
+    )
+    context = DeploymentContext.scaleway(repo_root=tmp_path, topology=resolve_topology(profile))
+
+    config = CloudDeploymentConfig.from_environment({}, context=context)
+
+    assert config.images.project_code_repository == "ghcr.io/acme/code"
+    assert context.topology.region == "fr-par"
+    # The profile also wins over an environment override, as activation's pull Secret follows the profile.
+    overridden = CloudDeploymentConfig.from_environment(
+        {"PROJECT_CODE_IMAGE_REPOSITORY": "ghcr.io/other/code"}, context=context
+    )
+    assert overridden.images.project_code_repository == "ghcr.io/acme/code"
+
+
+def test_the_commands_environment_maps_scaleway_keys_to_the_state_backends_names(tmp_path: Path) -> None:
+    context = DeploymentContext.scaleway(repo_root=tmp_path)
+
+    env = context.command_env(base=_ENV)
+
+    assert env["AWS_SECRET_ACCESS_KEY"] == _SECRET
+    assert env["AWS_ACCESS_KEY_ID"].startswith(_ENV["SCW_ACCESS_KEY"])
+
+
+def test_scaleway_pulls_from_ghcr_and_forwards_trino_only(tmp_path: Path) -> None:
+    backend = ScalewayBackend()
+
+    assert backend.artifact_transport() == "direct"
+    assert backend.cleanup_polaris_jobs_before_apply() is False
+    assert [target.label for target in backend.forward_base_targets()] == ["trino"]
+    assert backend.foundation_tfvars_file({}, repo_root=tmp_path, foundation_terraform_dir=tmp_path) is None

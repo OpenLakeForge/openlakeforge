@@ -327,6 +327,18 @@ def test_validate_deployment_profile_accepts_label_safe_names(name: str) -> None
     assert validate_deployment_profile(document).name == name
 
 
+def test_a_name_too_long_for_the_scaleway_storage_module_is_rejected_on_scaleway_only() -> None:
+    document = _load_fixture("valid_slim_local.yaml")
+    document["metadata"]["name"] = "a" * 32
+
+    assert validate_deployment_profile(document).name == "a" * 32
+    document["spec"]["provider"] = {"type": "scaleway"}
+    with pytest.raises(DeploymentProfileError, match="at most 31"):
+        validate_deployment_profile(document)
+    document["metadata"]["name"] = "a" * 31
+    assert validate_deployment_profile(document).name == "a" * 31
+
+
 def test_bucket_names_follow_prefix_stage_layer_for_enabled_stages_only() -> None:
     document = _load_fixture("valid_slim_local.yaml")
     document["metadata"]["name"] = "acme-data"

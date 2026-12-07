@@ -34,7 +34,12 @@ variable "admin_principal" {
 }
 
 variable "operator_secret_name" {
-  description = "Kubernetes Secret, in the shared namespace, holding the operator's own Scaleway secret key under SCW_SECRET_KEY, which the store module's Job mints the S3 keys with. olf creates it before the apply; this root only names it."
+  description = "Kubernetes Secret, in operator_secret_namespace, holding the operator's own Scaleway secret key under SCW_SECRET_KEY, which the store module's Job mints the S3 keys with. olf creates it before the apply; this root only names it."
+  type        = string
+}
+
+variable "operator_secret_namespace" {
+  description = "Namespace of operator_secret_name, where the store module's Job runs. olf creates it with the Secret before the apply, so it is not a namespace this root creates."
   type        = string
 }
 
@@ -134,4 +139,40 @@ variable "project_code_image_revision" {
   description = "Project-code image revision used to force Dagster pod rollouts when the tag is reused."
   type        = string
   default     = "manual"
+}
+
+variable "trino_chart_package_path" {
+  description = "Optional local trino Helm chart package olf verifies and caches before the apply; null installs the upstream chart."
+  type        = string
+  default     = null
+}
+
+variable "dagster_chart_package_path" {
+  description = "Optional local dagster Helm chart package olf verifies and caches before the apply; null installs the upstream chart."
+  type        = string
+  default     = null
+}
+
+variable "polaris_chart_package_path" {
+  description = "Optional local polaris Helm chart package olf verifies and caches before the apply; null installs the upstream chart."
+  type        = string
+  default     = null
+}
+
+variable "openmetadata_chart_package_path" {
+  description = "Optional local openmetadata Helm chart package olf verifies and caches before the apply; null installs the upstream chart."
+  type        = string
+  default     = null
+}
+
+variable "superset_chart_package_path" {
+  description = "Optional local superset Helm chart package olf verifies and caches before the apply; null installs the upstream chart."
+  type        = string
+  default     = null
+}
+
+variable "openmetadata_deps_chart_package_path" {
+  description = "Optional local openmetadata-dependencies Helm chart package olf verifies and caches before the apply; null installs the upstream chart."
+  type        = string
+  default     = null
 }

@@ -118,6 +118,11 @@ class AwsBackend:
         password = self._aws.ecr_get_login_password(region=_region(facts), env=env)
         tools.docker.login(registry, username="AWS", password=password, env=env)
 
+    def before_platform_apply(
+        self, config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
+    ) -> None:
+        return None
+
     def platform_apply_variables(self, config: CloudDeploymentConfig, facts: FoundationFacts) -> dict[str, str]:
         from olf.infra.deployment.cloud.images import resolve_effective_images
 

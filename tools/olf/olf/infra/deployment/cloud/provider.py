@@ -25,10 +25,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from olf.common.deployment.inspection import DoctorItem, DoctorReport, base_report, docker_health
+from olf.common.terraform_state import STATE_PROVIDERS, backend_credentials
 from olf.common.tooling import docker as docker_tooling
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.backend import CloudBackend, FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
+from olf.infra.deployment.cloud.state import init_terraform, local_foundation_state_missing, remote_foundation_missing
 from olf.infra.deployment.engine import DeploymentPhase
 
 if TYPE_CHECKING:
@@ -84,8 +86,12 @@ class CloudProvider:
             **base,
             **credential_selection_environment(self.backend.scope, self._environ),
         }
+        # Every Terraform command on a remote-state root reads the state, not only init.
+        scope = self.backend.scope
+        state_keys = backend_credentials(scope, self._environ) if scope in STATE_PROVIDERS else {}
         return {
             **command_environment,
+            **state_keys,
             **terraform_auth_environment(self.backend.scope, command_environment),
         }
 
@@ -198,7 +204,7 @@ class CloudProvider:
             tfvars = foundation._resolve_foundation_tfvars_file(
                 self.config, self.backend, self._environ, foundation_dir
             )
-            self.tools.terraform.init(foundation_dir, env=self._base_env)
+            init_terraform(self.config, self.tools, foundation_dir, env=self._base_env)
             result = self.tools.terraform.plan(
                 foundation_dir,
                 var_files=(str(tfvars),) if tfvars is not None else (),
@@ -208,14 +214,16 @@ class CloudProvider:
             )
             changes = changes or result.returncode == 2
         if phase in (DeploymentPhase.ALL, DeploymentPhase.PLATFORM):
-            if not self.config.paths.foundation_state_path.is_file():
+            if local_foundation_state_missing(self.config) or remote_foundation_missing(
+                self.config, self.tools, self.backend.foundation_state_resource_addr(), env=self._base_env
+            ):
                 if phase == DeploymentPhase.PLATFORM:
                     raise DeploymentPreconditionError("foundation state is required before planning the cloud platform")
                 return changes
             facts = self.foundation_facts
             platform_dir = self.config.paths.platform_terraform_dir
             platform.prepare_charts(self.config, self.tools, env=self.env)
-            self.tools.terraform.init(platform_dir, env=self.env)
+            init_terraform(self.config, self.tools, platform_dir, env=self.env)
             result = self.tools.terraform.plan(
                 platform_dir,
                 var_files=(str(self.config.terraform.var_file),) if self.config.terraform.var_file is not None else (),
@@ -283,7 +291,7 @@ class CloudProvider:
             items.append(
                 DoctorItem(
                     "foundation state",
-                    self.config.paths.foundation_state_path.is_file(),
+                    not local_foundation_state_missing(self.config),
                     str(self.config.paths.foundation_state_path),
                 )
             )

@@ -138,7 +138,7 @@ def query_variables(context: DeploymentContext) -> dict[str, str]:
 
 
 def bucket_variables(context: DeploymentContext) -> dict[str, str]:
-    """The resolver's bucket names, for the roots that self-host object storage (local, azure).
+    """The resolver's bucket names, for the roots that name their own buckets (local, azure, scaleway).
 
     AWS buckets keep their generated, suffixed names (and DEV its v0.2 names) until the global-uniqueness question
     on S3 bucket names is settled: `<metadata.name>-<stage>-<layer>` could collide with another account's
@@ -661,6 +661,12 @@ class DeploymentContext:
         adapters as `env`.
         """
         env: dict[str, str] = dict(base) if base is not None else {}
+        # A remote-state root is read with the provider's keys under the names its S3 backend reads, wherever the
+        # environment comes from (the contract reader passes `os.environ`).
+        if base and base.get("SCW_ACCESS_KEY") and base.get("SCW_SECRET_KEY") and self.provider is Provider.SCALEWAY:
+            from olf.common.terraform_state import backend_credentials
+
+            env.update(backend_credentials(self.provider.value, base))
         env["KUBECONFIG"] = str(self.paths.kubeconfig_path)
         env["KUBE_CONTEXT"] = self.kube_context
         env["OPENLAKEFORGE_STAGE"] = self.stage.value

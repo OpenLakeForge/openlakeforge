@@ -56,6 +56,7 @@ class FoundationFacts:
     aws_region: str | None = None
     azure_resource_group: str | None = None
     azure_acr_name: str | None = None
+    scaleway_region: str | None = None
 
 
 class CloudBackend(Protocol):
@@ -102,6 +103,12 @@ class CloudBackend(Protocol):
         credentials for that registry, matching the removed shell scripts
         (`registry="${PROJECT_CODE_IMAGE_REPOSITORY%%/*}"`).
         """
+
+    def before_platform_apply(
+        self, config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
+    ) -> None:
+        """Create what the platform root consumes but does not create (Scaleway's operator Secret); runs before
+        the namespace is imported, so it may create the namespace Terraform then adopts."""
 
     def platform_apply_variables(self, config: CloudDeploymentConfig, facts: FoundationFacts) -> dict[str, str]: ...
 

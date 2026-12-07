@@ -10,6 +10,10 @@
     "properties": {"spec": {"required": ["provider"], "properties": {"provider": {"required": ["type"], "properties": {"type": {"const": "aws"}}}}}}
   },
   "then": {"properties": {"metadata": {"properties": {"name": {"maxLength": 42}}}}},
+  "allOf": [{
+    "if": {"required": ["spec"], "properties": {"spec": {"required": ["provider"], "properties": {"provider": {"required": ["type"], "properties": {"type": {"const": "scaleway"}}}}}}},
+    "then": {"properties": {"metadata": {"properties": {"name": {"maxLength": 31}}}}}
+  }],
   "properties": {
     "apiVersion": {"const": "openlakeforge.io/v1beta1"},
     "kind": {"const": "DeploymentProfile"},
@@ -18,7 +22,7 @@
       "additionalProperties": false,
       "required": ["name"],
       "properties": {
-        "name": {"type": "string", "maxLength": 51, "pattern": "^(?!xn--)[a-z]([a-z0-9-]{0,61}[a-z0-9])?$", "description": "Also the bucket prefix: <name>-<stage>-<layer>, plus <name>-ops on local and Azure. At most 51 characters so <name>-prod-bronze stays within the 63 an S3 bucket name allows; at most 42 on provider aws, whose UAT and PROD buckets carry a 9-character -<suffix>. On provider scaleway the bucket names are global across all customers and carry no suffix, so the name must be distinctive."}
+        "name": {"type": "string", "maxLength": 51, "pattern": "^(?!xn--)[a-z]([a-z0-9-]{0,61}[a-z0-9])?$", "description": "Also the bucket prefix: <name>-<stage>-<layer>, plus <name>-ops on local and Azure. At most 51 characters so <name>-prod-bronze stays within the 63 an S3 bucket name allows; at most 42 on provider aws, whose UAT and PROD buckets carry a 9-character -<suffix>. On provider scaleway it is at most 31 characters (the object-storage module's limit), and the bucket names are global across all customers with no suffix, so the name must be distinctive."}
       }
     },
     "spec": {
