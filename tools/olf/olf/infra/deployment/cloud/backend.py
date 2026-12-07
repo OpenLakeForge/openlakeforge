@@ -13,7 +13,7 @@ concrete implementations.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
@@ -57,6 +57,8 @@ class FoundationFacts:
     azure_resource_group: str | None = None
     azure_acr_name: str | None = None
     scaleway_region: str | None = None
+    # OVHcloud only: the foundation's sensitive output, kept out of repr and equality so it never reaches a log.
+    kubeconfig: str = field(default="", repr=False, compare=False)
 
 
 class CloudBackend(Protocol):

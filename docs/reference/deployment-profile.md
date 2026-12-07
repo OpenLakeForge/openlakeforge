@@ -135,7 +135,7 @@ silently deploy the provider default instead.
 | `storage.adapter` | `seaweedfs` | `s3` | `seaweedfs` | `seaweedfs` | `s3_compatible` | `s3_compatible` | External S3-compatible: #803 |
 | `catalog.adapter` | `polaris` | `glue` | `polaris` | `polaris` | `polaris` | `polaris` | AWS Polaris: #681 |
 | `metadata_database.adapter` | `postgresql` | `rds` | `postgresql` | `postgresql` | `postgresql` | `postgresql` | External PostgreSQL: #335 |
-| `state.backend` | `local` | `local` | `local` | `local` | `s3` | `local` | Remote state elsewhere: #905/#132 |
+| `state.backend` | `local` | `local` | `local` | `local` | `s3` | `s3` | Remote state elsewhere: #905/#132 |
 
 `olf profile resolve --project . --json` includes an `adapters` object with
 all five resolved choices. Omitting the selectors has the same effect as

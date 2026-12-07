@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
-from _cloud_support import SCALEWAY_ENV, FakeObjectStore
+from _cloud_support import OVHCLOUD_ENV, SCALEWAY_ENV, FakeObjectStore
 from typer.testing import CliRunner
 
 from olf.common import terraform_state
@@ -75,3 +75,17 @@ def test_a_missing_credential_variable_is_reported_by_name(tmp_path: Path, monke
 
     assert result.exit_code == 1
     assert "SCW_DEFAULT_PROJECT_ID" in result.output
+
+
+def test_ovhcloud_state_status_needs_its_keys_and_hides_them(
+    tmp_path: Path, store: FakeObjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name, value in OVHCLOUD_ENV.items():
+        monkeypatch.setenv(name, value)
+    (tmp_path / "openlakeforge.yaml").write_text(_PROFILE.format(provider="ovhcloud", region="    region: GRA11\n"))
+
+    result = CliRunner().invoke(state_command.app, ["status", "--project-root", str(tmp_path)])
+
+    report = json.loads(result.output)
+    assert (result.exit_code, report["provider"], report["bucket_exists"]) == (0, "ovhcloud", False)
+    assert OVHCLOUD_ENV["OVH_S3_SECRET_KEY"] not in result.output

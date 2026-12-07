@@ -1,0 +1,240 @@
+from __future__ import annotations
+
+import json
+import stat
+from pathlib import Path
+from typing import Any
+
+import pytest
+import requests
+from _cloud_support import OVHCLOUD_ENV
+from _tooling_support import RecordingRunner
+
+from olf.common.deployment.context import DeploymentContext
+from olf.common.deployment.errors import DeploymentPreconditionError
+from olf.common.tooling.process import CommandResult
+from olf.common.tooling.resolver import PathExecutableResolver
+from olf.common.tooling.toolkit import Toolkit
+from olf.infra.deployment.cloud.backend import FoundationFacts
+from olf.infra.deployment.cloud.config import CloudDeploymentConfig
+from olf.infra.deployment.cloud.ovhcloud import OvhcloudBackend
+
+_TOOLS = ("terraform", "docker", "kind", "kubectl", "helm", "aws", "az")
+_ENV = OVHCLOUD_ENV
+_SECRET = _ENV["OVH_CLIENT_SECRET"]
+_KUBECONFIG = "apiVersion: v1\nkind: Config\nusers:\n- name: admin\n  user: {token: cluster-token}\n"
+_FACTS = FoundationFacts(
+    cluster_name="k8s-legacy",
+    kube_context="kubernetes-admin@k8s-legacy",
+    project_code_repository="",
+    kubeconfig=_KUBECONFIG,
+)
+
+
+def _response(status: int, body: Any = None) -> requests.Response:
+    response = requests.Response()
+    response.status_code = status
+    response._content = json.dumps(body if body is not None else {}).encode()
+    return response
+
+
+def _config(tmp_path: Path, region: str = "GRA11") -> CloudDeploymentConfig:
+    from olf.common.profile import resolve_topology, validate_deployment_profile
+
+    profile = validate_deployment_profile(
+        {
+            "apiVersion": "openlakeforge.io/v1beta1",
+            "kind": "DeploymentProfile",
+            "metadata": {"name": "legacy"},
+            "spec": {
+                "provider": {"type": "ovhcloud", "region": region},
+                "preset": "slim",
+                "stages": {"dev": {"enabled": True}},
+                "project": {"image": {"repository": "ghcr.io/acme/code"}},
+            },
+        }
+    )
+    context = DeploymentContext.ovhcloud(repo_root=tmp_path, topology=resolve_topology(profile))
+    return CloudDeploymentConfig.from_environment({}, context=context)
+
+
+def _toolkit(runner: RecordingRunner) -> Toolkit:
+    from olf.common.tooling.docker import Docker
+    from olf.common.tooling.helm import Helm
+    from olf.common.tooling.kind import Kind
+    from olf.common.tooling.kubectl import Kubectl
+    from olf.common.tooling.terraform import Terraform
+
+    resolver = PathExecutableResolver(overrides={t: Path(t) for t in _TOOLS})
+    return Toolkit(
+        runner=runner,
+        resolver=resolver,
+        terraform=Terraform(runner, resolver),
+        helm=Helm(runner, resolver),
+        kubectl=Kubectl(runner, resolver),
+        docker=Docker(runner, resolver),
+        kind=Kind(runner, resolver),
+    )
+
+
+def test_preflight_names_every_missing_variable_and_no_value() -> None:
+    env = {name: value for name, value in _ENV.items() if name not in ("OVH_CLIENT_SECRET", "OVH_S3_ACCESS_KEY")}
+
+    with pytest.raises(DeploymentPreconditionError) as excinfo:
+        OvhcloudBackend().preflight(_toolkit(RecordingRunner()), env=env)
+
+    message = str(excinfo.value)
+    assert "OVH_CLIENT_SECRET" in message and "OVH_S3_ACCESS_KEY" in message
+    assert "OVH_CLIENT_ID" not in message
+    assert all(value not in message for value in env.values())
+
+
+def test_preflight_takes_a_token_then_reads_the_project(monkeypatch: pytest.MonkeyPatch) -> None:
+    posts: list[tuple[str, dict[str, str]]] = []
+    gets: list[tuple[str, dict[str, str]]] = []
+    monkeypatch.setattr(
+        requests, "post", lambda url, *, data, timeout: posts.append((url, data)) or _response(200, {"access_token": "tok"})
+    )
+    monkeypatch.setattr(
+        requests, "get", lambda url, *, headers, timeout: gets.append((url, headers)) or _response(200)
+    )
+
+    OvhcloudBackend().preflight(_toolkit(RecordingRunner()), env=_ENV)
+
+    assert posts == [
+        (
+            "https://www.ovh.com/auth/oauth2/token",
+            {
+                "grant_type": "client_credentials",
+                "client_id": _ENV["OVH_CLIENT_ID"],
+                "client_secret": _SECRET,
+                "scope": "all",
+            },
+        )
+    ]
+    assert gets == [
+        (
+            f"https://eu.api.ovh.com/1.0/cloud/project/{_ENV['OVH_CLOUD_PROJECT_SERVICE']}",
+            {"Authorization": "Bearer tok"},
+        )
+    ]
+
+
+def test_preflight_reports_a_rejected_service_account_without_its_secret(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(requests, "post", lambda url, *, data, timeout: _response(401))
+
+    with pytest.raises(DeploymentPreconditionError, match="OVH_CLIENT_ID") as excinfo:
+        OvhcloudBackend().preflight(_toolkit(RecordingRunner()), env=_ENV)
+
+    assert _SECRET not in str(excinfo.value)
+
+
+def test_foundation_variables_default_to_the_profile_region(tmp_path: Path) -> None:
+    variables = OvhcloudBackend().foundation_apply_variables(_config(tmp_path), _ENV)
+
+    assert variables == {
+        "ovh_endpoint": "ovh-eu",
+        "service_name": _ENV["OVH_CLOUD_PROJECT_SERVICE"],
+        "region": "GRA11",
+        "cluster_name": "k8s-legacy",
+        "flavor_name": "b3-16",
+        "node_count": "2",
+    }
+    assert OvhcloudBackend().foundation_destroy_variables(_config(tmp_path), _ENV) == variables
+
+
+def test_foundation_variables_take_sizing_from_the_environment(tmp_path: Path) -> None:
+    environ = {**_ENV, "OVH_FLAVOR": "b3-8", "OVH_NODE_COUNT": "3", "OVH_ENDPOINT": "ovh-ca"}
+
+    variables = OvhcloudBackend().foundation_apply_variables(_config(tmp_path), environ)
+
+    assert (variables["flavor_name"], variables["node_count"], variables["ovh_endpoint"]) == ("b3-8", "3", "ovh-ca")
+
+
+def test_foundation_facts_carry_the_sensitive_kubeconfig_out_of_the_repr(tmp_path: Path) -> None:
+    outputs = {"cluster_name": "k8s-legacy", "kube_context": _FACTS.kube_context, "kubeconfig": _KUBECONFIG}
+
+    class _Runner(RecordingRunner):
+        def run(self, command, **kwargs):  # type: ignore[override]
+            super().run(command, **kwargs)
+            argv = list(command.argv) if hasattr(command, "argv") else [str(part) for part in command]
+            return CommandResult(argv=tuple(argv), returncode=0, stdout=outputs[argv[-1]], stderr="", duration_seconds=0.0)
+
+    facts = OvhcloudBackend().resolve_foundation_facts(_toolkit(_Runner()), foundation_terraform_dir=tmp_path, env=_ENV)
+
+    assert facts == _FACTS
+    assert "cluster-token" not in repr(facts)
+
+
+def test_the_kubeconfig_is_written_owner_only(tmp_path: Path) -> None:
+    path = tmp_path / "ovhcloud.yaml"
+    path.write_text("stale")
+    path.chmod(0o644)
+
+    OvhcloudBackend().update_kubeconfig(_toolkit(RecordingRunner()), _FACTS, kubeconfig_path=path, env=_ENV)
+
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert path.read_text() == _KUBECONFIG
+
+
+def test_an_empty_kubeconfig_output_fails_closed(tmp_path: Path) -> None:
+    facts = FoundationFacts("k8s-legacy", _FACTS.kube_context, "")
+    path = tmp_path / "ovhcloud.yaml"
+
+    with pytest.raises(DeploymentPreconditionError, match="kubeconfig"):
+        OvhcloudBackend().update_kubeconfig(_toolkit(RecordingRunner()), facts, kubeconfig_path=path, env=_ENV)
+
+    assert not path.exists()
+
+
+def test_the_api_credentials_reach_the_cluster_on_stdin_never_in_argv(tmp_path: Path) -> None:
+    runner = RecordingRunner()
+
+    OvhcloudBackend().before_platform_apply(_config(tmp_path), _toolkit(runner), _FACTS, env=_ENV)
+
+    (call,) = runner.calls
+    assert call.argv[-2:] == ["-f", "-"]
+    assert all(_SECRET not in part for part in call.argv)
+    secret = next(item for item in json.loads(call.kwargs["input_text"])["items"] if item["kind"] == "Secret")
+    assert secret["metadata"] == {"name": "ovhcloud-api-credentials", "namespace": "olf-system"}
+    assert secret["stringData"] == {"OVH_CLIENT_ID": _ENV["OVH_CLIENT_ID"], "OVH_CLIENT_SECRET": _SECRET}
+
+
+def test_platform_variables_name_the_provider_and_nothing_scaleway_only(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    backend = OvhcloudBackend(_ENV)
+
+    variables = backend.platform_apply_variables(config, _FACTS)
+
+    assert variables["cloud_provider"] == "ovhcloud"
+    assert variables["foundation_state_region"] == "gra"
+    assert variables["foundation_state_key"] == "openlakeforge/legacy/foundation.tfstate"
+    assert variables["foundation_state_bucket"].startswith("legacy-tfstate-")
+    assert variables["kubeconfig_path"] == str(config.paths.kubeconfig_path)
+    assert not {"organization_id", "admin_principal", "operator_secret_name", "operator_secret_namespace"} & set(variables)
+    assert all(_SECRET not in value and _ENV["OVH_S3_SECRET_KEY"] not in value for value in variables.values())
+    assert backend.platform_destroy_variables(config, _FACTS) == variables
+
+
+def test_the_state_backend_uses_the_s3_region_endpoint(tmp_path: Path) -> None:
+    from olf.infra.deployment.cloud.state import deployment_state_backend
+
+    state = deployment_state_backend("ovhcloud", "legacy", "GRA11", _ENV)
+
+    assert state.endpoint == "https://s3.gra.io.cloud.ovh.net"
+
+
+def test_the_commands_environment_maps_ovhcloud_keys_to_the_state_backends_names(tmp_path: Path) -> None:
+    env = DeploymentContext.ovhcloud(repo_root=tmp_path).command_env(base=_ENV)
+
+    assert env["AWS_ACCESS_KEY_ID"] == _ENV["OVH_S3_ACCESS_KEY"]
+    assert env["AWS_SECRET_ACCESS_KEY"] == _ENV["OVH_S3_SECRET_KEY"]
+
+
+def test_ovhcloud_pulls_from_ghcr_and_forwards_trino_only(tmp_path: Path) -> None:
+    backend = OvhcloudBackend()
+
+    assert backend.artifact_transport() == "direct"
+    assert backend.cleanup_polaris_jobs_before_apply() is False
+    assert [target.label for target in backend.forward_base_targets()] == ["trino"]
+    assert backend.foundation_tfvars_file({}, repo_root=tmp_path, foundation_terraform_dir=tmp_path) is None

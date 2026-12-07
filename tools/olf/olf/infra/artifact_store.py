@@ -41,13 +41,14 @@ def artifact_storage_client(via: str, bucket: str, *, environ: Mapping[str, str]
         source = os.environ if environ is None else environ
         region = config.env("OPENLAKEFORGE_STORAGE_REGION", environ=environ) or None
         options = client_options(source, region=region, endpoint_variable="AWS_ENDPOINT_URL_S3")
-        if config.env("OPENLAKEFORGE_STORAGE_PROVIDER", environ=environ) == "scaleway":
-            # Scaleway's keys live in SCW_* in this process; botocore reads only AWS_* from it, so name them here.
+        provider = config.env("OPENLAKEFORGE_STORAGE_PROVIDER", environ=environ)
+        if provider in ("scaleway", "ovhcloud"):
+            # Their keys live in SCW_* or OVH_S3_* in this process; botocore reads only AWS_* from it, so name them.
             import boto3
 
             from olf.common.terraform_state import backend_credentials
 
-            keys = backend_credentials("scaleway", source)
+            keys = backend_credentials(provider, source)
             yield boto3.Session(
                 aws_access_key_id=keys["AWS_ACCESS_KEY_ID"],
                 aws_secret_access_key=keys["AWS_SECRET_ACCESS_KEY"],

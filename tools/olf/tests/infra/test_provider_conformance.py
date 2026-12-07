@@ -45,7 +45,7 @@ from typing import Any
 
 import hcl2
 import pytest
-from _cloud_support import SCALEWAY_ENV, FakeCloudBackend
+from _cloud_support import OVHCLOUD_ENV, SCALEWAY_ENV, FakeCloudBackend
 from _contract_conformance import (
     ACTIVATION_URIS as _ACTIVATION_URIS,
 )
@@ -107,9 +107,7 @@ def _cluster_enforces_network_policy(monkeypatch: pytest.MonkeyPatch) -> None:
 
 every_provider = pytest.mark.parametrize("provider", tuple(Provider), ids=[p.value for p in Provider])
 
-# The adapter tests need a deploy backend, which lands with OVHcloud's deploy wiring; its contract tests run now.
-_WIRED = tuple(p for p in Provider if p is not Provider.OVHCLOUD)
-every_wired_provider = pytest.mark.parametrize("provider", _WIRED, ids=[p.value for p in _WIRED])
+every_wired_provider = every_provider
 
 
 # The operator's cluster, which provider `onprem` is told by the profile and never invents.
@@ -269,7 +267,7 @@ def _context(provider: Provider, repo_root: Path, **kwargs: Any) -> DeploymentCo
 
 def _environ(provider: Provider) -> dict[str, str]:
     """What a provider's deploy path reads from the process environment: Scaleway's remote state needs its keys."""
-    return dict(SCALEWAY_ENV) if provider is Provider.SCALEWAY else {}
+    return {Provider.SCALEWAY: dict(SCALEWAY_ENV), Provider.OVHCLOUD: dict(OVHCLOUD_ENV)}.get(provider, {})
 
 
 def _adapter(provider: Provider, repo_root: Path, runner: RecordingRunner | None = None, **kwargs: Any):
@@ -464,7 +462,7 @@ def _platform_apply(provider: Provider, adapter: Any) -> None:
         with mock.patch.object(images, "prepare_platform_api_image"):
             local_platform.platform_up(adapter.config, adapter.tools, env={})
         return
-    if provider in (Provider.AWS, Provider.AZURE, Provider.SCALEWAY):
+    if provider in (Provider.AWS, Provider.AZURE, Provider.SCALEWAY, Provider.OVHCLOUD):
         from olf.infra.deployment.cloud import platform as cloud_platform
 
         cloud_platform.platform_up(

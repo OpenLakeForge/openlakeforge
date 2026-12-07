@@ -208,7 +208,7 @@ _DEFAULT_ADAPTERS = {
     Provider.AZURE: CapabilityAdapters("aks", "seaweedfs", "polaris", "postgresql"),
     Provider.ONPREM: CapabilityAdapters("existing", "seaweedfs", "polaris", "postgresql"),
     Provider.SCALEWAY: CapabilityAdapters("kapsule", "s3_compatible", "polaris", "postgresql", state="s3"),
-    Provider.OVHCLOUD: CapabilityAdapters("mks", "s3_compatible", "polaris", "postgresql"),
+    Provider.OVHCLOUD: CapabilityAdapters("mks", "s3_compatible", "polaris", "postgresql", state="s3"),
 }
 # A region the profile may omit; every consumer of the resolved topology sees it, so contracts and deploy agree.
 DEFAULT_REGIONS = {Provider.SCALEWAY: "fr-par"}
