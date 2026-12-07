@@ -91,8 +91,7 @@ resource "kubernetes_job_v1" "credentials" {
 
   spec {
     backoff_limit = 3
-    # A replacement pod waits for the previous one to stop, so two attempts never mint and revoke at once.
-    pod_replacement_policy = "Failed"
+    # shortcut: a pod evicted mid-mint can overlap its replacement (provider 2.38 has no pod_replacement_policy), upgrade the provider to close it.
 
     template {
       metadata {
