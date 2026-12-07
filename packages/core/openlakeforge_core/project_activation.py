@@ -120,7 +120,7 @@ class ProjectActivation:
             raise ProjectActivationError(
                 "activation deployment_profile, project_name, and distribution_version are required."
             )
-        if self.provider not in {"local", "aws", "azure"}:
+        if self.provider not in {"local", "aws", "azure", "scaleway"}:
             raise ProjectActivationError(f"unsupported activation provider {self.provider!r}.")
         try:
             StageName(self.stage)

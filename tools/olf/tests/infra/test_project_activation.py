@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -39,6 +40,12 @@ def test_activation_hash_is_deterministic_and_round_trips() -> None:
 
     assert first.activation_revision == second.activation_revision
     assert project_activation.ProjectActivation.from_json(first.to_json()) == first
+
+
+def test_a_scaleway_activation_round_trips() -> None:
+    resolved = replace(_activation(), provider="scaleway").resolved()
+
+    assert project_activation.ProjectActivation.from_json(resolved.to_json()) == resolved
 
 
 def test_a_new_activation_is_schema_2_without_a_floe_revision() -> None:
