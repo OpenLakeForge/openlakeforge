@@ -174,7 +174,7 @@ class FakeCloudBackend:
 def scaleway_context(repo_root: Path) -> DeploymentContext:
     """A Scaleway context whose profile names fr-par, as every cloud profile must name its region."""
     profile = DeploymentProfile(
-        name="acceptance",
+        name="legacy",
         provider=ProviderSpec(type=Provider.SCALEWAY, region="fr-par"),
         preset=Preset.SLIM,
         stages=(StageSpec(name=StageName.DEV),),
