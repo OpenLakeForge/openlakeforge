@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import time
 from collections.abc import Callable, Iterator
 from typing import Any
@@ -11,6 +12,7 @@ from openlakeforge_core import LakehouseInventory
 
 from olf.common import log
 from olf.infra import k8s
+from olf.infra.artifact_store import artifact_storage_client
 from olf.infra.auth import aws_session
 from olf.infra.e2e._shell import (
     ENVIRONMENTS,
@@ -114,6 +116,12 @@ def ops_bucket_client(cfg: E2EConfig) -> Iterator[tuple[Any, str]]:
     """An S3 client for the shared ops bucket, through the provider's own access path, and the bucket's name."""
     provider_contracts = load_provider_contracts_or_raise(cfg)
     bucket = provider_contracts["shared"]["ops_storage"]["bucket_name"]
+    if not ENVIRONMENTS[cfg.env].seaweedfs and cfg.env != "aws":
+        # S3-compatible cloud: the contract environment carries the endpoint, region and provider; the keys are the
+        # operator's own SCW_*/OVH_S3_* variables, which the direct artifact client maps.
+        with artifact_storage_client("direct", bucket, environ={**os.environ, **cfg_environ(cfg)}) as client:
+            yield client, bucket
+        return
     if not ENVIRONMENTS[cfg.env].seaweedfs:
         yield aws_session(cfg_environ(cfg), region=aws_stack_region(cfg)).client("s3"), bucket
         return
