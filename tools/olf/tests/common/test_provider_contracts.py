@@ -96,6 +96,7 @@ def _topology(contract: dict, identity: dict | None = None, access: dict | None 
                     "provider": {
                         "type": deployment["provider"],
                         **({"region": deployment["region"]} if deployment["region"] else {}),
+                        **({"cluster": {"context": "k3d-olf-onprem"}} if deployment["provider"] == "onprem" else {}),
                     },
                     "preset": "slim",
                     "stages": stages,
@@ -107,10 +108,14 @@ def _topology(contract: dict, identity: dict | None = None, access: dict | None 
                     **(
                         {
                             "identity": identity
-                            or (_GITHUB_IDENTITY if deployment["provider"] == "local" else _EXTERNAL_IDENTITY)
+                            or (
+                                _GITHUB_IDENTITY
+                                if deployment["provider"] in ("local", "onprem")
+                                else _EXTERNAL_IDENTITY
+                            )
                         }
                         if identity
-                        or deployment["provider"] != "local"
+                        or deployment["provider"] not in ("local", "onprem")
                         or contract["shared"]["identity"]["implementation"] == "identity.oidc"
                         else {}
                     ),
@@ -122,7 +127,12 @@ def _topology(contract: dict, identity: dict | None = None, access: dict | None 
 
 @pytest.mark.parametrize(
     "fixture_name",
-    ["local-provider-contracts-v3.json", "azure-provider-contracts-v3.json", "aws-provider-contracts-v3.json"],
+    [
+        "local-provider-contracts-v3.json",
+        "azure-provider-contracts-v3.json",
+        "aws-provider-contracts-v3.json",
+        "onprem-provider-contracts-v3.json",
+    ],
 )
 def test_v3_provider_fixtures_match_the_strict_schema_and_topology(fixture_name: str) -> None:
     contract = _fixture(fixture_name)

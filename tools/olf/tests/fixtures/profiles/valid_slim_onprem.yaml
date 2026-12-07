@@ -1,0 +1,15 @@
+apiVersion: openlakeforge.io/v1beta1
+kind: DeploymentProfile
+
+metadata:
+  name: fixture-onprem
+
+spec:
+  provider:
+    type: onprem
+    cluster:
+      context: k3d-olf-onprem
+  preset: slim
+  stages:
+    dev:
+      enabled: true

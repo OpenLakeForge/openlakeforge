@@ -471,7 +471,7 @@ def _parse_shared(
         parsed["identity"],
         topology.identity,
         allow_http=topology.access is not None and topology.access.tls == "none",
-        oidc_emitted=topology.provider == Provider.LOCAL,
+        oidc_emitted=topology.provider in (Provider.LOCAL, Provider.ONPREM),
     )
     ops_storage = parsed["ops_storage"]
     for field in ("bucket_name", "artifact_base_uri"):

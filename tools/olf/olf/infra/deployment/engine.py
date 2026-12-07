@@ -140,7 +140,7 @@ def is_cloud_provider(provider: DeploymentProvider) -> TypeGuard[CloudDeployment
 
 
 def is_local_provider(provider: DeploymentProvider) -> TypeGuard[LocalDeploymentProvider]:
-    return provider.context.provider is Provider.LOCAL
+    return provider.context.provider in (Provider.LOCAL, Provider.ONPREM)
 
 
 @dataclass
@@ -251,7 +251,7 @@ def build_provider(
     var_file: Path | None = None,
 ) -> DeploymentProvider:
     """Build the `DeploymentProvider` for `context.provider`."""
-    if context.provider == Provider.LOCAL:
+    if context.provider in (Provider.LOCAL, Provider.ONPREM):
         from olf.common.deployment.local.config import LocalDeploymentConfig
         from olf.infra.deployment.local.provider import LocalProvider
 

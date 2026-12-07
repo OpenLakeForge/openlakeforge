@@ -67,6 +67,7 @@ def resolve_topology(project_root: Path, *, provider, preset: str = ""):
         return legacy_single_stage_topology(
             provider=provider or (profile.provider.type if profile else Provider.LOCAL),
             preset=Preset(preset) if preset else Preset.FULL,
+            cluster_context=profile.provider.cluster_context if profile else None,
         )
     return resolve(profile)
 

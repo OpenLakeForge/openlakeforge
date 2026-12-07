@@ -894,6 +894,11 @@ def deploy_revision(
 ) -> ProjectActivation:
     """Verify, render, roll out, then atomically make a revision active."""
     context = provider.context
+    if not context.has_foundation:  # images reach the cluster through kind today; delivery by registry is #802
+        raise ActivationError(
+            f"provider {context.provider.value!r} cannot deploy a project revision yet: the cluster is yours, "
+            "and olf's kind-only image steps are tracked in #802."
+        )
     env = provider.env
     contract_dir = _contract_dir(context, env)
     kube_context = _kube_context(provider)

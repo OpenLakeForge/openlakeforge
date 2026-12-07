@@ -42,9 +42,11 @@ in `tools/olf/olf/common/profile.py`.
 adapter for each capability; the adapter selectors are reserved and accept
 only those defaults.** `cluster.adapter`, `storage.adapter`,
 `catalog.adapter`, `metadata_database.adapter` and `state.backend` exist
-before the beta freeze so that existing Kubernetes, external S3, external
-PostgreSQL and remote state arrive as additive selections without changing
-what `provider.type` means. A selection other than the provider's default
+before the beta freeze so that external S3, external PostgreSQL and remote
+state arrive as additive selections without changing what `provider.type`
+means. Existing Kubernetes is a provider, not a selection: `onprem` takes the
+operator's cluster by `spec.provider.cluster.context`, with the `existing`
+cluster adapter and no foundation. A selection other than the provider's default
 fails and names the issue that implements it; it never silently deploys the
 default. Explicit defaults resolve identically to omitted selectors, and the
 resolver prints the chosen adapters (`adapters` in `olf profile resolve
@@ -160,7 +162,9 @@ resolved topology and the selected stage. The provider is the profile's
 `spec.provider.type`; `--provider` is optional and must match it. With no
 `--profile`, the profile is authoritative; `--profile slim|full` resolves to
 one enabled DEV stage with that preset's capability defaults on the
-profile's provider, the single-DEV case of the general model. A profile file
+profile's provider, the single-DEV case of the general model. `onprem`
+runs the platform and artifacts phases only; `olf infra deploy` and
+`destroy` refuse it until #802 removes the kind-only steps. A profile file
 that is invalid or names another provider fails closed, with or without
 `--profile`; with no profile file at all, the shorthand resolves on
 `--provider`, or `local`. Enforced by: `resolve_topology` in
@@ -236,3 +240,6 @@ that is invalid or names another provider fails closed, with or without
   without a version bump.
 - 2026-11-23: Rewritten in the standard form with D1 to D12; no decision
   changed.
+- 2026-12-07 (#1655): D2, D12: existing Kubernetes is the `onprem` provider
+  with the `existing` cluster adapter, not a selector; `onprem` has no
+  foundation phase.

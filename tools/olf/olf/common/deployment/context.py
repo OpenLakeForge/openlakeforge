@@ -274,6 +274,11 @@ class DeploymentContext:
         return DeploymentFeatures.across_stages(self.topology)
 
     @property
+    def has_foundation(self) -> bool:
+        """False where the cluster is the operator's own and olf provisions none."""
+        return self.provider is not Provider.ONPREM
+
+    @property
     def enabled_stages(self) -> tuple[StageName, ...]:
         return tuple(stage.name for stage in self.topology.stages if stage.enabled)
 
@@ -306,8 +311,68 @@ class DeploymentContext:
             Provider.LOCAL: cls.local,
             Provider.AWS: cls.aws,
             Provider.AZURE: cls.azure,
+            Provider.ONPREM: cls.onprem,
         }
         return factories[resolved](repo_root=repo_root, **kwargs)
+
+    @classmethod
+    def onprem(
+        cls,
+        *,
+        repo_root: Path,
+        profile: Profile = Profile.FULL,
+        distribution_root: Path | None = None,
+        state_root: Path | None = None,
+        work_root: Path | None = None,
+        cache_root: Path | None = None,
+        namespace: str = "",
+        kube_context: str = "",
+        kubeconfig_path: Path | None = None,
+        topology: DeploymentTopology | None = None,
+        stage: StageName | str | None = None,
+        allow_stage_removal: bool = False,
+    ) -> DeploymentContext:
+        """Build the onprem `DeploymentContext`: the local platform root on the operator's own cluster.
+
+        The kube context is the profile's `spec.provider.cluster.context` (or `kube_context`), never read from the
+        kubeconfig's current-context. The kubeconfig is `kubeconfig_path`, else the first path of `$KUBECONFIG`,
+        else `~/.kube/config`.
+        """
+        resolved_context = kube_context or (topology.cluster_context if topology is not None else None)
+        if not resolved_context:
+            raise DeploymentPreconditionError("provider 'onprem' needs spec.provider.cluster.context in the profile")
+        context = cls._build(
+            provider=Provider.ONPREM,
+            scope="onprem",
+            repo_root=repo_root,
+            distribution_root=distribution_root,
+            state_root=state_root,
+            work_root=work_root,
+            cache_root=cache_root,
+            profile=profile,
+            namespace=namespace,
+            topology=topology,
+            stage=stage,
+            allow_stage_removal=allow_stage_removal,
+            stage_aware_namespaces=True,
+            kube_context=resolved_context,
+            # No such directory, on purpose: there is no foundation, so a foundation step that is reached fails.
+            foundation_terraform_dir=Path("infra/terraform/foundations/none"),
+            platform_terraform_dir=Path("infra/terraform/environments/local"),
+        )
+        kubeconfig = (
+            kubeconfig_path
+            or os.environ.get("ONPREM_KUBECONFIG_PATH")
+            or next(iter(os.environ.get("KUBECONFIG", "").split(os.pathsep)), "")
+            or Path.home() / ".kube" / "config"
+        )
+        paths = replace(context.paths, kubeconfig_path=Path(kubeconfig).resolve())
+        if not paths.installed:
+            # The local root's own terraform.tfstate belongs to a kind deployment; onprem keeps its state and data
+            # directory apart (installed runs are already scoped by `_build`).
+            state_root = paths.work_root / "onprem"
+            paths = replace(paths, state_root=state_root, platform_state_path=state_root / "platform.tfstate")
+        return replace(context, paths=paths)
 
     @classmethod
     def local(
@@ -584,9 +649,10 @@ class DeploymentContext:
         # read-only payload. Comparing them left Terraform without TF_DATA_DIR
         # and `-state=`, so `terraform apply` tried to write `terraform.tfstate`
         # into the 0555 payload and failed with "permission denied".
-        if self.paths.installed:
+        if self.paths.installed or self.provider is Provider.ONPREM:
             env["OPENLAKEFORGE_TERRAFORM_DATA_ROOT"] = str(self.paths.terraform_data_root)
             env["OPENLAKEFORGE_TERRAFORM_STATE_ROOT"] = str(self.paths.state_root)
+        if self.paths.installed:
             env["OPENLAKEFORGE_TERRAFORM_READONLY_LOCKFILE"] = "true"
         if docker_host:
             env["DOCKER_HOST"] = docker_host

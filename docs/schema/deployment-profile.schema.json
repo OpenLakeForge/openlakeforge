@@ -25,7 +25,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["provider", "preset", "stages"],
-      "if": {"properties": {"provider": {"properties": {"type": {"const": "local"}}}}},
+      "if": {"properties": {"provider": {"properties": {"type": {"enum": ["local", "onprem"]}}}}},
       "then": {"dependentRequired": {"identity": ["access"]}, "properties": {"project": {"required": ["image"]}}},
       "allOf": [
         {
@@ -51,6 +51,17 @@
           }}
         },
         {
+          "if": {"properties": {"provider": {"properties": {"type": {"const": "onprem"}}}}},
+          "then": {"properties": {
+            "provider": {"required": ["cluster"], "properties": {"region": false}},
+            "cluster": {"properties": {"adapter": {"const": "existing"}}},
+            "storage": {"properties": {"adapter": {"const": "seaweedfs"}}},
+            "catalog": {"properties": {"adapter": {"const": "polaris"}}},
+            "metadata_database": {"properties": {"adapter": {"const": "postgresql"}}}
+          }},
+          "else": {"properties": {"provider": {"properties": {"cluster": false}}}}
+        },
+        {
           "if": {"properties": {"provider": {"properties": {"type": {"const": "azure"}}}}},
           "then": {"properties": {
             "cluster": {"properties": {"adapter": {"const": "aks"}}},
@@ -67,18 +78,25 @@
           "required": ["type"],
           "properties": {
             "type": {
-              "enum": ["local", "aws", "azure"],
-              "description": "The deployment target, and the default adapter for each capability (storage, metadata database, catalog). Only `local` is covered by the v1beta1 compatibility promise; `aws` and `azure` are accepted as preview."
+              "enum": ["local", "aws", "azure", "onprem"],
+              "description": "The deployment target, and the default adapter for each capability (storage, metadata database, catalog). Only `local` is covered by the v1beta1 compatibility promise; `aws`, `azure` and `onprem` are accepted as preview."
             },
-            "region": {"type": "string", "minLength": 1}
+            "region": {"type": "string", "minLength": 1},
+            "cluster": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["context"],
+              "description": "Provider `onprem` only: the operator's own cluster.",
+              "properties": {"context": {"type": "string", "minLength": 1, "description": "The kubeconfig context every kubectl, Helm and Terraform call uses."}}
+            }
           }
         },
         "preset": {"enum": ["slim", "full"]},
         "cluster": {
           "type": "object",
           "additionalProperties": false,
-          "description": "The provider's cluster adapter only. Existing-cluster selection waits on #802.",
-          "properties": {"adapter": {"enum": ["kind", "eks", "aks"]}}
+          "description": "The provider's cluster adapter only: `existing` is provider `onprem`'s.",
+          "properties": {"adapter": {"enum": ["kind", "eks", "aks", "existing"]}}
         },
         "catalog": {
           "type": "object",

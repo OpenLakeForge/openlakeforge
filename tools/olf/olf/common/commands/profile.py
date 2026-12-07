@@ -65,7 +65,13 @@ def resolve(
         typer.echo(json.dumps(json.loads(topology.render_json()) | {"project": vars(resolved_project)}, sort_keys=True))
         return
 
-    typer.echo(f"provider={topology.provider.value} region={topology.region} preset={topology.preset.value}")
+    # An onprem cluster is the operator's own, so only the platform and artifacts phases are olf's to run.
+    where = (
+        f"cluster={topology.cluster_context} phases=platform,artifacts"
+        if topology.cluster_context
+        else f"region={topology.region}"
+    )
+    typer.echo(f"provider={topology.provider.value} {where} preset={topology.preset.value}")
     typer.echo(f"sizes: storage={topology.storage_size.value}")
     observability = topology.observability
     typer.echo(

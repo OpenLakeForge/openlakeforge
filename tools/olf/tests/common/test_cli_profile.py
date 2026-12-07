@@ -3,9 +3,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from olf.cli import app
+from olf.common.tooling.process import ProcessRunner
 
 runner = CliRunner()
 
@@ -187,3 +189,49 @@ def test_profile_validate_names_the_path_of_an_invalid_observability_value(tmp_p
 
     assert result.exit_code == 1
     assert "spec.observability.logs.archive.enabled" in result.output
+
+
+_ONPREM_PROFILE = _VALID_PROFILE.replace("type: local", "type: onprem\n    cluster:\n      context: k3d-olf-onprem")
+
+
+def test_profile_resolve_names_the_onprem_context_and_its_phases(tmp_path: Path) -> None:
+    (tmp_path / "openlakeforge.yaml").write_text(_ONPREM_PROFILE, encoding="utf-8")
+
+    result = runner.invoke(app, ["profile", "resolve", "--project", str(tmp_path)])
+
+    assert result.exit_code == 0
+    assert "cluster=k3d-olf-onprem phases=platform,artifacts" in result.output
+
+
+def test_the_slim_shorthand_keeps_the_onprem_profiles_cluster_context(tmp_path: Path) -> None:
+    from olf.infra.commands._shared import deployment_context
+
+    (tmp_path / "openlakeforge.yaml").write_text(_ONPREM_PROFILE, encoding="utf-8")
+
+    context = deployment_context(
+        "", profile="slim", namespace="", cluster_name="", project_root=str(tmp_path), stage=""
+    )
+
+    assert context.kube_context == "k3d-olf-onprem"
+
+
+def test_every_mutating_infra_command_refuses_an_onprem_profile_without_running_a_tool(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    profile = tmp_path / "openlakeforge.yaml"
+    profile.write_text(_ONPREM_PROFILE, encoding="utf-8")
+    ran: list[object] = []
+    monkeypatch.setattr(ProcessRunner, "run", lambda self, command, **kwargs: ran.append(command))
+    monkeypatch.setattr(ProcessRunner, "popen", lambda self, command, **kwargs: ran.append(command))
+
+    for argv in (
+        ["deploy", "--phase", "platform", "--project-root", str(tmp_path)],
+        ["destroy", "--project-root", str(tmp_path)],
+        ["platform", "apply", "-f", str(profile), "--phase", "platform"],
+        ["platform", "apply", "-f", str(profile)],
+    ):
+        result = runner.invoke(app, ["infra", *argv])
+
+        assert result.exit_code == 1, argv
+        assert "#802" in result.output, argv
+    assert ran == []
