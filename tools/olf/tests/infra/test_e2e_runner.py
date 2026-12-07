@@ -6,6 +6,7 @@ import pytest
 from conftest import E2E_INVENTORY, E2E_REPO_ROOT, e2e_cfg
 
 from olf.common.contract_validation import ProviderContractError
+from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.e2e import _runner, _shell
 from olf.infra.e2e._shell import E2EError, Environment
 
@@ -880,6 +881,33 @@ def test_run_uncaptured_returns_empty_and_echoes_stdout(capfd: pytest.CaptureFix
     assert "hello" in capfd.readouterr().out
 
 
+def test_prepare_kube_context_writes_the_ovhcloud_kubeconfig_through_the_backend(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    kubeconfig = tmp_path / "ovhcloud.yaml"
+    monkeypatch.setenv("KUBECONFIG", str(kubeconfig))
+    monkeypatch.setattr(_runner, "_run", lambda *_args, **_kwargs: "")
+    monkeypatch.setattr(_shell, "_run", lambda *_args, **_kwargs: "")
+    monkeypatch.setattr(_shell.time, "sleep", lambda _delay: None)
+    monkeypatch.setattr(_runner, "_kubectl_executable", lambda *_: "kubectl")
+    monkeypatch.setattr(_runner, "_foundation_environ", lambda _provider, environ: dict(environ))
+    facts = FoundationFacts(cluster_name="k8s-demo", kube_context="kubernetes-admin@k8s-demo", project_code_repository="")
+    monkeypatch.setattr(
+        "olf.infra.deployment.cloud.ovhcloud.OvhcloudBackend.resolve_foundation_facts", lambda *_args, **_kwargs: facts
+    )
+    calls: list[dict] = []
+    monkeypatch.setattr(
+        "olf.infra.deployment.cloud.ovhcloud.OvhcloudBackend.update_kubeconfig",
+        lambda _self, _tools, got, **kwargs: calls.append({"facts": got, **kwargs}),
+    )
+
+    cfg = e2e_cfg(tmp_path, env="ovhcloud")
+    _runner.prepare_kube_context(cfg, _runner.configure_kubeconfig(cfg))
+
+    assert calls[0]["facts"] is facts
+    assert calls[0]["kubeconfig_path"] == kubeconfig
+
+
 def test_prepare_kube_context_writes_the_scaleway_kubeconfig_through_the_backend(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -895,7 +923,7 @@ def test_prepare_kube_context_writes_the_scaleway_kubeconfig_through_the_backend
     }
     monkeypatch.setattr(_runner, "terraform_output", lambda _dir, name, **_: outputs[name])
     monkeypatch.setattr(_runner, "terraform_output_json", lambda *_args, **_kwargs: {"region": "fr-par"})
-    monkeypatch.setattr(_runner, "_scaleway_environ", dict)
+    monkeypatch.setattr(_runner, "_foundation_environ", lambda _provider, environ: dict(environ))
     calls: list[dict] = []
     monkeypatch.setattr(
         "olf.infra.deployment.cloud.scaleway.ScalewayBackend.update_kubeconfig",

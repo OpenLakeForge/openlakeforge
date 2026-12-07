@@ -495,3 +495,26 @@ def test_doctor_checks_a_remote_foundation_instead_of_assuming_it(
     item = next(item for item in report.items if item.name == "foundation state")
     assert item.ok is ok
     assert detail in item.detail
+
+
+def test_ovhcloud_doctor_asks_the_remote_state_for_the_foundation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[str] = []
+    provider = CloudProvider.create(
+        _config(tmp_path),
+        FakeCloudBackend(scope="ovhcloud", facts=_FACTS),
+        toolkit=_toolkit(),
+        environ={"DOCKER_HOST": "unix:///docker.sock"},
+    )
+    monkeypatch.setattr("olf.infra.deployment.cloud.provider.local_foundation_state_missing", lambda _config: False)
+    monkeypatch.setattr(
+        "olf.infra.deployment.cloud.provider.remote_foundation_missing",
+        lambda *_args, **_kwargs: asked.append("remote") or True,
+    )
+
+    report = provider.doctor(DeploymentPhase.PLATFORM)
+
+    item = next(item for item in report.items if item.name == "foundation state")
+    assert asked == ["remote"]
+    assert item.ok is False

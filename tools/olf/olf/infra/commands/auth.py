@@ -7,6 +7,7 @@ import os
 import shutil
 from collections.abc import Mapping
 from datetime import UTC, datetime
+from typing import Any
 
 import typer
 
@@ -24,7 +25,7 @@ from olf.infra.auth import (
 
 app = typer.Typer(help="Authenticate cloud providers through their official SDK flows.", no_args_is_help=True)
 
-_PROVIDER_HELP = "--provider must be one of: aws, azure, scaleway."
+_PROVIDER_HELP = "--provider must be one of: aws, azure, scaleway, ovhcloud."
 
 
 def _select(values: list[str], label: str) -> str:
@@ -39,7 +40,7 @@ def _select(values: list[str], label: str) -> str:
 
 @app.command()
 def login(
-    provider: str = typer.Option(..., "--provider", help="aws, azure or scaleway (environment only)."),
+    provider: str = typer.Option(..., "--provider", help="aws, azure, scaleway or ovhcloud (the last two environment only)."),
     profile: str = typer.Option("", "--profile", help="Existing AWS profile to adopt."),
     start_url: str = typer.Option("", "--start-url", help="AWS IAM Identity Center start URL."),
     sso_region: str = typer.Option("", "--sso-region", help="AWS IAM Identity Center region."),
@@ -91,11 +92,10 @@ def login(
                 choose=_select,
             )
             typer.echo(f"Azure authentication ready for subscription {state['subscription_id']}.")
-        elif provider == "scaleway":
-            from olf.infra.deployment.cloud.scaleway import REQUIRED_ENV
-
+        elif provider in _ENV_PROVIDERS:
+            label, names, _backend = _env_provider(provider)
             raise AuthenticationError(
-                f"Scaleway has no interactive login: export {', '.join(REQUIRED_ENV)} in the shell that runs olf."
+                f"{label} has no interactive login: export {', '.join(names)} in the shell that runs olf."
             )
         else:
             raise AuthenticationError(_PROVIDER_HELP)
@@ -103,19 +103,32 @@ def login(
         raise typer.Exit(code=fail(str(exc))) from exc
 
 
-def _scaleway_status(environ: Mapping[str, str]) -> None:
-    """Scaleway credentials are process environment only: report which names are set, then ask Scaleway."""
+_ENV_PROVIDERS = ("scaleway", "ovhcloud")
+
+
+def _env_provider(provider: str) -> tuple[str, tuple[str, ...], Any]:
+    """Providers whose credentials are process environment only: display name, variable names, backend."""
+    if provider == "scaleway":
+        from olf.infra.deployment.cloud.scaleway import REQUIRED_ENV, ScalewayBackend
+
+        return "Scaleway", REQUIRED_ENV, ScalewayBackend()
+    from olf.infra.deployment.cloud.ovhcloud import REQUIRED_ENV, OvhcloudBackend
+
+    return "OVHcloud", REQUIRED_ENV, OvhcloudBackend()
+
+
+def _env_status(provider: str, environ: Mapping[str, str]) -> None:
+    """Report which variable names are set, then ask the provider whether it accepts them."""
     from olf.common.deployment.errors import DeploymentPreconditionError
     from olf.common.tooling.toolkit import Toolkit
-    from olf.infra.deployment.cloud.scaleway import REQUIRED_ENV, ScalewayBackend
 
-    report = {name: "set" if environ.get(name) else "missing" for name in REQUIRED_ENV}
-    typer.echo(json.dumps(report, indent=2))
+    label, names, backend = _env_provider(provider)
+    typer.echo(json.dumps({name: "set" if environ.get(name) else "missing" for name in names}, indent=2))
     try:
-        ScalewayBackend().preflight(Toolkit.default(), env=environ)
+        backend.preflight(Toolkit.default(), env=environ)
     except DeploymentPreconditionError as exc:
         raise AuthenticationError(str(exc)) from exc
-    typer.echo("Scaleway accepted the API key.")
+    typer.echo(f"{label} accepted the credentials.")
 
 
 @app.command()
@@ -124,8 +137,8 @@ def status(provider: str = typer.Option(..., "--provider", help=_PROVIDER_HELP))
     try:
         if provider not in CLOUD_PROVIDER_NAMES:
             raise AuthenticationError(_PROVIDER_HELP)
-        if provider == "scaleway":
-            _scaleway_status(os.environ)
+        if provider in _ENV_PROVIDERS:
+            _env_status(provider, os.environ)
             return
         state = load_state(provider)
         if state is None:
@@ -172,8 +185,8 @@ def logout(provider: str = typer.Option(..., "--provider", help=_PROVIDER_HELP))
     """Remove OLF-owned authentication state without touching vendor caches."""
     if provider not in CLOUD_PROVIDER_NAMES:
         raise typer.Exit(code=fail(_PROVIDER_HELP))
-    if provider == "scaleway":
-        typer.echo("Nothing stored for Scaleway: unset the SCW_* variables in your shell.")
+    if provider in _ENV_PROVIDERS:
+        typer.echo(f"Nothing stored for {_env_provider(provider)[0]}: unset its variables in your shell.")
         return
     clear_state(provider)
     typer.echo(f"Removed OLF-managed {provider} authentication state.")
