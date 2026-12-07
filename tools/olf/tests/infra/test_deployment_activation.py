@@ -23,7 +23,7 @@ from olf.common.project import ProjectSpec
 from olf.common.provider_contracts import CodeLocation
 from olf.common.runtime_contract import runtime_contract_at
 from olf.infra import project_activation, project_revision
-from olf.infra.artifact_store import FilesystemRevisionStore
+from olf.infra.artifact_store import ArtifactStoreError, FilesystemRevisionStore
 from olf.infra.deployment import activation as activation_module
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
@@ -1540,9 +1540,82 @@ def test_a_failed_restore_of_a_release_without_a_pointer_reports_both_failures(
     assert "`pending-rollback`" in str(failure.value)
     assert f"`helm rollback {activation_module._RELEASE} {revision} -n {namespace}`" in str(failure.value)
     assert "interrupted" not in str(failure.value)
+    assert "No ACTIVE.json names an activation for this stage" in str(failure.value)
     assert harness.helm.uninstalled == []
     assert len(harness.helm.rollouts) == 2  # the first deploy and the failed one; nothing reapplied after the rollback
     assert project_activation.active(harness.store, stage=StageName.DEV) is None
+
+
+def test_a_failed_restore_reports_a_pointer_whose_write_landed_despite_its_error(
+    harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A store can commit a write and lose the response. The pointer then names the activation that failed, and an
+    error saying no `ACTIVE.json` exists would let the operator skip reconciling it with the release."""
+    harness.deploy("dev")
+    (tmp_path / "store" / project_activation.active_key(StageName.DEV)).unlink()
+    write = FilesystemRevisionStore.write
+
+    def lost_response(self, key, content, *, content_type):
+        write(self, key, content, content_type=content_type)
+        if key == project_activation.active_key(StageName.DEV):
+            raise ArtifactStoreError("connection reset after the upload")
+
+    monkeypatch.setattr(FilesystemRevisionStore, "write", lost_response)
+
+    def rollback(release, revision, *, namespace, kube_context=None, env=None):
+        raise CommandExecutionError(["helm", "rollback", release, str(revision)], 1, stderr="timed out waiting")
+
+    monkeypatch.setattr(harness.helm, "rollback", rollback)
+
+    with pytest.raises(activation_module.ActivationError) as failure:
+        harness.deploy("dev")
+
+    committed = project_activation.active(harness.store, stage=StageName.DEV)
+    assert committed is not None
+    assert "connection reset after the upload" in str(failure.value)
+    assert "timed out waiting" in str(failure.value)
+    assert f"ACTIVE.json for this stage names {committed.activation_revision}" in str(failure.value)
+    assert "No ACTIVE.json" not in str(failure.value)
+
+
+def test_a_failed_restore_with_an_unreadable_pointer_says_its_state_is_unknown(
+    harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Re-reading the pointer is best-effort: when the store fails it, the error still names both original failures
+    and says the pointer's state is unknown rather than guessing it."""
+    harness.deploy("dev")
+    pointer_key = project_activation.active_key(StageName.DEV)
+    (tmp_path / "store" / pointer_key).unlink()
+    attempted: list[str] = []
+    read, write = FilesystemRevisionStore.read, FilesystemRevisionStore.write
+
+    def failed_write(self, key, content, *, content_type):
+        if key == pointer_key:
+            attempted.append(key)
+            raise ArtifactStoreError("pointer write failed")
+        write(self, key, content, content_type=content_type)
+
+    def unreadable_after_write(self, key):
+        if attempted and key == pointer_key:
+            raise ArtifactStoreError("store unreachable")
+        return read(self, key)
+
+    monkeypatch.setattr(FilesystemRevisionStore, "write", failed_write)
+    monkeypatch.setattr(FilesystemRevisionStore, "read", unreadable_after_write)
+
+    def rollback(release, revision, *, namespace, kube_context=None, env=None):
+        raise CommandExecutionError(["helm", "rollback", release, str(revision)], 1, stderr="timed out waiting")
+
+    monkeypatch.setattr(harness.helm, "rollback", rollback)
+
+    with pytest.raises(activation_module.ActivationError) as failure:
+        harness.deploy("dev")
+
+    assert "pointer write failed" in str(failure.value)
+    assert "timed out waiting" in str(failure.value)
+    assert "store unreachable" in str(failure.value)
+    assert "is unknown" in str(failure.value)
+    assert "No ACTIVE.json" not in str(failure.value)
 
 
 def test_a_release_without_a_pointer_is_restored_with_the_chart_it_was_installed_with(
