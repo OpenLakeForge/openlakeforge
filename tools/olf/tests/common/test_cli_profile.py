@@ -215,7 +215,7 @@ def test_the_slim_shorthand_keeps_the_onprem_profiles_cluster_context(tmp_path: 
     assert context.kube_context == "k3d-olf-onprem"
 
 
-def test_destroy_refuses_an_onprem_profile_without_running_a_tool(
+def test_destroying_the_foundation_of_an_onprem_profile_is_refused_without_running_a_tool(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     profile = tmp_path / "openlakeforge.yaml"
@@ -224,8 +224,22 @@ def test_destroy_refuses_an_onprem_profile_without_running_a_tool(
     monkeypatch.setattr(ProcessRunner, "run", lambda self, command, **kwargs: ran.append(command))
     monkeypatch.setattr(ProcessRunner, "popen", lambda self, command, **kwargs: ran.append(command))
 
-    result = runner.invoke(app, ["infra", "destroy", "--project-root", str(tmp_path)])
+    result = runner.invoke(app, ["infra", "destroy", "--phase", "foundation", "--yes", "--project-root", str(tmp_path)])
 
     assert result.exit_code == 1
     assert "#802" in result.output
+    assert ran == []
+
+
+def test_onprem_destroy_without_yes_on_a_non_tty_exits_before_any_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "openlakeforge.yaml").write_text(_ONPREM_PROFILE, encoding="utf-8")
+    ran: list[object] = []
+    monkeypatch.setattr(ProcessRunner, "run", lambda self, command, **kwargs: ran.append(command))
+
+    result = runner.invoke(app, ["infra", "destroy", "--project-root", str(tmp_path)])
+
+    assert result.exit_code == 1
+    assert "--yes" in result.output
     assert ran == []

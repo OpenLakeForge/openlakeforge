@@ -174,7 +174,8 @@ class DeploymentEngine:
     def destroy(self, phase: DeploymentPhase = DeploymentPhase.ALL, *, force: bool = False) -> None:
         if phase == DeploymentPhase.ALL:
             self.provider.platform_down()
-            self.provider.foundation_down(force=force)
+            if self.provider.context.has_foundation:  # onprem: the cluster is the customer's
+                self.provider.foundation_down(force=force)
             return
         if phase == DeploymentPhase.PLATFORM:
             self.provider.platform_down()

@@ -95,6 +95,12 @@ from olf.infra.deployment.engine import (
 REPO_ROOT = Path(__file__).resolve().parents[4]
 FIXTURES = Path(__file__).parents[1] / "fixtures"
 
+@pytest.fixture(autouse=True)
+def _cluster_enforces_network_policy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Onprem's platform apply runs the NetworkPolicy canary, which needs a cluster; test_network_canary.py owns it."""
+    monkeypatch.setattr("olf.infra.deployment.local.network_canary.require_policy_enforcement", lambda *_, **__: None)
+
+
 every_provider = pytest.mark.parametrize("provider", tuple(Provider), ids=[p.value for p in Provider])
 
 # The operator's cluster, which provider `onprem` is told by the profile and never invents.

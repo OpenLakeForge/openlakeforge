@@ -83,8 +83,10 @@ opt-in and drops catalog metadata only. Enforced by: the namespace checks in
 `tools/olf/tests/infra/test_catalog.py`.
 
 **D7. Teardown is not symmetric.** `olf infra destroy` accepts `all`,
-`platform` and `foundation`; `all` tears down platform, then foundation.
-There is no artifacts teardown: artifacts live inside the platform services
+`platform` and `foundation`; `all` tears down platform, then foundation. A
+provider without a foundation (`onprem`, a cluster the operator owns) runs the
+platform teardown only, deletes only namespaces labelled as olf's, fails
+closed when the cluster is unreachable, and needs `--yes`. There is no artifacts teardown: artifacts live inside the platform services
 and the object store and are replaced on the next artifacts run. Enforced
 by: `destroy` in `tools/olf/olf/infra/commands/deployment.py`.
 
@@ -139,6 +141,9 @@ by: `destroy` in `tools/olf/olf/infra/commands/deployment.py`.
   are not deprecated; only the `--profile` shorthand is (ADR 0011).
 - 2026-11-22: Rewritten in the standard form with D1 to D7; no decision
   changed.
+- 2026-12-07 (#1670): D7: `olf infra destroy` on `onprem` runs ownership-scoped:
+  platform teardown only, labelled namespaces only, no CoreDNS restore, fails
+  closed when the cluster is unreachable, needs `--yes`.
 
 Merges the earlier records 0008 (two-phase deploy), 0017 (shell/Python
 split), 0022 (catalog namespace reconciliation), 0025 (`olf` owns the local

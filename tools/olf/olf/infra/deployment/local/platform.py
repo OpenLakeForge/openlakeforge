@@ -893,7 +893,12 @@ def require_no_unowned_namespaces(config: LocalDeploymentConfig, tools: Toolkit,
     )
     for namespace in config.context.owned_namespaces:
         if namespace not in labelled and kube_ops.namespace_exists(
-            tools.kubectl, namespace, context=config.kube_context, kubeconfig=config.paths.kubeconfig_path, env=env
+            tools.kubectl,
+            namespace,
+            context=config.kube_context,
+            kubeconfig=config.paths.kubeconfig_path,
+            env=env,
+            strict=True,
         ):
             raise DeploymentPreconditionError(
                 f"namespace '{namespace}' already exists in cluster '{config.kube_context}' without olf's labels "
@@ -933,6 +938,10 @@ def platform_up(
     try:
         tools.kubectl.require_context_reachable(config.kube_context, kubeconfig=config.paths.kubeconfig_path, env=env)
     except KubeContextUnreachableError as exc:
+        if not config.context.has_foundation:  # there is no kind cluster to probe, and no foundation phase to run
+            raise DeploymentPreconditionError(
+                f"{exc} (kubeconfig {config.paths.kubeconfig_path}); nothing was changed."
+            ) from exc
         raise DeploymentPreconditionError(unreachable_context_message(config, tools, action="deploy", env=env)) from exc
 
     if not config.context.has_foundation:

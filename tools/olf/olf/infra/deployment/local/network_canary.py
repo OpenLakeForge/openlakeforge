@@ -185,7 +185,7 @@ def require_policy_enforcement(config: LocalDeploymentConfig, tools: Toolkit, *,
             env=env,
         )
         if _NAMESPACE not in existing.stdout.split() and kube_ops.namespace_exists(
-            kubectl, _NAMESPACE, context=context, kubeconfig=kubeconfig, env=env
+            kubectl, _NAMESPACE, context=context, kubeconfig=kubeconfig, env=env, strict=True
         ):
             raise DeploymentPreconditionError(
                 f"namespace '{_NAMESPACE}' exists in cluster '{context}' and is not the NetworkPolicy check's: "

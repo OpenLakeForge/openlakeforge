@@ -101,7 +101,10 @@ signing: Polaris keeps the stage's key and signs each S3 request Trino
 sends, so Trino holds no key and the fence is per table again. It waits for
 Polaris's `/sign` endpoint, which answers 501 in 1.9, and for Trino remote
 signing that works with `session=USER` (D9); Trino's open implementation
-requires `session=NONE` (#1630).
+requires `session=NONE` (#1630). Until then a shared Trino coordinator holds
+every named stage Secret as a separate environment variable, and a stage with
+one reads only with its own key. A stage the caller names no Secret for reads
+with the storage contract's key.
 
 The contract parser refuses a Polaris stage without `sts_endpoint` unless its
 storage is the generic adapter, so SeaweedFS and AWS never fall back to keyed
@@ -267,8 +270,9 @@ query` needs `issuer: github`, which AWS has no adapter for. Enforced by:
   refuses to add a role ARN to an existing catalog, so such a stack must be
   redeployed from scratch.
 - On a store without STS Trino's storage fence is per stage, until remote
-  signing (D4, #1630): a compromised Trino pod of a stage reads that stage's
-  buckets whatever Polaris grants, and
+  signing (D4, #1630): a compromised Trino pod reads, whatever Polaris grants,
+  the buckets of every stage whose key it holds (every stage on a shared
+  coordinator, as in s3-cloud; its own stage where each stage has its own), and
   rotating a stage key restarts every consumer of that stage. A store with STS
   keeps Trino's per-table fence. Floe, dlt and dbt runs hold the stage key in
   both modes, so their fence is per stage either way. Keys are minted in the
@@ -358,3 +362,7 @@ query` needs `issuer: github`, which AWS has no adapter for. Enforced by:
   Terraform, which would put them in state (ADR 0014). The Scaleway module
   keeps applications, IAM policies and bucket policies, which hold no
   secret, in Terraform.
+- 2026-12-08: D4's interim key is per stage where a Secret is named: the Trino
+  module mounts each named stage Secret and that catalog reads only with it
+  (`stage_storage_secrets`), not one key shared by every catalog; a stage
+  without an entry keeps reading with the storage contract's key.

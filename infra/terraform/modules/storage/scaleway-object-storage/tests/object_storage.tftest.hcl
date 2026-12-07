@@ -330,6 +330,36 @@ run "no_key_value_exists_in_terraform" {
   }
 }
 
+run "a_stage_secret_is_also_written_where_a_shared_engine_reads_it" {
+  command = apply
+
+  variables {
+    stage_credentials = {
+      dev = {
+        namespace               = "olf-dev"
+        extra_namespaces        = ["olf-system", "olf-dev"]
+        credentials_secret_name = "dev-s3-creds"
+        bronze_bucket_name      = "dev-bronze"
+        silver_bucket_name      = "dev-silver"
+        gold_bucket_name        = "dev-gold"
+        ops_bucket_name         = "ops"
+      }
+    }
+    quality_reader_credentials = {}
+    quality_sync_credentials   = {}
+    log_reader_credentials     = null
+    audit_writer_credentials   = null
+    log_collector_credentials  = null
+    alerts_credentials         = null
+    files_credentials          = null
+  }
+
+  assert {
+    condition     = toset(keys(kubernetes_role_v1.credentials)) == toset(["olf-system", "olf-dev"])
+    error_message = "the Job may write the stage's Secret in its own namespace and in each extra one, once"
+  }
+}
+
 run "the_job_runs_where_the_operator_secret_is" {
   command = apply
 

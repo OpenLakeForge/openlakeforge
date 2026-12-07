@@ -75,6 +75,12 @@ variable "storage_contract" {
   })
 }
 
+variable "stage_storage_secrets" {
+  description = "Stage to the Secret holding that stage's own S3 key pair, in this namespace. Read only on a store without STS (ADR 0019 D4): each stage's catalog then reads with its own key. A stage with no entry reads with storage_contract's key."
+  type        = map(string)
+  default     = {}
+}
+
 variable "service_account_annotations" {
   description = "Optional annotations for the Trino service account, used by AWS workload identity integrations."
   type        = map(string)

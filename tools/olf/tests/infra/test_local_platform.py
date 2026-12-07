@@ -461,6 +461,18 @@ def _canary_result(monkeypatch: pytest.MonkeyPatch, error: Exception | None = No
     monkeypatch.setattr("olf.infra.deployment.local.network_canary.require_policy_enforcement", verdict)
 
 
+def test_platform_up_on_an_unreachable_onprem_context_probes_no_kind_cluster(tmp_path: Path) -> None:
+    context = DeploymentContext.onprem(repo_root=tmp_path, profile=Profile.SLIM, kube_context="k3d-absent")
+    config = LocalDeploymentConfig.from_environment({}, context=context)
+    runner = _PlatformScriptedRunner()
+
+    with pytest.raises(DeploymentPreconditionError, match="k3d-absent") as raised:
+        platform.platform_up(config, _toolkit(runner), env={})
+
+    assert "foundation" not in str(raised.value)
+    assert not any(c.argv[0] == "kind" for c in runner.calls)
+
+
 def test_platform_up_on_an_onprem_cluster_refuses_when_policy_is_not_enforced(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

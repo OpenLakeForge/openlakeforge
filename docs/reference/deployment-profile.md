@@ -102,9 +102,16 @@ spec:
 foundation: olf creates no cluster, so only the `platform` and `artifacts`
 phases exist. `olf infra plan`, `doctor`, `status` and `forward` work against
 the named context. `olf infra deploy --phase platform` installs the platform
-without `spec.access`, which an `onprem` profile refuses until #1404; the
-artifacts phase and `olf infra destroy` refuse an `onprem` profile before
-changing anything, until #802 lands them.
+without `spec.access`, which an `onprem` profile refuses until #1404, after
+checking that the cluster enforces NetworkPolicy. The artifacts phase refuses an
+`onprem` profile before changing anything, until #802 lands it. `olf infra destroy`
+removes only what olf created: the namespaces carrying olf's
+`openlakeforge.io/managed-by` and `openlakeforge.io/profile` labels, and the
+Terraform-managed resources. If one of the profile's namespaces exists without
+those labels, it refuses before changing anything. It never patches CoreDNS, and it fails closed,
+keeping all state, if the cluster is unreachable. It lists what it deletes and needs `--yes` (or an
+interactive yes); PVCs in those namespaces go with them and PVs follow the
+StorageClass reclaim policy. `--phase foundation` is refused.
 
 `type` selects the deployment target and the default adapter for each
 capability. The optional selectors below currently accept only those
