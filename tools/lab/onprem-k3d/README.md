@@ -94,18 +94,29 @@ the workstation too, once:
 echo "127.0.0.1 olf-registry.localhost" | sudo tee -a /etc/hosts
 ```
 
-Then deploy with the on-prem fixture. A source checkout has no published
-example image, so the profile names the lab registry for the project image:
+Then deploy with the on-prem fixture. `olf` reads the repository's
+`openlakeforge.yaml`, so the lab replaces it and keeps a copy. A source
+checkout has no published example image, so the profile names the lab
+registry for the project image:
 
 ```bash
 export ONPREM_KUBECONFIG_PATH="$PWD/.tmp/kubeconfigs/onprem-k3d.yaml"
+cp openlakeforge.yaml .tmp/openlakeforge.yaml.before-lab
 cp tools/olf/tests/fixtures/profiles/valid_slim_onprem.yaml openlakeforge.yaml
 printf '  project:\n    image:\n      repository: olf-registry.localhost:5101/olf-test/project-code\n' >> openlakeforge.yaml
 uv run --project tools/olf olf infra deploy
-uv run --project tools/olf olf infra destroy --yes
 ```
 
-The Slim deploy takes about 8 minutes on a fresh cluster.
+The Slim deploy takes about 8 minutes on a fresh cluster. It does not use the
+customer S3 store yet: the fixture keeps the in-cluster store, and the S3
+store waits for #803.
+
+To remove OpenLakeForge and restore the profile:
+
+```bash
+uv run --project tools/olf olf infra destroy --yes
+cp .tmp/openlakeforge.yaml.before-lab openlakeforge.yaml
+```
 
 ## Drills
 
