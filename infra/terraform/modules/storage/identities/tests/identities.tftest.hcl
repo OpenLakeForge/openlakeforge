@@ -133,7 +133,7 @@ run "a_stage_identity_holds_its_buckets_and_only_its_ops_prefix_and_lands_in_its
   }
 
   assert {
-    condition     = [for row in output.rows : row.namespaces if row.name == "openlakeforge-dev"][0] == tolist(["olf-dev", "olf-system"])
+    condition     = [for row in output.rows : row.namespaces if row.name == "openlakeforge-dev"][0] == ["olf-dev", "olf-system"]
     error_message = "extra_namespaces follows the stage namespace, without repeating it."
   }
 }

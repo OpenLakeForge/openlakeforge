@@ -22,7 +22,8 @@ locals {
     [for stage, binding in var.stage_credentials : {
       name       = "openlakeforge-${stage}"
       secret     = binding.credentials_secret_name
-      namespaces = distinct(concat([binding.namespace], binding.extra_namespaces))
+      # The `for` keeps this a tuple like the other rows' `[namespace]`, which the store tests compare it with.
+      namespaces = [for namespace in distinct(concat([binding.namespace], binding.extra_namespaces)) : namespace]
       admin      = false
       # Bronze/Silver/Gold are stage-exclusive buckets. The ops bucket is shared by every stage's activation
       # artifacts, so the grant stops at the stage's own prefix; the trailing slash keeps `dev` from reaching `dev2`.
