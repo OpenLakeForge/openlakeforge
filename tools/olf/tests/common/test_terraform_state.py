@@ -147,6 +147,7 @@ def test_init_closes_the_bucket_to_every_principal_but_the_operator() -> None:
     owner = "user_id:44444444-4444-4444-8444-444444444444"
     stubber.add_response("head_bucket", {}, {"Bucket": backend.bucket})
     stubber.add_response("get_bucket_versioning", {"Status": "Enabled"}, {"Bucket": backend.bucket})
+    stubber.add_client_error("get_bucket_policy", service_error_code="NoSuchBucketPolicy", http_status_code=404)
     stubber.add_response(
         "put_bucket_policy", {}, {"Bucket": backend.bucket, "Policy": json.dumps(owner_only_policy(backend, owner))}
     )
@@ -161,6 +162,29 @@ def test_init_closes_the_bucket_to_every_principal_but_the_operator() -> None:
     (statement,) = owner_only_policy(backend, owner)["Statement"]
     assert statement["Principal"] == {"SCW": owner}
     assert statement["Resource"] == [backend.bucket, f"{backend.bucket}/*"]
+
+
+def test_init_keeps_a_policy_an_operator_already_extended() -> None:
+    backend = _backend()
+    client, stubber = _stubbed()
+    stubber.add_response("head_bucket", {}, {"Bucket": backend.bucket})
+    stubber.add_response("get_bucket_versioning", {"Status": "Enabled"}, {"Bucket": backend.bucket})
+    stubber.add_response("get_bucket_policy", {"Policy": "{}"}, {"Bucket": backend.bucket})
+    stubber.add_response("head_bucket", {}, {"Bucket": backend.bucket})
+    stubber.add_response("get_bucket_versioning", {"Status": "Enabled"}, {"Bucket": backend.bucket})
+    _absent_objects(stubber, 4)
+
+    with stubber:
+        ensure_state_bucket(backend, client, owner_principal="user_id:44444444-4444-4444-8444-444444444444")
+
+    stubber.assert_no_pending_responses()
+
+
+def test_a_long_deployment_name_still_gives_a_valid_bucket_name() -> None:
+    backend = s3_state_backend("scaleway", deployment="a" * 45 + "-" + "b" * 5, region="fr-par", environ=ENVIRON)
+
+    assert len(backend.bucket) <= 63
+    assert backend.bucket == "a" * 45 + "-tfstate-1a2b3c4d"
 
 
 def test_status_reports_states_and_held_locks_without_content() -> None:

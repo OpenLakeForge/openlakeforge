@@ -21,6 +21,7 @@ from olf.common.deployment.errors import DeploymentPreconditionError
 
 STATE_SCOPES = ("foundation", "platform")
 _LOCK_SUFFIX = ".tflock"
+_BUCKET_NAME_LIMIT = 63
 
 
 def _same_region(region: str) -> str:
@@ -131,7 +132,8 @@ def s3_state_backend(
             raise DeploymentPreconditionError(
                 f"set {row.project_env} to the project that holds the Terraform state bucket"
             )
-        bucket = f"{deployment}-tfstate-{project.split('-', 1)[0]}"
+        suffix = f"-tfstate-{project.split('-', 1)[0]}"
+        bucket = deployment[: _BUCKET_NAME_LIMIT - len(suffix)].rstrip("-") + suffix
     return S3StateBackend(
         provider=provider,
         bucket=bucket,
@@ -201,9 +203,22 @@ def ensure_state_bucket(backend: S3StateBackend, client: Any, *, owner_principal
         client.create_bucket(Bucket=backend.bucket, CreateBucketConfiguration={"LocationConstraint": backend.region})
     if client.get_bucket_versioning(Bucket=backend.bucket).get("Status") != "Enabled":
         client.put_bucket_versioning(Bucket=backend.bucket, VersioningConfiguration={"Status": "Enabled"})
-    if owner_principal is not None:
+    # Only a bucket with no policy gets one: an operator added to it later must keep their access.
+    if owner_principal is not None and not _has_bucket_policy(client, backend.bucket):
         client.put_bucket_policy(Bucket=backend.bucket, Policy=json.dumps(owner_only_policy(backend, owner_principal)))
     return state_status(backend, client)
+
+
+def _has_bucket_policy(client: Any, bucket: str) -> bool:
+    from botocore.exceptions import ClientError
+
+    try:
+        client.get_bucket_policy(Bucket=bucket)
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") == "NoSuchBucketPolicy":
+            return False
+        raise
+    return True
 
 
 def owner_only_policy(backend: S3StateBackend, principal: str) -> dict[str, Any]:
