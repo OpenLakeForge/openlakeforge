@@ -291,14 +291,16 @@ def scaleway_key_principal(environ: Mapping[str, str]) -> str:
 
 
 def state_status(backend: S3StateBackend, client: Any) -> StateStatus:
+    has_policies = state_provider(backend.provider).key_principal is not None
     if not _bucket_exists(client, backend.bucket):
         absent = {scope: False for scope in STATE_SCOPES}
-        return StateStatus(backend, bucket_exists=False, versioning=None, policy=False, states=absent, locks=absent)
+        policy = False if has_policies else None
+        return StateStatus(backend, bucket_exists=False, versioning=None, policy=policy, states=absent, locks=absent)
     return StateStatus(
         backend,
         bucket_exists=True,
         versioning=client.get_bucket_versioning(Bucket=backend.bucket).get("Status"),
-        policy=_has_bucket_policy(client, backend.bucket) if state_provider(backend.provider).key_principal else None,
+        policy=_has_bucket_policy(client, backend.bucket) if has_policies else None,
         states={scope: _object_exists(client, backend.bucket, backend.key(scope)) for scope in STATE_SCOPES},
         locks={
             scope: _object_exists(client, backend.bucket, backend.key(scope) + _LOCK_SUFFIX) for scope in STATE_SCOPES

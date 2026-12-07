@@ -298,3 +298,14 @@ def test_ovhcloud_init_and_status_never_touch_a_bucket_policy() -> None:
 
     stubber.assert_no_pending_responses()
     assert status.policy is None and status.as_dict()["policy"] is None
+
+
+def test_ovhcloud_status_of_a_missing_bucket_reports_no_policy_applies() -> None:
+    backend = s3_state_backend("ovhcloud", deployment="olf-poc", region="GRA11", environ=OVH_ENVIRON)
+    client, stubber = _stubbed()
+    stubber.add_client_error("head_bucket", service_error_code="404", http_status_code=404)
+
+    with stubber:
+        status = state_status(backend, client)
+
+    assert not status.bucket_exists and status.policy is None
