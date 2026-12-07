@@ -227,7 +227,7 @@ run "each_keyed_catalog_reads_with_its_own_stage_key" {
         for entry in try(yamldecode(doc).env, []) :
         "${entry.name}=${entry.valueFrom.secretKeyRef.name}" if startswith(entry.name, "OPENLAKEFORGE_S3_")
       ]
-    ])) == tolist([
+      ])) == tolist([
       "OPENLAKEFORGE_S3_DEV_ACCESS_KEY_ID=scaleway-dev-s3-creds",
       "OPENLAKEFORGE_S3_DEV_SECRET_ACCESS_KEY=scaleway-dev-s3-creds",
       "OPENLAKEFORGE_S3_PROD_ACCESS_KEY_ID=scaleway-prod-s3-creds",
