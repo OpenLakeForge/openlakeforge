@@ -101,7 +101,7 @@ registry for the project image:
 
 ```bash
 export ONPREM_KUBECONFIG_PATH="$PWD/.tmp/kubeconfigs/onprem-k3d.yaml"
-cp openlakeforge.yaml .tmp/openlakeforge.yaml.before-lab
+[ -e .tmp/openlakeforge.yaml.before-lab ] || cp openlakeforge.yaml .tmp/openlakeforge.yaml.before-lab
 cp tools/olf/tests/fixtures/profiles/valid_slim_onprem.yaml openlakeforge.yaml
 printf '  project:\n    image:\n      repository: olf-registry.localhost:5101/olf-test/project-code\n' >> openlakeforge.yaml
 uv run --project tools/olf olf infra deploy
@@ -124,11 +124,14 @@ store waits for #803. Remove it after the drills, under Destroy.
 
 ## Destroy
 
-If OpenLakeForge is deployed, remove it first and restore the profile:
+If OpenLakeForge is deployed, remove it first and restore the profile. The
+profile stays the lab's until destroy succeeds, so a failed destroy can be
+rerun:
 
 ```bash
-uv run --project tools/olf olf infra destroy --yes
-cp .tmp/openlakeforge.yaml.before-lab openlakeforge.yaml
+ONPREM_KUBECONFIG_PATH="$PWD/.tmp/kubeconfigs/onprem-k3d.yaml" \
+  uv run --project tools/olf olf infra destroy --yes \
+  && mv .tmp/openlakeforge.yaml.before-lab openlakeforge.yaml
 ```
 
 The S3 store goes first: while it is attached, k3d cannot remove the cluster's
