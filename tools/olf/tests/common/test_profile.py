@@ -213,6 +213,7 @@ def test_storage_adapter_preserves_sizing(tmp_path) -> None:
         ("invalid_unknown_provider_type.yaml", "spec.provider.type must be one of"),
         ("invalid_onprem_without_context.yaml", "spec.provider.cluster must be an object"),
         ("invalid_local_with_cluster_context.yaml", "spec.provider.cluster is only valid"),
+        ("invalid_local_with_null_cluster.yaml", "spec.provider.cluster is only valid"),
         ("invalid_unknown_capability_field.yaml", "must not contain"),
     ],
 )

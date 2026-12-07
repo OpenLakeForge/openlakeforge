@@ -9,13 +9,14 @@ path - nothing is duplicated between them.
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from functools import cached_property
+from functools import cached_property, wraps
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Concatenate
 
 from olf.common import log
+from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.deployment.inspection import DoctorItem, DoctorReport, base_report, docker_health
 from olf.common.deployment.local.config import LocalDeploymentConfig
 from olf.common.tooling.docker import ambient_registry_env
@@ -32,6 +33,25 @@ if TYPE_CHECKING:
 def _auth_off_notes(governance: bool) -> tuple[str, ...]:
     login = " OpenMetadata login: admin@open-metadata.org, password in Secret openmetadata-admin" if governance else ""
     return (f"Authentication is off.{login}",)
+
+
+def _needs_owned_cluster[**P, R](
+    method: Callable[Concatenate[LocalProvider, P], R],
+) -> Callable[Concatenate[LocalProvider, P], R]:
+    """Refuse a mutating step on a cluster olf did not make: its steps are kind-only and its teardown assumes
+    ownership (#802). Every path to a mutation (deploy, destroy, `platform apply`, project deploys) ends in one."""
+
+    @wraps(method)
+    def guarded(self: LocalProvider, *args: P.args, **kwargs: P.kwargs) -> R:
+        if not self.context.has_foundation:
+            raise DeploymentPreconditionError(
+                f"provider {self.context.provider.value!r} cannot be deployed to or destroyed yet: the cluster "
+                "is yours, and olf's kind-only steps and ownership-safe teardown are tracked in #802. "
+                "plan, doctor, status and forward work."
+            )
+        return method(self, *args, **kwargs)
+
+    return guarded
 
 
 @dataclass
@@ -87,12 +107,14 @@ class LocalProvider:
         self.context.prepare_directories()
         return self.context.command_env(docker_host=docker_host)
 
+    @_needs_owned_cluster
     def foundation_up(self) -> None:
         from olf.infra.deployment.local import foundation, network_canary
 
         foundation.foundation_up(self.config, self.tools, env=self.env)
         network_canary.require_policy_enforcement(self.config, self.tools, env=self.env)
 
+    @_needs_owned_cluster
     def foundation_down(self, *, force: bool = False) -> None:
         from olf.common import host_images
         from olf.infra.deployment.local import foundation
@@ -102,11 +124,13 @@ class LocalProvider:
         )
         host_images.prune(self.config, self.tools, env=self.env)
 
+    @_needs_owned_cluster
     def prepare_images(self) -> None:
         from olf.infra.deployment.local import prefetch
 
         prefetch.prefetch_images(self.config, self.tools, env=self.env)
 
+    @_needs_owned_cluster
     def build_project_image(self, *, push: bool = True) -> str:
         """Build the project-code image, optionally push it, and load it into kind.
 
@@ -120,7 +144,6 @@ class LocalProvider:
 
         The unmodified example is already published by digest: that reference is the result, with no build.
         """
-        from olf.common.deployment.errors import DeploymentPreconditionError
         from olf.common.image_build import build_project_code_image
         from olf.infra.deployment.local import images
 
@@ -140,10 +163,10 @@ class LocalProvider:
         images.load_image_into_kind(image, self.config, self.tools, env=self.env)
         return image
 
+    @_needs_owned_cluster
     def before_deploy(self) -> None:
         """Run the GitHub manifest flow now, while the operator is still at the terminal. The credentials stay in
         this object until `platform_up` writes the Secret."""
-        from olf.common.deployment.errors import DeploymentPreconditionError
         from olf.infra import github_app
         from olf.infra.deployment.local import platform
 
@@ -153,19 +176,21 @@ class LocalProvider:
             except github_app.GitHubConnectError as exc:
                 raise DeploymentPreconditionError(str(exc)) from exc
 
+    @_needs_owned_cluster
     def platform_up(self) -> None:
         from olf.infra.deployment.local import platform
 
-        # Without the foundation state platform_up refuses; do not spend the App first.
-        if not self.context.has_foundation or self.config.paths.foundation_state_path.is_file():
+        if self.config.paths.foundation_state_path.is_file():  # else platform_up refuses; do not spend the App first
             self.before_deploy()
         platform.platform_up(self.config, self.tools, env=self.env, github_app=self._github_app)
 
+    @_needs_owned_cluster
     def platform_down(self) -> None:
         from olf.infra.deployment.local import teardown
 
         teardown.platform_down(self.config, self.tools, env=self.env)
 
+    @_needs_owned_cluster
     def artifacts_deploy(self) -> None:
         from olf.infra.deployment.local import artifacts
 
@@ -251,7 +276,6 @@ class LocalProvider:
         supervisor.run(spec, env=self.env)
 
     def plan(self, phase: DeploymentPhase) -> bool:
-        from olf.common.deployment.errors import DeploymentPreconditionError
         from olf.infra.deployment.local import foundation, platform
 
         self._require_phase_exists(phase)
@@ -284,8 +308,6 @@ class LocalProvider:
         return changes
 
     def _require_phase_exists(self, phase: DeploymentPhase) -> None:
-        from olf.common.deployment.errors import DeploymentPreconditionError
-
         if not self.context.has_foundation and phase in (DeploymentPhase.FOUNDATION, DeploymentPhase.PREFETCH):
             raise DeploymentPreconditionError(
                 f"--phase {phase.value} does not exist for provider 'onprem': the cluster is yours, "
@@ -293,13 +315,14 @@ class LocalProvider:
             )
 
     def _kube_context_item(self) -> DoctorItem:
-        from olf.common.tooling.kubectl import KubeContextUnreachableError
+        from olf.common.deployment.errors import ToolingError
 
         try:
             self.tools.kubectl.require_context_reachable(
                 self.config.kube_context, kubeconfig=self.config.paths.kubeconfig_path, env=self.env
             )
-        except KubeContextUnreachableError as exc:
+        # Includes a missing or failing kubectl, so the report still prints and says why.
+        except ToolingError as exc:
             return DoctorItem("kube context", False, str(exc))
         return DoctorItem("kube context", True, self.config.kube_context)
 

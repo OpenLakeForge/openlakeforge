@@ -1093,6 +1093,12 @@ def test_deploying_everything_runs_the_adr_0002_order(
     calls: list[str] = []
     _record_steps(type(adapter), monkeypatch, calls)
 
+    if provider is Provider.ONPREM:
+        # The cluster is the operator's: a whole deploy is refused before its first step (#802).
+        with pytest.raises(DeploymentPreconditionError, match="#802"):
+            DeploymentEngine(adapter).deploy()
+        assert calls == []
+        return
     DeploymentEngine(adapter).deploy()
 
     ordered = [call for call in calls if call in {_PHASE_STEP[phase] for phase in _ADR_0002_PHASES}]

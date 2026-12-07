@@ -366,7 +366,13 @@ class DeploymentContext:
             or next(iter(os.environ.get("KUBECONFIG", "").split(os.pathsep)), "")
             or Path.home() / ".kube" / "config"
         )
-        return replace(context, paths=replace(context.paths, kubeconfig_path=Path(kubeconfig).resolve()))
+        paths = replace(context.paths, kubeconfig_path=Path(kubeconfig).resolve())
+        if not paths.installed:
+            # The local root's own terraform.tfstate belongs to a kind deployment; onprem keeps its state and data
+            # directory apart (installed runs are already scoped by `_build`).
+            state_root = paths.work_root / "onprem"
+            paths = replace(paths, state_root=state_root, platform_state_path=state_root / "platform.tfstate")
+        return replace(context, paths=paths)
 
     @classmethod
     def local(
@@ -643,9 +649,10 @@ class DeploymentContext:
         # read-only payload. Comparing them left Terraform without TF_DATA_DIR
         # and `-state=`, so `terraform apply` tried to write `terraform.tfstate`
         # into the 0555 payload and failed with "permission denied".
-        if self.paths.installed:
+        if self.paths.installed or self.provider is Provider.ONPREM:
             env["OPENLAKEFORGE_TERRAFORM_DATA_ROOT"] = str(self.paths.terraform_data_root)
             env["OPENLAKEFORGE_TERRAFORM_STATE_ROOT"] = str(self.paths.state_root)
+        if self.paths.installed:
             env["OPENLAKEFORGE_TERRAFORM_READONLY_LOCKFILE"] = "true"
         if docker_host:
             env["DOCKER_HOST"] = docker_host

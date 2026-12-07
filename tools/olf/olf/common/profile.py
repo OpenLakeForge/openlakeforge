@@ -628,7 +628,7 @@ def _validate_provider(document: object, *, source: str) -> ProviderSpec:
         )
     cluster = document.get("cluster")
     if provider != Provider.ONPREM:
-        if cluster is not None:
+        if "cluster" in document:
             raise DeploymentProfileError(
                 f"{source}: spec.provider.cluster is only valid when spec.provider.type is 'onprem'"
             )
@@ -1339,7 +1339,9 @@ def resolve_declared_project(
     return ResolvedProject("public-example", None, PUBLIC_EXAMPLE_IMAGE_REPOSITORY)
 
 
-def legacy_single_stage_topology(*, provider: Provider, preset: Preset) -> DeploymentTopology:
+def legacy_single_stage_topology(
+    *, provider: Provider, preset: Preset, cluster_context: str | None = None
+) -> DeploymentTopology:
     """The v0.2 compatibility path: `olf infra deploy --provider <provider>
     --profile <preset>` resolves to one enabled DEV stage using the preset's
     capability defaults. `DeploymentContext` resolves every run through this
@@ -1347,7 +1349,7 @@ def legacy_single_stage_topology(*, provider: Provider, preset: Preset) -> Deplo
     rather than a second code path."""
     profile = DeploymentProfile(
         name="legacy",
-        provider=ProviderSpec(type=provider),
+        provider=ProviderSpec(type=provider, cluster_context=cluster_context),
         preset=preset,
         stages=(StageSpec(name=StageName.DEV),),
     )
