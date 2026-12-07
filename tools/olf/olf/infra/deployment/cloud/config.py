@@ -363,10 +363,11 @@ class CloudDeploymentConfig:
             and _env(environ, f"{scope.upper()}_IMAGE_PLATFORM", "linux/amd64") == "linux/amd64"
             else None,
         )
-        # An image the profile declares wins over an environment override and over the provider registry the
-        # foundation would fill in later, as `resolve_declared_project` ranks them; activation picks its pull Secret.
+        # Without a registry of its own, an image the profile declares wins over an environment override, as
+        # `resolve_declared_project` ranks them and activation picks its pull Secret. Providers with a registry
+        # keep pushing to it with their own login.
         declared = resolve_declared_project(context.topology.project, context.provider, environ)
-        if declared.source == "profile" and declared.image_repository:
+        if not provider_traits(scope).own_registry and declared.source == "profile" and declared.image_repository:
             images = replace(images, project_code_repository=declared.image_repository)
         return cls(
             context=context,

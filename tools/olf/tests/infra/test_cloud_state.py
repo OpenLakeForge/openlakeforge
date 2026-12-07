@@ -153,3 +153,8 @@ def test_a_remote_foundation_without_its_cluster_in_the_state_is_missing(
     assert not state.remote_foundation_missing(
         config, _toolkit(RecordingRunner()), "scaleway_k8s_cluster.this", env=SCALEWAY_ENV
     )
+    denied = CommandResult(argv=(), returncode=1, stdout="", stderr="AccessDenied", duration_seconds=0.0)
+    with pytest.raises(DeploymentPreconditionError, match="AccessDenied"):
+        state.remote_foundation_missing(
+            config, _toolkit(RecordingRunner(denied)), "scaleway_k8s_cluster.this", env=SCALEWAY_ENV
+        )

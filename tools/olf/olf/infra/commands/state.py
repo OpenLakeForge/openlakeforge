@@ -16,6 +16,8 @@ _PROJECT_ROOT = typer.Option("", "--project", "--project-root", help="Project ro
 
 
 def _run(project_root: str, *, create: bool) -> None:
+    from botocore.exceptions import ClientError
+
     from olf.common.deployment.errors import DeploymentError
     from olf.common.distribution import runtime_layout
     from olf.common.profile import DeploymentProfileError, load_deployment_profile
@@ -36,7 +38,7 @@ def _run(project_root: str, *, create: bool) -> None:
             status = ensure_versioned_bucket(backend, credentials, os.environ)
         else:
             status = state_status(backend, s3_client(backend, credentials))
-    except (DeploymentProfileError, DeploymentError, OSError) as exc:
+    except (DeploymentProfileError, DeploymentError, OSError, ClientError) as exc:
         raise typer.Exit(code=fail(str(exc))) from exc
     typer.echo(json.dumps(status.as_dict(), indent=2))
 

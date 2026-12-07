@@ -57,6 +57,8 @@ class ScalewayBackend:
         return "scaleway_k8s_cluster.this"
 
     def _foundation_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
+        # Checked before the cluster exists, so a deployment that cannot place its image costs nothing.
+        _require_project_repository(config.images.project_code_repository)
         topology = config.context.topology
         return {
             "region": deployment_region(self.scope, topology.region),
@@ -146,6 +148,7 @@ class ScalewayBackend:
         from olf.infra.deployment.cloud.images import resolve_effective_images
 
         images = resolve_effective_images(config.images, facts)
+        _require_project_repository(images.project_code_repository)
         topology = config.context.topology
         state = deployment_state_backend(self.scope, topology.profile_name, topology.region, self._environ)
         return (
@@ -185,6 +188,15 @@ class ScalewayBackend:
 
     def artifact_transport(self) -> str:
         return "direct"
+
+
+def _require_project_repository(repository: str) -> None:
+    # No registry of Scaleway's to fall back on: an empty name would reach Terraform and the image tag.
+    if not repository:
+        raise DeploymentPreconditionError(
+            "Scaleway needs a project-code image repository: set spec.project.image.repository in the profile "
+            "or PROJECT_CODE_IMAGE_REPOSITORY"
+        )
 
 
 def _get(path: str, env: Mapping[str, str]) -> requests.Response:

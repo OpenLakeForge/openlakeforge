@@ -51,7 +51,15 @@ def remote_foundation_missing(
     if not declares_remote_backend(foundation_dir):
         return False
     init_terraform(config, tools, foundation_dir, env=env)
-    return tools.terraform.state_show(foundation_dir, resource_addr, env=env, check=False).returncode != 0
+    result = tools.terraform.state_show(foundation_dir, resource_addr, env=env, check=False)
+    if result.returncode == 0:
+        return False
+    # Only Terraform's own "not there" answers mean no foundation; a failed read must not pass for one.
+    if "No instance found" in result.stderr or "No state file was found" in result.stderr:
+        return True
+    raise DeploymentPreconditionError(
+        f"could not read the remote foundation state for {resource_addr}: {result.stderr.strip()}"
+    )
 
 
 def init_terraform(
