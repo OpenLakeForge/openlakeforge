@@ -360,9 +360,9 @@ project:
 ```
 
 > [!NOTE]
-> `olf infra project deploy` consumes `pull_secret_ref`. `olf infra deploy` does not read
-> `spec.project` yet: it still takes the image from the environment variables
-> above (deploying the example image is #539).
+> `olf infra project deploy` and the artifacts phase of `olf infra deploy` both read
+> `spec.project`, so both consume `pull_secret_ref`. On `scaleway` and `ovhcloud`,
+> `olf infra deploy` also takes `image.repository` from the profile.
 
 #### Pulling a private image
 
@@ -378,11 +378,19 @@ kubectl create secret docker-registry ghcr-pull -n olf-dev \
 
 Repeat for `olf-uat` and `olf-prod`. To rotate, recreate the Secret under the
 same name; running pods keep their pulled image and the next pull uses the new
-token. Before rolling anything out, `olf infra project deploy` checks that the Secret
-exists in the stage namespace, has type `kubernetes.io/dockerconfigjson` and
+token. Before rolling anything out, `olf infra project deploy` and the artifacts phase of
+`olf infra deploy` check that the Secret exists in the stage namespace, has type `kubernetes.io/dockerconfigjson` and
 lists the image's registry. A failed check leaves the running revision and
 `ACTIVE.json` untouched. It does not contact the registry, so an expired or
 revoked token shows up as `ImagePullBackOff` on the pod.
+
+The platform phase creates the stage namespaces, so on a first deploy the Secret
+cannot exist before it. `--phase all` then stops at artifacts with the
+`kubectl create secret` hint. Run the phases apart:
+
+1. `olf infra deploy --phase platform`
+2. Create the Secret in each stage namespace (`olf-dev`, `olf-uat`, `olf-prod`).
+3. `olf infra deploy --phase artifacts`
 
 The activation then names the Secret in `imagePullSecrets` on the code-location
 Deployments (and, through them, Dagster run pods) and, on a provider with no node
