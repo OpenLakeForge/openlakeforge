@@ -250,6 +250,11 @@ def test_an_image_the_profile_declares_is_the_project_repository(tmp_path: Path)
 
     assert config.images.project_code_repository == "ghcr.io/acme/code"
     assert context.topology.region == "fr-par"
+    # The profile also wins over an environment override, as activation's pull Secret follows the profile.
+    overridden = CloudDeploymentConfig.from_environment(
+        {"PROJECT_CODE_IMAGE_REPOSITORY": "ghcr.io/other/code"}, context=context
+    )
+    assert overridden.images.project_code_repository == "ghcr.io/acme/code"
 
 
 def test_the_commands_environment_maps_scaleway_keys_to_the_state_backends_names(tmp_path: Path) -> None:
