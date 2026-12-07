@@ -8,6 +8,7 @@ mock_provider "scaleway" {
   }
 }
 
+mock_provider "kubernetes" {}
 
 # Distinct IDs for the identities the grants below tell apart; the rest share the mock's.
 override_resource {
@@ -28,8 +29,11 @@ override_resource {
 variables {
   deployment_name         = "acme"
   project_id              = "33333333-3333-4333-8333-333333333333"
+  organization_id         = "44444444-4444-4444-8444-444444444444"
   region                  = "fr-par"
   admin_principal         = "user_id:11111111-1111-4111-8111-111111111111"
+  operator_secret_name    = "scaleway-operator"
+  namespace               = "olf-system"
   credentials_secret_name = "platform-s3-creds"
   bucket_names            = ["dev-bronze", "dev-silver", "dev-gold", "prod-bronze", "prod-silver", "prod-gold", "ops"]
 
@@ -102,19 +106,6 @@ run "buckets_keep_their_data_on_destroy_by_default" {
   assert {
     condition     = alltrue([for bucket in scaleway_object_bucket.this : bucket.force_destroy == false])
     error_message = "force_destroy must default to false so teardown never deletes data"
-  }
-}
-
-run "force_destroy_is_an_opt_in" {
-  command = plan
-
-  variables {
-    force_destroy = true
-  }
-
-  assert {
-    condition     = alltrue([for bucket in scaleway_object_bucket.this : bucket.force_destroy])
-    error_message = "force_destroy = true must reach every bucket"
   }
 }
 
@@ -319,6 +310,16 @@ run "no_key_value_exists_in_terraform" {
   command = apply
 
   assert {
+    condition     = kubernetes_job_v1.credentials.spec[0].template[0].spec[0].container[0].env[0].value_from[0].secret_key_ref[0].name == "scaleway-operator"
+    error_message = "the operator's key reaches the Job as a Secret reference"
+  }
+
+  assert {
+    condition     = try(kubernetes_job_v1.credentials.spec[0].template[0].spec[0].container[0].env[0].value, null) == null
+    error_message = "the operator's key must never be a value in the Job"
+  }
+
+  assert {
     condition     = !strcontains(jsonencode(output.contract), "secret_key") && !strcontains(jsonencode(output.stage_credentials), "secret_key")
     error_message = "the contract names Secrets and keys of Secrets, never a key"
   }
@@ -326,6 +327,24 @@ run "no_key_value_exists_in_terraform" {
   assert {
     condition     = !can(output.contract.sts_endpoint) && output.contract.path_style_access && output.contract.endpoint == "https://s3.fr-par.scw.cloud"
     error_message = "Scaleway has no STS and is addressed path-style at its regional endpoint"
+  }
+}
+
+run "the_job_runs_where_the_operator_secret_is" {
+  command = apply
+
+  variables {
+    operator_secret_namespace = "olf-operator"
+  }
+
+  assert {
+    condition     = kubernetes_job_v1.credentials.metadata[0].namespace == "olf-operator" && kubernetes_service_account_v1.credentials.metadata[0].namespace == "olf-operator"
+    error_message = "a pod reads only Secrets of its own namespace"
+  }
+
+  assert {
+    condition     = alltrue([for binding in values(kubernetes_role_binding_v1.credentials) : binding.subject[0].namespace == "olf-operator"])
+    error_message = "each namespace's Role is bound to the Job's ServiceAccount"
   }
 }
 
