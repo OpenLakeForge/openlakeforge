@@ -1,0 +1,40 @@
+variable "region" {
+  description = "Scaleway region for the Kapsule foundation."
+  type        = string
+  default     = "fr-par"
+}
+
+variable "project_id" {
+  description = "Scaleway project ID. Null uses the provider's default project (SCW_DEFAULT_PROJECT_ID or the active profile)."
+  type        = string
+  default     = null
+}
+
+variable "cluster_name" {
+  description = "Kapsule cluster name."
+  type        = string
+  default     = "k8s-openlakeforge-poc"
+}
+
+variable "private_network_name" {
+  description = "Name of the VPC private network the cluster is attached to."
+  type        = string
+  default     = "pn-openlakeforge-poc"
+}
+
+variable "kubernetes_version" {
+  description = "Kapsule Kubernetes version, such as \"1.32\". \"latest\" resolves to the newest version Scaleway offers."
+  type        = string
+  default     = "latest"
+}
+
+variable "node_type" {
+  description = "Kapsule node type allowed in the target project and zone, such as \"PRO2-S\"."
+  type        = string
+}
+
+variable "node_count" {
+  description = "Node pool size."
+  type        = number
+  default     = 3
+}

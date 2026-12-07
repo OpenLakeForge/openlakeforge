@@ -1,0 +1,9 @@
+# Scaleway Kapsule foundation — sandbox-specific configuration template.
+#
+# Copy this file to `sandbox.tfvars` in the same directory (it is gitignored).
+# Credentials are not set here: export SCW_ACCESS_KEY and SCW_SECRET_KEY, and
+# SCW_DEFAULT_PROJECT_ID unless you set project_id below.
+
+region     = "fr-par"
+project_id = "replace-with-your-project-id"
+node_type  = "replace-with-an-allowed-kapsule-node-type"

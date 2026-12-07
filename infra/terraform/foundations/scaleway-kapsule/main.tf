@@ -1,0 +1,42 @@
+terraform {
+  required_version = ">= 1.11.0"
+
+  required_providers {
+    scaleway = {
+      source  = "scaleway/scaleway"
+      version = "~> 2.94"
+    }
+  }
+}
+
+# Credentials come from the SCW_ACCESS_KEY and SCW_SECRET_KEY environment
+# variables; none is a variable or an output of this root.
+provider "scaleway" {
+  region     = var.region
+  project_id = var.project_id
+}
+
+data "scaleway_k8s_version" "this" {
+  name = var.kubernetes_version
+}
+
+resource "scaleway_vpc_private_network" "this" {
+  name = var.private_network_name
+}
+
+# Cilium is the CNI Scaleway documents for new clusters, and it enforces
+# NetworkPolicies. The private network is fixed at creation, so it is set here.
+resource "scaleway_k8s_cluster" "this" {
+  name                        = var.cluster_name
+  version                     = data.scaleway_k8s_version.this.name
+  cni                         = "cilium"
+  private_network_id          = scaleway_vpc_private_network.this.id
+  delete_additional_resources = true
+}
+
+resource "scaleway_k8s_pool" "this" {
+  cluster_id = scaleway_k8s_cluster.this.id
+  name       = "default"
+  node_type  = var.node_type
+  size       = var.node_count
+}
