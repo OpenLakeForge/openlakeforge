@@ -95,7 +95,7 @@ else:
     sys.exit("unsupported: " + method + " " + path)
 """
 
-# S3 on the bucket side: head-bucket succeeds for a bucket a previous call made, and every call logs the key it signed with.
+# S3 on the bucket side: head-bucket succeeds for a bucket a previous call made, and every call logs its signing key.
 FAKE_AWS = """\
 #!{python}
 import os, sys
@@ -192,7 +192,8 @@ def test_a_rerun_finds_its_users_by_description_and_rotates_nothing(tmp_path: Pa
     assert {path: path.read_text() for path in before} == before
     assert "POST /user" not in calls
     assert not any(call.endswith("/s3Credentials") for call in calls)
-    assert sorted(call for call in calls if call.endswith("/policy")) == ["POST /user/100/policy", "POST /user/101/policy"]
+    imports = sorted(call for call in calls if call.endswith("/policy"))
+    assert imports == ["POST /user/100/policy", "POST /user/101/policy"]
     assert not any(call.startswith("aws create-bucket") for call in calls)
     assert "Bucket ops exists" in second.stdout
 
