@@ -198,7 +198,9 @@ module "scaleway_object_storage" {
   # only the stage-owned identities supplied through stage_credentials below.
   stage_credentials = {
     for name, binding in local.stage_storage : name => {
-      namespace               = local.stage_namespaces[name]
+      namespace = local.stage_namespaces[name]
+      # The shared Trino reads each stage's catalog with that stage's own key.
+      extra_namespaces        = [var.shared_namespace]
       credentials_secret_name = binding.credentials_secret_name
       bronze_bucket_name      = binding.bronze_bucket_name
       silver_bucket_name      = binding.silver_bucket_name
@@ -242,6 +244,7 @@ module "trino" {
   storage_contract        = local.storage_contract
   catalog_contract        = local.catalog_contract
   stage_catalog_contracts = local.stage_catalog_contracts
+  stage_storage_secrets   = { for name, binding in local.stage_storage : name => binding.credentials_secret_name }
 
   depends_on = [
     module.polaris,
