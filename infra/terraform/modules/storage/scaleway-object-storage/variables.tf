@@ -9,7 +9,7 @@ variable "deployment_name" {
 }
 
 variable "project_id" {
-  description = "Scaleway project that holds the buckets and that each minted API key defaults to."
+  description = "Scaleway project that holds the buckets and that each minted API key defaults to. Use one that holds only this deployment: every application's Object Storage IAM grant covers every bucket of the project that has no bucket policy."
   type        = string
 
   validation {
@@ -88,8 +88,8 @@ variable "log_reader_credentials" {
   default = null
 
   validation {
-    condition     = var.log_reader_credentials == null || alltrue([for prefix in try(var.log_reader_credentials.prefixes, []) : endswith(prefix, "/") && !startswith(prefix, "/")])
-    error_message = "Each log reader prefix is a key prefix ending in '/', so the grant cannot reach a sibling whose name starts the same."
+    condition     = var.log_reader_credentials == null || alltrue([for prefix in try(var.log_reader_credentials.prefixes, []) : endswith(prefix, "/") && !startswith(prefix, "/") && !can(regex("[*?]", prefix))])
+    error_message = "Each log reader prefix is a key prefix ending in '/', so the grant cannot reach a sibling whose name starts the same, and holds no `*` or `?`."
   }
 }
 
@@ -134,8 +134,8 @@ variable "audit_writer_credentials" {
   default = null
 
   validation {
-    condition     = var.audit_writer_credentials == null || (endswith(try(var.audit_writer_credentials.prefix, ""), "/") && !startswith(try(var.audit_writer_credentials.prefix, "/"), "/"))
-    error_message = "The audit prefix is a key prefix ending in '/', so the grant cannot reach a sibling whose name starts the same."
+    condition     = var.audit_writer_credentials == null || (endswith(try(var.audit_writer_credentials.prefix, ""), "/") && !startswith(try(var.audit_writer_credentials.prefix, "/"), "/") && !can(regex("[*?]", try(var.audit_writer_credentials.prefix, ""))))
+    error_message = "The audit prefix is a key prefix ending in '/', so the grant cannot reach a sibling whose name starts the same, and holds no `*` or `?`."
   }
 }
 
@@ -150,8 +150,8 @@ variable "log_collector_credentials" {
   default = null
 
   validation {
-    condition     = var.log_collector_credentials == null || alltrue([for prefix in try(var.log_collector_credentials.prefixes, []) : endswith(prefix, "/") && !startswith(prefix, "/")])
-    error_message = "Each collector prefix is a key prefix ending in '/', so the grant cannot reach a sibling whose name starts the same."
+    condition     = var.log_collector_credentials == null || alltrue([for prefix in try(var.log_collector_credentials.prefixes, []) : endswith(prefix, "/") && !startswith(prefix, "/") && !can(regex("[*?]", prefix))])
+    error_message = "Each collector prefix is a key prefix ending in '/', so the grant cannot reach a sibling whose name starts the same, and holds no `*` or `?`."
   }
 }
 
@@ -170,9 +170,14 @@ variable "alerts_credentials" {
   validation {
     condition = var.alerts_credentials == null || alltrue([
       for prefix in concat([try(var.alerts_credentials.prefix, "")], try(var.alerts_credentials.quality_prefixes, [])) :
-      endswith(prefix, "/") && !startswith(prefix, "/")
+      endswith(prefix, "/") && !startswith(prefix, "/") && !can(regex("[*?]", prefix))
     ])
-    error_message = "Each alerts prefix is a key prefix ending in '/', so the grant cannot reach a sibling whose name starts the same."
+    error_message = "Each alerts prefix is a key prefix ending in '/', so the grant cannot reach a sibling whose name starts the same, and holds no `*` or `?`."
+  }
+
+  validation {
+    condition     = var.alerts_credentials == null || alltrue([for stage in try(var.alerts_credentials.policy_stages, []) : can(regex("^[a-z0-9][a-z0-9-]*$", stage))])
+    error_message = "A stage name is a plain lowercase name, so the grant's prefix cannot widen past its own stage."
   }
 }
 
@@ -187,8 +192,8 @@ variable "alert_state_reader_credentials" {
   default = null
 
   validation {
-    condition     = var.alert_state_reader_credentials == null || (endswith(try(var.alert_state_reader_credentials.prefix, ""), "/") && !startswith(try(var.alert_state_reader_credentials.prefix, "/"), "/"))
-    error_message = "The alert state prefix is a key prefix ending in '/', so the grant cannot reach a sibling whose name starts the same."
+    condition     = var.alert_state_reader_credentials == null || (endswith(try(var.alert_state_reader_credentials.prefix, ""), "/") && !startswith(try(var.alert_state_reader_credentials.prefix, "/"), "/") && !can(regex("[*?]", try(var.alert_state_reader_credentials.prefix, ""))))
+    error_message = "The alert state prefix is a key prefix ending in '/', so the grant cannot reach a sibling whose name starts the same, and holds no `*` or `?`."
   }
 }
 
