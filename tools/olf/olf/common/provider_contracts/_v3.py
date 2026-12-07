@@ -18,7 +18,6 @@ from olf.common.contract_validation import (
     _oidc_issuer_url,
     _string,
 )
-from olf.common.terraform_state import STATE_PROVIDERS
 from olf.common.profile import (
     _BASE_DOMAIN_PATTERN,
     _IMAGE_REPOSITORY_PATTERN,
@@ -51,6 +50,7 @@ from olf.common.provider_contracts._validation import (
     _stage_name,
     _tcp_port,
 )
+from olf.common.terraform_state import STATE_PROVIDERS
 
 # The ingress shape of shared.access (ADR 0013). All four or none: a
 # port-forward contract carries none of them.
