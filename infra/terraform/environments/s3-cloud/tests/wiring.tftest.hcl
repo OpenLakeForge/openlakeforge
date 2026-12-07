@@ -142,8 +142,8 @@ run "ovhcloud_plans_its_own_store_with_the_mapped_region" {
     # None of the Scaleway inputs: an ovhcloud plan needs no Scaleway identity.
     organization_id           = null
     admin_principal           = null
-    operator_secret_name      = null
-    operator_secret_namespace = null
+    operator_secret_name      = "ovhcloud-api-credentials"
+    operator_secret_namespace = "olf-operator"
   }
 
   override_data {
@@ -215,8 +215,8 @@ run "a_multi_token_ovhcloud_region_is_only_lowercased" {
     foundation_state_region   = "eu-west-par"
     organization_id           = null
     admin_principal           = null
-    operator_secret_name      = null
-    operator_secret_namespace = null
+    operator_secret_name      = "ovhcloud-api-credentials"
+    operator_secret_namespace = "olf-operator"
   }
 
   override_data {

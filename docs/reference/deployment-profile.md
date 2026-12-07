@@ -95,7 +95,7 @@ spec:
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `type` | `local`, `aws`, `azure`, `onprem`, `scaleway` or `ovhcloud` | yes | The deployment target. `local` is a kind cluster on this machine. `aws`, `azure`, `onprem`, `scaleway` and `ovhcloud` are preview: the schema accepts them, but the beta compatibility promise covers `local` only (see [releasing.md](../release/releasing.md#lifecycle-stages)). `olf profile validate` prints a notice for them. |
-| `region` | string, non-empty | no | Cloud region. Rejected when `type` is `local` or `onprem`. Used for `aws`; when unset, `AWS_REGION` and then `eu-west-1` apply. For `azure` the region comes from the foundation tfvars (`AZURE_TFVARS_FILE`). For `scaleway` it is the Kapsule and Object Storage region, such as `fr-par`, which applies when unset. For `ovhcloud` it is the Managed Kubernetes region, such as `GRA11`, and there is no default. |
+| `region` | string, non-empty | no | Cloud region. Rejected when `type` is `local` or `onprem`. Used for `aws`; when unset, `AWS_REGION` and then `eu-west-1` apply. For `azure` the region comes from the foundation tfvars (`AZURE_TFVARS_FILE`). For `scaleway` it is the Kapsule and Object Storage region, such as `fr-par`, which applies when unset. For `ovhcloud` it is the Managed Kubernetes region, such as `GRA11`, and it is required. |
 | `cluster.context` | string, non-empty | `onprem` only | The kubeconfig context of your own cluster. Every kubectl, Helm and Terraform call uses it; the kubeconfig's current context is never read. Rejected on every other type. The kubeconfig is `ONPREM_KUBECONFIG_PATH`, else the first path of `KUBECONFIG`, else `~/.kube/config`. |
 
 `onprem` runs the local platform on a cluster you operate. There is no
@@ -135,7 +135,7 @@ silently deploy the provider default instead.
 | `storage.adapter` | `seaweedfs` | `s3` | `seaweedfs` | `seaweedfs` | `s3_compatible` | `s3_compatible` | External S3-compatible: #803 |
 | `catalog.adapter` | `polaris` | `glue` | `polaris` | `polaris` | `polaris` | `polaris` | AWS Polaris: #681 |
 | `metadata_database.adapter` | `postgresql` | `rds` | `postgresql` | `postgresql` | `postgresql` | `postgresql` | External PostgreSQL: #335 |
-| `state.backend` | `local` | `local` | `local` | `local` | `s3` | `local` | Remote state elsewhere: #905/#132 |
+| `state.backend` | `local` | `local` | `local` | `local` | `s3` | `s3` | Remote state elsewhere: #905/#132 |
 
 `olf profile resolve --project . --json` includes an `adapters` object with
 all five resolved choices. Omitting the selectors has the same effect as

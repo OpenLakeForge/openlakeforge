@@ -25,6 +25,15 @@ SCALEWAY_ENV = {
     "SCW_DEFAULT_ORGANIZATION_ID": "99999999-8888-7777-6666-555555555555",
 }
 
+# What OVHcloud's deploy path reads from the process environment.
+OVHCLOUD_ENV = {
+    "OVH_CLIENT_ID": "ovh-client-id",
+    "OVH_CLIENT_SECRET": "ovh-client-secret-value",
+    "OVH_CLOUD_PROJECT_SERVICE": "0123456789abcdef0123456789abcdef",
+    "OVH_S3_ACCESS_KEY": "ovh-s3-access",
+    "OVH_S3_SECRET_KEY": "ovh-s3-secret-value",
+}
+
 
 def _client_error(code: str) -> ClientError:
     return ClientError({"Error": {"Code": code}}, "op")

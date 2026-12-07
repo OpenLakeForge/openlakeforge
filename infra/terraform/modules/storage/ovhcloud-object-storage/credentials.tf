@@ -2,7 +2,7 @@
 # reuses the keys; rotation is deleting a Secret and replacing this Job. The Job never deletes a bucket, a user or a key.
 #
 # It authenticates to the OVHcloud API with the operator's IAM service account, read from a Secret by reference
-# (`api_credentials_secret_name`, in this namespace: a Secret reference cannot cross namespaces). The account needs, on
+# (`api_credentials_secret_name`, in `job_namespace`, where the Job runs: a Secret reference cannot cross namespaces). The account needs, on
 # the project, `publicCloudProject:apiovh:user/get`, `user/create`, `user/policy/create`,
 # `user/s3Credentials/create` and `user/s3Credentials/get` (docs/reference/storage-identities.md).
 locals {
@@ -27,7 +27,7 @@ locals {
 resource "kubernetes_service_account_v1" "credentials" {
   metadata {
     name      = "${var.release_name}-credentials"
-    namespace = var.namespace
+    namespace = var.job_namespace
     labels    = local.labels
   }
 }
@@ -71,7 +71,7 @@ resource "kubernetes_role_binding_v1" "credentials" {
   subject {
     kind      = "ServiceAccount"
     name      = kubernetes_service_account_v1.credentials.metadata[0].name
-    namespace = var.namespace
+    namespace = var.job_namespace
   }
 }
 
@@ -86,7 +86,7 @@ resource "kubernetes_job_v1" "credentials" {
 
   metadata {
     name      = "${var.release_name}-credentials-${substr(sha256("${local.credentials_script}${var.bootstrap_job_image}"), 0, 10)}"
-    namespace = var.namespace
+    namespace = var.job_namespace
     labels    = local.labels
   }
 

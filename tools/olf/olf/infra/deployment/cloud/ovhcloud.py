@@ -1,0 +1,237 @@
+"""`CloudBackend` for OVHcloud Managed Kubernetes and Object Storage.
+
+There is no OVHcloud CLI in the toolchain, so the account is reached over the REST API with the operator's IAM service
+account (`OVH_CLIENT_ID` and `OVH_CLIENT_SECRET` in the process environment, never the profile, and never the
+`ovh.conf` files the Terraform provider would fall back to). The images come from GHCR, so there is no registry login.
+OVHcloud has no CLI step that writes a kubeconfig either: the foundation publishes it as a sensitive output.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from collections.abc import Mapping
+from pathlib import Path
+
+import requests
+
+from olf.common.deployment.charts import TERRAFORM_VARIABLE_KEY
+from olf.common.deployment.context import bucket_variables, observability_variables, topology_variables
+from olf.common.deployment.env_settings import env as _env
+from olf.common.deployment.errors import DeploymentPreconditionError
+from olf.common.tooling.toolkit import Toolkit
+from olf.infra.deployment.cloud.backend import FoundationFacts
+from olf.infra.deployment.cloud.config import CloudDeploymentConfig
+from olf.infra.deployment.cloud.state import deployment_state_backend
+from olf.infra.deployment.portforward import ForwardTarget
+
+API = "https://eu.api.ovh.com/1.0"
+TOKEN_URL = "https://www.ovh.com/auth/oauth2/token"
+OPERATOR_SECRET_NAME = "ovhcloud-api-credentials"
+# Not a namespace the platform root creates: Terraform cannot create one kubectl already made.
+OPERATOR_NAMESPACE = "olf-operator"
+_REQUIRED_ENV = (
+    "OVH_CLIENT_ID",
+    "OVH_CLIENT_SECRET",
+    "OVH_CLOUD_PROJECT_SERVICE",
+    "OVH_S3_ACCESS_KEY",
+    "OVH_S3_SECRET_KEY",
+)
+
+
+class OvhcloudBackend:
+    scope = "ovhcloud"
+
+    def __init__(self, environ: Mapping[str, str] | None = None) -> None:
+        # The process environment, read when needed: the `CloudBackend` methods that build variables take no environ.
+        self._environ = environ if environ is not None else os.environ
+
+    def preflight(self, tools: Toolkit, *, env: Mapping[str, str]) -> None:
+        missing = [name for name in _REQUIRED_ENV if not env.get(name)]
+        if missing:
+            raise DeploymentPreconditionError(f"OVHcloud credentials are incomplete: set {', '.join(missing)}")
+        # The token and API URLs here, and the key-minting Job's, are the EU ones.
+        if _env(env, "OVH_ENDPOINT", "ovh-eu") != "ovh-eu":
+            raise DeploymentPreconditionError("OVH_ENDPOINT must be ovh-eu: only ovh-eu is supported")
+        try:
+            token = _token(env)
+            _get(f"/cloud/project/{env['OVH_CLOUD_PROJECT_SERVICE']}", token).raise_for_status()
+        except (requests.RequestException, KeyError, ValueError) as exc:
+            raise DeploymentPreconditionError(
+                "OVHcloud did not accept OVH_CLIENT_ID and OVH_CLIENT_SECRET for the project in "
+                f"OVH_CLOUD_PROJECT_SERVICE: {type(exc).__name__}"
+            ) from exc
+
+    def foundation_state_resource_addr(self) -> str:
+        return "ovh_cloud_project_kube.this"
+
+    def _foundation_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
+        topology = config.context.topology
+        return {
+            "ovh_endpoint": _env(environ, "OVH_ENDPOINT", "ovh-eu"),
+            "service_name": environ["OVH_CLOUD_PROJECT_SERVICE"],
+            "region": str(topology.region),
+            "cluster_name": f"k8s-{topology.profile_name}",
+            "flavor_name": _env(environ, "OVH_FLAVOR", "b3-16"),
+            "node_count": _env(environ, "OVH_NODE_COUNT", "2"),
+        }
+
+    def foundation_apply_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
+        # Checked before the cluster exists, so a deployment that cannot place its image costs nothing; destroy
+        # never needs it.
+        _require_project_repository(config.images.project_code_repository)
+        return self._foundation_variables(config, environ)
+
+    def foundation_destroy_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
+        return self._foundation_variables(config, environ)
+
+    def foundation_tfvars_file(
+        self, environ: Mapping[str, str], *, repo_root: Path, foundation_terraform_dir: Path
+    ) -> Path | None:
+        return None
+
+    def resolve_foundation_facts(
+        self, tools: Toolkit, *, foundation_terraform_dir: Path, env: Mapping[str, str]
+    ) -> FoundationFacts:
+        terraform = tools.terraform
+        return FoundationFacts(
+            cluster_name=terraform.output_raw(foundation_terraform_dir, "cluster_name", env=env),
+            kube_context=terraform.output_raw(foundation_terraform_dir, "kube_context", env=env),
+            project_code_repository="",
+            kubeconfig=terraform.output_raw(foundation_terraform_dir, "kubeconfig", env=env),
+        )
+
+    def cluster_reachable(self, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]) -> bool:
+        # A live check: a stale kubeconfig output outlives a deleted cluster. The listing holds IDs, so each is read.
+        try:
+            token = _token(env)
+            listing = _get(f"/cloud/project/{env['OVH_CLOUD_PROJECT_SERVICE']}/kube", token)
+            if listing.status_code != 200:
+                return False
+            for cluster_id in listing.json():
+                record = _get(f"/cloud/project/{env['OVH_CLOUD_PROJECT_SERVICE']}/kube/{cluster_id}", token)
+                if record.status_code == 200 and record.json().get("name") == facts.cluster_name:
+                    return True
+            return False
+        except (requests.RequestException, KeyError, ValueError):
+            return False
+
+    def update_kubeconfig(
+        self, tools: Toolkit, facts: FoundationFacts, *, kubeconfig_path: Path, env: Mapping[str, str]
+    ) -> None:
+        if not facts.kubeconfig:
+            raise DeploymentPreconditionError(
+                "the OVHcloud foundation published an empty kubeconfig output; re-run the foundation apply"
+            )
+        # The file embeds cluster credentials: created 0600 and never widened.
+        fd = os.open(kubeconfig_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w") as handle:
+            handle.write(facts.kubeconfig)
+
+    def registry_login(
+        self, tools: Toolkit, facts: FoundationFacts, *, repository: str, env: Mapping[str, str]
+    ) -> None:
+        return None
+
+    def before_platform_apply(
+        self, config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
+    ) -> None:
+        """The store module's key-minting Job reads the service account from this Secret, so it is in the cluster
+        before the apply. It goes on stdin, never argv, into a namespace of its own that the platform root never
+        manages; the Job runs there too, since a Secret reference cannot cross namespaces."""
+        namespace = OPERATOR_NAMESPACE
+        manifest = {
+            "apiVersion": "v1",
+            "kind": "List",
+            "items": [
+                {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": namespace}},
+                {
+                    "apiVersion": "v1",
+                    "kind": "Secret",
+                    "metadata": {"name": OPERATOR_SECRET_NAME, "namespace": namespace},
+                    "stringData": {
+                        "OVH_CLIENT_ID": env["OVH_CLIENT_ID"],
+                        "OVH_CLIENT_SECRET": env["OVH_CLIENT_SECRET"],
+                    },
+                },
+            ],
+        }
+        tools.kubectl.apply_from_manifest(
+            json.dumps(manifest), context=facts.kube_context, kubeconfig=config.paths.kubeconfig_path, env=env
+        )
+
+    def platform_apply_variables(self, config: CloudDeploymentConfig, facts: FoundationFacts) -> dict[str, str]:
+        variables = self._platform_variables(config, facts)
+        _require_project_repository(variables["project_code_image_repository"])
+        return variables
+
+    def _platform_variables(self, config: CloudDeploymentConfig, facts: FoundationFacts) -> dict[str, str]:
+        from olf.infra.deployment.cloud.images import resolve_effective_images
+
+        images = resolve_effective_images(config.images, facts)
+        topology = config.context.topology
+        state = deployment_state_backend(self.scope, topology.profile_name, topology.region, self._environ)
+        return (
+            topology_variables(config.context)
+            | bucket_variables(config.context)
+            | observability_variables(config.context)
+            | {
+                "cloud_provider": self.scope,
+                "foundation_state_bucket": state.bucket,
+                "foundation_state_key": state.key("foundation"),
+                "foundation_state_region": state.region,
+                "operator_secret_name": OPERATOR_SECRET_NAME,
+                "operator_secret_namespace": OPERATOR_NAMESPACE,
+                "kubeconfig_path": str(config.paths.kubeconfig_path),
+                "helm_repository_cache_path": str(config.paths.helm_repository_cache),
+                "helm_repository_config_path": str(config.paths.helm_repository_config),
+                "project_code_image_repository": images.project_code_repository,
+                "project_code_image_tag": images.project_code_tag,
+                "project_code_image_pull_policy": images.project_code_pull_policy,
+                "project_code_image_revision": images.project_code_revision,
+            }
+            | {TERRAFORM_VARIABLE_KEY[setting.name]: str(setting.package_path) for setting in config.charts.values()}
+        )
+
+    def platform_destroy_variables(self, config: CloudDeploymentConfig, facts: FoundationFacts) -> dict[str, str]:
+        # Not a subset: the root declares required variables (the state location, the image tag) that Terraform asks
+        # for on destroy too. Destroy never refuses for a missing image repository.
+        return self._platform_variables(config, facts)
+
+    def cleanup_polaris_jobs_before_apply(self) -> bool:
+        return False
+
+    def forward_base_targets(self) -> tuple[ForwardTarget, ...]:
+        return (ForwardTarget("trino", "svc/trino", 8080, 8080),)
+
+    def artifact_transport(self) -> str:
+        return "direct"
+
+
+def _require_project_repository(repository: str) -> None:
+    # No registry of OVHcloud's to fall back on: an empty name would reach Terraform and the image tag.
+    if not repository:
+        raise DeploymentPreconditionError(
+            "OVHcloud needs a project-code image repository: set spec.project.image.repository in the profile "
+            "or PROJECT_CODE_IMAGE_REPOSITORY"
+        )
+
+
+def _token(env: Mapping[str, str]) -> str:
+    response = requests.post(
+        TOKEN_URL,
+        data={
+            "grant_type": "client_credentials",
+            "client_id": env["OVH_CLIENT_ID"],
+            "client_secret": env["OVH_CLIENT_SECRET"],
+            "scope": "all",
+        },
+        timeout=30,
+    )
+    response.raise_for_status()
+    return response.json()["access_token"]
+
+
+def _get(path: str, token: str) -> requests.Response:
+    return requests.get(API + path, headers={"Authorization": f"Bearer {token}"}, timeout=30)

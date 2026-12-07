@@ -162,7 +162,7 @@ def test_render_json_is_stable_across_repeated_resolutions() -> None:
                 "storage": "s3_compatible",
                 "catalog": "polaris",
                 "metadata_database": "postgresql",
-                "state": "local",
+                "state": "s3",
             },
         ),
     ],
@@ -170,6 +170,8 @@ def test_render_json_is_stable_across_repeated_resolutions() -> None:
 def test_provider_defaults_can_be_named_explicitly_without_changing_topology(provider, adapters, tmp_path) -> None:
     document = _load_fixture("valid_slim_local.yaml")
     document["spec"]["provider"]["type"] = provider
+    if provider == "ovhcloud":
+        document["spec"]["provider"]["region"] = "GRA11"
     omitted = resolve_topology(validate_deployment_profile(document))
     for capability, adapter in adapters.items():
         document["spec"][capability] = {"backend" if capability == "state" else "adapter": adapter}
@@ -1152,7 +1154,7 @@ def test_an_ovhcloud_profile_without_a_storage_block_selects_the_default_adapter
     assert topology.provider == Provider.OVHCLOUD
     assert topology.region == "GRA11"
     adapters = json.loads(topology.render_json())["adapters"]
-    assert (adapters["cluster"], adapters["storage"], adapters["state"]) == ("mks", "s3_compatible", "local")
+    assert (adapters["cluster"], adapters["storage"], adapters["state"]) == ("mks", "s3_compatible", "s3")
     assert not _schema_errors(document, tmp_path)
 
 

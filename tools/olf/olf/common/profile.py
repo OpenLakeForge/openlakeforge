@@ -208,7 +208,7 @@ _DEFAULT_ADAPTERS = {
     Provider.AZURE: CapabilityAdapters("aks", "seaweedfs", "polaris", "postgresql"),
     Provider.ONPREM: CapabilityAdapters("existing", "seaweedfs", "polaris", "postgresql"),
     Provider.SCALEWAY: CapabilityAdapters("kapsule", "s3_compatible", "polaris", "postgresql", state="s3"),
-    Provider.OVHCLOUD: CapabilityAdapters("mks", "s3_compatible", "polaris", "postgresql"),
+    Provider.OVHCLOUD: CapabilityAdapters("mks", "s3_compatible", "polaris", "postgresql", state="s3"),
 }
 # A region the profile may omit; every consumer of the resolved topology sees it, so contracts and deploy agree.
 DEFAULT_REGIONS = {Provider.SCALEWAY: "fr-par"}
@@ -640,6 +640,8 @@ def _validate_provider(document: object, *, source: str) -> ProviderSpec:
         raise DeploymentProfileError(
             f"{source}: spec.provider.region must not be set when spec.provider.type is '{provider.value}'"
         )
+    if provider == Provider.OVHCLOUD and not region:
+        raise DeploymentProfileError(f"{source}: spec.provider.region is required for ovhcloud (e.g. GRA11)")
     cluster = document.get("cluster")
     if provider != Provider.ONPREM:
         if "cluster" in document:

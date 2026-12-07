@@ -1,5 +1,10 @@
 variable "namespace" {
-  description = "Kubernetes namespace of the platform: it holds the platform identity's Secret and the credentials Job."
+  description = "Kubernetes namespace of the platform: it holds the platform identity's Secret."
+  type        = string
+}
+
+variable "job_namespace" {
+  description = "Namespace the credentials Job, its ServiceAccount and the API-credentials Secret live in. The caller creates it with the Secret and does not manage it in Terraform, so Terraform never has to create a namespace kubectl already made."
   type        = string
 }
 
@@ -30,7 +35,7 @@ variable "deployment_name" {
 }
 
 variable "api_credentials_secret_name" {
-  description = "Secret in var.namespace holding `OVH_CLIENT_ID` and `OVH_CLIENT_SECRET` of an OVHcloud IAM service account (OAuth2 client credentials). The credentials Job reads it by reference, which Kubernetes allows only within the Job's own namespace; this module never holds its value and does not create the Secret."
+  description = "Secret in var.job_namespace holding `OVH_CLIENT_ID` and `OVH_CLIENT_SECRET` of an OVHcloud IAM service account (OAuth2 client credentials). The credentials Job reads it by reference, which Kubernetes allows only within the Job's own namespace; this module never holds its value and does not create the Secret."
   type        = string
 }
 
