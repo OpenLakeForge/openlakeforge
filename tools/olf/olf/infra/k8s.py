@@ -470,18 +470,36 @@ def annotate_pod_templates(
 ) -> list[str]:
     """Set a pod-template annotation on every Deployment the selector matches, returning those it changed.
 
-    A changed pod template rolls the Deployment out; one whose annotation already holds `value` is left alone.
+    A changed pod template rolls the Deployment out; one whose annotation already holds `value` is left alone, and
+    so is one none of whose containers has started yet: they read their environment when they start, and on a
+    cluster without preloaded images a rollout would stop a pod still pulling its image and pull it again.
     """
     raw = _kubectl(["get", "deployment", "-l", selector, "-n", namespace, "-o", "json"], capture=True, environ=environ)
+    started = _deployments_with_started_containers(selector, namespace, environ=environ)
     changed = []
     for item in json.loads(raw or "{}").get("items", []):
         annotations = item["spec"]["template"]["metadata"].get("annotations") or {}
-        if annotations.get(key) != value:
+        if annotations.get(key) != value and item["metadata"]["name"] in started:
             changed.append(f"deployment/{item['metadata']['name']}")
     patch = json.dumps({"spec": {"template": {"metadata": {"annotations": {key: value}}}}})
     for deployment in changed:
         _kubectl(["patch", deployment, "-n", namespace, "--type=merge", "-p", patch], environ=environ)
     return changed
+
+
+def _deployments_with_started_containers(
+    selector: str, namespace: str, *, environ: Mapping[str, str] | None = None
+) -> set[str]:
+    """The Deployments the selector matches with a pod whose container is past `waiting`, so has read its env."""
+    raw = _kubectl(["get", "pods", "-l", selector, "-n", namespace, "-o", "json"], capture=True, environ=environ)
+    started = set()
+    for pod in json.loads(raw or "{}").get("items", []):
+        statuses = (pod.get("status") or {}).get("containerStatuses") or []
+        if any("waiting" not in (status.get("state") or {}) for status in statuses):
+            # A Deployment's pod is owned by its ReplicaSet, named `<deployment>-<pod-template-hash>`.
+            for owner in pod["metadata"].get("ownerReferences") or []:
+                started.add(owner["name"].rsplit("-", 1)[0])
+    return started
 
 
 def wait_for_deployments(selector: str, namespace: str, *, environ: Mapping[str, str] | None = None) -> None:
