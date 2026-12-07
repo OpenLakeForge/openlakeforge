@@ -5,6 +5,7 @@ mock_provider "kubernetes" {}
 
 variables {
   namespace                   = "olf-system"
+  job_namespace               = "olf-operator"
   service_name                = "0123456789abcdef0123456789abcdef"
   region                      = "gra"
   deployment_name             = "demo"
@@ -64,6 +65,19 @@ run "the_script_carries_every_identity_with_its_policy_platform_first" {
   assert {
     condition     = strcontains(kubernetes_job_v1.credentials.spec[0].template[0].spec[0].container[0].args[0], "https://s3.gra.io.cloud.ovh.net") && strcontains(kubernetes_job_v1.credentials.spec[0].template[0].spec[0].container[0].args[0], "dev-bronze ops")
     error_message = "the buckets and the endpoint are the module's inputs, never derived in the script"
+  }
+}
+
+run "the_job_and_its_service_account_run_in_the_job_namespace_not_the_platform_one" {
+  command = plan
+
+  assert {
+    condition = (
+      kubernetes_job_v1.credentials.metadata[0].namespace == "olf-operator"
+      && kubernetes_service_account_v1.credentials.metadata[0].namespace == "olf-operator"
+      && alltrue([for binding in values(kubernetes_role_binding_v1.credentials) : binding.subject[0].namespace == "olf-operator"])
+    )
+    error_message = "the Job, its ServiceAccount and the role subjects sit in job_namespace, which the platform root never creates"
   }
 }
 

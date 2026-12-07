@@ -17,7 +17,7 @@ from olf.common.tooling.resolver import PathExecutableResolver
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
-from olf.infra.deployment.cloud.ovhcloud import OvhcloudBackend
+from olf.infra.deployment.cloud.ovhcloud import OPERATOR_NAMESPACE, OPERATOR_SECRET_NAME, OvhcloudBackend
 
 _TOOLS = ("terraform", "docker", "kind", "kubectl", "helm", "aws", "az")
 _ENV = OVHCLOUD_ENV
@@ -38,7 +38,7 @@ def _response(status: int, body: Any = None) -> requests.Response:
     return response
 
 
-def _config(tmp_path: Path, region: str = "GRA11") -> CloudDeploymentConfig:
+def _config(tmp_path: Path, region: str | None = "GRA11") -> CloudDeploymentConfig:
     from olf.common.profile import resolve_topology, validate_deployment_profile
 
     profile = validate_deployment_profile(
@@ -47,7 +47,7 @@ def _config(tmp_path: Path, region: str = "GRA11") -> CloudDeploymentConfig:
             "kind": "DeploymentProfile",
             "metadata": {"name": "legacy"},
             "spec": {
-                "provider": {"type": "ovhcloud", "region": region},
+                "provider": {"type": "ovhcloud", **({"region": region} if region else {})},
                 "preset": "slim",
                 "stages": {"dev": {"enabled": True}},
                 "project": {"image": {"repository": "ghcr.io/acme/code"}},
@@ -144,11 +144,24 @@ def test_foundation_variables_default_to_the_profile_region(tmp_path: Path) -> N
 
 
 def test_foundation_variables_take_sizing_from_the_environment(tmp_path: Path) -> None:
-    environ = {**_ENV, "OVH_FLAVOR": "b3-8", "OVH_NODE_COUNT": "3", "OVH_ENDPOINT": "ovh-ca"}
+    environ = {**_ENV, "OVH_FLAVOR": "b3-8", "OVH_NODE_COUNT": "3"}
 
     variables = OvhcloudBackend().foundation_apply_variables(_config(tmp_path), environ)
 
-    assert (variables["flavor_name"], variables["node_count"], variables["ovh_endpoint"]) == ("b3-8", "3", "ovh-ca")
+    assert (variables["flavor_name"], variables["node_count"]) == ("b3-8", "3")
+
+
+def test_a_profile_without_a_region_gets_the_default_region_never_an_empty_one(tmp_path: Path) -> None:
+    config = _config(tmp_path, region=None)
+
+    assert OvhcloudBackend().foundation_apply_variables(config, _ENV)["region"] == "GRA11"
+    assert OvhcloudBackend(_ENV).platform_apply_variables(config, _FACTS)["foundation_state_region"] == "gra"
+
+
+@pytest.mark.parametrize("endpoint", ["ovh-ca", "ovh-us"])
+def test_preflight_rejects_an_endpoint_other_than_ovh_eu(endpoint: str) -> None:
+    with pytest.raises(DeploymentPreconditionError, match="only ovh-eu is supported"):
+        OvhcloudBackend().preflight(_toolkit(RecordingRunner()), env={**_ENV, "OVH_ENDPOINT": endpoint})
 
 
 def test_foundation_facts_carry_the_sensitive_kubeconfig_out_of_the_repr(tmp_path: Path) -> None:
@@ -189,7 +202,7 @@ def test_an_empty_kubeconfig_output_fails_closed(tmp_path: Path) -> None:
     assert not path.exists()
 
 
-def test_the_api_credentials_reach_the_cluster_on_stdin_never_in_argv(tmp_path: Path) -> None:
+def test_the_api_credentials_reach_the_cluster_on_stdin_in_an_operator_namespace(tmp_path: Path) -> None:
     runner = RecordingRunner()
 
     OvhcloudBackend().before_platform_apply(_config(tmp_path), _toolkit(runner), _FACTS, env=_ENV)
@@ -197,9 +210,56 @@ def test_the_api_credentials_reach_the_cluster_on_stdin_never_in_argv(tmp_path: 
     (call,) = runner.calls
     assert call.argv[-2:] == ["-f", "-"]
     assert all(_SECRET not in part for part in call.argv)
-    secret = next(item for item in json.loads(call.kwargs["input_text"])["items"] if item["kind"] == "Secret")
-    assert secret["metadata"] == {"name": "ovhcloud-api-credentials", "namespace": "olf-system"}
-    assert secret["stringData"] == {"OVH_CLIENT_ID": _ENV["OVH_CLIENT_ID"], "OVH_CLIENT_SECRET": _SECRET}
+    items = {item["kind"]: item for item in json.loads(call.kwargs["input_text"])["items"]}
+    assert items["Namespace"]["metadata"] == {"name": OPERATOR_NAMESPACE}
+    assert items["Secret"]["metadata"] == {"name": OPERATOR_SECRET_NAME, "namespace": OPERATOR_NAMESPACE}
+    assert items["Secret"]["stringData"] == {"OVH_CLIENT_ID": _ENV["OVH_CLIENT_ID"], "OVH_CLIENT_SECRET": _SECRET}
+    # Never the namespace the platform root creates.
+    assert OPERATOR_NAMESPACE != _config(tmp_path).context.shared_namespace
+
+
+class _Kube:
+    """requests stand-in for the token and the MKS listing: cluster IDs, then one record per ID."""
+
+    def __init__(self, clusters: dict[str, str], status: int = 200) -> None:
+        self.clusters, self.status = clusters, status
+
+    def post(self, url: str, *, data: dict[str, str], timeout: float) -> requests.Response:
+        return _response(200, {"access_token": "tok"})
+
+    def get(self, url: str, *, headers: dict[str, str], timeout: float) -> requests.Response:
+        base = f"https://eu.api.ovh.com/1.0/cloud/project/{_ENV['OVH_CLOUD_PROJECT_SERVICE']}/kube"
+        if url == base:
+            return _response(self.status, list(self.clusters))
+        return _response(200, {"name": self.clusters[url.removeprefix(base + "/")]})
+
+
+def test_a_cluster_the_mks_listing_names_is_reachable(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = _Kube({"id-1": "other", "id-2": "k8s-legacy"})
+    monkeypatch.setattr(requests, "post", fake.post)
+    monkeypatch.setattr(requests, "get", fake.get)
+
+    assert OvhcloudBackend().cluster_reachable(_toolkit(RecordingRunner()), _FACTS, env=_ENV) is True
+
+
+@pytest.mark.parametrize(("clusters", "status"), [({"id-1": "other"}, 200), ({}, 200), ({"id-2": "k8s-legacy"}, 403)])
+def test_a_cluster_the_listing_lacks_or_refuses_is_not_reachable(
+    monkeypatch: pytest.MonkeyPatch, clusters: dict[str, str], status: int
+) -> None:
+    fake = _Kube(clusters, status)
+    monkeypatch.setattr(requests, "post", fake.post)
+    monkeypatch.setattr(requests, "get", fake.get)
+
+    assert OvhcloudBackend().cluster_reachable(_toolkit(RecordingRunner()), _FACTS, env=_ENV) is False
+
+
+def test_a_network_error_makes_the_cluster_unreachable(monkeypatch: pytest.MonkeyPatch) -> None:
+    def _down(*args: object, **kwargs: object) -> requests.Response:
+        raise requests.ConnectionError("down")
+
+    monkeypatch.setattr(requests, "post", _down)
+
+    assert OvhcloudBackend().cluster_reachable(_toolkit(RecordingRunner()), _FACTS, env=_ENV) is False
 
 
 def test_platform_variables_name_the_provider_and_nothing_scaleway_only(tmp_path: Path) -> None:
@@ -213,9 +273,9 @@ def test_platform_variables_name_the_provider_and_nothing_scaleway_only(tmp_path
     assert variables["foundation_state_key"] == "openlakeforge/legacy/foundation.tfstate"
     assert variables["foundation_state_bucket"].startswith("legacy-tfstate-")
     assert variables["kubeconfig_path"] == str(config.paths.kubeconfig_path)
-    assert not {"organization_id", "admin_principal", "operator_secret_name", "operator_secret_namespace"} & set(
-        variables
-    )
+    assert variables["operator_secret_name"] == OPERATOR_SECRET_NAME
+    assert variables["operator_secret_namespace"] == OPERATOR_NAMESPACE
+    assert not {"organization_id", "admin_principal", "ovhcloud_api_credentials_secret_name"} & set(variables)
     assert all(_SECRET not in value and _ENV["OVH_S3_SECRET_KEY"] not in value for value in variables.values())
     assert backend.platform_destroy_variables(config, _FACTS) == variables
 

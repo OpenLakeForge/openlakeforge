@@ -6,6 +6,7 @@ mock_provider "kubernetes" {}
 
 variables {
   namespace                   = "olf-system"
+  job_namespace               = "olf-operator"
   service_name                = "0123456789abcdef0123456789abcdef"
   region                      = "gra"
   deployment_name             = "demo"

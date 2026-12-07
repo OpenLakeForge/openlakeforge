@@ -127,7 +127,7 @@ module: SeaweedFS mints them in the cluster, never in Terraform state
 ## OVHcloud Object Storage
 
 `infra/terraform/modules/storage/ovhcloud-object-storage` provides every row above on OVHcloud, in keyed mode (no
-STS). It is not yet wired into a root. Terraform holds no key and no bucket: a Job in the cluster makes both, and
+STS). It is wired into the `s3-cloud` root. The credentials Job and the API-credentials Secret run in `job_namespace`, an operator namespace olf creates and Terraform never manages. Terraform holds no key and no bucket: a Job in the cluster makes both, and
 never deletes anything.
 
 - **How a key is made.** Each row is one Public Cloud user with the `objectstore_operator` role, found again by its

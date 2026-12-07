@@ -22,14 +22,14 @@ from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
-from olf.infra.deployment.cloud.state import deployment_state_backend
+from olf.infra.deployment.cloud.state import deployment_region, deployment_state_backend
 from olf.infra.deployment.portforward import ForwardTarget
 
 API = "https://eu.api.ovh.com/1.0"
 TOKEN_URL = "https://www.ovh.com/auth/oauth2/token"
-API_CREDENTIALS_SECRET_NAME = (
-    "ovhcloud-api-credentials"  # the s3-cloud root's default for ovhcloud_api_credentials_secret_name
-)
+OPERATOR_SECRET_NAME = "ovhcloud-api-credentials"
+# Not a namespace the platform root creates: Terraform cannot create one kubectl already made.
+OPERATOR_NAMESPACE = "olf-operator"
 _REQUIRED_ENV = (
     "OVH_CLIENT_ID",
     "OVH_CLIENT_SECRET",
@@ -50,19 +50,12 @@ class OvhcloudBackend:
         missing = [name for name in _REQUIRED_ENV if not env.get(name)]
         if missing:
             raise DeploymentPreconditionError(f"OVHcloud credentials are incomplete: set {', '.join(missing)}")
+        # The token and API URLs here, and the key-minting Job's, are the EU ones.
+        if _env(env, "OVH_ENDPOINT", "ovh-eu") != "ovh-eu":
+            raise DeploymentPreconditionError("OVH_ENDPOINT must be ovh-eu: only ovh-eu is supported")
         try:
-            token = requests.post(
-                TOKEN_URL,
-                data={
-                    "grant_type": "client_credentials",
-                    "client_id": env["OVH_CLIENT_ID"],
-                    "client_secret": env["OVH_CLIENT_SECRET"],
-                    "scope": "all",
-                },
-                timeout=30,
-            )
-            token.raise_for_status()
-            _get(f"/cloud/project/{env['OVH_CLOUD_PROJECT_SERVICE']}", token.json()["access_token"]).raise_for_status()
+            token = _token(env)
+            _get(f"/cloud/project/{env['OVH_CLOUD_PROJECT_SERVICE']}", token).raise_for_status()
         except (requests.RequestException, KeyError, ValueError) as exc:
             raise DeploymentPreconditionError(
                 "OVHcloud did not accept OVH_CLIENT_ID and OVH_CLIENT_SECRET for the project in "
@@ -77,7 +70,7 @@ class OvhcloudBackend:
         return {
             "ovh_endpoint": _env(environ, "OVH_ENDPOINT", "ovh-eu"),
             "service_name": environ["OVH_CLOUD_PROJECT_SERVICE"],
-            "region": topology.region or "",
+            "region": deployment_region(self.scope, topology.region),
             "cluster_name": f"k8s-{topology.profile_name}",
             "flavor_name": _env(environ, "OVH_FLAVOR", "b3-16"),
             "node_count": _env(environ, "OVH_NODE_COUNT", "2"),
@@ -109,8 +102,19 @@ class OvhcloudBackend:
         )
 
     def cluster_reachable(self, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]) -> bool:
-        # The kubeconfig is the only handle on the cluster; the API call that would name it needs the cluster ID.
-        return bool(facts.kubeconfig)
+        # A live check: a stale kubeconfig output outlives a deleted cluster. The listing holds IDs, so each is read.
+        try:
+            token = _token(env)
+            listing = _get(f"/cloud/project/{env['OVH_CLOUD_PROJECT_SERVICE']}/kube", token)
+            if listing.status_code != 200:
+                return False
+            for cluster_id in listing.json():
+                record = _get(f"/cloud/project/{env['OVH_CLOUD_PROJECT_SERVICE']}/kube/{cluster_id}", token)
+                if record.status_code == 200 and record.json().get("name") == facts.cluster_name:
+                    return True
+            return False
+        except (requests.RequestException, KeyError, ValueError):
+            return False
 
     def update_kubeconfig(
         self, tools: Toolkit, facts: FoundationFacts, *, kubeconfig_path: Path, env: Mapping[str, str]
@@ -134,9 +138,9 @@ class OvhcloudBackend:
         self, config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
     ) -> None:
         """The store module's key-minting Job reads the service account from this Secret, so it is in the cluster
-        before the apply. It goes on stdin, never argv. A Secret reference cannot cross namespaces, so it lives in
-        the shared namespace the store module runs in."""
-        namespace = config.context.shared_namespace
+        before the apply. It goes on stdin, never argv, into a namespace of its own that the platform root never
+        manages; the Job runs there too, since a Secret reference cannot cross namespaces."""
+        namespace = OPERATOR_NAMESPACE
         manifest = {
             "apiVersion": "v1",
             "kind": "List",
@@ -145,7 +149,7 @@ class OvhcloudBackend:
                 {
                     "apiVersion": "v1",
                     "kind": "Secret",
-                    "metadata": {"name": API_CREDENTIALS_SECRET_NAME, "namespace": namespace},
+                    "metadata": {"name": OPERATOR_SECRET_NAME, "namespace": namespace},
                     "stringData": {
                         "OVH_CLIENT_ID": env["OVH_CLIENT_ID"],
                         "OVH_CLIENT_SECRET": env["OVH_CLIENT_SECRET"],
@@ -177,7 +181,8 @@ class OvhcloudBackend:
                 "foundation_state_bucket": state.bucket,
                 "foundation_state_key": state.key("foundation"),
                 "foundation_state_region": state.region,
-                "ovhcloud_api_credentials_secret_name": API_CREDENTIALS_SECRET_NAME,
+                "operator_secret_name": OPERATOR_SECRET_NAME,
+                "operator_secret_namespace": OPERATOR_NAMESPACE,
                 "kubeconfig_path": str(config.paths.kubeconfig_path),
                 "helm_repository_cache_path": str(config.paths.helm_repository_cache),
                 "helm_repository_config_path": str(config.paths.helm_repository_config),
@@ -211,6 +216,21 @@ def _require_project_repository(repository: str) -> None:
             "OVHcloud needs a project-code image repository: set spec.project.image.repository in the profile "
             "or PROJECT_CODE_IMAGE_REPOSITORY"
         )
+
+
+def _token(env: Mapping[str, str]) -> str:
+    response = requests.post(
+        TOKEN_URL,
+        data={
+            "grant_type": "client_credentials",
+            "client_id": env["OVH_CLIENT_ID"],
+            "client_secret": env["OVH_CLIENT_SECRET"],
+            "scope": "all",
+        },
+        timeout=30,
+    )
+    response.raise_for_status()
+    return response.json()["access_token"]
 
 
 def _get(path: str, token: str) -> requests.Response:

@@ -229,7 +229,8 @@ module "ovhcloud_object_storage" {
   service_name                = local.foundation_contract.project_id
   region                      = local.object_store_region
   namespace                   = kubernetes_namespace_v1.shared.metadata[0].name
-  api_credentials_secret_name = var.ovhcloud_api_credentials_secret_name
+  job_namespace               = var.operator_secret_namespace
+  api_credentials_secret_name = var.operator_secret_name
   credentials_secret_name     = "${var.cloud_provider}-platform-s3-creds"
   bootstrap_job_image         = yamldecode(file("${path.root}/../../../../release/component-catalog.yaml")).components.images.k8s_bootstrap
   bucket_names                = local.store_bucket_names

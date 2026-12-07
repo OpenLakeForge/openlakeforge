@@ -46,13 +46,13 @@ variable "admin_principal" {
 }
 
 variable "operator_secret_name" {
-  description = "Kubernetes Secret, in operator_secret_namespace, holding the operator's own Scaleway secret key under SCW_SECRET_KEY, which the store module's Job mints the S3 keys with. olf creates it before the apply; this root only names it."
+  description = "Kubernetes Secret, in operator_secret_namespace, holding the operator's own API credentials, which the store module's Job mints the S3 keys with: SCW_SECRET_KEY on scaleway, OVH_CLIENT_ID and OVH_CLIENT_SECRET on ovhcloud. olf creates it before the apply; this root only names it."
   type        = string
   default     = null
 
   validation {
-    condition     = var.cloud_provider != "scaleway" || var.operator_secret_name != null
-    error_message = "operator_secret_name is required when cloud_provider is scaleway."
+    condition     = !contains(["scaleway", "ovhcloud"], var.cloud_provider) || var.operator_secret_name != null
+    error_message = "operator_secret_name is required when cloud_provider is scaleway or ovhcloud."
   }
 }
 
@@ -62,16 +62,11 @@ variable "operator_secret_namespace" {
   default     = null
 
   validation {
-    condition     = var.cloud_provider != "scaleway" || var.operator_secret_namespace != null
-    error_message = "operator_secret_namespace is required when cloud_provider is scaleway."
+    condition     = !contains(["scaleway", "ovhcloud"], var.cloud_provider) || var.operator_secret_namespace != null
+    error_message = "operator_secret_namespace is required when cloud_provider is scaleway or ovhcloud."
   }
 }
 
-variable "ovhcloud_api_credentials_secret_name" {
-  description = "ovhcloud only: Kubernetes Secret in the shared namespace holding OVH_CLIENT_ID and OVH_CLIENT_SECRET of the IAM service account the store module's Job calls the OVHcloud API with. olf creates it before the apply; this root only names it."
-  type        = string
-  default     = "ovhcloud-api-credentials"
-}
 
 variable "profile_name" {
   description = "Deployment Profile name resolved by `olf profile resolve`. Identifies this deployment across its stages."

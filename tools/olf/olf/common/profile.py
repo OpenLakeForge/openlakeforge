@@ -211,7 +211,7 @@ _DEFAULT_ADAPTERS = {
     Provider.OVHCLOUD: CapabilityAdapters("mks", "s3_compatible", "polaris", "postgresql", state="s3"),
 }
 # A region the profile may omit; every consumer of the resolved topology sees it, so contracts and deploy agree.
-DEFAULT_REGIONS = {Provider.SCALEWAY: "fr-par"}
+DEFAULT_REGIONS = {Provider.SCALEWAY: "fr-par", Provider.OVHCLOUD: "GRA11"}
 _ADAPTER_TRACKERS = {
     "cluster": "#802 (existing Kubernetes)",
     "storage": "#803 (external S3-compatible storage)",
