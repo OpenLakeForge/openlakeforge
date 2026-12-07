@@ -505,7 +505,12 @@ def test_ovhcloud_doctor_asks_the_remote_state_for_the_foundation(
         _config(tmp_path),
         FakeCloudBackend(scope="ovhcloud", facts=_FACTS),
         toolkit=_toolkit(),
-        environ={"DOCKER_HOST": "unix:///docker.sock"},
+        environ={
+            "DOCKER_HOST": "unix:///docker.sock",
+            "OVH_CLOUD_PROJECT_SERVICE": "0123456789abcdef0123456789abcdef",
+            "OVH_S3_ACCESS_KEY": "access",
+            "OVH_S3_SECRET_KEY": "secret",
+        },
     )
     monkeypatch.setattr("olf.infra.deployment.cloud.provider.local_foundation_state_missing", lambda _config: False)
     monkeypatch.setattr(
