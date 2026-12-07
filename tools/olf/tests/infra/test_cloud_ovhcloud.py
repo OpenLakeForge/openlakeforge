@@ -93,11 +93,11 @@ def test_preflight_takes_a_token_then_reads_the_project(monkeypatch: pytest.Monk
     posts: list[tuple[str, dict[str, str]]] = []
     gets: list[tuple[str, dict[str, str]]] = []
     monkeypatch.setattr(
-        requests, "post", lambda url, *, data, timeout: posts.append((url, data)) or _response(200, {"access_token": "tok"})
+        requests,
+        "post",
+        lambda url, *, data, timeout: posts.append((url, data)) or _response(200, {"access_token": "tok"}),
     )
-    monkeypatch.setattr(
-        requests, "get", lambda url, *, headers, timeout: gets.append((url, headers)) or _response(200)
-    )
+    monkeypatch.setattr(requests, "get", lambda url, *, headers, timeout: gets.append((url, headers)) or _response(200))
 
     OvhcloudBackend().preflight(_toolkit(RecordingRunner()), env=_ENV)
 
@@ -158,7 +158,9 @@ def test_foundation_facts_carry_the_sensitive_kubeconfig_out_of_the_repr(tmp_pat
         def run(self, command, **kwargs):  # type: ignore[override]
             super().run(command, **kwargs)
             argv = list(command.argv) if hasattr(command, "argv") else [str(part) for part in command]
-            return CommandResult(argv=tuple(argv), returncode=0, stdout=outputs[argv[-1]], stderr="", duration_seconds=0.0)
+            return CommandResult(
+                argv=tuple(argv), returncode=0, stdout=outputs[argv[-1]], stderr="", duration_seconds=0.0
+            )
 
     facts = OvhcloudBackend().resolve_foundation_facts(_toolkit(_Runner()), foundation_terraform_dir=tmp_path, env=_ENV)
 
@@ -211,7 +213,9 @@ def test_platform_variables_name_the_provider_and_nothing_scaleway_only(tmp_path
     assert variables["foundation_state_key"] == "openlakeforge/legacy/foundation.tfstate"
     assert variables["foundation_state_bucket"].startswith("legacy-tfstate-")
     assert variables["kubeconfig_path"] == str(config.paths.kubeconfig_path)
-    assert not {"organization_id", "admin_principal", "operator_secret_name", "operator_secret_namespace"} & set(variables)
+    assert not {"organization_id", "admin_principal", "operator_secret_name", "operator_secret_namespace"} & set(
+        variables
+    )
     assert all(_SECRET not in value and _ENV["OVH_S3_SECRET_KEY"] not in value for value in variables.values())
     assert backend.platform_destroy_variables(config, _FACTS) == variables
 

@@ -27,7 +27,9 @@ from olf.infra.deployment.portforward import ForwardTarget
 
 API = "https://eu.api.ovh.com/1.0"
 TOKEN_URL = "https://www.ovh.com/auth/oauth2/token"
-API_CREDENTIALS_SECRET_NAME = "ovhcloud-api-credentials"  # the s3-cloud root's default for ovhcloud_api_credentials_secret_name
+API_CREDENTIALS_SECRET_NAME = (
+    "ovhcloud-api-credentials"  # the s3-cloud root's default for ovhcloud_api_credentials_secret_name
+)
 _REQUIRED_ENV = (
     "OVH_CLIENT_ID",
     "OVH_CLIENT_SECRET",

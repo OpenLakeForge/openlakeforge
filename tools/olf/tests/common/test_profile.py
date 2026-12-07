@@ -162,7 +162,7 @@ def test_render_json_is_stable_across_repeated_resolutions() -> None:
                 "storage": "s3_compatible",
                 "catalog": "polaris",
                 "metadata_database": "postgresql",
-                "state": "local",
+                "state": "s3",
             },
         ),
     ],
@@ -1152,7 +1152,7 @@ def test_an_ovhcloud_profile_without_a_storage_block_selects_the_default_adapter
     assert topology.provider == Provider.OVHCLOUD
     assert topology.region == "GRA11"
     adapters = json.loads(topology.render_json())["adapters"]
-    assert (adapters["cluster"], adapters["storage"], adapters["state"]) == ("mks", "s3_compatible", "local")
+    assert (adapters["cluster"], adapters["storage"], adapters["state"]) == ("mks", "s3_compatible", "s3")
     assert not _schema_errors(document, tmp_path)
 
 
