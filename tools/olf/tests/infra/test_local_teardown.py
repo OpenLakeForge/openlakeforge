@@ -73,19 +73,20 @@ def _kubeconfig(port: int, *, cluster: str = "openlakeforge-local") -> str:
 class _UnreachableRunner(RecordingRunner):
     """kubectl cannot reach the context; kind reports the cluster on `live_port`, or none."""
 
-    def __init__(self, live_port: int | None) -> None:
+    def __init__(self, live_port: int | None, *, cluster: str = "openlakeforge-local") -> None:
         super().__init__()
         self._live_port = live_port
+        self._cluster = cluster
 
     def run(self, command, **kwargs):  # type: ignore[override]
         argv = list(command.argv) if hasattr(command, "argv") else [str(p) for p in command]
         self.calls.append(RecordedCall(argv=argv, kwargs=kwargs))
         if argv[:3] == ["kind", "get", "clusters"]:
-            return _ok("" if self._live_port is None else "openlakeforge-local\n")
+            return _ok("" if self._live_port is None else f"{self._cluster}\n")
         if argv[:3] == ["kind", "get", "kubeconfig"]:
             if self._live_port is None:
                 return _fail()
-            return _ok(_kubeconfig(self._live_port))
+            return _ok(_kubeconfig(self._live_port, cluster=self._cluster))
         return _fail()
 
 
@@ -145,8 +146,10 @@ def test_installed_teardown_points_at_the_source_tree_state_that_owns_the_cluste
     assert "uv run --project tools/olf --locked olf infra destroy" in message
 
 
-def _installed_config(project: Path, state_root: Path) -> LocalDeploymentConfig:
-    context = DeploymentContext.local(repo_root=project, state_root=state_root)
+def _installed_config(
+    project: Path, state_root: Path, *, cluster_name: str = "openlakeforge-local"
+) -> LocalDeploymentConfig:
+    context = DeploymentContext.local(repo_root=project, state_root=state_root, cluster_name=cluster_name)
     config = LocalDeploymentConfig.from_environment({}, context=context)
     config.paths.foundation_state_path.parent.mkdir(parents=True, exist_ok=True)
     config.paths.foundation_state_path.write_text("{}")
@@ -174,21 +177,42 @@ def test_installed_teardown_outside_the_checkout_hints_at_a_source_tree_deployme
     assert "olf infra destroy --project-root <checkout>" in message
 
 
+@pytest.mark.parametrize(
+    ("cluster", "flag"), [("openlakeforge-local", ""), ("foo", " --cluster-name foo")], ids=["default", "custom"]
+)
 def test_the_installed_deploy_hint_checks_with_the_platform_phase_only(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cluster: str, flag: str
 ) -> None:
     """A bare `olf infra deploy` runs every phase and applies the foundation before it reaches this check, so the
-    hint that offers a check must limit the deploy to the platform phase."""
+    hint that offers a check must limit the deploy to the platform phase. #1659: both commands keep the run's
+    non-default cluster name, or they would act on the default cluster."""
     project = tmp_path / "project"
     project.mkdir()
     monkeypatch.chdir(project)
-    config = _installed_config(project, tmp_path / "olf-home" / "state")
+    config = _installed_config(project, tmp_path / "olf-home" / "state", cluster_name=cluster)
 
     message = unreachable_context_message(
-        config, _toolkit(_UnreachableRunner(live_port=34243)), action="deploy", env={}
+        config, _toolkit(_UnreachableRunner(live_port=34243, cluster=cluster)), action="deploy", env={}
     )
 
-    assert "olf infra deploy --phase platform --project-root <checkout>" in message
+    assert f"uv run --project tools/olf --locked olf infra deploy{flag} from that checkout's root" in message
+    assert f"olf infra deploy --phase platform{flag} --project-root <checkout>" in message
+
+
+def test_installed_hint_at_the_source_tree_state_keeps_a_non_default_cluster_name(tmp_path: Path) -> None:
+    """#1659: a run given `--cluster-name foo` must not be told to rerun against the default cluster."""
+    project = tmp_path / "project"
+    source_kubeconfig = project / ".tmp" / "kubeconfigs" / "local.yaml"
+    source_kubeconfig.parent.mkdir(parents=True)
+    source_kubeconfig.write_text(_kubeconfig(34243, cluster="foo"))
+    config = _installed_config(project, tmp_path / "olf-home" / "state", cluster_name="foo")
+
+    message = _unreachable_message(config, _UnreachableRunner(live_port=34243, cluster="foo"))
+
+    assert f"source-tree olf kubeconfig {source_kubeconfig} matches the running cluster" in message
+    assert (
+        "uv run --project tools/olf --locked olf infra destroy --cluster-name foo (from the repository root)" in message
+    )
 
 
 def test_installed_teardown_omits_the_hint_when_it_found_the_source_tree_kubeconfig(tmp_path: Path) -> None:

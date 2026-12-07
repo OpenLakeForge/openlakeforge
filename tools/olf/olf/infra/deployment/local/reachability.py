@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 import yaml
 
+from olf.common.deployment.context import DEFAULT_LOCAL_CLUSTER_NAME
 from olf.common.deployment.errors import ExecutableNotFoundError
 from olf.common.deployment.local.config import LocalDeploymentConfig
 from olf.common.distribution import default_home
@@ -39,26 +40,28 @@ def unreachable_context_message(
     """
     paths = config.paths
     kubeconfig = paths.kubeconfig_path
+    cluster = config.cluster.name
+    # A rerun without the flag would act on the default cluster, not this run's.
+    flag = "" if cluster == DEFAULT_LOCAL_CLUSTER_NAME else f" --cluster-name {cluster}"
     if paths.installed:
         mode, state_root = "installed olf", paths.state_root
         other_mode, other_kubeconfig, other_command = (
             "source-tree olf",
             paths.repo_root / ".tmp" / "kubeconfigs" / "local.yaml",
-            f"{SOURCE_OLF} infra {action} (from the repository root)",
+            f"{SOURCE_OLF} infra {action}{flag} (from the repository root)",
         )
     else:
         mode, state_root = "source-tree olf", paths.work_root
         other_mode, other_kubeconfig, other_command = (
             "installed olf",
             default_home() / "state" / "local" / "kubeconfig.yaml",
-            f"{INSTALLED_OLF} infra {action} (the installed olf, from the project directory)",
+            f"{INSTALLED_OLF} infra {action}{flag} (the installed olf, from the project directory)",
         )
     lines = [
         f"Kubernetes context '{config.kube_context}' is not reachable through kubeconfig {kubeconfig} "
         f"({mode} state root {state_root}; foundation state {paths.foundation_state_path}). " + _CONSEQUENCE[action]
     ]
 
-    cluster = config.cluster.name
     try:
         live = tools.kind.get_kubeconfig(cluster, env=env)
     except ExecutableNotFoundError:
@@ -87,9 +90,9 @@ def unreachable_context_message(
         # olf only sees its kubeconfig when the project root is that checkout.
         # A bare deploy runs every phase and applies the foundation before it gets here, so the
         # check is the platform phase alone.
-        check = f"{INSTALLED_OLF} infra {action}{' --phase platform' if action == 'deploy' else ''}"
+        check = f"{INSTALLED_OLF} infra {action}{' --phase platform' if action == 'deploy' else ''}{flag}"
         lines.append(
-            f"If it was deployed from a source checkout, {_REMEDY[action]} with {SOURCE_OLF} infra {action} "
+            f"If it was deployed from a source checkout, {_REMEDY[action]} with {SOURCE_OLF} infra {action}{flag} "
             f"from that checkout's root; {check} --project-root <checkout> "
             "checks that checkout's kubeconfig against the running cluster."
         )
