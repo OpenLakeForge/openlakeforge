@@ -42,6 +42,8 @@ class StateProvider:
     project_env: str
     options: Mapping[str, bool]
     state_region: Callable[[str], str] = _same_region
+    # Who the operator's key is, for the state bucket's owner-only policy; None leaves the bucket without one.
+    key_principal: Callable[[Mapping[str, str]], str] | None = None
 
 
 _COMPATIBLE_STORE_OPTIONS = {
@@ -58,6 +60,7 @@ STATE_PROVIDERS: Mapping[str, StateProvider] = {
         credentials={"AWS_ACCESS_KEY_ID": "SCW_ACCESS_KEY", "AWS_SECRET_ACCESS_KEY": "SCW_SECRET_KEY"},
         project_env="SCW_DEFAULT_PROJECT_ID",
         options=_COMPATIBLE_STORE_OPTIONS,
+        key_principal=lambda environ: scaleway_key_principal(environ),
     ),
 }
 
@@ -185,17 +188,54 @@ def s3_client(backend: S3StateBackend, credentials: Mapping[str, str]) -> Any:
     )
 
 
-def ensure_state_bucket(backend: S3StateBackend, client: Any) -> StateStatus:
-    """Create the bucket when it is missing and turn versioning on; a second run changes nothing.
+def ensure_state_bucket(backend: S3StateBackend, client: Any, *, owner_principal: str | None = None) -> StateStatus:
+    """Create the bucket when it is missing, turn versioning on and, given the key's principal, close the bucket to
+    every other principal; a second run changes nothing.
 
     Versioning is what makes a bad apply recoverable: restoring a previous `<scope>.tfstate` version is the
-    recovery drill (#1599). New buckets are private on every provider here.
+    recovery drill (#1599). The policy matters because a bucket without one is open to every principal whose IAM
+    policy grants Object Storage on the project, and the platform's own storage identities hold exactly that
+    (verified on Scaleway, 2026-12-07); the state names every resource the platform runs.
     """
     if not _bucket_exists(client, backend.bucket):
         client.create_bucket(Bucket=backend.bucket, CreateBucketConfiguration={"LocationConstraint": backend.region})
     if client.get_bucket_versioning(Bucket=backend.bucket).get("Status") != "Enabled":
         client.put_bucket_versioning(Bucket=backend.bucket, VersioningConfiguration={"Status": "Enabled"})
+    if owner_principal is not None:
+        client.put_bucket_policy(Bucket=backend.bucket, Policy=json.dumps(owner_only_policy(backend, owner_principal)))
     return state_status(backend, client)
+
+
+def owner_only_policy(backend: S3StateBackend, principal: str) -> dict[str, Any]:
+    return {
+        "Version": "2023-04-17",
+        "Id": "openlakeforge-terraform-state",
+        "Statement": [
+            {
+                "Sid": "operator",
+                "Effect": "Allow",
+                "Principal": {"SCW": principal},
+                "Action": ["s3:*"],
+                "Resource": [backend.bucket, f"{backend.bucket}/*"],
+            }
+        ],
+    }
+
+
+def scaleway_key_principal(environ: Mapping[str, str]) -> str:
+    """The IAM principal (`user_id:` or `application_id:`) that owns `SCW_ACCESS_KEY`, as bucket policies name it."""
+    import requests
+
+    response = requests.get(
+        f"https://api.scaleway.com/iam/v1alpha1/api-keys/{environ['SCW_ACCESS_KEY']}",
+        headers={"X-Auth-Token": environ["SCW_SECRET_KEY"]},
+        timeout=30,
+    )
+    response.raise_for_status()
+    key = response.json()
+    if key.get("application_id"):
+        return f"application_id:{key['application_id']}"
+    return f"user_id:{key['user_id']}"
 
 
 def state_status(backend: S3StateBackend, client: Any) -> StateStatus:

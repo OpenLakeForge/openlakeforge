@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,7 @@ from olf.common.terraform_state import (
     S3StateBackend,
     backend_credentials,
     ensure_state_bucket,
+    owner_only_policy,
     s3_state_backend,
     state_status,
 )
@@ -137,6 +139,28 @@ def test_init_on_a_ready_bucket_changes_nothing() -> None:
         ensure_state_bucket(backend, client)
 
     stubber.assert_no_pending_responses()
+
+
+def test_init_closes_the_bucket_to_every_principal_but_the_operator() -> None:
+    backend = _backend()
+    client, stubber = _stubbed()
+    owner = "user_id:44444444-4444-4444-8444-444444444444"
+    stubber.add_response("head_bucket", {}, {"Bucket": backend.bucket})
+    stubber.add_response("get_bucket_versioning", {"Status": "Enabled"}, {"Bucket": backend.bucket})
+    stubber.add_response(
+        "put_bucket_policy", {}, {"Bucket": backend.bucket, "Policy": json.dumps(owner_only_policy(backend, owner))}
+    )
+    stubber.add_response("head_bucket", {}, {"Bucket": backend.bucket})
+    stubber.add_response("get_bucket_versioning", {"Status": "Enabled"}, {"Bucket": backend.bucket})
+    _absent_objects(stubber, 4)
+
+    with stubber:
+        ensure_state_bucket(backend, client, owner_principal=owner)
+
+    stubber.assert_no_pending_responses()
+    (statement,) = owner_only_policy(backend, owner)["Statement"]
+    assert statement["Principal"] == {"SCW": owner}
+    assert statement["Resource"] == [backend.bucket, f"{backend.bucket}/*"]
 
 
 def test_status_reports_states_and_held_locks_without_content() -> None:
