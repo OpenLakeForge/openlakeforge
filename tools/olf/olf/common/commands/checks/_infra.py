@@ -34,6 +34,7 @@ def infra(repo_root: str = typer.Option("", "--repo-root", help="Checkout root t
         "infra/terraform/environments/local",
         "infra/terraform/environments/azure-poc",
         "infra/terraform/environments/aws-poc",
+        "infra/terraform/environments/s3-cloud",
     )
     terraform = str(tools.resolver.resolve("terraform"))
     tools.runner.run([terraform, "fmt", "-check", "-recursive", str(root / "infra/terraform")], stream_output=True)

@@ -270,8 +270,9 @@ query` needs `issuer: github`, which AWS has no adapter for. Enforced by:
   refuses to add a role ARN to an existing catalog, so such a stack must be
   redeployed from scratch.
 - On a store without STS Trino's storage fence is per stage, until remote
-  signing (D4, #1630): a compromised Trino pod of a stage reads that stage's
-  buckets whatever Polaris grants, and
+  signing (D4, #1630): a compromised Trino pod reads, whatever Polaris grants,
+  the buckets of every stage whose key it holds (every stage on a shared
+  coordinator, as in s3-cloud; its own stage where each stage has its own), and
   rotating a stage key restarts every consumer of that stage. A store with STS
   keeps Trino's per-table fence. Floe, dlt and dbt runs hold the stage key in
   both modes, so their fence is per stage either way. Keys are minted in the

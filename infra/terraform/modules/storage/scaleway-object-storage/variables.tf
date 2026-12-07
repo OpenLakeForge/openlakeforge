@@ -106,13 +106,14 @@ variable "credentials_secret_name" {
 variable "stage_credentials" {
   description = "Stage-owned S3 identities. Each identity is granted access only to its medallion buckets and its own prefix of the shared ops bucket."
   type = map(object({
-    namespace               = string
+    namespace = string
+    # Namespaces that also receive the stage's Secret, for a shared engine that reads with each stage's own key.
+    extra_namespaces        = optional(list(string), [])
     credentials_secret_name = string
     bronze_bucket_name      = string
     silver_bucket_name      = string
     gold_bucket_name        = string
     ops_bucket_name         = string
-    extra_namespaces        = optional(list(string), [])
   }))
   default = {}
 
