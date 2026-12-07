@@ -146,6 +146,11 @@ class AzureBackend:
         password = self._azure.acr_login(acr_name, env=env)
         tools.docker.login(registry_host, username=ACR_USERNAME, password=password, env=env)
 
+    def before_platform_apply(
+        self, config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
+    ) -> None:
+        return None
+
     def platform_apply_variables(self, config: CloudDeploymentConfig, facts: FoundationFacts) -> dict[str, str]:
         from olf.infra.deployment.cloud.images import resolve_effective_images
 

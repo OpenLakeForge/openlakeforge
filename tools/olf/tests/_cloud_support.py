@@ -10,10 +10,58 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from botocore.exceptions import ClientError
+
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.portforward import ForwardTarget
+
+# What Scaleway's deploy path reads from the process environment.
+SCALEWAY_ENV = {
+    "SCW_ACCESS_KEY": "SCWXXXXXXXXXXXXXXXXX",
+    "SCW_SECRET_KEY": "scw-secret-key-value",
+    "SCW_DEFAULT_PROJECT_ID": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+    "SCW_DEFAULT_ORGANIZATION_ID": "99999999-8888-7777-6666-555555555555",
+}
+
+
+def _client_error(code: str) -> ClientError:
+    return ClientError({"Error": {"Code": code}}, "op")
+
+
+class FakeObjectStore:
+    """The few Object Storage calls the state bucket takes, kept in memory."""
+
+    def __init__(self, *, versioning_sticks: bool = True) -> None:
+        self.buckets: dict[str, str] = {}
+        self.policies: set[str] = set()
+        self.versioning_sticks = versioning_sticks
+
+    def head_bucket(self, Bucket: str) -> None:
+        if Bucket not in self.buckets:
+            raise _client_error("404")
+
+    def create_bucket(self, Bucket: str, CreateBucketConfiguration: dict) -> None:
+        self.buckets[Bucket] = ""
+
+    def get_bucket_versioning(self, Bucket: str) -> dict:
+        return {"Status": self.buckets[Bucket]} if self.buckets[Bucket] else {}
+
+    def put_bucket_versioning(self, Bucket: str, VersioningConfiguration: dict) -> None:
+        if self.versioning_sticks:
+            self.buckets[Bucket] = VersioningConfiguration["Status"]
+
+    def get_bucket_policy(self, Bucket: str) -> dict:
+        if Bucket not in self.policies:
+            raise _client_error("NoSuchBucketPolicy")
+        return {}
+
+    def put_bucket_policy(self, Bucket: str, Policy: str) -> None:
+        self.policies.add(Bucket)
+
+    def head_object(self, Bucket: str, Key: str) -> None:
+        raise _client_error("404")
 
 
 @dataclass
@@ -88,6 +136,11 @@ class FakeCloudBackend:
         env: Mapping[str, str],
     ) -> None:
         self.calls.append("registry_login")
+
+    def before_platform_apply(
+        self, config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
+    ) -> None:
+        self.calls.append("before_platform_apply")
 
     def platform_apply_variables(self, config: CloudDeploymentConfig, facts: FoundationFacts) -> dict[str, str]:
         self.calls.append("platform_apply_variables")

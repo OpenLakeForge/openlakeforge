@@ -241,9 +241,16 @@ def _azure_backend() -> CloudBackend:
     return AzureBackend()
 
 
+def _scaleway_backend() -> CloudBackend:
+    from olf.infra.deployment.cloud.scaleway import ScalewayBackend
+
+    return ScalewayBackend()
+
+
 _CLOUD_BACKENDS: dict[Provider, Callable[[], CloudBackend]] = {
     Provider.AWS: _aws_backend,
     Provider.AZURE: _azure_backend,
+    Provider.SCALEWAY: _scaleway_backend,
 }
 
 

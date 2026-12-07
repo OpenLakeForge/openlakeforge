@@ -19,6 +19,7 @@ from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment import kube_ops
 from olf.infra.deployment.cloud.backend import CloudBackend, FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
+from olf.infra.deployment.cloud.state import init_terraform
 from olf.infra.deployment.local.platform import (
     require_no_bucket_rename,
     require_no_shared_namespace_replacement,
@@ -67,7 +68,7 @@ def platform_up(
     prepare_charts(config, tools, env=env)
 
     log.step(f"Initializing Terraform {backend.scope} platform...")
-    tools.terraform.init(platform_dir, env=env)
+    init_terraform(config, tools, platform_dir, env=env)
 
     require_no_stage_removal(config, tools, kube_context=facts.kube_context, env=env)
     require_no_shared_namespace_replacement(config, tools, kube_context=facts.kube_context, env=env)
@@ -80,6 +81,7 @@ def platform_up(
     variables = backend.platform_apply_variables(config, facts)
     var_files = (str(config.terraform.var_file),) if config.terraform.var_file is not None else ()
 
+    backend.before_platform_apply(config, tools, facts, env=env)
     kube_ops.import_namespace_if_missing_in_state(
         tools.terraform,
         tools.kubectl,

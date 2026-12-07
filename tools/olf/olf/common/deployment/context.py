@@ -138,7 +138,7 @@ def query_variables(context: DeploymentContext) -> dict[str, str]:
 
 
 def bucket_variables(context: DeploymentContext) -> dict[str, str]:
-    """The resolver's bucket names, for the roots that self-host object storage (local, azure).
+    """The resolver's bucket names, for the roots that name their own buckets (local, azure, scaleway).
 
     AWS buckets keep their generated, suffixed names (and DEV its v0.2 names) until the global-uniqueness question
     on S3 bucket names is settled: `<metadata.name>-<stage>-<layer>` could collide with another account's

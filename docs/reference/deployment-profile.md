@@ -95,7 +95,7 @@ spec:
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `type` | `local`, `aws`, `azure`, `onprem` or `scaleway` | yes | The deployment target. `local` is a kind cluster on this machine. `aws`, `azure`, `onprem` and `scaleway` are preview: the schema accepts them, but the beta compatibility promise covers `local` only (see [releasing.md](../release/releasing.md#lifecycle-stages)). `olf profile validate` prints a notice for them. |
-| `region` | string, non-empty | no | Cloud region. Rejected when `type` is `local` or `onprem`. Used for `aws`; when unset, `AWS_REGION` and then `eu-west-1` apply. For `azure` the region comes from the foundation tfvars (`AZURE_TFVARS_FILE`). For `scaleway` it is the Kapsule and Object Storage region, such as `fr-par`. |
+| `region` | string, non-empty | no | Cloud region. Rejected when `type` is `local` or `onprem`. Used for `aws`; when unset, `AWS_REGION` and then `eu-west-1` apply. For `azure` the region comes from the foundation tfvars (`AZURE_TFVARS_FILE`). For `scaleway` it is the Kapsule and Object Storage region, such as `fr-par`, which applies when unset. |
 | `cluster.context` | string, non-empty | `onprem` only | The kubeconfig context of your own cluster. Every kubectl, Helm and Terraform call uses it; the kubeconfig's current context is never read. Rejected on every other type. The kubeconfig is `ONPREM_KUBECONFIG_PATH`, else the first path of `KUBECONFIG`, else `~/.kube/config`. |
 
 `onprem` runs the local platform on a cluster you operate. There is no

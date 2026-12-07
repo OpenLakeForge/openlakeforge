@@ -14,6 +14,7 @@ from olf.common import log
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.backend import CloudBackend, FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
+from olf.infra.deployment.cloud.state import init_terraform
 
 
 def platform_down(
@@ -41,7 +42,7 @@ def platform_down(
     log.step(f"Destroying Terraform {backend.scope} platform...")
     variables = backend.platform_destroy_variables(config, facts)
     var_files = (str(config.terraform.var_file),) if config.terraform.var_file is not None else ()
-    tools.terraform.init(platform_dir, env=env)
+    init_terraform(config, tools, platform_dir, env=env)
     tools.terraform.destroy(platform_dir, var_files=var_files, variables=variables, env=env)
 
     log.step(f"Deleting namespace '{config.namespace}' if it still exists...")

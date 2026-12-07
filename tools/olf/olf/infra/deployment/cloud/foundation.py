@@ -14,9 +14,11 @@ from pathlib import Path
 from olf.common import log
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.tooling.kubectl import KubeContextUnreachableError
+from olf.common.tooling.terraform import declares_remote_backend
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.backend import CloudBackend, FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
+from olf.infra.deployment.cloud.state import init_terraform, local_foundation_state_missing
 
 
 def _resolve_foundation_tfvars_file(
@@ -62,7 +64,7 @@ def foundation_up(
     var_files = (str(tfvars_file),) if tfvars_file is not None else ()
 
     log.step(f"Initializing Terraform {backend.scope} foundation...")
-    tools.terraform.init(foundation_dir, env=env)
+    init_terraform(config, tools, foundation_dir, env=env, create_bucket=True)
 
     log.step(f"Applying Terraform {backend.scope} foundation...")
     tools.terraform.apply(
@@ -101,7 +103,7 @@ def foundation_down(
     foundation_dir = config.paths.foundation_terraform_dir
 
     log.step(f"Initializing Terraform {backend.scope} foundation...")
-    tools.terraform.init(foundation_dir, env=env)
+    init_terraform(config, tools, foundation_dir, env=env)
 
     state_result = tools.terraform.state_show(
         foundation_dir, backend.foundation_state_resource_addr(), env=env, check=False
@@ -180,12 +182,15 @@ def require_foundation_facts(
     call runs. Used by every phase after foundation - platform, artifacts,
     teardown, status, forward.
     """
-    if not config.paths.foundation_state_path.is_file():
+    if local_foundation_state_missing(config):
         raise DeploymentPreconditionError(
             f"{backend.scope} foundation Terraform state is missing: {config.paths.foundation_state_path}. "
             f"Run the foundation phase before applying the {backend.scope} platform."
         )
 
+    # `terraform output` reads a remote state through the backend this init completes; a local one needs no init.
+    if declares_remote_backend(config.paths.foundation_terraform_dir):
+        init_terraform(config, tools, config.paths.foundation_terraform_dir, env=env)
     facts = backend.resolve_foundation_facts(
         tools, foundation_terraform_dir=config.paths.foundation_terraform_dir, env=env
     )
