@@ -101,9 +101,18 @@ spec:
 `onprem` runs the local platform on a cluster you operate. There is no
 foundation: olf creates no cluster, so only the `platform` and `artifacts`
 phases exist. `olf infra plan`, `doctor`, `status` and `forward` work against
-the named context. `olf infra deploy` and `olf infra destroy` refuse an
-`onprem` profile before changing anything, until #802 removes the kind-only
-steps and makes teardown ownership-safe.
+the named context. `olf infra deploy` and `olf infra destroy` still refuse an `onprem` profile
+before changing anything, until #802 finishes the platform phase and makes
+teardown ownership-safe.
+
+On `onprem` the project-code image is always a registry reference and is never
+loaded into a node: the public example by digest, or a build that `olf` pushes to
+`spec.project.image.repository`. A local build that is not pushed (`--no-push`,
+or edited code with no repository) is refused. `olf` pushes through the host
+named in the repository and the cluster pulls the digest from that same host,
+so it must be reachable from both. Where it is not (the k3d lab pushes through
+`localhost:5101` but its pods pull `olf-registry.localhost:5101`), push the
+image yourself and pass the digest-pinned pull reference to `olf infra project build --image`.
 
 `type` selects the deployment target and the default adapter for each
 capability. The optional selectors below currently accept only those

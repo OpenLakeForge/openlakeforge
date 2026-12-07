@@ -473,6 +473,14 @@ def _registry_host(repository: str) -> str:
 
 
 def _ensure_image(provider: DeploymentProvider, image: str, *, env: Mapping[str, str]) -> None:
+    if is_local_provider(provider) and not provider.context.has_foundation:
+        # The cluster pulls from the registry itself; there is no kind to load into.
+        if is_local_image(image):
+            raise ActivationError(
+                f"revision image {image} was built locally and exists only on a kind cluster. "
+                "Set spec.project.image.repository to a registry the cluster can pull from and deploy again."
+            )
+        return
     if is_local_image(image) and is_local_provider(provider):
         # Built on this machine and never pushed: there is nothing to pull, only to put back on the nodes.
         from olf.infra.deployment.local.images import load_digest_image_into_kind
@@ -896,11 +904,6 @@ def deploy_revision(
 ) -> ProjectActivation:
     """Verify, render, roll out, then atomically make a revision active."""
     context = provider.context
-    if not context.has_foundation:  # images reach the cluster through kind today; delivery by registry is #802
-        raise ActivationError(
-            f"provider {context.provider.value!r} cannot deploy a project revision yet: the cluster is yours, "
-            "and olf's kind-only image steps are tracked in #802."
-        )
     env = provider.env
     contract_dir = _contract_dir(context, env)
     kube_context = _kube_context(provider)

@@ -333,14 +333,3 @@ def test_local_and_onprem_never_share_a_terraform_state(tmp_path: Path, installe
     # Terraform is told to use that very file, with a data directory of its own.
     assert Path(env["OPENLAKEFORGE_TERRAFORM_STATE_ROOT"]) / "platform.tfstate" == onprem.paths.platform_state_path
     assert env["OPENLAKEFORGE_TERRAFORM_DATA_ROOT"] == str(onprem.paths.terraform_data_root)
-
-
-def test_a_project_revision_is_not_deployed_to_an_onprem_cluster(tmp_path: Path) -> None:
-    from types import SimpleNamespace
-
-    from olf.infra.deployment.activation import ActivationError, deploy_revision
-
-    context = DeploymentContext.onprem(repo_root=tmp_path, kube_context="k3d-olf-onprem")
-
-    with pytest.raises(ActivationError, match="#802"):
-        deploy_revision(SimpleNamespace(context=context), revision="r", store=None, profile_name="p")  # type: ignore[arg-type]

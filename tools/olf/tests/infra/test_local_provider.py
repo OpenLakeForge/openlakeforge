@@ -434,3 +434,24 @@ def test_deploy_summary_omits_the_install_link_when_connect_did_not_run(
 
     out = capsys.readouterr().out
     assert "http" in out and "Install the GitHub App" not in out
+
+
+def test_onprem_pushes_the_project_image_and_never_calls_kind(tmp_path: Path, monkeypatch) -> None:
+    from olf.common.deployment.errors import DeploymentPreconditionError
+    from olf.infra.deployment.local import images
+    from olf.infra.deployment.local import provider as provider_module
+
+    monkeypatch.setattr("olf.common.image_build.build_project_code_image", lambda *a, **k: "reg.example/acme/code:dev")
+    for name in ("load_image_into_kind", "load_local_image_into_kind"):
+        monkeypatch.setattr(images, name, lambda *a, **k: pytest.fail("kind was called"))
+    monkeypatch.setattr(provider_module.log, "step", lambda _message: None)
+    pushed: list[str] = []
+    context = DeploymentContext.onprem(repo_root=tmp_path, kube_context="k3d-olf-onprem")
+    config = LocalDeploymentConfig.from_environment({}, context=context)
+    provider = LocalProvider.create(config, toolkit=_toolkit(), environ={})
+    monkeypatch.setattr(provider.tools.docker, "push", lambda image, **k: pushed.append(image))
+
+    assert provider.build_project_image() == "reg.example/acme/code:dev"
+    assert pushed == ["reg.example/acme/code:dev"]
+    with pytest.raises(DeploymentPreconditionError, match="spec.project.image.repository"):
+        provider.build_project_image(push=False)
