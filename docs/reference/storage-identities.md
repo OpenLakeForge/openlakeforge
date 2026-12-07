@@ -76,7 +76,9 @@ output or the contract):
 The IAM policy covers the whole project, so the bucket policies scope access:
 on a bucket with a policy an application reaches only the prefixes the policy
 names, and on a bucket with none it reaches everything its permission sets
-allow. The module therefore gives every bucket it creates a policy. A bucket
+allow. The module therefore gives every bucket it creates a policy, and its
+project must hold only this deployment: any other bucket there with no policy is
+open to every application. A bucket
 policy also denies every principal it does not list, so each one grants the
 operator's `admin_principal`, whose key Terraform runs with. A row confined to
 a prefix may list only under it: its `s3:ListBucket` statement carries an

@@ -348,6 +348,21 @@ run "the_job_runs_where_the_operator_secret_is" {
   }
 }
 
+run "a_wildcard_in_a_grant_prefix_is_refused" {
+  command = plan
+
+  variables {
+    audit_writer_credentials = {
+      namespace               = "olf-system"
+      credentials_secret_name = "audit-s3-creds"
+      ops_bucket_name         = "ops"
+      prefix                  = "audit/*/"
+    }
+  }
+
+  expect_failures = [var.audit_writer_credentials]
+}
+
 run "the_operator_principal_is_validated" {
   command = plan
 
