@@ -211,8 +211,8 @@ run "a_multi_token_ovhcloud_region_is_only_lowercased" {
   command = plan
 
   variables {
-    cloud_provider          = "ovhcloud"
-    foundation_state_region = "eu-west-par"
+    cloud_provider            = "ovhcloud"
+    foundation_state_region   = "eu-west-par"
     organization_id           = null
     admin_principal           = null
     operator_secret_name      = null
