@@ -1,0 +1,121 @@
+# How the root wires a provider's S3-compatible store: the generic adapter in keyed mode (ADR 0019 D4, #1611), asserted
+# on the planned values rather than on the root's source. Nothing here needs a cluster or an account: providers are
+# mocked and the foundation state is overridden.
+
+mock_provider "kubernetes" {}
+mock_provider "helm" {}
+mock_provider "random" {}
+mock_provider "scaleway" {
+  # Scaleway rejects an ID that is not a UUID, which the mock would invent.
+  mock_resource "scaleway_iam_application" {
+    defaults = { id = "99999999-9999-4999-8999-999999999999" }
+  }
+}
+
+override_data {
+  target = data.terraform_remote_state.foundation
+  values = {
+    outputs = {
+      foundation_contract = {
+        provider           = "scaleway"
+        implementation     = "foundation.kapsule"
+        cluster_name       = "test"
+        kube_context       = "admin@test"
+        region             = "fr-par"
+        project_id         = "33333333-3333-4333-8333-333333333333"
+        private_network_id = "fr-par/44444444-4444-4444-8444-444444444444"
+      }
+    }
+  }
+}
+
+variables {
+  cloud_provider          = "scaleway"
+  foundation_state_bucket = "acme-tfstate-33333333"
+  foundation_state_key    = "openlakeforge/acme/foundation.tfstate"
+  foundation_state_region = "fr-par"
+  organization_id         = "55555555-5555-4555-8555-555555555555"
+  admin_principal         = "user_id:66666666-6666-4666-8666-666666666666"
+  operator_secret_name    = "scaleway-operator-s3-creds"
+  project_code_image_tag  = "test"
+  ops_bucket_name         = "acme-ops"
+  stages = {
+    dev  = { enabled = true, analytics = true, governance = false }
+    prod = { enabled = true, analytics = false, governance = false }
+  }
+  bucket_names = {
+    dev  = { bronze = "acme-dev-bronze", silver = "acme-dev-silver", gold = "acme-dev-gold" }
+    prod = { bronze = "acme-prod-bronze", silver = "acme-prod-silver", gold = "acme-prod-gold" }
+  }
+}
+
+run "every_stage_reads_with_its_own_key_through_the_generic_adapter" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for stage in values(output.provider_contracts.stages) :
+      stage.storage.implementation == "storage.s3_compatible.generic"
+      && stage.storage.endpoint == "https://s3.fr-par.scw.cloud"
+      && stage.storage.ssl_mode == "required"
+      && !contains(keys(stage.storage), "sts_endpoint")
+      && !contains(keys(stage.storage), "sts_role_arn")
+    ])
+    error_message = "a store without STS is the generic adapter over TLS, and names no STS"
+  }
+
+  assert {
+    condition = (
+      output.provider_contracts.stages.dev.storage.credentials_secret_name == "scaleway-dev-s3-creds"
+      && output.provider_contracts.stages.prod.storage.credentials_secret_name == "scaleway-prod-s3-creds"
+    )
+    error_message = "each stage names its own Secret"
+  }
+}
+
+# Trino turns vended credentials off when the storage contract it receives has no sts_endpoint
+# (modules/query/trino/tests/keyless.tftest.hcl asserts the catalog property for that input).
+run "the_contracts_trino_and_polaris_receive_name_no_sts" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for contract in concat([local.storage_contract], values(local.stage_storage_contracts)) :
+      try(contract.sts_endpoint, null) == null && !contains(keys(contract), "sts_role_arn")
+    ])
+    error_message = "the shared and stage storage contracts name no STS, so Trino's catalogs read with the key"
+  }
+}
+
+run "no_output_carries_a_key_value" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for stage in values(output.provider_contracts.stages) : alltrue([
+        for field in keys(stage.storage) :
+        !can(regex("(?i)secret|password|token", field)) || contains(["credentials_secret_name", "access_key_id_key", "secret_access_key_key"], field)
+      ])
+    ])
+    error_message = "a storage contract holds Secret references only"
+  }
+
+  assert {
+    condition = (
+      output.provider_contracts.stages.dev.storage.access_key_id_key == "AWS_ACCESS_KEY_ID"
+      && output.provider_contracts.stages.dev.storage.secret_access_key_key == "AWS_SECRET_ACCESS_KEY"
+      && !can(regex("SCW[A-Z0-9]{17}", jsonencode([output.provider_contracts, output.stage_names, output.stage_namespaces, output.stage_service_accounts])))
+    )
+    error_message = "the contract names the Secret keys and holds no Scaleway access key"
+  }
+}
+
+run "an_unknown_provider_is_refused" {
+  command = plan
+
+  variables {
+    cloud_provider = "ovhcloud"
+  }
+
+  expect_failures = [var.cloud_provider]
+}
