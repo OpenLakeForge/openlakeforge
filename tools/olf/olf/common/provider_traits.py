@@ -52,6 +52,15 @@ PROVIDER_TRAITS: dict[Provider, ProviderTraits] = {
         False,
         own_registry=False,
     ),
+    Provider.OVHCLOUD: ProviderTraits(
+        True,
+        False,
+        True,
+        f"public.ecr.aws/docker/library/python:3.12.16-slim@{_PYTHON_BASE_IMAGE_DIGEST}",
+        ("OVH_",),
+        False,
+        own_registry=False,
+    ),
 }
 
 CLOUD_PROVIDER_NAMES = tuple(p.value for p, t in PROVIDER_TRAITS.items() if t.cloud)

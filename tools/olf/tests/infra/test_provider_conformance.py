@@ -107,6 +107,10 @@ def _cluster_enforces_network_policy(monkeypatch: pytest.MonkeyPatch) -> None:
 
 every_provider = pytest.mark.parametrize("provider", tuple(Provider), ids=[p.value for p in Provider])
 
+# The adapter tests need a deploy backend, which lands with OVHcloud's deploy wiring; its contract tests run now.
+_WIRED = tuple(p for p in Provider if p is not Provider.OVHCLOUD)
+every_wired_provider = pytest.mark.parametrize("provider", _WIRED, ids=[p.value for p in _WIRED])
+
 
 # The operator's cluster, which provider `onprem` is told by the profile and never invents.
 _ONPREM_CONTEXT = "kind-openlakeforge-local"
