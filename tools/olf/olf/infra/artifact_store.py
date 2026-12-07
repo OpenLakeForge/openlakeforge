@@ -41,7 +41,7 @@ def artifact_storage_client(via: str, bucket: str, *, environ: Mapping[str, str]
         source = os.environ if environ is None else environ
         region = config.env("OPENLAKEFORGE_STORAGE_REGION", environ=environ) or None
         options = client_options(source, region=region, endpoint_variable="AWS_ENDPOINT_URL_S3")
-        if source.get("SCW_ACCESS_KEY") and source.get("SCW_SECRET_KEY"):
+        if config.env("OPENLAKEFORGE_STORAGE_PROVIDER", environ=environ) == "scaleway":
             # Scaleway's keys live in SCW_* in this process; botocore reads only AWS_* from it, so name them here.
             import boto3
 

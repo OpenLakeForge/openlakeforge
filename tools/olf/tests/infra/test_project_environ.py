@@ -193,6 +193,7 @@ def test_direct_artifact_client_signs_with_the_scaleway_keys_the_environment_nam
         "SCW_DEFAULT_PROJECT_ID": "proj",
         "AWS_ENDPOINT_URL_S3": "https://s3.fr-par.scw.cloud",
         "OPENLAKEFORGE_STORAGE_REGION": "fr-par",
+        "OPENLAKEFORGE_STORAGE_PROVIDER": "scaleway",
     }
 
     sessions: list[dict[str, object]] = []
@@ -209,6 +210,18 @@ def test_direct_artifact_client_signs_with_the_scaleway_keys_the_environment_nam
     assert sessions == [
         {"aws_access_key_id": "SCWKEY@proj", "aws_secret_access_key": "secret", "region_name": "fr-par"}
     ]
+
+    # An AWS store ignores Scaleway keys the operator also has exported.
+    sessions.clear()
+    used: list[str] = []
+    monkeypatch.setattr(
+        "olf.infra.auth.aws_session", lambda source, region=None: used.append("aws_session") or Session()
+    )
+    with artifact_store.artifact_storage_client(
+        "direct", "ops", environ={**contract, "OPENLAKEFORGE_STORAGE_PROVIDER": "aws"}
+    ):
+        pass
+    assert (sessions, used) == ([], ["aws_session"])
 
 
 def test_port_forward_artifact_client_resolves_the_store_from_the_contract(
