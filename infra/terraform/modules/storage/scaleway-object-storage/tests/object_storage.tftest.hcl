@@ -243,6 +243,35 @@ run "a_stage_key_reaches_only_its_own_buckets_and_ops_prefix" {
   }
 }
 
+run "a_prefix_scoped_key_lists_only_its_prefixes_and_a_whole_bucket_key_lists_all" {
+  command = apply
+
+  assert {
+    condition = [
+      for statement in jsondecode(scaleway_object_bucket_policy.this["ops"].policy).Statement : statement.Condition.StringLike["s3:prefix"]
+      if contains(statement.Principal.SCW, "application_id:dddddddd-dddd-4ddd-8ddd-dddddddddddd") && statement.Action == ["s3:ListBucket"]
+    ] == [["activations/dev/*"]]
+    error_message = "the dev key lists the ops bucket only under activations/dev/"
+  }
+
+  assert {
+    condition = alltrue([
+      for statement in jsondecode(scaleway_object_bucket_policy.this["ops"].policy).Statement :
+      !contains(keys(statement), "Condition")
+      if contains(statement.Principal.SCW, "application_id:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa") && statement.Action == ["s3:ListBucket"]
+    ])
+    error_message = "a key granted the whole bucket lists it without a condition"
+  }
+
+  assert {
+    condition = length([
+      for statement in jsondecode(scaleway_object_bucket_policy.this["dev-gold"].policy).Statement : statement
+      if contains(statement.Principal.SCW, "application_id:dddddddd-dddd-4ddd-8ddd-dddddddddddd") && statement.Action == ["s3:ListBucket"] && !contains(keys(statement), "Condition")
+    ]) == 1
+    error_message = "the dev key lists its own dev-gold bucket without a condition"
+  }
+}
+
 run "a_write_only_key_can_neither_read_nor_list" {
   command = apply
 

@@ -141,8 +141,19 @@ locals {
 
   granted_buckets = toset(flatten([for identity in local.identities : [for grant in identity.grants : grant.bucket]]))
 
+  # A listing is granted on the bucket, and a prefix-scoped row narrows it with an `s3:prefix` condition, one pattern
+  # per granted prefix. Verified live (2026-12-07): `Resource = ["<bucket>/prefix/*"]` is rejected by PutBucketPolicy
+  # (MalformedPolicy), and the condition allows `Prefix="allowed/"` while denying no prefix and `Prefix="other/"`.
+  listed_prefixes = {
+    for identity in local.identities : identity.name => {
+      for bucket in var.bucket_names : bucket => distinct([
+        for grant in identity.grants : "${grant.prefix}*" if grant.bucket == bucket && contains(grant.verbs, "List")
+      ])
+    }
+  }
+
   # Per bucket, the statements of every identity that has a grant on it. Resources are bucket names, which is how
-  # Scaleway writes them. A listing is granted on the bucket, not on a prefix.
+  # Scaleway writes them.
   bucket_statements = {
     for bucket in var.bucket_names : bucket => flatten([
       for identity in local.identities : concat(
@@ -154,12 +165,23 @@ locals {
             Resource  = ["${bucket}/${grant.prefix}*"]
           } if grant.bucket == bucket && length(setintersection(grant.verbs, ["Read", "Write"])) > 0
         ],
-        anytrue([for grant in identity.grants : grant.bucket == bucket && contains(grant.verbs, "List")]) ? [{
-          Effect    = "Allow"
-          Principal = { SCW = ["application_id:${scaleway_iam_application.this[identity.name].id}"] }
-          Action    = ["s3:ListBucket"]
-          Resource  = [bucket]
-        }] : [],
+        [
+          for _ in [1] : {
+            Effect    = "Allow"
+            Principal = { SCW = ["application_id:${scaleway_iam_application.this[identity.name].id}"] }
+            Action    = ["s3:ListBucket"]
+            Resource  = [bucket]
+          } if anytrue([for grant in identity.grants : grant.bucket == bucket && grant.prefix == "" && contains(grant.verbs, "List")])
+        ],
+        [
+          for _ in [1] : {
+            Effect    = "Allow"
+            Principal = { SCW = ["application_id:${scaleway_iam_application.this[identity.name].id}"] }
+            Action    = ["s3:ListBucket"]
+            Resource  = [bucket]
+            Condition = { StringLike = { "s3:prefix" = local.listed_prefixes[identity.name][bucket] } }
+          } if length(local.listed_prefixes[identity.name][bucket]) > 0 && !anytrue([for grant in identity.grants : grant.bucket == bucket && grant.prefix == "" && contains(grant.verbs, "List")])
+        ],
       )
     ])
   }
