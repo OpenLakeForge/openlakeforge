@@ -691,3 +691,65 @@ run "an_unknown_storage_adapter_is_refused" {
 
   expect_failures = [var.storage_adapter]
 }
+
+# The local root reads the store module only through local.object_store (#1619), so a
+# cloud store module that outputs the same interface slots in without touching a
+# service. The module's outputs are overridden with sentinels: each reaches the
+# stage contract by way of local.object_store, and the seam names every output.
+run "services_read_the_object_store_through_one_seam" {
+  command = plan
+
+  override_module {
+    target = module.seaweedfs
+    outputs = {
+      contract = {
+        endpoint                = "http://store.test"
+        virtual_host_endpoint   = "http://store.test"
+        region                  = "test-1"
+        bucket_name             = "olf-dev-bronze"
+        bucket_names            = ["olf-dev-bronze"]
+        path_style_access       = true
+        credentials_secret_name = "platform-creds"
+        access_key_id_key       = "AK"
+        secret_access_key_key   = "SK"
+        s3_service_name         = "store"
+        s3_service_namespace    = "olf-system"
+        s3_service_port         = 8333
+        filer_service_name      = "filer"
+        filer_http_port         = 8888
+        filer_endpoint          = "http://filer.test"
+        master_service_name     = "master"
+        master_http_port        = 9333
+        master_endpoint         = "http://master.test"
+        sts_role_arn            = "arn:test"
+        sts_endpoint            = "http://store.test"
+      }
+      stage_credentials = {
+        dev  = { credentials_secret_name = "dev-creds", access_key_id_key = "AK", secret_access_key_key = "SK" }
+        prod = { credentials_secret_name = "prod-creds", access_key_id_key = "AK", secret_access_key_key = "SK" }
+      }
+      log_reader_secret_name         = "log-reader"
+      quality_reader_secret_names    = {}
+      quality_sync_secret_names      = {}
+      audit_writer_secret_name       = "audit-writer"
+      log_collector_secret_name      = "log-collector"
+      files_secret_name              = "files"
+      alert_state_reader_secret_name = "alert-state"
+      alerts_secret_name             = "alerts"
+    }
+  }
+
+  assert {
+    condition = toset(keys(local.object_store)) == toset([
+      "contract", "stage_credentials", "log_reader_secret_name", "quality_reader_secret_names",
+      "quality_sync_secret_names", "audit_writer_secret_name", "log_collector_secret_name",
+      "files_secret_name", "alert_state_reader_secret_name", "alerts_secret_name",
+    ])
+    error_message = "local.object_store must carry every output of the store module, under its name"
+  }
+
+  assert {
+    condition     = local.stage_storage_contracts.dev.credentials_secret_name == "dev-creds" && local.stage_storage_contracts.dev.endpoint == "http://store.test"
+    error_message = "the stage contract must read its Secret and endpoint through local.object_store"
+  }
+}

@@ -46,7 +46,22 @@ locals {
   # Keyed mode (ADR 0019 D4, #1611): with `storage_sts = false` the contract names no STS, as an external store without
   # one (Scaleway, OVHcloud) does, so Polaris vends nothing and each engine reads with its stage's own key. The mode is
   # the contract's: nothing downstream reads this variable.
-  seaweedfs_contract = { for key, value in module.seaweedfs.contract : key => value if var.storage_sts || !startswith(key, "sts_") }
+  # The one seam to the object store (#1619): every read of the store module's outputs goes through here, under the
+  # module's own output names. A cloud store module produces the same object (docs/reference/storage-identities.md).
+  object_store = {
+    contract                       = module.seaweedfs.contract
+    stage_credentials              = module.seaweedfs.stage_credentials
+    log_reader_secret_name         = module.seaweedfs.log_reader_secret_name
+    quality_reader_secret_names    = module.seaweedfs.quality_reader_secret_names
+    quality_sync_secret_names      = module.seaweedfs.quality_sync_secret_names
+    audit_writer_secret_name       = module.seaweedfs.audit_writer_secret_name
+    log_collector_secret_name      = module.seaweedfs.log_collector_secret_name
+    files_secret_name              = module.seaweedfs.files_secret_name
+    alert_state_reader_secret_name = module.seaweedfs.alert_state_reader_secret_name
+    alerts_secret_name             = module.seaweedfs.alerts_secret_name
+  }
+
+  seaweedfs_contract = { for key, value in local.object_store.contract : key => value if var.storage_sts || !startswith(key, "sts_") }
 
   stage_storage_contracts = {
     for name, binding in local.stage_storage : name => merge(local.seaweedfs_contract, {
@@ -65,9 +80,9 @@ locals {
       bronze_bucket_name      = binding.bronze_bucket_name
       silver_bucket_name      = binding.silver_bucket_name
       gold_bucket_name        = binding.gold_bucket_name
-      credentials_secret_name = module.seaweedfs.stage_credentials[name].credentials_secret_name
-      access_key_id_key       = module.seaweedfs.stage_credentials[name].access_key_id_key
-      secret_access_key_key   = module.seaweedfs.stage_credentials[name].secret_access_key_key
+      credentials_secret_name = local.object_store.stage_credentials[name].credentials_secret_name
+      access_key_id_key       = local.object_store.stage_credentials[name].access_key_id_key
+      secret_access_key_key   = local.object_store.stage_credentials[name].secret_access_key_key
     })
   }
 

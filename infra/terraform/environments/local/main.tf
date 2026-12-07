@@ -342,9 +342,9 @@ module "log_collector" {
   namespace               = kubernetes_namespace_v1.shared.metadata[0].name
   routes                  = local.log_collector_routes
   bucket                  = var.ops_bucket_name
-  s3_endpoint_url         = module.seaweedfs.contract.endpoint
-  s3_region               = module.seaweedfs.contract.region
-  credentials_secret_name = module.seaweedfs.log_collector_secret_name
+  s3_endpoint_url         = local.object_store.contract.endpoint
+  s3_region               = local.object_store.contract.region
+  credentials_secret_name = local.object_store.log_collector_secret_name
   # The spool probe runs the platform API image, which olf loads into kind on every node.
   probe_image             = var.platform_api_image
   probe_image_pull_policy = "Never"
@@ -362,9 +362,9 @@ module "alerts" {
   dagster_graphql_urls    = local.dagster_graphql_urls
   state_base_uri          = "${local.artifact_base_uri}/${local.alerts_prefix}"
   quality_manifests       = { for name in keys(local.enabled_stages) : name => "${local.artifact_base_uri}/activations/${name}/" }
-  s3_endpoint_url         = module.seaweedfs.contract.endpoint
-  s3_region               = module.seaweedfs.contract.region
-  credentials_secret_name = module.seaweedfs.alerts_secret_name
+  s3_endpoint_url         = local.object_store.contract.endpoint
+  s3_region               = local.object_store.contract.region
+  credentials_secret_name = local.object_store.alerts_secret_name
   # A receiver names the stages it covers; olf resolves an omitted list to every enabled stage.
   receivers = local.alerts_enabled ? [
     for receiver in var.observability.alert_receivers : {
@@ -401,12 +401,12 @@ module "quality_reconciler" {
     for name, secret in local.quality_reconciler_secrets : name => {
       artifact_base_uri       = "${local.artifact_base_uri}/activations/${name}/"
       database_fqn            = local.stage_catalog_contracts[name].catalog_database_fqn
-      credentials_secret_name = module.seaweedfs.quality_sync_secret_names[name]
+      credentials_secret_name = local.object_store.quality_sync_secret_names[name]
     }
   }
   openmetadata_url = "http://${local.openmetadata_service.name}.${kubernetes_namespace_v1.shared.metadata[0].name}:${local.openmetadata_service.port}"
-  s3_endpoint_url  = module.seaweedfs.contract.endpoint
-  s3_region        = module.seaweedfs.contract.region
+  s3_endpoint_url  = local.object_store.contract.endpoint
+  s3_region        = local.object_store.contract.region
 }
 
 # ADR 0024: the metrics reference, in olf-system. Its targets are static except
@@ -517,17 +517,17 @@ module "platform_api" {
     base_uri  = "${local.artifact_base_uri}/${trimsuffix(local.log_collector_routes.platform.key_prefix, "/v2/")}"
     namespace = var.shared_namespace
   }
-  s3_endpoint_url        = module.seaweedfs.contract.endpoint
-  s3_region              = module.seaweedfs.contract.region
-  log_reader_secret_name = module.seaweedfs.log_reader_secret_name
+  s3_endpoint_url        = local.object_store.contract.endpoint
+  s3_region              = local.object_store.contract.region
+  log_reader_secret_name = local.object_store.log_reader_secret_name
   # The retention the contract reports as applied, and none where it is not (#1327).
   log_archive_retention_days = local.provider_contracts.shared.observability.logs.archive.retention_supported ? local.provider_contracts.shared.observability.logs.archive.retention_days : null
   # Quality summaries (#1186): each stage's manifests, read with its own key.
   quality_manifests           = { for name in keys(local.enabled_stages) : name => "${local.artifact_base_uri}/activations/${name}/" }
-  quality_reader_secret_names = module.seaweedfs.quality_reader_secret_names
+  quality_reader_secret_names = local.object_store.quality_reader_secret_names
   # Open alert incidents (#1258): the evaluator's state, read with its own read-only key.
   alerts_state_base_uri          = local.alerts_enabled ? "${local.artifact_base_uri}/${local.alerts_prefix}" : null
-  alert_state_reader_secret_name = module.seaweedfs.alert_state_reader_secret_name
+  alert_state_reader_secret_name = local.object_store.alert_state_reader_secret_name
   # The run quality and incident answers link the same runbook page as the alert evaluator's notifications.
   runbook_base_url = local.runbook_base_url
   # Publication lag (#798): the summary each governed stage's reconciler writes, read with the files key below,
@@ -548,12 +548,12 @@ module "platform_api" {
   # Audit records (ADR 0021, decision 3): stored with the write-only key the
   # same Job mints, over the same flow.
   audit_base_uri           = "${local.artifact_base_uri}/${local.platform_api_audit_prefix}"
-  audit_writer_secret_name = module.seaweedfs.audit_writer_secret_name
+  audit_writer_secret_name = local.object_store.audit_writer_secret_name
   # The files explorer (ADR 0021): the buckets the stage bindings name, browsed
   # with its own key.
   file_buckets      = local.platform_api_file_buckets
   ops_bucket        = var.ops_bucket_name
-  files_secret_name = module.seaweedfs.files_secret_name
+  files_secret_name = local.object_store.files_secret_name
   # One Superset service user per stage with Superset; this module mints each
   # password and copies it into the stage's namespace (ADR 0017, Exception E1).
   superset_service_users = { for name in keys(local.analytics_stages) : name => kubernetes_namespace_v1.stage[name].metadata[0].name }
