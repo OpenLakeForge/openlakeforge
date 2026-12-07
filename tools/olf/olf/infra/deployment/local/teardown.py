@@ -79,15 +79,18 @@ def platform_down(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping
 
     # Terraform destroys every namespace in its state whatever its labels, so refuse before any mutation if one
     # of ours exists without the labels that prove olf created it.
-    labelled = () if has_foundation else managed_namespaces(config, tools, env=env)
-    unproven = [
-        namespace
-        for namespace in () if has_foundation else owned_namespaces(config)
-        if namespace not in labelled
-        and kube_ops.namespace_exists(
-            tools.kubectl, namespace, context=config.kube_context, kubeconfig=config.paths.kubeconfig_path, env=env
-        )
-    ]
+    labelled: tuple[str, ...] = ()
+    unproven: list[str] = []
+    if not has_foundation:
+        labelled = managed_namespaces(config, tools, env=env)
+        unproven = [
+            namespace
+            for namespace in owned_namespaces(config)
+            if namespace not in labelled
+            and kube_ops.namespace_exists(
+                tools.kubectl, namespace, context=config.kube_context, kubeconfig=config.paths.kubeconfig_path, env=env
+            )
+        ]
     if unproven:
         raise DeploymentPreconditionError(
             f"namespace(s) {', '.join(unproven)} exist without olf's ownership labels "
