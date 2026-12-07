@@ -125,14 +125,18 @@ store waits for #803. Remove it after the drills, under Destroy.
 ## Destroy
 
 If you ran the deploy block, even one that failed, remove OpenLakeForge first
-and restore the profile. The
-profile stays the lab's until destroy succeeds, so a failed destroy can be
-rerun:
+and restore the profile. Destroy runs only while the lab profile is active,
+and the profile stays the lab's until destroy succeeds, so a failed destroy
+can be rerun:
 
 ```bash
-ONPREM_KUBECONFIG_PATH="$PWD/.tmp/kubeconfigs/onprem-k3d.yaml" \
-  uv run --project tools/olf olf infra destroy --yes \
-  && mv .tmp/openlakeforge.yaml.before-lab openlakeforge.yaml
+if grep -q '^  name: fixture-onprem$' openlakeforge.yaml; then
+  ONPREM_KUBECONFIG_PATH="$PWD/.tmp/kubeconfigs/onprem-k3d.yaml" \
+    uv run --project tools/olf olf infra destroy --yes \
+    && mv .tmp/openlakeforge.yaml.before-lab openlakeforge.yaml
+elif [ -e .tmp/openlakeforge.yaml.before-lab ]; then
+  rm .tmp/openlakeforge.yaml.before-lab  # the deploy stopped before replacing the profile
+fi
 ```
 
 The S3 store goes first: while it is attached, k3d cannot remove the cluster's
