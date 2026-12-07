@@ -12,6 +12,8 @@ from olf.common.tooling.process import CommandResult, ProcessRunner
 from olf.common.tooling.resolver import ExecutableResolver
 from olf.common.tooling.retry import RetryPolicy, RetryPredicate
 
+REMOTE_BACKEND_FILE = "backend.tf"
+
 
 def external_state_options(
     terraform_dir: Path, environ: Mapping[str, str], *, create: bool = True
@@ -32,19 +34,36 @@ def external_state_options(
     apply. `create=False` skips creating the directories, for read-only
     callers (contract/output reads) that must not conjure state directories
     that a prior `apply` never created.
+
+    A root that declares its backend in `backend.tf` keeps its state there, so
+    it gets the data directory but no `-state=` path.
     """
     data_root = environ.get("OPENLAKEFORGE_TERRAFORM_DATA_ROOT")
     state_root = environ.get("OPENLAKEFORGE_TERRAFORM_STATE_ROOT")
     if not data_root or not state_root:
         return {}, None
-    group = terraform_dir.parent.name
-    scope = "foundation" if group == "foundations" else "platform"
+    scope = terraform_scope(terraform_dir)
     data_dir = Path(data_root) / scope
-    state_path = Path(state_root) / f"{scope}.tfstate"
     if create:
         data_dir.mkdir(parents=True, exist_ok=True)
+    overlay = {"TF_DATA_DIR": str(data_dir)}
+    if declares_remote_backend(terraform_dir):
+        return overlay, None
+    state_path = Path(state_root) / f"{scope}.tfstate"
+    if create:
         state_path.parent.mkdir(parents=True, exist_ok=True)
-    return {"TF_DATA_DIR": str(data_dir)}, state_path
+    return overlay, state_path
+
+
+def terraform_scope(terraform_dir: Path) -> str:
+    """`foundation` for a root under `foundations/`, `platform` for every environment root."""
+    return "foundation" if terraform_dir.parent.name == "foundations" else "platform"
+
+
+def declares_remote_backend(terraform_dir: Path) -> bool:
+    """A root whose state must outlive the cluster and the workstation declares an empty `backend "s3" {}` in
+    `backend.tf`; olf completes it at init (`olf.common.terraform_state`)."""
+    return (terraform_dir / REMOTE_BACKEND_FILE).is_file()
 
 
 class Terraform:
@@ -69,7 +88,7 @@ class Terraform:
         command_env = dict(env or {})
         command_args = list(args)
         overlay, state_path = external_state_options(terraform_dir, command_env)
-        if state_path is not None:
+        if overlay:
             command_env.update(overlay)
             if command_args and command_args[0] == "init":
                 if (
@@ -81,7 +100,7 @@ class Terraform:
                     # `foundations/local-kind`, which declares no providers
                     # at all (only the built-in `terraform_data` resource).
                     command_args.append("-lockfile=readonly")
-            else:
+            elif state_path is not None:
                 insert_at = 2 if command_args[:1] == ["state"] else 1
                 command_args.insert(insert_at, f"-state={state_path}")
         argv = [str(self._executable()), f"-chdir={terraform_dir}", *command_args]

@@ -161,6 +161,28 @@ def test_installed_distribution_uses_external_state_data_and_readonly_lockfile(t
     assert "-state=" + str(tmp_path / "state/platform.tfstate") in runner.last_call.argv
 
 
+def test_a_root_with_a_remote_backend_gets_its_data_dir_but_no_local_state_path(tmp_path: Path) -> None:
+    terraform, runner = _terraform()
+    terraform_dir = tmp_path / "payload/infra/terraform/foundations/scaleway-kapsule"
+    terraform_dir.mkdir(parents=True)
+    (terraform_dir / ".terraform.lock.hcl").write_text("")
+    (terraform_dir / "backend.tf").write_text('terraform {\n  backend "s3" {}\n}\n')
+    env = {
+        "OPENLAKEFORGE_TERRAFORM_DATA_ROOT": str(tmp_path / "work/terraform-data"),
+        "OPENLAKEFORGE_TERRAFORM_STATE_ROOT": str(tmp_path / "state"),
+        "OPENLAKEFORGE_TERRAFORM_READONLY_LOCKFILE": "true",
+    }
+
+    terraform.init(terraform_dir, extra_args=("-backend-config=foundation.s3.tfbackend",), env=env)
+    assert runner.last_call.argv[-3:] == ["init", "-backend-config=foundation.s3.tfbackend", "-lockfile=readonly"]
+    assert runner.last_call.kwargs["env"]["TF_DATA_DIR"] == str(tmp_path / "work/terraform-data/foundation")
+
+    terraform.apply(terraform_dir, env=env)
+    assert not any(arg.startswith("-state=") for arg in runner.last_call.argv)
+    assert runner.last_call.kwargs["env"]["TF_DATA_DIR"] == str(tmp_path / "work/terraform-data/foundation")
+    assert not (tmp_path / "state").exists()
+
+
 def test_installed_distribution_skips_readonly_lockfile_when_none_is_checked_in(tmp_path: Path) -> None:
     """`foundations/local-kind` declares no providers, so it has no
     `.terraform.lock.hcl` - `-lockfile=readonly` must not be added there, or

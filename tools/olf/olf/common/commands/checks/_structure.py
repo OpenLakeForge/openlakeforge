@@ -95,6 +95,7 @@ REQUIRED_PATHS: tuple[str, ...] = (
     "infra/terraform/foundations/scaleway-kapsule/main.tf",
     "infra/terraform/foundations/scaleway-kapsule/variables.tf",
     "infra/terraform/foundations/scaleway-kapsule/outputs.tf",
+    "infra/terraform/foundations/scaleway-kapsule/backend.tf",
     "infra/terraform/foundations/ovhcloud-mks/main.tf",
     "infra/terraform/foundations/ovhcloud-mks/variables.tf",
     "infra/terraform/foundations/ovhcloud-mks/outputs.tf",
