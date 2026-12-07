@@ -121,7 +121,9 @@ def platform_down(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping
     # Union: the topology's namespaces plus whatever is still labelled as
     # ours, so a stage removed from the profile is not left behind. Onprem
     # deletes the labelled ones only.
-    candidates = (*owned_namespaces(config), *managed_namespaces(config, tools, env=env)) if has_foundation else labelled
+    candidates = labelled
+    if has_foundation:
+        candidates = (*owned_namespaces(config), *managed_namespaces(config, tools, env=env))
     for namespace in dict.fromkeys(candidates):
         log.step(f"Deleting namespace '{namespace}' if it still exists...")
         tools.kubectl.delete(
@@ -133,4 +135,4 @@ def platform_down(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping
             env=env,
         )
 
-    log.step("Teardown complete. " + ("Kind cluster is still running." if has_foundation else "Your cluster is still running."))
+    log.step(f"Teardown complete. {'Kind cluster' if has_foundation else 'Your cluster'} is still running.")
