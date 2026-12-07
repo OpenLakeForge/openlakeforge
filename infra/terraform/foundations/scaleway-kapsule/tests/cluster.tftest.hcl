@@ -54,8 +54,8 @@ run "outputs_carry_no_credential" {
   command = apply
 
   assert {
-    condition     = output.foundation_contract.kube_context == "admin@${scaleway_k8s_cluster.this.name}"
-    error_message = "the contract must name the kubeconfig context"
+    condition     = output.foundation_contract.kube_context == "${scaleway_k8s_cluster.this.name}-22222222-2222-4222-8222-222222222222" && output.kube_context == output.foundation_contract.kube_context
+    error_message = "the contract must name the context scw k8s kubeconfig install writes: <name>-<bare cluster UUID>"
   }
 
   assert {
