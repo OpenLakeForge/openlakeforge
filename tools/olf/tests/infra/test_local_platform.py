@@ -445,7 +445,9 @@ def test_platform_up_happy_path_applies_terraform(
 
 
 def _onprem_config(tmp_path: Path, *, environ: dict[str, str] | None = None) -> LocalDeploymentConfig:
-    context = DeploymentContext.onprem(repo_root=tmp_path, profile=Profile.SLIM, kube_context="kind-openlakeforge-local")
+    context = DeploymentContext.onprem(
+        repo_root=tmp_path, profile=Profile.SLIM, kube_context="kind-openlakeforge-local"
+    )
     return LocalDeploymentConfig.from_environment(environ or {}, context=context)
 
 
