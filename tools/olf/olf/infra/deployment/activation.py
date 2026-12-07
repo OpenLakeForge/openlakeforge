@@ -28,7 +28,7 @@ from olf.common.deployment.charts import prepare_chart
 from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import DeploymentPreconditionError, ToolingError
 from olf.common.distribution import distribution_version_at
-from olf.common.profile import StageName
+from olf.common.profile import Provider, StageName
 from olf.common.provider_contracts import CodeLocation, ProviderContractError, StageContract, parse_provider_contracts
 from olf.common.runtime_contract import RUNTIME_ALIASES as _RUNTIME_ALIASES
 from olf.common.runtime_contract import RUNTIME_ENV as _RUNTIME_ENV
@@ -1039,7 +1039,7 @@ def deploy_revision(
                     contract_environ,
                     allow_missing_assets=None if "OPENMETADATA_ALLOW_MISSING_ASSETS" in contract_environ else True,
                     # Demo people exist only on the local stack; cloud deployments bring their own teams.
-                    seed_demo_owners=is_local_provider(provider),
+                    seed_demo_owners=provider.context.provider is Provider.LOCAL,
                 )
             config = provider.config
             prepare_chart(

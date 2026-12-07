@@ -532,8 +532,9 @@ def test_only_the_local_provider_seeds_the_demo_owners(
 
     harness.deploy("prod")
     harness.deploy("prod", provider_kind=Provider.AWS)
+    harness.deploy("prod", provider_kind=Provider.ONPREM)
 
-    assert harness.metadata_seeds == [True, False]
+    assert harness.metadata_seeds == [True, False, False]
 
 
 def test_an_operator_can_still_require_the_gold_tables_at_activation(
