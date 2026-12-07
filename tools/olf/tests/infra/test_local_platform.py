@@ -451,7 +451,34 @@ def _onprem_config(tmp_path: Path, *, environ: dict[str, str] | None = None) -> 
     return LocalDeploymentConfig.from_environment(environ or {}, context=context)
 
 
-def test_platform_up_on_an_onprem_cluster_changes_nothing_olf_does_not_own(tmp_path: Path) -> None:
+def _canary_result(monkeypatch: pytest.MonkeyPatch, error: Exception | None = None) -> None:
+    """The canary's own behaviour is test_network_canary.py's; here only what platform_up does with its verdict."""
+
+    def verdict(*_args: object, **_kwargs: object) -> None:
+        if error is not None:
+            raise error
+
+    monkeypatch.setattr("olf.infra.deployment.local.network_canary.require_policy_enforcement", verdict)
+
+
+def test_platform_up_on_an_onprem_cluster_refuses_when_policy_is_not_enforced(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from olf.infra.deployment.local.network_canary import PolicyNotEnforcedError
+
+    _canary_result(monkeypatch, PolicyNotEnforcedError("the cluster does not enforce NetworkPolicy"))
+    runner = _PlatformScriptedRunner()
+
+    with pytest.raises(PolicyNotEnforcedError):
+        platform.platform_up(_onprem_config(tmp_path), _toolkit(runner), env={})
+
+    assert not any(c.argv[0] in ("terraform", "kind") for c in runner.calls)
+
+
+def test_platform_up_on_an_onprem_cluster_changes_nothing_olf_does_not_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _canary_result(monkeypatch)
     runner = _PlatformScriptedRunner(namespace_exists=False, seaweedfs_in_state=True)
 
     platform.platform_up(_onprem_config(tmp_path), _toolkit(runner), env={})
@@ -470,7 +497,10 @@ def test_platform_up_on_an_onprem_cluster_refuses_to_adopt_an_unlabelled_namespa
     assert not any(c.argv[0] == "terraform" and ("apply" in c.argv or "import" in c.argv) for c in runner.calls)
 
 
-def test_platform_up_on_an_onprem_cluster_refuses_an_image_olf_would_build(tmp_path: Path) -> None:
+def test_platform_up_on_an_onprem_cluster_refuses_an_image_olf_would_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _canary_result(monkeypatch)
     runner = _PlatformScriptedRunner()
     config = _onprem_config(tmp_path, environ={"BUILD_SUPERSET_IMAGE": "true"})
 

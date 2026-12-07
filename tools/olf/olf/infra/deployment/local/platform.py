@@ -937,6 +937,10 @@ def platform_up(
 
     if not config.context.has_foundation:
         require_no_unowned_namespaces(config, tools, env=env)
+        # foundation_up runs this on kind; onprem has no foundation, and unenforced policies leave Trino open (ADR 0017).
+        from olf.infra.deployment.local import network_canary
+
+        network_canary.require_policy_enforcement(config, tools, env=env)
 
     superset_tag = None
     if config.context.has_foundation and config.platform_features.analytics_enabled:

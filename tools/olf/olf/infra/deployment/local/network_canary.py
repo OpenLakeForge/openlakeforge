@@ -21,10 +21,13 @@ from olf.common import log
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.deployment.local.config import LocalDeploymentConfig
 from olf.common.tooling.toolkit import Toolkit
+from olf.infra.deployment import kube_ops
 from olf.infra.deployment.local import prefetch
 
 _NAMESPACE = "olf-netpol-canary"
 _PORT = 8080
+# Marks the namespace as the canary's own, so a customer's namespace of that name is never deleted.
+_LABEL = "openlakeforge.io/netpol-canary"
 # A dataplane programs a policy asynchronously, so a connection made right
 # after the policy is created can still succeed on a cluster that enforces.
 _ATTEMPTS = 6
@@ -158,7 +161,7 @@ def _pods(image: str) -> str:
 
     return yaml.safe_dump_all(
         [
-            {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": _NAMESPACE}},
+            {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": _NAMESPACE, "labels": {_LABEL: "true"}}},
             pod("server", ["python3", "-m", "http.server", str(_PORT)]),
             pod("client", ["sleep", "3600"]),
         ]
@@ -172,10 +175,27 @@ def require_policy_enforcement(config: LocalDeploymentConfig, tools: Toolkit, *,
     context, kubeconfig = config.kube_context, config.paths.kubeconfig_path
 
     log.step("Checking that the cluster enforces NetworkPolicy...")
+    if not config.context.has_foundation:
+        existing = kubectl.get(
+            "namespace",
+            context=context,
+            kubeconfig=kubeconfig,
+            output="jsonpath={.items[*].metadata.name}",
+            extra_args=("-l", f"{_LABEL}=true"),
+            env=env,
+        )
+        if _NAMESPACE not in existing.stdout.split() and kube_ops.namespace_exists(
+            kubectl, _NAMESPACE, context=context, kubeconfig=kubeconfig, env=env
+        ):
+            raise DeploymentPreconditionError(
+                f"namespace '{_NAMESPACE}' exists in cluster '{context}' and is not the NetworkPolicy check's: "
+                "olf will not delete it. Rename or remove it, then deploy again."
+            )
     kubectl.delete("namespace", _NAMESPACE, context=context, kubeconfig=kubeconfig, env=env)
-    # The gate runs before the prefetch phase, so without this the kubelet
-    # pulls the image itself and the readiness wait below times out on a slow network.
-    prefetch.load_image_into_nodes(config, tools, image, env=env)
+    if config.context.has_foundation:
+        # The gate runs before the prefetch phase, so without this the kubelet
+        # pulls the image itself and the readiness wait below times out on a slow network.
+        prefetch.load_image_into_nodes(config, tools, image, env=env)
     try:
         kubectl.create_from_manifest(_pods(image), context=context, kubeconfig=kubeconfig, env=env)
         for pod in ("server", "client"):
