@@ -1,0 +1,83 @@
+# One node pool on a private network, and no credential in any output. Providers
+# are mocked, so nothing here reaches Scaleway.
+
+mock_provider "scaleway" {
+  mock_data "scaleway_k8s_version" {
+    defaults = { name = "1.32.3" }
+  }
+  # Scaleway rejects an ID that is not a UUID, which the mock would invent.
+  mock_resource "scaleway_vpc_private_network" {
+    defaults = { id = "fr-par/11111111-1111-4111-8111-111111111111" }
+  }
+  mock_resource "scaleway_k8s_cluster" {
+    defaults = {
+      id         = "fr-par/22222222-2222-4222-8222-222222222222"
+      project_id = "33333333-3333-4333-8333-333333333333"
+      region     = "fr-par"
+    }
+  }
+}
+
+variables {
+  node_type = "PRO2-S"
+}
+
+run "the_cluster_joins_the_private_network" {
+  command = apply
+
+  assert {
+    condition     = scaleway_k8s_cluster.this.private_network_id == scaleway_vpc_private_network.this.id
+    error_message = "the cluster must be attached to the private network"
+  }
+
+  assert {
+    condition     = scaleway_k8s_cluster.this.cni == "cilium"
+    error_message = "cilium enforces NetworkPolicies; the cluster needs it"
+  }
+}
+
+run "one_pool_takes_node_type_and_count_from_variables" {
+  command = plan
+
+  variables {
+    node_type  = "PRO2-M"
+    node_count = 2
+  }
+
+  assert {
+    condition     = scaleway_k8s_pool.this.node_type == "PRO2-M" && scaleway_k8s_pool.this.size == 2
+    error_message = "the single pool must use the node_type and node_count variables"
+  }
+}
+
+run "outputs_carry_no_credential" {
+  command = apply
+
+  assert {
+    condition     = output.foundation_contract.kube_context == "${scaleway_k8s_cluster.this.name}-22222222-2222-4222-8222-222222222222" && output.kube_context == output.foundation_contract.kube_context
+    error_message = "the contract must name the context scw k8s kubeconfig install writes: <name>-<bare cluster UUID>"
+  }
+
+  assert {
+    condition     = output.foundation_contract.region == var.region && output.foundation_contract.project_id == scaleway_k8s_cluster.this.project_id
+    error_message = "the contract must carry region and project"
+  }
+
+  assert {
+    condition     = !strcontains(jsonencode(output.foundation_contract), "kubeconfig_content") && !strcontains(jsonencode(output.foundation_contract), "token")
+    error_message = "no credential may appear in the contract"
+  }
+}
+
+run "the_pool_zone_follows_the_region" {
+  command = plan
+
+  variables {
+    region = "nl-ams"
+  }
+
+  assert {
+    condition     = scaleway_k8s_pool.this.zone == "nl-ams-1"
+    error_message = "the pool must default to the region's first zone, not the provider's fr-par-1"
+  }
+}
