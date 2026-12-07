@@ -91,7 +91,8 @@ for. A Secret held in any of a row's namespaces is copied to the others, so a
 redeploy reuses every key and calls Scaleway not at all. A key is minted only
 when no namespace holds one for the current application: after a replaced
 application (deleting an application deletes its keys) or a deleted Secret. The
-Job then revokes the application's earlier keys. To rotate one, delete its
+Job then revokes up to 100 of the application's earlier keys; revoke any
+further key by hand. To rotate one, delete its
 Secret in every namespace and replace the module's `kubernetes_job_v1.credentials`
 (`terraform apply -replace=...`). Restart the Secret's consumers so they read
 it. The bucket policies grant by application, so a rotated key needs no policy

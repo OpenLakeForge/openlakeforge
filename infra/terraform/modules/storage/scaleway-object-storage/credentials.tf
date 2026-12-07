@@ -91,6 +91,8 @@ resource "kubernetes_job_v1" "credentials" {
 
   spec {
     backoff_limit = 3
+    # A replacement pod waits for the previous one to stop, so two attempts never mint and revoke at once.
+    pod_replacement_policy = "Failed"
 
     template {
       metadata {

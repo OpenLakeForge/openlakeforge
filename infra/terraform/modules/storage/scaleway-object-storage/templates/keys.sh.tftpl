@@ -64,7 +64,7 @@ pair() {
   [ -n "$id" ] || mint "$app" "$name"
   for ns in "$@"; do
     load "$ns" "$secret_name" "$app"
-    if [ -n "$held_id" ] && [ -n "$held_secret" ]; then
+    if [ "$held_id" = "$id" ] && [ "$held_secret" = "$secret" ]; then
       echo "Secret $secret_name exists in $ns; keeping it"
       continue
     fi
