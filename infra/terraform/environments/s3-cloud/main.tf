@@ -23,8 +23,9 @@ terraform {
 
 # The keys come from the process environment (SCW_ACCESS_KEY, SCW_SECRET_KEY), never from a variable.
 provider "scaleway" {
-  region          = local.foundation_contract.region
-  project_id      = local.foundation_contract.project_id
+  # Unused on ovhcloud: null leaves the provider on its defaults rather than handing it an OVHcloud region or project.
+  region          = var.cloud_provider == "scaleway" ? local.foundation_contract.region : null
+  project_id      = var.cloud_provider == "scaleway" ? local.foundation_contract.project_id : null
   organization_id = var.organization_id
 }
 
@@ -49,6 +50,7 @@ locals {
   # What differs between the providers this root serves. Everything below branches on none of it.
   providers = {
     scaleway = { s3_endpoint = "https://s3.%s.scw.cloud" }
+    ovhcloud = { s3_endpoint = "https://s3.%s.io.cloud.ovh.net" }
   }
 
   artifact_base_uri     = "s3://${var.ops_bucket_name}"
@@ -89,6 +91,27 @@ locals {
       silver_bucket_name      = var.bucket_names[name].silver,
       gold_bucket_name        = var.bucket_names[name].gold,
       credentials_secret_name = "${var.cloud_provider}-${name}-s3-creds"
+    }
+  }
+  # What either store module is given. Platform credentials stay in the shared namespace; stage workloads mount
+  # only the stage-owned identities below.
+  store_bucket_names = concat(flatten([
+    for binding in values(local.stage_storage) : [
+      binding.bronze_bucket_name,
+      binding.silver_bucket_name,
+      binding.gold_bucket_name,
+    ]
+  ]), [var.ops_bucket_name])
+  store_stage_credentials = {
+    for name, binding in local.stage_storage : name => {
+      namespace = local.stage_namespaces[name]
+      # The shared Trino reads each stage's catalog with that stage's own key.
+      extra_namespaces        = [var.shared_namespace]
+      credentials_secret_name = binding.credentials_secret_name
+      bronze_bucket_name      = binding.bronze_bucket_name
+      silver_bucket_name      = binding.silver_bucket_name
+      gold_bucket_name        = binding.gold_bucket_name
+      ops_bucket_name         = var.ops_bucket_name
     }
   }
   stage_labels = { for name in keys(local.enabled_stages) : name => {
@@ -190,27 +213,27 @@ module "scaleway_object_storage" {
   # The Job mints the platform identity's key into this Secret; olf only supplies the operator's own.
   credentials_secret_name = "${var.cloud_provider}-platform-s3-creds"
   bootstrap_job_image     = yamldecode(file("${path.root}/../../../../release/component-catalog.yaml")).components.images.k8s_bootstrap
-  bucket_names = concat(flatten([
-    for binding in values(local.stage_storage) : [
-      binding.bronze_bucket_name,
-      binding.silver_bucket_name,
-      binding.gold_bucket_name,
-    ]
-  ]), [var.ops_bucket_name])
-  # Platform credentials stay in the shared namespace; stage workloads mount
-  # only the stage-owned identities supplied through stage_credentials below.
-  stage_credentials = {
-    for name, binding in local.stage_storage : name => {
-      namespace = local.stage_namespaces[name]
-      # The shared Trino reads each stage's catalog with that stage's own key.
-      extra_namespaces        = [var.shared_namespace]
-      credentials_secret_name = binding.credentials_secret_name
-      bronze_bucket_name      = binding.bronze_bucket_name
-      silver_bucket_name      = binding.silver_bucket_name
-      gold_bucket_name        = binding.gold_bucket_name
-      ops_bucket_name         = var.ops_bucket_name
-    }
-  }
+  bucket_names            = local.store_bucket_names
+  stage_credentials       = local.store_stage_credentials
+
+  depends_on = [
+    kubernetes_namespace_v1.stage,
+  ]
+}
+
+module "ovhcloud_object_storage" {
+  source = "../../modules/storage/ovhcloud-object-storage"
+  count  = var.cloud_provider == "ovhcloud" ? 1 : 0
+
+  deployment_name             = var.profile_name
+  service_name                = local.foundation_contract.project_id
+  region                      = local.object_store_region
+  namespace                   = kubernetes_namespace_v1.shared.metadata[0].name
+  api_credentials_secret_name = var.ovhcloud_api_credentials_secret_name
+  credentials_secret_name     = "${var.cloud_provider}-platform-s3-creds"
+  bootstrap_job_image         = yamldecode(file("${path.root}/../../../../release/component-catalog.yaml")).components.images.k8s_bootstrap
+  bucket_names                = local.store_bucket_names
+  stage_credentials           = local.store_stage_credentials
 
   depends_on = [
     kubernetes_namespace_v1.stage,
