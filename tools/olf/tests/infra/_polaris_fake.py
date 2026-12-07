@@ -257,6 +257,8 @@ class Cluster:
     def __init__(self, path: Path) -> None:
         self.path = path
         self.argv: list[list[str]] = []
+        # Deployments, as `deployment/<namespace>/<name>`, whose pods are still starting: no available replica.
+        self.starting: set[str] = set()
         self.save({})
 
     def load(self) -> dict[str, dict[str, str]]:
@@ -290,6 +292,7 @@ class Cluster:
                 {
                     "metadata": {"name": key.removeprefix(prefix)},
                     "spec": {"template": {"metadata": {"annotations": data}}},
+                    "status": {} if key in self.starting else {"availableReplicas": 1},
                 }
                 for key, data in objects.items()
                 if key.startswith(prefix)

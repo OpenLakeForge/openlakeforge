@@ -470,13 +470,15 @@ def annotate_pod_templates(
 ) -> list[str]:
     """Set a pod-template annotation on every Deployment the selector matches, returning those it changed.
 
-    A changed pod template rolls the Deployment out; one whose annotation already holds `value` is left alone.
+    A changed pod template rolls the Deployment out; one whose annotation already holds `value` is left alone, and
+    so is one with no available replica: its pods read their environment when their containers start, and on a
+    cluster without preloaded images a rollout would stop a pod still pulling its image and pull it again.
     """
     raw = _kubectl(["get", "deployment", "-l", selector, "-n", namespace, "-o", "json"], capture=True, environ=environ)
     changed = []
     for item in json.loads(raw or "{}").get("items", []):
         annotations = item["spec"]["template"]["metadata"].get("annotations") or {}
-        if annotations.get(key) != value:
+        if annotations.get(key) != value and (item.get("status") or {}).get("availableReplicas"):
             changed.append(f"deployment/{item['metadata']['name']}")
     patch = json.dumps({"spec": {"template": {"metadata": {"annotations": {key: value}}}}})
     for deployment in changed:

@@ -745,6 +745,21 @@ def test_a_rerun_restarts_trino_when_the_run_that_rotated_its_credential_failed(
     assert _trino_restarts(cluster) == list(_TRINO_PROD)
 
 
+def test_a_trino_still_starting_is_waited_for_not_restarted(
+    polaris: tuple[FakePolaris, PolarisClient], cluster: Cluster, forwarded: list[tuple[str, ...]]
+) -> None:
+    for deployment in _TRINO:
+        cluster.put(*deployment.split("/"), {})
+    # A first deploy on a cluster that pulls its images: DEV's Trino is still pulling when its credential appears.
+    cluster.starting.update(_TRINO_DEV)
+
+    bootstrap_from_contract(_contracts(), environ=_ENVIRON)
+
+    assert _trino_restarts(cluster) == list(_TRINO_PROD)
+    waited = [argv[6] for argv in cluster.argv if argv[0] == "rollout" and "-l" in argv]
+    assert sorted(waited) == ["olf-dev", "olf-prod"]
+
+
 def test_trino_keeps_running_when_nothing_it_reads_changed(
     polaris: tuple[FakePolaris, PolarisClient], cluster: Cluster, forwarded: list[tuple[str, ...]]
 ) -> None:
