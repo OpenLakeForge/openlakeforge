@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+from collections.abc import Mapping
 from datetime import UTC, datetime
 
 import typer
@@ -102,16 +103,16 @@ def login(
         raise typer.Exit(code=fail(str(exc))) from exc
 
 
-def _scaleway_status() -> None:
+def _scaleway_status(environ: Mapping[str, str]) -> None:
     """Scaleway credentials are process environment only: report which names are set, then ask Scaleway."""
     from olf.common.deployment.errors import DeploymentPreconditionError
     from olf.common.tooling.toolkit import Toolkit
     from olf.infra.deployment.cloud.scaleway import REQUIRED_ENV, ScalewayBackend
 
-    report = {name: "set" if os.environ.get(name) else "missing" for name in REQUIRED_ENV}
+    report = {name: "set" if environ.get(name) else "missing" for name in REQUIRED_ENV}
     typer.echo(json.dumps(report, indent=2))
     try:
-        ScalewayBackend().preflight(Toolkit.default(), env=os.environ)
+        ScalewayBackend().preflight(Toolkit.default(), env=environ)
     except DeploymentPreconditionError as exc:
         raise AuthenticationError(str(exc)) from exc
     typer.echo("Scaleway accepted the API key.")
@@ -124,7 +125,7 @@ def status(provider: str = typer.Option(..., "--provider", help=_PROVIDER_HELP))
         if provider not in CLOUD_PROVIDER_NAMES:
             raise AuthenticationError(_PROVIDER_HELP)
         if provider == "scaleway":
-            _scaleway_status()
+            _scaleway_status(os.environ)
             return
         state = load_state(provider)
         if state is None:
