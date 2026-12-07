@@ -461,6 +461,15 @@ def test_platform_up_on_an_onprem_cluster_changes_nothing_olf_does_not_own(tmp_p
     assert not any("patch" in c.argv and "coredns" in c.argv for c in runner.calls)
 
 
+def test_platform_up_on_an_onprem_cluster_refuses_to_adopt_an_unlabelled_namespace(tmp_path: Path) -> None:
+    runner = _PlatformScriptedRunner(namespace_exists=True)
+
+    with pytest.raises(DeploymentPreconditionError, match="without olf's labels"):
+        platform.platform_up(_onprem_config(tmp_path), _toolkit(runner), env={})
+
+    assert not any(c.argv[0] == "terraform" and ("apply" in c.argv or "import" in c.argv) for c in runner.calls)
+
+
 def test_platform_up_on_an_onprem_cluster_refuses_an_image_olf_would_build(tmp_path: Path) -> None:
     runner = _PlatformScriptedRunner()
     config = _onprem_config(tmp_path, environ={"BUILD_SUPERSET_IMAGE": "true"})

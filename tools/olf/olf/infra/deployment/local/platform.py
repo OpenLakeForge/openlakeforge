@@ -880,6 +880,29 @@ def restore_stock_corefile(config: LocalDeploymentConfig, tools: Toolkit, *, env
     )
 
 
+def require_no_unowned_namespaces(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> None:
+    """On the operator's own cluster, never import a namespace olf did not label: a later destroy would delete it."""
+    labelled = set(
+        kube_ops.managed_namespaces(
+            tools.kubectl,
+            profile_name=config.context.topology.profile_name,
+            context=config.kube_context,
+            kubeconfig=config.paths.kubeconfig_path,
+            env=env,
+        )
+    )
+    for namespace in config.context.owned_namespaces:
+        if namespace not in labelled and kube_ops.namespace_exists(
+            tools.kubectl, namespace, context=config.kube_context, kubeconfig=config.paths.kubeconfig_path, env=env
+        ):
+            raise DeploymentPreconditionError(
+                f"namespace '{namespace}' already exists in cluster '{config.kube_context}' without olf's labels "
+                "(openlakeforge.io/managed-by and openlakeforge.io/profile), so it is not olf's to adopt: "
+                "olf would import it and a later destroy would delete it. Rename or remove it, or pick another "
+                "profile name or stage."
+            )
+
+
 def require_published_platform_images(config: LocalDeploymentConfig) -> None:
     """Onprem has no `kind load`, so every image must come from a registry: refuse the two olf would build."""
     if config.images.superset_build:
@@ -911,6 +934,9 @@ def platform_up(
         tools.kubectl.require_context_reachable(config.kube_context, kubeconfig=config.paths.kubeconfig_path, env=env)
     except KubeContextUnreachableError as exc:
         raise DeploymentPreconditionError(unreachable_context_message(config, tools, action="deploy", env=env)) from exc
+
+    if not config.context.has_foundation:
+        require_no_unowned_namespaces(config, tools, env=env)
 
     superset_tag = None
     if config.context.has_foundation and config.platform_features.analytics_enabled:
