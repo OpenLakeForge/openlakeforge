@@ -427,6 +427,14 @@ def test_an_explicit_preset_selects_the_deprecated_single_dev_shorthand(tmp_path
     assert topology.stage(StageName.DEV).capabilities.analytics is True
 
 
+def test_the_preset_shorthand_keeps_the_profile_region(tmp_path: Path) -> None:
+    from olf.infra.commands._shared import resolve_topology
+
+    _write_profile(tmp_path, provider="aws")
+
+    assert resolve_topology(tmp_path, provider=None, preset="slim").region == "eu-west-1"
+
+
 def test_an_omitted_provider_comes_from_the_profile(tmp_path: Path) -> None:
     from olf.common.profile import Provider
     from olf.infra.commands._shared import resolve_topology
