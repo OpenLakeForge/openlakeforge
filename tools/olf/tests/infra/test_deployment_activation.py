@@ -532,8 +532,9 @@ def test_only_the_local_provider_seeds_the_demo_owners(
 
     harness.deploy("prod")
     harness.deploy("prod", provider_kind=Provider.AWS)
+    harness.deploy("prod", provider_kind=Provider.ONPREM)
 
-    assert harness.metadata_seeds == [True, False]
+    assert harness.metadata_seeds == [True, False, False]
 
 
 def test_an_operator_can_still_require_the_gold_tables_at_activation(
@@ -1140,7 +1141,7 @@ def _image_provider(provider_kind, *, project_code_repository: str = ""):
     docker = _Docker()
     backend = _Backend()
     return SimpleNamespace(
-        context=SimpleNamespace(provider=provider_kind),
+        context=SimpleNamespace(provider=provider_kind, has_foundation=provider_kind is not Provider.ONPREM),
         tools=SimpleNamespace(docker=docker),
         backend=backend,
         config=SimpleNamespace(images=SimpleNamespace(image_platform="linux/amd64")),
@@ -1927,6 +1928,21 @@ def test_a_local_image_is_put_back_on_the_nodes_not_pulled(monkeypatch: pytest.M
 
     assert loaded == [image]
     assert provider.tools.docker.pulls == []
+
+
+def test_onprem_neither_loads_nor_pulls_a_registry_image_and_refuses_a_local_one() -> None:
+    provider = _image_provider(Provider.ONPREM)
+
+    activation_module._ensure_image(provider, _IMAGE, env={})
+
+    assert provider.tools.docker.pulls == []
+    local = f"{project_revision.LOCAL_IMAGE_REPOSITORY}@sha256:" + "c" * 64
+    with pytest.raises(activation_module.ActivationError, match="spec.project.image.repository"):
+        activation_module._ensure_image(provider, local, env={})
+
+
+def test_onprem_renders_if_not_present_for_a_digest_reference() -> None:
+    assert activation_module._pull_policy(_IMAGE) == "IfNotPresent"
 
 
 _ALERTS = """\
