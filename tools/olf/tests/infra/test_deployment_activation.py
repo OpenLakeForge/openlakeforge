@@ -4,6 +4,7 @@ import base64
 import copy
 import json
 import os
+import shlex
 from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import replace
@@ -22,6 +23,7 @@ from olf.common.profile import Provider, StageName, resolve_topology, validate_d
 from olf.common.project import ProjectSpec
 from olf.common.provider_contracts import CodeLocation
 from olf.common.runtime_contract import runtime_contract_at
+from olf.common.tooling.helm import DEFAULT_ATOMIC_TIMEOUT
 from olf.infra import project_activation, project_revision
 from olf.infra.artifact_store import ArtifactStoreError, FilesystemRevisionStore
 from olf.infra.deployment import activation as activation_module
@@ -195,7 +197,10 @@ class _Provider:
     def __init__(self, context: DeploymentContext, helm: _Helm, kubectl: _Kubectl | None = None) -> None:
         self.context = context
         # As DeploymentContext.environment() does for a real provider.
-        self.env: dict[str, str] = {"OLF_DISTRIBUTION_ROOT": str(context.paths.distribution_root)}
+        self.env: dict[str, str] = {
+            "OLF_DISTRIBUTION_ROOT": str(context.paths.distribution_root),
+            "KUBECONFIG": str(context.paths.kubeconfig_path),
+        }
         self.tools = SimpleNamespace(helm=helm, kubectl=kubectl or _Kubectl())
         self.config = SimpleNamespace(
             charts={"dagster": SimpleNamespace(package_path=Path("unused.tgz"))},
@@ -1519,10 +1524,10 @@ def test_a_failed_restore_of_a_release_without_a_pointer_reports_both_failures(
         lambda *a, **k: (_ for _ in ()).throw(project_activation.ProjectActivationError("pointer write failed")),
     )
 
-    attempted: list[tuple[int, str]] = []
+    attempted: list[tuple[int, str, str, str]] = []
 
     def rollback(release, revision, *, namespace, kube_context=None, env=None):
-        attempted.append((revision, namespace))
+        attempted.append((revision, namespace, kube_context, env["KUBECONFIG"]))
         raise CommandExecutionError(["helm", "rollback", release, str(revision)], 1, stderr="timed out waiting")
 
     monkeypatch.setattr(harness.helm, "rollback", rollback)
@@ -1535,10 +1540,26 @@ def test_a_failed_restore_of_a_release_without_a_pointer_reports_both_failures(
     # A rerun replaces a `failed` revision, but a `pending-rollback` one - an interrupted rollback or a failed
     # rollback hook - blocks its upgrade until the same rollback is run again. The advice follows the status, not a
     # guessed cause.
-    [(revision, namespace)] = attempted
+    [(revision, namespace, kube_context, kubeconfig)] = attempted
     assert "a `failed` revision" in str(failure.value)
     assert "`pending-rollback`" in str(failure.value)
-    assert f"`helm rollback {activation_module._RELEASE} {revision} -n {namespace}`" in str(failure.value)
+    # The printed commands reach the cluster OLF's own rollback reached, not the operator's shell defaults, and the
+    # rollback waits as Helm.rollback does, so its success means the restored workloads are ready.
+    target = ["--kube-context", kube_context, "--kubeconfig", kubeconfig]
+    release = activation_module._RELEASE
+    assert f"`{shlex.join(['helm', 'history', release, '-n', namespace, *target])}`" in str(failure.value)
+    restore = [
+        "helm",
+        "rollback",
+        release,
+        str(revision),
+        "-n",
+        namespace,
+        "--wait",
+        "--timeout",
+        DEFAULT_ATOMIC_TIMEOUT,
+    ]
+    assert f"`{shlex.join([*restore, *target])}`" in str(failure.value)
     assert "interrupted" not in str(failure.value)
     assert "No ACTIVE.json names an activation for this stage" in str(failure.value)
     assert harness.helm.uninstalled == []
