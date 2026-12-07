@@ -46,6 +46,12 @@ variable "api_token_url" {
   default     = "https://www.ovh.com/auth/oauth2/token"
 }
 
+variable "bootstrap_job_image" {
+  description = "Image of the Job that makes the buckets and the keys, pinned by digest (release/component-catalog.yaml, `k8s_bootstrap`). It needs `curl`, `jq`, `kubectl` and the AWS CLI."
+  type        = string
+  default     = "alpine/k8s:1.31.13@sha256:7a319b15cfc99c9aaa27ec9891d6b4ca24632b795908591c7b0ba89b03549e0a"
+}
+
 variable "bucket_names" {
   description = "Buckets the credentials Job creates when missing and never deletes. The first is the lakehouse bucket the contract names."
   type        = list(string)

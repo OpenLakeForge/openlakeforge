@@ -84,6 +84,28 @@ SeaweedFS module does today. How the keys are created stays with the store
 module: SeaweedFS mints them in the cluster, never in Terraform state
 ([ADR 0014](../adr/0014-identity-and-authorization.md)).
 
+## OVHcloud Object Storage
+
+`infra/terraform/modules/storage/ovhcloud-object-storage` provides every row above on OVHcloud, in keyed mode (no
+STS). It is not yet wired into a root. Terraform holds no key and no bucket: a Job in the cluster makes both, and
+never deletes anything.
+
+- **How a key is made.** Each row is one Public Cloud user with the `objectstore_operator` role, found again by its
+  exact description `openlakeforge:<deployment>:<identity>`, so a rerun creates no second user. The Job waits for
+  the user to be `ok`, imports its S3 policy (Read is `s3:GetObject`; Write is `s3:PutObject`, `s3:DeleteObject` and
+  the multipart actions; List is `s3:ListBucket` on the bucket), and only then creates one S3 credential and writes
+  it to the row's Secret. A user with the role and no policy reaches every bucket of the project, so a failed
+  policy import fails the Job before any Secret. The policies are imported on every run, so they follow the inputs.
+  The policy puts no `s3:prefix` condition on `s3:ListBucket`, so a List grant on the shared ops bucket lists every
+  key name in it; reading an object stays limited to the row's prefixes.
+- **The operator's Secret.** The Job signs in to the OVHcloud API with an IAM service account's OAuth2 client
+  credentials, held in a Secret in the platform namespace under `OVH_CLIENT_ID` and `OVH_CLIENT_SECRET`. The
+  account needs these actions on the project: `publicCloudProject:apiovh:user/get`, `user/create`,
+  `user/policy/create`, `user/s3Credentials/create` and `user/s3Credentials/get`.
+- **Buckets.** Created with the platform identity's key, when `head-bucket` finds none.
+- **Rotation.** Delete a row's Secret and rerun the Job: it mints a new credential for the same user. The old
+  credential stays valid until it is deleted with `DELETE /cloud/project/{serviceName}/user/{userId}/s3Credentials/{access}`.
+
 ## Where this comes from
 
 | Fact | Source |
