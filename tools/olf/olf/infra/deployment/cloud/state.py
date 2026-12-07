@@ -11,7 +11,6 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from olf.common.deployment.errors import DeploymentPreconditionError
-from olf.common.profile import DEFAULT_REGIONS, Provider
 from olf.common.terraform_state import (
     S3StateBackend,
     StateStatus,
@@ -26,14 +25,11 @@ from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 
 
-def deployment_region(provider: str, region: str | None) -> str:
-    return region or DEFAULT_REGIONS[Provider(provider)]
-
-
 def deployment_state_backend(
     provider: str, name: str, region: str | None, environ: Mapping[str, str]
 ) -> S3StateBackend:
-    return s3_state_backend(provider, deployment=name, region=deployment_region(provider, region), environ=environ)
+    assert region, "profile validation requires a region for every cloud provider"
+    return s3_state_backend(provider, deployment=name, region=region, environ=environ)
 
 
 def local_foundation_state_missing(config: CloudDeploymentConfig) -> bool:
