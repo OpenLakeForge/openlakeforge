@@ -30,16 +30,16 @@ override_data {
 }
 
 variables {
-  cloud_provider          = "scaleway"
-  foundation_state_bucket = "acme-tfstate-33333333"
-  foundation_state_key    = "openlakeforge/acme/foundation.tfstate"
-  foundation_state_region = "fr-par"
-  organization_id         = "55555555-5555-4555-8555-555555555555"
-  admin_principal         = "user_id:66666666-6666-4666-8666-666666666666"
+  cloud_provider            = "scaleway"
+  foundation_state_bucket   = "acme-tfstate-33333333"
+  foundation_state_key      = "openlakeforge/acme/foundation.tfstate"
+  foundation_state_region   = "fr-par"
+  organization_id           = "55555555-5555-4555-8555-555555555555"
+  admin_principal           = "user_id:66666666-6666-4666-8666-666666666666"
   operator_secret_name      = "scaleway-operator-s3-creds"
   operator_secret_namespace = "olf-operator"
-  project_code_image_tag  = "test"
-  ops_bucket_name         = "acme-ops"
+  project_code_image_tag    = "test"
+  ops_bucket_name           = "acme-ops"
   stages = {
     dev  = { enabled = true, analytics = true, governance = false }
     prod = { enabled = true, analytics = false, governance = false }
