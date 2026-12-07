@@ -886,6 +886,7 @@ def test_prepare_kube_context_writes_the_scaleway_kubeconfig_through_the_backend
     kubeconfig = tmp_path / "scaleway.yaml"
     monkeypatch.setenv("KUBECONFIG", str(kubeconfig))
     monkeypatch.setattr(_runner, "_run", lambda *_args, **_kwargs: "")
+    monkeypatch.setattr(_shell, "_run", lambda *_args, **_kwargs: "")
     monkeypatch.setattr(_shell.time, "sleep", lambda _delay: None)
     monkeypatch.setattr(_runner, "_kubectl_executable", lambda *_: "kubectl")
     outputs = {

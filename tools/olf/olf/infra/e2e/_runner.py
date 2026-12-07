@@ -75,8 +75,8 @@ from olf.infra.e2e._shell import (
     Suite,
     _run,
     _run_retry,
-    load_provider_contracts_or_raise,
     cfg_environ,
+    load_provider_contracts_or_raise,
     terraform_output,
     terraform_output_json,
 )
