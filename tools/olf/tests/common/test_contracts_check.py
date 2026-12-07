@@ -84,11 +84,11 @@ def _repo_with_local_contracts(
     outputs_tf_fixture: str | None = None,
 ) -> Path:
     """A synthetic repo root where `local`'s contracts.tf/main.tf come from a
-    fixture under test, while azure-poc/aws-poc, the aws-glue module and the
+    fixture under test, while azure-poc/aws-poc/s3-cloud, the aws-glue module and the
     shared provider-contract module are copied unmodified from the real repo --
     isolating the fixture as the one variable under test."""
     hcl_fixtures = FIXTURES / "hcl"
-    for env in ("azure-poc", "aws-poc"):
+    for env in ("azure-poc", "aws-poc", "s3-cloud"):
         env_dir = tmp_path / "infra/terraform/environments" / env
         env_dir.mkdir(parents=True)
         shutil.copy(ROOT / "infra/terraform/environments" / env / "contracts.tf", env_dir / "contracts.tf")
@@ -165,6 +165,22 @@ def test_hcl_structured_contracts_counts_checks_inherited_from_the_shared_module
     assert not without_call.ok
     assert all(name in without_call.detail for name in shared_checks)
     assert with_call.ok, with_call.detail
+
+
+def test_hcl_structured_contracts_does_not_require_locals_the_shared_module_assembles(tmp_path: Path) -> None:
+    repo_root = _repo_with_local_contracts(tmp_path, "valid_local_contracts.tf")
+    contracts_tf = repo_root / "infra/terraform/environments/local/contracts.tf"
+    text = contracts_tf.read_text().replace("kubernetes_platform_contract =", "renamed_platform_contract =")
+    contracts_tf.write_text(text)
+
+    without_call = contracts_check._check_hcl_structured_contracts(repo_root)
+    contracts_tf.write_text(
+        text + '\nmodule "provider_contract" {\n  source = "../../modules/contracts/provider-contract"\n}\n'
+    )
+    with_call = contracts_check._check_hcl_structured_contracts(repo_root)
+
+    assert "kubernetes_platform_contract" in without_call.detail
+    assert "kubernetes_platform_contract" not in with_call.detail
 
 
 def test_hcl_structured_contracts_rejects_secret_valued_root_outputs(tmp_path: Path) -> None:

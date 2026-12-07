@@ -177,6 +177,7 @@ class Provider(StrEnum):
     AWS = "aws"
     AZURE = "azure"
     ONPREM = "onprem"
+    SCALEWAY = "scaleway"
 
 
 # Both run the local platform root on a cluster the operator can reach over loopback or their own network.
@@ -197,6 +198,7 @@ _DEFAULT_ADAPTERS = {
     Provider.AWS: CapabilityAdapters("eks", "s3", "glue", "rds"),
     Provider.AZURE: CapabilityAdapters("aks", "seaweedfs", "polaris", "postgresql"),
     Provider.ONPREM: CapabilityAdapters("existing", "seaweedfs", "polaris", "postgresql"),
+    Provider.SCALEWAY: CapabilityAdapters("kapsule", "s3_compatible", "polaris", "postgresql", state="s3"),
 }
 _ADAPTER_TRACKERS = {
     "cluster": "#802 (existing Kubernetes)",
@@ -878,8 +880,8 @@ def _validate_project(document: object, *, source: str, provider: Provider) -> P
             repository=_image_repository(raw["repository"], where=f"{where}.image.repository"),
             pull_secret_name=pull_secret_name,
         )
-    # The clouds have a registry of their own to default to; kind has none, so a local project must name one.
-    if provider in _LOCAL_LIKE and image is None:
+    # AWS and Azure have a registry of their own to default to; kind, an operator's cluster and Scaleway have none.
+    if provider in (*_LOCAL_LIKE, Provider.SCALEWAY) and image is None:
         raise DeploymentProfileError(
             f"{where}.image is required on provider '{provider.value}' (there is no default registry)"
         )
@@ -1222,10 +1224,10 @@ def validate_deployment_profile(
                 "'github-discussions' receiver, which posts as the GitHub App: it requires "
                 "spec.identity.issuer 'github'"
             )
-    if provider.type == Provider.AWS and "storage" in spec and "size" in spec["storage"]:
+    if provider.type in (Provider.AWS, Provider.SCALEWAY) and "storage" in spec and "size" in spec["storage"]:
         raise DeploymentProfileError(
-            f"{source}: spec.storage is not available on provider 'aws': object storage is managed S3 there, "
-            "so there is no self-hosted volume to size; remove spec.storage"
+            f"{source}: spec.storage is not available on provider '{provider.type.value}': object storage is "
+            "managed there, so there is no self-hosted volume to size; remove spec.storage"
         )
     return DeploymentProfile(
         name=name,

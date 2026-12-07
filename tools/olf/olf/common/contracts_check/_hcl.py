@@ -12,8 +12,8 @@ from olf.common import contract_state
 from olf.common.contracts_check._report import CheckResult
 
 # Terraform environment roots that carry a `contracts.tf` provider-contract
-# surface (ADR-defined; local/azure-poc/aws-poc are the only ones today).
-_ENVIRONMENT_ROOTS = ("local", "azure-poc", "aws-poc")
+# surface (ADR-defined; local, azure-poc, aws-poc and the shared s3-cloud root).
+_ENVIRONMENT_ROOTS = ("local", "azure-poc", "aws-poc", "s3-cloud")
 
 # The shared module that declares the cross-field checks for roots migrated to it.
 _SHARED_CONTRACT_MODULE = "contracts/provider-contract"
@@ -38,6 +38,20 @@ _REQUIRED_CONTRACT_LOCALS = (
     "access_contract",
     "observability_contract",
     "provider_contracts",
+)
+
+# The shared module assembles these from the root's inputs, so a root that calls it declares no local for them.
+_SHARED_MODULE_CONTRACT_LOCALS = frozenset(
+    {
+        "kubernetes_platform_contract",
+        "artifact_registry_contract",
+        "artifact_bucket_contract",
+        "artifact_contract",
+        "secrets_contract",
+        "identity_contract",
+        "access_contract",
+        "observability_contract",
+    }
 )
 
 # Stage-scoped contract locals. Required of every root: all three now index
@@ -91,6 +105,11 @@ _REQUIRED_CONTRACT_CHECKS_BY_ENV = {
     "aws-poc": (
         "foundation_contract_matches_platform_context",
         "aws_contract_adapters_are_explicit",
+        "catalog_contract_consumer_support",
+    ),
+    # No per-provider adapter check: the root has no adapter choice, the shared module's checks are all it has.
+    "s3-cloud": (
+        "foundation_contract_matches_platform_context",
         "catalog_contract_consumer_support",
     ),
 }
@@ -247,11 +266,13 @@ def _check_hcl_structured_contracts(repo_root: Path) -> CheckResult:
         document = _parse_hcl(contracts_path)
         locals_map = _merged_locals(document)
 
+        shared_checks = _shared_module_checks(repo_root, document)
+        inherited_locals = _SHARED_MODULE_CONTRACT_LOCALS if shared_checks else frozenset()
         for required_local in (*_REQUIRED_CONTRACT_LOCALS, *_REQUIRED_STAGE_CONTRACT_LOCALS):
-            if required_local not in locals_map:
+            if required_local not in locals_map and required_local not in inherited_locals:
                 errors.append(f"{env}/contracts.tf: missing required local {required_local!r}")
 
-        declared_checks = _declared_checks(document) | _shared_module_checks(repo_root, document)
+        declared_checks = _declared_checks(document) | shared_checks
         for required_check in (*_REQUIRED_STAGE_CONTRACT_CHECKS, *_REQUIRED_CONTRACT_CHECKS_BY_ENV.get(env, ())):
             if required_check not in declared_checks:
                 errors.append(f"{env}/contracts.tf: missing required check block {required_check!r}")
@@ -339,7 +360,7 @@ def _check_hcl_structured_contracts(repo_root: Path) -> CheckResult:
     return CheckResult(name, ok=True, detail=f"{environments_checked} environment(s) validated")
 
 
-_ENV_TO_PROVIDER = {"local": "local", "azure-poc": "azure", "aws-poc": "aws"}
+_ENV_TO_PROVIDER = {"local": "local", "azure-poc": "azure", "aws-poc": "aws", "s3-cloud": "scaleway"}
 
 
 def _installed_contract_environ(env: str) -> dict[str, str] | None:

@@ -68,7 +68,7 @@ spec:
 
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `name` | string | yes | Names this deployment. Must match `^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`: it becomes the `openlakeforge.io/profile` label on every namespace the deployment owns, and teardown finds them by it. It is also the bucket prefix (`<name>-<stage>-<layer>`, plus `<name>-ops` on local and Azure, ADR 0004). A bucket name is at most 63 characters, so `name` is at most 51 (`<name>-prod-bronze`) and cannot start with `xn--`. On `provider.type: aws` it is at most 42, because the UAT and PROD buckets also carry a `-<suffix>` of 8 random characters (`<name>-prod-bronze-<suffix>`); `olf profile validate` rejects a longer name and prints the length the bucket name would reach. Changing it on a deployed local or Azure platform renames the buckets: see "Renaming buckets" in [Back up and restore](../guides/backup-and-restore.md). |
+| `name` | string | yes | Names this deployment. Must match `^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`: it becomes the `openlakeforge.io/profile` label on every namespace the deployment owns, and teardown finds them by it. It is also the bucket prefix (`<name>-<stage>-<layer>`, plus `<name>-ops` on local, Azure and Scaleway, ADR 0004). A bucket name is at most 63 characters, so `name` is at most 51 (`<name>-prod-bronze`) and cannot start with `xn--`. On `provider.type: aws` it is at most 42, because the UAT and PROD buckets also carry a `-<suffix>` of 8 random characters (`<name>-prod-bronze-<suffix>`); `olf profile validate` rejects a longer name and prints the length the bucket name would reach. On `provider.type: scaleway` bucket names are global across all Scaleway customers and carry no suffix, so choose a name nobody else has: a taken bucket name fails the apply with `BucketAlreadyExists`. Changing it on a deployed local or Azure platform renames the buckets: see "Renaming buckets" in [Back up and restore](../guides/backup-and-restore.md). |
 
 ---
 
@@ -83,7 +83,7 @@ spec:
 | `identity` | object | no | absent: sign-in off | Who may sign in and which roles they hold. |
 | `project` | object | no | absent: the public example image | Your project's source repository and image registry. |
 | `query` | object | no | `size: small` | Default Trino size for every stage. |
-| `storage` | object | no | provider adapter; `size: small` | Object storage adapter and self-hosted size. `size` is rejected on `aws`. |
+| `storage` | object | no | provider adapter; `size: small` | Object storage adapter and self-hosted size. `size` is rejected on `aws` and `scaleway`. |
 | `cluster` | object | no | provider default | Cluster adapter selector. |
 | `catalog` | object | no | provider default | Catalog adapter selector. |
 | `metadata_database` | object | no | provider default | Metadata database adapter selector. |
@@ -94,8 +94,8 @@ spec:
 
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `type` | `local`, `aws`, `azure` or `onprem` | yes | The deployment target. `local` is a kind cluster on this machine. `aws`, `azure` and `onprem` are preview: the schema accepts them, but the beta compatibility promise covers `local` only (see [releasing.md](../release/releasing.md#lifecycle-stages)). `olf profile validate` prints a notice for them. |
-| `region` | string, non-empty | no | Cloud region. Rejected when `type` is `local` or `onprem`. Used for `aws`; when unset, `AWS_REGION` and then `eu-west-1` apply. For `azure` the region comes from the foundation tfvars (`AZURE_TFVARS_FILE`). |
+| `type` | `local`, `aws`, `azure`, `onprem` or `scaleway` | yes | The deployment target. `local` is a kind cluster on this machine. `aws`, `azure`, `onprem` and `scaleway` are preview: the schema accepts them, but the beta compatibility promise covers `local` only (see [releasing.md](../release/releasing.md#lifecycle-stages)). `olf profile validate` prints a notice for them. |
+| `region` | string, non-empty | no | Cloud region. Rejected when `type` is `local` or `onprem`. Used for `aws`; when unset, `AWS_REGION` and then `eu-west-1` apply. For `azure` the region comes from the foundation tfvars (`AZURE_TFVARS_FILE`). For `scaleway` it is the Kapsule and Object Storage region, such as `fr-par`. |
 | `cluster.context` | string, non-empty | `onprem` only | The kubeconfig context of your own cluster. Every kubectl, Helm and Terraform call uses it; the kubeconfig's current context is never read. Rejected on every other type. The kubeconfig is `ONPREM_KUBECONFIG_PATH`, else the first path of `KUBECONFIG`, else `~/.kube/config`. |
 
 `onprem` runs the local platform on a cluster you operate. There is no
@@ -129,13 +129,13 @@ capability. The optional selectors below currently accept only those
 defaults. Unsupported selections name their implementation issue; they never
 silently deploy the provider default instead.
 
-| Field under `spec` | Local | AWS (preview) | Azure (preview) | Onprem (preview) | Other selections |
-| --- | --- | --- | --- | --- | --- |
-| `cluster.adapter` | `kind` | `eks` | `aks` | `existing` | |
-| `storage.adapter` | `seaweedfs` | `s3` | `seaweedfs` | `seaweedfs` | External S3-compatible: #803 |
-| `catalog.adapter` | `polaris` | `glue` | `polaris` | `polaris` | AWS Polaris: #681 |
-| `metadata_database.adapter` | `postgresql` | `rds` | `postgresql` | `postgresql` | External PostgreSQL: #335 |
-| `state.backend` | `local` | `local` | `local` | `local` | Remote state: #905/#132 |
+| Field under `spec` | Local | AWS (preview) | Azure (preview) | Onprem (preview) | Scaleway (preview) | Other selections |
+| --- | --- | --- | --- | --- | --- | --- |
+| `cluster.adapter` | `kind` | `eks` | `aks` | `existing` | `kapsule` | |
+| `storage.adapter` | `seaweedfs` | `s3` | `seaweedfs` | `seaweedfs` | `s3_compatible` | External S3-compatible: #803 |
+| `catalog.adapter` | `polaris` | `glue` | `polaris` | `polaris` | `polaris` | AWS Polaris: #681 |
+| `metadata_database.adapter` | `postgresql` | `rds` | `postgresql` | `postgresql` | `postgresql` | External PostgreSQL: #335 |
+| `state.backend` | `local` | `local` | `local` | `local` | `s3` | Remote state elsewhere: #905/#132 |
 
 `olf profile resolve --project . --json` includes an `adapters` object with
 all five resolved choices. Omitting the selectors has the same effect as
@@ -303,7 +303,7 @@ it never falls back to the example.
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `repository` | `https://` or `ssh://` URL | no | Where the project's source lives. Provenance only: `olf infra project image` and `build` use the checked-out directory, never a fetched ref. |
-| `image.repository` | `host[:port]/path` | no on `aws`/`azure` (the provider registry, ECR or ACR, is used), yes on `local` | The project-code image repository. Registry host first, lowercase, no tag or digest. A bare `acme/code` is rejected, not read as Docker Hub. |
+| `image.repository` | `host[:port]/path` | no on `aws`/`azure` (the provider registry, ECR or ACR, is used), yes on `local` and `scaleway` | The project-code image repository. Registry host first, lowercase, no tag or digest. A bare `acme/code` is rejected, not read as Docker Hub. |
 | `image.pull_secret_ref.name` | Kubernetes Secret name | no | A `kubernetes.io/dockerconfigjson` Secret you create in each stage namespace, for a private image. The profile holds the name, never the credential. |
 
 The block must declare `repository` or `image`. Unknown fields (`password`,
@@ -574,11 +574,11 @@ public client and has no Secret.
 | --- | --- |
 | At least one stage runs | Every stage is disabled. |
 | DEV gates the others | `uat` or `prod` is enabled while `dev` is disabled or absent: every promotion sources from DEV. |
-| Storage size is not for managed storage | `spec.storage.size` is set with `type: aws`: S3 is managed, so there is no volume to size. `storage.adapter: s3` is accepted. |
+| Storage size is not for managed storage | `spec.storage.size` is set with `type: aws` or `type: scaleway`: the object store is managed, so there is no volume to size. `storage.adapter: s3` (`aws`) and `s3_compatible` (`scaleway`) are accepted. |
 | Region is cloud-only | `spec.provider.region` is set with `type: local`. |
 | Identity needs access on local | `type: local` has `spec.identity` but no `spec.access`: sign-in needs the route hostnames. |
 | Authentication off publishes nothing | There is no `spec.identity`, and `spec.access` is declared on `aws` or `azure`, or with a `base_domain` not ending in `.localhost` on `local`. Without identity no one signs in, so it is allowed only where nothing is reachable beyond the operator's machine: locally on `*.localhost`, and on the clouds without `spec.access`, where services are reached with `olf infra forward`. |
-| A local project names its image | `type: local` declares `spec.project` without `image.repository`: kind has no default registry. |
+| A local or Scaleway project names its image | `type: local` or `type: scaleway` declares `spec.project` without `image.repository`: neither has a default registry. |
 | Plain HTTP is local-only | `spec.access.tls` is `none` and the provider is not `local`, or `base_domain` does not end in `.localhost`. |
 | External TLS needs a public name | `spec.access.tls` is `external` and `base_domain` ends in `.localhost`: no upstream proxy can terminate TLS there. |
 | Renamed TLS field | `spec.access` says `issuer`, the v1alpha1 name of `tls`. |

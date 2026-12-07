@@ -20,6 +20,15 @@ _DIGEST = "sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa
             ("ARM_", "AZURE_", "IDENTITY_", "MSI_"),
             False,
         ),
+        (
+            "scaleway",
+            True,
+            False,
+            True,
+            f"public.ecr.aws/docker/library/python:3.12.16-slim@{_DIGEST}",
+            ("SCW_",),
+            False,
+        ),
     ],
 )
 def test_cloud_provider_traits(provider, cloud, object_store, catalog, base_image, prefixes, tfvars) -> None:
@@ -35,4 +44,4 @@ def test_cloud_provider_traits(provider, cloud, object_store, catalog, base_imag
 
 
 def test_cloud_provider_names_exclude_local() -> None:
-    assert CLOUD_PROVIDER_NAMES == ("aws", "azure")
+    assert CLOUD_PROVIDER_NAMES == ("aws", "azure", "scaleway")
