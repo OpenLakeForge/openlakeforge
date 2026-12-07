@@ -12,6 +12,7 @@ from olf.common.tooling.process import CommandResult
 from olf.common.tooling.resolver import PathExecutableResolver
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.local import teardown
+from olf.infra.deployment.local.reachability import unreachable_context_message
 
 _TOOLS = ("terraform", "docker", "kind", "kubectl", "helm")
 
@@ -142,6 +143,65 @@ def test_installed_teardown_points_at_the_source_tree_state_that_owns_the_cluste
     assert "has no server for that context" in message
     assert f"source-tree olf kubeconfig {source_kubeconfig} matches the running cluster" in message
     assert "uv run --project tools/olf --locked olf infra destroy" in message
+
+
+def _installed_config(project: Path, state_root: Path) -> LocalDeploymentConfig:
+    context = DeploymentContext.local(repo_root=project, state_root=state_root)
+    config = LocalDeploymentConfig.from_environment({}, context=context)
+    config.paths.foundation_state_path.parent.mkdir(parents=True, exist_ok=True)
+    config.paths.foundation_state_path.write_text("{}")
+    return config
+
+
+def test_installed_teardown_outside_the_checkout_hints_at_a_source_tree_deployment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1343: the installed olf runs from a project directory that is not the
+    source checkout, so it cannot find the checkout's kubeconfig."""
+    checkout_kubeconfig = tmp_path / "checkout" / ".tmp" / "kubeconfigs" / "local.yaml"
+    checkout_kubeconfig.parent.mkdir(parents=True)
+    checkout_kubeconfig.write_text(_kubeconfig(34243))
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.chdir(project)
+    config = _installed_config(project, tmp_path / "olf-home" / "state")
+
+    message = _unreachable_message(config, _UnreachableRunner(live_port=34243))
+
+    assert "matches the running cluster" not in message
+    assert "If it was deployed from a source checkout" in message
+    assert "uv run --project tools/olf --locked olf infra destroy from that checkout's root" in message
+    assert "olf infra destroy --project-root <checkout>" in message
+
+
+def test_the_installed_deploy_hint_checks_with_the_platform_phase_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A bare `olf infra deploy` runs every phase and applies the foundation before it reaches this check, so the
+    hint that offers a check must limit the deploy to the platform phase."""
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.chdir(project)
+    config = _installed_config(project, tmp_path / "olf-home" / "state")
+
+    message = unreachable_context_message(
+        config, _toolkit(_UnreachableRunner(live_port=34243)), action="deploy", env={}
+    )
+
+    assert "olf infra deploy --phase platform --project-root <checkout>" in message
+
+
+def test_installed_teardown_omits_the_hint_when_it_found_the_source_tree_kubeconfig(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    source_kubeconfig = project / ".tmp" / "kubeconfigs" / "local.yaml"
+    source_kubeconfig.parent.mkdir(parents=True)
+    source_kubeconfig.write_text(_kubeconfig(34243))
+    config = _installed_config(project, tmp_path / "olf-home" / "state")
+
+    message = _unreachable_message(config, _UnreachableRunner(live_port=34243))
+
+    assert f"source-tree olf kubeconfig {source_kubeconfig} matches the running cluster" in message
+    assert "If it was deployed from a source checkout" not in message
 
 
 def test_unreachable_context_does_not_point_at_another_root_that_does_not_match(
