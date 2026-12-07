@@ -192,7 +192,7 @@ def test_direct_artifact_client_signs_with_the_scaleway_keys_the_environment_nam
         "SCW_SECRET_KEY": "secret",
         "SCW_DEFAULT_PROJECT_ID": "proj",
         "AWS_ENDPOINT_URL_S3": "https://s3.fr-par.scw.cloud",
-        "AWS_REGION": "fr-par",
+        "OPENLAKEFORGE_STORAGE_REGION": "fr-par",
     }
 
     sessions: list[dict[str, object]] = []
