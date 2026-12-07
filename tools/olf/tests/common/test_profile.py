@@ -170,7 +170,7 @@ def test_render_json_is_stable_across_repeated_resolutions() -> None:
 def test_provider_defaults_can_be_named_explicitly_without_changing_topology(provider, adapters, tmp_path) -> None:
     document = _load_fixture("valid_slim_local.yaml")
     document["spec"]["provider"]["type"] = provider
-    if provider == "ovhcloud":
+    if provider != "local":
         document["spec"]["provider"]["region"] = "GRA11"
     omitted = resolve_topology(validate_deployment_profile(document))
     for capability, adapter in adapters.items():
@@ -344,7 +344,7 @@ def test_a_name_too_long_for_the_scaleway_storage_module_is_rejected_on_scaleway
     document["metadata"]["name"] = "a" * 32
 
     assert validate_deployment_profile(document).name == "a" * 32
-    document["spec"]["provider"] = {"type": "scaleway"}
+    document["spec"]["provider"] = {"type": "scaleway", "region": "fr-par"}
     with pytest.raises(DeploymentProfileError, match="at most 31"):
         validate_deployment_profile(document)
     document["metadata"]["name"] = "a" * 31
@@ -917,7 +917,7 @@ def test_github_host_is_optional_and_must_be_a_bare_hostname() -> None:
 )
 def test_authentication_off_is_rejected_when_routes_would_leave_the_machine(provider: str, access: dict) -> None:
     document = _load_fixture("valid_slim_local.yaml")
-    document["spec"]["provider"] = {"type": provider, **({"region": "x"} if provider == "aws" else {})}
+    document["spec"]["provider"] = {"type": provider, **({"region": "x"} if provider != "local" else {})}
     document["spec"].pop("identity", None)
     document["spec"]["access"] = access
 
@@ -928,7 +928,7 @@ def test_authentication_off_is_rejected_when_routes_would_leave_the_machine(prov
 @pytest.mark.parametrize("provider", ["aws", "azure"])
 def test_authentication_off_is_allowed_on_a_cloud_without_routes(provider: str) -> None:
     document = _load_fixture("valid_slim_local.yaml")
-    document["spec"]["provider"] = {"type": provider, **({"region": "x"} if provider == "aws" else {})}
+    document["spec"]["provider"] = {"type": provider, "region": "x"}
     document["spec"].pop("identity", None)
     document["spec"].pop("access", None)
 
