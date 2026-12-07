@@ -18,6 +18,16 @@ variable "project_id" {
   }
 }
 
+variable "organization_id" {
+  description = "Scaleway organization of the IAM applications. The IAM API lists an application's keys only when given it."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", var.organization_id))
+    error_message = "organization_id is a Scaleway organization UUID."
+  }
+}
+
 variable "region" {
   description = "Scaleway region of the buckets, such as fr-par. Also names the S3 endpoint."
   type        = string
@@ -52,6 +62,40 @@ variable "admin_principal" {
     condition     = can(regex("^(user_id|application_id):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", var.admin_principal))
     error_message = "admin_principal is `user_id:<uuid>` or `application_id:<uuid>`."
   }
+}
+
+variable "operator_secret_name" {
+  description = "Secret holding the operator's Scaleway secret key, which the Job calls the IAM API with. It needs rights to create and delete API keys. A reference only: the key never becomes a Terraform value."
+  type        = string
+}
+
+variable "operator_secret_key_key" {
+  description = "Key of operator_secret_name that holds the secret key."
+  type        = string
+  default     = "SCW_SECRET_KEY"
+}
+
+variable "operator_secret_namespace" {
+  description = "Namespace of operator_secret_name, where the Job runs because a pod reads only Secrets of its own namespace. Defaults to namespace."
+  type        = string
+  default     = null
+}
+
+variable "namespace" {
+  description = "Namespace that receives the platform identity's Secret."
+  type        = string
+}
+
+variable "release_name" {
+  description = "Prefix of the Job, ServiceAccount and Roles."
+  type        = string
+  default     = "scaleway-object-storage"
+}
+
+variable "workload_namespaces" {
+  description = "Extra namespaces the platform identity's Secret is materialized in, for workloads that run outside namespace."
+  type        = list(string)
+  default     = []
 }
 
 variable "credentials_secret_name" {
@@ -205,4 +249,10 @@ variable "files_credentials" {
     condition     = var.files_credentials == null || length(try(var.files_credentials.bucket_names, [])) > 0
     error_message = "The files identity names at least one bucket; an identity with no grant would authenticate and be allowed nothing."
   }
+}
+
+variable "bootstrap_job_image" {
+  description = "Image of the Job that mints the API keys, pinned by digest (release/component-catalog.yaml, k8s_bootstrap). It needs curl, jq and kubectl."
+  type        = string
+  default     = "alpine/k8s:1.31.13@sha256:7a319b15cfc99c9aaa27ec9891d6b4ca24632b795908591c7b0ba89b03549e0a"
 }
