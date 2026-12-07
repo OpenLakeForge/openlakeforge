@@ -89,3 +89,18 @@ run "the_job_may_create_secrets_and_read_only_its_own" {
     error_message = "the Job never lists or deletes a Secret"
   }
 }
+
+run "an_apostrophe_in_the_identities_is_refused_before_the_job" {
+  command = plan
+
+  variables {
+    audit_writer_credentials = {
+      namespace               = "olf-system"
+      credentials_secret_name = "platform-api-audit-writer-s3-creds"
+      ops_bucket_name         = "ops"
+      prefix                  = "audit/team's/"
+    }
+  }
+
+  expect_failures = [kubernetes_job_v1.credentials]
+}

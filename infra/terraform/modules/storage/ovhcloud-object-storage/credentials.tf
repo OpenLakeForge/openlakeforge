@@ -76,6 +76,14 @@ resource "kubernetes_role_binding_v1" "credentials" {
 }
 
 resource "kubernetes_job_v1" "credentials" {
+  lifecycle {
+    # The script holds the identities in single quotes, so an apostrophe in any of them would end the quote.
+    precondition {
+      condition     = !strcontains(jsonencode(local.identities), "'")
+      error_message = "No identity value (prefix, Secret name, deployment name) may contain an apostrophe."
+    }
+  }
+
   metadata {
     name      = "${var.release_name}-credentials-${substr(sha256("${local.credentials_script}${var.bootstrap_job_image}"), 0, 10)}"
     namespace = var.namespace

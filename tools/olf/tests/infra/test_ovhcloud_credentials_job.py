@@ -91,6 +91,9 @@ elif path.endswith("/s3Credentials") and method == "POST":
     print(json.dumps({{"access": f"AK{{uid}}x{{n}}", "secret": f"SK{{uid}}x{{n}}", "userId": uid}}))
 elif method == "GET" and path.endswith("/s3Credentials"):
     uid = path.split("/")[2]
+    if os.environ.get("FAIL_LIST") == uid:
+        sys.stderr.write("curl: (22) The requested URL returned error: 503\\n")
+        sys.exit(22)
     print(json.dumps([{{"access": f"AK{{u}}x{{n}}"}} for n, u in enumerate(load("minted.json", [])) if u == uid]))
 elif method == "GET" and path.startswith("/user/"):
     print(json.dumps(next(u for u in users if str(u["id"]) == path.split("/")[2])))
@@ -118,7 +121,9 @@ if verb == "head-bucket":
 """
 
 
-def _run_job(tmp_path: Path, *, fail_policy_for: str = "", fail_get_in: str = "") -> subprocess.CompletedProcess[str]:
+def _run_job(
+    tmp_path: Path, *, fail_policy_for: str = "", fail_get_in: str = "", fail_list_for: str = ""
+) -> subprocess.CompletedProcess[str]:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     (tmp_path / "api").mkdir(exist_ok=True)
@@ -147,6 +152,7 @@ def _run_job(tmp_path: Path, *, fail_policy_for: str = "", fail_get_in: str = ""
         "OVH_CLIENT_SECRET": "csecret",
         "FAIL_POLICY": fail_policy_for,
         "FAIL_GET": fail_get_in,
+        "FAIL_LIST": fail_list_for,
     }
     return subprocess.run(["sh", "-ec", script], env=env, capture_output=True, text=True)
 
@@ -277,3 +283,12 @@ def test_a_secret_holding_another_users_key_stops_the_job(tmp_path: Path) -> Non
 
     assert result.returncode != 0
     assert "ovh-dev-s3-creds" in result.stderr and "olf-dev" in result.stderr
+
+
+def test_a_failed_credential_lookup_stops_the_job_without_deletion_advice(tmp_path: Path) -> None:
+    _run_job(tmp_path)
+
+    result = _run_job(tmp_path, fail_list_for="101")
+
+    assert result.returncode != 0
+    assert "delete it in" not in result.stderr
