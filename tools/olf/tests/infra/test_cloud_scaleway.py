@@ -57,8 +57,16 @@ def _response(status: int, body: Any = None) -> requests.Response:
     return response
 
 
-def _config(tmp_path: Path) -> CloudDeploymentConfig:
-    return CloudDeploymentConfig.from_environment({}, context=DeploymentContext.scaleway(repo_root=tmp_path))
+def _config(tmp_path: Path, environ: dict[str, str] | None = None) -> CloudDeploymentConfig:
+    return CloudDeploymentConfig.from_environment(
+        {"PROJECT_CODE_IMAGE_REPOSITORY": "ghcr.io/acme/code"} if environ is None else environ,
+        context=DeploymentContext.scaleway(repo_root=tmp_path),
+    )
+
+
+def test_a_deployment_without_a_project_image_repository_stops_before_the_cluster(tmp_path: Path) -> None:
+    with pytest.raises(DeploymentPreconditionError, match="spec.project.image.repository"):
+        ScalewayBackend().foundation_apply_variables(_config(tmp_path, {}), SCALEWAY_ENV)
 
 
 def _toolkit(runner: RecordingRunner) -> Toolkit:
