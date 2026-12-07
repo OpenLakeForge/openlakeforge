@@ -494,3 +494,70 @@ def test_platform_down_keeps_state_when_kind_cannot_list_clusters(tmp_path: Path
         teardown.platform_down(config, _toolkit(_KindDown(live_port=None)), env={})
 
     assert config.paths.foundation_state_path.exists()
+
+
+class _OnpremRunner(_TeardownScriptedRunner):
+    """A customer cluster holding `olf-system` and `olf-dev` (only the labelled ones are olf's) and `customer-app`."""
+
+    def __init__(self, *, reachable: bool = True, labelled: str = "olf-system\n") -> None:
+        super().__init__()
+        self.reachable = reachable
+        self.labelled = labelled
+
+    def run(self, command, **kwargs):  # type: ignore[override]
+        argv = list(command.argv) if hasattr(command, "argv") else [str(part) for part in command]
+        if "cluster-info" in argv and not self.reachable:
+            self.calls.append(RecordedCall(argv=argv, kwargs=kwargs))
+            return _fail()
+        if "get" in argv and "namespace" in argv:
+            self.calls.append(RecordedCall(argv=argv, kwargs=kwargs))
+            if "-l" in argv:
+                return _ok(self.labelled)
+            return _ok() if {"olf-system", "olf-dev", "customer-app"} & set(argv) else _fail()
+        return super().run(command, **kwargs)
+
+
+def _onprem_config(tmp_path: Path) -> LocalDeploymentConfig:
+    context = DeploymentContext.onprem(
+        repo_root=tmp_path, kube_context="k3d-olf-onprem", kubeconfig_path=tmp_path / "kubeconfig"
+    )
+    return LocalDeploymentConfig.from_environment({}, context=context)
+
+
+def test_onprem_platform_down_deletes_the_labelled_namespaces_and_touches_nothing_else(tmp_path: Path) -> None:
+    runner = _OnpremRunner(labelled="olf-system\nolf-dev\n")  # `customer-app` is not labelled and not ours
+
+    teardown.platform_down(_onprem_config(tmp_path), _toolkit(runner), env={})
+
+    deleted = [
+        call.argv[call.argv.index("namespace") + 1]
+        for call in runner.calls
+        if "namespace" in call.argv and "delete" in call.argv
+    ]
+    assert deleted == ["olf-system", "olf-dev"]
+    assert any(c.argv[0] == "terraform" and "destroy" in c.argv for c in runner.calls)
+    assert not any("patch" in c.argv or "coredns" in c.argv or c.argv[0] == "helm" for c in runner.calls)
+
+
+def test_onprem_platform_down_refuses_before_any_change_when_an_owned_namespace_lacks_the_labels(
+    tmp_path: Path,
+) -> None:
+    runner = _OnpremRunner(labelled="olf-system\n")  # `olf-dev` exists without olf's labels
+
+    with pytest.raises(DeploymentPreconditionError, match="olf-dev.*cannot prove it owns"):
+        teardown.platform_down(_onprem_config(tmp_path), _toolkit(runner), env={})
+
+    assert not any(c.argv[0] == "terraform" or "delete" in c.argv for c in runner.calls)
+
+
+def test_onprem_platform_down_keeps_all_state_when_the_cluster_is_unreachable(tmp_path: Path) -> None:
+    config = _onprem_config(tmp_path)
+    config.paths.platform_state_path.parent.mkdir(parents=True, exist_ok=True)
+    config.paths.platform_state_path.write_text("{}")
+    runner = _OnpremRunner(reachable=False)
+
+    with pytest.raises(DeploymentPreconditionError):
+        teardown.platform_down(config, _toolkit(runner), env={})
+
+    assert config.paths.platform_state_path.is_file()
+    assert not any(c.argv[0] == "terraform" or "delete" in c.argv for c in runner.calls)
