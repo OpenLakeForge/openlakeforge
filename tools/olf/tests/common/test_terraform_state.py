@@ -91,6 +91,45 @@ def test_missing_credentials_name_the_variables_only() -> None:
     assert "SCWXXXXXXXXXXXXXXXXX" not in str(error.value)
 
 
+OVH_PROJECT = "0123456789abcdef0123456789abcdef"
+OVH_ENVIRON = {
+    "OVH_S3_ACCESS_KEY": "ovh-access",
+    "OVH_S3_SECRET_KEY": SECRET,
+    "OVH_CLOUD_PROJECT_SERVICE": OVH_PROJECT,
+}
+
+
+def test_ovhcloud_state_uses_the_object_storage_region_and_a_short_project_suffix(tmp_path: Path) -> None:
+    backend = s3_state_backend("ovhcloud", deployment="olf-poc", region="GRA11", environ=OVH_ENVIRON)
+
+    assert backend.region == "gra"
+    assert backend.endpoint == "https://s3.gra.io.cloud.ovh.net"
+    assert backend.bucket == "olf-poc-tfstate-01234567"
+    assert backend.key("foundation") == "openlakeforge/olf-poc/foundation.tfstate"
+    assert backend.key("platform") == "openlakeforge/olf-poc/platform.tfstate"
+    body = backend.write_backend_config("foundation", tmp_path).read_text()
+    assert SECRET not in body and OVH_ENVIRON["OVH_S3_ACCESS_KEY"] not in body
+
+
+@pytest.mark.parametrize(
+    ("kubernetes_region", "state_region"),
+    [("GRA9", "gra"), ("DE1", "de"), ("EU-WEST-PAR", "eu-west-par"), ("gra", "gra")],
+)
+def test_ovhcloud_maps_kubernetes_regions_to_object_storage_regions(kubernetes_region: str, state_region: str) -> None:
+    backend = s3_state_backend("ovhcloud", deployment="a", region=kubernetes_region, environ=OVH_ENVIRON)
+
+    assert backend.region == state_region
+
+
+def test_ovhcloud_credentials_map_the_s3_keys_and_name_both_when_missing() -> None:
+    assert backend_credentials("ovhcloud", OVH_ENVIRON) == {
+        "AWS_ACCESS_KEY_ID": "ovh-access",
+        "AWS_SECRET_ACCESS_KEY": SECRET,
+    }
+    with pytest.raises(DeploymentPreconditionError, match="OVH_S3_ACCESS_KEY, OVH_S3_SECRET_KEY"):
+        backend_credentials("ovhcloud", {})
+
+
 def _stubbed() -> tuple[Any, Stubber]:
     client = boto3.client(
         "s3",

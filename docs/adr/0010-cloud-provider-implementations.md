@@ -92,7 +92,11 @@ and `.../platform.tfstate`. Locking is S3-native (`use_lockfile`): Scaleway
 refuses a second writer's conditional write with `PreconditionFailed`.
 Keys come from the provider's own environment variables only, and
 `olf infra destroy` never deletes the bucket. Scaleway's foundation is the
-first root to do this; OVHcloud adds its row to `olf.common.terraform_state`.
+first root to do this. OVHcloud keeps its state at `https://s3.<region>.io.cloud.ovh.net`,
+the Managed Kubernetes region mapped to the Object Storage one (`GRA11` to
+`gra`, `EU-WEST-PAR` to `eu-west-par`), with the first 8 characters of
+`OVH_CLOUD_PROJECT_SERVICE` in the bucket name and the keys in `OVH_S3_ACCESS_KEY`
+and `OVH_S3_SECRET_KEY`.
 
 **D8. One generic S3-compatible adapter serves every store OLF does not
 run.** `storage.s3_compatible.generic` names an endpoint, region, path-style
@@ -151,3 +155,5 @@ gains it with its provider (#336, #337). The identities a store's keys must cove
 - 2026-12-07 (#1599): D9 records remote Terraform state in the provider's
   Object Storage, starting with the Scaleway foundation; D7 now names the
   AWS and Azure roots as the ones keeping local state.
+- 2026-12-07 (#1639): D9 adds OVHcloud's endpoint, region mapping and key
+  variables.
