@@ -166,9 +166,12 @@ def test_service_accounts_cover_every_deployed_stage(monkeypatch: pytest.MonkeyP
         return json.dumps({"items": [{"metadata": {"name": f"sa-{argv[argv.index('-n') + 1]}"}}]})
 
     monkeypatch.setattr(_network, "kubectl", fake)
-    cfg = SimpleNamespace(namespace="olf-dev", platform_namespace="olf-system", environ={})
+    cfg = SimpleNamespace(
+        namespace="olf-dev", platform_namespace="olf-system", log_collector_namespace="olf-log-collector", environ={}
+    )
     found = {ns for ns, _ in _network._service_accounts(cfg)}  # type: ignore[arg-type]
     assert "olf-uat" in found
+    assert "olf-log-collector" in found  # the collector's ServiceAccount stays audited
     assert "olf-prod" not in found
 
 
@@ -188,7 +191,9 @@ def test_untrusted_namespace_is_deleted_and_awaited_before_create(monkeypatch: p
     monkeypatch.setattr(_network, "_pod_ip", lambda *_a: "10.0.0.1")
     monkeypatch.setattr(_network, "workload_ports", lambda *_a: [80])
     monkeypatch.setattr(_network, "_probe_pod", stop)
-    cfg = SimpleNamespace(namespace="olf-dev", platform_namespace="olf-system", environ={})
+    cfg = SimpleNamespace(
+        namespace="olf-dev", platform_namespace="olf-system", log_collector_namespace="olf-log-collector", environ={}
+    )
     with pytest.raises(RuntimeError):
         _network.check_negative_flows(cfg, FLOWS)  # type: ignore[arg-type]
     delete = next(i for i, c in enumerate(calls) if c[:3] == ["delete", "namespace", _network.UNTRUSTED_NAMESPACE])
@@ -213,7 +218,9 @@ def test_an_unlabelled_untrusted_namespace_is_not_deleted(monkeypatch: pytest.Mo
     monkeypatch.setattr(_network, "kubectl", fake)
     monkeypatch.setattr(_network, "_pod_ip", lambda *_a: "10.0.0.1")
     monkeypatch.setattr(_network, "workload_ports", lambda *_a: [80])
-    cfg = SimpleNamespace(namespace="olf-dev", platform_namespace="olf-system", environ={})
+    cfg = SimpleNamespace(
+        namespace="olf-dev", platform_namespace="olf-system", log_collector_namespace="olf-log-collector", environ={}
+    )
     with pytest.raises(_network.E2EError, match="will not delete"):
         _network.check_negative_flows(cfg, FLOWS)  # type: ignore[arg-type]
     assert not [c for c in calls if c[0] in {"delete", "create"} and _network.UNTRUSTED_NAMESPACE in c]
@@ -296,7 +303,9 @@ def test_a_negative_probe_retries_only_its_control_ports(monkeypatch: pytest.Mon
     monkeypatch.setattr(_network, "_olf_namespaces", lambda _cfg: ["olf-dev", "olf-system"])
     monkeypatch.setattr(_network, "_pod_ip", lambda _cfg, ns, _labels: "10.0.0.1" if ns == "olf-system" else None)
     monkeypatch.setattr(_network, "POLICY_LAG_RETRY_SECONDS", 0)
-    cfg = SimpleNamespace(namespace="olf-dev", platform_namespace="olf-system", environ={})
+    cfg = SimpleNamespace(
+        namespace="olf-dev", platform_namespace="olf-system", log_collector_namespace="olf-log-collector", environ={}
+    )
     with pytest.raises(E2EError, match="did not connect"):
         _network.check_negative_flows(cfg, FLOWS)  # type: ignore[arg-type]
     # postgresql:5432 is a stage-wide control, so the stage probe tries it twice; the outside and platform probes once.
@@ -320,7 +329,9 @@ def test_a_run_pod_reaching_the_ingress_is_a_breach_and_an_f4_pod_that_cannot_is
     monkeypatch.setattr(_network, "_probe_pod", probe)
     monkeypatch.setattr(_network, "_pod_ip", lambda *_a: "10.0.0.9")
     monkeypatch.setattr(_network, "POLICY_LAG_RETRY_SECONDS", 0)
-    cfg = SimpleNamespace(namespace="olf-dev", platform_namespace="olf-system", environ={})
+    cfg = SimpleNamespace(
+        namespace="olf-dev", platform_namespace="olf-system", log_collector_namespace="olf-log-collector", environ={}
+    )
 
     monkeypatch.setattr(_network, "_connect", lambda _c, _ns, pod, _ip, _port: 28 if pod == "run" else 0)
     _network.check_ingress_callers(cfg, FLOWS)  # type: ignore[arg-type]
@@ -340,5 +351,5 @@ def test_the_ingress_check_skips_a_stack_without_an_ingress(monkeypatch: pytest.
 
     monkeypatch.setattr(_network, "_pod_ip", lambda *_a: None)
     monkeypatch.setattr(_network, "_probe_pod", no_probe)
-    cfg = SimpleNamespace(namespace="olf-dev", platform_namespace="olf-system")
+    cfg = SimpleNamespace(namespace="olf-dev", platform_namespace="olf-system", log_collector_namespace="olf-log-collector")
     _network.check_ingress_callers(cfg, FLOWS)  # type: ignore[arg-type]
