@@ -123,7 +123,7 @@ class AwsBackend:
         return None
 
     def adopt_untracked_foundation(
-        self, config: CloudDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str], after_failed_apply: bool = False
+        self, config: CloudDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]
     ) -> bool:
         return False
 

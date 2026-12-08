@@ -78,7 +78,7 @@ class CloudBackend(Protocol):
     ) -> dict[str, str]: ...
 
     def adopt_untracked_foundation(
-        self, config: CloudDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str], after_failed_apply: bool = False
+        self, config: CloudDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]
     ) -> bool:
         """Import a cluster an earlier apply created but never recorded (OVHcloud's provider gives up while it
         installs); True when one was adopted. Runs before the apply and once after a failed one."""

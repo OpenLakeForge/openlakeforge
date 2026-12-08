@@ -166,7 +166,7 @@ class FakeCloudBackend:
         self.calls.append("before_platform_apply")
 
     def adopt_untracked_foundation(
-        self, config: CloudDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str], after_failed_apply: bool = False
+        self, config: CloudDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]
     ) -> bool:
         return self.adopt_results.pop(0) if self.adopt_results else False
 

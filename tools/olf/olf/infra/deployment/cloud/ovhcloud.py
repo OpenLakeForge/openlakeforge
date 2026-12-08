@@ -124,7 +124,7 @@ class OvhcloudBackend:
             return False
 
     def adopt_untracked_foundation(
-        self, config: CloudDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str], after_failed_apply: bool = False
+        self, config: CloudDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]
     ) -> bool:
         """The provider polls the new cluster while it installs (~3 min), the API answers 500 meanwhile, and the
         provider gives up: the cluster exists, billed, and Terraform never recorded it. Wait for it and import it."""
@@ -143,9 +143,8 @@ class OvhcloudBackend:
                 # A failed listing is not an empty project: ask again rather than give up on a cluster installing.
                 _sleep(ADOPT_POLL_SECONDS)
                 continue
-            if not after_failed_apply:
-                # Before our own apply nothing of ours can be installing: another cluster's 500 is not ours.
-                pending = []
+            # A cluster that answers 500 may be ours still installing, from this run or an interrupted one: wait
+            # until its name is readable rather than apply and make a second, billed cluster.
             if match is None and not pending:
                 return False
             if match is not None and match[1] == "READY":
@@ -165,7 +164,8 @@ class OvhcloudBackend:
         named = [match[0]] if match is not None else pending
         raise DeploymentPreconditionError(
             f"OVHcloud cluster {', '.join(named)} is not READY after {ADOPT_ATTEMPTS * ADOPT_POLL_SECONDS} seconds: "
-            "check it in the OVHcloud control panel, delete it or wait, then rerun the deploy"
+            "it may be this deployment's cluster still installing, or another one that is broken. Check it in the "
+            "OVHcloud control panel, wait or delete it, then rerun the deploy"
         )
 
     def update_kubeconfig(
