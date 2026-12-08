@@ -175,7 +175,7 @@ resource "kubernetes_persistent_volume_claim_v1" "data" {
     labels    = local.labels
   }
   spec {
-    access_modes = ["ReadWriteOnce"]
+    access_modes       = ["ReadWriteOnce"]
     storage_class_name = var.storage_class_name
     resources {
       requests = {
