@@ -154,6 +154,11 @@ class ScalewayBackend:
     ) -> bool:
         return False
 
+    def before_platform_destroy(
+        self, config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
+    ) -> None:
+        return None
+
     def before_platform_apply_attempt(
         self,
         config: CloudDeploymentConfig,

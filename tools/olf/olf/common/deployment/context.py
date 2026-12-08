@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -135,6 +135,38 @@ def query_variables(context: DeploymentContext) -> dict[str, str]:
         if stage.enabled
     }
     return {"query_sizing": json.dumps(sizing, sort_keys=True, separators=(",", ":"))}
+
+
+def identity_variables(context: DeploymentContext) -> dict[str, str]:
+    """`spec.identity` as a root's inputs. An `external` issuer carries
+    its claim mapping with it; `github` carries its organisation and teams."""
+    identity = context.topology.identity
+    if identity is None:
+        return {}
+    variables = {"identity_issuer": identity.issuer}
+    if identity.issuer == "external":
+        variables["identity_external"] = json.dumps(
+            {
+                "issuer_url": identity.issuer_url,
+                "role_claim": identity.role_claim,
+                "role_mapping": {role: list(values) for role, values in (identity.role_mapping or {}).items()},
+                "client_ids": dict(identity.client_ids or {}),
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+    if identity.github is not None:
+        variables["identity_github"] = json.dumps(
+            {
+                "organization": identity.github.organization,
+                "teams": {role: list(slugs) for role, slugs in identity.github.teams.items()},
+                "oauth_app_secret_ref": asdict(identity.github.oauth_app_secret_ref),
+                **({"host": identity.github.host} if identity.github.host else {}),
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+    return variables
 
 
 def bucket_variables(context: DeploymentContext) -> dict[str, str]:

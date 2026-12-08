@@ -10,6 +10,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import yaml
 from botocore.exceptions import ClientError
 
 from olf.common.deployment.context import DeploymentContext
@@ -22,6 +23,7 @@ from olf.common.profile import (
     StageName,
     StageSpec,
     resolve_topology,
+    validate_deployment_profile,
 )
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.backend import FoundationFacts
@@ -168,6 +170,11 @@ class FakeCloudBackend:
     ) -> bool:
         return self.adopt_results.pop(0) if self.adopt_results else False
 
+    def before_platform_destroy(
+        self, config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
+    ) -> None:
+        self.calls.append("before_platform_destroy")
+
     def before_platform_apply_attempt(
         self,
         config: CloudDeploymentConfig,
@@ -208,6 +215,26 @@ def scaleway_context(repo_root: Path) -> DeploymentContext:
         stages=(StageSpec(name=StageName.DEV),),
     )
     return DeploymentContext.scaleway(repo_root=repo_root, topology=resolve_topology(profile))
+
+
+def published_access_config(repo_root: Path, provider: Provider) -> CloudDeploymentConfig:
+    """A Scaleway or OVHcloud config with a public domain, ACME and an issuer (#1626)."""
+    identity = yaml.safe_load((Path(__file__).parent / "fixtures/profiles/valid_github_identity.yaml").read_text())
+    document = {
+        "apiVersion": "openlakeforge.io/v1beta1",
+        "kind": "DeploymentProfile",
+        "metadata": {"name": "acme"},
+        "spec": {
+            "provider": {"type": provider.value, "region": "fr-par" if provider == Provider.SCALEWAY else "GRA11"},
+            "preset": "slim",
+            "stages": {"dev": {"enabled": True}},
+            "access": {"base_domain": "data.example.com", "acme_email": "ops@example.com"},
+            "identity": identity["spec"]["identity"],
+        },
+    }
+    build = DeploymentContext.scaleway if provider == Provider.SCALEWAY else DeploymentContext.ovhcloud
+    context = build(repo_root=repo_root, topology=resolve_topology(validate_deployment_profile(document)))
+    return CloudDeploymentConfig.from_environment({}, context=context)
 
 
 def unpublished_access_config(repo_root: Path, provider: Provider) -> CloudDeploymentConfig:

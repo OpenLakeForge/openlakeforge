@@ -324,9 +324,14 @@
               "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$"
             },
             "tls": {
-              "enum": ["none", "local-ca", "external"],
+              "enum": ["none", "local-ca", "external", "acme"],
               "default": "none",
-              "description": "none: plain HTTP on *.localhost (local, or scaleway and ovhcloud reached through `olf infra forward`; those two accept nothing else until #1626). local-ca: the platform CA, evaluation only. external: the customer terminates HTTPS in front of OpenLakeForge; not valid on *.localhost. `issuer` was the v1alpha1 name of this field and is rejected; `olf project migrate` renames it."
+              "description": "none: plain HTTP on *.localhost (local, or scaleway and ovhcloud reached through `olf infra forward`). acme: scaleway and ovhcloud only, with a public base_domain, which is then the only value they accept; Let's Encrypt HTTP-01 certificates, requires acme_email and spec.identity. local-ca: the platform CA, evaluation only. external: the customer terminates HTTPS in front of OpenLakeForge; not valid on *.localhost. `issuer` was the v1alpha1 name of this field and is rejected; `olf project migrate` renames it."
+            },
+            "acme_email": {
+              "type": "string",
+              "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+              "description": "The Let's Encrypt account contact. Required with tls acme and refused with any other tls."
             },
             "trusted_proxies": {
               "type": "array",

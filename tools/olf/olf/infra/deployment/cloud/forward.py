@@ -12,7 +12,7 @@ import socket
 
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.infra.deployment.cloud.backend import CloudBackend
-from olf.infra.deployment.cloud.config import CloudDeploymentConfig, forwards_traefik
+from olf.infra.deployment.cloud.config import CloudDeploymentConfig, deploys_traefik, forwards_traefik
 from olf.infra.deployment.portforward import ForwardSpec, ForwardTarget
 
 _BANNER_LINES: dict[str, str] = {
@@ -29,8 +29,10 @@ _BANNER_LINES: dict[str, str] = {
 
 def ready_message(config: CloudDeploymentConfig) -> str | None:
     access = config.context.topology.access
-    if access is None or not forwards_traefik(config.context):
+    if access is None or not deploys_traefik(config.context):
         return None
+    if not forwards_traefik(config.context):
+        return f"OpenLakeForge is ready: https://{access.base_domain}"
     return f"OpenLakeForge is ready: http://{access.base_domain} (run `olf infra forward`)"
 
 

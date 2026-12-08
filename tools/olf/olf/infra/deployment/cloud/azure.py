@@ -151,10 +151,17 @@ class AzureBackend:
     ) -> None:
         return None
 
+<<<<<<< HEAD
     def adopt_untracked_foundation(
         self, config: CloudDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str], after_failed_apply: bool = False
     ) -> bool:
         return False
+=======
+    def before_platform_destroy(
+        self, config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
+    ) -> None:
+        return None
+>>>>>>> 52be16787020d05c7df65051e0968d80d7398d3a
 
     def before_platform_apply_attempt(
         self,

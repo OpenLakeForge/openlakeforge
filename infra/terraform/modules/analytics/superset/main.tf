@@ -4,7 +4,7 @@ locals {
   version    = var.chart_package_path != null ? null : var.chart_version
 
   trust_volumes = concat(
-    var.oidc == null ? [] : [{ name = "oidc-ca", path = "/etc/olf/oidc-ca", configmap = var.oidc.ca_configmap_name }],
+    try(var.oidc.ca_configmap_name, null) == null ? [] : [{ name = "oidc-ca", path = "/etc/olf/oidc-ca", configmap = var.oidc.ca_configmap_name }],
   )
 
   # Non-secret contract fields; olf_oidc.settings turns them into Superset
@@ -244,6 +244,7 @@ resource "helm_release" "superset" {
         openlakeforge_oidc = <<-EOT
           import json, os, sys
           import certifi
+          %{~if var.oidc.ca_configmap_name != null}
           # The issuer's certificate is signed by the local CA. REQUESTS_CA_BUNDLE
           # replaces the trust store of every requests call, so the local CA is
           # appended to the public roots rather than standing alone: alerts and
@@ -251,6 +252,7 @@ resource "helm_release" "superset" {
           with open("/tmp/olf-ca-bundle.pem", "w") as bundle:
               bundle.write(open(certifi.where()).read() + "\n" + open("/etc/olf/oidc-ca/ca.crt").read())
           os.environ["REQUESTS_CA_BUNDLE"] = "/tmp/olf-ca-bundle.pem"
+          %{~endif}
           sys.path.insert(0, "/app/olf")
           from olf_oidc import settings, trino_settings
           from olf_trino import db_connection_mutator, install

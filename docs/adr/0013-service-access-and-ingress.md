@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Status | Binding |
-| Built | local ✔ · Scaleway, OVHcloud: unpublished `*.localhost` via forward ✔ (#1673), published ✘ (#1626) · AWS ✘ (#274) · Azure ✘: both emit `access.kubectl_port_forward` and do not read `spec.access` |
+| Built | local ✔ · Scaleway, OVHcloud: unpublished `*.localhost` via forward ✔ (#1673), published with ACME and sign-in ✔ (#1626) · AWS ✘ (#274) · Azure ✘: both emit `access.kubectl_port_forward` and do not read `spec.access` |
 
 ## Context
 
@@ -149,9 +149,12 @@ OVHcloud (whose Traefik is a ClusterIP Service reached through one
 `olf infra forward` of `svc/traefik` on `127.0.0.1:80`, nothing published),
 accept `tls: none` only for a `base_domain` ending in `.localhost`; any other
 provider or a public domain is rejected, and public exposure (#340, #1626)
-must reject it too. On Scaleway and OVHcloud a public name or any other `tls`
-is rejected until #1626 builds it, and a profile without `spec.identity` is
-allowed because nothing is reachable beyond the operator's machine. Browsers resolve `*.localhost` to loopback
+must reject it too. On Scaleway and OVHcloud a public name takes `tls: acme`
+instead (Traefik behind a LoadBalancer, one HTTP-01 certificate per host, and
+`spec.identity` required); a `*.localhost` profile without `spec.identity` is
+allowed because nothing is reachable beyond the operator's machine. Pods there
+resolve the public names through public DNS, with no CoreDNS rewrite
+(a managed cluster owns its Corefile). Browsers resolve `*.localhost` to loopback
 and treat it as a secure context, so the perimeter cookie and the OIDC
 redirects work over HTTP, and Traefik's `127.0.0.1:80` mapping is the only
 exposure. Routes and the contract use `http://`, `tls_mode` is `none`, and
@@ -233,3 +236,5 @@ profile does, so the nightly keeps exercising the TLS routes. Enforced by:
 - 2026-11-23 (#1392): Rewritten in the standard form; no decision changed.
 - 2026-12-08 (#1673): D5 and D9 changed: Scaleway and OVHcloud accept `tls: none` on `*.localhost` and are
   reached through one forward of Traefik; a public name stays refused there until #1626.
+- 2026-12-08 (#1626): Built and D9 changed: Scaleway and OVHcloud publish a public `base_domain` with `tls: acme`,
+  `acme_email` and `spec.identity`; pods use public DNS, not the CoreDNS rewrite.

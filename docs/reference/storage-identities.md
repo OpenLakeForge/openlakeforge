@@ -128,7 +128,7 @@ module: SeaweedFS mints them in the cluster, never in Terraform state
 
 `infra/terraform/modules/storage/ovhcloud-object-storage` provides every row above on OVHcloud, in keyed mode (no
 STS). It is wired into the `s3-cloud` root. The credentials Job and the API-credentials Secret run in `job_namespace`, an operator namespace olf creates and Terraform never manages. Terraform holds no key and no bucket: a Job in the cluster makes both, and
-never deletes anything.
+never deletes anything. `olf infra destroy` removes them instead (see Destroy below).
 
 - **How a key is made.** Each row is one Public Cloud user with the `objectstore_operator` role, found again by its
   exact description `openlakeforge:<deployment>:<identity>`, so a rerun creates no second user. The Job waits for
@@ -141,10 +141,18 @@ never deletes anything.
 - **The operator's Secret.** The Job signs in to the OVHcloud API with an IAM service account's OAuth2 client
   credentials, held in a Secret in the platform namespace under `OVH_CLIENT_ID` and `OVH_CLIENT_SECRET`. The
   account needs these actions on the project: `publicCloudProject:apiovh:user/get`, `user/create`,
-  `user/policy/create`, `user/s3Credentials/create` and `user/s3Credentials/get`.
+  `user/policy/create`, `user/s3Credentials/create` and `user/s3Credentials/get`, plus `user/delete` for destroy.
 - **Buckets.** Created with the platform identity's key, when `head-bucket` finds none. An OVHcloud bucket is private
   to its creator, so olf's own S3 clients read that key from the platform identity's Secret instead of using the
   operator's `OVH_S3_*` key.
+- **Destroy.** `olf infra destroy` never deletes data. Before the platform Terraform destroy it lists the buckets with the platform key and
+  keeps those the Job makes for this profile (`<profile>-ops` and `<profile>-<stage>-<layer>`); the state bucket and
+  other deployments' buckets stay. If any holds objects, destroy
+  stops before changing anything and names them: emptying a bucket is your step, with the platform key in Secret
+  `ovhcloud-platform-s3-creds` in the shared namespace (for example `aws s3 rm --recursive` against
+  `https://s3.<region>.io.cloud.ovh.net`). Otherwise it deletes those empty buckets, then the Public Cloud users whose
+  description starts with `openlakeforge:<profile>:`, which needs the service account's `user/delete` action. If that
+  Secret is already gone, destroy removes nothing here and prints a notice: delete any such buckets and users by hand.
 - **Rotation.** Delete a row's Secret in every namespace that holds a copy, then rerun the Job: it mints a new
   credential for the same user. A copy left in one namespace is copied back to the others instead, so the old key
   stays in use (the platform identity's Secret has a copy in each workload namespace). A pod reads the key when it

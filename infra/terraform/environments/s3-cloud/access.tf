@@ -10,11 +10,10 @@ locals {
   # The Service type is the file's, not a variable's.
   # shortcut: OVHcloud reuses the Scaleway LoadBalancer file, split it when their annotations differ.
   traefik_values_file = "${path.root}/../../../helm/values/${local.published ? "scaleway/traefik.yaml" : "cloud/traefik-unpublished.yaml"}"
-  # The API serves the anonymous role, which it refuses on a public origin: not deployed until identity (#1626 2/2).
+  # The API serves the anonymous role, which it refuses on a public origin; its issuer-validating form waits for #1715.
   platform_api_enabled = local.access_enabled && !local.published && var.platform_api_image != null
-  # Authentication off (ADR 0014 D5): this root deploys no issuer yet, so a reachable Superset signs everyone in as its
-  # local admin, as the local root's `!identity_enabled`. Becomes `!identity_enabled` with identity (#1626).
-  public_admin = local.access_enabled && !local.published
+  # Authentication off (ADR 0014 D5): a reachable Superset with no issuer signs everyone in as its local admin.
+  public_admin = local.access_enabled && !local.identity_enabled
 
   # User-facing services only, keyed by contract ref (ADR 0013). With no issuer there is no perimeter and no group on
   # any route.
@@ -48,6 +47,16 @@ locals {
         service_port = module.trino.http_port
       }
     },
+    local.identity_deployed ? {
+      # The login surface: never granted a role and never behind the perimeter.
+      "shared/identity" = {
+        host         = "auth.${local.base_domain}"
+        tls_host     = "auth.${local.base_domain}"
+        namespace    = kubernetes_namespace_v1.shared.metadata[0].name
+        service_name = module.dex[0].service_name
+        service_port = module.dex[0].http_port
+      }
+    } : {},
     local.governance_enabled ? {
       "shared/governance_service" = {
         host         = "openmetadata.${local.base_domain}"
@@ -64,7 +73,7 @@ locals {
       stage = startswith(ref, "stage/") ? split("/", ref)[1] : "shared"
       name  = element(split("/", ref), length(split("/", ref)) - 1)
       url   = "${local.route_scheme}://${route.host}"
-    }
+    } if ref != "shared/identity" # Dex has no account page.
   }
 
   access_routes = !local.access_enabled ? {} : merge(local.service_routes, {
@@ -77,9 +86,35 @@ locals {
     }
   })
 
-  # What Traefik routes: the contract's routes plus the API, a path on the portal's host rather than a contract route.
+  # ADR 0014 D3: everything user-facing except the login surface sits behind the perimeter, so a new route is protected
+  # without being listed.
+  perimeter_protected_refs = [for ref in keys(local.access_routes) : ref if ref != "shared/identity"]
+
+  # What Traefik routes: the contract's routes, each tagged with the access group that gates it, plus the perimeter's own
+  # login callback and the API, a path on the portal's host rather than a contract route.
   ingress_routes = merge(
-    local.access_routes,
+    { for ref, route in local.access_routes : ref => merge(route, { group = local.identity_enabled ? lookup(module.perimeter[0].route_group, ref, "") : "" }) },
+    !local.identity_enabled ? {} : {
+      # The page Logout lands on: an unprotected route to the portal service, so it loads with no perimeter session.
+      "portal/signed-out" = {
+        host         = local.base_domain
+        tls_host     = local.base_domain
+        namespace    = kubernetes_namespace_v1.shared.metadata[0].name
+        service_name = module.portal[0].service_name
+        service_port = module.portal[0].service_port
+        path         = "/signed-out.html"
+        group        = ""
+      }
+      "perimeter/callback" = {
+        host         = local.perimeter_callback_host
+        tls_host     = local.perimeter_callback_host
+        namespace    = kubernetes_namespace_v1.shared.metadata[0].name
+        service_name = module.perimeter[0].callback_service_name
+        service_port = module.perimeter[0].port
+        path         = "/oauth2"
+        group        = ""
+      }
+    },
     length(module.platform_api) == 0 ? {} : {
       "platform-api" = {
         host         = local.base_domain
@@ -92,14 +127,17 @@ locals {
     },
   )
 
-  access_extra = {
-    for key, value in {
-      base_domain = local.base_domain
-      tls         = var.access_tls
-      tls_mode    = local.published ? "ingress-terminated" : "none"
-      routes      = { for ref, route in local.access_routes : ref => { url = "${local.route_scheme}://${route.host}", enabled = true, exposure = "user-facing" } }
-    } : key => value if local.access_enabled
-  }
+  access_extra = merge(
+    {
+      for key, value in {
+        base_domain = local.base_domain
+        tls         = var.access_tls
+        tls_mode    = local.published ? "ingress-terminated" : "none"
+        routes      = { for ref, route in local.access_routes : ref => { url = "${local.route_scheme}://${route.host}", enabled = true, exposure = "user-facing" } }
+      } : key => value if local.access_enabled
+    },
+    { for key, value in { perimeter = try(module.perimeter[0].contract, null) } : key => value if local.identity_enabled },
+  )
 }
 
 module "traefik" {
@@ -113,6 +151,8 @@ module "traefik" {
   route_tls          = local.published
 
   cluster_issuer_name = local.published ? module.cert_manager[0].cluster_issuer_name : null
+  group_middlewares   = local.identity_enabled ? module.perimeter[0].group_middlewares : {}
+  dynamic_config      = local.identity_enabled ? module.perimeter[0].traefik_dynamic_config : null
 }
 
 # HTTP-01 cannot sign a wildcard, so every route's tls_host above is a concrete host when published.
@@ -134,6 +174,9 @@ module "portal" {
 
   namespace = kubernetes_namespace_v1.shared.metadata[0].name
   links     = local.portal_links
+  # GitHub owns accounts and teams; Dex has no account page, so the identity route is not listed.
+  account_url  = var.identity_issuer == "github" ? "https://${coalesce(try(var.identity_github.host, null), "github.com")}/orgs/${var.identity_github.organization}/teams" : null
+  sign_out_url = local.sign_out_url
 }
 
 # ADR 0021, decision 8: with no issuer the API serves every caller as the highest role. Nothing is published, so
@@ -154,17 +197,56 @@ module "platform_api" {
   }
 }
 
-# No in-cluster resolution of <base_domain> here: no pod calls a *.localhost name without an issuer (the API and the
-# portal use in-cluster URLs), and the module owns the whole kube-system/coredns Corefile, which a managed cluster
-# (Kapsule, MKS) provides for itself. #1626 brings it back with identity, plus a restore of the original Corefile.
+# No in-cluster resolution of <base_domain>: pods resolve the public names through public DNS, and the perimeter reaches
+# Dex at its Service (internal_url). Superset's back-channel call to the issuer leaves the cluster through the LoadBalancer.
+# shortcut: no CoreDNS rewrite, because the module owns the whole kube-system/coredns Corefile, which Kapsule and MKS
+# manage themselves; upgrade when a managed cluster cannot reach its own LoadBalancer address (hairpin).
 
-# Published access without identity and the perimeter would put Dagster and Superset on the Internet unauthenticated
-# (ADR 0014 D3/D5). The wiring above is planned and tested; this gate is removed when identity lands (#1626 2/2).
-resource "terraform_data" "published_access_gate" {
-  lifecycle {
-    precondition {
-      condition     = !local.published
-      error_message = "published access needs identity and the perimeter (#1626 2/2)."
-    }
-  }
+# ADR 0014 D3. The proxy fetches the issuer's keys and exchanges codes at its Service (internal_url), and waits only for
+# the realm Job (through identity_oidc). The auth route's Ingress is not ordered before it: Traefik takes the middlewares
+# from this module, so a module-level depends_on would be a cycle, and the proxy restarts until the route answers.
+module "perimeter" {
+  source = "../../modules/access/perimeter"
+  count  = local.identity_enabled ? 1 : 0
+
+  namespace         = kubernetes_namespace_v1.shared.metadata[0].name
+  base_domain       = local.base_domain
+  callback_host     = local.perimeter_callback_host
+  portal_url        = "${local.route_scheme}://${local.base_domain}"
+  route_scheme      = local.route_scheme
+  internal_url      = local.identity_oidc.internal_url
+  identity_roles    = local.identity_roles
+  role_mapping      = local.identity_oidc.role_mapping
+  role_claim        = local.identity_oidc.role_claim
+  issuer_url        = local.identity_oidc.issuer_url
+  client_id         = local.identity_oidc.clients.perimeter.client_id
+  client_secret_ref = local.identity_oidc.clients.perimeter.secret_ref
+  cli_client_id     = local.identity_oidc.clients["olf-cli"].client_id
+  protected_refs    = local.perimeter_protected_refs
+  scope             = local.identity_scope
+  login_audience    = local.identity_dex ? local.identity_oidc.clients["olf-cli"].client_id : null
+
+  github_organization = try(var.identity_github.organization, null)
+}
+
+# ADR 0014 D2. `external` deploys nothing: the contract is taken from the profile and the operator supplies the client
+# Secrets it references.
+module "dex" {
+  source = "../../modules/identity/dex"
+  count  = local.identity_dex ? 1 : 0
+
+  namespace = kubernetes_namespace_v1.shared.metadata[0].name
+  hostname  = "auth.${local.base_domain}"
+  scheme    = local.route_scheme
+  github    = var.identity_github
+  # No local CA on a cloud: GitHub's certificate chains to a public root.
+  ca_configmap_name   = null
+  clients             = local.identity_client_redirects
+  public_clients      = local.identity_public_clients
+  trusted_peers       = { for name in local.identity_public_clients : name => ["perimeter", "superset"] }
+  postgresql_contract = module.postgresql.contract
+
+  depends_on = [
+    module.postgresql,
+  ]
 }

@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 import requests
 import yaml
-from _cloud_support import SCALEWAY_ENV, scaleway_context, unpublished_access_config
+from _cloud_support import SCALEWAY_ENV, published_access_config, scaleway_context, unpublished_access_config
 from _tooling_support import RecordingRunner
 
 from olf.common.deployment.context import DeploymentContext
@@ -327,3 +327,19 @@ def test_a_bucket_missing_from_state_but_present_in_scaleway_is_imported_before_
 
     imports = [call.argv[-2:] for call in runner.calls if "import" in call.argv]
     assert imports == [[prefix.format("orphaned"), f"fr-par/orphaned@{_ENV['SCW_DEFAULT_PROJECT_ID']}"]]
+
+
+def test_a_published_domain_passes_acme_and_the_issuer_to_the_root_and_an_unpublished_one_does_not(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(scaleway, "scaleway_key_principal", lambda environ: "user_id:abc")
+    backend = ScalewayBackend(_ENV)
+
+    published = backend._platform_variables(published_access_config(tmp_path, Provider.SCALEWAY), _FACTS)
+    unpublished = backend._platform_variables(unpublished_access_config(tmp_path, Provider.SCALEWAY), _FACTS)
+
+    assert (published["access_base_domain"], published["access_tls"]) == ("data.example.com", "acme")
+    assert published["access_acme_email"] == "ops@example.com"
+    assert published["identity_issuer"] == "github"
+    assert json.loads(published["identity_github"])["oauth_app_secret_ref"]["name"] == "github-oauth-app"
+    assert not {"access_acme_email", "identity_issuer", "identity_github"} & set(unpublished)

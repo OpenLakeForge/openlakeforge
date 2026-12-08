@@ -132,6 +132,12 @@ class CloudBackend(Protocol):
         """Runs before every apply attempt, retries included: adopt what an earlier attempt created but Terraform
         lost track of (Scaleway's buckets)."""
 
+    def before_platform_destroy(
+        self, config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
+    ) -> None:
+        """Runs before the platform Terraform destroy, while the platform Secrets still exist: remove what a Job made
+        outside Terraform (OVHcloud's buckets and users), or raise to stop before anything is destroyed."""
+
     def platform_apply_variables(self, config: CloudDeploymentConfig, facts: FoundationFacts) -> dict[str, str]: ...
 
     def platform_destroy_variables(self, config: CloudDeploymentConfig, facts: FoundationFacts) -> dict[str, str]:

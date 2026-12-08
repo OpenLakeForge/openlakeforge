@@ -77,7 +77,7 @@ All `new` commands validate the result before writing and accept
 | Command | Does |
 | --- | --- |
 | `olf infra deploy` | Deploy all phases, or one with `--phase foundation`, `prefetch` (local), `platform` or `artifacts`. On `local`, the platform phase stops when the cluster runs a platform the Terraform state does not hold: the stack was deployed from another checkout, or from an installed distribution instead of a checkout (or the reverse), or the state file was deleted. Run it from where the stack was deployed; `--allow-platform-reset` instead deletes that platform and every namespace it owns, PersistentVolumeClaims included, and deploys it again empty. |
-| `olf infra destroy` | Tear down the platform, then the foundation; `--phase platform` or `foundation` for one. `--force` destroys the foundation with platform resources left. |
+| `olf infra destroy` | Tear down the platform, then the foundation; `--phase platform` or `foundation` for one. `--force` destroys the foundation with platform resources left. On `ovhcloud` it first deletes the key Job's empty buckets and users, and refuses while a bucket holds objects. |
 | `olf infra status` | Service URLs, then pods, services and PVCs per namespace. `--json` for JSON. |
 | `olf infra forward` | Port-forward every service to `localhost` until Ctrl-C. |
 | `olf infra doctor` | Check the host, tools, project and cloud authentication without changing anything. `--json` for [JSON](#json-reports). |

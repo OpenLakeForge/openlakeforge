@@ -162,13 +162,19 @@ _CLOUD_GOVERNANCE_CHARTS = ("openmetadata", "openmetadata-dependencies")
 _CLOUD_ANALYTICS_CHARTS = ("superset",)
 
 
-def forwards_traefik(context: DeploymentContext) -> bool:
-    """Whether `spec.access` here means Traefik reached through one `olf infra forward` (#1673).
+def deploys_traefik(context: DeploymentContext) -> bool:
+    """Whether the root deploys Traefik for this profile (#1673, #1626).
 
-    Only the Scaleway and OVHcloud roots deploy Traefik; AWS and Azure read no `spec.access`, so their charts, forward
+    Only the Scaleway and OVHcloud roots do; AWS and Azure read no `spec.access`, so their charts, forward
     and readiness line stay as they are.
     """
     return context.topology.access is not None and context.provider in ("scaleway", "ovhcloud")
+
+
+def forwards_traefik(context: DeploymentContext) -> bool:
+    """Whether Traefik is reached through one `olf infra forward`: an unpublished `*.localhost` domain only."""
+    access = context.topology.access
+    return deploys_traefik(context) and access is not None and access.base_domain.endswith(".localhost")
 
 
 def _cloud_chart_names(scope: str, features: DeploymentFeatures) -> tuple[str, ...]:
@@ -390,7 +396,7 @@ class CloudDeploymentConfig:
                 installed=context.paths.installed,
                 scope=scope,
                 features=context.platform_features,
-                access=forwards_traefik(context),
+                access=deploys_traefik(context),
             ),
             terraform=terraform,
             force_foundation_down=_truthy(_env(environ, f"{scope.upper()}_FOUNDATION_FORCE_DOWN", "false")),
