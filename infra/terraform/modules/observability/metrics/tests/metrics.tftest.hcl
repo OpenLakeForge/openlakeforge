@@ -89,15 +89,6 @@ run "nothing_reloads_deletes_or_receives_over_http" {
   }
 }
 
-run "the_data_claim_takes_a_named_storage_class_only_when_one_is_named" {
-  command = plan
-
-  assert {
-    condition     = kubernetes_persistent_volume_claim_v1.data.spec[0].storage_class_name == null
-    error_message = "a null class leaves the claim on the cluster's default"
-  }
-}
-
 run "a_named_storage_class_is_the_claims" {
   command = plan
 

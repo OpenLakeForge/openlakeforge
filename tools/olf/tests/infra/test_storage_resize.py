@@ -121,17 +121,17 @@ def _config(tmp_path: Path, size: Size, storage_class: str | None = None) -> Loc
     topology = resolve_topology(
         replace(
             validate_deployment_profile(
-            {
-                "apiVersion": "openlakeforge.io/v1beta1",
-                "kind": "DeploymentProfile",
-                "metadata": {"name": "acme-data"},
-                "spec": {
-                    "provider": {"type": "local"},
-                    "preset": "slim",
-                    "stages": {"dev": {"enabled": True}},
-                    "storage": {"size": size.value},
-                },
-            }
+                {
+                    "apiVersion": "openlakeforge.io/v1beta1",
+                    "kind": "DeploymentProfile",
+                    "metadata": {"name": "acme-data"},
+                    "spec": {
+                        "provider": {"type": "local"},
+                        "preset": "slim",
+                        "stages": {"dev": {"enabled": True}},
+                        "storage": {"size": size.value},
+                    },
+                }
             ),
             storage_class=storage_class,
         )

@@ -254,7 +254,9 @@ def _storage_classes(
     return _Classes({item["metadata"]["name"]: item.get("allowVolumeExpansion") is True for item in items}, default)
 
 
-def require_storage_class(config: DeploymentConfig, tools: Toolkit, *, kube_context: str, env: Mapping[str, str]) -> None:
+def require_storage_class(
+    config: DeploymentConfig, tools: Toolkit, *, kube_context: str, env: Mapping[str, str]
+) -> None:
     """`spec.storage.storage_class` must exist, and no claim olf made may sit on another class.
 
     Read-only, run before the first change. A claim's `storageClassName` is immutable, so a class change would make
