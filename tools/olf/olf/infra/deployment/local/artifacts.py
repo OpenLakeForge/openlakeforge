@@ -56,6 +56,9 @@ def applied_contract_environment(
 
 def artifacts_deploy(provider: LocalDeploymentProvider) -> None:
     from olf.common.profile import PUBLIC_EXAMPLE_IMAGE_REPOSITORY
+    from olf.infra.deployment.local.platform import refuse_customer_store
+
+    refuse_customer_store(provider.config)
 
     # Local has no registry of its own. A project that names a repository publishes to it like every other provider;
     # one that does not stays on this cluster, and pushing the example build would overwrite the public example.

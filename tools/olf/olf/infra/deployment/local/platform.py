@@ -990,6 +990,14 @@ def require_published_platform_images(config: LocalDeploymentConfig) -> None:
         )
 
 
+def refuse_customer_store(config: LocalDeploymentConfig) -> None:
+    """The profile accepts the selection ahead of its deploy side; refuse it rather than deploy SeaweedFS instead."""
+    if config.context.topology.storage_endpoint is not None:
+        raise DeploymentPreconditionError(
+            "a customer-managed S3 store on onprem is not implemented yet (#1697). Nothing was changed."
+        )
+
+
 def platform_up(
     config: LocalDeploymentConfig,
     tools: Toolkit,
@@ -1001,11 +1009,7 @@ def platform_up(
     written as the identity Secret once the shared namespace exists."""
     platform_dir = config.paths.platform_terraform_dir
 
-    # The profile accepts the selection ahead of its deploy side; refuse it rather than deploy SeaweedFS instead.
-    if config.context.topology.storage_endpoint is not None:
-        raise DeploymentPreconditionError(
-            "a customer-managed S3 store on onprem is not implemented yet (#1697). Nothing was changed."
-        )
+    refuse_customer_store(config)
     if config.context.has_foundation:
         require_foundation_state(config)
     try:

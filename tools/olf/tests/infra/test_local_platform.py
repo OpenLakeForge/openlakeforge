@@ -1679,7 +1679,15 @@ def test_a_customer_s3_store_is_refused_before_any_change_until_it_is_implemente
     )
     runner = _PlatformScriptedRunner()
 
+    config = LocalDeploymentConfig.from_environment({}, context=context)
+
     with pytest.raises(DeploymentPreconditionError, match=r"not implemented yet \(#1697\)"):
-        platform.platform_up(LocalDeploymentConfig.from_environment({}, context=context), _toolkit(runner), env={})
+        platform.platform_up(config, _toolkit(runner), env={})
+    with pytest.raises(DeploymentPreconditionError, match=r"not implemented yet \(#1697\)"):
+        from types import SimpleNamespace
+
+        from olf.infra.deployment.local import artifacts
+
+        artifacts.artifacts_deploy(SimpleNamespace(config=config))  # type: ignore[arg-type]
 
     assert runner.calls == []
