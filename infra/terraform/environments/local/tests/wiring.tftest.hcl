@@ -916,12 +916,24 @@ run "onprem_labels_its_namespaces_with_pod_security_levels" {
 
   assert {
     condition = (
-      kubernetes_namespace_v1.shared.metadata[0].labels["pod-security.kubernetes.io/enforce"] == "privileged"
+      kubernetes_namespace_v1.shared.metadata[0].labels["pod-security.kubernetes.io/enforce"] == "baseline"
       && kubernetes_namespace_v1.shared.metadata[0].labels["pod-security.kubernetes.io/warn"] == "restricted"
       && kubernetes_namespace_v1.shared.metadata[0].labels["pod-security.kubernetes.io/audit"] == "restricted"
       && kubernetes_namespace_v1.shared.metadata[0].labels["openlakeforge.io/scope"] == "shared"
     )
-    error_message = "the shared namespace is privileged for the log collector and observed at restricted"
+    error_message = "the shared namespace enforces baseline and is observed at restricted"
+  }
+
+  assert {
+    condition = (
+      kubernetes_namespace_v1.log_collector.metadata[0].name == "olf-log-collector"
+      && kubernetes_namespace_v1.log_collector.metadata[0].labels["pod-security.kubernetes.io/enforce"] == "privileged"
+      && kubernetes_namespace_v1.log_collector.metadata[0].labels["pod-security.kubernetes.io/warn"] == "restricted"
+      && kubernetes_namespace_v1.log_collector.metadata[0].labels["pod-security.kubernetes.io/audit"] == "restricted"
+      && kubernetes_namespace_v1.log_collector.metadata[0].labels["openlakeforge.io/scope"] == "log-collector"
+      && local.log_collector_credentials.namespace == "olf-log-collector"
+    )
+    error_message = "the log collector and its credentials live in the privileged olf-log-collector namespace"
   }
 
   assert {
@@ -943,6 +955,7 @@ run "local_renders_no_pod_security_labels" {
   assert {
     condition = alltrue(flatten([
       [for k in keys(kubernetes_namespace_v1.shared.metadata[0].labels) : !startswith(k, "pod-security.kubernetes.io/")],
+      [for k in keys(kubernetes_namespace_v1.log_collector.metadata[0].labels) : !startswith(k, "pod-security.kubernetes.io/")],
       [for ns in values(kubernetes_namespace_v1.stage) : [for k in keys(ns.metadata[0].labels) : !startswith(k, "pod-security.kubernetes.io/")]],
     ]))
     error_message = "kind namespaces keep exactly their ownership labels"

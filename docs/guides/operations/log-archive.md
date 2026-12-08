@@ -5,7 +5,7 @@ to the local provider, where a node collector writes the archive.
 
 ## What is collected
 
-A Fluent Bit DaemonSet (`log-collector`, namespace `olf-system`) reads every container's log file on its node and
+A Fluent Bit DaemonSet (`log-collector`, namespace `olf-log-collector`) reads every container's log file on its node and
 writes gzipped NDJSON to the ops bucket. It collects the stage namespaces and `olf-system`, nothing else, and routes
 by the namespace in the log file's name, never by a pod label ([ADR 0022](../../adr/0022-pod-log-collection-and-archive-format.md)).
 A node-level collector can read every namespace on its node, so it is a platform component and makes no claim of
@@ -155,8 +155,8 @@ A stage whose pods log nothing reads like a stalled collector. The component nam
 1. Check that a collector pod runs on every node and has not restarted:
 
    ```bash
-   kubectl -n olf-system get pods -l app.kubernetes.io/name=log-collector -o wide
-   kubectl -n olf-system logs -l app.kubernetes.io/name=log-collector -c fluent-bit --tail=100
+   kubectl -n olf-log-collector get pods -l app.kubernetes.io/name=log-collector -o wide
+   kubectl -n olf-log-collector logs -l app.kubernetes.io/name=log-collector -c fluent-bit --tail=100
    ```
 
 2. Check that the object store answers: `olf health <stage>` reports `object-store.list`. If it fails, fix that first.
@@ -165,7 +165,7 @@ A stage whose pods log nothing reads like a stalled collector. The component nam
    [ADR 0017](../../adr/0017-local-network-policy-and-rbac.md):
 
    ```bash
-   kubectl -n olf-system get networkpolicy olf-flows-log-collector -o yaml
+   kubectl -n olf-log-collector get networkpolicy olf-flows-log-collector -o yaml
    ```
 
 4. Watch the signals fall back to `healthy` once the spool is empty. Lines spooled during the outage appear in the

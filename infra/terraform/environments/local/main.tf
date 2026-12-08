@@ -150,12 +150,14 @@ locals {
       credentials_secret_name = "seaweedfs-${name}-s3-creds"
     }
   }
-  # Pod Security Admission, onprem only: namespace labels take precedence over a stricter cluster default. The shared
-  # namespace is privileged because the node log collector mounts hostPath and runs as root. Warn and audit stay at
-  # restricted so the workloads still short of it are visible.
-  pod_security_observe = { "pod-security.kubernetes.io/warn" = "restricted", "pod-security.kubernetes.io/audit" = "restricted" }
-  shared_pod_security  = var.provider_name == "onprem" ? merge(local.pod_security_observe, { "pod-security.kubernetes.io/enforce" = "privileged" }) : {}
-  stage_pod_security   = var.provider_name == "onprem" ? merge(local.pod_security_observe, { "pod-security.kubernetes.io/enforce" = "baseline" }) : {}
+  # Pod Security Admission, onprem only: namespace labels take precedence over a stricter cluster default. The node log
+  # collector mounts hostPath and runs as root, so it has a namespace of its own and that one is privileged; the shared
+  # namespace enforces baseline. Warn and audit stay at restricted so the workloads still short of it are visible.
+  log_collector_namespace = "olf-log-collector"
+  pod_security_observe    = { "pod-security.kubernetes.io/warn" = "restricted", "pod-security.kubernetes.io/audit" = "restricted" }
+  shared_pod_security     = var.provider_name == "onprem" ? merge(local.pod_security_observe, { "pod-security.kubernetes.io/enforce" = "baseline" }) : {}
+  stage_pod_security      = var.provider_name == "onprem" ? merge(local.pod_security_observe, { "pod-security.kubernetes.io/enforce" = "baseline" }) : {}
+  collector_pod_security  = var.provider_name == "onprem" ? merge(local.pod_security_observe, { "pod-security.kubernetes.io/enforce" = "privileged" }) : {}
 
   stage_labels = { for name in keys(local.enabled_stages) : name => {
     "openlakeforge.io/stage"      = name
@@ -222,6 +224,19 @@ resource "kubernetes_namespace_v1" "shared" {
       "openlakeforge.io/managed-by" = "openlakeforge"
       "openlakeforge.io/profile"    = var.profile_name
       "openlakeforge.io/scope"      = "shared"
+    })
+  }
+}
+
+# The node log collector's own namespace (ADR 0022): hostPath and root cannot pass baseline, so it does not share the
+# platform's. The scope label is what the network policy rows select it by.
+resource "kubernetes_namespace_v1" "log_collector" {
+  metadata {
+    name = local.log_collector_namespace
+    labels = merge(local.collector_pod_security, {
+      "openlakeforge.io/managed-by" = "openlakeforge"
+      "openlakeforge.io/profile"    = var.profile_name
+      "openlakeforge.io/scope"      = "log-collector"
     })
   }
 }
@@ -322,7 +337,7 @@ module "seaweedfs" {
     prefix                  = local.platform_api_audit_prefix
   } : null
   log_collector_credentials = {
-    namespace               = kubernetes_namespace_v1.shared.metadata[0].name
+    namespace               = kubernetes_namespace_v1.log_collector.metadata[0].name
     credentials_secret_name = "log-collector-s3-creds"
     ops_bucket_name         = var.ops_bucket_name
     prefixes                = [for route in values(local.log_collector_routes) : route.key_prefix]
@@ -359,7 +374,7 @@ module "seaweedfs" {
 module "log_collector" {
   source = "../../modules/observability/log-collector"
 
-  namespace               = kubernetes_namespace_v1.shared.metadata[0].name
+  namespace               = kubernetes_namespace_v1.log_collector.metadata[0].name
   routes                  = local.log_collector_routes
   bucket                  = var.ops_bucket_name
   s3_endpoint_url         = local.object_store.contract.endpoint
@@ -1062,10 +1077,11 @@ locals {
 module "network_policy" {
   source = "../../modules/security/network-policy"
 
-  stage_namespaces = { for name, namespace in kubernetes_namespace_v1.stage : name => namespace.metadata[0].name }
-  shared_namespace = kubernetes_namespace_v1.shared.metadata[0].name
-  flows            = local.policy_flows
-  workloads        = { for name, labels in local.network_flows.workloads : name => labels if lookup(local.workload_deployed, name, true) }
+  stage_namespaces        = { for name, namespace in kubernetes_namespace_v1.stage : name => namespace.metadata[0].name }
+  shared_namespace        = kubernetes_namespace_v1.shared.metadata[0].name
+  log_collector_namespace = kubernetes_namespace_v1.log_collector.metadata[0].name
+  flows                   = local.policy_flows
+  workloads       = { for name, labels in local.network_flows.workloads : name => labels if lookup(local.workload_deployed, name, true) }
   node_cidrs = [
     for node in data.kubernetes_nodes.all.nodes : "${one([for a in node.status[0].addresses : a.address if a.type == "InternalIP"])}/32"
   ]

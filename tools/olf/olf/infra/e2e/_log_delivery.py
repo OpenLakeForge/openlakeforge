@@ -202,7 +202,7 @@ def _collector_pods(cfg: E2EConfig) -> list[tuple[str, str]]:
             "get",
             "pods",
             "-n",
-            cfg.platform_namespace,
+            cfg.log_collector_namespace,
             "-l",
             f"app.kubernetes.io/name={collector.COLLECTOR}",
             "-o",
@@ -233,7 +233,7 @@ def _has_probe(cfg: E2EConfig) -> bool:
             "daemonset",
             collector.COLLECTOR,
             "-n",
-            cfg.platform_namespace,
+            cfg.log_collector_namespace,
             "-o",
             "jsonpath={.spec.template.spec.containers[*].name}",
         ],
@@ -309,7 +309,7 @@ def _s3_unreachable(cfg: E2EConfig) -> Iterator[None]:
     """Replace the collector's NetworkPolicy by itself without the S3 rule; put the original back on exit."""
     original = replaceable(
         json.loads(
-            kubectl(cfg, ["get", "networkpolicy", POLICY, "-n", cfg.platform_namespace, "-o", "json"], capture=True)
+            kubectl(cfg, ["get", "networkpolicy", POLICY, "-n", cfg.log_collector_namespace, "-o", "json"], capture=True)
         )
     )
     if not any(
@@ -330,7 +330,7 @@ def _engine_failures(cfg: E2EConfig) -> float:
     url = f"http://127.0.0.1:{ENGINE_PORT}/api/v2/metrics/prometheus"
     return sum(
         engine_failures(
-            kubectl(cfg, exec_get_args(cfg.platform_namespace, pod, url, container="spool-probe"), capture=True)
+            kubectl(cfg, exec_get_args(cfg.log_collector_namespace, pod, url, container="spool-probe"), capture=True)
         )
         for pod, _ in _collector_pods(cfg)
     )
@@ -364,7 +364,7 @@ def spool_files(cfg: E2EConfig) -> dict[str, dict[str, int]]:
                 "exec",
                 pod,
                 "-n",
-                cfg.platform_namespace,
+                cfg.log_collector_namespace,
                 "-c",
                 "spool-probe",
                 "--",
@@ -387,7 +387,7 @@ def _collector_nodes(cfg: E2EConfig) -> list[tuple[str, str]]:
             "get",
             "pods",
             "-n",
-            cfg.platform_namespace,
+            cfg.log_collector_namespace,
             "-l",
             f"app.kubernetes.io/name={collector.COLLECTOR}",
             "-o",
@@ -636,7 +636,7 @@ def _restarts(cfg: E2EConfig) -> int:
                 "get",
                 "pods",
                 "-n",
-                cfg.platform_namespace,
+                cfg.log_collector_namespace,
                 "-l",
                 f"app.kubernetes.io/name={collector.COLLECTOR}",
                 "-o",
@@ -658,7 +658,7 @@ def _record_plugin_messages(cfg: E2EConfig, since: datetime) -> None:
     for pod, _ in _collector_pods(cfg):
         text = kubectl(
             cfg,
-            ["logs", pod, "-n", cfg.platform_namespace, "-c", "fluent-bit", f"--since-time={since.isoformat()}"],
+            ["logs", pod, "-n", cfg.log_collector_namespace, "-c", "fluent-bit", f"--since-time={since.isoformat()}"],
             capture=True,
         )
         matched = [line for line in text.splitlines() if _PLUGIN_MESSAGE.search(line)]

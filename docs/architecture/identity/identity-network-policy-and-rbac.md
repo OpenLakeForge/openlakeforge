@@ -29,8 +29,9 @@ namespace.
 
 | Namespace | Holds | Baseline | Isolation |
 | --- | --- | --- | --- |
-| `olf-system` | PostgreSQL, SeaweedFS (master, volume, filer, S3), Polaris, Dex, oauth2-proxy (one per role floor), the portal, the platform API, Traefik, cert-manager (controller, webhook, cainjector), OpenMetadata, OpenSearch, the log collector, Prometheus and kube-state-metrics when metrics are on, and the bootstrap Jobs and CronJobs | the listed workloads are denied both ways, with DNS | Per-workload allow rows; unlisted pods are unisolated |
+| `olf-system` | PostgreSQL, SeaweedFS (master, volume, filer, S3), Polaris, Dex, oauth2-proxy (one per role floor), the portal, the platform API, Traefik, cert-manager (controller, webhook, cainjector), OpenMetadata, OpenSearch, Prometheus and kube-state-metrics when metrics are on, and the bootstrap Jobs and CronJobs | the listed workloads are denied both ways, with DNS | Per-workload allow rows; unlisted pods are unisolated |
 | `olf-<stage>` | Dagster webserver, daemon, code server, run pods and Floe Jobs; Superset (web, worker, Redis, init Job); the stage's Trino coordinator; the stage Secrets | default-deny both ways, DNS, intra-namespace | The whole namespace is one trust domain |
+| `olf-log-collector` | the log collector (DaemonSet, hostPath, root); a flow row names it by the `log-collector` scope | the collector is denied both ways, with DNS | Per-workload allow rows (F37, F42) |
 | `kube-system` | CoreDNS (with the in-cluster-resolution Corefile), kube-proxy, kindnet | unmanaged | Exception |
 
 Every policy selects pods by the labels the charts and modules already set.
@@ -47,7 +48,7 @@ differ. A chart pod is matched with its `instance` label as well, so a Job that
 shares its workload's `name` label is selected by its own
 `openlakeforge.io/job` label instead. The stage namespaces are matched by their
 `openlakeforge.io/stage` label and the shared one by
-`openlakeforge.io/scope=shared`, not by name.
+`openlakeforge.io/scope=shared` (the log collector's, `olf-log-collector`, by `openlakeforge.io/scope=log-collector`), not by name.
 
 ## Flow table
 
@@ -215,7 +216,7 @@ rest are the exceptions ADR 0017 names (D5):
 | OpenMetadata server and `openmetadata-ingestion` (chart `k8s-pipeline-rbac.yaml`) | pods, ConfigMaps, Secrets `get/list/create/update/patch/delete`, Jobs, CronJobs, `omjobs`, namespace-wide in `olf-system` | ingestion pipelines as Jobs | E2. A workload it creates can mount any Secret in `olf-system` and run as any ServiceAccount there, including Traefik's and cert-manager's |
 | `dagster`, `dagster-user-deployments` (stage) | Jobs and pods `create/delete/get/list/patch/update/watch`, pods `log/status`, events | run launcher, Floe Jobs | E3 (also in [identity-callers.md](identity-callers.md)) |
 | `platform-api` (a Role and RoleBinding in each stage namespace, once `probe_namespaces` is set) | pods, Deployments and StatefulSets `list` | the service probes (ADR 0021) | Read-only; nothing in `olf-system`. With `service_callers` set it also holds the ClusterRole `olf-system-platform-api-token-review` (`tokenreviews` `create` only). Not an exception |
-| `log-collector` (ClusterRole `olf-system-log-collector`) | pods and namespaces `get/list/watch`, cluster-wide | the `kubernetes` filter's metadata (ADR 0022) | Read-only; no `nodes/proxy`, Secret, `pods/log` or `pods/exec`. Not an exception |
+| `log-collector` (ClusterRole `olf-log-collector-log-collector`) | pods and namespaces `get/list/watch`, cluster-wide | the `kubernetes` filter's metadata (ADR 0022) | Read-only; no `nodes/proxy`, Secret, `pods/log` or `pods/exec`. Not an exception |
 | `prometheus` (ClusterRole `olf-system-prometheus`, with metrics on) | `nodes` `get/list/watch`; `nodes/metrics` `get` | node discovery and the kubelet scrape (ADR 0024) | Read-only; no `nodes/proxy`. Its token is projected for 600 seconds; on kind the kubelet job skips certificate verification. Not an exception |
 | `kube-state-metrics` (a Role in `olf-system` and each stage namespace, with metrics on) | pods, Deployments, StatefulSets, DaemonSets `list/watch` | the restart, readiness and replica series (ADR 0024) | Read-only and namespaced; the module refuses `kube-system`. Not an exception |
 | `traefik` ClusterRole | Secrets `get/list/watch` in all namespaces; Ingress status | TLS Secrets | E4 |
