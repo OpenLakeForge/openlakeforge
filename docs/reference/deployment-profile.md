@@ -137,6 +137,8 @@ silently deploy the provider default instead.
 | `metadata_database.adapter` | `postgresql` | `rds` | `postgresql` | `postgresql` | `postgresql` | `postgresql` | External PostgreSQL: #335 |
 | `state.backend` | `local` | `local` | `local` | `local` | `s3` | `s3` | Remote state elsewhere: #905/#132 |
 
+On a new Scaleway account the Kapsule quota stays 0 until a payment method is validated, and the Kubernetes API may keep answering `K8SClustersTypeKapsule (0/0)` for a while after that.
+
 `olf profile resolve --project . --json` includes an `adapters` object with
 all five resolved choices. Omitting the selectors has the same effect as
 writing the provider defaults. These selectors add no support for external

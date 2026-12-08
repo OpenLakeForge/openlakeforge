@@ -21,7 +21,7 @@ def _labels(cfg) -> set[str]:
 
 
 def test_environment_table_attributes() -> None:
-    assert set(ENVIRONMENTS) == {"local", "azure", "aws"}
+    assert set(ENVIRONMENTS) == {"local", "azure", "aws", "scaleway"}
     flags = {
         name: (s.kind_drills, s.network_policy, s.ingress, s.node_log_collector, s.local_stack, s.seaweedfs)
         for name, s in ENVIRONMENTS.items()
@@ -30,6 +30,7 @@ def test_environment_table_attributes() -> None:
         "local": (True, True, True, True, True, True),
         "azure": (False, False, False, False, False, True),
         "aws": (False, False, False, False, False, False),
+        "scaleway": (False, False, False, False, False, False),
     }
     assert [n for n, s in ENVIRONMENTS.items() if s.smoke_preflight] == ["aws"]
 
@@ -58,3 +59,35 @@ def test_the_perimeter_assertions_follow_an_enabled_perimeter(tmp_path: Path, en
 def test_network_assertions_follow_the_table_not_the_contract(tmp_path: Path) -> None:
     assert NETWORK_LABEL in _labels(e2e_cfg(tmp_path, env="local"))
     assert NETWORK_LABEL not in _labels(e2e_cfg(tmp_path, env="aws"))
+
+
+def test_scaleway_ops_bucket_client_uses_the_contract_endpoint_not_aws(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import contextlib
+    import dataclasses
+    from collections.abc import Mapping
+
+    from conftest import e2e_cfg
+
+    from olf.infra.e2e import _artifacts
+
+    cfg = dataclasses.replace(
+        e2e_cfg(tmp_path, env="scaleway"),
+        environ={"AWS_ENDPOINT_URL_S3": "https://s3.fr-par.scw.cloud", "OPENLAKEFORGE_STORAGE_PROVIDER": "scaleway"},
+    )
+    seen: list[tuple] = []
+
+    @contextlib.contextmanager
+    def direct(via: str, bucket: str, *, environ: Mapping[str, str]):
+        seen.append((via, bucket, environ["AWS_ENDPOINT_URL_S3"]))
+        yield "client"
+
+    contracts = {"shared": {"ops_storage": {"bucket_name": "ops"}}}
+    monkeypatch.setattr(_artifacts, "load_provider_contracts_or_raise", lambda _cfg: contracts)
+    monkeypatch.setattr(_artifacts, "artifact_storage_client", direct, raising=False)
+    monkeypatch.setattr(_artifacts, "aws_stack_region", lambda _cfg: pytest.fail("AWS region read"))
+
+    with _artifacts.ops_bucket_client(cfg) as (client, bucket):
+        assert (client, bucket) == ("client", "ops")
+    assert seen == [("direct", "ops", "https://s3.fr-par.scw.cloud")]

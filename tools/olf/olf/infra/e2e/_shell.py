@@ -8,6 +8,7 @@ acyclic.
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import time
 from collections.abc import Callable, Iterator, Mapping
@@ -18,6 +19,7 @@ from typing import Any, Literal
 from openlakeforge_core import LakehouseInventory
 
 from olf.common import config, contract_state, log
+from olf.common.terraform_state import backend_credentials
 from olf.common.tooling.process import ProcessRunner, unsets_of
 from olf.common.tooling.resolver import build_resolver
 from olf.common.tooling.terraform import external_state_options
@@ -225,8 +227,17 @@ def terraform_output(terraform_dir: Path | None, name: str, *, environ: Mapping[
     return _run(args, capture=True, env=env).strip()
 
 
+def terraform_output_json(terraform_dir: Path, name: str, *, environ: Mapping[str, str] | None = None) -> Any:
+    args, env = _terraform_output_args(terraform_dir, mode="json", name=name, environ=environ)
+    return json.loads(_run(args, capture=True, env=env))
+
+
 def load_provider_contracts_or_raise(cfg: E2EConfig) -> dict[str, Any]:
-    provider_contracts = contract_state.load_provider_contracts(str(cfg.contract_terraform_dir), environ=cfg.environ)
+    environ = cfg.environ
+    if cfg.spec.kube_cloud == "scaleway":
+        # The contract root keeps its state in Object Storage: the backend reads the mapped S3 keys.
+        environ = {**cfg_environ(cfg), **backend_credentials("scaleway", cfg_environ(cfg))}
+    provider_contracts = contract_state.load_provider_contracts(str(cfg.contract_terraform_dir), environ=environ)
     if provider_contracts is None:
         raise E2EError(f"could not load provider_contracts from {cfg.contract_terraform_dir}")
     return provider_contracts
@@ -254,6 +265,11 @@ def _aws_context(environ: Mapping[str, str], state: Path | None) -> str:
     return aws_cluster_name(environ, state)
 
 
+def _scaleway_context(environ: Mapping[str, str], _state: Path | None) -> str:
+    # <cluster name>-<cluster UUID> exists only in the foundation's outputs; `prepare_config` reads it from there.
+    return environ.get("KUBE_CONTEXT", "")
+
+
 @dataclass(frozen=True)
 class EnvSpec:
     """One e2e environment: where its Terraform roots live and which gates its stack can answer."""
@@ -263,7 +279,7 @@ class EnvSpec:
     contract: str
     default_context: Callable[[Mapping[str, str], Path | None], str]
     # The cloud whose CLI fetches cluster credentials into the kubeconfig; None for a local cluster.
-    kube_cloud: Literal["azure", "aws"] | None = None
+    kube_cloud: Literal["azure", "aws", "scaleway"] | None = None
     # A kube context that already answers is used as is, without fetching credentials.
     reuse_ready_context: bool = False
     # The stack runs SeaweedFS behind a port-forward; otherwise the ops bucket is the cloud's own object store.
@@ -314,6 +330,14 @@ ENVIRONMENTS: dict[str, EnvSpec] = {
             seaweedfs=False,
             aws_region=True,
             smoke_preflight=True,
+        ),
+        EnvSpec(
+            "scaleway",
+            "infra/terraform/foundations/scaleway-kapsule",
+            "infra/terraform/environments/s3-cloud",
+            _scaleway_context,
+            kube_cloud="scaleway",
+            seaweedfs=False,
         ),
     )
 }

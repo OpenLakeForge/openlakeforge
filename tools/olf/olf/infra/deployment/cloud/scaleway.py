@@ -31,7 +31,7 @@ API = "https://api.scaleway.com"
 OPERATOR_SECRET_NAME = "scaleway-operator"
 # Not a namespace the platform root creates: Terraform cannot create one kubectl already made.
 OPERATOR_NAMESPACE = "olf-operator"
-_REQUIRED_ENV = ("SCW_ACCESS_KEY", "SCW_SECRET_KEY", "SCW_DEFAULT_PROJECT_ID", "SCW_DEFAULT_ORGANIZATION_ID")
+REQUIRED_ENV = ("SCW_ACCESS_KEY", "SCW_SECRET_KEY", "SCW_DEFAULT_PROJECT_ID", "SCW_DEFAULT_ORGANIZATION_ID")
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
@@ -43,7 +43,7 @@ class ScalewayBackend:
         self._environ = environ if environ is not None else os.environ
 
     def preflight(self, tools: Toolkit, *, env: Mapping[str, str]) -> None:
-        missing = [name for name in _REQUIRED_ENV if not env.get(name)]
+        missing = [name for name in REQUIRED_ENV if not env.get(name)]
         if missing:
             raise DeploymentPreconditionError(f"Scaleway credentials are incomplete: set {', '.join(missing)}")
         try:

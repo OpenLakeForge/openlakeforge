@@ -16,6 +16,7 @@ from botocore.config import Config
 from typer.testing import CliRunner
 
 from olf.cli import app
+from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.infra import auth
 from olf.infra.azure_bridge import main as azure_bridge_main
 
@@ -851,3 +852,77 @@ def test_azure_browser_login_accepts_an_offered_subscription_without_prompting(
     state = auth.login_azure(subscription_id="other-id")
 
     assert state["subscription_id"] == "other-id"
+
+
+_SCW_ENV = {
+    "SCW_ACCESS_KEY": "SCWXXXXXXXXXXXXXXXXX",
+    "SCW_SECRET_KEY": "scw-secret-key-value",
+    "SCW_DEFAULT_PROJECT_ID": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+    "SCW_DEFAULT_ORGANIZATION_ID": "99999999-8888-7777-6666-555555555555",
+}
+
+
+def test_scaleway_terraform_never_reads_the_operators_cli_profile(tmp_path: Path) -> None:
+    environ = {**_SCW_ENV, "OLF_HOME": str(tmp_path)}
+
+    overrides = auth.terraform_auth_environment("scaleway", environ)
+
+    assert not Path(overrides["SCW_CONFIG_PATH"]).exists()
+    assert Path(overrides["SCW_CONFIG_PATH"]).is_relative_to(tmp_path)
+
+
+def test_scaleway_status_lists_missing_names_without_values(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in _SCW_ENV:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("SCW_SECRET_KEY", _SCW_ENV["SCW_SECRET_KEY"])
+
+    result = CliRunner().invoke(app, ["infra", "auth", "status", "--provider", "scaleway"])
+
+    assert result.exit_code == 1
+    assert "SCW_ACCESS_KEY" in result.output
+    assert _SCW_ENV["SCW_SECRET_KEY"] not in result.output
+
+
+def test_scaleway_status_reports_whether_scaleway_accepts_the_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name, value in _SCW_ENV.items():
+        monkeypatch.setenv(name, value)
+    accepted = [True]
+
+    def preflight(_self, _tools, *, env):
+        if not accepted[0]:
+            raise DeploymentPreconditionError("Scaleway did not accept SCW_ACCESS_KEY and SCW_SECRET_KEY")
+
+    monkeypatch.setattr("olf.infra.deployment.cloud.scaleway.ScalewayBackend.preflight", preflight)
+
+    ok = CliRunner().invoke(app, ["infra", "auth", "status", "--provider", "scaleway"])
+    accepted[0] = False
+    rejected = CliRunner().invoke(app, ["infra", "auth", "status", "--provider", "scaleway"])
+
+    assert ok.exit_code == 0
+    assert _SCW_ENV["SCW_SECRET_KEY"] not in ok.output
+    assert rejected.exit_code == 1
+    assert "did not accept" in rejected.output
+
+
+def test_scaleway_login_says_to_export_the_variables_and_logout_has_nothing_to_remove() -> None:
+    login = CliRunner().invoke(app, ["infra", "auth", "login", "--provider", "scaleway"])
+    logout = CliRunner().invoke(app, ["infra", "auth", "logout", "--provider", "scaleway"])
+
+    assert login.exit_code == 1
+    assert all(name in login.output for name in _SCW_ENV)
+    assert logout.exit_code == 0
+
+
+def test_scaleway_status_never_prints_a_credential_carried_by_the_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name, value in _SCW_ENV.items():
+        monkeypatch.setenv(name, value)
+
+    def preflight(_self, _tools, *, env):
+        raise DeploymentPreconditionError(f"request failed with X-Auth-Token {env['SCW_SECRET_KEY']}")
+
+    monkeypatch.setattr("olf.infra.deployment.cloud.scaleway.ScalewayBackend.preflight", preflight)
+
+    result = CliRunner().invoke(app, ["infra", "auth", "status", "--provider", "scaleway"])
+
+    assert result.exit_code == 1
+    assert _SCW_ENV["SCW_SECRET_KEY"] not in result.output

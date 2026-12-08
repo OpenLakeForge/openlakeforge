@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+from collections.abc import Mapping
 from datetime import UTC, datetime
 
 import typer
@@ -23,6 +24,8 @@ from olf.infra.auth import (
 
 app = typer.Typer(help="Authenticate cloud providers through their official SDK flows.", no_args_is_help=True)
 
+_PROVIDER_HELP = "--provider must be one of: aws, azure, scaleway."
+
 
 def _select(values: list[str], label: str) -> str:
     typer.echo(f"Available {label}s:")
@@ -36,7 +39,7 @@ def _select(values: list[str], label: str) -> str:
 
 @app.command()
 def login(
-    provider: str = typer.Option(..., "--provider", help="aws or azure."),
+    provider: str = typer.Option(..., "--provider", help="aws, azure or scaleway (environment only)."),
     profile: str = typer.Option("", "--profile", help="Existing AWS profile to adopt."),
     start_url: str = typer.Option("", "--start-url", help="AWS IAM Identity Center start URL."),
     sso_region: str = typer.Option("", "--sso-region", help="AWS IAM Identity Center region."),
@@ -88,18 +91,43 @@ def login(
                 choose=_select,
             )
             typer.echo(f"Azure authentication ready for subscription {state['subscription_id']}.")
+        elif provider == "scaleway":
+            from olf.infra.deployment.cloud.scaleway import REQUIRED_ENV
+
+            raise AuthenticationError(
+                f"Scaleway has no interactive login: export {', '.join(REQUIRED_ENV)} in the shell that runs olf."
+            )
         else:
-            raise AuthenticationError("--provider must be 'aws' or 'azure'.")
+            raise AuthenticationError(_PROVIDER_HELP)
     except AuthenticationError as exc:
         raise typer.Exit(code=fail(str(exc))) from exc
 
 
+def _scaleway_status(environ: Mapping[str, str]) -> None:
+    """Scaleway credentials are process environment only: report which names are set, then ask Scaleway."""
+    from olf.common.deployment.errors import DeploymentPreconditionError
+    from olf.common.tooling.redact import redact_text
+    from olf.common.tooling.toolkit import Toolkit
+    from olf.infra.deployment.cloud.scaleway import REQUIRED_ENV, ScalewayBackend
+
+    report = {name: "set" if environ.get(name) else "missing" for name in REQUIRED_ENV}
+    typer.echo(json.dumps(report, indent=2))
+    try:
+        ScalewayBackend().preflight(Toolkit.default(), env=environ)
+    except DeploymentPreconditionError as exc:
+        raise AuthenticationError(redact_text(str(exc), environ)) from exc
+    typer.echo("Scaleway accepted the API key.")
+
+
 @app.command()
-def status(provider: str = typer.Option(..., "--provider", help="aws or azure.")) -> None:
+def status(provider: str = typer.Option(..., "--provider", help=_PROVIDER_HELP)) -> None:
     """Show the selected authentication source without printing secrets."""
     try:
         if provider not in CLOUD_PROVIDER_NAMES:
-            raise AuthenticationError("--provider must be 'aws' or 'azure'.")
+            raise AuthenticationError(_PROVIDER_HELP)
+        if provider == "scaleway":
+            _scaleway_status(os.environ)
+            return
         state = load_state(provider)
         if state is None:
             raise AuthenticationError(
@@ -141,9 +169,12 @@ def status(provider: str = typer.Option(..., "--provider", help="aws or azure.")
 
 
 @app.command()
-def logout(provider: str = typer.Option(..., "--provider", help="aws or azure.")) -> None:
+def logout(provider: str = typer.Option(..., "--provider", help=_PROVIDER_HELP)) -> None:
     """Remove OLF-owned authentication state without touching vendor caches."""
     if provider not in CLOUD_PROVIDER_NAMES:
-        raise typer.Exit(code=fail("--provider must be 'aws' or 'azure'."))
+        raise typer.Exit(code=fail(_PROVIDER_HELP))
+    if provider == "scaleway":
+        typer.echo("Nothing stored for Scaleway: unset the SCW_* variables in your shell.")
+        return
     clear_state(provider)
     typer.echo(f"Removed OLF-managed {provider} authentication state.")
