@@ -126,8 +126,9 @@ class Terraform:
         *,
         extra_args: Sequence[str] = (),
         env: Mapping[str, str] | None = None,
+        stream_output: bool = True,
     ) -> CommandResult:
-        return self._run(terraform_dir, ["init", *extra_args], env=env, stream_output=True)
+        return self._run(terraform_dir, ["init", *extra_args], env=env, stream_output=stream_output)
 
     def apply(
         self,

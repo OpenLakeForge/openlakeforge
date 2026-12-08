@@ -29,6 +29,7 @@ from olf.common.deployment.context import (
     storage_variables,
 )
 from olf.common.deployment.context import topology_variables as _topology_variables
+from olf.common.contract_state import PROVIDER_CONTRACTS_FILE_ENV
 from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
 from olf.common.deployment.local.config import LocalDeploymentConfig
 from olf.common.deployment.staged_terraform import write_backend_config
@@ -36,7 +37,7 @@ from olf.common.profile import AlertReceiver
 from olf.common.release._manifest import load_catalog
 from olf.common.tooling.kubectl import KubeContextUnreachableError
 from olf.common.tooling.retry import RetryPolicy, run_with_retry
-from olf.common.tooling.terraform import REMOTE_BACKEND_FILE
+from olf.common.tooling.terraform import external_state_options
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment import kube_ops
 from olf.infra.deployment.alert_bind import KEY_NAMES_OUTPUT, receiver_statuses
@@ -71,7 +72,9 @@ def platform_var_files(config: LocalDeploymentConfig) -> tuple[str, ...]:
     return (str(config.terraform.var_file),) if config.terraform.var_file is not None else ()
 
 
-def init_platform(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> None:
+def init_platform(
+    config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str], stream_output: bool = True
+) -> None:
     """`terraform init` of the platform root. With onprem's Kubernetes state backend it first checks the customer's
     namespace and any local state, and completes the staged root's backend from a config file.
 
@@ -80,7 +83,7 @@ def init_platform(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping
     namespace = config.context.topology.state_namespace
     platform_dir = config.paths.platform_terraform_dir
     if namespace is None:
-        tools.terraform.init(platform_dir, env=env)
+        tools.terraform.init(platform_dir, env=env, stream_output=stream_output)
         return
     local_state = config.paths.platform_state_path
     if local_state.is_file():
@@ -107,17 +110,30 @@ def init_platform(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping
         config_path=config.paths.kubeconfig_path,
         config_context=config.kube_context,
     )
-    tools.terraform.init(platform_dir, extra_args=(f"-backend-config={backend_config}",), env=env)
+    tools.terraform.init(
+        platform_dir, extra_args=(f"-backend-config={backend_config}",), env=env, stream_output=stream_output
+    )
+
+
+def _backend_initialised(config: LocalDeploymentConfig, env: Mapping[str, str]) -> bool:
+    """Terraform writes its backend marker only after a successful `init`, and records the backend type in it."""
+    overlay, _ = external_state_options(config.paths.platform_terraform_dir, env, create=False)
+    data_dir = Path(overlay.get("TF_DATA_DIR") or env.get("TF_DATA_DIR") or config.paths.platform_terraform_dir / ".terraform")
+    try:
+        return json.loads((data_dir / "terraform.tfstate").read_text(encoding="utf-8"))["backend"]["type"] == "kubernetes"
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
 def ensure_staged_platform(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> None:
     """Make an onprem Kubernetes-backend platform root readable on a clone that has not deployed or planned yet: stage
-    the tree and init it (which only reads the cluster). Nothing else changes."""
-    if config.context.topology.state_namespace is None:
+    the tree and init it (which only reads the cluster). Nothing else changes. A contract file replaces the read, and
+    Terraform's output is captured so a command's own stdout stays clean."""
+    if config.context.topology.state_namespace is None or os.environ.get(PROVIDER_CONTRACTS_FILE_ENV):
         return
-    if not (config.paths.platform_terraform_dir / REMOTE_BACKEND_FILE).is_file():
+    if not _backend_initialised(config, env):
         config.context.prepare_directories()
-        init_platform(config, tools, env=env)
+        init_platform(config, tools, env=env, stream_output=False)
 
 
 def prepare_charts(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> None:
