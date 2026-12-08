@@ -137,7 +137,12 @@ class OvhcloudBackend:
         match: tuple[str, str] | None = None
         pending: list[str] = []
         for _ in range(ADOPT_ATTEMPTS):
-            match, pending = _scan_clusters(env, token, variables["cluster_name"])
+            try:
+                match, pending = _scan_clusters(env, token, variables["cluster_name"])
+            except requests.HTTPError:
+                # A failed listing is not an empty project: ask again rather than give up on a cluster installing.
+                _sleep(ADOPT_POLL_SECONDS)
+                continue
             if not after_failed_apply:
                 # Before our own apply nothing of ours can be installing: another cluster's 500 is not ours.
                 pending = []
@@ -347,8 +352,7 @@ def _scan_clusters(env: Mapping[str, str], token: str, name: str) -> tuple[tuple
     that is installing answers 500, so its name is unreadable). The listing holds ids, so each is read."""
     base = f"/cloud/project/{env['OVH_CLOUD_PROJECT_SERVICE']}/kube"
     listing = _get(base, token)
-    if listing.status_code != 200:
-        return None, []
+    listing.raise_for_status()
     match: tuple[str, str] | None = None
     unreadable: list[str] = []
     for cluster_id in listing.json():

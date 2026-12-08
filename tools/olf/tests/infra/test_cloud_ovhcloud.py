@@ -403,6 +403,26 @@ def test_an_installing_cluster_is_waited_for_then_imported_under_its_service_and
     assert "-var=cluster_name=k8s-legacy" in argv
 
 
+def test_a_failed_listing_is_asked_again_rather_than_taken_for_an_empty_project(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake = _Installing({"id-2": "k8s-legacy"}, {"id-2": ["READY"]})
+    listing = fake.get
+    answers = [503]
+
+    def flaky(url: str, *, headers: dict[str, str], timeout: float) -> requests.Response:
+        if url.endswith("/kube") and answers:
+            return _response(answers.pop())
+        return listing(url, headers=headers, timeout=timeout)
+
+    fake.get = flaky  # type: ignore[method-assign]
+
+    adopted, runner = _adopt(monkeypatch, tmp_path, fake)
+
+    assert adopted is True
+    assert len(_imports(runner)) == 1
+
+
 def test_before_the_apply_a_foreign_unreadable_cluster_is_not_waited_for(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
