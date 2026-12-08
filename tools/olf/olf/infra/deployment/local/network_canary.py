@@ -202,7 +202,8 @@ def require_policy_enforcement(config: LocalDeploymentConfig, tools: Toolkit, *,
         prefetch.load_image_into_nodes(config, tools, image, env=env)
     try:
         kubectl.create_from_manifest(
-            _pods(image, baseline=not config.context.has_foundation),context=context, kubeconfig=kubeconfig, env=env)
+            _pods(image, baseline=not config.context.has_foundation), context=context, kubeconfig=kubeconfig, env=env
+        )
         for pod in ("server", "client"):
             kubectl.wait(
                 f"pod/{pod}",
