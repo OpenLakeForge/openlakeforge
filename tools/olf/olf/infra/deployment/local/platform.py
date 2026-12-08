@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from olf.common import log
+from olf.common.contract_state import PROVIDER_CONTRACTS_FILE_ENV
 from olf.common.deployment.charts import TERRAFORM_VARIABLE_KEY, prepare_chart
 from olf.common.deployment.context import (
     alert_receiver_secrets_variables,
@@ -29,7 +30,6 @@ from olf.common.deployment.context import (
     storage_variables,
 )
 from olf.common.deployment.context import topology_variables as _topology_variables
-from olf.common.contract_state import PROVIDER_CONTRACTS_FILE_ENV
 from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
 from olf.common.deployment.local.config import LocalDeploymentConfig
 from olf.common.deployment.staged_terraform import write_backend_config
@@ -103,37 +103,50 @@ def init_platform(
             f"the Terraform state namespace '{namespace}' (spec.state.namespace) does not exist in context "
             f"'{config.kube_context}'. Create it first; olf never creates or deletes it. Nothing was changed."
         )
-    backend_config = write_backend_config(
-        config.paths.work_root,
-        secret_suffix=f"{config.context.topology.profile_name}-platform",
-        namespace=namespace,
-        config_path=config.paths.kubeconfig_path,
-        config_context=config.kube_context,
-    )
+    backend_config = write_backend_config(config.paths.work_root, **_backend_coordinates(config, namespace))
     tools.terraform.init(
         platform_dir, extra_args=(f"-backend-config={backend_config}",), env=env, stream_output=stream_output
     )
 
 
-def _backend_initialised(config: LocalDeploymentConfig, env: Mapping[str, str]) -> bool:
-    """Terraform writes its backend marker only after a successful `init`, and records the backend type in it."""
-    overlay, _ = external_state_options(config.paths.platform_terraform_dir, env, create=False)
-    data_dir = Path(overlay.get("TF_DATA_DIR") or env.get("TF_DATA_DIR") or config.paths.platform_terraform_dir / ".terraform")
+def _backend_coordinates(config: LocalDeploymentConfig, namespace: str) -> dict[str, Any]:
+    return {
+        "secret_suffix": f"{config.context.topology.profile_name}-platform",
+        "namespace": namespace,
+        "config_path": config.paths.kubeconfig_path,
+        "config_context": config.kube_context,
+    }
+
+
+def _backend_initialised(config: LocalDeploymentConfig, namespace: str, env: Mapping[str, str]) -> bool:
+    """Terraform writes its backend marker only after a successful `init`. It counts only when it records this
+    deployment's backend coordinates; any other leaves `init_platform` to run so Terraform enforces its own refusal."""
+    root = config.paths.platform_terraform_dir
+    overlay, _ = external_state_options(root, env, create=False)
+    data_dir = Path(overlay.get("TF_DATA_DIR") or env.get("TF_DATA_DIR") or root / ".terraform")
     try:
-        return json.loads((data_dir / "terraform.tfstate").read_text(encoding="utf-8"))["backend"]["type"] == "kubernetes"
-    except (OSError, ValueError, KeyError, TypeError):
+        backend = json.loads((data_dir / "terraform.tfstate").read_text(encoding="utf-8"))["backend"]
+        recorded = backend["config"]
+        return backend["type"] == "kubernetes" and all(
+            recorded.get(key) == str(value) for key, value in _backend_coordinates(config, namespace).items()
+        )
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return False
 
 
-def ensure_staged_platform(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> None:
+def ensure_staged_platform(
+    config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str], environ: Mapping[str, str]
+) -> None:
     """Make an onprem Kubernetes-backend platform root readable on a clone that has not deployed or planned yet: stage
-    the tree and init it (which only reads the cluster). Nothing else changes. A contract file replaces the read, and
-    Terraform's output is captured so a command's own stdout stays clean."""
-    if config.context.topology.state_namespace is None or os.environ.get(PROVIDER_CONTRACTS_FILE_ENV):
+    the tree and init it (which only reads the cluster). Nothing else changes. A contract file in `environ` replaces
+    the read, and Terraform's output is captured so a command's own stdout stays clean."""
+    namespace = config.context.topology.state_namespace
+    if namespace is None or environ.get(PROVIDER_CONTRACTS_FILE_ENV):
         return
-    if not _backend_initialised(config, env):
+    if not _backend_initialised(config, namespace, env):
         config.context.prepare_directories()
         init_platform(config, tools, env=env, stream_output=False)
+
 
 
 def prepare_charts(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> None:

@@ -681,42 +681,53 @@ def test_onprem_init_refuses_when_local_state_already_exists(tmp_path: Path) -> 
 
 
 def test_a_fresh_clone_read_stages_and_inits_the_kubernetes_backend_once(tmp_path: Path) -> None:
-    from olf.infra.deployment.local.platform import ensure_staged_platform
+    import json
+
+    from olf.common.tooling.terraform import external_state_options
+    from olf.infra.deployment.local.platform import _backend_coordinates, ensure_staged_platform
 
     # `_state_config` stages the tree, so backend.tf exists; only Terraform's own marker says init succeeded.
     config = _state_config(tmp_path, "olf-state")
     runner = _OnpremRunner()
     env = config.context.command_env()
 
-    ensure_staged_platform(config, _toolkit(runner), env=env)
+    ensure_staged_platform(config, _toolkit(runner), env=env, environ={})
     assert (config.paths.platform_terraform_dir / "backend.tf").is_file()
     (init,) = _terraform_calls(runner, "init")
     assert any(arg.startswith("-backend-config=") for arg in init)
     assert not [c for c in runner.calls if "apply" in c.argv or "create" in c.argv]
     assert runner.calls[-1].kwargs["stream_output"] is False  # a command's own stdout stays clean
 
-    from olf.common.tooling.terraform import external_state_options
-
     data_dir = Path(external_state_options(config.paths.platform_terraform_dir, env, create=False)[0]["TF_DATA_DIR"])
     data_dir.mkdir(parents=True, exist_ok=True)
     marker = data_dir / "terraform.tfstate"
-    marker.write_text('{"backend": {"type": "local"}}')
-    ensure_staged_platform(config, _toolkit(runner), env=env)  # another backend: init again
-    assert len(_terraform_calls(runner, "init")) == 2
-    marker.write_text('{"backend": {"type": "kubernetes"}}')
-    ensure_staged_platform(config, _toolkit(runner), env=env)
-    assert len(_terraform_calls(runner, "init")) == 2
+
+    def record(backend_type: str, **changes: str) -> None:
+        coordinates = {k: str(v) for k, v in _backend_coordinates(config, "olf-state").items()} | changes
+        marker.write_text(json.dumps({"backend": {"type": backend_type, "config": coordinates}}))
+
+    for backend_type, changes in (("local", {}), ("kubernetes", {"namespace": "other-state"})):
+        record(backend_type, **changes)
+        before = len(_terraform_calls(runner, "init"))
+        ensure_staged_platform(config, _toolkit(runner), env=env, environ={})  # another backend or coordinates
+        assert len(_terraform_calls(runner, "init")) == before + 1
+    record("kubernetes")
+    before = len(_terraform_calls(runner, "init"))
+    ensure_staged_platform(config, _toolkit(runner), env=env, environ={})
+    assert len(_terraform_calls(runner, "init")) == before
 
 
-def test_a_provider_contracts_file_skips_the_backend_preparation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_provider_contracts_file_skips_the_backend_preparation(tmp_path: Path) -> None:
     from olf.infra.deployment.local.platform import ensure_staged_platform
 
-    monkeypatch.setenv("OPENLAKEFORGE_PROVIDER_CONTRACTS_FILE", str(tmp_path / "contracts.json"))
     runner = _OnpremRunner()
 
-    ensure_staged_platform(_state_config(tmp_path, "olf-state"), _toolkit(runner), env={})
+    ensure_staged_platform(
+        _state_config(tmp_path, "olf-state"),
+        _toolkit(runner),
+        env={},
+        environ={"OPENLAKEFORGE_PROVIDER_CONTRACTS_FILE": str(tmp_path / "contracts.json")},
+    )
 
     assert not runner.calls
 

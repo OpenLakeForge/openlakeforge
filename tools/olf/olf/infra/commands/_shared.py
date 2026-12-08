@@ -305,6 +305,7 @@ def applied_runtime_environment(context, *, env: str) -> Iterator[ContractEnviro
             LocalDeploymentConfig.from_environment(environ, context=context),
             Toolkit.default(environ=environ),
             env=context.command_env(),
+            environ=environ,
         )
         environ = {**environ, "OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR": str(contract_dir)}
     # Fresh contract readers create their own managed-tool resolver and, for
