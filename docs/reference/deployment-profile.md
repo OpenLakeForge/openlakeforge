@@ -148,6 +148,32 @@ the Secret in place. A deployment that already has a local state file
 backends is not supported yet (#905). Your kubeconfig user needs read and write
 access to Secrets and Leases in that namespace.
 
+#### Pod Security (onprem)
+
+On `onprem`, olf labels the namespaces it creates with Pod Security Admission
+levels, so a cluster whose default policy is stricter still admits olf.
+Namespace labels take precedence over the cluster default. olf never labels a
+namespace it does not own, such as the one holding `state.namespace`.
+
+| Namespace | `enforce` | `warn` and `audit` |
+| --- | --- | --- |
+| Each stage (`olf-dev`, ...) | `baseline` | `restricted` |
+| Shared (`olf-system`) | `privileged` | `restricted` |
+| The NetworkPolicy check's (`olf-netpol-canary`, temporary) | `baseline` | not set |
+
+The shared namespace is `privileged` because the node log collector DaemonSet
+mounts hostPath to read container logs and runs as root. `warn` and `audit` at
+`restricted` report what is still short of it. Measured with a server-side
+dry run on the Slim profile, these workloads fail `restricted`:
+
+| Namespace | Workloads that fail `restricted` |
+| --- | --- |
+| Stage | `dagster-daemon`, `dagster-dagster-webserver` (privilege escalation, capabilities, `runAsNonRoot`, seccomp) and `trino-coordinator` (`runAsNonRoot`, seccomp) |
+| Shared | `log-collector` (hostPath, root), and 15 pods that do not set the `restricted` security context: Polaris, PostgreSQL, SeaweedFS, and the bootstrap, credentials, bucket and retention Jobs |
+
+Only the log collector fails `baseline`, which is why the shared namespace is
+the one exception. Hardening the rest to `restricted` is not done yet.
+
 A Kubernetes API answer of `K8SClustersTypeKapsule (0/0)` means Kapsule is not open to you in that region: on a new Scaleway account the quota stays 0 until a payment method is validated (and may lag after it), or Scaleway has frozen new clusters there for capacity (support confirmed this for fr-par on 2026-12-08). To use another region such as `nl-ams`, deploy from a new project directory with a new profile name; with an installed olf, which keeps one deployment per provider under `OLF_HOME`, also use a separate `OLF_HOME` (for example `OLF_HOME=~/.openlakeforge-nl-ams`). The state bucket is named from the profile, not the region, so changing only the region of a profile whose state bucket already exists points the backend at a region where that bucket is not. Renaming the profile inside the same project is refused with "Backend configuration changed", because olf never moves a deployment to another state bucket on its own.
 
 `olf profile resolve --project . --json` includes an `adapters` object with

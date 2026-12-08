@@ -902,3 +902,49 @@ run "no_foundation_names_the_cluster_by_its_context" {
     error_message = "the artifact contract must describe a registry pull without a foundation"
   }
 }
+
+# Pod Security Admission labels are onprem only: a cluster defaulting to restricted still admits OLF's namespaces,
+# and kind renders none.
+run "onprem_labels_its_namespaces_with_pod_security_levels" {
+  command = plan
+
+  variables {
+    foundation_enabled = false
+    provider_name      = "onprem"
+    kube_context       = "k3d-olf-onprem"
+  }
+
+  assert {
+    condition = (
+      kubernetes_namespace_v1.shared.metadata[0].labels["pod-security.kubernetes.io/enforce"] == "privileged"
+      && kubernetes_namespace_v1.shared.metadata[0].labels["pod-security.kubernetes.io/warn"] == "restricted"
+      && kubernetes_namespace_v1.shared.metadata[0].labels["pod-security.kubernetes.io/audit"] == "restricted"
+      && kubernetes_namespace_v1.shared.metadata[0].labels["openlakeforge.io/scope"] == "shared"
+    )
+    error_message = "the shared namespace is privileged for the log collector and observed at restricted"
+  }
+
+  assert {
+    condition = alltrue([
+      for ns in values(kubernetes_namespace_v1.stage) : (
+        ns.metadata[0].labels["pod-security.kubernetes.io/enforce"] == "baseline"
+        && ns.metadata[0].labels["pod-security.kubernetes.io/warn"] == "restricted"
+        && ns.metadata[0].labels["pod-security.kubernetes.io/audit"] == "restricted"
+        && ns.metadata[0].labels["openlakeforge.io/managed-by"] == "openlakeforge"
+      )
+    ])
+    error_message = "stage namespaces enforce baseline and are observed at restricted"
+  }
+}
+
+run "local_renders_no_pod_security_labels" {
+  command = plan
+
+  assert {
+    condition = alltrue(flatten([
+      [for k in keys(kubernetes_namespace_v1.shared.metadata[0].labels) : !startswith(k, "pod-security.kubernetes.io/")],
+      [for ns in values(kubernetes_namespace_v1.stage) : [for k in keys(ns.metadata[0].labels) : !startswith(k, "pod-security.kubernetes.io/")]],
+    ]))
+    error_message = "kind namespaces keep exactly their ownership labels"
+  }
+}

@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import pytest
+import yaml
 
-from olf.infra.deployment.local.network_canary import PolicyNotEnforcedError, verdict
+from olf.infra.deployment.local.network_canary import PolicyNotEnforcedError, _pods, verdict
 
 
 class _Pair:
@@ -134,3 +135,13 @@ def test_failure_no_longer_points_at_calico() -> None:
         _Pair(enforces=set()).run()
     assert "Calico" not in str(raised.value)
     assert "not supported" in str(raised.value)
+
+
+def _namespace_labels(*, baseline: bool) -> dict[str, str]:
+    namespace = next(doc for doc in yaml.safe_load_all(_pods("img", baseline=baseline)) if doc["kind"] == "Namespace")
+    return namespace["metadata"]["labels"]
+
+
+def test_canary_namespace_enforces_baseline_only_on_request() -> None:
+    assert _namespace_labels(baseline=True)["pod-security.kubernetes.io/enforce"] == "baseline"
+    assert "pod-security.kubernetes.io/enforce" not in _namespace_labels(baseline=False)
