@@ -1665,7 +1665,11 @@ class _KeyChangeRunner(_PlatformScriptedRunner):
             reader = {"kind": "Deployment", "metadata": {"name": "polaris"}}
             other = {"kind": "Deployment", "metadata": {"name": "dex"}}
             pod = lambda e: {"spec": {"template": {"spec": {"containers": [{"env": e}]}}}}  # noqa: E731
-            return _ok(json.dumps({"items": [reader | pod(env), other | pod([])]}))
+            code_server = {
+                "kind": "Deployment",
+                "metadata": {"name": "dagster-code", "annotations": {"meta.helm.sh/release-name": "openlakeforge-project"}},
+            }
+            return _ok(json.dumps({"items": [reader | pod(env), other | pod([]), code_server | pod(env)]}))
         return super().run(command, **kwargs)
 
 
@@ -1685,7 +1689,9 @@ def test_replacing_the_key_restarts_only_the_workloads_that_read_it(
         c.argv[c.argv.index("restart") + 1] for c in runner.calls if "rollout" in c.argv and "restart" in c.argv
     }
     waited = {c.argv[c.argv.index("status") + 1] for c in runner.calls if "rollout" in c.argv and "status" in c.argv}
-    assert restarted == waited == {"deployment/polaris"}
+    # The artifact-owned code server restarts onto the new key but the platform phase does not wait on it.
+    assert restarted == {"deployment/polaris", "deployment/dagster-code"}
+    assert waited == {"deployment/polaris"}
     assert not any(value in " ".join(c.argv) for c in runner.calls for value in _STORE_KEYS.values())
 
 

@@ -20,6 +20,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.deployment.local.config import LocalDeploymentConfig
 from olf.common.tooling.toolkit import Toolkit
+from olf.infra.deployment.activation import _RELEASE as PROJECT_RELEASE
 from olf.infra.s3 import s3_client
 
 ACCESS_KEY_VARIABLE = "ONPREM_S3_ACCESS_KEY_ID"
@@ -159,6 +160,9 @@ def _restart_readers(config: LocalDeploymentConfig, tools: Toolkit, namespace: s
             tools.kubectl.rollout_restart(
                 resource, namespace=namespace, context=context, kubeconfig=kubeconfig, env=env
             )
-            tools.kubectl.rollout_status(
-                resource, namespace=namespace, timeout="300s", context=context, kubeconfig=kubeconfig, env=env
-            )
+            # The code servers belong to the artifacts phase (activation's Helm release): they restart onto the new
+            # key, but a broken project must not fail the platform phase that precedes the artifacts that fix it.
+            if item["metadata"].get("annotations", {}).get("meta.helm.sh/release-name") != PROJECT_RELEASE:
+                tools.kubectl.rollout_status(
+                    resource, namespace=namespace, timeout="300s", context=context, kubeconfig=kubeconfig, env=env
+                )
