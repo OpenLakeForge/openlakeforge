@@ -7,7 +7,7 @@ mock_provider "helm" {}
 variables {
   namespace             = "olf-dev"
   stage                 = "dev"
-  base_values_file      = "../../../../helm/values/local/dagster.yaml"
+  base_values_file      = "tests/base-values.yaml"
   artifact_bucket_name  = "ops"
   artifact_base_uri     = "s3://ops/activations/dev"
   run_artifact_base_uri = "s3://ops/runs"
