@@ -97,3 +97,27 @@ def test_cloud_ops_bucket_client_uses_the_contract_endpoint_not_aws(
     with _artifacts.ops_bucket_client(cfg) as (client, bucket):
         assert (client, bucket) == ("client", "ops")
     assert seen == [("direct", "ops", endpoint)]
+
+
+def test_a_customer_store_ops_bucket_is_reached_at_its_endpoint(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    import contextlib
+
+    from olf.infra.e2e import _artifacts
+
+    storage = {"endpoint": "http://s3.customer.test:9000", "region": "us-east-1"}  # no s3_service_name
+    ops = {"bucket_name": "ops", "credentials_secret_name": "external-s3-creds"}
+    ops |= {"access_key_id_key": "AWS_ACCESS_KEY_ID", "secret_access_key_key": "AWS_SECRET_ACCESS_KEY"}
+    contracts = {"shared": {"ops_storage": ops}, "stages": {"dev": {"storage": storage}}}
+    seen: list[tuple[str, str | None]] = []
+
+    @contextlib.contextmanager
+    def reached(bucket: str, *, endpoint: str, service: str | None, **_):
+        seen.append((endpoint, service))
+        yield "client"
+
+    monkeypatch.setattr(_artifacts, "load_provider_contracts_or_raise", lambda _cfg: contracts)
+    monkeypatch.setattr(_artifacts, "ops_store_client", reached)
+
+    with _artifacts.ops_bucket_client(e2e_cfg(tmp_path, env="onprem")) as (client, bucket):
+        assert (client, bucket) == ("client", "ops")
+    assert seen == [("http://s3.customer.test:9000", None)]

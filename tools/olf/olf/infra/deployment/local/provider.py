@@ -359,6 +359,10 @@ class LocalProvider:
             tfvars = self.config.terraform.var_file
             if tfvars is not None:
                 items.append(DoctorItem("local platform tfvars", tfvars.is_file(), str(tfvars)))
+        if self.context.topology.storage_endpoint is not None:
+            from olf.infra.deployment.local import external_store
+
+            items.append(DoctorItem("object-store retention", True, external_store.retention_rules(self.config)))
         if has_foundation and phase in (DeploymentPhase.PLATFORM, DeploymentPhase.ARTIFACTS):
             items.append(
                 DoctorItem(

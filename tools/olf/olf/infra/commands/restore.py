@@ -48,13 +48,13 @@ def restore(
     context = _build_context(
         "", profile="", namespace="", cluster_name="", project_root=project_root, github_connect=False
     )
-    if context.provider.value != "local":
+    if context.provider.value not in ("local", "onprem"):
         raise typer.Exit(
-            code=fail(f"the profile targets provider {context.provider.value!r}; only local is supported.")
+            code=fail(f"the profile targets provider {context.provider.value!r}; only local and onprem are supported.")
         )
     try:
         passphrase = read_passphrase(confirm=False, environ=os.environ)
-        with applied_runtime_environment(context, env="local") as contract:
+        with applied_runtime_environment(context, env=context.provider.value) as contract:
             log_prefix = config.env("OPENLAKEFORGE_PORT_FORWARD_LOG_PREFIX", "/tmp/openlakeforge", environ=contract)
             ca_restored = restore_backup(
                 Path(source),
@@ -80,7 +80,7 @@ def restore(
                 log.info(f"Stage {stage.value} has no active project revision; left as restored.")
         # Last, so the restarts also pick up the workloads the reactivation rolled out.
         if ca_restored:
-            with applied_runtime_environment(context, env="local") as contract:
+            with applied_runtime_environment(context, env=context.provider.value) as contract:
                 reissue_after_reconcile(
                     {stage.value: context.namespace_for(stage) for stage in context.enabled_stages},
                     context.shared_namespace,

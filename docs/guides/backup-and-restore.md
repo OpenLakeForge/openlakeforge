@@ -2,7 +2,7 @@
 
 How to back up a local OpenLakeForge deployment, and how to restore the backup
 onto the same cluster or onto a cluster you destroyed and created again from
-the same release. The commands cover the local provider only.
+the same release. The commands cover the local and onprem providers.
 
 ## What a backup holds
 
@@ -203,7 +203,8 @@ stage.
 
 | Limit | Detail |
 | --- | --- |
-| Local provider only | `olf infra backup` and `restore` refuse AWS and Azure deployments. Their managed services back up their own state (#47). |
+| Local and onprem only | `olf infra backup` and `restore` refuse AWS, Azure, Scaleway and OVHcloud deployments. Their managed services back up their own state (#47). |
+| Your own S3 store (onprem) | Backup copies the buckets from your store at its endpoint, and restore makes each one equal to the backup. Both read the key from the Secret `external-s3-creds` in `olf-system` and fail if it is missing. The store must be reachable from the machine running `olf`. |
 | Same release | Restore refuses a backup from another release. Restore on the release that took it, then upgrade. |
 | Same profile | The backup records the SHA-256 of `openlakeforge.yaml`. Any edit, including a different stage set, is refused. |
 | Platform deployed first | Restore does not create the cluster or the platform. |

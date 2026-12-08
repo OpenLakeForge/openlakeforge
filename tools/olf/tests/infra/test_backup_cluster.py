@@ -128,3 +128,57 @@ def test_the_command_is_registered_and_has_no_passphrase_option() -> None:
     assert result.exit_code == 0
     assert "--output" in output and "OLF_BACKUP_PASSPHRASE" in output
     assert "--passphrase" not in output
+
+
+def _customer_store(monkeypatch: pytest.MonkeyPatch) -> Any:
+    from dataclasses import replace
+
+    contracts = full_contracts()
+    stages = {
+        name: replace(
+            stage, storage={**stage.storage, "endpoint": "http://s3.customer.test:9000", "s3_service_name": None}
+        )
+        for name, stage in contracts.stages.items()
+    }
+    monkeypatch.setattr(k8s, "port_forward", lambda *_a, **_k: pytest.fail("a customer store has no Service"))
+    return replace(contracts, stages=stages)
+
+
+def test_a_customer_store_is_reached_at_its_endpoint_with_the_key_from_the_cluster(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from olf.infra import s3
+
+    contracts = _customer_store(monkeypatch)
+    reached: list[tuple[str, str]] = []
+
+    class Store(FakeS3):
+        def head_bucket(self, **_: Any) -> None:
+            pass
+
+    monkeypatch.setattr(k8s, "secret_value", lambda name, key, namespace, **_: f"{name}/{key}@{namespace}")
+    monkeypatch.setattr(
+        s3, "s3_client", lambda endpoint, *, access_key_id, **_: reached.append((endpoint, access_key_id)) or Store({})
+    )
+
+    with cluster_operations(contracts, shared_namespace="olf-system", environ={}) as ops:
+        ops.copy_bucket("b", tmp_path / "b")
+
+    ops_storage = contracts.shared.values["ops_storage"]
+    key = f"{ops_storage['credentials_secret_name']}/{ops_storage['access_key_id_key']}@olf-system"
+    assert reached == [("http://s3.customer.test:9000", key)]
+
+
+def test_a_missing_store_key_stops_the_backup_before_any_object_is_read(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    contracts = _customer_store(monkeypatch)
+
+    def missing(*_: Any, **__: Any) -> str:
+        raise k8s.KubectlError("secrets not found")
+
+    monkeypatch.setattr(k8s, "secret_value", missing)
+
+    with cluster_operations(contracts, shared_namespace="olf-system", environ={}) as ops:
+        with pytest.raises(k8s.KubectlError):
+            ops.copy_bucket("b", tmp_path / "b")

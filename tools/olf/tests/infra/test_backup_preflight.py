@@ -64,7 +64,7 @@ def test_a_backup_from_another_release_is_refused(deployed: dict[str, bool], bac
 def test_a_backup_from_another_provider_is_refused(deployed: dict[str, bool], backup: Backup) -> None:
     backup.write(provider="aws")
 
-    with pytest.raises(BackupError, match="only the local provider"):
+    with pytest.raises(BackupError, match="only the local and onprem providers"):
         _preflight(backup)
 
 

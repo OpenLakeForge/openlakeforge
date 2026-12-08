@@ -95,7 +95,7 @@ def test_a_stage_without_analytics_or_governance_or_dex_is_not_planned() -> None
 def test_a_cloud_deployment_is_refused_rather_than_planned_with_local_names() -> None:
     contracts = full_contracts()
     aws = replace(contracts, deployment={**contracts.deployment, "provider": "aws"})
-    with pytest.raises(BackupError, match="local provider only"):
+    with pytest.raises(BackupError, match="local and onprem providers only"):
         plan_from_contract(aws, shared_namespace="olf-system")
 
 
@@ -129,3 +129,12 @@ def test_plain_http_routes_do_not_back_up_the_ca_and_https_routes_do() -> None:
         shared = replace(contracts.shared, values={**contracts.shared.values, "access": access})
         plan = plan_from_contract(replace(contracts, shared=shared), shared_namespace="olf-system")
         assert ("local-ca" in {secret.name for secret in plan.secrets}) is backed_up, issuer
+
+
+def test_an_onprem_deployment_is_planned_with_the_local_names() -> None:
+    contracts = full_contracts()
+    onprem = replace(contracts, deployment={**contracts.deployment, "provider": "onprem"})
+
+    assert plan_from_contract(onprem, shared_namespace="olf-system") == plan_from_contract(
+        contracts, shared_namespace="olf-system"
+    )

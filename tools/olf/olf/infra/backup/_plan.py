@@ -42,10 +42,12 @@ def plan_from_contract(
     """`github_oauth_secret` is the Secret `spec.identity.github.oauth_app_secret_ref` names; it is the
     operator's, created out-of-band, so the contract does not carry it."""
     provider = contracts.deployment.get("provider")
-    if provider != "local":
-        # The names below are the local root's; a cloud root names its databases and catalog differently, and
-        # its managed services back up their own state (cloud restore is tracked in #47).
-        raise BackupError(f"olf infra backup supports the local provider only; this deployment is {provider!r}.")
+    if provider not in ("local", "onprem"):
+        # The names below are the local root's, which onprem deploys too; a cloud root names its databases and
+        # catalog differently, and its managed services back up their own state (cloud restore is tracked in #47).
+        raise BackupError(
+            f"olf infra backup supports the local and onprem providers only; this deployment is {provider!r}."
+        )
     shared = contracts.shared.values
     stages = sorted(contracts.stages.values(), key=lambda stage: stage.name.value)
     governed = bool(contracts.governed_stages)

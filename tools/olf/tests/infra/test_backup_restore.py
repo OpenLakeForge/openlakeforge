@@ -25,7 +25,11 @@ from olf.infra.backup._manifest import SecretRef
 from olf.infra.backup._restore import CA_CONFIGMAP, SHARED_WORKLOADS, reissue_after_reconcile, restore
 from olf.infra.e2e._dagster import DAGSTER_WEBSERVER_SERVICE_NAME
 
-_ENVIRON = {"KUBE_CONTEXT": "kind-test"}
+_ENVIRON = {
+    "KUBE_CONTEXT": "kind-test",
+    "OPENLAKEFORGE_STORAGE_S3_SERVICE_NAME": "seaweedfs-s3",
+    "OPENLAKEFORGE_STORAGE_S3_SERVICE_PORT": "8333",
+}
 _SILVER = "lakehouse-dev-silver"
 _ARCHIVE = ("olf-dev", "openlakeforge-k8s-log-archive")
 

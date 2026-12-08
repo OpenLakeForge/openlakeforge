@@ -267,6 +267,10 @@ def _apply_provider_contracts(env: _Env, contracts: dict[str, Any]) -> None:
     emit("OPENLAKEFORGE_STORAGE_S3_SERVICE_NAME", storage.get("s3_service_name"))
     emit("OPENLAKEFORGE_STORAGE_S3_SERVICE_NAMESPACE", storage.get("s3_service_namespace"))
     emit("OPENLAKEFORGE_STORAGE_S3_SERVICE_PORT", storage.get("s3_service_port"))
+    if storage and not storage.get("s3_service_name"):
+        # A customer's own store has no Service to forward to; the SeaweedFS defaults would name one that is absent.
+        for name in ("NAME", "NAMESPACE", "PORT"):
+            env.set(f"OPENLAKEFORGE_STORAGE_S3_SERVICE_{name}", "")
 
     emit("OPENLAKEFORGE_CATALOG_LOGICAL_NAME", catalog.get("logical_name"))
     emit("OPENLAKEFORGE_CATALOG_IMPLEMENTATION", catalog.get("implementation"))
