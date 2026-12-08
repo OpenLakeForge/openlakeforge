@@ -506,7 +506,8 @@ def wait_for_deployments(
     selector: str, namespace: str, *, timeout: str = "300s", environ: Mapping[str, str] | None = None
 ) -> None:
     """Wait for the rollout of every Deployment the label selector matches."""
-    _kubectl(["rollout", "status", "deployment", "-l", selector, "-n", namespace, f"--timeout={timeout}"], environ=environ)
+    args = ["rollout", "status", "deployment", "-l", selector, "-n", namespace, f"--timeout={timeout}"]
+    _kubectl(args, environ=environ)
 
 
 def wait_for_service_ready(
