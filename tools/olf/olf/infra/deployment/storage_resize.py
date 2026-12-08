@@ -330,9 +330,7 @@ def _shared_items(
     return _items(result.stdout, what=what)
 
 
-def _class_drift(
-    config: DeploymentConfig, tools: Toolkit, *, kube_context: str, env: Mapping[str, str]
-) -> list[str]:
+def _class_drift(config: DeploymentConfig, tools: Toolkit, *, kube_context: str, env: Mapping[str, str]) -> list[str]:
     """The StatefulSets (PostgreSQL, SeaweedFS) whose claim templates name another class than the apply will render.
 
     A template is immutable, so the apply would fail halfway. Where every claim of the StatefulSet is already on the
