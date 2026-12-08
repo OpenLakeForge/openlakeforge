@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import stat
 from pathlib import Path
@@ -18,6 +19,7 @@ from olf.common.tooling.resolver import PathExecutableResolver
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
+from olf.infra.deployment.cloud import ovhcloud
 from olf.infra.deployment.cloud.ovhcloud import OPERATOR_NAMESPACE, OPERATOR_SECRET_NAME, OvhcloudBackend
 
 _TOOLS = ("terraform", "docker", "kind", "kubectl", "helm", "aws", "az")
@@ -315,3 +317,75 @@ def test_ovhcloud_pulls_from_ghcr_and_forwards_trino_only(tmp_path: Path) -> Non
     assert backend.cleanup_polaris_jobs_before_apply() is False
     assert [target.label for target in backend.forward_base_targets()] == ["trino"]
     assert backend.foundation_tfvars_file({}, repo_root=tmp_path, foundation_terraform_dir=tmp_path) is None
+
+
+class _Destroy:
+    """The Job's leftovers: the S3 client and the users API, recording what is deleted in order."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, objects: dict[str, int]) -> None:
+        self.objects = objects
+        self.deleted: list[str] = []
+        monkeypatch.setattr(ovhcloud, "_s3_client", lambda keys, region: self)
+        monkeypatch.setattr(requests, "post", lambda url, *, data, timeout: _response(200, {"access_token": "tok"}))
+        users = [
+            {"id": "u1", "description": "openlakeforge:legacy:platform"},
+            {"id": "u2", "description": "openlakeforge:other:platform"},
+        ]
+        monkeypatch.setattr(requests, "get", lambda url, *, headers, timeout: _response(200, users))
+        monkeypatch.setattr(
+            requests,
+            "delete",
+            lambda url, *, headers, timeout: self.deleted.append("user " + url.rsplit("/", 1)[1]) or _response(200),
+        )
+
+    def list_buckets(self) -> dict[str, Any]:
+        return {"Buckets": [{"Name": name} for name in self.objects]}
+
+    def list_objects_v2(self, Bucket: str, MaxKeys: int) -> dict[str, Any]:
+        return {"KeyCount": self.objects[Bucket]}
+
+    def delete_bucket(self, Bucket: str) -> None:
+        self.deleted.append("bucket " + Bucket)
+
+
+def _before_destroy(tmp_path: Path, secret_exists: bool = True) -> None:
+    stdout = base64.b64encode(b"k").decode() if secret_exists else ""
+    runner = RecordingRunner(CommandResult(argv=(), returncode=0, stdout=stdout, stderr="", duration_seconds=0.0))
+    OvhcloudBackend().before_platform_destroy(_config(tmp_path), _toolkit(runner), _FACTS, env=_ENV)
+
+
+_BUCKETS = {"legacy-dev-bronze": 0, "legacy-dev-ops": 0, "legacy-tfstate-gra": 5, "other-dev-gold": 3}
+
+
+def test_destroy_refuses_when_a_bucket_holds_objects_and_deletes_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake = _Destroy(monkeypatch, _BUCKETS | {"legacy-dev-silver": 2})
+
+    with pytest.raises(DeploymentPreconditionError, match="legacy-dev-silver") as excinfo:
+        _before_destroy(tmp_path)
+
+    assert "legacy-dev-bronze" not in str(excinfo.value)
+    assert fake.deleted == []
+
+
+def test_destroy_deletes_the_empty_buckets_then_only_this_profiles_users(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake = _Destroy(monkeypatch, _BUCKETS)
+
+    _before_destroy(tmp_path)
+
+    # The state bucket and another profile's bucket and user stay.
+    assert fake.deleted == ["bucket legacy-dev-bronze", "bucket legacy-dev-ops", "user u1"]
+
+
+def test_destroy_leaves_everything_and_goes_on_when_the_platform_secret_is_gone(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = _Destroy(monkeypatch, _BUCKETS)
+
+    _before_destroy(tmp_path, secret_exists=False)
+
+    assert fake.deleted == []
+    assert "by hand" in capsys.readouterr().err

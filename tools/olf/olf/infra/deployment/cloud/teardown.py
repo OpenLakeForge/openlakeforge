@@ -27,6 +27,8 @@ def platform_down(
 ) -> None:
     platform_dir = config.paths.platform_terraform_dir
 
+    backend.before_platform_destroy(config, tools, facts, env=env)
+
     log.step("Removing completed Superset init hook job if present...")
     tools.kubectl.delete(
         "job",

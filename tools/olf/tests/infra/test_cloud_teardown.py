@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from _cloud_support import FakeCloudBackend
 from _tooling_support import RecordingRunner
 
 from olf.common.deployment.context import DeploymentContext
+from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.tooling.process import CommandResult
 from olf.common.tooling.resolver import PathExecutableResolver
 from olf.common.tooling.toolkit import Toolkit
@@ -67,6 +69,29 @@ def test_platform_down_deletes_superset_job_destroys_and_deletes_namespace(tmp_p
         c for c in runner.calls if c.argv[0] == "kubectl" and "delete" in c.argv and "namespace" in c.argv
     )
     assert "olf-dev" in namespace_delete.argv
+
+
+def test_platform_down_runs_the_destroy_hook_before_terraform_destroy(tmp_path: Path) -> None:
+    runner = RecordingRunner(_ok())
+    backend = FakeCloudBackend(scope="scaleway")
+
+    teardown.platform_down(_config(tmp_path), _toolkit(runner), backend, _FACTS, env={})
+
+    assert backend.calls.index("before_platform_destroy") < backend.calls.index("platform_destroy_variables")
+    assert any(c.argv[0] == "terraform" and c.argv[2:3] == ["destroy"] for c in runner.calls)
+
+
+def test_a_refusing_destroy_hook_stops_before_anything_is_destroyed(tmp_path: Path) -> None:
+    class Refusing(FakeCloudBackend):
+        def before_platform_destroy(self, *args: object, **kwargs: object) -> None:
+            raise DeploymentPreconditionError("bucket holds objects")
+
+    runner = RecordingRunner(_ok())
+
+    with pytest.raises(DeploymentPreconditionError):
+        teardown.platform_down(_config(tmp_path), _toolkit(runner), Refusing(scope="ovhcloud"), _FACTS, env={})
+
+    assert runner.calls == []
 
 
 def test_platform_down_uses_facts_kube_context_not_config_kube_context(tmp_path: Path) -> None:

@@ -8,13 +8,16 @@ OVHcloud has no CLI step that writes a kubeconfig either: the foundation publish
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 import requests
 
+from olf.common import log
 from olf.common.deployment.charts import TERRAFORM_VARIABLE_KEY
 from olf.common.deployment.context import bucket_variables, observability_variables, topology_variables
 from olf.common.deployment.env_settings import env as _env
@@ -29,6 +32,8 @@ from olf.infra.deployment.portforward import ForwardTarget
 API = "https://eu.api.ovh.com/1.0"
 TOKEN_URL = "https://www.ovh.com/auth/oauth2/token"
 OPERATOR_SECRET_NAME = "ovhcloud-api-credentials"
+# The platform identity's key, minted by the Job into the shared namespace: it alone reaches the Job's buckets.
+PLATFORM_SECRET_NAME = "ovhcloud-platform-s3-creds"
 # Not a namespace the platform root creates: Terraform cannot create one kubectl already made.
 OPERATOR_NAMESPACE = "olf-operator"
 REQUIRED_ENV: tuple[str, ...] = (
@@ -162,6 +167,64 @@ class OvhcloudBackend:
             json.dumps(manifest), context=facts.kube_context, kubeconfig=config.paths.kubeconfig_path, env=env
         )
 
+    def before_platform_destroy(
+        self, config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
+    ) -> None:
+        """Remove what the key-minting Job made outside Terraform: its buckets, then its users. Data is never deleted:
+        a bucket that holds objects stops the destroy before anything is touched. The platform key that reaches the
+        buckets is in a Secret Terraform is about to destroy, so this runs before it."""
+        topology = config.context.topology
+        profile = topology.profile_name
+        namespace = config.context.shared_namespace
+        keys = {}
+        for name in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"):
+            result = tools.kubectl.get(
+                "secret",
+                name=PLATFORM_SECRET_NAME,
+                namespace=namespace,
+                output=f"jsonpath={{.data.{name}}}",
+                context=facts.kube_context,
+                kubeconfig=config.paths.kubeconfig_path,
+                env=env,
+                check=False,
+            )
+            if result.returncode != 0 or not result.stdout.strip():
+                log.warn(
+                    f"The platform Secret {PLATFORM_SECRET_NAME!r} in {namespace!r} cannot be read, so the buckets "
+                    f"and users the key-minting Job made are left alone. Remove any '{profile}-*' buckets and "
+                    f"'openlakeforge:{profile}:*' users by hand: docs/reference/storage-identities.md#ovhcloud-object-storage"
+                )
+                return
+            keys[name] = base64.b64decode(result.stdout).decode("utf-8")
+        client = _s3_client(keys, _object_store_region(topology.region or ""))
+        buckets = [
+            bucket["Name"]
+            for bucket in client.list_buckets()["Buckets"]
+            if bucket["Name"].startswith(f"{profile}-") and not bucket["Name"].startswith(f"{profile}-tfstate-")
+        ]
+        full = [name for name in buckets if client.list_objects_v2(Bucket=name, MaxKeys=1).get("KeyCount", 0)]
+        if full:
+            raise DeploymentPreconditionError(
+                f"buckets {', '.join(full)} hold objects, and destroy never deletes data. Empty them yourself, with "
+                f"the platform key in Secret {PLATFORM_SECRET_NAME!r} in namespace {namespace!r}, then destroy again: "
+                "docs/reference/storage-identities.md#ovhcloud-object-storage"
+            )
+        for name in buckets:
+            log.step(f"Deleting empty bucket {name}...")
+            client.delete_bucket(Bucket=name)
+        # Users last: a bucket is private to its creator, so one left behind by a deleted user has no reader.
+        token = _token(env)
+        service = env["OVH_CLOUD_PROJECT_SERVICE"]
+        headers = {"Authorization": f"Bearer {token}"}
+        listing = _get(f"/cloud/project/{service}/user", token)
+        listing.raise_for_status()
+        for user in listing.json():
+            if str(user.get("description", "")).startswith(f"openlakeforge:{profile}:"):
+                log.step(f"Deleting Public Cloud user {user['description']}...")
+                requests.delete(
+                    f"{API}/cloud/project/{service}/user/{user['id']}", headers=headers, timeout=30
+                ).raise_for_status()
+
     def before_platform_apply_attempt(
         self,
         config: CloudDeploymentConfig,
@@ -246,6 +309,27 @@ def _token(env: Mapping[str, str]) -> str:
     )
     response.raise_for_status()
     return response.json()["access_token"]
+
+
+def _object_store_region(region: str) -> str:
+    # The contracts.tf rule: "GRA11" is the S3 region "gra"; a region with a dash ("eu-west-par") is only lowercased.
+    region = region.lower()
+    return region if "-" in region else region.rstrip("0123456789")
+
+
+def _s3_client(keys: Mapping[str, str], region: str) -> Any:
+    import boto3
+
+    from olf.infra.s3 import WHEN_REQUIRED_CHECKSUMS
+
+    return boto3.Session(
+        aws_access_key_id=keys["AWS_ACCESS_KEY_ID"], aws_secret_access_key=keys["AWS_SECRET_ACCESS_KEY"]
+    ).client(
+        "s3",
+        region_name=region,
+        endpoint_url=f"https://s3.{region}.io.cloud.ovh.net",
+        config=WHEN_REQUIRED_CHECKSUMS,
+    )
 
 
 def _get(path: str, token: str) -> requests.Response:
