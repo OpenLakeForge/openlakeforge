@@ -611,6 +611,7 @@ public client and has no Secret.
 | Authentication off publishes nothing | There is no `spec.identity`, and `spec.access` is declared on `aws` or `azure`, or with a `base_domain` not ending in `.localhost` on `local`. Without identity no one signs in, so it is allowed only where nothing is reachable beyond the operator's machine: locally on `*.localhost`, on `scaleway` and `ovhcloud` with a `*.localhost` base domain (reached through one `olf infra forward`), and on the clouds without `spec.access`, where services are reached with `olf infra forward`. |
 | A local, Scaleway or OVHcloud project names its image | `type: local`, `scaleway` or `ovhcloud` declares `spec.project` without `image.repository`: none has a default registry. |
 | Plain HTTP is for `*.localhost` | `spec.access.tls` is `none` and the provider is not `local`, `scaleway` or `ovhcloud`, or `base_domain` does not end in `.localhost`. |
+| Scaleway and OVHcloud deploy no issuer yet | `type: scaleway` or `ovhcloud` declares both `spec.access` and `spec.identity` (#1626). |
 | Scaleway and OVHcloud publish nothing yet | `type: scaleway` or `ovhcloud` declares `spec.access` with a public `base_domain` or a `tls` other than `none` (#1626). |
 | External TLS needs a public name | `spec.access.tls` is `external` and `base_domain` ends in `.localhost`: no upstream proxy can terminate TLS there. |
 | Renamed TLS field | `spec.access` says `issuer`, the v1alpha1 name of `tls`. |

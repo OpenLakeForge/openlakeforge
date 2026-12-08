@@ -1257,6 +1257,12 @@ def validate_deployment_profile(
         if "identity" in spec
         else None
     )
+    if provider.type in _FORWARDED_CLOUDS and access is not None and identity is not None:
+        # Their root reads no identity input and runs Superset as admin for everyone; an issuer would be ignored.
+        raise DeploymentProfileError(
+            f"{source}: spec.identity is not deployed on {provider.type} yet (#1626); "
+            "remove it to use the unpublished *.localhost access"
+        )
     project = _validate_project(spec["project"], source=source, provider=provider.type) if "project" in spec else None
     if provider.type in _LOCAL_LIKE and identity is not None and access is None:
         raise DeploymentProfileError(
