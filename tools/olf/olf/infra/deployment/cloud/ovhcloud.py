@@ -227,9 +227,10 @@ class OvhcloudBackend:
         headers = {"Authorization": f"Bearer {token}"}
         listing = _get(f"/cloud/project/{service}/user", token)
         listing.raise_for_status()
+        # The listing came back on the API token, so it is not logged.
+        log.step(f"Deleting the 'openlakeforge:{profile}:*' Public Cloud users...")
         for user in listing.json():
             if str(user.get("description", "")).startswith(f"openlakeforge:{profile}:"):
-                log.step(f"Deleting Public Cloud user {user['description']}...")
                 requests.delete(
                     f"{API}/cloud/project/{service}/user/{user['id']}", headers=headers, timeout=30
                 ).raise_for_status()
