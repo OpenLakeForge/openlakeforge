@@ -910,6 +910,23 @@ def test_published_access_is_rejected_on_scaleway_and_ovhcloud_until_1626(
         validate_deployment_profile(_unpublished_cloud(provider, access))
 
 
+@pytest.mark.parametrize("provider", ["scaleway", "ovhcloud"])
+def test_identity_is_refused_on_a_forwarded_cloud_with_access_because_no_issuer_is_deployed(provider: str) -> None:
+    document = _unpublished_cloud(provider, {"tls": "none"})
+    document["spec"]["identity"] = _github_profile()["spec"]["identity"]
+
+    with pytest.raises(DeploymentProfileError, match=rf"spec.identity is not deployed on {provider} yet \(#1626\)"):
+        validate_deployment_profile(document)
+
+
+@pytest.mark.parametrize("provider", ["aws", "azure"])
+def test_identity_with_access_is_unchanged_on_aws_and_azure(provider: str) -> None:
+    document = _unpublished_cloud(provider, {"tls": "local-ca", "base_domain": "olf.example.com"})
+    document["spec"]["identity"] = _github_profile()["spec"]["identity"]
+
+    assert validate_deployment_profile(document).identity is not None
+
+
 def test_a_v1alpha1_profile_is_refused_with_the_command_that_migrates_it() -> None:
     legacy = yaml.safe_load((FIXTURES / "legacy_v1alpha1_issuer.yaml").read_text())
 
