@@ -145,8 +145,9 @@ never deletes anything. `olf infra destroy` removes them instead (see Destroy be
 - **Buckets.** Created with the platform identity's key, when `head-bucket` finds none. An OVHcloud bucket is private
   to its creator, so olf's own S3 clients read that key from the platform identity's Secret instead of using the
   operator's `OVH_S3_*` key.
-- **Destroy.** `olf infra destroy` never deletes data. Before the platform Terraform destroy it lists the buckets named
-  `<profile>-*` with the platform key (the `<profile>-tfstate-*` state bucket stays). If any holds objects, destroy
+- **Destroy.** `olf infra destroy` never deletes data. Before the platform Terraform destroy it lists the buckets with the platform key and
+  keeps those the Job makes for this profile (`<profile>-ops` and `<profile>-<stage>-<layer>`); the state bucket and
+  other deployments' buckets stay. If any holds objects, destroy
   stops before changing anything and names them: emptying a bucket is your step, with the platform key in Secret
   `ovhcloud-platform-s3-creds` in the shared namespace (for example `aws s3 rm --recursive` against
   `https://s3.<region>.io.cloud.ovh.net`). Otherwise it deletes those empty buckets, then the Public Cloud users whose

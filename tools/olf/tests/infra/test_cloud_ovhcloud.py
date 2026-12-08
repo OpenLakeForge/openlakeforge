@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 import requests
+from botocore.exceptions import ClientError
 from _cloud_support import OVHCLOUD_ENV, unpublished_access_config
 from _tooling_support import RecordingRunner
 
@@ -324,6 +325,7 @@ class _Destroy:
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch, objects: dict[str, int]) -> None:
         self.objects = objects
+        self.rejected = False
         self.deleted: list[str] = []
         monkeypatch.setattr(ovhcloud, "_s3_client", lambda keys, region: self)
         monkeypatch.setattr(requests, "post", lambda url, *, data, timeout: _response(200, {"access_token": "tok"}))
@@ -339,6 +341,8 @@ class _Destroy:
         )
 
     def list_buckets(self) -> dict[str, Any]:
+        if self.rejected:
+            raise ClientError({"Error": {"Code": "InvalidAccessKeyId"}}, "ListBuckets")
         return {"Buckets": [{"Name": name} for name in self.objects]}
 
     def list_objects_v2(self, Bucket: str, MaxKeys: int) -> dict[str, Any]:
@@ -354,7 +358,7 @@ def _before_destroy(tmp_path: Path, secret_exists: bool = True) -> None:
     OvhcloudBackend().before_platform_destroy(_config(tmp_path), _toolkit(runner), _FACTS, env=_ENV)
 
 
-_BUCKETS = {"legacy-dev-bronze": 0, "legacy-dev-ops": 0, "legacy-tfstate-gra": 5, "other-dev-gold": 3}
+_BUCKETS = {"legacy-dev-bronze": 0, "legacy-ops": 0, "legacy-tfstate-gra": 5, "legacy-x-dev-gold": 3, "other-dev-gold": 3}
 
 
 def test_destroy_refuses_when_a_bucket_holds_objects_and_deletes_nothing(
@@ -376,8 +380,20 @@ def test_destroy_deletes_the_empty_buckets_then_only_this_profiles_users(
 
     _before_destroy(tmp_path)
 
-    # The state bucket and another profile's bucket and user stay.
-    assert fake.deleted == ["bucket legacy-dev-bronze", "bucket legacy-dev-ops", "user u1"]
+    # The state bucket, another profile's bucket and user, and a profile named `legacy-x`'s bucket (with data) stay.
+    assert fake.deleted == ["bucket legacy-dev-bronze", "bucket legacy-ops", "user u1"]
+
+
+def test_destroy_goes_on_when_the_platform_key_belongs_to_a_deleted_user(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = _Destroy(monkeypatch, _BUCKETS)
+    fake.rejected = True
+
+    _before_destroy(tmp_path)
+
+    assert fake.deleted == []
+    assert "by hand" in capsys.readouterr().err
 
 
 def test_destroy_leaves_everything_and_goes_on_when_the_platform_secret_is_gone(

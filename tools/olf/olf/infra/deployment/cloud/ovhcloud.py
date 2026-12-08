@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import requests
+from botocore.exceptions import ClientError
 
 from olf.common import log
 from olf.common.deployment.charts import TERRAFORM_VARIABLE_KEY
@@ -176,6 +177,12 @@ class OvhcloudBackend:
         topology = config.context.topology
         profile = topology.profile_name
         namespace = config.context.shared_namespace
+        notice = (
+            f"The platform key in Secret {PLATFORM_SECRET_NAME!r} (namespace {namespace!r}) cannot be used, so the "
+            f"buckets and users the key-minting Job made are left alone. Remove any {profile}-ops and "
+            f"{profile}-<stage>-<layer> buckets and 'openlakeforge:{profile}:*' users by hand: "
+            "docs/reference/storage-identities.md#ovhcloud-object-storage"
+        )
         keys = {}
         for name in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"):
             result = tools.kubectl.get(
@@ -189,20 +196,18 @@ class OvhcloudBackend:
                 check=False,
             )
             if result.returncode != 0 or not result.stdout.strip():
-                log.warn(
-                    f"The platform Secret {PLATFORM_SECRET_NAME!r} in {namespace!r} cannot be read, so the buckets "
-                    f"and users the key-minting Job made are left alone. Remove any '{profile}-*' buckets and "
-                    f"'openlakeforge:{profile}:*' users by hand: "
-                    "docs/reference/storage-identities.md#ovhcloud-object-storage"
-                )
+                log.warn(notice)
                 return
             keys[name] = base64.b64decode(result.stdout).decode("utf-8")
         client = _s3_client(keys, _object_store_region(topology.region or ""))
-        buckets = [
-            bucket["Name"]
-            for bucket in client.list_buckets()["Buckets"]
-            if bucket["Name"].startswith(f"{profile}-") and not bucket["Name"].startswith(f"{profile}-tfstate-")
-        ]
+        # Only the names the Job makes: a prefix match would take another deployment's `<profile>-x-...` buckets.
+        ours = {topology.ops_bucket_name(), *(n for layers in topology.bucket_names().values() for n in layers.values())}
+        try:
+            buckets = [bucket["Name"] for bucket in client.list_buckets()["Buckets"] if bucket["Name"] in ours]
+        except ClientError:
+            # A rerun after a partial destroy: the key belongs to a user already deleted.
+            log.warn(notice)
+            return
         full = [name for name in buckets if client.list_objects_v2(Bucket=name, MaxKeys=1).get("KeyCount", 0)]
         if full:
             raise DeploymentPreconditionError(
