@@ -8,6 +8,7 @@ from _tooling_support import RecordedCall, RecordingRunner
 
 from olf.common.deployment.context import DeploymentContext, Profile
 from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
+from olf.common.profile import DeploymentProfile, Preset, Provider, ProviderSpec, StageName, StageSpec, resolve_topology
 from olf.common.tooling.process import CommandResult
 from olf.common.tooling.resolver import PathExecutableResolver
 from olf.common.tooling.toolkit import Toolkit
@@ -48,8 +49,16 @@ class _Azure:
         return CommandResult(argv=(), returncode=0 if self.reachable else 1, stdout="", stderr="", duration_seconds=0)
 
 
-def _config(tmp_path: Path, *, profile: Profile = Profile.FULL) -> CloudDeploymentConfig:
-    context = DeploymentContext.azure(repo_root=tmp_path, profile=profile)
+def _config(tmp_path: Path, *, profile: Profile = Profile.FULL, region: str = "northeurope") -> CloudDeploymentConfig:
+    topology = resolve_topology(
+        DeploymentProfile(
+            name="acceptance",
+            provider=ProviderSpec(type=Provider.AZURE, region=region),
+            preset=Preset.FULL,
+            stages=(StageSpec(name=StageName.DEV),),
+        )
+    )
+    context = DeploymentContext.azure(repo_root=tmp_path, profile=profile, topology=topology)
     return CloudDeploymentConfig.from_environment({}, context=context)
 
 
@@ -104,11 +113,34 @@ def test_foundation_apply_and_destroy_variables_are_identical(tmp_path: Path) ->
 
     assert apply_vars == destroy_vars
     assert apply_vars == {
+        "location": "northeurope",
         "cluster_name": "aks-openlakeforge-poc",
         "node_count": "3",
         "acr_name_prefix": "openlakeforgepoc",
         "kubeconfig_path": str(config.paths.kubeconfig_path),
     }
+
+
+def _write_tfvars(tmp_path: Path, content: str) -> None:
+    foundation_dir = tmp_path / "infra/terraform/foundations/azure-aks"
+    foundation_dir.mkdir(parents=True, exist_ok=True)
+    (foundation_dir / "sandbox.tfvars").write_text(content)
+
+
+def test_tfvars_location_that_differs_from_the_profile_region_fails_closed(tmp_path: Path) -> None:
+    _write_tfvars(tmp_path, 'location = "westeurope"\n')
+
+    with pytest.raises(DeploymentPreconditionError, match=r"sandbox\.tfvars.*westeurope.*northeurope"):
+        AzureBackend().foundation_apply_variables(_config(tmp_path), {})
+
+
+@pytest.mark.parametrize("content", ['location = "North Europe"\n', 'resource_group_name = "rg"\n'])
+def test_tfvars_location_matching_or_absent_passes(tmp_path: Path, content: str) -> None:
+    _write_tfvars(tmp_path, content)
+
+    variables = AzureBackend().foundation_apply_variables(_config(tmp_path), {})
+
+    assert variables["location"] == "northeurope"
 
 
 def test_foundation_tfvars_file_raises_when_missing(tmp_path: Path) -> None:

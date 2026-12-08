@@ -57,8 +57,8 @@ spec:
       enabled: true
 ```
 
-- Do not set `region`: Azure takes its region from `location` in the variables
-  file below.
+- `region` is the Azure region of the cluster. Do not set `location` in the variables
+  file below; if you do, it must match `region`.
 - Delete any `access:` block: the cloud publishes no routes, and an `access:`
   block would require `spec.identity`.
 - Leave out `spec.identity`. The cloud deployment publishes no routes, so
@@ -79,7 +79,6 @@ path:
 cat > azure.tfvars <<'HCL'
 create_resource_group           = true
 resource_group_name             = "rg-openlakeforge"
-location                        = "westeurope"
 node_vm_size                    = "Standard_D4s_v5"
 api_server_authorized_ip_ranges = ["203.0.113.10/32"]
 HCL
@@ -90,7 +89,6 @@ export AZURE_TFVARS_FILE="$(pwd)/azure.tfvars"
 | --- | --- | --- |
 | `node_vm_size` | yes | A VM size your subscription and region offer |
 | `api_server_authorized_ip_ranges` | yes | The addresses allowed to reach the AKS API server: the machine or CI runner that runs `olf`. Replace `203.0.113.10/32` with your own public address |
-| `location` | no, default `westeurope` | The Azure region |
 | `create_resource_group` | no, default `true` | `true` lets Terraform create and later delete the group; `false` deploys into an existing group you manage |
 | `resource_group_name` | no, default `rg-openlakeforge-azure-poc` | The group to create, or the existing one to use |
 
