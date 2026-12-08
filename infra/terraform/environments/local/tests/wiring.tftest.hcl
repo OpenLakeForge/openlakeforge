@@ -341,7 +341,7 @@ run "slim_renders_no_quality_reconciler" {
   }
 
   assert {
-    condition     = length(module.seaweedfs.quality_sync_secret_names) == 0
+    condition     = length(module.seaweedfs[0].quality_sync_secret_names) == 0
     error_message = "a deployment without governance must mint no quality sync key"
   }
 
@@ -369,7 +369,7 @@ run "a_governed_stage_gets_a_reconciler_pinned_to_it" {
   }
 
   assert {
-    condition     = module.seaweedfs.quality_sync_secret_names == { dev = "quality-reconciler-dev-s3-creds" }
+    condition     = module.seaweedfs[0].quality_sync_secret_names == { dev = "quality-reconciler-dev-s3-creds" }
     error_message = "the reconciler's key is the stage's own"
   }
 
@@ -673,6 +673,117 @@ run "the_seaweedfs_adapter_always_names_its_sts" {
   expect_failures = [var.storage_sts]
 }
 
+# #1697: the customer's own store replaces SeaweedFS. No module resources remain, every consumer reads the endpoint
+# through one Secret olf writes, and the contract names no STS and no in-cluster Service.
+run "a_customer_store_deploys_no_seaweedfs_and_is_the_storage_contract" {
+  command = plan
+
+  variables {
+    storage_adapter      = "s3_compatible"
+    storage_sts          = false
+    storage_endpoint     = "https://s3.customer.test:9000"
+    storage_egress_cidrs = ["203.0.113.5/32"]
+    s3_region            = "eu-1"
+  }
+
+  assert {
+    condition     = length(module.seaweedfs) == 0
+    error_message = "a customer store must deploy no SeaweedFS"
+  }
+
+  assert {
+    condition = (
+      output.provider_contracts.stages.dev.storage.implementation == "storage.s3_compatible.generic"
+      && output.provider_contracts.stages.dev.storage.endpoint == "https://s3.customer.test:9000"
+      && output.provider_contracts.stages.dev.storage.region == "eu-1"
+      && output.provider_contracts.stages.dev.storage.ssl_mode == "required"
+      && output.provider_contracts.stages.dev.storage.credentials_secret_name == "external-s3-creds"
+      && output.storage_contract.credentials_secret_name == "external-s3-creds"
+    )
+    error_message = "the storage contract must carry the customer's endpoint, TLS and the one Secret"
+  }
+
+  assert {
+    condition = alltrue([
+      for stage in values(output.provider_contracts.stages) : alltrue([
+        for field in ["sts_endpoint", "sts_role_arn", "s3_service_name", "s3_service_port"] : !contains(keys(stage.storage), field)
+      ])
+    ])
+    error_message = "a customer store has no STS and no in-cluster S3 Service to name"
+  }
+}
+
+# The flow table lets consumers reach SeaweedFS pods only, so a customer store needs its own egress rows (#1697).
+run "a_customer_store_gets_egress_rows_to_its_addresses_and_port" {
+  command = plan
+
+  variables {
+    storage_adapter      = "s3_compatible"
+    storage_sts          = false
+    storage_endpoint     = "http://s3.customer.test:9000"
+    storage_egress_cidrs = ["203.0.113.5/32"]
+  }
+
+  assert {
+    condition = (
+      length([for f in local.policy_flows : f if f.to.scope == "object_store"]) > 0
+      && alltrue([for f in local.policy_flows : f.ports == [9000] if f.to.scope == "object_store"])
+      && length([for f in local.policy_flows : f if try(f.to.pods["app.kubernetes.io/name"], "") == "seaweedfs"]) == 0
+      && length([for f in local.policy_flows : f if anytrue([for s in flatten([f.from]) : try(s.pods["app.kubernetes.io/name"], "") == "seaweedfs"])]) == 0
+    )
+    error_message = "consumers must reach the store's port, and no row may name SeaweedFS pods"
+  }
+}
+
+run "without_a_customer_store_the_seaweedfs_flows_are_unchanged" {
+  command = plan
+
+  assert {
+    condition     = length([for f in local.policy_flows : f if f.to.scope == "object_store"]) == 0 && length([for f in local.policy_flows : f if try(f.to.pods["app.kubernetes.io/name"], "") == "seaweedfs"]) > 0
+    error_message = "the default mode keeps the SeaweedFS rows and renders none to an external store"
+  }
+}
+
+run "a_plain_http_customer_store_is_not_marked_tls" {
+  command = plan
+
+  variables {
+    storage_adapter      = "s3_compatible"
+    storage_sts          = false
+    storage_endpoint     = "http://s3.customer.test:9000"
+    storage_egress_cidrs = ["203.0.113.5/32"]
+  }
+
+  assert {
+    condition     = output.provider_contracts.stages.dev.storage.ssl_mode == "disabled"
+    error_message = "ssl_mode follows the endpoint scheme"
+  }
+}
+
+run "a_customer_store_needs_the_keyed_generic_adapter" {
+  command = plan
+
+  variables {
+    storage_endpoint     = "http://s3.customer.test:9000"
+    storage_egress_cidrs = ["203.0.113.5/32"]
+  }
+
+  expect_failures = [var.storage_endpoint]
+}
+
+# An egress rule without a destination matches every host, so an endpoint with no resolved address must not plan.
+run "a_customer_store_without_addresses_is_refused" {
+  command = plan
+
+  variables {
+    storage_adapter  = "s3_compatible"
+    storage_sts      = false
+    storage_endpoint = "http://s3.customer.test:9000"
+  }
+
+  expect_failures = [kubernetes_namespace_v1.shared]
+}
+
 run "the_default_storage_adapter_is_seaweedfs" {
   command = plan
 
@@ -700,7 +811,7 @@ run "services_read_the_object_store_through_one_seam" {
   command = plan
 
   override_module {
-    target = module.seaweedfs
+    target = module.seaweedfs[0]
     outputs = {
       contract = {
         endpoint                = "http://store.test"

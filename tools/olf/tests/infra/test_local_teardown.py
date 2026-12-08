@@ -544,6 +544,29 @@ def test_onprem_platform_down_deletes_the_labelled_namespaces_and_touches_nothin
     assert not any("patch" in c.argv or "coredns" in c.argv or c.argv[0] == "helm" for c in runner.calls)
 
 
+def test_destroying_a_customer_store_deployment_makes_no_call_to_the_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from _local_config_support import external_store_topology
+
+    def no_s3(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("destroy must never reach the customer's S3 store")
+
+    monkeypatch.setattr("botocore.client.BaseClient._make_api_call", no_s3)
+    context = DeploymentContext.onprem(
+        repo_root=tmp_path,
+        kube_context="k3d-olf-onprem",
+        kubeconfig_path=tmp_path / "kubeconfig",
+        topology=external_store_topology(),
+    )
+    runner = _OnpremRunner(labelled="olf-system\nolf-dev\n")
+
+    teardown.platform_down(LocalDeploymentConfig.from_environment({}, context=context), _toolkit(runner), env={})
+
+    destroy = next(c for c in runner.calls if c.argv[0] == "terraform" and "destroy" in c.argv)
+    assert "-var=storage_endpoint=http://s3.customer.test:9000" in destroy.argv
+
+
 def test_onprem_platform_down_refuses_before_any_change_when_an_owned_namespace_lacks_the_labels(
     tmp_path: Path,
 ) -> None:

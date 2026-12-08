@@ -54,3 +54,24 @@ def _published_config(
     )
     context = DeploymentContext.local(repo_root=project_root or tmp_path, distribution_root=tmp_path, topology=topology)
     return LocalDeploymentConfig.from_environment(environ or {}, context=context)
+
+
+def external_store_topology():
+    """An onprem slim profile on the customer's own S3 store (#1697): DEV only."""
+    from olf.common.profile import resolve_topology, validate_deployment_profile
+
+    return resolve_topology(
+        validate_deployment_profile(
+            {
+                "apiVersion": "openlakeforge.io/v1beta1",
+                "kind": "DeploymentProfile",
+                "metadata": {"name": "acme-data"},
+                "spec": {
+                    "provider": {"type": "onprem", "cluster": {"context": "k3d-olf-onprem"}},
+                    "preset": "slim",
+                    "stages": {"dev": {"enabled": True}},
+                    "storage": {"adapter": "s3_compatible", "endpoint": "http://s3.customer.test:9000"},
+                },
+            }
+        )
+    )

@@ -200,6 +200,15 @@ locals {
 }
 
 resource "kubernetes_namespace_v1" "shared" {
+  lifecycle {
+    # Not a variable validation: destroy passes the endpoint without addresses, and a precondition is not checked
+    # for an instance being destroyed.
+    precondition {
+      condition     = var.storage_endpoint == null || length(var.storage_egress_cidrs) > 0
+      error_message = "storage_endpoint needs storage_egress_cidrs: without an address no consumer can reach the store, and olf resolves them at deploy."
+    }
+  }
+
   metadata {
     name = var.shared_namespace
     labels = {
@@ -245,6 +254,8 @@ module "postgresql" {
 
 module "seaweedfs" {
   source = "../../modules/storage/seaweedfs"
+  # The customer's own store replaces it (#1697): its buckets, Services and retention are the customer's.
+  count = local.external_store ? 0 : 1
 
   namespace          = kubernetes_namespace_v1.shared.metadata[0].name
   base_values_file   = "${path.root}/../../../helm/values/local/seaweedfs.yaml"
@@ -425,7 +436,7 @@ module "metrics" {
   trino_targets    = { for name, namespace in local.stage_namespaces : name => "${local.trino_service.name}.${namespace}.svc:${local.trino_service.port}" }
   # The SeaweedFS chart (4.54.0) starts every process with -metricsPort=9327 and names that port on its Services.
   object_store_targets = {
-    for service in ["master", "volume", "filer", "s3"] : service => "seaweedfs-${service}.${kubernetes_namespace_v1.shared.metadata[0].name}.svc:9327"
+    for service in ["master", "volume", "filer", "s3"] : service => "seaweedfs-${service}.${kubernetes_namespace_v1.shared.metadata[0].name}.svc:9327" if !local.external_store
   }
   bucket_stages = merge(
     { for name, binding in local.stage_storage : binding.bronze_bucket_name => name },
@@ -699,7 +710,12 @@ module "dex" {
 }
 
 # Ingress and perimeter became optional (block presence in the profile); keep
-# the state of clusters that already have them.
+# the state of clusters that already have them. SeaweedFS did too, once a
+# customer's own store could replace it (#1697).
+moved {
+  from = module.seaweedfs
+  to   = module.seaweedfs[0]
+}
 moved {
   from = module.cert_manager
   to   = module.cert_manager[0]
@@ -1016,8 +1032,19 @@ locals {
   # metrics, on either side: a dropped workload alone would still leave its
   # rows' ingress into the stages (F48) and the platform API's egress to it (F45).
   metrics_pods = [for name in ["prometheus", "kube-state-metrics"] : local.network_flows.workloads[name]]
+  # A customer's store (#1697) is outside the cluster: the rows that let consumers reach SeaweedFS become rows to its
+  # addresses on its port, and the rows between SeaweedFS's own pods go.
+  seaweedfs_name = local.network_flows.workloads.seaweedfs["app.kubernetes.io/name"]
+  storage_port   = try(tonumber(regex("^https?://(?:\\[[^]]*\\]|[^/:?#]+):([0-9]+)", var.storage_endpoint)[0]), try(startswith(var.storage_endpoint, "https://"), false) ? 443 : 80)
+  # Rows are matched by position, since a flow id can name several rows.
+  flow_to_store   = [for f in local.network_flows.flows : try(f.to.pods["app.kubernetes.io/name"], "") == local.seaweedfs_name]
+  flow_from_store = [for f in local.network_flows.flows : anytrue([for s in flatten([f.from]) : try(s.pods["app.kubernetes.io/name"], "") == local.seaweedfs_name])]
+  base_flows = concat(
+    [for i, f in local.network_flows.flows : f if !local.external_store || !(local.flow_to_store[i] || local.flow_from_store[i])],
+    [for i, f in local.network_flows.flows : merge(f, { to = { scope = "object_store" }, ports = [local.storage_port] }) if local.external_store && local.flow_to_store[i] && !local.flow_from_store[i]],
+  )
   policy_flows = [
-    for f in concat(local.network_flows.flows, local.profile_flows) : f
+    for f in concat(local.base_flows, local.profile_flows) : f
     if local.metrics_enabled || !anytrue(flatten([for end in concat(flatten([f.from]), [f.to]) : [for pods in local.metrics_pods : try(end.pods, {}) == pods]]))
   ]
 }
@@ -1038,4 +1065,5 @@ module "network_policy" {
       flatten([for subset in data.kubernetes_endpoints_v1.apiserver.subset : [for address in subset.address : address.ip]]),
     ) : "${ip}/32"
   ]
+  object_store_cidrs = var.storage_egress_cidrs
 }

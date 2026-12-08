@@ -8,7 +8,8 @@ terraform {
 
 locals {
   # A row may list several sources under `from`; each becomes its own row.
-  rows    = flatten([for f in var.flows : [for s in flatten([f.from]) : merge(f, { from = s })]])
+  # A row to a customer's store without an address is dropped: a rule with no `to` would match every destination.
+  rows    = flatten([for f in var.flows : [for s in flatten([f.from]) : merge(f, { from = s })] if f.to.scope != "object_store" || length(var.object_store_cidrs) > 0])
   egress  = [for f in local.rows : f if f.from.scope == "stage" && length(try(f.from.pods, {})) == 0]
   ingress = [for f in local.rows : f if f.to.scope == "stage"]
 
@@ -29,7 +30,7 @@ locals {
 
   # Peers a namespace selector cannot name are addresses. `any` stops short of
   # the pod and Service ranges so it cannot reach a pod by IP.
-  cidrs = { apiserver = var.apiserver_cidrs, node = var.node_cidrs, any = ["0.0.0.0/0"] }
+  cidrs = { apiserver = var.apiserver_cidrs, node = var.node_cidrs, any = ["0.0.0.0/0"], object_store = var.object_store_cidrs }
 
   # Namespaces are matched by label, never by name. kube-system gets the
   # automatic name label because the cluster, not OLF, creates it.
@@ -117,7 +118,7 @@ resource "kubernetes_network_policy_v1" "allow" {
       iterator = flow
       content {
         dynamic "to" {
-          for_each = flow.value.to.scope == "apiserver" ? [] : [flow.value.to]
+          for_each = contains(["apiserver", "object_store"], flow.value.to.scope) ? [] : [flow.value.to]
           content {
             namespace_selector {
               match_labels = local.scope_labels[to.value.scope]
@@ -131,7 +132,7 @@ resource "kubernetes_network_policy_v1" "allow" {
           }
         }
         dynamic "to" {
-          for_each = flow.value.to.scope == "apiserver" ? var.apiserver_cidrs : []
+          for_each = flow.value.to.scope == "apiserver" ? var.apiserver_cidrs : (flow.value.to.scope == "object_store" ? var.object_store_cidrs : [])
           content {
             ip_block {
               cidr = to.value

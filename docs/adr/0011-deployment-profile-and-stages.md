@@ -51,9 +51,11 @@ kubernetes` with a required `namespace` that must be outside the namespaces olf
 manages: the platform state lives in a Secret there, olf never creates, labels
 or deletes the namespace, and a deployment with a local state is refused rather
 than migrated. On `onprem` alone, `storage.adapter: s3_compatible` with a
-required `endpoint` (and optional `region`) is accepted as the customer's own
-store; the access key is never a profile field. The deploy refuses it until
-#1697 completes. Every other selection that is not the provider's default
+required `endpoint` (and optional `region`) selects the customer's own store:
+no SeaweedFS is deployed, the buckets are the customer's and must already
+exist, one access key supplied by the operator through the environment (never
+the profile, Terraform or state) serves every consumer, and `olf infra destroy`
+never deletes a bucket or object; the NetworkPolicy opens egress to the addresses the endpoint host resolves to at deploy. Every other selection that is not the provider's default
 fails and names the issue that implements it; it never silently deploys the
 default. Explicit defaults resolve identically to omitted selectors, and the
 resolver prints the chosen adapters (`adapters` in `olf profile resolve
@@ -258,5 +260,5 @@ that is invalid or names another provider fails closed, with or without
   without `spec.access`; `spec.access` is refused there.
 - 2026-12-08 (#1696): D2: `onprem` accepts `spec.state.backend: kubernetes`
   with a required namespace outside olf's own; no implicit migration.
-- 2026-12-08 (#1697): D2: `onprem` accepts `storage.adapter: s3_compatible`
-  with an `endpoint`; the deploy refuses it until #1697 completes.
+- 2026-12-08 (#1697): D2: `onprem` may select `storage.adapter: s3_compatible`
+  with an `endpoint`, the customer's own store.

@@ -22,6 +22,7 @@ from olf.common.deployment.charts import TERRAFORM_VARIABLE_KEY, prepare_chart
 from olf.common.deployment.context import (
     alert_receiver_secrets_variables,
     bucket_variables,
+    external_store_variables,
     observability_variables,
     query_variables,
     stage_namespace,
@@ -31,7 +32,7 @@ from olf.common.deployment.context import topology_variables as _topology_variab
 from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
 from olf.common.deployment.local.config import LocalDeploymentConfig
 from olf.common.deployment.staged_terraform import write_backend_config
-from olf.common.profile import AlertReceiver, DeploymentTopology
+from olf.common.profile import AlertReceiver
 from olf.common.release._manifest import load_catalog
 from olf.common.tooling.kubectl import KubeContextUnreachableError
 from olf.common.tooling.retry import RetryPolicy, run_with_retry
@@ -39,12 +40,13 @@ from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment import kube_ops
 from olf.infra.deployment.alert_bind import KEY_NAMES_OUTPUT, receiver_statuses
 from olf.infra.deployment.engine import DeploymentConfig
+from olf.infra.deployment.local import external_store
 from olf.infra.deployment.local.reachability import unreachable_context_message
 from olf.infra.deployment.storage_resize import grow_seaweedfs_volumes, plan_storage_resize
 from olf.infra.github_app import GitHubApp, store_app
 
 _APP_SECRET_KEYS = ("app-id", "app-slug", "private-key")
-_SEAWEEDFS_RESOURCE_ADDR = "module.seaweedfs.helm_release.seaweedfs"
+_SEAWEEDFS_RESOURCE_ADDR = "module.seaweedfs[0].helm_release.seaweedfs"
 _SHARED_NAMESPACE_RESOURCE_ADDR = "kubernetes_namespace_v1.shared"
 _POLARIS_JOB_PREFIXES = (
     "polaris-metastore-bootstrap-",
@@ -373,6 +375,14 @@ def _github_app_problems(
     ]
 
 
+def store_egress_variables(config: LocalDeploymentConfig) -> dict[str, str]:
+    """The addresses the pods may reach the customer's S3 store at, resolved now (NetworkPolicy has no host names)."""
+    endpoint = config.context.topology.storage_endpoint
+    if endpoint is None:
+        return {}
+    return {"storage_egress_cidrs": json.dumps(external_store.egress_cidrs(endpoint))}
+
+
 def platform_apply_variables(config: LocalDeploymentConfig) -> dict[str, str]:
     images = config.images
     return (
@@ -381,6 +391,7 @@ def platform_apply_variables(config: LocalDeploymentConfig) -> dict[str, str]:
         | observability_variables(config.context)
         | alert_receiver_secrets_variables(config.context)
         | storage_variables(config.context)
+        | store_egress_variables(config)
         | {
             "kube_context": config.kube_context,
             "kubeconfig_path": str(config.paths.kubeconfig_path),
@@ -435,6 +446,7 @@ def platform_destroy_variables(config: LocalDeploymentConfig) -> dict[str, str]:
     return (
         topology_variables(config)
         | bucket_variables(config.context)
+        | external_store_variables(config.context)
         | {
             "kube_context": config.kube_context,
             "kubeconfig_path": str(config.paths.kubeconfig_path),
@@ -990,14 +1002,6 @@ def require_published_platform_images(config: LocalDeploymentConfig) -> None:
         )
 
 
-def refuse_customer_store(topology: DeploymentTopology) -> None:
-    """The profile accepts the selection ahead of its deploy side; refuse it rather than deploy SeaweedFS instead."""
-    if topology.storage_endpoint is not None:
-        raise DeploymentPreconditionError(
-            "a customer-managed S3 store on onprem is not implemented yet (#1697). Nothing was changed."
-        )
-
-
 def platform_up(
     config: LocalDeploymentConfig,
     tools: Toolkit,
@@ -1009,7 +1013,14 @@ def platform_up(
     written as the identity Secret once the shared namespace exists."""
     platform_dir = config.paths.platform_terraform_dir
 
-    refuse_customer_store(config.context.topology)
+    # Before any call to the cluster: a store the deploy cannot use must not leave a half-applied platform, and the
+    # NetworkPolicy canary below creates objects.
+    store_credentials = None
+    if config.context.topology.storage_endpoint is not None:
+        store_credentials = external_store.require_credentials()
+        external_store.require_buckets(config, store_credentials)
+        external_store.egress_cidrs(config.context.topology.storage_endpoint)
+
     if config.context.has_foundation:
         require_foundation_state(config)
     try:
@@ -1098,6 +1109,19 @@ def platform_up(
 
     require_alert_receiver_secrets(config, tools, env=env, create_namespace=_create_shared_namespace)
 
+    readers_to_wait_on: list[tuple[str, str]] = []
+    if store_credentials is not None:
+        # The pods that read the key start inside the apply, so its namespaces and Secrets come first.
+        log.step("Creating the namespaces first, so the S3 store key exists before any pod reads it...")
+        tools.terraform.apply(
+            platform_dir,
+            var_files=var_files,
+            variables=variables,
+            extra_args=[f"-target={addr}" for addr in namespace_resources],
+            env=env,
+        )
+        readers_to_wait_on = external_store.write_secrets(config, tools, store_credentials, env=env)
+
     def _apply_once() -> None:
         for namespace in config.context.owned_namespaces:
             for release in tools.helm.list_unhealthy_releases(
@@ -1146,5 +1170,8 @@ def platform_up(
             timeout="180s",
             env=env,
         )
+
+    # After the apply, which repairs a release a failed run left unhealthy, so a retry is not stopped at its wait.
+    external_store.wait_for_readers(config, tools, readers_to_wait_on, env=env)
 
     log.step("Static OpenLakeForge local platform is applied.")

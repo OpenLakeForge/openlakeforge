@@ -186,10 +186,12 @@ shared Trino, at the largest enabled stage's size.
 
 #### Your own S3 store (onprem)
 
-With `adapter: s3_compatible`, the platform uses your own store at `endpoint`
-instead of SeaweedFS. The profile validates today, but `olf infra deploy`
-refuses it on `onprem` until the deploy side of #1697 lands. The store runs in
-keyed mode (no STS), so Polaris vends no table-scoped credentials, as on
+With `adapter: s3_compatible`, `olf infra deploy` deploys no SeaweedFS and every
+component (Polaris, Trino, Dagster, the log, alert and quality consumers,
+OpenMetadata) reads and writes your store at `endpoint`. The endpoint must be
+reachable from the pods and from the machine running `olf`, which checks the
+buckets and publishes project revisions to it directly. The store runs in keyed
+mode (no STS), so Polaris vends no table-scoped credentials, as on
 Scaleway and OVHcloud.
 
 ```yaml
@@ -199,18 +201,33 @@ spec:
     endpoint: https://s3.example.internal:9000
 ```
 
-- Buckets are yours. They must exist before the deploy, named
+- Buckets are yours. They must exist before `olf infra deploy`, named
   `<metadata.name>-<stage>-<layer>` (`bronze`, `silver`, `gold`) for each
-  enabled stage, plus `<metadata.name>-ops`. `olf` never creates or deletes
-  them.
-- The access key is not in the profile: it comes from the environment at
-  deploy time and never enters Terraform variables or state.
+  enabled stage, plus `<metadata.name>-ops`. `olf` checks each one before it
+  changes anything and fails naming every missing bucket. `olf` never creates a
+  bucket, and `olf infra destroy` never makes a call to the store, so buckets
+  and objects stay.
+- The access key is not in the profile. Export `ONPREM_S3_ACCESS_KEY_ID` and
+  `ONPREM_S3_SECRET_ACCESS_KEY` when you deploy; `olf` fails before any change
+  if either is missing. `olf` writes them with `kubectl` into a Secret named
+  `external-s3-creds` in the shared namespace and in each enabled stage's
+  namespace. They never appear in a Terraform variable, plan or state.
 - **One key serves every component.** The per-consumer least-privilege
   identities SeaweedFS mints are not created for your store, so each
   component can read and write every bucket the key reaches. Give the key
   access to these buckets only.
-- A private CA is not supported: the pods must already trust the store's
-  certificate.
+- The NetworkPolicy that lets the pods reach the store names addresses, not
+  host names. `olf` resolves the endpoint's host from the machine running it at
+  every deploy (an IP address is used as is) and fails before any change if it
+  does not resolve. A change of the store's address needs a redeploy.
+- Replacing the key restarts the Deployments, DaemonSets and StatefulSets that
+  read `external-s3-creds`, because pods take it at start.
+- `ssl_mode` follows the endpoint scheme (`https` is `required`). A private CA
+  is not supported yet: the pods must trust the store's certificate already.
+- Not applied to your store: the log archive retention
+  (`spec.observability.logs.archive.retention_days`), because that is a SeaweedFS path TTL. Set a lifecycle
+  policy on the buckets yourself. The SeaweedFS metrics targets and the
+  `olf infra forward` SeaweedFS ports are also absent.
 
 `query.size` accepts only `small`: `medium` and `large` fail validation with a
 message naming the issue that will implement them (#324), so a profile never

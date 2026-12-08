@@ -110,11 +110,12 @@ carries references, never key material. `sts_endpoint` and `sts_role_arn` are
 declared together or not at all, because the role Polaris assumes belongs to
 the store. A Polaris stage on this adapter may declare neither: it then runs
 keyed, with the stage's static key in the engines (ADR 0019 D4), and no other
-adapter may. Only the local root offers the adapter so far, pointed at
-SeaweedFS's own S3 port with `storage_adapter = "s3_compatible"`; a cloud root
-gains it with its provider (#336, #337). The onprem profile also accepts
-`storage.adapter: s3_compatible` with an `endpoint` for the customer's own
-store, and the deploy refuses it until #1697 completes. The identities a store's keys must cover are listed in
+adapter may. The local root offers the adapter two ways: pointed at
+SeaweedFS's own S3 port with `storage_adapter = "s3_compatible"`, or, on
+`onprem`, at the customer's own store with `storage_endpoint` (no SeaweedFS;
+pre-existing customer-owned buckets that destroy never deletes; one
+operator-supplied key in a Secret olf writes with kubectl, so no key reaches
+Terraform or its state; egress opens to the addresses its host resolves to at deploy); a cloud root gains it with its provider (#336, #337). The identities a store's keys must cover are listed in
 [Storage identities](../reference/storage-identities.md).
 
 ## Consequences
@@ -159,8 +160,8 @@ store, and the deploy refuses it until #1697 completes. The identities a store's
   contract; no adapter outside local uses it yet.
 - 2026-12-05 (#1611): D8 admits a Polaris stage without `sts_endpoint` for
   this adapter (keyed mode, ADR 0019 D4) and points to the identity list.
-- 2026-12-08 (#1697): D8: the onprem profile accepts the generic adapter with a
-  customer endpoint; the deploy refuses it until #1697 completes.
+- 2026-12-08 (#1697): D8: the local root's generic adapter can point at the
+  customer's own store on `onprem`, replacing SeaweedFS.
 - 2026-12-07 (#1599): D9 records remote Terraform state in the provider's
   Object Storage, starting with the Scaleway foundation; D7 now names the
   AWS and Azure roots as the ones keeping local state.
