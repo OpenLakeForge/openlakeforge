@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from olf.common.deployment.errors import DeploymentPreconditionError
-from olf.common.profile import Provider, github_api_base
+from olf.common.profile import _DEFAULT_ADAPTERS, Provider, github_api_base
 from olf.common.project import ProjectSpec
 from olf.common.query_sizing import load_query_sizing
 
@@ -742,7 +742,9 @@ class DeploymentContext:
         # read-only payload. Comparing them left Terraform without TF_DATA_DIR
         # and `-state=`, so `terraform apply` tried to write `terraform.tfstate`
         # into the 0555 payload and failed with "permission denied".
-        if self.paths.installed or self.provider is Provider.ONPREM:
+        # A remote backend binds one `.terraform/` per root, so each deployment needs its own data dir.
+        remote_state = _DEFAULT_ADAPTERS[self.provider].state != "local"
+        if self.paths.installed or self.provider is Provider.ONPREM or remote_state:
             env["OPENLAKEFORGE_TERRAFORM_DATA_ROOT"] = str(self.paths.terraform_data_root)
             env["OPENLAKEFORGE_TERRAFORM_STATE_ROOT"] = str(self.paths.state_root)
         if self.paths.installed:
