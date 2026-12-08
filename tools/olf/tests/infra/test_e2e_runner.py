@@ -887,7 +887,9 @@ def test_prepare_kube_context_writes_the_ovhcloud_kubeconfig_through_the_backend
 ) -> None:
     written = _cloud_stubs(monkeypatch, "ovhcloud")
 
-    cfg = dataclasses.replace(e2e_cfg(tmp_path, env="ovhcloud"), kube_context="k8s-demo-11111111-2222-3333-4444-555555555555")
+    cfg = dataclasses.replace(
+        e2e_cfg(tmp_path, env="ovhcloud"), kube_context="k8s-demo-11111111-2222-3333-4444-555555555555"
+    )
     kubeconfig = _runner.configure_kubeconfig(cfg)
     _runner.prepare_kube_context(cfg, kubeconfig)
 
@@ -941,7 +943,9 @@ def _cloud_stubs(monkeypatch: pytest.MonkeyPatch, env: str) -> list[dict]:
         written.append({"facts": facts, "path": kubeconfig_path})
 
     if env == "ovhcloud":
-        facts = FoundationFacts(cluster_name="k8s-demo", kube_context=outputs["kube_context"], project_code_repository="")
+        facts = FoundationFacts(
+            cluster_name="k8s-demo", kube_context=outputs["kube_context"], project_code_repository=""
+        )
         monkeypatch.setattr(
             "olf.infra.deployment.cloud.ovhcloud.OvhcloudBackend.resolve_foundation_facts",
             lambda *_args, **_kwargs: facts,
