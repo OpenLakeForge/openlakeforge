@@ -999,7 +999,7 @@ def require_published_platform_images(config: LocalDeploymentConfig) -> None:
         raise DeploymentPreconditionError(
             "this profile needs the platform API image (spec.access, alert receivers or governance), which olf builds "
             "and loads into kind and no release publishes yet (#1404); an onprem cluster cannot deploy it."
-
+        )
 
 
 def platform_up(
