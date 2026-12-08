@@ -361,8 +361,9 @@ project:
 
 > [!NOTE]
 > `olf infra project deploy` and the artifacts phase of `olf infra deploy` both read
-> `spec.project`, so both consume `pull_secret_ref`. On `scaleway` and `ovhcloud`,
-> `olf infra deploy` also takes `image.repository` from the profile.
+> `spec.project`, so both consume `pull_secret_ref`. `olf infra deploy` also takes
+> `image.repository` from the profile, except on `aws` and `azure`, which push to their
+> own registry.
 
 #### Pulling a private image
 
