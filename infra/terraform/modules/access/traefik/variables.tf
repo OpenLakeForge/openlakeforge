@@ -75,7 +75,7 @@ variable "trusted_proxies" {
 }
 
 variable "cluster_issuer_name" {
-  description = "cert-manager ClusterIssuer that signs the one wildcard route certificate. Null when route_tls is false."
+  description = "cert-manager ClusterIssuer that signs the one route certificate. Null when route_tls is false."
   type        = string
   default     = null
 }

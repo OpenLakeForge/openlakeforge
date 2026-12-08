@@ -203,25 +203,37 @@ variable "traefik_chart_package_path" {
 }
 
 variable "access_base_domain" {
-  description = "Deployment Profile spec.access.base_domain (ADR 0013): the domain every route host sits under. null (no spec.access) deploys no ingress or portal; services are reached by port-forward. Only a *.localhost name is accepted: Traefik is a ClusterIP Service reached through one forward, so nothing is published (#1673)."
+  description = "Deployment Profile spec.access.base_domain (ADR 0013): the domain every route host sits under. null (no spec.access) deploys no ingress or portal; services are reached by port-forward. A *.localhost name is unpublished (Traefik is a ClusterIP Service reached through one forward, #1673); any other name publishes Traefik behind a LoadBalancer with ACME certificates (#1626)."
   type        = string
   default     = null
-
-  validation {
-    condition     = var.access_base_domain == null ? true : endswith(var.access_base_domain, ".localhost")
-    error_message = "access_base_domain must be a *.localhost name until Traefik can be published (a LoadBalancer with ACME, #1626)."
-  }
 }
 
 variable "access_tls" {
-  description = "Deployment Profile spec.access.tls (ADR 0013). Only `none`, plain HTTP on *.localhost, is wired here; `local-ca` and `external` need a published Traefik (#1626)."
+  description = "Deployment Profile spec.access.tls (ADR 0013): `none` (plain HTTP) for a *.localhost domain, `acme` (Let's Encrypt HTTP-01) for a public one. `local-ca` and `external` are not wired here."
   type        = string
   default     = "none"
 
   validation {
-    condition     = var.access_tls == "none"
-    error_message = "access_tls must be none until Traefik can be published with TLS (#1626)."
+    condition     = var.access_base_domain == null ? var.access_tls == "none" : (endswith(var.access_base_domain, ".localhost") ? var.access_tls == "none" : var.access_tls == "acme")
+    error_message = "access_tls must be none for a *.localhost access_base_domain and acme for a public one."
   }
+}
+
+variable "access_acme_email" {
+  description = "Contact email registered with the ACME account. Required when access_tls is acme."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.access_tls != "acme" || var.access_acme_email != null
+    error_message = "access_acme_email is required when access_tls is acme."
+  }
+}
+
+variable "access_acme_server" {
+  description = "ACME directory URL; Let's Encrypt production by default."
+  type        = string
+  default     = "https://acme-v02.api.letsencrypt.org/directory"
 }
 
 variable "platform_api_image" {

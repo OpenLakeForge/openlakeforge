@@ -320,17 +320,85 @@ run "superset_signs_visitors_in_as_admin_without_an_issuer" {
   }
 }
 
-run "a_public_base_domain_is_refused_until_traefik_is_published" {
+run "a_public_domain_plans_a_load_balancer_and_acme_certificates_for_concrete_hosts" {
+  command = plan
+
+  # The gate refuses the plan until identity lands; the wiring below is still evaluated.
+  expect_failures = [terraform_data.published_access_gate]
+
+  variables {
+    access_base_domain = "data.example.com"
+    access_tls         = "acme"
+    access_acme_email  = "ops@example.com"
+  }
+
+  assert {
+    condition     = !local.public_admin && length(module.platform_api) == 0
+    error_message = "a published plan neither signs visitors in as admin nor deploys the anonymous API"
+  }
+
+  assert {
+    condition = (
+      length(module.cert_manager) == 1 && length(module.traefik) == 1
+      && endswith(local.traefik_values_file, "/values/scaleway/traefik.yaml")
+    )
+    error_message = "a public domain plans cert-manager and Traefik on the LoadBalancer values"
+  }
+
+  assert {
+    condition = (
+      length(local.ingress_routes) > 0
+      && alltrue([for route in values(local.ingress_routes) : !startswith(route.tls_host, "*.")])
+      && alltrue([for route in values(local.ingress_routes) : route.tls_host == route.host])
+    )
+    error_message = "HTTP-01 cannot sign a wildcard: every route's certificate names its own concrete host"
+  }
+
+  assert {
+    condition = (
+      output.provider_contracts.shared.access.tls == "acme"
+      && output.provider_contracts.shared.access.tls_mode == "ingress-terminated"
+      && output.provider_contracts.shared.access.routes["shared/portal"].url == "https://data.example.com"
+      && output.provider_contracts.shared.access.routes["stage/dev/orchestration"].url == "https://dagster-dev.data.example.com"
+    )
+    error_message = "the contract reports ingress-terminated https URLs"
+  }
+}
+
+run "a_public_domain_without_acme_is_refused" {
   command = plan
 
   variables {
     access_base_domain = "data.example.com"
   }
 
-  expect_failures = [var.access_base_domain]
+  expect_failures = [var.access_tls, terraform_data.published_access_gate]
 }
 
-run "a_tls_mode_is_refused_until_traefik_is_published" {
+run "acme_on_a_localhost_domain_is_refused" {
+  command = plan
+
+  variables {
+    access_base_domain = "olf.localhost"
+    access_tls         = "acme"
+    access_acme_email  = "ops@example.com"
+  }
+
+  expect_failures = [var.access_tls]
+}
+
+run "acme_without_an_email_is_refused" {
+  command = plan
+
+  variables {
+    access_base_domain = "data.example.com"
+    access_tls         = "acme"
+  }
+
+  expect_failures = [var.access_acme_email, terraform_data.published_access_gate]
+}
+
+run "local_ca_is_refused" {
   command = plan
 
   variables {

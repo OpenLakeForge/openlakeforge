@@ -3,19 +3,21 @@ locals {
   repository = var.chart_package_path != null ? null : var.chart_repository
   version    = var.chart_package_path != null ? null : var.chart_version
   # Traefik attaches middleware per Ingress, so routes with different access
-  # groups need separate Ingresses. Every route is under one wildcard, and
-  # Traefik's TLS store is global and keyed by SNI, so a certificate per
-  # namespace would be a lottery over which one is served. One certificate is
-  # issued by cert-manager's ingress-shim from the primary Ingress in this
-  # module's namespace and is the store's default; Ingresses elsewhere carry an
-  # empty tls block, which only enables TLS on their router.
+  # groups need separate Ingresses. Traefik's TLS store is global and keyed by
+  # SNI, so a certificate per namespace would be a lottery over which one is
+  # served. One certificate is issued by cert-manager's ingress-shim from the
+  # primary Ingress in this module's namespace, naming the tls_host of every
+  # route (one wildcard, or concrete hosts when the issuer cannot sign
+  # wildcards), and is the store's default; Ingresses elsewhere carry an empty
+  # tls block, which only enables TLS on their router.
   ingresses = {
     for key in distinct([for route in values(var.routes) : "${route.namespace}/${route.group}"]) : key => {
       namespace = split("/", key)[0]
       group     = split("/", key)[1]
     }
   }
-  namespace_hosts = { for route in values(var.routes) : route.namespace => route.tls_host... }
+  namespaces = distinct([for route in values(var.routes) : route.namespace])
+  all_hosts  = distinct([for route in values(var.routes) : route.tls_host])
   # The file provider carries both the middlewares and the transports a backend
   # that speaks HTTPS is verified with. Null (no provider content) when neither
   # is set, so a cluster without them gets the same values as before.
@@ -57,7 +59,7 @@ locals {
     }
   }
   primary_group = {
-    for namespace in keys(local.namespace_hosts) : namespace => sort(distinct([for route in values(var.routes) : route.group if route.namespace == namespace]))[0]
+    for namespace in local.namespaces : namespace => sort(distinct([for route in values(var.routes) : route.group if route.namespace == namespace]))[0]
   }
 }
 
@@ -114,7 +116,7 @@ resource "kubernetes_ingress_v1" "routes" {
       content {
         hosts = each.value.namespace != var.namespace ? [] : (
           local.primary_group[each.value.namespace] == each.value.group
-          ? distinct(local.namespace_hosts[each.value.namespace])
+          ? local.all_hosts
           : distinct([for route in values(var.routes) : route.tls_host if route.namespace == each.value.namespace && route.group == each.value.group])
         )
         secret_name = each.value.namespace == var.namespace ? local.secret_name : null
