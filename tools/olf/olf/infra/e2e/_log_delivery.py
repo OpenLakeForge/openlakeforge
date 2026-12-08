@@ -309,7 +309,9 @@ def _s3_unreachable(cfg: E2EConfig) -> Iterator[None]:
     """Replace the collector's NetworkPolicy by itself without the S3 rule; put the original back on exit."""
     original = replaceable(
         json.loads(
-            kubectl(cfg, ["get", "networkpolicy", POLICY, "-n", cfg.log_collector_namespace, "-o", "json"], capture=True)
+            kubectl(
+                cfg, ["get", "networkpolicy", POLICY, "-n", cfg.log_collector_namespace, "-o", "json"], capture=True
+            )
         )
     )
     if not any(

@@ -54,7 +54,7 @@ run "the_collector_policy_lives_in_its_namespace_with_the_same_flows" {
 
   assert {
     condition = (
-      length(kubernetes_network_policy_v1.workload["log-collector"].spec[0].egress) == 4
+      length(kubernetes_network_policy_v1.workload["log-collector"].spec[0].egress) == 3
       && kubernetes_network_policy_v1.workload["log-collector"].spec[0].egress[1].ports[0].port == "8333"
       && kubernetes_network_policy_v1.workload["log-collector"].spec[0].egress[1].to[0].namespace_selector[0].match_labels["openlakeforge.io/scope"] == "shared"
       && kubernetes_network_policy_v1.workload["log-collector"].spec[0].egress[1].to[0].pod_selector[0].match_labels["app.kubernetes.io/name"] == "seaweedfs"

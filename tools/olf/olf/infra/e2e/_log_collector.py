@@ -297,7 +297,16 @@ def _collector_ready(cfg: E2EConfig) -> bool:
     pods = json.loads(
         kubectl(
             cfg,
-            ["get", "pods", "-n", cfg.log_collector_namespace, "-l", f"app.kubernetes.io/name={COLLECTOR}", "-o", "json"],
+            [
+                "get",
+                "pods",
+                "-n",
+                cfg.log_collector_namespace,
+                "-l",
+                f"app.kubernetes.io/name={COLLECTOR}",
+                "-o",
+                "json",
+            ],
             capture=True,
         )
     )["items"]
