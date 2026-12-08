@@ -142,7 +142,7 @@ def _roll_readers(
         env=env,
         check=False,
     )
-    if not listed.ok:
+    if not listed.ok or not listed.stdout.strip():
         return
     for item in json.loads(listed.stdout).get("items", []):
         template = item["spec"]["template"]
