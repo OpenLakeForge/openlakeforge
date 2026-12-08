@@ -196,7 +196,8 @@ class StateStatus:
     backend: S3StateBackend
     bucket_exists: bool
     versioning: str | None
-    # None where the provider's store has no bucket policies (OVHcloud): not applicable, rather than absent.
+    # True: the bucket is closed to everyone but the operator. Scaleway reads this from a bucket policy; OVHcloud has
+    # none, so it reads the bucket ACL (private: its only grant is FULL_CONTROL to the owner). None: no bucket.
     policy: bool | None
     states: Mapping[str, bool]
     locks: Mapping[str, bool]
@@ -258,6 +259,15 @@ def _has_bucket_policy(client: Any, bucket: str) -> bool:
     return True
 
 
+def _acl_is_private(client: Any, bucket: str) -> bool:
+    """Whether the only grants are FULL_CONTROL to the bucket's owner. Read only: the ACL is never changed."""
+    acl = client.get_bucket_acl(Bucket=bucket)
+    owner = acl["Owner"]["ID"]
+    return all(
+        grant["Permission"] == "FULL_CONTROL" and grant["Grantee"].get("ID") == owner for grant in acl["Grants"]
+    )
+
+
 def owner_only_policy(backend: S3StateBackend, principal: str) -> dict[str, Any]:
     return {
         "Version": "2023-04-17",
@@ -300,7 +310,7 @@ def state_status(backend: S3StateBackend, client: Any) -> StateStatus:
         backend,
         bucket_exists=True,
         versioning=client.get_bucket_versioning(Bucket=backend.bucket).get("Status"),
-        policy=_has_bucket_policy(client, backend.bucket) if has_policies else None,
+        policy=_has_bucket_policy(client, backend.bucket) if has_policies else _acl_is_private(client, backend.bucket),
         states={scope: _object_exists(client, backend.bucket, backend.key(scope)) for scope in STATE_SCOPES},
         locks={
             scope: _object_exists(client, backend.bucket, backend.key(scope) + _LOCK_SUFFIX) for scope in STATE_SCOPES

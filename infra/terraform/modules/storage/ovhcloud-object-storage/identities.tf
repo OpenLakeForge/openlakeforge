@@ -46,7 +46,7 @@ locals {
   }
 
   # The platform identity's grant: every action a client needs, plus bucket creation, on every bucket the module
-  # manages. A user with no policy would reach every bucket of the project, so it never goes without one.
+  # manages. The user needs its grants, so it never goes without a policy.
   admin_statements = [
     {
       Sid      = "Objects"

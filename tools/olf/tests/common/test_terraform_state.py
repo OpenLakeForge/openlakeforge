@@ -283,21 +283,38 @@ def test_the_scaleway_foundation_keeps_its_state_remotely() -> None:
     assert not declares_remote_backend(REPO_ROOT / "infra/terraform/foundations/local-kind")
 
 
-def test_ovhcloud_init_and_status_never_touch_a_bucket_policy() -> None:
-    # OVHcloud Object Storage has no bucket policies; a read could fail with NotImplemented after the bucket exists.
+_OWNER = {"ID": "owner-id"}
+_OWNER_GRANT = {"Grantee": {"Type": "CanonicalUser", "ID": "owner-id"}, "Permission": "FULL_CONTROL"}
+_PUBLIC_READ = {
+    "Grantee": {"Type": "Group", "URI": "http://acs.amazonaws.com/groups/global/AllUsers"},
+    "Permission": "READ",
+}
+
+
+def _ovhcloud_policy(grants: list[dict[str, Any]]) -> bool | None:
+    # OVHcloud has no bucket policies, so init and status never read one: they read the bucket ACL instead.
     backend = s3_state_backend("ovhcloud", deployment="olf-poc", region="GRA11", environ=OVH_ENVIRON)
     client, stubber = _stubbed()
     stubber.add_response("head_bucket", {}, {"Bucket": backend.bucket})
     stubber.add_response("get_bucket_versioning", {"Status": "Enabled"}, {"Bucket": backend.bucket})
     stubber.add_response("head_bucket", {}, {"Bucket": backend.bucket})
     stubber.add_response("get_bucket_versioning", {"Status": "Enabled"}, {"Bucket": backend.bucket})
+    stubber.add_response("get_bucket_acl", {"Owner": _OWNER, "Grants": grants}, {"Bucket": backend.bucket})
     _absent_objects(stubber, 4)
 
     with stubber:
         status = ensure_state_bucket(backend, client)
 
     stubber.assert_no_pending_responses()
-    assert status.policy is None and status.as_dict()["policy"] is None
+    return status.policy
+
+
+def test_ovhcloud_state_bucket_with_only_the_owners_full_control_is_private() -> None:
+    assert _ovhcloud_policy([_OWNER_GRANT]) is True
+
+
+def test_ovhcloud_state_bucket_with_an_extra_grant_is_not_private() -> None:
+    assert _ovhcloud_policy([_OWNER_GRANT, _PUBLIC_READ]) is False
 
 
 def test_ovhcloud_status_of_a_missing_bucket_reports_no_policy_applies() -> None:
