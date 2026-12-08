@@ -17,7 +17,10 @@ FLOWS = yaml.safe_load((Path(__file__).parents[4] / "release/network-flows.yaml"
 def test_positive_probes_cover_pod_to_pod_t_rows() -> None:
     probes = positive_probes(FLOWS)
     assert probes
-    assert all(destination["scope"] in {"shared", "apiserver"} for _, _, destination, _ in probes)
+    assert all(destination["scope"] in {"shared", "log-collector", "apiserver"} for _, _, destination, _ in probes)
+    # F37 and F42: the collector lives in its own namespace, yet its flows are still probed.
+    assert any(scope == "log-collector" and port == 8333 for scope, _, _, port in probes)
+    assert any(destination["scope"] == "log-collector" and port == 2021 for _, _, destination, port in probes)
     # F9: any stage pod to Polaris is a T row and needs no source labels.
     assert any(scope == "stage" and not labels and port == 8181 for scope, labels, _, port in probes)
 

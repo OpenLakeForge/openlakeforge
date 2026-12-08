@@ -288,7 +288,7 @@ def test_platform_down_orders_superset_job_delete_before_destroy_and_namespace_d
             kinds.append("namespace-delete")
     # One Superset job per enabled stage, then destroy, then every namespace
     # this deployment owns: the shared one plus one per stage.
-    assert kinds == ["superset-job-delete", "terraform-destroy", "namespace-delete", "namespace-delete"]
+    assert kinds == ["superset-job-delete", "terraform-destroy", "namespace-delete", "namespace-delete", "namespace-delete"]
 
 
 def test_platform_down_destroy_uses_the_topology_var_subset(tmp_path: Path) -> None:
@@ -360,7 +360,7 @@ def test_platform_down_deletes_every_namespace_the_deployment_owns(tmp_path: Pat
         for call in runner.calls
         if "namespace" in call.argv and "delete" in call.argv
     ]
-    assert deleted == ["olf-system", "olf-dev"]
+    assert deleted == ["olf-system", "olf-log-collector", "olf-dev"]
 
 
 def test_platform_down_restores_the_stock_corefile(tmp_path: Path) -> None:
@@ -414,7 +414,7 @@ def test_platform_down_also_removes_a_stage_the_profile_no_longer_enables(tmp_pa
         for call in runner.calls
         if "namespace" in call.argv and "delete" in call.argv
     ]
-    assert deleted == ["olf-system", "olf-dev", "olf-prod"]
+    assert deleted == ["olf-system", "olf-log-collector", "olf-dev", "olf-prod"]
 
 
 def test_platform_down_fails_closed_when_namespace_discovery_errors(tmp_path: Path) -> None:
