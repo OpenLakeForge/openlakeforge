@@ -827,10 +827,7 @@ def reimport_null_identity_instances(
                 continue
             # Out of state while the object exists, every later apply would fail "already exists".
             if remote:
-                with tempfile.TemporaryDirectory() as scratch:  # state can hold secrets: private dir, removed at once
-                    saved = Path(scratch) / "state.json"
-                    saved.write_bytes(before)
-                    tools.terraform.state_push(platform_dir, saved, env=env)
+                _restore_remote_state(tools, platform_dir, before, env=env, cause=exc)
             else:
                 state_path.write_bytes(before)
             raise
@@ -838,6 +835,25 @@ def reimport_null_identity_instances(
             # A create that failed left it tainted so the next apply replaces it and waits again; the import
             # alone would adopt a Job that never completed or a Deployment that never rolled out.
             tools.terraform.taint(platform_dir, instance.address, env=env)
+
+
+def _restore_remote_state(
+    tools: Toolkit, platform_dir: Path, snapshot: bytes, *, env: Mapping[str, str], cause: CommandExecutionError
+) -> None:
+    """Put the pre-`state rm` snapshot back. `state rm` advanced the remote serial, and Terraform refuses an unforced
+    push at or below it, so the snapshot goes up one serial past the current state, of the same lineage only."""
+    document = json.loads(snapshot)
+    current = json.loads(tools.terraform.state_pull(platform_dir, env=env) or "{}")
+    if current.get("lineage") != document.get("lineage"):
+        raise DeploymentPreconditionError(
+            f"re-importing failed ({cause}) and the state could not be restored: the remote state's lineage "
+            f"{current.get('lineage')!r} differs from the saved one {document.get('lineage')!r}"
+        ) from cause
+    document["serial"] = int(current.get("serial", 0)) + 1
+    with tempfile.TemporaryDirectory() as scratch:  # state can hold secrets: private dir, removed at once
+        saved = Path(scratch) / "state.json"
+        saved.write_text(json.dumps(document))
+        tools.terraform.state_push(platform_dir, saved, env=env)
 
 
 def reset_drifted_platform_if_needed(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> bool:

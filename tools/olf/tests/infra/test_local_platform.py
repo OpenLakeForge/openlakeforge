@@ -685,6 +685,50 @@ def test_the_kubernetes_backend_reads_the_state_through_terraform_and_still_reim
     assert any("import" in argv and argv[-2:] == [_PORTAL, "olf-system/portal"] for argv in terraform)
 
 
+def test_a_failed_import_on_the_kubernetes_backend_pushes_the_snapshot_one_serial_past_the_current_state(
+    tmp_path: Path,
+) -> None:
+    from dataclasses import replace
+
+    from olf.common.profile import Preset, legacy_single_stage_topology
+
+    topology = replace(
+        legacy_single_stage_topology(provider=Provider.ONPREM, preset=Preset.SLIM, cluster_context="k3d-x"),
+        state_namespace="olf-state",
+    )
+    config = LocalDeploymentConfig.from_environment(
+        {}, context=DeploymentContext.onprem(repo_root=tmp_path, topology=topology)
+    )
+    snapshot = {**_deployment_state(_NULL_IDENTITY, index_key=None), "lineage": "abc", "serial": 4}
+    pushed: list[dict] = []
+
+    class _RemoteRunner(_PlatformScriptedRunner):
+        remote_serial = 4
+
+        def run(self, command, **kwargs):  # type: ignore[override]
+            argv = list(command.argv) if hasattr(command, "argv") else [str(p) for p in command]
+            ok = CommandResult(argv=tuple(argv), returncode=0, stdout="", stderr="", duration_seconds=0.0)
+            if argv[0] == "terraform" and argv[2:4] == ["state", "pull"]:
+                body = json.dumps({**snapshot, "serial": self.remote_serial})
+                return CommandResult(argv=tuple(argv), returncode=0, stdout=body, stderr="", duration_seconds=0.0)
+            if argv[0] == "terraform" and argv[2:4] == ["state", "rm"]:
+                self.remote_serial += 1
+                return ok
+            if argv[0] == "terraform" and "import" in argv:
+                raise CommandExecutionError(argv, 1, stderr="Error: connection refused")
+            if argv[0] == "terraform" and argv[2:4] == ["state", "push"]:
+                pushed.append(json.loads(Path(argv[4]).read_text()))
+                return ok
+            return super().run(command, **kwargs)
+
+    runner = _RemoteRunner(namespace_exists=False, seaweedfs_in_state=True)
+
+    with pytest.raises(CommandExecutionError, match="connection refused|command failed"):
+        platform.reimport_null_identity_instances(config, _toolkit(runner), var_files=(), variables={}, env={})
+
+    assert [(state["lineage"], state["serial"]) for state in pushed] == [("abc", 6)]
+
+
 def test_a_tainted_instance_is_tainted_again_after_its_import(tmp_path: Path) -> None:
     config = _with_platform_state(tmp_path, _deployment_state(_NULL_IDENTITY, index_key=None, tainted=True))
     runner = _StateRunner(config.paths.platform_state_path)
