@@ -7,6 +7,7 @@ import yaml
 from conftest import E2E_INVENTORY, E2E_REPO_ROOT, e2e_cfg
 
 from olf.common.contract_validation import ProviderContractError
+from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.e2e import _runner, _shell
 from olf.infra.e2e._shell import E2EError, Environment
 
@@ -881,6 +882,21 @@ def test_run_uncaptured_returns_empty_and_echoes_stdout(capfd: pytest.CaptureFix
     assert "hello" in capfd.readouterr().out
 
 
+def test_prepare_kube_context_writes_the_ovhcloud_kubeconfig_through_the_backend(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    written = _cloud_stubs(monkeypatch, "ovhcloud")
+
+    cfg = dataclasses.replace(
+        e2e_cfg(tmp_path, env="ovhcloud"), kube_context="k8s-demo-11111111-2222-3333-4444-555555555555"
+    )
+    kubeconfig = _runner.configure_kubeconfig(cfg)
+    _runner.prepare_kube_context(cfg, kubeconfig)
+
+    assert written[0]["facts"].cluster_name == "k8s-demo"
+    assert written[0]["path"] == kubeconfig
+
+
 def test_prepare_kube_context_writes_the_scaleway_kubeconfig_through_the_backend(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -894,7 +910,7 @@ def test_prepare_kube_context_writes_the_scaleway_kubeconfig_through_the_backend
     }
     monkeypatch.setattr(_runner, "terraform_output", lambda _dir, name, **_: outputs[name])
     monkeypatch.setattr(_runner, "terraform_output_json", lambda *_args, **_kwargs: {"region": "fr-par"})
-    monkeypatch.setattr(_runner, "_scaleway_environ", dict)
+    monkeypatch.setattr(_runner, "_foundation_environ", lambda _provider, environ: dict(environ))
     calls: list[dict] = []
     monkeypatch.setattr(
         "olf.infra.deployment.cloud.scaleway.ScalewayBackend.update_kubeconfig",
@@ -910,7 +926,7 @@ def test_prepare_kube_context_writes_the_scaleway_kubeconfig_through_the_backend
     assert calls[0]["kubeconfig_path"] == kubeconfig
 
 
-def _scaleway_stubs(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
+def _cloud_stubs(monkeypatch: pytest.MonkeyPatch, env: str) -> list[dict]:
     monkeypatch.setattr(_runner, "_run", lambda *_args, **_kwargs: "")
     monkeypatch.setattr(_shell, "_run", lambda *_args, **_kwargs: "")
     monkeypatch.setattr(_shell.time, "sleep", lambda _delay: None)
@@ -918,7 +934,7 @@ def _scaleway_stubs(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
     outputs = {"cluster_name": "k8s-demo", "kube_context": "k8s-demo-11111111-2222-3333-4444-555555555555"}
     monkeypatch.setattr(_runner, "terraform_output", lambda _dir, name, **_: outputs[name])
     monkeypatch.setattr(_runner, "terraform_output_json", lambda *_args, **_kwargs: {"region": "fr-par"})
-    monkeypatch.setattr(_runner, "_scaleway_environ", dict)
+    monkeypatch.setattr(_runner, "_foundation_environ", lambda _provider, environ: dict(environ))
     written: list[dict] = []
 
     def update(_self, _tools, facts, *, kubeconfig_path, env):
@@ -926,32 +942,53 @@ def _scaleway_stubs(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
         kubeconfig_path.write_text(yaml.safe_dump(document))
         written.append({"facts": facts, "path": kubeconfig_path})
 
-    monkeypatch.setattr("olf.infra.deployment.cloud.scaleway.ScalewayBackend.update_kubeconfig", update)
+    if env == "ovhcloud":
+        facts = FoundationFacts(
+            cluster_name="k8s-demo", kube_context=outputs["kube_context"], project_code_repository=""
+        )
+        monkeypatch.setattr(
+            "olf.infra.deployment.cloud.ovhcloud.OvhcloudBackend.resolve_foundation_facts",
+            lambda *_args, **_kwargs: facts,
+        )
+    backend = "ScalewayBackend" if env == "scaleway" else "OvhcloudBackend"
+    monkeypatch.setattr(f"olf.infra.deployment.cloud.{env}.{backend}.update_kubeconfig", update)
     return written
 
 
-def test_scaleway_e2e_never_writes_into_the_operators_kubeconfig(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+CLOUD_ENVS = ["scaleway", "ovhcloud"]
+
+
+@pytest.mark.parametrize("env", CLOUD_ENVS)
+def test_cloud_e2e_never_writes_into_the_operators_kubeconfig(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, env: str
 ) -> None:
     operator = tmp_path / "operator.yaml"
     operator.write_text("contexts:\n- name: prod\n")
     monkeypatch.setenv("KUBECONFIG", str(operator))
-    written = _scaleway_stubs(monkeypatch)
+    written = _cloud_stubs(monkeypatch, env)
 
-    cfg = e2e_cfg(tmp_path, env="scaleway")
+    cfg = e2e_cfg(tmp_path, env=env)
     kubeconfig = _runner.configure_kubeconfig(cfg)
     _runner.prepare_kube_context(cfg, kubeconfig)
 
     assert operator.read_text() == "contexts:\n- name: prod\n"
-    assert kubeconfig == tmp_path / ".tmp/kubeconfigs/scaleway.yaml"
+    assert kubeconfig == tmp_path / f".tmp/kubeconfigs/{env}.yaml"
     assert written[0]["path"] == kubeconfig
 
 
-def test_scaleway_e2e_names_the_written_context_after_the_selected_one(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+def test_ovhcloud_e2e_kubeconfig_path_can_be_chosen_with_its_own_variable(tmp_path: Path) -> None:
+    chosen = tmp_path / "chosen.yaml"
+    cfg = dataclasses.replace(e2e_cfg(tmp_path, env="ovhcloud"), environ={"OVHCLOUD_KUBECONFIG_PATH": str(chosen)})
+
+    assert _runner.configure_kubeconfig(cfg) == chosen
+
+
+@pytest.mark.parametrize("env", CLOUD_ENVS)
+def test_cloud_e2e_names_the_written_context_after_the_selected_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, env: str
 ) -> None:
-    _scaleway_stubs(monkeypatch)
-    cfg = dataclasses.replace(e2e_cfg(tmp_path, env="scaleway"), kube_context="review: blue")
+    _cloud_stubs(monkeypatch, env)
+    cfg = dataclasses.replace(e2e_cfg(tmp_path, env=env), kube_context="review: blue")
 
     kubeconfig = _runner.configure_kubeconfig(cfg)
     _runner.prepare_kube_context(cfg, kubeconfig)
@@ -961,17 +998,18 @@ def test_scaleway_e2e_names_the_written_context_after_the_selected_one(
     assert [context["name"] for context in document["contexts"]] == ["review: blue"]
 
 
-def test_scaleway_context_from_the_foundation_reaches_the_environment(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize("env", CLOUD_ENVS)
+def test_cloud_context_from_the_foundation_reaches_the_environment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, env: str
 ) -> None:
     monkeypatch.setattr(_runner, "terraform_output", lambda *_args, **_kwargs: "k8s-demo-uuid")
-    monkeypatch.setattr(_runner, "_scaleway_environ", dict)
+    monkeypatch.setattr(_runner, "_foundation_environ", lambda _provider, environ: dict(environ))
     monkeypatch.setattr(_runner, "check_commands", lambda _cfg: None)
     monkeypatch.setattr(_runner, "prepare_kube_context", lambda *_args: None)
     monkeypatch.delenv("KUBE_CONTEXT", raising=False)
 
     cfg = _runner.connect(
-        "scaleway",
+        env,
         suite="smoke",
         checks="all",
         namespace="olf-dev",
@@ -988,7 +1026,10 @@ def test_scaleway_context_from_the_foundation_reaches_the_environment(
     assert cfg.environ["KUBE_CONTEXT"] == "k8s-demo-uuid"
 
 
-def test_scaleway_contract_read_carries_the_state_credentials(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+@pytest.mark.parametrize("env", CLOUD_ENVS)
+def test_cloud_contract_read_carries_the_state_credentials(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, env: str
+) -> None:
     seen: list[dict] = []
 
     def load(_dir: str, *, environ: dict) -> dict:
@@ -996,9 +1037,11 @@ def test_scaleway_contract_read_carries_the_state_credentials(monkeypatch: pytes
         return {"shared": {}}
 
     monkeypatch.setattr(_shell.contract_state, "load_provider_contracts", load)
-    monkeypatch.setattr(_shell, "backend_credentials", lambda _provider, _environ: {"AWS_ACCESS_KEY_ID": "mapped"})
-    cfg = dataclasses.replace(e2e_cfg(tmp_path, env="scaleway"), environ={"SCW_ACCESS_KEY": "key"})
+    monkeypatch.setattr(
+        _shell, "backend_credentials", lambda provider, _environ: {"AWS_ACCESS_KEY_ID": f"mapped-{provider}"}
+    )
+    cfg = dataclasses.replace(e2e_cfg(tmp_path, env=env), environ={"KEY": "key"})
 
     _shell.load_provider_contracts_or_raise(cfg)
 
-    assert seen[0]["AWS_ACCESS_KEY_ID"] == "mapped"
+    assert seen[0]["AWS_ACCESS_KEY_ID"] == f"mapped-{env}"

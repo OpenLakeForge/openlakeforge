@@ -30,7 +30,7 @@ TOKEN_URL = "https://www.ovh.com/auth/oauth2/token"
 OPERATOR_SECRET_NAME = "ovhcloud-api-credentials"
 # Not a namespace the platform root creates: Terraform cannot create one kubectl already made.
 OPERATOR_NAMESPACE = "olf-operator"
-_REQUIRED_ENV = (
+REQUIRED_ENV: tuple[str, ...] = (
     "OVH_CLIENT_ID",
     "OVH_CLIENT_SECRET",
     "OVH_CLOUD_PROJECT_SERVICE",
@@ -47,7 +47,7 @@ class OvhcloudBackend:
         self._environ = environ if environ is not None else os.environ
 
     def preflight(self, tools: Toolkit, *, env: Mapping[str, str]) -> None:
-        missing = [name for name in _REQUIRED_ENV if not env.get(name)]
+        missing = [name for name in REQUIRED_ENV if not env.get(name)]
         if missing:
             raise DeploymentPreconditionError(f"OVHcloud credentials are incomplete: set {', '.join(missing)}")
         # The token and API URLs here, and the key-minting Job's, are the EU ones.
