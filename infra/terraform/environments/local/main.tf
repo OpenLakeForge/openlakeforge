@@ -245,6 +245,8 @@ module "postgresql" {
 
 module "seaweedfs" {
   source = "../../modules/storage/seaweedfs"
+  # The customer's own store replaces it (#1697): its buckets, Services and retention are the customer's.
+  count = local.external_store ? 0 : 1
 
   namespace          = kubernetes_namespace_v1.shared.metadata[0].name
   base_values_file   = "${path.root}/../../../helm/values/local/seaweedfs.yaml"
@@ -425,7 +427,7 @@ module "metrics" {
   trino_targets    = { for name, namespace in local.stage_namespaces : name => "${local.trino_service.name}.${namespace}.svc:${local.trino_service.port}" }
   # The SeaweedFS chart (4.54.0) starts every process with -metricsPort=9327 and names that port on its Services.
   object_store_targets = {
-    for service in ["master", "volume", "filer", "s3"] : service => "seaweedfs-${service}.${kubernetes_namespace_v1.shared.metadata[0].name}.svc:9327"
+    for service in ["master", "volume", "filer", "s3"] : service => "seaweedfs-${service}.${kubernetes_namespace_v1.shared.metadata[0].name}.svc:9327" if !local.external_store
   }
   bucket_stages = merge(
     { for name, binding in local.stage_storage : binding.bronze_bucket_name => name },
@@ -699,7 +701,12 @@ module "dex" {
 }
 
 # Ingress and perimeter became optional (block presence in the profile); keep
-# the state of clusters that already have them.
+# the state of clusters that already have them. SeaweedFS did too, once a
+# customer's own store could replace it (#1697).
+moved {
+  from = module.seaweedfs
+  to   = module.seaweedfs[0]
+}
 moved {
   from = module.cert_manager
   to   = module.cert_manager[0]

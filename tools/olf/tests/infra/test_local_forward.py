@@ -116,6 +116,20 @@ def test_shared_and_stage_targets_forward_from_their_own_namespaces(tmp_path: Pa
     assert namespaces["dagster"] == "olf-dev"
 
 
+def test_a_customer_store_has_no_seaweedfs_to_forward(tmp_path: Path) -> None:
+    from _local_config_support import external_store_topology
+
+    context = DeploymentContext.onprem(
+        repo_root=tmp_path, profile=Profile.SLIM, kube_context="k3d-olf-onprem", topology=external_store_topology()
+    )
+    config = LocalDeploymentConfig.from_environment({}, context=context)
+
+    spec = forward.local_forward_spec(config, _toolkit("dagster-dagster-webserver-abc\n"), env={})
+
+    assert not [t for t in spec.targets if t.label.startswith("seaweedfs")]
+    assert "SeaweedFS" not in "\n".join(spec.banner)
+
+
 def test_trino_is_forwarded_from_the_stage_endpoint_host(tmp_path: Path) -> None:
     tools = _toolkit("dagster-dagster-webserver-abc123\n")
     env = {"OPENLAKEFORGE_QUERY_TRINO_HOST": "trino-prod.olf-prod"}

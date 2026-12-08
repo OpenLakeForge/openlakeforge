@@ -150,10 +150,25 @@ def bucket_variables(context: DeploymentContext) -> dict[str, str]:
     }
 
 
+def external_store_variables(context: DeploymentContext) -> dict[str, str]:
+    """The customer's S3-compatible store (onprem `spec.storage.endpoint`): the local root then deploys no SeaweedFS.
+    Keyed mode, since a customer store's STS is not assumed (ADR 0019 D4). The access key is not here: it never
+    enters Terraform."""
+    topology = context.topology
+    if topology.storage_endpoint is None:
+        return {}
+    return {
+        "storage_adapter": "s3_compatible",
+        "storage_sts": "false",
+        "storage_endpoint": topology.storage_endpoint,
+        "s3_region": topology.storage_region,
+    }
+
+
 def storage_variables(context: DeploymentContext) -> dict[str, str]:
     """`spec.storage.size` and the bucket names, for the roots that self-host object storage (local, azure). AWS has
     none to size."""
-    return {"storage_size": context.topology.storage_size.value} | bucket_variables(context)
+    return {"storage_size": context.topology.storage_size.value} | bucket_variables(context) | external_store_variables(context)
 
 
 def _resolve_foundation_state_path(foundation_terraform_dir: Path) -> Path:

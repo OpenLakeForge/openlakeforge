@@ -60,17 +60,56 @@ locals {
   # the contract's: nothing downstream reads this variable.
   # The one seam to the object store (#1619): every read of the store module's outputs goes through here, under the
   # module's own output names. A cloud store module produces the same object (docs/reference/storage-identities.md).
-  object_store = {
-    contract                       = module.seaweedfs.contract
-    stage_credentials              = module.seaweedfs.stage_credentials
-    log_reader_secret_name         = module.seaweedfs.log_reader_secret_name
-    quality_reader_secret_names    = module.seaweedfs.quality_reader_secret_names
-    quality_sync_secret_names      = module.seaweedfs.quality_sync_secret_names
-    audit_writer_secret_name       = module.seaweedfs.audit_writer_secret_name
-    log_collector_secret_name      = module.seaweedfs.log_collector_secret_name
-    files_secret_name              = module.seaweedfs.files_secret_name
-    alert_state_reader_secret_name = module.seaweedfs.alert_state_reader_secret_name
-    alerts_secret_name             = module.seaweedfs.alerts_secret_name
+  object_store = one(concat(
+    [for store in module.seaweedfs : {
+      contract                       = store.contract
+      stage_credentials              = store.stage_credentials
+      log_reader_secret_name         = store.log_reader_secret_name
+      quality_reader_secret_names    = store.quality_reader_secret_names
+      quality_sync_secret_names      = store.quality_sync_secret_names
+      audit_writer_secret_name       = store.audit_writer_secret_name
+      log_collector_secret_name      = store.log_collector_secret_name
+      files_secret_name              = store.files_secret_name
+      alert_state_reader_secret_name = store.alert_state_reader_secret_name
+      alerts_secret_name             = store.alerts_secret_name
+    }],
+    [for store in [local.external_object_store] : store if local.external_store],
+  ))
+
+  # The customer's own store (#1697), in the shape of the module's outputs. One key serves every consumer, so every
+  # consumer reads one Secret, which olf writes with kubectl into the shared and each stage namespace: the key is in
+  # no variable and no state. Each name is non-null exactly where the module's would be. Per-consumer least-privilege
+  # keys are a limitation of this slice, not a property of the contract.
+  external_store     = var.storage_endpoint != null
+  external_s3_secret = "external-s3-creds" # SECRET_NAME in olf infra/deployment/local/external_store.py
+  storage_ssl_mode   = try(startswith(var.storage_endpoint, "https://"), false) ? "required" : "disabled"
+  external_object_store = {
+    contract = {
+      endpoint                = var.storage_endpoint
+      virtual_host_endpoint   = var.storage_endpoint
+      region                  = var.s3_region
+      bucket_name             = local.stage_storage[local.selected_stage].bronze_bucket_name
+      bucket_names            = concat(flatten([for binding in values(local.stage_storage) : [binding.bronze_bucket_name, binding.silver_bucket_name, binding.gold_bucket_name]]), [var.ops_bucket_name])
+      path_style_access       = true
+      credentials_secret_name = local.external_s3_secret
+      access_key_id_key       = "AWS_ACCESS_KEY_ID"
+      secret_access_key_key   = "AWS_SECRET_ACCESS_KEY"
+    }
+    stage_credentials = {
+      for name in keys(local.stage_storage) : name => {
+        credentials_secret_name = local.external_s3_secret
+        access_key_id_key       = "AWS_ACCESS_KEY_ID"
+        secret_access_key_key   = "AWS_SECRET_ACCESS_KEY"
+      }
+    }
+    log_reader_secret_name         = local.platform_api_enabled ? local.external_s3_secret : null
+    quality_reader_secret_names    = { for name in keys(local.enabled_stages) : name => local.external_s3_secret if local.platform_api_enabled }
+    quality_sync_secret_names      = { for name in keys(local.quality_reconciler_secrets) : name => local.external_s3_secret }
+    audit_writer_secret_name       = local.platform_api_enabled ? local.external_s3_secret : null
+    log_collector_secret_name      = local.external_s3_secret
+    files_secret_name              = local.platform_api_enabled ? local.external_s3_secret : null
+    alert_state_reader_secret_name = local.platform_api_enabled && local.alerts_enabled ? local.external_s3_secret : null
+    alerts_secret_name             = local.alerts_enabled ? local.external_s3_secret : null
   }
 
   seaweedfs_contract = { for key, value in local.object_store.contract : key => value if var.storage_sts || !startswith(key, "sts_") }
@@ -85,7 +124,7 @@ locals {
       auth_mode               = "static-access-key-secret"
       secret_delivery_mode    = "kubernetes-secret-env"
       workload_identity       = false
-      ssl_mode                = "disabled"
+      ssl_mode                = local.storage_ssl_mode
       ingress_mode            = "cluster-internal"
       local_only              = true
       future_adapter_shapes   = ["storage.aws_s3"]
@@ -109,7 +148,7 @@ locals {
     auth_mode             = "static-access-key-secret"
     secret_delivery_mode  = "kubernetes-secret-env"
     workload_identity     = false
-    ssl_mode              = "disabled"
+    ssl_mode              = local.storage_ssl_mode
     ingress_mode          = "cluster-internal"
     local_only            = true
     future_adapter_shapes = ["storage.aws_s3"]
@@ -627,7 +666,8 @@ module "provider_contract" {
   observability_support = {
     logs_archive = true
     # Applied as a SeaweedFS filer path TTL on each v2 prefix (module seaweedfs, object_retention; ADR 0022, decision 6).
-    logs_archive_retention = true
+    # A customer store keeps its own lifecycle policy, which olf does not write (#1697).
+    logs_archive_retention = !local.external_store
     logs_search            = false
     metrics                = true
     # Prometheus deletes blocks past retention_days itself.
@@ -722,12 +762,10 @@ module "provider_contract" {
         endpoint                = local.stage_storage_contracts[name].endpoint
         virtual_host_endpoint   = local.stage_storage_contracts[name].virtual_host_endpoint
         path_style_access       = true
-        ssl_mode                = "disabled"
+        ssl_mode                = local.storage_ssl_mode
         credentials_secret_name = local.stage_storage_contracts[name].credentials_secret_name
         access_key_id_key       = local.stage_storage_contracts[name].access_key_id_key
         secret_access_key_key   = local.stage_storage_contracts[name].secret_access_key_key
-        s3_service_name         = local.stage_storage_contracts[name].s3_service_name
-        s3_service_port         = local.stage_storage_contracts[name].s3_service_port
         identity_ref            = "stage/${name}/runtime_identity"
         bronze = {
           physical_id = local.stage_storage[name].bronze_bucket_name
@@ -749,6 +787,12 @@ module "provider_contract" {
           sts_endpoint = try(local.stage_storage_contracts[name].sts_endpoint, null)
           sts_role_arn = try(local.stage_storage_contracts[name].sts_role_arn, null)
         } : key => value if var.storage_sts
+        }, {
+        # The in-cluster Service olf forwards to; a customer store has none.
+        for key, value in {
+          s3_service_name = try(local.stage_storage_contracts[name].s3_service_name, null)
+          s3_service_port = try(local.stage_storage_contracts[name].s3_service_port, null)
+        } : key => value if !local.external_store
       })
       catalog = {
         logical_name                     = "iceberg_catalog"

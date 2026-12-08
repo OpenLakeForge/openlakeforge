@@ -388,7 +388,7 @@ class _PlatformScriptedRunner(RecordingRunner):
             if "lakehouse" in argv:
                 return _ok() if self._legacy_namespace_exists else _not_found()
             return _ok() if self._namespace_exists else _not_found()
-        if argv[0] == "terraform" and "state" in argv and "module.seaweedfs.helm_release.seaweedfs" in argv:
+        if argv[0] == "terraform" and "state" in argv and "module.seaweedfs[0].helm_release.seaweedfs" in argv:
             return _ok() if self._seaweedfs_in_state else _not_in_state()
         if argv[0] == "terraform" and "state" in argv and "kubernetes_namespace_v1.shared" in argv:
             # Lost state has neither; a state that kept the namespace is only behind.
@@ -1577,3 +1577,105 @@ def test_installed_deploy_points_at_the_source_tree_state_that_owns_the_cluster(
     assert f"source-tree olf kubeconfig {source_kubeconfig} matches the running cluster" in message
     assert "uv run --project tools/olf --locked olf infra deploy (from the repository root)" in message
     assert "infra destroy" not in message
+
+
+# The customer's own S3 store on onprem (#1697).
+_STORE_KEYS = {"ONPREM_S3_ACCESS_KEY_ID": "AKIA-test-key", "ONPREM_S3_SECRET_ACCESS_KEY": "test-secret-value"}
+_ALL_BUCKETS = ("acme-data-dev-bronze", "acme-data-dev-silver", "acme-data-dev-gold", "acme-data-ops")
+
+
+def _external_config(tmp_path: Path) -> LocalDeploymentConfig:
+    from _local_config_support import external_store_topology
+
+    context = DeploymentContext.onprem(
+        repo_root=tmp_path, profile=Profile.SLIM, kube_context="k3d-olf-onprem", topology=external_store_topology()
+    )
+    return LocalDeploymentConfig.from_environment({}, context=context)
+
+
+class _Store:
+    def __init__(self, buckets: set[str]) -> None:
+        self.buckets = buckets
+
+    def head_bucket(self, *, Bucket: str) -> None:  # noqa: N803
+        from botocore.exceptions import ClientError
+
+        if Bucket not in self.buckets:
+            raise ClientError({"Error": {"Code": "404"}}, "HeadBucket")
+
+
+def _the_store_holds(monkeypatch: pytest.MonkeyPatch, *buckets: str) -> None:
+    monkeypatch.setattr("olf.infra.deployment.local.external_store.s3_client", lambda *_, **__: _Store(set(buckets)))
+
+
+def test_a_customer_store_reaches_terraform_as_an_endpoint_and_never_as_a_key(tmp_path: Path) -> None:
+    config = _external_config(tmp_path)
+
+    for variables in (platform.platform_apply_variables(config), platform.platform_destroy_variables(config)):
+        assert variables["storage_adapter"] == "s3_compatible"
+        assert variables["storage_sts"] == "false"
+        assert variables["storage_endpoint"] == "http://s3.customer.test:9000"
+        assert variables["s3_region"] == "us-east-1"
+        assert not any(value in " ".join(variables.values()) for value in _STORE_KEYS.values())
+
+
+def test_the_in_cluster_store_passes_no_store_variables(tmp_path: Path) -> None:
+    variables = platform.platform_apply_variables(_config(tmp_path))
+
+    assert not {"storage_adapter", "storage_sts", "storage_endpoint"} & set(variables)
+
+
+def test_a_customer_store_without_its_key_refuses_before_any_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _canary_result(monkeypatch)
+    for name in _STORE_KEYS:
+        monkeypatch.delenv(name, raising=False)
+    runner = _PlatformScriptedRunner()
+
+    with pytest.raises(DeploymentPreconditionError, match="ONPREM_S3_ACCESS_KEY_ID and ONPREM_S3_SECRET_ACCESS_KEY"):
+        platform.platform_up(_external_config(tmp_path), _toolkit(runner), env={})
+
+    assert not any(c.argv[0] == "terraform" for c in runner.calls)
+
+
+def test_a_customer_store_missing_buckets_refuses_naming_each_before_any_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _canary_result(monkeypatch)
+    for name, value in _STORE_KEYS.items():
+        monkeypatch.setenv(name, value)
+    _the_store_holds(monkeypatch, "acme-data-dev-bronze", "acme-data-dev-gold")
+    runner = _PlatformScriptedRunner()
+
+    with pytest.raises(DeploymentPreconditionError) as raised:
+        platform.platform_up(_external_config(tmp_path), _toolkit(runner), env={})
+
+    assert "acme-data-dev-silver" in str(raised.value) and "acme-data-ops" in str(raised.value)
+    assert "acme-data-dev-bronze" not in str(raised.value)
+    assert not any(c.argv[0] == "terraform" or "apply" in c.argv for c in runner.calls)
+
+
+def test_a_customer_store_key_reaches_the_pods_by_secret_before_the_apply_and_nowhere_else(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _canary_result(monkeypatch)
+    for name, value in _STORE_KEYS.items():
+        monkeypatch.setenv(name, value)
+    _the_store_holds(monkeypatch, *_ALL_BUCKETS)
+    runner = _PlatformScriptedRunner()
+
+    platform.platform_up(_external_config(tmp_path), _toolkit(runner), env={})
+
+    terraform = [i for i, c in enumerate(runner.calls) if c.argv[0] == "terraform" and "apply" in c.argv]
+    targeted = [i for i in terraform if any(arg.startswith("-target=") for arg in runner.calls[i].argv)]
+    secrets = [i for i, c in enumerate(runner.calls) if "apply" in c.argv and c.kwargs.get("input_text")]
+    assert targeted and len(secrets) == 2  # olf-system and olf-dev
+    assert targeted[0] < secrets[0] < terraform[-1]
+    written = [json.loads(runner.calls[i].kwargs["input_text"]) for i in secrets]
+    assert {w["metadata"]["namespace"] for w in written} == {"olf-system", "olf-dev"}
+    assert {w["metadata"]["name"] for w in written} == {"external-s3-creds"}
+    assert all(w["stringData"]["AWS_SECRET_ACCESS_KEY"] == _STORE_KEYS["ONPREM_S3_SECRET_ACCESS_KEY"] for w in written)
+    # Everything else olf ran carries neither value: argv, or the stdin of any other command.
+    others = [c for i, c in enumerate(runner.calls) if i not in secrets]
+    assert not any(value in f"{c.argv} {c.kwargs}" for c in others for value in _STORE_KEYS.values())

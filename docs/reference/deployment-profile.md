@@ -83,7 +83,7 @@ spec:
 | `identity` | object | no | absent: sign-in off | Who may sign in and which roles they hold. |
 | `project` | object | no | absent: the public example image | Your project's source repository and image registry. |
 | `query` | object | no | `size: small` | Default Trino size for every stage. |
-| `storage` | object | no | provider adapter; `size: small` | Object storage adapter and self-hosted size. `size` is rejected on `aws`, `scaleway` and `ovhcloud`. |
+| `storage` | object | no | provider adapter; `size: small` | Object storage adapter and self-hosted size. `size` is rejected on `aws`, `scaleway` and `ovhcloud`. `onprem` can name [your own S3 store](#your-own-s3-store-onprem). |
 | `cluster` | object | no | provider default | Cluster adapter selector. |
 | `catalog` | object | no | provider default | Catalog adapter selector. |
 | `metadata_database` | object | no | provider default | Metadata database adapter selector. |
@@ -132,7 +132,7 @@ silently deploy the provider default instead.
 | Field under `spec` | Local | AWS (preview) | Azure (preview) | Onprem (preview) | Scaleway (preview) | OVHcloud (preview) | Other selections |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `cluster.adapter` | `kind` | `eks` | `aks` | `existing` | `kapsule` | `mks` | |
-| `storage.adapter` | `seaweedfs` | `s3` | `seaweedfs` | `seaweedfs` | `s3_compatible` | `s3_compatible` | External S3-compatible: #803 |
+| `storage.adapter` | `seaweedfs` | `s3` | `seaweedfs` | `seaweedfs`, or `s3_compatible` with `storage.endpoint` | `s3_compatible` | `s3_compatible` | External S3-compatible elsewhere: #803 |
 | `catalog.adapter` | `polaris` | `glue` | `polaris` | `polaris` | `polaris` | `polaris` | AWS Polaris: #681 |
 | `metadata_database.adapter` | `postgresql` | `rds` | `postgresql` | `postgresql` | `postgresql` | `postgresql` | External PostgreSQL: #335 |
 | `state.backend` | `local` | `local` | `local` | `local` | `s3` | `s3` | Remote state elsewhere: #905/#132 |
@@ -169,6 +169,48 @@ shared Trino, at the largest enabled stage's size.
 | `spec.query.size` | `small` | `small` | Default Trino size for every stage. `small` is coordinator only, no workers. |
 | `spec.stages.<stage>.query.size` | `small` | `spec.query.size` | That stage's Trino size; same values and rejections as `spec.query.size`. |
 | `spec.storage.size` | `small`, `medium`, `large` | `small` | The SeaweedFS object storage volumes. Not valid on `aws`. |
+| `spec.storage.adapter` | `seaweedfs`, `s3_compatible` | `seaweedfs` | `onprem` only: `s3_compatible` uses your own store instead of SeaweedFS. |
+| `spec.storage.endpoint` | http(s) URL | none | `onprem` with `s3_compatible`, required. Must not carry credentials. |
+| `spec.storage.region` | string | `us-east-1` | `onprem` with `s3_compatible`: the signing region the store expects. |
+
+#### Your own S3 store (onprem)
+
+With `adapter: s3_compatible`, `olf infra deploy` deploys no SeaweedFS and every
+component (Polaris, Trino, Dagster, the log, alert and quality consumers,
+OpenMetadata) reads and writes your store at `endpoint`. The endpoint must be
+reachable from the pods and from the machine running `olf`, which checks the
+buckets and publishes project revisions to it directly. The store runs in keyed
+mode (no STS), so Polaris vends no table-scoped credentials, as on
+Scaleway and OVHcloud.
+
+```yaml
+spec:
+  storage:
+    adapter: s3_compatible
+    endpoint: https://s3.example.internal:9000
+```
+
+- Buckets are yours. They must exist before `olf infra deploy`, named
+  `<metadata.name>-<stage>-<layer>` (`bronze`, `silver`, `gold`) for each
+  enabled stage, plus `<metadata.name>-ops`. `olf` checks each one before it
+  changes anything and fails naming every missing bucket. `olf` never creates a
+  bucket, and `olf infra destroy` never makes a call to the store, so buckets
+  and objects stay.
+- The access key is not in the profile. Export `ONPREM_S3_ACCESS_KEY_ID` and
+  `ONPREM_S3_SECRET_ACCESS_KEY` when you deploy; `olf` fails before any change
+  if either is missing. `olf` writes them with `kubectl` into a Secret named
+  `external-s3-creds` in the shared namespace and in each enabled stage's
+  namespace. They never appear in a Terraform variable, plan or state.
+- **One key serves every component.** The per-consumer least-privilege
+  identities SeaweedFS mints are not created for your store, so each
+  component can read and write every bucket the key reaches. Give the key
+  access to these buckets only.
+- `ssl_mode` follows the endpoint scheme (`https` is `required`). A private CA
+  is not supported yet: the pods must trust the store's certificate already.
+- Not applied to your store: the log archive retention
+  (`spec.observability.logs.archive.retention_days`), because that is a SeaweedFS path TTL. Set a lifecycle
+  policy on the buckets yourself. The SeaweedFS metrics targets and the
+  `olf infra forward` SeaweedFS ports are also absent.
 
 `query.size` accepts only `small`: `medium` and `large` fail validation with a
 message naming the issue that will implement them (#324), so a profile never

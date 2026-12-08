@@ -21,6 +21,7 @@ from olf.common.deployment.charts import TERRAFORM_VARIABLE_KEY, prepare_chart
 from olf.common.deployment.context import (
     alert_receiver_secrets_variables,
     bucket_variables,
+    external_store_variables,
     observability_variables,
     query_variables,
     stage_namespace,
@@ -35,6 +36,7 @@ from olf.common.tooling.kubectl import KubeContextUnreachableError
 from olf.common.tooling.retry import RetryPolicy, run_with_retry
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment import kube_ops
+from olf.infra.deployment.local import external_store
 from olf.infra.deployment.alert_bind import KEY_NAMES_OUTPUT, receiver_statuses
 from olf.infra.deployment.engine import DeploymentConfig
 from olf.infra.deployment.local.reachability import unreachable_context_message
@@ -42,7 +44,7 @@ from olf.infra.deployment.storage_resize import grow_seaweedfs_volumes, plan_sto
 from olf.infra.github_app import GitHubApp, store_app
 
 _APP_SECRET_KEYS = ("app-id", "app-slug", "private-key")
-_SEAWEEDFS_RESOURCE_ADDR = "module.seaweedfs.helm_release.seaweedfs"
+_SEAWEEDFS_RESOURCE_ADDR = "module.seaweedfs[0].helm_release.seaweedfs"
 _SHARED_NAMESPACE_RESOURCE_ADDR = "kubernetes_namespace_v1.shared"
 _POLARIS_JOB_PREFIXES = (
     "polaris-metastore-bootstrap-",
@@ -394,6 +396,7 @@ def platform_destroy_variables(config: LocalDeploymentConfig) -> dict[str, str]:
     return (
         topology_variables(config)
         | bucket_variables(config.context)
+        | external_store_variables(config.context)
         | {
             "kube_context": config.kube_context,
             "kubeconfig_path": str(config.paths.kubeconfig_path),
@@ -951,6 +954,12 @@ def platform_up(
 
         network_canary.require_policy_enforcement(config, tools, env=env)
 
+    # Before the first change: a store the deploy cannot use must not leave a half-applied platform.
+    store_credentials = None
+    if config.context.topology.storage_endpoint is not None:
+        store_credentials = external_store.require_credentials()
+        external_store.require_buckets(config, store_credentials)
+
     superset_tag = None
     if config.context.has_foundation and config.platform_features.analytics_enabled:
         from olf.infra.deployment.local import images
@@ -1020,6 +1029,18 @@ def platform_up(
     )
 
     require_alert_receiver_secrets(config, tools, env=env, create_namespace=_create_shared_namespace)
+
+    if store_credentials is not None:
+        # The pods that read the key start inside the apply, so its namespaces and Secrets come first.
+        log.step("Creating the namespaces first, so the S3 store key exists before any pod reads it...")
+        tools.terraform.apply(
+            platform_dir,
+            var_files=var_files,
+            variables=variables,
+            extra_args=[f"-target={addr}" for addr in namespace_resources],
+            env=env,
+        )
+        external_store.write_secrets(config, tools, store_credentials, env=env)
 
     def _apply_once() -> None:
         for namespace in config.context.owned_namespaces:

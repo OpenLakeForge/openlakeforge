@@ -44,8 +44,12 @@ def artifact_transport(provider: object) -> str:
 
     AWS deliberately blanks the S3 service fields in its contract because its
     store requires direct S3, so a blanket `port-forward` default fails while
-    resolving an empty service port instead of publishing the revision.
+    resolving an empty service port instead of publishing the revision. The same holds for a customer's own S3
+    store on onprem: there is no in-cluster service to forward to.
     """
+    context = getattr(provider, "context", None)
+    if context is not None and context.topology.storage_endpoint is not None:
+        return "direct"
     backend = getattr(provider, "backend", None)
     return backend.artifact_transport() if backend is not None else LOCAL_TRANSPORT
 

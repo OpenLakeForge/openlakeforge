@@ -55,6 +55,17 @@ def artifact_storage_client(via: str, bucket: str, *, environ: Mapping[str, str]
                 region_name=region,
             ).client("s3", **options)
             return
+        if provider == "onprem":
+            # The customer's own store: its key is the operator's, not an AWS credential chain.
+            import boto3
+
+            from olf.infra.deployment.local.external_store import require_credentials
+
+            access_key_id, secret_access_key = require_credentials(source)
+            yield boto3.Session(
+                aws_access_key_id=access_key_id, aws_secret_access_key=secret_access_key, region_name=region
+            ).client("s3", **options)
+            return
         yield aws_session(source, region=region).client("s3", **options)
         return
     if via != "port-forward":

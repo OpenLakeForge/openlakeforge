@@ -268,6 +268,49 @@ def test_the_schema_agrees_with_the_parser_on_the_onprem_cluster_context(tmp_pat
         assert _schema_errors(_load_fixture(rejected), tmp_path)
 
 
+def _onprem_store(**storage: object) -> dict:
+    document = _load_fixture("valid_slim_onprem.yaml")
+    document["spec"]["storage"] = {"adapter": "s3_compatible", **storage}
+    return document
+
+
+def test_an_onprem_profile_resolves_the_customers_s3_store(tmp_path: Path) -> None:
+    document = _onprem_store(endpoint="https://s3.example.internal:9000")
+
+    topology = resolve_topology(validate_deployment_profile(document))
+
+    assert (topology.storage_endpoint, topology.storage_region) == ("https://s3.example.internal:9000", "us-east-1")
+    assert json.loads(topology.render_json())["adapters"]["storage"] == "s3_compatible"
+    assert not _schema_errors(document, tmp_path)
+
+
+@pytest.mark.parametrize(
+    "storage",
+    [
+        {},
+        {"endpoint": "s3.example.internal"},
+        {"endpoint": "https://key:secret@s3.example.internal"},
+        {"endpoint": "https://s3.example.internal", "region": ""},
+    ],
+)
+def test_the_customers_s3_store_needs_a_usable_endpoint_in_parser_and_schema(tmp_path: Path, storage: dict) -> None:
+    document = _onprem_store(**storage)
+
+    with pytest.raises(DeploymentProfileError):
+        validate_deployment_profile(document)
+    assert _schema_errors(document, tmp_path)
+
+
+@pytest.mark.parametrize("fixture", ["valid_slim_local.yaml", "valid_slim_onprem.yaml"])
+def test_the_store_endpoint_is_refused_outside_an_onprem_s3_compatible_store(fixture: str, tmp_path: Path) -> None:
+    document = _load_fixture(fixture)
+    document["spec"]["storage"] = {"endpoint": "https://s3.example.internal"}
+
+    with pytest.raises(DeploymentProfileError):
+        validate_deployment_profile(document)
+    assert _schema_errors(document, tmp_path)
+
+
 def test_validate_deployment_profile_rejects_wrong_kind() -> None:
     document = _load_fixture("valid_slim_local.yaml")
     document["kind"] = "NotAProfile"

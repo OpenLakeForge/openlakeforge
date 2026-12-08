@@ -43,8 +43,10 @@ def local_forward_spec(config: LocalDeploymentConfig, tools: Toolkit, *, env: Ma
     shared = config.context.shared_namespace
     trino_service = trino.service_name(env, "trino")
     trino_namespace = trino.service_namespace(env, shared)
+    # With the customer's own S3 store there is no SeaweedFS Service to forward to.
+    in_cluster_store = config.context.topology.storage_endpoint is None
     targets: list[ForwardTarget] = [
-        ForwardTarget("seaweedfs-s3", "svc/seaweedfs-s3", 9000, 8333, namespace=shared),
+        *([ForwardTarget("seaweedfs-s3", "svc/seaweedfs-s3", 9000, 8333, namespace=shared)] if in_cluster_store else []),
         ForwardTarget("polaris", "svc/polaris", 8181, 8181, namespace=shared),
         ForwardTarget("trino", f"svc/{trino_service}", 8080, 8080, namespace=trino_namespace),
     ]
@@ -66,10 +68,11 @@ def local_forward_spec(config: LocalDeploymentConfig, tools: Toolkit, *, env: Ma
     if config.features.governance_enabled:
         targets.append(ForwardTarget("openmetadata", "svc/openmetadata", 8585, 8585, namespace=shared))
 
-    targets += [
-        ForwardTarget("seaweedfs-filer", "svc/seaweedfs-filer-client", 8888, 8888, namespace=shared),
-        ForwardTarget("seaweedfs-master", "svc/seaweedfs-master", 9333, 9333, namespace=shared),
-    ]
+    if in_cluster_store:
+        targets += [
+            ForwardTarget("seaweedfs-filer", "svc/seaweedfs-filer-client", 8888, 8888, namespace=shared),
+            ForwardTarget("seaweedfs-master", "svc/seaweedfs-master", 9333, 9333, namespace=shared),
+        ]
 
     banner = [f"Starting port-forwards for stage '{config.context.stage.value}' (Ctrl-C to stop all)..."]
     if dagster_pod is not None:
@@ -84,10 +87,13 @@ def local_forward_spec(config: LocalDeploymentConfig, tools: Toolkit, *, env: Ma
     banner += [
         "  Trino UI:         http://localhost:8080",
         "  Polaris API:      http://localhost:8181",
-        "  SeaweedFS S3:     http://localhost:9000",
-        "  SeaweedFS Filer:  http://localhost:8888",
-        "  SeaweedFS Master: http://localhost:9333",
     ]
+    if in_cluster_store:
+        banner += [
+            "  SeaweedFS S3:     http://localhost:9000",
+            "  SeaweedFS Filer:  http://localhost:8888",
+            "  SeaweedFS Master: http://localhost:9333",
+        ]
 
     return ForwardSpec(
         targets=tuple(targets),

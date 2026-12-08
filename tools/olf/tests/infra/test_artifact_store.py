@@ -53,6 +53,31 @@ def test_s3_revision_store_reports_a_body_that_fails_mid_read_as_a_store_error()
         store.read("some/key.json")
 
 
+def test_a_customer_s3_store_is_reached_directly_with_the_operators_key() -> None:
+    from types import SimpleNamespace
+
+    from olf.common.deployment.errors import DeploymentPreconditionError
+    from olf.infra.deployment.revision_build import artifact_transport
+
+    external = SimpleNamespace(context=SimpleNamespace(topology=SimpleNamespace(storage_endpoint="http://s3.test:9000")))
+    in_cluster = SimpleNamespace(context=SimpleNamespace(topology=SimpleNamespace(storage_endpoint=None)))
+    assert artifact_transport(external) == "direct"
+    assert artifact_transport(in_cluster) == "port-forward"
+
+    environ = {
+        "OPENLAKEFORGE_STORAGE_PROVIDER": "onprem",
+        "OPENLAKEFORGE_STORAGE_REGION": "us-east-1",
+        "AWS_ENDPOINT_URL_S3": "http://s3.test:9000",
+    }
+    with pytest.raises(DeploymentPreconditionError, match="ONPREM_S3_ACCESS_KEY_ID"):
+        with artifact_store.artifact_storage_client("direct", "bucket", environ=environ):
+            pass
+
+    keys = {"ONPREM_S3_ACCESS_KEY_ID": "AKIAtest", "ONPREM_S3_SECRET_ACCESS_KEY": "secret"}
+    with artifact_store.artifact_storage_client("direct", "bucket", environ=environ | keys) as client:
+        assert client.meta.endpoint_url == "http://s3.test:9000"
+
+
 def test_filesystem_revision_store_reports_an_unreadable_key_as_a_store_error(tmp_path, monkeypatch) -> None:
     (tmp_path / "some").mkdir()
     (tmp_path / "some" / "key.json").write_bytes(b"{}")

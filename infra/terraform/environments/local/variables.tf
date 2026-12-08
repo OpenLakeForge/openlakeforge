@@ -151,7 +151,7 @@ variable "ops_bucket_name" {
 }
 
 variable "storage_adapter" {
-  description = "Storage adapter the provider contract names: seaweedfs, or s3_compatible to conform the generic S3 adapter (#334) against the in-cluster SeaweedFS S3 endpoint. Either way SeaweedFS is deployed; an external endpoint arrives with #803."
+  description = "Storage adapter the provider contract names: seaweedfs, or s3_compatible to conform the generic S3 adapter (#334) against the in-cluster SeaweedFS S3 endpoint. SeaweedFS is deployed unless storage_endpoint names the customer's own store."
   type        = string
   default     = "seaweedfs"
 
@@ -169,6 +169,22 @@ variable "storage_sts" {
   validation {
     condition     = var.storage_sts || var.storage_adapter == "s3_compatible"
     error_message = "storage_sts = false requires storage_adapter = s3_compatible: only the generic adapter may omit the STS."
+  }
+}
+
+variable "storage_endpoint" {
+  description = "URL of the customer's own S3-compatible store (onprem spec.storage.endpoint, #1697). Set, the root deploys no SeaweedFS: every consumer reads this endpoint with the one key olf writes into the Secret external-s3-creds of the shared and each stage namespace. The buckets must already exist, and olf never creates or deletes them. The key is never a variable. Only with storage_adapter = s3_compatible and storage_sts = false."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.storage_endpoint == null || can(regex("^https?://[^/@[:space:]]+(/.*)?$", var.storage_endpoint))
+    error_message = "storage_endpoint must be an http(s) URL without credentials."
+  }
+
+  validation {
+    condition     = var.storage_endpoint == null || (var.storage_adapter == "s3_compatible" && !var.storage_sts)
+    error_message = "storage_endpoint requires storage_adapter = s3_compatible and storage_sts = false: a customer store runs keyed mode (ADR 0019 D4)."
   }
 }
 

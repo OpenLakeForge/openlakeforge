@@ -76,6 +76,22 @@ stack, which can keep running if memory allows.
 
    Pods reach it at `http://s3.customer.internal:9000`; the operator's
    workstation (Terraform's S3 state backend, #905) at `http://127.0.0.1:9100`.
+   The deploy below names `http://192.168.233.200:9000` instead, the one
+   address both the pods and the workstation's `olf` can reach (a Linux or WSL2
+   Docker engine routes to the k3d network; Docker Desktop does not).
+
+   `olf` never creates the customer's buckets, so create the ones the lab
+   profile (`fixture-onprem`, DEV only) names:
+
+   ```bash
+   uv run --project tools/olf python -c '
+   import boto3, os
+   s3 = boto3.client("s3", endpoint_url="http://127.0.0.1:9100", region_name="us-east-1",
+                     aws_access_key_id=os.environ["S3_ACCESS_KEY"], aws_secret_access_key=os.environ["S3_SECRET_KEY"])
+   for name in ("dev-bronze", "dev-silver", "dev-gold", "ops"):
+       s3.create_bucket(Bucket=f"fixture-onprem-{name}")
+   '
+   ```
 
 4. Mark a namespace the platform must never touch (#802, #804):
 
@@ -104,12 +120,17 @@ export ONPREM_KUBECONFIG_PATH="$PWD/.tmp/kubeconfigs/onprem-k3d.yaml"
 [ -e .tmp/openlakeforge.yaml.before-lab ] || cp openlakeforge.yaml .tmp/openlakeforge.yaml.before-lab
 cp tools/olf/tests/fixtures/profiles/valid_slim_onprem.yaml openlakeforge.yaml
 printf '  project:\n    image:\n      repository: olf-registry.localhost:5101/olf-test/project-code\n' >> openlakeforge.yaml
-uv run --project tools/olf olf infra deploy
+printf '  storage:\n    adapter: s3_compatible\n    endpoint: http://192.168.233.200:9000\n' >> openlakeforge.yaml
+ONPREM_S3_ACCESS_KEY_ID="$S3_ACCESS_KEY" ONPREM_S3_SECRET_ACCESS_KEY="$S3_SECRET_KEY" \
+  uv run --project tools/olf olf infra deploy
 ```
 
-The Slim deploy takes about 8 minutes on a fresh cluster. It does not use the
-customer S3 store yet: the fixture keeps the in-cluster store, and the S3
-store waits for #803. Remove it after the drills, under Destroy.
+The Slim deploy takes about 8 minutes on a fresh cluster. It deploys no
+SeaweedFS: Polaris, Trino and Dagster read and write the customer S3 store, with
+one key for every component (a limitation of this slice, see
+[Your own S3 store](../../../docs/reference/deployment-profile.md#your-own-s3-store-onprem)).
+`olf infra destroy` leaves the store's buckets and objects in place. Remove the
+store after the drills, under Destroy.
 
 ## Drills
 
