@@ -46,7 +46,9 @@ def backup(
         context = deployment_context("", profile="", namespace="", cluster_name="", project_root=project_root)
     if context.provider.value not in ("local", "onprem"):
         raise typer.Exit(
-            code=fail(f"backup supports the local and onprem providers only; this deployment is {context.provider.value}.")
+            code=fail(
+                f"backup supports the local and onprem providers only; this deployment is {context.provider.value}."
+            )
         )
     profile_path = Path(profile_file) if profile_file else context.paths.repo_root / "openlakeforge.yaml"
     if not profile_path.is_file():

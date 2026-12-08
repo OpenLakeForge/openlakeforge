@@ -99,7 +99,9 @@ def test_cloud_ops_bucket_client_uses_the_contract_endpoint_not_aws(
     assert seen == [("direct", "ops", endpoint)]
 
 
-def test_a_customer_store_ops_bucket_is_reached_at_its_endpoint(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_a_customer_store_ops_bucket_is_reached_at_its_endpoint(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     import contextlib
 
     from olf.infra.e2e import _artifacts

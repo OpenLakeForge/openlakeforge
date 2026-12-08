@@ -49,7 +49,9 @@ def _check_compatible(manifest: Manifest, *, release: str, profile: Path, stages
     if manifest.format != FORMAT:
         raise BackupError(f"backup format {manifest.format} is not the format {FORMAT} this olf restores")
     if manifest.provider not in ("local", "onprem"):
-        raise BackupError(f"only the local and onprem providers are restored; this backup is from {manifest.provider!r}")
+        raise BackupError(
+            f"only the local and onprem providers are restored; this backup is from {manifest.provider!r}"
+        )
     if manifest.release != release:
         raise BackupError(
             f"this backup is from release {manifest.release}, and olf is {release}. Restore on the release that "
