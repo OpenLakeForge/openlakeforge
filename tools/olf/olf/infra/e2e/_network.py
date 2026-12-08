@@ -291,8 +291,13 @@ def check_negative_flows(cfg: E2EConfig, document: dict[str, Any]) -> None:
         )
     # An interrupted run leaves the namespace behind, possibly terminating; wait for it to go.
     kubectl(cfg, ["delete", "namespace", UNTRUSTED_NAMESPACE, "--ignore-not-found", "--timeout=180s"])
-    kubectl(cfg, ["create", "namespace", UNTRUSTED_NAMESPACE])
-    kubectl(cfg, ["label", "namespace", UNTRUSTED_NAMESPACE, f"{_PROBE_LABEL}=true"])
+    # Created with its label in one request, so an interrupted run never leaves an unlabelled namespace behind.
+    manifest = {
+        "apiVersion": "v1",
+        "kind": "Namespace",
+        "metadata": {"name": UNTRUSTED_NAMESPACE, "labels": {_PROBE_LABEL: "true"}},
+    }
+    kubectl(cfg, ["create", "-f", "-"], input_text=json.dumps(manifest))
     problems: list[str] = []
     try:
         # (namespace, name, allowed (workload, port) pairs): the probes are unlabelled, so only the stage-wide rows
