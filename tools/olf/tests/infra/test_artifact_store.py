@@ -95,6 +95,21 @@ def _cloud_environ(provider: str) -> dict[str, str]:
     }
 
 
+def _record_session_keys(monkeypatch) -> dict[str, str]:
+    """Captures the keys artifact_store hands boto3.Session, so tests observe them through a public seam."""
+    import boto3
+
+    captured: dict[str, str] = {}
+    real_session = boto3.Session
+
+    def recording_session(**kwargs):
+        captured.update(kwargs)
+        return real_session(**kwargs)
+
+    monkeypatch.setattr(boto3, "Session", recording_session)
+    return captured
+
+
 def test_ovhcloud_direct_client_uses_the_platform_identitys_cluster_key(monkeypatch) -> None:
     from olf.infra import k8s
 
@@ -105,9 +120,11 @@ def test_ovhcloud_direct_client_uses_the_platform_identitys_cluster_key(monkeypa
         return "platform-" + key
 
     monkeypatch.setattr(k8s, "secret_value", fake_secret_value)
-    with artifact_store.artifact_storage_client("direct", "bucket", environ=_cloud_environ("ovhcloud")) as client:
-        credentials = client._request_signer._credentials
-    assert credentials.access_key == "platform-AWS_ACCESS_KEY_ID"
+    captured = _record_session_keys(monkeypatch)
+    with artifact_store.artifact_storage_client("direct", "bucket", environ=_cloud_environ("ovhcloud")):
+        pass
+    assert captured["aws_access_key_id"] == "platform-AWS_ACCESS_KEY_ID"
+    assert captured["aws_secret_access_key"] == "platform-AWS_SECRET_ACCESS_KEY"
     assert {r[:2] for r in reads} == {
         ("ovhcloud-platform-s3-creds", "AWS_ACCESS_KEY_ID"),
         ("ovhcloud-platform-s3-creds", "AWS_SECRET_ACCESS_KEY"),
@@ -132,8 +149,11 @@ def test_scaleway_direct_client_still_uses_the_operators_key(monkeypatch) -> Non
     from olf.infra import k8s
 
     monkeypatch.setattr(k8s, "secret_value", lambda *a, **k: pytest.fail("scaleway must not read the cluster"))
-    with artifact_store.artifact_storage_client("direct", "bucket", environ=_cloud_environ("scaleway")) as client:
-        assert client._request_signer._credentials.access_key == "operator-key"
+    captured = _record_session_keys(monkeypatch)
+    with artifact_store.artifact_storage_client("direct", "bucket", environ=_cloud_environ("scaleway")):
+        pass
+    assert captured["aws_access_key_id"] == "operator-key"
+    assert captured["aws_secret_access_key"] == "operator-secret"
 
 
 def test_filesystem_revision_store_reports_an_unreadable_key_as_a_store_error(tmp_path, monkeypatch) -> None:
