@@ -1,4 +1,4 @@
-"""The one-off alert Job runs in a stage namespace, so it must keep the evaluator CronJob's restricted contexts (#1727)."""
+"""The one-off alert Job runs in a stage namespace, so it keeps the evaluator CronJob's restricted context (#1727)."""
 
 from __future__ import annotations
 

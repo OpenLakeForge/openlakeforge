@@ -15,6 +15,17 @@ variables {
     credentials_secret_name = "seaweedfs-s3-credentials"
   }
   catalog_contract = {}
+  stage_catalog_contracts = {
+    dev = {
+      catalog_name                  = "lakehouse_dev"
+      catalog_provider              = "polaris"
+      rest_uri                      = "http://polaris.olf-system:8181/api/catalog"
+      token_uri                     = "http://polaris.olf-system:8181/api/catalog/v1/oauth/tokens"
+      warehouse                     = "lakehouse_dev"
+      oauth_scope                   = "PRINCIPAL_ROLE:ALL"
+      trino_credentials_secret_name = "polaris-dev-trino-catalog-creds"
+    }
+  }
 }
 
 run "pods_run_restricted" {
