@@ -1588,7 +1588,10 @@ def _external_config(tmp_path: Path) -> LocalDeploymentConfig:
     from _local_config_support import external_store_topology
 
     context = DeploymentContext.onprem(
-        repo_root=tmp_path, profile=Profile.SLIM, kube_context="k3d-olf-onprem", topology=external_store_topology()
+        repo_root=tmp_path,
+        profile=Profile.SLIM,
+        kube_context="kind-openlakeforge-local",
+        topology=external_store_topology(),
     )
     return LocalDeploymentConfig.from_environment({}, context=context)
 

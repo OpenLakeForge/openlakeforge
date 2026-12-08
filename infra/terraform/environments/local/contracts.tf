@@ -108,7 +108,7 @@ locals {
     audit_writer_secret_name       = local.platform_api_enabled ? local.external_s3_secret : null
     log_collector_secret_name      = local.external_s3_secret
     files_secret_name              = local.platform_api_enabled ? local.external_s3_secret : null
-    alert_state_reader_secret_name = local.platform_api_enabled && local.alerts_enabled ? local.external_s3_secret : null
+    alert_state_reader_secret_name = (local.platform_api_enabled && local.alerts_enabled) ? local.external_s3_secret : null
     alerts_secret_name             = local.alerts_enabled ? local.external_s3_secret : null
   }
 
