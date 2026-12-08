@@ -468,7 +468,7 @@ def test_doctor_names_the_lifecycle_rules_a_customer_store_needs_without_failing
     provider = LocalProvider.create(config, toolkit=_toolkit(), environ={})
     monkeypatch.setattr(provider, "_kube_context_item", lambda: None)
 
-    report = provider.doctor(DeploymentPhase.FOUNDATION)
+    report = provider.doctor(DeploymentPhase.PLATFORM)
 
     note = next(item for item in report.items if item is not None and item.name == "object-store retention")
     assert note.ok is True

@@ -87,29 +87,26 @@ def ops_store_client(
     With an in-cluster `service` it is reached through a port-forward; a contract that names none is a customer's own
     store, reached at its `endpoint`.
     """
-    keys = {
-        "access_key_id": k8s.secret_value(
-            secret_name, access_key_key, namespace, kube_context=kube_context, environ=environ
-        ),
-        "secret_access_key": k8s.secret_value(
-            secret_name, secret_key_key, namespace, kube_context=kube_context, environ=environ
-        ),
-    }
+    access_key_id = k8s.secret_value(secret_name, access_key_key, namespace, kube_context=kube_context, environ=environ)
+    secret_access_key = k8s.secret_value(
+        secret_name, secret_key_key, namespace, kube_context=kube_context, environ=environ
+    )
     if service:
         with port_forward_client(
             bucket,
             service=service,
             remote_port=int(remote_port or 0),
             namespace=namespace,
+            access_key_id=access_key_id,
+            secret_access_key=secret_access_key,
             region=region,
             environ=environ,
             kube_context=kube_context,
             bucket_error=bucket_error,
-            **keys,
         ) as client:
             yield client
         return
-    client = s3_client(endpoint, region=region, **keys)
+    client = s3_client(endpoint, access_key_id=access_key_id, secret_access_key=secret_access_key, region=region)
     _wait_for_bucket(client, bucket, endpoint, error=bucket_error, attempts=1)
     yield client
 

@@ -267,10 +267,6 @@ def _apply_provider_contracts(env: _Env, contracts: dict[str, Any]) -> None:
     emit("OPENLAKEFORGE_STORAGE_S3_SERVICE_NAME", storage.get("s3_service_name"))
     emit("OPENLAKEFORGE_STORAGE_S3_SERVICE_NAMESPACE", storage.get("s3_service_namespace"))
     emit("OPENLAKEFORGE_STORAGE_S3_SERVICE_PORT", storage.get("s3_service_port"))
-    if storage and not storage.get("s3_service_name"):
-        # A customer's own store has no Service to forward to; the SeaweedFS defaults would name one that is absent.
-        for name in ("NAME", "NAMESPACE", "PORT"):
-            env.set(f"OPENLAKEFORGE_STORAGE_S3_SERVICE_{name}", "")
 
     emit("OPENLAKEFORGE_CATALOG_LOGICAL_NAME", catalog.get("logical_name"))
     emit("OPENLAKEFORGE_CATALOG_IMPLEMENTATION", catalog.get("implementation"))
@@ -403,8 +399,13 @@ def build_contract_env(
         dist = base.get("OLF_DISTRIBUTION_ROOT")
         parsed = parse_provider_contracts(contracts, topology, distribution_root=Path(dist) if dist else None)
         native_v3 = True
-        _apply_provider_contracts(env, parsed.for_stage(stage).as_v2_environment_contract())
+        stage_contract = parsed.for_stage(stage).as_v2_environment_contract()
+        _apply_provider_contracts(env, stage_contract)
         _apply_default_contract_env(env, base, repo_root)
+        if not (stage_contract.get("storage") or {}).get("s3_service_name"):
+            # A customer's own store has no Service to forward to; the SeaweedFS defaults would name an absent one.
+            for name in ("NAME", "NAMESPACE", "PORT"):
+                env.set(f"OPENLAKEFORGE_STORAGE_S3_SERVICE_{name}", "")
         # Provenance, not a binding: which stage an applied contract actually
         # served. Set here and unset below, never defaulted, so a value left
         # in the caller's shell cannot outlive a run whose Terraform output
