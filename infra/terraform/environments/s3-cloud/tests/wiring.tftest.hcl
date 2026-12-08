@@ -252,3 +252,77 @@ run "scaleway_without_an_organization_is_refused" {
 
   expect_failures = [var.organization_id]
 }
+
+# #1673: the stack is reached through one forward of Traefik on *.localhost, so nothing is published.
+run "no_base_domain_plans_no_ingress_and_keeps_the_port_forward" {
+  command = plan
+
+  assert {
+    condition     = length(module.traefik) == 0 && length(module.portal) == 0 && length(module.platform_api) == 0 && length(module.in_cluster_resolution) == 0
+    error_message = "without access_base_domain there is no ingress, portal, API or CoreDNS rewrite"
+  }
+
+  assert {
+    condition     = output.provider_contracts.shared.access.implementation == "access.kubectl_port_forward" && !contains(keys(output.provider_contracts.shared.access), "routes")
+    error_message = "the access binding stays the port-forward one"
+  }
+}
+
+run "an_unpublished_localhost_domain_plans_traefik_without_a_load_balancer" {
+  command = plan
+
+  variables {
+    access_base_domain = "olf.localhost"
+    platform_api_image = "platform-api:test"
+  }
+
+  assert {
+    condition = (
+      length(module.traefik) == 1 && length(module.portal) == 1 && length(module.platform_api) == 1
+      && length(module.in_cluster_resolution) == 1
+      && endswith(local.traefik_values_file, "/values/cloud/traefik-unpublished.yaml")
+    )
+    error_message = "Traefik (on the ClusterIP values), the portal, the API and the in-cluster resolution are planned"
+  }
+
+  assert {
+    condition = (
+      output.provider_contracts.shared.access.implementation == "access.ingress"
+      && output.provider_contracts.shared.access.tls == "none"
+      && output.provider_contracts.shared.access.tls_mode == "none"
+      && output.provider_contracts.shared.access.base_domain == "olf.localhost"
+    )
+    error_message = "plain HTTP on the base domain, terminated nowhere"
+  }
+
+  assert {
+    condition = (
+      output.provider_contracts.shared.access.routes["stage/dev/orchestration"].url == "http://dagster-dev.olf.localhost"
+      && output.provider_contracts.shared.access.routes["stage/dev/reporting"].url == "http://superset-dev.olf.localhost"
+      && output.provider_contracts.shared.access.routes["shared/portal"].url == "http://olf.localhost"
+      && !contains(keys(output.provider_contracts.shared.access.routes), "stage/prod/reporting")
+    )
+    error_message = "stage services at <service>-<stage>.<base_domain>, the portal on the base domain, no Superset where analytics is off"
+  }
+}
+
+run "a_public_base_domain_is_refused_until_traefik_is_published" {
+  command = plan
+
+  variables {
+    access_base_domain = "data.example.com"
+  }
+
+  expect_failures = [var.access_base_domain]
+}
+
+run "a_tls_mode_is_refused_until_traefik_is_published" {
+  command = plan
+
+  variables {
+    access_base_domain = "olf.localhost"
+    access_tls         = "local-ca"
+  }
+
+  expect_failures = [var.access_tls]
+}
