@@ -720,6 +720,14 @@ def _state_namespace(spec: Mapping[str, Any], *, source: str) -> str | None:
             f"{source}: spec.state.namespace is required with backend 'kubernetes' and must be a namespace name "
             "(lowercase letters, digits and '-', at most 63 characters)"
         )
+    from olf.common.deployment.context import SHARED_NAMESPACE, stage_namespace
+
+    # Terraform adopts and destroys these; every stage name counts, so enabling a stage later cannot collide.
+    if namespace in {SHARED_NAMESPACE, *(stage_namespace(stage) for stage in StageName)}:
+        raise DeploymentProfileError(
+            f"{source}: spec.state.namespace {namespace!r} is a namespace olf manages; the state namespace must be "
+            "outside the namespaces olf manages"
+        )
     return namespace
 
 

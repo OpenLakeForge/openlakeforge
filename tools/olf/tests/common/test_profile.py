@@ -299,6 +299,15 @@ def test_the_kubernetes_state_backend_needs_a_namespace_and_belongs_to_onprem(
     assert _schema_errors(document, tmp_path)
 
 
+@pytest.mark.parametrize("namespace", ["olf-system", "olf-dev", "olf-prod"])
+def test_the_state_namespace_cannot_be_one_olf_manages(namespace) -> None:
+    document = _load_fixture("valid_slim_onprem.yaml")
+    document["spec"]["state"] = {"backend": "kubernetes", "namespace": namespace}
+
+    with pytest.raises(DeploymentProfileError, match="spec.state.namespace.*outside the namespaces olf manages"):
+        validate_deployment_profile(document)
+
+
 def test_validate_deployment_profile_rejects_wrong_kind() -> None:
     document = _load_fixture("valid_slim_local.yaml")
     document["kind"] = "NotAProfile"
