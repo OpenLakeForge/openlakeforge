@@ -22,19 +22,19 @@ def _stamp_catalog(root: Path) -> None:
 
 @pytest.mark.parametrize("provider", [Provider.SCALEWAY, Provider.OVHCLOUD])
 def test_the_release_catalog_pin_is_the_platform_api_image(tmp_path: Path, provider: Provider) -> None:
+    config = unpublished_access_config(tmp_path, provider)  # reads the chart catalog, so stamp after
     _stamp_catalog(tmp_path)
 
-    variables = access_variables(unpublished_access_config(tmp_path, provider), {})
+    variables = access_variables(config, {})
 
     assert variables["platform_api_image"] == _PINNED
 
 
 def test_platform_api_image_env_overrides_the_catalog(tmp_path: Path) -> None:
+    config = unpublished_access_config(tmp_path, Provider.SCALEWAY)
     _stamp_catalog(tmp_path)
 
-    variables = access_variables(
-        unpublished_access_config(tmp_path, Provider.SCALEWAY), {"PLATFORM_API_IMAGE": "ghcr.io/acme/api:2"}
-    )
+    variables = access_variables(config, {"PLATFORM_API_IMAGE": "ghcr.io/acme/api:2"})
 
     assert variables["platform_api_image"] == "ghcr.io/acme/api:2"
 
