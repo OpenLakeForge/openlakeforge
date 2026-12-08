@@ -1683,6 +1683,26 @@ class _KeyChangeRunner(_PlatformScriptedRunner):
         return super().run(command, **kwargs)
 
 
+def test_a_failed_listing_of_the_readers_fails_the_rotation_instead_of_passing_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class _ListingFails(_PlatformScriptedRunner):
+        def run(self, command, **kwargs):  # type: ignore[override]
+            argv = list(command.argv) if hasattr(command, "argv") else [str(p) for p in command]
+            if argv[0] == "kubectl" and "deployments,daemonsets,statefulsets" in argv:
+                raise CommandExecutionError(argv, 1, stderr="connection refused")
+            return super().run(command, **kwargs)
+
+    _canary_result(monkeypatch)
+    _the_host_resolves_to(monkeypatch, "203.0.113.5")
+    for name, value in _STORE_KEYS.items():
+        monkeypatch.setenv(name, value)
+    _the_store_holds(monkeypatch, *_ALL_BUCKETS)
+
+    with pytest.raises(DeploymentPreconditionError, match="Run the deploy again to finish the rotation"):
+        platform.platform_up(_external_config(tmp_path), _toolkit(_ListingFails()), env={})
+
+
 def test_replacing_the_key_restarts_only_the_workloads_that_read_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

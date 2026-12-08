@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 from botocore.exceptions import BotoCoreError, ClientError
 
-from olf.common.deployment.errors import DeploymentPreconditionError
+from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
 from olf.common.deployment.local.config import LocalDeploymentConfig
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.activation import _RELEASE as PROJECT_RELEASE
@@ -133,16 +133,22 @@ def _roll_readers(
 
     The template carries the digest, so a run that stopped after storing the key is finished by the next one."""
     context, kubeconfig = config.kube_context, config.paths.kubeconfig_path
-    listed = tools.kubectl.get(
-        "deployments,daemonsets,statefulsets",
-        namespace=namespace,
-        output="json",
-        context=context,
-        kubeconfig=kubeconfig,
-        env=env,
-        check=False,
-    )
-    if not listed.ok or not listed.stdout.strip():
+    try:
+        listed = tools.kubectl.get(
+            "deployments,daemonsets,statefulsets",
+            namespace=namespace,
+            output="json",
+            context=context,
+            kubeconfig=kubeconfig,
+            env=env,
+        )
+    except CommandExecutionError as exc:
+        # An empty reader set would pass for a finished rotation while the pods keep the old key.
+        raise DeploymentPreconditionError(
+            f"could not list the workloads in '{namespace}' that read {SECRET_NAME}, so they were not rolled onto the "
+            "new key. Run the deploy again to finish the rotation."
+        ) from exc
+    if not listed.stdout.strip():
         return
     for item in json.loads(listed.stdout).get("items", []):
         template = item["spec"]["template"]
