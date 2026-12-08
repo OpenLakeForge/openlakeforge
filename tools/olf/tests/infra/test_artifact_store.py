@@ -81,6 +81,61 @@ def test_a_customer_s3_store_is_reached_directly_with_the_operators_key() -> Non
         assert client.meta.config.s3["addressing_style"] == "path"
 
 
+def _cloud_environ(provider: str) -> dict[str, str]:
+    return {
+        "OPENLAKEFORGE_STORAGE_PROVIDER": provider,
+        "OPENLAKEFORGE_STORAGE_REGION": "gra",
+        "AWS_ENDPOINT_URL_S3": "https://s3.test",
+        "OPENLAKEFORGE_OPS_STORAGE_CREDENTIALS_SECRET_NAME": "ovhcloud-platform-s3-creds",
+        "OPENLAKEFORGE_SHARED_NAMESPACE": "olf-shared",
+        "OVH_S3_ACCESS_KEY": "operator-key",
+        "OVH_S3_SECRET_KEY": "operator-secret",
+        "SCW_ACCESS_KEY": "operator-key",
+        "SCW_SECRET_KEY": "operator-secret",
+    }
+
+
+def test_ovhcloud_direct_client_uses_the_platform_identitys_cluster_key(monkeypatch) -> None:
+    from olf.infra import k8s
+
+    reads: list[tuple[str, str, str]] = []
+
+    def fake_secret_value(name, key, namespace, **_):
+        reads.append((name, key, namespace))
+        return "platform-" + key
+
+    monkeypatch.setattr(k8s, "secret_value", fake_secret_value)
+    with artifact_store.artifact_storage_client("direct", "bucket", environ=_cloud_environ("ovhcloud")) as client:
+        credentials = client._request_signer._credentials
+    assert credentials.access_key == "platform-AWS_ACCESS_KEY_ID"
+    assert {r[:2] for r in reads} == {
+        ("ovhcloud-platform-s3-creds", "AWS_ACCESS_KEY_ID"),
+        ("ovhcloud-platform-s3-creds", "AWS_SECRET_ACCESS_KEY"),
+    }
+
+
+def test_ovhcloud_direct_client_names_the_secret_it_cannot_read(monkeypatch) -> None:
+    from olf.infra import k8s
+
+    def unreadable(*_args, **_kwargs):
+        raise RuntimeError("not found")
+
+    monkeypatch.setattr(k8s, "secret_value", unreadable)
+    with pytest.raises(
+        artifact_store.ArtifactStoreError, match="ovhcloud-platform-s3-creds.*olf-shared.*--phase platform"
+    ):
+        with artifact_store.artifact_storage_client("direct", "bucket", environ=_cloud_environ("ovhcloud")):
+            pass
+
+
+def test_scaleway_direct_client_still_uses_the_operators_key(monkeypatch) -> None:
+    from olf.infra import k8s
+
+    monkeypatch.setattr(k8s, "secret_value", lambda *a, **k: pytest.fail("scaleway must not read the cluster"))
+    with artifact_store.artifact_storage_client("direct", "bucket", environ=_cloud_environ("scaleway")) as client:
+        assert client._request_signer._credentials.access_key == "operator-key"
+
+
 def test_filesystem_revision_store_reports_an_unreadable_key_as_a_store_error(tmp_path, monkeypatch) -> None:
     (tmp_path / "some").mkdir()
     (tmp_path / "some" / "key.json").write_bytes(b"{}")
