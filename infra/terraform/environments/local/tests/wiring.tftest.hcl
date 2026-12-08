@@ -949,6 +949,19 @@ run "onprem_labels_its_namespaces_with_pod_security_levels" {
   }
 }
 
+run "the_collectors_own_logs_reach_the_platform_archive" {
+  command = plan
+
+  assert {
+    condition = (
+      local.log_collector_routes["platform-collector"].namespace == "olf-log-collector"
+      && local.log_collector_routes["platform-collector"].key_prefix == local.log_collector_routes.platform.key_prefix
+      && length(distinct([for route in values(local.log_collector_routes) : route.key_prefix])) == length(local.log_collector_routes) - 1
+    )
+    error_message = "the collector's namespace is a route into the platform prefix, apart from the shared namespace's"
+  }
+}
+
 run "local_renders_no_pod_security_labels" {
   command = plan
 

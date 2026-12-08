@@ -62,6 +62,8 @@ locals {
   log_collector_routes = merge(
     { for name, prefix in local.stage_log_prefixes : name => { namespace = local.stage_namespaces[name], key_prefix = "${prefix}/v2/" } },
     { platform = { namespace = var.shared_namespace, key_prefix = "platform/logs/v2/" } },
+    # The collector's own container logs go to the platform archive too, under their own namespace= partition.
+    { platform-collector = { namespace = local.log_collector_namespace, key_prefix = "platform/logs/v2/" } },
   )
   # The platform API's read-only log key: v1 (the polling archiver) and v2 (the collector) of each stage, and the
   # platform archive, which only the collector writes. Which person may read which is the API's to decide.
@@ -91,7 +93,7 @@ locals {
   object_retention = {
     bucket = var.ops_bucket_name
     days_by_prefix = merge(
-      { for route in values(local.log_collector_routes) : route.key_prefix => var.observability.archive_retention_days },
+      { for prefix in distinct([for route in values(local.log_collector_routes) : route.key_prefix]) : prefix => var.observability.archive_retention_days },
       { "${local.alerts_prefix}history/" = 30 },
     )
   }
@@ -340,7 +342,7 @@ module "seaweedfs" {
     namespace               = kubernetes_namespace_v1.log_collector.metadata[0].name
     credentials_secret_name = "log-collector-s3-creds"
     ops_bucket_name         = var.ops_bucket_name
-    prefixes                = [for route in values(local.log_collector_routes) : route.key_prefix]
+    prefixes                = distinct([for route in values(local.log_collector_routes) : route.key_prefix])
   }
   files_credentials = local.platform_api_enabled ? {
     namespace               = kubernetes_namespace_v1.shared.metadata[0].name

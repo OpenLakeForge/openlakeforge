@@ -15,6 +15,7 @@ per-stage confidentiality of collection. Stage isolation holds at the write pref
 | --- | --- |
 | A stage's pod logs | `activations/<stage>/logs/v2/namespace=<namespace>/date=<YYYY-MM-DD>/hour=<HH>/<stage>-<uuid>.ndjson.gz` |
 | `olf-system` pod logs | `platform/logs/v2/namespace=olf-system/date=<YYYY-MM-DD>/hour=<HH>/platform-<uuid>.ndjson.gz` |
+| `olf-log-collector` pod logs (the collector's own) | `platform/logs/v2/namespace=olf-log-collector/date=<YYYY-MM-DD>/hour=<HH>/platform-collector-<uuid>.ndjson.gz` |
 | Collector logs archived before hour partitions | `.../date=<YYYY-MM-DD>/<stage>-<uuid>.ndjson.gz`, read as before |
 | Logs archived before the collector | `activations/<stage>/logs/k8s/...`, read exactly as before |
 
