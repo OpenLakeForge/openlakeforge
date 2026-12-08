@@ -445,6 +445,28 @@ def test_a_cluster_that_never_becomes_ready_is_reported_by_id(monkeypatch: pytes
         _adopt(monkeypatch, tmp_path, fake)
 
 
+def test_a_listing_that_never_answers_is_reported_as_such(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    fake = _Kube({"id-2": "k8s-legacy"}, status=503)
+
+    with pytest.raises(DeploymentPreconditionError, match="listing kept failing"):
+        _adopt(monkeypatch, tmp_path, fake)
+
+
+def test_a_later_record_that_fails_to_read_does_not_hide_the_match(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = _Kube({"id-2": "k8s-legacy", "id-3": "other"})
+    listing = fake.get
+
+    def flaky(url: str, *, headers: dict[str, str], timeout: float) -> requests.Response:
+        if url.endswith("/id-3"):
+            raise requests.ConnectionError("reset")
+        return listing(url, headers=headers, timeout=timeout)
+
+    monkeypatch.setattr(requests, "post", fake.post)
+    monkeypatch.setattr(requests, "get", flaky)
+
+    assert OvhcloudBackend().cluster_reachable(_toolkit(RecordingRunner()), _FACTS, env=_ENV) is True
+
+
 class _Destroy:
     """The Job's leftovers: the S3 client and the users API, recording what is deleted in order."""
 

@@ -162,6 +162,11 @@ class OvhcloudBackend:
             _sleep(ADOPT_POLL_SECONDS)
         # A cluster that answers 500 has no readable name yet, so its id is all there is to name.
         named = [match[0]] if match is not None else pending
+        if not named:
+            raise DeploymentPreconditionError(
+                "the OVHcloud cluster listing kept failing, so olf cannot tell whether this deployment's cluster "
+                "exists: rerun the deploy once the OVHcloud API answers"
+            )
         raise DeploymentPreconditionError(
             f"OVHcloud cluster {', '.join(named)} is not READY after {ADOPT_ATTEMPTS * ADOPT_POLL_SECONDS} seconds: "
             "it may be this deployment's cluster still installing, or another one that is broken. Check it in the "
@@ -356,11 +361,15 @@ def _scan_clusters(env: Mapping[str, str], token: str, name: str) -> tuple[tuple
     match: tuple[str, str] | None = None
     unreadable: list[str] = []
     for cluster_id in listing.json():
-        record = _get(f"{base}/{cluster_id}", token)
-        if record.status_code != 200:
+        try:
+            record = _get(f"{base}/{cluster_id}", token)
+            body = record.json() if record.status_code == 200 else None
+        except (requests.RequestException, ValueError):
+            body = None
+        if not isinstance(body, dict):
             unreadable.append(cluster_id)
-        elif record.json().get("name") == name:
-            match = (cluster_id, str(record.json().get("status")))
+        elif body.get("name") == name:
+            match = (cluster_id, str(body.get("status")))
     return match, unreadable
 
 
