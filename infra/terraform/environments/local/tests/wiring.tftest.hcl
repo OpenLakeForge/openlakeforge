@@ -679,10 +679,11 @@ run "a_customer_store_deploys_no_seaweedfs_and_is_the_storage_contract" {
   command = plan
 
   variables {
-    storage_adapter  = "s3_compatible"
-    storage_sts      = false
-    storage_endpoint = "https://s3.customer.test:9000"
-    s3_region        = "eu-1"
+    storage_adapter      = "s3_compatible"
+    storage_sts          = false
+    storage_endpoint     = "https://s3.customer.test:9000"
+    storage_egress_cidrs = ["203.0.113.5/32"]
+    s3_region            = "eu-1"
   }
 
   assert {
@@ -747,9 +748,10 @@ run "a_plain_http_customer_store_is_not_marked_tls" {
   command = plan
 
   variables {
-    storage_adapter  = "s3_compatible"
-    storage_sts      = false
-    storage_endpoint = "http://s3.customer.test:9000"
+    storage_adapter      = "s3_compatible"
+    storage_sts          = false
+    storage_endpoint     = "http://s3.customer.test:9000"
+    storage_egress_cidrs = ["203.0.113.5/32"]
   }
 
   assert {
@@ -762,10 +764,24 @@ run "a_customer_store_needs_the_keyed_generic_adapter" {
   command = plan
 
   variables {
-    storage_endpoint = "http://s3.customer.test:9000"
+    storage_endpoint     = "http://s3.customer.test:9000"
+    storage_egress_cidrs = ["203.0.113.5/32"]
   }
 
   expect_failures = [var.storage_endpoint]
+}
+
+# An egress rule without a destination matches every host, so an endpoint with no resolved address must not plan.
+run "a_customer_store_without_addresses_is_refused" {
+  command = plan
+
+  variables {
+    storage_adapter  = "s3_compatible"
+    storage_sts      = false
+    storage_endpoint = "http://s3.customer.test:9000"
+  }
+
+  expect_failures = [kubernetes_namespace_v1.shared]
 }
 
 run "the_default_storage_adapter_is_seaweedfs" {

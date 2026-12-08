@@ -8,7 +8,8 @@ terraform {
 
 locals {
   # A row may list several sources under `from`; each becomes its own row.
-  rows    = flatten([for f in var.flows : [for s in flatten([f.from]) : merge(f, { from = s })]])
+  # A row to a customer's store without an address is dropped: a rule with no `to` would match every destination.
+  rows    = flatten([for f in var.flows : [for s in flatten([f.from]) : merge(f, { from = s })] if f.to.scope != "object_store" || length(var.object_store_cidrs) > 0])
   egress  = [for f in local.rows : f if f.from.scope == "stage" && length(try(f.from.pods, {})) == 0]
   ingress = [for f in local.rows : f if f.to.scope == "stage"]
 

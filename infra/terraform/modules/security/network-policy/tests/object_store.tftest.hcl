@@ -49,6 +49,18 @@ run "the_store_addresses_are_reachable_from_stage_and_shared_consumers" {
   }
 }
 
+run "an_empty_address_list_renders_no_store_egress_rule" {
+  command = plan
+
+  assert {
+    condition = alltrue(concat(
+      [for e in kubernetes_network_policy_v1.allow["dev"].spec[0].egress : length(e.to) > 0],
+      [for e in kubernetes_network_policy_v1.workload["polaris"].spec[0].egress : length(e.to) > 0],
+    ))
+    error_message = "a store row without an address must render no rule: a rule without a destination matches every host"
+  }
+}
+
 run "without_a_store_address_no_ip_block_is_rendered" {
   command = plan
 

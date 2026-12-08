@@ -200,6 +200,15 @@ locals {
 }
 
 resource "kubernetes_namespace_v1" "shared" {
+  lifecycle {
+    # Not a variable validation: destroy passes the endpoint without addresses, and a precondition is not checked
+    # for an instance being destroyed.
+    precondition {
+      condition     = var.storage_endpoint == null || length(var.storage_egress_cidrs) > 0
+      error_message = "storage_endpoint needs storage_egress_cidrs: without an address no consumer can reach the store, and olf resolves them at deploy."
+    }
+  }
+
   metadata {
     name = var.shared_namespace
     labels = {
