@@ -460,9 +460,9 @@ module "metrics" {
   storage_class_name = var.storage_class_name
   retention_size     = local.metrics_size.retention_size
   # From the namespace resources, so kube-state-metrics' Roles are created after their namespaces.
-  stage_namespaces = { for name, namespace in kubernetes_namespace_v1.stage : name => namespace.metadata[0].name }
+  stage_namespaces    = { for name, namespace in kubernetes_namespace_v1.stage : name => namespace.metadata[0].name }
   platform_namespaces = [kubernetes_namespace_v1.log_collector.metadata[0].name]
-  trino_targets    = { for name, namespace in local.stage_namespaces : name => "${local.trino_service.name}.${namespace}.svc:${local.trino_service.port}" }
+  trino_targets       = { for name, namespace in local.stage_namespaces : name => "${local.trino_service.name}.${namespace}.svc:${local.trino_service.port}" }
   # The SeaweedFS chart (4.54.0) starts every process with -metricsPort=9327 and names that port on its Services.
   object_store_targets = {
     for service in ["master", "volume", "filer", "s3"] : service => "seaweedfs-${service}.${kubernetes_namespace_v1.shared.metadata[0].name}.svc:9327" if !local.external_store

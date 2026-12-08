@@ -309,7 +309,7 @@ run "another_platform_namespace_is_watched_and_labelled_platform" {
   }
 
   assert {
-    condition     = output.kube_state_metrics_role_namespaces == ["olf-dev", "olf-log-collector", "olf-prod", "olf-system"]
+    condition     = join(",", output.kube_state_metrics_role_namespaces) == "olf-dev,olf-log-collector,olf-prod,olf-system"
     error_message = "kube-state-metrics holds a Role in the other platform namespace too"
   }
 
