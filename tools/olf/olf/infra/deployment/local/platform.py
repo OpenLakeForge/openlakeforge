@@ -413,7 +413,10 @@ def platform_apply_variables(config: LocalDeploymentConfig) -> dict[str, str]:
         | access_variables(config)
         | identity_variables(config)
         | cached_chart_variables(config)
-        | {TERRAFORM_VARIABLE_KEY[setting.name]: chart_path_variable(config, setting) for setting in config.charts.values()}
+        | {
+            TERRAFORM_VARIABLE_KEY[setting.name]: chart_path_variable(config, setting)
+            for setting in config.charts.values()
+        }
         | platform_api_variables(config)
         | source_egress_variables(config)
     )

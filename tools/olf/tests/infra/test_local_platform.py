@@ -285,7 +285,9 @@ def test_apply_passes_cached_archives_for_optional_releases_the_topology_disable
 
     variables = platform.platform_apply_variables(config)
 
-    assert variables["superset_chart_package_path"] == f"../../../../.tmp/helm/local/charts/{superset.package_path.name}"
+    assert (
+        variables["superset_chart_package_path"] == f"../../../../.tmp/helm/local/charts/{superset.package_path.name}"
+    )
 
 
 def test_platform_destroy_variables_are_the_four_var_subset(tmp_path: Path) -> None:
@@ -318,7 +320,10 @@ def test_destroy_reuses_cached_chart_archives(tmp_path: Path) -> None:
 
     variables = platform.platform_destroy_variables(config)
 
-    assert variables[TERRAFORM_VARIABLE_KEY[cached.name]] == f"../../../../.tmp/helm/local/charts/{cached.package_path.name}"
+    assert (
+        variables[TERRAFORM_VARIABLE_KEY[cached.name]]
+        == f"../../../../.tmp/helm/local/charts/{cached.package_path.name}"
+    )
 
 
 def _chart_variables(config: LocalDeploymentConfig) -> dict[str, str]:
