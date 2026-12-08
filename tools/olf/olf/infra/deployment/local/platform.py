@@ -148,7 +148,6 @@ def ensure_staged_platform(
         init_platform(config, tools, env=env, stream_output=False)
 
 
-
 def prepare_charts(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> None:
     """Ensure every Terraform-referenced chart archive is cached and digest-verified."""
     config.context.prepare_directories()
