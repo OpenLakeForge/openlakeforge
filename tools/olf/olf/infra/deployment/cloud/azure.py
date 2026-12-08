@@ -6,6 +6,7 @@ Subscription-login preflight, AKS Terraform variables,
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -25,6 +26,11 @@ from olf.infra.deployment.portforward import ForwardTarget
 from olf.infra.tooling.azure import ACR_USERNAME, AzureSdk
 
 _DEFAULT_CLUSTER_NAME = "aks-openlakeforge-poc"
+_TFVARS_LOCATION = re.compile(r'^location\s*=\s*"([^"]*)"', re.MULTILINE)
+
+
+def _normalized_region(value: str) -> str:
+    return value.replace(" ", "").lower()
 
 
 class AzureBackend:
@@ -45,12 +51,39 @@ class AzureBackend:
         return "azurerm_kubernetes_cluster.this"
 
     def _foundation_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
+        region = config.context.topology.region or ""
+        self._require_tfvars_location_matches(config, environ, region)
         return {
+            "location": region,
             "cluster_name": _env(environ, "AZURE_CLUSTER_NAME", _DEFAULT_CLUSTER_NAME),
             "node_count": _env(environ, "AZURE_NODE_COUNT", "3"),
             "acr_name_prefix": _env(environ, "AZURE_ACR_NAME_PREFIX", "openlakeforgepoc"),
             "kubeconfig_path": str(config.paths.kubeconfig_path),
         }
+
+    def _require_tfvars_location_matches(
+        self, config: CloudDeploymentConfig, environ: Mapping[str, str], region: str
+    ) -> None:
+        """Fail closed when the foundation tfvars place the cluster outside the profile's region."""
+        tfvars = config.terraform.foundation_var_file
+        if tfvars is None:
+            try:
+                tfvars = self.foundation_tfvars_file(
+                    environ,
+                    repo_root=config.paths.repo_root,
+                    foundation_terraform_dir=config.paths.foundation_terraform_dir,
+                )
+            except DeploymentPreconditionError:
+                return  # the foundation phase reports the missing file itself
+        if not tfvars.is_file():
+            return
+        match = _TFVARS_LOCATION.search(tfvars.read_text(encoding="utf-8"))
+        if match and _normalized_region(match.group(1)) != _normalized_region(region):
+            raise DeploymentPreconditionError(
+                f'{tfvars} sets location = "{match.group(1)}" but the profile\'s spec.provider.region is '
+                f'"{region}". The profile region decides: remove `location` from the tfvars file or make '
+                "the two match."
+            )
 
     def foundation_apply_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
         return self._foundation_variables(config, environ)

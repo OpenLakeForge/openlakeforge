@@ -7,7 +7,8 @@ mock_provider "azurerm" {
 mock_provider "random" {}
 
 variables {
-  node_vm_size                    = "Standard_D4s_v5"
+  location                        = "northeurope"
+  node_vm_size                   = "Standard_D4s_v5"
   api_server_authorized_ip_ranges = ["203.0.113.0/24"]
 }
 
@@ -55,4 +56,27 @@ run "an_empty_range_list_is_refused" {
   }
 
   expect_failures = [var.api_server_authorized_ip_ranges]
+}
+
+run "an_existing_resource_group_in_another_region_is_refused" {
+  command = plan
+
+  plan_options {
+    target = [azurerm_kubernetes_cluster.this]
+  }
+
+  override_data {
+    target = data.azurerm_resource_group.this[0]
+    values = {
+      name     = "rg-existing"
+      location = "westeurope"
+    }
+  }
+
+  variables {
+    create_resource_group = false
+    resource_group_name   = "rg-existing"
+  }
+
+  expect_failures = [azurerm_kubernetes_cluster.this]
 }

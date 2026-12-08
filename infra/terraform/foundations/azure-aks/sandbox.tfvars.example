@@ -14,10 +14,12 @@
 # create_resource_group false. If Terraform should create the group, set
 # create_resource_group true; the name below can be removed to use Terraform's
 # default, `rg-openlakeforge-azure-poc`.
+#
+# Do not set `location`: olf passes the profile's spec.provider.region. With an
+# existing group, its region must be that region.
 
 resource_group_name   = "replace-with-your-resource-group"
 create_resource_group = false
-location              = "replace-with-your-resource-group-region"
 node_vm_size           = "replace-with-an-allowed-aks-vm-size"
 
 # Required: the addresses allowed to reach the AKS API server, i.e. the machine

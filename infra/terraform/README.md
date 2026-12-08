@@ -117,7 +117,7 @@ the template and configure the group supplied by your sandbox:
 ```bash
 cd infra/terraform/foundations/azure-aks
 cp sandbox.tfvars.example sandbox.tfvars
-# Edit resource_group_name, create_resource_group, location, and node_vm_size.
+# Edit resource_group_name, create_resource_group, and node_vm_size. The region is the profile's spec.provider.region.
 cd ../../../..
 uv run --project tools/olf --locked olf infra deploy --provider azure --phase foundation
 ```
