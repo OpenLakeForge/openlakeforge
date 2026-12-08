@@ -28,6 +28,12 @@ variable "node_cidrs" {
   type        = list(string)
 }
 
+variable "object_store_cidrs" {
+  description = "Addresses (/32 or /128) of a customer's S3 store outside the cluster, for rows whose destination scope is object_store (#1697). Empty when the store is SeaweedFS in the cluster."
+  type        = list(string)
+  default     = []
+}
+
 variable "internal_cidrs" {
   description = "Pod and Service ranges excluded from the any scope, so a row for external hosts cannot reach a pod by IP. kind's defaults, which infra/kind/local/kind-cluster.yaml does not override."
   type        = list(string)

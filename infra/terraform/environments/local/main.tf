@@ -1023,8 +1023,19 @@ locals {
   # metrics, on either side: a dropped workload alone would still leave its
   # rows' ingress into the stages (F48) and the platform API's egress to it (F45).
   metrics_pods = [for name in ["prometheus", "kube-state-metrics"] : local.network_flows.workloads[name]]
+  # A customer's store (#1697) is outside the cluster: the rows that let consumers reach SeaweedFS become rows to its
+  # addresses on its port, and the rows between SeaweedFS's own pods go.
+  seaweedfs_name   = local.network_flows.workloads.seaweedfs["app.kubernetes.io/name"]
+  storage_port     = try(tonumber(regex("^https?://(?:\\[[^]]*\\]|[^/:?#]+):([0-9]+)", var.storage_endpoint)[0]), try(startswith(var.storage_endpoint, "https://"), false) ? 443 : 80)
+  # Rows are matched by position, since a flow id can name several rows.
+  flow_to_store   = [for f in local.network_flows.flows : try(f.to.pods["app.kubernetes.io/name"], "") == local.seaweedfs_name]
+  flow_from_store = [for f in local.network_flows.flows : anytrue([for s in flatten([f.from]) : try(s.pods["app.kubernetes.io/name"], "") == local.seaweedfs_name])]
+  base_flows = concat(
+    [for i, f in local.network_flows.flows : f if !local.external_store || !(local.flow_to_store[i] || local.flow_from_store[i])],
+    [for i, f in local.network_flows.flows : merge(f, { to = { scope = "object_store" }, ports = [local.storage_port] }) if local.external_store && local.flow_to_store[i] && !local.flow_from_store[i]],
+  )
   policy_flows = [
-    for f in concat(local.network_flows.flows, local.profile_flows) : f
+    for f in concat(local.base_flows, local.profile_flows) : f
     if local.metrics_enabled || !anytrue(flatten([for end in concat(flatten([f.from]), [f.to]) : [for pods in local.metrics_pods : try(end.pods, {}) == pods]]))
   ]
 }
@@ -1045,4 +1056,5 @@ module "network_policy" {
       flatten([for subset in data.kubernetes_endpoints_v1.apiserver.subset : [for address in subset.address : address.ip]]),
     ) : "${ip}/32"
   ]
+  object_store_cidrs = var.storage_egress_cidrs
 }

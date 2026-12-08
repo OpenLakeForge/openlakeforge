@@ -1611,7 +1611,84 @@ def _the_store_holds(monkeypatch: pytest.MonkeyPatch, *buckets: str) -> None:
     monkeypatch.setattr("olf.infra.deployment.local.external_store.s3_client", lambda *_, **__: _Store(set(buckets)))
 
 
-def test_a_customer_store_reaches_terraform_as_an_endpoint_and_never_as_a_key(tmp_path: Path) -> None:
+def _the_host_resolves_to(monkeypatch: pytest.MonkeyPatch, *addresses: str) -> None:
+    import socket
+
+    monkeypatch.setattr(
+        socket, "getaddrinfo", lambda *_, **__: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (a, 9000)) for a in addresses]
+    )
+
+
+def test_the_store_addresses_reach_terraform_as_host_cidrs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _the_host_resolves_to(monkeypatch, "203.0.113.9", "203.0.113.5")
+
+    variables = platform.platform_apply_variables(_external_config(tmp_path))
+
+    assert json.loads(variables["storage_egress_cidrs"]) == ["203.0.113.5/32", "203.0.113.9/32"]
+    assert "storage_egress_cidrs" not in platform.platform_destroy_variables(_external_config(tmp_path))
+
+
+def test_a_store_host_that_does_not_resolve_fails_the_deploy_before_any_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import socket
+
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        raise socket.gaierror("Name or service not known")
+
+    monkeypatch.setattr(socket, "getaddrinfo", refuse)
+    _canary_result(monkeypatch)
+    for name, value in _STORE_KEYS.items():
+        monkeypatch.setenv(name, value)
+    _the_store_holds(monkeypatch, *_ALL_BUCKETS)
+    runner = _PlatformScriptedRunner()
+
+    with pytest.raises(DeploymentPreconditionError, match="cannot resolve the S3 store host 's3.customer.test'"):
+        platform.platform_up(_external_config(tmp_path), _toolkit(runner), env={})
+
+    assert not any(c.argv[0] == "terraform" for c in runner.calls)
+
+
+class _KeyChangeRunner(_PlatformScriptedRunner):
+    """A cluster whose `external-s3-creds` holds an older key and whose Polaris and Dagster read it."""
+
+    def run(self, command, **kwargs):  # type: ignore[override]
+        argv = list(command.argv) if hasattr(command, "argv") else [str(p) for p in command]
+        if argv[0] == "kubectl" and "get" in argv and "secret" in argv:
+            self.calls.append(RecordedCall(argv=argv, kwargs=kwargs))
+            return _ok(json.dumps({"AWS_ACCESS_KEY_ID": "b2xk", "AWS_SECRET_ACCESS_KEY": "b2xk"}))
+        if argv[0] == "kubectl" and "get" in argv and "deployments,daemonsets,statefulsets" in argv:
+            self.calls.append(RecordedCall(argv=argv, kwargs=kwargs))
+            env = [{"name": "K", "valueFrom": {"secretKeyRef": {"name": "external-s3-creds", "key": "k"}}}]
+            reader = {"kind": "Deployment", "metadata": {"name": "polaris"}}
+            other = {"kind": "Deployment", "metadata": {"name": "dex"}}
+            pod = lambda e: {"spec": {"template": {"spec": {"containers": [{"env": e}]}}}}  # noqa: E731
+            return _ok(json.dumps({"items": [reader | pod(env), other | pod([])]}))
+        return super().run(command, **kwargs)
+
+
+def test_replacing_the_key_restarts_only_the_workloads_that_read_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _canary_result(monkeypatch)
+    _the_host_resolves_to(monkeypatch, "203.0.113.5")
+    for name, value in _STORE_KEYS.items():
+        monkeypatch.setenv(name, value)
+    _the_store_holds(monkeypatch, *_ALL_BUCKETS)
+    runner = _KeyChangeRunner()
+
+    platform.platform_up(_external_config(tmp_path), _toolkit(runner), env={})
+
+    restarted = {c.argv[c.argv.index("restart") + 1] for c in runner.calls if "rollout" in c.argv and "restart" in c.argv}
+    waited = {c.argv[c.argv.index("status") + 1] for c in runner.calls if "rollout" in c.argv and "status" in c.argv}
+    assert restarted == waited == {"deployment/polaris"}
+    assert not any(value in " ".join(c.argv) for c in runner.calls for value in _STORE_KEYS.values())
+
+
+def test_a_customer_store_reaches_terraform_as_an_endpoint_and_never_as_a_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _the_host_resolves_to(monkeypatch, "203.0.113.5")
     config = _external_config(tmp_path)
 
     for variables in (platform.platform_apply_variables(config), platform.platform_destroy_variables(config)):

@@ -6,9 +6,13 @@ Secret, never through the profile, Terraform variables, state or logs.
 
 from __future__ import annotations
 
+import base64
+import ipaddress
 import json
 import os
+import socket
 from collections.abc import Mapping
+from urllib.parse import urlsplit
 
 from botocore.exceptions import BotoCoreError, ClientError
 
@@ -65,11 +69,48 @@ def require_buckets(config: LocalDeploymentConfig, credentials: tuple[str, str])
         )
 
 
+def egress_cidrs(endpoint: str) -> list[str]:
+    """One host CIDR per address the endpoint's host resolves to, from this machine, now.
+
+    A NetworkPolicy can only name addresses for a peer outside the cluster, so a change of address needs a
+    redeploy. An unresolvable host fails closed rather than deploying pods that cannot reach their store."""
+    parts = urlsplit(endpoint)
+    host = parts.hostname or ""
+    try:
+        found = {info[4][0] for info in socket.getaddrinfo(host, parts.port or 443, type=socket.SOCK_STREAM)}
+    except OSError as exc:
+        raise DeploymentPreconditionError(
+            f"cannot resolve the S3 store host {host!r} from this machine ({exc}); the NetworkPolicy that lets the "
+            "pods reach it needs its addresses. Nothing was changed."
+        ) from exc
+    addresses = sorted((ipaddress.ip_address(str(a).split("%")[0]) for a in found), key=lambda a: (a.version, a))
+    return [f"{a}/{a.max_prefixlen}" for a in addresses]
+
+
 def write_secrets(
     config: LocalDeploymentConfig, tools: Toolkit, credentials: tuple[str, str], *, env: Mapping[str, str]
 ) -> None:
-    """The one key, in the shared namespace and every enabled stage's, under the name the contract gives the pods."""
+    """The one key, in the shared namespace and every enabled stage's, under the name the contract gives the pods.
+
+    Pods read it through secretKeyRef, which is fixed at start, so where a key replaces a different one the
+    workloads that read it are restarted."""
+    kubectl = tools.kubectl
+    encoded = {
+        "AWS_ACCESS_KEY_ID": base64.b64encode(credentials[0].encode()).decode(),
+        "AWS_SECRET_ACCESS_KEY": base64.b64encode(credentials[1].encode()).decode(),
+    }
     for namespace in config.context.owned_namespaces:
+        current = kubectl.get(
+            "secret",
+            name=SECRET_NAME,
+            namespace=namespace,
+            output="jsonpath={.data}",
+            context=config.kube_context,
+            kubeconfig=config.paths.kubeconfig_path,
+            env=env,
+            check=False,
+        )
+        replaced = current.ok and bool(current.stdout.strip()) and json.loads(current.stdout) != encoded
         manifest = {
             "apiVersion": "v1",
             "kind": "Secret",
@@ -77,6 +118,38 @@ def write_secrets(
             "type": "Opaque",
             "stringData": {"AWS_ACCESS_KEY_ID": credentials[0], "AWS_SECRET_ACCESS_KEY": credentials[1]},
         }
-        tools.kubectl.apply_from_manifest(
+        kubectl.apply_from_manifest(
             json.dumps(manifest), context=config.kube_context, kubeconfig=config.paths.kubeconfig_path, env=env
         )
+        if replaced:
+            _restart_readers(config, tools, namespace, env=env)
+
+
+def _reads_the_secret(pod: Mapping[str, object]) -> bool:
+    containers = [*pod.get("containers", []), *pod.get("initContainers", [])]  # type: ignore[call-overload]
+    names = {
+        name
+        for c in containers
+        for name in (
+            *(e.get("valueFrom", {}).get("secretKeyRef", {}).get("name") for e in c.get("env", [])),
+            *(e.get("secretRef", {}).get("name") for e in c.get("envFrom", [])),
+        )
+    }
+    volumes = pod.get("volumes", [])
+    return SECRET_NAME in names or any(v.get("secret", {}).get("secretName") == SECRET_NAME for v in volumes)  # type: ignore[attr-defined]
+
+
+def _restart_readers(config: LocalDeploymentConfig, tools: Toolkit, namespace: str, *, env: Mapping[str, str]) -> None:
+    target = {"context": config.kube_context, "kubeconfig": config.paths.kubeconfig_path, "env": env}
+    listed = tools.kubectl.get(
+        "deployments,daemonsets,statefulsets", namespace=namespace, output="json", check=False, **target
+    )
+    if not listed.ok:
+        return
+    for item in json.loads(listed.stdout).get("items", []):
+        if _reads_the_secret(item["spec"]["template"]["spec"]):
+            resource = f"{item['kind'].lower()}/{item['metadata']['name']}"
+            tools.kubectl.rollout_restart(resource, namespace=namespace, **target)
+            tools.kubectl.rollout_status(resource, namespace=namespace, timeout="300s", **target)
+
+

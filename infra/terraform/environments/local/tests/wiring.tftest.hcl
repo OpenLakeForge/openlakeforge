@@ -712,6 +712,37 @@ run "a_customer_store_deploys_no_seaweedfs_and_is_the_storage_contract" {
   }
 }
 
+# The flow table lets consumers reach SeaweedFS pods only, so a customer store needs its own egress rows (#1697).
+run "a_customer_store_gets_egress_rows_to_its_addresses_and_port" {
+  command = plan
+
+  variables {
+    storage_adapter      = "s3_compatible"
+    storage_sts          = false
+    storage_endpoint     = "http://s3.customer.test:9000"
+    storage_egress_cidrs = ["203.0.113.5/32"]
+  }
+
+  assert {
+    condition = (
+      length([for f in local.policy_flows : f if f.to.scope == "object_store"]) > 0
+      && alltrue([for f in local.policy_flows : f.ports == [9000] if f.to.scope == "object_store"])
+      && length([for f in local.policy_flows : f if try(f.to.pods["app.kubernetes.io/name"], "") == "seaweedfs"]) == 0
+      && length([for f in local.policy_flows : f if anytrue([for s in flatten([f.from]) : try(s.pods["app.kubernetes.io/name"], "") == "seaweedfs"])]) == 0
+    )
+    error_message = "consumers must reach the store's port, and no row may name SeaweedFS pods"
+  }
+}
+
+run "without_a_customer_store_the_seaweedfs_flows_are_unchanged" {
+  command = plan
+
+  assert {
+    condition     = length([for f in local.policy_flows : f if f.to.scope == "object_store"]) == 0 && length([for f in local.policy_flows : f if try(f.to.pods["app.kubernetes.io/name"], "") == "seaweedfs"]) > 0
+    error_message = "the default mode keeps the SeaweedFS rows and renders none to an external store"
+  }
+}
+
 run "a_plain_http_customer_store_is_not_marked_tls" {
   command = plan
 

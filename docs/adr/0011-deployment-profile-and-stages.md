@@ -46,7 +46,12 @@ before the beta freeze so that external S3, external PostgreSQL and remote
 state arrive as additive selections without changing what `provider.type`
 means. Existing Kubernetes is a provider, not a selection: `onprem` takes the
 operator's cluster by `spec.provider.cluster.context`, with the `existing`
-cluster adapter and no foundation. A selection other than the provider's default
+cluster adapter and no foundation. On `onprem` alone, `storage.adapter:
+s3_compatible` with a required `endpoint` (and optional `region`) selects the
+customer's own store: no SeaweedFS is deployed, the buckets are the
+customer's and must already exist, one access key supplied by the operator
+through the environment (never the profile, Terraform or state) serves every
+consumer, and `olf infra destroy` never deletes a bucket or object. A selection other than the provider's default
 fails and names the issue that implements it; it never silently deploys the
 default. Explicit defaults resolve identically to omitted selectors, and the
 resolver prints the chosen adapters (`adapters` in `olf profile resolve
@@ -249,3 +254,5 @@ that is invalid or names another provider fails closed, with or without
   CoreDNS restore, fails closed when the cluster is unreachable, needs `--yes`.
 - 2026-12-07 (#1671): D12: `olf infra deploy` runs the platform phase on `onprem`
   without `spec.access`; `spec.access` is refused there.
+- 2026-12-08 (#1697): D2: `onprem` may select `storage.adapter: s3_compatible`
+  with an `endpoint`, the customer's own store.

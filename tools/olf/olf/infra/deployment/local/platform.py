@@ -334,6 +334,14 @@ def _github_app_problems(
     ]
 
 
+def store_egress_variables(config: LocalDeploymentConfig) -> dict[str, str]:
+    """The addresses the pods may reach the customer's S3 store at, resolved now (NetworkPolicy has no host names)."""
+    endpoint = config.context.topology.storage_endpoint
+    if endpoint is None:
+        return {}
+    return {"storage_egress_cidrs": json.dumps(external_store.egress_cidrs(endpoint))}
+
+
 def platform_apply_variables(config: LocalDeploymentConfig) -> dict[str, str]:
     images = config.images
     return (
@@ -342,6 +350,7 @@ def platform_apply_variables(config: LocalDeploymentConfig) -> dict[str, str]:
         | observability_variables(config.context)
         | alert_receiver_secrets_variables(config.context)
         | storage_variables(config.context)
+        | store_egress_variables(config)
         | {
             "kube_context": config.kube_context,
             "kubeconfig_path": str(config.paths.kubeconfig_path),
@@ -959,6 +968,7 @@ def platform_up(
     if config.context.topology.storage_endpoint is not None:
         store_credentials = external_store.require_credentials()
         external_store.require_buckets(config, store_credentials)
+        external_store.egress_cidrs(config.context.topology.storage_endpoint)
 
     superset_tag = None
     if config.context.has_foundation and config.platform_features.analytics_enabled:

@@ -188,6 +188,17 @@ variable "storage_endpoint" {
   }
 }
 
+variable "storage_egress_cidrs" {
+  description = "Host CIDRs (one /32 or /128 per address) the customer's store at storage_endpoint resolved to when olf deployed, which the NetworkPolicy lets the consumers reach. A NetworkPolicy has no host names, so a change of address needs a redeploy. olf fails the deploy when the host does not resolve; destroy passes none."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for cidr in var.storage_egress_cidrs : can(cidrhost(cidr, 0))])
+    error_message = "storage_egress_cidrs must be CIDR blocks."
+  }
+}
+
 variable "s3_region" {
   description = "S3 region used by local S3-compatible storage clients."
   type        = string

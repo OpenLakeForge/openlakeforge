@@ -205,6 +205,12 @@ spec:
   identities SeaweedFS mints are not created for your store, so each
   component can read and write every bucket the key reaches. Give the key
   access to these buckets only.
+- The NetworkPolicy that lets the pods reach the store names addresses, not
+  host names. `olf` resolves the endpoint's host from the machine running it at
+  every deploy (an IP address is used as is) and fails before any change if it
+  does not resolve. A change of the store's address needs a redeploy.
+- Replacing the key restarts the Deployments, DaemonSets and StatefulSets that
+  read `external-s3-creds`, because pods take it at start.
 - `ssl_mode` follows the endpoint scheme (`https` is `required`). A private CA
   is not supported yet: the pods must trust the store's certificate already.
 - Not applied to your store: the log archive retention
