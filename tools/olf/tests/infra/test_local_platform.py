@@ -1714,9 +1714,9 @@ def test_a_store_host_that_does_not_resolve_fails_the_deploy_before_any_change(
 
     def refuse(*_args: object, **_kwargs: object) -> None:
         raise socket.gaierror("Name or service not known")
-    _canary_result(monkeypatch, AssertionError("the canary ran before the store was checked"))
+
     monkeypatch.setattr(socket, "getaddrinfo", refuse)
-    _canary_result(monkeypatch)
+    _canary_result(monkeypatch, AssertionError("the canary ran before the store was checked"))
     for name, value in _STORE_KEYS.items():
         monkeypatch.setenv(name, value)
     _the_store_holds(monkeypatch, *_ALL_BUCKETS)
@@ -1828,8 +1828,8 @@ def test_the_in_cluster_store_passes_no_store_variables(tmp_path: Path) -> None:
 def test_a_customer_store_without_its_key_refuses_before_any_change(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _canary_result(monkeypatch)
     _canary_result(monkeypatch, AssertionError("the canary ran before the store was checked"))
+    for name in _STORE_KEYS:
         monkeypatch.delenv(name, raising=False)
     runner = _PlatformScriptedRunner()
 
@@ -1842,8 +1842,8 @@ def test_a_customer_store_without_its_key_refuses_before_any_change(
 def test_a_customer_store_missing_buckets_refuses_naming_each_before_any_change(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _canary_result(monkeypatch)
     _canary_result(monkeypatch, AssertionError("the canary ran before the store was checked"))
+    for name, value in _STORE_KEYS.items():
         monkeypatch.setenv(name, value)
     _the_store_holds(monkeypatch, "acme-data-dev-bronze", "acme-data-dev-gold")
     runner = _PlatformScriptedRunner()
