@@ -1615,7 +1615,9 @@ def _the_host_resolves_to(monkeypatch: pytest.MonkeyPatch, *addresses: str) -> N
     import socket
 
     monkeypatch.setattr(
-        socket, "getaddrinfo", lambda *_, **__: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (a, 9000)) for a in addresses]
+        socket,
+        "getaddrinfo",
+        lambda *_, **__: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (a, 9000)) for a in addresses],
     )
 
 
@@ -1679,7 +1681,9 @@ def test_replacing_the_key_restarts_only_the_workloads_that_read_it(
 
     platform.platform_up(_external_config(tmp_path), _toolkit(runner), env={})
 
-    restarted = {c.argv[c.argv.index("restart") + 1] for c in runner.calls if "rollout" in c.argv and "restart" in c.argv}
+    restarted = {
+        c.argv[c.argv.index("restart") + 1] for c in runner.calls if "rollout" in c.argv and "restart" in c.argv
+    }
     waited = {c.argv[c.argv.index("status") + 1] for c in runner.calls if "rollout" in c.argv and "status" in c.argv}
     assert restarted == waited == {"deployment/polaris"}
     assert not any(value in " ".join(c.argv) for c in runner.calls for value in _STORE_KEYS.values())
@@ -1748,7 +1752,7 @@ def test_a_customer_store_key_reaches_the_pods_by_secret_before_the_apply_and_no
 
     platform.platform_up(_external_config(tmp_path), _toolkit(runner), env={})
 
-    terraform =[i for i, c in enumerate(runner.calls) if c.argv[0] == "terraform" and "apply" in c.argv]
+    terraform = [i for i, c in enumerate(runner.calls) if c.argv[0] == "terraform" and "apply" in c.argv]
     targeted = [i for i in terraform if any(arg.startswith("-target=") for arg in runner.calls[i].argv)]
     secrets = [i for i, c in enumerate(runner.calls) if "apply" in c.argv and c.kwargs.get("input_text")]
     assert targeted and len(secrets) == 2  # olf-system and olf-dev

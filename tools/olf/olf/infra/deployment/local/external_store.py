@@ -156,9 +156,9 @@ def _restart_readers(config: LocalDeploymentConfig, tools: Toolkit, namespace: s
     for item in json.loads(listed.stdout).get("items", []):
         if _reads_the_secret(item["spec"]["template"]["spec"]):
             resource = f"{item['kind'].lower()}/{item['metadata']['name']}"
-            tools.kubectl.rollout_restart(resource, namespace=namespace, context=context, kubeconfig=kubeconfig, env=env)
+            tools.kubectl.rollout_restart(
+                resource, namespace=namespace, context=context, kubeconfig=kubeconfig, env=env
+            )
             tools.kubectl.rollout_status(
                 resource, namespace=namespace, timeout="300s", context=context, kubeconfig=kubeconfig, env=env
             )
-
-
