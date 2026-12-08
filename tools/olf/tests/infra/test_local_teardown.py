@@ -852,15 +852,22 @@ def test_a_deleted_staged_tree_is_recreated_even_with_a_valid_marker(tmp_path: P
     assert _terraform_calls(runner, "init")
 
 
-def test_status_still_lists_resources_when_the_state_namespace_is_missing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    "failure",
+    [
+        DeploymentPreconditionError("the Terraform state namespace 'olf-state' does not exist"),
+        CommandExecutionError(("terraform", "init"), 1, stderr="boom"),
+    ],
+)
+def test_status_still_lists_resources_when_the_backend_preparation_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: Exception
 ) -> None:
     from olf.infra.deployment import status as status_module
     from olf.infra.deployment.local import platform
     from olf.infra.deployment.local.provider import LocalProvider
 
     def refuse(*_args: object, **_kwargs: object) -> None:
-        raise DeploymentPreconditionError("the Terraform state namespace 'olf-state' does not exist")
+        raise failure
 
     monkeypatch.setattr(platform, "ensure_staged_platform", refuse)
     monkeypatch.setattr(status_module, "collect_status", lambda *_a, **kw: ("collected", kw["urls"]))
