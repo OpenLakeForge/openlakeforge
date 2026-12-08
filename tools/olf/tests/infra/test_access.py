@@ -70,9 +70,7 @@ def test_an_unpublished_cloud_route_is_port_forwarded_because_nothing_has_starte
 def test_a_local_plain_http_route_is_reached_through_the_ingress(
     forwarded: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv(
-        access.ACCESS_ENV, json.dumps(access.contract_access(_plain_http_contracts(local_only=True)))
-    )
+    monkeypatch.setenv(access.ACCESS_ENV, json.dumps(access.contract_access(_plain_http_contracts(local_only=True))))
     with _reach() as route:
         assert route.url == "http://superset-dev.olf.localhost"
     assert forwarded == []
