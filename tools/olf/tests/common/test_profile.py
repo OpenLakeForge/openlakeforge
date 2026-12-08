@@ -831,6 +831,43 @@ def test_plain_http_tls_is_rejected_outside_local_localhost(provider: str, base_
         validate_deployment_profile(document)
 
 
+def _unpublished_cloud(provider: str, access: dict[str, str]) -> dict:
+    document = _load_fixture("valid_slim_local.yaml")
+    document["spec"]["provider"] = {"type": provider, "region": "x"}
+    document["spec"]["access"] = access
+    return document
+
+
+@pytest.mark.parametrize("provider", ["scaleway", "ovhcloud"])
+@pytest.mark.parametrize("access", [{}, {"tls": "none"}, {"base_domain": "acme.localhost", "tls": "none"}])
+def test_unpublished_localhost_access_is_accepted_on_scaleway_and_ovhcloud_without_identity(
+    provider: str, access: dict[str, str]
+) -> None:
+    topology = resolve_topology(validate_deployment_profile(_unpublished_cloud(provider, access)))
+
+    assert topology.access is not None
+    assert topology.access.tls == "none"
+    assert topology.access.base_domain.endswith(".localhost")
+    assert topology.identity is None
+
+
+@pytest.mark.parametrize("provider", ["scaleway", "ovhcloud"])
+@pytest.mark.parametrize(
+    "access",
+    [
+        {"base_domain": "olf.example.com"},
+        {"base_domain": "olf.example.com", "tls": "none"},
+        {"tls": "local-ca"},
+        {"tls": "external", "base_domain": "olf.example.com"},
+    ],
+)
+def test_published_access_is_rejected_on_scaleway_and_ovhcloud_until_1626(
+    provider: str, access: dict[str, str]
+) -> None:
+    with pytest.raises(DeploymentProfileError, match="#1626"):
+        validate_deployment_profile(_unpublished_cloud(provider, access))
+
+
 def test_a_v1alpha1_profile_is_refused_with_the_command_that_migrates_it() -> None:
     legacy = yaml.safe_load((FIXTURES / "legacy_v1alpha1_issuer.yaml").read_text())
 

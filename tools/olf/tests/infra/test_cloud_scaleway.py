@@ -9,12 +9,12 @@ from typing import Any
 import pytest
 import requests
 import yaml
-from _cloud_support import SCALEWAY_ENV, scaleway_context
+from _cloud_support import SCALEWAY_ENV, scaleway_context, unpublished_access_config
 from _tooling_support import RecordingRunner
 
 from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import DeploymentPreconditionError
-from olf.common.profile import resolve_topology, validate_deployment_profile
+from olf.common.profile import Provider, resolve_topology, validate_deployment_profile
 from olf.common.tooling.process import CommandResult
 from olf.common.tooling.resolver import PathExecutableResolver
 from olf.common.tooling.toolkit import Toolkit
@@ -238,6 +238,22 @@ def test_platform_variables_fill_the_root_and_carry_no_secret(tmp_path: Path, mo
     assert {"trino_chart_package_path", "dagster_chart_package_path", "polaris_chart_package_path"} <= set(variables)
     assert all(_SECRET not in value and _ENV["SCW_ACCESS_KEY"] not in value for value in variables.values())
     assert backend.platform_destroy_variables(config, _FACTS) == variables
+
+
+def test_platform_variables_carry_the_access_inputs_only_with_spec_access(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(scaleway, "scaleway_key_principal", lambda environ: "user_id:abc")
+    backend = ScalewayBackend(_ENV | {"PLATFORM_API_IMAGE": "ghcr.io/acme/api:1"})
+
+    with_access = backend._platform_variables(unpublished_access_config(tmp_path, Provider.SCALEWAY), _FACTS)
+    without = backend._platform_variables(_config(tmp_path), _FACTS)
+
+    assert with_access["access_base_domain"] == "olf.localhost"
+    assert with_access["access_tls"] == "none"
+    assert with_access["platform_api_image"] == "ghcr.io/acme/api:1"
+    assert "traefik_chart_package_path" in with_access
+    assert not {"access_base_domain", "access_tls", "platform_api_image", "traefik_chart_package_path"} & set(without)
 
 
 def test_an_image_the_profile_declares_is_the_project_repository(tmp_path: Path) -> None:

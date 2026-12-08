@@ -7,11 +7,12 @@ from typing import Any
 
 import pytest
 import requests
-from _cloud_support import OVHCLOUD_ENV
+from _cloud_support import OVHCLOUD_ENV, unpublished_access_config
 from _tooling_support import RecordingRunner
 
 from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import DeploymentPreconditionError
+from olf.common.profile import Provider
 from olf.common.tooling.process import CommandResult
 from olf.common.tooling.resolver import PathExecutableResolver
 from olf.common.tooling.toolkit import Toolkit
@@ -258,6 +259,20 @@ def test_a_network_error_makes_the_cluster_unreachable(monkeypatch: pytest.Monke
     monkeypatch.setattr(requests, "post", _down)
 
     assert OvhcloudBackend().cluster_reachable(_toolkit(RecordingRunner()), _FACTS, env=_ENV) is False
+
+
+def test_platform_variables_carry_the_access_inputs_only_with_spec_access(tmp_path: Path) -> None:
+    backend = OvhcloudBackend(_ENV | {"PLATFORM_API_IMAGE": "ghcr.io/acme/api:1"})
+    config = unpublished_access_config(tmp_path, Provider.OVHCLOUD)
+
+    with_access = backend._platform_variables(config, _FACTS)
+    without = backend._platform_variables(_config(tmp_path), _FACTS)
+
+    assert with_access["access_base_domain"] == "olf.localhost"
+    assert with_access["access_tls"] == "none"
+    assert with_access["platform_api_image"] == "ghcr.io/acme/api:1"
+    assert "traefik_chart_package_path" in with_access
+    assert not {"access_base_domain", "access_tls", "platform_api_image", "traefik_chart_package_path"} & set(without)
 
 
 def test_platform_variables_name_the_provider_and_nothing_scaleway_only(tmp_path: Path) -> None:
