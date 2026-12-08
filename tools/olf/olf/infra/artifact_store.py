@@ -58,10 +58,9 @@ def artifact_storage_client(via: str, bucket: str, *, environ: Mapping[str, str]
         if provider == "onprem":
             # The customer's own store: its key is the operator's, not an AWS credential chain.
             import boto3
+            from botocore.config import Config
 
             from olf.infra.deployment.local.external_store import require_credentials
-
-            from botocore.config import Config
 
             access_key_id, secret_access_key = require_credentials(source)
             # The contract's path_style_access is true; the operator's own AWS config must not switch it to virtual.
