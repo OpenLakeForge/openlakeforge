@@ -231,6 +231,13 @@ def test_a_release_stamped_example_image_is_not_flagged_as_unregistered() -> Non
     assert result.ok, result.detail
 
 
+def test_a_release_stamped_platform_api_image_is_not_flagged_as_unregistered() -> None:
+    catalog = load_catalog(ROOT / "release/component-catalog.yaml")
+    catalog["components"]["images"]["platform_api"] = "ghcr.io/o/platform-api:0.5.0-alpha.1@sha256:" + "b" * 64
+    result = _readiness._check_images_match_deployment_sources(ROOT, catalog)
+    assert result.ok, result.detail
+
+
 def test_check_images_match_deployment_sources_catches_a_tag_bump_the_catalog_missed(
     tmp_path: Path,
 ) -> None:

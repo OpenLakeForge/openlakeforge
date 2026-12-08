@@ -10,7 +10,7 @@ locals {
   # The Service type is the file's, not a variable's.
   # shortcut: OVHcloud reuses the Scaleway LoadBalancer file, split it when their annotations differ.
   traefik_values_file = "${path.root}/../../../helm/values/${local.published ? "scaleway/traefik.yaml" : "cloud/traefik-unpublished.yaml"}"
-  # The API serves the anonymous role, which it refuses on a public origin; its issuer-validating form waits for #1715.
+  # The API serves the anonymous role, which it refuses on a public origin; a published origin deploys no API yet.
   platform_api_enabled = local.access_enabled && !local.published && var.platform_api_image != null
   # Authentication off (ADR 0014 D5): a reachable Superset with no issuer signs everyone in as its local admin.
   public_admin = local.access_enabled && !local.identity_enabled

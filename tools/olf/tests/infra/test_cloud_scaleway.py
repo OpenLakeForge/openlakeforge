@@ -333,7 +333,7 @@ def test_a_published_domain_passes_acme_and_the_issuer_to_the_root_and_an_unpubl
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(scaleway, "scaleway_key_principal", lambda environ: "user_id:abc")
-    backend = ScalewayBackend(_ENV)
+    backend = ScalewayBackend(_ENV | {"PLATFORM_API_IMAGE": "ghcr.io/acme/api:1"})
 
     published = backend._platform_variables(published_access_config(tmp_path, Provider.SCALEWAY), _FACTS)
     unpublished = backend._platform_variables(unpublished_access_config(tmp_path, Provider.SCALEWAY), _FACTS)

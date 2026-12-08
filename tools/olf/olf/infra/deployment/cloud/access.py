@@ -5,9 +5,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from olf.common.deployment.context import identity_variables
+from olf.common.deployment.errors import DeploymentPreconditionError
+from olf.common.deployment.project_code import release_stamped_image
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 
-# No release has published the platform API image, so an operator names one; without it the root deploys no API.
+# A release stamps the platform API image into its catalog; this overrides it, and names one for a source checkout.
 PLATFORM_API_IMAGE_ENV = "PLATFORM_API_IMAGE"
 
 
@@ -21,7 +23,15 @@ def access_variables(config: CloudDeploymentConfig, environ: Mapping[str, str]) 
         variables["access_acme_email"] = access.acme_email
     # The profile refuses an issuer without a published `spec.access`, so these never reach an unpublished root.
     variables |= identity_variables(config.context)
-    if image := environ.get(PLATFORM_API_IMAGE_ENV):
-        variables["platform_api_image"] = image
+    image = environ.get(PLATFORM_API_IMAGE_ENV) or release_stamped_image(
+        config.context.paths.distribution_root, "platform_api"
+    )
+    if image:
+        variables["platform_api_image"] = str(image)
+    elif access.base_domain.endswith(".localhost"):  # the root deploys no API on a published origin
+        raise DeploymentPreconditionError(
+            f"spec.access deploys the platform API, but no image is named: set {PLATFORM_API_IMAGE_ENV}. "
+            "No released catalog pin (components.images.platform_api) was found, as when running from a source checkout."
+        )
     # `traefik_chart_package_path` rides with the other charts: `spec.access` adds Traefik to the chart set.
     return variables

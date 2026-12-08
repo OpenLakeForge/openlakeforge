@@ -396,9 +396,9 @@ _IMAGE_DEPLOYMENT_SOURCES: dict[str, _ImageDeploymentSource | tuple[_ImageDeploy
         )
     },
 }
-# Not part of the deployed stack: build bases. `project_code` is the example image a release stamps into its own
-# catalog (release.yml); no committed file deploys it, so there is nothing to compare it against.
-_BUILD_ONLY_IMAGES = frozenset({"project_code_base", "superset_base", "project_code"})
+# Not compared against a deployment source: build bases, and the images a release stamps into its own catalog
+# (release.yml) -- `project_code` and `platform_api`. No committed file pins them, so there is nothing to compare.
+_BUILD_ONLY_IMAGES = frozenset({"project_code_base", "superset_base", "project_code", "platform_api"})
 
 
 def _value_at_key_path(data: Any, key_path: tuple[str, ...]) -> Any:
