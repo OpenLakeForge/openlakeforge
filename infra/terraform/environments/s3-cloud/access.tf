@@ -8,6 +8,9 @@ locals {
   # A published Traefik would pick another values file; the Service type is the file's, not a variable's.
   traefik_values_file  = "${path.root}/../../../helm/values/cloud/traefik-unpublished.yaml"
   platform_api_enabled = local.access_enabled && var.platform_api_image != null
+  # Authentication off (ADR 0014 D5): this root deploys no issuer yet, so a reachable Superset signs everyone in as its
+  # local admin, as the local root's `!identity_enabled`. Becomes `!identity_enabled` with identity (#1626).
+  public_admin = local.access_enabled
 
   # User-facing services only, keyed by contract ref (ADR 0013). Trino is one shared instance, so every stage's query
   # host reaches it. With no issuer there is no perimeter and no group on any route.
@@ -130,14 +133,6 @@ module "platform_api" {
   }
 }
 
-# Pods reach <service>.<base_domain> through Traefik, as a browser does, so a back-channel call sees the same URL.
-# No certificate here, so no CA to publish.
-module "in_cluster_resolution" {
-  source = "../../modules/access/in-cluster-resolution"
-  count  = local.access_enabled ? 1 : 0
-
-  namespace        = kubernetes_namespace_v1.shared.metadata[0].name
-  base_domain      = local.base_domain
-  trust_namespaces = values(local.stage_namespaces)
-  publish_ca       = false
-}
+# No in-cluster resolution of <base_domain> here: no pod calls a *.localhost name without an issuer (the API and the
+# portal use in-cluster URLs), and the module owns the whole kube-system/coredns Corefile, which a managed cluster
+# (Kapsule, MKS) provides for itself. #1626 brings it back with identity, plus a restore of the original Corefile.

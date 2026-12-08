@@ -70,16 +70,3 @@ run "without_the_rewrite_the_corefile_is_left_alone" {
     error_message = "no Corefile is written without the ingress rewrite"
   }
 }
-
-run "without_a_ca_nothing_waits_for_one" {
-  command = plan
-
-  variables {
-    publish_ca = false
-  }
-
-  assert {
-    condition     = length(kubernetes_job_v1.publish_ca) == 0 && length(kubernetes_role_v1.publish_ca) == 0 && length(kubernetes_config_map_v1_data.corefile) == 1
-    error_message = "the CA publishing Job and its Roles are absent and the rewrite stays"
-  }
-}

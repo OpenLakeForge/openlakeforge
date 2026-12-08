@@ -712,6 +712,7 @@ module "provider_contract" {
           tls         = local.access_contract.tls
           tls_mode    = local.access_contract.tls_mode
           routes      = local.access_contract.routes
+          local_only  = local.access_contract.local_only
         } : key => value if local.access_enabled
       },
       { for key, value in { perimeter = local.access_contract.perimeter } : key => value if local.identity_enabled },

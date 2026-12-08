@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Status | Binding |
-| Built | local ✔ · AWS ✘ (#274) · Azure ✘: both emit `access.kubectl_port_forward` and do not read `spec.access` |
+| Built | local ✔ · Scaleway, OVHcloud: unpublished `*.localhost` via forward ✔ (#1673), published ✘ (#1626) · AWS ✘ (#274) · Azure ✘: both emit `access.kubectl_port_forward` and do not read `spec.access` |
 
 ## Context
 
@@ -81,7 +81,10 @@ to login. Only a caller that tests the ingress itself passes
 `through_ingress=True`. The clients resolve `*.localhost` to `127.0.0.1`
 in-process and, with `local-ca`, verify against the CA read from the cluster:
 no `/etc/hosts` edit and no disabled verification. Users trust that CA once
-with `olf infra access trust`. Enforced by: `tools/olf/olf/infra/access.py`.
+with `olf infra access trust`. On Scaleway and OVHcloud with `spec.access`
+(unpublished, D9) `olf infra forward` forwards Traefik alone, so a route is
+still the path and the per-service port-forwards are not used.
+Enforced by: `tools/olf/olf/infra/access.py`.
 
 **D6. On the local provider Traefik serves the routes and cert-manager issues
 their one certificate.** On kind, Traefik binds host ports 80 and 443 on
@@ -140,10 +143,15 @@ reach it through the customer's DNS and need a publicly trusted certificate.
 Dex mounts `olf-local-ca` only to trust a GitHub Enterprise host, which is not
 an issuer call. Enforced by: `infra/terraform/modules/access/in-cluster-resolution`.
 
-**D9. Plain HTTP on `*.localhost` is the local default: `tls: none`.** The
-local provider accepts `tls: none` only for a `base_domain` ending in
-`.localhost`; any other provider or a public domain is rejected, and public
-exposure (#340) must reject it too. Browsers resolve `*.localhost` to loopback
+**D9. Plain HTTP on `*.localhost` is the default for local and for an
+unpublished cloud stack: `tls: none`.** The local provider, and Scaleway and
+OVHcloud (whose Traefik is a ClusterIP Service reached through one
+`olf infra forward` of `svc/traefik` on `127.0.0.1:80`, nothing published),
+accept `tls: none` only for a `base_domain` ending in `.localhost`; any other
+provider or a public domain is rejected, and public exposure (#340, #1626)
+must reject it too. On Scaleway and OVHcloud a public name or any other `tls`
+is rejected until #1626 builds it, and a profile without `spec.identity` is
+allowed because nothing is reachable beyond the operator's machine. Browsers resolve `*.localhost` to loopback
 and treat it as a secure context, so the perimeter cookie and the OIDC
 redirects work over HTTP, and Traefik's `127.0.0.1:80` mapping is the only
 exposure. Routes and the contract use `http://`, `tls_mode` is `none`, and
@@ -223,3 +231,5 @@ profile does, so the nightly keeps exercising the TLS routes. Enforced by:
 - Undated: D9 changed: the local CA is backed up only with `local-ca`.
 - 2026-11-22 (#1385): Status, D2 and D7 corrected: Trino is a stage service.
 - 2026-11-23 (#1392): Rewritten in the standard form; no decision changed.
+- 2026-12-08 (#1673): D5 and D9 changed: Scaleway and OVHcloud accept `tls: none` on `*.localhost` and are
+  reached through one forward of Traefik; a public name stays refused there until #1626.

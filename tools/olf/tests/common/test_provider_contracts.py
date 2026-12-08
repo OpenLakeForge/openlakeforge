@@ -2179,6 +2179,19 @@ def test_plain_http_access_contract_fails_closed(mutate, match: str) -> None:
         parse_provider_contracts(contract, topology)
 
 
+def test_local_only_is_an_optional_boolean_on_the_access_contract() -> None:
+    contract = _plain_http(_oidc_contract("dex"))
+    topology = _topology(contract, access={"tls": "none"})
+    parse_provider_contracts(contract, topology)
+
+    contract["shared"]["access"]["local_only"] = True
+    assert parse_provider_contracts(contract, topology).shared.values["access"]["local_only"] is True
+
+    contract["shared"]["access"]["local_only"] = "yes"
+    with pytest.raises(ProviderContractError, match="local_only must be a boolean"):
+        parse_provider_contracts(contract, topology)
+
+
 def test_tls_mode_none_is_rejected_with_a_tls_issuer() -> None:
     contract = _oidc_contract("dex")
     contract["shared"]["access"]["tls_mode"] = "none"

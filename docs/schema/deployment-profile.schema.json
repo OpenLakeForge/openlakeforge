@@ -325,7 +325,7 @@
             "tls": {
               "enum": ["none", "local-ca", "external"],
               "default": "none",
-              "description": "none: plain HTTP on *.localhost (local only). local-ca: the platform CA, evaluation only. external: the customer terminates HTTPS in front of OpenLakeForge; not valid on *.localhost. `issuer` was the v1alpha1 name of this field and is rejected; `olf project migrate` renames it."
+              "description": "none: plain HTTP on *.localhost (local, or scaleway and ovhcloud reached through `olf infra forward`; those two accept nothing else until #1626). local-ca: the platform CA, evaluation only. external: the customer terminates HTTPS in front of OpenLakeForge; not valid on *.localhost. `issuer` was the v1alpha1 name of this field and is rejected; `olf project migrate` renames it."
             },
             "trusted_proxies": {
               "type": "array",

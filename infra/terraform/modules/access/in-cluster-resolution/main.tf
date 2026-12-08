@@ -89,8 +89,6 @@ resource "kubernetes_config_map_v1_data" "corefile" {
 }
 
 resource "kubernetes_service_account_v1" "publish_ca" {
-  count = var.publish_ca ? 1 : 0
-
   metadata {
     name      = "publish-local-ca"
     namespace = var.namespace
@@ -99,7 +97,7 @@ resource "kubernetes_service_account_v1" "publish_ca" {
 }
 
 resource "kubernetes_role_v1" "publish_ca" {
-  for_each = var.publish_ca ? toset(local.trust_namespaces) : toset([])
+  for_each = toset(local.trust_namespaces)
 
   metadata {
     name      = "publish-local-ca"
@@ -141,14 +139,12 @@ resource "kubernetes_role_binding_v1" "publish_ca" {
 
   subject {
     kind      = "ServiceAccount"
-    name      = kubernetes_service_account_v1.publish_ca[0].metadata[0].name
+    name      = kubernetes_service_account_v1.publish_ca.metadata[0].name
     namespace = var.namespace
   }
 }
 
 resource "kubernetes_job_v1" "publish_ca" {
-  count = var.publish_ca ? 1 : 0
-
   metadata {
     name      = "publish-local-ca-${local.publish_revision}"
     namespace = var.namespace
@@ -168,7 +164,7 @@ resource "kubernetes_job_v1" "publish_ca" {
 
       spec {
         restart_policy       = "Never"
-        service_account_name = kubernetes_service_account_v1.publish_ca[0].metadata[0].name
+        service_account_name = kubernetes_service_account_v1.publish_ca.metadata[0].name
 
         container {
           name    = "publish"
@@ -223,14 +219,4 @@ resource "kubernetes_job_v1" "publish_ca" {
 moved {
   from = kubernetes_config_map_v1_data.corefile
   to   = kubernetes_config_map_v1_data.corefile[0]
-}
-
-moved {
-  from = kubernetes_service_account_v1.publish_ca
-  to   = kubernetes_service_account_v1.publish_ca[0]
-}
-
-moved {
-  from = kubernetes_job_v1.publish_ca
-  to   = kubernetes_job_v1.publish_ca[0]
 }

@@ -272,6 +272,12 @@ run "the_default_issuer_serves_plain_http" {
     condition     = jsondecode(module.platform_api[0].settings_json).public_origin == "http://olf.localhost"
     error_message = "the default issuer is none: routes, and the origin the portal reports, are plain HTTP"
   }
+
+  # olf port-forwards a plain-HTTP route unless the contract says kind's port mapping reaches it (olf.infra.access).
+  assert {
+    condition     = output.provider_contracts.shared.access.local_only == true
+    error_message = "the local access contract carries local_only"
+  }
 }
 
 run "a_single_stage_deployment_renders_exactly_one_coordinator" {

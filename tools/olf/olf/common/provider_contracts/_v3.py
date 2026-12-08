@@ -292,6 +292,9 @@ def _check_identity_oidc(
 
 
 def _parse_access_ingress(access: Mapping[str, Any], *, service_refs: set[str], topology: DeploymentTopology) -> None:
+    # The local root says kind's port mapping reaches its routes; olf port-forwards a plain-HTTP route without it.
+    if "local_only" in access and not isinstance(access["local_only"], bool):
+        raise ProviderContractError("shared.access.local_only must be a boolean")
     if _ACCESS_LEGACY_TLS_FIELD in access and "tls" not in access:
         access = {
             **{k: v for k, v in access.items() if k != _ACCESS_LEGACY_TLS_FIELD},
@@ -429,7 +432,11 @@ def _parse_shared(
             binding,
             where=f"shared.{name}",
             required={"ref", "implementation"},
-            optional=(_ACCESS_INGRESS_FIELDS | {"perimeter", _ACCESS_LEGACY_TLS_FIELD} if name == "access" else set())
+            optional=(
+                _ACCESS_INGRESS_FIELDS | {"perimeter", "local_only", _ACCESS_LEGACY_TLS_FIELD}
+                if name == "access"
+                else set()
+            )
             | ({"image_repository"} if name == "artifact_registry" else set())
             | (_OBSERVABILITY_FIELDS if name == "observability" else set())
             | ({"roles"} | _OIDC_FIELDS | _OIDC_OPTIONAL if name == "identity" else set())

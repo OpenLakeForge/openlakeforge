@@ -203,7 +203,7 @@ variable "traefik_chart_package_path" {
 }
 
 variable "access_base_domain" {
-  description = "Deployment Profile spec.access.base_domain (ADR 0013): the domain every route host sits under. null (no spec.access) deploys no ingress, portal or in-cluster resolution; services are reached by port-forward. Only a *.localhost name is accepted: Traefik is a ClusterIP Service reached through one forward, so nothing is published (#1673)."
+  description = "Deployment Profile spec.access.base_domain (ADR 0013): the domain every route host sits under. null (no spec.access) deploys no ingress or portal; services are reached by port-forward. Only a *.localhost name is accepted: Traefik is a ClusterIP Service reached through one forward, so nothing is published (#1673)."
   type        = string
   default     = null
 

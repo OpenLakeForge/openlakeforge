@@ -58,6 +58,11 @@ def contract_access(contracts: Mapping[str, Any] | None, *, stage: str | None = 
     }
     perimeter = access.get("perimeter") or {}
     protected = sorted(set(perimeter.get("protected_routes", [])) & set(routes)) if perimeter.get("enabled") else []
+    if access.get("tls_mode") == "none" and not access.get("local_only"):
+        # A cloud's plain-HTTP `*.localhost` routes exist only behind the operator's own `olf infra forward` of
+        # Traefik, which is not running while olf deploys: olf's clients port-forward the service itself, as
+        # they do for a route behind the perimeter. Local sets `local_only`: kind maps port 80 for good.
+        protected = sorted(routes)
     return {
         "tls": access.get("tls", access.get("issuer")),
         "routes": routes,

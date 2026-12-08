@@ -13,7 +13,16 @@ from pathlib import Path
 from botocore.exceptions import ClientError
 
 from olf.common.deployment.context import DeploymentContext
-from olf.common.profile import DeploymentProfile, Preset, Provider, ProviderSpec, StageName, StageSpec, resolve_topology
+from olf.common.profile import (
+    AccessSpec,
+    DeploymentProfile,
+    Preset,
+    Provider,
+    ProviderSpec,
+    StageName,
+    StageSpec,
+    resolve_topology,
+)
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
@@ -180,3 +189,17 @@ def scaleway_context(repo_root: Path) -> DeploymentContext:
         stages=(StageSpec(name=StageName.DEV),),
     )
     return DeploymentContext.scaleway(repo_root=repo_root, topology=resolve_topology(profile))
+
+
+def unpublished_access_config(repo_root: Path, provider: Provider) -> CloudDeploymentConfig:
+    """A Scaleway or OVHcloud config whose profile asks for unpublished `*.localhost` access (#1673)."""
+    profile = DeploymentProfile(
+        name="legacy",
+        provider=ProviderSpec(type=provider, region="fr-par" if provider == Provider.SCALEWAY else "GRA11"),
+        preset=Preset.SLIM,
+        stages=(StageSpec(name=StageName.DEV),),
+        access=AccessSpec(base_domain="olf.localhost", tls="none"),
+    )
+    build = DeploymentContext.scaleway if provider == Provider.SCALEWAY else DeploymentContext.ovhcloud
+    context = build(repo_root=repo_root, topology=resolve_topology(profile))
+    return CloudDeploymentConfig.from_environment({}, context=context)

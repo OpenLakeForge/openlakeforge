@@ -52,6 +52,30 @@ def test_a_route_behind_the_perimeter_is_port_forwarded_unless_the_ingress_is_un
     assert forwarded == ["superset"]
 
 
+def _plain_http_contracts(**extra: object) -> dict:
+    routes = {"stage/dev/reporting": {"url": "http://superset-dev.olf.localhost", "enabled": True}}
+    return {"shared": {"access": {"tls": "none", "tls_mode": "none", "routes": routes, **extra}}}
+
+
+def test_an_unpublished_cloud_route_is_port_forwarded_because_nothing_has_started_the_traefik_forward(
+    forwarded: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The cloud contract has no `local_only`: its `*.localhost` routes exist only behind `olf infra forward`.
+    monkeypatch.setenv(access.ACCESS_ENV, json.dumps(access.contract_access(_plain_http_contracts())))
+    with _reach() as route:
+        assert route.url == "http://127.0.0.1:18088"
+    assert forwarded == ["superset"]
+
+
+def test_a_local_plain_http_route_is_reached_through_the_ingress(
+    forwarded: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(access.ACCESS_ENV, json.dumps(access.contract_access(_plain_http_contracts(local_only=True))))
+    with _reach() as route:
+        assert route.url == "http://superset-dev.olf.localhost"
+    assert forwarded == []
+
+
 def test_contract_access_lists_the_protected_routes_only_when_the_perimeter_is_enabled() -> None:
     contracts = {
         "shared": {

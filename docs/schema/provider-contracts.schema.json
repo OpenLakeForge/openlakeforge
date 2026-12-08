@@ -268,6 +268,7 @@
         "tls": {"enum": ["none", "local-ca", "external"]},
         "issuer": {"$ref": "#/definitions/nonEmptyString", "description": "v1alpha1 name of `tls`, read for contracts already in state."},
         "tls_mode": {"enum": ["ingress-terminated", "edge-terminated", "none"]},
+        "local_only": {"type": "boolean", "description": "The local root only: kind's port mapping reaches the routes, so olf uses them directly. Without it, olf port-forwards a plain-HTTP route (an unpublished cloud one)."},
         "perimeter": {
           "type": "object",
           "additionalProperties": false,

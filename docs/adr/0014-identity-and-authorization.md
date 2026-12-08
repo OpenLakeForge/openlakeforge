@@ -109,11 +109,17 @@ no perimeter. That is allowed on `local` with no `spec.access` or a
 `*.localhost` base domain, and on `aws` or `azure` with no `spec.access`,
 since those roots publish no routes and are reached only through `olf infra
 forward`. A cloud `spec.access` asks for routes, so it requires
-`spec.identity`; on `local`, `spec.identity` requires `spec.access`. The
+`spec.identity`, except on `scaleway` and `ovhcloud` with a `*.localhost` base
+domain, which publish nothing and are reached through one `olf infra forward`
+of Traefik (ADR 0013 D9) and refuse `spec.identity` until their root deploys
+an issuer (#1626); on `local`, `spec.identity` requires `spec.access`. The
 contract still carries and validates `shared.identity.roles`, with
-`implementation: identity.none` and no issuer fields, and `shared.access` has
-no `perimeter`; a consumer treats `identity.none` as "unauthenticated, local
-only". Superset then signs every visitor in as its local admin, and `olf`
+`implementation: identity.none` on `local` (and `identity.kubernetes_service_account`
+on `scaleway` and `ovhcloud`, whose roots emit no `identity.none`) and no
+issuer fields, and `shared.access` has no `perimeter`; a consumer treats
+`identity.none` as "unauthenticated, local only", and the catalog bootstrap
+grants its anonymous role on it (`polaris_bootstrap.py`), which a cloud's
+Polaris is not set up for. Superset then signs every visitor in as its local admin, and `olf`
 shows OpenMetadata's default admin login, since it has no anonymous mode. Enforced by: `tools/olf/olf/common/profile.py`.
 
 **D6. OpenLakeForge roles are never cloud IAM.** Canonical roles govern which
@@ -317,3 +323,5 @@ Enforced by: the four documents, and the e2e checks each one names.
   `docs/architecture/identity/identity-perimeter-and-adapter.md`; no decision changed.
 - 2026-11-23: D10 corrected to match the code: sign-out ends the perimeter
   session only.
+- 2026-12-08 (#1673): D5 changed: an unpublished `*.localhost` `spec.access` on `scaleway` and `ovhcloud` needs no
+  `spec.identity`.

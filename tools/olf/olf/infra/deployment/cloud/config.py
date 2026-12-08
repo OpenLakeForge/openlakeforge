@@ -162,6 +162,15 @@ _CLOUD_GOVERNANCE_CHARTS = ("openmetadata", "openmetadata-dependencies")
 _CLOUD_ANALYTICS_CHARTS = ("superset",)
 
 
+def forwards_traefik(context: DeploymentContext) -> bool:
+    """Whether `spec.access` here means Traefik reached through one `olf infra forward` (#1673).
+
+    Only the Scaleway and OVHcloud roots deploy Traefik; AWS and Azure read no `spec.access`, so their charts, forward
+    and readiness line stay as they are.
+    """
+    return context.topology.access is not None and context.provider in ("scaleway", "ovhcloud")
+
+
 def _cloud_chart_names(scope: str, features: DeploymentFeatures) -> tuple[str, ...]:
     """Every chart a given cloud scope deploys.
 
@@ -214,6 +223,7 @@ class CloudChartSettings:
         installed: bool,
         scope: str,
         features: DeploymentFeatures,
+        access: bool = False,
     ) -> CloudChartSettings:
         """Each chart's digest is pinned from the component catalog in both
         run modes, so a downloaded archive is verified before use exactly as
@@ -223,7 +233,7 @@ class CloudChartSettings:
         """
         return cls(
             settings=resolve_chart_settings(
-                _cloud_chart_names(scope, features),
+                (*_cloud_chart_names(scope, features), *(("traefik",) if access else ())),
                 environ,
                 helm_cache_dir=helm_cache_dir,
                 cache_root=cache_root,
@@ -380,6 +390,7 @@ class CloudDeploymentConfig:
                 installed=context.paths.installed,
                 scope=scope,
                 features=context.platform_features,
+                access=forwards_traefik(context),
             ),
             terraform=terraform,
             force_foundation_down=_truthy(_env(environ, f"{scope.upper()}_FOUNDATION_FORCE_DOWN", "false")),

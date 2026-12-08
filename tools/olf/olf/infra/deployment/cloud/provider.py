@@ -167,9 +167,14 @@ class CloudProvider:
         teardown.platform_down(self.config, self.tools, self.backend, self.foundation_facts, env=self.env)
 
     def artifacts_deploy(self) -> None:
+        from olf.common import log
         from olf.infra.deployment.cloud import artifacts
+        from olf.infra.deployment.cloud import forward as forward_module
 
         artifacts.artifacts_deploy(self)
+        # Last output of a full deploy, as local's is.
+        if message := forward_module.ready_message(self.config):
+            log.step(message)
 
     def status(self) -> StatusReport:
         from olf.infra.deployment.status import collect_status
@@ -189,6 +194,9 @@ class CloudProvider:
 
         facts = self.foundation_facts
         spec = forward_module.cloud_forward_spec(self.config, self.backend, kube_context=facts.kube_context)
+        for target in spec.targets:
+            if target.local_port < 1024:
+                forward_module.require_bindable(target.local_port)
         for line in spec.banner:
             print(line)
         supervisor = PortForwardSupervisor(self.tools.kubectl, log_prefix=self.config.paths.port_forward_log_prefix)
