@@ -320,6 +320,153 @@ def test_ovhcloud_pulls_from_ghcr_and_forwards_trino_only(tmp_path: Path) -> Non
     assert backend.foundation_tfvars_file({}, repo_root=tmp_path, foundation_terraform_dir=tmp_path) is None
 
 
+class _Installing(_Kube):
+    """The MKS API as it behaves while a cluster installs: a record answers 500 until it is READY."""
+
+    def __init__(self, clusters: dict[str, str], answers: dict[str, list[int | str]]) -> None:
+        super().__init__(clusters)
+        self.answers = answers  # per id: 500 or a status string, one per read, the last one repeating
+
+    def get(self, url: str, *, headers: dict[str, str], timeout: float) -> requests.Response:
+        base = f"https://eu.api.ovh.com/1.0/cloud/project/{_ENV['OVH_CLOUD_PROJECT_SERVICE']}/kube"
+        cluster_id = url.removeprefix(base + "/")
+        if url == base or cluster_id not in self.answers:
+            return super().get(url, headers=headers, timeout=timeout)
+        queue = self.answers[cluster_id]
+        answer = queue.pop(0) if len(queue) > 1 else queue[0]
+        if answer == 500:
+            return _response(500)
+        return _response(200, {"name": self.clusters[cluster_id], "status": answer})
+
+
+class _StateRunner(RecordingRunner):
+    """`terraform state show` finds nothing, or the cluster; everything else succeeds."""
+
+    def __init__(self, *, in_state: bool) -> None:
+        super().__init__()
+        self.in_state = in_state
+
+    def run(self, command, **kwargs):  # type: ignore[override]
+        result = super().run(command, **kwargs)
+        if self.last_call.argv[2:4] == ["state", "show"] and not self.in_state:
+            return CommandResult(result.argv, 1, "", "No state file was found!", 0.0)
+        return result
+
+
+def _adopt(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    fake: _Kube,
+    *,
+    in_state: bool = False,
+) -> tuple[bool, _StateRunner]:
+    monkeypatch.setattr(requests, "post", fake.post)
+    monkeypatch.setattr(requests, "get", fake.get)
+    monkeypatch.setattr("olf.infra.deployment.cloud.ovhcloud._sleep", lambda seconds: None)
+    runner = _StateRunner(in_state=in_state)
+    adopted = OvhcloudBackend().adopt_untracked_foundation(_config(tmp_path), _toolkit(runner), env=_ENV)
+    return adopted, runner
+
+
+def _imports(runner: RecordingRunner) -> list[list[str]]:
+    return [call.argv for call in runner.calls if call.argv[2:3] == ["import"]]
+
+
+def test_a_cluster_already_in_state_is_left_alone_and_the_api_is_not_called(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def _no_api(*args: object, **kwargs: object) -> requests.Response:
+        raise AssertionError("the OVHcloud API must not be called")
+
+    fake = _Kube({})
+    fake.post = fake.get = _no_api  # type: ignore[method-assign,assignment]
+
+    adopted, runner = _adopt(monkeypatch, tmp_path, fake, in_state=True)
+
+    assert adopted is False
+    assert _imports(runner) == []
+
+
+def test_an_installing_cluster_is_waited_for_then_imported_under_its_service_and_id(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake = _Installing({"id-1": "other", "id-2": "k8s-legacy"}, {"id-2": [500, 500, "INSTALLING", "READY"]})
+
+    adopted, runner = _adopt(monkeypatch, tmp_path, fake)
+
+    assert adopted is True
+    (argv,) = _imports(runner)
+    assert argv[-2:] == ["ovh_cloud_project_kube.this", f"{_ENV['OVH_CLOUD_PROJECT_SERVICE']}/id-2"]
+    assert "-var=cluster_name=k8s-legacy" in argv
+
+
+def test_a_failed_listing_is_asked_again_rather_than_taken_for_an_empty_project(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake = _Installing({"id-2": "k8s-legacy"}, {"id-2": ["READY"]})
+    listing = fake.get
+    answers = [503]
+
+    def flaky(url: str, *, headers: dict[str, str], timeout: float) -> requests.Response:
+        if url.endswith("/kube") and answers:
+            return _response(answers.pop())
+        return listing(url, headers=headers, timeout=timeout)
+
+    fake.get = flaky  # type: ignore[method-assign]
+
+    adopted, runner = _adopt(monkeypatch, tmp_path, fake)
+
+    assert adopted is True
+    assert len(_imports(runner)) == 1
+
+
+def test_an_unreadable_cluster_is_waited_for_until_its_name_shows_it_is_another_profiles(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake = _Installing({"id-1": "k8s-other"}, {"id-1": [500, "READY"]})
+
+    adopted, runner = _adopt(monkeypatch, tmp_path, fake)
+
+    assert adopted is False
+    assert _imports(runner) == []
+
+
+def test_another_profiles_cluster_is_not_adopted(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    adopted, runner = _adopt(monkeypatch, tmp_path, _Kube({"id-1": "k8s-other"}))
+
+    assert adopted is False
+    assert _imports(runner) == []
+
+
+def test_a_cluster_that_never_becomes_ready_is_reported_by_id(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    fake = _Installing({"id-2": "k8s-legacy"}, {"id-2": ["INSTALLING"]})
+
+    with pytest.raises(DeploymentPreconditionError, match="id-2"):
+        _adopt(monkeypatch, tmp_path, fake)
+
+
+def test_a_listing_that_never_answers_is_reported_as_such(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    fake = _Kube({"id-2": "k8s-legacy"}, status=503)
+
+    with pytest.raises(DeploymentPreconditionError, match="listing kept failing"):
+        _adopt(monkeypatch, tmp_path, fake)
+
+
+def test_a_later_record_that_fails_to_read_does_not_hide_the_match(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = _Kube({"id-2": "k8s-legacy", "id-3": "other"})
+    listing = fake.get
+
+    def flaky(url: str, *, headers: dict[str, str], timeout: float) -> requests.Response:
+        if url.endswith("/id-3"):
+            raise requests.ConnectionError("reset")
+        return listing(url, headers=headers, timeout=timeout)
+
+    monkeypatch.setattr(requests, "post", fake.post)
+    monkeypatch.setattr(requests, "get", flaky)
+
+    assert OvhcloudBackend().cluster_reachable(_toolkit(RecordingRunner()), _FACTS, env=_ENV) is True
+
+
 class _Destroy:
     """The Job's leftovers: the S3 client and the users API, recording what is deleted in order."""
 

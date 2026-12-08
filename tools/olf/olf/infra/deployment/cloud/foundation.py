@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from olf.common import log
-from olf.common.deployment.errors import DeploymentPreconditionError
+from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
 from olf.common.tooling.kubectl import KubeContextUnreachableError
 from olf.common.tooling.terraform import declares_remote_backend
 from olf.common.tooling.toolkit import Toolkit
@@ -66,13 +66,17 @@ def foundation_up(
     log.step(f"Initializing Terraform {backend.scope} foundation...")
     init_terraform(config, tools, foundation_dir, env=env, create_bucket=True)
 
+    backend.adopt_untracked_foundation(config, tools, env=env)
+
     log.step(f"Applying Terraform {backend.scope} foundation...")
-    tools.terraform.apply(
-        foundation_dir,
-        var_files=var_files,
-        variables=backend.foundation_apply_variables(config, environ),
-        env=env,
-    )
+    variables = backend.foundation_apply_variables(config, environ)
+    try:
+        tools.terraform.apply(foundation_dir, var_files=var_files, variables=variables, env=env)
+    except CommandExecutionError:
+        # A provider can give up on a cluster that exists but is not in state yet: adopt it and apply once more.
+        if not backend.adopt_untracked_foundation(config, tools, env=env):
+            raise
+        tools.terraform.apply(foundation_dir, var_files=var_files, variables=variables, env=env)
 
     facts = backend.resolve_foundation_facts(tools, foundation_terraform_dir=foundation_dir, env=env)
 

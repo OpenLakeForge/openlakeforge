@@ -7,7 +7,7 @@ from _cloud_support import FakeCloudBackend
 from _tooling_support import RecordedCall, RecordingRunner
 
 from olf.common.deployment.context import DeploymentContext
-from olf.common.deployment.errors import DeploymentPreconditionError
+from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
 from olf.common.tooling.process import CommandResult
 from olf.common.tooling.resolver import PathExecutableResolver
 from olf.common.tooling.toolkit import Toolkit
@@ -464,3 +464,37 @@ def test_require_foundation_facts_refreshes_kubeconfig_before_reachability_check
     foundation.require_foundation_facts(config, tools, backend, env={})
 
     assert backend.calls == ["resolve_foundation_facts", "update_kubeconfig"]
+
+
+class _FailingApplyRunner(_ScriptedRunner):
+    """The first `terraform apply` fails the way the OVHcloud provider does while a cluster installs."""
+
+    def run(self, command, **kwargs):  # type: ignore[override]
+        result = super().run(command, **kwargs)
+        argv = self.calls[-1].argv
+        if argv[2:3] == ["apply"] and sum(1 for c in self.calls if c.argv[2:3] == ["apply"]) == 1:
+            raise CommandExecutionError(tuple(argv), 1, stdout="", stderr="timeout while waiting kube to be READY")
+        return result
+
+
+def _applies(runner: RecordingRunner) -> int:
+    return sum(1 for c in runner.calls if c.argv[2:3] == ["apply"])
+
+
+def test_a_failed_apply_that_left_an_adoptable_cluster_is_applied_again(tmp_path: Path) -> None:
+    backend = FakeCloudBackend(scope="aws", adopt_results=[False, True])
+    runner = _FailingApplyRunner(rules=[(lambda argv: "get-contexts" in argv, _ok("fake-cluster\n"))], default=_ok())
+
+    foundation.foundation_up(_config(tmp_path), _toolkit(runner), backend, environ={}, env={})
+
+    assert _applies(runner) == 2
+
+
+def test_a_failed_apply_with_nothing_to_adopt_raises_the_original_error_after_one_apply(tmp_path: Path) -> None:
+    backend = FakeCloudBackend(scope="aws", adopt_results=[False, False])
+    runner = _FailingApplyRunner(rules=[], default=_ok())
+
+    with pytest.raises(CommandExecutionError, match="timeout while waiting"):
+        foundation.foundation_up(_config(tmp_path), _toolkit(runner), backend, environ={}, env={})
+
+    assert _applies(runner) == 1
