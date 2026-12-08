@@ -268,6 +268,48 @@ def test_the_schema_agrees_with_the_parser_on_the_onprem_cluster_context(tmp_pat
         assert _schema_errors(_load_fixture(rejected), tmp_path)
 
 
+def test_an_onprem_profile_selects_the_kubernetes_state_backend_with_its_namespace(tmp_path: Path) -> None:
+    document = _load_fixture("valid_slim_onprem.yaml")
+    document["spec"]["state"] = {"backend": "kubernetes", "namespace": "olf-state"}
+
+    topology = resolve_topology(validate_deployment_profile(document))
+
+    assert topology.state_namespace == "olf-state"
+    assert json.loads(topology.render_json())["adapters"]["state"] == "kubernetes"
+    assert not _schema_errors(document, tmp_path)
+    document["spec"]["state"]["namespace"] = "olf-system"
+    assert _schema_errors(document, tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("fixture", "state", "message"),
+    [
+        ("valid_slim_onprem.yaml", {"backend": "kubernetes"}, "spec.state.namespace is required"),
+        ("valid_slim_onprem.yaml", {"backend": "kubernetes", "namespace": "Not_A_Name"}, "spec.state.namespace"),
+        ("valid_slim_onprem.yaml", {"namespace": "olf-state"}, "only valid with backend 'kubernetes'"),
+        ("valid_slim_local.yaml", {"backend": "kubernetes", "namespace": "olf-state"}, "spec.state"),
+    ],
+)
+def test_the_kubernetes_state_backend_needs_a_namespace_and_belongs_to_onprem(
+    fixture, state, message, tmp_path: Path
+) -> None:
+    document = _load_fixture(fixture)
+    document["spec"]["state"] = state
+
+    with pytest.raises(DeploymentProfileError, match=message):
+        validate_deployment_profile(document)
+    assert _schema_errors(document, tmp_path)
+
+
+@pytest.mark.parametrize("namespace", ["olf-system", "olf-dev", "olf-prod"])
+def test_the_state_namespace_cannot_be_one_olf_manages(namespace) -> None:
+    document = _load_fixture("valid_slim_onprem.yaml")
+    document["spec"]["state"] = {"backend": "kubernetes", "namespace": namespace}
+
+    with pytest.raises(DeploymentProfileError, match="spec.state.namespace.*outside the namespaces olf manages"):
+        validate_deployment_profile(document)
+
+
 def _onprem_store(**storage: object) -> dict:
     document = _load_fixture("valid_slim_onprem.yaml")
     document["spec"]["storage"] = {"adapter": "s3_compatible", **storage}

@@ -233,6 +233,18 @@ def test_source_context_leaves_terraform_state_beside_the_checkout(tmp_path: Pat
     assert "OPENLAKEFORGE_TERRAFORM_READONLY_LOCKFILE" not in env
 
 
+def test_source_context_with_remote_state_gets_its_own_terraform_data_dir(tmp_path: Path) -> None:
+    ctx = DeploymentContext.scaleway(repo_root=tmp_path)
+
+    env = ctx.command_env()
+
+    assert ctx.paths.installed is False
+    assert env["OPENLAKEFORGE_TERRAFORM_DATA_ROOT"] == str(ctx.paths.terraform_data_root)
+    assert env["OPENLAKEFORGE_TERRAFORM_STATE_ROOT"] == str(ctx.paths.state_root)
+    assert ctx.paths.terraform_data_root.is_relative_to(ctx.paths.work_root)
+    assert "OPENLAKEFORGE_TERRAFORM_READONLY_LOCKFILE" not in env
+
+
 def test_command_env_without_docker_host_omits_it(tmp_path: Path) -> None:
     ctx = DeploymentContext.local(repo_root=tmp_path)
 

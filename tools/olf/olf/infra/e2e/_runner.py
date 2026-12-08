@@ -218,6 +218,8 @@ def prepare_config(
     if spec is None:
         raise E2EError(f"unsupported e2e environment: {env}")
     kube_context = kube_context or source.get("KUBE_CONTEXT", spec.default_context(source, None))
+    if not kube_context and spec.name == "onprem":
+        raise E2EError("onprem e2e needs the profile's spec.provider.cluster.context; run it with -f <profile>.")
     if not kube_context and spec.kube_cloud in _REMOTE_FOUNDATION_CLOUDS:
         kube_context = terraform_output(
             dist_root / spec.foundation, "kube_context", environ=_foundation_environ(spec.kube_cloud, source)

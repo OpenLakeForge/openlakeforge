@@ -408,6 +408,62 @@ def test_e2e_run_rejects_a_stage_the_profile_file_does_not_enable(tmp_path: Path
     assert "stage 'prod' is not enabled" in result.output
 
 
+def _onprem_profile(tmp_path: Path) -> Path:
+    profile = tmp_path / "openlakeforge.yaml"
+    fixture = Path(__file__).parents[1] / "fixtures/profiles/valid_slim_onprem.yaml"
+    profile.write_text(fixture.read_text(encoding="utf-8"), encoding="utf-8")
+    return profile
+
+
+def _capture_e2e_run(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
+    calls: list[dict] = []
+    monkeypatch.setattr("olf.infra.e2e.run", lambda env, **kw: calls.append({"env": env, **kw}))
+    return calls
+
+
+@pytest.mark.parametrize(
+    ("provider", "region"), [("local", ""), ("aws", "eu-west-3"), ("scaleway", "fr-par"), ("onprem", "")]
+)
+def test_e2e_run_without_env_takes_the_profiles_provider(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, provider: str, region: str
+) -> None:
+    profile = tmp_path / "openlakeforge.yaml"
+    if provider == "onprem":
+        profile = _onprem_profile(tmp_path)
+    else:
+        _write_profile(profile, name="p", provider=provider, preset="slim", region=region)
+    calls = _capture_e2e_run(monkeypatch)
+
+    result = runner.invoke(app, ["infra", "e2e", "run", "-f", str(profile)])
+
+    assert result.exit_code == 0, result.output
+    assert [call["env"] for call in calls] == [provider]
+
+
+def test_e2e_run_without_env_or_profile_keeps_the_local_environment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("OPENLAKEFORGE_REPO_ROOT", str(tmp_path))
+    calls = _capture_e2e_run(monkeypatch)
+
+    result = runner.invoke(app, ["infra", "e2e", "run"])
+
+    assert result.exit_code == 0, result.output
+    assert [call["env"] for call in calls] == ["local"]
+
+
+def test_e2e_run_onprem_uses_the_profile_context_never_a_kind_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("KUBE_CONTEXT", "kind-openlakeforge-local")
+    calls = _capture_e2e_run(monkeypatch)
+
+    result = runner.invoke(app, ["infra", "e2e", "run", "-f", str(_onprem_profile(tmp_path))])
+
+    assert result.exit_code == 0, result.output
+    assert calls[0]["kube_context"] == "k3d-olf-onprem"
+
+
 def test_e2e_stage_buckets_prints_sorted_json_the_nightly_diffs(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[tuple] = []
 

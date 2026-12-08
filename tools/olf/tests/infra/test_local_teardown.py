@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -8,10 +9,12 @@ from _tooling_support import RecordedCall, RecordingRunner
 from olf.common.deployment.context import DeploymentContext, Profile
 from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError, ExecutableNotFoundError
 from olf.common.deployment.local.config import LocalDeploymentConfig
+from olf.common.profile import Preset, Provider, legacy_single_stage_topology
 from olf.common.tooling.process import CommandResult
 from olf.common.tooling.resolver import PathExecutableResolver
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.local import teardown
+from olf.infra.deployment.local.platform import init_platform
 from olf.infra.deployment.local.reachability import unreachable_context_message
 
 _TOOLS = ("terraform", "docker", "kind", "kubectl", "helm")
@@ -513,7 +516,9 @@ class _OnpremRunner(_TeardownScriptedRunner):
             self.calls.append(RecordedCall(argv=argv, kwargs=kwargs))
             if "-l" in argv:
                 return _ok(self.labelled)
-            return _ok() if {"olf-system", "olf-dev", "customer-app"} & set(argv) else _fail()
+            if {"olf-system", "olf-dev", "customer-app", "olf-state"} & set(argv):
+                return _ok()
+            return CommandResult(argv=(), returncode=1, stdout="", stderr="NotFound", duration_seconds=0.0)
         return super().run(command, **kwargs)
 
 
@@ -584,3 +589,92 @@ def test_onprem_platform_down_keeps_all_state_when_the_cluster_is_unreachable(tm
 
     assert config.paths.platform_state_path.is_file()
     assert not any(c.argv[0] == "terraform" or "delete" in c.argv for c in runner.calls)
+
+
+def _state_config(tmp_path: Path, namespace: str | None) -> LocalDeploymentConfig:
+    topology = replace(
+        legacy_single_stage_topology(provider=Provider.ONPREM, preset=Preset.SLIM, cluster_context="k3d-olf-onprem"),
+        state_namespace=namespace,
+    )
+    for name in ("infra/terraform/environments/local", "infra/helm", "release"):
+        (tmp_path / name).mkdir(parents=True, exist_ok=True)
+    (tmp_path / "infra/terraform/environments/local/main.tf").write_text("# root\n")
+    (tmp_path / "infra/terraform/environments/local/terraform.tfstate").write_text("{}")
+    context = DeploymentContext.onprem(repo_root=tmp_path, topology=topology, kubeconfig_path=tmp_path / "kubeconfig")
+    context.prepare_directories()
+    return LocalDeploymentConfig.from_environment({}, context=context)
+
+
+def _terraform_calls(runner: RecordingRunner, verb: str) -> list[list[str]]:
+    return [c.argv for c in runner.calls if c.argv[0] == "terraform" and verb in c.argv]
+
+
+def test_onprem_destroy_with_the_kubernetes_backend_inits_from_a_config_file_and_never_passes_state(
+    tmp_path: Path,
+) -> None:
+    config = _state_config(tmp_path, "olf-state")
+    runner = _OnpremRunner(labelled="olf-system\nolf-dev\n")
+
+    teardown.platform_down(config, _toolkit(runner), env=config.context.command_env())
+
+    (init,) = _terraform_calls(runner, "init")
+    backend_config = Path(next(arg for arg in init if arg.startswith("-backend-config="))[len("-backend-config=") :])
+    values = dict(line.split(" = ") for line in backend_config.read_text().splitlines())
+    assert values == {
+        "secret_suffix": '"legacy-platform"',
+        "namespace": '"olf-state"',
+        "config_path": f'"{tmp_path / "kubeconfig"}"',
+        "config_context": '"k3d-olf-onprem"',
+    }
+    (destroy,) = _terraform_calls(runner, "destroy")
+    assert not any(arg.startswith(("-state=", "-reconfigure", "-migrate-state")) for arg in init + destroy)
+    staged = config.paths.platform_terraform_dir
+    assert (staged / "backend.tf").read_text() == 'terraform {\n  backend "kubernetes" {}\n}\n'
+    assert (staged / "main.tf").is_file()
+    assert not (staged / "terraform.tfstate").exists()
+    assert not (tmp_path / "infra/terraform/environments/local/backend.tf").exists()
+
+
+def test_onprem_destroy_without_the_kubernetes_backend_still_keeps_state_on_disk(tmp_path: Path) -> None:
+    config = _state_config(tmp_path, None)
+    runner = _OnpremRunner(labelled="olf-system\nolf-dev\n")
+
+    teardown.platform_down(config, _toolkit(runner), env=config.context.command_env())
+
+    (init,) = _terraform_calls(runner, "init")
+    (destroy,) = _terraform_calls(runner, "destroy")
+    assert not any(arg.startswith("-backend-config=") for arg in init)
+    assert f"-state={config.paths.platform_state_path}" in destroy
+
+
+def test_onprem_destroy_never_deletes_the_state_namespace_even_when_it_carries_the_labels(tmp_path: Path) -> None:
+    runner = _OnpremRunner(labelled="olf-system\nolf-dev\nolf-state\n")
+
+    teardown.platform_down(_state_config(tmp_path, "olf-state"), _toolkit(runner), env={})
+
+    deleted = [
+        c.argv[c.argv.index("namespace") + 1] for c in runner.calls if "delete" in c.argv and "namespace" in c.argv
+    ]
+    assert deleted == ["olf-system", "olf-dev"]
+
+
+def test_onprem_destroy_refuses_before_init_when_the_state_namespace_does_not_exist(tmp_path: Path) -> None:
+    runner = _OnpremRunner(labelled="olf-system\nolf-dev\n")
+
+    with pytest.raises(DeploymentPreconditionError, match="state namespace 'missing-state'.*does not exist"):
+        teardown.platform_down(_state_config(tmp_path, "missing-state"), _toolkit(runner), env={})
+
+    assert not _terraform_calls(runner, "init")
+    assert not any({"delete", "create"} & set(c.argv) and "namespace" in c.argv for c in runner.calls)
+
+
+def test_onprem_init_refuses_when_local_state_already_exists(tmp_path: Path) -> None:
+    config = _state_config(tmp_path, "olf-state")
+    config.paths.platform_state_path.parent.mkdir(parents=True, exist_ok=True)
+    config.paths.platform_state_path.write_text("{}")
+    runner = _OnpremRunner()
+
+    with pytest.raises(DeploymentPreconditionError, match=r"local Terraform state.*not supported yet \(#905\)"):
+        init_platform(config, _toolkit(runner), env={})
+
+    assert not runner.calls

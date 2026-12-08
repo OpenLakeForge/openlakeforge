@@ -134,7 +134,7 @@ never deletes anything.
   exact description `openlakeforge:<deployment>:<identity>`, so a rerun creates no second user. The Job waits for
   the user to be `ok`, imports its S3 policy (Read is `s3:GetObject`; Write is `s3:PutObject`, `s3:DeleteObject` and
   the multipart actions; List is `s3:ListBucket` on the bucket), and only then creates one S3 credential and writes
-  it to the row's Secret. A user with the role and no policy reaches every bucket of the project, so a failed
+  it to the row's Secret. The minted user needs its grants, so a failed
   policy import fails the Job before that identity gets a new key or Secret (an existing one is left as it is). The policies are imported on every run, so they follow the inputs.
   A List grant on a prefix becomes `s3:ListBucket` on the bucket with a `StringLike` condition on `s3:prefix`, so a
   key lists only its own prefixes; whether OVHcloud enforces that condition key is to be checked on a live project.

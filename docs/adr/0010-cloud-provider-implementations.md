@@ -97,8 +97,11 @@ the Managed Kubernetes region mapped to the Object Storage one (`GRA11` to
 `gra`, `EU-WEST-PAR` to `eu-west-par`), with the first 8 characters of
 `OVH_CLOUD_PROJECT_SERVICE` in the bucket name and the keys in `OVH_S3_ACCESS_KEY`
 and `OVH_S3_SECRET_KEY`. Scaleway's state bucket also gets a policy that
-admits only the operator's key; OVHcloud's has none yet, since its access is
-set by per-user policies rather than bucket policies (a gap, not a decision).
+admits only the operator's key. OVHcloud has no bucket policies: its bucket is
+private to the operator's S3 user by ACL (a policy-less user of the same project
+is denied, verified 2026-12-08) and reachable only by users whose S3 policy
+grants it, such as `Resource: "*"`. `olf infra state status` reports whether the
+ACL is still private; olf does not change it.
 
 **D8. One generic S3-compatible adapter serves every store OLF does not
 run.** `storage.s3_compatible.generic` names an endpoint, region, path-style

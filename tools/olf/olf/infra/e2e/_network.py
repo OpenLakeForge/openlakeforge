@@ -35,6 +35,8 @@ from olf.infra.e2e._shell import E2EConfig, E2EError, kubectl
 
 FLOWS_FILE = "release/network-flows.yaml"
 UNTRUSTED_NAMESPACE = "olf-e2e-untrusted"
+# Marks the namespace this check created, so it never deletes one it did not.
+_PROBE_LABEL = "openlakeforge.io/e2e-probe"
 SETTLE_SECONDS = 5
 POLICY_LAG_RETRY_SECONDS = 15
 CONNECT_TIMEOUT = 5
@@ -281,9 +283,21 @@ def check_negative_flows(cfg: E2EConfig, document: dict[str, Any]) -> None:
     targets |= {f"trino@{ns}": (ip, TRINO_PORTS) for ns, ip in coordinators.items() if ip is not None}
     if not targets:
         raise E2EError("no protected backend is running, so the negative flows prove nothing")
+    existing = kubectl(cfg, ["get", "namespace", UNTRUSTED_NAMESPACE, "--ignore-not-found", "-o", "json"], capture=True)
+    if existing.strip() and json.loads(existing)["metadata"].get("labels", {}).get(_PROBE_LABEL) != "true":
+        raise E2EError(
+            f"namespace {UNTRUSTED_NAMESPACE} exists without the {_PROBE_LABEL} label, so it is not this check's "
+            "and olf will not delete it; rename or remove it, then run again."
+        )
     # An interrupted run leaves the namespace behind, possibly terminating; wait for it to go.
     kubectl(cfg, ["delete", "namespace", UNTRUSTED_NAMESPACE, "--ignore-not-found", "--timeout=180s"])
-    kubectl(cfg, ["create", "namespace", UNTRUSTED_NAMESPACE])
+    # Created with its label in one request, so an interrupted run never leaves an unlabelled namespace behind.
+    manifest = {
+        "apiVersion": "v1",
+        "kind": "Namespace",
+        "metadata": {"name": UNTRUSTED_NAMESPACE, "labels": {_PROBE_LABEL: "true"}},
+    }
+    kubectl(cfg, ["create", "-f", "-"], input_text=json.dumps(manifest))
     problems: list[str] = []
     try:
         # (namespace, name, allowed (workload, port) pairs): the probes are unlabelled, so only the stage-wide rows

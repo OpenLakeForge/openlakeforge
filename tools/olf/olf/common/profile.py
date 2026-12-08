@@ -75,6 +75,7 @@ _HOSTNAME_PATTERN = re.compile(rf"{_HOST_LABEL}(\.{_HOST_LABEL})*")
 # characters) and a data key is `[-._a-zA-Z0-9]+`, both at most 253 characters.
 _DNS_SUBDOMAIN = re.compile(r"[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*")
 _SECRET_DATA_KEY = re.compile(r"[-._a-zA-Z0-9]+")
+_NAMESPACE_NAME = re.compile(r"[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?")
 # Dot-separated DNS labels; every route host is `<service>[.<stage>].<base_domain>`.
 _BASE_DOMAIN_PATTERN = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
 # spec.project (ADR 0011): a source URL (provenance) and an image repository, never a credential.
@@ -460,6 +461,8 @@ class DeploymentProfile:
     observability: ObservabilitySpec | None = None
     storage_endpoint: str | None = None
     storage_region: str = DEFAULT_STORAGE_REGION
+    # `spec.state: {backend: kubernetes, namespace}`, onprem only: the customer's namespace holding the state Secret.
+    state_namespace: str | None = None
 
     def stage(self, name: StageName) -> StageSpec | None:
         return next((stage for stage in self.stages if stage.name == name), None)
@@ -511,6 +514,8 @@ class DeploymentTopology:
     # The customer's S3-compatible store (onprem only); None means the in-cluster SeaweedFS.
     storage_endpoint: str | None = None
     storage_region: str = DEFAULT_STORAGE_REGION
+    # The customer-owned namespace of the Kubernetes state backend; set only for onprem `state.backend: kubernetes`.
+    state_namespace: str | None = None
 
     def stage(self, name: StageName) -> ResolvedStage | None:
         return next((stage for stage in self.stages if stage.name == name), None)
@@ -534,6 +539,7 @@ class DeploymentTopology:
                 "provider": self.provider.value,
                 "region": self.region,
                 **({"cluster_context": self.cluster_context} if self.cluster_context else {}),
+                **({"state_namespace": self.state_namespace} if self.state_namespace else {}),
                 "preset": self.preset.value,
                 "stages": [stage.as_dict() for stage in self.stages],
                 "shared_services": list(self.shared_services),
@@ -549,7 +555,8 @@ class DeploymentTopology:
                 ),
                 "observability": self.observability.as_dict(),
                 "adapters": vars(_DEFAULT_ADAPTERS[self.provider])
-                | ({} if self.storage_endpoint is None else {"storage": "s3_compatible"}),
+                | ({} if self.storage_endpoint is None else {"storage": "s3_compatible"})
+                | ({"state": "kubernetes"} if self.state_namespace else {}),
             },
             sort_keys=True,
             default=_json_default,
@@ -703,8 +710,15 @@ def _validate_adapters(spec: Mapping[str, Any], provider: Provider, *, source: s
         external = capability == "storage" and provider is Provider.ONPREM
         if external:
             allowed |= {"endpoint", "region"}
+        kubernetes_state = capability == "state" and provider == Provider.ONPREM
+        if kubernetes_state:
+            allowed.add("namespace")
         _forbid_unexpected(document, allowed, where=where)
         value = document.get(field, default)
+        if kubernetes_state and value == "kubernetes":
+            continue
+        if kubernetes_state and "namespace" in document:
+            raise DeploymentProfileError(f"{where}.namespace is only valid with {field} 'kubernetes'")
         if value != default and not (external and value == "s3_compatible"):
             raise DeploymentProfileError(
                 f"{where}.{field} {value!r} has no implementation on provider {provider.value!r}; "
@@ -735,6 +749,28 @@ def _external_storage(spec: Mapping[str, Any], *, source: str) -> tuple[str | No
     if not isinstance(region, str) or not region:
         raise DeploymentProfileError(f"{source}: spec.storage.region must be a non-empty string")
     return endpoint, region
+
+
+def _state_namespace(spec: Mapping[str, Any], *, source: str) -> str | None:
+    """The namespace of onprem's `state.backend: kubernetes`; `_validate_adapters` has checked the block's shape."""
+    state = spec.get("state")
+    if not isinstance(state, Mapping) or state.get("backend") != "kubernetes":
+        return None
+    namespace = state.get("namespace")
+    if not isinstance(namespace, str) or not _NAMESPACE_NAME.fullmatch(namespace):
+        raise DeploymentProfileError(
+            f"{source}: spec.state.namespace is required with backend 'kubernetes' and must be a namespace name "
+            "(lowercase letters, digits and '-', at most 63 characters)"
+        )
+    from olf.common.deployment.context import SHARED_NAMESPACE, stage_namespace
+
+    # Terraform adopts and destroys these; every stage name counts, so enabling a stage later cannot collide.
+    if namespace in {SHARED_NAMESPACE, *(stage_namespace(stage) for stage in StageName)}:
+        raise DeploymentProfileError(
+            f"{source}: spec.state.namespace {namespace!r} is a namespace olf manages; the state namespace must be "
+            "outside the namespaces olf manages"
+        )
+    return namespace
 
 
 def _size_block(document: object, block: str, *, where: str) -> Size | None:
@@ -1313,6 +1349,7 @@ def validate_deployment_profile(
         observability=observability,
         storage_endpoint=storage_endpoint,
         storage_region=storage_region,
+        state_namespace=_state_namespace(spec, source=source),
     )
 
 
@@ -1390,6 +1427,7 @@ def resolve_topology(profile: DeploymentProfile) -> DeploymentTopology:
         cluster_context=profile.provider.cluster_context,
         storage_endpoint=profile.storage_endpoint,
         storage_region=profile.storage_region,
+        state_namespace=profile.state_namespace,
     )
 
 

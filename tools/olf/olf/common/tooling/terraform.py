@@ -219,6 +219,15 @@ class Terraform:
     ) -> CommandResult:
         return self._run(terraform_dir, ["state", "show", resource_addr], env=env, check=check)
 
+    def state_pull(self, terraform_dir: Path, *, env: Mapping[str, str] | None = None) -> str:
+        """The state as JSON, wherever the root keeps it; empty when there is none yet."""
+        return self._run(terraform_dir, ["state", "pull"], env=env).stdout
+
+    def state_push(
+        self, terraform_dir: Path, state_file: Path, *, env: Mapping[str, str] | None = None
+    ) -> CommandResult:
+        return self._run(terraform_dir, ["state", "push", str(state_file)], env=env)
+
     def state_rm(
         self, terraform_dir: Path, resource_addr: str, *, env: Mapping[str, str] | None = None
     ) -> CommandResult:

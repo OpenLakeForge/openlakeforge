@@ -94,7 +94,11 @@
           }},
           "else": {
             "if": {"properties": {"provider": {"properties": {"type": {"const": "ovhcloud"}}}}},
-            "else": {"properties": {"state": {"properties": {"backend": {"const": "local"}}}}}
+            "else": {
+              "if": {"properties": {"provider": {"properties": {"type": {"const": "onprem"}}}}},
+              "then": {"properties": {"state": {"properties": {"backend": {"enum": ["local", "kubernetes"]}}}}},
+              "else": {"properties": {"state": {"properties": {"backend": {"const": "local"}}}}}
+            }
           }
         },
         {
@@ -152,8 +156,14 @@
         "state": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Terraform state backend. Remote backends wait on #905 and #132.",
-          "properties": {"backend": {"enum": ["local", "s3"], "default": "local"}}
+          "description": "Terraform state backend. `kubernetes` is provider `onprem`'s: the state Secret lives in `namespace`, which you create and own. Other remote backends wait on #905 and #132.",
+          "properties": {
+            "backend": {"enum": ["local", "s3", "kubernetes"], "default": "local"},
+            "namespace": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$", "not": {"enum": ["olf-system", "olf-dev", "olf-uat", "olf-prod"]}, "description": "Kubernetes backend only: an existing namespace on the cluster, outside the namespaces olf manages (olf-system and olf-<stage>)."}
+          },
+          "if": {"properties": {"backend": {"const": "kubernetes"}}, "required": ["backend"]},
+          "then": {"required": ["namespace"]},
+          "else": {"properties": {"namespace": false}}
         },
         "query": {
           "type": "object",
