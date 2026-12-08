@@ -28,11 +28,18 @@ def access_variables(config: CloudDeploymentConfig, environ: Mapping[str, str]) 
     )
     if image:
         variables["platform_api_image"] = str(image)
-    elif access.base_domain.endswith(".localhost"):  # the root deploys no API on a published origin
-        raise DeploymentPreconditionError(
-            f"spec.access deploys the platform API, but no image is named: set {PLATFORM_API_IMAGE_ENV}. "
-            "No released catalog pin (components.images.platform_api) was found, "
-            "as when running from a source checkout."
-        )
     # `traefik_chart_package_path` rides with the other charts: `spec.access` adds Traefik to the chart set.
     return variables
+
+
+def require_platform_api_image(config: CloudDeploymentConfig, variables: Mapping[str, str]) -> None:
+    """Apply only: destroy reaches Terraform without an image, so a deployment made without one can still go."""
+    access = config.context.topology.access
+    # The root deploys no API on a published origin.
+    if access is None or not access.base_domain.endswith(".localhost") or "platform_api_image" in variables:
+        return
+    raise DeploymentPreconditionError(
+        f"spec.access deploys the platform API, but no image is named: set {PLATFORM_API_IMAGE_ENV}. "
+        "No released catalog pin (components.images.platform_api) was found, "
+        "as when running from a source checkout."
+    )

@@ -8,7 +8,7 @@ from _cloud_support import published_access_config, unpublished_access_config
 
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.profile import Provider
-from olf.infra.deployment.cloud.access import access_variables
+from olf.infra.deployment.cloud.access import access_variables, require_platform_api_image
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 
 _PINNED = "ghcr.io/acme/platform-api:1.0.0@sha256:" + "a" * 64
@@ -40,8 +40,15 @@ def test_platform_api_image_env_overrides_the_catalog(tmp_path: Path) -> None:
 
 
 def test_access_without_an_image_fails_closed_naming_the_override(tmp_path: Path) -> None:
+    config = unpublished_access_config(tmp_path, Provider.SCALEWAY)
+
     with pytest.raises(DeploymentPreconditionError, match="PLATFORM_API_IMAGE.*No released catalog pin"):
-        access_variables(unpublished_access_config(tmp_path, Provider.SCALEWAY), {})
+        require_platform_api_image(config, access_variables(config, {}))
+
+
+def test_destroy_variables_need_no_platform_api_image(tmp_path: Path) -> None:
+    # Destroy builds the same access variables; a deployment made without an image can still be torn down.
+    assert "platform_api_image" not in access_variables(unpublished_access_config(tmp_path, Provider.SCALEWAY), {})
 
 
 def test_a_published_origin_needs_no_platform_api_image(tmp_path: Path) -> None:
