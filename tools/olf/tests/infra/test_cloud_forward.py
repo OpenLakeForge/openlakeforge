@@ -44,8 +44,10 @@ def test_a_cloud_with_unpublished_access_forwards_only_traefik_on_port_80(tmp_pa
     spec = cloud_forward_spec(config, backend, kube_context="cloud-context")
 
     assert spec.targets == (ForwardTarget("traefik", "svc/traefik", 80, 80, namespace="olf-system"),)
-    assert any("http://olf.localhost" in line for line in spec.banner)
-    assert any("ip_unprivileged_port_start" in line for line in spec.banner)
+    assert spec.banner == (
+        "Forwarding Traefik (Ctrl-C to stop): http://olf.localhost",
+        "  Binding 127.0.0.1:80 needs root or `sudo sysctl net.ipv4.ip_unprivileged_port_start=80`.",
+    )
 
 
 def test_a_cloud_without_access_forwards_each_service(tmp_path) -> None:
