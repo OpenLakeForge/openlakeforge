@@ -652,6 +652,39 @@ def test_platform_up_reimports_a_null_identity_instance_before_applying(tmp_path
     assert not any("taint" in argv for argv in terraform)
 
 
+def test_the_kubernetes_backend_reads_the_state_through_terraform_and_still_reimports(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from olf.common.profile import Preset, legacy_single_stage_topology
+
+    topology = replace(
+        legacy_single_stage_topology(provider=Provider.ONPREM, preset=Preset.SLIM, cluster_context="k3d-x"),
+        state_namespace="olf-state",
+    )
+    config = LocalDeploymentConfig.from_environment(
+        {}, context=DeploymentContext.onprem(repo_root=tmp_path, topology=topology)
+    )
+    assert not config.paths.platform_state_path.exists()
+    pulled = json.dumps(_deployment_state(_NULL_IDENTITY, index_key=None))
+
+    class _PullRunner(_PlatformScriptedRunner):
+        def run(self, command, **kwargs):  # type: ignore[override]
+            argv = list(command.argv) if hasattr(command, "argv") else [str(p) for p in command]
+            if argv[0] == "terraform" and argv[2:4] == ["state", "pull"]:
+                self.calls.append(RecordedCall(argv=argv, kwargs=kwargs))
+                return CommandResult(argv=tuple(argv), returncode=0, stdout=pulled, stderr="", duration_seconds=0.0)
+            return super().run(command, **kwargs)
+
+    runner = _PullRunner(namespace_exists=False, seaweedfs_in_state=True)
+
+    platform.reimport_null_identity_instances(config, _toolkit(runner), var_files=(), variables={}, env={})
+
+    terraform = _terraform_calls(runner)
+    assert any(argv[2:4] == ["state", "pull"] for argv in terraform)
+    assert any(argv[2:4] == ["state", "rm"] and _PORTAL in argv for argv in terraform)
+    assert any("import" in argv and argv[-2:] == [_PORTAL, "olf-system/portal"] for argv in terraform)
+
+
 def test_a_tainted_instance_is_tainted_again_after_its_import(tmp_path: Path) -> None:
     config = _with_platform_state(tmp_path, _deployment_state(_NULL_IDENTITY, index_key=None, tainted=True))
     runner = _StateRunner(config.paths.platform_state_path)

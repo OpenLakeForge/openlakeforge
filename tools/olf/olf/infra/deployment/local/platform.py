@@ -11,6 +11,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -796,10 +797,16 @@ def reimport_null_identity_instances(
     env: Mapping[str, str],
 ) -> None:
     state_path = config.paths.platform_state_path
-    if not state_path.is_file():
-        return
     platform_dir = config.paths.platform_terraform_dir
-    for instance in null_identity_instances(json.loads(state_path.read_text() or "{}")):
+    # With the Kubernetes backend there is no state file: Terraform reads and writes the Secret.
+    remote = config.context.topology.state_namespace is not None
+    if remote:
+        state_text = tools.terraform.state_pull(platform_dir, env=env)
+    elif state_path.is_file():
+        state_text = state_path.read_text()
+    else:
+        return
+    for instance in null_identity_instances(json.loads(state_text or "{}")):
         if instance.import_id is None:
             log.warn(
                 f"{instance.address} is stored with a null identity but has no id to re-import it by; the apply "
@@ -807,7 +814,7 @@ def reimport_null_identity_instances(
             )
             continue
         log.warn(f"{instance.address} is stored with a null identity after an interrupted create; re-importing it...")
-        before = state_path.read_bytes()
+        before = tools.terraform.state_pull(platform_dir, env=env).encode() if remote else state_path.read_bytes()
         tools.terraform.state_rm(platform_dir, instance.address, env=env)
         try:
             tools.terraform.import_resource(
@@ -819,7 +826,13 @@ def reimport_null_identity_instances(
                 # creates it again, which is what removing it from state is for.
                 continue
             # Out of state while the object exists, every later apply would fail "already exists".
-            state_path.write_bytes(before)
+            if remote:
+                with tempfile.TemporaryDirectory() as scratch:  # state can hold secrets: private dir, removed at once
+                    saved = Path(scratch) / "state.json"
+                    saved.write_bytes(before)
+                    tools.terraform.state_push(platform_dir, saved, env=env)
+            else:
+                state_path.write_bytes(before)
             raise
         if instance.tainted:
             # A create that failed left it tainted so the next apply replaces it and waits again; the import
