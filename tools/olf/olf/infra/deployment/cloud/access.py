@@ -31,7 +31,8 @@ def access_variables(config: CloudDeploymentConfig, environ: Mapping[str, str]) 
     elif access.base_domain.endswith(".localhost"):  # the root deploys no API on a published origin
         raise DeploymentPreconditionError(
             f"spec.access deploys the platform API, but no image is named: set {PLATFORM_API_IMAGE_ENV}. "
-            "No released catalog pin (components.images.platform_api) was found, as when running from a source checkout."
+            "No released catalog pin (components.images.platform_api) was found, "
+            "as when running from a source checkout."
         )
     # `traefik_chart_package_path` rides with the other charts: `spec.access` adds Traefik to the chart set.
     return variables

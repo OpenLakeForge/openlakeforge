@@ -40,7 +40,7 @@ def test_platform_api_image_env_overrides_the_catalog(tmp_path: Path) -> None:
 
 
 def test_access_without_an_image_fails_closed_naming_the_override(tmp_path: Path) -> None:
-    with pytest.raises(DeploymentPreconditionError, match="PLATFORM_API_IMAGE.*no released catalog pin"):
+    with pytest.raises(DeploymentPreconditionError, match="PLATFORM_API_IMAGE.*No released catalog pin"):
         access_variables(unpublished_access_config(tmp_path, Provider.SCALEWAY), {})
 
 
