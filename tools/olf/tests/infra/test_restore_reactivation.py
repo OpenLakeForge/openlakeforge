@@ -40,6 +40,7 @@ def platform(monkeypatch: pytest.MonkeyPatch) -> _Platform:
             namespace_for=lambda s: f"olf-{s.value}",
             shared_namespace="olf-system",
             paths=SimpleNamespace(repo_root=Path("/project")),
+            topology=SimpleNamespace(storage_endpoint=None),
         )
 
     class Engine:
