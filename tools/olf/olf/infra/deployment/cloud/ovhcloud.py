@@ -36,7 +36,7 @@ API = "https://eu.api.ovh.com/1.0"
 TOKEN_URL = "https://www.ovh.com/auth/oauth2/token"
 OPERATOR_SECRET_NAME = "ovhcloud-api-credentials"
 # The platform identity's key, minted by the Job into the shared namespace: it alone reaches the Job's buckets.
-PLATFORM_SECRET_NAME = "ovhcloud-platform-s3-creds"
+PLATFORM_KEYS_OBJECT = "ovhcloud-platform-s3-creds"
 # Not a namespace the platform root creates: Terraform cannot create one kubectl already made.
 OPERATOR_NAMESPACE = "olf-operator"
 REQUIRED_ENV: tuple[str, ...] = (
@@ -180,7 +180,7 @@ class OvhcloudBackend:
         profile = topology.profile_name
         namespace = config.context.shared_namespace
         notice = (
-            f"The platform key in Secret {PLATFORM_SECRET_NAME!r} (namespace {namespace!r}) cannot be used, so the "
+            f"The platform key in Secret {PLATFORM_KEYS_OBJECT!r} (namespace {namespace!r}) cannot be used, so the "
             f"buckets and users the key-minting Job made are left alone. Remove any {profile}-ops and "
             f"{profile}-<stage>-<layer> buckets and 'openlakeforge:{profile}:*' users by hand: "
             "docs/reference/storage-identities.md#ovhcloud-object-storage"
@@ -189,7 +189,7 @@ class OvhcloudBackend:
         for name in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"):
             result = tools.kubectl.get(
                 "secret",
-                name=PLATFORM_SECRET_NAME,
+                name=PLATFORM_KEYS_OBJECT,
                 namespace=namespace,
                 output=f"jsonpath={{.data.{name}}}",
                 context=facts.kube_context,
@@ -219,7 +219,7 @@ class OvhcloudBackend:
         if full:
             raise DeploymentPreconditionError(
                 f"buckets {', '.join(full)} hold objects, and destroy never deletes data. Empty them yourself, with "
-                f"the platform key in Secret {PLATFORM_SECRET_NAME!r} in namespace {namespace!r}, then destroy again: "
+                f"the platform key in Secret {PLATFORM_KEYS_OBJECT!r} in namespace {namespace!r}, then destroy again: "
                 "docs/reference/storage-identities.md#ovhcloud-object-storage"
             )
         for name in buckets:

@@ -73,12 +73,19 @@ def test_platform_down_deletes_superset_job_destroys_and_deletes_namespace(tmp_p
 
 def test_platform_down_runs_the_destroy_hook_before_terraform_destroy(tmp_path: Path) -> None:
     runner = RecordingRunner(_ok())
-    backend = FakeCloudBackend(scope="scaleway")
+    destroyed_at_hook: list[bool] = []
 
-    teardown.platform_down(_config(tmp_path), _toolkit(runner), backend, _FACTS, env={})
+    def destroyed() -> bool:
+        return any(c.argv[0] == "terraform" and c.argv[2:3] == ["destroy"] for c in runner.calls)
 
-    assert backend.calls.index("before_platform_destroy") < backend.calls.index("platform_destroy_variables")
-    assert any(c.argv[0] == "terraform" and c.argv[2:3] == ["destroy"] for c in runner.calls)
+    class Observing(FakeCloudBackend):
+        def before_platform_destroy(self, *args: object, **kwargs: object) -> None:
+            destroyed_at_hook.append(destroyed())
+
+    teardown.platform_down(_config(tmp_path), _toolkit(runner), Observing(scope="scaleway"), _FACTS, env={})
+
+    assert destroyed_at_hook == [False]
+    assert destroyed()
 
 
 def test_a_refusing_destroy_hook_stops_before_anything_is_destroyed(tmp_path: Path) -> None:
