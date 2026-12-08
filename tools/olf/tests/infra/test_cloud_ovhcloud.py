@@ -379,6 +379,18 @@ def test_destroy_refuses_when_a_bucket_holds_objects_and_deletes_nothing(
     assert fake.deleted == []
 
 
+def test_destroy_refuses_for_a_stage_no_longer_enabled_that_holds_objects(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Deleting the platform user would leave this bucket with no reader.
+    fake = _Destroy(monkeypatch, _BUCKETS | {"legacy-prod-gold": 1})
+
+    with pytest.raises(DeploymentPreconditionError, match="legacy-prod-gold"):
+        _before_destroy(tmp_path)
+
+    assert fake.deleted == []
+
+
 def test_destroy_deletes_the_empty_buckets_then_only_this_profiles_users(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -387,7 +399,7 @@ def test_destroy_deletes_the_empty_buckets_then_only_this_profiles_users(
     _before_destroy(tmp_path)
 
     # The state bucket, another profile's bucket and user, and a profile named `legacy-x`'s bucket (with data) stay.
-    assert fake.deleted == ["bucket legacy-dev-bronze", "bucket legacy-ops", "user u1"]
+    assert fake.deleted == ["bucket legacy-ops", "bucket legacy-dev-bronze", "user u1"]
 
 
 def test_destroy_goes_on_when_the_platform_key_belongs_to_a_deleted_user(

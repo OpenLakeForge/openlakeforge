@@ -17,12 +17,14 @@ from typing import Any
 
 import requests
 from botocore.exceptions import ClientError
+from openlakeforge_core.stages import StageName
 
 from olf.common import log
 from olf.common.deployment.charts import TERRAFORM_VARIABLE_KEY
 from olf.common.deployment.context import bucket_variables, observability_variables, topology_variables
 from olf.common.deployment.env_settings import env as _env
 from olf.common.deployment.errors import DeploymentPreconditionError
+from olf.common.profile import BUCKET_LAYERS, bucket_name
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.access import access_variables
 from olf.infra.deployment.cloud.backend import FoundationFacts
@@ -200,13 +202,15 @@ class OvhcloudBackend:
                 return
             keys[name] = base64.b64decode(result.stdout).decode("utf-8")
         client = _s3_client(keys, _object_store_region(topology.region or ""))
-        # Only the names the Job makes: a prefix match would take another deployment's `<profile>-x-...` buckets.
-        ours = {
-            topology.ops_bucket_name(),
-            *(n for layers in topology.bucket_names().values() for n in layers.values()),
-        }
+        # Only the names the Job makes, for every stage (one disabled since keeps its buckets and their owner): a
+        # prefix match would take another deployment's `<profile>-x-...` buckets.
+        ours = [topology.ops_bucket_name()] + [
+            bucket_name(profile, stage, layer) for stage in StageName for layer in BUCKET_LAYERS
+        ]
         try:
-            buckets = [bucket["Name"] for bucket in client.list_buckets()["Buckets"] if bucket["Name"] in ours]
+            listed = {bucket["Name"] for bucket in client.list_buckets()["Buckets"]}
+            # Names come from `ours`, not the listing: what came back on the platform key is not logged.
+            buckets = [name for name in ours if name in listed]
         except ClientError:
             # A rerun after a partial destroy: the key belongs to a user already deleted.
             log.warn(notice)
