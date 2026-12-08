@@ -36,6 +36,7 @@ from olf.common.profile import AlertReceiver
 from olf.common.release._manifest import load_catalog
 from olf.common.tooling.kubectl import KubeContextUnreachableError
 from olf.common.tooling.retry import RetryPolicy, run_with_retry
+from olf.common.tooling.terraform import REMOTE_BACKEND_FILE
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment import kube_ops
 from olf.infra.deployment.alert_bind import KEY_NAMES_OUTPUT, receiver_statuses
@@ -107,6 +108,16 @@ def init_platform(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping
         config_context=config.kube_context,
     )
     tools.terraform.init(platform_dir, extra_args=(f"-backend-config={backend_config}",), env=env)
+
+
+def ensure_staged_platform(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> None:
+    """Make an onprem Kubernetes-backend platform root readable on a clone that has not deployed or planned yet: stage
+    the tree and init it (which only reads the cluster). Nothing else changes."""
+    if config.context.topology.state_namespace is None:
+        return
+    if not (config.paths.platform_terraform_dir / REMOTE_BACKEND_FILE).is_file():
+        config.context.prepare_directories()
+        init_platform(config, tools, env=env)
 
 
 def prepare_charts(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> None:

@@ -678,3 +678,45 @@ def test_onprem_init_refuses_when_local_state_already_exists(tmp_path: Path) -> 
         init_platform(config, _toolkit(runner), env={})
 
     assert not runner.calls
+
+
+def test_a_fresh_clone_read_stages_and_inits_the_kubernetes_backend_once(tmp_path: Path) -> None:
+    import shutil
+
+    from olf.infra.deployment.local.platform import ensure_staged_platform
+
+    config = _state_config(tmp_path, "olf-state")
+    shutil.rmtree(config.paths.work_root / "onprem-terraform", ignore_errors=True)
+    runner = _OnpremRunner()
+
+    ensure_staged_platform(config, _toolkit(runner), env={})
+    ensure_staged_platform(config, _toolkit(runner), env={})
+
+    assert (config.paths.platform_terraform_dir / "backend.tf").is_file()
+    (init,) = _terraform_calls(runner, "init")
+    assert any(arg.startswith("-backend-config=") for arg in init)
+    assert not [c for c in runner.calls if "apply" in c.argv or "create" in c.argv]
+
+
+def test_onprem_runtime_environment_reads_contracts_from_the_staged_tree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextlib import nullcontext
+
+    from olf.infra.commands import _shared
+    from olf.infra.deployment import contract_env
+    from olf.infra.deployment.local import platform
+
+    config = _state_config(tmp_path, "olf-state")
+    seen: dict = {}
+    monkeypatch.setattr(platform, "ensure_staged_platform", lambda *a, **k: None)
+    monkeypatch.setattr(
+        contract_env, "applied_contract_environment", lambda **kw: seen.update(kw) or nullcontext(None)
+    )
+
+    with _shared.applied_runtime_environment(config.context, env="onprem"):
+        pass
+
+    staged = config.paths.platform_terraform_dir
+    assert seen["contract_terraform_dir"] == staged
+    assert seen["environ"]["OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR"] == str(staged)

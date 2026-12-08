@@ -294,6 +294,19 @@ def applied_runtime_environment(context, *, env: str) -> Iterator[ContractEnviro
         if onprem
         else config.env("KUBE_CONTEXT") or default_kube_context(env, context.paths.foundation_state_path)
     )
+    environ = context.command_env(base=os.environ)
+    if onprem and context.topology.state_namespace:
+        # The state lives in the cluster: read it from the staged tree (made here on a fresh clone), never the source.
+        from olf.common.deployment.local.config import LocalDeploymentConfig
+        from olf.common.tooling.toolkit import Toolkit
+        from olf.infra.deployment.local.platform import ensure_staged_platform
+
+        ensure_staged_platform(
+            LocalDeploymentConfig.from_environment(environ, context=context),
+            Toolkit.default(environ=environ),
+            env=context.command_env(),
+        )
+        environ = {**environ, "OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR": str(contract_dir)}
     # Fresh contract readers create their own managed-tool resolver and, for
     # an installed distribution, must resolve the same external Terraform
     # state/data roots `olf infra deploy` wrote to (`DeploymentContext.command_env`,
@@ -310,7 +323,7 @@ def applied_runtime_environment(context, *, env: str) -> Iterator[ContractEnviro
         port_forward_log_prefix=Path(
             config.env("OPENLAKEFORGE_PORT_FORWARD_LOG_PREFIX", str(context.paths.port_forward_log_prefix))
         ),
-        environ=context.command_env(base=os.environ),
+        environ=environ,
         topology=context.topology,
         stage=context.stage,
     ) as contract:

@@ -259,6 +259,9 @@ class LocalProvider:
 
     def _contracts(self) -> dict | None:
         from olf.common.contract_state import load_provider_contracts
+        from olf.infra.deployment.local.platform import ensure_staged_platform
+
+        ensure_staged_platform(self.config, self.tools, env=self.env)
 
         # environ=self._environ (not bare os.environ): an installed
         # distribution's platform state lives under OLF_HOME, not next to
