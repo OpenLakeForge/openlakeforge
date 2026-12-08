@@ -1,12 +1,15 @@
-# The unpublished access case (#1673): Traefik as a ClusterIP Service, plain HTTP on *.localhost, reached through one
-# `kubectl port-forward` of it. The same modules and routes as the local root's `tls: none`; the published case
-# (LoadBalancer, ACME) is #1626. Inert unless access_base_domain is set.
+# Unpublished (#1673, *.localhost): Traefik as a ClusterIP Service, plain HTTP, reached through one `kubectl
+# port-forward` of it. Published (#1626, any other domain): Traefik behind a LoadBalancer with ACME HTTP-01
+# certificates. The same modules and routes as the local root. Inert unless access_base_domain is set.
 locals {
   access_enabled = var.access_base_domain != null
   # coalesce() skips "" too, so it fails on a null domain.
-  base_domain = var.access_base_domain == null ? "" : var.access_base_domain
-  # A published Traefik would pick another values file; the Service type is the file's, not a variable's.
-  traefik_values_file  = "${path.root}/../../../helm/values/cloud/traefik-unpublished.yaml"
+  base_domain  = var.access_base_domain == null ? "" : var.access_base_domain
+  published    = local.access_enabled && !endswith(local.base_domain, ".localhost")
+  route_scheme = local.published ? "https" : "http"
+  # The Service type is the file's, not a variable's.
+  # shortcut: OVHcloud reuses the Scaleway LoadBalancer file, split it when their annotations differ.
+  traefik_values_file  = "${path.root}/../../../helm/values/${local.published ? "scaleway/traefik.yaml" : "cloud/traefik-unpublished.yaml"}"
   platform_api_enabled = local.access_enabled && var.platform_api_image != null
   # Authentication off (ADR 0014 D5): this root deploys no issuer yet, so a reachable Superset signs everyone in as its
   # local admin, as the local root's `!identity_enabled`. Becomes `!identity_enabled` with identity (#1626).
@@ -18,7 +21,7 @@ locals {
     {
       for name in keys(local.enabled_stages) : "stage/${name}/orchestration" => {
         host         = "dagster-${name}.${local.base_domain}"
-        tls_host     = "*.${local.base_domain}"
+        tls_host     = local.published ? "dagster-${name}.${local.base_domain}" : "*.${local.base_domain}"
         namespace    = module.dagster[name].namespace
         service_name = module.dagster[name].webserver_service_name
         service_port = module.dagster[name].webserver_port
@@ -27,7 +30,7 @@ locals {
     {
       for name in keys(local.analytics_stages) : "stage/${name}/reporting" => {
         host         = "superset-${name}.${local.base_domain}"
-        tls_host     = "*.${local.base_domain}"
+        tls_host     = local.published ? "superset-${name}.${local.base_domain}" : "*.${local.base_domain}"
         namespace    = module.superset[name].namespace
         service_name = module.superset[name].service_name
         service_port = module.superset[name].http_port
@@ -38,7 +41,7 @@ locals {
       # module's default query_service_ref); a per-stage `stage/<name>/query` ref resolves to no service here.
       "shared/query" = {
         host         = "trino.${local.base_domain}"
-        tls_host     = "*.${local.base_domain}"
+        tls_host     = local.published ? "trino.${local.base_domain}" : "*.${local.base_domain}"
         namespace    = kubernetes_namespace_v1.shared.metadata[0].name
         service_name = module.trino.service_name
         service_port = module.trino.http_port
@@ -47,7 +50,7 @@ locals {
     local.governance_enabled ? {
       "shared/governance_service" = {
         host         = "openmetadata.${local.base_domain}"
-        tls_host     = "*.${local.base_domain}"
+        tls_host     = local.published ? "openmetadata.${local.base_domain}" : "*.${local.base_domain}"
         namespace    = kubernetes_namespace_v1.shared.metadata[0].name
         service_name = module.openmetadata[0].contract.service_name
         service_port = module.openmetadata[0].contract.http_port
@@ -59,7 +62,7 @@ locals {
     for ref, route in local.service_routes : ref => {
       stage = startswith(ref, "stage/") ? split("/", ref)[1] : "shared"
       name  = element(split("/", ref), length(split("/", ref)) - 1)
-      url   = "http://${route.host}"
+      url   = "${local.route_scheme}://${route.host}"
     }
   }
 
@@ -92,8 +95,8 @@ locals {
     for key, value in {
       base_domain = local.base_domain
       tls         = var.access_tls
-      tls_mode    = "none"
-      routes      = { for ref, route in local.access_routes : ref => { url = "http://${route.host}", enabled = true, exposure = "user-facing" } }
+      tls_mode    = local.published ? "ingress-terminated" : "none"
+      routes      = { for ref, route in local.access_routes : ref => { url = "${local.route_scheme}://${route.host}", enabled = true, exposure = "user-facing" } }
     } : key => value if local.access_enabled
   }
 }
@@ -106,7 +109,22 @@ module "traefik" {
   base_values_file   = local.traefik_values_file
   chart_package_path = var.traefik_chart_package_path
   routes             = local.ingress_routes
-  route_tls          = false
+  route_tls          = local.published
+
+  cluster_issuer_name = local.published ? module.cert_manager[0].cluster_issuer_name : null
+}
+
+# HTTP-01 cannot sign a wildcard, so every route's tls_host above is a concrete host when published.
+module "cert_manager" {
+  source = "../../modules/access/cert-manager"
+  count  = local.published ? 1 : 0
+
+  namespace        = kubernetes_namespace_v1.shared.metadata[0].name
+  base_values_file = "${path.root}/../../../helm/values/local/cert-manager.yaml"
+  base_domain      = local.base_domain
+  issuer           = "acme"
+  acme_server      = var.access_acme_server
+  acme_email       = var.access_acme_email
 }
 
 module "portal" {
@@ -128,7 +146,7 @@ module "platform_api" {
   anonymous_role = local.identity_roles.precedence[0]
   precedence     = local.identity_roles.precedence
   stages         = sort(keys(local.enabled_stages))
-  public_origin  = "http://${local.base_domain}"
+  public_origin  = "${local.route_scheme}://${local.base_domain}"
   dagster_graphql_urls = {
     for name in keys(local.enabled_stages) :
     name => "http://${module.dagster[name].webserver_service_name}.${local.stage_namespaces[name]}:${module.dagster[name].webserver_port}/graphql"
