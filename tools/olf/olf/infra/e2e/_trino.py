@@ -262,7 +262,7 @@ def trino_query(
     # The applied contract names only its own stage's processing Secret, so a query on another stage's
     # coordinator carries no token unless the caller passes one.
     stdin = credential if credential is not None else trino.decode_credential("")
-    lookup = trino.processing_credential_args(cfg.environ, namespace)
+    lookup = trino.processing_credential_args(cfg.environ, cfg.namespace)  # the stage's, not the coordinator's
     if credential is None and lookup is not None and target.stage == trino.stage_from_catalog(stage_catalog_name(cfg)):
         stdin = processing_credential(cfg, lookup)
     return kubectl(
