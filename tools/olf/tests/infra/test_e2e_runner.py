@@ -883,8 +883,6 @@ def test_run_uncaptured_returns_empty_and_echoes_stdout(capfd: pytest.CaptureFix
 def test_prepare_kube_context_writes_the_scaleway_kubeconfig_through_the_backend(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    kubeconfig = tmp_path / "scaleway.yaml"
-    monkeypatch.setenv("KUBECONFIG", str(kubeconfig))
     monkeypatch.setattr(_runner, "_run", lambda *_args, **_kwargs: "")
     monkeypatch.setattr(_shell, "_run", lambda *_args, **_kwargs: "")
     monkeypatch.setattr(_shell.time, "sleep", lambda _delay: None)
@@ -902,9 +900,84 @@ def test_prepare_kube_context_writes_the_scaleway_kubeconfig_through_the_backend
         lambda _self, _tools, facts, **kwargs: calls.append({"facts": facts, **kwargs}),
     )
 
-    cfg = e2e_cfg(tmp_path, env="scaleway")
-    _runner.prepare_kube_context(cfg, _runner.configure_kubeconfig(cfg))
+    cfg = dataclasses.replace(e2e_cfg(tmp_path, env="scaleway"), kube_context=outputs["kube_context"])
+    kubeconfig = _runner.configure_kubeconfig(cfg)
+    _runner.prepare_kube_context(cfg, kubeconfig)
 
     assert calls[0]["facts"].kube_context == outputs["kube_context"]
     assert calls[0]["facts"].scaleway_region == "fr-par"
     assert calls[0]["kubeconfig_path"] == kubeconfig
+
+
+def _scaleway_stubs(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
+    monkeypatch.setattr(_runner, "_run", lambda *_args, **_kwargs: "")
+    monkeypatch.setattr(_shell, "_run", lambda *_args, **_kwargs: "")
+    monkeypatch.setattr(_shell.time, "sleep", lambda _delay: None)
+    monkeypatch.setattr(_runner, "_kubectl_executable", lambda *_: "kubectl")
+    outputs = {"cluster_name": "k8s-demo", "kube_context": "k8s-demo-11111111-2222-3333-4444-555555555555"}
+    monkeypatch.setattr(_runner, "terraform_output", lambda _dir, name, **_: outputs[name])
+    monkeypatch.setattr(_runner, "terraform_output_json", lambda *_args, **_kwargs: {"region": "fr-par"})
+    monkeypatch.setattr(_runner, "_scaleway_environ", dict)
+    written: list[dict] = []
+
+    def update(_self, _tools, facts, *, kubeconfig_path, env):
+        kubeconfig_path.write_text(f"current-context: {facts.kube_context}\ncontexts:\n- name: {facts.kube_context}\n")
+        written.append({"facts": facts, "path": kubeconfig_path})
+
+    monkeypatch.setattr("olf.infra.deployment.cloud.scaleway.ScalewayBackend.update_kubeconfig", update)
+    return written
+
+
+def test_scaleway_e2e_never_writes_into_the_operators_kubeconfig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    operator = tmp_path / "operator.yaml"
+    operator.write_text("contexts:\n- name: prod\n")
+    monkeypatch.setenv("KUBECONFIG", str(operator))
+    written = _scaleway_stubs(monkeypatch)
+
+    cfg = e2e_cfg(tmp_path, env="scaleway")
+    kubeconfig = _runner.configure_kubeconfig(cfg)
+    _runner.prepare_kube_context(cfg, kubeconfig)
+
+    assert operator.read_text() == "contexts:\n- name: prod\n"
+    assert kubeconfig == tmp_path / ".tmp/kubeconfigs/scaleway.yaml"
+    assert written[0]["path"] == kubeconfig
+
+
+def test_scaleway_e2e_names_the_written_context_after_the_selected_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _scaleway_stubs(monkeypatch)
+    cfg = dataclasses.replace(e2e_cfg(tmp_path, env="scaleway"), kube_context="scw-review")
+
+    kubeconfig = _runner.configure_kubeconfig(cfg)
+    _runner.prepare_kube_context(cfg, kubeconfig)
+
+    assert "current-context: scw-review" in kubeconfig.read_text()
+    assert "- name: scw-review" in kubeconfig.read_text()
+
+
+def test_scaleway_context_from_the_foundation_reaches_the_environment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(_runner, "terraform_output", lambda *_args, **_kwargs: "k8s-demo-uuid")
+    monkeypatch.setattr(_runner, "_scaleway_environ", dict)
+    monkeypatch.setattr(_runner, "check_commands", lambda _cfg: None)
+    monkeypatch.setattr(_runner, "prepare_kube_context", lambda *_args: None)
+    monkeypatch.delenv("KUBE_CONTEXT", raising=False)
+
+    cfg = _runner.connect(
+        "scaleway",
+        suite="smoke",
+        checks="all",
+        namespace="olf-dev",
+        shared_namespace="",
+        kube_context="",
+        repo_root=tmp_path,
+        distribution_root=tmp_path,
+        deployment=None,
+        environ={},
+    )
+
+    assert cfg.kube_context == "k8s-demo-uuid"
+    assert cfg.environ is not None
+    assert cfg.environ["KUBE_CONTEXT"] == "k8s-demo-uuid"

@@ -911,3 +911,18 @@ def test_scaleway_login_says_to_export_the_variables_and_logout_has_nothing_to_r
     assert login.exit_code == 1
     assert all(name in login.output for name in _SCW_ENV)
     assert logout.exit_code == 0
+
+
+def test_scaleway_status_never_prints_a_credential_carried_by_the_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name, value in _SCW_ENV.items():
+        monkeypatch.setenv(name, value)
+
+    def preflight(_self, _tools, *, env):
+        raise DeploymentPreconditionError(f"request failed with X-Auth-Token {env['SCW_SECRET_KEY']}")
+
+    monkeypatch.setattr("olf.infra.deployment.cloud.scaleway.ScalewayBackend.preflight", preflight)
+
+    result = CliRunner().invoke(app, ["infra", "auth", "status", "--provider", "scaleway"])
+
+    assert result.exit_code == 1
+    assert _SCW_ENV["SCW_SECRET_KEY"] not in result.output
