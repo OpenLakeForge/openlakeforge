@@ -305,6 +305,19 @@ run "an_unpublished_localhost_domain_plans_traefik_without_a_load_balancer" {
   }
 }
 
+run "superset_signs_visitors_in_as_admin_without_an_issuer" {
+  command = plan
+
+  variables {
+    access_base_domain = "olf.localhost"
+  }
+
+  assert {
+    condition     = local.public_admin
+    error_message = "with no issuer on s3-cloud, ADR 0014 D5 signs every visitor in to Superset as its local admin"
+  }
+}
+
 run "a_public_base_domain_is_refused_until_traefik_is_published" {
   command = plan
 
