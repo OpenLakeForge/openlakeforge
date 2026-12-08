@@ -8,7 +8,7 @@ mock_provider "random" {}
 
 variables {
   location                        = "northeurope"
-  node_vm_size                   = "Standard_D4s_v5"
+  node_vm_size                    = "Standard_D4s_v5"
   api_server_authorized_ip_ranges = ["203.0.113.0/24"]
 }
 
