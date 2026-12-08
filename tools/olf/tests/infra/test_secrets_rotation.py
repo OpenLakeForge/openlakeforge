@@ -338,6 +338,7 @@ def test_failing_setup_or_stage_removal_refuses_before_anything_is_deleted(
     monkeypatch.setattr(platform, "require_foundation_state", lambda _config: None)
     monkeypatch.setattr(platform, "platform_state_holds_core", lambda *a, **k: True)
     monkeypatch.setattr(platform, "prepare_charts", lambda *a, **k: None)
+    monkeypatch.setattr(platform, "init_platform", lambda *a, **k: None)
     monkeypatch.setattr(platform, "require_no_stage_removal", lambda *a, **k: None)
 
     def boom(*_a: Any, **_k: Any) -> None:

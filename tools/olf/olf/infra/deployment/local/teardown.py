@@ -15,7 +15,12 @@ from olf.common.deployment.local.config import LocalDeploymentConfig
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment import kube_ops
 from olf.infra.deployment.local import foundation
-from olf.infra.deployment.local.platform import platform_destroy_variables, platform_var_files, restore_stock_corefile
+from olf.infra.deployment.local.platform import (
+    init_platform,
+    platform_destroy_variables,
+    platform_var_files,
+    restore_stock_corefile,
+)
 from olf.infra.deployment.local.reachability import unreachable_context_message
 
 LEGACY_HELM_RELEASES = ("trino", "polaris", "seaweedfs", "garage")
@@ -117,7 +122,7 @@ def platform_down(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping
         )
 
     log.step("Destroying Terraform local stack...")
-    tools.terraform.init(platform_dir, env=env)
+    init_platform(config, tools, env=env)
     try:
         tools.terraform.destroy(
             platform_dir,
@@ -137,7 +142,8 @@ def platform_down(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping
     # Union: the topology's namespaces plus whatever is still labelled as
     # ours, so a stage removed from the profile is not left behind. Onprem
     # deletes the labelled ones only.
-    candidates = labelled
+    # The state namespace is the customer's whatever labels it carries: the state Secret outlives the platform.
+    candidates = tuple(namespace for namespace in labelled if namespace != config.context.topology.state_namespace)
     if has_foundation:
         candidates = (*owned_namespaces(config), *managed_namespaces(config, tools, env=env))
     for namespace in dict.fromkeys(candidates):

@@ -137,7 +137,16 @@ silently deploy the provider default instead.
 | `storage.adapter` | `seaweedfs` | `s3` | `seaweedfs` | `seaweedfs` | `s3_compatible` | `s3_compatible` | External S3-compatible: #803 |
 | `catalog.adapter` | `polaris` | `glue` | `polaris` | `polaris` | `polaris` | `polaris` | AWS Polaris: #681 |
 | `metadata_database.adapter` | `postgresql` | `rds` | `postgresql` | `postgresql` | `postgresql` | `postgresql` | External PostgreSQL: #335 |
-| `state.backend` | `local` | `local` | `local` | `local` | `s3` | `s3` | Remote state elsewhere: #905/#132 |
+| `state.backend` | `local` | `local` | `local` | `local`, `kubernetes` | `s3` | `s3` | Remote state elsewhere: #905/#132 |
+
+Onprem's `state: {backend: kubernetes, namespace: <name>}` keeps the platform
+Terraform state in a Secret (`tfstate-default-<metadata.name>-platform`),
+locked by a Lease, in that namespace of your cluster. The namespace must exist:
+olf never creates, labels or deletes it, and `olf infra destroy` leaves it and
+the Secret in place. A deployment that already has a local state file
+(`.tmp/onprem/platform.tfstate`) is refused, because moving state across
+backends is not supported yet (#905). Your kubeconfig user needs read and write
+access to Secrets and Leases in that namespace.
 
 A Kubernetes API answer of `K8SClustersTypeKapsule (0/0)` means Kapsule is not open to you in that region: on a new Scaleway account the quota stays 0 until a payment method is validated (and may lag after it), or Scaleway has frozen new clusters there for capacity (support confirmed this for fr-par on 2026-12-08). To use another region such as `nl-ams`, deploy from a new project directory with a new profile name; with an installed olf, which keeps one deployment per provider under `OLF_HOME`, also use a separate `OLF_HOME` (for example `OLF_HOME=~/.openlakeforge-nl-ams`). The state bucket is named from the profile, not the region, so changing only the region of a profile whose state bucket already exists points the backend at a region where that bucket is not. Renaming the profile inside the same project is refused with "Backend configuration changed", because olf never moves a deployment to another state bucket on its own.
 
