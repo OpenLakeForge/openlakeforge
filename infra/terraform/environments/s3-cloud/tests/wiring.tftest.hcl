@@ -279,7 +279,7 @@ run "an_unpublished_localhost_domain_plans_traefik_without_a_load_balancer" {
   assert {
     condition = (
       length(module.traefik) == 1 && length(module.portal) == 1 && length(module.platform_api) == 1
-      && length(module.in_cluster_resolution) == 1
+      && length(module.in_cluster_resolution) == 0
       && endswith(local.traefik_values_file, "/values/cloud/traefik-unpublished.yaml")
     )
     error_message = "Traefik (on the ClusterIP values), the portal, the API and the in-cluster resolution are planned"

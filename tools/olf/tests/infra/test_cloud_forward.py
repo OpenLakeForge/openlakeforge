@@ -7,7 +7,16 @@ from _cloud_support import scaleway_context, unpublished_access_config
 
 from olf.common.deployment.context import DeploymentContext, Profile
 from olf.common.deployment.errors import DeploymentPreconditionError
-from olf.common.profile import Provider
+from olf.common.profile import (
+    AccessSpec,
+    DeploymentProfile,
+    Preset,
+    Provider,
+    ProviderSpec,
+    StageName,
+    StageSpec,
+    resolve_topology,
+)
 from olf.infra.deployment.cloud.aws import AwsBackend
 from olf.infra.deployment.cloud.azure import AzureBackend
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
@@ -48,6 +57,22 @@ def test_a_cloud_with_unpublished_access_forwards_only_traefik_on_port_80(tmp_pa
         "Forwarding Traefik (Ctrl-C to stop): http://olf.localhost",
         "  Binding 127.0.0.1:80 needs root or `sudo sysctl net.ipv4.ip_unprivileged_port_start=80`.",
     )
+
+
+def test_aws_with_access_still_forwards_each_service_because_its_root_deploys_no_traefik(tmp_path) -> None:
+    profile = DeploymentProfile(
+        name="legacy",
+        provider=ProviderSpec(type=Provider.AWS, region="eu-west-1"),
+        preset=Preset.SLIM,
+        stages=(StageSpec(name=StageName.DEV),),
+        access=AccessSpec(base_domain="olf.localhost", tls="none"),
+    )
+    context = DeploymentContext.aws(repo_root=tmp_path, topology=resolve_topology(profile))
+    config = CloudDeploymentConfig.from_environment({}, context=context)
+
+    spec = cloud_forward_spec(config, AwsBackend(), kube_context="cloud-context")
+
+    assert {target.label for target in spec.targets} >= {"trino", "dagster"}
 
 
 def test_a_cloud_without_access_forwards_each_service(tmp_path) -> None:
