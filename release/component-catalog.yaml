@@ -13,7 +13,7 @@ distribution:
   runtime_contract:
     version: 1
     accepts: [1]
-    binding_fingerprint: sha256:2375e20795a643bf034214e15b56966bea1e14fa1ab3aa2cb39b3c415122b466
+    binding_fingerprint: sha256:7ed0740d199674e888a4bdba743f68190cc32e9b6674ba54c18ad442c5ae5995
 components:
   terraform:
     required_version: ">= 1.11.0"

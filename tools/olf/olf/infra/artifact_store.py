@@ -64,8 +64,8 @@ def artifact_storage_client(via: str, bucket: str, *, environ: Mapping[str, str]
 
             access_key_id, secret_access_key = require_credentials(source)
             # The contract's path_style_access is true; the operator's own AWS config must not switch it to virtual.
-            options["config"] = options["config"].merge(Config(s3={"addressing_style": "path"})).merge(
-                s3.WHEN_REQUIRED_CHECKSUMS
+            options["config"] = (
+                options["config"].merge(Config(s3={"addressing_style": "path"})).merge(s3.WHEN_REQUIRED_CHECKSUMS)
             )
             yield boto3.Session(
                 aws_access_key_id=access_key_id, aws_secret_access_key=secret_access_key, region_name=region
