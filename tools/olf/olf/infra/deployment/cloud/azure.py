@@ -151,6 +151,9 @@ class AzureBackend:
     ) -> None:
         return None
 
+    def adopt_untracked_foundation(self, config: CloudDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> bool:
+        return False
+
     def before_platform_apply_attempt(
         self,
         config: CloudDeploymentConfig,

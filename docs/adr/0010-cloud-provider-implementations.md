@@ -101,7 +101,11 @@ admits only the operator's key. OVHcloud has no bucket policies: its bucket is
 private to the operator's S3 user by ACL (a policy-less user of the same project
 is denied, verified 2026-12-08) and reachable only by users whose S3 policy
 grants it, such as `Resource: "*"`. `olf infra state status` reports whether the
-ACL is still private; olf does not change it.
+ACL is still private; olf does not change it. The OVHcloud provider gives up
+while a new cluster installs (the API answers 500 for about 3 minutes) and
+leaves it out of state, so the foundation deploy first waits for such a
+cluster (named `k8s-<profile>`) to be READY and imports it, rather than
+planning a second one (#1719).
 
 **D8. One generic S3-compatible adapter serves every store OLF does not
 run.** `storage.s3_compatible.generic` names an endpoint, region, path-style
@@ -167,3 +171,5 @@ Terraform or its state; egress opens to the addresses its host resolves to at de
   AWS and Azure roots as the ones keeping local state.
 - 2026-12-07 (#1639): D9 adds OVHcloud's endpoint, region mapping and key
   variables.
+- 2026-12-08 (#1719): D9 notes that the OVHcloud foundation adopts a cluster
+  the provider created but did not record.

@@ -94,6 +94,7 @@ class FakeCloudBackend:
     transport: str = "port-forward"
     facts: FoundationFacts | None = None
     manifest_paths: list[Path] = field(default_factory=list)
+    adopt_results: list[bool] = field(default_factory=list)  # one answer per adopt_untracked_foundation call
 
     def preflight(self, tools: Toolkit, *, env: Mapping[str, str]) -> None:
         self.calls.append("preflight")
@@ -161,6 +162,9 @@ class FakeCloudBackend:
         self, config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
     ) -> None:
         self.calls.append("before_platform_apply")
+
+    def adopt_untracked_foundation(self, config: CloudDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> bool:
+        return self.adopt_results.pop(0) if self.adopt_results else False
 
     def before_platform_apply_attempt(
         self,

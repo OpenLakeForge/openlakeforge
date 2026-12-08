@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import requests
 
+from olf.common import log
 from olf.common.deployment.charts import TERRAFORM_VARIABLE_KEY
 from olf.common.deployment.context import bucket_variables, observability_variables, topology_variables
 from olf.common.deployment.env_settings import env as _env
@@ -24,6 +26,7 @@ from olf.infra.deployment.cloud.access import access_variables
 from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.cloud.state import deployment_state_backend
+from olf.infra.deployment.kube_ops import state_has_resource
 from olf.infra.deployment.portforward import ForwardTarget
 
 API = "https://eu.api.ovh.com/1.0"
@@ -31,7 +34,11 @@ TOKEN_URL = "https://www.ovh.com/auth/oauth2/token"
 OPERATOR_SECRET_NAME = "ovhcloud-api-credentials"
 # Not a namespace the platform root creates: Terraform cannot create one kubectl already made.
 OPERATOR_NAMESPACE = "olf-operator"
-REQUIRED_ENV: tuple[str, ...] = (
+# A new cluster installs for about 3 minutes; wait up to 15 for it to be READY before importing it.
+ADOPT_POLL_SECONDS = 15
+ADOPT_ATTEMPTS = 60
+_sleep = time.sleep
+REQUIRED_ENV:tuple[str, ...] = (
     "OVH_CLIENT_ID",
     "OVH_CLIENT_SECRET",
     "OVH_CLOUD_PROJECT_SERVICE",
@@ -105,17 +112,44 @@ class OvhcloudBackend:
     def cluster_reachable(self, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]) -> bool:
         # A live check: a stale kubeconfig output outlives a deleted cluster. The listing holds IDs, so each is read.
         try:
-            token = _token(env)
-            listing = _get(f"/cloud/project/{env['OVH_CLOUD_PROJECT_SERVICE']}/kube", token)
-            if listing.status_code != 200:
-                return False
-            for cluster_id in listing.json():
-                record = _get(f"/cloud/project/{env['OVH_CLOUD_PROJECT_SERVICE']}/kube/{cluster_id}", token)
-                if record.status_code == 200 and record.json().get("name") == facts.cluster_name:
-                    return True
-            return False
+            return _scan_clusters(env, _token(env), facts.cluster_name)[0] is not None
         except (requests.RequestException, KeyError, ValueError):
             return False
+
+    def adopt_untracked_foundation(self, config: CloudDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> bool:
+        """The provider polls the new cluster while it installs (~3 min), the API answers 500 meanwhile, and the
+        provider gives up: the cluster exists, billed, and Terraform never recorded it. Wait for it and import it."""
+        terraform_dir = config.paths.foundation_terraform_dir
+        if state_has_resource(tools.terraform, terraform_dir, self.foundation_state_resource_addr(), env=env):
+            return False
+        variables = self.foundation_apply_variables(config, env)
+        service = variables["service_name"]
+        token = _token(env)
+        match: tuple[str, str] | None = None
+        pending: list[str] = []
+        for _ in range(ADOPT_ATTEMPTS):
+            match, pending = _scan_clusters(env, token, variables["cluster_name"])
+            if match is None and not pending:
+                return False
+            if match is not None and match[1] == "READY":
+                log.step(f"Adopting OVHcloud cluster {match[0]} that Terraform did not record...")
+                foundation_var_file = config.terraform.foundation_var_file
+                tools.terraform.import_resource(
+                    terraform_dir,
+                    self.foundation_state_resource_addr(),
+                    f"{service}/{match[0]}",
+                    var_files=(str(foundation_var_file),) if foundation_var_file is not None else (),
+                    variables=variables,
+                    env=env,
+                )
+                return True
+            _sleep(ADOPT_POLL_SECONDS)
+        # A cluster that answers 500 has no readable name yet, so its id is all there is to name.
+        named = [match[0]] if match is not None else pending
+        raise DeploymentPreconditionError(
+            f"OVHcloud cluster {', '.join(named)} is not READY after {ADOPT_ATTEMPTS * ADOPT_POLL_SECONDS} seconds: "
+            "check it in the OVHcloud control panel, delete it or wait, then rerun the deploy"
+        )
 
     def update_kubeconfig(
         self, tools: Toolkit, facts: FoundationFacts, *, kubeconfig_path: Path, env: Mapping[str, str]
@@ -222,6 +256,26 @@ class OvhcloudBackend:
 
     def artifact_transport(self) -> str:
         return "direct"
+
+
+def _scan_clusters(
+    env: Mapping[str, str], token: str, name: str
+) -> tuple[tuple[str, str] | None, list[str]]:
+    """The project's cluster called `name` as (id, status), and the ids whose record would not answer (a cluster
+    that is installing answers 500, so its name is unreadable). The listing holds ids, so each is read."""
+    base = f"/cloud/project/{env['OVH_CLOUD_PROJECT_SERVICE']}/kube"
+    listing = _get(base, token)
+    if listing.status_code != 200:
+        return None, []
+    match: tuple[str, str] | None = None
+    unreadable: list[str] = []
+    for cluster_id in listing.json():
+        record = _get(f"{base}/{cluster_id}", token)
+        if record.status_code != 200:
+            unreadable.append(cluster_id)
+        elif record.json().get("name") == name:
+            match = (cluster_id, str(record.json().get("status")))
+    return match, unreadable
 
 
 def _require_project_repository(repository: str) -> None:

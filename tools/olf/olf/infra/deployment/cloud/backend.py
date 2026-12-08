@@ -77,6 +77,10 @@ class CloudBackend(Protocol):
         self, config: CloudDeploymentConfig, environ: Mapping[str, str]
     ) -> dict[str, str]: ...
 
+    def adopt_untracked_foundation(self, config: CloudDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> bool:
+        """Import a cluster an earlier apply created but never recorded (OVHcloud's provider gives up while it
+        installs); True when one was adopted. Runs before the apply and once after a failed one."""
+
     def foundation_tfvars_file(
         self, environ: Mapping[str, str], *, repo_root: Path, foundation_terraform_dir: Path
     ) -> Path | None:
