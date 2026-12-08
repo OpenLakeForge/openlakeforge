@@ -49,8 +49,8 @@ needs an `olf login` session.
 | `--phase` | `all` | One phase; see each command |
 | `--stage` | `dev` | `dev`, `uat` or `prod` |
 | `--project-root` | current directory | The project holding `openlakeforge.yaml` |
-| `--cluster-name` | `openlakeforge-local` | Local kind cluster name |
-| `--kubeconfig-path` | under `OLF_HOME/state/<provider>/` | Where `olf` keeps the cluster's kubeconfig |
+| `--cluster-name` | `openlakeforge-local` | Local kind cluster name; its kubeconfig context is `kind-<cluster-name>` |
+| `--kubeconfig-path` | `OLF_HOME/state/<provider>/kubeconfig.yaml`; from a source checkout, `<project>/.tmp/kubeconfigs/<provider>.yaml` | Where `olf` keeps the cluster's kubeconfig |
 | `--var-file` | none | A Terraform variables file for the platform apply |
 
 `--profile slim|full` is a deprecated shorthand for a single-DEV profile; use
