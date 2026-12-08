@@ -374,6 +374,10 @@ class DeploymentContext:
             # directory apart (installed runs are already scoped by `_build`).
             state_root = paths.work_root / "onprem"
             paths = replace(paths, state_root=state_root, platform_state_path=state_root / "platform.tfstate")
+        if context.topology.state_namespace:
+            from olf.common.deployment.staged_terraform import staged_platform_dir
+
+            paths = replace(paths, platform_terraform_dir=staged_platform_dir(paths.work_root))
         return replace(context, paths=paths)
 
     @classmethod
@@ -764,6 +768,11 @@ class DeploymentContext:
             self.paths.terraform_data_root,
         ):
             directory.mkdir(parents=True, exist_ok=True)
+
+        if self.provider is Provider.ONPREM and self.topology.state_namespace:
+            from olf.common.deployment.staged_terraform import stage_terraform_tree
+
+            stage_terraform_tree(self.paths.distribution_root, self.paths.work_root)
 
         self._link_docker_cli_plugins(source=docker_cli_plugins_source)
 

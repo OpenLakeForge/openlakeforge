@@ -135,7 +135,16 @@ silently deploy the provider default instead.
 | `storage.adapter` | `seaweedfs` | `s3` | `seaweedfs` | `seaweedfs` | `s3_compatible` | `s3_compatible` | External S3-compatible: #803 |
 | `catalog.adapter` | `polaris` | `glue` | `polaris` | `polaris` | `polaris` | `polaris` | AWS Polaris: #681 |
 | `metadata_database.adapter` | `postgresql` | `rds` | `postgresql` | `postgresql` | `postgresql` | `postgresql` | External PostgreSQL: #335 |
-| `state.backend` | `local` | `local` | `local` | `local` | `s3` | `s3` | Remote state elsewhere: #905/#132 |
+| `state.backend` | `local` | `local` | `local` | `local`, `kubernetes` | `s3` | `s3` | Remote state elsewhere: #905/#132 |
+
+Onprem's `state: {backend: kubernetes, namespace: <name>}` keeps the platform
+Terraform state in a Secret (`tfstate-default-<metadata.name>-platform`),
+locked by a Lease, in that namespace of your cluster. The namespace must exist:
+olf never creates, labels or deletes it, and `olf infra destroy` leaves it and
+the Secret in place. A deployment that already has a local state file
+(`.tmp/onprem/platform.tfstate`) is refused, because moving state across
+backends is not supported yet (#905). Your kubeconfig user needs read and write
+access to Secrets and Leases in that namespace.
 
 On a new Scaleway account the Kapsule quota stays 0 until a payment method is validated, and the Kubernetes API may keep answering `K8SClustersTypeKapsule (0/0)` for a while after that.
 

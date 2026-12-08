@@ -29,6 +29,7 @@ from olf.common.deployment.context import (
 from olf.common.deployment.context import topology_variables as _topology_variables
 from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
 from olf.common.deployment.local.config import LocalDeploymentConfig
+from olf.common.deployment.staged_terraform import write_backend_config
 from olf.common.profile import AlertReceiver
 from olf.common.release._manifest import load_catalog
 from olf.common.tooling.kubectl import KubeContextUnreachableError
@@ -64,6 +65,45 @@ def stage_namespace_resource_addr(stage: str) -> str:
 
 def platform_var_files(config: LocalDeploymentConfig) -> tuple[str, ...]:
     return (str(config.terraform.var_file),) if config.terraform.var_file is not None else ()
+
+
+def init_platform(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> None:
+    """`terraform init` of the platform root. With onprem's Kubernetes state backend it first checks the customer's
+    namespace and any local state, and completes the staged root's backend from a config file.
+
+    Never `-reconfigure` or `-migrate-state`: changing where state lives is the operator's decision, and Terraform
+    refuses an initialised root until they make it."""
+    namespace = config.context.topology.state_namespace
+    platform_dir = config.paths.platform_terraform_dir
+    if namespace is None:
+        tools.terraform.init(platform_dir, env=env)
+        return
+    local_state = config.paths.platform_state_path
+    if local_state.is_file():
+        raise DeploymentPreconditionError(
+            f"spec.state selects the Kubernetes backend, but this deployment has local Terraform state at "
+            f"{local_state}. Moving state between backends is not supported yet (#905); nothing was changed."
+        )
+    if not kube_ops.namespace_exists(
+        tools.kubectl,
+        namespace,
+        context=config.kube_context,
+        kubeconfig=config.paths.kubeconfig_path,
+        env=env,
+        strict=True,
+    ):
+        raise DeploymentPreconditionError(
+            f"the Terraform state namespace '{namespace}' (spec.state.namespace) does not exist in context "
+            f"'{config.kube_context}'. Create it first; olf never creates or deletes it. Nothing was changed."
+        )
+    backend_config = write_backend_config(
+        config.paths.work_root,
+        secret_suffix=f"{config.context.topology.profile_name}-platform",
+        namespace=namespace,
+        config_path=config.paths.kubeconfig_path,
+        config_context=config.kube_context,
+    )
+    tools.terraform.init(platform_dir, extra_args=(f"-backend-config={backend_config}",), env=env)
 
 
 def prepare_charts(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> None:
@@ -685,7 +725,7 @@ def platform_state_holds_core(config: LocalDeploymentConfig, tools: Toolkit, *, 
 def prepare_targets(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> None:
     """The fallible setup of `apply_targets`, so a rotation runs it before it deletes anything."""
     prepare_charts(config, tools, env=env)
-    tools.terraform.init(config.paths.platform_terraform_dir, env=env)
+    init_platform(config, tools, env=env)
     require_no_stage_removal(config, tools, kube_context=config.kube_context, env=env)
     require_no_bucket_rename(config, tools, env=env)
 
@@ -788,7 +828,6 @@ def reimport_null_identity_instances(
 
 
 def reset_drifted_platform_if_needed(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> bool:
-    platform_dir = config.paths.platform_terraform_dir
     if not kube_ops.namespace_exists(
         tools.kubectl,
         config.context.shared_namespace,
@@ -821,7 +860,7 @@ def reset_drifted_platform_if_needed(config: LocalDeploymentConfig, tools: Toolk
     teardown.platform_down(config, tools, env=env)
 
     log.step("Reinitializing Terraform after local platform reset...")
-    tools.terraform.init(platform_dir, env=env)
+    init_platform(config, tools, env=env)
     return True
 
 
@@ -967,7 +1006,7 @@ def platform_up(
     prepare_charts(config, tools, env=env)
 
     log.step("Initializing Terraform...")
-    tools.terraform.init(platform_dir, env=env)
+    init_platform(config, tools, env=env)
 
     require_no_stage_removal(config, tools, kube_context=config.kube_context, env=env)
     require_no_shared_namespace_replacement(config, tools, kube_context=config.kube_context, env=env)
