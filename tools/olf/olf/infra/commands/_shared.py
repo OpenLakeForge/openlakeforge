@@ -287,7 +287,13 @@ def applied_runtime_environment(context, *, env: str) -> Iterator[ContractEnviro
     from olf.infra.deployment import contract_env
 
     contract_dir = Path(config.env("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", str(context.paths.platform_terraform_dir)))
-    kube_context = config.env("KUBE_CONTEXT") or default_kube_context(env, context.paths.foundation_state_path)
+    # Onprem takes its context and kubeconfig from the profile's context, never from `KUBE_CONTEXT` or a default.
+    onprem = env == "onprem"
+    kube_context = (
+        context.kube_context
+        if onprem
+        else config.env("KUBE_CONTEXT") or default_kube_context(env, context.paths.foundation_state_path)
+    )
     # Fresh contract readers create their own managed-tool resolver and, for
     # an installed distribution, must resolve the same external Terraform
     # state/data roots `olf infra deploy` wrote to (`DeploymentContext.command_env`,
@@ -298,7 +304,9 @@ def applied_runtime_environment(context, *, env: str) -> Iterator[ContractEnviro
         repo_root=context.paths.repo_root,
         namespace=context.namespace,
         kube_context=kube_context,
-        kubeconfig_path=resolve_kubeconfig_path(env, context.paths.kubeconfig_path),
+        kubeconfig_path=context.paths.kubeconfig_path
+        if onprem
+        else resolve_kubeconfig_path(env, context.paths.kubeconfig_path),
         port_forward_log_prefix=Path(
             config.env("OPENLAKEFORGE_PORT_FORWARD_LOG_PREFIX", str(context.paths.port_forward_log_prefix))
         ),

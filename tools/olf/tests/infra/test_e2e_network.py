@@ -171,9 +171,11 @@ def test_service_accounts_cover_every_deployed_stage(monkeypatch: pytest.MonkeyP
 
 def test_untrusted_namespace_is_deleted_and_awaited_before_create(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[list[str]] = []
+    inputs: list[str | None] = []
 
-    def fake(_cfg: object, argv: list[str], **_k: object) -> str:
+    def fake(_cfg: object, argv: list[str], **k: object) -> str:
         calls.append(argv)
+        inputs.append(k.get("input_text"))  # type: ignore[arg-type]
         return ""
 
     def stop(*_a: object) -> None:
@@ -188,7 +190,30 @@ def test_untrusted_namespace_is_deleted_and_awaited_before_create(monkeypatch: p
         _network.check_negative_flows(cfg, FLOWS)  # type: ignore[arg-type]
     delete = next(i for i, c in enumerate(calls) if c[:3] == ["delete", "namespace", _network.UNTRUSTED_NAMESPACE])
     assert "--wait=false" not in calls[delete]
-    assert calls[delete + 1][:2] == ["create", "namespace"]
+    assert calls[delete + 1] == ["create", "-f", "-"]
+    created = json.loads(inputs[delete + 1] or "")
+    assert created["metadata"] == {
+        "name": _network.UNTRUSTED_NAMESPACE,
+        "labels": {_network._PROBE_LABEL: "true"},
+    }
+
+
+def test_an_unlabelled_untrusted_namespace_is_not_deleted(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[list[str]] = []
+
+    def fake(_cfg: object, argv: list[str], **_k: object) -> str:
+        calls.append(argv)
+        if argv[:3] == ["get", "namespace", _network.UNTRUSTED_NAMESPACE]:
+            return json.dumps({"metadata": {"name": _network.UNTRUSTED_NAMESPACE}})
+        return ""
+
+    monkeypatch.setattr(_network, "kubectl", fake)
+    monkeypatch.setattr(_network, "_pod_ip", lambda *_a: "10.0.0.1")
+    monkeypatch.setattr(_network, "workload_ports", lambda *_a: [80])
+    cfg = SimpleNamespace(namespace="olf-dev", platform_namespace="olf-system", environ={})
+    with pytest.raises(_network.E2EError, match="will not delete"):
+        _network.check_negative_flows(cfg, FLOWS)  # type: ignore[arg-type]
+    assert not [c for c in calls if c[0] in {"delete", "create"} and _network.UNTRUSTED_NAMESPACE in c]
 
 
 def test_label_drift_flags_pods_missing_flow_labels() -> None:
