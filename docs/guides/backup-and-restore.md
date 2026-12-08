@@ -87,6 +87,17 @@ or reads `OLF_BACKUP_PASSPHRASE`.
    Do not run the artifacts phase: restore brings back the revision each stage
    had.
 
+   On `onprem` there is no foundation phase: the cluster is yours, so create it
+   (or empty it) yourself, make `spec.provider.cluster.context` reach it, and
+   run only the platform phase. With your own S3 store, export
+   `ONPREM_S3_ACCESS_KEY_ID` and `ONPREM_S3_SECRET_ACCESS_KEY` first; restore
+   needs them again for its reconcile and refuses before changing anything if
+   they are missing.
+
+   ```bash
+   olf infra platform apply -f openlakeforge.yaml --phase platform
+   ```
+
 3. Restore:
 
    ```bash

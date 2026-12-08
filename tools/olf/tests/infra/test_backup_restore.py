@@ -318,3 +318,26 @@ def test_the_command_is_registered_and_names_its_source_option() -> None:
 
     assert result.exit_code == 0
     assert "--from" in re.sub(r"\x1b\[[0-9;]*m", "", result.output)
+
+
+def test_a_customer_store_without_its_key_refuses_before_any_restore_step(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from _local_config_support import external_store_topology
+
+    from olf.common.deployment.context import DeploymentContext
+    from olf.infra.backup import _restore
+    from olf.infra.commands import restore as restore_cmd
+
+    context = DeploymentContext.onprem(
+        repo_root=tmp_path, kube_context="k3d-olf-onprem", topology=external_store_topology()
+    )
+    monkeypatch.setattr(restore_cmd, "_build_context", lambda *_a, **_k: context)
+    monkeypatch.setattr(_restore, "restore", lambda *_a, **_k: pytest.fail("a restore step ran"))
+    for name in ("ONPREM_S3_ACCESS_KEY_ID", "ONPREM_S3_SECRET_ACCESS_KEY"):
+        monkeypatch.delenv(name, raising=False)
+
+    result = CliRunner().invoke(app, ["infra", "restore", "--from", str(tmp_path)])
+
+    assert result.exit_code != 0
+    assert "ONPREM_S3_ACCESS_KEY_ID" in result.output

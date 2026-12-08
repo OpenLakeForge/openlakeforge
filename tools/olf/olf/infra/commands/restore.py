@@ -53,6 +53,15 @@ def restore(
             code=fail(f"the profile targets provider {context.provider.value!r}; only local and onprem are supported.")
         )
     try:
+        if context.topology.storage_endpoint is not None:
+            # What the platform reconcile after the data is back needs of the store (platform_up checks the same):
+            # finding one missing there would leave the data rolled back and the platform half-applied.
+            from olf.infra.deployment.local import external_store
+
+            credentials = external_store.require_credentials()
+            store_config = _build_engine(context, var_file="").provider.config
+            external_store.require_buckets(store_config, credentials)
+            external_store.egress_cidrs(context.topology.storage_endpoint)
         passphrase = read_passphrase(confirm=False, environ=os.environ)
         with applied_runtime_environment(context, env=context.provider.value) as contract:
             log_prefix = config.env("OPENLAKEFORGE_PORT_FORWARD_LOG_PREFIX", "/tmp/openlakeforge", environ=contract)

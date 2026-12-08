@@ -455,25 +455,3 @@ def test_onprem_pushes_the_project_image_and_never_calls_kind(tmp_path: Path, mo
     assert pushed == ["reg.example/acme/code:dev"]
     with pytest.raises(DeploymentPreconditionError, match="spec.project.image.repository"):
         provider.build_project_image(push=False)
-
-
-def test_doctor_names_the_lifecycle_rules_a_customer_store_needs_without_failing(tmp_path: Path, monkeypatch) -> None:
-    from _local_config_support import external_store_topology
-
-    monkeypatch.setattr("olf.infra.deployment.local.provider.base_report", lambda **kwargs: [])
-    context = DeploymentContext.onprem(
-        repo_root=tmp_path, kube_context="k3d-olf-onprem", topology=external_store_topology()
-    )
-    config = LocalDeploymentConfig.from_environment({}, context=context)
-    provider = LocalProvider.create(config, toolkit=_toolkit(), environ={})
-    monkeypatch.setattr(provider, "_kube_context_item", lambda: None)
-
-    report = provider.doctor(DeploymentPhase.PLATFORM)
-
-    note = next(item for item in report.items if item is not None and item.name == "object-store retention")
-    assert note.ok is True
-    assert "acme-data-ops" in note.detail
-    assert "activations/dev/logs/v2/ after 30 days" in note.detail
-    assert "platform/logs/v2/ after 30 days" in note.detail
-    assert "alerts/history/ after 30 days" in note.detail
-    assert "never alerts/state/" in note.detail

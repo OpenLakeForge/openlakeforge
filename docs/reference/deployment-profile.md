@@ -225,18 +225,9 @@ spec:
 - `ssl_mode` follows the endpoint scheme (`https` is `required`). A private CA
   is not supported yet: the pods must trust the store's certificate already.
 - Not applied to your store: the log archive retention
-  (`spec.observability.logs.archive.retention_days`), because that is a SeaweedFS path TTL. Set the lifecycle
-  rules below on the `<metadata.name>-ops` bucket yourself; `olf infra doctor` prints them for your profile.
-  The SeaweedFS metrics targets and the `olf infra forward` SeaweedFS ports are also absent.
-
-  | Prefix | Expire after |
-  | --- | --- |
-  | `activations/<stage>/logs/v2/`, for each enabled stage | `retention_days` (default 30) |
-  | `platform/logs/v2/` | `retention_days` |
-  | `alerts/history/` | 30 days |
-  | `alerts/state/` | never: it holds the open incidents and the outbox |
-- `olf infra backup` and `restore` work against your store; see
-  [backup and restore](../guides/backup-and-restore.md#limits).
+  (`spec.observability.logs.archive.retention_days`), because that is a SeaweedFS path TTL. Set a lifecycle
+  policy on the buckets yourself. The SeaweedFS metrics targets and the
+  `olf infra forward` SeaweedFS ports are also absent.
 
 `query.size` accepts only `small`: `medium` and `large` fail validation with a
 message naming the issue that will implement them (#324), so a profile never
