@@ -1108,6 +1108,7 @@ def platform_up(
 
     require_alert_receiver_secrets(config, tools, env=env, create_namespace=_create_shared_namespace)
 
+    readers_to_wait_on: list[tuple[str, str]] = []
     if store_credentials is not None:
         # The pods that read the key start inside the apply, so its namespaces and Secrets come first.
         log.step("Creating the namespaces first, so the S3 store key exists before any pod reads it...")
@@ -1118,7 +1119,7 @@ def platform_up(
             extra_args=[f"-target={addr}" for addr in namespace_resources],
             env=env,
         )
-        external_store.write_secrets(config, tools, store_credentials, env=env)
+        readers_to_wait_on = external_store.write_secrets(config, tools, store_credentials, env=env)
 
     def _apply_once() -> None:
         for namespace in config.context.owned_namespaces:
@@ -1168,5 +1169,8 @@ def platform_up(
             timeout="180s",
             env=env,
         )
+
+    # After the apply, which repairs a release a failed run left unhealthy, so a retry is not stopped at its wait.
+    external_store.wait_for_readers(config, tools, readers_to_wait_on, env=env)
 
     log.step("Static OpenLakeForge local platform is applied.")

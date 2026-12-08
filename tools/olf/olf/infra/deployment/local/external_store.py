@@ -93,10 +93,13 @@ def egress_cidrs(endpoint: str) -> list[str]:
 
 def write_secrets(
     config: LocalDeploymentConfig, tools: Toolkit, credentials: tuple[str, str], *, env: Mapping[str, str]
-) -> None:
+) -> list[tuple[str, str]]:
     """The one key, in the shared namespace and every enabled stage's, under the name the contract gives the pods.
 
-    Pods read it through secretKeyRef, which is fixed at start, so the workloads that read it are rolled onto it."""
+    Pods read it through secretKeyRef, which is fixed at start, so the workloads that read it are rolled onto it by a
+    digest on their pod template. Returns the platform-owned readers (namespace, kind/name) to wait on once the
+    platform apply has run: waiting before it would stop a retry at a workload only that apply can repair."""
+    pending: list[tuple[str, str]] = []
     digest = hashlib.sha256(json.dumps(credentials).encode()).hexdigest()
     for namespace in config.context.owned_namespaces:
         manifest = {
@@ -109,7 +112,22 @@ def write_secrets(
         tools.kubectl.apply_from_manifest(
             json.dumps(manifest), context=config.kube_context, kubeconfig=config.paths.kubeconfig_path, env=env
         )
-        _roll_readers(config, tools, namespace, digest, env=env)
+        pending += [(namespace, resource) for resource in _roll_readers(config, tools, namespace, digest, env=env)]
+    return pending
+
+
+def wait_for_readers(
+    config: LocalDeploymentConfig, tools: Toolkit, pending: list[tuple[str, str]], *, env: Mapping[str, str]
+) -> None:
+    for namespace, resource in pending:
+        tools.kubectl.rollout_status(
+            resource,
+            namespace=namespace,
+            timeout="300s",
+            context=config.kube_context,
+            kubeconfig=config.paths.kubeconfig_path,
+            env=env,
+        )
 
 
 def _reads_the_secret(pod: dict[str, Any]) -> bool:
@@ -128,10 +146,12 @@ def _reads_the_secret(pod: dict[str, Any]) -> bool:
 
 def _roll_readers(
     config: LocalDeploymentConfig, tools: Toolkit, namespace: str, digest: str, *, env: Mapping[str, str]
-) -> None:
-    """Patch each reader's pod template with the key's digest where it differs, which rolls it.
+) -> list[str]:
+    """Patch each reader's pod template with the key's digest where it differs, which rolls it; the platform-owned
+    readers, patched or not, are returned to be waited on.
 
     The template carries the digest, so a run that stopped after storing the key is finished by the next one."""
+    waits: list[str] = []
     context, kubeconfig = config.kube_context, config.paths.kubeconfig_path
     try:
         listed = tools.kubectl.get(
@@ -149,7 +169,7 @@ def _roll_readers(
             "new key. Run the deploy again to finish the rotation."
         ) from exc
     if not listed.stdout.strip():
-        return
+        return waits
     for item in json.loads(listed.stdout).get("items", []):
         template = item["spec"]["template"]
         if not _reads_the_secret(template["spec"]):
@@ -163,6 +183,5 @@ def _roll_readers(
         # The code servers belong to the artifacts phase (activation's Helm release): they roll onto the new key, but
         # a broken project must not fail the platform phase that precedes the artifacts that fix it.
         if item["metadata"].get("annotations", {}).get("meta.helm.sh/release-name") != PROJECT_RELEASE:
-            tools.kubectl.rollout_status(
-                f"{kind}/{name}", namespace=namespace, timeout="300s", context=context, kubeconfig=kubeconfig, env=env
-            )
+            waits.append(f"{kind}/{name}")
+    return waits
