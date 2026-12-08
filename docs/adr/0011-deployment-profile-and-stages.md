@@ -55,7 +55,7 @@ required `endpoint` (and optional `region`) selects the customer's own store:
 no SeaweedFS is deployed, the buckets are the customer's and must already
 exist, one access key supplied by the operator through the environment (never
 the profile, Terraform or state) serves every consumer, and `olf infra destroy`
-never deletes a bucket or object. Every other selection that is not the provider's default
+never deletes a bucket or object; the NetworkPolicy opens egress to the addresses the endpoint host resolves to at deploy. Every other selection that is not the provider's default
 fails and names the issue that implements it; it never silently deploys the
 default. Explicit defaults resolve identically to omitted selectors, and the
 resolver prints the chosen adapters (`adapters` in `olf profile resolve

@@ -1,0 +1,22 @@
+# Traefik on a managed cluster that publishes nothing (#1673): a ClusterIP Service reached through one
+# `kubectl port-forward svc/traefik`, plain HTTP, no load balancer to bill. The kind file's hostPorts and
+# control-plane pinning do not exist on a managed node, and the Scaleway file's LoadBalancer is the published case.
+image:
+  registry: docker.io
+  repository: traefik
+  tag: "v3.7.19@sha256:a6c0194dda77bcb804824580f36fa7edc56e315b1acfe933366c8b52844a78a4"
+
+service:
+  spec:
+    type: ClusterIP
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+accessLog:
+  enabled: true
+  format: json

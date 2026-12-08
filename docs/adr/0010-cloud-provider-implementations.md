@@ -115,7 +115,7 @@ SeaweedFS's own S3 port with `storage_adapter = "s3_compatible"`, or, on
 `onprem`, at the customer's own store with `storage_endpoint` (no SeaweedFS;
 pre-existing customer-owned buckets that destroy never deletes; one
 operator-supplied key in a Secret olf writes with kubectl, so no key reaches
-Terraform or its state); a cloud root gains it with its provider (#336, #337). The identities a store's keys must cover are listed in
+Terraform or its state; egress opens to the addresses its host resolves to at deploy); a cloud root gains it with its provider (#336, #337). The identities a store's keys must cover are listed in
 [Storage identities](../reference/storage-identities.md).
 
 ## Consequences
