@@ -710,9 +710,7 @@ def test_onprem_runtime_environment_reads_contracts_from_the_staged_tree(
     config = _state_config(tmp_path, "olf-state")
     seen: dict = {}
     monkeypatch.setattr(platform, "ensure_staged_platform", lambda *a, **k: None)
-    monkeypatch.setattr(
-        contract_env, "applied_contract_environment", lambda **kw: seen.update(kw) or nullcontext(None)
-    )
+    monkeypatch.setattr(contract_env, "applied_contract_environment", lambda **kw: seen.update(kw) or nullcontext(None))
 
     with _shared.applied_runtime_environment(config.context, env="onprem"):
         pass
