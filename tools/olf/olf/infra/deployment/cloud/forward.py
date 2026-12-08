@@ -15,6 +15,8 @@ from olf.infra.deployment.cloud.backend import CloudBackend
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.portforward import ForwardSpec, ForwardTarget
 
+_TRAEFIK_FORWARD_SCOPES = ("scaleway", "ovhcloud")
+
 _BANNER_LINES: dict[str, str] = {
     "seaweedfs-s3": "  SeaweedFS S3:     http://localhost:9000",
     "polaris": "  Polaris API:      http://localhost:8181",
@@ -49,8 +51,9 @@ def require_bindable(port: int) -> None:
 def cloud_forward_spec(config: CloudDeploymentConfig, backend: CloudBackend, *, kube_context: str) -> ForwardSpec:
     shared = config.context.shared_namespace
     access = config.context.topology.access
-    if access is not None:
+    if access is not None and backend.scope in _TRAEFIK_FORWARD_SCOPES:
         # Traefik routes every service by Host header (ADR 0013), so one forward replaces the per-service ones.
+        # AWS and Azure read no `spec.access` and deploy no Traefik: they keep the per-service forwards.
         return ForwardSpec(
             targets=(ForwardTarget("traefik", "svc/traefik", 80, 80, namespace=shared),),
             namespace=config.namespace,

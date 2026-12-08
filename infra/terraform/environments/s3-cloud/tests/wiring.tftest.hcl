@@ -258,8 +258,8 @@ run "no_base_domain_plans_no_ingress_and_keeps_the_port_forward" {
   command = plan
 
   assert {
-    condition     = length(module.traefik) == 0 && length(module.portal) == 0 && length(module.platform_api) == 0 && length(module.in_cluster_resolution) == 0
-    error_message = "without access_base_domain there is no ingress, portal, API or CoreDNS rewrite"
+    condition     = length(module.traefik) == 0 && length(module.portal) == 0 && length(module.platform_api) == 0
+    error_message = "without access_base_domain there is no ingress, portal or API"
   }
 
   assert {
@@ -279,10 +279,9 @@ run "an_unpublished_localhost_domain_plans_traefik_without_a_load_balancer" {
   assert {
     condition = (
       length(module.traefik) == 1 && length(module.portal) == 1 && length(module.platform_api) == 1
-      && length(module.in_cluster_resolution) == 0
       && endswith(local.traefik_values_file, "/values/cloud/traefik-unpublished.yaml")
     )
-    error_message = "Traefik (on the ClusterIP values), the portal, the API and the in-cluster resolution are planned"
+    error_message = "Traefik (on the ClusterIP values), the portal, and the API are planned, and the CoreDNS rewrite is not"
   }
 
   assert {

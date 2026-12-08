@@ -130,14 +130,6 @@ module "platform_api" {
   }
 }
 
-# Pods reach <service>.<base_domain> through Traefik, as a browser does, so a back-channel call sees the same URL.
-# No certificate here, so no CA to publish.
-module "in_cluster_resolution" {
-  source = "../../modules/access/in-cluster-resolution"
-  count  = local.access_enabled ? 1 : 0
-
-  namespace        = kubernetes_namespace_v1.shared.metadata[0].name
-  base_domain      = local.base_domain
-  trust_namespaces = values(local.stage_namespaces)
-  publish_ca       = false
-}
+# No in-cluster resolution of <base_domain> here: no pod calls a *.localhost name without an issuer (the API and the
+# portal use in-cluster URLs), and the module owns the whole kube-system/coredns Corefile, which a managed cluster
+# (Kapsule, MKS) provides for itself. #1626 brings it back with identity, plus a restore of the original Corefile.
