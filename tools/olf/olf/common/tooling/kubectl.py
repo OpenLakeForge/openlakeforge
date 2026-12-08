@@ -153,6 +153,32 @@ class Kubectl:
             args, context=context, kubeconfig=kubeconfig, env=env, check=check, read_timeout=request_timeout
         )
 
+    def auth_can_i(
+        self,
+        verb: str,
+        resource: str,
+        *,
+        namespace: str,
+        context: str | None = None,
+        kubeconfig: Path | None = None,
+        env: Mapping[str, str] | None = None,
+    ) -> bool:
+        # `can-i` exits 1 on "no"; the answer, not the exit code, is the result.
+        result = self._run(
+            ["auth", "can-i", verb, resource, "-n", namespace],
+            context=context,
+            kubeconfig=kubeconfig,
+            env=env,
+            check=False,
+        )
+        words = result.stdout.split()
+        # An API or auth error prints no answer; reading that as "no" would send the operator to fix RBAC.
+        if not words or words[0] not in ("yes", "no"):
+            raise ToolingError(
+                f"kubectl auth can-i {verb} {resource} gave no answer: {(result.stderr or result.stdout).strip()!r}"
+            )
+        return words[0] == "yes"
+
     def delete(
         self,
         resource: str,
