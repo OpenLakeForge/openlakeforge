@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Concatenate
 
 from olf.common import log
-from olf.common.deployment.errors import DeploymentPreconditionError
+from olf.common.deployment.errors import DeploymentError, DeploymentPreconditionError
 from olf.common.deployment.inspection import DoctorItem, DoctorReport, base_report, docker_health
 from olf.common.deployment.local.config import LocalDeploymentConfig
 from olf.common.tooling.docker import ambient_registry_env
@@ -377,7 +377,7 @@ class LocalProvider:
             contract_dir = self._contract_dir()
             try:
                 provider_contracts = self._contracts()
-            except ProviderContractError as exc:
+            except (ProviderContractError, DeploymentError) as exc:  # incl. a failed backend preparation
                 items.append(DoctorItem("platform provider contracts", False, str(exc)))
             else:
                 detail = str(contract_dir) if provider_contracts is not None else f"unavailable from {contract_dir}"

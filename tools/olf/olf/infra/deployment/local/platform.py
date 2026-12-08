@@ -138,10 +138,14 @@ def ensure_staged_platform(
     config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str], environ: Mapping[str, str]
 ) -> None:
     """Make an onprem Kubernetes-backend platform root readable on a clone that has not deployed or planned yet: stage
-    the tree and init it (which only reads the cluster). Nothing else changes. A contract file in `environ` replaces
-    the read, and Terraform's output is captured so a command's own stdout stays clean."""
+    the tree and init it (which only reads the cluster). Nothing else changes. A contract file, or a contract root other
+    than the staged one, in `environ` is read as is; Terraform's output is captured so a command's own stdout stays
+    clean."""
     namespace = config.context.topology.state_namespace
+    selected = environ.get("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR")
     if namespace is None or environ.get(PROVIDER_CONTRACTS_FILE_ENV):
+        return
+    if selected and Path(selected).resolve() != config.paths.platform_terraform_dir.resolve():
         return
     if not _backend_initialised(config, namespace, env):
         config.context.prepare_directories()

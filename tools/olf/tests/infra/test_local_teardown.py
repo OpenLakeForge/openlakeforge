@@ -696,7 +696,6 @@ def test_a_fresh_clone_read_stages_and_inits_the_kubernetes_backend_once(tmp_pat
     (init,) = _terraform_calls(runner, "init")
     assert any(arg.startswith("-backend-config=") for arg in init)
     assert not [c for c in runner.calls if "apply" in c.argv or "create" in c.argv]
-    assert runner.calls[-1].kwargs["stream_output"] is False  # a command's own stdout stays clean
 
     data_dir = Path(external_state_options(config.paths.platform_terraform_dir, env, create=False)[0]["TF_DATA_DIR"])
     data_dir.mkdir(parents=True, exist_ok=True)
@@ -752,3 +751,63 @@ def test_onprem_runtime_environment_reads_contracts_from_the_staged_tree(
     staged = config.paths.platform_terraform_dir
     assert seen["contract_terraform_dir"] == staged
     assert seen["environ"]["OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR"] == str(staged)
+
+
+class _ChattyRunner(_OnpremRunner):
+    """Terraform prints its progress to the command's stdout when it is asked to stream."""
+
+    def run(self, command, **kwargs):  # type: ignore[override]
+        if "init" in list(command.argv if hasattr(command, "argv") else command) and kwargs.get("stream_output"):
+            print("Initializing the backend...")
+        return super().run(command, **kwargs)
+
+
+def test_the_read_path_init_writes_nothing_to_stdout(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from olf.infra.deployment.local.platform import ensure_staged_platform
+
+    config = _state_config(tmp_path, "olf-state")
+    runner = _ChattyRunner()
+
+    ensure_staged_platform(config, _toolkit(runner), env=config.context.command_env(), environ={})
+
+    assert _terraform_calls(runner, "init")
+    assert capsys.readouterr().out == ""
+
+
+def test_a_contract_root_other_than_the_staged_one_is_read_as_is(tmp_path: Path) -> None:
+    from olf.infra.deployment.local.platform import ensure_staged_platform
+
+    config = _state_config(tmp_path, "olf-state")
+    runner = _OnpremRunner()
+
+    ensure_staged_platform(
+        config,
+        _toolkit(runner),
+        env=config.context.command_env(),
+        environ={"OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR": str(tmp_path / "elsewhere")},
+    )
+
+    assert not runner.calls
+
+
+def test_doctor_reports_a_failed_backend_preparation_instead_of_losing_its_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from olf.common.deployment.inspection import DoctorItem
+    from olf.infra.deployment.engine import DeploymentPhase
+    from olf.infra.deployment.local import platform, provider
+    from olf.infra.deployment.local.provider import LocalProvider
+
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        raise DeploymentPreconditionError("the Terraform state namespace 'olf-state' does not exist")
+
+    monkeypatch.setattr(platform, "ensure_staged_platform", refuse)
+    monkeypatch.setattr(provider, "base_report", lambda **_kw: [])
+    monkeypatch.setattr(LocalProvider, "_kube_context_item", lambda self: DoctorItem("kube context", True, "ok"))
+    local = LocalProvider.create(_state_config(tmp_path, "olf-state"), toolkit=_toolkit(_OnpremRunner()), environ={})
+
+    report = local.doctor(DeploymentPhase.ARTIFACTS)
+
+    (item,) = (i for i in report.items if i.name == "platform provider contracts")
+    assert not item.ok
+    assert "does not exist" in item.detail
