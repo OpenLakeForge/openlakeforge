@@ -47,12 +47,14 @@ class _Cluster(RecordingRunner):
         *,
         classes: dict[str, bool],
         claim_class: str | None = "standard",
+        template_class: str | None = None,
         templates: dict[str, str] | None = None,
     ) -> None:
         super().__init__()
         self.claims = claims
         self.classes = classes
         self.claim_class = claim_class
+        self.template_class = template_class
         self.templates = (
             templates
             if templates is not None
@@ -99,12 +101,18 @@ class _Cluster(RecordingRunner):
             items = [
                 {
                     "metadata": {"name": name},
-                    "spec": {"volumeClaimTemplates": [{"spec": {"resources": {"requests": {"storage": size}}}}]},
+                    "spec": {"volumeClaimTemplates": [{"spec": self._template(size)}]},
                 }
                 for name, size in self.templates.items()
             ]
             return _ok(json.dumps({"items": items}))
         return _ok()
+
+    def _template(self, size: str) -> dict:
+        return {
+            "resources": {"requests": {"storage": size}},
+            **({"storageClassName": self.template_class} if self.template_class else {}),
+        }
 
     def mutations(self) -> list[list[str]]:
         return [call.argv for call in self.calls if {"patch", "delete", "apply", "replace"} & set(call.argv)]
@@ -318,6 +326,58 @@ def test_a_named_class_passes_when_no_claim_exists_or_every_claim_is_on_it(tmp_p
 
     _require(config, _Cluster({}, classes={"olf-test": False}, claim_class="olf-test"))
     _require(config, _Cluster(_SMALL, classes={"olf-test": False}, claim_class="olf-test"))
+
+
+def _onprem(config: LocalDeploymentConfig) -> LocalDeploymentConfig:
+    return LocalDeploymentConfig.from_environment({}, context=replace(config.context, provider=Provider.ONPREM))
+
+
+def _released(cluster: _Cluster) -> list[str]:
+    return sorted(argv[argv.index("delete") + 2] for argv in cluster.mutations() if "delete" in argv)
+
+
+_STATEFULSETS = ["seaweedfs-filer", "seaweedfs-master", "seaweedfs-volume"]
+
+
+def test_naming_the_default_class_on_a_default_class_deployment_releases_the_templates_without_refusing(
+    tmp_path: Path,
+) -> None:
+    config = _onprem(_config(tmp_path, Size.SMALL, "standard"))
+    cluster = _Cluster(_SMALL, classes={"standard": False})
+
+    _require(config, cluster)
+    grow_seaweedfs_volumes(config, _toolkit(cluster), kube_context="kind-test", env={})
+
+    assert _released(cluster) == _STATEFULSETS
+
+
+def test_removing_the_class_releases_the_templates_when_every_claim_is_on_the_default(tmp_path: Path) -> None:
+    config = _onprem(_config(tmp_path, Size.SMALL))
+    cluster = _Cluster(_SMALL, classes={"standard": False}, template_class="standard")
+
+    _require(config, cluster)
+    grow_seaweedfs_volumes(config, _toolkit(cluster), kube_context="kind-test", env={})
+
+    assert _released(cluster) == _STATEFULSETS
+
+
+def test_removing_the_class_refuses_while_a_claim_is_on_another_class_and_changes_nothing(tmp_path: Path) -> None:
+    config = _onprem(_config(tmp_path, Size.SMALL))
+    cluster = _Cluster(_SMALL, classes={"standard": False, "olf-test": False}, claim_class="olf-test")
+    cluster.template_class = "olf-test"
+
+    with pytest.raises(DeploymentPreconditionError, match=_MASTER):
+        _require(config, cluster)
+    assert cluster.mutations() == []
+
+
+def test_templates_already_on_the_named_class_are_left_alone(tmp_path: Path) -> None:
+    config = _onprem(_config(tmp_path, Size.SMALL, "olf-test"))
+    cluster = _Cluster(_SMALL, classes={"olf-test": False}, claim_class="olf-test", template_class="olf-test")
+
+    grow_seaweedfs_volumes(config, _toolkit(cluster), kube_context="kind-test", env={})
+
+    assert cluster.mutations() == []
 
 
 def test_without_a_named_class_nothing_is_read(tmp_path: Path) -> None:

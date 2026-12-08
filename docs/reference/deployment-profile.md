@@ -189,7 +189,10 @@ shared Trino, at the largest enabled stage's size.
 otherwise, naming the class and listing the ones the cluster has. A claim's
 class cannot change, so naming a class on a deployment whose claims sit on
 another one is refused before anything is applied, listing those claims; `olf`
-never recreates a volume. A class such as `local-path` binds each volume to
+never recreates a volume. Naming the class the claims already use, or removing
+`storage_class` while they sit on the cluster's default, changes only the
+StatefulSets' claim templates: `olf` deletes those StatefulSets with
+`--cascade=orphan` (pods and volumes stay) and the apply recreates them. A class such as `local-path` binds each volume to
 the node that first used it, so a pod cannot fail over to another node.
 
 #### Your own S3 store (onprem)
