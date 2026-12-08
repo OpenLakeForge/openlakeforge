@@ -1714,7 +1714,7 @@ def test_a_store_host_that_does_not_resolve_fails_the_deploy_before_any_change(
 
     def refuse(*_args: object, **_kwargs: object) -> None:
         raise socket.gaierror("Name or service not known")
-
+    _canary_result(monkeypatch, AssertionError("the canary ran before the store was checked"))
     monkeypatch.setattr(socket, "getaddrinfo", refuse)
     _canary_result(monkeypatch)
     for name, value in _STORE_KEYS.items():
@@ -1725,7 +1725,7 @@ def test_a_store_host_that_does_not_resolve_fails_the_deploy_before_any_change(
     with pytest.raises(DeploymentPreconditionError, match="cannot resolve the S3 store host 's3.customer.test'"):
         platform.platform_up(_external_config(tmp_path), _toolkit(runner), env={})
 
-    assert not any(c.argv[0] == "terraform" for c in runner.calls)
+    assert runner.calls == []
 
 
 class _KeyChangeRunner(_PlatformScriptedRunner):
@@ -1829,21 +1829,21 @@ def test_a_customer_store_without_its_key_refuses_before_any_change(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _canary_result(monkeypatch)
-    for name in _STORE_KEYS:
+    _canary_result(monkeypatch, AssertionError("the canary ran before the store was checked"))
         monkeypatch.delenv(name, raising=False)
     runner = _PlatformScriptedRunner()
 
     with pytest.raises(DeploymentPreconditionError, match="ONPREM_S3_ACCESS_KEY_ID and ONPREM_S3_SECRET_ACCESS_KEY"):
         platform.platform_up(_external_config(tmp_path), _toolkit(runner), env={})
 
-    assert not any(c.argv[0] == "terraform" for c in runner.calls)
+    assert runner.calls == []
 
 
 def test_a_customer_store_missing_buckets_refuses_naming_each_before_any_change(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _canary_result(monkeypatch)
-    for name, value in _STORE_KEYS.items():
+    _canary_result(monkeypatch, AssertionError("the canary ran before the store was checked"))
         monkeypatch.setenv(name, value)
     _the_store_holds(monkeypatch, "acme-data-dev-bronze", "acme-data-dev-gold")
     runner = _PlatformScriptedRunner()
@@ -1853,7 +1853,7 @@ def test_a_customer_store_missing_buckets_refuses_naming_each_before_any_change(
 
     assert "acme-data-dev-silver" in str(raised.value) and "acme-data-ops" in str(raised.value)
     assert "acme-data-dev-bronze" not in str(raised.value)
-    assert not any(c.argv[0] == "terraform" or "apply" in c.argv for c in runner.calls)
+    assert runner.calls == []
 
 
 def test_a_customer_store_key_reaches_the_pods_by_secret_before_the_apply_and_nowhere_else(

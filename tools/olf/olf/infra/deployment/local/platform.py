@@ -1013,6 +1013,14 @@ def platform_up(
     written as the identity Secret once the shared namespace exists."""
     platform_dir = config.paths.platform_terraform_dir
 
+    # Before any call to the cluster: a store the deploy cannot use must not leave a half-applied platform, and the
+    # NetworkPolicy canary below creates objects.
+    store_credentials = None
+    if config.context.topology.storage_endpoint is not None:
+        store_credentials = external_store.require_credentials()
+        external_store.require_buckets(config, store_credentials)
+        external_store.egress_cidrs(config.context.topology.storage_endpoint)
+
     if config.context.has_foundation:
         require_foundation_state(config)
     try:
@@ -1030,13 +1038,6 @@ def platform_up(
         from olf.infra.deployment.local import network_canary
 
         network_canary.require_policy_enforcement(config, tools, env=env)
-
-    # Before the first change: a store the deploy cannot use must not leave a half-applied platform.
-    store_credentials = None
-    if config.context.topology.storage_endpoint is not None:
-        store_credentials = external_store.require_credentials()
-        external_store.require_buckets(config, store_credentials)
-        external_store.egress_cidrs(config.context.topology.storage_endpoint)
 
     superset_tag = None
     if config.context.has_foundation and config.platform_features.analytics_enabled:
