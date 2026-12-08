@@ -38,7 +38,7 @@ OPERATOR_NAMESPACE = "olf-operator"
 ADOPT_POLL_SECONDS = 15
 ADOPT_ATTEMPTS = 60
 _sleep = time.sleep
-REQUIRED_ENV:tuple[str, ...] = (
+REQUIRED_ENV: tuple[str, ...] = (
     "OVH_CLIENT_ID",
     "OVH_CLIENT_SECRET",
     "OVH_CLOUD_PROJECT_SERVICE",
@@ -116,7 +116,9 @@ class OvhcloudBackend:
         except (requests.RequestException, KeyError, ValueError):
             return False
 
-    def adopt_untracked_foundation(self, config: CloudDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> bool:
+    def adopt_untracked_foundation(
+        self, config: CloudDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]
+    ) -> bool:
         """The provider polls the new cluster while it installs (~3 min), the API answers 500 meanwhile, and the
         provider gives up: the cluster exists, billed, and Terraform never recorded it. Wait for it and import it."""
         terraform_dir = config.paths.foundation_terraform_dir
@@ -258,9 +260,7 @@ class OvhcloudBackend:
         return "direct"
 
 
-def _scan_clusters(
-    env: Mapping[str, str], token: str, name: str
-) -> tuple[tuple[str, str] | None, list[str]]:
+def _scan_clusters(env: Mapping[str, str], token: str, name: str) -> tuple[tuple[str, str] | None, list[str]]:
     """The project's cluster called `name` as (id, status), and the ids whose record would not answer (a cluster
     that is installing answers 500, so its name is unreadable). The listing holds ids, so each is read."""
     base = f"/cloud/project/{env['OVH_CLOUD_PROJECT_SERVICE']}/kube"
