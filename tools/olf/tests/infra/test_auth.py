@@ -926,3 +926,74 @@ def test_scaleway_status_never_prints_a_credential_carried_by_the_error(monkeypa
 
     assert result.exit_code == 1
     assert _SCW_ENV["SCW_SECRET_KEY"] not in result.output
+
+
+_OVH_ENV = {
+    "OVH_CLIENT_ID": "ovh-client-id-value",
+    "OVH_CLIENT_SECRET": "ovh-client-secret-value",
+    "OVH_CLOUD_PROJECT_SERVICE": "0123456789abcdef0123456789abcdef",
+    "OVH_S3_ACCESS_KEY": "ovh-s3-access-value",
+    "OVH_S3_SECRET_KEY": "ovh-s3-secret-value",
+}
+_OVH_BACKEND = "olf.infra.deployment.cloud.ovhcloud.OvhcloudBackend"
+
+
+def test_ovhcloud_terraform_runs_against_the_eu_endpoint() -> None:
+    assert auth.terraform_auth_environment("ovhcloud", _OVH_ENV) == {"OVH_ENDPOINT": "ovh-eu"}
+
+
+def test_ovhcloud_status_lists_missing_names_without_values(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in _OVH_ENV:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("OVH_CLIENT_SECRET", _OVH_ENV["OVH_CLIENT_SECRET"])
+
+    result = CliRunner().invoke(app, ["infra", "auth", "status", "--provider", "ovhcloud"])
+
+    assert result.exit_code == 1
+    assert "OVH_CLIENT_ID" in result.output
+    assert _OVH_ENV["OVH_CLIENT_SECRET"] not in result.output
+
+
+def test_ovhcloud_status_reports_whether_ovhcloud_accepts_the_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name, value in _OVH_ENV.items():
+        monkeypatch.setenv(name, value)
+    accepted = [True]
+
+    def preflight(_self, _tools, *, env):
+        if not accepted[0]:
+            raise DeploymentPreconditionError("OVHcloud did not accept OVH_CLIENT_ID and OVH_CLIENT_SECRET")
+
+    monkeypatch.setattr(f"{_OVH_BACKEND}.preflight", preflight)
+
+    ok = CliRunner().invoke(app, ["infra", "auth", "status", "--provider", "ovhcloud"])
+    accepted[0] = False
+    rejected = CliRunner().invoke(app, ["infra", "auth", "status", "--provider", "ovhcloud"])
+
+    assert ok.exit_code == 0
+    assert _OVH_ENV["OVH_CLIENT_SECRET"] not in ok.output
+    assert rejected.exit_code == 1
+    assert "did not accept" in rejected.output
+
+
+def test_ovhcloud_login_says_to_export_the_variables_and_logout_has_nothing_to_remove() -> None:
+    login = CliRunner().invoke(app, ["infra", "auth", "login", "--provider", "ovhcloud"])
+    logout = CliRunner().invoke(app, ["infra", "auth", "logout", "--provider", "ovhcloud"])
+
+    assert login.exit_code == 1
+    assert all(name in login.output for name in _OVH_ENV)
+    assert logout.exit_code == 0
+
+
+def test_ovhcloud_status_never_prints_a_credential_carried_by_the_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name, value in _OVH_ENV.items():
+        monkeypatch.setenv(name, value)
+
+    def preflight(_self, _tools, *, env):
+        raise DeploymentPreconditionError(f"request failed with secret {env['OVH_CLIENT_SECRET']}")
+
+    monkeypatch.setattr(f"{_OVH_BACKEND}.preflight", preflight)
+
+    result = CliRunner().invoke(app, ["infra", "auth", "status", "--provider", "ovhcloud"])
+
+    assert result.exit_code == 1
+    assert _OVH_ENV["OVH_CLIENT_SECRET"] not in result.output

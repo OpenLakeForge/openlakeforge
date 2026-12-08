@@ -23,7 +23,7 @@ _ROOT = typer.Option("", "--project-root", help="Writable project root; defaults
 
 @app.command("run")
 def e2e_run(
-    env: str = typer.Option(..., "--env", help="Environment to validate: local, azure, aws, or scaleway."),
+    env: str = typer.Option(..., "--env", help="Environment to validate: local, azure, aws, scaleway, or ovhcloud."),
     suite: str = typer.Option("", "--suite", help="Suite to run: full or smoke. Defaults to full."),
     checks: str = typer.Option(
         "all",
