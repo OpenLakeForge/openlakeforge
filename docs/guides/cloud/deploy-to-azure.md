@@ -51,6 +51,7 @@ Edit `openlakeforge.yaml`:
 spec:
   provider:
     type: azure
+    region: westeurope
   stages:
     dev:
       enabled: true

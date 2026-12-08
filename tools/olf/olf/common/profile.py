@@ -210,8 +210,13 @@ _DEFAULT_ADAPTERS = {
     Provider.SCALEWAY: CapabilityAdapters("kapsule", "s3_compatible", "polaris", "postgresql", state="s3"),
     Provider.OVHCLOUD: CapabilityAdapters("mks", "s3_compatible", "polaris", "postgresql", state="s3"),
 }
-# A region the profile may omit; every consumer of the resolved topology sees it, so contracts and deploy agree.
-DEFAULT_REGIONS = {Provider.SCALEWAY: "fr-par"}
+# Every cloud provider needs a region in the profile; the error names an example, never a default.
+_EXAMPLE_REGIONS = {
+    Provider.AWS: "eu-west-1",
+    Provider.AZURE: "westeurope",
+    Provider.SCALEWAY: "fr-par",
+    Provider.OVHCLOUD: "GRA11",
+}
 _ADAPTER_TRACKERS = {
     "cluster": "#802 (existing Kubernetes)",
     "storage": "#803 (external S3-compatible storage)",
@@ -640,8 +645,10 @@ def _validate_provider(document: object, *, source: str) -> ProviderSpec:
         raise DeploymentProfileError(
             f"{source}: spec.provider.region must not be set when spec.provider.type is '{provider.value}'"
         )
-    if provider == Provider.OVHCLOUD and not region:
-        raise DeploymentProfileError(f"{source}: spec.provider.region is required for ovhcloud (e.g. GRA11)")
+    if provider in _EXAMPLE_REGIONS and not region:
+        raise DeploymentProfileError(
+            f"{source}: spec.provider.region is required for {provider.value} (e.g. {_EXAMPLE_REGIONS[provider]})"
+        )
     cluster = document.get("cluster")
     if provider != Provider.ONPREM:
         if "cluster" in document:
@@ -1324,7 +1331,7 @@ def resolve_topology(profile: DeploymentProfile) -> DeploymentTopology:
     return DeploymentTopology(
         profile_name=profile.name,
         provider=profile.provider.type,
-        region=profile.provider.region or DEFAULT_REGIONS.get(profile.provider.type),
+        region=profile.provider.region,
         preset=profile.preset,
         stages=tuple(resolved),
         access=profile.access,
@@ -1364,7 +1371,7 @@ def resolve_declared_project(
 
 
 def legacy_single_stage_topology(
-    *, provider: Provider, preset: Preset, cluster_context: str | None = None
+    *, provider: Provider, preset: Preset, cluster_context: str | None = None, region: str | None = None
 ) -> DeploymentTopology:
     """The v0.2 compatibility path: `olf infra deploy --provider <provider>
     --profile <preset>` resolves to one enabled DEV stage using the preset's
@@ -1373,7 +1380,7 @@ def legacy_single_stage_topology(
     rather than a second code path."""
     profile = DeploymentProfile(
         name="legacy",
-        provider=ProviderSpec(type=provider, cluster_context=cluster_context),
+        provider=ProviderSpec(type=provider, cluster_context=cluster_context, region=region),
         preset=preset,
         stages=(StageSpec(name=StageName.DEV),),
     )

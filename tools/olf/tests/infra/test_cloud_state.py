@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from _cloud_support import SCALEWAY_ENV, FakeObjectStore
+from _cloud_support import SCALEWAY_ENV, FakeObjectStore, scaleway_context
 from _tooling_support import RecordingRunner
 
 from olf.common import terraform_state
@@ -36,7 +36,7 @@ def _toolkit(runner: RecordingRunner) -> Toolkit:
 
 
 def _scaleway(tmp_path: Path) -> CloudDeploymentConfig:
-    config = CloudDeploymentConfig.from_environment({}, context=DeploymentContext.scaleway(repo_root=tmp_path))
+    config = CloudDeploymentConfig.from_environment({}, context=scaleway_context(tmp_path))
     for root in (config.paths.foundation_terraform_dir, config.paths.platform_terraform_dir):
         root.mkdir(parents=True, exist_ok=True)
         (root / "backend.tf").write_text('terraform {\n  backend "s3" {}\n}\n')

@@ -24,19 +24,14 @@ from olf.common.terraform_state import scaleway_key_principal
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
-from olf.infra.deployment.cloud.state import deployment_region, deployment_state_backend
+from olf.infra.deployment.cloud.state import deployment_state_backend
 from olf.infra.deployment.portforward import ForwardTarget
 
 API = "https://api.scaleway.com"
 OPERATOR_SECRET_NAME = "scaleway-operator"
 # Not a namespace the platform root creates: Terraform cannot create one kubectl already made.
 OPERATOR_NAMESPACE = "olf-operator"
-REQUIRED_ENV: tuple[str, ...] = (
-    "SCW_ACCESS_KEY",
-    "SCW_SECRET_KEY",
-    "SCW_DEFAULT_PROJECT_ID",
-    "SCW_DEFAULT_ORGANIZATION_ID",
-)
+REQUIRED_ENV = ("SCW_ACCESS_KEY", "SCW_SECRET_KEY", "SCW_DEFAULT_PROJECT_ID", "SCW_DEFAULT_ORGANIZATION_ID")
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
@@ -64,7 +59,7 @@ class ScalewayBackend:
     def _foundation_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
         topology = config.context.topology
         return {
-            "region": deployment_region(self.scope, topology.region),
+            "region": topology.region or "",
             "project_id": environ["SCW_DEFAULT_PROJECT_ID"],
             "cluster_name": f"k8s-{topology.profile_name}",
             "private_network_name": f"pn-{topology.profile_name}",

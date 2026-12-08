@@ -145,7 +145,8 @@ def test_profile_resolve_rejects_a_malformed_image_override(tmp_path: Path) -> N
 def test_profile_validate_notes_preview_providers_only(tmp_path: Path) -> None:
     (tmp_path / "openlakeforge.yaml").write_text(_VALID_PROFILE, encoding="utf-8")
     local = runner.invoke(app, ["profile", "validate", "--project", str(tmp_path)])
-    (tmp_path / "openlakeforge.yaml").write_text(_VALID_PROFILE.replace("type: local", "type: azure"), encoding="utf-8")
+    azure_profile = _VALID_PROFILE.replace("type: local", "type: azure\n    region: westeurope")
+    (tmp_path / "openlakeforge.yaml").write_text(azure_profile, encoding="utf-8")
 
     azure = runner.invoke(app, ["profile", "validate", "--project", str(tmp_path)])
 

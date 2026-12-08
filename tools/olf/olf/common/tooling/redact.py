@@ -71,3 +71,11 @@ def redact_argv(argv: Sequence[str]) -> list[str]:
             redact_next = True
 
     return redacted
+
+
+def redact_text(text: str, env: Mapping[str, str]) -> str:
+    """Return `text` with every sensitive-looking value of `env` replaced, for messages built from exceptions."""
+    for key, value in env.items():
+        if value and is_sensitive_env_name(key):
+            text = text.replace(value, REDACTED)
+    return text

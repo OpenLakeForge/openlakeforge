@@ -132,7 +132,11 @@ def connect(
     check_commands(cfg)
     kubeconfig = configure_kubeconfig(cfg)
     # kubectl does not expand "~": checks run with cfg.environ, so it carries the resolved path.
-    cfg = dataclasses.replace(cfg, environ={**environ, "KUBECONFIG": str(kubeconfig)})
+    # Scaleway's context may come from the foundation: helpers that read only cfg.environ need it there too.
+    resolved = {}
+    if cfg.spec.kube_cloud == "scaleway" and not environ.get("KUBE_CONTEXT"):
+        resolved["KUBE_CONTEXT"] = cfg.kube_context
+    cfg = dataclasses.replace(cfg, environ={**environ, **resolved, "KUBECONFIG": str(kubeconfig)})
     prepare_kube_context(cfg, kubeconfig)
     return cfg
 
@@ -214,10 +218,8 @@ def prepare_config(
     if spec is None:
         raise E2EError(f"unsupported e2e environment: {env}")
     kube_context = kube_context or source.get("KUBE_CONTEXT", spec.default_context(source, None))
-    if not kube_context and spec.kube_cloud in ("scaleway", "ovhcloud"):
-        kube_context = terraform_output(
-            dist_root / spec.foundation, "kube_context", environ=_foundation_environ(spec.kube_cloud, source)
-        )
+    if not kube_context and spec.kube_cloud == "scaleway":
+        kube_context = terraform_output(dist_root / spec.foundation, "kube_context", environ=_scaleway_environ(source))
     return E2EConfig(
         env=env,
         suite=actual_suite,
@@ -265,11 +267,11 @@ def check_commands(cfg: E2EConfig) -> None:
         raise E2EError(f"missing required command(s): {', '.join(missing)}")
 
 
-def _foundation_environ(provider: str, environ: Mapping[str, str]) -> dict[str, str]:
+def _scaleway_environ(environ: Mapping[str, str]) -> dict[str, str]:
     """The foundation is in remote state: reading it needs the state bucket's keys too."""
     from olf.common.terraform_state import backend_credentials
 
-    return {**environ, **backend_credentials(provider, environ)}
+    return {**environ, **backend_credentials("scaleway", environ)}
 
 
 def prepare_kube_context(cfg: E2EConfig, kubeconfig: Path) -> None:
@@ -307,33 +309,32 @@ def prepare_kube_context(cfg: E2EConfig, kubeconfig: Path) -> None:
         from olf.infra.deployment.cloud.backend import FoundationFacts
         from olf.infra.deployment.cloud.scaleway import ScalewayBackend
 
-        environ = _foundation_environ("scaleway", cfg_environ(cfg))
+        environ = _scaleway_environ(cfg_environ(cfg))
         foundation = cfg.foundation_terraform_dir
+        foundation_context = terraform_output(foundation, "kube_context", environ=environ)
         # The backend writes the kubeconfig from the API: the facts name the cluster and its region.
         ScalewayBackend(environ).update_kubeconfig(
             Toolkit.default(),
             FoundationFacts(
                 cluster_name=terraform_output(foundation, "cluster_name", environ=environ),
-                kube_context=terraform_output(foundation, "kube_context", environ=environ),
+                kube_context=foundation_context,
                 project_code_repository="",
                 scaleway_region=terraform_output_json(foundation, "foundation_contract", environ=environ)["region"],
             ),
             kubeconfig_path=kubeconfig,
             env=environ,
         )
-    elif cfg.spec.kube_cloud == "ovhcloud":
-        if cfg.foundation_terraform_dir is None:
-            raise E2EError("OVHcloud e2e requires a foundation Terraform directory.")
-        from olf.common.tooling.toolkit import Toolkit
-        from olf.infra.deployment.cloud.ovhcloud import OvhcloudBackend
+        if cfg.kube_context != foundation_context:
+            # The foundation's name only located the cluster; the run selects its own.
+            import yaml
 
-        environ = _foundation_environ("ovhcloud", cfg_environ(cfg))
-        tools, backend = Toolkit.default(), OvhcloudBackend(environ)
-        # The foundation publishes the kubeconfig as a sensitive output; the backend writes it, mode 0600.
-        facts = backend.resolve_foundation_facts(
-            tools, foundation_terraform_dir=cfg.foundation_terraform_dir, env=environ
-        )
-        backend.update_kubeconfig(tools, facts, kubeconfig_path=kubeconfig, env=environ)
+            document = yaml.safe_load(kubeconfig.read_text(encoding="utf-8"))
+            for context in document["contexts"]:
+                if context["name"] == foundation_context:
+                    context["name"] = cfg.kube_context
+            document["current-context"] = cfg.kube_context
+            # Rewritten in place: the file keeps the 0600 the backend created it with.
+            kubeconfig.write_text(yaml.safe_dump(document), encoding="utf-8")
     _run_retry(
         [_kubectl_executable(cfg.environ), "cluster-info", "--context", cfg.kube_context],
         capture=True,
@@ -346,7 +347,10 @@ def prepare_kube_context(cfg: E2EConfig, kubeconfig: Path) -> None:
 def configure_kubeconfig(cfg: E2EConfig) -> Path:
     source = os.environ if cfg.environ is None else cfg.environ
     provider_override = source.get(f"{cfg.env.upper()}_KUBECONFIG_PATH")
-    configured_path = source.get("KUBECONFIG") or provider_override
+    # Scaleway's kubeconfig is written whole, so it never goes into a file the operator selected with KUBECONFIG.
+    configured_path = (
+        provider_override if cfg.spec.kube_cloud == "scaleway" else source.get("KUBECONFIG") or provider_override
+    )
     kubeconfig = (
         Path(configured_path).expanduser()
         if configured_path
