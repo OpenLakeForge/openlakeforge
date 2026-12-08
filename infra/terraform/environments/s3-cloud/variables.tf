@@ -196,6 +196,40 @@ variable "superset_chart_package_path" {
   default     = null
 }
 
+variable "traefik_chart_package_path" {
+  description = "Optional local traefik Helm chart package olf verifies and caches before the apply; null installs the upstream chart."
+  type        = string
+  default     = null
+}
+
+variable "access_base_domain" {
+  description = "Deployment Profile spec.access.base_domain (ADR 0013): the domain every route host sits under. null (no spec.access) deploys no ingress, portal or in-cluster resolution; services are reached by port-forward. Only a *.localhost name is accepted: Traefik is a ClusterIP Service reached through one forward, so nothing is published (#1673)."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.access_base_domain == null || endswith(coalesce(var.access_base_domain, "x"), ".localhost")
+    error_message = "access_base_domain must be a *.localhost name until Traefik can be published (a LoadBalancer with ACME, #1626)."
+  }
+}
+
+variable "access_tls" {
+  description = "Deployment Profile spec.access.tls (ADR 0013). Only `none`, plain HTTP on *.localhost, is wired here; `local-ca` and `external` need a published Traefik (#1626)."
+  type        = string
+  default     = "none"
+
+  validation {
+    condition     = var.access_tls == "none"
+    error_message = "access_tls must be none until Traefik can be published with TLS (#1626)."
+  }
+}
+
+variable "platform_api_image" {
+  description = "The platform API image (images/platform-api). null deploys no platform API; it is deployed only with access_base_domain, and serves every caller as the anonymous principal because no issuer is deployed (ADR 0021, decision 8)."
+  type        = string
+  default     = null
+}
+
 variable "openmetadata_deps_chart_package_path" {
   description = "Optional local openmetadata-dependencies Helm chart package olf verifies and caches before the apply; null installs the upstream chart."
   type        = string
