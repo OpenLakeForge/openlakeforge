@@ -48,6 +48,15 @@ variables {
     dev  = { bronze = "acme-dev-bronze", silver = "acme-dev-silver", gold = "acme-dev-gold" }
     prod = { bronze = "acme-prod-bronze", silver = "acme-prod-silver", gold = "acme-prod-gold" }
   }
+  identity_github = {
+    organization = "acme"
+    teams        = { platform-admin = ["admins"], data-engineer = ["eng"], analyst = ["an"], viewer = ["all"] }
+    oauth_app_secret_ref = {
+      name              = "github-oauth"
+      client_id_key     = "id"
+      client_secret_key = "secret"
+    }
+  }
 }
 
 run "every_stage_reads_with_its_own_key_through_the_generic_adapter" {
@@ -323,13 +332,11 @@ run "superset_signs_visitors_in_as_admin_without_an_issuer" {
 run "a_public_domain_plans_a_load_balancer_and_acme_certificates_for_concrete_hosts" {
   command = plan
 
-  # The gate refuses the plan until identity lands; the wiring below is still evaluated.
-  expect_failures = [terraform_data.published_access_gate]
-
   variables {
     access_base_domain = "data.example.com"
     access_tls         = "acme"
     access_acme_email  = "ops@example.com"
+    identity_issuer    = "github"
   }
 
   assert {
@@ -365,14 +372,75 @@ run "a_public_domain_plans_a_load_balancer_and_acme_certificates_for_concrete_ho
   }
 }
 
+run "a_published_domain_signs_in_through_dex_behind_the_perimeter" {
+  command = plan
+
+  variables {
+    access_base_domain = "data.example.com"
+    access_tls         = "acme"
+    access_acme_email  = "ops@example.com"
+    identity_issuer    = "github"
+  }
+
+  assert {
+    condition = (
+      length(module.dex) == 1 && length(module.perimeter) == 1
+      && local.service_routes["shared/identity"].host == "auth.data.example.com"
+      && output.provider_contracts.shared.access.routes["shared/identity"].url == "https://auth.data.example.com"
+      && local.ingress_routes["perimeter/callback"].host == "oauth2.data.example.com"
+      && local.ingress_routes["perimeter/callback"].tls_host == "oauth2.data.example.com"
+    )
+    error_message = "Dex serves auth.<base> and the perimeter answers its callback on oauth2.<base>, each with its own certificate host"
+  }
+
+  assert {
+    condition = (
+      !local.public_admin
+      && local.ingress_routes["shared/identity"].group == ""
+      && local.ingress_routes["stage/dev/orchestration"].group != ""
+      && local.ingress_routes["shared/portal"].group != ""
+    )
+    error_message = "every route but the login surface is grouped behind the perimeter, and Superset no longer signs visitors in as admin"
+  }
+
+  assert {
+    condition     = output.provider_contracts.shared.identity.implementation == "identity.oidc" && output.provider_contracts.shared.identity.adapter == "dex"
+    error_message = "the identity binding names the Dex issuer"
+  }
+}
+
+run "a_published_domain_without_identity_is_refused" {
+  command = plan
+
+  variables {
+    access_base_domain = "data.example.com"
+    access_tls         = "acme"
+    access_acme_email  = "ops@example.com"
+  }
+
+  expect_failures = [var.identity_issuer]
+}
+
+run "identity_on_a_localhost_domain_is_refused" {
+  command = plan
+
+  variables {
+    access_base_domain = "olf.localhost"
+    identity_issuer    = "github"
+  }
+
+  expect_failures = [var.identity_issuer]
+}
+
 run "a_public_domain_without_acme_is_refused" {
   command = plan
 
   variables {
     access_base_domain = "data.example.com"
+    identity_issuer    = "github"
   }
 
-  expect_failures = [var.access_tls, terraform_data.published_access_gate]
+  expect_failures = [var.access_tls]
 }
 
 run "acme_on_a_localhost_domain_is_refused" {
@@ -392,10 +460,11 @@ run "acme_without_an_email_is_refused" {
 
   variables {
     access_base_domain = "data.example.com"
+    identity_issuer    = "github"
     access_tls         = "acme"
   }
 
-  expect_failures = [var.access_acme_email, terraform_data.published_access_gate]
+  expect_failures = [var.access_acme_email]
 }
 
 run "local_ca_is_refused" {

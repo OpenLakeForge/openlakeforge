@@ -60,8 +60,10 @@ _SPEC_FIELDS = {
 }
 _SIZE_BLOCK_FIELDS = {"size"}
 _PROVIDER_FIELDS = {"type", "region", "cluster"}
-_ACCESS_FIELDS = {"base_domain", "tls", "trusted_proxies"}
-_TLS_MODES = ("none", "local-ca", "external")
+_ACCESS_FIELDS = {"base_domain", "tls", "trusted_proxies", "acme_email"}
+_TLS_MODES = ("none", "local-ca", "external", "acme")
+# One address, no display name: the ACME account contact, which Let's Encrypt rejects when malformed.
+_EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _IDENTITY_FIELDS = {"issuer", "issuer_url", "role_claim", "role_mapping", "client_ids", "github"}
 _IDENTITY_ISSUERS = ("external", "github")
 _GITHUB_FIELDS = {"organization", "teams", "oauth_app_secret_ref", "host"}
@@ -267,6 +269,8 @@ class AccessSpec:
     # The customer's edge as Traefik sees it (`tls: external` only): the one peer whose
     # X-Forwarded-Proto and -Host are believed. A deployment setting, so it lives in the profile.
     trusted_proxies: tuple[str, ...] = ()
+    # The ACME account's contact (`tls: acme` only): a deployment setting, so it lives in the profile.
+    acme_email: str | None = None
 
 
 def is_secret_name(value: object) -> bool:
@@ -842,15 +846,24 @@ def _validate_access(document: object, *, source: str, provider: Provider) -> Ac
     # providers (whose roots do not read the block) default to the mode a real install would name.
     localhost = base_domain.endswith(".localhost")
     plain = provider in _LOCAL_LIKE or (provider in _FORWARDED_CLOUDS and localhost)
-    default_tls = defaults.tls if plain else "local-ca"
+    default_tls = defaults.tls if plain else ("acme" if provider in _FORWARDED_CLOUDS else "local-ca")
     tls = document.get("tls", default_tls)
     if tls not in _TLS_MODES:
         raise DeploymentProfileError(f"{source}: spec.access.tls must be one of {list(_TLS_MODES)!r}, got {tls!r}")
-    if provider in _FORWARDED_CLOUDS and (tls != "none" or not localhost):
+    if provider in _FORWARDED_CLOUDS and tls != ("none" if localhost else "acme"):
         raise DeploymentProfileError(
-            f"{source}: provider '{provider}' reaches its stack only through `olf infra forward`, so spec.access needs "
-            "a base_domain ending in '.localhost' and tls 'none'; a published public name is not built yet (#1626)"
+            f"{source}: provider '{provider}' needs spec.access.tls 'none' with a base_domain ending in '.localhost' "
+            "(reached through `olf infra forward`), or tls 'acme' with a public base_domain (published, ADR 0013 D9)"
         )
+    if tls == "acme" and provider not in _FORWARDED_CLOUDS:
+        raise DeploymentProfileError(f"{source}: spec.access.tls 'acme' is only built for scaleway and ovhcloud")
+    acme_email = document.get("acme_email")
+    if tls == "acme" and (not isinstance(acme_email, str) or not _EMAIL_PATTERN.fullmatch(acme_email)):
+        raise DeploymentProfileError(
+            f"{source}: spec.access.acme_email is required with tls 'acme' and must be an email address"
+        )
+    if tls != "acme" and acme_email is not None:
+        raise DeploymentProfileError(f"{source}: spec.access.acme_email is only valid with tls 'acme', got tls {tls!r}")
     # Plain HTTP is safe only where the browser treats the host as loopback and a
     # secure context: *.localhost, on the local kind cluster or behind a forward (ADR 0013).
     if tls == "none" and (provider not in (*_LOCAL_LIKE, *_FORWARDED_CLOUDS) or not localhost):
@@ -865,7 +878,7 @@ def _validate_access(document: object, *, source: str, provider: Provider) -> Ac
             f"'{base_domain}' ends in '.localhost', where no upstream proxy can terminate TLS"
         )
     proxies = _validate_trusted_proxies(document.get("trusted_proxies"), tls=tls, source=source)
-    return AccessSpec(base_domain=base_domain, tls=tls, trusted_proxies=proxies)
+    return AccessSpec(base_domain=base_domain, tls=tls, trusted_proxies=proxies, acme_email=acme_email)
 
 
 def _validate_trusted_proxies(value: object, *, tls: str, source: str) -> tuple[str, ...]:
@@ -1330,11 +1343,16 @@ def validate_deployment_profile(
         if "identity" in spec
         else None
     )
-    if provider.type in _FORWARDED_CLOUDS and access is not None and identity is not None:
-        # Their root reads no identity input and runs Superset as admin for everyone; an issuer would be ignored.
+    if (
+        provider.type in _FORWARDED_CLOUDS
+        and access is not None
+        and identity is not None
+        and access.base_domain.endswith(".localhost")
+    ):
+        # The root signs people in on the public route hostnames; an unpublished *.localhost access has none.
         raise DeploymentProfileError(
-            f"{source}: spec.identity is not deployed on {provider.type} yet (#1626); "
-            "remove it to use the unpublished *.localhost access"
+            f"{source}: spec.identity on {provider.type} needs a published spec.access "
+            "(a public base_domain with tls 'acme'); remove it to use the unpublished *.localhost access"
         )
     project = _validate_project(spec["project"], source=source, provider=provider.type) if "project" in spec else None
     if provider.type in _LOCAL_LIKE and identity is not None and access is None:
@@ -1352,7 +1370,7 @@ def validate_deployment_profile(
     if identity is None and published:
         raise DeploymentProfileError(
             f"{source}: a profile without spec.identity (authentication off) publishes nothing beyond this machine: "
-            "use no spec.access, or on provider 'local' a base_domain ending in '.localhost'"
+            "use no spec.access, or on provider 'local', 'scaleway' or 'ovhcloud' a base_domain ending in '.localhost'"
         )
     observability = (
         _validate_observability(

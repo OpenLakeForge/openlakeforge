@@ -995,25 +995,68 @@ def test_unpublished_localhost_access_is_accepted_on_scaleway_and_ovhcloud_witho
 @pytest.mark.parametrize(
     "access",
     [
-        {"base_domain": "olf.example.com"},
         {"base_domain": "olf.example.com", "tls": "none"},
         {"tls": "local-ca"},
         {"tls": "external", "base_domain": "olf.example.com"},
+        {"tls": "acme", "acme_email": "ops@example.com"},  # acme names a public domain, not the *.localhost default
     ],
 )
-def test_published_access_is_rejected_on_scaleway_and_ovhcloud_until_1626(
+def test_access_that_fits_neither_forward_nor_acme_is_rejected_on_scaleway_and_ovhcloud(
     provider: str, access: dict[str, str]
 ) -> None:
-    with pytest.raises(DeploymentProfileError, match="#1626"):
+    with pytest.raises(DeploymentProfileError, match="needs spec.access.tls 'none' with a base_domain"):
         validate_deployment_profile(_unpublished_cloud(provider, access))
 
 
 @pytest.mark.parametrize("provider", ["scaleway", "ovhcloud"])
-def test_identity_is_refused_on_a_forwarded_cloud_with_access_because_no_issuer_is_deployed(provider: str) -> None:
+@pytest.mark.parametrize(
+    "access", [{"base_domain": "olf.example.com"}, {"base_domain": "olf.example.com", "acme_email": "ops"}]
+)
+def test_acme_needs_a_contact_email(provider: str, access: dict[str, str]) -> None:
+    with pytest.raises(DeploymentProfileError, match="acme_email is required with tls 'acme'"):
+        validate_deployment_profile(_unpublished_cloud(provider, access))
+
+
+@pytest.mark.parametrize("provider", ["aws", "azure"])
+def test_acme_is_only_built_for_scaleway_and_ovhcloud(provider: str) -> None:
+    document = _unpublished_cloud(provider, {"tls": "acme", "base_domain": "olf.example.com", "acme_email": "a@b.co"})
+
+    with pytest.raises(DeploymentProfileError, match="'acme' is only built for scaleway and ovhcloud"):
+        validate_deployment_profile(document)
+
+
+@pytest.mark.parametrize("provider", ["scaleway", "ovhcloud"])
+def test_a_published_domain_with_identity_is_accepted_on_scaleway_and_ovhcloud(provider: str) -> None:
+    document = _unpublished_cloud(provider, {"base_domain": "olf.example.com", "acme_email": "ops@example.com"})
+    document["spec"]["identity"] = _github_profile()["spec"]["identity"]
+
+    topology = resolve_topology(validate_deployment_profile(document))
+
+    assert topology.access is not None
+    assert (topology.access.tls, topology.access.acme_email) == ("acme", "ops@example.com")
+    assert topology.identity is not None
+
+
+@pytest.mark.parametrize("provider", ["scaleway", "ovhcloud"])
+def test_a_published_domain_without_identity_is_refused_on_scaleway_and_ovhcloud(provider: str) -> None:
+    document = _unpublished_cloud(provider, {"base_domain": "olf.example.com", "acme_email": "ops@example.com"})
+
+    with pytest.raises(DeploymentProfileError, match="without spec.identity"):
+        validate_deployment_profile(document)
+
+
+@pytest.mark.parametrize("provider", ["scaleway", "ovhcloud"])
+def test_acme_email_without_acme_is_rejected(provider: str) -> None:
+    with pytest.raises(DeploymentProfileError, match="acme_email is only valid with tls 'acme'"):
+        validate_deployment_profile(_unpublished_cloud(provider, {"tls": "none", "acme_email": "ops@example.com"}))
+
+
+@pytest.mark.parametrize("provider", ["scaleway", "ovhcloud"])
+def test_identity_is_refused_on_an_unpublished_forwarded_cloud(provider: str) -> None:
     document = _unpublished_cloud(provider, {"tls": "none"})
     document["spec"]["identity"] = _github_profile()["spec"]["identity"]
 
-    with pytest.raises(DeploymentProfileError, match=rf"spec.identity is not deployed on {provider} yet \(#1626\)"):
+    with pytest.raises(DeploymentProfileError, match=rf"spec.identity on {provider} needs a published spec.access"):
         validate_deployment_profile(document)
 
 

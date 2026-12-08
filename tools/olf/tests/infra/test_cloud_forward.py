@@ -3,7 +3,7 @@ from __future__ import annotations
 import socket
 
 import pytest
-from _cloud_support import scaleway_context, unpublished_access_config
+from _cloud_support import published_access_config, scaleway_context, unpublished_access_config
 
 from olf.common.deployment.context import DeploymentContext, Profile
 from olf.common.deployment.errors import DeploymentPreconditionError
@@ -91,6 +91,16 @@ def test_a_cloud_without_access_forwards_each_service(tmp_path) -> None:
     spec = cloud_forward_spec(config, ScalewayBackend(), kube_context="cloud-context")
 
     assert {target.label for target in spec.targets} == {"trino", "dagster"}
+
+
+def test_a_published_domain_is_not_forwarded_and_is_ready_at_its_https_url(tmp_path) -> None:
+    config = published_access_config(tmp_path, Provider.SCALEWAY)
+
+    spec = cloud_forward_spec(config, ScalewayBackend(), kube_context="cloud-context")
+
+    assert ready_message(config) == "OpenLakeForge is ready: https://data.example.com"
+    assert "traefik" not in {target.label for target in spec.targets}
+    assert config.charts.get("traefik") is not None
 
 
 def test_the_readiness_line_names_the_url_and_the_forward_command(tmp_path) -> None:

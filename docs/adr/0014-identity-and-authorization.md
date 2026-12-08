@@ -111,11 +111,11 @@ since those roots publish no routes and are reached only through `olf infra
 forward`. A cloud `spec.access` asks for routes, so it requires
 `spec.identity`, except on `scaleway` and `ovhcloud` with a `*.localhost` base
 domain, which publish nothing and are reached through one `olf infra forward`
-of Traefik (ADR 0013 D9) and refuse `spec.identity` until their root deploys
-an issuer (#1626); on `local`, `spec.identity` requires `spec.access`. The
+of Traefik (ADR 0013 D9) and refuse `spec.identity`; a published base domain
+on them requires it; on `local`, `spec.identity` requires `spec.access`. The
 contract still carries and validates `shared.identity.roles`, with
 `implementation: identity.none` on `local` (and `identity.kubernetes_service_account`
-on `scaleway` and `ovhcloud`, whose roots emit no `identity.none`) and no
+on an unpublished `scaleway` or `ovhcloud`, whose roots emit no `identity.none`) and no
 issuer fields, and `shared.access` has no `perimeter`; a consumer treats
 `identity.none` as "unauthenticated, local only", and the catalog bootstrap
 grants its anonymous role on it (`polaris_bootstrap.py`), which a cloud's
