@@ -283,3 +283,28 @@ def test_scaleway_pulls_from_ghcr_and_forwards_trino_only(tmp_path: Path) -> Non
     assert backend.cleanup_polaris_jobs_before_apply() is False
     assert [target.label for target in backend.forward_base_targets()] == ["trino"]
     assert backend.foundation_tfvars_file({}, repo_root=tmp_path, foundation_terraform_dir=tmp_path) is None
+
+
+def test_a_bucket_missing_from_state_but_present_in_scaleway_is_imported_before_the_apply(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    prefix = 'module.scaleway_object_storage[0].scaleway_object_bucket.this["{}"]'
+    in_state = {prefix.format("tracked")}
+    in_scaleway = {"tracked", "orphaned"}
+    monkeypatch.setattr(scaleway, "s3_client", lambda *args, **kwargs: None)
+    monkeypatch.setattr(scaleway, "state_has_resource", lambda terraform, directory, addr, env=None: addr in in_state)
+    monkeypatch.setattr(scaleway, "bucket_exists", lambda client, bucket: bucket in in_scaleway)
+    runner = RecordingRunner()
+
+    ScalewayBackend().before_platform_apply_attempt(
+        _config(tmp_path),
+        _toolkit(runner),
+        _FACTS,
+        platform_dir=tmp_path,
+        var_files=(),
+        variables={"bucket_names": json.dumps(["tracked", "orphaned", "never-created"])},
+        env=_ENV,
+    )
+
+    imports = [call.argv[-2:] for call in runner.calls if "import" in call.argv]
+    assert imports == [[prefix.format("orphaned"), f"fr-par/orphaned@{_ENV['SCW_DEFAULT_PROJECT_ID']}"]]

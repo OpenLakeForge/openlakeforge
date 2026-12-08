@@ -96,6 +96,9 @@ def platform_up(
     )
 
     def _apply_once() -> None:
+        backend.before_platform_apply_attempt(
+            config, tools, facts, platform_dir=platform_dir, var_files=var_files, variables=variables, env=env
+        )
         if backend.cleanup_polaris_jobs_before_apply():
             for prefix in _POLARIS_JOB_PREFIXES:
                 kube_ops.cleanup_failed_jobs_by_prefix(

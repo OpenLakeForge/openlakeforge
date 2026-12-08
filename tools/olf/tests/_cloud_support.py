@@ -6,7 +6,7 @@ isn't: this only serves the cloud deployment tests.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -152,6 +152,19 @@ class FakeCloudBackend:
         self, config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
     ) -> None:
         self.calls.append("before_platform_apply")
+
+    def before_platform_apply_attempt(
+        self,
+        config: CloudDeploymentConfig,
+        tools: Toolkit,
+        facts: FoundationFacts,
+        *,
+        platform_dir: Path,
+        var_files: Sequence[Path | str],
+        variables: Mapping[str, str],
+        env: Mapping[str, str],
+    ) -> None:
+        return None
 
     def platform_apply_variables(self, config: CloudDeploymentConfig, facts: FoundationFacts) -> dict[str, str]:
         self.calls.append("platform_apply_variables")

@@ -10,22 +10,25 @@ import base64
 import json
 import os
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import requests
 import yaml
 
+from olf.common import log
 from olf.common.deployment.charts import TERRAFORM_VARIABLE_KEY
 from olf.common.deployment.context import bucket_variables, observability_variables, topology_variables
 from olf.common.deployment.env_settings import env as _env
 from olf.common.deployment.errors import DeploymentPreconditionError
-from olf.common.terraform_state import scaleway_key_principal
+from olf.common.terraform_state import bucket_exists, scaleway_key_principal
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.cloud.state import deployment_state_backend
+from olf.infra.deployment.kube_ops import state_has_resource
 from olf.infra.deployment.portforward import ForwardTarget
+from olf.infra.s3 import s3_client
 
 API = "https://api.scaleway.com"
 OPERATOR_SECRET_NAME = "scaleway-operator"
@@ -144,6 +147,41 @@ class ScalewayBackend:
         tools.kubectl.apply_from_manifest(
             json.dumps(manifest), context=facts.kube_context, kubeconfig=config.paths.kubeconfig_path, env=env
         )
+
+    def before_platform_apply_attempt(
+        self,
+        config: CloudDeploymentConfig,
+        tools: Toolkit,
+        facts: FoundationFacts,
+        *,
+        platform_dir: Path,
+        var_files: Sequence[Path | str],
+        variables: Mapping[str, str],
+        env: Mapping[str, str],
+    ) -> None:
+        """Scaleway's Object Storage is eventually consistent for a new bucket: the provider reads it back, gets a
+        404 and drops it from state, and every retry then fails on `BucketAlreadyOwnedByYou`. Adopt it instead."""
+        region = facts.scaleway_region
+        assert region is not None  # foundation facts always carry it on Scaleway
+        client = s3_client(
+            f"https://s3.{region}.scw.cloud",
+            access_key_id=env["SCW_ACCESS_KEY"],
+            secret_access_key=env["SCW_SECRET_KEY"],
+            region=region,
+        )
+        for bucket in json.loads(variables["bucket_names"]):
+            address = f'module.scaleway_object_storage[0].scaleway_object_bucket.this["{bucket}"]'
+            if state_has_resource(tools.terraform, platform_dir, address, env=env) or not bucket_exists(client, bucket):
+                continue
+            log.step(f"Importing existing bucket '{bucket}' into Terraform state...")
+            tools.terraform.import_resource(
+                platform_dir,
+                address,
+                f"{region}/{bucket}@{env['SCW_DEFAULT_PROJECT_ID']}",
+                var_files=var_files,
+                variables=variables,
+                env=env,
+            )
 
     def platform_apply_variables(self, config: CloudDeploymentConfig, facts: FoundationFacts) -> dict[str, str]:
         variables = self._platform_variables(config, facts)

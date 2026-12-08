@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import requests
@@ -160,6 +160,19 @@ class OvhcloudBackend:
         tools.kubectl.apply_from_manifest(
             json.dumps(manifest), context=facts.kube_context, kubeconfig=config.paths.kubeconfig_path, env=env
         )
+
+    def before_platform_apply_attempt(
+        self,
+        config: CloudDeploymentConfig,
+        tools: Toolkit,
+        facts: FoundationFacts,
+        *,
+        platform_dir: Path,
+        var_files: Sequence[Path | str],
+        variables: Mapping[str, str],
+        env: Mapping[str, str],
+    ) -> None:
+        return None
 
     def platform_apply_variables(self, config: CloudDeploymentConfig, facts: FoundationFacts) -> dict[str, str]:
         variables = self._platform_variables(config, facts)
