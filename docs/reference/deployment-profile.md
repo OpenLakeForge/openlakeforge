@@ -114,6 +114,8 @@ those labels, it refuses before changing anything. It never patches CoreDNS, and
 keeping all state, if the cluster is unreachable. It lists what it deletes and needs `--yes` (or an
 interactive yes); PVCs in those namespaces go with them and PVs follow the
 StorageClass reclaim policy. `--phase foundation` is refused.
+`olf infra e2e run -f <profile>` validates the deployment on that context, with
+no kind drills; it needs no `--env`.
 
 On `onprem` the project-code image is always a registry reference and is never
 loaded into a node: the public example by digest, or a build that `olf` pushes to

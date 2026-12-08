@@ -21,13 +21,14 @@ def _labels(cfg) -> set[str]:
 
 
 def test_environment_table_attributes() -> None:
-    assert set(ENVIRONMENTS) == {"local", "azure", "aws", "scaleway"}
+    assert set(ENVIRONMENTS) == {"local", "azure", "aws", "scaleway", "onprem"}
     flags = {
         name: (s.kind_drills, s.network_policy, s.ingress, s.node_log_collector, s.local_stack, s.seaweedfs)
         for name, s in ENVIRONMENTS.items()
     }
     assert flags == {
         "local": (True, True, True, True, True, True),
+        "onprem": (False, True, False, True, True, True),
         "azure": (False, False, False, False, False, True),
         "aws": (False, False, False, False, False, False),
         "scaleway": (False, False, False, False, False, False),

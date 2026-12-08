@@ -270,6 +270,11 @@ def _scaleway_context(environ: Mapping[str, str], _state: Path | None) -> str:
     return environ.get("KUBE_CONTEXT", "")
 
 
+def _onprem_context(_environ: Mapping[str, str], _state: Path | None) -> str:
+    # The profile's `spec.provider.cluster.context` is the only source; never a `kind-` name.
+    return ""
+
+
 @dataclass(frozen=True)
 class EnvSpec:
     """One e2e environment: where its Terraform roots live and which gates its stack can answer."""
@@ -311,6 +316,18 @@ ENVIRONMENTS: dict[str, EnvSpec] = {
             kind_drills=True,
             network_policy=True,
             ingress=True,
+            node_log_collector=True,
+            local_stack=True,
+        ),
+        # The local platform root on the operator's own cluster: no foundation, no kind, no ingress (spec.access is
+        # refused). The root's NetworkPolicies, node log collector, demo seed and reconciler are the local ones.
+        EnvSpec(
+            "onprem",
+            "infra/terraform/foundations/none",
+            "infra/terraform/environments/local",
+            _onprem_context,
+            reuse_ready_context=True,
+            network_policy=True,
             node_log_collector=True,
             local_stack=True,
         ),
