@@ -8,9 +8,9 @@ from typing import Any
 
 import pytest
 import requests
-from botocore.exceptions import ClientError
 from _cloud_support import OVHCLOUD_ENV, unpublished_access_config
 from _tooling_support import RecordingRunner
+from botocore.exceptions import ClientError
 
 from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import DeploymentPreconditionError
@@ -358,7 +358,13 @@ def _before_destroy(tmp_path: Path, secret_exists: bool = True) -> None:
     OvhcloudBackend().before_platform_destroy(_config(tmp_path), _toolkit(runner), _FACTS, env=_ENV)
 
 
-_BUCKETS = {"legacy-dev-bronze": 0, "legacy-ops": 0, "legacy-tfstate-gra": 5, "legacy-x-dev-gold": 3, "other-dev-gold": 3}
+_BUCKETS = {
+    "legacy-dev-bronze": 0,
+    "legacy-ops": 0,
+    "legacy-tfstate-gra": 5,
+    "legacy-x-dev-gold": 3,
+    "other-dev-gold": 3,
+}
 
 
 def test_destroy_refuses_when_a_bucket_holds_objects_and_deletes_nothing(

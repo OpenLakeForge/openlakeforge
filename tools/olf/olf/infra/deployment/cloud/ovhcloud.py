@@ -201,7 +201,10 @@ class OvhcloudBackend:
             keys[name] = base64.b64decode(result.stdout).decode("utf-8")
         client = _s3_client(keys, _object_store_region(topology.region or ""))
         # Only the names the Job makes: a prefix match would take another deployment's `<profile>-x-...` buckets.
-        ours = {topology.ops_bucket_name(), *(n for layers in topology.bucket_names().values() for n in layers.values())}
+        ours = {
+            topology.ops_bucket_name(),
+            *(n for layers in topology.bucket_names().values() for n in layers.values()),
+        }
         try:
             buckets = [bucket["Name"] for bucket in client.list_buckets()["Buckets"] if bucket["Name"] in ours]
         except ClientError:
