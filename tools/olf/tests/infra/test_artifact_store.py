@@ -78,6 +78,7 @@ def test_a_customer_s3_store_is_reached_directly_with_the_operators_key() -> Non
     keys = {"ONPREM_S3_ACCESS_KEY_ID": "AKIAtest", "ONPREM_S3_SECRET_ACCESS_KEY": "secret"}
     with artifact_store.artifact_storage_client("direct", "bucket", environ=environ | keys) as client:
         assert client.meta.endpoint_url == "http://s3.test:9000"
+        assert client.meta.config.s3["addressing_style"] == "path"
 
 
 def test_filesystem_revision_store_reports_an_unreadable_key_as_a_store_error(tmp_path, monkeypatch) -> None:

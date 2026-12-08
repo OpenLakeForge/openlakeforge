@@ -154,11 +154,14 @@ def _roll_readers(
         template = item["spec"]["template"]
         if not _reads_the_secret(template["spec"]):
             continue
-        if template.get("metadata", {}).get("annotations", {}).get(CREDENTIALS_ANNOTATION) == digest:
-            continue
         kind, name = item["kind"].lower(), item["metadata"]["name"]
-        patch = json.dumps({"spec": {"template": {"metadata": {"annotations": {CREDENTIALS_ANNOTATION: digest}}}}})
-        tools.kubectl.patch(kind, name, patch, namespace=namespace, context=context, kubeconfig=kubeconfig, env=env)
+        # A reader already on this digest is not patched again, but still waited on: the run that patched it may have
+        # stopped before its rollout finished.
+        if template.get("metadata", {}).get("annotations", {}).get(CREDENTIALS_ANNOTATION) != digest:
+            patch = json.dumps({"spec": {"template": {"metadata": {"annotations": {CREDENTIALS_ANNOTATION: digest}}}}})
+            tools.kubectl.patch(
+                kind, name, patch, namespace=namespace, context=context, kubeconfig=kubeconfig, env=env
+            )
         # The code servers belong to the artifacts phase (activation's Helm release): they roll onto the new key, but
         # a broken project must not fail the platform phase that precedes the artifacts that fix it.
         if item["metadata"].get("annotations", {}).get("meta.helm.sh/release-name") != PROJECT_RELEASE:

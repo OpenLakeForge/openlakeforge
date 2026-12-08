@@ -1794,9 +1794,10 @@ def test_replacing_the_key_restarts_only_the_workloads_that_read_it(
 
     patched = {c.argv[c.argv.index("patch") + 2] for c in runner.calls if c.argv[0] == "kubectl" and "patch" in c.argv}
     waited = {c.argv[c.argv.index("status") + 1] for c in runner.calls if "rollout" in c.argv and "status" in c.argv}
-    # A reader already on this key is left alone; the artifact-owned code server rolls but is not waited on.
+    # A reader already on this key is not patched again but is still waited on; the artifact-owned code server rolls
+    # without being waited on.
     assert patched == {"polaris", "dagster-code"}
-    assert waited == {"deployment/polaris"}
+    assert waited == {"deployment/polaris", "statefulset/collector"}
     assert not any(value in " ".join(c.argv) for c in runner.calls for value in _STORE_KEYS.values())
 
 
