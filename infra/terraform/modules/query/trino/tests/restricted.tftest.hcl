@@ -2,12 +2,13 @@
 # securityContext rather than merging into it, so the base values carry runAsNonRoot and seccomp beside uid 1000. The
 # chart's own containerSecurityContext (no escalation, drop ALL) must stay, so the base values must not override it.
 
+# `olf check` runs module tests on a copy under .tmp/, one level deeper than the tree, so look for the file at both depths.
 mock_provider "helm" {}
 mock_provider "kubernetes" {}
 
 variables {
   namespace        = "olf-dev"
-  base_values_file = "../../../../helm/values/local/trino.yaml"
+  base_values_file = fileexists("../../../../infra/helm/values/local/trino.yaml") ? "../../../../infra/helm/values/local/trino.yaml" : "../../../../helm/values/local/trino.yaml"
   storage_contract = {
     endpoint                = "http://seaweedfs-s3.olf-system:8333"
     region                  = "us-east-1"

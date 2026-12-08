@@ -2,12 +2,13 @@
 # the check-db-ready init container the chart derives from them, a non-root uid, RuntimeDefault seccomp and no
 # privileges, with writable emptyDirs where the root-owned image would otherwise be written.
 
+# `olf check` runs module tests on a copy under .tmp/, one level deeper than the tree, so look for the file at both depths.
 mock_provider "helm" {}
 
 variables {
   namespace             = "olf-dev"
   stage                 = "dev"
-  base_values_file      = "../../../../helm/values/local/dagster.yaml"
+  base_values_file      = fileexists("../../../../infra/helm/values/local/dagster.yaml") ? "../../../../infra/helm/values/local/dagster.yaml" : "../../../../helm/values/local/dagster.yaml"
   artifact_bucket_name  = "ops"
   artifact_base_uri     = "s3://ops/activations/dev"
   run_artifact_base_uri = "s3://ops/runs"
