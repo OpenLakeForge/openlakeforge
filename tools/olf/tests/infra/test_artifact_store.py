@@ -79,6 +79,24 @@ def test_a_customer_s3_store_is_reached_directly_with_the_operators_key() -> Non
     with artifact_store.artifact_storage_client("direct", "bucket", environ=environ | keys) as client:
         assert client.meta.endpoint_url == "http://s3.test:9000"
         assert client.meta.config.s3["addressing_style"] == "path"
+        assert client.meta.config.response_checksum_validation == "when_required"
+
+
+@pytest.mark.parametrize("provider", ["scaleway", "ovhcloud"])
+def test_a_scaleway_or_ovhcloud_store_is_reached_with_required_checksums_only(provider: str) -> None:
+    environ = {
+        "OPENLAKEFORGE_STORAGE_PROVIDER": provider,
+        "OPENLAKEFORGE_STORAGE_REGION": "gra",
+        "AWS_ENDPOINT_URL_S3": "https://s3.test",
+        "SCW_ACCESS_KEY": "k",
+        "SCW_SECRET_KEY": "s",
+        "OVH_S3_ACCESS_KEY": "k",
+        "OVH_S3_SECRET_KEY": "s",
+    }
+
+    with artifact_store.artifact_storage_client("direct", "bucket", environ=environ) as client:
+        assert client.meta.config.request_checksum_calculation == "when_required"
+        assert client.meta.config.response_checksum_validation == "when_required"
 
 
 def test_filesystem_revision_store_reports_an_unreadable_key_as_a_store_error(tmp_path, monkeypatch) -> None:

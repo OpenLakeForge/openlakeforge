@@ -82,3 +82,10 @@ def test_port_forward_client_passes_the_fixed_port_context_and_log_path_to_the_f
             pass
 
     assert (seen["local_port"], seen["kube_context"], seen["log_path"]) == (19000, "ctx", "/tmp/x.log")
+
+
+def test_the_port_forward_client_asks_only_for_required_checksums() -> None:
+    client = s3.s3_client("http://127.0.0.1:1", access_key_id="a", secret_access_key="k", region="us-east-1")
+
+    assert client.meta.config.request_checksum_calculation == "when_required"
+    assert client.meta.config.response_checksum_validation == "when_required"

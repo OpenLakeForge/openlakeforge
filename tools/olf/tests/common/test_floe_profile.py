@@ -187,6 +187,9 @@ def test_the_job_names_its_region_and_skips_the_metadata_service_on_self_hosted_
         "AWS_REGION": "us-east-1",
         "AWS_DEFAULT_REGION": "us-east-1",
         "AWS_EC2_METADATA_DISABLED": "true",
+        # PyArrow's S3 client under PyIceberg sends flexible-checksum headers OVHcloud rejects (#1721).
+        "AWS_REQUEST_CHECKSUM_CALCULATION": "when_required",
+        "AWS_RESPONSE_CHECKSUM_VALIDATION": "when_required",
     }
     assert on_aws["env"] == {"AWS_REGION": "us-east-1", "AWS_DEFAULT_REGION": "us-east-1"}
 

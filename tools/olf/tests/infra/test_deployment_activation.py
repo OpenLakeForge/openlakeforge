@@ -851,6 +851,8 @@ def test_rollout_keeps_contract_runtime_aliases(external_project: Path, tmp_path
         activation,
         contract_environ={
             "AWS_ENDPOINT_URL_S3": "http://seaweedfs-s3.olf-system:8333",
+            "AWS_REQUEST_CHECKSUM_CALCULATION": "when_required",
+            "AWS_RESPONSE_CHECKSUM_VALIDATION": "when_required",
             "AWS_REGION": "us-east-1",
             "AWS_SECRET_ACCESS_KEY": "must-not-appear",
             "OPENLAKEFORGE_STORAGE_BRONZE_BUCKET": "lakehouse-bronze",
@@ -862,6 +864,7 @@ def test_rollout_keeps_contract_runtime_aliases(external_project: Path, tmp_path
 
     env = {entry["name"]: entry["value"] for entry in values["deployments"][0]["env"]}
     assert env["AWS_ENDPOINT_URL_S3"] == "http://seaweedfs-s3.olf-system:8333"
+    assert env["AWS_REQUEST_CHECKSUM_CALCULATION"] == env["AWS_RESPONSE_CHECKSUM_VALIDATION"] == "when_required"
     assert env["AWS_REGION"] == "us-east-1"
     assert env["OPENLAKEFORGE_STORAGE_BRONZE_BUCKET"] == "lakehouse-bronze"
     # Credential values travel by Secret reference, never inline.
