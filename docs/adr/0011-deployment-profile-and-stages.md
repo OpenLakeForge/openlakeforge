@@ -40,16 +40,20 @@ in `tools/olf/olf/common/profile.py`.
 
 **D2. `spec.provider.type` selects a deployment target and the default
 adapter for each capability; the adapter selectors are reserved and accept
-only those defaults.** `cluster.adapter`, `storage.adapter`,
+only those defaults, except onprem's Kubernetes state backend.** `cluster.adapter`, `storage.adapter`,
 `catalog.adapter`, `metadata_database.adapter` and `state.backend` exist
 before the beta freeze so that external S3, external PostgreSQL and remote
 state arrive as additive selections without changing what `provider.type`
 means. Existing Kubernetes is a provider, not a selection: `onprem` takes the
 operator's cluster by `spec.provider.cluster.context`, with the `existing`
-cluster adapter and no foundation. On `onprem` alone, `storage.adapter:
-s3_compatible` with a required `endpoint` (and optional `region`) is accepted
-as the customer's own store; the access key is never a profile field. The
-deploy refuses it until #1697 completes. A selection other than the provider's default
+cluster adapter and no foundation. `onprem` also accepts `spec.state.backend:
+kubernetes` with a required `namespace` that must be outside the namespaces olf
+manages: the platform state lives in a Secret there, olf never creates, labels
+or deletes the namespace, and a deployment with a local state is refused rather
+than migrated. On `onprem` alone, `storage.adapter: s3_compatible` with a
+required `endpoint` (and optional `region`) is accepted as the customer's own
+store; the access key is never a profile field. The deploy refuses it until
+#1697 completes. Every other selection that is not the provider's default
 fails and names the issue that implements it; it never silently deploys the
 default. Explicit defaults resolve identically to omitted selectors, and the
 resolver prints the chosen adapters (`adapters` in `olf profile resolve
@@ -252,5 +256,7 @@ that is invalid or names another provider fails closed, with or without
   CoreDNS restore, fails closed when the cluster is unreachable, needs `--yes`.
 - 2026-12-07 (#1671): D12: `olf infra deploy` runs the platform phase on `onprem`
   without `spec.access`; `spec.access` is refused there.
+- 2026-12-08 (#1696): D2: `onprem` accepts `spec.state.backend: kubernetes`
+  with a required namespace outside olf's own; no implicit migration.
 - 2026-12-08 (#1697): D2: `onprem` accepts `storage.adapter: s3_compatible`
   with an `endpoint`; the deploy refuses it until #1697 completes.

@@ -23,7 +23,12 @@ _ROOT = typer.Option("", "--project-root", help="Writable project root; defaults
 
 @app.command("run")
 def e2e_run(
-    env: str = typer.Option(..., "--env", help="Environment to validate: local, azure, aws, scaleway, or ovhcloud."),
+    env: str = typer.Option(
+        "",
+        "--env",
+        help="Environment to validate: local, azure, aws, onprem, scaleway, or ovhcloud. Defaults to the Deployment "
+        "Profile's spec.provider.type.",
+    ),
     suite: str = typer.Option("", "--suite", help="Suite to run: full or smoke. Defaults to full."),
     checks: str = typer.Option(
         "all",
@@ -70,7 +75,7 @@ def e2e_run(
     from olf.infra.e2e._shell import ENVIRONMENTS
 
     valid_suites = {"", "full", "smoke"}
-    if env not in ENVIRONMENTS:
+    if env and env not in ENVIRONMENTS:
         raise typer.Exit(code=fail(f"unknown --env {env!r}; expected one of: {', '.join(sorted(ENVIRONMENTS))}."))
     if checks not in {"core", "all"}:
         raise typer.Exit(code=fail(f"unknown --checks {checks!r}; expected 'core' or 'all'."))
@@ -88,13 +93,19 @@ def e2e_run(
         raise typer.Exit(code=fail("--profile and --file are mutually exclusive."))
     if profile_file:
         context = deployment_context_for_profile(profile_file, stage=stage)
-        if context.provider.value != env:
+        if env and context.provider.value != env:
             raise typer.Exit(
                 code=fail(f"{profile_file} targets provider {context.provider.value!r}, not --env {env!r}.")
             )
     else:
         context = deployment_context(
             env, profile=profile, namespace="", cluster_name="", project_root=project_root, stage=stage
+        )
+    # Without --env the profile's provider is the environment (no profile at all resolves to local).
+    env = env or context.provider.value
+    if env not in ENVIRONMENTS:
+        raise typer.Exit(
+            code=fail(f"no e2e environment for provider {env!r}; expected one of: {', '.join(sorted(ENVIRONMENTS))}.")
         )
     try:
         with applied_runtime_environment(context, env=env) as contract:
