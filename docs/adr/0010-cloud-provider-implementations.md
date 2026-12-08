@@ -112,7 +112,9 @@ the store. A Polaris stage on this adapter may declare neither: it then runs
 keyed, with the stage's static key in the engines (ADR 0019 D4), and no other
 adapter may. Only the local root offers the adapter so far, pointed at
 SeaweedFS's own S3 port with `storage_adapter = "s3_compatible"`; a cloud root
-gains it with its provider (#336, #337). The identities a store's keys must cover are listed in
+gains it with its provider (#336, #337). The onprem profile also accepts
+`storage.adapter: s3_compatible` with an `endpoint` for the customer's own
+store, and the deploy refuses it until #1697 completes. The identities a store's keys must cover are listed in
 [Storage identities](../reference/storage-identities.md).
 
 ## Consequences
@@ -157,6 +159,8 @@ gains it with its provider (#336, #337). The identities a store's keys must cove
   contract; no adapter outside local uses it yet.
 - 2026-12-05 (#1611): D8 admits a Polaris stage without `sts_endpoint` for
   this adapter (keyed mode, ADR 0019 D4) and points to the identity list.
+- 2026-12-08 (#1697): D8: the onprem profile accepts the generic adapter with a
+  customer endpoint; the deploy refuses it until #1697 completes.
 - 2026-12-07 (#1599): D9 records remote Terraform state in the provider's
   Object Storage, starting with the Scaleway foundation; D7 now names the
   AWS and Azure roots as the ones keeping local state.

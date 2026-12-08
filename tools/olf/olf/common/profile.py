@@ -75,6 +75,9 @@ _HOSTNAME_PATTERN = re.compile(rf"{_HOST_LABEL}(\.{_HOST_LABEL})*")
 # characters) and a data key is `[-._a-zA-Z0-9]+`, both at most 253 characters.
 _DNS_SUBDOMAIN = re.compile(r"[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*")
 _SECRET_DATA_KEY = re.compile(r"[-._a-zA-Z0-9]+")
+# `spec.storage.endpoint`, identical to the schema's pattern (a test keeps them so): the parser applies it first, so
+# the two cannot disagree on what is a URL, and urlsplit then only has to catch an invalid bracketed address.
+STORAGE_ENDPOINT_PATTERN = r"^https?://(\[(?=[0-9A-Fa-f:.]*:)[0-9A-Fa-f:.]+\]|[^/@:\s\[\]]+)(:[0-9]+)?(/.*)?$"
 _NAMESPACE_NAME = re.compile(r"[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?")
 # Dot-separated DNS labels; every route host is `<service>[.<stage>].<base_domain>`.
 _BASE_DOMAIN_PATTERN = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
@@ -225,6 +228,9 @@ _ADAPTER_TRACKERS = {
     "metadata_database": "#335 (external PostgreSQL)",
     "state": "#905 (Terraform backends)",
 }
+
+
+DEFAULT_STORAGE_REGION = "us-east-1"
 
 
 class Size(StrEnum):
@@ -456,6 +462,8 @@ class DeploymentProfile:
     query_size: Size = Size.SMALL
     storage_size: Size = Size.SMALL
     observability: ObservabilitySpec | None = None
+    storage_endpoint: str | None = None
+    storage_region: str = DEFAULT_STORAGE_REGION
     # `spec.state: {backend: kubernetes, namespace}`, onprem only: the customer's namespace holding the state Secret.
     state_namespace: str | None = None
 
@@ -506,6 +514,9 @@ class DeploymentTopology:
     observability: ResolvedObservability = ResolvedObservability()
     # The kubeconfig context of the operator's own cluster; set only for provider 'onprem'.
     cluster_context: str | None = None
+    # The customer's S3-compatible store (onprem only); None means the in-cluster SeaweedFS.
+    storage_endpoint: str | None = None
+    storage_region: str = DEFAULT_STORAGE_REGION
     # The customer-owned namespace of the Kubernetes state backend; set only for onprem `state.backend: kubernetes`.
     state_namespace: str | None = None
 
@@ -539,9 +550,15 @@ class DeploymentTopology:
                 "access": None if self.access is None else vars(self.access),
                 "identity": None if self.identity is None else vars(self.identity),
                 "query": {"size": self.query_size.value},
-                "storage": {"size": self.storage_size.value},
+                "storage": {"size": self.storage_size.value}
+                | (
+                    {}
+                    if self.storage_endpoint is None
+                    else {"endpoint": self.storage_endpoint, "region": self.storage_region}
+                ),
                 "observability": self.observability.as_dict(),
                 "adapters": vars(_DEFAULT_ADAPTERS[self.provider])
+                | ({} if self.storage_endpoint is None else {"storage": "s3_compatible"})
                 | ({"state": "kubernetes"} if self.state_namespace else {}),
             },
             sort_keys=True,
@@ -679,7 +696,7 @@ def _validate_size(spec: Mapping[str, Any], block: str, *, source: str) -> Size:
     document = spec[block]
     if block == "storage" and isinstance(document, Mapping):
         # The adapter block is validated separately; only size reaches the sizing parser.
-        document = {key: value for key, value in document.items() if key != "adapter"}
+        document = {key: value for key, value in document.items() if key not in ("adapter", "endpoint", "region")}
     return _size_block(document, block, where=f"{source}: spec.{block}") or Size.SMALL
 
 
@@ -693,6 +710,9 @@ def _validate_adapters(spec: Mapping[str, Any], provider: Provider, *, source: s
         if not isinstance(document, Mapping):
             raise DeploymentProfileError(f"{where} must be an object")
         allowed = {field, "size"} if capability == "storage" else {field}
+        external = capability == "storage" and provider is Provider.ONPREM
+        if external:
+            allowed |= {"endpoint", "region"}
         kubernetes_state = capability == "state" and provider == Provider.ONPREM
         if kubernetes_state:
             allowed.add("namespace")
@@ -702,11 +722,41 @@ def _validate_adapters(spec: Mapping[str, Any], provider: Provider, *, source: s
             continue
         if kubernetes_state and "namespace" in document:
             raise DeploymentProfileError(f"{where}.namespace is only valid with {field} 'kubernetes'")
-        if value != default:
+        if value != default and not (external and value == "s3_compatible"):
             raise DeploymentProfileError(
                 f"{where}.{field} {value!r} has no implementation on provider {provider.value!r}; "
                 f"use {default!r} until {_ADAPTER_TRACKERS[capability]} lands"
             )
+
+
+def _external_storage(spec: Mapping[str, Any], *, source: str) -> tuple[str | None, str]:
+    """`spec.storage` of an onprem profile: the customer's store endpoint and region, or (None, default).
+
+    The access key is never a profile field; it comes from the environment at deploy time."""
+    document = spec.get("storage", {})
+    named = {key for key in ("endpoint", "region") if key in document}
+    if document.get("adapter") != "s3_compatible":
+        if named:
+            raise DeploymentProfileError(
+                f"{source}: spec.storage.{sorted(named)[0]} needs spec.storage.adapter 's3_compatible'"
+            )
+        return None, DEFAULT_STORAGE_REGION
+    endpoint = document.get("endpoint")
+    parts = None
+    if isinstance(endpoint, str) and re.fullmatch(STORAGE_ENDPOINT_PATTERN, endpoint):
+        try:
+            parts = urlsplit(endpoint)
+        except ValueError:  # an invalid bracketed address
+            parts = None
+    if parts is None or parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password:
+        raise DeploymentProfileError(
+            f"{source}: spec.storage.endpoint must be an http(s) URL without credentials, "
+            "e.g. https://s3.example.internal:9000"
+        )
+    region = document.get("region", DEFAULT_STORAGE_REGION)
+    if not isinstance(region, str) or not region:
+        raise DeploymentProfileError(f"{source}: spec.storage.region must be a non-empty string")
+    return endpoint, region
 
 
 def _state_namespace(spec: Mapping[str, Any], *, source: str) -> str | None:
@@ -1291,6 +1341,9 @@ def validate_deployment_profile(
             f"{source}: spec.storage is not available on provider '{provider.type.value}': object storage is "
             "managed there, so there is no self-hosted volume to size; remove spec.storage"
         )
+    storage_endpoint, storage_region = (
+        _external_storage(spec, source=source) if provider.type is Provider.ONPREM else (None, DEFAULT_STORAGE_REGION)
+    )
     return DeploymentProfile(
         name=name,
         provider=provider,
@@ -1302,6 +1355,8 @@ def validate_deployment_profile(
         query_size=_validate_size(spec, "query", source=source),
         storage_size=_validate_size(spec, "storage", source=source),
         observability=observability,
+        storage_endpoint=storage_endpoint,
+        storage_region=storage_region,
         state_namespace=_state_namespace(spec, source=source),
     )
 
@@ -1378,6 +1433,8 @@ def resolve_topology(profile: DeploymentProfile) -> DeploymentTopology:
         storage_size=profile.storage_size,
         observability=_resolve_observability(profile),
         cluster_context=profile.provider.cluster_context,
+        storage_endpoint=profile.storage_endpoint,
+        storage_region=profile.storage_region,
         state_namespace=profile.state_namespace,
     )
 

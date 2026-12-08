@@ -310,6 +310,73 @@ def test_the_state_namespace_cannot_be_one_olf_manages(namespace) -> None:
         validate_deployment_profile(document)
 
 
+def _onprem_store(**storage: object) -> dict:
+    document = _load_fixture("valid_slim_onprem.yaml")
+    document["spec"]["storage"] = {"adapter": "s3_compatible", **storage}
+    return document
+
+
+def test_an_onprem_profile_resolves_the_customers_s3_store(tmp_path: Path) -> None:
+    document = _onprem_store(endpoint="https://s3.example.internal:9000")
+
+    topology = resolve_topology(validate_deployment_profile(document))
+
+    assert (topology.storage_endpoint, topology.storage_region) == ("https://s3.example.internal:9000", "us-east-1")
+    assert json.loads(topology.render_json())["adapters"]["storage"] == "s3_compatible"
+    assert not _schema_errors(document, tmp_path)
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    ["http://192.168.233.200:9000", "https://s3.example.com", "http://[::1]:9000", "https://s3.example.com/s3"],
+)
+def test_the_customers_s3_store_endpoint_forms_both_accept(tmp_path: Path, endpoint: str) -> None:
+    document = _onprem_store(endpoint=endpoint)
+
+    assert validate_deployment_profile(document)
+    assert not _schema_errors(document, tmp_path)
+
+
+def test_the_parsers_endpoint_pattern_is_the_schemas() -> None:
+    schema = json.loads((SCHEMAS / "deployment-profile.schema.json").read_text(encoding="utf-8"))
+
+    pattern = schema["properties"]["spec"]["properties"]["storage"]["properties"]["endpoint"]["pattern"]
+
+    assert pattern == profile_module.STORAGE_ENDPOINT_PATTERN
+
+
+@pytest.mark.parametrize(
+    "storage",
+    [
+        {},
+        {"endpoint": "s3.example.internal"},
+        {"endpoint": "https://:9000"},
+        {"endpoint": "http://[::1"},
+        {"endpoint": "http://[abc]"},
+        {"endpoint": "HTTPS://s3.example.internal"},
+        {"endpoint": "https://s3.example.internal "},
+        {"endpoint": "https://key:secret@s3.example.internal"},
+        {"endpoint": "https://s3.example.internal", "region": ""},
+    ],
+)
+def test_the_customers_s3_store_needs_a_usable_endpoint_in_parser_and_schema(tmp_path: Path, storage: dict) -> None:
+    document = _onprem_store(**storage)
+
+    with pytest.raises(DeploymentProfileError):
+        validate_deployment_profile(document)
+    assert _schema_errors(document, tmp_path)
+
+
+@pytest.mark.parametrize("fixture", ["valid_slim_local.yaml", "valid_slim_onprem.yaml"])
+def test_the_store_endpoint_is_refused_outside_an_onprem_s3_compatible_store(fixture: str, tmp_path: Path) -> None:
+    document = _load_fixture(fixture)
+    document["spec"]["storage"] = {"endpoint": "https://s3.example.internal"}
+
+    with pytest.raises(DeploymentProfileError):
+        validate_deployment_profile(document)
+    assert _schema_errors(document, tmp_path)
+
+
 def test_validate_deployment_profile_rejects_wrong_kind() -> None:
     document = _load_fixture("valid_slim_local.yaml")
     document["kind"] = "NotAProfile"

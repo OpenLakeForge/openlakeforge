@@ -50,7 +50,10 @@ cluster adapter and no foundation. `onprem` also accepts `spec.state.backend:
 kubernetes` with a required `namespace` that must be outside the namespaces olf
 manages: the platform state lives in a Secret there, olf never creates, labels
 or deletes the namespace, and a deployment with a local state is refused rather
-than migrated. Every other selection that is not the provider's default
+than migrated. On `onprem` alone, `storage.adapter: s3_compatible` with a
+required `endpoint` (and optional `region`) is accepted as the customer's own
+store; the access key is never a profile field. The deploy refuses it until
+#1697 completes. Every other selection that is not the provider's default
 fails and names the issue that implements it; it never silently deploys the
 default. Explicit defaults resolve identically to omitted selectors, and the
 resolver prints the chosen adapters (`adapters` in `olf profile resolve
@@ -255,3 +258,5 @@ that is invalid or names another provider fails closed, with or without
   without `spec.access`; `spec.access` is refused there.
 - 2026-12-08 (#1696): D2: `onprem` accepts `spec.state.backend: kubernetes`
   with a required namespace outside olf's own; no implicit migration.
+- 2026-12-08 (#1697): D2: `onprem` accepts `storage.adapter: s3_compatible`
+  with an `endpoint`; the deploy refuses it until #1697 completes.

@@ -77,7 +77,7 @@ def _fake_provider(repo_root: Path, *, image: str, pushes: list[bool], **extra: 
         pushes.append(push)
         return image
 
-    topology = SimpleNamespace(profile_name="legacy", provider=Provider.LOCAL, project=None)
+    topology = SimpleNamespace(profile_name="legacy", provider=Provider.LOCAL, project=None, storage_endpoint=None)
     return SimpleNamespace(
         context=SimpleNamespace(topology=topology, paths=SimpleNamespace(repo_root=repo_root)),
         env={},
