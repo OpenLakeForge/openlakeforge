@@ -33,7 +33,7 @@ def artifact_bucket(*, environ: Mapping[str, str] | None = None) -> str:
 
 @contextmanager
 def artifact_storage_client(via: str, bucket: str, *, environ: Mapping[str, str] | None = None) -> Iterator[Any]:
-    from olf.infra import k8s, s3
+    from olf.infra import s3
 
     if via == "direct":
         from olf.infra.auth import aws_session, client_options
@@ -48,7 +48,8 @@ def artifact_storage_client(via: str, bucket: str, *, environ: Mapping[str, str]
 
             from olf.common.terraform_state import backend_credentials
 
-            keys = backend_credentials(provider, source)
+            # OVHcloud buckets are private to their creator, the platform identity: use its key, not the operator's.
+            keys = _platform_keys_or_raise(environ) if provider == "ovhcloud" else backend_credentials(provider, source)
             yield boto3.Session(
                 aws_access_key_id=keys["AWS_ACCESS_KEY_ID"],
                 aws_secret_access_key=keys["AWS_SECRET_ACCESS_KEY"],
@@ -81,25 +82,49 @@ def artifact_storage_client(via: str, bucket: str, *, environ: Mapping[str, str]
     # narrower identity cannot reach it, and it lives only in the shared
     # namespace, not config.namespace()'s stage-selected one.
     namespace = config.shared_namespace(environ=environ)
-    secret_name = config.env("OPENLAKEFORGE_OPS_STORAGE_CREDENTIALS_SECRET_NAME", environ=environ)
     service = config.env("OPENLAKEFORGE_STORAGE_S3_SERVICE_NAME", "seaweedfs-s3", environ=environ)
     remote_port = int(config.env("OPENLAKEFORGE_STORAGE_S3_SERVICE_PORT", "8333", environ=environ))
     service_namespace = config.env("OPENLAKEFORGE_STORAGE_S3_SERVICE_NAMESPACE", environ=environ) or namespace
-    access_key_key = config.env("OPENLAKEFORGE_OPS_STORAGE_ACCESS_KEY_ID_KEY", "AWS_ACCESS_KEY_ID", environ=environ)
-    secret_key_key = config.env(
-        "OPENLAKEFORGE_OPS_STORAGE_SECRET_ACCESS_KEY_KEY", "AWS_SECRET_ACCESS_KEY", environ=environ
-    )
+    keys = _ops_storage_keys(environ)
     with s3.port_forward_client(
         bucket,
         service=service,
         remote_port=remote_port,
         namespace=service_namespace,
-        access_key_id=k8s.secret_value(secret_name, access_key_key, namespace, environ=environ),
-        secret_access_key=k8s.secret_value(secret_name, secret_key_key, namespace, environ=environ),
+        access_key_id=keys["AWS_ACCESS_KEY_ID"],
+        secret_access_key=keys["AWS_SECRET_ACCESS_KEY"],
         region=config.env("OPENLAKEFORGE_STORAGE_REGION", "us-east-1", environ=environ),
         environ=environ,
     ) as client:
         yield client
+
+
+def _ops_storage_keys(environ: Mapping[str, str] | None) -> dict[str, str]:
+    """The shared ops identity's key, read from its cluster Secret in the shared namespace."""
+    from olf.infra import k8s
+
+    namespace = config.shared_namespace(environ=environ)
+    secret_name = config.env("OPENLAKEFORGE_OPS_STORAGE_CREDENTIALS_SECRET_NAME", environ=environ)
+    access_key_key = config.env("OPENLAKEFORGE_OPS_STORAGE_ACCESS_KEY_ID_KEY", "AWS_ACCESS_KEY_ID", environ=environ)
+    secret_key_key = config.env(
+        "OPENLAKEFORGE_OPS_STORAGE_SECRET_ACCESS_KEY_KEY", "AWS_SECRET_ACCESS_KEY", environ=environ
+    )
+    return {
+        "AWS_ACCESS_KEY_ID": k8s.secret_value(secret_name, access_key_key, namespace, environ=environ),
+        "AWS_SECRET_ACCESS_KEY": k8s.secret_value(secret_name, secret_key_key, namespace, environ=environ),
+    }
+
+
+def _platform_keys_or_raise(environ: Mapping[str, str] | None) -> dict[str, str]:
+    try:
+        return _ops_storage_keys(environ)
+    except Exception as exc:
+        secret = config.env("OPENLAKEFORGE_OPS_STORAGE_CREDENTIALS_SECRET_NAME", environ=environ)
+        raise ArtifactStoreError(
+            f"cannot read the ops credentials Secret {secret!r} in namespace "
+            f"{config.shared_namespace(environ=environ)!r} ({type(exc).__name__}); "
+            "run olf infra deploy --phase platform first."
+        ) from exc
 
 
 class RevisionStore(Protocol):

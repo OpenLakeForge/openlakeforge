@@ -142,7 +142,9 @@ never deletes anything.
   credentials, held in a Secret in the platform namespace under `OVH_CLIENT_ID` and `OVH_CLIENT_SECRET`. The
   account needs these actions on the project: `publicCloudProject:apiovh:user/get`, `user/create`,
   `user/policy/create`, `user/s3Credentials/create` and `user/s3Credentials/get`.
-- **Buckets.** Created with the platform identity's key, when `head-bucket` finds none.
+- **Buckets.** Created with the platform identity's key, when `head-bucket` finds none. An OVHcloud bucket is private
+  to its creator, so olf's own S3 clients read that key from the platform identity's Secret instead of using the
+  operator's `OVH_S3_*` key.
 - **Rotation.** Delete a row's Secret in every namespace that holds a copy, then rerun the Job: it mints a new
   credential for the same user. A copy left in one namespace is copied back to the others instead, so the old key
   stays in use (the platform identity's Secret has a copy in each workload namespace). A pod reads the key when it
