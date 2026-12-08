@@ -309,6 +309,7 @@ def test_the_state_namespace_cannot_be_one_olf_manages(namespace) -> None:
     with pytest.raises(DeploymentProfileError, match="spec.state.namespace.*outside the namespaces olf manages"):
         validate_deployment_profile(document)
 
+
 def _onprem_store(**storage: object) -> dict:
     document = _load_fixture("valid_slim_onprem.yaml")
     document["spec"]["storage"] = {"adapter": "s3_compatible", **storage}
@@ -350,7 +351,6 @@ def test_the_store_endpoint_is_refused_outside_an_onprem_s3_compatible_store(fix
     with pytest.raises(DeploymentProfileError):
         validate_deployment_profile(document)
     assert _schema_errors(document, tmp_path)
-
 
 
 def test_validate_deployment_profile_rejects_wrong_kind() -> None:
