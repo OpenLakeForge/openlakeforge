@@ -59,7 +59,7 @@ def test_a_cloud_with_unpublished_access_forwards_only_traefik_on_port_80(tmp_pa
     )
 
 
-def test_aws_with_access_still_forwards_each_service_because_its_root_deploys_no_traefik(tmp_path) -> None:
+def _aws_with_access(tmp_path) -> CloudDeploymentConfig:
     profile = DeploymentProfile(
         name="legacy",
         provider=ProviderSpec(type=Provider.AWS, region="eu-west-1"),
@@ -68,11 +68,21 @@ def test_aws_with_access_still_forwards_each_service_because_its_root_deploys_no
         access=AccessSpec(base_domain="olf.localhost", tls="none"),
     )
     context = DeploymentContext.aws(repo_root=tmp_path, topology=resolve_topology(profile))
-    config = CloudDeploymentConfig.from_environment({}, context=context)
+    return CloudDeploymentConfig.from_environment({}, context=context)
 
-    spec = cloud_forward_spec(config, AwsBackend(), kube_context="cloud-context")
+
+def test_aws_with_access_still_forwards_each_service_because_its_root_deploys_no_traefik(tmp_path) -> None:
+    spec = cloud_forward_spec(_aws_with_access(tmp_path), AwsBackend(), kube_context="cloud-context")
 
     assert {target.label for target in spec.targets} >= {"trino", "dagster"}
+
+
+def test_aws_with_access_has_no_traefik_chart_and_no_forward_readiness_line(tmp_path) -> None:
+    # Its root declares no `traefik_chart_package_path`, and Terraform rejects an undeclared -var.
+    config = _aws_with_access(tmp_path)
+
+    assert config.charts.get("traefik") is None
+    assert ready_message(config) is None
 
 
 def test_a_cloud_without_access_forwards_each_service(tmp_path) -> None:
