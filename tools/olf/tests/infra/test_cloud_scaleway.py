@@ -302,7 +302,10 @@ def test_a_bucket_missing_from_state_but_present_in_scaleway_is_imported_before_
         _FACTS,
         platform_dir=tmp_path,
         var_files=(),
-        variables={"bucket_names": json.dumps(["tracked", "orphaned", "never-created"])},
+        variables={
+            "bucket_names": json.dumps({"dev": {"bronze": "tracked", "silver": "orphaned"}}),
+            "ops_bucket_name": "never-created",
+        },
         env=_ENV,
     )
 

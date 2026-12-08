@@ -21,7 +21,7 @@ from olf.common.deployment.charts import TERRAFORM_VARIABLE_KEY
 from olf.common.deployment.context import bucket_variables, observability_variables, topology_variables
 from olf.common.deployment.env_settings import env as _env
 from olf.common.deployment.errors import DeploymentPreconditionError
-from olf.common.terraform_state import bucket_exists, scaleway_key_principal
+from olf.common.terraform_state import backend_credentials, bucket_exists, scaleway_key_principal
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
@@ -163,13 +163,18 @@ class ScalewayBackend:
         404 and drops it from state, and every retry then fails on `BucketAlreadyOwnedByYou`. Adopt it instead."""
         region = facts.scaleway_region
         assert region is not None  # foundation facts always carry it on Scaleway
+        # Project-scoped key, so HeadBucket looks in the project the import ID names.
+        credentials = backend_credentials(self.scope, env)
         client = s3_client(
             f"https://s3.{region}.scw.cloud",
-            access_key_id=env["SCW_ACCESS_KEY"],
-            secret_access_key=env["SCW_SECRET_KEY"],
+            access_key_id=credentials["AWS_ACCESS_KEY_ID"],
+            secret_access_key=credentials["AWS_SECRET_ACCESS_KEY"],
             region=region,
         )
-        for bucket in json.loads(variables["bucket_names"]):
+        # The same list as the root's local.store_bucket_names: every stage's layer buckets, then the ops bucket.
+        stages = json.loads(variables["bucket_names"]).values()
+        buckets = [name for layers in stages for name in layers.values()] + [variables["ops_bucket_name"]]
+        for bucket in buckets:
             address = f'module.scaleway_object_storage[0].scaleway_object_bucket.this["{bucket}"]'
             if state_has_resource(tools.terraform, platform_dir, address, env=env) or not bucket_exists(client, bucket):
                 continue
