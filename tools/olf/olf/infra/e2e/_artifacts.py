@@ -128,7 +128,8 @@ def ops_bucket_client(cfg: E2EConfig) -> Iterator[tuple[Any, str]]:
 
     ops = provider_contracts["shared"]["ops_storage"]
     stages: dict[str, Any] = provider_contracts.get("stages") or {}
-    storage: dict[str, Any] = next(iter(stages.values()), {}).get("storage") or {}
+    first_stage: dict[str, Any] = next(iter(stages.values()), {})
+    storage: dict[str, Any] = first_stage.get("storage") or {}
     if storage.get("endpoint") and not storage.get("s3_service_name"):
         # A customer's own store (onprem): no SeaweedFS Service to forward to, so the endpoint itself.
         with ops_store_client(
