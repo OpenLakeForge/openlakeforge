@@ -12,10 +12,8 @@ import socket
 
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.infra.deployment.cloud.backend import CloudBackend
-from olf.infra.deployment.cloud.config import CloudDeploymentConfig
+from olf.infra.deployment.cloud.config import CloudDeploymentConfig, forwards_traefik
 from olf.infra.deployment.portforward import ForwardSpec, ForwardTarget
-
-_TRAEFIK_FORWARD_SCOPES = ("scaleway", "ovhcloud")
 
 _BANNER_LINES: dict[str, str] = {
     "seaweedfs-s3": "  SeaweedFS S3:     http://localhost:9000",
@@ -31,7 +29,7 @@ _BANNER_LINES: dict[str, str] = {
 
 def ready_message(config: CloudDeploymentConfig) -> str | None:
     access = config.context.topology.access
-    if access is None:
+    if access is None or not forwards_traefik(config.context):
         return None
     return f"OpenLakeForge is ready: http://{access.base_domain} (run `olf infra forward`)"
 
@@ -51,7 +49,7 @@ def require_bindable(port: int) -> None:
 def cloud_forward_spec(config: CloudDeploymentConfig, backend: CloudBackend, *, kube_context: str) -> ForwardSpec:
     shared = config.context.shared_namespace
     access = config.context.topology.access
-    if access is not None and backend.scope in _TRAEFIK_FORWARD_SCOPES:
+    if access is not None and forwards_traefik(config.context):
         # Traefik routes every service by Host header (ADR 0013), so one forward replaces the per-service ones.
         # AWS and Azure read no `spec.access` and deploy no Traefik: they keep the per-service forwards.
         return ForwardSpec(
