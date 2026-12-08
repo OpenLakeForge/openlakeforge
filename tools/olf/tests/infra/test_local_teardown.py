@@ -502,16 +502,22 @@ def test_platform_down_keeps_state_when_kind_cannot_list_clusters(tmp_path: Path
 class _OnpremRunner(_TeardownScriptedRunner):
     """A customer cluster holding `olf-system` and `olf-dev` (only the labelled ones are olf's) and `customer-app`."""
 
-    def __init__(self, *, reachable: bool = True, labelled: str = "olf-system\n") -> None:
+    def __init__(self, *, reachable: bool = True, labelled: str = "olf-system\n", state_secret: bool = True) -> None:
         super().__init__()
         self.reachable = reachable
         self.labelled = labelled
+        self.state_secret = state_secret
 
     def run(self, command, **kwargs):  # type: ignore[override]
         argv = list(command.argv) if hasattr(command, "argv") else [str(part) for part in command]
         if "cluster-info" in argv and not self.reachable:
             self.calls.append(RecordedCall(argv=argv, kwargs=kwargs))
             return _fail()
+        if "get" in argv and "secret" in argv:
+            self.calls.append(RecordedCall(argv=argv, kwargs=kwargs))
+            if self.state_secret:
+                return _ok()
+            return CommandResult(argv=(), returncode=1, stdout="", stderr="NotFound", duration_seconds=0.0)
         if "get" in argv and "namespace" in argv:
             self.calls.append(RecordedCall(argv=argv, kwargs=kwargs))
             if "-l" in argv:
@@ -811,3 +817,53 @@ def test_doctor_reports_a_failed_backend_preparation_instead_of_losing_its_repor
     (item,) = (i for i in report.items if i.name == "platform provider contracts")
     assert not item.ok
     assert "does not exist" in item.detail
+
+
+def test_a_read_never_inits_a_backend_whose_state_does_not_exist_yet(tmp_path: Path) -> None:
+    from olf.infra.deployment.local.platform import ensure_staged_platform
+
+    config = _state_config(tmp_path, "olf-state")
+    runner = _OnpremRunner(state_secret=False)
+
+    ensure_staged_platform(config, _toolkit(runner), env=config.context.command_env(), environ={})
+
+    assert not _terraform_calls(runner, "init")  # init would create an empty state in the customer's namespace
+
+
+def test_a_deleted_staged_tree_is_recreated_even_with_a_valid_marker(tmp_path: Path) -> None:
+    import json
+    import shutil
+
+    from olf.common.tooling.terraform import external_state_options
+    from olf.infra.deployment.local.platform import _backend_coordinates, ensure_staged_platform
+
+    config = _state_config(tmp_path, "olf-state")
+    env = config.context.command_env()
+    data_dir = Path(external_state_options(config.paths.platform_terraform_dir, env, create=False)[0]["TF_DATA_DIR"])
+    data_dir.mkdir(parents=True, exist_ok=True)
+    coordinates = {k: str(v) for k, v in _backend_coordinates(config, "olf-state").items()}
+    (data_dir / "terraform.tfstate").write_text(json.dumps({"backend": {"type": "kubernetes", "config": coordinates}}))
+    shutil.rmtree(config.paths.work_root / "onprem-terraform")
+    runner = _OnpremRunner()
+
+    ensure_staged_platform(config, _toolkit(runner), env=env, environ={})
+
+    assert (config.paths.platform_terraform_dir / "backend.tf").is_file()
+    assert _terraform_calls(runner, "init")
+
+
+def test_status_still_lists_resources_when_the_state_namespace_is_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from olf.infra.deployment import status as status_module
+    from olf.infra.deployment.local import platform
+    from olf.infra.deployment.local.provider import LocalProvider
+
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        raise DeploymentPreconditionError("the Terraform state namespace 'olf-state' does not exist")
+
+    monkeypatch.setattr(platform, "ensure_staged_platform", refuse)
+    monkeypatch.setattr(status_module, "collect_status", lambda *_a, **kw: ("collected", kw["urls"]))
+    local = LocalProvider.create(_state_config(tmp_path, "olf-state"), toolkit=_toolkit(_OnpremRunner()), environ={})
+
+    assert local.status() == ("collected", None)

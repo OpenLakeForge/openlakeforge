@@ -234,7 +234,7 @@ class LocalProvider:
 
         try:
             urls = contract_access(self._contracts()).get("routes")
-        except ProviderContractError as exc:
+        except (ProviderContractError, DeploymentPreconditionError) as exc:
             log.warn(f"no service URLs: {exc}")
             urls = None
         return collect_status(

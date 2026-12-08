@@ -37,7 +37,7 @@ from olf.common.profile import AlertReceiver
 from olf.common.release._manifest import load_catalog
 from olf.common.tooling.kubectl import KubeContextUnreachableError
 from olf.common.tooling.retry import RetryPolicy, run_with_retry
-from olf.common.tooling.terraform import external_state_options
+from olf.common.tooling.terraform import REMOTE_BACKEND_FILE, external_state_options
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment import kube_ops
 from olf.infra.deployment.alert_bind import KEY_NAMES_OUTPUT, receiver_statuses
@@ -85,6 +85,16 @@ def init_platform(
     if namespace is None:
         tools.terraform.init(platform_dir, env=env, stream_output=stream_output)
         return
+    _require_kubernetes_state(config, tools, namespace, env)
+    backend_config = write_backend_config(config.paths.work_root, **_backend_coordinates(config, namespace))
+    tools.terraform.init(
+        platform_dir, extra_args=(f"-backend-config={backend_config}",), env=env, stream_output=stream_output
+    )
+
+
+def _require_kubernetes_state(
+    config: LocalDeploymentConfig, tools: Toolkit, namespace: str, env: Mapping[str, str]
+) -> None:
     local_state = config.paths.platform_state_path
     if local_state.is_file():
         raise DeploymentPreconditionError(
@@ -103,10 +113,26 @@ def init_platform(
             f"the Terraform state namespace '{namespace}' (spec.state.namespace) does not exist in context "
             f"'{config.kube_context}'. Create it first; olf never creates or deletes it. Nothing was changed."
         )
-    backend_config = write_backend_config(config.paths.work_root, **_backend_coordinates(config, namespace))
-    tools.terraform.init(
-        platform_dir, extra_args=(f"-backend-config={backend_config}",), env=env, stream_output=stream_output
+
+
+def _state_secret_exists(config: LocalDeploymentConfig, tools: Toolkit, namespace: str, env: Mapping[str, str]) -> bool:
+    """`terraform init` against the Kubernetes backend creates an empty state when there is none, so a read only
+    initialises a root whose state already exists."""
+    result = tools.kubectl.get(
+        "secret",
+        name=f"tfstate-default-{_backend_coordinates(config, namespace)['secret_suffix']}",
+        namespace=namespace,
+        context=config.kube_context,
+        kubeconfig=config.paths.kubeconfig_path,
+        env=env,
+        check=False,
     )
+    if not result.ok and "NotFound" not in result.stderr:
+        raise DeploymentPreconditionError(
+            f"could not read the Terraform state in namespace '{namespace}': "
+            f"{(result.stderr or result.stdout).strip() or 'kubectl failed'}"
+        )
+    return result.ok
 
 
 def _backend_coordinates(config: LocalDeploymentConfig, namespace: str) -> dict[str, Any]:
@@ -147,7 +173,11 @@ def ensure_staged_platform(
         return
     if selected and Path(selected).resolve() != config.paths.platform_terraform_dir.resolve():
         return
-    if not _backend_initialised(config, namespace, env):
+    staged = (config.paths.platform_terraform_dir / REMOTE_BACKEND_FILE).is_file()
+    if not (staged and _backend_initialised(config, namespace, env)):
+        _require_kubernetes_state(config, tools, namespace, env)
+        if not _state_secret_exists(config, tools, namespace, env):
+            return  # no platform applied yet: contracts stay unavailable, and the read writes nothing
         config.context.prepare_directories()
         init_platform(config, tools, env=env, stream_output=False)
 
