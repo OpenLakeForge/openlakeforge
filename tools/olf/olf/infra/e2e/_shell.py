@@ -19,6 +19,7 @@ from typing import Any, Literal
 from openlakeforge_core import LakehouseInventory
 
 from olf.common import config, contract_state, log
+from olf.common.terraform_state import backend_credentials
 from olf.common.tooling.process import ProcessRunner, unsets_of
 from olf.common.tooling.resolver import build_resolver
 from olf.common.tooling.terraform import external_state_options
@@ -232,7 +233,11 @@ def terraform_output_json(terraform_dir: Path, name: str, *, environ: Mapping[st
 
 
 def load_provider_contracts_or_raise(cfg: E2EConfig) -> dict[str, Any]:
-    provider_contracts = contract_state.load_provider_contracts(str(cfg.contract_terraform_dir), environ=cfg.environ)
+    environ = cfg.environ
+    if cfg.spec.kube_cloud == "scaleway":
+        # The contract root keeps its state in Object Storage: the backend reads the mapped S3 keys.
+        environ = {**cfg_environ(cfg), **backend_credentials("scaleway", cfg_environ(cfg))}
+    provider_contracts = contract_state.load_provider_contracts(str(cfg.contract_terraform_dir), environ=environ)
     if provider_contracts is None:
         raise E2EError(f"could not load provider_contracts from {cfg.contract_terraform_dir}")
     return provider_contracts

@@ -326,8 +326,15 @@ def prepare_kube_context(cfg: E2EConfig, kubeconfig: Path) -> None:
         )
         if cfg.kube_context != foundation_context:
             # The foundation's name only located the cluster; the run selects its own.
-            text = kubeconfig.read_text(encoding="utf-8").replace(foundation_context, cfg.kube_context)
-            kubeconfig.write_text(text, encoding="utf-8")
+            import yaml
+
+            document = yaml.safe_load(kubeconfig.read_text(encoding="utf-8"))
+            for context in document["contexts"]:
+                if context["name"] == foundation_context:
+                    context["name"] = cfg.kube_context
+            document["current-context"] = cfg.kube_context
+            # Rewritten in place: the file keeps the 0600 the backend created it with.
+            kubeconfig.write_text(yaml.safe_dump(document), encoding="utf-8")
     _run_retry(
         [_kubectl_executable(cfg.environ), "cluster-info", "--context", cfg.kube_context],
         capture=True,
