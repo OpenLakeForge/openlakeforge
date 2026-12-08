@@ -237,6 +237,9 @@ def _job_env(region: str, self_hosted_storage: bool) -> dict[str, str]:
     env = {"AWS_REGION": region, "AWS_DEFAULT_REGION": region}
     if self_hosted_storage:
         env["AWS_EC2_METADATA_DISABLED"] = "true"
+        # PyIceberg's PyArrow S3 client otherwise sends checksum headers some S3-compatible stores reject (#1721).
+        env["AWS_REQUEST_CHECKSUM_CALCULATION"] = "when_required"
+        env["AWS_RESPONSE_CHECKSUM_VALIDATION"] = "when_required"
     return env
 
 

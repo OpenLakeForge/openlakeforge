@@ -1,0 +1,2 @@
+# Stand-in for infra/helm/values/local/dagster.yaml: the module test only reads the values the module adds.
+{}

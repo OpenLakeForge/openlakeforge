@@ -84,6 +84,9 @@ def test_defaults_without_contracts_match_local_profile() -> None:
     assert exports["OPENLAKEFORGE_STORAGE_DISPLAY_NAME"] == "SeaweedFS S3"
     assert exports["AWS_ENDPOINT_URL_S3"] == "http://seaweedfs-s3.olf-system:8333"
     assert exports["AWS_ALLOW_HTTP"] == "true"
+    # An S3-compatible store may reject the AWS SDK default checksum headers (#1721).
+    assert exports["AWS_REQUEST_CHECKSUM_CALCULATION"] == "when_required"
+    assert exports["AWS_RESPONSE_CHECKSUM_VALIDATION"] == "when_required"
     assert exports["CODE_BUCKET_NAME"] == "openlakeforge-ops"
     # Superset's Trino connection reuses the same identity dbt/Dagster use
     # (OPENLAKEFORGE_DBT_TRINO_USER) rather than a hardcoded "superset" -
@@ -173,6 +176,7 @@ def test_aws_contracts_blank_local_only_fields_and_derive_glue_fqns() -> None:
     assert exports["OPENLAKEFORGE_STORAGE_CREDENTIALS_SECRET_NAME"] == ""
     assert exports["OPENLAKEFORGE_STORAGE_PATH_STYLE_ACCESS"] == "false"
     assert "AWS_ENDPOINT_URL_S3" in unsets
+    assert {"AWS_REQUEST_CHECKSUM_CALCULATION", "AWS_RESPONSE_CHECKSUM_VALIDATION"} <= set(unsets)
     # glue catalog blanks Polaris OAuth plumbing
     assert exports["OPENLAKEFORGE_CATALOG_TOKEN_URI"] == ""
     assert exports["OPENLAKEFORGE_CATALOG_OAUTH_SCOPE"] == ""

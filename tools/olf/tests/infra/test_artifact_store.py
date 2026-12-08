@@ -79,6 +79,19 @@ def test_a_customer_s3_store_is_reached_directly_with_the_operators_key() -> Non
     with artifact_store.artifact_storage_client("direct", "bucket", environ=environ | keys) as client:
         assert client.meta.endpoint_url == "http://s3.test:9000"
         assert client.meta.config.s3["addressing_style"] == "path"
+        assert client.meta.config.response_checksum_validation == "when_required"
+
+
+@pytest.mark.parametrize("provider", ["scaleway", "ovhcloud"])
+def test_a_scaleway_or_ovhcloud_store_is_reached_with_required_checksums_only(provider: str, monkeypatch) -> None:
+    from olf.infra import k8s
+
+    # OVHcloud reads the platform identity's key from its cluster Secret (#1720); stub that read.
+    monkeypatch.setattr(k8s, "secret_value", lambda name, key, namespace, **_: "platform-" + key)
+
+    with artifact_store.artifact_storage_client("direct", "bucket", environ=_cloud_environ(provider)) as client:
+        assert client.meta.config.request_checksum_calculation == "when_required"
+        assert client.meta.config.response_checksum_validation == "when_required"
 
 
 def _cloud_environ(provider: str) -> dict[str, str]:
