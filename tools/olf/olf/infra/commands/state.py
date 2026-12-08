@@ -6,9 +6,14 @@ import json
 import os
 from pathlib import Path
 
+from typing import TYPE_CHECKING
+
 import typer
 
 from olf.common.log import fail
+
+if TYPE_CHECKING:
+    from olf.common.profile import DeploymentProfile
 
 app = typer.Typer(help="The remote Terraform state of a cloud deployment.")
 
@@ -20,7 +25,7 @@ def _run(project_root: str, *, create: bool) -> None:
 
     from olf.common.deployment.errors import DeploymentError
     from olf.common.distribution import runtime_layout
-    from olf.common.profile import DeploymentProfileError, load_deployment_profile
+    from olf.common.profile import DeploymentProfileError, load_deployment_profile, resolve_topology
     from olf.common.terraform_state import STATE_PROVIDERS, backend_credentials, s3_client, state_status
     from olf.infra.deployment.cloud.state import deployment_state_backend, ensure_versioned_bucket
 
@@ -29,6 +34,9 @@ def _run(project_root: str, *, create: bool) -> None:
         layout = runtime_layout({**os.environ, "OPENLAKEFORGE_PROJECT_ROOT": str(root)})
         profile = load_deployment_profile(root / "openlakeforge.yaml", distribution_root=layout.distribution_root)
         provider = profile.provider.type.value
+        if provider == "onprem" and resolve_topology(profile).state_namespace:
+            _run_kubernetes(root, profile, create=create)
+            return
         if provider not in STATE_PROVIDERS:
             typer.echo(f"Provider '{provider}' keeps its Terraform state locally: there is no remote state.")
             return
@@ -41,6 +49,32 @@ def _run(project_root: str, *, create: bool) -> None:
     except (DeploymentProfileError, DeploymentError, OSError, ClientError) as exc:
         raise typer.Exit(code=fail(str(exc))) from exc
     typer.echo(json.dumps(status.as_dict(), indent=2))
+
+
+def _run_kubernetes(root: Path, profile: DeploymentProfile, *, create: bool) -> None:
+    """Onprem's Kubernetes backend. `init` only checks: the namespace is the customer's to create."""
+    from olf.common.deployment.errors import DeploymentError
+    from olf.common.deployment.local.config import LocalDeploymentConfig
+    from olf.common.profile import resolve_topology
+    from olf.common.tooling.toolkit import Toolkit
+    from olf.infra.commands._shared import deployment_context_for_profile
+    from olf.infra.deployment.local.kube_state import check_kubernetes_state_access, kubernetes_state_status
+
+    path = root / "openlakeforge.yaml"
+    try:
+        stages = resolve_topology(profile).stages
+        context = deployment_context_for_profile(str(path), stage=next(s.name.value for s in stages if s.enabled))
+        config = LocalDeploymentConfig.from_environment(context.command_env(base=os.environ), context=context)
+        tools = Toolkit.default(environ=context.command_env(base=os.environ))
+        if not create:
+            typer.echo(json.dumps(kubernetes_state_status(config, tools, context.command_env()), indent=2))
+            return
+        report, missing = check_kubernetes_state_access(config, tools, context.command_env())
+    except DeploymentError as exc:
+        raise typer.Exit(code=fail(str(exc))) from exc
+    typer.echo(json.dumps(report, indent=2))
+    if missing:
+        raise typer.Exit(code=fail(f"the current identity cannot {', '.join(missing)} in '{report['namespace']}'."))
 
 
 @app.command("init")
