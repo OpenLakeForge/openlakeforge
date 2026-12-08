@@ -327,10 +327,23 @@ def test_an_onprem_profile_resolves_the_customers_s3_store(tmp_path: Path) -> No
 
 
 @pytest.mark.parametrize(
+    "endpoint",
+    ["http://192.168.233.200:9000", "https://s3.example.com", "http://[::1]:9000", "https://s3.example.com/s3"],
+)
+def test_the_customers_s3_store_endpoint_forms_both_accept(tmp_path: Path, endpoint: str) -> None:
+    document = _onprem_store(endpoint=endpoint)
+
+    assert validate_deployment_profile(document)
+    assert not _schema_errors(document, tmp_path)
+
+
+@pytest.mark.parametrize(
     "storage",
     [
         {},
         {"endpoint": "s3.example.internal"},
+        {"endpoint": "https://:9000"},
+        {"endpoint": "http://[::1"},
         {"endpoint": "https://key:secret@s3.example.internal"},
         {"endpoint": "https://s3.example.internal", "region": ""},
     ],

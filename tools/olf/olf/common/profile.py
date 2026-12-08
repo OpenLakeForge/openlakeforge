@@ -739,7 +739,10 @@ def _external_storage(spec: Mapping[str, Any], *, source: str) -> tuple[str | No
             )
         return None, DEFAULT_STORAGE_REGION
     endpoint = document.get("endpoint")
-    parts = urlsplit(endpoint) if isinstance(endpoint, str) else None
+    try:
+        parts = urlsplit(endpoint) if isinstance(endpoint, str) else None
+    except ValueError:  # a malformed bracket, as in http://[::1
+        parts = None
     if parts is None or parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password:
         raise DeploymentProfileError(
             f"{source}: spec.storage.endpoint must be an http(s) URL without credentials, "

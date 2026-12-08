@@ -178,7 +178,7 @@
           "properties": {
             "adapter": {"enum": ["seaweedfs", "s3", "s3_compatible"]},
             "size": {"enum": ["small", "medium", "large"], "default": "small"},
-            "endpoint": {"type": "string", "pattern": "^https?://[^/@\\s]+(/.*)?$", "description": "Provider `onprem` with adapter `s3_compatible`: the store's S3 URL, reachable from the pods and from the machine running olf. The access key is never in the profile; olf reads ONPREM_S3_ACCESS_KEY_ID and ONPREM_S3_SECRET_ACCESS_KEY."},
+            "endpoint": {"type": "string", "pattern": "^https?://(\\[[0-9A-Fa-f:.]+\\]|[^/@:\\s\\[\\]]+)(:[0-9]+)?(/.*)?$", "description": "Provider `onprem` with adapter `s3_compatible`: the store's S3 URL, reachable from the pods and from the machine running olf. The access key is never in the profile; olf reads ONPREM_S3_ACCESS_KEY_ID and ONPREM_S3_SECRET_ACCESS_KEY."},
             "region": {"type": "string", "minLength": 1, "default": "us-east-1", "description": "Provider `onprem` with adapter `s3_compatible`: the signing region the store expects."}
           }
         },
