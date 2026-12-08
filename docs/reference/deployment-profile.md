@@ -377,7 +377,9 @@ kubectl create secret docker-registry ghcr-pull -n olf-dev \
   --docker-server=ghcr.io --docker-username=<user> --docker-password=<token>
 ```
 
-Repeat for `olf-uat` and `olf-prod`. To rotate, recreate the Secret under the
+Repeat for each other stage the profile enables (`olf-uat`, `olf-prod`), in the
+deployment's cluster: on `onprem`, pass `--context` with `spec.provider.cluster.context`,
+because olf never reads the kubeconfig's current context. To rotate, recreate the Secret under the
 same name; running pods keep their pulled image and the next pull uses the new
 token. Before rolling anything out, `olf infra project deploy` and the artifacts phase of
 `olf infra deploy` check that the Secret exists in the stage namespace, has type `kubernetes.io/dockerconfigjson` and
@@ -388,8 +390,9 @@ revoked token shows up as `ImagePullBackOff` on the pod.
 The platform phase creates the stage namespaces, so on a first deploy the Secret
 cannot exist before it. `olf infra deploy` then completes every earlier phase and
 stops at artifacts with the `kubectl create secret` hint. Create the Secret in each
-stage namespace (`olf-dev`, `olf-uat`, `olf-prod`), then run
-`olf infra deploy --phase artifacts`.
+enabled stage's namespace, then run `olf infra deploy --phase artifacts` with the
+same options as the first run (`--stage`, `--project-root`), or it activates the
+default stage instead.
 
 The activation then names the Secret in `imagePullSecrets` on the code-location
 Deployments (and, through them, Dagster run pods) and, on a provider with no node
