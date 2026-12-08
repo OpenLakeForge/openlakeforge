@@ -372,13 +372,12 @@ Create it yourself in each stage namespace that runs the project, with a
 read-only token (for GHCR, a personal access token with `read:packages`; not
 the Actions `GITHUB_TOKEN`, which expires with the workflow run):
 
-Set `KUBECONFIG_FILE` and `KUBE_CONTEXT` to the deployment's own cluster first:
-on `local`, the kubeconfig and context in
-[Use kubectl](../guides/troubleshooting.md#use-kubectl); on `onprem`, the kubeconfig
-in the `cluster.context` row above and `spec.provider.cluster.context`, because
-olf never reads the kubeconfig's current context; on a cloud provider, the file
-olf writes at `<project>/.tmp/kubeconfigs/<provider>.yaml` and its current context.
-`GHCR_USER` and `GHCR_TOKEN` are your account and its read-only token.
+Set `KUBECONFIG_FILE` to the kubeconfig olf uses for this deployment (see
+`--kubeconfig-path` in [Options shared by lifecycle commands](cli.md#options-shared-by-lifecycle-commands);
+on `onprem`, the one in the `cluster.context` row above) and `KUBE_CONTEXT` to
+its context (on `onprem`, `spec.provider.cluster.context`, because olf never reads
+the kubeconfig's current context). `GHCR_USER` and `GHCR_TOKEN` are your account
+and its read-only token.
 
 ```bash
 KUBECTL="$(olf toolchain path kubectl)"
