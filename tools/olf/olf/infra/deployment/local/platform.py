@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from olf.common import log
-from olf.common.deployment.charts import TERRAFORM_VARIABLE_KEY, prepare_chart
+from olf.common.deployment.charts import TERRAFORM_VARIABLE_KEY, ChartSetting, prepare_chart
 from olf.common.deployment.context import (
     alert_receiver_secrets_variables,
     bucket_variables,
@@ -413,10 +413,24 @@ def platform_apply_variables(config: LocalDeploymentConfig) -> dict[str, str]:
         | access_variables(config)
         | identity_variables(config)
         | cached_chart_variables(config)
-        | {TERRAFORM_VARIABLE_KEY[setting.name]: str(setting.package_path) for setting in config.charts.values()}
+        | {TERRAFORM_VARIABLE_KEY[setting.name]: chart_path_variable(config, setting) for setting in config.charts.values()}
         | platform_api_variables(config)
         | source_egress_variables(config)
     )
+
+
+def chart_path_variable(config: LocalDeploymentConfig, setting: ChartSetting) -> str:
+    """The `chart` value Terraform stores for a release, which a plan from another clone compares against its own.
+
+    An archive under the work root is passed relative to the directory Terraform runs in (`-chdir` moves the process
+    there, so the helm provider resolves it against that directory): the same layout gives the same string in every
+    clone, and a chart version or digest change still changes the file name. An archive elsewhere (an installed
+    distribution's cache, an operator-supplied package) keeps its absolute path.
+    """
+    package = Path(setting.package_path)
+    if setting.supplied or not package.is_relative_to(config.paths.work_root):
+        return str(package)
+    return Path(os.path.relpath(package, config.paths.platform_terraform_dir)).as_posix()
 
 
 def cached_chart_variables(config: LocalDeploymentConfig) -> dict[str, str]:
@@ -436,7 +450,7 @@ def cached_chart_variables(config: LocalDeploymentConfig) -> dict[str, str]:
     optional releases that may still be in state.
     """
     return {
-        TERRAFORM_VARIABLE_KEY[setting.name]: str(setting.package_path)
+        TERRAFORM_VARIABLE_KEY[setting.name]: chart_path_variable(config, setting)
         for setting in config.charts.all_values()
         if setting.package_path is not None and Path(setting.package_path).is_file()
     }

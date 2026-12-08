@@ -285,7 +285,7 @@ def test_apply_passes_cached_archives_for_optional_releases_the_topology_disable
 
     variables = platform.platform_apply_variables(config)
 
-    assert variables["superset_chart_package_path"] == str(superset.package_path)
+    assert variables["superset_chart_package_path"] == f"../../../../.tmp/helm/local/charts/{superset.package_path.name}"
 
 
 def test_platform_destroy_variables_are_the_four_var_subset(tmp_path: Path) -> None:
@@ -318,7 +318,39 @@ def test_destroy_reuses_cached_chart_archives(tmp_path: Path) -> None:
 
     variables = platform.platform_destroy_variables(config)
 
-    assert variables[TERRAFORM_VARIABLE_KEY[cached.name]] == str(cached.package_path)
+    assert variables[TERRAFORM_VARIABLE_KEY[cached.name]] == f"../../../../.tmp/helm/local/charts/{cached.package_path.name}"
+
+
+def _chart_variables(config: LocalDeploymentConfig) -> dict[str, str]:
+    return {k: v for k, v in platform.platform_apply_variables(config).items() if k.endswith("_chart_package_path")}
+
+
+def test_chart_variables_do_not_depend_on_where_the_clone_lives(tmp_path: Path) -> None:
+    """Terraform stores `chart`; a plan from another clone of the same layout must see the same string."""
+    (tmp_path / "olf-a").mkdir()
+    (tmp_path / "olf-b").mkdir()
+
+    assert _chart_variables(_config(tmp_path / "olf-a")) == _chart_variables(_config(tmp_path / "olf-b"))
+
+
+def test_chart_variable_changes_with_the_chart_version(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    config = _config(tmp_path)
+    trino = config.charts["trino"]
+    bumped = replace(trino, package_path=trino.package_path.with_name("trino-9.9.9.tgz"))
+
+    assert platform.chart_path_variable(config, bumped) != platform.chart_path_variable(config, trino)
+
+
+def test_an_archive_outside_the_work_root_keeps_its_absolute_path(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    config = _config(tmp_path)
+    elsewhere = tmp_path / "elsewhere" / "trino.tgz"
+    setting = replace(config.charts["trino"], package_path=elsewhere)
+
+    assert platform.chart_path_variable(config, setting) == str(elsewhere)
 
 
 def test_destroy_omits_chart_archives_that_are_not_cached(tmp_path: Path) -> None:
