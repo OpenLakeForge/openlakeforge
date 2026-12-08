@@ -26,7 +26,7 @@ def e2e_run(
     env: str = typer.Option(
         "",
         "--env",
-        help="Environment to validate: local, azure, aws, onprem, or scaleway. Defaults to the Deployment "
+        help="Environment to validate: local, azure, aws, onprem, scaleway, or ovhcloud. Defaults to the Deployment "
         "Profile's spec.provider.type.",
     ),
     suite: str = typer.Option("", "--suite", help="Suite to run: full or smoke. Defaults to full."),

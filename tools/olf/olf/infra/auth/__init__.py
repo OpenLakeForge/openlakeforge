@@ -58,4 +58,9 @@ def terraform_auth_environment(provider: str, environ: Mapping[str, str]) -> dic
         # The provider also reads the operator's CLI profile; a path that never exists keeps it to the process's
         # SCW_* values. The credentials themselves come through `credential_selection_environment`.
         return {"SCW_CONFIG_PATH": str(auth_home(environ) / "scaleway-no-profile")}
+    if provider == "ovhcloud":
+        # The provider reads OVH_ENDPOINT, OVH_CLIENT_ID and OVH_CLIENT_SECRET from the process, and consults the
+        # `ovh.conf` files only when one is missing. The preflight requires both credentials, so the files are never
+        # read and need no isolation. The endpoint is the one the preflight accepts.
+        return {"OVH_ENDPOINT": "ovh-eu"}
     return {}

@@ -234,9 +234,9 @@ def terraform_output_json(terraform_dir: Path, name: str, *, environ: Mapping[st
 
 def load_provider_contracts_or_raise(cfg: E2EConfig) -> dict[str, Any]:
     environ = cfg.environ
-    if cfg.spec.kube_cloud == "scaleway":
+    if cfg.spec.kube_cloud in ("scaleway", "ovhcloud"):
         # The contract root keeps its state in Object Storage: the backend reads the mapped S3 keys.
-        environ = {**cfg_environ(cfg), **backend_credentials("scaleway", cfg_environ(cfg))}
+        environ = {**cfg_environ(cfg), **backend_credentials(cfg.spec.kube_cloud, cfg_environ(cfg))}
     provider_contracts = contract_state.load_provider_contracts(str(cfg.contract_terraform_dir), environ=environ)
     if provider_contracts is None:
         raise E2EError(f"could not load provider_contracts from {cfg.contract_terraform_dir}")
@@ -265,8 +265,9 @@ def _aws_context(environ: Mapping[str, str], state: Path | None) -> str:
     return aws_cluster_name(environ, state)
 
 
-def _scaleway_context(environ: Mapping[str, str], _state: Path | None) -> str:
-    # <cluster name>-<cluster UUID> exists only in the foundation's outputs; `prepare_config` reads it from there.
+def _foundation_context(environ: Mapping[str, str], _state: Path | None) -> str:
+    # Scaleway's <cluster name>-<cluster UUID> and OVHcloud's kubeconfig context exist only in the foundation's
+    # outputs; `prepare_config` reads them from there.
     return environ.get("KUBE_CONTEXT", "")
 
 
@@ -284,7 +285,7 @@ class EnvSpec:
     contract: str
     default_context: Callable[[Mapping[str, str], Path | None], str]
     # The cloud whose CLI fetches cluster credentials into the kubeconfig; None for a local cluster.
-    kube_cloud: Literal["azure", "aws", "scaleway"] | None = None
+    kube_cloud: Literal["azure", "aws", "scaleway", "ovhcloud"] | None = None
     # A kube context that already answers is used as is, without fetching credentials.
     reuse_ready_context: bool = False
     # The stack runs SeaweedFS behind a port-forward; otherwise the ops bucket is the cloud's own object store.
@@ -352,8 +353,16 @@ ENVIRONMENTS: dict[str, EnvSpec] = {
             "scaleway",
             "infra/terraform/foundations/scaleway-kapsule",
             "infra/terraform/environments/s3-cloud",
-            _scaleway_context,
+            _foundation_context,
             kube_cloud="scaleway",
+            seaweedfs=False,
+        ),
+        EnvSpec(
+            "ovhcloud",
+            "infra/terraform/foundations/ovhcloud-mks",
+            "infra/terraform/environments/s3-cloud",
+            _foundation_context,
+            kube_cloud="ovhcloud",
             seaweedfs=False,
         ),
     )

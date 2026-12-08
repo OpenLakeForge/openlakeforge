@@ -21,7 +21,7 @@ def _labels(cfg) -> set[str]:
 
 
 def test_environment_table_attributes() -> None:
-    assert set(ENVIRONMENTS) == {"local", "azure", "aws", "scaleway", "onprem"}
+    assert set(ENVIRONMENTS) == {"local", "azure", "aws", "scaleway", "ovhcloud", "onprem"}
     flags = {
         name: (s.kind_drills, s.network_policy, s.ingress, s.node_log_collector, s.local_stack, s.seaweedfs)
         for name, s in ENVIRONMENTS.items()
@@ -32,6 +32,7 @@ def test_environment_table_attributes() -> None:
         "azure": (False, False, False, False, False, True),
         "aws": (False, False, False, False, False, False),
         "scaleway": (False, False, False, False, False, False),
+        "ovhcloud": (False, False, False, False, False, False),
     }
     assert [n for n, s in ENVIRONMENTS.items() if s.smoke_preflight] == ["aws"]
 
@@ -62,8 +63,12 @@ def test_network_assertions_follow_the_table_not_the_contract(tmp_path: Path) ->
     assert NETWORK_LABEL not in _labels(e2e_cfg(tmp_path, env="aws"))
 
 
-def test_scaleway_ops_bucket_client_uses_the_contract_endpoint_not_aws(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize(
+    ("env", "endpoint"),
+    [("scaleway", "https://s3.fr-par.scw.cloud"), ("ovhcloud", "https://s3.gra.io.cloud.ovh.net")],
+)
+def test_cloud_ops_bucket_client_uses_the_contract_endpoint_not_aws(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, env: str, endpoint: str
 ) -> None:
     import contextlib
     import dataclasses
@@ -74,8 +79,8 @@ def test_scaleway_ops_bucket_client_uses_the_contract_endpoint_not_aws(
     from olf.infra.e2e import _artifacts
 
     cfg = dataclasses.replace(
-        e2e_cfg(tmp_path, env="scaleway"),
-        environ={"AWS_ENDPOINT_URL_S3": "https://s3.fr-par.scw.cloud", "OPENLAKEFORGE_STORAGE_PROVIDER": "scaleway"},
+        e2e_cfg(tmp_path, env=env),
+        environ={"AWS_ENDPOINT_URL_S3": endpoint, "OPENLAKEFORGE_STORAGE_PROVIDER": env},
     )
     seen: list[tuple] = []
 
@@ -91,4 +96,4 @@ def test_scaleway_ops_bucket_client_uses_the_contract_endpoint_not_aws(
 
     with _artifacts.ops_bucket_client(cfg) as (client, bucket):
         assert (client, bucket) == ("client", "ops")
-    assert seen == [("direct", "ops", "https://s3.fr-par.scw.cloud")]
+    assert seen == [("direct", "ops", endpoint)]
