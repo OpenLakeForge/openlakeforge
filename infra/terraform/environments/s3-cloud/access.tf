@@ -12,8 +12,8 @@ locals {
   # local admin, as the local root's `!identity_enabled`. Becomes `!identity_enabled` with identity (#1626).
   public_admin = local.access_enabled
 
-  # User-facing services only, keyed by contract ref (ADR 0013). Trino is one shared instance, so every stage's query
-  # host reaches it. With no issuer there is no perimeter and no group on any route.
+  # User-facing services only, keyed by contract ref (ADR 0013). With no issuer there is no perimeter and no group on
+  # any route.
   service_routes = !local.access_enabled ? {} : merge(
     {
       for name in keys(local.enabled_stages) : "stage/${name}/orchestration" => {
@@ -34,8 +34,10 @@ locals {
       }
     },
     {
-      for name in keys(local.enabled_stages) : "stage/${name}/query" => {
-        host         = "trino-${name}.${local.base_domain}"
+      # One shared Trino, so one route under the ref the contract gives it (`shared/query`, the provider-contract
+      # module's default query_service_ref); a per-stage `stage/<name>/query` ref resolves to no service here.
+      "shared/query" = {
+        host         = "trino.${local.base_domain}"
         tls_host     = "*.${local.base_domain}"
         namespace    = kubernetes_namespace_v1.shared.metadata[0].name
         service_name = module.trino.service_name
