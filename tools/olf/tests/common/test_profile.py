@@ -277,6 +277,8 @@ def test_an_onprem_profile_selects_the_kubernetes_state_backend_with_its_namespa
     assert topology.state_namespace == "olf-state"
     assert json.loads(topology.render_json())["adapters"]["state"] == "kubernetes"
     assert not _schema_errors(document, tmp_path)
+    document["spec"]["state"]["namespace"] = "olf-system"
+    assert _schema_errors(document, tmp_path)
 
 
 @pytest.mark.parametrize(

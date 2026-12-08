@@ -6,7 +6,15 @@ from pathlib import Path
 
 import pytest
 
-from olf.common.deployment.staged_terraform import STAGED_DIR_NAME, stage_terraform_tree
+from olf.common.deployment.staged_terraform import STAGED_DIR_NAME, stage_terraform_tree, write_backend_config
+
+
+def test_template_sequences_in_backend_values_are_escaped(tmp_path: Path) -> None:
+    path = write_backend_config(
+        tmp_path, secret_suffix="a", namespace="n", config_path=tmp_path / "kc", config_context="ctx-${1}-%{x}"
+    )
+
+    assert 'config_context = "ctx-$${1}-%%{x}"' in path.read_text()
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root ignores file permissions")

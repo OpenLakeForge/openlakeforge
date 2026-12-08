@@ -50,6 +50,11 @@ def _make_owner_writable(root: Path) -> None:
                 os.chmod(path, os.stat(path).st_mode | stat.S_IWUSR)
 
 
+def _hcl_string(value: object) -> str:
+    """A quoted HCL string; `${` and `%{` would otherwise start a template sequence."""
+    return json.dumps(str(value)).replace("${", "$${").replace("%{", "%%{")
+
+
 def write_backend_config(
     work_root: Path, *, secret_suffix: str, namespace: str, config_path: Path, config_context: str
 ) -> Path:
@@ -60,7 +65,7 @@ def write_backend_config(
     path = directory / "platform.kubernetes.tfbackend"
     path.write_text(
         "".join(
-            f"{key} = {json.dumps(str(value))}\n"
+            f"{key} = {_hcl_string(value)}\n"
             for key, value in (
                 ("secret_suffix", secret_suffix),
                 ("namespace", namespace),
