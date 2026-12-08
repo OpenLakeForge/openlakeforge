@@ -132,7 +132,11 @@ def connect(
     check_commands(cfg)
     kubeconfig = configure_kubeconfig(cfg)
     # kubectl does not expand "~": checks run with cfg.environ, so it carries the resolved path.
-    cfg = dataclasses.replace(cfg, environ={**environ, "KUBECONFIG": str(kubeconfig)})
+    # Scaleway's context may come from the foundation: helpers that read only cfg.environ need it there too.
+    resolved = {}
+    if cfg.spec.kube_cloud == "scaleway" and not environ.get("KUBE_CONTEXT"):
+        resolved["KUBE_CONTEXT"] = cfg.kube_context
+    cfg = dataclasses.replace(cfg, environ={**environ, **resolved, "KUBECONFIG": str(kubeconfig)})
     prepare_kube_context(cfg, kubeconfig)
     return cfg
 
@@ -307,18 +311,23 @@ def prepare_kube_context(cfg: E2EConfig, kubeconfig: Path) -> None:
 
         environ = _scaleway_environ(cfg_environ(cfg))
         foundation = cfg.foundation_terraform_dir
+        foundation_context = terraform_output(foundation, "kube_context", environ=environ)
         # The backend writes the kubeconfig from the API: the facts name the cluster and its region.
         ScalewayBackend(environ).update_kubeconfig(
             Toolkit.default(),
             FoundationFacts(
                 cluster_name=terraform_output(foundation, "cluster_name", environ=environ),
-                kube_context=terraform_output(foundation, "kube_context", environ=environ),
+                kube_context=foundation_context,
                 project_code_repository="",
                 scaleway_region=terraform_output_json(foundation, "foundation_contract", environ=environ)["region"],
             ),
             kubeconfig_path=kubeconfig,
             env=environ,
         )
+        if cfg.kube_context != foundation_context:
+            # The foundation's name only located the cluster; the run selects its own.
+            text = kubeconfig.read_text(encoding="utf-8").replace(foundation_context, cfg.kube_context)
+            kubeconfig.write_text(text, encoding="utf-8")
     _run_retry(
         [_kubectl_executable(cfg.environ), "cluster-info", "--context", cfg.kube_context],
         capture=True,
@@ -331,7 +340,10 @@ def prepare_kube_context(cfg: E2EConfig, kubeconfig: Path) -> None:
 def configure_kubeconfig(cfg: E2EConfig) -> Path:
     source = os.environ if cfg.environ is None else cfg.environ
     provider_override = source.get(f"{cfg.env.upper()}_KUBECONFIG_PATH")
-    configured_path = source.get("KUBECONFIG") or provider_override
+    # Scaleway's kubeconfig is written whole, so it never goes into a file the operator selected with KUBECONFIG.
+    configured_path = (
+        provider_override if cfg.spec.kube_cloud == "scaleway" else source.get("KUBECONFIG") or provider_override
+    )
     kubeconfig = (
         Path(configured_path).expanduser()
         if configured_path

@@ -972,7 +972,7 @@ def test_scaleway_context_from_the_foundation_reaches_the_environment(
         namespace="olf-dev",
         shared_namespace="",
         kube_context="",
-        repo_root=tmp_path,
+        repo_root=E2E_REPO_ROOT,
         distribution_root=tmp_path,
         deployment=None,
         environ={},

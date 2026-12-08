@@ -106,6 +106,7 @@ def login(
 def _scaleway_status(environ: Mapping[str, str]) -> None:
     """Scaleway credentials are process environment only: report which names are set, then ask Scaleway."""
     from olf.common.deployment.errors import DeploymentPreconditionError
+    from olf.common.tooling.redact import redact_text
     from olf.common.tooling.toolkit import Toolkit
     from olf.infra.deployment.cloud.scaleway import REQUIRED_ENV, ScalewayBackend
 
@@ -114,7 +115,7 @@ def _scaleway_status(environ: Mapping[str, str]) -> None:
     try:
         ScalewayBackend().preflight(Toolkit.default(), env=environ)
     except DeploymentPreconditionError as exc:
-        raise AuthenticationError(str(exc)) from exc
+        raise AuthenticationError(redact_text(str(exc), environ)) from exc
     typer.echo("Scaleway accepted the API key.")
 
 
