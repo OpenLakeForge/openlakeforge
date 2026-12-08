@@ -74,7 +74,7 @@ def foundation_up(
         tools.terraform.apply(foundation_dir, var_files=var_files, variables=variables, env=env)
     except CommandExecutionError:
         # A provider can give up on a cluster that exists but is not in state yet: adopt it and apply once more.
-        if not backend.adopt_untracked_foundation(config, tools, env=env):
+        if not backend.adopt_untracked_foundation(config, tools, env=env, after_failed_apply=True):
             raise
         tools.terraform.apply(foundation_dir, var_files=var_files, variables=variables, env=env)
 

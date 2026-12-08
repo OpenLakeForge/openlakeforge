@@ -351,13 +351,20 @@ class _StateRunner(RecordingRunner):
 
 
 def _adopt(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fake: _Kube, *, in_state: bool = False
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    fake: _Kube,
+    *,
+    in_state: bool = False,
+    after_failed_apply: bool = True,
 ) -> tuple[bool, _StateRunner]:
     monkeypatch.setattr(requests, "post", fake.post)
     monkeypatch.setattr(requests, "get", fake.get)
     monkeypatch.setattr("olf.infra.deployment.cloud.ovhcloud._sleep", lambda seconds: None)
     runner = _StateRunner(in_state=in_state)
-    adopted = OvhcloudBackend().adopt_untracked_foundation(_config(tmp_path), _toolkit(runner), env=_ENV)
+    adopted = OvhcloudBackend().adopt_untracked_foundation(
+        _config(tmp_path), _toolkit(runner), env=_ENV, after_failed_apply=after_failed_apply
+    )
     return adopted, runner
 
 
@@ -391,6 +398,19 @@ def test_an_installing_cluster_is_waited_for_then_imported_under_its_service_and
     (argv,) = _imports(runner)
     assert argv[-2:] == ["ovh_cloud_project_kube.this", f"{_ENV['OVH_CLOUD_PROJECT_SERVICE']}/id-2"]
     assert "-var=cluster_name=k8s-legacy" in argv
+
+
+def test_before_the_apply_a_foreign_unreadable_cluster_is_not_waited_for(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake = _Installing({"id-1": "k8s-other"}, {"id-1": [500]})
+    # Waiting would run out the attempts and raise; it must answer False at once.
+    monkeypatch.setattr("olf.infra.deployment.cloud.ovhcloud.ADOPT_ATTEMPTS", 1)
+
+    adopted, runner = _adopt(monkeypatch, tmp_path, fake, after_failed_apply=False)
+
+    assert adopted is False
+    assert _imports(runner) == []
 
 
 def test_another_profiles_cluster_is_not_adopted(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

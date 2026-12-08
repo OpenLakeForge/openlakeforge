@@ -117,7 +117,7 @@ class OvhcloudBackend:
             return False
 
     def adopt_untracked_foundation(
-        self, config: CloudDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]
+        self, config: CloudDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str], after_failed_apply: bool = False
     ) -> bool:
         """The provider polls the new cluster while it installs (~3 min), the API answers 500 meanwhile, and the
         provider gives up: the cluster exists, billed, and Terraform never recorded it. Wait for it and import it."""
@@ -131,6 +131,9 @@ class OvhcloudBackend:
         pending: list[str] = []
         for _ in range(ADOPT_ATTEMPTS):
             match, pending = _scan_clusters(env, token, variables["cluster_name"])
+            if not after_failed_apply:
+                # Before our own apply nothing of ours can be installing: another cluster's 500 is not ours.
+                pending = []
             if match is None and not pending:
                 return False
             if match is not None and match[1] == "READY":
