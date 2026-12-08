@@ -323,11 +323,18 @@ run "superset_signs_visitors_in_as_admin_without_an_issuer" {
 run "a_public_domain_plans_a_load_balancer_and_acme_certificates_for_concrete_hosts" {
   command = plan
 
+  # The gate refuses the plan until identity lands; the wiring below is still evaluated.
+  expect_failures = [terraform_data.published_access_gate]
+
   variables {
     access_base_domain = "data.example.com"
     access_tls         = "acme"
     access_acme_email  = "ops@example.com"
-    platform_api_image = "platform-api:test"
+  }
+
+  assert {
+    condition     = !local.public_admin && length(module.platform_api) == 0
+    error_message = "a published plan neither signs visitors in as admin nor deploys the anonymous API"
   }
 
   assert {
@@ -365,7 +372,7 @@ run "a_public_domain_without_acme_is_refused" {
     access_base_domain = "data.example.com"
   }
 
-  expect_failures = [var.access_tls]
+  expect_failures = [var.access_tls, terraform_data.published_access_gate]
 }
 
 run "acme_on_a_localhost_domain_is_refused" {
@@ -388,7 +395,7 @@ run "acme_without_an_email_is_refused" {
     access_tls         = "acme"
   }
 
-  expect_failures = [var.access_acme_email]
+  expect_failures = [var.access_acme_email, terraform_data.published_access_gate]
 }
 
 run "local_ca_is_refused" {

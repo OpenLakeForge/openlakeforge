@@ -9,11 +9,12 @@ locals {
   route_scheme = local.published ? "https" : "http"
   # The Service type is the file's, not a variable's.
   # shortcut: OVHcloud reuses the Scaleway LoadBalancer file, split it when their annotations differ.
-  traefik_values_file  = "${path.root}/../../../helm/values/${local.published ? "scaleway/traefik.yaml" : "cloud/traefik-unpublished.yaml"}"
-  platform_api_enabled = local.access_enabled && var.platform_api_image != null
+  traefik_values_file = "${path.root}/../../../helm/values/${local.published ? "scaleway/traefik.yaml" : "cloud/traefik-unpublished.yaml"}"
+  # The API serves the anonymous role, which it refuses on a public origin: not deployed until identity (#1626 2/2).
+  platform_api_enabled = local.access_enabled && !local.published && var.platform_api_image != null
   # Authentication off (ADR 0014 D5): this root deploys no issuer yet, so a reachable Superset signs everyone in as its
   # local admin, as the local root's `!identity_enabled`. Becomes `!identity_enabled` with identity (#1626).
-  public_admin = local.access_enabled
+  public_admin = local.access_enabled && !local.published
 
   # User-facing services only, keyed by contract ref (ADR 0013). With no issuer there is no perimeter and no group on
   # any route.
@@ -156,3 +157,14 @@ module "platform_api" {
 # No in-cluster resolution of <base_domain> here: no pod calls a *.localhost name without an issuer (the API and the
 # portal use in-cluster URLs), and the module owns the whole kube-system/coredns Corefile, which a managed cluster
 # (Kapsule, MKS) provides for itself. #1626 brings it back with identity, plus a restore of the original Corefile.
+
+# Published access without identity and the perimeter would put Dagster and Superset on the Internet unauthenticated
+# (ADR 0014 D3/D5). The wiring above is planned and tested; this gate is removed when identity lands (#1626 2/2).
+resource "terraform_data" "published_access_gate" {
+  lifecycle {
+    precondition {
+      condition     = !local.published
+      error_message = "published access needs identity and the perimeter (#1626 2/2)."
+    }
+  }
+}
