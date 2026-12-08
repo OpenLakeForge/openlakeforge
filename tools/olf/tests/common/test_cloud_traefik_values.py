@@ -32,7 +32,8 @@ def test_http_redirects_to_https_below_the_acme_solver_route() -> None:
 
 
 def test_unpublished_traefik_is_a_cluster_ip_with_no_host_port_or_load_balancer() -> None:
-    # #1673: reached through one `kubectl port-forward`, so nothing is bound on a node or billed, and plain HTTP stays plain.
+    # #1673: reached through one `kubectl port-forward`, so nothing is bound on a node or billed,
+    # and plain HTTP stays plain.
     values = yaml.safe_load((_VALUES.parents[1] / "cloud/traefik-unpublished.yaml").read_text(encoding="utf-8"))
     assert values["service"]["spec"]["type"] == "ClusterIP"
     assert all("hostPort" not in port for port in values.get("ports", {}).values())
