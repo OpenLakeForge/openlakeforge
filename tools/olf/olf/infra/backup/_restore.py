@@ -244,18 +244,11 @@ def _listing(client: Any, bucket: str) -> dict[str, int]:
     }
 
 
-def _upload_objects(
-    directory: Path, manifest: Manifest, shared_namespace: str, environ: Mapping[str, str] | None
-) -> None:
-    """Make each bucket hold exactly the backup's objects: upload them, delete the rest, then list and compare.
-
-    Objects written after the backup are deleted, because the pipelines read whatever a prefix holds (Silver globs
-    every `*.csv` in Bronze), so a stray file would be ingested as data the backup never held.
-    """
-    if not manifest.buckets:
-        return
-    with s3.ops_store_client(
-        manifest.buckets[0].name,
+def open_store(bucket: str, shared_namespace: str, environ: Mapping[str, str] | None) -> Any:
+    """The client the object upload uses, with the contract's names; the restore command opens it first to fail
+    on a missing Secret or a refused key before any change."""
+    return s3.ops_store_client(
+        bucket,
         service=config.env("OPENLAKEFORGE_STORAGE_S3_SERVICE_NAME", environ=environ),
         remote_port=config.env("OPENLAKEFORGE_STORAGE_S3_SERVICE_PORT", environ=environ),
         endpoint=config.env("OPENLAKEFORGE_STORAGE_ENDPOINT", environ=environ),
@@ -266,7 +259,20 @@ def _upload_objects(
         region=config.env("OPENLAKEFORGE_STORAGE_REGION", "us-east-1", environ=environ),
         environ=environ,
         bucket_error=BackupError,
-    ) as client:
+    )
+
+
+def _upload_objects(
+    directory: Path, manifest: Manifest, shared_namespace: str, environ: Mapping[str, str] | None
+) -> None:
+    """Make each bucket hold exactly the backup's objects: upload them, delete the rest, then list and compare.
+
+    Objects written after the backup are deleted, because the pipelines read whatever a prefix holds (Silver globs
+    every `*.csv` in Bronze), so a stray file would be ingested as data the backup never held.
+    """
+    if not manifest.buckets:
+        return
+    with open_store(manifest.buckets[0].name, shared_namespace, environ) as client:
         for bucket in manifest.buckets:
             inventory: dict[str, int] = json.loads(_inside(directory, bucket.inventory_file).read_text())
             for key in sorted(inventory):

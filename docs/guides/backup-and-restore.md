@@ -66,6 +66,11 @@ Run it from the project root, with the same release of `olf` and the same
 release, profile hash, stages or checksums differ. It asks for the passphrase,
 or reads `OLF_BACKUP_PASSPHRASE`.
 
+With your own S3 store (onprem), export `ONPREM_S3_ACCESS_KEY_ID` and
+`ONPREM_S3_SECRET_ACCESS_KEY` first. Restore reconciles the platform after the
+data is back, and that needs the key; it checks the key, the buckets and the
+Secret `external-s3-creds` before it changes anything.
+
 ## Destroy the cluster and restore onto a new one
 
 1. Destroy the cluster. This deletes every object and run:
@@ -215,7 +220,7 @@ stage.
 | Limit | Detail |
 | --- | --- |
 | Local and onprem only | `olf infra backup` and `restore` refuse AWS, Azure, Scaleway and OVHcloud deployments. Their managed services back up their own state (#47). |
-| Your own S3 store (onprem) | Backup copies the buckets from your store at its endpoint, and restore makes each one equal to the backup. Both read the key from the Secret `external-s3-creds` in `olf-system` and fail if it is missing. The store must be reachable from the machine running `olf`. |
+| Your own S3 store (onprem) | Backup copies the buckets from your store at its endpoint, and restore makes each one equal to the backup. The objects are copied with the key in the Secret `external-s3-creds` in `olf-system`, which both fail without; restore's platform reconcile uses the key exported as `ONPREM_S3_ACCESS_KEY_ID` and `ONPREM_S3_SECRET_ACCESS_KEY`. The store must be reachable from the machine running `olf`. |
 | Same release | Restore refuses a backup from another release. Restore on the release that took it, then upgrade. |
 | Same profile | The backup records the SHA-256 of `openlakeforge.yaml`. Any edit, including a different stage set, is refused. |
 | Platform deployed first | Restore does not create the cluster or the platform. |

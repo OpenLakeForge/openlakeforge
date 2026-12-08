@@ -40,7 +40,7 @@ def restore(
     from olf.infra.backup import BackupError
     from olf.infra.backup._bundle import read_passphrase
     from olf.infra.backup._cluster import dagster_runs_in_flight
-    from olf.infra.backup._restore import reissue_after_reconcile
+    from olf.infra.backup._restore import open_store, reissue_after_reconcile
     from olf.infra.backup._restore import restore as restore_backup
     from olf.infra.deployment.engine import DeploymentPhase
     from olf.infra.deployment.revision_build import reactivate_active_revision
@@ -65,6 +65,11 @@ def restore(
         passphrase = read_passphrase(confirm=False, environ=os.environ)
         with applied_runtime_environment(context, env=context.provider.value) as contract:
             log_prefix = config.env("OPENLAKEFORGE_PORT_FORWARD_LOG_PREFIX", "/tmp/openlakeforge", environ=contract)
+            # The upload reads the key from the cluster Secret, after the databases are replaced: open the same
+            # client on the ops bucket now, so a missing Secret or a refused key stops before any change.
+            ops_bucket = config.env("OPENLAKEFORGE_OPS_BUCKET_NAME", environ=contract)
+            with open_store(ops_bucket, context.shared_namespace, contract):
+                pass
             ca_restored = restore_backup(
                 Path(source),
                 passphrase=passphrase,
