@@ -337,6 +337,14 @@ def test_the_customers_s3_store_endpoint_forms_both_accept(tmp_path: Path, endpo
     assert not _schema_errors(document, tmp_path)
 
 
+def test_the_parsers_endpoint_pattern_is_the_schemas() -> None:
+    schema = json.loads((SCHEMAS / "deployment-profile.schema.json").read_text(encoding="utf-8"))
+
+    pattern = schema["properties"]["spec"]["properties"]["storage"]["properties"]["endpoint"]["pattern"]
+
+    assert pattern == profile_module.STORAGE_ENDPOINT_PATTERN
+
+
 @pytest.mark.parametrize(
     "storage",
     [
@@ -344,6 +352,9 @@ def test_the_customers_s3_store_endpoint_forms_both_accept(tmp_path: Path, endpo
         {"endpoint": "s3.example.internal"},
         {"endpoint": "https://:9000"},
         {"endpoint": "http://[::1"},
+        {"endpoint": "http://[abc]"},
+        {"endpoint": "HTTPS://s3.example.internal"},
+        {"endpoint": "https://s3.example.internal "},
         {"endpoint": "https://key:secret@s3.example.internal"},
         {"endpoint": "https://s3.example.internal", "region": ""},
     ],
