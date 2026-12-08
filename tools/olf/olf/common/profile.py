@@ -226,6 +226,9 @@ _ADAPTER_TRACKERS = {
 }
 
 
+DEFAULT_STORAGE_REGION = "us-east-1"
+
+
 class Size(StrEnum):
     SMALL = "small"
     MEDIUM = "medium"
@@ -455,6 +458,8 @@ class DeploymentProfile:
     query_size: Size = Size.SMALL
     storage_size: Size = Size.SMALL
     observability: ObservabilitySpec | None = None
+    storage_endpoint: str | None = None
+    storage_region: str = DEFAULT_STORAGE_REGION
 
     def stage(self, name: StageName) -> StageSpec | None:
         return next((stage for stage in self.stages if stage.name == name), None)
@@ -503,6 +508,9 @@ class DeploymentTopology:
     observability: ResolvedObservability = ResolvedObservability()
     # The kubeconfig context of the operator's own cluster; set only for provider 'onprem'.
     cluster_context: str | None = None
+    # The customer's S3-compatible store (onprem only); None means the in-cluster SeaweedFS.
+    storage_endpoint: str | None = None
+    storage_region: str = DEFAULT_STORAGE_REGION
 
     def stage(self, name: StageName) -> ResolvedStage | None:
         return next((stage for stage in self.stages if stage.name == name), None)
@@ -533,9 +541,15 @@ class DeploymentTopology:
                 "access": None if self.access is None else vars(self.access),
                 "identity": None if self.identity is None else vars(self.identity),
                 "query": {"size": self.query_size.value},
-                "storage": {"size": self.storage_size.value},
+                "storage": {"size": self.storage_size.value}
+                | (
+                    {}
+                    if self.storage_endpoint is None
+                    else {"endpoint": self.storage_endpoint, "region": self.storage_region}
+                ),
                 "observability": self.observability.as_dict(),
-                "adapters": vars(_DEFAULT_ADAPTERS[self.provider]),
+                "adapters": vars(_DEFAULT_ADAPTERS[self.provider])
+                | ({} if self.storage_endpoint is None else {"storage": "s3_compatible"}),
             },
             sort_keys=True,
             default=_json_default,
@@ -672,7 +686,7 @@ def _validate_size(spec: Mapping[str, Any], block: str, *, source: str) -> Size:
     document = spec[block]
     if block == "storage" and isinstance(document, Mapping):
         # The adapter block is validated separately; only size reaches the sizing parser.
-        document = {key: value for key, value in document.items() if key != "adapter"}
+        document = {key: value for key, value in document.items() if key not in ("adapter", "endpoint", "region")}
     return _size_block(document, block, where=f"{source}: spec.{block}") or Size.SMALL
 
 
@@ -686,13 +700,41 @@ def _validate_adapters(spec: Mapping[str, Any], provider: Provider, *, source: s
         if not isinstance(document, Mapping):
             raise DeploymentProfileError(f"{where} must be an object")
         allowed = {field, "size"} if capability == "storage" else {field}
+        external = capability == "storage" and provider is Provider.ONPREM
+        if external:
+            allowed |= {"endpoint", "region"}
         _forbid_unexpected(document, allowed, where=where)
         value = document.get(field, default)
-        if value != default:
+        if value != default and not (external and value == "s3_compatible"):
             raise DeploymentProfileError(
                 f"{where}.{field} {value!r} has no implementation on provider {provider.value!r}; "
                 f"use {default!r} until {_ADAPTER_TRACKERS[capability]} lands"
             )
+
+
+def _external_storage(spec: Mapping[str, Any], *, source: str) -> tuple[str | None, str]:
+    """`spec.storage` of an onprem profile: the customer's store endpoint and region, or (None, default).
+
+    The access key is never a profile field; it comes from the environment at deploy time."""
+    document = spec.get("storage", {})
+    named = {key for key in ("endpoint", "region") if key in document}
+    if document.get("adapter") != "s3_compatible":
+        if named:
+            raise DeploymentProfileError(
+                f"{source}: spec.storage.{sorted(named)[0]} needs spec.storage.adapter 's3_compatible'"
+            )
+        return None, DEFAULT_STORAGE_REGION
+    endpoint = document.get("endpoint")
+    parts = urlsplit(endpoint) if isinstance(endpoint, str) else None
+    if parts is None or parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password:
+        raise DeploymentProfileError(
+            f"{source}: spec.storage.endpoint must be an http(s) URL without credentials, "
+            "e.g. https://s3.example.internal:9000"
+        )
+    region = document.get("region", DEFAULT_STORAGE_REGION)
+    if not isinstance(region, str) or not region:
+        raise DeploymentProfileError(f"{source}: spec.storage.region must be a non-empty string")
+    return endpoint, region
 
 
 def _size_block(document: object, block: str, *, where: str) -> Size | None:
@@ -1255,6 +1297,9 @@ def validate_deployment_profile(
             f"{source}: spec.storage is not available on provider '{provider.type.value}': object storage is "
             "managed there, so there is no self-hosted volume to size; remove spec.storage"
         )
+    storage_endpoint, storage_region = (
+        _external_storage(spec, source=source) if provider.type is Provider.ONPREM else (None, DEFAULT_STORAGE_REGION)
+    )
     return DeploymentProfile(
         name=name,
         provider=provider,
@@ -1266,6 +1311,8 @@ def validate_deployment_profile(
         query_size=_validate_size(spec, "query", source=source),
         storage_size=_validate_size(spec, "storage", source=source),
         observability=observability,
+        storage_endpoint=storage_endpoint,
+        storage_region=storage_region,
     )
 
 
@@ -1341,6 +1388,8 @@ def resolve_topology(profile: DeploymentProfile) -> DeploymentTopology:
         storage_size=profile.storage_size,
         observability=_resolve_observability(profile),
         cluster_context=profile.provider.cluster_context,
+        storage_endpoint=profile.storage_endpoint,
+        storage_region=profile.storage_region,
     )
 
 

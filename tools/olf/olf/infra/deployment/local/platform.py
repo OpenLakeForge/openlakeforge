@@ -933,6 +933,11 @@ def platform_up(
     written as the identity Secret once the shared namespace exists."""
     platform_dir = config.paths.platform_terraform_dir
 
+    # The profile accepts the selection ahead of its deploy side; refuse it rather than deploy SeaweedFS instead.
+    if config.context.topology.storage_endpoint is not None:
+        raise DeploymentPreconditionError(
+            "a customer-managed S3 store on onprem is not implemented yet (#1697). Nothing was changed."
+        )
     if config.context.has_foundation:
         require_foundation_state(config)
     try:

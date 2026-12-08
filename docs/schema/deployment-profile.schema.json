@@ -60,11 +60,16 @@
           "then": {"properties": {
             "provider": {"required": ["cluster"], "properties": {"region": false}},
             "cluster": {"properties": {"adapter": {"const": "existing"}}},
-            "storage": {"properties": {"adapter": {"const": "seaweedfs"}}},
+            "storage": {
+              "properties": {"adapter": {"enum": ["seaweedfs", "s3_compatible"]}},
+              "if": {"properties": {"adapter": {"const": "s3_compatible"}}, "required": ["adapter"]},
+              "then": {"required": ["endpoint"]},
+              "else": {"properties": {"endpoint": false, "region": false}}
+            },
             "catalog": {"properties": {"adapter": {"const": "polaris"}}},
             "metadata_database": {"properties": {"adapter": {"const": "postgresql"}}}
           }},
-          "else": {"properties": {"provider": {"properties": {"cluster": false}}}}
+          "else": {"properties": {"provider": {"properties": {"cluster": false}}, "storage": {"properties": {"endpoint": false, "region": false}}}}
         },
         {
           "if": {"properties": {"provider": {"properties": {"type": {"const": "azure"}}}}},
@@ -159,10 +164,12 @@
         "storage": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Object storage. Only the provider's default adapter is accepted; external S3-compatible storage waits on #803. Size applies only to self-hosted SeaweedFS, never AWS S3, Scaleway or OVHcloud Object Storage. Volume sizes are in release/storage-sizes.yaml.",
+          "description": "Object storage. Only the provider's default adapter is accepted, except on `onprem`, where `s3_compatible` with an `endpoint` uses the customer's own store instead of SeaweedFS. Size applies only to self-hosted SeaweedFS, never AWS S3, Scaleway or OVHcloud Object Storage. Volume sizes are in release/storage-sizes.yaml.",
           "properties": {
             "adapter": {"enum": ["seaweedfs", "s3", "s3_compatible"]},
-            "size": {"enum": ["small", "medium", "large"], "default": "small"}
+            "size": {"enum": ["small", "medium", "large"], "default": "small"},
+            "endpoint": {"type": "string", "pattern": "^https?://[^/@\\s]+(/.*)?$", "description": "Provider `onprem` with adapter `s3_compatible`: the store's S3 URL, reachable from the pods and from the machine running olf. The access key is never in the profile; olf reads ONPREM_S3_ACCESS_KEY_ID and ONPREM_S3_SECRET_ACCESS_KEY."},
+            "region": {"type": "string", "minLength": 1, "default": "us-east-1", "description": "Provider `onprem` with adapter `s3_compatible`: the signing region the store expects."}
           }
         },
         "observability": {

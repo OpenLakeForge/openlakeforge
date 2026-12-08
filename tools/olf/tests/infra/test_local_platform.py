@@ -1577,3 +1577,32 @@ def test_installed_deploy_points_at_the_source_tree_state_that_owns_the_cluster(
     assert f"source-tree olf kubeconfig {source_kubeconfig} matches the running cluster" in message
     assert "uv run --project tools/olf --locked olf infra deploy (from the repository root)" in message
     assert "infra destroy" not in message
+
+
+def test_a_customer_s3_store_is_refused_before_any_change_until_it_is_implemented(tmp_path: Path) -> None:
+    from olf.common.profile import resolve_topology, validate_deployment_profile
+
+    topology = resolve_topology(
+        validate_deployment_profile(
+            {
+                "apiVersion": "openlakeforge.io/v1beta1",
+                "kind": "DeploymentProfile",
+                "metadata": {"name": "acme-data"},
+                "spec": {
+                    "provider": {"type": "onprem", "cluster": {"context": "k3d-olf-onprem"}},
+                    "preset": "slim",
+                    "stages": {"dev": {"enabled": True}},
+                    "storage": {"adapter": "s3_compatible", "endpoint": "http://s3.customer.test:9000"},
+                },
+            }
+        )
+    )
+    context = DeploymentContext.onprem(
+        repo_root=tmp_path, profile=Profile.SLIM, kube_context="kind-openlakeforge-local", topology=topology
+    )
+    runner = _PlatformScriptedRunner()
+
+    with pytest.raises(DeploymentPreconditionError, match=r"not implemented yet \(#1697\)"):
+        platform.platform_up(LocalDeploymentConfig.from_environment({}, context=context), _toolkit(runner), env={})
+
+    assert runner.calls == []
