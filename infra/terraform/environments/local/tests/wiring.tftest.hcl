@@ -931,9 +931,9 @@ run "onprem_labels_its_namespaces_with_pod_security_levels" {
       && kubernetes_namespace_v1.log_collector.metadata[0].labels["pod-security.kubernetes.io/warn"] == "restricted"
       && kubernetes_namespace_v1.log_collector.metadata[0].labels["pod-security.kubernetes.io/audit"] == "restricted"
       && kubernetes_namespace_v1.log_collector.metadata[0].labels["openlakeforge.io/scope"] == "log-collector"
-      && local.log_collector_credentials.namespace == "olf-log-collector"
+      && module.log_collector.probe_url == "http://log-collector-probe.olf-log-collector.svc:2021"
     )
-    error_message = "the log collector and its credentials live in the privileged olf-log-collector namespace"
+    error_message = "the log collector lives in the privileged olf-log-collector namespace"
   }
 
   assert {

@@ -1081,7 +1081,7 @@ module "network_policy" {
   shared_namespace        = kubernetes_namespace_v1.shared.metadata[0].name
   log_collector_namespace = kubernetes_namespace_v1.log_collector.metadata[0].name
   flows                   = local.policy_flows
-  workloads       = { for name, labels in local.network_flows.workloads : name => labels if lookup(local.workload_deployed, name, true) }
+  workloads               = { for name, labels in local.network_flows.workloads : name => labels if lookup(local.workload_deployed, name, true) }
   node_cidrs = [
     for node in data.kubernetes_nodes.all.nodes : "${one([for a in node.status[0].addresses : a.address if a.type == "InternalIP"])}/32"
   ]
