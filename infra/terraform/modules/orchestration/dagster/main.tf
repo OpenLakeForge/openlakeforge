@@ -32,6 +32,15 @@ locals {
         name  = "AWS_ENDPOINT_URL_S3"
         value = var.storage_contract.endpoint
       },
+      # S3-compatible stores such as OVHcloud reject the AWS SDK's default checksum headers (#1721).
+      {
+        name  = "AWS_REQUEST_CHECKSUM_CALCULATION"
+        value = "when_required"
+      },
+      {
+        name  = "AWS_RESPONSE_CHECKSUM_VALIDATION"
+        value = "when_required"
+      },
     ],
     var.storage_contract.path_style_access == null ? [] : [
       {
