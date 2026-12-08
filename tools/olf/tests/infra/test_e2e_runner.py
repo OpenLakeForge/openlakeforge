@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 
 import pytest
+import yaml
 from conftest import E2E_INVENTORY, E2E_REPO_ROOT, e2e_cfg
 
 from olf.common.contract_validation import ProviderContractError
@@ -921,14 +922,17 @@ def _scaleway_stubs(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
     written: list[dict] = []
 
     def update(_self, _tools, facts, *, kubeconfig_path, env):
-        kubeconfig_path.write_text(f"current-context: {facts.kube_context}\ncontexts:\n- name: {facts.kube_context}\n")
+        document = {"current-context": facts.kube_context, "contexts": [{"name": facts.kube_context, "context": {}}]}
+        kubeconfig_path.write_text(yaml.safe_dump(document))
         written.append({"facts": facts, "path": kubeconfig_path})
 
     monkeypatch.setattr("olf.infra.deployment.cloud.scaleway.ScalewayBackend.update_kubeconfig", update)
     return written
 
 
-def test_scaleway_e2e_never_writes_into_the_operators_kubeconfig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_scaleway_e2e_never_writes_into_the_operators_kubeconfig(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     operator = tmp_path / "operator.yaml"
     operator.write_text("contexts:\n- name: prod\n")
     monkeypatch.setenv("KUBECONFIG", str(operator))
@@ -947,13 +951,14 @@ def test_scaleway_e2e_names_the_written_context_after_the_selected_one(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     _scaleway_stubs(monkeypatch)
-    cfg = dataclasses.replace(e2e_cfg(tmp_path, env="scaleway"), kube_context="scw-review")
+    cfg = dataclasses.replace(e2e_cfg(tmp_path, env="scaleway"), kube_context="review: blue")
 
     kubeconfig = _runner.configure_kubeconfig(cfg)
     _runner.prepare_kube_context(cfg, kubeconfig)
 
-    assert "current-context: scw-review" in kubeconfig.read_text()
-    assert "- name: scw-review" in kubeconfig.read_text()
+    document = yaml.safe_load(kubeconfig.read_text())
+    assert document["current-context"] == "review: blue"
+    assert [context["name"] for context in document["contexts"]] == ["review: blue"]
 
 
 def test_scaleway_context_from_the_foundation_reaches_the_environment(
@@ -981,3 +986,19 @@ def test_scaleway_context_from_the_foundation_reaches_the_environment(
     assert cfg.kube_context == "k8s-demo-uuid"
     assert cfg.environ is not None
     assert cfg.environ["KUBE_CONTEXT"] == "k8s-demo-uuid"
+
+
+def test_scaleway_contract_read_carries_the_state_credentials(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    seen: list[dict] = []
+
+    def load(_dir: str, *, environ: dict) -> dict:
+        seen.append(dict(environ))
+        return {"shared": {}}
+
+    monkeypatch.setattr(_shell.contract_state, "load_provider_contracts", load)
+    monkeypatch.setattr(_shell, "backend_credentials", lambda _provider, _environ: {"AWS_ACCESS_KEY_ID": "mapped"})
+    cfg = dataclasses.replace(e2e_cfg(tmp_path, env="scaleway"), environ={"SCW_ACCESS_KEY": "key"})
+
+    _shell.load_provider_contracts_or_raise(cfg)
+
+    assert seen[0]["AWS_ACCESS_KEY_ID"] == "mapped"
