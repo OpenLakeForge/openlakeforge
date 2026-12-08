@@ -130,7 +130,9 @@ that many days after it was written. Four limits:
   days).
 
 `olf infra deploy` reports `logs.archive.retention_supported: true` in the provider contract on the local provider;
-on AWS and Azure it is `false` and the value is a request only.
+on AWS and Azure it is `false` and the value is a request only. The same holds on onprem with your own S3 store: set
+the expiry yourself as a lifecycle rule on each prefix (listed in the
+[Deployment Profile reference](../../reference/deployment-profile.md#your-own-s3-store-onprem)).
 
 ## When delivery stops
 

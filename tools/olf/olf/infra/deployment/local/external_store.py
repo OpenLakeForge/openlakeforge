@@ -73,6 +73,19 @@ def require_buckets(config: LocalDeploymentConfig, credentials: tuple[str, str])
         )
 
 
+def retention_rules(config: LocalDeploymentConfig) -> str:
+    """The expiry rules the in-cluster SeaweedFS would set, which on your own store only you can (the same prefixes
+    and days as `object_retention` in environments/local/main.tf)."""
+    topology = config.context.topology
+    days = topology.observability.archive_retention_days
+    prefixes = [f"activations/{stage.value}/logs/v2/" for stage in config.context.enabled_stages]
+    rules = [f"{prefix} after {days} days" for prefix in (*prefixes, "platform/logs/v2/")]
+    return (
+        f"olf sets no lifecycle rules on your own store. On bucket {topology.ops_bucket_name()} expire "
+        f"{', '.join(rules)}, alerts/history/ after 30 days; never alerts/state/."
+    )
+
+
 def egress_cidrs(endpoint: str) -> list[str]:
     """One host CIDR per address the endpoint's host resolves to, from this machine, now.
 
