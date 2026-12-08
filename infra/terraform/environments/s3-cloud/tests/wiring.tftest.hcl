@@ -477,3 +477,22 @@ run "local_ca_is_refused" {
 
   expect_failures = [var.access_tls]
 }
+
+run "a_github_enterprise_host_is_refused" {
+  command = plan
+
+  variables {
+    access_base_domain = "data.example.com"
+    access_tls         = "acme"
+    access_acme_email  = "ops@example.com"
+    identity_issuer    = "github"
+    identity_github = {
+      organization         = "acme"
+      host                 = "github.example.com"
+      teams                = { platform-admin = ["admins"] }
+      oauth_app_secret_ref = { name = "github-oauth", client_id_key = "id", client_secret_key = "secret" }
+    }
+  }
+
+  expect_failures = [var.identity_github]
+}

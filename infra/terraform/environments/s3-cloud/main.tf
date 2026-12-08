@@ -259,6 +259,15 @@ module "polaris" {
   catalog_name        = "lakehouse_${local.selected_stage}"
   storage_contract    = local.storage_contract
   postgresql_contract = local.metadata_database_contract
+  # People's Dex tokens (ADR 0019), forwarded by Superset through Trino.
+  person_access = local.identity_dex ? {
+    issuer_url     = local.identity_oidc.issuer_url
+    client_id      = local.identity_oidc.clients["olf-cli"].client_id
+    principal_name = module.dex[0].connector_id
+    role_mapping   = local.identity_oidc.role_mapping
+    data_access    = local.identity_roles.data_access
+    internal_url   = local.identity_oidc.internal_url
+  } : null
   stage_catalogs = {
     for name in keys(local.stage_storage) : name => {
       catalog_name                     = "lakehouse_${name}"

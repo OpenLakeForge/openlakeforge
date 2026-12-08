@@ -282,6 +282,11 @@ variable "identity_github" {
     })
   })
   default = null
+  # Dex needs a mounted root CA for a GitHub Enterprise host, which only the local root publishes.
+  validation {
+    condition     = var.identity_github == null || try(var.identity_github.host, null) == null
+    error_message = "identity_github.host (GitHub Enterprise) is not supported on scaleway or ovhcloud yet."
+  }
 }
 
 variable "platform_api_image" {

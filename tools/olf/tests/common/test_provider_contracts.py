@@ -2220,6 +2220,14 @@ def test_external_tls_is_edge_terminated_with_https_routes() -> None:
         parse_provider_contracts(contract, topology)
 
 
+def test_acme_tls_is_ingress_terminated() -> None:
+    contract = _oidc_contract("dex")
+    contract["shared"]["access"]["tls"] = "acme"
+    topology = replace(_topology(contract), access=AccessSpec("olf.localhost", "acme"))
+
+    assert parse_provider_contracts(contract, topology) is not None
+
+
 def test_an_http_issuer_url_is_rejected_unless_the_issuer_is_none() -> None:
     contract = _oidc_contract("dex")
     contract["shared"]["identity"]["issuer_url"] = contract["shared"]["identity"]["issuer_url"].replace("https", "http")
