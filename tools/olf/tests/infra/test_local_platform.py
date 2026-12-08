@@ -1688,6 +1688,6 @@ def test_a_customer_s3_store_is_refused_before_any_change_until_it_is_implemente
 
         from olf.infra.deployment.local import artifacts
 
-        artifacts.artifacts_deploy(SimpleNamespace(config=config))  # type: ignore[arg-type]
+        artifacts.artifacts_deploy(SimpleNamespace(context=config.context, config=config))  # type: ignore[arg-type]
 
     assert runner.calls == []

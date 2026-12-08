@@ -31,7 +31,7 @@ from olf.common.deployment.context import topology_variables as _topology_variab
 from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
 from olf.common.deployment.local.config import LocalDeploymentConfig
 from olf.common.deployment.staged_terraform import write_backend_config
-from olf.common.profile import AlertReceiver
+from olf.common.profile import AlertReceiver, DeploymentTopology
 from olf.common.release._manifest import load_catalog
 from olf.common.tooling.kubectl import KubeContextUnreachableError
 from olf.common.tooling.retry import RetryPolicy, run_with_retry
@@ -990,9 +990,9 @@ def require_published_platform_images(config: LocalDeploymentConfig) -> None:
         )
 
 
-def refuse_customer_store(config: LocalDeploymentConfig) -> None:
+def refuse_customer_store(topology: DeploymentTopology) -> None:
     """The profile accepts the selection ahead of its deploy side; refuse it rather than deploy SeaweedFS instead."""
-    if config.context.topology.storage_endpoint is not None:
+    if topology.storage_endpoint is not None:
         raise DeploymentPreconditionError(
             "a customer-managed S3 store on onprem is not implemented yet (#1697). Nothing was changed."
         )
@@ -1009,7 +1009,7 @@ def platform_up(
     written as the identity Secret once the shared namespace exists."""
     platform_dir = config.paths.platform_terraform_dir
 
-    refuse_customer_store(config)
+    refuse_customer_store(config.context.topology)
     if config.context.has_foundation:
         require_foundation_state(config)
     try:
