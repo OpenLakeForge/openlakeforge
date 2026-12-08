@@ -191,6 +191,24 @@ def test_untrusted_namespace_is_deleted_and_awaited_before_create(monkeypatch: p
     assert calls[delete + 1][:2] == ["create", "namespace"]
 
 
+def test_an_unlabelled_untrusted_namespace_is_not_deleted(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[list[str]] = []
+
+    def fake(_cfg: object, argv: list[str], **_k: object) -> str:
+        calls.append(argv)
+        if argv[:3] == ["get", "namespace", _network.UNTRUSTED_NAMESPACE]:
+            return json.dumps({"metadata": {"name": _network.UNTRUSTED_NAMESPACE}})
+        return ""
+
+    monkeypatch.setattr(_network, "kubectl", fake)
+    monkeypatch.setattr(_network, "_pod_ip", lambda *_a: "10.0.0.1")
+    monkeypatch.setattr(_network, "workload_ports", lambda *_a: [80])
+    cfg = SimpleNamespace(namespace="olf-dev", platform_namespace="olf-system", environ={})
+    with pytest.raises(_network.E2EError, match="will not delete"):
+        _network.check_negative_flows(cfg, FLOWS)  # type: ignore[arg-type]
+    assert not [c for c in calls if c[0] in {"delete", "create"} and _network.UNTRUSTED_NAMESPACE in c]
+
+
 def test_label_drift_flags_pods_missing_flow_labels() -> None:
     workloads = {"trino": {"app": "trino", "component": "coordinator"}}
 
