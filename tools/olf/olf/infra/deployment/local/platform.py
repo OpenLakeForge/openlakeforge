@@ -44,7 +44,7 @@ from olf.infra.deployment.alert_bind import KEY_NAMES_OUTPUT, receiver_statuses
 from olf.infra.deployment.engine import DeploymentConfig
 from olf.infra.deployment.local import external_store
 from olf.infra.deployment.local.reachability import unreachable_context_message
-from olf.infra.deployment.storage_resize import grow_seaweedfs_volumes, plan_storage_resize
+from olf.infra.deployment.storage_resize import grow_seaweedfs_volumes, plan_storage_resize, require_storage_class
 from olf.infra.github_app import GitHubApp, store_app
 
 _APP_SECRET_KEYS = ("app-id", "app-slug", "private-key")
@@ -1127,6 +1127,7 @@ def platform_up(
         # foundation_up runs this on kind; onprem has none, and unenforced policies leave Trino open (ADR 0017).
         from olf.infra.deployment.local import network_canary
 
+        require_storage_class(config, tools, kube_context=config.kube_context, env=env)
         network_canary.require_policy_enforcement(config, tools, env=env)
 
     superset_tag = None

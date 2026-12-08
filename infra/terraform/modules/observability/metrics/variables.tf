@@ -38,6 +38,12 @@ variable "volume_size" {
   type        = string
 }
 
+variable "storage_class_name" {
+  description = "StorageClass of the data PVC; null uses the cluster default."
+  type        = string
+  default     = null
+}
+
 variable "retention_size" {
   description = "TSDB retention.size, in Prometheus units such as 3GB: the row's `metrics.retention_size`, below the volume because compaction can briefly exceed it."
   type        = string

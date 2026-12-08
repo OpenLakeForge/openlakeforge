@@ -79,6 +79,8 @@ _SECRET_DATA_KEY = re.compile(r"[-._a-zA-Z0-9]+")
 # the two cannot disagree on what is a URL, and urlsplit then only has to catch an invalid bracketed address.
 STORAGE_ENDPOINT_PATTERN = r"^https?://(\[(?=[0-9A-Fa-f:.]*:)[0-9A-Fa-f:.]+\]|[^/@:\s\[\]]+)(:[0-9]+)?(/.*)?$"
 _NAMESPACE_NAME = re.compile(r"[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?")
+# A StorageClass name is a DNS-1123 subdomain (at most 253 characters).
+_STORAGE_CLASS_NAME = re.compile(r"[a-z0-9]([-a-z0-9.]*[a-z0-9])?")
 # Dot-separated DNS labels; every route host is `<service>[.<stage>].<base_domain>`.
 _BASE_DOMAIN_PATTERN = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
 # spec.project (ADR 0011): a source URL (provenance) and an image repository, never a credential.
@@ -466,6 +468,8 @@ class DeploymentProfile:
     observability: ObservabilitySpec | None = None
     storage_endpoint: str | None = None
     storage_region: str = DEFAULT_STORAGE_REGION
+    # `spec.storage.storage_class`, onprem only: an existing StorageClass for every PVC olf creates.
+    storage_class: str | None = None
     # `spec.state: {backend: kubernetes, namespace}`, onprem only: the customer's namespace holding the state Secret.
     state_namespace: str | None = None
 
@@ -519,6 +523,7 @@ class DeploymentTopology:
     # The customer's S3-compatible store (onprem only); None means the in-cluster SeaweedFS.
     storage_endpoint: str | None = None
     storage_region: str = DEFAULT_STORAGE_REGION
+    storage_class: str | None = None
     # The customer-owned namespace of the Kubernetes state backend; set only for onprem `state.backend: kubernetes`.
     state_namespace: str | None = None
 
@@ -553,6 +558,7 @@ class DeploymentTopology:
                 "identity": None if self.identity is None else vars(self.identity),
                 "query": {"size": self.query_size.value},
                 "storage": {"size": self.storage_size.value}
+                | ({} if self.storage_class is None else {"storage_class": self.storage_class})
                 | (
                     {}
                     if self.storage_endpoint is None
@@ -698,7 +704,11 @@ def _validate_size(spec: Mapping[str, Any], block: str, *, source: str) -> Size:
     document = spec[block]
     if block == "storage" and isinstance(document, Mapping):
         # The adapter block is validated separately; only size reaches the sizing parser.
-        document = {key: value for key, value in document.items() if key not in ("adapter", "endpoint", "region")}
+        document = {
+            key: value
+            for key, value in document.items()
+            if key not in ("adapter", "endpoint", "region", "storage_class")
+        }
     return _size_block(document, block, where=f"{source}: spec.{block}") or Size.SMALL
 
 
@@ -714,7 +724,7 @@ def _validate_adapters(spec: Mapping[str, Any], provider: Provider, *, source: s
         allowed = {field, "size"} if capability == "storage" else {field}
         external = capability == "storage" and provider is Provider.ONPREM
         if external:
-            allowed |= {"endpoint", "region"}
+            allowed |= {"endpoint", "region", "storage_class"}
         kubernetes_state = capability == "state" and provider == Provider.ONPREM
         if kubernetes_state:
             allowed.add("namespace")
@@ -759,6 +769,19 @@ def _external_storage(spec: Mapping[str, Any], *, source: str) -> tuple[str | No
     if not isinstance(region, str) or not region:
         raise DeploymentProfileError(f"{source}: spec.storage.region must be a non-empty string")
     return endpoint, region
+
+
+def _storage_class(spec: Mapping[str, Any], *, source: str) -> str | None:
+    """`spec.storage.storage_class` (onprem only; `_validate_adapters` refuses it elsewhere)."""
+    name = spec.get("storage", {}).get("storage_class")
+    if name is None:
+        return None
+    if not isinstance(name, str) or len(name) > 253 or not _STORAGE_CLASS_NAME.fullmatch(name):
+        raise DeploymentProfileError(
+            f"{source}: spec.storage.storage_class must be a StorageClass name (lowercase letters, digits, '-' and "
+            "'.', at most 253 characters)"
+        )
+    return name
 
 
 def _state_namespace(spec: Mapping[str, Any], *, source: str) -> str | None:
@@ -1372,6 +1395,7 @@ def validate_deployment_profile(
         observability=observability,
         storage_endpoint=storage_endpoint,
         storage_region=storage_region,
+        storage_class=_storage_class(spec, source=source),
         state_namespace=_state_namespace(spec, source=source),
     )
 
@@ -1450,6 +1474,7 @@ def resolve_topology(profile: DeploymentProfile) -> DeploymentTopology:
         cluster_context=profile.provider.cluster_context,
         storage_endpoint=profile.storage_endpoint,
         storage_region=profile.storage_region,
+        storage_class=profile.storage_class,
         state_namespace=profile.state_namespace,
     )
 

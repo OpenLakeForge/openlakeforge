@@ -83,7 +83,7 @@ spec:
 | `identity` | object | no | absent: sign-in off | Who may sign in and which roles they hold. |
 | `project` | object | no | absent: the public example image | Your project's source repository and image registry. |
 | `query` | object | no | `size: small` | Default Trino size for every stage. |
-| `storage` | object | no | provider adapter; `size: small` | Object storage adapter and self-hosted size. `size` is rejected on `aws`, `scaleway` and `ovhcloud`. `onprem` can name [your own S3 store](#your-own-s3-store-onprem). |
+| `storage` | object | no | provider adapter; `size: small` | Object storage adapter and self-hosted size. `size` is rejected on `aws`, `scaleway` and `ovhcloud`. `onprem` can name [your own S3 store](#your-own-s3-store-onprem) and a `storage_class` for its volumes. |
 | `cluster` | object | no | provider default | Cluster adapter selector. |
 | `catalog` | object | no | provider default | Catalog adapter selector. |
 | `metadata_database` | object | no | provider default | Metadata database adapter selector. |
@@ -211,6 +211,17 @@ shared Trino, at the largest enabled stage's size.
 | `spec.storage.adapter` | `seaweedfs`, `s3_compatible` | `seaweedfs` | `onprem` only: `s3_compatible` uses your own store instead of SeaweedFS. |
 | `spec.storage.endpoint` | http(s) URL | none | `onprem` with `s3_compatible`, required. Must not carry credentials. |
 | `spec.storage.region` | string | `us-east-1` | `onprem` with `s3_compatible`: the signing region the store expects. |
+| `spec.storage.storage_class` | StorageClass name | the cluster's default | `onprem` only. An existing StorageClass for every PersistentVolumeClaim `olf` creates: PostgreSQL, the metrics volume and, with SeaweedFS, its master, filer and volume server. |
+
+`storage_class` must exist before `olf infra deploy`, which refuses to start
+otherwise, naming the class and listing the ones the cluster has. A claim's
+class cannot change, so naming a class on a deployment whose claims sit on
+another one is refused before anything is applied, listing those claims; `olf`
+never recreates a volume. Naming the class the claims already use, or removing
+`storage_class` while they sit on the cluster's default, changes only the
+StatefulSets' claim templates: `olf` deletes those StatefulSets with
+`--cascade=orphan` (pods and volumes stay) and the apply recreates them. A class such as `local-path` binds each volume to
+the node that first used it, so a pod cannot fail over to another node.
 
 #### Your own S3 store (onprem)
 

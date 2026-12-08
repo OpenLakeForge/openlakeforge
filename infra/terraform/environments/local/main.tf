@@ -251,8 +251,9 @@ resource "kubernetes_service_account_v1" "stage_runtime" {
 module "postgresql" {
   source = "../../modules/storage/postgresql"
 
-  namespace = kubernetes_namespace_v1.shared.metadata[0].name
-  databases = values(local.stage_databases)
+  namespace          = kubernetes_namespace_v1.shared.metadata[0].name
+  databases          = values(local.stage_databases)
+  storage_class_name = var.storage_class_name
 
   depends_on = [
     kubernetes_namespace_v1.stage,
@@ -268,6 +269,7 @@ module "seaweedfs" {
   base_values_file   = "${path.root}/../../../helm/values/local/seaweedfs.yaml"
   storage_size       = var.storage_size
   storage_sizes_file = "${path.root}/../../../../release/storage-sizes.yaml"
+  storage_class_name = var.storage_class_name
   chart_package_path = var.seaweedfs_chart_package_path
   bucket_names = concat(flatten([
     for binding in values(local.stage_storage) : [
@@ -434,10 +436,11 @@ module "metrics" {
   source = "../../modules/observability/metrics"
   count  = local.metrics_enabled ? 1 : 0
 
-  namespace      = kubernetes_namespace_v1.shared.metadata[0].name
-  retention_days = var.observability.metrics_retention_days
-  volume_size    = local.metrics_size.volume
-  retention_size = local.metrics_size.retention_size
+  namespace          = kubernetes_namespace_v1.shared.metadata[0].name
+  retention_days     = var.observability.metrics_retention_days
+  volume_size        = local.metrics_size.volume
+  storage_class_name = var.storage_class_name
+  retention_size     = local.metrics_size.retention_size
   # From the namespace resources, so kube-state-metrics' Roles are created after their namespaces.
   stage_namespaces = { for name, namespace in kubernetes_namespace_v1.stage : name => namespace.metadata[0].name }
   trino_targets    = { for name, namespace in local.stage_namespaces : name => "${local.trino_service.name}.${namespace}.svc:${local.trino_service.port}" }

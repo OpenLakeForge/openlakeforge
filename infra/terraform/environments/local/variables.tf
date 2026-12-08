@@ -282,6 +282,12 @@ variable "storage_size" {
   default     = "small"
 }
 
+variable "storage_class_name" {
+  description = "An existing StorageClass for every PVC olf creates (spec.storage.storage_class); null uses the cluster default."
+  type        = string
+  default     = null
+}
+
 variable "seaweedfs_chart_package_path" {
   description = "Optional local SeaweedFS Helm chart package used by local-up to avoid transient chart download failures."
   type        = string

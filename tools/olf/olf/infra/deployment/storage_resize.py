@@ -15,6 +15,7 @@ from typing import Any
 
 from olf.common import log
 from olf.common.deployment.errors import DeploymentPreconditionError
+from olf.common.profile import Provider
 from olf.common.provider_traits import provider_traits
 from olf.common.storage_sizes import ObjectStoreVolumes, load_object_store_volumes, quantity_bytes
 from olf.common.tooling.toolkit import Toolkit
@@ -95,8 +96,7 @@ def grow_seaweedfs_volumes(
     after a run that stopped between the patch and the delete still releases them.
     """
     growth = plan_storage_resize(config, tools, kube_context=kube_context, env=env)
-    if not provider_traits(config.context.provider).self_hosted_object_store:
-        return
+    self_hosted = provider_traits(config.context.provider).self_hosted_object_store
     namespace = config.context.shared_namespace
     kubeconfig = config.paths.kubeconfig_path
     for step in growth:
@@ -110,7 +110,10 @@ def grow_seaweedfs_volumes(
             kubeconfig=kubeconfig,
             env=env,
         )
-    for statefulset in _stale_statefulsets(config, tools, kube_context=kube_context, env=env):
+    stale = _stale_statefulsets(config, tools, kube_context=kube_context, env=env) if self_hosted else []
+    # A class change leaves the same stale template, and onprem names a class whatever store it uses.
+    stale += [name for name in _class_drift(config, tools, kube_context=kube_context, env=env) if name not in stale]
+    for statefulset in stale:
         tools.kubectl.delete(
             "statefulset",
             statefulset,
@@ -252,3 +255,114 @@ def _storage_classes(
         "",
     )
     return _Classes({item["metadata"]["name"]: item.get("allowVolumeExpansion") is True for item in items}, default)
+
+
+def require_storage_class(
+    config: DeploymentConfig, tools: Toolkit, *, kube_context: str, env: Mapping[str, str]
+) -> None:
+    """`spec.storage.storage_class` must exist, and no claim olf made may sit on another class.
+
+    Read-only, run before the first change. A claim's `storageClassName` is immutable, so a class change would make
+    Terraform and Helm fail halfway; olf refuses instead and never recreates a volume."""
+    if config.context.topology.storage_class is not None:
+        _require_named_class(config, tools, kube_context=kube_context, env=env)
+    _class_drift(config, tools, kube_context=kube_context, env=env)
+
+
+def _require_named_class(
+    config: DeploymentConfig, tools: Toolkit, *, kube_context: str, env: Mapping[str, str]
+) -> None:
+    named = config.context.topology.storage_class
+    classes = _storage_classes(config, tools, kube_context=kube_context, env=env)
+    if named not in classes.expandable:
+        raise DeploymentPreconditionError(
+            f"spec.storage.storage_class '{named}' is not a StorageClass in this cluster "
+            f"(it has: {', '.join(sorted(classes.expandable)) or 'none'}). Nothing was changed."
+        )
+    namespace = config.context.shared_namespace
+    result = tools.kubectl.get(
+        "pvc",
+        namespace=namespace,
+        context=kube_context,
+        kubeconfig=config.paths.kubeconfig_path,
+        output="json",
+        env=env,
+        check=False,
+    )
+    if not result.ok:
+        raise DeploymentPreconditionError(
+            f"could not list the PersistentVolumeClaims in namespace '{namespace}': "
+            f"{(result.stderr or result.stdout).strip() or 'non-zero status'}. Whether spec.storage.storage_class "
+            "would change a volume's class cannot be determined; restore access to the cluster and re-run."
+        )
+    moved = [
+        f"{item['metadata']['name']} is on '{item.get('spec', {}).get('storageClassName') or 'no class'}'"
+        for item in _items(result.stdout, what="PersistentVolumeClaims")
+        if item.get("spec", {}).get("storageClassName") != named
+    ]
+    if moved:
+        raise DeploymentPreconditionError(
+            f"refusing to change to spec.storage.storage_class '{named}' before anything is applied; a volume's class "
+            "cannot change:\n  - " + "\n  - ".join(moved) + "\nolf never deletes and recreates a volume. Keep the "
+            "class the volumes already have, or migrate to a new deployment."
+        )
+
+
+def _shared_items(
+    config: DeploymentConfig, tools: Toolkit, resource: str, what: str, *, kube_context: str, env: Mapping[str, str]
+) -> list[dict[str, Any]]:
+    namespace = config.context.shared_namespace
+    result = tools.kubectl.get(
+        resource,
+        namespace=namespace,
+        context=kube_context,
+        kubeconfig=config.paths.kubeconfig_path,
+        output="json",
+        env=env,
+        check=False,
+    )
+    if not result.ok:
+        raise DeploymentPreconditionError(
+            f"could not list the {what} in namespace '{namespace}': "
+            f"{(result.stderr or result.stdout).strip() or 'non-zero status'}. Whether spec.storage.storage_class "
+            "would change a volume's class cannot be determined; restore access to the cluster and re-run."
+        )
+    return _items(result.stdout, what=what)
+
+
+def _class_drift(config: DeploymentConfig, tools: Toolkit, *, kube_context: str, env: Mapping[str, str]) -> list[str]:
+    """The StatefulSets (PostgreSQL, SeaweedFS) whose claim templates name another class than the apply will render.
+
+    A template is immutable, so the apply would fail halfway. Where every claim of the StatefulSet is already on the
+    class the cluster resolves for it (the named one, or its default when none is named), only the template differs:
+    the StatefulSet is returned to be deleted with `--cascade=orphan` and recreated on the same claims. A claim on
+    another class cannot be moved, so that refuses. Onprem only: no other provider names a class."""
+    if config.context.provider is not Provider.ONPREM:
+        return []
+    wanted = config.context.topology.storage_class or ""
+    drifted = [
+        item["metadata"]["name"]
+        for item in _shared_items(config, tools, "statefulset", "StatefulSets", kube_context=kube_context, env=env)
+        if any(
+            (template.get("spec", {}).get("storageClassName") or "") != wanted
+            for template in item.get("spec", {}).get("volumeClaimTemplates", [])
+        )
+    ]
+    if not drifted:
+        return []
+    effective = wanted or _storage_classes(config, tools, kube_context=kube_context, env=env).default
+    claims = _shared_items(config, tools, "pvc", "PersistentVolumeClaims", kube_context=kube_context, env=env)
+    elsewhere = [
+        f"{claim['metadata']['name']} is on '{claim.get('spec', {}).get('storageClassName') or 'no class'}'"
+        for claim in claims
+        for name in drifted
+        if re.search(rf"-{re.escape(name)}-\d+$", claim["metadata"]["name"])
+        and claim.get("spec", {}).get("storageClassName") != effective
+    ]
+    if elsewhere:
+        raise DeploymentPreconditionError(
+            f"refusing to change the StorageClass to '{effective}' before anything is applied; a volume's class "
+            "cannot change:\n  - " + "\n  - ".join(elsewhere) + "\nolf never deletes and recreates a volume. Keep the "
+            "class the volumes already have, or migrate to a new deployment."
+        )
+    return drifted

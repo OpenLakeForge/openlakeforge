@@ -89,6 +89,19 @@ run "nothing_reloads_deletes_or_receives_over_http" {
   }
 }
 
+run "a_named_storage_class_is_the_claims" {
+  command = plan
+
+  variables {
+    storage_class_name = "olf-test"
+  }
+
+  assert {
+    condition     = kubernetes_persistent_volume_claim_v1.data.spec[0].storage_class_name == "olf-test"
+    error_message = "spec.storage.storage_class reaches the Prometheus data claim (#1729)"
+  }
+}
+
 run "stage_comes_from_the_namespace_and_the_bucket" {
   command = plan
 

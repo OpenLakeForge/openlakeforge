@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -20,7 +21,11 @@ from olf.common.tooling.process import CommandResult
 from olf.common.tooling.resolver import PathExecutableResolver
 from olf.common.tooling.terraform import Terraform
 from olf.common.tooling.toolkit import Toolkit
-from olf.infra.deployment.storage_resize import grow_seaweedfs_volumes, plan_storage_resize
+from olf.infra.deployment.storage_resize import (
+    grow_seaweedfs_volumes,
+    plan_storage_resize,
+    require_storage_class,
+)
 
 SIZES_FILE = Path(__file__).parents[4] / "release/storage-sizes.yaml"
 
@@ -42,12 +47,14 @@ class _Cluster(RecordingRunner):
         *,
         classes: dict[str, bool],
         claim_class: str | None = "standard",
+        template_class: str | None = None,
         templates: dict[str, str] | None = None,
     ) -> None:
         super().__init__()
         self.claims = claims
         self.classes = classes
         self.claim_class = claim_class
+        self.template_class = template_class
         self.templates = (
             templates
             if templates is not None
@@ -71,7 +78,13 @@ class _Cluster(RecordingRunner):
                 }
                 for name, size in self.claims.items()
             ]
-            other = {"metadata": {"name": "data-postgresql-0"}, "spec": {"resources": {"requests": {"storage": "5G"}}}}
+            other = {
+                "metadata": {"name": "data-postgresql-0"},
+                "spec": {
+                    "resources": {"requests": {"storage": "5G"}},
+                    **({"storageClassName": self.claim_class} if self.claim_class else {}),
+                },
+            }
             items.append(other)
             return _ok(json.dumps({"items": items}))
         if verb == "storageclass":
@@ -88,12 +101,18 @@ class _Cluster(RecordingRunner):
             items = [
                 {
                     "metadata": {"name": name},
-                    "spec": {"volumeClaimTemplates": [{"spec": {"resources": {"requests": {"storage": size}}}}]},
+                    "spec": {"volumeClaimTemplates": [{"spec": self._template(size)}]},
                 }
                 for name, size in self.templates.items()
             ]
             return _ok(json.dumps({"items": items}))
         return _ok()
+
+    def _template(self, size: str) -> dict:
+        return {
+            "resources": {"requests": {"storage": size}},
+            **({"storageClassName": self.template_class} if self.template_class else {}),
+        }
 
     def mutations(self) -> list[list[str]]:
         return [call.argv for call in self.calls if {"patch", "delete", "apply", "replace"} & set(call.argv)]
@@ -103,22 +122,26 @@ def _ok(stdout: str = "") -> CommandResult:
     return CommandResult(argv=(), returncode=0, stdout=stdout, stderr="", duration_seconds=0.0)
 
 
-def _config(tmp_path: Path, size: Size) -> LocalDeploymentConfig:
+def _config(tmp_path: Path, size: Size, storage_class: str | None = None) -> LocalDeploymentConfig:
     (tmp_path / "release").mkdir(exist_ok=True)
     shutil.copy(SIZES_FILE, tmp_path / "release/storage-sizes.yaml")
+    # The parser takes the field on onprem only; the check reads it from the topology whatever the provider.
     topology = resolve_topology(
-        validate_deployment_profile(
-            {
-                "apiVersion": "openlakeforge.io/v1beta1",
-                "kind": "DeploymentProfile",
-                "metadata": {"name": "acme-data"},
-                "spec": {
-                    "provider": {"type": "local"},
-                    "preset": "slim",
-                    "stages": {"dev": {"enabled": True}},
-                    "storage": {"size": size.value},
-                },
-            }
+        replace(
+            validate_deployment_profile(
+                {
+                    "apiVersion": "openlakeforge.io/v1beta1",
+                    "kind": "DeploymentProfile",
+                    "metadata": {"name": "acme-data"},
+                    "spec": {
+                        "provider": {"type": "local"},
+                        "preset": "slim",
+                        "stages": {"dev": {"enabled": True}},
+                        "storage": {"size": size.value},
+                    },
+                }
+            ),
+            storage_class=storage_class,
         )
     )
     context = DeploymentContext.local(repo_root=tmp_path, profile=Profile.SLIM, topology=topology)
@@ -275,3 +298,91 @@ def test_an_unreadable_cluster_is_not_read_as_having_no_volumes(tmp_path: Path) 
 
     with pytest.raises(DeploymentPreconditionError, match="connection refused"):
         plan_storage_resize(_config(tmp_path, Size.SMALL), _toolkit(_Down()), kube_context="kind-test", env={})
+
+
+def _require(config: LocalDeploymentConfig, cluster: _Cluster) -> None:
+    require_storage_class(config, _toolkit(cluster), kube_context="kind-test", env={})
+
+
+def test_a_named_storage_class_that_is_missing_is_refused_naming_it_and_the_classes_there(tmp_path: Path) -> None:
+    cluster = _Cluster({}, classes={"standard": False})
+
+    with pytest.raises(DeploymentPreconditionError, match=r"'olf-test'.*standard.*Nothing was changed"):
+        _require(_config(tmp_path, Size.SMALL, "olf-test"), cluster)
+    assert cluster.mutations() == []
+
+
+def test_claims_on_another_class_refuse_a_named_class_and_name_them(tmp_path: Path) -> None:
+    cluster = _Cluster(_SMALL, classes={"standard": False, "olf-test": False})
+
+    with pytest.raises(DeploymentPreconditionError) as refusal:
+        _require(_config(tmp_path, Size.SMALL, "olf-test"), cluster)
+    assert _MASTER in str(refusal.value) and "data-postgresql-0" in str(refusal.value)
+    assert cluster.mutations() == []
+
+
+def test_a_named_class_passes_when_no_claim_exists_or_every_claim_is_on_it(tmp_path: Path) -> None:
+    config = _config(tmp_path, Size.SMALL, "olf-test")
+
+    _require(config, _Cluster({}, classes={"olf-test": False}, claim_class="olf-test"))
+    _require(config, _Cluster(_SMALL, classes={"olf-test": False}, claim_class="olf-test"))
+
+
+def _onprem(config: LocalDeploymentConfig) -> LocalDeploymentConfig:
+    return LocalDeploymentConfig.from_environment({}, context=replace(config.context, provider=Provider.ONPREM))
+
+
+def _released(cluster: _Cluster) -> list[str]:
+    return sorted(argv[argv.index("delete") + 2] for argv in cluster.mutations() if "delete" in argv)
+
+
+_STATEFULSETS = ["seaweedfs-filer", "seaweedfs-master", "seaweedfs-volume"]
+
+
+def test_naming_the_default_class_on_a_default_class_deployment_releases_the_templates_without_refusing(
+    tmp_path: Path,
+) -> None:
+    config = _onprem(_config(tmp_path, Size.SMALL, "standard"))
+    cluster = _Cluster(_SMALL, classes={"standard": False})
+
+    _require(config, cluster)
+    grow_seaweedfs_volumes(config, _toolkit(cluster), kube_context="kind-test", env={})
+
+    assert _released(cluster) == _STATEFULSETS
+
+
+def test_removing_the_class_releases_the_templates_when_every_claim_is_on_the_default(tmp_path: Path) -> None:
+    config = _onprem(_config(tmp_path, Size.SMALL))
+    cluster = _Cluster(_SMALL, classes={"standard": False}, template_class="standard")
+
+    _require(config, cluster)
+    grow_seaweedfs_volumes(config, _toolkit(cluster), kube_context="kind-test", env={})
+
+    assert _released(cluster) == _STATEFULSETS
+
+
+def test_removing_the_class_refuses_while_a_claim_is_on_another_class_and_changes_nothing(tmp_path: Path) -> None:
+    config = _onprem(_config(tmp_path, Size.SMALL))
+    cluster = _Cluster(_SMALL, classes={"standard": False, "olf-test": False}, claim_class="olf-test")
+    cluster.template_class = "olf-test"
+
+    with pytest.raises(DeploymentPreconditionError, match=_MASTER):
+        _require(config, cluster)
+    assert cluster.mutations() == []
+
+
+def test_templates_already_on_the_named_class_are_left_alone(tmp_path: Path) -> None:
+    config = _onprem(_config(tmp_path, Size.SMALL, "olf-test"))
+    cluster = _Cluster(_SMALL, classes={"olf-test": False}, claim_class="olf-test", template_class="olf-test")
+
+    grow_seaweedfs_volumes(config, _toolkit(cluster), kube_context="kind-test", env={})
+
+    assert cluster.mutations() == []
+
+
+def test_without_a_named_class_nothing_is_read(tmp_path: Path) -> None:
+    cluster = _Cluster(_SMALL, classes={"standard": False})
+
+    _require(_config(tmp_path, Size.SMALL), cluster)
+
+    assert cluster.calls == []
