@@ -208,7 +208,7 @@ variable "access_base_domain" {
   default     = null
 
   validation {
-    condition     = var.access_base_domain == null || endswith(coalesce(var.access_base_domain, "x"), ".localhost")
+    condition     = var.access_base_domain == null ? true : endswith(var.access_base_domain, ".localhost")
     error_message = "access_base_domain must be a *.localhost name until Traefik can be published (a LoadBalancer with ACME, #1626)."
   }
 }

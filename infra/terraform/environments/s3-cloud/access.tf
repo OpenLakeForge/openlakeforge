@@ -3,7 +3,8 @@
 # (LoadBalancer, ACME) is #1626. Inert unless access_base_domain is set.
 locals {
   access_enabled = var.access_base_domain != null
-  base_domain    = coalesce(var.access_base_domain, "")
+  # coalesce() skips "" too, so it fails on a null domain.
+  base_domain = var.access_base_domain == null ? "" : var.access_base_domain
   # A published Traefik would pick another values file; the Service type is the file's, not a variable's.
   traefik_values_file  = "${path.root}/../../../helm/values/cloud/traefik-unpublished.yaml"
   platform_api_enabled = local.access_enabled && var.platform_api_image != null
