@@ -192,7 +192,8 @@ class OvhcloudBackend:
                 log.warn(
                     f"The platform Secret {PLATFORM_SECRET_NAME!r} in {namespace!r} cannot be read, so the buckets "
                     f"and users the key-minting Job made are left alone. Remove any '{profile}-*' buckets and "
-                    f"'openlakeforge:{profile}:*' users by hand: docs/reference/storage-identities.md#ovhcloud-object-storage"
+                    f"'openlakeforge:{profile}:*' users by hand: "
+                    "docs/reference/storage-identities.md#ovhcloud-object-storage"
                 )
                 return
             keys[name] = base64.b64decode(result.stdout).decode("utf-8")

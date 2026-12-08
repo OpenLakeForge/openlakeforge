@@ -17,9 +17,9 @@ from olf.common.profile import Provider
 from olf.common.tooling.process import CommandResult
 from olf.common.tooling.resolver import PathExecutableResolver
 from olf.common.tooling.toolkit import Toolkit
+from olf.infra.deployment.cloud import ovhcloud
 from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
-from olf.infra.deployment.cloud import ovhcloud
 from olf.infra.deployment.cloud.ovhcloud import OPERATOR_NAMESPACE, OPERATOR_SECRET_NAME, OvhcloudBackend
 
 _TOOLS = ("terraform", "docker", "kind", "kubectl", "helm", "aws", "az")
