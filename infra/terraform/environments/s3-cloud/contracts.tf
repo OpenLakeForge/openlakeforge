@@ -259,10 +259,13 @@ module "provider_contract" {
     roles          = local.identity_roles
   }
 
-  # Port-forward only; ingress is #1626.
+  # Port-forward, or Traefik behind one forward on *.localhost (#1673); a published ingress is #1626.
   access = {
-    implementation = "access.kubectl_port_forward"
+    implementation = local.access_enabled ? "access.ingress" : "access.kubectl_port_forward"
+    extra          = local.access_extra
   }
+
+  portal_implementation = local.access_enabled ? "portal.static_page" : null
 
   # OpenMetadata is one shared instance across every governed stage, so its
   # binding is shared rather than duplicated per stage.

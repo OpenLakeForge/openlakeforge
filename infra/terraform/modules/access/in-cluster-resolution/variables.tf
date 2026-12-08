@@ -37,6 +37,12 @@ variable "trust_namespace_uids" {
   default     = []
 }
 
+variable "publish_ca" {
+  description = "Whether to publish the local CA root as the `olf-local-ca` ConfigMap. False where no cert-manager issues it: plain HTTP on a cloud's *.localhost (#1673), which has no certificate to trust."
+  type        = bool
+  default     = true
+}
+
 variable "rewrite_to_ingress" {
   description = "Whether CoreDNS rewrites base_domain to ingress_service_name. False for spec.access.tls external: the customer's edge answers the public name, and Traefik behind it serves no TLS for a pod to reach."
   type        = bool
