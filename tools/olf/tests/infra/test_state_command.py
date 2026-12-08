@@ -214,7 +214,7 @@ def test_onprem_init_names_a_missing_verb_and_changes_nothing(tmp_path: Path, mo
 
     assert result.exit_code == 1
     assert "create leases.coordination.k8s.io" in result.output
-    assert not any(verb in call.argv for call in cluster.calls for verb in ("create", "apply", "label", "patch"))
+    assert {call.argv[3] for call in cluster.calls} <= {"get", "auth"}
 
 
 def test_onprem_init_names_the_missing_namespace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
