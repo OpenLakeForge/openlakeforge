@@ -154,10 +154,11 @@ locals {
   }
   # Pod Security Admission, onprem only: namespace labels take precedence over a stricter cluster default. The node log
   # collector mounts hostPath and runs as root, so it has a namespace of its own and that one is privileged; the shared
-  # namespace enforces baseline. Warn and audit stay at restricted so the workloads still short of it are visible.
+  # namespace enforces baseline, except with access enabled: Traefik takes hostPorts 80 and 443 there
+  # (helm/values/local/traefik.yaml), which baseline refuses. Warn and audit stay at restricted so the workloads still short of it are visible.
   log_collector_namespace = "olf-log-collector"
   pod_security_observe    = { "pod-security.kubernetes.io/warn" = "restricted", "pod-security.kubernetes.io/audit" = "restricted" }
-  shared_pod_security     = var.provider_name == "onprem" ? merge(local.pod_security_observe, { "pod-security.kubernetes.io/enforce" = "baseline" }) : {}
+  shared_pod_security     = var.provider_name == "onprem" ? merge(local.pod_security_observe, { "pod-security.kubernetes.io/enforce" = local.access_enabled ? "privileged" : "baseline" }) : {}
   stage_pod_security      = var.provider_name == "onprem" ? merge(local.pod_security_observe, { "pod-security.kubernetes.io/enforce" = "baseline" }) : {}
   collector_pod_security  = var.provider_name == "onprem" ? merge(local.pod_security_observe, { "pod-security.kubernetes.io/enforce" = "privileged" }) : {}
 
@@ -460,6 +461,7 @@ module "metrics" {
   retention_size     = local.metrics_size.retention_size
   # From the namespace resources, so kube-state-metrics' Roles are created after their namespaces.
   stage_namespaces = { for name, namespace in kubernetes_namespace_v1.stage : name => namespace.metadata[0].name }
+  platform_namespaces = [kubernetes_namespace_v1.log_collector.metadata[0].name]
   trino_targets    = { for name, namespace in local.stage_namespaces : name => "${local.trino_service.name}.${namespace}.svc:${local.trino_service.port}" }
   # The SeaweedFS chart (4.54.0) starts every process with -metricsPort=9327 and names that port on its Services.
   object_store_targets = {

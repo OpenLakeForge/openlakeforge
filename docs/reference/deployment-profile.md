@@ -160,14 +160,16 @@ namespace it does not own, such as the one holding `state.namespace`.
 | Namespace | `enforce` | `warn` and `audit` |
 | --- | --- | --- |
 | Each stage (`olf-dev`, ...) | `baseline` | `restricted` |
-| Shared (`olf-system`) | `baseline` | `restricted` |
+| Shared (`olf-system`) | `baseline`, or `privileged` when access is enabled | `restricted` |
 | Log collector (`olf-log-collector`) | `privileged` | `restricted` |
 | The NetworkPolicy check's (`olf-netpol-canary`, temporary) | `baseline` | not set |
 
 The node log collector DaemonSet mounts hostPath to read container logs and
-runs as root, which `baseline` refuses. It therefore has the namespace
-`olf-log-collector` to itself, and that is the one `privileged` namespace, so
-the shared namespace can enforce `baseline`. `warn` and `audit` at
+runs as root, which `baseline` refuses, so it has the namespace
+`olf-log-collector` to itself and that is the one namespace that is always
+`privileged`. With access enabled the shared namespace is `privileged` too,
+because Traefik takes hostPorts 80 and 443 there and `baseline` refuses host
+ports; without access it enforces `baseline`. `warn` and `audit` at
 `restricted` report what is still short of it. Measured with a server-side
 dry run on the Slim profile, these workloads fail `restricted`:
 
@@ -177,7 +179,8 @@ dry run on the Slim profile, these workloads fail `restricted`:
 | Shared | 15 pods that do not set the `restricted` security context: Polaris, PostgreSQL, SeaweedFS, and the bootstrap, credentials, bucket and retention Jobs |
 | Log collector | `log-collector` (hostPath, root) |
 
-Every pod in the stage and shared namespaces passes `baseline`. Hardening the
+Apart from Traefik's host ports, every pod in the stage and shared namespaces
+passes `baseline`. Hardening the
 rest to `restricted` is not done yet.
 
 A Kubernetes API answer of `K8SClustersTypeKapsule (0/0)` means Kapsule is not open to you in that region: on a new Scaleway account the quota stays 0 until a payment method is validated (and may lag after it), or Scaleway has frozen new clusters there for capacity (support confirmed this for fr-par on 2026-12-08). To use another region such as `nl-ams`, deploy from a new project directory with a new profile name; with an installed olf, which keeps one deployment per provider under `OLF_HOME`, also use a separate `OLF_HOME` (for example `OLF_HOME=~/.openlakeforge-nl-ams`). The state bucket is named from the profile, not the region, so changing only the region of a profile whose state bucket already exists points the backend at a region where that bucket is not. Renaming the profile inside the same project is refused with "Backend configuration changed", because olf never moves a deployment to another state bucket on its own.

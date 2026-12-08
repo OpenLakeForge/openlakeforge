@@ -54,6 +54,12 @@ variable "retention_size" {
   }
 }
 
+variable "platform_namespaces" {
+  description = "Platform namespaces other than the one holding Prometheus, such as the log collector's; their series carry stage = platform and kube-state-metrics watches them through a Role there."
+  type        = list(string)
+  default     = []
+}
+
 variable "stage_namespaces" {
   description = "Stage name to namespace. A series from one of these namespaces is labelled with its stage, and kube-state-metrics watches each of them through a Role there."
   type        = map(string)

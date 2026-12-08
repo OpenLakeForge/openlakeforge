@@ -437,8 +437,8 @@ run "a_profile_with_metrics_deploys_prometheus_and_publishes_it" {
   }
 
   assert {
-    condition     = module.metrics[0].kube_state_metrics_role_namespaces == sort(concat(["olf-system"], [for name, namespace in kubernetes_namespace_v1.stage : namespace.metadata[0].name]))
-    error_message = "kube-state-metrics holds a Role in olf-system and in each enabled stage namespace, and in no other"
+    condition     = module.metrics[0].kube_state_metrics_role_namespaces == sort(concat(["olf-system", "olf-log-collector"], [for name, namespace in kubernetes_namespace_v1.stage : namespace.metadata[0].name]))
+    error_message = "kube-state-metrics holds a Role in olf-system, olf-log-collector and in each enabled stage namespace, and in no other"
   }
 
   assert {
@@ -916,12 +916,12 @@ run "onprem_labels_its_namespaces_with_pod_security_levels" {
 
   assert {
     condition = (
-      kubernetes_namespace_v1.shared.metadata[0].labels["pod-security.kubernetes.io/enforce"] == "baseline"
+      kubernetes_namespace_v1.shared.metadata[0].labels["pod-security.kubernetes.io/enforce"] == "privileged"
       && kubernetes_namespace_v1.shared.metadata[0].labels["pod-security.kubernetes.io/warn"] == "restricted"
       && kubernetes_namespace_v1.shared.metadata[0].labels["pod-security.kubernetes.io/audit"] == "restricted"
       && kubernetes_namespace_v1.shared.metadata[0].labels["openlakeforge.io/scope"] == "shared"
     )
-    error_message = "the shared namespace enforces baseline and is observed at restricted"
+    error_message = "with access enabled the shared namespace is privileged for Traefik's hostPorts and observed at restricted"
   }
 
   assert {
@@ -959,6 +959,24 @@ run "the_collectors_own_logs_reach_the_platform_archive" {
       && length(distinct([for route in values(local.log_collector_routes) : route.key_prefix])) == length(local.log_collector_routes) - 1
     )
     error_message = "the collector's namespace is a route into the platform prefix, apart from the shared namespace's"
+  }
+}
+
+run "onprem_without_access_enforces_baseline_on_the_shared_namespace" {
+  command = plan
+
+  variables {
+    foundation_enabled = false
+    provider_name      = "onprem"
+    kube_context       = "k3d-olf-onprem"
+    access_base_domain = null
+    platform_api_image = null
+    identity_issuer    = null
+  }
+
+  assert {
+    condition     = kubernetes_namespace_v1.shared.metadata[0].labels["pod-security.kubernetes.io/enforce"] == "baseline"
+    error_message = "without Traefik no hostPort is requested, so the shared namespace enforces baseline"
   }
 }
 

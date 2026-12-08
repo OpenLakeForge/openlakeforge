@@ -9,6 +9,6 @@ output "cluster_role_name" {
 }
 
 output "kube_state_metrics_role_namespaces" {
-  description = "The namespaces holding kube-state-metrics' Role and RoleBinding (ADR 0017 D5): olf-system and each stage namespace."
+  description = "The namespaces holding kube-state-metrics' Role and RoleBinding (ADR 0017 D5): olf-system, the other platform namespaces and each stage namespace."
   value       = sort([for role in kubernetes_role_v1.kube_state_metrics : role.metadata[0].namespace])
 }

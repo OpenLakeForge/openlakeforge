@@ -300,3 +300,21 @@ run "served_series_carry_only_decision_3_labels_and_every_group_is_limited" {
     error_message = "the Trino job keeps the heap series every heap rule reads"
   }
 }
+
+run "another_platform_namespace_is_watched_and_labelled_platform" {
+  command = plan
+
+  variables {
+    platform_namespaces = ["olf-log-collector"]
+  }
+
+  assert {
+    condition     = output.kube_state_metrics_role_namespaces == ["olf-dev", "olf-log-collector", "olf-prod", "olf-system"]
+    error_message = "kube-state-metrics holds a Role in the other platform namespace too"
+  }
+
+  assert {
+    condition     = anytrue([for r in local.stage_from.namespace : r.regex == "olf-log-collector" && r.replacement == "platform"])
+    error_message = "its series take stage = platform"
+  }
+}

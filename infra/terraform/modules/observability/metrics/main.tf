@@ -9,7 +9,7 @@ locals {
 
   # Decision 3: `stage` comes from the namespace (kubelet) or the bucket
   # (SeaweedFS), never from a value a workload sets.
-  namespace_stages = merge({ for stage, namespace in var.stage_namespaces : namespace => stage }, { (var.namespace) = "platform" })
+  namespace_stages = merge({ for stage, namespace in var.stage_namespaces : namespace => stage }, { for namespace in concat([var.namespace], var.platform_namespaces) : namespace => "platform" })
   stage_from = {
     for label, stages in { namespace = local.namespace_stages, bucket = var.bucket_stages } : label => [
       for value, stage in stages : { source_labels = [label], regex = value, target_label = "stage", replacement = stage }
