@@ -263,9 +263,7 @@ def _acl_is_private(client: Any, bucket: str) -> bool:
     """Whether the only grants are FULL_CONTROL to the bucket's owner. Read only: the ACL is never changed."""
     acl = client.get_bucket_acl(Bucket=bucket)
     owner = acl["Owner"]["ID"]
-    return all(
-        grant["Permission"] == "FULL_CONTROL" and grant["Grantee"].get("ID") == owner for grant in acl["Grants"]
-    )
+    return all(grant["Permission"] == "FULL_CONTROL" and grant["Grantee"].get("ID") == owner for grant in acl["Grants"])
 
 
 def owner_only_policy(backend: S3StateBackend, principal: str) -> dict[str, Any]:
