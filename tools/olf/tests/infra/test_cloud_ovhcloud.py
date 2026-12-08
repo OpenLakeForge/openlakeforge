@@ -429,6 +429,7 @@ def test_a_cluster_that_never_becomes_ready_is_reported_by_id(monkeypatch: pytes
     with pytest.raises(DeploymentPreconditionError, match="id-2"):
         _adopt(monkeypatch, tmp_path, fake)
 
+
 class _Destroy:
     """The Job's leftovers: the S3 client and the users API, recording what is deleted in order."""
 
