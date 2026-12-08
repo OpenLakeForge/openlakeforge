@@ -6,7 +6,7 @@ Secret, never through the profile, Terraform variables, state or logs.
 
 from __future__ import annotations
 
-import base64
+import hashlib
 import ipaddress
 import json
 import os
@@ -27,6 +27,8 @@ ACCESS_KEY_VARIABLE = "ONPREM_S3_ACCESS_KEY_ID"
 SECRET_KEY_VARIABLE = "ONPREM_S3_SECRET_ACCESS_KEY"
 # Every consumer reads this one Secret (local.external_s3_secret in environments/local/contracts.tf).
 SECRET_NAME = "external-s3-creds"
+# The pod-template annotation that rolls a reader when the key changes, as polaris_bootstrap does for Trino.
+CREDENTIALS_ANNOTATION = "openlakeforge.io/s3-credentials-digest"
 
 
 def require_credentials(environ: Mapping[str, str] | None = None) -> tuple[str, str]:
@@ -94,25 +96,9 @@ def write_secrets(
 ) -> None:
     """The one key, in the shared namespace and every enabled stage's, under the name the contract gives the pods.
 
-    Pods read it through secretKeyRef, which is fixed at start, so where a key replaces a different one the
-    workloads that read it are restarted."""
-    kubectl = tools.kubectl
-    encoded = {
-        "AWS_ACCESS_KEY_ID": base64.b64encode(credentials[0].encode()).decode(),
-        "AWS_SECRET_ACCESS_KEY": base64.b64encode(credentials[1].encode()).decode(),
-    }
+    Pods read it through secretKeyRef, which is fixed at start, so the workloads that read it are rolled onto it."""
+    digest = hashlib.sha256(json.dumps(credentials).encode()).hexdigest()
     for namespace in config.context.owned_namespaces:
-        current = kubectl.get(
-            "secret",
-            name=SECRET_NAME,
-            namespace=namespace,
-            output="jsonpath={.data}",
-            context=config.kube_context,
-            kubeconfig=config.paths.kubeconfig_path,
-            env=env,
-            check=False,
-        )
-        replaced = current.ok and bool(current.stdout.strip()) and json.loads(current.stdout) != encoded
         manifest = {
             "apiVersion": "v1",
             "kind": "Secret",
@@ -120,11 +106,10 @@ def write_secrets(
             "type": "Opaque",
             "stringData": {"AWS_ACCESS_KEY_ID": credentials[0], "AWS_SECRET_ACCESS_KEY": credentials[1]},
         }
-        kubectl.apply_from_manifest(
+        tools.kubectl.apply_from_manifest(
             json.dumps(manifest), context=config.kube_context, kubeconfig=config.paths.kubeconfig_path, env=env
         )
-        if replaced:
-            _restart_readers(config, tools, namespace, env=env)
+        _roll_readers(config, tools, namespace, digest, env=env)
 
 
 def _reads_the_secret(pod: dict[str, Any]) -> bool:
@@ -141,7 +126,12 @@ def _reads_the_secret(pod: dict[str, Any]) -> bool:
     return SECRET_NAME in names or any(v.get("secret", {}).get("secretName") == SECRET_NAME for v in volumes)
 
 
-def _restart_readers(config: LocalDeploymentConfig, tools: Toolkit, namespace: str, *, env: Mapping[str, str]) -> None:
+def _roll_readers(
+    config: LocalDeploymentConfig, tools: Toolkit, namespace: str, digest: str, *, env: Mapping[str, str]
+) -> None:
+    """Patch each reader's pod template with the key's digest where it differs, which rolls it.
+
+    The template carries the digest, so a run that stopped after storing the key is finished by the next one."""
     context, kubeconfig = config.kube_context, config.paths.kubeconfig_path
     listed = tools.kubectl.get(
         "deployments,daemonsets,statefulsets",
@@ -155,14 +145,17 @@ def _restart_readers(config: LocalDeploymentConfig, tools: Toolkit, namespace: s
     if not listed.ok:
         return
     for item in json.loads(listed.stdout).get("items", []):
-        if _reads_the_secret(item["spec"]["template"]["spec"]):
-            resource = f"{item['kind'].lower()}/{item['metadata']['name']}"
-            tools.kubectl.rollout_restart(
-                resource, namespace=namespace, context=context, kubeconfig=kubeconfig, env=env
+        template = item["spec"]["template"]
+        if not _reads_the_secret(template["spec"]):
+            continue
+        if template.get("metadata", {}).get("annotations", {}).get(CREDENTIALS_ANNOTATION) == digest:
+            continue
+        kind, name = item["kind"].lower(), item["metadata"]["name"]
+        patch = json.dumps({"spec": {"template": {"metadata": {"annotations": {CREDENTIALS_ANNOTATION: digest}}}}})
+        tools.kubectl.patch(kind, name, patch, namespace=namespace, context=context, kubeconfig=kubeconfig, env=env)
+        # The code servers belong to the artifacts phase (activation's Helm release): they roll onto the new key, but
+        # a broken project must not fail the platform phase that precedes the artifacts that fix it.
+        if item["metadata"].get("annotations", {}).get("meta.helm.sh/release-name") != PROJECT_RELEASE:
+            tools.kubectl.rollout_status(
+                f"{kind}/{name}", namespace=namespace, timeout="300s", context=context, kubeconfig=kubeconfig, env=env
             )
-            # The code servers belong to the artifacts phase (activation's Helm release): they restart onto the new
-            # key, but a broken project must not fail the platform phase that precedes the artifacts that fix it.
-            if item["metadata"].get("annotations", {}).get("meta.helm.sh/release-name") != PROJECT_RELEASE:
-                tools.kubectl.rollout_status(
-                    resource, namespace=namespace, timeout="300s", context=context, kubeconfig=kubeconfig, env=env
-                )

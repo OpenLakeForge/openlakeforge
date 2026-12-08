@@ -1652,19 +1652,24 @@ def test_a_store_host_that_does_not_resolve_fails_the_deploy_before_any_change(
 
 
 class _KeyChangeRunner(_PlatformScriptedRunner):
-    """A cluster whose `external-s3-creds` holds an older key and whose Polaris and Dagster read it."""
+    """Polaris, a code server and one already-rolled reader read the key; Dex does not."""
 
     def run(self, command, **kwargs):  # type: ignore[override]
+        import hashlib
+
         argv = list(command.argv) if hasattr(command, "argv") else [str(p) for p in command]
-        if argv[0] == "kubectl" and "get" in argv and "secret" in argv:
-            self.calls.append(RecordedCall(argv=argv, kwargs=kwargs))
-            return _ok(json.dumps({"AWS_ACCESS_KEY_ID": "b2xk", "AWS_SECRET_ACCESS_KEY": "b2xk"}))
         if argv[0] == "kubectl" and "get" in argv and "deployments,daemonsets,statefulsets" in argv:
             self.calls.append(RecordedCall(argv=argv, kwargs=kwargs))
+            digest = hashlib.sha256(json.dumps(list(_STORE_KEYS.values())).encode()).hexdigest()
             env = [{"name": "K", "valueFrom": {"secretKeyRef": {"name": "external-s3-creds", "key": "k"}}}]
             reader = {"kind": "Deployment", "metadata": {"name": "polaris"}}
             other = {"kind": "Deployment", "metadata": {"name": "dex"}}
-            pod = lambda e: {"spec": {"template": {"spec": {"containers": [{"env": e}]}}}}  # noqa: E731
+            rolled = {"kind": "StatefulSet", "metadata": {"name": "collector"}}
+
+            def pod(e, annotations=None):
+                template = {"metadata": {"annotations": annotations or {}}, "spec": {"containers": [{"env": e}]}}
+                return {"spec": {"template": template}}
+
             code_server = {
                 "kind": "Deployment",
                 "metadata": {
@@ -1672,7 +1677,9 @@ class _KeyChangeRunner(_PlatformScriptedRunner):
                     "annotations": {"meta.helm.sh/release-name": "openlakeforge-project"},
                 },
             }
-            return _ok(json.dumps({"items": [reader | pod(env), other | pod([]), code_server | pod(env)]}))
+            matching = {"openlakeforge.io/s3-credentials-digest": digest}
+            items = [reader | pod(env), other | pod([]), code_server | pod(env), rolled | pod(env, matching)]
+            return _ok(json.dumps({"items": items}))
         return super().run(command, **kwargs)
 
 
@@ -1688,12 +1695,10 @@ def test_replacing_the_key_restarts_only_the_workloads_that_read_it(
 
     platform.platform_up(_external_config(tmp_path), _toolkit(runner), env={})
 
-    restarted = {
-        c.argv[c.argv.index("restart") + 1] for c in runner.calls if "rollout" in c.argv and "restart" in c.argv
-    }
+    patched = {c.argv[c.argv.index("patch") + 2] for c in runner.calls if c.argv[0] == "kubectl" and "patch" in c.argv}
     waited = {c.argv[c.argv.index("status") + 1] for c in runner.calls if "rollout" in c.argv and "status" in c.argv}
-    # The artifact-owned code server restarts onto the new key but the platform phase does not wait on it.
-    assert restarted == {"deployment/polaris", "deployment/dagster-code"}
+    # A reader already on this key is left alone; the artifact-owned code server rolls but is not waited on.
+    assert patched == {"polaris", "dagster-code"}
     assert waited == {"deployment/polaris"}
     assert not any(value in " ".join(c.argv) for c in runner.calls for value in _STORE_KEYS.values())
 
