@@ -11,6 +11,34 @@ dagsterWebserver:
     repository: docker.io/dagster/dagster-celery-k8s
     tag: "1.13.31@sha256:30b8078e9a1a100b5c02e842154c5a3d43e2181452a1578004f77e8ca16a6758"
   replicaCount: 1
+  # Pod Security restricted (#1727). The upstream image sets no USER (root) and its DAGSTER_HOME is root-owned,
+  # so run as the project-code image's non-root uid and give the process writable emptyDirs where it writes:
+  # DAGSTER_HOME and /tmp. The chart applies both contexts to the check-db-ready init container too.
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+  volumes:
+    - name: dagster-home
+      emptyDir: {}
+    - name: tmp
+      emptyDir: {}
+  volumeMounts:
+    - name: dagster-home
+      mountPath: /opt/dagster/dagster_home
+    - name: tmp
+      mountPath: /tmp
   service:
     type: ClusterIP
     port: 80
@@ -57,6 +85,34 @@ dagsterDaemon:
       memory: 512Mi
     limits:
       memory: 1Gi
+  # Pod Security restricted (#1727). The upstream image sets no USER (root) and its DAGSTER_HOME is root-owned,
+  # so run as the project-code image's non-root uid and give the process writable emptyDirs where it writes:
+  # DAGSTER_HOME and /tmp. The chart applies both contexts to the check-db-ready init container too.
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+  volumes:
+    - name: dagster-home
+      emptyDir: {}
+    - name: tmp
+      emptyDir: {}
+  volumeMounts:
+    - name: dagster-home
+      mountPath: /opt/dagster/dagster_home
+    - name: tmp
+      mountPath: /tmp
 
 postgresql:
   enabled: false
