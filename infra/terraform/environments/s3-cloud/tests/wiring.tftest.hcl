@@ -299,9 +299,11 @@ run "an_unpublished_localhost_domain_plans_traefik_without_a_load_balancer" {
       output.provider_contracts.shared.access.routes["stage/dev/orchestration"].url == "http://dagster-dev.olf.localhost"
       && output.provider_contracts.shared.access.routes["stage/dev/reporting"].url == "http://superset-dev.olf.localhost"
       && output.provider_contracts.shared.access.routes["shared/portal"].url == "http://olf.localhost"
+      && output.provider_contracts.shared.access.routes["shared/query"].url == "http://trino.olf.localhost"
+      && !contains(keys(output.provider_contracts.shared.access.routes), "stage/dev/query")
       && !contains(keys(output.provider_contracts.shared.access.routes), "stage/prod/reporting")
     )
-    error_message = "stage services at <service>-<stage>.<base_domain>, the portal on the base domain, no Superset where analytics is off"
+    error_message = "stage services at <service>-<stage>.<base_domain>, the one shared Trino under its contract ref shared/query, the portal on the base domain, no Superset where analytics is off"
   }
 }
 
