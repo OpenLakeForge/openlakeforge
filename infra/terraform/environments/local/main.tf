@@ -150,6 +150,13 @@ locals {
       credentials_secret_name = "seaweedfs-${name}-s3-creds"
     }
   }
+  # Pod Security Admission, onprem only: namespace labels take precedence over a stricter cluster default. The shared
+  # namespace is privileged because the node log collector mounts hostPath and runs as root. Warn and audit stay at
+  # restricted so the workloads still short of it are visible.
+  pod_security_observe = { "pod-security.kubernetes.io/warn" = "restricted", "pod-security.kubernetes.io/audit" = "restricted" }
+  shared_pod_security  = var.provider_name == "onprem" ? merge(local.pod_security_observe, { "pod-security.kubernetes.io/enforce" = "privileged" }) : {}
+  stage_pod_security   = var.provider_name == "onprem" ? merge(local.pod_security_observe, { "pod-security.kubernetes.io/enforce" = "baseline" }) : {}
+
   stage_labels = { for name in keys(local.enabled_stages) : name => {
     "openlakeforge.io/stage"      = name
     "openlakeforge.io/managed-by" = "openlakeforge"
@@ -211,11 +218,11 @@ resource "kubernetes_namespace_v1" "shared" {
 
   metadata {
     name = var.shared_namespace
-    labels = {
+    labels = merge(local.shared_pod_security, {
       "openlakeforge.io/managed-by" = "openlakeforge"
       "openlakeforge.io/profile"    = var.profile_name
       "openlakeforge.io/scope"      = "shared"
-    }
+    })
   }
 }
 
@@ -224,7 +231,7 @@ resource "kubernetes_namespace_v1" "stage" {
 
   metadata {
     name   = each.value
-    labels = local.stage_labels[each.key]
+    labels = merge(local.stage_pod_security, local.stage_labels[each.key])
   }
 }
 

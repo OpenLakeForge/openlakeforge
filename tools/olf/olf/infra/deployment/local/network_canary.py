@@ -150,7 +150,11 @@ def _allow_client() -> str:
     )
 
 
-def _pods(image: str) -> str:
+def _pods(image: str, *, baseline: bool = False) -> str:
+    # The pods are plain root containers, which baseline admits; on a cluster that defaults to restricted this
+    # label is what lets them start. Kind and the clouds keep the namespace as it was.
+    labels = {_LABEL: "true", **({"pod-security.kubernetes.io/enforce": "baseline"} if baseline else {})}
+
     def pod(name: str, command: list[str]) -> dict[str, Any]:
         return {
             "apiVersion": "v1",
@@ -161,7 +165,7 @@ def _pods(image: str) -> str:
 
     return yaml.safe_dump_all(
         [
-            {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": _NAMESPACE, "labels": {_LABEL: "true"}}},
+            {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": _NAMESPACE, "labels": labels}},
             pod("server", ["python3", "-m", "http.server", str(_PORT)]),
             pod("client", ["sleep", "3600"]),
         ]
@@ -197,7 +201,9 @@ def require_policy_enforcement(config: LocalDeploymentConfig, tools: Toolkit, *,
         # pulls the image itself and the readiness wait below times out on a slow network.
         prefetch.load_image_into_nodes(config, tools, image, env=env)
     try:
-        kubectl.create_from_manifest(_pods(image), context=context, kubeconfig=kubeconfig, env=env)
+        kubectl.create_from_manifest(
+            _pods(image, baseline=not config.context.has_foundation), context=context, kubeconfig=kubeconfig, env=env
+        )
         for pod in ("server", "client"):
             kubectl.wait(
                 f"pod/{pod}",
