@@ -619,7 +619,9 @@ def polaris_service(contracts: ProviderContracts) -> tuple[str, int, str]:
     return service, parsed.port or 8181, namespace
 
 
-def bootstrap_from_contract(contracts: ProviderContracts, *, environ: Mapping[str, str]) -> None:
+def bootstrap_from_contract(
+    contracts: ProviderContracts, *, environ: Mapping[str, str], trino_timeout: str = "300s"
+) -> None:
     """Bootstrap Polaris as root through a port-forward, from the applied contract. Nothing to do without it."""
     plan = bootstrap_plan(contracts)
     if plan is None:
@@ -643,7 +645,7 @@ def bootstrap_from_contract(contracts: ProviderContracts, *, environ: Mapping[st
     # Helm does not wait for Trino while it reads a Polaris credential, which exists only from here on
     # (modules/query/trino), so this is where a deploy finds out that Trino does not come up.
     for namespace in sorted({credential.namespace for credential in trino_credentials(plan)}):
-        k8s.wait_for_deployments(TRINO_SELECTOR, namespace, environ=environ)
+        k8s.wait_for_deployments(TRINO_SELECTOR, namespace, timeout=trino_timeout, environ=environ)
 
 
 def trino_credentials(plan: BootstrapPlan) -> set[Credential]:

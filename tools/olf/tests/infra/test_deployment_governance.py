@@ -67,9 +67,10 @@ def cluster(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     def revoke_crawl(shared: str, revoked: Any, **_: Any) -> None:
         seen["crawl_revoked"] = (shared, tuple(revoked))
 
-    def bootstrap_polaris(contracts: ProviderContracts, *, environ: Any) -> None:
+    def bootstrap_polaris(contracts: ProviderContracts, *, environ: Any, trino_timeout: str) -> None:
         seen["calls"].append("polaris")
         seen["polaris"] = (sorted(contracts.stages), environ["KUBECONFIG"])
+        seen["trino_timeout"] = trino_timeout
 
     monkeypatch.setattr("olf.common.contract_state.load_provider_contracts", lambda *_a, **_k: _CONTRACT)
     monkeypatch.setattr("olf.infra.k8s.configmap_data", lambda *_a, **_k: seen["configmap"])
@@ -111,6 +112,19 @@ def test_the_platform_phase_bootstraps_openmetadata_after_the_apply_from_the_con
         ),
     )
     assert given["environ"]["KUBECONFIG"] == provider.env["KUBECONFIG"]
+
+
+@pytest.mark.parametrize(("has_foundation", "timeout"), [(True, "300s"), (False, "600s")])
+def test_the_trino_wait_after_the_polaris_bootstrap_is_longer_without_a_foundation(
+    cluster: dict, monkeypatch: pytest.MonkeyPatch, has_foundation: bool, timeout: str
+) -> None:
+    cluster["calls"] = []
+    provider = _Provider(cluster["calls"])
+    monkeypatch.setattr(type(provider.context), "has_foundation", has_foundation)
+
+    DeploymentEngine(provider).deploy(DeploymentPhase.PLATFORM)
+
+    assert cluster["trino_timeout"] == timeout
 
 
 def test_basic_login_is_kept_without_the_published_sso_configuration(cluster: dict) -> None:

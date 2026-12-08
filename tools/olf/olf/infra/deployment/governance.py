@@ -42,7 +42,10 @@ def bootstrap_polaris(provider: DeploymentProvider) -> None:
     context = provider.context
     try:
         contracts = parse_provider_contracts(raw, context.topology, distribution_root=context.paths.distribution_root)
-        polaris_bootstrap.bootstrap_from_contract(contracts, environ=environ)
+        # Without a foundation the kubelet pulls Trino's image itself on first start, which can exceed 300 s.
+        polaris_bootstrap.bootstrap_from_contract(
+            contracts, environ=environ, trino_timeout="300s" if context.has_foundation else "600s"
+        )
     except (ProviderContractError, PolarisError, k8s.KubectlError) as exc:
         raise DeploymentPreconditionError(f"Polaris bootstrap: {exc}") from exc
 
