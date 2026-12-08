@@ -75,6 +75,9 @@ _HOSTNAME_PATTERN = re.compile(rf"{_HOST_LABEL}(\.{_HOST_LABEL})*")
 # characters) and a data key is `[-._a-zA-Z0-9]+`, both at most 253 characters.
 _DNS_SUBDOMAIN = re.compile(r"[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*")
 _SECRET_DATA_KEY = re.compile(r"[-._a-zA-Z0-9]+")
+# `spec.storage.endpoint`, identical to the schema's pattern (a test keeps them so): the parser applies it first, so
+# the two cannot disagree on what is a URL, and urlsplit then only has to catch an invalid bracketed address.
+STORAGE_ENDPOINT_PATTERN = r"^https?://(\[(?=[0-9A-Fa-f:.]*:)[0-9A-Fa-f:.]+\]|[^/@:\s\[\]]+)(:[0-9]+)?(/.*)?$"
 _NAMESPACE_NAME = re.compile(r"[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?")
 # Dot-separated DNS labels; every route host is `<service>[.<stage>].<base_domain>`.
 _BASE_DOMAIN_PATTERN = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
@@ -739,10 +742,12 @@ def _external_storage(spec: Mapping[str, Any], *, source: str) -> tuple[str | No
             )
         return None, DEFAULT_STORAGE_REGION
     endpoint = document.get("endpoint")
-    try:
-        parts = urlsplit(endpoint) if isinstance(endpoint, str) else None
-    except ValueError:  # a malformed bracket, as in http://[::1
-        parts = None
+    parts = None
+    if isinstance(endpoint, str) and re.fullmatch(STORAGE_ENDPOINT_PATTERN, endpoint):
+        try:
+            parts = urlsplit(endpoint)
+        except ValueError:  # an invalid bracketed address
+            parts = None
     if parts is None or parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password:
         raise DeploymentProfileError(
             f"{source}: spec.storage.endpoint must be an http(s) URL without credentials, "
