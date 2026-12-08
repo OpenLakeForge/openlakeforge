@@ -12,6 +12,7 @@ import json
 import os
 import socket
 from collections.abc import Mapping
+from typing import Any
 from urllib.parse import urlsplit
 
 from botocore.exceptions import BotoCoreError, ClientError
@@ -125,8 +126,8 @@ def write_secrets(
             _restart_readers(config, tools, namespace, env=env)
 
 
-def _reads_the_secret(pod: Mapping[str, object]) -> bool:
-    containers = [*pod.get("containers", []), *pod.get("initContainers", [])]  # type: ignore[call-overload]
+def _reads_the_secret(pod: dict[str, Any]) -> bool:
+    containers = [*pod.get("containers", []), *pod.get("initContainers", [])]
     names = {
         name
         for c in containers
@@ -136,20 +137,28 @@ def _reads_the_secret(pod: Mapping[str, object]) -> bool:
         )
     }
     volumes = pod.get("volumes", [])
-    return SECRET_NAME in names or any(v.get("secret", {}).get("secretName") == SECRET_NAME for v in volumes)  # type: ignore[attr-defined]
+    return SECRET_NAME in names or any(v.get("secret", {}).get("secretName") == SECRET_NAME for v in volumes)
 
 
 def _restart_readers(config: LocalDeploymentConfig, tools: Toolkit, namespace: str, *, env: Mapping[str, str]) -> None:
-    target = {"context": config.kube_context, "kubeconfig": config.paths.kubeconfig_path, "env": env}
+    context, kubeconfig = config.kube_context, config.paths.kubeconfig_path
     listed = tools.kubectl.get(
-        "deployments,daemonsets,statefulsets", namespace=namespace, output="json", check=False, **target
+        "deployments,daemonsets,statefulsets",
+        namespace=namespace,
+        output="json",
+        context=context,
+        kubeconfig=kubeconfig,
+        env=env,
+        check=False,
     )
     if not listed.ok:
         return
     for item in json.loads(listed.stdout).get("items", []):
         if _reads_the_secret(item["spec"]["template"]["spec"]):
             resource = f"{item['kind'].lower()}/{item['metadata']['name']}"
-            tools.kubectl.rollout_restart(resource, namespace=namespace, **target)
-            tools.kubectl.rollout_status(resource, namespace=namespace, timeout="300s", **target)
+            tools.kubectl.rollout_restart(resource, namespace=namespace, context=context, kubeconfig=kubeconfig, env=env)
+            tools.kubectl.rollout_status(
+                resource, namespace=namespace, timeout="300s", context=context, kubeconfig=kubeconfig, env=env
+            )
 
 

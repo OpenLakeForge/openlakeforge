@@ -1743,11 +1743,12 @@ def test_a_customer_store_key_reaches_the_pods_by_secret_before_the_apply_and_no
     for name, value in _STORE_KEYS.items():
         monkeypatch.setenv(name, value)
     _the_store_holds(monkeypatch, *_ALL_BUCKETS)
+    _the_host_resolves_to(monkeypatch, "203.0.113.5")
     runner = _PlatformScriptedRunner()
 
     platform.platform_up(_external_config(tmp_path), _toolkit(runner), env={})
 
-    terraform = [i for i, c in enumerate(runner.calls) if c.argv[0] == "terraform" and "apply" in c.argv]
+    terraform =[i for i, c in enumerate(runner.calls) if c.argv[0] == "terraform" and "apply" in c.argv]
     targeted = [i for i in terraform if any(arg.startswith("-target=") for arg in runner.calls[i].argv)]
     secrets = [i for i, c in enumerate(runner.calls) if "apply" in c.argv and c.kwargs.get("input_text")]
     assert targeted and len(secrets) == 2  # olf-system and olf-dev

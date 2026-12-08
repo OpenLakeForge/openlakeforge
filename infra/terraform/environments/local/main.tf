@@ -1025,8 +1025,8 @@ locals {
   metrics_pods = [for name in ["prometheus", "kube-state-metrics"] : local.network_flows.workloads[name]]
   # A customer's store (#1697) is outside the cluster: the rows that let consumers reach SeaweedFS become rows to its
   # addresses on its port, and the rows between SeaweedFS's own pods go.
-  seaweedfs_name   = local.network_flows.workloads.seaweedfs["app.kubernetes.io/name"]
-  storage_port     = try(tonumber(regex("^https?://(?:\\[[^]]*\\]|[^/:?#]+):([0-9]+)", var.storage_endpoint)[0]), try(startswith(var.storage_endpoint, "https://"), false) ? 443 : 80)
+  seaweedfs_name = local.network_flows.workloads.seaweedfs["app.kubernetes.io/name"]
+  storage_port   = try(tonumber(regex("^https?://(?:\\[[^]]*\\]|[^/:?#]+):([0-9]+)", var.storage_endpoint)[0]), try(startswith(var.storage_endpoint, "https://"), false) ? 443 : 80)
   # Rows are matched by position, since a flow id can name several rows.
   flow_to_store   = [for f in local.network_flows.flows : try(f.to.pods["app.kubernetes.io/name"], "") == local.seaweedfs_name]
   flow_from_store = [for f in local.network_flows.flows : anytrue([for s in flatten([f.from]) : try(s.pods["app.kubernetes.io/name"], "") == local.seaweedfs_name])]
