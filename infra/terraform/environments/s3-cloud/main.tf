@@ -323,6 +323,7 @@ module "superset" {
   chart_package_path  = var.superset_chart_package_path
   bootstrap_job_image = yamldecode(file("${path.root}/../../../../release/component-catalog.yaml")).components.images.k8s_bootstrap
   postgresql_contract = local.stage_metadata_database_contracts[each.key]
+  public_admin        = local.public_admin
 
   depends_on = [
     module.postgresql,

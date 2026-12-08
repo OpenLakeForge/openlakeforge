@@ -8,6 +8,9 @@ locals {
   # A published Traefik would pick another values file; the Service type is the file's, not a variable's.
   traefik_values_file  = "${path.root}/../../../helm/values/cloud/traefik-unpublished.yaml"
   platform_api_enabled = local.access_enabled && var.platform_api_image != null
+  # Authentication off (ADR 0014 D5): this root deploys no issuer yet, so a reachable Superset signs everyone in as its
+  # local admin, as the local root's `!identity_enabled`. Becomes `!identity_enabled` with identity (#1626).
+  public_admin = local.access_enabled
 
   # User-facing services only, keyed by contract ref (ADR 0013). Trino is one shared instance, so every stage's query
   # host reaches it. With no issuer there is no perimeter and no group on any route.
