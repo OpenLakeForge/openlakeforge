@@ -81,8 +81,9 @@ def init_terraform(
     elif not bucket_exists(s3_client(backend, credentials), backend.bucket):
         # Read-only phases never create it: name the fix instead of letting `terraform init` fail on the backend.
         raise DeploymentPreconditionError(
-            f"state bucket {backend.bucket!r} does not exist; "
-            "run `olf infra state init` (or deploy the foundation) first"
+            f"state bucket {backend.bucket!r} does not exist. For a new deployment, run `olf infra state init` "
+            "first. If this deployment was applied before, its state is gone: restore the bucket before any "
+            "deploy, or the foundation apply starts from an empty state"
         )
     path = backend.write_backend_config(terraform_scope(terraform_dir), config.paths.work_root / "terraform-backend")
     tools.terraform.init(terraform_dir, extra_args=(f"-backend-config={path}",), env={**env, **credentials})
