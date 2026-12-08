@@ -386,12 +386,10 @@ lists the image's registry. A failed check leaves the running revision and
 revoked token shows up as `ImagePullBackOff` on the pod.
 
 The platform phase creates the stage namespaces, so on a first deploy the Secret
-cannot exist before it. `--phase all` then stops at artifacts with the
-`kubectl create secret` hint. Run the phases apart:
-
-1. `olf infra deploy --phase platform`
-2. Create the Secret in each stage namespace (`olf-dev`, `olf-uat`, `olf-prod`).
-3. `olf infra deploy --phase artifacts`
+cannot exist before it. `olf infra deploy` then completes every earlier phase and
+stops at artifacts with the `kubectl create secret` hint. Create the Secret in each
+stage namespace (`olf-dev`, `olf-uat`, `olf-prod`), then run
+`olf infra deploy --phase artifacts`.
 
 The activation then names the Secret in `imagePullSecrets` on the code-location
 Deployments (and, through them, Dagster run pods) and, on a provider with no node
