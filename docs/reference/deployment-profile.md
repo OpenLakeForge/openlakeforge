@@ -96,7 +96,7 @@ spec:
 | --- | --- | --- | --- |
 | `type` | `local`, `aws`, `azure`, `onprem`, `scaleway` or `ovhcloud` | yes | The deployment target. `local` is a kind cluster on this machine. `aws`, `azure`, `onprem`, `scaleway` and `ovhcloud` are preview: the schema accepts them, but the beta compatibility promise covers `local` only (see [releasing.md](../release/releasing.md#lifecycle-stages)). `olf profile validate` prints a notice for them. |
 | `region` | string, non-empty | yes for `aws`, `azure`, `scaleway` and `ovhcloud` | Cloud region, with no default: a profile without one is rejected, whatever `AWS_REGION` says. Rejected when `type` is `local` or `onprem`. For `aws` it is the region of the cluster, buckets and Glue catalog, such as `eu-west-1`. For `azure`, such as `westeurope`, the foundation location still comes from the foundation tfvars (`AZURE_TFVARS_FILE`). For `scaleway` it is the Kapsule and Object Storage region, such as `fr-par`. For `ovhcloud` it is the Managed Kubernetes region, such as `GRA11`. |
-| `cluster.context` | string, non-empty | `onprem` only | The kubeconfig context of your own cluster. Every kubectl, Helm and Terraform call uses it; the kubeconfig's current context is never read. Rejected on every other type. The kubeconfig is `ONPREM_KUBECONFIG_PATH`, else the first path of `KUBECONFIG`, else `~/.kube/config`. |
+| `cluster.context` | string, non-empty | `onprem` only | The kubeconfig context of your own cluster. Every kubectl, Helm and Terraform call uses it; the kubeconfig's current context is never read. Rejected on every other type. The kubeconfig is `--kubeconfig-path`, else `ONPREM_KUBECONFIG_PATH`, else the first path of `KUBECONFIG`, else `~/.kube/config`. |
 
 `onprem` runs the local platform on a cluster you operate. There is no
 foundation: olf creates no cluster, so only the `platform` and `artifacts`
@@ -373,9 +373,10 @@ project:
 ```
 
 > [!NOTE]
-> `olf infra project deploy` consumes `pull_secret_ref`. `olf infra deploy` does not read
-> `spec.project` yet: it still takes the image from the environment variables
-> above (deploying the example image is #539).
+> `olf infra project deploy` and the artifacts phase of `olf infra deploy` both read
+> `spec.project`, so both consume `pull_secret_ref`. `olf infra deploy` also takes
+> `image.repository` from the profile, except on `aws` and `azure`, which push to their
+> own registry.
 
 #### Pulling a private image
 
@@ -384,18 +385,34 @@ Create it yourself in each stage namespace that runs the project, with a
 read-only token (for GHCR, a personal access token with `read:packages`; not
 the Actions `GITHUB_TOKEN`, which expires with the workflow run):
 
+Set `KUBECONFIG_FILE` to the kubeconfig olf uses for this deployment (see
+`--kubeconfig-path` in [Options shared by lifecycle commands](cli.md#options-shared-by-lifecycle-commands);
+on `onprem`, the one in the `cluster.context` row above) and `KUBE_CONTEXT` to
+its context (on `onprem`, `spec.provider.cluster.context`, because olf never reads
+the kubeconfig's current context). `GHCR_USER` and `GHCR_TOKEN` are your account
+and its read-only token.
+
 ```bash
-kubectl create secret docker-registry ghcr-pull -n olf-dev \
-  --docker-server=ghcr.io --docker-username=<user> --docker-password=<token>
+KUBECTL="$(olf toolchain path kubectl)"
+"$KUBECTL" --kubeconfig "$KUBECONFIG_FILE" --context "$KUBE_CONTEXT" \
+  create secret docker-registry ghcr-pull -n olf-dev \
+  --docker-server=ghcr.io --docker-username="$GHCR_USER" --docker-password="$GHCR_TOKEN"
 ```
 
-Repeat for `olf-uat` and `olf-prod`. To rotate, recreate the Secret under the
+Repeat for each other stage the profile enables (`olf-uat`, `olf-prod`). To rotate, recreate the Secret under the
 same name; running pods keep their pulled image and the next pull uses the new
-token. Before rolling anything out, `olf infra project deploy` checks that the Secret
-exists in the stage namespace, has type `kubernetes.io/dockerconfigjson` and
+token. Before rolling anything out, `olf infra project deploy` and the artifacts phase of
+`olf infra deploy` check that the Secret exists in the stage namespace, has type `kubernetes.io/dockerconfigjson` and
 lists the image's registry. A failed check leaves the running revision and
 `ACTIVE.json` untouched. It does not contact the registry, so an expired or
 revoked token shows up as `ImagePullBackOff` on the pod.
+
+The platform phase creates the stage namespaces, so on a first deploy the Secret
+cannot exist before it. `olf infra deploy` then completes every earlier phase and
+stops at artifacts with the `kubectl create secret` hint. Create the Secret in each
+enabled stage's namespace, then run `olf infra deploy --phase artifacts` with the
+same options as the first run (`--stage`, `--project-root`), or it activates the
+default stage instead.
 
 The activation then names the Secret in `imagePullSecrets` on the code-location
 Deployments (and, through them, Dagster run pods) and, on a provider with no node
