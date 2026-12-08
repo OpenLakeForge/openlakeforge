@@ -9,7 +9,9 @@ root reads `infra/helm` and `release` relative to itself.
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import stat
 from pathlib import Path
 
 from olf.common.tooling.terraform import REMOTE_BACKEND_FILE
@@ -27,6 +29,7 @@ def stage_terraform_tree(distribution_root: Path, work_root: Path) -> None:
     """Replace the staged copy with the current tree. Provider data lives outside it (`TF_DATA_DIR`) and state in the
     cluster, so nothing in the copy outlives a refresh."""
     stage = work_root / STAGED_DIR_NAME
+    _make_owner_writable(stage)
     shutil.rmtree(stage, ignore_errors=True)
     for name in _COPIED:
         shutil.copytree(
@@ -34,7 +37,17 @@ def stage_terraform_tree(distribution_root: Path, work_root: Path) -> None:
             stage / name,
             ignore=shutil.ignore_patterns(".terraform", "*.tfstate", "*.tfstate.backup"),
         )
+    # An installed payload is read-only (0555) and copytree keeps the modes, which would block the write below and the
+    # next refresh. Only the copy is touched.
+    _make_owner_writable(stage)
     (stage / _ROOT / REMOTE_BACKEND_FILE).write_text('terraform {\n  backend "kubernetes" {}\n}\n', encoding="utf-8")
+
+
+def _make_owner_writable(root: Path) -> None:
+    for directory, _, files in os.walk(root):
+        for path in (directory, *(os.path.join(directory, name) for name in files)):
+            if not os.path.islink(path):
+                os.chmod(path, os.stat(path).st_mode | stat.S_IWUSR)
 
 
 def write_backend_config(
