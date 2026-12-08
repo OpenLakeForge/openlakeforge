@@ -43,6 +43,12 @@ def _scaleway(tmp_path: Path) -> CloudDeploymentConfig:
     return config
 
 
+def _seed_bucket(config: CloudDeploymentConfig, store: FakeObjectStore) -> None:
+    topology = config.context.topology
+    backend = state.deployment_state_backend("scaleway", topology.profile_name, topology.region, SCALEWAY_ENV)
+    store.buckets[backend.bucket] = "Enabled"
+
+
 @pytest.fixture
 def store(monkeypatch: pytest.MonkeyPatch) -> FakeObjectStore:
     fake = FakeObjectStore()
@@ -55,6 +61,7 @@ def test_a_remote_root_is_initialised_from_a_backend_file_and_the_providers_keys
     tmp_path: Path, store: FakeObjectStore
 ) -> None:
     config = _scaleway(tmp_path)
+    _seed_bucket(config, store)
     runner = RecordingRunner()
 
     state.init_terraform(config, _toolkit(runner), config.paths.foundation_terraform_dir, env=SCALEWAY_ENV)
@@ -73,6 +80,7 @@ def test_a_remote_root_is_initialised_from_a_backend_file_and_the_providers_keys
 
 def test_the_platform_root_gets_its_own_state_key(tmp_path: Path, store: FakeObjectStore) -> None:
     config = _scaleway(tmp_path)
+    _seed_bucket(config, store)
     runner = RecordingRunner()
 
     state.init_terraform(config, _toolkit(runner), config.paths.platform_terraform_dir, env=SCALEWAY_ENV)
@@ -98,12 +106,17 @@ def test_the_foundation_creates_a_versioned_owner_only_state_bucket(tmp_path: Pa
     assert store.policies == {bucket}
 
 
-def test_the_platform_never_creates_the_bucket(tmp_path: Path, store: FakeObjectStore) -> None:
+def test_the_platform_never_creates_the_bucket_and_names_the_fix_when_it_is_missing(
+    tmp_path: Path, store: FakeObjectStore
+) -> None:
     config = _scaleway(tmp_path)
+    runner = RecordingRunner()
 
-    state.init_terraform(config, _toolkit(RecordingRunner()), config.paths.platform_terraform_dir, env=SCALEWAY_ENV)
+    with pytest.raises(DeploymentPreconditionError, match="olf infra state init"):
+        state.init_terraform(config, _toolkit(runner), config.paths.platform_terraform_dir, env=SCALEWAY_ENV)
 
     assert store.buckets == {}
+    assert runner.calls == []
 
 
 def test_a_bucket_that_cannot_keep_versions_is_refused_before_terraform_runs(
@@ -145,6 +158,7 @@ def test_a_remote_foundation_without_its_cluster_in_the_state_is_missing(
     from olf.common.tooling.process import CommandResult
 
     config = _scaleway(tmp_path)
+    _seed_bucket(config, store)
     absent = CommandResult(argv=(), returncode=1, stdout="", stderr="No instance found", duration_seconds=0.0)
 
     assert state.remote_foundation_missing(

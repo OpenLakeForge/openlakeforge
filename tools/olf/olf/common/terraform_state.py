@@ -236,7 +236,7 @@ def ensure_state_bucket(backend: S3StateBackend, client: Any, *, owner_principal
     policy grants Object Storage on the project, and the platform's own storage identities hold exactly that
     (verified on Scaleway, 2026-12-07); the state names every resource the platform runs.
     """
-    if not _bucket_exists(client, backend.bucket):
+    if not bucket_exists(client, backend.bucket):
         client.create_bucket(Bucket=backend.bucket, CreateBucketConfiguration={"LocationConstraint": backend.region})
     if client.get_bucket_versioning(Bucket=backend.bucket).get("Status") != "Enabled":
         client.put_bucket_versioning(Bucket=backend.bucket, VersioningConfiguration={"Status": "Enabled"})
@@ -292,7 +292,7 @@ def scaleway_key_principal(environ: Mapping[str, str]) -> str:
 
 def state_status(backend: S3StateBackend, client: Any) -> StateStatus:
     has_policies = state_provider(backend.provider).key_principal is not None
-    if not _bucket_exists(client, backend.bucket):
+    if not bucket_exists(client, backend.bucket):
         absent = {scope: False for scope in STATE_SCOPES}
         policy = False if has_policies else None
         return StateStatus(backend, bucket_exists=False, versioning=None, policy=policy, states=absent, locks=absent)
@@ -308,7 +308,7 @@ def state_status(backend: S3StateBackend, client: Any) -> StateStatus:
     )
 
 
-def _bucket_exists(client: Any, bucket: str) -> bool:
+def bucket_exists(client: Any, bucket: str) -> bool:
     from botocore.exceptions import ClientError
 
     try:

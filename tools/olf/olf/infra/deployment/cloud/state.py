@@ -15,6 +15,7 @@ from olf.common.terraform_state import (
     S3StateBackend,
     StateStatus,
     backend_credentials,
+    bucket_exists,
     ensure_state_bucket,
     s3_client,
     s3_state_backend,
@@ -77,6 +78,12 @@ def init_terraform(
     credentials = backend_credentials(provider, env)
     if create_bucket:
         ensure_versioned_bucket(backend, credentials, env)
+    elif not bucket_exists(s3_client(backend, credentials), backend.bucket):
+        # Read-only phases never create it: name the fix instead of letting `terraform init` fail on the backend.
+        raise DeploymentPreconditionError(
+            f"state bucket {backend.bucket!r} does not exist; "
+            "run `olf infra state init` (or deploy the foundation) first"
+        )
     path = backend.write_backend_config(terraform_scope(terraform_dir), config.paths.work_root / "terraform-backend")
     tools.terraform.init(terraform_dir, extra_args=(f"-backend-config={path}",), env={**env, **credentials})
 
