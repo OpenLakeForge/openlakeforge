@@ -162,6 +162,11 @@ class FakeCloudBackend:
     ) -> None:
         self.calls.append("before_platform_apply")
 
+    def before_platform_destroy(
+        self, config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
+    ) -> None:
+        self.calls.append("before_platform_destroy")
+
     def before_platform_apply_attempt(
         self,
         config: CloudDeploymentConfig,
