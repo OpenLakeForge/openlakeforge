@@ -1667,7 +1667,10 @@ class _KeyChangeRunner(_PlatformScriptedRunner):
             pod = lambda e: {"spec": {"template": {"spec": {"containers": [{"env": e}]}}}}  # noqa: E731
             code_server = {
                 "kind": "Deployment",
-                "metadata": {"name": "dagster-code", "annotations": {"meta.helm.sh/release-name": "openlakeforge-project"}},
+                "metadata": {
+                    "name": "dagster-code",
+                    "annotations": {"meta.helm.sh/release-name": "openlakeforge-project"},
+                },
             }
             return _ok(json.dumps({"items": [reader | pod(env), other | pod([]), code_server | pod(env)]}))
         return super().run(command, **kwargs)
