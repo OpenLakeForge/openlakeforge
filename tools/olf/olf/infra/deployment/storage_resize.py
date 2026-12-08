@@ -252,3 +252,46 @@ def _storage_classes(
         "",
     )
     return _Classes({item["metadata"]["name"]: item.get("allowVolumeExpansion") is True for item in items}, default)
+
+
+def require_storage_class(config: DeploymentConfig, tools: Toolkit, *, kube_context: str, env: Mapping[str, str]) -> None:
+    """`spec.storage.storage_class` must exist, and no claim olf made may sit on another class.
+
+    Read-only, run before the first change. A claim's `storageClassName` is immutable, so a class change would make
+    Terraform and Helm fail halfway; olf refuses instead and never recreates a volume."""
+    named = config.context.topology.storage_class
+    if named is None:
+        return
+    classes = _storage_classes(config, tools, kube_context=kube_context, env=env)
+    if named not in classes.expandable:
+        raise DeploymentPreconditionError(
+            f"spec.storage.storage_class '{named}' is not a StorageClass in this cluster "
+            f"(it has: {', '.join(sorted(classes.expandable)) or 'none'}). Nothing was changed."
+        )
+    namespace = config.context.shared_namespace
+    result = tools.kubectl.get(
+        "pvc",
+        namespace=namespace,
+        context=kube_context,
+        kubeconfig=config.paths.kubeconfig_path,
+        output="json",
+        env=env,
+        check=False,
+    )
+    if not result.ok:
+        raise DeploymentPreconditionError(
+            f"could not list the PersistentVolumeClaims in namespace '{namespace}': "
+            f"{(result.stderr or result.stdout).strip() or 'non-zero status'}. Whether spec.storage.storage_class "
+            "would change a volume's class cannot be determined; restore access to the cluster and re-run."
+        )
+    moved = [
+        f"{item['metadata']['name']} is on '{item.get('spec', {}).get('storageClassName') or 'no class'}'"
+        for item in _items(result.stdout, what="PersistentVolumeClaims")
+        if item.get("spec", {}).get("storageClassName") != named
+    ]
+    if moved:
+        raise DeploymentPreconditionError(
+            f"refusing to change to spec.storage.storage_class '{named}' before anything is applied; a volume's class "
+            "cannot change:\n  - " + "\n  - ".join(moved) + "\nolf never deletes and recreates a volume. Keep the "
+            "class the volumes already have, or migrate to a new deployment."
+        )

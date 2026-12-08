@@ -159,6 +159,14 @@ def test_platform_apply_variables_cover_every_root_input(tmp_path: Path) -> None
     }
 
 
+def test_a_named_storage_class_reaches_the_root_and_none_leaves_the_variable_out(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    assert "storage_class_name" not in platform.platform_apply_variables(_config(tmp_path))
+    named = replace(_topology(), storage_class="olf-test")
+    assert platform.platform_apply_variables(_config(tmp_path, topology=named))["storage_class_name"] == "olf-test"
+
+
 def test_access_and_identity_blocks_are_the_switches_for_the_ingress_and_the_issuer(tmp_path: Path) -> None:
     from dataclasses import replace
 

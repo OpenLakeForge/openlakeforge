@@ -377,6 +377,37 @@ def test_the_store_endpoint_is_refused_outside_an_onprem_s3_compatible_store(fix
     assert _schema_errors(document, tmp_path)
 
 
+def test_an_onprem_profile_names_an_existing_storage_class(tmp_path: Path) -> None:
+    document = _load_fixture("valid_slim_onprem.yaml")
+    document["spec"]["storage"] = {"storage_class": "olf-test"}
+
+    topology = resolve_topology(validate_deployment_profile(document))
+
+    assert topology.storage_class == "olf-test"
+    assert not _schema_errors(document, tmp_path)
+    assert resolve_topology(validate_deployment_profile(_load_fixture("valid_slim_onprem.yaml"))).storage_class is None
+
+
+@pytest.mark.parametrize("fixture", ["valid_slim_local.yaml", "valid_full_aws_with_uat_prod.yaml"])
+def test_a_storage_class_is_refused_outside_onprem(fixture: str, tmp_path: Path) -> None:
+    document = _load_fixture(fixture)
+    document["spec"]["storage"] = {"storage_class": "olf-test"}
+
+    with pytest.raises(DeploymentProfileError, match="storage_class"):
+        validate_deployment_profile(document)
+    assert _schema_errors(document, tmp_path)
+
+
+@pytest.mark.parametrize("name", ["", "Olf-Test", "olf_test", "-olf", "olf-", 7, "a" * 254])
+def test_a_storage_class_must_be_a_name_in_parser_and_schema(name: object, tmp_path: Path) -> None:
+    document = _load_fixture("valid_slim_onprem.yaml")
+    document["spec"]["storage"] = {"storage_class": name}
+
+    with pytest.raises(DeploymentProfileError):
+        validate_deployment_profile(document)
+    assert _schema_errors(document, tmp_path)
+
+
 def test_validate_deployment_profile_rejects_wrong_kind() -> None:
     document = _load_fixture("valid_slim_local.yaml")
     document["kind"] = "NotAProfile"

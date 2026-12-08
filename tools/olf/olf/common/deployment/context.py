@@ -168,8 +168,10 @@ def external_store_variables(context: DeploymentContext) -> dict[str, str]:
 def storage_variables(context: DeploymentContext) -> dict[str, str]:
     """`spec.storage.size` and the bucket names, for the roots that self-host object storage (local, azure). AWS has
     none to size."""
+    storage_class = context.topology.storage_class
     return (
         {"storage_size": context.topology.storage_size.value}
+        | ({} if storage_class is None else {"storage_class_name": storage_class})
         | bucket_variables(context)
         | external_store_variables(context)
     )

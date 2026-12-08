@@ -13,6 +13,9 @@ locals {
   # One row per size, shared with `olf` (its expansion check reads the same file).
   object_store = yamldecode(file(var.storage_sizes_file)).sizes[var.storage_size].object_store
 
+  # Only a named class is set, so a null one leaves the chart's own default and every rendered value as before.
+  storage_class = var.storage_class_name == null ? {} : { storageClass = var.storage_class_name }
+
   s3_service_name     = "${var.release_name}-s3"
   master_service_name = "${var.release_name}-master"
   filer_service_name  = "${var.release_name}-filer-client"
@@ -58,12 +61,12 @@ resource "helm_release" "seaweedfs" {
         tag = var.image_tag
       }
 
-      master = { data = { size = local.object_store.master } }
-      filer  = { data = { size = local.object_store.filer } }
+      master = { data = merge({ size = local.object_store.master }, local.storage_class) }
+      filer  = { data = merge({ size = local.object_store.filer }, local.storage_class) }
       # Helm replaces a list rather than merging it, so each entry is the base file's with the sized fields added.
       volume = {
         dataDirs = [
-          for dir in local.base_values.volume.dataDirs : merge(dir, {
+          for dir in local.base_values.volume.dataDirs : merge(dir, local.storage_class, {
             size       = local.object_store.volume
             maxVolumes = local.object_store.max_volumes
           })

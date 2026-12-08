@@ -38,6 +38,12 @@ variable "storage_size" {
   default     = "small"
 }
 
+variable "storage_class_name" {
+  description = "StorageClass of the master, filer and volume server PVCs; null uses the cluster default."
+  type        = string
+  default     = null
+}
+
 variable "storage_sizes_file" {
   description = "Path to release/storage-sizes.yaml."
   type        = string
