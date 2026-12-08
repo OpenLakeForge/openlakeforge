@@ -12,7 +12,7 @@ concrete implementations.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
@@ -111,6 +111,20 @@ class CloudBackend(Protocol):
     ) -> None:
         """Create what the platform root consumes but does not create (Scaleway's operator Secret); runs before
         the namespace is imported, so it may create the namespace Terraform then adopts."""
+
+    def before_platform_apply_attempt(
+        self,
+        config: CloudDeploymentConfig,
+        tools: Toolkit,
+        facts: FoundationFacts,
+        *,
+        platform_dir: Path,
+        var_files: Sequence[Path | str],
+        variables: Mapping[str, str],
+        env: Mapping[str, str],
+    ) -> None:
+        """Runs before every apply attempt, retries included: adopt what an earlier attempt created but Terraform
+        lost track of (Scaleway's buckets)."""
 
     def platform_apply_variables(self, config: CloudDeploymentConfig, facts: FoundationFacts) -> dict[str, str]: ...
 

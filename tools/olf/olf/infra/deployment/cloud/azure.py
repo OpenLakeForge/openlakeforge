@@ -6,7 +6,7 @@ Subscription-login preflight, AKS Terraform variables,
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from olf.common.deployment.charts import TERRAFORM_VARIABLE_KEY
@@ -148,6 +148,19 @@ class AzureBackend:
 
     def before_platform_apply(
         self, config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
+    ) -> None:
+        return None
+
+    def before_platform_apply_attempt(
+        self,
+        config: CloudDeploymentConfig,
+        tools: Toolkit,
+        facts: FoundationFacts,
+        *,
+        platform_dir: Path,
+        var_files: Sequence[Path | str],
+        variables: Mapping[str, str],
+        env: Mapping[str, str],
     ) -> None:
         return None
 
