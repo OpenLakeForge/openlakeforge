@@ -52,8 +52,7 @@ PRODUCTS: dict[str, ProductOverrides] = {}
 
 _PROFILE_HEADER = """# Deployment Profile (ADR 0011): the stages this project deploys and their
 # capabilities. For AWS, set provider.type: aws and provider.region; for Azure,
-# set provider.type: azure (its region comes from the foundation tfvars,
-# AZURE_TFVARS_FILE).
+# set provider.type: azure and provider.region.
 # With no spec.project the public example image is used. To use your own code,
 # add spec.project with image.repository (and repository: the source URL, for
 # provenance); a private image also names image.pull_secret_ref.name.

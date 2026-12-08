@@ -88,6 +88,15 @@ resource "azurerm_kubernetes_cluster" "this" {
     network_plugin = "kubenet"
     network_policy = "calico"
   }
+
+  # An existing resource group decides where the cluster lands, whatever
+  # var.location says; the profile region must not be silently ignored.
+  lifecycle {
+    precondition {
+      condition     = lower(replace(local.resource_group_location, " ", "")) == lower(replace(var.location, " ", ""))
+      error_message = "The existing resource group ${var.resource_group_name} is in ${local.resource_group_location}, but the profile region is ${var.location}. Use a resource group in the profile region or change spec.provider.region."
+    }
+  }
 }
 
 resource "azurerm_role_assignment" "aks_acr_pull" {

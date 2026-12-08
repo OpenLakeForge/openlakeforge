@@ -11,9 +11,8 @@ variable "create_resource_group" {
 }
 
 variable "location" {
-  description = "Azure region for the AKS POC foundation."
+  description = "Azure region for the AKS POC foundation. olf passes the deployment profile's spec.provider.region."
   type        = string
-  default     = "westeurope"
 }
 
 variable "cluster_name" {
