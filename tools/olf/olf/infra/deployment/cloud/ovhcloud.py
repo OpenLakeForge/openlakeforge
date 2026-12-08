@@ -211,8 +211,11 @@ class OvhcloudBackend:
             listed = {bucket["Name"] for bucket in client.list_buckets()["Buckets"]}
             # Names come from `ours`, not the listing: what came back on the platform key is not logged.
             buckets = [name for name in ours if name in listed]
-        except ClientError:
-            # A rerun after a partial destroy: the key belongs to a user already deleted.
+        except ClientError as error:
+            # A rerun after a partial destroy: the key belongs to a user already deleted. Any other failure stops
+            # destroy, which then still holds the key to retry with.
+            if error.response.get("Error", {}).get("Code") != "InvalidAccessKeyId":
+                raise
             log.warn(notice)
             return
         full = [name for name in buckets if client.list_objects_v2(Bucket=name, MaxKeys=1).get("KeyCount", 0)]

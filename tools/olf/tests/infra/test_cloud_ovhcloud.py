@@ -325,7 +325,7 @@ class _Destroy:
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch, objects: dict[str, int]) -> None:
         self.objects = objects
-        self.rejected = False
+        self.rejected: str | None = None
         self.deleted: list[str] = []
         monkeypatch.setattr(ovhcloud, "_s3_client", lambda keys, region: self)
         monkeypatch.setattr(requests, "post", lambda url, *, data, timeout: _response(200, {"access_token": "tok"}))
@@ -341,8 +341,8 @@ class _Destroy:
         )
 
     def list_buckets(self) -> dict[str, Any]:
-        if self.rejected:
-            raise ClientError({"Error": {"Code": "InvalidAccessKeyId"}}, "ListBuckets")
+        if self.rejected is not None:
+            raise ClientError({"Error": {"Code": self.rejected}}, "ListBuckets")
         return {"Buckets": [{"Name": name} for name in self.objects]}
 
     def list_objects_v2(self, Bucket: str, MaxKeys: int) -> dict[str, Any]:
@@ -406,12 +406,24 @@ def test_destroy_goes_on_when_the_platform_key_belongs_to_a_deleted_user(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     fake = _Destroy(monkeypatch, _BUCKETS)
-    fake.rejected = True
+    fake.rejected = "InvalidAccessKeyId"
 
     _before_destroy(tmp_path)
 
     assert fake.deleted == []
     assert "by hand" in capsys.readouterr().err
+
+
+def test_destroy_stops_when_the_bucket_listing_fails_for_another_reason(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake = _Destroy(monkeypatch, _BUCKETS)
+    fake.rejected = "ServiceUnavailable"
+
+    with pytest.raises(ClientError):
+        _before_destroy(tmp_path)
+
+    assert fake.deleted == []
 
 
 def test_destroy_leaves_everything_and_goes_on_when_the_platform_secret_is_gone(
