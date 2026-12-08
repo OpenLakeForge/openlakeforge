@@ -36,9 +36,9 @@ from olf.common.tooling.kubectl import KubeContextUnreachableError
 from olf.common.tooling.retry import RetryPolicy, run_with_retry
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment import kube_ops
-from olf.infra.deployment.local import external_store
 from olf.infra.deployment.alert_bind import KEY_NAMES_OUTPUT, receiver_statuses
 from olf.infra.deployment.engine import DeploymentConfig
+from olf.infra.deployment.local import external_store
 from olf.infra.deployment.local.reachability import unreachable_context_message
 from olf.infra.deployment.storage_resize import grow_seaweedfs_volumes, plan_storage_resize
 from olf.infra.github_app import GitHubApp, store_app

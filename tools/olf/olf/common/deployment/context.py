@@ -168,7 +168,11 @@ def external_store_variables(context: DeploymentContext) -> dict[str, str]:
 def storage_variables(context: DeploymentContext) -> dict[str, str]:
     """`spec.storage.size` and the bucket names, for the roots that self-host object storage (local, azure). AWS has
     none to size."""
-    return {"storage_size": context.topology.storage_size.value} | bucket_variables(context) | external_store_variables(context)
+    return (
+        {"storage_size": context.topology.storage_size.value}
+        | bucket_variables(context)
+        | external_store_variables(context)
+    )
 
 
 def _resolve_foundation_state_path(foundation_terraform_dir: Path) -> Path:

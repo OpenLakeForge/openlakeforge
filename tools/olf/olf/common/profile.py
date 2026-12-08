@@ -542,7 +542,11 @@ class DeploymentTopology:
                 "identity": None if self.identity is None else vars(self.identity),
                 "query": {"size": self.query_size.value},
                 "storage": {"size": self.storage_size.value}
-                | ({} if self.storage_endpoint is None else {"endpoint": self.storage_endpoint, "region": self.storage_region}),
+                | (
+                    {}
+                    if self.storage_endpoint is None
+                    else {"endpoint": self.storage_endpoint, "region": self.storage_region}
+                ),
                 "observability": self.observability.as_dict(),
                 "adapters": vars(_DEFAULT_ADAPTERS[self.provider])
                 | ({} if self.storage_endpoint is None else {"storage": "s3_compatible"}),

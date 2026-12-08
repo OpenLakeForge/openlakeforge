@@ -46,7 +46,11 @@ def local_forward_spec(config: LocalDeploymentConfig, tools: Toolkit, *, env: Ma
     # With the customer's own S3 store there is no SeaweedFS Service to forward to.
     in_cluster_store = config.context.topology.storage_endpoint is None
     targets: list[ForwardTarget] = [
-        *([ForwardTarget("seaweedfs-s3", "svc/seaweedfs-s3", 9000, 8333, namespace=shared)] if in_cluster_store else []),
+        *(
+            [ForwardTarget("seaweedfs-s3", "svc/seaweedfs-s3", 9000, 8333, namespace=shared)]
+            if in_cluster_store
+            else []
+        ),
         ForwardTarget("polaris", "svc/polaris", 8181, 8181, namespace=shared),
         ForwardTarget("trino", f"svc/{trino_service}", 8080, 8080, namespace=trino_namespace),
     ]

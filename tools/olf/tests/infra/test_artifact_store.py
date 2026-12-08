@@ -59,7 +59,9 @@ def test_a_customer_s3_store_is_reached_directly_with_the_operators_key() -> Non
     from olf.common.deployment.errors import DeploymentPreconditionError
     from olf.infra.deployment.revision_build import artifact_transport
 
-    external = SimpleNamespace(context=SimpleNamespace(topology=SimpleNamespace(storage_endpoint="http://s3.test:9000")))
+    external = SimpleNamespace(
+        context=SimpleNamespace(topology=SimpleNamespace(storage_endpoint="http://s3.test:9000"))
+    )
     in_cluster = SimpleNamespace(context=SimpleNamespace(topology=SimpleNamespace(storage_endpoint=None)))
     assert artifact_transport(external) == "direct"
     assert artifact_transport(in_cluster) == "port-forward"
