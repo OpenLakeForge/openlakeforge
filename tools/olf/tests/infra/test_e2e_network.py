@@ -351,5 +351,7 @@ def test_the_ingress_check_skips_a_stack_without_an_ingress(monkeypatch: pytest.
 
     monkeypatch.setattr(_network, "_pod_ip", lambda *_a: None)
     monkeypatch.setattr(_network, "_probe_pod", no_probe)
-    cfg = SimpleNamespace(namespace="olf-dev", platform_namespace="olf-system", log_collector_namespace="olf-log-collector")
+    cfg = SimpleNamespace(
+        namespace="olf-dev", platform_namespace="olf-system", log_collector_namespace="olf-log-collector"
+    )
     _network.check_ingress_callers(cfg, FLOWS)  # type: ignore[arg-type]
