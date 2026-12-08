@@ -191,6 +191,8 @@ class Provider(StrEnum):
 
 # Both run the local platform root on a cluster the operator can reach over loopback or their own network.
 _LOCAL_LIKE = (Provider.LOCAL, Provider.ONPREM)
+# Reach their stack through one forward of Traefik on *.localhost, plain HTTP; nothing is published (#1673).
+_FORWARDED_CLOUDS = (Provider.SCALEWAY, Provider.OVHCLOUD)
 
 
 @dataclass(frozen=True)
@@ -727,15 +729,22 @@ def _validate_access(document: object, *, source: str, provider: Provider) -> Ac
     base_domain = document.get("base_domain", defaults.base_domain)
     if not isinstance(base_domain, str) or not _BASE_DOMAIN_PATTERN.fullmatch(base_domain):
         raise DeploymentProfileError(f"{source}: spec.access.base_domain must be a lowercase DNS name with a dot")
-    # Plain HTTP is only valid on the local provider, so the other providers (whose roots do not read the
-    # block) default to the mode a real install would name.
-    default_tls = defaults.tls if provider in _LOCAL_LIKE else "local-ca"
+    # Plain HTTP is only valid on the local provider, and on a cloud reached through a forward, so the other
+    # providers (whose roots do not read the block) default to the mode a real install would name.
+    localhost = base_domain.endswith(".localhost")
+    plain = provider in _LOCAL_LIKE or (provider in _FORWARDED_CLOUDS and localhost)
+    default_tls = defaults.tls if plain else "local-ca"
     tls = document.get("tls", default_tls)
     if tls not in _TLS_MODES:
         raise DeploymentProfileError(f"{source}: spec.access.tls must be one of {list(_TLS_MODES)!r}, got {tls!r}")
+    if provider in _FORWARDED_CLOUDS and (tls != "none" or not localhost):
+        raise DeploymentProfileError(
+            f"{source}: provider '{provider}' reaches its stack only through `olf infra forward`, so spec.access needs "
+            "a base_domain ending in '.localhost' and tls 'none'; a published public name is not built yet (#1626)"
+        )
     # Plain HTTP is safe only where the browser treats the host as loopback and a
-    # secure context: *.localhost, on the local kind cluster (ADR 0013).
-    if tls == "none" and (provider not in _LOCAL_LIKE or not base_domain.endswith(".localhost")):
+    # secure context: *.localhost, on the local kind cluster or behind a forward (ADR 0013).
+    if tls == "none" and (provider not in (*_LOCAL_LIKE, *_FORWARDED_CLOUDS) or not localhost):
         raise DeploymentProfileError(
             f"{source}: spec.access.tls 'none' (plain HTTP) requires provider 'local' or 'onprem' "
             "and a base_domain ending in '.localhost'"
@@ -1223,7 +1232,7 @@ def validate_deployment_profile(
     # without spec.access they are reached only through `olf infra forward`; a
     # cloud spec.access asks for routes and so needs identity first.
     published = access is not None and (
-        provider.type not in _LOCAL_LIKE or not access.base_domain.endswith(".localhost")
+        provider.type not in (*_LOCAL_LIKE, *_FORWARDED_CLOUDS) or not access.base_domain.endswith(".localhost")
     )
     if identity is None and published:
         raise DeploymentProfileError(

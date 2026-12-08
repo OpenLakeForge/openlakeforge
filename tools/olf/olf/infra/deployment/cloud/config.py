@@ -214,6 +214,7 @@ class CloudChartSettings:
         installed: bool,
         scope: str,
         features: DeploymentFeatures,
+        access: bool = False,
     ) -> CloudChartSettings:
         """Each chart's digest is pinned from the component catalog in both
         run modes, so a downloaded archive is verified before use exactly as
@@ -223,7 +224,7 @@ class CloudChartSettings:
         """
         return cls(
             settings=resolve_chart_settings(
-                _cloud_chart_names(scope, features),
+                (*_cloud_chart_names(scope, features), *(("traefik",) if access else ())),
                 environ,
                 helm_cache_dir=helm_cache_dir,
                 cache_root=cache_root,
@@ -380,6 +381,7 @@ class CloudDeploymentConfig:
                 installed=context.paths.installed,
                 scope=scope,
                 features=context.platform_features,
+                access=context.topology.access is not None,
             ),
             terraform=terraform,
             force_foundation_down=_truthy(_env(environ, f"{scope.upper()}_FOUNDATION_FORCE_DOWN", "false")),

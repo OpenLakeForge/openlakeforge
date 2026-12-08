@@ -20,6 +20,7 @@ from olf.common.deployment.context import bucket_variables, observability_variab
 from olf.common.deployment.env_settings import env as _env
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.tooling.toolkit import Toolkit
+from olf.infra.deployment.cloud.access import access_variables
 from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.cloud.state import deployment_state_backend
@@ -176,6 +177,7 @@ class OvhcloudBackend:
             topology_variables(config.context)
             | bucket_variables(config.context)
             | observability_variables(config.context)
+            | access_variables(config, self._environ)
             | {
                 "cloud_provider": self.scope,
                 "foundation_state_bucket": state.bucket,
