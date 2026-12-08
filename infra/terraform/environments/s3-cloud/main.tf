@@ -151,6 +151,15 @@ locals {
         namespaces              = [var.shared_namespace]
       }
     } : {},
+    local.identity_dex ? {
+      dex = {
+        key                     = "dex"
+        db_name                 = "dex"
+        db_user                 = "dex"
+        credentials_secret_name = "postgresql-dex-creds"
+        namespaces              = [var.shared_namespace]
+      }
+    } : {},
   )
 }
 
@@ -250,6 +259,15 @@ module "polaris" {
   catalog_name        = "lakehouse_${local.selected_stage}"
   storage_contract    = local.storage_contract
   postgresql_contract = local.metadata_database_contract
+  # People's Dex tokens (ADR 0019), forwarded by Superset through Trino.
+  person_access = local.identity_dex ? {
+    issuer_url     = local.identity_oidc.issuer_url
+    client_id      = local.identity_oidc.clients["olf-cli"].client_id
+    principal_name = module.dex[0].connector_id
+    role_mapping   = local.identity_oidc.role_mapping
+    data_access    = local.identity_roles.data_access
+    internal_url   = local.identity_oidc.internal_url
+  } : null
   stage_catalogs = {
     for name in keys(local.stage_storage) : name => {
       catalog_name                     = "lakehouse_${name}"
@@ -324,6 +342,22 @@ module "superset" {
   bootstrap_job_image = yamldecode(file("${path.root}/../../../../release/component-catalog.yaml")).components.images.k8s_bootstrap
   postgresql_contract = local.stage_metadata_database_contracts[each.key]
   public_admin        = local.public_admin
+  oidc = !local.identity_deployed ? null : {
+    issuer_url   = local.identity_oidc.issuer_url
+    role_claim   = local.identity_oidc.role_claim
+    role_mapping = local.identity_oidc.role_mapping
+    grants       = local.identity_roles.grants.reporting
+    sign_out_url = local.sign_out_url
+    scope        = local.identity_scope
+    client_id    = local.identity_oidc.clients.superset.client_id
+    secret_ref   = local.identity_oidc.clients.superset.secret_ref
+    # Let's Encrypt chains to a public root, so there is no CA to append.
+    ca_configmap_name = null
+    secret_namespace  = kubernetes_namespace_v1.shared.metadata[0].name
+
+    database_redirect_uri = "${local.route_scheme}://superset-${each.key}.${local.base_domain}/api/v1/database/oauth2/"
+    people_catalog        = "lakehouse_${each.key}"
+  }
 
   depends_on = [
     module.postgresql,

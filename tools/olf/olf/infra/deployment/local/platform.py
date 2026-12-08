@@ -13,7 +13,7 @@ import re
 import sys
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +24,7 @@ from olf.common.deployment.context import (
     alert_receiver_secrets_variables,
     bucket_variables,
     external_store_variables,
+    identity_variables,
     observability_variables,
     query_variables,
     stage_namespace,
@@ -249,38 +250,6 @@ def platform_api_variables(config: LocalDeploymentConfig) -> dict[str, str]:
     return {"platform_api_image": images.platform_api_image(config)}
 
 
-def identity_variables(config: LocalDeploymentConfig) -> dict[str, str]:
-    """`spec.identity` as the local root's inputs. An `external` issuer carries
-    its claim mapping with it; `github` carries its organisation and teams."""
-    identity = config.context.topology.identity
-    if identity is None:
-        return {}
-    variables = {"identity_issuer": identity.issuer}
-    if identity.issuer == "external":
-        variables["identity_external"] = json.dumps(
-            {
-                "issuer_url": identity.issuer_url,
-                "role_claim": identity.role_claim,
-                "role_mapping": {role: list(values) for role, values in (identity.role_mapping or {}).items()},
-                "client_ids": dict(identity.client_ids or {}),
-            },
-            sort_keys=True,
-            separators=(",", ":"),
-        )
-    if identity.github is not None:
-        variables["identity_github"] = json.dumps(
-            {
-                "organization": identity.github.organization,
-                "teams": {role: list(slugs) for role, slugs in identity.github.teams.items()},
-                "oauth_app_secret_ref": asdict(identity.github.oauth_app_secret_ref),
-                **({"host": identity.github.host} if identity.github.host else {}),
-            },
-            sort_keys=True,
-            separators=(",", ":"),
-        )
-    return variables
-
-
 def _read_github_secret(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str], output: str):
     identity = config.context.topology.identity
     assert identity is not None and identity.github is not None
@@ -484,7 +453,7 @@ def platform_apply_variables(config: LocalDeploymentConfig) -> dict[str, str]:
             "project_code_image_revision": images.project_code_revision,
         }
         | access_variables(config)
-        | identity_variables(config)
+        | identity_variables(config.context)
         | cached_chart_variables(config)
         | {
             TERRAFORM_VARIABLE_KEY[setting.name]: chart_path_variable(config, setting)

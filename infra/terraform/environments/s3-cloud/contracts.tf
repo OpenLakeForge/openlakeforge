@@ -194,6 +194,61 @@ locals {
   # ADR 0014: the product-level role model, identical on every provider.
   identity_roles = yamldecode(file("${path.root}/../../../../release/identity-roles.yaml"))
 
+  # No spec.identity, no issuer and no perimeter; a published domain requires one (variables.tf).
+  identity_enabled  = var.identity_issuer != null
+  identity_dex      = var.identity_issuer == "github"
+  identity_deployed = local.identity_dex
+
+  # Every login returns to this one host, which the perimeter proxy answers; the session cookie on .<base_domain> then
+  # covers every route.
+  perimeter_callback_host = "oauth2.${local.base_domain}"
+
+  # Clears the perimeter cookie, then lands on the portal's signed-out page. Superset's Logout and the portal's Sign out
+  # button both use it.
+  sign_out_url = local.identity_deployed ? "${local.route_scheme}://${local.perimeter_callback_host}/oauth2/sign_out?rd=${urlencode("${local.route_scheme}://${local.base_domain}/signed-out.html")}" : null
+
+  # Dex returns `groups` only for its scope and a refresh token only for offline_access (ADR 0014).
+  identity_scope = local.identity_dex ? "openid email profile groups offline_access" : "openid email profile"
+
+  # Where each consumer's client may send the browser back. Superset's callback is Flask-AppBuilder's
+  # /oauth-authorized/<provider>, provider `olf`.
+  identity_consumer_redirects = {
+    superset = flatten([for name in keys(local.analytics_stages) : [
+      "${local.route_scheme}://superset-${name}.${local.base_domain}/oauth-authorized/olf",
+      # Superset's database OAuth2 flow (per-user data access, #968) returns here.
+      "${local.route_scheme}://superset-${name}.${local.base_domain}/api/v1/database/oauth2/",
+    ]])
+    openmetadata = local.governance_enabled ? ["${local.route_scheme}://openmetadata.${local.base_domain}/callback"] : []
+  }
+  identity_client_redirects = {
+    for name in ["perimeter", "superset", "openmetadata"] : name => {
+      redirect_uris = name == "perimeter" ? ["${local.route_scheme}://${local.perimeter_callback_host}/oauth2/callback"] : local.identity_consumer_redirects[name]
+    }
+  }
+
+  # Public clients hold no secret: the CLI proves possession with PKCE and a loopback redirect.
+  identity_public_clients = ["olf-cli"]
+
+  # Consumer-facing identity.oidc fields (ADR 0014). With an external issuer the operator provisions the client Secrets,
+  # named by consumer like the adapter's own. try() because `cond ? contract : {}` cannot unify the two object types.
+  identity_oidc_source = local.identity_enabled ? try(module.dex[0].contract, local.identity_oidc_external) : null
+  identity_oidc        = try({ for key, value in local.identity_oidc_source : key => value }, {})
+  identity_oidc_external = {
+    issuer_url   = try(var.identity_external.issuer_url, null)
+    internal_url = null
+    role_claim   = try(var.identity_external.role_claim, null)
+    role_mapping = try(var.identity_external.role_mapping, null)
+    clients = merge(
+      {
+        for name in keys(local.identity_client_redirects) : name => {
+          client_id  = try(var.identity_external.client_ids[name], name)
+          secret_ref = { name = "oidc-client-${name}", key = "client-secret" }
+        }
+      },
+      { for name in local.identity_public_clients : name => { client_id = try(var.identity_external.client_ids[name], name) } },
+    )
+  }
+
   provider_contracts = module.provider_contract.provider_contracts
 }
 
@@ -254,12 +309,14 @@ module "provider_contract" {
     secret_access_key_key    = local.storage_contract.secret_access_key_key
   }
 
+  # Without spec.identity the roots emit no identity.none (ADR 0014), so the Kubernetes ServiceAccount stays.
   identity = {
-    implementation = "identity.kubernetes_service_account"
+    implementation = local.identity_enabled ? "identity.oidc" : "identity.kubernetes_service_account"
     roles          = local.identity_roles
+    extra          = local.identity_oidc
   }
 
-  # Port-forward, or Traefik behind one forward on *.localhost (#1673); a published ingress is #1626.
+  # Port-forward, or Traefik behind one forward on *.localhost (#1673), or a published ingress (#1626).
   access = {
     implementation = local.access_enabled ? "access.ingress" : "access.kubectl_port_forward"
     extra          = local.access_extra

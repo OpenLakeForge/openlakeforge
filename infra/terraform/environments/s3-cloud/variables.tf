@@ -236,8 +236,61 @@ variable "access_acme_server" {
   default     = "https://acme-v02.api.letsencrypt.org/directory"
 }
 
+variable "identity_issuer" {
+  description = "Deployment Profile spec.identity.issuer (ADR 0014): `github` (Dex) deploys an adapter, `external` takes the contract from identity_external. Required for a published access_base_domain (ADR 0014 D3/D5); null deploys no issuer and no perimeter."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.identity_issuer == null || contains(["external", "github"], var.identity_issuer)
+    error_message = "spec.identity.issuer must be external or github."
+  }
+
+  validation {
+    condition     = var.identity_issuer == null || (var.access_base_domain != null && !endswith(var.access_base_domain, ".localhost"))
+    error_message = "spec.identity needs a published spec.access: sign-in needs public route hostnames, not a *.localhost domain."
+  }
+
+  # Published access with no sign-in would put Dagster and Superset on the Internet unauthenticated.
+  validation {
+    condition     = var.identity_issuer != null || var.access_base_domain == null || endswith(var.access_base_domain, ".localhost")
+    error_message = "a published spec.access needs spec.identity: the perimeter is what keeps the routes private (ADR 0014 D3/D5)."
+  }
+}
+
+variable "identity_external" {
+  description = "Deployment Profile spec.identity issuer_url, role_claim, role_mapping and optional client_ids (issuer-assigned, by consumer) for an existing issuer. Required when identity_issuer is external."
+  type = object({
+    issuer_url   = string
+    role_claim   = string
+    role_mapping = map(list(string))
+    client_ids   = optional(map(string), {})
+  })
+  default = null
+}
+
+variable "identity_github" {
+  description = "Deployment Profile spec.identity.github (ADR 0014): the organisation, canonical role to team slugs, and the OAuth App Secret reference (names only). Required when identity_issuer is github."
+  type = object({
+    organization = string
+    host         = optional(string)
+    teams        = map(list(string))
+    oauth_app_secret_ref = object({
+      name              = string
+      client_id_key     = string
+      client_secret_key = string
+    })
+  })
+  default = null
+  # Dex needs a mounted root CA for a GitHub Enterprise host, which only the local root publishes.
+  validation {
+    condition     = var.identity_github == null || try(var.identity_github.host, null) == null
+    error_message = "identity_github.host (GitHub Enterprise) is not supported on scaleway or ovhcloud yet."
+  }
+}
+
 variable "platform_api_image" {
-  description = "The platform API image (images/platform-api). null deploys no platform API; it is deployed only with access_base_domain, and serves every caller as the anonymous principal because no issuer is deployed (ADR 0021, decision 8)."
+  description = "The platform API image (images/platform-api). null deploys no platform API; it is deployed only with an unpublished access_base_domain, and serves every caller as the anonymous principal because no issuer is deployed (ADR 0021, decision 8). Not deployed on a published one until #1715."
   type        = string
   default     = null
 }

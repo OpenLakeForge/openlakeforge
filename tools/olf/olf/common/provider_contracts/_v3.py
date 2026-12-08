@@ -73,7 +73,12 @@ _ROUTE_EXPOSURES = frozenset({"user-facing", "internal"})
 # The ingress terminates TLS with the local CA's certificate (`ingress-terminated`), the customer's
 # edge terminates it and the ingress serves HTTP (`edge-terminated`), or nobody does (`none`, plain
 # HTTP on *.localhost). Each is tied to one spec.access.tls value.
-_TLS_MODE_BY_PROFILE_TLS = {"none": "none", "local-ca": "ingress-terminated", "external": "edge-terminated"}
+_TLS_MODE_BY_PROFILE_TLS = {
+    "none": "none",
+    "local-ca": "ingress-terminated",
+    "acme": "ingress-terminated",
+    "external": "edge-terminated",
+}
 _TLS_MODES = frozenset(_TLS_MODE_BY_PROFILE_TLS.values())
 # Shared bindings that are platform plumbing rather than network services, so
 # an ingress has no backend to send a route to.
