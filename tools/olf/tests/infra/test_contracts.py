@@ -288,3 +288,15 @@ def test_each_stage_reads_its_own_query_endpoint() -> None:
 
     assert exports["OPENLAKEFORGE_QUERY_TRINO_HOST"] == "trino-dev.olf-dev"
     assert "trino-dev.olf-dev" in exports["OPENLAKEFORGE_QUERY_SQLALCHEMY_URI"]
+
+
+def test_a_stage_store_without_a_service_leaves_no_seaweedfs_service_default() -> None:
+    contracts = load_fixture("local-provider-contracts-v3.json")
+    for stage in contracts["stages"].values():
+        for name in ("s3_service_name", "s3_service_namespace", "s3_service_port"):
+            stage["storage"].pop(name, None)
+
+    exports, _ = build_contract_env({}, contracts, repo_root=REPO_ROOT)
+
+    names = ("NAME", "NAMESPACE", "PORT")
+    assert [exports.get(f"OPENLAKEFORGE_STORAGE_S3_SERVICE_{name}") for name in names] == [""] * 3

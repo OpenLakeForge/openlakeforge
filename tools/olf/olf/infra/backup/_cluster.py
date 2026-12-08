@@ -43,7 +43,7 @@ query InFlight($filter: RunsFilter) {
 def cluster_operations(
     contracts: ProviderContracts, *, shared_namespace: str, environ: Mapping[str, str]
 ) -> Iterator[Operations]:
-    """The port-forward to object storage opens on the first bucket copy and closes with the block."""
+    """The connection to object storage opens on the first bucket copy and closes with the block."""
     ops_storage = contracts.shared.values["ops_storage"]
     storage = next(iter(contracts.stages.values())).storage
     log_prefix = config.env("OPENLAKEFORGE_PORT_FORWARD_LOG_PREFIX", "/tmp/openlakeforge", environ=environ)
@@ -52,22 +52,20 @@ def cluster_operations(
 
         def s3_client() -> Any:
             if not clients:
-                secret = ops_storage["credentials_secret_name"]
                 clients.append(
                     stack.enter_context(
-                        s3.port_forward_client(
+                        s3.ops_store_client(
                             ops_storage["bucket_name"],
-                            service=storage["s3_service_name"],
-                            remote_port=int(storage["s3_service_port"]),
+                            service=storage.get("s3_service_name"),
+                            remote_port=storage.get("s3_service_port"),
+                            endpoint=storage["endpoint"],
                             namespace=shared_namespace,
-                            access_key_id=k8s.secret_value(
-                                secret, ops_storage["access_key_id_key"], shared_namespace, environ=environ
-                            ),
-                            secret_access_key=k8s.secret_value(
-                                secret, ops_storage["secret_access_key_key"], shared_namespace, environ=environ
-                            ),
+                            secret_name=ops_storage["credentials_secret_name"],
+                            access_key_key=ops_storage["access_key_id_key"],
+                            secret_key_key=ops_storage["secret_access_key_key"],
                             region=storage["region"],
                             environ=environ,
+                            bucket_error=BackupError,
                         )
                     )
                 )

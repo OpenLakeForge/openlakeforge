@@ -25,7 +25,11 @@ from olf.infra.backup._manifest import SecretRef
 from olf.infra.backup._restore import CA_CONFIGMAP, SHARED_WORKLOADS, reissue_after_reconcile, restore
 from olf.infra.e2e._dagster import DAGSTER_WEBSERVER_SERVICE_NAME
 
-_ENVIRON = {"KUBE_CONTEXT": "kind-test"}
+_ENVIRON = {
+    "KUBE_CONTEXT": "kind-test",
+    "OPENLAKEFORGE_STORAGE_S3_SERVICE_NAME": "seaweedfs-s3",
+    "OPENLAKEFORGE_STORAGE_S3_SERVICE_PORT": "8333",
+}
 _SILVER = "lakehouse-dev-silver"
 _ARCHIVE = ("olf-dev", "openlakeforge-k8s-log-archive")
 
@@ -314,3 +318,63 @@ def test_the_command_is_registered_and_names_its_source_option() -> None:
 
     assert result.exit_code == 0
     assert "--from" in re.sub(r"\x1b\[[0-9;]*m", "", result.output)
+
+
+def test_a_customer_store_without_its_key_refuses_before_any_restore_step(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from _local_config_support import external_store_topology
+
+    from olf.common.deployment.context import DeploymentContext
+    from olf.infra.backup import _restore
+    from olf.infra.commands import restore as restore_cmd
+
+    context = DeploymentContext.onprem(
+        repo_root=tmp_path, kube_context="k3d-olf-onprem", topology=external_store_topology()
+    )
+    monkeypatch.setattr(restore_cmd, "_build_context", lambda *_a, **_k: context)
+    monkeypatch.setattr(_restore, "restore", lambda *_a, **_k: pytest.fail("a restore step ran"))
+    for name in ("ONPREM_S3_ACCESS_KEY_ID", "ONPREM_S3_SECRET_ACCESS_KEY"):
+        monkeypatch.delenv(name, raising=False)
+
+    result = CliRunner().invoke(app, ["infra", "restore", "--from", str(tmp_path)])
+
+    assert result.exit_code != 0
+    assert "ONPREM_S3_ACCESS_KEY_ID" in result.output
+
+
+def test_a_store_secret_that_cannot_open_the_client_stops_restore_before_any_restore_step(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import contextlib
+    from types import SimpleNamespace
+
+    from olf.common.profile import Provider
+    from olf.infra.backup import _restore
+    from olf.infra.commands import restore as restore_cmd
+
+    context = SimpleNamespace(
+        provider=Provider.LOCAL,
+        shared_namespace="olf-system",
+        topology=SimpleNamespace(storage_endpoint=None),
+        enabled_stages=(),
+        paths=SimpleNamespace(repo_root=tmp_path),
+    )
+
+    @contextlib.contextmanager
+    def runtime(_context: object, *, env: str):
+        yield {"OPENLAKEFORGE_OPS_BUCKET_NAME": "ops"}
+
+    def refused(*_a: object, **_k: object) -> None:
+        raise BackupError("the store refused the key")
+
+    monkeypatch.setattr(restore_cmd, "_build_context", lambda *_a, **_k: context)
+    monkeypatch.setattr(restore_cmd, "applied_runtime_environment", runtime)
+    monkeypatch.setattr(_restore, "open_store", refused)
+    monkeypatch.setattr(_restore, "restore", lambda *_a, **_k: pytest.fail("a restore step ran"))
+    monkeypatch.setenv("OLF_BACKUP_PASSPHRASE", "pw")
+
+    result = CliRunner().invoke(app, ["infra", "restore", "--from", str(tmp_path)])
+
+    assert result.exit_code != 0
+    assert "refused the key" in result.output

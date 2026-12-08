@@ -40,7 +40,7 @@ def restore(
     from olf.infra.backup import BackupError
     from olf.infra.backup._bundle import read_passphrase
     from olf.infra.backup._cluster import dagster_runs_in_flight
-    from olf.infra.backup._restore import reissue_after_reconcile
+    from olf.infra.backup._restore import open_store, reissue_after_reconcile
     from olf.infra.backup._restore import restore as restore_backup
     from olf.infra.deployment.engine import DeploymentPhase
     from olf.infra.deployment.revision_build import reactivate_active_revision
@@ -48,14 +48,28 @@ def restore(
     context = _build_context(
         "", profile="", namespace="", cluster_name="", project_root=project_root, github_connect=False
     )
-    if context.provider.value != "local":
+    if context.provider.value not in ("local", "onprem"):
         raise typer.Exit(
-            code=fail(f"the profile targets provider {context.provider.value!r}; only local is supported.")
+            code=fail(f"the profile targets provider {context.provider.value!r}; only local and onprem are supported.")
         )
     try:
+        if context.topology.storage_endpoint is not None:
+            # What the platform reconcile after the data is back needs of the store (platform_up checks the same):
+            # finding one missing there would leave the data rolled back and the platform half-applied.
+            from olf.infra.deployment.local import external_store
+
+            credentials = external_store.require_credentials()
+            store_config = _build_engine(context, var_file="").provider.config
+            external_store.require_buckets(store_config, credentials)
+            external_store.egress_cidrs(context.topology.storage_endpoint)
         passphrase = read_passphrase(confirm=False, environ=os.environ)
-        with applied_runtime_environment(context, env="local") as contract:
+        with applied_runtime_environment(context, env=context.provider.value) as contract:
             log_prefix = config.env("OPENLAKEFORGE_PORT_FORWARD_LOG_PREFIX", "/tmp/openlakeforge", environ=contract)
+            # The upload reads the key from the cluster Secret, after the databases are replaced: open the same
+            # client on the ops bucket now, so a missing Secret or a refused key stops before any change.
+            ops_bucket = config.env("OPENLAKEFORGE_OPS_BUCKET_NAME", environ=contract)
+            with open_store(ops_bucket, context.shared_namespace, contract):
+                pass
             ca_restored = restore_backup(
                 Path(source),
                 passphrase=passphrase,
@@ -80,7 +94,7 @@ def restore(
                 log.info(f"Stage {stage.value} has no active project revision; left as restored.")
         # Last, so the restarts also pick up the workloads the reactivation rolled out.
         if ca_restored:
-            with applied_runtime_environment(context, env="local") as contract:
+            with applied_runtime_environment(context, env=context.provider.value) as contract:
                 reissue_after_reconcile(
                     {stage.value: context.namespace_for(stage) for stage in context.enabled_stages},
                     context.shared_namespace,

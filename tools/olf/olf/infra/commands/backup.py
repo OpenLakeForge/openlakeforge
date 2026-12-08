@@ -24,7 +24,7 @@ def backup(
 
     Pauses the Dagster daemon of every stage and refuses while a run is in flight; the daemon is resumed
     whatever happens. The Secrets are sealed under a passphrase read from OLF_BACKUP_PASSPHRASE or a prompt, never
-    from an argument. Keep the passphrase: without it the Secrets cannot be restored. Local provider only.
+    from an argument. Keep the passphrase: without it the Secrets cannot be restored. Local and onprem providers only.
     """
     from openlakeforge_services.base import ServiceClientError
 
@@ -44,9 +44,11 @@ def backup(
         context = deployment_context_for_profile(profile_file)
     else:
         context = deployment_context("", profile="", namespace="", cluster_name="", project_root=project_root)
-    if context.provider.value != "local":
+    if context.provider.value not in ("local", "onprem"):
         raise typer.Exit(
-            code=fail(f"backup supports the local provider only; this deployment is {context.provider.value}.")
+            code=fail(
+                f"backup supports the local and onprem providers only; this deployment is {context.provider.value}."
+            )
         )
     profile_path = Path(profile_file) if profile_file else context.paths.repo_root / "openlakeforge.yaml"
     if not profile_path.is_file():
@@ -55,7 +57,7 @@ def backup(
     try:
         # Asked before anything is paused: a prompt must not wait while the daemon is stopped.
         passphrase = read_passphrase(confirm=True, environ=os.environ)
-        with applied_runtime_environment(context, env="local") as contract:
+        with applied_runtime_environment(context, env=context.provider.value) as contract:
             raw = contract_state.load_provider_contracts(
                 config.env("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", str(context.paths.platform_terraform_dir)),
                 environ=context.command_env(base=os.environ),

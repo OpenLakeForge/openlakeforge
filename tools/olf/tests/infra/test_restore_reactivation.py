@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -40,6 +40,7 @@ def platform(monkeypatch: pytest.MonkeyPatch) -> _Platform:
             namespace_for=lambda s: f"olf-{s.value}",
             shared_namespace="olf-system",
             paths=SimpleNamespace(repo_root=Path("/project")),
+            topology=SimpleNamespace(storage_endpoint=None),
         )
 
     class Engine:
@@ -67,6 +68,7 @@ def platform(monkeypatch: pytest.MonkeyPatch) -> _Platform:
     monkeypatch.setattr(restore_command, "_build_engine", lambda ctx, var_file: Engine(ctx))
     monkeypatch.setattr(restore_command, "applied_runtime_environment", runtime)
     monkeypatch.setattr(backup_restore, "restore", lambda *_a, **_k: None)
+    monkeypatch.setattr(backup_restore, "open_store", lambda *_a, **_k: nullcontext())
     monkeypatch.setattr(revision_build, "reactivate_active_revision", reactivate)
     monkeypatch.setenv("OLF_BACKUP_PASSPHRASE", "pw")
     return state

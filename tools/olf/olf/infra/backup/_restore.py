@@ -244,6 +244,24 @@ def _listing(client: Any, bucket: str) -> dict[str, int]:
     }
 
 
+def open_store(bucket: str, shared_namespace: str, environ: Mapping[str, str] | None) -> Any:
+    """The client the object upload uses, with the contract's names; the restore command opens it first to fail
+    on a missing Secret or a refused key before any change."""
+    return s3.ops_store_client(
+        bucket,
+        service=config.env("OPENLAKEFORGE_STORAGE_S3_SERVICE_NAME", environ=environ),
+        remote_port=config.env("OPENLAKEFORGE_STORAGE_S3_SERVICE_PORT", environ=environ),
+        endpoint=config.env("OPENLAKEFORGE_STORAGE_ENDPOINT", environ=environ),
+        namespace=shared_namespace,
+        secret_name=config.env("OPENLAKEFORGE_OPS_STORAGE_CREDENTIALS_SECRET_NAME", environ=environ),
+        access_key_key=config.env("OPENLAKEFORGE_OPS_STORAGE_ACCESS_KEY_ID_KEY", environ=environ),
+        secret_key_key=config.env("OPENLAKEFORGE_OPS_STORAGE_SECRET_ACCESS_KEY_KEY", environ=environ),
+        region=config.env("OPENLAKEFORGE_STORAGE_REGION", "us-east-1", environ=environ),
+        environ=environ,
+        bucket_error=BackupError,
+    )
+
+
 def _upload_objects(
     directory: Path, manifest: Manifest, shared_namespace: str, environ: Mapping[str, str] | None
 ) -> None:
@@ -254,20 +272,7 @@ def _upload_objects(
     """
     if not manifest.buckets:
         return
-    identity = {
-        key: k8s.secret_value("seaweedfs-s3-creds", key, shared_namespace, environ=environ)
-        for key in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")
-    }
-    with s3.port_forward_client(
-        manifest.buckets[0].name,
-        service="seaweedfs-s3",
-        remote_port=8333,
-        namespace=shared_namespace,
-        access_key_id=identity["AWS_ACCESS_KEY_ID"],
-        secret_access_key=identity["AWS_SECRET_ACCESS_KEY"],
-        region=config.env("OPENLAKEFORGE_STORAGE_REGION", "us-east-1", environ=environ),
-        environ=environ,
-    ) as client:
+    with open_store(manifest.buckets[0].name, shared_namespace, environ) as client:
         for bucket in manifest.buckets:
             inventory: dict[str, int] = json.loads(_inside(directory, bucket.inventory_file).read_text())
             for key in sorted(inventory):

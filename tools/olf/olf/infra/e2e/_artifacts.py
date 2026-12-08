@@ -23,7 +23,7 @@ from olf.infra.e2e._shell import (
     kubectl,
     load_provider_contracts_or_raise,
 )
-from olf.infra.s3 import port_forward_client
+from olf.infra.s3 import ops_store_client, port_forward_client
 
 # Dagster's own compute-log archive path, relative to this stage's own
 # activations/<stage> prefix (modules/orchestration/dagster/release.tf
@@ -126,6 +126,28 @@ def ops_bucket_client(cfg: E2EConfig) -> Iterator[tuple[Any, str]]:
         yield aws_session(cfg_environ(cfg), region=aws_stack_region(cfg)).client("s3"), bucket
         return
 
+    ops = provider_contracts["shared"]["ops_storage"]
+    stages: dict[str, Any] = provider_contracts.get("stages") or {}
+    first_stage: dict[str, Any] = next(iter(stages.values()), {})
+    storage: dict[str, Any] = first_stage.get("storage") or {}
+    if storage.get("endpoint") and not storage.get("s3_service_name"):
+        # A customer's own store (onprem): no SeaweedFS Service to forward to, so the endpoint itself.
+        with ops_store_client(
+            bucket,
+            service=None,
+            remote_port=None,
+            endpoint=storage["endpoint"],
+            namespace=cfg.platform_namespace,
+            secret_name=ops["credentials_secret_name"],
+            access_key_key=ops["access_key_id_key"],
+            secret_key_key=ops["secret_access_key_key"],
+            region=storage["region"],
+            environ=cfg.environ,
+            kube_context=cfg.kube_context,
+            bucket_error=E2EError,
+        ) as client:
+            yield client, bucket
+        return
     with seaweedfs_ops_client(cfg, bucket, log_name="seaweedfs-s3-port-forward") as client:
         yield client, bucket
 

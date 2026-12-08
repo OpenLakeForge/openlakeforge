@@ -66,6 +66,51 @@ def port_forward_client(
         yield client
 
 
+@contextlib.contextmanager
+def ops_store_client(
+    bucket: str,
+    *,
+    service: str | None,
+    remote_port: str | int | None,
+    endpoint: str,
+    namespace: str,
+    secret_name: str,
+    access_key_key: str,
+    secret_key_key: str,
+    region: str,
+    environ: Mapping[str, str] | None = None,
+    kube_context: str | None = None,
+    bucket_error: type[Exception] = RuntimeError,
+) -> Iterator[Any]:
+    """A client for the ops store, its key read from the cluster Secret that names it (a missing one raises).
+
+    With an in-cluster `service` it is reached through a port-forward; a contract that names none is a customer's own
+    store, reached at its `endpoint`.
+    """
+    access_key_id = k8s.secret_value(secret_name, access_key_key, namespace, kube_context=kube_context, environ=environ)
+    secret_access_key = k8s.secret_value(
+        secret_name, secret_key_key, namespace, kube_context=kube_context, environ=environ
+    )
+    if service:
+        with port_forward_client(
+            bucket,
+            service=service,
+            remote_port=int(remote_port or 0),
+            namespace=namespace,
+            access_key_id=access_key_id,
+            secret_access_key=secret_access_key,
+            region=region,
+            environ=environ,
+            kube_context=kube_context,
+            bucket_error=bucket_error,
+        ) as client:
+            yield client
+        return
+    client = s3_client(endpoint, access_key_id=access_key_id, secret_access_key=secret_access_key, region=region)
+    _wait_for_bucket(client, bucket, endpoint, error=bucket_error, attempts=1)
+    yield client
+
+
 def _wait_for_bucket(
     client, bucket: str, endpoint: str, *, error: type[Exception] = RuntimeError, attempts: int = 60, delay: float = 2.0
 ) -> None:

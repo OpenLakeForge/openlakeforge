@@ -23,6 +23,11 @@ from olf.infra.polaris import PolarisClient, PolarisConfig
 from olf.infra.polaris_bootstrap import Credential, ensure_credential
 
 _ENVIRON = {"KUBE_CONTEXT": "kind-test"}
+_STORE = {
+    **_ENVIRON,
+    "OPENLAKEFORGE_STORAGE_S3_SERVICE_NAME": "seaweedfs-s3",
+    "OPENLAKEFORGE_STORAGE_S3_SERVICE_PORT": "8333",
+}
 _SHARED = Credential("trino-dev", "polaris-dev-trino-creds", "TRINO_ID", "TRINO_SECRET", SHARED)
 _SILVER = "lakehouse-dev-silver"
 
@@ -120,7 +125,7 @@ def test_each_bucket_ends_up_equal_to_the_backup_so_objects_written_after_it_are
 ) -> None:
     plane.s3.objects[_SILVER] = {"post-backup.csv": 5, "t/new.parquet": 9, "b.json": 99}
 
-    _upload_objects(backup.directory, _manifest(backup), SHARED, _ENVIRON)
+    _upload_objects(backup.directory, _manifest(backup), SHARED, _STORE)
 
     assert plane.s3.objects == {_SILVER: {"t/a.parquet": 4, "b.json": 3}}
 
@@ -130,14 +135,14 @@ def test_an_object_that_cannot_be_deleted_fails_the_restore_naming_it(plane: Dat
     plane.s3.undeletable = {"post-backup.csv"}
 
     with pytest.raises(BackupError, match=r"does not match its inventory.*post-backup\.csv"):
-        _upload_objects(backup.directory, _manifest(backup), SHARED, _ENVIRON)
+        _upload_objects(backup.directory, _manifest(backup), SHARED, _STORE)
 
 
 def test_an_object_that_arrives_with_another_size_fails_the_restore(plane: DataPlane, backup: Backup) -> None:
     plane.s3.shrink = True
 
     with pytest.raises(BackupError, match="does not match its inventory"):
-        _upload_objects(backup.directory, _manifest(backup), SHARED, _ENVIRON)
+        _upload_objects(backup.directory, _manifest(backup), SHARED, _STORE)
 
 
 @pytest.fixture
