@@ -288,7 +288,13 @@ def test_platform_down_orders_superset_job_delete_before_destroy_and_namespace_d
             kinds.append("namespace-delete")
     # One Superset job per enabled stage, then destroy, then every namespace
     # this deployment owns: the shared one plus one per stage.
-    assert kinds == ["superset-job-delete", "terraform-destroy", "namespace-delete", "namespace-delete", "namespace-delete"]
+    assert kinds == [
+        "superset-job-delete",
+        "terraform-destroy",
+        "namespace-delete",
+        "namespace-delete",
+        "namespace-delete",
+    ]
 
 
 def test_platform_down_destroy_uses_the_topology_var_subset(tmp_path: Path) -> None:

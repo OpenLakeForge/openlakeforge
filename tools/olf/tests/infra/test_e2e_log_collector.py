@@ -116,7 +116,9 @@ def test_a_slow_emitter_start_is_waited_out_not_reported_as_a_collector_failure(
     monkeypatch.setattr(_log_collector, "kubectl", kubectl)
 
     _log_collector.check_collector_restart(  # type: ignore[arg-type]
-        SimpleNamespace(namespace="olf-dev", platform_namespace="olf-system", log_collector_namespace="olf-log-collector")
+        SimpleNamespace(
+            namespace="olf-dev", platform_namespace="olf-system", log_collector_namespace="olf-log-collector"
+        )
     )
 
     assert calls.count("logs") == 3
