@@ -147,6 +147,34 @@ def test_the_pod_script_runs_the_cli_on_its_plain_listener_with_the_callers_argu
     assert out == "|--user u"
 
 
+def test_run_sql_reads_the_processing_secret_in_the_stage_namespace_not_the_shared_coordinators() -> None:
+    # A cloud root runs one Trino in olf-system while each stage's processing Secret stays in its own namespace.
+    import base64
+
+    calls: list[list[str]] = []
+
+    def runner(command, stdin):
+        calls.append(list(command))
+        encoded = "\n".join(base64.b64encode(value).decode() for value in (b"the-id", b"the-secret"))
+        return _result(command, 0, stdout=encoded if "get" in command else "1\n", stderr="")
+
+    environ = {
+        "OPENLAKEFORGE_CATALOG_FLOE_CREDENTIALS_SECRET_NAME": "polaris-dev-processing-creds",
+        "OPENLAKEFORGE_KUBE_NAMESPACE": "olf-dev",
+    }
+    trino.run_sql(
+        _target(stage="dev", catalog="lakehouse_dev"),
+        "SELECT 1",
+        output_format="CSV_HEADER",
+        kubectl="kubectl",
+        runner=runner,
+        environ=environ,
+    )
+
+    lookup = calls[0]
+    assert lookup[lookup.index("-n") + 1] == "olf-dev"
+
+
 def test_run_sql_stops_when_the_processing_credential_cannot_be_read(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPENLAKEFORGE_CATALOG_FLOE_CREDENTIALS_SECRET_NAME", "polaris-prod-processing-creds")
     calls: list[list[str]] = []

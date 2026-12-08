@@ -149,7 +149,9 @@ def cli_script(*, stage: str | None = None, catalog: str | None = None) -> str:
 def processing_credential_args(environ: Mapping[str, str] | None, namespace: str) -> list[str] | None:
     """`kubectl` arguments that print the stage processing principal's base64 client id and secret, one per line.
 
-    The Secret is the applied contract's, in the coordinator's namespace; None when the contract names none.
+    The Secret is the applied contract's, in the stage's namespace (`namespace`); None when the contract names none.
+    On local each stage runs its own coordinator in that namespace; a cloud root's shared Trino runs in the
+    shared namespace while the Secret stays with the stage.
     """
     source = os.environ if environ is None else environ
     secret = source.get("OPENLAKEFORGE_CATALOG_FLOE_CREDENTIALS_SECRET_NAME", "")
@@ -232,12 +234,14 @@ def run_sql(
     run = runner or (lambda command, stdin: _subprocess_runner(command, stdin, environ=environ))
     try:
         stdin = decode_credential("")
-        credential = processing_credential_args(environ, target.namespace)
+        source = os.environ if environ is None else environ
+        secret_namespace = source.get("OPENLAKEFORGE_KUBE_NAMESPACE") or target.namespace
+        credential = processing_credential_args(environ, secret_namespace)
         if credential is not None:
             lookup = run([*base, *credential], "")
             if lookup.returncode != 0:
                 raise TrinoQueryError(
-                    f"cannot read the stage's processing credential in namespace {target.namespace}: "
+                    f"cannot read the stage's processing credential in namespace {secret_namespace}: "
                     f"{(lookup.stderr or lookup.stdout or '').strip()}\n"
                     "olf infra query needs RBAC permission to get that Secret."
                 )
