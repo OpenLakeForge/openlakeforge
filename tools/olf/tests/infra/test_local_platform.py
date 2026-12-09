@@ -1410,7 +1410,6 @@ def test_platform_up_deploys_the_platform_api_with_access_issuer_or_not(
     from olf.common.profile import AccessSpec
     from olf.infra.deployment.local import images
 
-
     built: list[LocalDeploymentConfig] = []
 
     def prepare(config: LocalDeploymentConfig, _tools: object, image: str, **_kwargs: object) -> str:
@@ -1481,7 +1480,7 @@ def test_receivers_deploy_the_platform_api_image_without_an_issuer(tmp_path: Pat
     assert json.loads(platform.platform_apply_variables(config)["alert_receiver_secrets"]) == {
         "ops": {"secret_name": "ops-webhook", "key": "url", "platform": True}
     }
-    slim = _config(tmp_path, topology=_topology(analytics=False))
+    slim = _config(tmp_path / "slim", topology=_topology(analytics=False))
     assert platform.platform_api_variables(slim) == {}
     assert "alert_receiver_secrets" not in platform.platform_apply_variables(slim)
 
@@ -1493,7 +1492,7 @@ def test_governance_deploys_the_platform_api_image_for_the_quality_reconciler_an
     assert platform.platform_api_variables(full) == {"platform_api_image": _PINNED_API}
 
     # Slim has no governance, no receiver and no issuer: no image is deployed and nothing runs it.
-    assert platform.platform_api_variables(_config(tmp_path, topology=_topology(analytics=False))) == {}
+    assert platform.platform_api_variables(_config(tmp_path / "slim", topology=_topology(analytics=False))) == {}
 
 
 def test_complete_receiver_secrets_pass_and_one_read_serves_a_shared_secret(tmp_path: Path) -> None:
