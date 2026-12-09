@@ -27,8 +27,8 @@ for how a release is cut and verified.
   limit, run pods (dlt, dbt) and Floe Jobs from `release/job-sizes.yaml`. The
   larger sizes are not measured yet: `large`, aimed at about 1 TB, gives each Floe Job
   16 GiB requested, 24 GiB limit and an 18 h deadline, and runs 24 h. `small`
-  keeps today's values and changes nothing on a running stack. Only `local`
-  and `onprem` accept a larger size so far.
+  keeps today's values and changes nothing on a running stack. `aws` and
+  `azure` still accept only `small`.
 
 ## [0.7.5-beta.2] - 2026-12-03
 

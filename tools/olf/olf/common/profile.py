@@ -251,7 +251,7 @@ class Size(StrEnum):
 # Their roots pass no `query_sizing` to modules/query/trino, so a larger size would be a silent no-op (ADR 0011).
 _UNSIZED_QUERY_PROVIDERS = (Provider.AWS, Provider.AZURE)
 # The providers whose root passes `job_sizing` on; anywhere else a larger jobs size would be a silent no-op.
-_JOB_SIZED_PROVIDERS: tuple[Provider, ...] = _LOCAL_LIKE
+_JOB_SIZED_PROVIDERS: tuple[Provider, ...] = (*_LOCAL_LIKE, Provider.SCALEWAY, Provider.OVHCLOUD)
 
 
 @dataclass(frozen=True)
