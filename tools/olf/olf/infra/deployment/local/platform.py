@@ -214,13 +214,18 @@ def _backend_initialised(config: LocalDeploymentConfig, env: Mapping[str, str]) 
     data_dir = Path(overlay.get("TF_DATA_DIR") or env.get("TF_DATA_DIR") or root / ".terraform")
     if config.context.topology.state_store is not None:
         s3 = _s3_backend(config)
-        kind, expected = "s3", {"bucket": s3.bucket, "key": s3.key("platform")}
+        kind, expected = "s3", {"bucket": s3.bucket, "key": s3.key("platform"), "region": s3.region}
+        endpoint = s3.endpoint
     else:
+        endpoint = None
         namespace = config.context.topology.state_namespace or ""
         kind, expected = "kubernetes", {k: str(v) for k, v in _backend_coordinates(config, namespace).items()}
     try:
         backend = json.loads((data_dir / "terraform.tfstate").read_text(encoding="utf-8"))["backend"]
         recorded = backend["config"]
+        # A changed endpoint must reach `init`, where Terraform refuses it, rather than read the old store.
+        if endpoint is not None and (recorded.get("endpoints") or {}).get("s3") != endpoint:
+            return False
         return backend["type"] == kind and all(recorded.get(key) == value for key, value in expected.items())
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return False

@@ -791,6 +791,34 @@ def test_onprem_init_with_the_s3_backend_refuses_without_keys_or_with_local_stat
     assert not _terraform_calls(runner, "init")
 
 
+def test_an_initialised_s3_root_counts_only_for_the_profiles_endpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    from olf.common.tooling.terraform import external_state_options
+    from olf.infra.deployment.local.platform import _backend_initialised
+
+    config = _s3_state(monkeypatch, tmp_path)
+    env = config.context.command_env()
+    data_dir = Path(external_state_options(config.paths.platform_terraform_dir, env, create=False)[0]["TF_DATA_DIR"])
+    data_dir.mkdir(parents=True, exist_ok=True)
+
+    def record(endpoint: str) -> None:
+        recorded = {
+            "bucket": _STORE.bucket,
+            "key": f"openlakeforge/{config.context.topology.profile_name}/platform.tfstate",
+            "region": _STORE.region,
+            "endpoints": {"s3": endpoint},
+        }
+        (data_dir / "terraform.tfstate").write_text(json.dumps({"backend": {"type": "s3", "config": recorded}}))
+
+    record(_STORE.endpoint)
+    assert _backend_initialised(config, env)
+    record("https://old-store.example")
+    assert not _backend_initialised(config, env)
+
+
 def test_onprem_destroy_with_the_s3_backend_never_writes_to_the_bucket(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state_keys: None
 ) -> None:

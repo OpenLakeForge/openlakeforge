@@ -1,9 +1,9 @@
 """The Terraform tree onprem runs when its state lives in the cluster or in the customer's S3 bucket (#905).
 
 `environments/local` is shared with kind, which keeps its state on disk, and Terraform fixes a backend's type in
-configuration. So olf runs a copy of the tree with `backend "kubernetes" {}` or `backend "s3" {}` added, and completes it at init from a
-config file (`init -backend-config`) rather than a shell-visible flag. The copy keeps the repository layout because the
-root reads `infra/helm` and `release` relative to itself.
+configuration. So olf runs a copy of the tree with `backend "kubernetes" {}` or `backend "s3" {}` added, and completes
+it at init from a config file (`init -backend-config`) rather than a shell-visible flag. The copy keeps the repository
+layout because the root reads `infra/helm` and `release` relative to itself.
 """
 
 from __future__ import annotations

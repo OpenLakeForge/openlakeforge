@@ -40,7 +40,7 @@ in `tools/olf/olf/common/profile.py`.
 
 **D2. `spec.provider.type` selects a deployment target and the default
 adapter for each capability; the adapter selectors are reserved and accept
-only those defaults, except onprem's Kubernetes state backend.** `cluster.adapter`, `storage.adapter`,
+only those defaults, except onprem's Kubernetes and S3 state backends.** `cluster.adapter`, `storage.adapter`,
 `catalog.adapter`, `metadata_database.adapter` and `state.backend` exist
 before the beta freeze so that external S3, external PostgreSQL and remote
 state arrive as additive selections without changing what `provider.type`
@@ -50,7 +50,12 @@ cluster adapter and no foundation. `onprem` also accepts `spec.state.backend:
 kubernetes` with a required `namespace` that must be outside the namespaces olf
 manages: the platform state lives in a Secret there, olf never creates, labels
 or deletes the namespace, and a deployment with a local state is refused rather
-than migrated. On `onprem` alone, `storage.adapter: s3_compatible` with a
+than migrated. `onprem` also accepts `spec.state.backend: s3` with a required
+`endpoint` and `bucket` (optional `region`): the state is the object
+`openlakeforge/<name>/platform.tfstate` in the customer's bucket, locked
+S3-natively; the bucket must already exist with versioning enabled, olf never
+creates or deletes it, and its keys come from the environment only
+(`OLF_STATE_ACCESS_KEY_ID`, `OLF_STATE_SECRET_ACCESS_KEY`). On `onprem` alone, `storage.adapter: s3_compatible` with a
 required `endpoint` (and optional `region`) selects the customer's own store:
 no SeaweedFS is deployed, the buckets are the customer's and must already
 exist, one access key supplied by the operator through the environment (never
@@ -262,3 +267,7 @@ that is invalid or names another provider fails closed, with or without
   with a required namespace outside olf's own; no implicit migration.
 - 2026-12-08 (#1697): D2: `onprem` may select `storage.adapter: s3_compatible`
   with an `endpoint`, the customer's own store.
+- 2026-12-09 (#1756): D2: `onprem` accepts `spec.state.backend: s3` with a
+  required `endpoint` and `bucket`, the customer's own versioned bucket; olf
+  never creates or deletes it and refuses before Terraform runs when it is not
+  usable.
