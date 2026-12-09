@@ -146,6 +146,12 @@ resource "kubernetes_job_v1" "oidc_secret" {
             value = var.namespace
           }
 
+          # kubectl keeps its cache under HOME, which is not writable for a non-root user.
+          env {
+            name  = "HOME"
+            value = "/tmp"
+          }
+
           resources {
             requests = {
               cpu    = "10m"
@@ -155,6 +161,30 @@ resource "kubernetes_job_v1" "oidc_secret" {
               memory = "128Mi"
             }
           }
+
+          # Pod Security restricted (#1727): the image runs as root unless told otherwise.
+          security_context {
+            run_as_user                = 65534
+            run_as_group               = 65534
+            run_as_non_root            = true
+            allow_privilege_escalation = false
+            capabilities {
+              drop = ["ALL"]
+            }
+            seccomp_profile {
+              type = "RuntimeDefault"
+            }
+          }
+
+          volume_mount {
+            name       = "tmp"
+            mount_path = "/tmp"
+          }
+        }
+
+        volume {
+          name = "tmp"
+          empty_dir {}
         }
       }
     }
