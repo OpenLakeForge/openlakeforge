@@ -39,8 +39,8 @@ def test_environment_table_attributes() -> None:
         "onprem": (False, True, False, True, True, True, False),
         "azure": (False, False, False, False, False, True, False),
         "aws": (False, False, False, False, False, False, False),
-        "scaleway": (False, False, False, True, False, False, True),
-        "ovhcloud": (False, False, False, True, False, False, True),
+        "scaleway": (False, True, False, True, False, False, True),
+        "ovhcloud": (False, True, False, True, False, False, True),
     }
     assert [n for n, s in ENVIRONMENTS.items() if s.smoke_preflight] == ["aws"]
 
@@ -68,6 +68,7 @@ def test_the_perimeter_assertions_follow_an_enabled_perimeter(tmp_path: Path, en
 
 def test_network_assertions_follow_the_table_not_the_contract(tmp_path: Path) -> None:
     assert NETWORK_LABEL in _labels(e2e_cfg(tmp_path, env="local"))
+    assert NETWORK_LABEL in _labels(e2e_cfg(tmp_path, env="scaleway"))
     assert NETWORK_LABEL not in _labels(e2e_cfg(tmp_path, env="aws"))
 
 

@@ -49,8 +49,10 @@ locals {
   kubeconfig_path = coalesce(var.kubeconfig_path, pathexpand("~/.kube/config"))
   # What differs between the providers this root serves. Everything below branches on none of it.
   providers = {
-    scaleway = { s3_endpoint = "https://s3.%s.scw.cloud" }
-    ovhcloud = { s3_endpoint = "https://s3.%s.io.cloud.ovh.net" }
+    # internal_cidrs: the cluster's pod and Service ranges, which the foundations leave at the provider's defaults
+    # (scaleway_k8s_cluster pod_cidr and service_cidr; OVHcloud's Managed Kubernetes known-limits guide).
+    scaleway = { s3_endpoint = "https://s3.%s.scw.cloud", internal_cidrs = ["100.64.0.0/15", "10.32.0.0/20"] }
+    ovhcloud = { s3_endpoint = "https://s3.%s.io.cloud.ovh.net", internal_cidrs = ["10.2.0.0/16", "10.3.0.0/16"] }
   }
 
   artifact_base_uri     = "s3://${var.ops_bucket_name}"

@@ -122,7 +122,7 @@ resource "kubernetes_network_policy_v1" "allow" {
       iterator = flow
       content {
         dynamic "to" {
-          for_each = contains(["apiserver", "object_store"], flow.value.to.scope) ? [] : [flow.value.to]
+          for_each = contains(keys(local.cidrs), flow.value.to.scope) ? [] : [flow.value.to]
           content {
             namespace_selector {
               match_labels = local.scope_labels[to.value.scope]
@@ -136,10 +136,11 @@ resource "kubernetes_network_policy_v1" "allow" {
           }
         }
         dynamic "to" {
-          for_each = flow.value.to.scope == "apiserver" ? var.apiserver_cidrs : (flow.value.to.scope == "object_store" ? var.object_store_cidrs : [])
+          for_each = try(local.cidrs[flow.value.to.scope], [])
           content {
             ip_block {
-              cidr = to.value
+              cidr   = to.value
+              except = flow.value.to.scope == "any" ? var.internal_cidrs : null
             }
           }
         }

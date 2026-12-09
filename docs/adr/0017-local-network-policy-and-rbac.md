@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Status | Binding |
-| Built | local ✔ (#46) · AWS ✘ · Azure ✘ (neither root renders a NetworkPolicy) |
+| Built | local ✔ (#46) · Scaleway ✔ · OVHcloud ✔ (the s3-cloud root, #1627) · AWS ✘ · Azure ✘ (neither root renders a NetworkPolicy) |
 
 ## Context
 

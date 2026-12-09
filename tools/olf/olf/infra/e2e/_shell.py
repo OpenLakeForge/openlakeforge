@@ -367,6 +367,7 @@ ENVIRONMENTS: dict[str, EnvSpec] = {
             seaweedfs=False,
             node_log_collector=True,
             ops_services=True,
+            network_policy=True,
         ),
         EnvSpec(
             "ovhcloud",
@@ -377,6 +378,7 @@ ENVIRONMENTS: dict[str, EnvSpec] = {
             seaweedfs=False,
             node_log_collector=True,
             ops_services=True,
+            network_policy=True,
         ),
     )
 }

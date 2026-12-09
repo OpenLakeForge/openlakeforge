@@ -26,6 +26,7 @@ from olf.common.deployment.context import (
     alert_receiver_secrets_variables,
     bucket_variables,
     observability_variables,
+    source_egress_variables,
     topology_variables,
 )
 from olf.common.deployment.env_settings import env as _env
@@ -328,6 +329,7 @@ class OvhcloudBackend:
             # Sizes the metrics volume: a managed store has none to size.
             | {"storage_size": topology.storage_size.value}
             | access_variables(config, self._environ)
+            | source_egress_variables(config.context)
             | {
                 "cloud_provider": self.scope,
                 "foundation_state_bucket": state.bucket,

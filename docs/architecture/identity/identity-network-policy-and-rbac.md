@@ -56,7 +56,7 @@ Each row is a pair of policies, egress on the source and ingress on the
 destination, unless a side is unselected. Ports are container ports: a policy
 sees the post-DNAT pod port. Whether a row is confirmed on a running cluster is
 its `tag` in the flow file. Rows with no entry in the file are covered by the
-stage rule (F8, F10, F16), rendered from the profile (F23, F34), or not policy
+stage rule (F8, F10, F16; the managed clouds render F8 and F10 as rows, below), rendered from the profile or the root (F23, F34, F54, F55), or not policy
 flows at all (F24, F25). F18, F22, F26 and F27 were removed with Keycloak and
 are not reused.
 
@@ -111,6 +111,21 @@ are not reused.
 | F51 | kube-state-metrics | kube-apiserver | 443, 6443 | `list` and `watch` of pods and workload controllers in the OLF namespaces |
 | F52 | the quality reconciler (`openlakeforge.io/job=quality-reconciler`, one CronJob per governed stage) | OpenMetadata | 8585 | test definitions, cases and results (ADR 0007), with the stage's quality-writer bot token |
 | F53 | the quality reconciler | SeaweedFS S3 | 8333 | key `openlakeforge-quality-sync-<stage>`: `Read` and `List` on the stage's `run-artifacts/quality/*`; `Read`, `Write` and `List` on its `quality-sync/*` |
+
+| F54 | the cert-manager controller; Traefik | any address 443 and 80; Traefik 8000; the HTTP-01 solver pod (`acme.cert-manager.io/http01-solver=true`) | 80, 443, 8000, 8089 | rendered by the `s3-cloud` root when cert-manager is deployed: the ACME server, the challenge's self-check through the public address (or Traefik, if the CNI translates it first), and Traefik's call to the solver |
+| F55 | OpenMetadata | any address outside the pod and Service ranges | 443 | rendered by the `s3-cloud` root for a published domain: with no CoreDNS rewrite the issuer's public URL leaves through the LoadBalancer address, not through F4's Traefik rows |
+
+On the managed clouds (Scaleway Kapsule, OVHcloud MKS; the `s3-cloud` root) the
+same file is rendered with three rewrites, because the store and Trino differ.
+The object store is a public endpoint whose addresses move, so each row that
+reaches SeaweedFS becomes egress to any address outside the pod and Service
+ranges on 443, and the rows between SeaweedFS's own pods and F49 go. One Trino
+serves every stage from `olf-system`: it is a workload of its own (`name=trino,component=coordinator`),
+F11, F36 and F48 name it instead of the stage namespaces, a stage reaches it
+(F10) and it reaches Polaris and the store (F8). The pod and Service ranges
+excluded from `any` are the provider's defaults (Kapsule `100.64.0.0/15` and
+`10.32.0.0/20`, MKS `10.2.0.0/16` and `10.3.0.0/16`); node and API server
+addresses are read at apply, so an autoscaled node needs a re-apply.
 
 Everything not in the table is denied: notably stage to stage, stage to Dex,
 PostgreSQL from outside the F6 sources, the SeaweedFS master, filer and volume
