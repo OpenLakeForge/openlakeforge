@@ -106,9 +106,11 @@ locals {
 module "network_policy" {
   source = "../../modules/security/network-policy"
 
-  stage_namespaces        = { for name, namespace in kubernetes_namespace_v1.stage : name => namespace.metadata[0].name }
-  shared_namespace        = kubernetes_namespace_v1.shared.metadata[0].name
-  log_collector_namespace = kubernetes_namespace_v1.log_collector.metadata[0].name
+  # Names known at plan, not read from the namespace resources: for_each keys on them, and a deploy that imports
+  # the shared namespace (olf infra github connect made it) cannot plan unknown keys. depends_on keeps the order.
+  stage_namespaces        = local.stage_namespaces
+  shared_namespace        = var.shared_namespace
+  log_collector_namespace = local.log_collector_namespace
   flows                   = local.policy_flows
   workloads = merge(
     { for name, labels in local.network_flows.workloads : name => labels if lookup(local.workload_deployed, name, true) },
@@ -125,4 +127,6 @@ module "network_policy" {
     ) : "${ip}/32"
   ]
   internal_cidrs = local.providers[var.cloud_provider].internal_cidrs
+
+  depends_on = [kubernetes_namespace_v1.stage, kubernetes_namespace_v1.shared, kubernetes_namespace_v1.log_collector]
 }
