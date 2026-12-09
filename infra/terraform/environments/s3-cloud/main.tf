@@ -595,10 +595,10 @@ module "metrics" {
   source = "../../modules/observability/metrics"
   count  = local.metrics_enabled ? 1 : 0
 
-  namespace        = var.shared_namespace
-  retention_days   = var.observability.metrics_retention_days
-  volume_size      = local.metrics_size.volume
-  retention_size   = local.metrics_size.retention_size
+  namespace      = var.shared_namespace
+  retention_days = var.observability.metrics_retention_days
+  volume_size    = local.metrics_size.volume
+  retention_size = local.metrics_size.retention_size
   # Names known at plan: kube-state-metrics' Roles key on them (see module "network_policy"); depends_on orders them.
   stage_namespaces    = local.stage_namespaces
   platform_namespaces = [local.log_collector_namespace]
