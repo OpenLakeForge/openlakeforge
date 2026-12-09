@@ -939,13 +939,13 @@ run "onprem_labels_its_namespaces_with_pod_security_levels" {
   assert {
     condition = alltrue([
       for ns in values(kubernetes_namespace_v1.stage) : (
-        ns.metadata[0].labels["pod-security.kubernetes.io/enforce"] == "baseline"
+        ns.metadata[0].labels["pod-security.kubernetes.io/enforce"] == "restricted"
         && ns.metadata[0].labels["pod-security.kubernetes.io/warn"] == "restricted"
         && ns.metadata[0].labels["pod-security.kubernetes.io/audit"] == "restricted"
         && ns.metadata[0].labels["openlakeforge.io/managed-by"] == "openlakeforge"
       )
     ])
-    error_message = "stage namespaces enforce baseline and are observed at restricted"
+    error_message = "stage namespaces enforce restricted"
   }
 }
 
@@ -962,7 +962,7 @@ run "the_collectors_own_logs_reach_the_platform_archive" {
   }
 }
 
-run "onprem_without_access_enforces_baseline_on_the_shared_namespace" {
+run "onprem_without_access_enforces_restricted_on_the_shared_namespace" {
   command = plan
 
   variables {
@@ -975,8 +975,8 @@ run "onprem_without_access_enforces_baseline_on_the_shared_namespace" {
   }
 
   assert {
-    condition     = kubernetes_namespace_v1.shared.metadata[0].labels["pod-security.kubernetes.io/enforce"] == "baseline"
-    error_message = "without Traefik no hostPort is requested, so the shared namespace enforces baseline"
+    condition     = kubernetes_namespace_v1.shared.metadata[0].labels["pod-security.kubernetes.io/enforce"] == "restricted"
+    error_message = "without Traefik no hostPort is requested, so the shared namespace enforces restricted"
   }
 }
 
