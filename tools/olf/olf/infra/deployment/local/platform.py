@@ -111,7 +111,7 @@ def init_platform(
     else:
         _require_kubernetes_state(config, tools, namespace, env, allow_local_state=allow_local_state)
         backend_config = write_backend_config(config.paths.work_root, **_backend_coordinates(config, namespace))
-    extra_args = (f"-backend-config={backend_config}",)
+    extra_args: tuple[str, ...] = (f"-backend-config={backend_config}",)
     if allow_local_state and (_terraform_data_dir(config, env) / "terraform.tfstate").is_file():
         if not _backend_initialised(config, env):
             extra_args = ("-reconfigure", *extra_args)
