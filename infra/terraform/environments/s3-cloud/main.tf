@@ -139,9 +139,9 @@ locals {
   # ADR 0007: a reconciler per governed stage. It runs the platform API image, so none without one.
   quality_reconciler_secrets = var.platform_api_image == null ? {} : { for name in keys(local.governed_stages) : name => "quality-reconciler-${name}-s3-creds" }
   runbook_base_url           = coalesce(var.runbook_base_url, "https://github.com/OpenLakeForge/openlakeforge/blob/main/docs/guides/operations/alerts.md")
-  metrics_enabled      = var.observability.metrics_enabled
-  trino_scrape_targets = { platform = "${module.trino.service_name}.${var.shared_namespace}.svc:${module.trino.http_port}" }
-  metrics_size    =yamldecode(file("${path.root}/../../../../release/storage-sizes.yaml")).sizes[var.storage_size].metrics
+  metrics_enabled            = var.observability.metrics_enabled
+  trino_scrape_targets       = { platform = "${module.trino.service_name}.${var.shared_namespace}.svc:${module.trino.http_port}" }
+  metrics_size               = yamldecode(file("${path.root}/../../../../release/storage-sizes.yaml")).sizes[var.storage_size].metrics
   dagster_graphql_urls = {
     for name in keys(local.enabled_stages) :
     name => "http://${module.dagster[name].webserver_service_name}.${local.stage_namespaces[name]}:${module.dagster[name].webserver_port}/graphql"
