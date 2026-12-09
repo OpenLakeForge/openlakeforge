@@ -128,7 +128,8 @@ resource "kubernetes_job_v1" "credentials" {
 
           resources {
             requests = var.resources.requests
-            limits   = var.resources.limits
+
+            limits = var.resources.limits
           }
         }
       }

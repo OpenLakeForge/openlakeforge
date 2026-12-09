@@ -40,7 +40,8 @@ note = "openlakeforge.io/key-owner"
 if a[:2] == ["get", "secret"]:
     d = root / ns / a[2]
     if d.is_dir():
-        data = {f.name: base64.b64encode(f.read_bytes()).decode() for f in d.iterdir() if f.name not in (".app", ".legacy")}
+        files = [f for f in d.iterdir() if f.name not in (".app", ".legacy")]
+        data = {f.name: base64.b64encode(f.read_bytes()).decode() for f in files}
         key = "openlakeforge.io/scaleway-application-id" if (d / ".legacy").is_file() else note
         meta = {"annotations": {key: (d / ".app").read_text()}} if (d / ".app").is_file() else {}
         print(json.dumps({"metadata": meta, "data": data}))
