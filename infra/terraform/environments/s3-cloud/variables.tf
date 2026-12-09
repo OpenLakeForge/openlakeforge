@@ -93,7 +93,7 @@ variable "ops_bucket_name" {
 }
 
 variable "observability" {
-  description = "Deployment Profile spec.observability as resolved by olf (#332). The root only reports it in the provider contract; no adapter consumes it yet. The default is what a Slim profile resolves to."
+  description = "Deployment Profile spec.observability as resolved by olf (#332). The root reports it in the provider contract; metrics_enabled deploys Prometheus (ADR 0024) and alert_receivers the alert evaluator (ADR 0023). The default is what a Slim profile resolves to."
   type = object({
     archive_retention_days = optional(number, 30)
     search_enabled         = optional(bool, false)
@@ -107,6 +107,37 @@ variable "observability" {
     })), [])
   })
   default = {}
+}
+
+variable "alert_receiver_secrets" {
+  description = "Alert receiver name -> the Secret in the shared namespace the evaluator reads its credentials from, rendered by olf from spec.observability.alerts.receivers (the local root's variable of the same name). The reference, never the value, enters state; the Secret is created out-of-band (ADR 0023, decision 4)."
+  type = map(object({
+    secret_name = string
+    key         = optional(string)
+    # github-discussions only.
+    repository = optional(string)
+    category   = optional(string)
+    api_url    = optional(string)
+    platform   = optional(bool, true)
+  }))
+  default = {}
+}
+
+variable "runbook_base_url" {
+  description = "The alert runbook page that alert notifications link to, anchored with #<condition>. Null uses docs/guides/operations/alerts.md on GitHub at main."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.runbook_base_url == null || can(regex("^https://[^/#\\s]+[^#\\s]*$", coalesce(var.runbook_base_url, "x")))
+    error_message = "runbook_base_url is an https URL without a fragment: the link appends #<condition>."
+  }
+}
+
+variable "storage_size" {
+  description = "A row of release/storage-sizes.yaml (spec.storage.size); here it sizes the metrics volume, as a managed store has none to size."
+  type        = string
+  default     = "small"
 }
 
 variable "stages" {

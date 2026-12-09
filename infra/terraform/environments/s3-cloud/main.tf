@@ -114,6 +114,94 @@ locals {
       ops_bucket_name         = var.ops_bucket_name
     }
   }
+  # Each stage's Dagster writes under its own prefix of the ops bucket; the log reader's key is scoped to the same.
+  stage_log_prefixes      = { for name in keys(local.enabled_stages) : name => "activations/${name}/logs" }
+  log_collector_namespace = "olf-log-collector"
+  # ADR 0022: one route per stage namespace plus the platform's and the collector's own.
+  log_collector_routes = merge(
+    { for name, prefix in local.stage_log_prefixes : name => { namespace = local.stage_namespaces[name], key_prefix = "${prefix}/v2/" } },
+    { platform = { namespace = var.shared_namespace, key_prefix = "platform/logs/v2/" } },
+    { platform-collector = { namespace = local.log_collector_namespace, key_prefix = "platform/logs/v2/" } },
+  )
+  log_reader_prefixes = concat(
+    flatten([for prefix in values(local.stage_log_prefixes) : ["${prefix}/k8s/", "${prefix}/v2/"]]),
+    [local.log_collector_routes.platform.key_prefix],
+  )
+  # Shared by an identity's grant and the service's settings, which must agree.
+  platform_api_audit_prefix = "audit/platform-api/"
+  platform_api_file_buckets = {
+    for name, binding in local.stage_storage : name => [binding.bronze_bucket_name, binding.silver_bucket_name, binding.gold_bucket_name]
+  }
+  alerts_enabled = length(var.observability.alert_receivers) > 0
+  alerts_prefix  = "alerts/"
+  # ADR 0007: a reconciler per governed stage. It runs the platform API image, so none without one.
+  quality_reconciler_secrets = var.platform_api_image == null ? {} : { for name in keys(local.governed_stages) : name => "quality-reconciler-${name}-s3-creds" }
+  runbook_base_url           = coalesce(var.runbook_base_url, "https://github.com/OpenLakeForge/openlakeforge/blob/main/docs/guides/operations/alerts.md")
+  # shortcut: no Prometheus until NetworkPolicy isolates its unauthenticated API (ADR 0024 D11); #1627 2/2 reads
+  # var.observability.metrics_enabled here again once the policy is wired.
+  metrics_enabled = false
+  metrics_size    = yamldecode(file("${path.root}/../../../../release/storage-sizes.yaml")).sizes[var.storage_size].metrics
+  dagster_graphql_urls = {
+    for name in keys(local.enabled_stages) :
+    name => "http://${module.dagster[name].webserver_service_name}.${local.stage_namespaces[name]}:${module.dagster[name].webserver_port}/graphql"
+  }
+
+  # The keys each service reads, minted in the cluster by the store module's Job (docs/reference/storage-identities.md).
+  # Both store modules take the same inputs.
+  store_service_credentials = {
+    log_reader_credentials = local.platform_api_enabled ? {
+      namespace               = kubernetes_namespace_v1.shared.metadata[0].name
+      credentials_secret_name = "platform-api-log-reader-s3-creds"
+      ops_bucket_name         = var.ops_bucket_name
+      prefixes                = local.log_reader_prefixes
+    } : null
+    quality_reader_credentials = local.platform_api_enabled ? {
+      for name in keys(local.enabled_stages) : name => {
+        namespace               = kubernetes_namespace_v1.shared.metadata[0].name
+        credentials_secret_name = "platform-api-quality-reader-${name}-s3-creds"
+        ops_bucket_name         = var.ops_bucket_name
+      }
+    } : {}
+    quality_sync_credentials = {
+      for name, secret in local.quality_reconciler_secrets : name => {
+        namespace               = kubernetes_namespace_v1.shared.metadata[0].name
+        credentials_secret_name = secret
+        ops_bucket_name         = var.ops_bucket_name
+      }
+    }
+    audit_writer_credentials = local.platform_api_enabled ? {
+      namespace               = kubernetes_namespace_v1.shared.metadata[0].name
+      credentials_secret_name = "platform-api-audit-writer-s3-creds"
+      ops_bucket_name         = var.ops_bucket_name
+      prefix                  = local.platform_api_audit_prefix
+    } : null
+    log_collector_credentials = {
+      namespace               = kubernetes_namespace_v1.log_collector.metadata[0].name
+      credentials_secret_name = "log-collector-s3-creds"
+      ops_bucket_name         = var.ops_bucket_name
+      prefixes                = distinct([for route in values(local.log_collector_routes) : route.key_prefix])
+    }
+    files_credentials = local.platform_api_enabled ? {
+      namespace               = kubernetes_namespace_v1.shared.metadata[0].name
+      credentials_secret_name = "platform-api-files-s3-creds"
+      bucket_names            = concat(flatten(values(local.platform_api_file_buckets)), [var.ops_bucket_name])
+    } : null
+    alerts_credentials = local.alerts_enabled ? {
+      namespace               = kubernetes_namespace_v1.shared.metadata[0].name
+      credentials_secret_name = "alert-evaluator-s3-creds"
+      ops_bucket_name         = var.ops_bucket_name
+      prefix                  = local.alerts_prefix
+      quality_prefixes        = [for name in sort(keys(local.enabled_stages)) : "activations/${name}/run-artifacts/quality/"]
+      policy_stages           = sort(keys(local.enabled_stages))
+    } : null
+    alert_state_reader_credentials = local.platform_api_enabled && local.alerts_enabled ? {
+      namespace               = kubernetes_namespace_v1.shared.metadata[0].name
+      credentials_secret_name = "platform-api-alert-state-s3-creds"
+      ops_bucket_name         = var.ops_bucket_name
+      prefix                  = "${local.alerts_prefix}state/"
+    } : null
+  }
+
   stage_labels = { for name in keys(local.enabled_stages) : name => {
     "openlakeforge.io/stage"      = name
     "openlakeforge.io/managed-by" = "openlakeforge"
@@ -174,6 +262,18 @@ resource "kubernetes_namespace_v1" "shared" {
   }
 }
 
+# The node log collector's own namespace (ADR 0022); the scope label is what the network policy rows select it by.
+resource "kubernetes_namespace_v1" "log_collector" {
+  metadata {
+    name = local.log_collector_namespace
+    labels = {
+      "openlakeforge.io/managed-by" = "openlakeforge"
+      "openlakeforge.io/profile"    = var.profile_name
+      "openlakeforge.io/scope"      = "log-collector"
+    }
+  }
+}
+
 resource "kubernetes_namespace_v1" "stage" {
   for_each = local.stage_namespaces
 
@@ -225,6 +325,15 @@ module "scaleway_object_storage" {
   bucket_names            = local.store_bucket_names
   stage_credentials       = local.store_stage_credentials
 
+  log_reader_credentials         = local.store_service_credentials.log_reader_credentials
+  quality_reader_credentials     = local.store_service_credentials.quality_reader_credentials
+  quality_sync_credentials       = local.store_service_credentials.quality_sync_credentials
+  audit_writer_credentials       = local.store_service_credentials.audit_writer_credentials
+  log_collector_credentials      = local.store_service_credentials.log_collector_credentials
+  files_credentials              = local.store_service_credentials.files_credentials
+  alerts_credentials             = local.store_service_credentials.alerts_credentials
+  alert_state_reader_credentials = local.store_service_credentials.alert_state_reader_credentials
+
   depends_on = [
     kubernetes_namespace_v1.stage,
   ]
@@ -244,6 +353,15 @@ module "ovhcloud_object_storage" {
   bootstrap_job_image         = yamldecode(file("${path.root}/../../../../release/component-catalog.yaml")).components.images.k8s_bootstrap
   bucket_names                = local.store_bucket_names
   stage_credentials           = local.store_stage_credentials
+
+  log_reader_credentials         = local.store_service_credentials.log_reader_credentials
+  quality_reader_credentials     = local.store_service_credentials.quality_reader_credentials
+  quality_sync_credentials       = local.store_service_credentials.quality_sync_credentials
+  audit_writer_credentials       = local.store_service_credentials.audit_writer_credentials
+  log_collector_credentials      = local.store_service_credentials.log_collector_credentials
+  files_credentials              = local.store_service_credentials.files_credentials
+  alerts_credentials             = local.store_service_credentials.alerts_credentials
+  alert_state_reader_credentials = local.store_service_credentials.alert_state_reader_credentials
 
   depends_on = [
     kubernetes_namespace_v1.stage,
@@ -404,4 +522,92 @@ module "dagster" {
     module.postgresql,
     module.superset,
   ]
+}
+
+# ADR 0022: continuous pod log collection, writing with its own key (log-collector-s3-creds).
+module "log_collector" {
+  source = "../../modules/observability/log-collector"
+
+  namespace               = kubernetes_namespace_v1.log_collector.metadata[0].name
+  routes                  = local.log_collector_routes
+  bucket                  = var.ops_bucket_name
+  s3_endpoint_url         = local.object_store.contract.endpoint
+  s3_region               = local.object_store.contract.region
+  credentials_secret_name = local.object_store.log_collector_secret_name
+  probe_image             = var.platform_api_image
+}
+
+# ADR 0023: the alert evaluator, only with a receiver to notify.
+module "alerts" {
+  source = "../../modules/observability/alerts"
+
+  namespace               = kubernetes_namespace_v1.shared.metadata[0].name
+  image                   = var.platform_api_image
+  stages                  = sort(keys(local.enabled_stages))
+  dagster_graphql_urls    = local.dagster_graphql_urls
+  state_base_uri          = "${local.artifact_base_uri}/${local.alerts_prefix}"
+  quality_manifests       = { for name in keys(local.enabled_stages) : name => "${local.artifact_base_uri}/activations/${name}/" }
+  s3_endpoint_url         = local.object_store.contract.endpoint
+  s3_region               = local.object_store.contract.region
+  credentials_secret_name = local.object_store.alerts_secret_name
+  receivers = [
+    for receiver in var.observability.alert_receivers : {
+      name        = receiver.name
+      type        = receiver.type
+      secret_name = var.alert_receiver_secrets[receiver.name].secret_name
+      secret_key  = var.alert_receiver_secrets[receiver.name].key
+      stages      = receiver.stages
+      platform    = var.alert_receiver_secrets[receiver.name].platform
+      repository  = var.alert_receiver_secrets[receiver.name].repository
+      category    = var.alert_receiver_secrets[receiver.name].category
+      api_url     = var.alert_receiver_secrets[receiver.name].api_url
+    }
+  ]
+  dagster_scheme        = local.route_scheme
+  dagster_host_template = local.access_enabled ? "dagster-{stage}.${local.base_domain}" : null
+  portal_url            = local.access_enabled ? "${local.route_scheme}://${local.base_domain}" : null
+  # Built from the module's defaults, never from module.platform_api, so the evaluator does not order after the API.
+  platform_api_url = local.platform_api_enabled && local.alerts_enabled ? "http://platform-api.${kubernetes_namespace_v1.shared.metadata[0].name}:8080" : null
+  runbook_base_url = local.runbook_base_url
+}
+
+# ADR 0007: publishes each governed stage's quality results to OpenMetadata, reading with its own key.
+module "quality_reconciler" {
+  source = "../../modules/governance/quality-reconciler"
+
+  namespace = kubernetes_namespace_v1.shared.metadata[0].name
+  image     = var.platform_api_image
+  stages = {
+    for name, secret in local.quality_reconciler_secrets : name => {
+      artifact_base_uri       = "${local.artifact_base_uri}/activations/${name}/"
+      database_fqn            = local.stage_catalog_contracts[name].catalog_database_fqn
+      credentials_secret_name = local.object_store.quality_sync_secret_names[name]
+    }
+  }
+  openmetadata_url = "http://openmetadata.${kubernetes_namespace_v1.shared.metadata[0].name}:8585"
+  s3_endpoint_url  = local.object_store.contract.endpoint
+  s3_region        = local.object_store.contract.region
+}
+
+# ADR 0024: the metrics reference. A managed store exposes no scrape targets, so object_store_targets is empty.
+module "metrics" {
+  source = "../../modules/observability/metrics"
+  count  = local.metrics_enabled ? 1 : 0
+
+  namespace        = kubernetes_namespace_v1.shared.metadata[0].name
+  retention_days   = var.observability.metrics_retention_days
+  volume_size      = local.metrics_size.volume
+  retention_size   = local.metrics_size.retention_size
+  stage_namespaces = { for name, namespace in kubernetes_namespace_v1.stage : name => namespace.metadata[0].name }
+  # From the namespace resource, so kube-state-metrics' Role is created after it.
+  platform_namespaces = [kubernetes_namespace_v1.log_collector.metadata[0].name]
+  # One Trino serves every stage here, so it is scraped once, under the selected stage.
+  trino_targets        = { (local.selected_stage) = "${module.trino.service_name}.${var.shared_namespace}.svc:${module.trino.http_port}" }
+  object_store_targets = {}
+  bucket_stages = merge(
+    { for name, binding in local.stage_storage : binding.bronze_bucket_name => name },
+    { for name, binding in local.stage_storage : binding.silver_bucket_name => name },
+    { for name, binding in local.stage_storage : binding.gold_bucket_name => name },
+    { (var.ops_bucket_name) = "platform" },
+  )
 }

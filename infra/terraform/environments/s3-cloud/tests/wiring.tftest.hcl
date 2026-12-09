@@ -496,3 +496,116 @@ run "a_github_enterprise_host_is_refused" {
 
   expect_failures = [var.identity_github]
 }
+
+# The ops services (#1627): each reads or writes with its own key, minted by the store module's Job, named here only.
+run "each_ops_service_reads_its_own_secret_on_scaleway" {
+  command = plan
+
+  variables {
+    access_base_domain = "olf.localhost"
+    platform_api_image = "platform-api:test"
+    stages = {
+      dev  = { enabled = true, analytics = false, governance = true }
+      prod = { enabled = true, analytics = false, governance = false }
+    }
+    observability = {
+      metrics_enabled = true
+      alert_receivers = [{ name = "ops", type = "webhook" }]
+    }
+    alert_receiver_secrets = { ops = { secret_name = "ops-webhook", key = "url" } }
+  }
+
+  assert {
+    condition = (
+      local.object_store.log_collector_secret_name == "log-collector-s3-creds"
+      && local.object_store.log_reader_secret_name == "platform-api-log-reader-s3-creds"
+      && local.object_store.audit_writer_secret_name == "platform-api-audit-writer-s3-creds"
+      && local.object_store.files_secret_name == "platform-api-files-s3-creds"
+      && local.object_store.alerts_secret_name == "alert-evaluator-s3-creds"
+      && local.object_store.alert_state_reader_secret_name == "platform-api-alert-state-s3-creds"
+      && local.object_store.quality_reader_secret_names == { dev = "platform-api-quality-reader-dev-s3-creds", prod = "platform-api-quality-reader-prod-s3-creds" }
+      && local.object_store.quality_sync_secret_names == { dev = "quality-reconciler-dev-s3-creds" }
+    )
+    error_message = "each service names its own Secret, and only a governed stage gets a reconciler key"
+  }
+
+  assert {
+    condition = (
+      local.store_service_credentials.log_collector_credentials.namespace == "olf-log-collector"
+      && join(",", local.store_service_credentials.alerts_credentials.policy_stages) == "dev,prod"
+      && length(module.metrics) == 0
+    )
+    error_message = "the collector's key lands in its own namespace, and no Prometheus is planned before NetworkPolicy isolates it"
+  }
+
+  assert {
+    condition = (
+      !output.provider_contracts.shared.observability.metrics.supported
+      && output.provider_contracts.shared.observability.alerts.supported
+      && !output.provider_contracts.shared.observability.logs.archive.retention_supported
+    )
+    error_message = "the contract advertises alerts, and neither metrics nor archive retention that nothing deploys"
+  }
+
+  assert {
+    condition     = !can(regex("SCW[A-Z0-9]{17}", jsonencode(output.provider_contracts)))
+    error_message = "no output carries a key value"
+  }
+}
+
+run "without_an_image_receivers_or_metrics_only_the_collector_holds_a_key" {
+  command = plan
+
+  assert {
+    condition = (
+      local.store_service_credentials.log_collector_credentials != null
+      && local.store_service_credentials.log_reader_credentials == null
+      && local.store_service_credentials.alerts_credentials == null
+      && length(local.store_service_credentials.quality_sync_credentials) == 0
+      && length(module.metrics) == 0
+    )
+    error_message = "with no API image, no receiver and no metrics, only the log collector holds a key"
+  }
+}
+
+run "ovhcloud_ops_services_read_the_same_secrets" {
+  command = plan
+
+  variables {
+    cloud_provider            = "ovhcloud"
+    foundation_state_region   = "gra"
+    organization_id           = null
+    admin_principal           = null
+    operator_secret_name      = "ovhcloud-api-credentials"
+    operator_secret_namespace = "olf-operator"
+    access_base_domain        = "olf.localhost"
+    platform_api_image        = "platform-api:test"
+  }
+
+  override_data {
+    target = data.terraform_remote_state.foundation
+    values = {
+      outputs = {
+        foundation_contract = {
+          provider       = "ovhcloud"
+          implementation = "mks"
+          cluster_name   = "test"
+          kube_context   = "test"
+          region         = "GRA11"
+          project_id     = "0123456789abcdef0123456789abcdef"
+          cluster_type   = "free"
+          plan           = "free"
+        }
+      }
+    }
+  }
+
+  assert {
+    condition = (
+      local.object_store.log_collector_secret_name == "log-collector-s3-creds"
+      && local.object_store.log_reader_secret_name == "platform-api-log-reader-s3-creds"
+      && local.object_store.files_secret_name == "platform-api-files-s3-creds"
+    )
+    error_message = "the OVHcloud store mints the same per-service Secrets"
+  }
+}

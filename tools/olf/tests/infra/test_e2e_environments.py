@@ -23,16 +23,24 @@ def _labels(cfg) -> set[str]:
 def test_environment_table_attributes() -> None:
     assert set(ENVIRONMENTS) == {"local", "azure", "aws", "scaleway", "ovhcloud", "onprem"}
     flags = {
-        name: (s.kind_drills, s.network_policy, s.ingress, s.node_log_collector, s.local_stack, s.seaweedfs)
+        name: (
+            s.kind_drills,
+            s.network_policy,
+            s.ingress,
+            s.node_log_collector,
+            s.local_stack,
+            s.seaweedfs,
+            s.ops_services,
+        )
         for name, s in ENVIRONMENTS.items()
     }
     assert flags == {
-        "local": (True, True, True, True, True, True),
-        "onprem": (False, True, False, True, True, True),
-        "azure": (False, False, False, False, False, True),
-        "aws": (False, False, False, False, False, False),
-        "scaleway": (False, False, False, False, False, False),
-        "ovhcloud": (False, False, False, False, False, False),
+        "local": (True, True, True, True, True, True, False),
+        "onprem": (False, True, False, True, True, True, False),
+        "azure": (False, False, False, False, False, True, False),
+        "aws": (False, False, False, False, False, False, False),
+        "scaleway": (False, False, False, True, False, False, True),
+        "ovhcloud": (False, False, False, True, False, False, True),
     }
     assert [n for n, s in ENVIRONMENTS.items() if s.smoke_preflight] == ["aws"]
 

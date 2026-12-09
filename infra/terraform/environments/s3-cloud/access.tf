@@ -185,16 +185,48 @@ module "platform_api" {
   source = "../../modules/access/platform-api"
   count  = local.platform_api_enabled ? 1 : 0
 
-  namespace      = kubernetes_namespace_v1.shared.metadata[0].name
-  image          = var.platform_api_image
-  anonymous_role = local.identity_roles.precedence[0]
-  precedence     = local.identity_roles.precedence
-  stages         = sort(keys(local.enabled_stages))
-  public_origin  = "${local.route_scheme}://${local.base_domain}"
-  dagster_graphql_urls = {
-    for name in keys(local.enabled_stages) :
-    name => "http://${module.dagster[name].webserver_service_name}.${local.stage_namespaces[name]}:${module.dagster[name].webserver_port}/graphql"
+  namespace            = kubernetes_namespace_v1.shared.metadata[0].name
+  image                = var.platform_api_image
+  anonymous_role       = local.identity_roles.precedence[0]
+  precedence           = local.identity_roles.precedence
+  stages               = sort(keys(local.enabled_stages))
+  public_origin        = "${local.route_scheme}://${local.base_domain}"
+  dagster_graphql_urls = local.dagster_graphql_urls
+
+  # The storage inputs: each reads or writes with its own key, minted by the store module's Job.
+  s3_endpoint_url        = local.object_store.contract.endpoint
+  s3_region              = local.object_store.contract.region
+  log_reader_secret_name = local.object_store.log_reader_secret_name
+  log_archives = {
+    for name, prefix in local.stage_log_prefixes :
+    name => { base_uri = "${local.artifact_base_uri}/${prefix}", namespace = local.stage_namespaces[name] }
   }
+  platform_log_archive = {
+    base_uri  = "${local.artifact_base_uri}/${trimsuffix(local.log_collector_routes.platform.key_prefix, "/v2/")}"
+    namespace = var.shared_namespace
+  }
+  quality_manifests              = { for name in keys(local.enabled_stages) : name => "${local.artifact_base_uri}/activations/${name}/" }
+  quality_reader_secret_names    = local.object_store.quality_reader_secret_names
+  alerts_state_base_uri          = local.alerts_enabled ? "${local.artifact_base_uri}/${local.alerts_prefix}" : null
+  alert_state_reader_secret_name = local.object_store.alert_state_reader_secret_name
+  runbook_base_url               = local.runbook_base_url
+  # Service probes (ADR 0021, decision 7) for the evaluator's health reads; built from the namespace resources.
+  probe_namespaces = { for name, ns in kubernetes_namespace_v1.stage : name => ns.metadata[0].name }
+  # The metrics read path (ADR 0024), as the local root passes it.
+  metrics = {
+    enabled        = local.metrics_enabled
+    query_url      = local.metrics_enabled ? module.metrics[0].query_url : null
+    retention_days = var.observability.metrics_retention_days
+  }
+  audit_base_uri           = "${local.artifact_base_uri}/${local.platform_api_audit_prefix}"
+  audit_writer_secret_name = local.object_store.audit_writer_secret_name
+  file_buckets             = local.platform_api_file_buckets
+  ops_bucket               = var.ops_bucket_name
+  files_secret_name        = local.object_store.files_secret_name
+  # The alert evaluator reads stage health as a service principal: its token is accepted for this ServiceAccount alone.
+  service_callers = local.alerts_enabled ? {
+    "alert-evaluator" = { namespace = kubernetes_namespace_v1.shared.metadata[0].name, service_account = "alert-evaluator" }
+  } : {}
 }
 
 # No in-cluster resolution of <base_domain>: pods resolve the public names through public DNS, and the perimeter reaches

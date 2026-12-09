@@ -66,6 +66,13 @@ _ARCHIVE_ENV = (
     "AWS_RESPONSE_CHECKSUM_VALIDATION",
 )
 _LOG_ARCHIVE_SCHEDULE = "*/15 * * * *"
+
+
+def runs_node_collector(provider: DeploymentProvider) -> bool:
+    """Whether the provider's platform root deploys the log collector DaemonSet (ADR 0022)."""
+    return provider.context.provider in (Provider.LOCAL, Provider.ONPREM, Provider.SCALEWAY, Provider.OVHCLOUD)
+
+
 # The gRPC port the platform's workspace entries expect on every code-location
 # host (modules/orchestration/dagster/main.tf, local.workspace_servers).
 _CODE_SERVER_PORT = 3030
@@ -1062,7 +1069,7 @@ def deploy_revision(
                         platform_globals=platform_globals,
                         code_locations=code_locations,
                         pull_secret=pull_secret,
-                        node_collector=is_local_provider(provider),
+                        node_collector=runs_node_collector(provider),
                     ),
                     sort_keys=False,
                 )
@@ -1169,7 +1176,7 @@ def deploy_revision(
                                 code_locations=rollback.locations,
                                 image=rollback.image,
                                 pull_secret=rollback.pull_secret,
-                                node_collector=is_local_provider(provider),
+                                node_collector=runs_node_collector(provider),
                             ),
                             sort_keys=False,
                         )

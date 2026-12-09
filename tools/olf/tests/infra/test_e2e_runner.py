@@ -168,6 +168,21 @@ def test_local_smoke_runs_the_default_product_and_the_products_it_reads(
     ]
 
 
+@pytest.mark.parametrize("env", ["scaleway", "ovhcloud"])
+def test_a_managed_cloud_smoke_runs_the_metrics_off_check_but_no_kind_drills(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, env: str
+) -> None:
+    calls: list[object] = []
+    monkeypatch.setattr(_runner, "check_trino_catalog", lambda _cfg: None)
+    monkeypatch.setattr(_runner, "check_catalog_namespaces", lambda _cfg: None)
+    monkeypatch.setattr(_runner, "check_metrics_off", lambda _cfg: calls.append("metrics-off"))
+    monkeypatch.setattr(_runner, "launch_and_poll_dagster_jobs", lambda *_a, **_k: pytest.fail("a kind drill ran"))
+
+    _runner.run_smoke(e2e_cfg(tmp_path, suite="smoke", env=env))
+
+    assert calls == ["metrics-off"]
+
+
 @pytest.mark.parametrize(
     ("env", "expected"),
     [
