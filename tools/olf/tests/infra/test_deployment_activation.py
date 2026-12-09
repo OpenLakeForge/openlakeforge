@@ -973,6 +973,12 @@ _RUNTIME_NAMES_SET_ELSEWHERE = {
     # openlakeforge_runtime/floe_profile.py falls back to a default; no contract emits these yet.
     "OPENLAKEFORGE_FLOE_LINEAGE_DATASET_NAMESPACE": "unset, default applies",
     "OPENLAKEFORGE_FLOE_SERVICE_ACCOUNT": "unset, default applies",
+    # spec.jobs.size reaches the run pods, which launch the Floe Jobs, through the Terraform runtime env; unset means
+    # floe_profile.py's own defaults, which the code server's profile keeps.
+    "OPENLAKEFORGE_FLOE_JOB_CPU_REQUEST": "Terraform runtime env",
+    "OPENLAKEFORGE_FLOE_JOB_MEMORY_REQUEST_MB": "Terraform runtime env",
+    "OPENLAKEFORGE_FLOE_JOB_MEMORY_LIMIT_MB": "Terraform runtime env",
+    "OPENLAKEFORGE_FLOE_JOB_TIMEOUT_SECONDS": "Terraform runtime env",
 }
 
 
