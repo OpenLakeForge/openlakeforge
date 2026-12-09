@@ -80,6 +80,12 @@ variable "shared_namespace" {
   default     = "olf-system"
 }
 
+variable "adopt_shared_namespace" {
+  description = "Import the existing shared namespace into state. olf sets it when olf infra github connect made the namespace before the first platform apply."
+  type        = bool
+  default     = false
+}
+
 variable "bucket_names" {
   description = "Object-store bucket names per enabled stage and layer, derived once by the resolver as <metadata.name>-<stage>-<layer> (ADR 0004). Roots take them as given and never rebuild a name."
   type        = map(object({ bronze = string, silver = string, gold = string }))

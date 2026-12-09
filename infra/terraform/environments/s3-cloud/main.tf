@@ -252,6 +252,14 @@ locals {
   )
 }
 
+# An import block, not `terraform import`: the CLI import must plan the whole root, and a fresh stack has
+# for_each keys known only after apply.
+import {
+  for_each = var.adopt_shared_namespace ? toset([var.shared_namespace]) : toset([])
+  to       = kubernetes_namespace_v1.shared
+  id       = each.value
+}
+
 resource "kubernetes_namespace_v1" "shared" {
   metadata {
     name = var.shared_namespace
@@ -595,13 +603,13 @@ module "metrics" {
   source = "../../modules/observability/metrics"
   count  = local.metrics_enabled ? 1 : 0
 
-  namespace      = var.shared_namespace
-  retention_days = var.observability.metrics_retention_days
-  volume_size    = local.metrics_size.volume
-  retention_size = local.metrics_size.retention_size
-  # Names known at plan: kube-state-metrics' Roles key on them (see module "network_policy"); depends_on orders them.
-  stage_namespaces    = local.stage_namespaces
-  platform_namespaces = [local.log_collector_namespace]
+  namespace        = kubernetes_namespace_v1.shared.metadata[0].name
+  retention_days   = var.observability.metrics_retention_days
+  volume_size      = local.metrics_size.volume
+  retention_size   = local.metrics_size.retention_size
+  stage_namespaces = { for name, namespace in kubernetes_namespace_v1.stage : name => namespace.metadata[0].name }
+  # From the namespace resource, so kube-state-metrics' Role is created after it.
+  platform_namespaces = [kubernetes_namespace_v1.log_collector.metadata[0].name]
   # One Trino serves every stage here, so it is one platform-scoped target, not any one stage's.
   trino_targets        = local.trino_scrape_targets
   object_store_targets = {}
@@ -611,6 +619,4 @@ module "metrics" {
     { for name, binding in local.stage_storage : binding.gold_bucket_name => name },
     { (var.ops_bucket_name) = "platform" },
   )
-
-  depends_on = [kubernetes_namespace_v1.stage, kubernetes_namespace_v1.shared, kubernetes_namespace_v1.log_collector]
 }
