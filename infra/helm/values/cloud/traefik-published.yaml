@@ -1,4 +1,4 @@
-# Traefik behind a cloud LoadBalancer (Scaleway; OVHcloud reuses it). The LoadBalancer carries 80 and 443,
+# Traefik behind a cloud LoadBalancer (Scaleway and OVHcloud). The LoadBalancer carries 80 and 443,
 # so there are no hostPorts and no node pinning.
 image:
   registry: docker.io

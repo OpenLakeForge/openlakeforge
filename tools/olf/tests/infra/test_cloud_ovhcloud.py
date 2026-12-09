@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 import requests
-from _cloud_support import OVHCLOUD_ENV, unpublished_access_config
+from _cloud_support import OVHCLOUD_ENV, published_access_config, unpublished_access_config
 from _tooling_support import RecordingRunner
 from botocore.exceptions import ClientError
 
@@ -583,3 +583,18 @@ def test_destroy_leaves_everything_and_goes_on_when_the_platform_secret_is_gone(
 
     assert fake.deleted == []
     assert "by hand" in capsys.readouterr().err
+
+
+def test_a_published_domain_passes_acme_and_the_issuer_to_the_root_and_an_unpublished_one_does_not(
+    tmp_path: Path,
+) -> None:
+    backend = OvhcloudBackend(_ENV)
+
+    published = backend._platform_variables(published_access_config(tmp_path, Provider.OVHCLOUD), _FACTS)
+    unpublished = backend._platform_variables(unpublished_access_config(tmp_path, Provider.OVHCLOUD), _FACTS)
+
+    assert (published["access_base_domain"], published["access_tls"]) == ("data.example.com", "acme")
+    assert published["access_acme_email"] == "ops@example.com"
+    assert published["identity_issuer"] == "github"
+    assert json.loads(published["identity_github"])["oauth_app_secret_ref"]["name"] == "github-oauth-app"
+    assert not {"access_acme_email", "identity_issuer", "identity_github"} & set(unpublished)

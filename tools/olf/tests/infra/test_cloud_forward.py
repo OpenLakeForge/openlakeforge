@@ -93,10 +93,12 @@ def test_a_cloud_without_access_forwards_each_service(tmp_path) -> None:
     assert {target.label for target in spec.targets} == {"trino", "dagster"}
 
 
-def test_a_published_domain_is_not_forwarded_and_is_ready_at_its_https_url(tmp_path) -> None:
-    config = published_access_config(tmp_path, Provider.SCALEWAY)
+@pytest.mark.parametrize("provider", [Provider.SCALEWAY, Provider.OVHCLOUD])
+def test_a_published_domain_is_not_forwarded_and_is_ready_at_its_https_url(tmp_path, provider) -> None:
+    backend = ScalewayBackend() if provider == Provider.SCALEWAY else OvhcloudBackend()
+    config = published_access_config(tmp_path, provider)
 
-    spec = cloud_forward_spec(config, ScalewayBackend(), kube_context="cloud-context")
+    spec = cloud_forward_spec(config, backend, kube_context="cloud-context")
 
     assert ready_message(config) == "OpenLakeForge is ready: https://data.example.com"
     assert "traefik" not in {target.label for target in spec.targets}
