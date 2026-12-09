@@ -337,6 +337,20 @@ def test_an_unannotated_secret_whose_key_the_user_does_not_hold_is_replaced(tmp_
     assert (tmp_path / "secrets/olf-dev/ovh-dev-s3-creds/.app").read_text() == "101"
 
 
+def test_a_key_revoked_outside_the_job_is_replaced_not_copied(tmp_path: Path) -> None:
+    _run_job(tmp_path)
+    old = _secret(tmp_path, "olf-dev", "ovh-dev-s3-creds")
+    minted = json.loads((tmp_path / "api/minted.json").read_text())
+    (tmp_path / "api/minted.json").write_text(json.dumps([key for key in minted if key["uid"] != "101"]))
+
+    result = _run_job(tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    held = [key["access"] for key in json.loads((tmp_path / "api/minted.json").read_text()) if key["uid"] == "101"]
+    assert _secret(tmp_path, "olf-dev", "ovh-dev-s3-creds") != old
+    assert [_secret(tmp_path, "olf-dev", "ovh-dev-s3-creds")["AWS_ACCESS_KEY_ID"]] == held
+
+
 def test_a_new_key_revokes_the_earlier_keys_of_its_user_first(tmp_path: Path) -> None:
     _run_job(tmp_path)
     shutil.rmtree(tmp_path / "secrets/olf-dev/ovh-dev-s3-creds")

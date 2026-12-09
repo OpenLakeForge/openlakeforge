@@ -64,6 +64,10 @@ adopt() {
   [ "$(printf %s "$held" | jq --arg a "$2" 'any(.[]; .access == $a)')" = true ]
 }
 
+# A key the Secret says is the user's is checked the same way: one revoked outside the Job counts as missing and is
+# replaced, instead of being copied on to the namespaces that lack it.
+verify() { adopt "$@"; }
+
 # OVHcloud shows a key's secret once at creation, so a new key is the only way to fill a missing Secret. The user's
 # earlier keys are revoked first: no Secret holds one, or the Job would not be here.
 mint() {
