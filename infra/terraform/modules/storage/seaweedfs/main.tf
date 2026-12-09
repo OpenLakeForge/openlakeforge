@@ -143,6 +143,16 @@ resource "kubernetes_job_v1" "bucket" {
       spec {
         restart_policy = "Never"
 
+        # Pod Security restricted (#1727): the image USER is the name `seaweed` (uid/gid 1000), so the kubelet needs the number.
+        security_context {
+          run_as_non_root = true
+          run_as_user     = 1000
+          run_as_group    = 1000
+          seccomp_profile {
+            type = "RuntimeDefault"
+          }
+        }
+
         container {
           name  = "create-bucket"
           image = "chrislusf/seaweedfs:${var.image_tag}"
@@ -181,6 +191,13 @@ resource "kubernetes_job_v1" "bucket" {
             fi
           SCRIPT
           ]
+
+          security_context {
+            allow_privilege_escalation = false
+            capabilities {
+              drop = ["ALL"]
+            }
+          }
 
           resources {
             requests = {
@@ -238,6 +255,16 @@ resource "kubernetes_job_v1" "object_retention" {
       spec {
         restart_policy = "Never"
 
+        # Pod Security restricted (#1727): the image USER is the name `seaweed` (uid/gid 1000), so the kubelet needs the number.
+        security_context {
+          run_as_non_root = true
+          run_as_user     = 1000
+          run_as_group    = 1000
+          seccomp_profile {
+            type = "RuntimeDefault"
+          }
+        }
+
         container {
           name  = "set-retention"
           image = "chrislusf/seaweedfs:${var.image_tag}"
@@ -281,6 +308,13 @@ resource "kubernetes_job_v1" "object_retention" {
             %{endfor~}
           SCRIPT
           ]
+
+          security_context {
+            allow_privilege_escalation = false
+            capabilities {
+              drop = ["ALL"]
+            }
+          }
 
           resources {
             requests = {

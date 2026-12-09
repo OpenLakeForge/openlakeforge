@@ -20,6 +20,17 @@ resource "kubernetes_job_v1" "metastore_bootstrap" {
       spec {
         restart_policy = "Never"
 
+        # Pod Security restricted (#1727): the admin tool image's USER is the name `polaris` (uid 10000, gid 10001),
+        # which the kubelet cannot prove is not root, so runAsNonRoot needs the number.
+        security_context {
+          run_as_non_root = true
+          run_as_user     = 10000
+          run_as_group    = 10001
+          seccomp_profile {
+            type = "RuntimeDefault"
+          }
+        }
+
         container {
           name  = "metastore-bootstrap"
           image = var.metastore_bootstrap_job_image
@@ -97,6 +108,13 @@ resource "kubernetes_job_v1" "metastore_bootstrap" {
                 name = var.postgresql_contract.polaris_credentials_secret_name
                 key  = "jdbcUrl"
               }
+            }
+          }
+
+          security_context {
+            allow_privilege_escalation = false
+            capabilities {
+              drop = ["ALL"]
             }
           }
 
