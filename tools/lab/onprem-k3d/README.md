@@ -139,7 +139,7 @@ store after the drills, under Destroy.
 | Node loss | `docker stop k3d-olf-onprem-agent-1` | The node goes `NotReady` within about a minute and its Deployments drop to 0 available. A `local-path` volume carries node affinity to the node it was created on, so its pod cannot move: #803 must not report that healthy. `docker start` brings the node back. |
 | Server loss, quorum kept | `docker stop k3d-olf-onprem-server-2` | The API keeps answering and accepting writes with two of three etcd members. |
 | Quorum lost | `docker stop k3d-olf-onprem-server-1 k3d-olf-onprem-server-2` | The API answers `ServiceUnavailable`; the containers keep running. Start both servers to recover. |
-| Pod Security (#352) | `kubectl $ONPREM label namespace <ns> --overwrite --dry-run=server pod-security.kubernetes.io/enforce=restricted` | No warnings for a stage namespace or `olf-system`: olf enforces `restricted` there itself (`olf-system` stays `privileged` when access is enabled, for Traefik's hostPorts). A new pod that breaks the level is rejected with the violated rule. |
+| Pod Security (#352) | `kubectl $ONPREM label namespace <ns> --overwrite pod-security.kubernetes.io/enforce=baseline` | New pods that break `baseline` are rejected with the violated rule. Repeat with `restricted`. |
 | An existing ingress controller (#802) | Remove the `--disable=traefik` argument from `k3d-cluster.yaml` and re-create | K3s runs its own Traefik in `kube-system` as the default IngressClass `traefik`, with a ServiceLB address on ports 80 and 443; the preflight must notice it. |
 | Customer data survives teardown | After an OLF teardown: `kubectl $ONPREM -n customer-app get configmap keep-me` | Still there. |
 

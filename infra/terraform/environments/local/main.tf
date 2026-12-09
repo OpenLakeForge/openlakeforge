@@ -154,13 +154,12 @@ locals {
   }
   # Pod Security Admission, onprem only: namespace labels take precedence over a stricter cluster default. The node log
   # collector mounts hostPath and runs as root, so it has a namespace of its own and that one is privileged; the shared
-  # namespace and the stages enforce restricted (#1727), except the shared one with access enabled: Traefik takes
-  # hostPorts 80 and 443 there (helm/values/local/traefik.yaml), which baseline and restricted both refuse. Warn and
-  # audit stay at restricted so anything that regresses is visible in the shared namespace even when it is privileged.
+  # namespace enforces baseline, except with access enabled: Traefik takes hostPorts 80 and 443 there
+  # (helm/values/local/traefik.yaml), which baseline refuses. Warn and audit stay at restricted so the workloads still short of it are visible.
   log_collector_namespace = "olf-log-collector"
   pod_security_observe    = { "pod-security.kubernetes.io/warn" = "restricted", "pod-security.kubernetes.io/audit" = "restricted" }
-  shared_pod_security     = var.provider_name == "onprem" ? merge(local.pod_security_observe, { "pod-security.kubernetes.io/enforce" = local.access_enabled ? "privileged" : "restricted" }) : {}
-  stage_pod_security      = var.provider_name == "onprem" ? merge(local.pod_security_observe, { "pod-security.kubernetes.io/enforce" = "restricted" }) : {}
+  shared_pod_security     = var.provider_name == "onprem" ? merge(local.pod_security_observe, { "pod-security.kubernetes.io/enforce" = local.access_enabled ? "privileged" : "baseline" }) : {}
+  stage_pod_security      = var.provider_name == "onprem" ? merge(local.pod_security_observe, { "pod-security.kubernetes.io/enforce" = "baseline" }) : {}
   collector_pod_security  = var.provider_name == "onprem" ? merge(local.pod_security_observe, { "pod-security.kubernetes.io/enforce" = "privileged" }) : {}
 
   stage_labels = { for name in keys(local.enabled_stages) : name => {
