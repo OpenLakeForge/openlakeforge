@@ -363,7 +363,7 @@ run "a_public_domain_plans_a_load_balancer_and_acme_certificates_for_concrete_ho
   assert {
     condition = (
       length(module.cert_manager) == 1 && length(module.traefik) == 1
-      && endswith(local.traefik_values_file, "/values/scaleway/traefik.yaml")
+      && endswith(local.traefik_values_file, "/values/cloud/traefik-published.yaml")
     )
     error_message = "a public domain plans cert-manager and Traefik on the LoadBalancer values"
   }
@@ -773,5 +773,69 @@ run "a_stage_reaches_its_declared_sources_on_their_ports" {
   assert {
     condition     = length([for f in local.policy_flows : f if f.id == "F34" && jsonencode(f.stages) == jsonencode(["dev"]) && jsonencode(f.ports) == jsonencode([5432]) && f.to.scope == "any"]) == 1
     error_message = "the dev stage's run pods reach any address on the ports its profile declares (F34)"
+  }
+}
+
+run "ovhcloud_published_access_plans_the_same_load_balancer_acme_and_dex" {
+  command = plan
+
+  variables {
+    cloud_provider            = "ovhcloud"
+    foundation_state_region   = "gra"
+    organization_id           = null
+    admin_principal           = null
+    operator_secret_name      = "ovhcloud-api-credentials"
+    operator_secret_namespace = "olf-operator"
+    access_base_domain        = "data.example.com"
+    access_tls                = "acme"
+    access_acme_email         = "ops@example.com"
+    identity_issuer           = "github"
+  }
+
+  override_data {
+    target = data.terraform_remote_state.foundation
+    values = {
+      outputs = {
+        foundation_contract = {
+          provider       = "ovhcloud"
+          implementation = "mks"
+          cluster_name   = "test"
+          kube_context   = "test"
+          region         = "GRA11"
+          project_id     = "0123456789abcdef0123456789abcdef"
+          cluster_type   = "free"
+          plan           = "free"
+        }
+      }
+    }
+  }
+
+  assert {
+    condition = (
+      length(module.cert_manager) == 1 && length(module.traefik) == 1
+      && endswith(local.traefik_values_file, "/values/cloud/traefik-published.yaml")
+      && length(module.platform_api) == 0
+    )
+    error_message = "a public domain on OVHcloud plans cert-manager and Traefik on the LoadBalancer values"
+  }
+
+  assert {
+    condition = (
+      length(local.ingress_routes) > 0
+      && alltrue([for route in values(local.ingress_routes) : route.tls_host == route.host && !startswith(route.tls_host, "*.")])
+      && output.provider_contracts.shared.access.tls == "acme"
+      && output.provider_contracts.shared.access.routes["shared/portal"].url == "https://data.example.com"
+    )
+    error_message = "each route's certificate names its own concrete host and the contract reports https URLs"
+  }
+
+  assert {
+    condition = (
+      length(module.dex) == 1 && length(module.perimeter) == 1
+      && local.service_routes["shared/identity"].host == "auth.data.example.com"
+      && local.ingress_routes["perimeter/callback"].host == "oauth2.data.example.com"
+      && !local.public_admin
+    )
+    error_message = "Dex serves auth.<base> and the perimeter answers its callback behind it on OVHcloud too"
   }
 }

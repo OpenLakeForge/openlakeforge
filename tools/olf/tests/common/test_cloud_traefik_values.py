@@ -7,7 +7,7 @@ from typing import Any
 
 import yaml
 
-_VALUES = Path(__file__).parents[4] / "infra/helm/values/scaleway/traefik.yaml"
+_VALUES = Path(__file__).parents[4] / "infra/helm/values/cloud/traefik-published.yaml"
 
 
 def _load() -> dict[str, Any]:
