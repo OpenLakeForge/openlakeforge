@@ -411,6 +411,7 @@ module "trino" {
   catalog_contract        = local.catalog_contract
   stage_catalog_contracts = local.stage_catalog_contracts
   stage_storage_secrets   = { for name, binding in local.stage_storage : name => binding.credentials_secret_name }
+  query_sizing            = var.query_sizing
 
   depends_on = [
     module.polaris,
@@ -515,6 +516,8 @@ module "dagster" {
   artifact_base_uri     = "${local.artifact_base_uri}/activations/${each.key}"
   log_base_uri          = "${local.artifact_base_uri}/activations/${each.key}/logs"
   run_artifact_base_uri = "${local.artifact_base_uri}/activations/${each.key}/run-artifacts"
+  # Every stage's runs are clients of the one shared Trino, so each queue follows its size.
+  max_concurrent_runs = try(var.query_sizing.max_concurrent_runs, null)
 
   # Not module.openmetadata: olf writes the ingestion-bot Secret these pods mount
   # after the apply (#562), and the release does not wait for its pods.

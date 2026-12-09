@@ -126,15 +126,19 @@ def alert_receiver_secrets_variables(context: DeploymentContext) -> dict[str, st
 
 
 def query_variables(context: DeploymentContext) -> dict[str, str]:
-    """Each enabled stage's query size as its row of `release/query-sizes.yaml`, keyed by stage.
-
-    Local only so far: AWS and Azure take it in their own adapter changes.
-    """
+    """Each enabled stage's query size as its row of `release/query-sizes.yaml`, keyed by stage: the local root
+    renders one Trino per stage."""
     sizing = {
         stage.name.value: load_query_sizing(context.paths.distribution_root, stage.query_size).terraform_value()
         for stage in context.topology.stages
         if stage.enabled
     }
+    return {"query_sizing": json.dumps(sizing, sort_keys=True, separators=(",", ":"))}
+
+
+def shared_query_variables(context: DeploymentContext) -> dict[str, str]:
+    """The largest enabled stage's row of `release/query-sizes.yaml`, for a root that runs one shared Trino."""
+    sizing = load_query_sizing(context.paths.distribution_root, context.topology.query_size).terraform_value()
     return {"query_sizing": json.dumps(sizing, sort_keys=True, separators=(",", ":"))}
 
 

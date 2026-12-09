@@ -57,7 +57,7 @@ step before it is `null`.
 | `/metrics/cadvisor` | Same CPU and memory with many more series per container |
 | API server, scheduler, CoreDNS, etcd | Cluster internals; no Portal chart reads them |
 | Dagster, Superset, Polaris, OpenMetadata, PostgreSQL, Traefik | No endpoint at the pinned version (Dagster), or not in the Portal's chart list (#333). Their health is the service probes ([health signals](health-signals.md)) |
-| Trino workers | `small` has none; added with the `medium` and `large` Trino sizes (#324) |
+| Trino workers | No `query.size` has workers: every size is one coordinator (#324) |
 | Fluent Bit's own metrics | Its delivery signal is the spool probe ([ADR 0022](../adr/0022-pod-log-collection-and-archive-format.md)); its output metrics are meaningless for S3 |
 | Per-pod disk on kind | Depends on the kubelet volume stats above |
 | Anything on AWS or Azure | Unsupported ([ADR 0024](../adr/0024-metrics-prometheus-reference-and-read-path.md), D6) |
