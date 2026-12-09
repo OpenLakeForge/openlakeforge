@@ -1471,7 +1471,7 @@ def test_an_ovhcloud_project_must_name_its_image_because_there_is_no_registry(tm
 def test_the_schema_agrees_with_the_parser_on_sizes(tmp_path) -> None:
     assert not _schema_errors(_with_sizes(query={"size": "small"}, storage={"size": "small"}), tmp_path)
     for rejected in (
-        _with_sizes(query={"size": "medium"}),
+        _with_sizes(query={"size": "huge"}),
         _with_sizes(storage={"size": "huge"}),
         _with_sizes(query={"size": "small", "workers": 4}),
         _with_sizes(_AWS, storage={"size": "small"}),

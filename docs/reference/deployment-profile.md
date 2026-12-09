@@ -245,13 +245,13 @@ Each takes one optional field, `size`, which defaults to `small`.
 `spec.storage.size` is one size for the whole platform. `spec.query.size` is
 the default for every stage, and `stages.<stage>.query.size` overrides it for
 one stage (a small DEV beside a larger PROD). On the local provider each
-stage runs its own coordinator at its own size; AWS and Azure still render one
-shared Trino, at the largest enabled stage's size.
+stage runs its own coordinator at its own size; Scaleway and OVHcloud render
+one shared Trino, at the largest enabled stage's size.
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `spec.query.size` | `small` | `small` | Default Trino size for every stage. `small` is coordinator only, no workers. |
-| `spec.stages.<stage>.query.size` | `small` | `spec.query.size` | That stage's Trino size; same values and rejections as `spec.query.size`. |
+| `spec.query.size` | `small`, `medium`, `large` | `small` | Default Trino size for every stage. Every size is one coordinator, no workers. Only `small` on `aws` and `azure`. |
+| `spec.stages.<stage>.query.size` | `small`, `medium`, `large` | `spec.query.size` | That stage's Trino size; same values and rejections as `spec.query.size`. |
 | `spec.storage.size` | `small`, `medium`, `large` | `small` | The SeaweedFS object storage volumes. Not valid on `aws`. |
 | `spec.storage.adapter` | `seaweedfs`, `s3_compatible` | `seaweedfs` | `onprem` only: `s3_compatible` uses your own store instead of SeaweedFS. |
 | `spec.storage.endpoint` | http(s) URL | none | `onprem` with `s3_compatible`, required. Must not carry credentials. |

@@ -529,7 +529,7 @@ class DeploymentTopology:
     access: AccessSpec | None = None
     identity: IdentitySpec | None = None
     project: ProjectSpec | None = None
-    # The largest enabled stage's size, for the roots that still render one shared Trino (AWS, Azure).
+    # The largest enabled stage's size, for the s3-cloud root's one shared Trino.
     query_size: Size = Size.SMALL
     storage_size: Size = Size.SMALL
     observability: ResolvedObservability = ResolvedObservability()
@@ -669,9 +669,7 @@ def _validate_stage(name: str, document: object, *, source: str) -> StageSpec:
             document["source_egress"], field=f"spec.stages.{name}.source_egress", source=source
         )
     query_size = (
-        _size_block(document["query"], where=f"{source}: spec.stages.{name}.query")
-        if "query" in document
-        else None
+        _size_block(document["query"], where=f"{source}: spec.stages.{name}.query") if "query" in document else None
     )
     return StageSpec(
         name=stage_name,
@@ -722,7 +720,7 @@ def _validate_provider(document: object, *, source: str) -> ProviderSpec:
 
 
 def _validate_size(spec: Mapping[str, Any], block: str, *, source: str) -> Size:
-    """`spec.query.size` / `spec.storage.size`: optional, `small` by default, and only tiers with a tested backend."""
+    """`spec.query.size` / `spec.storage.size`: optional, `small` by default."""
     if block not in spec:
         return Size.SMALL
     document = spec[block]
