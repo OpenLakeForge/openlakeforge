@@ -101,6 +101,9 @@ resource "kubernetes_deployment_v1" "portal" {
             capabilities {
               drop = ["ALL"]
             }
+            seccomp_profile {
+              type = "RuntimeDefault"
+            }
           }
         }
 

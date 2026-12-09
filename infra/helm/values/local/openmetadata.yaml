@@ -18,6 +18,22 @@ image:
   tag: "1.13.6@sha256:a6505716f264ea54c1bbd3cc4a82ccf052e3b172ec53bd17a5271323f0e61bab"
   pullPolicy: IfNotPresent
 
+# Pod Security restricted (#1727). The image's USER is the name `openmetadata` (uid/gid 1000), which the kubelet cannot
+# prove is not root. The chart applies securityContext to the server and its migration init container alike.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: [ALL]
+
 openmetadata:
   config:
     logLevel: INFO

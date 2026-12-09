@@ -49,6 +49,7 @@ from olf.infra.e2e._artifacts import seaweedfs_ops_client
 from olf.infra.e2e._dagster import dagster_client, launch_and_poll
 from olf.infra.e2e._secret_exposure import find_exposures, secret_values
 from olf.infra.e2e._shell import ENVIRONMENTS, E2EConfig, E2EError, kubectl, load_provider_contracts_or_raise
+from olf.infra.pod_security import CONTAINER_SECURITY_CONTEXT, POD_SECURITY_CONTEXT
 
 STUB_NAME = "olf-e2e-alert-receiver"
 # What the evaluator's NetworkPolicy names to let it reach the stub on 8443 (F41).
@@ -571,10 +572,12 @@ def alert_receiver(cfg: E2EConfig) -> Iterator[str]:
         },
     }
     spec = {
+        "securityContext": POD_SECURITY_CONTEXT,
         "containers": [
             {
                 "name": STUB_NAME,
                 "image": image,
+                "securityContext": CONTAINER_SECURITY_CONTEXT,
                 "command": ["python3", "-c", (Path(__file__).parent / "alert_receiver_stub.py").read_text()],
                 "volumeMounts": [{"name": "tls", "mountPath": "/tls"}],
                 "readinessProbe": {"tcpSocket": {"port": 8443}, "periodSeconds": 1},

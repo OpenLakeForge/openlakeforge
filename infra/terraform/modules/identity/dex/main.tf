@@ -187,6 +187,17 @@ resource "kubernetes_deployment_v1" "dex" {
       spec {
         automount_service_account_token = false
 
+        # Pod Security restricted (#1727). The image's USER is the name `dex`, which the kubelet cannot prove is not
+        # root; its uid and gid are 1001.
+        security_context {
+          run_as_non_root = true
+          run_as_user     = 1001
+          run_as_group    = 1001
+          seccomp_profile {
+            type = "RuntimeDefault"
+          }
+        }
+
         container {
           name    = "dex"
           image   = var.image
@@ -265,6 +276,7 @@ resource "kubernetes_deployment_v1" "dex" {
           }
 
           security_context {
+            run_as_non_root            = true
             allow_privilege_escalation = false
             capabilities {
               drop = ["ALL"]

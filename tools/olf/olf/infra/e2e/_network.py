@@ -32,6 +32,7 @@ from olf.common.deployment.context import stage_namespace
 from olf.common.profile import StageName
 from olf.infra import k8s
 from olf.infra.e2e._shell import E2EConfig, E2EError, kubectl
+from olf.infra.pod_security import CONTAINER_SECURITY_CONTEXT, POD_SECURITY_CONTEXT
 
 FLOWS_FILE = "release/network-flows.yaml"
 UNTRUSTED_NAMESPACE = "olf-e2e-untrusted"
@@ -211,14 +212,29 @@ def _probe_pod(cfg: E2EConfig, namespace: str, labels: dict[str, str], name: str
         "images"
     ]["k8s_bootstrap"]
     run = ["run", name, "-n", namespace, "--restart=Never", f"--image={image}"]
+    overrides: dict[str, Any] = {
+        "spec": {
+            "securityContext": POD_SECURITY_CONTEXT,
+            # --overrides is a JSON merge patch: this list replaces the generated container, so the command lives here.
+            "containers": [
+                {
+                    "name": name,
+                    "image": image,
+                    "command": ["sleep", "600"],
+                    "securityContext": CONTAINER_SECURITY_CONTEXT,
+                }
+            ],
+        }
+    }
     if labels:
         run.append(f"--labels={_selector(labels)}")
         # A bare pod with a workload's labels is adopted, then deleted as excess, by that workload's controller (the
         # log-collector DaemonSet did). Controllers never adopt a pod that already has one, so the namespace owns it.
         uid = kubectl(cfg, ["get", "namespace", namespace, "-o", "jsonpath={.metadata.uid}"], capture=True).strip()
         owner = {"apiVersion": "v1", "kind": "Namespace", "name": namespace, "uid": uid, "controller": True}
-        run.append("--overrides=" + json.dumps({"apiVersion": "v1", "metadata": {"ownerReferences": [owner]}}))
-    kubectl(cfg, [*run, "--", "sleep", "600"])
+        overrides["metadata"] = {"ownerReferences": [owner]}
+    run.append("--overrides=" + json.dumps({"apiVersion": "v1", **overrides}))
+    kubectl(cfg, run)
     try:
         kubectl(cfg, ["wait", "--for=condition=Ready", f"pod/{name}", "-n", namespace, "--timeout=120s"])
         time.sleep(SETTLE_SECONDS)

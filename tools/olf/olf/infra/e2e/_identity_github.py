@@ -32,6 +32,7 @@ import yaml
 from olf.common import log
 from olf.infra import access
 from olf.infra.e2e._shell import E2EConfig, E2EError, kubectl
+from olf.infra.pod_security import CONTAINER_SECURITY_CONTEXT, POD_SECURITY_CONTEXT
 
 REQUEST_TIMEOUT = 15
 STUB_NAME = "olf-e2e-github"
@@ -79,10 +80,12 @@ def github_stub(cfg: E2EConfig, users: Mapping[str, list[str]]) -> Iterator[None
     }
     script = (Path(__file__).parent / "github_stub.py").read_text()
     spec = {
+        "securityContext": POD_SECURITY_CONTEXT,
         "containers": [
             {
                 "name": STUB_NAME,
                 "image": image,
+                "securityContext": CONTAINER_SECURITY_CONTEXT,
                 "command": ["python3", "-c", script],
                 # The logins are throwaway test names, not credentials.
                 "env": [{"name": "STUB_USERS", "value": json.dumps(users)}],
