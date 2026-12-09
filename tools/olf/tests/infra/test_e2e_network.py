@@ -288,6 +288,9 @@ def test_a_labelled_probe_pod_has_a_controller_so_no_workload_adopts_it(monkeypa
     assert override["spec"]["securityContext"]["runAsNonRoot"] is True
     assert override["spec"]["containers"][0]["name"] == "p"
     assert override["spec"]["containers"][0]["securityContext"]["allowPrivilegeEscalation"] is False
+    # The merge patch replaces the generated container, so the probe must keep its own sleep.
+    assert override["spec"]["containers"][0]["command"] == ["sleep", "600"]
+    assert "--" not in run
 
 
 def test_a_negative_probe_retries_only_its_control_ports(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -215,7 +215,15 @@ def _probe_pod(cfg: E2EConfig, namespace: str, labels: dict[str, str], name: str
     overrides: dict[str, Any] = {
         "spec": {
             "securityContext": POD_SECURITY_CONTEXT,
-            "containers": [{"name": name, "image": image, "securityContext": CONTAINER_SECURITY_CONTEXT}],
+            # --overrides is a JSON merge patch: this list replaces the generated container, so the command lives here.
+            "containers": [
+                {
+                    "name": name,
+                    "image": image,
+                    "command": ["sleep", "600"],
+                    "securityContext": CONTAINER_SECURITY_CONTEXT,
+                }
+            ],
         }
     }
     if labels:
@@ -226,7 +234,7 @@ def _probe_pod(cfg: E2EConfig, namespace: str, labels: dict[str, str], name: str
         owner = {"apiVersion": "v1", "kind": "Namespace", "name": namespace, "uid": uid, "controller": True}
         overrides["metadata"] = {"ownerReferences": [owner]}
     run.append("--overrides=" + json.dumps({"apiVersion": "v1", **overrides}))
-    kubectl(cfg, [*run, "--", "sleep", "600"])
+    kubectl(cfg, run)
     try:
         kubectl(cfg, ["wait", "--for=condition=Ready", f"pod/{name}", "-n", namespace, "--timeout=120s"])
         time.sleep(SETTLE_SECONDS)

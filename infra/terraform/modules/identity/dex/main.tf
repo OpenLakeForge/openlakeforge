@@ -276,7 +276,7 @@ resource "kubernetes_deployment_v1" "dex" {
           }
 
           security_context {
-            run_as_non_root           = true
+            run_as_non_root            = true
             allow_privilege_escalation = false
             capabilities {
               drop = ["ALL"]

@@ -54,7 +54,7 @@ run "server_and_opensearch_values_are_restricted" {
         yamldecode(helm_release.openmetadata.values[0]).securityContext,
         yamldecode(helm_release.openmetadata.values[2]).preMigrateInitContainers[0].securityContext,
         yamldecode(helm_release.openmetadata_deps.values[0]).opensearch.securityContext,
-      ] : (
+        ] : (
         context.runAsNonRoot == true
         && context.runAsUser == 1000
         && context.allowPrivilegeEscalation == false
