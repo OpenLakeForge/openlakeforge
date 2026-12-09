@@ -17,6 +17,7 @@ from typing import Any
 from olf.common.profile import GitHubSpec
 from olf.infra import github_app
 from olf.infra.openmetadata._auth import AUTOMATION_BOT, AUTOMATION_JWT_KEY
+from olf.infra.pod_security import CONTAINER_SECURITY_CONTEXT, POD_SECURITY_CONTEXT
 
 NAME = "openmetadata-role-sync"
 # Inside the 15 min native-service revocation bound of identity-sessions-and-recovery.md.
@@ -42,6 +43,7 @@ def role_sync_manifests(
         "name": "sync",
         "image": image,
         "command": ["python3", f"{_SCRIPT_DIR}/role_sync.py"],
+        "securityContext": CONTAINER_SECURITY_CONTEXT,
         "resources": {"requests": {"cpu": "50m", "memory": "128Mi"}, "limits": {"cpu": "500m", "memory": "256Mi"}},
         "env": [
             {"name": "GITHUB_API", "value": github_api(github.host)},
@@ -58,6 +60,7 @@ def role_sync_manifests(
     }
     pod = {
         "restartPolicy": "Never",
+        "securityContext": POD_SECURITY_CONTEXT,
         "containers": [container],
         "volumes": [{"name": "script", "configMap": {"name": NAME}}],
     }

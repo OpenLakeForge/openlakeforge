@@ -284,6 +284,10 @@ def test_a_labelled_probe_pod_has_a_controller_so_no_workload_adopts_it(monkeypa
     (owner,) = override["metadata"]["ownerReferences"]
     assert owner["controller"] is True
     assert (owner["kind"], owner["name"], owner["uid"]) == ("Namespace", "olf-system", "ns-uid")
+    # Both overrides ride one --overrides flag: the owner reference must not drop the restricted context.
+    assert override["spec"]["securityContext"]["runAsNonRoot"] is True
+    assert override["spec"]["containers"][0]["name"] == "p"
+    assert override["spec"]["containers"][0]["securityContext"]["allowPrivilegeEscalation"] is False
 
 
 def test_a_negative_probe_retries_only_its_control_ports(monkeypatch: pytest.MonkeyPatch) -> None:

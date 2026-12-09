@@ -105,7 +105,14 @@ resource "helm_release" "openmetadata" {
         name            = "olf-java-trust"
         image           = local.server_image
         imagePullPolicy = "IfNotPresent"
-        command         = ["/bin/sh", "-ec"]
+        # The chart gives its own containers the securityContext value; this one is not rendered by it.
+        securityContext = {
+          runAsNonRoot             = true
+          runAsUser                = 1000
+          allowPrivilegeEscalation = false
+          capabilities             = { drop = ["ALL"] }
+        }
+        command = ["/bin/sh", "-ec"]
         args = [<<-EOT
           jhome="$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")"
           cp "$jhome/lib/security/cacerts" /etc/olf/java-trust/cacerts
@@ -170,6 +177,17 @@ resource "kubernetes_job_v1" "fernet_key" {
         restart_policy       = "Never"
         service_account_name = kubernetes_service_account_v1.bootstrap.metadata[0].name
 
+        # Pod Security restricted (#1727): the image runs as root, so use `nobody`. kubectl caches discovery under $HOME,
+        # which is `/` for that user, so HOME points at /tmp.
+        security_context {
+          run_as_non_root = true
+          run_as_user     = 65534
+          run_as_group    = 65534
+          seccomp_profile {
+            type = "RuntimeDefault"
+          }
+        }
+
         container {
           name    = "fernet-key"
           image   = var.bootstrap_job_image
@@ -182,6 +200,19 @@ resource "kubernetes_job_v1" "fernet_key" {
               field_ref {
                 field_path = "metadata.namespace"
               }
+            }
+          }
+
+          env {
+            name  = "HOME"
+            value = "/tmp"
+          }
+
+          security_context {
+            run_as_non_root            = true
+            allow_privilege_escalation = false
+            capabilities {
+              drop = ["ALL"]
             }
           }
 

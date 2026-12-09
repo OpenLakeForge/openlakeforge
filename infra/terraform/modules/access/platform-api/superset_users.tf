@@ -138,11 +138,35 @@ resource "kubernetes_job_v1" "superset_users" {
         restart_policy       = "Never"
         service_account_name = kubernetes_service_account_v1.superset_users[0].metadata[0].name
 
+        # Pod Security restricted (#1727): the image runs as root, so use `nobody`. kubectl caches discovery under $HOME,
+        # which is `/` for that user, so HOME points at /tmp.
+        security_context {
+          run_as_non_root = true
+          run_as_user     = 65534
+          run_as_group    = 65534
+          seccomp_profile {
+            type = "RuntimeDefault"
+          }
+        }
+
         container {
           name    = "superset-users"
           image   = var.bootstrap_job_image
           command = ["/bin/sh", "-ec"]
           args    = [local.superset_users_script]
+
+          env {
+            name  = "HOME"
+            value = "/tmp"
+          }
+
+          security_context {
+            run_as_non_root            = true
+            allow_privilege_escalation = false
+            capabilities {
+              drop = ["ALL"]
+            }
+          }
 
           resources {
             requests = {

@@ -40,6 +40,19 @@ def test_the_emitter_carries_the_run_label_and_ttl_the_checks_rely_on() -> None:
     assert job["spec"]["template"]["spec"]["containers"][0]["command"][-1].endswith("exit 1")
 
 
+def test_the_emitter_passes_pod_security_restricted() -> None:
+    job = _log_collector.emitter_manifest(
+        "n", "olf-dev", image="img", run_id="r-1", token="tok", lines=1, interval_seconds=0, ttl_seconds=30, fail=False
+    )
+
+    pod = job["spec"]["template"]["spec"]
+    container = pod["containers"][0]["securityContext"]
+    assert pod["securityContext"]["runAsNonRoot"] is True and pod["securityContext"]["runAsUser"] > 0
+    assert pod["securityContext"]["seccompProfile"] == {"type": "RuntimeDefault"}
+    assert container["runAsNonRoot"] is True and container["allowPrivilegeEscalation"] is False
+    assert container["capabilities"] == {"drop": ["ALL"]}
+
+
 def test_lines_that_appear_late_are_waited_for(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_log_collector.time, "sleep", lambda _s: None)
     reads = iter([[1], [1, 2], [1, 2, 3], [1, 2, 3]])

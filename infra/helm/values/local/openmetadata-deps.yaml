@@ -15,6 +15,19 @@ opensearch:
     tag: "3.3.2@sha256:798cf28e226a32f5c928dd1ed9478dd3a33d2212176aad3679020088ad3afa1a"
   persistence:
     enabled: false
+  # Pod Security restricted (#1727). The chart already sets uid 1000, runAsNonRoot and drops every capability; it lacks
+  # seccomp and allowPrivilegeEscalation. With persistence off it renders no root init containers.
+  podSecurityContext:
+    fsGroup: 1000
+    runAsUser: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: [ALL]
   resources:
     requests:
       cpu: 250m

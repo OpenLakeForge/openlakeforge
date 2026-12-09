@@ -223,6 +223,19 @@ def test_no_sync_for_a_hand_made_oauth_app(tmp_path: Path, monkeypatch: pytest.M
     assert applied == []
 
 
+def test_the_role_sync_pod_passes_pod_security_restricted() -> None:
+    _, cronjob = _role_sync.role_sync_manifests(
+        GITHUB, image="img@sha256:x", namespace="olf-system", om_url="http://om:8585", precedence=["viewer"]
+    )
+
+    pod = cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    container = pod["containers"][0]["securityContext"]
+    assert pod["securityContext"]["runAsNonRoot"] is True and pod["securityContext"]["runAsUser"] > 0
+    assert pod["securityContext"]["seccompProfile"] == {"type": "RuntimeDefault"}
+    assert container["runAsNonRoot"] is True and container["allowPrivilegeEscalation"] is False
+    assert container["capabilities"] == {"drop": ["ALL"]}
+
+
 def test_github_issuer_applies_the_script_and_the_cronjob(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _, applied = _apply(tmp_path, monkeypatch, SimpleNamespace(github=GITHUB), "1")
     assert [m["kind"] for m in applied] == ["ConfigMap", "CronJob"]
