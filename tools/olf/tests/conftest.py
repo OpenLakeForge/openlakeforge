@@ -96,27 +96,20 @@ def _pin_project_roots(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _query_sizes_in_stub_roots(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Contexts built over an empty `tmp_path` still find `release/query-sizes.yaml` and `release/job-sizes.yaml`.
+    """Contexts built over an empty `tmp_path` still find `release/query-sizes.yaml`.
 
-    `query_variables` and `job_variables` read the size mappings from the
-    distribution root, and most deployment tests build their context around a
-    bare temporary directory rather than a payload. A test that supplies its
-    own file wins.
+    `query_variables` reads the size mapping from the distribution root, and
+    most deployment tests build their context around a bare temporary
+    directory rather than a payload. A test that supplies its own file wins.
     """
     from olf.common.deployment import context
-    from olf.common.job_sizing import JOB_SIZES_PATH, load_job_sizing
     from olf.common.query_sizing import QUERY_SIZES_PATH, load_query_sizing
 
-    def load_query(distribution_root: Path, size):
+    def load(distribution_root: Path, size):
         present = (distribution_root / QUERY_SIZES_PATH).is_file()
         return load_query_sizing(distribution_root if present else E2E_REPO_ROOT, size)
 
-    def load_jobs(distribution_root: Path, size):
-        present = (distribution_root / JOB_SIZES_PATH).is_file()
-        return load_job_sizing(distribution_root if present else E2E_REPO_ROOT, size)
-
-    monkeypatch.setattr(context, "load_query_sizing", load_query)
-    monkeypatch.setattr(context, "load_job_sizing", load_jobs)
+    monkeypatch.setattr(context, "load_query_sizing", load)
 
 
 @pytest.fixture(autouse=True)

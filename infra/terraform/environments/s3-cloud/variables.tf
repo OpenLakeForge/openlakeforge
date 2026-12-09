@@ -368,23 +368,3 @@ variable "query_sizing" {
   })
   default = null
 }
-
-variable "job_sizing" {
-  description = "spec.jobs.size as its row of release/job-sizes.yaml, rendered by olf: the Dagster run limit, the run pods' resources and each Floe Job's resources and timeout. Null or `small` keeps the Dagster module's defaults."
-  type = object({
-    size            = string
-    max_run_seconds = number
-    run_pod = object({
-      cpu_request    = string
-      memory_request = string
-      memory_limit   = string
-    })
-    floe_job = object({
-      cpu_request       = string
-      memory_request_mb = number
-      memory_limit_mb   = number
-      timeout_seconds   = number
-    })
-  })
-  default = null
-}

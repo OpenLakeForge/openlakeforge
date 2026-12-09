@@ -248,9 +248,10 @@ class Size(StrEnum):
     LARGE = "large"
 
 
-# Their roots pass neither `query_sizing` nor `job_sizing`, so a larger query or jobs size would be a silent no-op
-# (ADR 0011).
+# Their roots pass no `query_sizing` to modules/query/trino, so a larger size would be a silent no-op (ADR 0011).
 _UNSIZED_QUERY_PROVIDERS = (Provider.AWS, Provider.AZURE)
+# The providers whose root passes `job_sizing` on; anywhere else a larger jobs size would be a silent no-op.
+_JOB_SIZED_PROVIDERS: tuple[Provider, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1453,7 +1454,7 @@ def validate_deployment_profile(
             "Terraform root does not size Trino from the profile, so the size would be ignored"
         )
     jobs_size = _validate_size(spec, "jobs", source=source)
-    if provider.type in _UNSIZED_QUERY_PROVIDERS and jobs_size is not Size.SMALL:
+    if provider.type not in _JOB_SIZED_PROVIDERS and jobs_size is not Size.SMALL:
         raise DeploymentProfileError(
             f"{source}: spec.jobs.size above 'small' is not available on provider '{provider.type.value}' yet: its "
             "Terraform root does not size the Floe Job or the run pods from the profile, so the size would be ignored"

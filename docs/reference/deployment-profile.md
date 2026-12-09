@@ -419,10 +419,9 @@ cannot be rebuilt from their sources, do not change the size.
 One optional field, `size` (`small`, `medium` or `large`, default `small`),
 sizes the work every stage runs: Dagster's run time limit, the run pods that
 run the dlt Bronze extracts and dbt, and each domain's Floe Job. It picks one
-row of `release/job-sizes.yaml`, which the local root and the s3-cloud root
-(Scaleway, OVHcloud) receive as their `job_sizing` Terraform variable. On `aws`
-and `azure` a size above `small` fails validation, because those roots do not
-pass it on yet.
+row of `release/job-sizes.yaml`, which a Terraform root receives as its
+`job_sizing` variable. No root passes it on yet, so a size above `small` fails
+validation on every provider.
 
 | Size | Run limit | Run pod (request / limit) | Floe Job (request / limit, deadline) |
 | --- | --- | --- | --- |

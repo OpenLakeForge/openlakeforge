@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
 
@@ -9,9 +8,8 @@ import pytest
 import yaml
 from conftest import E2E_REPO_ROOT
 
-from olf.common.deployment.context import DeploymentContext, job_variables
 from olf.common.job_sizing import JOB_SIZES_PATH, JobSizingError, load_job_sizing
-from olf.common.profile import Size, resolve_topology, validate_deployment_profile
+from olf.common.profile import Size
 
 sys.path.insert(0, str(E2E_REPO_ROOT / "packages/runtime"))
 
@@ -100,15 +98,3 @@ def _write_sizes(root: Path, mutate) -> Path:
 def test_a_malformed_mapping_is_refused_by_name(tmp_path: Path, mutate, message: str) -> None:
     with pytest.raises(JobSizingError, match=message):
         load_job_sizing(_write_sizes(tmp_path, mutate), Size.MEDIUM)
-
-
-def test_the_roots_receive_the_profiles_size_as_one_typed_variable(tmp_path: Path) -> None:
-    document = yaml.safe_load((E2E_REPO_ROOT / "openlakeforge.yaml").read_text())
-    document["spec"]["jobs"] = {"size": "large"}
-    topology = resolve_topology(validate_deployment_profile(document))
-    context = DeploymentContext.local(repo_root=tmp_path, distribution_root=E2E_REPO_ROOT, topology=topology)
-
-    sizing = json.loads(job_variables(context)["job_sizing"])
-
-    assert sizing == load_job_sizing(E2E_REPO_ROOT, Size.LARGE).terraform_value()
-    assert sizing["size"] == "large"

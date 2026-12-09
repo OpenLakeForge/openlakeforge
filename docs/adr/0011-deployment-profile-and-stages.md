@@ -101,13 +101,14 @@ default for every stage and `stages.<stage>.query.size` overrides it; jobs
 default to `small`, so a profile without them renders as before. A tier a
 provider's root cannot deploy fails validation rather than being accepted as
 a promise nothing keeps: `query`, `jobs` and `storage` accept all three, but
-`query.size` and `jobs.size` above `small` are rejected on `aws` and `azure`,
-whose roots do not pass them on yet, and `storage.size` is rejected on `aws`,
+`query.size` above `small` is rejected on `aws` and `azure`, whose roots do not
+size Trino from the profile yet, `jobs.size` above `small` on every provider
+whose root does not pass it on yet, and `storage.size` is rejected on `aws`,
 whose managed S3 has no volume to size. A size selects a row of
 `release/query-sizes.yaml`, `release/job-sizes.yaml` or
 `release/storage-sizes.yaml` and so moves only Helm values and the run pods'
 environment, never a `ProjectRevision` or the project image. Enforced by:
-`_UNSIZED_QUERY_PROVIDERS` and `validate_deployment_profile` in
+`_UNSIZED_QUERY_PROVIDERS`, `_JOB_SIZED_PROVIDERS` and `validate_deployment_profile` in
 `tools/olf/olf/common/profile.py`.
 
 **D7. A storage volume only grows.** Before any mutation, `olf` refuses a
@@ -279,5 +280,5 @@ that is invalid or names another provider fails closed, with or without
   coordinator, on local and the s3-cloud root; `aws` and `azure` reject them
   until their roots size Trino.
 - 2026-12-09: D6: `spec.jobs.size` added, one platform-wide size for Dagster
-  runs and Floe Jobs from `release/job-sizes.yaml`; `aws` and `azure` accept
-  only `small`.
+  runs and Floe Jobs from `release/job-sizes.yaml`; a provider accepts more
+  than `small` once its root passes the size on.

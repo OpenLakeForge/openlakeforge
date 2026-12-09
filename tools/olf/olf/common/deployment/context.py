@@ -18,7 +18,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from olf.common.deployment.errors import DeploymentPreconditionError
-from olf.common.job_sizing import load_job_sizing
 from olf.common.profile import _DEFAULT_ADAPTERS, Provider, github_api_base
 from olf.common.project import ProjectSpec
 from olf.common.query_sizing import load_query_sizing
@@ -135,12 +134,6 @@ def query_variables(context: DeploymentContext) -> dict[str, str]:
         if stage.enabled
     }
     return {"query_sizing": json.dumps(sizing, sort_keys=True, separators=(",", ":"))}
-
-
-def job_variables(context: DeploymentContext) -> dict[str, str]:
-    """`spec.jobs.size` as its row of `release/job-sizes.yaml`; every stage's runs and Floe Jobs take it."""
-    sizing = load_job_sizing(context.paths.distribution_root, context.topology.jobs_size).terraform_value()
-    return {"job_sizing": json.dumps(sizing, sort_keys=True, separators=(",", ":"))}
 
 
 def shared_query_variables(context: DeploymentContext) -> dict[str, str]:

@@ -26,7 +26,6 @@ from olf.common.deployment.context import (
     bucket_variables,
     external_store_variables,
     identity_variables,
-    job_variables,
     observability_variables,
     query_variables,
     source_egress_variables,
@@ -520,7 +519,6 @@ def platform_apply_variables(config: LocalDeploymentConfig) -> dict[str, str]:
     return (
         topology_variables(config)
         | query_variables(config.context)
-        | job_variables(config.context)
         | observability_variables(config.context)
         | alert_receiver_secrets_variables(config.context)
         | storage_variables(config.context)
