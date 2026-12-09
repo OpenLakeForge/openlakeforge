@@ -43,10 +43,8 @@ def _run(project_root: str, *, create: bool) -> None:
         topology = resolve_topology(profile) if provider == "onprem" else None
         if topology and topology.state_store:
             if create:
-                raise DeploymentError(
-                    "`olf infra state init` does not support onprem's S3 backend yet (#1757): the bucket is yours to "
-                    "create with versioning enabled, and `olf infra state status` reports it."
-                )
+                _run_s3_init(project_root)
+                return
             store = topology.state_store
             backend = onprem_state_backend(
                 profile.name, endpoint=store.endpoint, bucket=store.bucket, region=store.region
@@ -69,6 +67,42 @@ def _run(project_root: str, *, create: bool) -> None:
     except (DeploymentProfileError, DeploymentError, OSError, ClientError, BotoCoreError) as exc:
         raise typer.Exit(code=fail(str(exc))) from exc
     typer.echo(json.dumps(status.as_dict(), indent=2))
+
+
+def _run_s3_init(project_root: str) -> None:
+    """Onprem's S3 backend. `init` only checks: the bucket is the customer's, and a second writer must be refused."""
+    from botocore.exceptions import BotoCoreError, ClientError
+
+    from olf.common.deployment.errors import DeploymentError
+    from olf.common.profile import DeploymentProfileError
+    from olf.common.terraform_state import conditional_writes_honoured, onprem_state_credentials, s3_client
+    from olf.infra.deployment.local.platform import _require_s3_state
+
+    try:
+        config, _tools, env = _onprem_platform(project_root)
+        # Local state may exist: `init` moves nothing, and a deploy refuses it by itself.
+        status = _require_s3_state(config, env, allow_local_state=True)
+        backend = status.backend
+        client = s3_client(backend, onprem_state_credentials({**os.environ, **env}))
+        honoured = conditional_writes_honoured(backend, client)
+    except (DeploymentProfileError, DeploymentError, OSError, ClientError, BotoCoreError) as exc:
+        raise typer.Exit(code=fail(str(exc))) from exc
+    report = {
+        "backend": "s3",
+        "endpoint": backend.endpoint,
+        "bucket": backend.bucket,
+        "key": backend.key("platform"),
+        "versioning": status.versioning,
+        "conditional_writes": honoured,
+    }
+    typer.echo(json.dumps(report, indent=2))
+    if not honoured:
+        raise typer.Exit(
+            code=fail(
+                f"the store at {backend.endpoint} accepted a second conditional write, so it would not stop two "
+                "operators: it is not a supported Terraform state store."
+            )
+        )
 
 
 def _run_kubernetes(root: Path, profile: DeploymentProfile, *, create: bool) -> None:
