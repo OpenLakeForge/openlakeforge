@@ -419,7 +419,8 @@ def run_smoke(cfg: E2EConfig) -> None:
         )
         check_trino_product_tables_and_marts(cfg, product)
         check_real_quality_evidence(cfg, product)
-        # Slim is the profile that turns metrics off (ADR 0024); it does nothing on a deployment that has them.
+    # Slim is the profile that turns metrics off (ADR 0024); it does nothing on a deployment that has them.
+    if cfg.spec.kind_drills or cfg.spec.ops_services:
         check_metrics_off(cfg)
 
 

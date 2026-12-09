@@ -806,6 +806,23 @@ def test_the_local_provider_renders_no_polling_log_archiver(harness) -> None:
     assert values["extraManifests"] == []
 
 
+@pytest.mark.parametrize(
+    ("provider_kind", "collector"),
+    [
+        (Provider.LOCAL, True),
+        (Provider.ONPREM, True),
+        (Provider.SCALEWAY, True),
+        (Provider.OVHCLOUD, True),
+        (Provider.AWS, False),
+        (Provider.AZURE, False),
+    ],
+)
+def test_only_providers_whose_root_deploys_the_collector_skip_the_polling_archiver(provider_kind, collector) -> None:
+    from olf.infra.deployment.activation import runs_node_collector
+
+    assert runs_node_collector(SimpleNamespace(context=SimpleNamespace(provider=provider_kind))) is collector
+
+
 def test_rollout_carries_the_activated_image_into_the_log_archiver(harness) -> None:
     activation = harness.deploy("dev", provider_kind=Provider.AWS)
 

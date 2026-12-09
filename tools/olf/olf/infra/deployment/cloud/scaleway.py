@@ -18,7 +18,12 @@ import yaml
 
 from olf.common import log
 from olf.common.deployment.charts import TERRAFORM_VARIABLE_KEY
-from olf.common.deployment.context import bucket_variables, observability_variables, topology_variables
+from olf.common.deployment.context import (
+    alert_receiver_secrets_variables,
+    bucket_variables,
+    observability_variables,
+    topology_variables,
+)
 from olf.common.deployment.env_settings import env as _env
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.terraform_state import backend_credentials, bucket_exists, scaleway_key_principal
@@ -215,6 +220,9 @@ class ScalewayBackend:
             topology_variables(config.context)
             | bucket_variables(config.context)
             | observability_variables(config.context)
+            | alert_receiver_secrets_variables(config.context)
+            # Sizes the metrics volume: a managed store has none to size.
+            | {"storage_size": topology.storage_size.value}
             | access_variables(config, self._environ)
             | {
                 "cloud_provider": self.scope,

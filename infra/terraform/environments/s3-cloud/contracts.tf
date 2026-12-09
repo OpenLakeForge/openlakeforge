@@ -23,6 +23,15 @@ locals {
   object_store = {
     contract          = one(concat(module.scaleway_object_storage[*].contract, module.ovhcloud_object_storage[*].contract))
     stage_credentials = one(concat(module.scaleway_object_storage[*].stage_credentials, module.ovhcloud_object_storage[*].stage_credentials))
+    # Secret names only: each service reads its own key.
+    log_reader_secret_name         = one(concat(module.scaleway_object_storage[*].log_reader_secret_name, module.ovhcloud_object_storage[*].log_reader_secret_name))
+    quality_reader_secret_names    = one(concat(module.scaleway_object_storage[*].quality_reader_secret_names, module.ovhcloud_object_storage[*].quality_reader_secret_names))
+    quality_sync_secret_names      = one(concat(module.scaleway_object_storage[*].quality_sync_secret_names, module.ovhcloud_object_storage[*].quality_sync_secret_names))
+    audit_writer_secret_name       = one(concat(module.scaleway_object_storage[*].audit_writer_secret_name, module.ovhcloud_object_storage[*].audit_writer_secret_name))
+    log_collector_secret_name      = one(concat(module.scaleway_object_storage[*].log_collector_secret_name, module.ovhcloud_object_storage[*].log_collector_secret_name))
+    files_secret_name              = one(concat(module.scaleway_object_storage[*].files_secret_name, module.ovhcloud_object_storage[*].files_secret_name))
+    alert_state_reader_secret_name = one(concat(module.scaleway_object_storage[*].alert_state_reader_secret_name, module.ovhcloud_object_storage[*].alert_state_reader_secret_name))
+    alerts_secret_name             = one(concat(module.scaleway_object_storage[*].alerts_secret_name, module.ovhcloud_object_storage[*].alerts_secret_name))
   }
 
   # Where the store lives. Scaleway names its stores by the foundation's region as is. OVHcloud's contract carries the
@@ -268,15 +277,17 @@ module "provider_contract" {
   foundation_kube_context = local.foundation_contract.kube_context
 
   observability = var.observability
-  # Archive only: the bucket the log collector will write to is the ops bucket (#1627).
+  metrics_query = local.metrics_enabled ? { api = "prometheus-http-v1", url = module.metrics[0].query_url } : { api = null, url = null }
+  # The collector archives to the ops bucket, Prometheus and the evaluator run in the cluster (#1627). No object_retention
+  # is passed to the store, so the archive's retention is not applied; no adapter implements search or Grafana yet.
   observability_support = {
     logs_archive           = true
     logs_archive_retention = false
     logs_search            = false
-    metrics                = false
-    metrics_retention      = false
+    metrics                = true
+    metrics_retention      = true
     grafana                = false
-    alerts                 = false
+    alerts                 = true
   }
 
   # No provider registry: images come from GHCR through the profile's project.image, so the shared

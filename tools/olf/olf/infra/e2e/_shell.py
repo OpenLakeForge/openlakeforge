@@ -307,6 +307,9 @@ class EnvSpec:
     ingress: bool = False
     # A node collector archives pod logs in the v2 layout; otherwise the polling CronJob writes the k8s layout.
     node_log_collector: bool = False
+    # A managed cloud's ops services (collector, metrics, alerts; #1627): the assertions that need only kubectl and the
+    # contract run. The kind drills stay closed, and those that read through SeaweedFS's port-forward need it.
+    ops_services: bool = False
     # The local platform root deploys the demo seed and the governance reconciler CronJob.
     local_stack: bool = False
 
@@ -362,6 +365,8 @@ ENVIRONMENTS: dict[str, EnvSpec] = {
             _foundation_context,
             kube_cloud="scaleway",
             seaweedfs=False,
+            node_log_collector=True,
+            ops_services=True,
         ),
         EnvSpec(
             "ovhcloud",
@@ -370,6 +375,8 @@ ENVIRONMENTS: dict[str, EnvSpec] = {
             _foundation_context,
             kube_cloud="ovhcloud",
             seaweedfs=False,
+            node_log_collector=True,
+            ops_services=True,
         ),
     )
 }
