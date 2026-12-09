@@ -70,3 +70,15 @@ run "an_apostrophe_in_an_identity_is_refused" {
 
   expect_failures = [kubernetes_job_v1.credentials]
 }
+
+run "an_apostrophe_in_an_owner_is_refused" {
+  command = plan
+
+  variables {
+    identities = [
+      { name = "platform", owner = "openlakeforge:team's:platform", secret = "platform-s3-creds", namespaces = ["olf-system"] },
+    ]
+  }
+
+  expect_failures = [kubernetes_job_v1.credentials]
+}

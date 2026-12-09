@@ -80,8 +80,8 @@ resource "kubernetes_job_v1" "credentials" {
   lifecycle {
     # The script holds the identities in single quotes, so an apostrophe in any of them would end the quote.
     precondition {
-      condition     = !strcontains(jsonencode([for identity in var.identities : [identity.name, identity.secret, identity.namespaces]]), "'")
-      error_message = "No identity value (name, Secret name, namespace) may contain an apostrophe."
+      condition     = !strcontains(jsonencode([for identity in var.identities : [identity.name, identity.owner, identity.secret, identity.namespaces]]), "'")
+      error_message = "No identity value (name, owner, Secret name, namespace) may contain an apostrophe."
     }
   }
 

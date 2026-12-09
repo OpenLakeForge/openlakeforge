@@ -1,6 +1,9 @@
 # The Kubernetes side of the key Job, shared by every S3 store whose keys come from a provider API.
 # The provider fragment below defines `mint <name> <owner>` (sets KEY_ID and KEY_SECRET and revokes
-# the owner's earlier keys) and may replace `prepare` and `finish`, which are no-ops here.
+# the owner's earlier keys) and may replace `prepare` and `finish`, which are no-ops here, and two
+# checks of a held key against the provider: `verify <owner> <key_id>` for a Secret naming its owner
+# (0 here: the annotation is trusted) and `adopt <owner> <key_id>` for one with no annotation,
+# written before the annotation existed (1 here).
 annotation=openlakeforge.io/key-owner
 # Secrets minted before the owner annotation was generic carry the Scaleway one; reading it keeps a
 # live deployment from minting again on upgrade (the migration path). A rewritten copy gets the new one.
@@ -9,20 +12,30 @@ identities='${identities}'
 
 prepare() { :; }
 finish() { :; }
+verify() { return 0; }
+adopt() { return 1; }
 
 ${provider_script}
 
 # Sets present when the Secret exists, and held_id and held_secret only when it
 # holds a key minted for this owner: a Secret naming another one holds a key the
-# provider no longer honours (or one revoked with it) and counts as missing.
+# provider no longer honours (or one revoked with it) and counts as missing. A Secret
+# naming its owner is kept when the provider's `verify` accepts its key, and one with no
+# annotation at all when its `adopt` does.
 load() {
   present= held_id= held_secret=
   json=$(kubectl get secret "$2" -n "$1" --ignore-not-found -o json)
   [ -n "$json" ] || return 0
   present=1
-  [ "$(printf %s "$json" | jq -r --arg a "$annotation" --arg l "$legacy_annotation" '.metadata.annotations[$a] // .metadata.annotations[$l] // empty')" = "$3" ] || return 0
+  recorded=$(printf %s "$json" | jq -r --arg a "$annotation" --arg l "$legacy_annotation" '.metadata.annotations[$a] // .metadata.annotations[$l] // empty')
   held_id=$(printf %s "$json" | jq -r '.data.AWS_ACCESS_KEY_ID // empty | @base64d')
   held_secret=$(printf %s "$json" | jq -r '.data.AWS_SECRET_ACCESS_KEY // empty | @base64d')
+  if [ -z "$recorded" ]; then
+    [ -n "$held_id" ] && adopt "$3" "$held_id" && return 0
+  elif [ "$recorded" = "$3" ]; then
+    verify "$3" "$held_id" && return 0
+  fi
+  held_id= held_secret=
 }
 
 # One key pair in every namespace that runs a consumer: a Secret cannot be read

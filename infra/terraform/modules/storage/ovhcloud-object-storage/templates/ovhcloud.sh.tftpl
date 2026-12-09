@@ -1,0 +1,107 @@
+# OVHcloud's side of the key Job: the Public Cloud API calls, run inside the shared script of ../key-job.
+# The owner of a key is the Public Cloud user it is minted for. The user id exists only at run time, so the
+# identities arrive with the user's description as owner and `prepare` swaps in the id.
+fail() { echo "$*" >&2; exit 1; }
+
+# The policy of each identity by name, a quoted heredoc so no character in it ends a quote.
+policies=$(cat <<'POLICIES'
+${policies}
+POLICIES
+)
+
+# OAuth2 client credentials of the operator's IAM service account, read from the environment the pod got through a
+# Secret reference. The body goes through a pipe, so neither value is on a command line.
+login() {
+  token=$(jq -rn '"grant_type=client_credentials&scope=all&client_id=\(env.OVH_CLIENT_ID | @uri)&client_secret=\(env.OVH_CLIENT_SECRET | @uri)"' |
+    curl -fsS --retry 3 -H 'Content-Type: application/x-www-form-urlencoded' --data @- '${token_url}' | jq -er .access_token)
+}
+
+# No retry of its own: a repeated POST could create a second user or key. The Job's backoff reruns the script, which
+# finds what it made last time.
+api() {
+  method=$1; path=$2; shift 2
+  curl -fsS -X "$method" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' "$@" \
+    '${api_base}/cloud/project/${service_name}'"$path"
+}
+
+s3api() { aws --endpoint-url '${endpoint}' --region '${region}' s3api "$@"; }
+export AWS_EC2_METADATA_DISABLED=true AWS_REQUEST_CHECKSUM_CALCULATION=when_required AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
+
+# One Public Cloud user per identity, found again by its exact description. The user's policy is imported on every
+# run, so the grants follow the inputs, and always before the key exists: the minted user needs its grants. Each
+# identity's owner, its description until now, becomes the user's id.
+prepare() {
+  login
+  for name in $(printf %s "$identities" | jq -r '.[].name'); do
+    description=$(printf %s "$identities" | jq -r --arg n "$name" '.[] | select(.name == $n).owner')
+    # The whole list is read before anything is created: a failed call must stop the script, not look like no user.
+    users=$(api GET /user)
+    uid=$(printf %s "$users" | jq -r --arg d "$description" \
+      '[.[] | select(.description == $d and (.status | IN("deleting", "deleted") | not))][0].id // empty')
+    if [ -z "$uid" ]; then
+      created=$(api POST /user -d "$(jq -cn --arg d "$description" '{description: $d, roles: ["objectstore_operator"]}')")
+      uid=$(printf %s "$created" | jq -er .id)
+      echo "Created user $name"
+    fi
+
+    tries=0
+    until [ "$(api GET "/user/$uid" | jq -r .status)" = ok ]; do
+      tries=$((tries + 1))
+      [ "$tries" -lt 30 ] || fail "User $name is not ok after 60s"
+      sleep 2
+    done
+
+    api POST "/user/$uid/policy" -d "$(printf %s "$policies" | jq -c --arg n "$name" '{policy: .[$n]}')" >/dev/null
+    echo "Imported the policy of $name"
+    identities=$(printf %s "$identities" | jq -c --arg n "$name" --arg u "$uid" 'map(if .name == $n then .owner = $u else . end)')
+  done
+}
+
+# A Secret from before the owner annotation holds a key of the user if the user's list has it. The list is its own
+# assignment so a failed call stops the script instead of reading as "not this user's".
+adopt() {
+  held=$(api GET "/user/$1/s3Credentials") || exit 1
+  [ "$(printf %s "$held" | jq --arg a "$2" 'any(.[]; .access == $a)')" = true ]
+}
+
+# A key the Secret says is the user's is checked the same way: one revoked outside the Job counts as missing and is
+# replaced, instead of being copied on to the namespaces that lack it.
+verify() { adopt "$@"; }
+
+# OVHcloud shows a key's secret once at creation, so a new key is the only way to fill a missing Secret. The user's
+# earlier keys are revoked first: no Secret holds one, or the Job would not be here.
+mint() {
+  held=$(api GET "/user/$2/s3Credentials")
+  for old in $(printf %s "$held" | jq -r '.[].access'); do
+    api DELETE "/user/$2/s3Credentials/$old" >/dev/null
+    echo "Revoked key $old of user $2"
+  done
+  credential=$(api POST "/user/$2/s3Credentials")
+  KEY_ID=$(printf %s "$credential" | jq -er .access)
+  KEY_SECRET=$(printf %s "$credential" | jq -er .secret)
+  echo "Minted a key for $1"
+}
+
+# The buckets are made with the platform identity's key, the first identity's, read back from its Secret. A bucket is
+# created when missing and never deleted. The policy and key may take a moment to apply.
+finish() {
+  set -- $(printf %s "$identities" | jq -r '.[0] | .secret, .namespaces[0]')
+  json=$(kubectl get secret "$1" -n "$2" -o json)
+  AWS_ACCESS_KEY_ID=$(printf %s "$json" | jq -er '.data.AWS_ACCESS_KEY_ID | @base64d')
+  AWS_SECRET_ACCESS_KEY=$(printf %s "$json" | jq -er '.data.AWS_SECRET_ACCESS_KEY | @base64d')
+  export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+  for bucket in ${buckets}; do
+    if s3api head-bucket --bucket "$bucket" >/dev/null 2>&1; then
+      echo "Bucket $bucket exists"
+      continue
+    fi
+    tries=0
+    until s3api create-bucket --bucket "$bucket" --create-bucket-configuration "LocationConstraint=${region}" >/dev/null; do
+      tries=$((tries + 1))
+      [ "$tries" -lt 10 ] || fail "Bucket $bucket was not created"
+      sleep 3
+    done
+    echo "Created bucket $bucket"
+  done
+  unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+}
