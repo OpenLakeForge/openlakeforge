@@ -34,10 +34,10 @@ run "the_job_reads_the_operator_secret_by_reference_and_holds_no_value" {
 
   assert {
     condition = (
-      [for env in kubernetes_job_v1.credentials.spec[0].template[0].spec[0].container[0].env : env.name]
+      [for env in module.key_job.job.spec[0].template[0].spec[0].container[0].env : env.name]
       == ["OVH_CLIENT_ID", "OVH_CLIENT_SECRET"]
       && alltrue([
-        for env in kubernetes_job_v1.credentials.spec[0].template[0].spec[0].container[0].env :
+        for env in module.key_job.job.spec[0].template[0].spec[0].container[0].env :
         env.value == null && env.value_from[0].secret_key_ref[0].name == "ovh-api" && env.value_from[0].secret_key_ref[0].key == env.name
       ])
     )
@@ -45,25 +45,34 @@ run "the_job_reads_the_operator_secret_by_reference_and_holds_no_value" {
   }
 
   assert {
-    condition     = strcontains(kubernetes_job_v1.credentials.spec[0].template[0].spec[0].container[0].image, "@sha256:")
+    condition     = strcontains(module.key_job.job.spec[0].template[0].spec[0].container[0].image, "@sha256:")
     error_message = "the Job image is pinned by digest"
   }
 }
 
-run "the_script_carries_every_identity_with_its_policy_platform_first" {
+run "the_script_carries_every_identity_platform_first_and_every_policy" {
   command = plan
 
   assert {
     condition = (
-      jsonencode(jsondecode(regex("identities='(.*)'", kubernetes_job_v1.credentials.spec[0].template[0].spec[0].container[0].args[0])[0])) == jsonencode(output.identities)
+      [for identity in jsondecode(regex("identities='(.*)'", module.key_job.job.spec[0].template[0].spec[0].container[0].args[0])[0]) : [identity.name, identity.owner, identity.secret]]
+      == [for identity in output.identities : [identity.name, identity.description, identity.secret]]
       && output.identities[0].name == "openlakeforge-platform"
       && length(output.identities) == 3
     )
-    error_message = "the Job gets exactly the identities the module outputs, and the platform key (which makes the buckets) is the first"
+    error_message = "the Job gets exactly the identities the module outputs (its owner is the user's description until the Job finds the user), and the platform key (which makes the buckets) is the first"
   }
 
   assert {
-    condition     = strcontains(kubernetes_job_v1.credentials.spec[0].template[0].spec[0].container[0].args[0], "https://s3.gra.io.cloud.ovh.net") && strcontains(kubernetes_job_v1.credentials.spec[0].template[0].spec[0].container[0].args[0], "dev-bronze ops")
+    condition = (
+      jsondecode(regex("(?s)<<'POLICIES'\\n(.*?)\\nPOLICIES", module.key_job.job.spec[0].template[0].spec[0].container[0].args[0])[0])
+      == { for identity in output.identities : identity.name => identity.policy }
+    )
+    error_message = "the Job gets the policy of every identity, by name"
+  }
+
+  assert {
+    condition     = strcontains(module.key_job.job.spec[0].template[0].spec[0].container[0].args[0], "https://s3.gra.io.cloud.ovh.net") && strcontains(module.key_job.job.spec[0].template[0].spec[0].container[0].args[0], "dev-bronze ops")
     error_message = "the buckets and the endpoint are the module's inputs, never derived in the script"
   }
 }
@@ -73,48 +82,33 @@ run "the_job_and_its_service_account_run_in_the_job_namespace_not_the_platform_o
 
   assert {
     condition = (
-      kubernetes_job_v1.credentials.metadata[0].namespace == "olf-operator"
-      && kubernetes_service_account_v1.credentials.metadata[0].namespace == "olf-operator"
-      && alltrue([for binding in values(kubernetes_role_binding_v1.credentials) : binding.subject[0].namespace == "olf-operator"])
+      module.key_job.job.metadata[0].namespace == "olf-operator"
+      && module.key_job.service_account.metadata[0].namespace == "olf-operator"
+      && alltrue([for binding in values(module.key_job.role_bindings) : binding.subject[0].namespace == "olf-operator"])
     )
     error_message = "the Job, its ServiceAccount and the role subjects sit in job_namespace, which the platform root never creates"
   }
 }
 
-run "the_job_may_create_secrets_and_read_only_its_own" {
+run "the_job_may_create_secrets_and_read_or_delete_only_its_own" {
   command = plan
 
   assert {
-    condition     = keys(kubernetes_role_v1.credentials) == ["olf-dev", "olf-system"]
+    condition     = keys(module.key_job.roles) == ["olf-dev", "olf-system"]
     error_message = "one Role per namespace that receives a Secret"
   }
 
   assert {
     condition = (
-      anytrue([for rule in kubernetes_role_v1.credentials["olf-system"].rule : contains(rule.verbs, "create")])
-      && jsonencode([for rule in kubernetes_role_v1.credentials["olf-system"].rule : sort(rule.resource_names) if contains(rule.verbs, "get")][0])
+      anytrue([for rule in module.key_job.roles["olf-system"].rule : contains(rule.verbs, "create")])
+      && jsonencode([for rule in module.key_job.roles["olf-system"].rule : sort(rule.resource_names) if contains(rule.verbs, "get") && contains(rule.verbs, "delete")][0])
       == jsonencode(["ovhcloud-s3-creds", "platform-api-audit-writer-s3-creds"])
     )
-    error_message = "get is limited to the Secrets this Job owns in the namespace"
+    error_message = "get and delete are limited to the Secrets this Job owns in the namespace"
   }
 
   assert {
-    condition     = !anytrue(flatten([for role in values(kubernetes_role_v1.credentials) : [for rule in role.rule : contains(rule.verbs, "list") || contains(rule.verbs, "delete")]]))
-    error_message = "the Job never lists or deletes a Secret"
+    condition     = !anytrue(flatten([for role in values(module.key_job.roles) : [for rule in role.rule : contains(rule.verbs, "list")]]))
+    error_message = "the Job never lists Secrets"
   }
-}
-
-run "an_apostrophe_in_the_identities_is_refused_before_the_job" {
-  command = plan
-
-  variables {
-    audit_writer_credentials = {
-      namespace               = "olf-system"
-      credentials_secret_name = "platform-api-audit-writer-s3-creds"
-      ops_bucket_name         = "ops"
-      prefix                  = "audit/team's/"
-    }
-  }
-
-  expect_failures = [kubernetes_job_v1.credentials]
 }

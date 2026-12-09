@@ -138,7 +138,7 @@ module: SeaweedFS mints them in the cluster, never in Terraform state
 
 `infra/terraform/modules/storage/ovhcloud-object-storage` provides every row above on OVHcloud, in keyed mode (no
 STS). It is wired into the `s3-cloud` root. The credentials Job and the API-credentials Secret run in `job_namespace`, an operator namespace olf creates and Terraform never manages. Terraform holds no key and no bucket: a Job in the cluster makes both, and
-never deletes anything. `olf infra destroy` removes them instead (see Destroy below).
+never deletes a bucket or a user (it revokes a user's earlier keys when it mints a new one). `olf infra destroy` removes them instead (see Destroy below).
 
 - **How a key is made.** Each row is one Public Cloud user with the `objectstore_operator` role, found again by its
   exact description `openlakeforge:<deployment>:<identity>`, so a rerun creates no second user. The Job waits for
@@ -151,7 +151,8 @@ never deletes anything. `olf infra destroy` removes them instead (see Destroy be
 - **The operator's Secret.** The Job signs in to the OVHcloud API with an IAM service account's OAuth2 client
   credentials, held in a Secret in the platform namespace under `OVH_CLIENT_ID` and `OVH_CLIENT_SECRET`. The
   account needs these actions on the project: `publicCloudProject:apiovh:user/get`, `user/create`,
-  `user/policy/create`, `user/s3Credentials/create` and `user/s3Credentials/get`, plus `user/delete` for destroy.
+  `user/policy/create`, `user/s3Credentials/create`, `user/s3Credentials/get` and `user/s3Credentials/delete` (a new
+  key revokes the user's earlier ones), plus `user/delete` for destroy.
 - **Buckets.** Created with the platform identity's key, when `head-bucket` finds none. An OVHcloud bucket is private
   to its creator, so olf's own S3 clients read that key from the platform identity's Secret instead of using the
   operator's `OVH_S3_*` key.
@@ -163,11 +164,13 @@ never deletes anything. `olf infra destroy` removes them instead (see Destroy be
   `https://s3.<region>.io.cloud.ovh.net`). Otherwise it deletes those empty buckets, then the Public Cloud users whose
   description starts with `openlakeforge:<profile>:`, which needs the service account's `user/delete` action. If that
   Secret is already gone, destroy removes nothing here and prints a notice: delete any such buckets and users by hand.
-- **Rotation.** Delete a row's Secret in every namespace that holds a copy, then rerun the Job: it mints a new
-  credential for the same user. A copy left in one namespace is copied back to the others instead, so the old key
-  stays in use (the platform identity's Secret has a copy in each workload namespace). A pod reads the key when it
-  starts, so restart the workloads that use the Secret before revoking the old credential, which stays valid until
-  it is deleted with `DELETE /cloud/project/{serviceName}/user/{userId}/s3Credentials/{access}`.
+- **Rotation.** The same as Scaleway's: delete a row's Secret in every namespace that holds a copy and replace the
+  module's `module.key_job.kubernetes_job_v1.credentials`. The Job mints a new credential for the same user and
+  revokes the user's earlier ones. A copy left in one namespace is copied back to the others instead, so the old key
+  stays in use (the platform identity's Secret has a copy in each workload namespace). Restart the workloads that
+  use the Secret so they read the new key. The Job annotates each Secret with the id of the user it was minted for
+  (`openlakeforge.io/key-owner`). A Secret from before that, with no annotation, is kept if the user holds its key;
+  one minted for another user is replaced.
 
 ## Where this comes from
 

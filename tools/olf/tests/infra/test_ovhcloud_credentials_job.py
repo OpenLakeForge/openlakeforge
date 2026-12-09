@@ -1,34 +1,46 @@
-"""The OVHcloud credentials Job makes a Public Cloud user, its policy and its key only when missing, policy first."""
+"""The OVHcloud key Job makes a Public Cloud user, its policy and its key only when missing, policy first."""
 
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-from test_postgresql_credentials_job import FAKE_KUBECTL
+from test_scaleway_keys_job import FAKE_KUBECTL
 
-MODULE = Path(__file__).resolve().parents[4] / "infra/terraform/modules/storage/ovhcloud-object-storage"
-TEMPLATE = MODULE / "templates/credentials.sh.tftpl"
+STORAGE = Path(__file__).resolve().parents[4] / "infra/terraform/modules/storage"
+SHARED = STORAGE / "key-job/templates/keys.sh.tftpl"
+FRAGMENT = STORAGE / "ovhcloud-object-storage/templates/ovhcloud.sh.tftpl"
 KEYS = ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")
 PREFIX = "openlakeforge:demo:"
+POLICIES = {
+    "openlakeforge-platform": '{"Statement":[{"Sid":"admin"}]}',
+    "openlakeforge-dev": '{"Statement":[{"Sid":"dev"}]}',
+}
+# What the module hands the shared Job: the owner is the user's description, which the Job swaps for the user's id.
 IDENTITIES = [
     {
         "name": "openlakeforge-platform",
-        "description": f"{PREFIX}openlakeforge-platform",
+        "owner": f"{PREFIX}openlakeforge-platform",
         "secret": "ovhcloud-s3-creds",
         "namespaces": ["olf-system", "olf-extra"],
-        "policy": '{"Statement":[{"Sid":"admin"}]}',
     },
     {
         "name": "openlakeforge-dev",
-        "description": f"{PREFIX}openlakeforge-dev",
+        "owner": f"{PREFIX}openlakeforge-dev",
         "secret": "ovh-dev-s3-creds",
         "namespaces": ["olf-dev"],
-        "policy": '{"Statement":[{"Sid":"dev"}]}',
     },
 ]
+
+# The shared fake, except that reading Secrets in the namespace FAIL_GET names fails.
+KUBECTL = f"""\
+import os, sys
+if os.environ.get("FAIL_GET") and sys.argv[1:3] == ["get", "secret"] and sys.argv[sys.argv.index("-n") + 1] == os.environ["FAIL_GET"]:
+    sys.exit(1)
+{FAKE_KUBECTL}"""
 
 # The API as the Job sees it: a token endpoint, then the project's users with their policies and S3 credentials. State
 # lives in files under $API so a rerun finds what the last one made, and every call is logged in order.
@@ -86,15 +98,21 @@ elif path.endswith("/policy") and method == "POST":
 elif path.endswith("/s3Credentials") and method == "POST":
     uid = path.split("/")[2]
     assert uid in load("policies.json", {{}}), "a key was minted for a user with no policy"
-    n = len(load("minted.json", []))
-    save("minted.json", load("minted.json", []) + [uid])
-    print(json.dumps({{"access": f"AK{{uid}}x{{n}}", "secret": f"SK{{uid}}x{{n}}", "userId": uid}}))
+    n = load("counter.json", 0)
+    save("counter.json", n + 1)
+    key = {{"uid": uid, "access": f"AK{{uid}}x{{n}}", "secret": f"SK{{uid}}x{{n}}"}}
+    save("minted.json", load("minted.json", []) + [key])
+    print(json.dumps({{"access": key["access"], "secret": key["secret"], "userId": uid}}))
 elif method == "GET" and path.endswith("/s3Credentials"):
     uid = path.split("/")[2]
     if os.environ.get("FAIL_LIST") == uid:
         sys.stderr.write("curl: (22) The requested URL returned error: 503\\n")
         sys.exit(22)
-    print(json.dumps([{{"access": f"AK{{u}}x{{n}}"}} for n, u in enumerate(load("minted.json", [])) if u == uid]))
+    print(json.dumps([{{"access": k["access"]}} for k in load("minted.json", []) if k["uid"] == uid]))
+elif method == "DELETE" and "/s3Credentials/" in path:
+    access = path.rsplit("/", 1)[1]
+    save("minted.json", [k for k in load("minted.json", []) if k["access"] != access])
+    print("")
 elif method == "GET" and path.startswith("/user/"):
     print(json.dumps(next(u for u in users if str(u["id"]) == path.split("/")[2])))
 else:
@@ -127,20 +145,25 @@ def _run_job(
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     (tmp_path / "api").mkdir(exist_ok=True)
-    (bin_dir / "kubectl").write_text(f"#!{sys.executable}\n{FAKE_KUBECTL}")
+    (bin_dir / "kubectl").write_text(f"#!{sys.executable}\n{KUBECTL}")
     (bin_dir / "curl").write_text(FAKE_CURL.format(python=sys.executable))
     (bin_dir / "aws").write_text(FAKE_AWS.format(python=sys.executable))
     for tool in bin_dir.iterdir():
         tool.chmod(0o755)
-    # What templatefile renders: the variables and the `$${` escapes.
-    script = (
-        TEMPLATE.read_text()
+    # What templatefile renders: OVHcloud's fragment first, then the shared template around it.
+    fragment = (
+        FRAGMENT.read_text()
         .replace("${token_url}", "https://auth.example/oauth2/token")
         .replace("${api_base}", "https://api.example/1.0")
         .replace("${service_name}", "proj")
         .replace("${region}", "gra")
         .replace("${endpoint}", "https://s3.gra.io.cloud.ovh.net")
         .replace("${buckets}", "dev-bronze ops")
+        .replace("${policies}", json.dumps(POLICIES, separators=(",", ":")))
+    )
+    script = (
+        SHARED.read_text()
+        .replace("${provider_script}", fragment)
         .replace("${identities}", json.dumps(IDENTITIES, separators=(",", ":")))
         .replace("$${", "${")
     )
@@ -174,9 +197,10 @@ def test_each_identity_gets_a_user_then_its_policy_then_its_key_and_the_buckets_
     calls = _calls(tmp_path)
     assert result.returncode == 0, result.stderr
     assert json.loads((tmp_path / "api/policies.json").read_text()) == {
-        "100": IDENTITIES[0]["policy"],
-        "101": IDENTITIES[1]["policy"],
+        "100": POLICIES["openlakeforge-platform"],
+        "101": POLICIES["openlakeforge-dev"],
     }
+    assert (tmp_path / "secrets/olf-dev/ovh-dev-s3-creds/.app").read_text() == "101"
     for uid in ("100", "101"):
         assert calls.index(f"POST /user/{uid}/policy") < calls.index(f"POST /user/{uid}/s3Credentials")
     platform = _secret(tmp_path, "olf-system", "ovhcloud-s3-creds")
@@ -201,7 +225,7 @@ def test_a_rerun_finds_its_users_by_description_and_rotates_nothing(tmp_path: Pa
     assert (first.returncode, second.returncode) == (0, 0), first.stderr + second.stderr
     assert {path: path.read_text() for path in before} == before
     assert "POST /user" not in calls
-    assert not any(call.startswith("POST ") and call.endswith("/s3Credentials") for call in calls)
+    assert not any(call.startswith(("POST ", "DELETE ")) and "/s3Credentials" in call for call in calls)
     imports = sorted(call for call in calls if call.endswith("/policy"))
     assert imports == ["POST /user/100/policy", "POST /user/101/policy"]
     assert not any(call.startswith("aws create-bucket") for call in calls)
@@ -255,7 +279,7 @@ def test_a_namespace_missing_its_copy_gets_the_existing_key_and_none_is_minted(t
 def test_no_key_or_api_secret_is_printed(tmp_path: Path) -> None:
     result = _run_job(tmp_path)
 
-    values = [value for path in (tmp_path / "secrets").rglob("*") if path.is_file() for value in [path.read_text()]]
+    values = [path.read_text() for path in (tmp_path / "secrets").rglob("AWS_*") if path.is_file()]
     assert result.returncode == 0, result.stderr
     assert values
     assert not any(value in result.stdout + result.stderr for value in [*values, "csecret"])
@@ -271,8 +295,9 @@ def test_a_failed_secret_read_stops_the_job_instead_of_minting_a_key(tmp_path: P
     assert not any(call.startswith("POST ") and call.endswith("/s3Credentials") for call in _calls(tmp_path))
 
 
-def test_a_secret_holding_another_users_key_stops_the_job(tmp_path: Path) -> None:
+def test_a_secret_holding_a_deleted_users_key_is_replaced_by_a_key_of_the_new_user(tmp_path: Path) -> None:
     _run_job(tmp_path)
+    old = _secret(tmp_path, "olf-dev", "ovh-dev-s3-creds")
     users = json.loads((tmp_path / "api/users.json").read_text())
     for user in users:
         if user["description"].endswith("openlakeforge-dev"):
@@ -281,14 +306,63 @@ def test_a_secret_holding_another_users_key_stops_the_job(tmp_path: Path) -> Non
 
     result = _run_job(tmp_path)
 
-    assert result.returncode != 0
-    assert "ovh-dev-s3-creds" in result.stderr and "olf-dev" in result.stderr
+    assert result.returncode == 0, result.stderr
+    assert _secret(tmp_path, "olf-dev", "ovh-dev-s3-creds") != old
+    assert (tmp_path / "secrets/olf-dev/ovh-dev-s3-creds/.app").read_text() == "102"
 
 
-def test_a_failed_credential_lookup_stops_the_job_without_deletion_advice(tmp_path: Path) -> None:
+def test_a_secret_from_before_the_owner_annotation_is_kept_when_the_user_holds_its_key(tmp_path: Path) -> None:
     _run_job(tmp_path)
+    for annotation in (tmp_path / "secrets").glob("*/*/.app"):
+        annotation.unlink()  # what a deployment from before the annotation holds
+    before = {path: path.read_text() for path in (tmp_path / "secrets").rglob("*") if path.is_file()}
+    (tmp_path / "api/calls.log").unlink()
+
+    result = _run_job(tmp_path)
+
+    calls = _calls(tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert {path: path.read_text() for path in before} == before
+    assert "GET /user/101/s3Credentials" in calls
+    assert not any(call.startswith(("POST ", "DELETE ")) and "/s3Credentials" in call for call in calls)
+
+
+def test_an_unannotated_secret_whose_key_the_user_does_not_hold_is_replaced(tmp_path: Path) -> None:
+    _run_job(tmp_path)
+    (tmp_path / "secrets/olf-dev/ovh-dev-s3-creds/.app").unlink()
+    (tmp_path / "secrets/olf-dev/ovh-dev-s3-creds/AWS_ACCESS_KEY_ID").write_text("AKunknown")
+
+    result = _run_job(tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert _secret(tmp_path, "olf-dev", "ovh-dev-s3-creds")["AWS_ACCESS_KEY_ID"] != "AKunknown"
+    assert (tmp_path / "secrets/olf-dev/ovh-dev-s3-creds/.app").read_text() == "101"
+
+
+def test_a_new_key_revokes_the_earlier_keys_of_its_user_first(tmp_path: Path) -> None:
+    _run_job(tmp_path)
+    shutil.rmtree(tmp_path / "secrets/olf-dev/ovh-dev-s3-creds")
+    (tmp_path / "api/calls.log").unlink()
+
+    result = _run_job(tmp_path)
+
+    calls = _calls(tmp_path)
+    assert result.returncode == 0, result.stderr
+    revoke = calls.index("DELETE /user/101/s3Credentials/AK101x1")
+    assert calls.index("GET /user/101/s3Credentials") < revoke < calls.index("POST /user/101/s3Credentials")
+    assert [key["access"] for key in json.loads((tmp_path / "api/minted.json").read_text()) if key["uid"] == "101"] == [
+        _secret(tmp_path, "olf-dev", "ovh-dev-s3-creds")["AWS_ACCESS_KEY_ID"]
+    ]
+    assert "Revoked key AK101x1 of user 101" in result.stdout
+
+
+def test_a_failed_credential_lookup_stops_the_job_instead_of_minting_or_keeping(tmp_path: Path) -> None:
+    _run_job(tmp_path)
+    for annotation in (tmp_path / "secrets").glob("*/*/.app"):
+        annotation.unlink()
+    (tmp_path / "api/calls.log").unlink()
 
     result = _run_job(tmp_path, fail_list_for="101")
 
     assert result.returncode != 0
-    assert "delete it in" not in result.stderr
+    assert not any(call.startswith(("POST ", "DELETE ")) and "/s3Credentials" in call for call in _calls(tmp_path))
