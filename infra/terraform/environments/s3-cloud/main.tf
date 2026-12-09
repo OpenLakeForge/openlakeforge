@@ -252,6 +252,14 @@ locals {
   )
 }
 
+# An import block, not `terraform import`: the CLI import must plan the whole root, and a fresh stack has
+# for_each keys known only after apply.
+import {
+  for_each = var.adopt_shared_namespace ? toset([var.shared_namespace]) : toset([])
+  to       = kubernetes_namespace_v1.shared
+  id       = each.value
+}
+
 resource "kubernetes_namespace_v1" "shared" {
   metadata {
     name = var.shared_namespace

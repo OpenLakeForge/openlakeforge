@@ -101,9 +101,11 @@ class _PlatformScriptedRunner(RecordingRunner):
         namespace_exists: bool = False,
         legacy_namespace_exists: bool = False,
         applied_stages: str | None = None,
+        namespace_in_state: bool | None = None,
     ) -> None:
         super().__init__()
         self._namespace_exists = namespace_exists
+        self._namespace_in_state = namespace_exists if namespace_in_state is None else namespace_in_state
         self._legacy_namespace_exists = legacy_namespace_exists
         self._applied_stages = applied_stages
 
@@ -119,7 +121,7 @@ class _PlatformScriptedRunner(RecordingRunner):
         if "namespace" in argv and "-l" in argv:
             return _ok()
         if argv[0] == "terraform" and "state" in argv:
-            return _ok() if self._namespace_exists else _fail("Error: No instance found for the given address!")
+            return _ok() if self._namespace_in_state else _fail("Error: No instance found for the given address!")
         if argv[0] == "kubectl" and "namespace" in argv and "get" in argv:
             if "lakehouse" in argv:
                 return _ok() if self._legacy_namespace_exists else _fail()
@@ -292,3 +294,21 @@ def test_platform_up_cleans_up_polaris_jobs_only_when_backend_requests_it(tmp_pa
     # stage's ("olf-dev") - scanning the stage namespace here never finds a
     # failed Polaris bootstrap job to clean up before retrying.
     assert all("-n" in c.argv and c.argv[c.argv.index("-n") + 1] == "olf-system" for c in jobs_calls)
+
+
+@pytest.mark.parametrize(("in_state", "adopt"), [(False, True), (True, False)])
+def test_s3_cloud_adopts_the_connect_namespace_in_the_apply_not_by_cli_import(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, in_state: bool, adopt: bool
+) -> None:
+    monkeypatch.setattr(platform, "_GITHUB_IDENTITY_PROVIDERS", (Provider.AWS,))  # stand-in for the s3-cloud providers
+    config = _config(tmp_path, enable_analytics="false")
+    config.paths.helm_cache_dir.mkdir(parents=True, exist_ok=True)
+    config.charts["trino"].package_path.write_text("cached")
+    config.charts["dagster"].package_path.write_text("cached")
+    runner = _PlatformScriptedRunner(namespace_exists=True, namespace_in_state=in_state)
+
+    platform.platform_up(config, _toolkit(runner), FakeCloudBackend(scope="scaleway"), _FACTS, env={})
+
+    assert not any(c.argv[0] == "terraform" and "import" in c.argv for c in runner.calls)
+    apply_call = next(c for c in runner.calls if c.argv[0] == "terraform" and c.argv[2:3] == ["apply"])
+    assert ("-var=adopt_shared_namespace=true" in apply_call.argv) is adopt
