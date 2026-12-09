@@ -363,7 +363,7 @@ run "a_public_domain_plans_a_load_balancer_and_acme_certificates_for_concrete_ho
   assert {
     condition = (
       length(module.cert_manager) == 1 && length(module.traefik) == 1
-      && endswith(local.traefik_values_file, "/values/scaleway/traefik.yaml")
+      && endswith(local.traefik_values_file, "/values/cloud/traefik-published.yaml")
     )
     error_message = "a public domain plans cert-manager and Traefik on the LoadBalancer values"
   }
