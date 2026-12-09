@@ -57,6 +57,15 @@ def split_published_image(published: str) -> tuple[str, str]:
     return repository, f"{version}@{digest}"
 
 
+def release_stamped_image(distribution_root: Path, name: str) -> str | None:
+    """A `components.images` pin the release stamps into its catalog (`release.yml`); a source checkout has none."""
+    catalog_path = distribution_root / "release/component-catalog.yaml"
+    if not catalog_path.is_file():
+        return None
+    components = (yaml.safe_load(catalog_path.read_text()) or {}).get("components") or {}
+    return (components.get("images") or {}).get(name)
+
+
 def published_example_image(context: DeploymentContext, environ: Mapping[str, str]) -> str | None:
     """The release-pinned example project image, only when the project is the unmodified example.
 
@@ -71,11 +80,7 @@ def published_example_image(context: DeploymentContext, environ: Mapping[str, st
         return None
     if environ.get("PROJECT_CODE_IMAGE_TAG"):
         return None
-    catalog_path = context.paths.distribution_root / "release/component-catalog.yaml"
-    if not catalog_path.is_file():
-        return None
-    components = (yaml.safe_load(catalog_path.read_text()) or {}).get("components") or {}
-    pinned = (components.get("images") or {}).get("project_code")
+    pinned = release_stamped_image(context.paths.distribution_root, "project_code")
     if pinned and not runs_bundled_example(context.paths):
         return None
     return pinned

@@ -27,7 +27,7 @@ from olf.common.deployment.env_settings import env as _env
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.profile import BUCKET_LAYERS, bucket_name
 from olf.common.tooling.toolkit import Toolkit
-from olf.infra.deployment.cloud.access import access_variables
+from olf.infra.deployment.cloud.access import access_variables, require_platform_api_image
 from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.cloud.state import deployment_state_backend
@@ -306,6 +306,7 @@ class OvhcloudBackend:
     def platform_apply_variables(self, config: CloudDeploymentConfig, facts: FoundationFacts) -> dict[str, str]:
         variables = self._platform_variables(config, facts)
         _require_project_repository(variables["project_code_image_repository"])
+        require_platform_api_image(config, variables)
         return variables
 
     def _platform_variables(self, config: CloudDeploymentConfig, facts: FoundationFacts) -> dict[str, str]:
