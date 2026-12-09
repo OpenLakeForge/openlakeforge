@@ -687,7 +687,7 @@ def test_onprem_init_refuses_when_local_state_already_exists(tmp_path: Path) -> 
     config.paths.platform_state_path.write_text("{}")
     runner = _OnpremRunner()
 
-    with pytest.raises(DeploymentPreconditionError, match=r"local Terraform state.*not supported yet \(#905\)"):
+    with pytest.raises(DeploymentPreconditionError, match=r"local Terraform state.*olf infra state export"):
         init_platform(config, _toolkit(runner), env={})
 
     assert not runner.calls
@@ -786,7 +786,7 @@ def test_onprem_init_with_the_s3_backend_refuses_without_keys_or_with_local_stat
     monkeypatch.setenv("OLF_STATE_SECRET_ACCESS_KEY", "state-secret")
     config.paths.platform_state_path.parent.mkdir(parents=True, exist_ok=True)
     config.paths.platform_state_path.write_text("{}")
-    with pytest.raises(DeploymentPreconditionError, match=r"local Terraform state.*not supported yet \(#905\)"):
+    with pytest.raises(DeploymentPreconditionError, match=r"local Terraform state.*olf infra state export"):
         init_platform(config, _toolkit(runner), env={})
     assert not _terraform_calls(runner, "init")
 
@@ -817,6 +817,12 @@ def test_an_initialised_s3_root_counts_only_for_the_profiles_endpoint(
     assert _backend_initialised(config, env)
     record("https://old-store.example")
     assert not _backend_initialised(config, env)
+
+    # A root that still points at the old store is refused, not read as "nothing applied yet" from the empty new one.
+    from olf.infra.deployment.local.platform import ensure_staged_platform
+
+    with pytest.raises(DeploymentPreconditionError, match="backend changed.*olf infra state export"):
+        ensure_staged_platform(config, _toolkit(_OnpremRunner()), env=env, environ={})
 
 
 def test_onprem_destroy_with_the_s3_backend_never_writes_to_the_bucket(

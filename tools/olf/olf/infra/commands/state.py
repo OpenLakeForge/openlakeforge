@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
 import typer
 
@@ -107,3 +107,70 @@ def init(project_root: str = _PROJECT_ROOT) -> None:
 def status(project_root: str = _PROJECT_ROOT) -> None:
     """Report the state bucket: whether it exists, its versioning and policy, and which scopes hold a state or lock."""
     _run(project_root, create=False)
+
+
+def _onprem_platform(project_root: str):
+    """Config, tools and environment of an onprem platform root; export and restore handle onprem's state only."""
+    from olf.common.deployment.errors import DeploymentPreconditionError
+    from olf.common.deployment.local.config import LocalDeploymentConfig
+    from olf.common.distribution import runtime_layout
+    from olf.common.profile import load_deployment_profile, resolve_topology
+    from olf.common.tooling.toolkit import Toolkit
+    from olf.infra.commands._shared import deployment_context_for_profile
+
+    root = Path(project_root or ".").resolve()
+    path = root / "openlakeforge.yaml"
+    layout = runtime_layout({**os.environ, "OPENLAKEFORGE_PROJECT_ROOT": str(root)})
+    profile = load_deployment_profile(path, distribution_root=layout.distribution_root)
+    if profile.provider.type.value != "onprem":
+        raise DeploymentPreconditionError("`state export` and `state restore` support onprem deployments only.")
+    stage = next(s.name.value for s in resolve_topology(profile).stages if s.enabled)
+    context = deployment_context_for_profile(str(path), stage=stage)
+    env = context.command_env(base=os.environ)
+    config = LocalDeploymentConfig.from_environment(env, context=context)
+    return config, Toolkit.default(environ=env), context.command_env()
+
+
+@app.command("export")
+def export(
+    output: Annotated[Path, typer.Option("--output", help="File to write (mode 0600); never replaces a file.")],
+    project_root: str = _PROJECT_ROOT,
+) -> None:
+    """Write onprem's platform Terraform state (`terraform state pull`, or platform.tfstate) to a file."""
+    from olf.common.deployment.errors import DeploymentError
+    from olf.common.profile import DeploymentProfileError
+    from olf.infra.deployment.local.state_transfer import export_state
+
+    try:
+        config, tools, env = _onprem_platform(project_root)
+        summary = export_state(config, tools, env, output)
+    except (DeploymentProfileError, DeploymentError, OSError) as exc:
+        raise typer.Exit(code=fail(str(exc))) from exc
+    typer.echo(
+        f"Exported to {output}: lineage {summary['lineage']}, serial {summary['serial']}, "
+        f"{summary['resources']} resources."
+    )
+    typer.echo("WARNING: the file holds secrets in plain text. Keep it private and delete it when done.")
+
+
+@app.command("restore")
+def restore(
+    file: Annotated[Path, typer.Argument(help="A state file written by `olf infra state export`.")],
+    yes: bool = typer.Option(False, "--yes", help="Confirm the push."),
+    project_root: str = _PROJECT_ROOT,
+) -> None:
+    """Push a state file to the remote backend: same lineage only, the current state backed up first, never forced."""
+    from olf.common.deployment.errors import DeploymentError
+    from olf.common.profile import DeploymentProfileError
+    from olf.infra.deployment.local.state_transfer import restore_state
+
+    if not yes:
+        raise typer.Exit(code=fail("restore replaces the backend's state: pass --yes to confirm."))
+    try:
+        config, tools, env = _onprem_platform(project_root)
+        summary, backup = restore_state(config, tools, env, file)
+    except (DeploymentProfileError, DeploymentError, OSError) as exc:
+        raise typer.Exit(code=fail(str(exc))) from exc
+    typer.echo(f"Restored: lineage {summary['lineage']}, serial {summary['serial']}, {summary['resources']} resources.")
+    if backup:
+        typer.echo(f"The state it replaced is in {backup} (it holds secrets).")

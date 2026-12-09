@@ -227,10 +227,11 @@ flows:
     ports: [443, 6443]
     tag: T # the service probes list pods, Deployments and StatefulSets in the stage namespaces (ADR 0021, decision 7); needs the health route on a running cluster
   - id: F21
-    from: [{scope: apiserver}, {scope: node}]
+    # OVHcloud MKS's API server reaches pods through its Konnectivity agent, so the webhook sees the agent's pod address.
+    from: [{scope: apiserver}, {scope: node}, {scope: kube-system, pods: {k8s-app: ovhcloud-konnectivity-agent}}]
     to: {scope: shared, pods: {app.kubernetes.io/name: webhook, app.kubernetes.io/instance: cert-manager, app.kubernetes.io/component: webhook}}
     ports: [10250]
-    tag: T # the API server calls the webhook from the control-plane node; its source address under kindnet is unconfirmed
+    tag: T # the API server calls the webhook from the control-plane node; its source address under kindnet is unconfirmed; on MKS it is the agent's (seen live 2026-12-09)
   - id: F28
     from: {scope: shared, pods: {app.kubernetes.io/name: dex, app.kubernetes.io/instance: dex}}
     to: {scope: any}

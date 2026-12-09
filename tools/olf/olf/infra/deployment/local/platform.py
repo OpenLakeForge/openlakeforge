@@ -85,7 +85,12 @@ def platform_var_files(config: LocalDeploymentConfig) -> tuple[str, ...]:
 
 
 def init_platform(
-    config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str], stream_output: bool = True
+    config: LocalDeploymentConfig,
+    tools: Toolkit,
+    *,
+    env: Mapping[str, str],
+    stream_output: bool = True,
+    allow_local_state: bool = False,
 ) -> None:
     """`terraform init` of the platform root. With onprem's Kubernetes or S3 state backend it first checks the
     customer's namespace or bucket and any local state, and completes the staged root's backend from a config file.
@@ -95,7 +100,7 @@ def init_platform(
     namespace = config.context.topology.state_namespace
     platform_dir = config.paths.platform_terraform_dir
     if config.context.topology.state_store is not None:
-        _require_s3_state(config, env)
+        _require_s3_state(config, env, allow_local_state=allow_local_state)
         backend_config = _s3_backend(config).write_backend_config(
             "platform", config.paths.work_root / "terraform-backend"
         )
@@ -103,7 +108,7 @@ def init_platform(
         tools.terraform.init(platform_dir, env=env, stream_output=stream_output)
         return
     else:
-        _require_kubernetes_state(config, tools, namespace, env)
+        _require_kubernetes_state(config, tools, namespace, env, allow_local_state=allow_local_state)
         backend_config = write_backend_config(config.paths.work_root, **_backend_coordinates(config, namespace))
     tools.terraform.init(
         platform_dir, extra_args=(f"-backend-config={backend_config}",), env=env, stream_output=stream_output
@@ -111,13 +116,19 @@ def init_platform(
 
 
 def _require_kubernetes_state(
-    config: LocalDeploymentConfig, tools: Toolkit, namespace: str, env: Mapping[str, str]
+    config: LocalDeploymentConfig,
+    tools: Toolkit,
+    namespace: str,
+    env: Mapping[str, str],
+    *,
+    allow_local_state: bool = False,
 ) -> None:
     local_state = config.paths.platform_state_path
-    if local_state.is_file():
+    if local_state.is_file() and not allow_local_state:
         raise DeploymentPreconditionError(
             f"spec.state selects the Kubernetes backend, but this deployment has local Terraform state at "
-            f"{local_state}. Moving state between backends is not supported yet (#905); nothing was changed."
+            f"{local_state}. A deploy does not move state between backends: take a copy with `olf infra state "
+            f"export` before selecting the backend, then `olf infra state restore` it; nothing was changed."
         )
     if not kube_ops.namespace_exists(
         tools.kubectl,
@@ -142,17 +153,20 @@ def _s3_backend(config: LocalDeploymentConfig) -> S3StateBackend:
     )
 
 
-def _require_s3_state(config: LocalDeploymentConfig, env: Mapping[str, str]) -> StateStatus:
+def _require_s3_state(
+    config: LocalDeploymentConfig, env: Mapping[str, str], *, allow_local_state: bool = False
+) -> StateStatus:
     """The customer's bucket must exist and keep object versions, and there must be no local state to leave behind.
     Everything is checked before Terraform runs, and no message carries a key or a response body."""
     from botocore.exceptions import BotoCoreError, ClientError
 
     credentials = onprem_state_credentials({**os.environ, **env})
     local_state = config.paths.platform_state_path
-    if local_state.is_file():
+    if local_state.is_file() and not allow_local_state:
         raise DeploymentPreconditionError(
             f"spec.state selects the S3 backend, but this deployment has local Terraform state at "
-            f"{local_state}. Moving state between backends is not supported yet (#905); nothing was changed."
+            f"{local_state}. A deploy does not move state between backends: take a copy with `olf infra state "
+            f"export` before selecting the backend, then `olf infra state restore` it; nothing was changed."
         )
     backend = _s3_backend(config)
     try:
@@ -206,12 +220,16 @@ def _backend_coordinates(config: LocalDeploymentConfig, namespace: str) -> dict[
     }
 
 
+def _terraform_data_dir(config: LocalDeploymentConfig, env: Mapping[str, str]) -> Path:
+    root = config.paths.platform_terraform_dir
+    overlay, _ = external_state_options(root, env, create=False)
+    return Path(overlay.get("TF_DATA_DIR") or env.get("TF_DATA_DIR") or root / ".terraform")
+
+
 def _backend_initialised(config: LocalDeploymentConfig, env: Mapping[str, str]) -> bool:
     """Terraform writes its backend marker only after a successful `init`. It counts only when it records this
     deployment's backend coordinates; any other leaves `init_platform` to run so Terraform enforces its own refusal."""
-    root = config.paths.platform_terraform_dir
-    overlay, _ = external_state_options(root, env, create=False)
-    data_dir = Path(overlay.get("TF_DATA_DIR") or env.get("TF_DATA_DIR") or root / ".terraform")
+    data_dir = _terraform_data_dir(config, env)
     if config.context.topology.state_store is not None:
         s3 = _s3_backend(config)
         kind, expected = "s3", {"bucket": s3.bucket, "key": s3.key("platform"), "region": s3.region}
@@ -247,6 +265,12 @@ def ensure_staged_platform(
     staged = (config.paths.platform_terraform_dir / REMOTE_BACKEND_FILE).is_file()
     if not (staged and _backend_initialised(config, env)):
         if topology.state_store is not None:
+            if (_terraform_data_dir(config, env) / "terraform.tfstate").is_file():
+                # An empty new store must not pass as "nothing applied yet" while the root still points at the old one.
+                raise DeploymentPreconditionError(
+                    "the Terraform state backend changed: this root was initialised for another backend or store. "
+                    "Move the state with `olf infra state export` and `olf infra state restore`; nothing was changed."
+                )
             applied = _require_s3_state(config, env).states["platform"]
         else:
             namespace = topology.state_namespace or ""
