@@ -1,0 +1,86 @@
+# Every Superset pod passes Pod Security `restricted` (#1727): the platform's base values give the web, worker and init
+# pods, their wait-for-postgres init containers and Redis a non-root uid, RuntimeDefault seccomp and no privileges, and
+# the two kubectl Jobs run as nobody with a writable HOME.
+
+# `olf check` runs module tests on a copy under .tmp/, one level deeper than the tree, so look for the file at both depths.
+mock_provider "helm" {}
+mock_provider "kubernetes" {}
+
+variables {
+  namespace           = "olf-dev"
+  base_values_file    = fileexists("../../../../infra/helm/values/local/superset.yaml") ? "../../../../infra/helm/values/local/superset.yaml" : "../../../../helm/values/local/superset.yaml"
+  bootstrap_job_image = "alpine/k8s:test"
+  postgresql_contract = {
+    host                             = "postgresql.olf-system"
+    port                             = 5432
+    superset_db_name                 = "superset_dev"
+    superset_db_user                 = "superset_dev"
+    superset_credentials_secret_name = "postgresql-superset-dev-creds"
+  }
+  oidc = {
+    issuer_url            = "https://auth.data.example.com"
+    role_claim            = "groups"
+    role_mapping          = { data_engineer = ["acme:eng"] }
+    grants                = {}
+    sign_out_url          = "https://oauth2.data.example.com/oauth2/sign_out"
+    scope                 = "openid email profile"
+    client_id             = "superset"
+    secret_ref            = { name = "oidc-client-superset", key = "client-secret" }
+    secret_namespace      = "olf-system"
+    ca_configmap_name     = null
+    database_redirect_uri = "https://superset-dev.data.example.com/api/v1/database/oauth2/"
+    people_catalog        = "lakehouse_dev"
+  }
+}
+
+run "chart_pods_run_restricted" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for component in ["supersetNode", "supersetWorker", "init"] : (
+        yamldecode(helm_release.superset.values[0])[component].podSecurityContext.runAsNonRoot == true
+        && yamldecode(helm_release.superset.values[0])[component].podSecurityContext.seccompProfile.type == "RuntimeDefault"
+        && yamldecode(helm_release.superset.values[0])[component].containerSecurityContext.allowPrivilegeEscalation == false
+        && yamldecode(helm_release.superset.values[0])[component].containerSecurityContext.capabilities.drop == ["ALL"]
+        && alltrue([
+          for init in yamldecode(helm_release.superset.values[0])[component].initContainers :
+          init.securityContext.allowPrivilegeEscalation == false && init.securityContext.capabilities.drop == ["ALL"]
+        ])
+      )
+    ]) && yamldecode(helm_release.superset.values[0]).runAsUser == 1000
+    error_message = "the Superset web, worker, init Job and their init containers must run as uid 1000 with seccomp, no escalation and every capability dropped"
+  }
+
+  assert {
+    condition = (
+      yamldecode(helm_release.superset.values[0]).redis.master.containerSecurityContext.runAsNonRoot == true
+      && yamldecode(helm_release.superset.values[0]).redis.master.containerSecurityContext.allowPrivilegeEscalation == false
+      && yamldecode(helm_release.superset.values[0]).redis.master.containerSecurityContext.capabilities.drop == ["ALL"]
+      && yamldecode(helm_release.superset.values[0]).redis.master.podSecurityContext.seccompProfile.type == "RuntimeDefault"
+    )
+    error_message = "Redis must run non-root with seccomp, no escalation and every capability dropped"
+  }
+}
+
+run "kubectl_jobs_run_restricted" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for spec in [
+        kubernetes_job_v1.credentials.spec[0].template[0].spec[0],
+        kubernetes_job_v1.oidc_secret[0].spec[0].template[0].spec[0],
+        ] : (
+        spec.container[0].security_context[0].run_as_non_root == true
+        && spec.container[0].security_context[0].run_as_user != 0
+        && spec.container[0].security_context[0].allow_privilege_escalation == false
+        && spec.container[0].security_context[0].capabilities[0].drop == ["ALL"]
+        && spec.container[0].security_context[0].seccomp_profile[0].type == "RuntimeDefault"
+        && contains([for mount in spec.container[0].volume_mount : mount.mount_path], "/tmp")
+        && contains([for env in spec.container[0].env : env.name if env.value == "/tmp"], "HOME")
+      )
+    ])
+    error_message = "the credentials and OIDC copy Jobs must run non-root with seccomp, no privileges and a writable HOME"
+  }
+}
