@@ -1925,3 +1925,56 @@ def test_a_customer_store_key_reaches_the_pods_by_secret_before_the_apply_and_no
     # Everything else olf ran carries neither value: argv, or the stdin of any other command.
     others = [c for i, c in enumerate(runner.calls) if i not in secrets]
     assert not any(value in f"{c.argv} {c.kwargs}" for c in others for value in _STORE_KEYS.values())
+
+
+_STAMPED_API = "ghcr.io/acme/platform-api:1.0.0@sha256:" + "a" * 64
+
+
+def _with_access(config: LocalDeploymentConfig) -> LocalDeploymentConfig:
+    from dataclasses import replace
+
+    from olf.common.profile import AccessSpec
+
+    topology = replace(config.context.topology, access=AccessSpec(tls="local-ca"))
+    return LocalDeploymentConfig.from_environment({}, context=replace(config.context, topology=topology))
+
+
+def _stamp_platform_api(root: Path) -> None:
+    catalog = root / "release/component-catalog.yaml"
+    catalog.parent.mkdir(parents=True)
+    catalog.write_text(f"components:\n  images:\n    platform_api: {_STAMPED_API}\n")
+
+
+def test_onprem_deploys_the_platform_api_image_named_by_the_environment(tmp_path: Path) -> None:
+    config = _with_access(_onprem_config(tmp_path))
+    _stamp_platform_api(tmp_path)
+
+    variables = platform.platform_api_variables(config, {"PLATFORM_API_IMAGE": "registry.lab:5101/api:dev"})
+
+    assert variables == {"platform_api_image": "registry.lab:5101/api:dev"}
+
+
+def test_onprem_deploys_the_release_stamped_platform_api_image_without_the_variable(tmp_path: Path) -> None:
+    config = _with_access(_onprem_config(tmp_path))
+    _stamp_platform_api(tmp_path)
+
+    assert platform.platform_api_variables(config, {}) == {"platform_api_image": _STAMPED_API}
+
+
+def test_onprem_refuses_a_profile_that_needs_the_platform_api_when_no_image_is_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("PLATFORM_API_IMAGE", raising=False)
+    config = _with_access(_onprem_config(tmp_path))
+
+    with pytest.raises(DeploymentPreconditionError, match="PLATFORM_API_IMAGE"):
+        platform.require_published_platform_images(config)
+
+
+def test_kind_still_builds_the_platform_api_image_and_ignores_the_environment(tmp_path: Path) -> None:
+    config = _with_access(_config(tmp_path, profile=Profile.SLIM))
+    _stamp_platform_api(tmp_path)
+
+    variables = platform.platform_api_variables(config, {"PLATFORM_API_IMAGE": "registry.lab:5101/api:dev"})
+
+    assert variables["platform_api_image"].startswith("ghcr.io/openlakeforge/openlakeforge/platform-api:local-")

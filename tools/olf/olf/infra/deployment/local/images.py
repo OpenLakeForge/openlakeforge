@@ -112,8 +112,8 @@ def prepare_superset_image(config: LocalDeploymentConfig, tools: Toolkit, *, env
 def platform_api_image(config: LocalDeploymentConfig) -> str:
     """The reference a local deploy gives the platform API image, named after what it is built from.
 
-    No release has published the image yet, so there is no digest to pin
-    (release/component-catalog.yaml) and every local deploy builds it. Naming
+    The repository catalog cannot pin the digest of an image built from its own
+    commit (a release stamps it), so every kind deploy builds it. Naming
     it after its sources rather than the built image ID lets `olf infra plan`
     resolve the same reference the apply loads without building anything, and
     a changed source still changes the pod spec, so the pod rolls.

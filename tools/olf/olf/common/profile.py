@@ -1384,9 +1384,6 @@ def validate_deployment_profile(
                 "(every promotion sources from DEV)"
             )
 
-    if "access" in spec and provider.type == Provider.ONPREM:
-        # The portal's platform API image is built and kind-loaded, and no release publishes it yet.
-        raise DeploymentProfileError(f"{source}: spec.access is not supported on provider 'onprem' yet (#1404)")
     # Block presence is the switch (ADR 0013): `access: {}` is a valid way to ask for the defaults.
     access = _validate_access(spec["access"], source=source, provider=provider.type) if "access" in spec else None
     identity = (

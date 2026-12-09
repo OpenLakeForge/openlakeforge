@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Status | Binding |
-| Built | local ✔, except D5's discovery document (`olf login` reads the Deployment Profile instead) and D1's catalog pin (no release has published the image; `olf` builds it) · AWS ✘ · Azure ✘ (only `environments/local` deploys the API) |
+| Built | local ✔, except D5's discovery document (`olf login` reads the Deployment Profile instead) · AWS ✘ · Azure ✘ (only `environments/local` deploys the API) |
 
 The routes, their permission rows and what each route does are in the
 [platform API reference](../reference/platform-api.md).
@@ -272,3 +272,7 @@ and `packages/platform-api/tests/test_log_reads.py`.
   the files explorer's mechanics moved to the
   [platform API reference](../reference/platform-api.md), and the probe table
   to [Health signals](../reference/health-signals.md). No decision changed.
+- 2026-12-09 (#1404): D1: the image is built: a release publishes and signs it
+  and stamps its digest into the payload catalog, like project-code. Onprem
+  deploys that pin, or `PLATFORM_API_IMAGE`, and never builds or kind-loads it;
+  kind still builds it.
