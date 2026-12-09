@@ -32,6 +32,7 @@ from olf.common.deployment.env_settings import env as _env
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.profile import BUCKET_LAYERS, bucket_name
 from olf.common.tooling.toolkit import Toolkit
+from olf.common.deployment.context import source_egress_variables
 from olf.infra.deployment.cloud.access import access_variables, require_platform_api_image
 from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
@@ -328,6 +329,7 @@ class OvhcloudBackend:
             # Sizes the metrics volume: a managed store has none to size.
             | {"storage_size": topology.storage_size.value}
             | access_variables(config, self._environ)
+            | source_egress_variables(config.context)
             | {
                 "cloud_provider": self.scope,
                 "foundation_state_bucket": state.bucket,

@@ -846,3 +846,13 @@ class DeploymentContext:
         if not cli_plugins_source.is_dir() or destination.exists():
             return
         destination.symlink_to(cli_plugins_source)
+
+
+def source_egress_variables(context: DeploymentContext) -> dict[str, str]:
+    """`spec.stages.<stage>.source_egress.ports` of the enabled stages; the root renders ADR 0017 F34 from it."""
+    ports = {
+        stage.name.value: list(stage.source_egress_ports)
+        for stage in context.topology.stages
+        if stage.enabled and stage.source_egress_ports
+    }
+    return {"stage_source_egress_ports": json.dumps(ports, sort_keys=True, separators=(",", ":"))}

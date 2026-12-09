@@ -73,6 +73,26 @@ locals {
     [for row in [
       { id = "F55", from = { scope = "shared", pods = local.network_flows.workloads.openmetadata }, to = { scope = "any" }, ports = [443], tag = "T" },
     ] : row if local.published && local.governance_enabled],
+    # F23: an external issuer is reached at its public URL, on the port it names, as in the local root.
+    var.identity_issuer == "external" ? [{
+      id = "F23"
+      from = [
+        { scope = "shared", pods = { "openlakeforge.io/workload" = "oauth2-proxy" } },
+        { scope = "shared", pods = { "app.kubernetes.io/name" = "platform-api" } },
+      ]
+      to    = { scope = "any" }
+      ports = [try(tonumber(regex("^(?i:https)://(?:\\[[^]]*\\]|[^/:?#]+):([0-9]+)", var.identity_external.issuer_url)[0]), 443)]
+      tag   = "T"
+    }] : [],
+    # F34: a stage's run pods reach the external sources the profile declares for it, as in the local root.
+    [for stage, ports in var.stage_source_egress_ports : {
+      id     = "F34"
+      stages = [stage]
+      from   = { scope = "stage", pods = { "app.kubernetes.io/component" = "run_worker" } }
+      to     = { scope = "any" }
+      ports  = ports
+      tag    = "T"
+    } if length(ports) > 0],
   )
 
   # ADR 0024 renders no flow for Prometheus or kube-state-metrics without metrics, on either side.

@@ -26,6 +26,7 @@ from olf.common.deployment.context import (
     bucket_variables,
     external_store_variables,
     identity_variables,
+    source_egress_variables,
     observability_variables,
     query_variables,
     stage_namespace,
@@ -222,16 +223,6 @@ def access_variables(config: LocalDeploymentConfig, environ: Mapping[str, str] |
         variables["access_trusted_proxies"] = json.dumps(list(access.trusted_proxies))
         variables["access_test_edge"] = "true" if env.get(TEST_EDGE_ENV) == "1" else "false"
     return variables
-
-
-def source_egress_variables(config: LocalDeploymentConfig) -> dict[str, str]:
-    """`spec.stages.<stage>.source_egress.ports` of the enabled stages; the root renders ADR 0017 F34 from it."""
-    ports = {
-        stage.name.value: list(stage.source_egress_ports)
-        for stage in config.context.topology.stages
-        if stage.enabled and stage.source_egress_ports
-    }
-    return {"stage_source_egress_ports": json.dumps(ports, sort_keys=True, separators=(",", ":"))}
 
 
 def platform_api_variables(config: LocalDeploymentConfig) -> dict[str, str]:
@@ -462,7 +453,7 @@ def platform_apply_variables(config: LocalDeploymentConfig) -> dict[str, str]:
             for setting in config.charts.values()
         }
         | platform_api_variables(config)
-        | source_egress_variables(config)
+        | source_egress_variables(config.context)
     )
 
 
