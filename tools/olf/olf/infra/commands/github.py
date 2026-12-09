@@ -5,6 +5,8 @@ from __future__ import annotations
 import typer
 
 from olf.common import log
+from olf.common.deployment.errors import DeploymentError
+from olf.common.provider_traits import provider_traits
 from olf.common.log import fail
 from olf.infra.commands._shared import deployment_context
 
@@ -21,20 +23,23 @@ def connect(
     no_browser: bool = typer.Option(False, "--no-browser", help="Print the URL instead of opening a browser."),
 ) -> None:
     """Create the GitHub App for spec.identity.github in your browser and store it as the Secret
-    `oauth_app_secret_ref` names. Re-running registers a new App and replaces the Secret; delete the old App yourself.
+    `oauth_app_secret_ref` names, on the local cluster or, for Scaleway and OVHcloud, the one the foundation made. Re-running registers a new App and replaces the Secret; delete the old App yourself.
     """
     from olf.infra import github_app
 
     context = deployment_context(
-        "local",
+        "",
         profile="",
         namespace="",
         cluster_name=cluster_name,
         kubeconfig_path=kubeconfig_path,
         project_root=project_root,
     )
+    env = None
     try:
-        github_app.connect_github(context, no_browser=no_browser)
-    except github_app.GitHubConnectError as exc:
+        if provider_traits(context.provider).cloud:
+            context, env = github_app.cloud_kube_target(context)
+        github_app.connect_github(context, no_browser=no_browser, env=env)
+    except (github_app.GitHubConnectError, DeploymentError) as exc:
         raise typer.Exit(code=fail(str(exc))) from exc
-    log.info("Next: olf infra deploy --provider local")
+    log.info(f"Next: olf infra deploy --provider {context.provider.value}")

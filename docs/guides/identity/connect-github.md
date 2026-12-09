@@ -12,7 +12,8 @@ GitHub team grants. Lesson 8 of the tutorial walks through this once:
 [Sign in with GitHub](../../tutorial/08-sign-in-with-github.md).
 
 > [!NOTE]
-> Sign-in is implemented for the local provider. The AWS and Azure
+> Sign-in is implemented for the local provider, and for Scaleway and OVHcloud
+> (see [Scaleway and OVHcloud](#scaleway-and-ovhcloud)). The AWS and Azure
 > deployments publish no routes yet, so they are reached with `olf infra forward`
 > and never ask anyone to sign in.
 
@@ -80,6 +81,25 @@ registers a new app, replaces the Secret and restarts Dex
 and its private key in the organization settings yourself. To make `olf infra deploy` fail on a missing Secret instead of
 creating the app, pass `--no-github-connect`. In CI (no terminal, or `CI`
 set) it never asks.
+
+## Scaleway and OVHcloud
+
+A cloud deploy runs unattended and never opens a browser, so the GitHub step is
+a command of its own, run between two deploys:
+
+1. `olf infra deploy`. It builds the foundation, then refuses before the platform:
+   the Secret named by `oauth_app_secret_ref` does not exist yet, and the message
+   names `olf infra github connect`.
+2. `olf infra github connect --project .`. It reads the profile's provider,
+   points kubectl at the cluster the foundation made, and creates the App in
+   your browser with the callback `https://auth.<base_domain>/callback`
+   (`http://` with `tls: none`), where `<base_domain>` is your public
+   `spec.access.base_domain`. It creates the shared namespace when absent, then
+   stores the Secret in it. Run it only after the first deploy; without a
+   foundation it stops and says so.
+3. `olf infra deploy` again. It finds the Secret and applies the platform.
+
+Install the App on the organization as in [Turn on sign-in](#turn-on-sign-in).
 
 ## Use an OAuth App instead
 
