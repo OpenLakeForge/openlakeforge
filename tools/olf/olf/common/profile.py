@@ -247,10 +247,8 @@ class Size(StrEnum):
     LARGE = "large"
 
 
-# Sizes with a tested backend. A tier outside this set is rejected rather than accepted as a no-op (ADR 0011);
-# growing it is the change that implements the tier. The value names the issue that will do so.
-_IMPLEMENTED_SIZES = {"query": (Size.SMALL,), "storage": (Size.SMALL, Size.MEDIUM, Size.LARGE)}
-_SIZE_TRACKER = {"query": "#324 (Trino workers)", "storage": "#326 (SeaweedFS volumes)"}
+# Their roots pass no `query_sizing` to modules/query/trino, so a larger size would be a silent no-op (ADR 0011).
+_UNSIZED_QUERY_PROVIDERS = (Provider.AWS, Provider.AZURE)
 
 
 @dataclass(frozen=True)
@@ -531,7 +529,7 @@ class DeploymentTopology:
     access: AccessSpec | None = None
     identity: IdentitySpec | None = None
     project: ProjectSpec | None = None
-    # The largest enabled stage's size, for the roots that still render one shared Trino (AWS, Azure).
+    # The largest enabled stage's size, for the s3-cloud root's one shared Trino.
     query_size: Size = Size.SMALL
     storage_size: Size = Size.SMALL
     observability: ResolvedObservability = ResolvedObservability()
@@ -671,9 +669,7 @@ def _validate_stage(name: str, document: object, *, source: str) -> StageSpec:
             document["source_egress"], field=f"spec.stages.{name}.source_egress", source=source
         )
     query_size = (
-        _size_block(document["query"], "query", where=f"{source}: spec.stages.{name}.query")
-        if "query" in document
-        else None
+        _size_block(document["query"], where=f"{source}: spec.stages.{name}.query") if "query" in document else None
     )
     return StageSpec(
         name=stage_name,
@@ -724,7 +720,7 @@ def _validate_provider(document: object, *, source: str) -> ProviderSpec:
 
 
 def _validate_size(spec: Mapping[str, Any], block: str, *, source: str) -> Size:
-    """`spec.query.size` / `spec.storage.size`: optional, `small` by default, and only tiers with a tested backend."""
+    """`spec.query.size` / `spec.storage.size`: optional, `small` by default."""
     if block not in spec:
         return Size.SMALL
     document = spec[block]
@@ -735,7 +731,7 @@ def _validate_size(spec: Mapping[str, Any], block: str, *, source: str) -> Size:
             for key, value in document.items()
             if key not in ("adapter", "endpoint", "region", "storage_class")
         }
-    return _size_block(document, block, where=f"{source}: spec.{block}") or Size.SMALL
+    return _size_block(document, where=f"{source}: spec.{block}") or Size.SMALL
 
 
 def _validate_adapters(spec: Mapping[str, Any], provider: Provider, *, source: str) -> None:
@@ -861,7 +857,7 @@ def _state_namespace(spec: Mapping[str, Any], *, source: str) -> str | None:
     return namespace
 
 
-def _size_block(document: object, block: str, *, where: str) -> Size | None:
+def _size_block(document: object, *, where: str) -> Size | None:
     """One `{size}` object; None when it names no size, so a stage can fall back to `spec.query.size`."""
     if not isinstance(document, Mapping):
         raise DeploymentProfileError(f"{where} must be an object")
@@ -872,11 +868,6 @@ def _size_block(document: object, block: str, *, where: str) -> Size | None:
         size = Size(document["size"])
     except ValueError as exc:
         raise DeploymentProfileError(f"{where}.size must be one of {[member.value for member in Size]!r}") from exc
-    if size not in _IMPLEMENTED_SIZES[block]:
-        raise DeploymentProfileError(
-            f"{where}.size {size.value!r} has no implementation yet and is not silently accepted: "
-            f"use {[member.value for member in _IMPLEMENTED_SIZES[block]]!r} until {_SIZE_TRACKER[block]} lands"
-        )
     return size
 
 
@@ -1448,6 +1439,14 @@ def validate_deployment_profile(
             f"{source}: spec.storage is not available on provider '{provider.type.value}': object storage is "
             "managed there, so there is no self-hosted volume to size; remove spec.storage"
         )
+    query_size = _validate_size(spec, "query", source=source)
+    if provider.type in _UNSIZED_QUERY_PROVIDERS and any(
+        size not in (None, Size.SMALL) for size in (query_size, *(stage.query_size for stage in stages))
+    ):
+        raise DeploymentProfileError(
+            f"{source}: query.size above 'small' is not available on provider '{provider.type.value}' yet: its "
+            "Terraform root does not size Trino from the profile, so the size would be ignored"
+        )
     storage_endpoint, storage_region = (
         _external_storage(spec, source=source) if provider.type is Provider.ONPREM else (None, DEFAULT_STORAGE_REGION)
     )
@@ -1459,7 +1458,7 @@ def validate_deployment_profile(
         access=access,
         identity=identity,
         project=project,
-        query_size=_validate_size(spec, "query", source=source),
+        query_size=query_size,
         storage_size=_validate_size(spec, "storage", source=source),
         observability=observability,
         storage_endpoint=storage_endpoint,

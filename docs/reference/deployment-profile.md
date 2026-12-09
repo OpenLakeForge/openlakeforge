@@ -247,13 +247,13 @@ Each takes one optional field, `size`, which defaults to `small`.
 `spec.storage.size` is one size for the whole platform. `spec.query.size` is
 the default for every stage, and `stages.<stage>.query.size` overrides it for
 one stage (a small DEV beside a larger PROD). On the local provider each
-stage runs its own coordinator at its own size; AWS and Azure still render one
-shared Trino, at the largest enabled stage's size.
+stage runs its own coordinator at its own size; Scaleway and OVHcloud render
+one shared Trino, at the largest enabled stage's size.
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `spec.query.size` | `small` | `small` | Default Trino size for every stage. `small` is coordinator only, no workers. |
-| `spec.stages.<stage>.query.size` | `small` | `spec.query.size` | That stage's Trino size; same values and rejections as `spec.query.size`. |
+| `spec.query.size` | `small`, `medium`, `large` | `small` | Default Trino size for every stage. Every size is one coordinator, no workers. Only `small` on `aws` and `azure`. |
+| `spec.stages.<stage>.query.size` | `small`, `medium`, `large` | `spec.query.size` | That stage's Trino size; same values and rejections as `spec.query.size`. |
 | `spec.storage.size` | `small`, `medium`, `large` | `small` | The SeaweedFS object storage volumes. Not valid on `aws`. |
 | `spec.storage.adapter` | `seaweedfs`, `s3_compatible` | `seaweedfs` | `onprem` only: `s3_compatible` uses your own store instead of SeaweedFS. |
 | `spec.storage.endpoint` | http(s) URL | none | `onprem` with `s3_compatible`, required. Must not carry credentials. |
@@ -324,10 +324,12 @@ spec:
 - `olf infra backup` and `restore` work against your store; see
   [backup and restore](../guides/backup-and-restore.md#limits).
 
-`query.size` accepts only `small`: `medium` and `large` fail validation with a
-message naming the issue that will implement them (#324), so a profile never
-asks for capacity the deployment does not provide. Any other value, and any
-CPU, memory, worker or volume field, is rejected as an unknown value or field.
+`query.size` accepts `small`, `medium` and `large` on `local`, `onprem`,
+`scaleway` and `ovhcloud`. On `aws` and `azure` a size above `small` fails
+validation, because those roots do not size Trino from the profile yet, so a
+profile never asks for capacity the deployment does not provide. Any other
+value, and any CPU, memory, worker or volume field, is rejected as an unknown
+value or field.
 A profile that omits both fields deploys exactly as it did before they existed,
 and `olf profile resolve` prints `sizes: storage=small` and each enabled
 stage's `query=` size (`query` and `storage` in `--json`, `query` per stage).
@@ -336,14 +338,18 @@ stage's `query=` size (`query` and `storage` in `--json`, `query` per stage).
 workers, heap, memory, per-query limits and `query.max-stage-count`, and the
 stage's Dagster run-queue limit (`max_concurrent_runs`). It changes only the
 Trino and Dagster Helm values, never the project image or a ProjectRevision. The local root
-receives the row as its `query_sizing` Terraform variable; the AWS and Azure
-roots keep their own Trino values until their adapters read it. The `medium` and `large`
-rows are defined but not yet accepted: workers still need network flows to the
-coordinator, authentication across nodes
-([#367](https://github.com/OpenLakeForge/openlakeforge/issues/367)) and a kind
-run (#324). Their values are placeholders until the
-[#328](https://github.com/OpenLakeForge/openlakeforge/issues/328) and
-[#329](https://github.com/OpenLakeForge/openlakeforge/issues/329) baseline.
+receives each stage's row as its `query_sizing` Terraform variable. The
+s3-cloud root that Scaleway and OVHcloud share runs one Trino for every stage,
+so it receives the largest enabled stage's row, and every stage's run queue
+follows it.
+
+Every size is one coordinator that also runs the queries: `medium` and `large`
+give it a larger heap and more memory per query, not workers. Workers wait for
+network flows to the coordinator and fault-tolerant execution
+([#324](https://github.com/OpenLakeForge/openlakeforge/issues/324)). The
+`medium` and `large` values are not measured yet. The node pool must have room
+for the coordinator: a `medium` one requests 10Gi of memory and 2 CPUs, a
+`large` one 20Gi and 4 CPUs, beside the rest of the stack.
 
 Every `query.size` row sets `max_stage_count: 300`, twice Trino's default of
 150. A query uses about two stages per table it reads, so one Gold query can
@@ -365,8 +371,8 @@ A capacity preflight is #327.
 | Size | Trino (`release/query-sizes.yaml`) | SeaweedFS volume server | Master / filer metadata | Aimed at (provisional) | Available |
 | --- | --- | --- | --- | --- | --- |
 | `small` | Coordinator only (`workers: 0`), 2G heap, 4Gi memory limit | 20Gi, 80 slots | 1Gi / 5Gi | Tens of GB: laptop, evaluation | Yes |
-| `medium` | Row defined (coordinator plus 2 workers), not yet selectable | 300Gi, 380 slots | 2Gi / 20Gi | A few hundred GB: one team, one or two domains | Storage only; Trino: [#324](https://github.com/OpenLakeForge/openlakeforge/issues/324) |
-| `large` | Row defined (coordinator plus 4 workers), not yet selectable | 2Ti, 2128 slots | 5Gi / 50Gi | 1-5 TB: several domains of about 100 tables each | Storage only; Trino: [#324](https://github.com/OpenLakeForge/openlakeforge/issues/324) |
+| `medium` | Coordinator only, 8G heap, 12Gi memory limit | 300Gi, 380 slots | 2Gi / 20Gi | A few hundred GB: one team, one or two domains | Yes; Trino not on `aws` or `azure` |
+| `large` | Coordinator only, 16G heap, 22Gi memory limit | 2Ti, 2128 slots | 5Gi / 50Gi | 1-5 TB: several domains of about 100 tables each | Yes; Trino not on `aws` or `azure` |
 
 #### Changing the storage size
 

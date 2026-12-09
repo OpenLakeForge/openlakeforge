@@ -1357,16 +1357,27 @@ def test_small_storage_resolves_where_object_storage_is_self_hosted() -> None:
     assert json.loads(topology.render_json())["query"] == {"size": "small"}
 
 
-@pytest.mark.parametrize(
-    ("block", "size", "tracker"),
-    [
-        ("query", "medium", "#324"),
-        ("query", "large", "#324"),
-    ],
-)
-def test_tiers_without_a_backend_are_rejected_with_the_issue_that_lands_them(block, size, tracker) -> None:
-    with pytest.raises(DeploymentProfileError, match=rf"spec\.{block}\.size '{size}' has no implementation.*{tracker}"):
-        validate_deployment_profile(_with_sizes(**{block: {"size": size}}))
+@pytest.mark.parametrize("size", ["small", "medium", "large"])
+@pytest.mark.parametrize("provider", [None, {"type": "scaleway", "region": "fr-par"}])
+def test_every_query_size_resolves_where_the_root_sizes_trino_and_the_schema_agrees(size, provider, tmp_path) -> None:
+    document = _with_sizes(query={"size": size})
+    if provider is not None:
+        document["spec"]["provider"] = provider
+
+    assert resolve_topology(validate_deployment_profile(document)).query_size == Size(size)
+    assert not _schema_errors(document, tmp_path)
+
+
+@pytest.mark.parametrize("where", ["spec", "stage"])
+def test_a_query_size_above_small_is_refused_on_aws_rather_than_ignored(where: str) -> None:
+    document = _load_fixture(_AWS)
+    if where == "spec":
+        document["spec"]["query"] = {"size": "medium"}
+    else:
+        document["spec"]["stages"]["prod"]["query"] = {"size": "large"}
+
+    with pytest.raises(DeploymentProfileError, match="query.size above 'small' is not available on provider 'aws'"):
+        validate_deployment_profile(document)
 
 
 @pytest.mark.parametrize("bad", [{"size": "huge"}, {"size": 3}, {"workers": 4}, {"size": "small", "cpu": "2"}, "small"])
@@ -1460,7 +1471,7 @@ def test_an_ovhcloud_project_must_name_its_image_because_there_is_no_registry(tm
 def test_the_schema_agrees_with_the_parser_on_sizes(tmp_path) -> None:
     assert not _schema_errors(_with_sizes(query={"size": "small"}, storage={"size": "small"}), tmp_path)
     for rejected in (
-        _with_sizes(query={"size": "medium"}),
+        _with_sizes(query={"size": "huge"}),
         _with_sizes(storage={"size": "huge"}),
         _with_sizes(query={"size": "small", "workers": 4}),
         _with_sizes(_AWS, storage={"size": "small"}),
@@ -1536,8 +1547,7 @@ def _with_stage_query(**stage_sizes: str | None) -> dict:
     return document
 
 
-def test_stage_query_size_inherits_spec_then_defaults_to_small(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(profile_module._IMPLEMENTED_SIZES, "query", (Size.SMALL, Size.LARGE))
+def test_stage_query_size_inherits_spec_then_defaults_to_small() -> None:
     plain = _with_stage_query(dev=None, prod=None)
     assert {
         s.name.value: s.query_size for s in resolve_topology(validate_deployment_profile(plain)).stages if s.enabled
@@ -1551,8 +1561,7 @@ def test_stage_query_size_inherits_spec_then_defaults_to_small(monkeypatch: pyte
     assert [s.query_size for s in topology.stages if s.enabled] == [Size.LARGE, Size.LARGE]
 
 
-def test_stage_query_override_applies_to_that_stage_only(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(profile_module._IMPLEMENTED_SIZES, "query", (Size.SMALL, Size.LARGE))
+def test_stage_query_override_applies_to_that_stage_only() -> None:
     document = _with_stage_query(dev=None, prod="large")
     topology = resolve_topology(validate_deployment_profile(document))
 
@@ -1561,7 +1570,7 @@ def test_stage_query_override_applies_to_that_stage_only(monkeypatch: pytest.Mon
     assert topology.query_size == Size.LARGE  # the one shared Trino is fed the largest stage size
 
 
-@pytest.mark.parametrize("size", ["medium", "huge"])
+@pytest.mark.parametrize("size", ["huge", "xlarge"])
 def test_stage_query_size_is_rejected_like_the_spec_level_one(size: str) -> None:
     with pytest.raises(DeploymentProfileError) as spec_exc:
         validate_deployment_profile(_with_sizes(query={"size": size}))

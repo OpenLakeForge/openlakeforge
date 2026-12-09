@@ -176,8 +176,8 @@
         "query": {
           "type": "object",
           "additionalProperties": false,
-          "description": "The default Trino size for every stage; stages.<stage>.query.size overrides it. Only `small` has a tested backend; `medium` and `large` are rejected until one lands (#324).",
-          "properties": {"size": {"enum": ["small"], "default": "small"}}
+          "description": "The default Trino size for every stage; stages.<stage>.query.size overrides it. Every size is one coordinator; sizes are in release/query-sizes.yaml. AWS and Azure accept only `small` until their roots size Trino from the profile.",
+          "properties": {"size": {"enum": ["small", "medium", "large"], "default": "small"}}
         },
         "storage": {
           "type": "object",
@@ -451,7 +451,7 @@
           "description": "This stage's Trino size; overrides spec.query.size. Same values as spec.query.size.",
           "type": "object",
           "additionalProperties": false,
-          "properties": {"size": {"enum": ["small"]}}
+          "properties": {"size": {"enum": ["small", "medium", "large"]}}
         },
         "capabilities": {
           "type": "object",
