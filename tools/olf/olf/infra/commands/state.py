@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
 import typer
 
@@ -112,7 +112,7 @@ def _onprem_platform(project_root: str):
 
 @app.command("export")
 def export(
-    output: Path = typer.Option(..., "--output", help="File to write (mode 0600); an existing file is not replaced."),
+    output: Annotated[Path, typer.Option("--output", help="File to write (mode 0600); never replaces a file.")],
     project_root: str = _PROJECT_ROOT,
 ) -> None:
     """Write onprem's platform Terraform state (`terraform state pull`, or platform.tfstate) to a file."""
@@ -134,7 +134,7 @@ def export(
 
 @app.command("restore")
 def restore(
-    file: Path = typer.Argument(..., help="A state file written by `olf infra state export`."),
+    file: Annotated[Path, typer.Argument(help="A state file written by `olf infra state export`.")],
     yes: bool = typer.Option(False, "--yes", help="Confirm the push."),
     project_root: str = _PROJECT_ROOT,
 ) -> None:
