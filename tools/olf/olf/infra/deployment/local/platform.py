@@ -26,9 +26,9 @@ from olf.common.deployment.context import (
     bucket_variables,
     external_store_variables,
     identity_variables,
-    source_egress_variables,
     observability_variables,
     query_variables,
+    source_egress_variables,
     stage_namespace,
     storage_variables,
 )
