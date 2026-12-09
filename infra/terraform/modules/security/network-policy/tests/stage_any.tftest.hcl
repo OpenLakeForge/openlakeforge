@@ -28,7 +28,7 @@ run "a_stage_wide_row_to_any_excludes_the_internal_ranges" {
   assert {
     condition = anytrue([
       for e in kubernetes_network_policy_v1.allow["dev"].spec[0].egress : anytrue([
-        for t in e.to : try(t.ip_block[0].cidr, "") == "0.0.0.0/0" && try(t.ip_block[0].except, []) == ["100.64.0.0/15", "10.32.0.0/20"]
+        for t in e.to : try(t.ip_block[0].cidr, "") == "0.0.0.0/0" && toset(try(t.ip_block[0].except, [])) == toset(["100.64.0.0/15", "10.32.0.0/20"])
       ]) && anytrue([for p in e.ports : p.port == "443"])
     ])
     error_message = "any address on 443, except the pod and Service ranges"

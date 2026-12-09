@@ -241,8 +241,10 @@ def test_a_shared_coordinator_is_open_to_a_stage_and_closed_to_the_platform_name
     monkeypatch.setattr(_network, "_pod_ip", pod_ip)
     monkeypatch.setattr(_network, "_olf_namespaces", lambda _cfg: ["olf-system", "olf-dev"])
     monkeypatch.setattr(_network, "_probe_pod", probe)
-    monkeypatch.setattr(_network, "_connect", lambda _c, namespace, *_a: 7 if namespace in reached_from else 28)
-    monkeypatch.setattr(_network, "_connect_after_policy_lag", lambda _c, namespace, *_a: 7 if namespace in reached_from else 28)
+    monkeypatch.setattr(_network, "_connect", lambda _c, namespace, *_a: 0 if namespace in reached_from else 28)
+    monkeypatch.setattr(
+        _network, "_connect_after_policy_lag", lambda _c, namespace, *_a: 0 if namespace in reached_from else 28
+    )
     cfg = SimpleNamespace(
         namespace="olf-dev", platform_namespace="olf-system", log_collector_namespace="olf-log-collector", environ={}
     )
