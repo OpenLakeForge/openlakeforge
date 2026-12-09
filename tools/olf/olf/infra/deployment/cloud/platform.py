@@ -121,18 +121,32 @@ def platform_up(
     var_files = (str(config.terraform.var_file),) if config.terraform.var_file is not None else ()
 
     backend.before_platform_apply(config, tools, facts, env=env)
-    kube_ops.import_namespace_if_missing_in_state(
-        tools.terraform,
-        tools.kubectl,
-        terraform_dir=platform_dir,
-        resource_addr=_NAMESPACE_RESOURCE_ADDR,
-        namespace=config.context.shared_namespace,
-        var_files=var_files,
-        variables=variables,
-        context=facts.kube_context,
-        kubeconfig=config.paths.kubeconfig_path,
-        env=env,
-    )
+    if config.context.provider in _GITHUB_IDENTITY_PROVIDERS:
+        # olf infra github connect made the namespace; s3-cloud adopts it with an import block in the apply, because
+        # a CLI `terraform import` cannot plan this root's apply-time for_each keys on a fresh stack.
+        if not kube_ops.state_has_resource(
+            tools.terraform, platform_dir, _NAMESPACE_RESOURCE_ADDR, env=env
+        ) and kube_ops.namespace_exists(
+            tools.kubectl,
+            config.context.shared_namespace,
+            context=facts.kube_context,
+            kubeconfig=config.paths.kubeconfig_path,
+            env=env,
+        ):
+            variables = {**variables, "adopt_shared_namespace": "true"}
+    else:
+        kube_ops.import_namespace_if_missing_in_state(
+            tools.terraform,
+            tools.kubectl,
+            terraform_dir=platform_dir,
+            resource_addr=_NAMESPACE_RESOURCE_ADDR,
+            namespace=config.context.shared_namespace,
+            var_files=var_files,
+            variables=variables,
+            context=facts.kube_context,
+            kubeconfig=config.paths.kubeconfig_path,
+            env=env,
+        )
 
     def _apply_once() -> None:
         backend.before_platform_apply_attempt(
