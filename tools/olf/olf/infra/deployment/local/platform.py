@@ -38,6 +38,14 @@ from olf.common.deployment.local.config import LocalDeploymentConfig
 from olf.common.deployment.staged_terraform import write_backend_config
 from olf.common.profile import AlertReceiver
 from olf.common.release._manifest import load_catalog
+from olf.common.terraform_state import (
+    S3StateBackend,
+    StateStatus,
+    onprem_state_backend,
+    onprem_state_credentials,
+    s3_client,
+    state_status,
+)
 from olf.common.tooling.kubectl import KubeContextUnreachableError
 from olf.common.tooling.retry import RetryPolicy, run_with_retry
 from olf.common.tooling.terraform import REMOTE_BACKEND_FILE, external_state_options
@@ -84,18 +92,24 @@ def init_platform(
     stream_output: bool = True,
     allow_local_state: bool = False,
 ) -> None:
-    """`terraform init` of the platform root. With onprem's Kubernetes state backend it first checks the customer's
-    namespace and any local state, and completes the staged root's backend from a config file.
+    """`terraform init` of the platform root. With onprem's Kubernetes or S3 state backend it first checks the
+    customer's namespace or bucket and any local state, and completes the staged root's backend from a config file.
 
     Never `-reconfigure` or `-migrate-state`: changing where state lives is the operator's decision, and Terraform
     refuses an initialised root until they make it."""
     namespace = config.context.topology.state_namespace
     platform_dir = config.paths.platform_terraform_dir
-    if namespace is None:
+    if config.context.topology.state_store is not None:
+        _require_s3_state(config, env, allow_local_state=allow_local_state)
+        backend_config = _s3_backend(config).write_backend_config(
+            "platform", config.paths.work_root / "terraform-backend"
+        )
+    elif namespace is None:
         tools.terraform.init(platform_dir, env=env, stream_output=stream_output)
         return
-    _require_kubernetes_state(config, tools, namespace, env, allow_local_state=allow_local_state)
-    backend_config = write_backend_config(config.paths.work_root, **_backend_coordinates(config, namespace))
+    else:
+        _require_kubernetes_state(config, tools, namespace, env, allow_local_state=allow_local_state)
+        backend_config = write_backend_config(config.paths.work_root, **_backend_coordinates(config, namespace))
     tools.terraform.init(
         platform_dir, extra_args=(f"-backend-config={backend_config}",), env=env, stream_output=stream_output
     )
@@ -130,6 +144,53 @@ def _require_kubernetes_state(
         )
 
 
+def _s3_backend(config: LocalDeploymentConfig) -> S3StateBackend:
+    topology = config.context.topology
+    store = topology.state_store
+    assert store is not None
+    return onprem_state_backend(
+        topology.profile_name, endpoint=store.endpoint, bucket=store.bucket, region=store.region
+    )
+
+
+def _require_s3_state(
+    config: LocalDeploymentConfig, env: Mapping[str, str], *, allow_local_state: bool = False
+) -> StateStatus:
+    """The customer's bucket must exist and keep object versions, and there must be no local state to leave behind.
+    Everything is checked before Terraform runs, and no message carries a key or a response body."""
+    from botocore.exceptions import BotoCoreError, ClientError
+
+    credentials = onprem_state_credentials({**os.environ, **env})
+    local_state = config.paths.platform_state_path
+    if local_state.is_file() and not allow_local_state:
+        raise DeploymentPreconditionError(
+            f"spec.state selects the S3 backend, but this deployment has local Terraform state at "
+            f"{local_state}. A deploy does not move state between backends: take a copy with `olf infra state "
+            f"export` before selecting the backend, then `olf infra state restore` it; nothing was changed."
+        )
+    backend = _s3_backend(config)
+    try:
+        status = state_status(backend, s3_client(backend, credentials), ("platform",))
+    except (BotoCoreError, ClientError) as exc:
+        cause = exc.response.get("Error", {}).get("Code") if isinstance(exc, ClientError) else type(exc).__name__
+        raise DeploymentPreconditionError(
+            f"the Terraform state store at {backend.endpoint} (spec.state.endpoint) could not be read: {cause}. "
+            "Check the endpoint, the network path to it and the keys. Nothing was changed."
+        ) from None
+    if not status.bucket_exists:
+        raise DeploymentPreconditionError(
+            f"the Terraform state bucket '{backend.bucket}' (spec.state.bucket) does not exist at {backend.endpoint}. "
+            "Create it first with versioning enabled; olf never creates or deletes it. Nothing was changed."
+        )
+    if status.versioning != "Enabled":
+        raise DeploymentPreconditionError(
+            f"the Terraform state bucket '{backend.bucket}' does not have versioning enabled (it is "
+            f"{status.versioning or 'unset'}). Enable it first: versions are how a bad apply is recovered. "
+            "Nothing was changed."
+        )
+    return status
+
+
 def _state_secret_exists(config: LocalDeploymentConfig, tools: Toolkit, namespace: str, env: Mapping[str, str]) -> bool:
     """`terraform init` against the Kubernetes backend creates an empty state when there is none, so a read only
     initialises a root whose state already exists."""
@@ -159,18 +220,31 @@ def _backend_coordinates(config: LocalDeploymentConfig, namespace: str) -> dict[
     }
 
 
-def _backend_initialised(config: LocalDeploymentConfig, namespace: str, env: Mapping[str, str]) -> bool:
-    """Terraform writes its backend marker only after a successful `init`. It counts only when it records this
-    deployment's backend coordinates; any other leaves `init_platform` to run so Terraform enforces its own refusal."""
+def _terraform_data_dir(config: LocalDeploymentConfig, env: Mapping[str, str]) -> Path:
     root = config.paths.platform_terraform_dir
     overlay, _ = external_state_options(root, env, create=False)
-    data_dir = Path(overlay.get("TF_DATA_DIR") or env.get("TF_DATA_DIR") or root / ".terraform")
+    return Path(overlay.get("TF_DATA_DIR") or env.get("TF_DATA_DIR") or root / ".terraform")
+
+
+def _backend_initialised(config: LocalDeploymentConfig, env: Mapping[str, str]) -> bool:
+    """Terraform writes its backend marker only after a successful `init`. It counts only when it records this
+    deployment's backend coordinates; any other leaves `init_platform` to run so Terraform enforces its own refusal."""
+    data_dir = _terraform_data_dir(config, env)
+    if config.context.topology.state_store is not None:
+        s3 = _s3_backend(config)
+        kind, expected = "s3", {"bucket": s3.bucket, "key": s3.key("platform"), "region": s3.region}
+        endpoint = s3.endpoint
+    else:
+        endpoint = None
+        namespace = config.context.topology.state_namespace or ""
+        kind, expected = "kubernetes", {k: str(v) for k, v in _backend_coordinates(config, namespace).items()}
     try:
         backend = json.loads((data_dir / "terraform.tfstate").read_text(encoding="utf-8"))["backend"]
         recorded = backend["config"]
-        return backend["type"] == "kubernetes" and all(
-            recorded.get(key) == str(value) for key, value in _backend_coordinates(config, namespace).items()
-        )
+        # A changed endpoint must reach `init`, where Terraform refuses it, rather than read the old store.
+        if endpoint is not None and (recorded.get("endpoints") or {}).get("s3") != endpoint:
+            return False
+        return backend["type"] == kind and all(recorded.get(key) == value for key, value in expected.items())
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return False
 
@@ -178,20 +252,31 @@ def _backend_initialised(config: LocalDeploymentConfig, namespace: str, env: Map
 def ensure_staged_platform(
     config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str], environ: Mapping[str, str]
 ) -> None:
-    """Make an onprem Kubernetes-backend platform root readable on a clone that has not deployed or planned yet: stage
+    """Make an onprem remote-state platform root readable on a clone that has not deployed or planned yet: stage
     the tree and init it (which only reads the cluster). Nothing else changes. A contract file, or a contract root other
     than the staged one, in `environ` is read as is; Terraform's output is captured so a command's own stdout stays
     clean."""
-    namespace = config.context.topology.state_namespace
+    topology = config.context.topology
     selected = environ.get("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR")
-    if namespace is None or environ.get(PROVIDER_CONTRACTS_FILE_ENV):
+    if not topology.remote_state or environ.get(PROVIDER_CONTRACTS_FILE_ENV):
         return
     if selected and Path(selected).resolve() != config.paths.platform_terraform_dir.resolve():
         return
     staged = (config.paths.platform_terraform_dir / REMOTE_BACKEND_FILE).is_file()
-    if not (staged and _backend_initialised(config, namespace, env)):
-        _require_kubernetes_state(config, tools, namespace, env)
-        if not _state_secret_exists(config, tools, namespace, env):
+    if not (staged and _backend_initialised(config, env)):
+        if topology.state_store is not None:
+            if (_terraform_data_dir(config, env) / "terraform.tfstate").is_file():
+                # An empty new store must not pass as "nothing applied yet" while the root still points at the old one.
+                raise DeploymentPreconditionError(
+                    "the Terraform state backend changed: this root was initialised for another backend or store. "
+                    "Move the state with `olf infra state export` and `olf infra state restore`; nothing was changed."
+                )
+            applied = _require_s3_state(config, env).states["platform"]
+        else:
+            namespace = topology.state_namespace or ""
+            _require_kubernetes_state(config, tools, namespace, env)
+            applied = _state_secret_exists(config, tools, namespace, env)
+        if not applied:
             return  # no platform applied yet: contracts stay unavailable, and the read writes nothing
         config.context.prepare_directories()
         init_platform(config, tools, env=env, stream_output=False)
@@ -873,8 +958,8 @@ def reimport_null_identity_instances(
 ) -> None:
     state_path = config.paths.platform_state_path
     platform_dir = config.paths.platform_terraform_dir
-    # With the Kubernetes backend there is no state file: Terraform reads and writes the Secret.
-    remote = config.context.topology.state_namespace is not None
+    # With a remote backend there is no state file: Terraform reads and writes the Secret or the object.
+    remote = config.context.topology.remote_state
     if remote:
         state_text = tools.terraform.state_pull(platform_dir, env=env)
     elif state_path.is_file():

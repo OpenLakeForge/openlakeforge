@@ -20,12 +20,19 @@ _PROJECT_ROOT = typer.Option("", "--project", "--project-root", help="Project ro
 
 
 def _run(project_root: str, *, create: bool) -> None:
-    from botocore.exceptions import ClientError
+    from botocore.exceptions import BotoCoreError, ClientError
 
     from olf.common.deployment.errors import DeploymentError
     from olf.common.distribution import runtime_layout
     from olf.common.profile import DeploymentProfileError, load_deployment_profile, resolve_topology
-    from olf.common.terraform_state import STATE_PROVIDERS, backend_credentials, s3_client, state_status
+    from olf.common.terraform_state import (
+        STATE_PROVIDERS,
+        backend_credentials,
+        onprem_state_backend,
+        onprem_state_credentials,
+        s3_client,
+        state_status,
+    )
     from olf.infra.deployment.cloud.state import deployment_state_backend, ensure_versioned_bucket
 
     root = Path(project_root or ".").resolve()
@@ -33,7 +40,21 @@ def _run(project_root: str, *, create: bool) -> None:
         layout = runtime_layout({**os.environ, "OPENLAKEFORGE_PROJECT_ROOT": str(root)})
         profile = load_deployment_profile(root / "openlakeforge.yaml", distribution_root=layout.distribution_root)
         provider = profile.provider.type.value
-        if provider == "onprem" and resolve_topology(profile).state_namespace:
+        topology = resolve_topology(profile) if provider == "onprem" else None
+        if topology and topology.state_store:
+            if create:
+                raise DeploymentError(
+                    "`olf infra state init` does not support onprem's S3 backend yet (#1757): the bucket is yours to "
+                    "create with versioning enabled, and `olf infra state status` reports it."
+                )
+            store = topology.state_store
+            backend = onprem_state_backend(
+                profile.name, endpoint=store.endpoint, bucket=store.bucket, region=store.region
+            )
+            status = state_status(backend, s3_client(backend, onprem_state_credentials(os.environ)), ("platform",))
+            typer.echo(json.dumps(status.as_dict(), indent=2))
+            return
+        if topology and topology.remote_state:
             _run_kubernetes(root, profile, create=create)
             return
         if provider not in STATE_PROVIDERS:
@@ -45,7 +66,7 @@ def _run(project_root: str, *, create: bool) -> None:
             status = ensure_versioned_bucket(backend, credentials, os.environ)
         else:
             status = state_status(backend, s3_client(backend, credentials))
-    except (DeploymentProfileError, DeploymentError, OSError, ClientError) as exc:
+    except (DeploymentProfileError, DeploymentError, OSError, ClientError, BotoCoreError) as exc:
         raise typer.Exit(code=fail(str(exc))) from exc
     typer.echo(json.dumps(status.as_dict(), indent=2))
 

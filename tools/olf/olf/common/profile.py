@@ -80,6 +80,8 @@ _SECRET_DATA_KEY = re.compile(r"[-._a-zA-Z0-9]+")
 # `spec.storage.endpoint`, identical to the schema's pattern (a test keeps them so): the parser applies it first, so
 # the two cannot disagree on what is a URL, and urlsplit then only has to catch an invalid bracketed address.
 STORAGE_ENDPOINT_PATTERN = r"^https?://(\[(?=[0-9A-Fa-f:.]*:)[0-9A-Fa-f:.]+\]|[^/@:\s\[\]]+)(:[0-9]+)?(/.*)?$"
+_STATE_STORE_FIELDS = frozenset({"endpoint", "bucket", "region"})
+_BUCKET_NAME = re.compile(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]")
 _NAMESPACE_NAME = re.compile(r"[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?")
 # A StorageClass name is a DNS-1123 subdomain (at most 253 characters).
 _STORAGE_CLASS_NAME = re.compile(r"[a-z0-9]([-a-z0-9.]*[a-z0-9])?")
@@ -459,6 +461,15 @@ class ResolvedObservability:
 
 
 @dataclass(frozen=True)
+class StateStore:
+    """`spec.state: {backend: s3}` of an onprem profile: a customer-owned bucket holding the platform state."""
+
+    endpoint: str
+    bucket: str
+    region: str = DEFAULT_STORAGE_REGION
+
+
+@dataclass(frozen=True)
 class DeploymentProfile:
     name: str
     provider: ProviderSpec
@@ -476,6 +487,8 @@ class DeploymentProfile:
     storage_class: str | None = None
     # `spec.state: {backend: kubernetes, namespace}`, onprem only: the customer's namespace holding the state Secret.
     state_namespace: str | None = None
+    # `spec.state: {backend: s3, endpoint, bucket}`, onprem only.
+    state_store: StateStore | None = None
 
     def stage(self, name: StageName) -> StageSpec | None:
         return next((stage for stage in self.stages if stage.name == name), None)
@@ -530,6 +543,13 @@ class DeploymentTopology:
     storage_class: str | None = None
     # The customer-owned namespace of the Kubernetes state backend; set only for onprem `state.backend: kubernetes`.
     state_namespace: str | None = None
+    # The customer-owned bucket of onprem `state.backend: s3`.
+    state_store: StateStore | None = None
+
+    @property
+    def remote_state(self) -> bool:
+        """Onprem keeps the platform state outside the work directory: in the cluster or in the customer's bucket."""
+        return self.state_namespace is not None or self.state_store is not None
 
     def stage(self, name: StageName) -> ResolvedStage | None:
         return next((stage for stage in self.stages if stage.name == name), None)
@@ -554,6 +574,7 @@ class DeploymentTopology:
                 "region": self.region,
                 **({"cluster_context": self.cluster_context} if self.cluster_context else {}),
                 **({"state_namespace": self.state_namespace} if self.state_namespace else {}),
+                **({"state_store": vars(self.state_store)} if self.state_store else {}),
                 "preset": self.preset.value,
                 "stages": [stage.as_dict() for stage in self.stages],
                 "shared_services": list(self.shared_services),
@@ -571,7 +592,8 @@ class DeploymentTopology:
                 "observability": self.observability.as_dict(),
                 "adapters": vars(_DEFAULT_ADAPTERS[self.provider])
                 | ({} if self.storage_endpoint is None else {"storage": "s3_compatible"})
-                | ({"state": "kubernetes"} if self.state_namespace else {}),
+                | ({"state": "kubernetes"} if self.state_namespace else {})
+                | ({"state": "s3"} if self.state_store else {}),
             },
             sort_keys=True,
             default=_json_default,
@@ -731,18 +753,39 @@ def _validate_adapters(spec: Mapping[str, Any], provider: Provider, *, source: s
             allowed |= {"endpoint", "region", "storage_class"}
         kubernetes_state = capability == "state" and provider == Provider.ONPREM
         if kubernetes_state:
-            allowed.add("namespace")
+            allowed |= {"namespace", *_STATE_STORE_FIELDS}
         _forbid_unexpected(document, allowed, where=where)
         value = document.get(field, default)
-        if kubernetes_state and value == "kubernetes":
-            continue
-        if kubernetes_state and "namespace" in document:
-            raise DeploymentProfileError(f"{where}.namespace is only valid with {field} 'kubernetes'")
+        if kubernetes_state:
+            store_fields = sorted(_STATE_STORE_FIELDS & document.keys())
+            if value == "s3" and "namespace" not in document:
+                continue
+            if value == "kubernetes" and not store_fields:
+                continue
+            if value != "s3" and store_fields:
+                raise DeploymentProfileError(f"{where}.{store_fields[0]} is only valid with {field} 's3'")
+            if "namespace" in document and value != "kubernetes":
+                raise DeploymentProfileError(f"{where}.namespace is only valid with {field} 'kubernetes'")
         if value != default and not (external and value == "s3_compatible"):
             raise DeploymentProfileError(
                 f"{where}.{field} {value!r} has no implementation on provider {provider.value!r}; "
                 f"use {default!r} until {_ADAPTER_TRACKERS[capability]} lands"
             )
+
+
+def _endpoint(endpoint: object, *, field: str, source: str) -> str:
+    """An http(s) store URL without credentials."""
+    parts = None
+    if isinstance(endpoint, str) and re.fullmatch(STORAGE_ENDPOINT_PATTERN, endpoint):
+        try:
+            parts = urlsplit(endpoint)
+        except ValueError:  # an invalid bracketed address
+            parts = None
+    if parts is None or parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password:
+        raise DeploymentProfileError(
+            f"{source}: {field} must be an http(s) URL without credentials, e.g. https://s3.example.internal:9000"
+        )
+    return str(endpoint)
 
 
 def _external_storage(spec: Mapping[str, Any], *, source: str) -> tuple[str | None, str]:
@@ -757,18 +800,7 @@ def _external_storage(spec: Mapping[str, Any], *, source: str) -> tuple[str | No
                 f"{source}: spec.storage.{sorted(named)[0]} needs spec.storage.adapter 's3_compatible'"
             )
         return None, DEFAULT_STORAGE_REGION
-    endpoint = document.get("endpoint")
-    parts = None
-    if isinstance(endpoint, str) and re.fullmatch(STORAGE_ENDPOINT_PATTERN, endpoint):
-        try:
-            parts = urlsplit(endpoint)
-        except ValueError:  # an invalid bracketed address
-            parts = None
-    if parts is None or parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password:
-        raise DeploymentProfileError(
-            f"{source}: spec.storage.endpoint must be an http(s) URL without credentials, "
-            "e.g. https://s3.example.internal:9000"
-        )
+    endpoint = _endpoint(document.get("endpoint"), field="spec.storage.endpoint", source=source)
     region = document.get("region", DEFAULT_STORAGE_REGION)
     if not isinstance(region, str) or not region:
         raise DeploymentProfileError(f"{source}: spec.storage.region must be a non-empty string")
@@ -786,6 +818,25 @@ def _storage_class(spec: Mapping[str, Any], *, source: str) -> str | None:
             "'.', at most 253 characters)"
         )
     return name
+
+
+def _state_store(spec: Mapping[str, Any], *, source: str) -> StateStore | None:
+    """The bucket of onprem's `state.backend: s3`; `_validate_adapters` has checked the block's shape. The access key
+    is never a profile field: it comes from the environment at deploy time."""
+    state = spec.get("state")
+    if not isinstance(state, Mapping) or state.get("backend") != "s3":
+        return None
+    endpoint = _endpoint(state.get("endpoint"), field="spec.state.endpoint", source=source)
+    bucket = state.get("bucket")
+    if not isinstance(bucket, str) or not _BUCKET_NAME.fullmatch(bucket) or ".." in bucket:
+        raise DeploymentProfileError(
+            f"{source}: spec.state.bucket is required with backend 's3' and must be an S3 bucket name "
+            "(3 to 63 lowercase letters, digits, '.' and '-', starting and ending with a letter or digit)"
+        )
+    region = state.get("region", DEFAULT_STORAGE_REGION)
+    if not isinstance(region, str) or not region:
+        raise DeploymentProfileError(f"{source}: spec.state.region must be a non-empty string")
+    return StateStore(endpoint=endpoint, bucket=bucket, region=region)
 
 
 def _state_namespace(spec: Mapping[str, Any], *, source: str) -> str | None:
@@ -1415,6 +1466,7 @@ def validate_deployment_profile(
         storage_region=storage_region,
         storage_class=_storage_class(spec, source=source),
         state_namespace=_state_namespace(spec, source=source),
+        state_store=_state_store(spec, source=source) if provider.type is Provider.ONPREM else None,
     )
 
 
@@ -1494,6 +1546,7 @@ def resolve_topology(profile: DeploymentProfile) -> DeploymentTopology:
         storage_region=profile.storage_region,
         storage_class=profile.storage_class,
         state_namespace=profile.state_namespace,
+        state_store=profile.state_store,
     )
 
 

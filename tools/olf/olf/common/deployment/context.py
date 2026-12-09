@@ -432,7 +432,7 @@ class DeploymentContext:
             # directory apart (installed runs are already scoped by `_build`).
             state_root = paths.work_root / "onprem"
             paths = replace(paths, state_root=state_root, platform_state_path=state_root / "platform.tfstate")
-        if context.topology.state_namespace:
+        if context.topology.remote_state:
             from olf.common.deployment.staged_terraform import staged_platform_dir
 
             paths = replace(paths, platform_terraform_dir=staged_platform_dir(paths.work_root))
@@ -771,6 +771,12 @@ class DeploymentContext:
 
             if all(base.get(name) for name in state_provider(self.provider.value).credentials.values()):
                 env.update(backend_credentials(self.provider.value, base))
+        # Onprem's S3 state backend has keys of its own, apart from the data store's; Terraform reads them as AWS_*.
+        # The overlay a provider keeps is built without a base, and the child process inherits os.environ anyway.
+        if self.topology.state_store:
+            from olf.common.terraform_state import onprem_state_credentials
+
+            env.update(onprem_state_credentials(os.environ if base is None else base, require=False))
         env["KUBECONFIG"] = str(self.paths.kubeconfig_path)
         env["KUBE_CONTEXT"] = self.kube_context
         env["OPENLAKEFORGE_STAGE"] = self.stage.value
@@ -829,10 +835,11 @@ class DeploymentContext:
         ):
             directory.mkdir(parents=True, exist_ok=True)
 
-        if self.provider is Provider.ONPREM and self.topology.state_namespace:
+        if self.provider is Provider.ONPREM and self.topology.remote_state:
             from olf.common.deployment.staged_terraform import stage_terraform_tree
 
-            stage_terraform_tree(self.paths.distribution_root, self.paths.work_root)
+            backend = "s3" if self.topology.state_store else "kubernetes"
+            stage_terraform_tree(self.paths.distribution_root, self.paths.work_root, backend=backend)
 
         self._link_docker_cli_plugins(source=docker_cli_plugins_source)
 

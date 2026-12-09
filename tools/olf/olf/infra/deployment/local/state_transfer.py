@@ -19,7 +19,7 @@ from olf.infra.deployment.local.platform import ensure_staged_platform, init_pla
 
 def is_remote(config: LocalDeploymentConfig) -> bool:
     """Whether the platform state lives in a backend rather than in `platform.tfstate`."""
-    return config.context.topology.state_namespace is not None
+    return config.context.topology.remote_state
 
 
 def describe(document: dict[str, Any]) -> dict[str, Any]:

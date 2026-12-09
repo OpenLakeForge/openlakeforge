@@ -19,6 +19,7 @@ from olf.common.profile import (
     ResolvedProject,
     Size,
     StageName,
+    StateStore,
     bucket_name,
     legacy_single_stage_topology,
     load_deployment_profile,
@@ -308,6 +309,43 @@ def test_the_state_namespace_cannot_be_one_olf_manages(namespace) -> None:
 
     with pytest.raises(DeploymentProfileError, match="spec.state.namespace.*outside the namespaces olf manages"):
         validate_deployment_profile(document)
+
+
+_STATE_STORE = {"backend": "s3", "endpoint": "https://s3.infra.example:9000", "bucket": "terraform-state"}
+
+
+def test_an_onprem_profile_selects_the_s3_state_backend_with_its_bucket(tmp_path: Path) -> None:
+    document = _load_fixture("valid_slim_onprem.yaml")
+    document["spec"]["state"] = {**_STATE_STORE, "region": "eu-west-1"}
+
+    topology = resolve_topology(validate_deployment_profile(document))
+
+    assert topology.state_store == StateStore("https://s3.infra.example:9000", "terraform-state", "eu-west-1")
+    assert topology.remote_state and topology.state_namespace is None
+    assert json.loads(topology.render_json())["adapters"]["state"] == "s3"
+    assert not _schema_errors(document, tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("fixture", "state", "message"),
+    [
+        ("valid_slim_onprem.yaml", {**_STATE_STORE, "bucket": None}, "spec.state.bucket is required"),
+        ("valid_slim_onprem.yaml", {**_STATE_STORE, "bucket": "Bad_Bucket"}, "spec.state.bucket"),
+        ("valid_slim_onprem.yaml", {**_STATE_STORE, "endpoint": "https://k:pw@s3.example"}, "spec.state.endpoint"),
+        ("valid_slim_onprem.yaml", {**_STATE_STORE, "namespace": "olf-state"}, "namespace is only valid"),
+        ("valid_slim_onprem.yaml", {"backend": "kubernetes", "namespace": "n", "bucket": "bkt"}, "only valid with"),
+        ("valid_slim_local.yaml", _STATE_STORE, "spec.state"),
+    ],
+)
+def test_the_s3_state_backend_needs_an_endpoint_and_a_bucket_and_belongs_to_onprem(
+    fixture, state, message, tmp_path: Path
+) -> None:
+    document = _load_fixture(fixture)
+    document["spec"]["state"] = {key: value for key, value in state.items() if value is not None}
+
+    with pytest.raises(DeploymentProfileError, match=message):
+        validate_deployment_profile(document)
+    assert _schema_errors(document, tmp_path)
 
 
 def _onprem_store(**storage: object) -> dict:

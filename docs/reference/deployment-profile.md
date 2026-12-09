@@ -137,7 +137,7 @@ silently deploy the provider default instead.
 | `storage.adapter` | `seaweedfs` | `s3` | `seaweedfs` | `seaweedfs`, or `s3_compatible` with `storage.endpoint` | `s3_compatible` | `s3_compatible` | External S3-compatible elsewhere: #803 |
 | `catalog.adapter` | `polaris` | `glue` | `polaris` | `polaris` | `polaris` | `polaris` | AWS Polaris: #681 |
 | `metadata_database.adapter` | `postgresql` | `rds` | `postgresql` | `postgresql` | `postgresql` | `postgresql` | External PostgreSQL: #335 |
-| `state.backend` | `local` | `local` | `local` | `local`, `kubernetes` | `s3` | `s3` | Remote state elsewhere: #905/#132 |
+| `state.backend` | `local` | `local` | `local` | `local`, `kubernetes`, `s3` | `s3` | `s3` | Remote state elsewhere: #905/#132 |
 
 Onprem's `state: {backend: kubernetes, namespace: <name>}` keeps the platform
 Terraform state in a Secret (`tfstate-default-<metadata.name>-platform`),
@@ -149,6 +149,18 @@ across backends: use `olf infra state export` and `restore` below. Your kubeconf
 access to Secrets and Leases in that namespace. `olf infra state init` checks
 that namespace and those rights without creating anything, and `olf infra state
 status` reports the Secret, the Lease holder and the state's serial and lineage.
+
+Onprem's `state: {backend: s3, endpoint, bucket, region}` keeps the same state in
+`openlakeforge/<metadata.name>/platform.tfstate` of a bucket in your own
+S3-compatible store (`region` defaults to `us-east-1`), locked with S3-native
+locking (`use_lockfile`). The bucket must already exist with versioning enabled;
+olf never creates, empties or deletes it. Keys come only from the environment:
+`OLF_STATE_ACCESS_KEY_ID` and `OLF_STATE_SECRET_ACCESS_KEY` (separate from the
+data store's), and a private CA from `AWS_CA_BUNDLE`. A missing key, a missing or
+unversioned bucket, an unreachable endpoint or an existing local state file stops
+the deploy before Terraform runs. `olf infra state status` reports the bucket,
+its versioning and whether the state and lock objects exist, never their content.
+`olf infra state init` does not support this backend yet (#1757).
 
 #### Exporting, restoring and moving state (onprem)
 

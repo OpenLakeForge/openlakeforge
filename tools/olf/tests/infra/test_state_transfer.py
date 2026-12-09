@@ -44,7 +44,7 @@ def _setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backend: _Backend, *
             work_root=work, platform_terraform_dir=work / "platform", platform_state_path=work / "platform.tfstate"
         ),
         context=SimpleNamespace(
-            topology=SimpleNamespace(state_namespace="olf-state" if remote else None),
+            topology=SimpleNamespace(state_namespace="olf-state" if remote else None, remote_state=remote),
             prepare_directories=lambda: None,
         ),
     )

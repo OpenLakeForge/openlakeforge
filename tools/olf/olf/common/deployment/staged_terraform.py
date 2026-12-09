@@ -1,9 +1,9 @@
-"""The Terraform tree onprem runs when its state lives in the cluster (#905).
+"""The Terraform tree onprem runs when its state lives in the cluster or in the customer's S3 bucket (#905).
 
 `environments/local` is shared with kind, which keeps its state on disk, and Terraform fixes a backend's type in
-configuration. So olf runs a copy of the tree with `backend "kubernetes" {}` added, and completes it at init from a
-config file (`init -backend-config`) rather than a shell-visible flag. The copy keeps the repository layout because the
-root reads `infra/helm` and `release` relative to itself.
+configuration. So olf runs a copy of the tree with `backend "kubernetes" {}` or `backend "s3" {}` added, and completes
+it at init from a config file (`init -backend-config`) rather than a shell-visible flag. The copy keeps the repository
+layout because the root reads `infra/helm` and `release` relative to itself.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ def staged_platform_dir(work_root: Path) -> Path:
     return work_root / STAGED_DIR_NAME / _ROOT
 
 
-def stage_terraform_tree(distribution_root: Path, work_root: Path) -> None:
+def stage_terraform_tree(distribution_root: Path, work_root: Path, *, backend: str = "kubernetes") -> None:
     """Replace the staged copy with the current tree. Provider data lives outside it (`TF_DATA_DIR`) and state in the
     cluster, so nothing in the copy outlives a refresh."""
     stage = work_root / STAGED_DIR_NAME
@@ -40,7 +40,9 @@ def stage_terraform_tree(distribution_root: Path, work_root: Path) -> None:
     # An installed payload is read-only (0555) and copytree keeps the modes, which would block the write below and the
     # next refresh. Only the copy is touched.
     _make_owner_writable(stage)
-    (stage / _ROOT / REMOTE_BACKEND_FILE).write_text('terraform {\n  backend "kubernetes" {}\n}\n', encoding="utf-8")
+    (stage / _ROOT / REMOTE_BACKEND_FILE).write_text(
+        f'terraform {{\n  backend "{backend}" {{}}\n}}\n', encoding="utf-8"
+    )
 
 
 def _make_owner_writable(root: Path) -> None:

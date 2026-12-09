@@ -69,7 +69,7 @@
             "catalog": {"properties": {"adapter": {"const": "polaris"}}},
             "metadata_database": {"properties": {"adapter": {"const": "postgresql"}}}
           }},
-          "else": {"properties": {"provider": {"properties": {"cluster": false}}, "storage": {"properties": {"endpoint": false, "region": false, "storage_class": false}}}}
+          "else": {"properties": {"provider": {"properties": {"cluster": false}}, "storage": {"properties": {"endpoint": false, "region": false, "storage_class": false}}, "state": {"properties": {"endpoint": false, "bucket": false, "region": false}}}}
         },
         {
           "if": {"properties": {"provider": {"properties": {"type": {"const": "azure"}}}}},
@@ -96,7 +96,12 @@
             "if": {"properties": {"provider": {"properties": {"type": {"const": "ovhcloud"}}}}},
             "else": {
               "if": {"properties": {"provider": {"properties": {"type": {"const": "onprem"}}}}},
-              "then": {"properties": {"state": {"properties": {"backend": {"enum": ["local", "kubernetes"]}}}}},
+              "then": {"properties": {"state": {
+                "properties": {"backend": {"enum": ["local", "kubernetes", "s3"]}},
+                "if": {"properties": {"backend": {"const": "s3"}}, "required": ["backend"]},
+                "then": {"required": ["endpoint", "bucket"]},
+                "else": {"properties": {"endpoint": false, "bucket": false, "region": false}}
+              }}},
               "else": {"properties": {"state": {"properties": {"backend": {"const": "local"}}}}}
             }
           }
@@ -156,10 +161,13 @@
         "state": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Terraform state backend. `kubernetes` is provider `onprem`'s: the state Secret lives in `namespace`, which you create and own. Other remote backends wait on #905 and #132.",
+          "description": "Terraform state backend. Provider `onprem` can keep it in the cluster (`kubernetes`: the state Secret lives in `namespace`, which you create and own) or in a bucket of your own (`s3`: `endpoint` and `bucket`, which you create with versioning enabled; olf never creates or deletes it). Other remote backends wait on #905 and #132.",
           "properties": {
             "backend": {"enum": ["local", "s3", "kubernetes"], "default": "local"},
-            "namespace": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$", "not": {"enum": ["olf-system", "olf-dev", "olf-uat", "olf-prod"]}, "description": "Kubernetes backend only: an existing namespace on the cluster, outside the namespaces olf manages (olf-system and olf-<stage>)."}
+            "namespace": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$", "not": {"enum": ["olf-system", "olf-dev", "olf-uat", "olf-prod"]}, "description": "Kubernetes backend only: an existing namespace on the cluster, outside the namespaces olf manages (olf-system and olf-<stage>)."},
+            "endpoint": {"type": "string", "pattern": "^https?://(\\[(?=[0-9A-Fa-f:.]*:)[0-9A-Fa-f:.]+\\]|[^/@:\\s\\[\\]]+)(:[0-9]+)?(/.*)?$", "description": "Provider `onprem` with backend `s3`: the store's S3 URL, reachable from the machine running olf. The access key is never in the profile; olf reads OLF_STATE_ACCESS_KEY_ID and OLF_STATE_SECRET_ACCESS_KEY, and a CA bundle from AWS_CA_BUNDLE."},
+            "bucket": {"type": "string", "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", "description": "Provider `onprem` with backend `s3`: an existing bucket with versioning enabled. The state key is openlakeforge/<metadata.name>/platform.tfstate."},
+            "region": {"type": "string", "minLength": 1, "default": "us-east-1", "description": "Provider `onprem` with backend `s3`: the signing region the store expects."}
           },
           "if": {"properties": {"backend": {"const": "kubernetes"}}, "required": ["backend"]},
           "then": {"required": ["namespace"]},
