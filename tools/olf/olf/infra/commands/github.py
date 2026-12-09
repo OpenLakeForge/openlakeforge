@@ -6,8 +6,8 @@ import typer
 
 from olf.common import log
 from olf.common.deployment.errors import DeploymentError
-from olf.common.provider_traits import provider_traits
 from olf.common.log import fail
+from olf.common.provider_traits import provider_traits
 from olf.infra.commands._shared import deployment_context
 
 app = typer.Typer(help="GitHub sign-in: create the GitHub App and store its credentials.")
@@ -23,7 +23,8 @@ def connect(
     no_browser: bool = typer.Option(False, "--no-browser", help="Print the URL instead of opening a browser."),
 ) -> None:
     """Create the GitHub App for spec.identity.github in your browser and store it as the Secret
-    `oauth_app_secret_ref` names, on the local cluster or, for Scaleway and OVHcloud, the one the foundation made. Re-running registers a new App and replaces the Secret; delete the old App yourself.
+    `oauth_app_secret_ref` names, on the local cluster or, for Scaleway and OVHcloud, the one the foundation made.
+    Re-running registers a new App and replaces the Secret; delete the old App yourself.
     """
     from olf.infra import github_app
 
