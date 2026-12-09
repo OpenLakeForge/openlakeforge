@@ -14,20 +14,21 @@ PLATFORM_API_IMAGE_ENV = "PLATFORM_API_IMAGE"
 
 
 def access_variables(config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
-    """Absent `spec.access`, nothing: the root deploys no ingress and the stack is reached by per-service forwards."""
+    """Absent `spec.access`, only the image: the root deploys no ingress, but the alert evaluator still runs from it."""
     access = config.context.topology.access
-    if access is None:
-        return {}
-    variables = {"access_base_domain": access.base_domain, "access_tls": access.tls}
-    if access.acme_email:
-        variables["access_acme_email"] = access.acme_email
-    # The profile refuses an issuer without a published `spec.access`, so these never reach an unpublished root.
-    variables |= identity_variables(config.context)
+    variables: dict[str, str] = {}
     image = environ.get(PLATFORM_API_IMAGE_ENV) or release_stamped_image(
         config.context.paths.distribution_root, "platform_api"
     )
     if image:
         variables["platform_api_image"] = str(image)
+    if access is None:
+        return variables
+    variables |= {"access_base_domain": access.base_domain, "access_tls": access.tls}
+    if access.acme_email:
+        variables["access_acme_email"] = access.acme_email
+    # The profile refuses an issuer without a published `spec.access`, so these never reach an unpublished root.
+    variables |= identity_variables(config.context)
     # `traefik_chart_package_path` rides with the other charts: `spec.access` adds Traefik to the chart set.
     return variables
 

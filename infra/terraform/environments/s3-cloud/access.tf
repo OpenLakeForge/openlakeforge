@@ -210,6 +210,12 @@ module "platform_api" {
   alerts_state_base_uri          = local.alerts_enabled ? "${local.artifact_base_uri}/${local.alerts_prefix}" : null
   alert_state_reader_secret_name = local.object_store.alert_state_reader_secret_name
   runbook_base_url               = local.runbook_base_url
+  # The metrics read path (ADR 0024), as the local root passes it.
+  metrics = {
+    enabled        = local.metrics_enabled
+    query_url      = local.metrics_enabled ? module.metrics[0].query_url : null
+    retention_days = var.observability.metrics_retention_days
+  }
   audit_base_uri                 = "${local.artifact_base_uri}/${local.platform_api_audit_prefix}"
   audit_writer_secret_name       = local.object_store.audit_writer_secret_name
   file_buckets                   = local.platform_api_file_buckets

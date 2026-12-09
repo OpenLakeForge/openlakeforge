@@ -60,3 +60,11 @@ def test_without_access_there_is_no_image_and_no_error(tmp_path: Path) -> None:
     context = replace(config.context, topology=replace(config.context.topology, access=None))
 
     assert access_variables(CloudDeploymentConfig.from_environment({}, context=context), {}) == {}
+
+
+def test_without_access_the_image_still_reaches_the_alert_evaluator(tmp_path: Path) -> None:
+    config = unpublished_access_config(tmp_path, Provider.SCALEWAY)
+    context = replace(config.context, topology=replace(config.context.topology, access=None))
+
+    variables = access_variables(CloudDeploymentConfig.from_environment({}, context=context), {"PLATFORM_API_IMAGE": "ghcr.io/acme/api:2"})
+    assert variables == {"platform_api_image": "ghcr.io/acme/api:2"}
