@@ -295,7 +295,7 @@ def applied_runtime_environment(context, *, env: str) -> Iterator[ContractEnviro
         else config.env("KUBE_CONTEXT") or default_kube_context(env, context.paths.foundation_state_path)
     )
     environ = context.command_env(base=os.environ)
-    if onprem and context.topology.state_namespace:
+    if onprem and context.topology.remote_state:
         # The state lives in the cluster: read it from the staged tree (made here on a fresh clone), never the source.
         from olf.common.deployment.local.config import LocalDeploymentConfig
         from olf.common.tooling.toolkit import Toolkit

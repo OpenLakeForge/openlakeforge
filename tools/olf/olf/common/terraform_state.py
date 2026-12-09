@@ -173,6 +173,36 @@ def s3_state_backend(
     )
 
 
+ONPREM_STATE_KEYS = {
+    "AWS_ACCESS_KEY_ID": "OLF_STATE_ACCESS_KEY_ID",
+    "AWS_SECRET_ACCESS_KEY": "OLF_STATE_SECRET_ACCESS_KEY",
+}
+
+
+def onprem_state_backend(deployment: str, *, endpoint: str, bucket: str, region: str) -> S3StateBackend:
+    """A customer-owned store's backend for onprem's platform root. Such stores are path-style; the bucket is the
+    customer's, so no default name is derived."""
+    return S3StateBackend(
+        provider="onprem",
+        bucket=bucket,
+        key_prefix=f"openlakeforge/{deployment}",
+        region=region,
+        endpoint=endpoint,
+        options={**_COMPATIBLE_STORE_OPTIONS, "use_path_style": True},
+    )
+
+
+def onprem_state_credentials(environ: Mapping[str, str], *, require: bool = True) -> dict[str, str]:
+    """The AWS-named variables Terraform's S3 backend and boto3 read. They come from `OLF_STATE_*` so the state
+    store's keys stay apart from the data store's; with `require=False` an incomplete pair gives an empty mapping."""
+    missing = [source for source in ONPREM_STATE_KEYS.values() if not environ.get(source)]
+    if missing and require:
+        raise DeploymentPreconditionError(
+            f"the onprem S3 Terraform state backend needs {', '.join(missing)} in the environment. Nothing was changed."
+        )
+    return {} if missing else {target: environ[source] for target, source in ONPREM_STATE_KEYS.items()}
+
+
 def backend_credentials(provider: str, environ: Mapping[str, str]) -> dict[str, str]:
     """The AWS-named variables Terraform's S3 backend and boto3 read, filled from the provider's own variables."""
     row = state_provider(provider)
@@ -299,16 +329,23 @@ def scaleway_key_principal(environ: Mapping[str, str]) -> str:
 
 
 def state_status(backend: S3StateBackend, client: Any) -> StateStatus:
-    has_policies = state_provider(backend.provider).key_principal is not None
+    # A customer-owned store has no provider row: who else may read its bucket is the customer's to judge.
+    row = STATE_PROVIDERS.get(backend.provider)
+    has_policies = row is not None and row.key_principal is not None
     if not bucket_exists(client, backend.bucket):
         absent = {scope: False for scope in STATE_SCOPES}
         policy = False if has_policies else None
         return StateStatus(backend, bucket_exists=False, versioning=None, policy=policy, states=absent, locks=absent)
+    versioning = client.get_bucket_versioning(Bucket=backend.bucket).get("Status")
+    if row is None:
+        policy = None
+    else:
+        policy = _has_bucket_policy(client, backend.bucket) if has_policies else _acl_is_private(client, backend.bucket)
     return StateStatus(
         backend,
         bucket_exists=True,
-        versioning=client.get_bucket_versioning(Bucket=backend.bucket).get("Status"),
-        policy=_has_bucket_policy(client, backend.bucket) if has_policies else _acl_is_private(client, backend.bucket),
+        versioning=versioning,
+        policy=policy,
         states={scope: _object_exists(client, backend.bucket, backend.key(scope)) for scope in STATE_SCOPES},
         locks={
             scope: _object_exists(client, backend.bucket, backend.key(scope) + _LOCK_SUFFIX) for scope in STATE_SCOPES

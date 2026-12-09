@@ -9,7 +9,7 @@ from _tooling_support import RecordedCall, RecordingRunner
 from olf.common.deployment.context import DeploymentContext, Profile
 from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError, ExecutableNotFoundError
 from olf.common.deployment.local.config import LocalDeploymentConfig
-from olf.common.profile import Preset, Provider, legacy_single_stage_topology
+from olf.common.profile import Preset, Provider, StateStore, legacy_single_stage_topology
 from olf.common.tooling.process import CommandResult
 from olf.common.tooling.resolver import PathExecutableResolver
 from olf.common.tooling.toolkit import Toolkit
@@ -603,10 +603,11 @@ def test_onprem_platform_down_keeps_all_state_when_the_cluster_is_unreachable(tm
     assert not any(c.argv[0] == "terraform" or "delete" in c.argv for c in runner.calls)
 
 
-def _state_config(tmp_path: Path, namespace: str | None) -> LocalDeploymentConfig:
+def _state_config(tmp_path: Path, namespace: str | None, *, store: StateStore | None = None) -> LocalDeploymentConfig:
     topology = replace(
         legacy_single_stage_topology(provider=Provider.ONPREM, preset=Preset.SLIM, cluster_context="k3d-olf-onprem"),
         state_namespace=namespace,
+        state_store=store,
     )
     for name in ("infra/terraform/environments/local", "infra/helm", "release"):
         (tmp_path / name).mkdir(parents=True, exist_ok=True)
@@ -690,6 +691,116 @@ def test_onprem_init_refuses_when_local_state_already_exists(tmp_path: Path) -> 
         init_platform(config, _toolkit(runner), env={})
 
     assert not runner.calls
+
+
+_STORE = StateStore("https://s3.infra.example:9000", "terraform-state")
+
+
+class _FakeStateStore:
+    """The customer's bucket as the S3 client sees it. Any call that would write to it fails the test."""
+
+    def __init__(self, *, exists: bool = True, versioning: str | None = "Enabled", unreachable: bool = False) -> None:
+        self.exists, self.versioning, self.unreachable = exists, versioning, unreachable
+
+    def head_bucket(self, Bucket: str) -> dict:  # noqa: N803
+        from botocore.exceptions import ClientError, EndpointConnectionError
+
+        if self.unreachable:
+            raise EndpointConnectionError(endpoint_url=_STORE.endpoint)
+        if not self.exists:
+            raise ClientError({"Error": {"Code": "404"}}, "HeadBucket")
+        return {}
+
+    def get_bucket_versioning(self, Bucket: str) -> dict:  # noqa: N803
+        return {"Status": self.versioning} if self.versioning else {}
+
+    def head_object(self, Bucket: str, Key: str) -> dict:  # noqa: N803
+        from botocore.exceptions import ClientError
+
+        raise ClientError({"Error": {"Code": "404"}}, "HeadObject")
+
+
+@pytest.fixture
+def state_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OLF_STATE_ACCESS_KEY_ID", "state-id")
+    monkeypatch.setenv("OLF_STATE_SECRET_ACCESS_KEY", "state-secret")
+
+
+def _s3_state(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, **bucket: object) -> LocalDeploymentConfig:
+    from olf.infra.deployment.local import platform
+
+    monkeypatch.setattr(platform, "s3_client", lambda backend, credentials: _FakeStateStore(**bucket))
+    return _state_config(tmp_path, None, store=_STORE)
+
+
+def test_onprem_init_with_the_s3_backend_inits_from_a_config_file_with_the_state_keys_in_the_env_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state_keys: None
+) -> None:
+    config = _s3_state(monkeypatch, tmp_path)
+    runner = _OnpremRunner()
+
+    init_platform(config, _toolkit(runner), env=config.context.command_env())
+
+    (call,) = [c for c in runner.calls if c.argv[0] == "terraform" and "init" in c.argv]
+    (backend_arg,) = [arg for arg in call.argv if arg.startswith("-backend-config=")]
+    assert not {"-reconfigure", "-migrate-state"} & set(call.argv)
+    assert 'key          = "openlakeforge/' in Path(backend_arg.split("=", 1)[1]).read_text()
+    assert "state-secret" not in " ".join(call.argv)
+    assert call.kwargs["env"]["AWS_SECRET_ACCESS_KEY"] == "state-secret"
+    assert 'backend "s3"' in (config.paths.platform_terraform_dir / "backend.tf").read_text()
+
+
+@pytest.mark.parametrize(
+    ("bucket", "message"),
+    [
+        ({"exists": False}, "bucket 'terraform-state'.*does not exist"),
+        ({"versioning": None}, "does not have versioning enabled"),
+        ({"versioning": "Suspended"}, "does not have versioning enabled"),
+        ({"unreachable": True}, r"s3\.infra\.example.*could not be read: EndpointConnectionError"),
+    ],
+)
+def test_onprem_init_with_the_s3_backend_refuses_before_terraform_when_the_bucket_is_unusable(
+    bucket: dict, message: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state_keys: None
+) -> None:
+    config = _s3_state(monkeypatch, tmp_path, **bucket)
+    runner = _OnpremRunner()
+
+    with pytest.raises(DeploymentPreconditionError, match=message):
+        init_platform(config, _toolkit(runner), env={})
+
+    assert not _terraform_calls(runner, "init")
+
+
+def test_onprem_init_with_the_s3_backend_refuses_without_keys_or_with_local_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("OLF_STATE_ACCESS_KEY_ID", raising=False)
+    monkeypatch.delenv("OLF_STATE_SECRET_ACCESS_KEY", raising=False)
+    config = _s3_state(monkeypatch, tmp_path)
+    runner = _OnpremRunner()
+
+    with pytest.raises(DeploymentPreconditionError, match="OLF_STATE_ACCESS_KEY_ID, OLF_STATE_SECRET_ACCESS_KEY"):
+        init_platform(config, _toolkit(runner), env={})
+
+    monkeypatch.setenv("OLF_STATE_ACCESS_KEY_ID", "state-id")
+    monkeypatch.setenv("OLF_STATE_SECRET_ACCESS_KEY", "state-secret")
+    config.paths.platform_state_path.parent.mkdir(parents=True, exist_ok=True)
+    config.paths.platform_state_path.write_text("{}")
+    with pytest.raises(DeploymentPreconditionError, match=r"local Terraform state.*not supported yet \(#905\)"):
+        init_platform(config, _toolkit(runner), env={})
+    assert not _terraform_calls(runner, "init")
+
+
+def test_onprem_destroy_with_the_s3_backend_never_writes_to_the_bucket(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state_keys: None
+) -> None:
+    config = _s3_state(monkeypatch, tmp_path)
+    runner = _OnpremRunner(labelled="olf-system\nolf-dev\n")
+
+    teardown.platform_down(config, _toolkit(runner), env=config.context.command_env())  # _FakeStateStore has no writes
+
+    (destroy,) = _terraform_calls(runner, "destroy")
+    assert not any(arg.startswith("-state=") for arg in destroy)
 
 
 def test_a_fresh_clone_read_stages_and_inits_the_kubernetes_backend_once(tmp_path: Path) -> None:
