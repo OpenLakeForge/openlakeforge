@@ -124,7 +124,7 @@ supersetWorker:
       command:
         - /bin/sh
         - -c
-        - dockerize -wait "tcp://$DB_HOST:$DB_PORT" -timeout 120s
+        - dockerize -wait "tcp://$DB_HOST:$DB_PORT" -wait "tcp://$REDIS_HOST:$REDIS_PORT" -timeout 120s
       securityContext:
         allowPrivilegeEscalation: false
         capabilities:
