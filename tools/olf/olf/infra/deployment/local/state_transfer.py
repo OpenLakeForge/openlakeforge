@@ -103,11 +103,14 @@ def restore_state(
         pushed.write_text(json.dumps(document), encoding="utf-8")
         tools.terraform.state_push(platform_dir, pushed, env=env)
     after = json.loads(tools.terraform.state_pull(platform_dir, env=env) or "{}")
-    # Persisting may advance the serial past the one pushed. A backend with no state object at all (S3) persists the
-    # push as a new state with its own lineage and serial, so there only the content can be compared.
+    # Persisting may advance the serial past the one pushed. An empty backend (S3 with no state object pulls an
+    # empty document whose lineage it never persisted) stores the push as a new state with its own lineage and
+    # serial, so there only the content can be compared.
     local = config.paths.platform_state_path
     if (
-        current and (after.get("lineage") != document["lineage"] or int(after.get("serial", -1)) < document["serial"])
+        current
+        and not empty
+        and (after.get("lineage") != document["lineage"] or int(after.get("serial", -1)) < document["serial"])
     ) or describe(after)["resources"] != describe(document)["resources"]:
         kept = []
         if local.is_file():
