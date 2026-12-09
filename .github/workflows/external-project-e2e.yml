@@ -60,6 +60,8 @@ env:
   # Logs; inside the workspace because upload-artifact rejects '..'.
   E2E_DIR: ${{ github.workspace }}/.tmp/external-project-e2e
   PRODUCT: food_quality
+  # The catalog pins the last published platform API; deploy this checkout's API code instead.
+  BUILD_PLATFORM_API_IMAGE: "true"
 
 jobs:
   e2e:

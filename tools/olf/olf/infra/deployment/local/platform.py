@@ -35,7 +35,6 @@ from olf.common.deployment.context import (
 from olf.common.deployment.context import topology_variables as _topology_variables
 from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
 from olf.common.deployment.local.config import LocalDeploymentConfig
-from olf.common.deployment.project_code import release_stamped_image
 from olf.common.deployment.staged_terraform import write_backend_config
 from olf.common.profile import AlertReceiver
 from olf.common.release._manifest import load_catalog
@@ -53,7 +52,7 @@ from olf.common.tooling.terraform import REMOTE_BACKEND_FILE, external_state_opt
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment import kube_ops
 from olf.infra.deployment.alert_bind import KEY_NAMES_OUTPUT, receiver_statuses
-from olf.infra.deployment.cloud.access import PLATFORM_API_IMAGE_ENV
+from olf.infra.deployment.cloud.access import PLATFORM_API_IMAGE_ENV, pinned_platform_api_image
 from olf.infra.deployment.engine import DeploymentConfig
 from olf.infra.deployment.local import external_store
 from olf.infra.deployment.local.reachability import unreachable_context_message
@@ -339,20 +338,18 @@ def platform_api_variables(config: LocalDeploymentConfig, environ: Mapping[str, 
     """The platform API is served on the portal's host, so it is deployed with spec.access: it validates tokens
     against the issuer under spec.identity, and serves every caller anonymously without one (ADR 0021, decision 8).
     The alert evaluator runs the same image, so alert receivers build it too, as does the quality reconciler (ADR
-    0007) for each governed stage. The reference is computed, not built, so a plan and the apply after it name the
-    same image. Onprem has no `kind load`: it deploys `PLATFORM_API_IMAGE`, else the release-stamped pin, and is
-    empty when neither exists (`require_published_platform_images` refuses that)."""
+    0007) for each governed stage. Every provider deploys `PLATFORM_API_IMAGE`, else the catalog pin, as Superset
+    deploys its own; on kind `BUILD_PLATFORM_API_IMAGE` builds it from source instead, under a reference computed
+    from its sources, so a plan and the apply after it name the same image."""
     if not needs_platform_api(config):
         return {}
-    if not config.context.has_foundation:
-        env = os.environ if environ is None else environ
-        image = env.get(PLATFORM_API_IMAGE_ENV) or release_stamped_image(
-            config.context.paths.distribution_root, "platform_api"
-        )
-        return {"platform_api_image": str(image)} if image else {}
-    from olf.infra.deployment.local import images
+    env = os.environ if environ is None else environ
+    if config.context.has_foundation and config.images.platform_api_build and not env.get(PLATFORM_API_IMAGE_ENV):
+        from olf.infra.deployment.local import images
 
-    return {"platform_api_image": images.platform_api_image(config)}
+        return {"platform_api_image": images.platform_api_image(config)}
+    image = pinned_platform_api_image(config.context.paths.distribution_root, env)
+    return {"platform_api_image": image} if image else {}
 
 
 def _read_github_secret(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str], output: str):
@@ -1159,12 +1156,11 @@ def require_published_platform_images(config: LocalDeploymentConfig) -> None:
             "BUILD_SUPERSET_IMAGE builds Superset and loads it into kind, which an onprem cluster does not have; "
             "unset it to deploy the release-pinned image."
         )
-    if needs_platform_api(config) and not platform_api_variables(config):
+    if config.images.platform_api_build:
         raise DeploymentPreconditionError(
-            "this profile needs the platform API image (spec.access, alert receivers or governance), but no image is "
-            f"named: set {PLATFORM_API_IMAGE_ENV} to one your cluster can pull. No released catalog pin "
-            "(components.images.platform_api in release/component-catalog.yaml) was found, as when running from a "
-            "source checkout. An onprem cluster has no kind to load a local build into."
+            "BUILD_PLATFORM_API_IMAGE builds the platform API and loads it into kind, which an onprem cluster does "
+            f"not have; unset it to deploy the catalog-pinned image, or set {PLATFORM_API_IMAGE_ENV} to one your "
+            "cluster can pull."
         )
 
 
@@ -1212,12 +1208,15 @@ def platform_up(
 
         superset_tag = images.prepare_superset_image(config, tools, env=env)
 
+    platform_api = platform_api_variables(config, env)
     if not config.context.has_foundation:
         require_published_platform_images(config)
-    elif platform_api_variables(config):
+    elif platform_api:
         from olf.infra.deployment.local import images
 
-        images.prepare_platform_api_image(config, tools, env=env)
+        platform_api["platform_api_image"] = images.prepare_platform_api_image(
+            config, tools, platform_api["platform_api_image"], env=env
+        )
 
     prepare_charts(config, tools, env=env)
 
@@ -1231,7 +1230,7 @@ def platform_up(
     plan_storage_resize(config, tools, kube_context=config.kube_context, env=env)
     reset_drifted_platform_if_needed(config, tools, env=env)
 
-    variables = platform_apply_variables(config)
+    variables = platform_apply_variables(config) | platform_api
     if superset_tag:
         variables |= {
             "superset_image_repository": config.images.superset_repository,

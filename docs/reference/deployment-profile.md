@@ -107,10 +107,10 @@ cluster enforces NetworkPolicy; `--phase platform` and `--phase artifacts` run
 alone. `olf project deploy` works with a registry image. The foundation and
 prefetch phases do not exist. `spec.access` is refused on onprem (#1768); it
 is for kind and the clouds. A profile with governance or alert
-receivers runs the platform API, whose image olf never builds on onprem: it
-deploys the release-stamped image, or the one named by `PLATFORM_API_IMAGE`
-(for a source checkout, a registry your cluster can pull from), and refuses
-when neither exists. `olf infra destroy`
+receivers runs the platform API from the catalog-pinned image, or the one named
+by `PLATFORM_API_IMAGE` (a registry your cluster can pull from);
+`BUILD_PLATFORM_API_IMAGE` is refused, as there is no kind to load a build into
+([images/platform-api](../../images/platform-api/README.md)). `olf infra destroy`
 removes only what olf created: the namespaces carrying olf's
 `openlakeforge.io/managed-by` and `openlakeforge.io/profile` labels, and the
 Terraform-managed resources. If one of the profile's namespaces exists without

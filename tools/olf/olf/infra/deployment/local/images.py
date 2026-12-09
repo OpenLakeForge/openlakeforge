@@ -16,6 +16,7 @@ from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.deployment.local.config import LocalDeploymentConfig
 from olf.common.image_build import build_platform_api_image, build_superset_image
 from olf.common.tooling.toolkit import Toolkit
+from olf.infra.deployment.cloud.access import PLATFORM_API_IMAGE_ENV
 from olf.infra.project_revision import LOCAL_IMAGE_REPOSITORY, is_local_image
 
 
@@ -110,11 +111,9 @@ def prepare_superset_image(config: LocalDeploymentConfig, tools: Toolkit, *, env
 
 
 def platform_api_image(config: LocalDeploymentConfig) -> str:
-    """The reference a local deploy gives the platform API image, named after what it is built from.
+    """The reference a kind deploy gives a platform API image built from source, named after what it is built from.
 
-    The repository catalog cannot pin the digest of an image built from its own
-    commit (a release stamps it), so every kind deploy builds it. Naming
-    it after its sources rather than the built image ID lets `olf infra plan`
+    Naming it after its sources rather than the built image ID lets `olf infra plan`
     resolve the same reference the apply loads without building anything, and
     a changed source still changes the pod spec, so the pod rolls.
     """
@@ -128,8 +127,21 @@ def platform_api_image(config: LocalDeploymentConfig) -> str:
     return f"{config.images.platform_api_repository}:local-{digest.hexdigest()[:12]}"
 
 
-def prepare_platform_api_image(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> str:
-    """Build `images/platform-api` and load it into kind under `platform_api_image`."""
+def prepare_platform_api_image(
+    config: LocalDeploymentConfig, tools: Toolkit, image: str, *, env: Mapping[str, str]
+) -> str:
+    """Make the platform API `image` available to kind and return the reference to deploy.
+
+    The pinned (or `PLATFORM_API_IMAGE`) image is loaded as it is. As for Superset, it is built from source instead
+    on a `BUILD_PLATFORM_API_IMAGE` opt-in or a non-amd64 Docker engine, which the published image does not serve.
+    """
+    if env.get(PLATFORM_API_IMAGE_ENV) or not config.images.builds_platform_api(
+        tools.docker.server_arch(env=env) or platform.machine()
+    ):
+        from olf.infra.deployment.local import prefetch
+
+        prefetch.load_image_into_nodes(config, tools, image, env=env)
+        return image
     log.step("Building the platform API image...")
     image = build_platform_api_image(config, tools, env=env)
     reference = platform_api_image(config)

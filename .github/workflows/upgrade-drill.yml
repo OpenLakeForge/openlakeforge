@@ -56,6 +56,8 @@ env:
   PROJECT_DIR: ${{ github.workspace }}/../upgrade-drill-project
   # Logs and the baseline; inside the workspace because upload-artifact rejects '..'.
   DRILL_DIR: ${{ github.workspace }}/.tmp/upgrade-drill
+  # The upgrade deploys this checkout's platform API code, not the last published image the catalog pins.
+  BUILD_PLATFORM_API_IMAGE: "true"
 
 jobs:
   drill:

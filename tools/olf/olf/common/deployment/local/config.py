@@ -64,6 +64,7 @@ class ImageSettings:
     superset_build: bool
     superset_base_image: str
     platform_api_repository: str
+    platform_api_build: bool
     pull_retry: RetryPolicy
     build_retry: RetryPolicy
     push_retry: RetryPolicy
@@ -88,6 +89,10 @@ class ImageSettings:
     def builds_superset(self, server_arch: str) -> bool:
         """The release publishes Superset for amd64 only, so any other Docker engine builds it, as does a maintainer."""
         return self.superset_build or server_arch not in ("amd64", "x86_64")
+
+    def builds_platform_api(self, server_arch: str) -> bool:
+        """Likewise the platform API; `BUILD_PLATFORM_API_IMAGE` builds it from source, for API development."""
+        return self.platform_api_build or server_arch not in ("amd64", "x86_64")
 
     @classmethod
     def from_environment(
@@ -135,6 +140,7 @@ class ImageSettings:
             platform_api_repository=_env(
                 environ, "PLATFORM_API_IMAGE_REPOSITORY", "ghcr.io/openlakeforge/openlakeforge/platform-api"
             ),
+            platform_api_build=_truthy(_env(environ, "BUILD_PLATFORM_API_IMAGE", "false")),
             pull_retry=_retry_policy(
                 environ, specific_attempts="DOCKER_PULL_ATTEMPTS", specific_delay="DOCKER_PULL_RETRY_DELAY_SECONDS"
             ),

@@ -9,13 +9,23 @@ mount its root filesystem read-only.
 
 The release workflow builds, signs and publishes it by digest with the other
 first-party images, and stamps its digest into the catalog it ships as
-`components.images.platform_api` (the source tree's catalog holds no such pin).
-On Scaleway and OVHcloud with `spec.access`, `olf infra deploy` deploys that
-pin; `PLATFORM_API_IMAGE` overrides it, and a source checkout, which has no pin,
-must set it or the deploy stops before Terraform.
-`olf infra deploy --provider local` builds the image and loads it into kind
-whenever the profile has `spec.identity`, as it builds Superset on a non-amd64
-engine. The same two steps by hand:
+`components.images.platform_api`. The source tree's catalog pins the last
+published image under the same key, bumped after each release, as it pins
+Superset. Every provider (kind, onprem, Scaleway, OVHcloud) deploys that pin,
+and `PLATFORM_API_IMAGE` overrides it with an image the cluster can pull; on
+kind, olf loads it into the nodes. Deployments do not build it.
+
+To develop the API, build it from the checkout and load it into kind instead,
+as `BUILD_SUPERSET_IMAGE` does for Superset (also the default on a non-amd64
+engine, which the published image does not serve). Onprem refuses the flag,
+having no kind. The CI workflows that deploy kind set it, so a pull request's
+API code is what they test:
+
+```bash
+BUILD_PLATFORM_API_IMAGE=true uv run --project tools/olf --locked olf infra deploy --provider local
+```
+
+The same two steps by hand:
 
 ```bash
 uv run --project tools/olf --locked olf images build platform-api

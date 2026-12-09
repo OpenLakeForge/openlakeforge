@@ -331,6 +331,8 @@ held in memory.
 | `OLF_TOOLCHAIN_MODE` | `managed` | `host` uses Terraform, Helm, kubectl and kind from `PATH` |
 | `OLF_PORT_FORWARD` | unset | `1` makes `olf` port-forward instead of using the local ingress |
 | `PROJECT_CODE_IMAGE_REPOSITORY`, `PROJECT_CODE_IMAGE_TAG` | `ghcr.io/openlakeforge/openlakeforge/project-code`, `local` | Where `olf infra project image` pushes on the local provider when the profile has no `spec.project.image.repository` |
+| `PLATFORM_API_IMAGE` | unset | A platform API image the cluster can pull, deployed instead of the catalog pin on every provider |
+| `BUILD_PLATFORM_API_IMAGE` | unset | `true` builds the platform API from the checkout and loads it into kind, for API development; refused on onprem ([images/platform-api](../../images/platform-api/README.md)) |
 | `AWS_*`, `AZURE_*` | | Cloud settings; see [Deploy to AWS](../guides/cloud/deploy-to-aws.md) and [Deploy to Azure](../guides/cloud/deploy-to-azure.md) |
 
 ## Contributor commands
