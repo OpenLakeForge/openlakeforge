@@ -44,7 +44,8 @@ CONNECT_TIMEOUT = 5
 NOT_REACHED = {6, 7, 28}
 # Targets of the negatives: the protected backends (workload name in the flow file).
 PROTECTED = ("postgresql", "polaris", "openmetadata", "dex")
-# Each stage's coordinator is not a workload of the flow file: it runs in the stage namespace (ADR 0017).
+# A coordinator is not a workload of the flow file: each stage runs its own in the stage namespace, and a managed cloud
+# runs one shared in the platform namespace, which every stage reaches (ADR 0017).
 TRINO_LABELS = {"app.kubernetes.io/name": "trino", "app.kubernetes.io/component": "coordinator"}
 TRINO_PORTS = [8080]
 # The ingress routes the whole of Dex, so a stage reaches it only from the pods F4 names. The denied probe carries the
@@ -285,12 +286,16 @@ def check_negative_flows(cfg: E2EConfig, document: dict[str, Any]) -> None:
             log.info(f"Skipping {workload}: not deployed.")
             continue
         targets[workload] = (ip, workload_ports(document, workload))
-    # A coordinator is reached from its own stage namespace alone: from no other stage's, the platform's or an
-    # untrusted one.
+    # A stage's coordinator is reached from its own stage namespace alone, the shared one from every stage: from no
+    # other stage's, the platform's or an untrusted one.
     stage_namespaces = [
         ns for ns in _olf_namespaces(cfg) if ns not in {cfg.platform_namespace, cfg.log_collector_namespace}
     ]
-    coordinators = {ns: _pod_ip(cfg, ns, TRINO_LABELS) for ns in stage_namespaces}
+    coordinators = {ns: _pod_ip(cfg, ns, TRINO_LABELS) for ns in [*stage_namespaces, cfg.platform_namespace]}
+
+    def trino_open(namespace: str) -> set[tuple[str, int]]:
+        return {(f"trino@{ns}", port) for ns in (namespace, cfg.platform_namespace) for port in TRINO_PORTS}
+
     targets |= {f"trino@{ns}": (ip, TRINO_PORTS) for ns, ip in coordinators.items() if ip is not None}
     if not targets:
         raise E2EError("no protected backend is running, so the negative flows prove nothing")
@@ -312,13 +317,13 @@ def check_negative_flows(cfg: E2EConfig, document: dict[str, Any]) -> None:
     problems: list[str] = []
     try:
         # (namespace, name, allowed (workload, port) pairs): the probes are unlabelled, so only the stage-wide rows
-        # (F6, F9, F12) apply, and a stage namespace reaches its own coordinator.
+        # (F6, F9, F12) apply, and a stage namespace reaches its own coordinator or the shared one.
         cases = [
             (UNTRUSTED_NAMESPACE, "outside", set()),
-            (cfg.namespace, "stage", stage_wide(document) | {(f"trino@{cfg.namespace}", port) for port in TRINO_PORTS}),
+            (cfg.namespace, "stage", stage_wide(document) | trino_open(cfg.namespace)),
             (cfg.platform_namespace, "platform", set()),
             *(
-                (ns, f"stage-{ns}", stage_wide(document) | {(f"trino@{ns}", port) for port in TRINO_PORTS})
+                (ns, f"stage-{ns}", stage_wide(document) | trino_open(ns))
                 for ns in stage_namespaces
                 if ns != cfg.namespace
             ),

@@ -29,6 +29,22 @@ override_data {
   }
 }
 
+# The cluster's own addresses for the network policy rows: a mocked data source would give none to index.
+override_data {
+  target = data.kubernetes_service_v1.apiserver
+  values = { spec = [{ cluster_ip = "10.32.0.1" }] }
+}
+
+override_data {
+  target = data.kubernetes_endpoints_v1.apiserver
+  values = { subset = [{ address = [{ ip = "51.158.0.10" }] }] }
+}
+
+override_data {
+  target = data.kubernetes_nodes.all
+  values = { nodes = [{ status = [{ addresses = [{ type = "InternalIP", address = "172.16.4.2" }] }] }] }
+}
+
 variables {
   cloud_provider            = "scaleway"
   foundation_state_bucket   = "acme-tfstate-33333333"
@@ -607,5 +623,142 @@ run "ovhcloud_ops_services_read_the_same_secrets" {
       && local.object_store.files_secret_name == "platform-api-files-s3-creds"
     )
     error_message = "the OVHcloud store mints the same per-service Secrets"
+  }
+}
+
+# ADR 0017: the policies of the local root, with the store rows rewritten for the managed object store and the Trino
+# rows for the one shared coordinator. Asserted on the rows handed to the module and on the policies it plans.
+run "default_deny_is_planned_with_no_row_naming_seaweedfs" {
+  command = plan
+
+  assert {
+    condition = (
+      sort(keys(module.network_policy.policy_names)) == ["dev", "prod"]
+      && contains(keys(module.network_policy.workload_policy_names), "polaris")
+      && !contains(keys(module.network_policy.workload_policy_names), "seaweedfs")
+    )
+    error_message = "every stage namespace and the deployed shared workloads get a policy, and SeaweedFS is not deployed"
+  }
+
+  assert {
+    condition = !anytrue([
+      for f in local.policy_flows : anytrue([
+        for end in concat(flatten([f.from]), [f.to]) : try(end.pods["app.kubernetes.io/name"], "") == "seaweedfs"
+      ])
+    ])
+    error_message = "no row names SeaweedFS: the store is outside the cluster"
+  }
+
+  assert {
+    condition = (
+      anytrue([for f in local.policy_flows : f.id == "F9" && try(f.from.scope, "") == "stage" && f.to.scope == "any" && f.ports == [443]])
+      && anytrue([for f in local.policy_flows : f.id == "F37" && f.to.scope == "any" && f.ports == [443]])
+      && !anytrue([for f in local.policy_flows : f.id == "F49"])
+    )
+    error_message = "stage and platform consumers of the store reach any address on 443, and nothing scrapes a managed store"
+  }
+}
+
+run "the_shared_trino_is_a_workload_every_stage_reaches" {
+  command = plan
+
+  assert {
+    condition = (
+      contains(keys(module.network_policy.workload_policy_names), "trino")
+      && alltrue([
+        for f in local.policy_flows : f.to.scope == "shared" && f.to.pods == local.trino_pods
+        if contains(["F11", "F36", "F10"], f.id)
+      ])
+      && !anytrue([for f in local.policy_flows : contains(["F11", "F36", "F48"], f.id) && f.to.scope == "stage"])
+      && length([for f in local.policy_flows : f if f.id == "F10"]) == 1
+    )
+    error_message = "the rows that reach a stage's Trino name the shared one instead"
+  }
+
+  assert {
+    condition = (
+      length([for f in local.policy_flows : f if f.id == "F8" && try(f.from.pods, {}) == local.trino_pods]) == 2
+      && anytrue([for f in local.policy_flows : f.id == "F8" && f.to.scope == "any" && f.ports == [443]])
+    )
+    error_message = "the shared Trino reaches Polaris and the store"
+  }
+
+  assert {
+    condition     = !anytrue([for f in local.policy_flows : anytrue([for end in concat(flatten([f.from]), [f.to]) : try(end.pods["app.kubernetes.io/name"], "") == "prometheus"])])
+    error_message = "Prometheus rows stay out while metrics are off"
+  }
+}
+
+run "the_scaleway_pod_and_service_ranges_are_excluded_from_any" {
+  command = plan
+
+  assert {
+    condition     = local.providers[var.cloud_provider].internal_cidrs == ["100.64.0.0/15", "10.32.0.0/20"]
+    error_message = "Kapsule's default pod and Service ranges"
+  }
+}
+
+run "the_ovhcloud_pod_and_service_ranges_are_excluded_from_any" {
+  command = plan
+
+  variables {
+    cloud_provider            = "ovhcloud"
+    foundation_state_region   = "gra"
+    organization_id           = null
+    admin_principal           = null
+    operator_secret_name      = "ovhcloud-api-credentials"
+    operator_secret_namespace = "olf-operator"
+  }
+
+  override_data {
+    target = data.terraform_remote_state.foundation
+    values = {
+      outputs = {
+        foundation_contract = {
+          provider       = "ovhcloud"
+          implementation = "mks"
+          cluster_name   = "test"
+          kube_context   = "test"
+          region         = "GRA11"
+          project_id     = "0123456789abcdef0123456789abcdef"
+          cluster_type   = "free"
+          plan           = "free"
+        }
+      }
+    }
+  }
+
+  assert {
+    condition     = local.providers[var.cloud_provider].internal_cidrs == ["10.2.0.0/16", "10.3.0.0/16"]
+    error_message = "MKS's default pod and Service ranges"
+  }
+}
+
+run "a_published_domain_lets_cert_manager_reach_the_acme_server_and_traefik_reach_the_solver" {
+  command = plan
+
+  variables {
+    access_base_domain = "data.example.com"
+    access_tls         = "acme"
+    access_acme_email  = "ops@example.com"
+    identity_issuer    = "github"
+  }
+
+  assert {
+    condition = (
+      contains(keys(module.network_policy.workload_policy_names), "cert-manager-controller")
+      && anytrue([for f in local.policy_flows : f.id == "F54" && f.to.scope == "any" && contains(f.ports, 443) && contains(f.ports, 80)])
+      && anytrue([for f in local.policy_flows : f.id == "F54" && try(f.to.pods["acme.cert-manager.io/http01-solver"], "") == "true" && f.ports == [8089]])
+    )
+    error_message = "HTTP-01 needs Let's Encrypt, the self-check, and Traefik's call to the solver pod"
+  }
+}
+
+run "an_unpublished_plan_renders_no_acme_rows" {
+  command = plan
+
+  assert {
+    condition     = !anytrue([for f in local.policy_flows : contains(["F54", "F55"], f.id)])
+    error_message = "without cert-manager there is no ACME flow"
   }
 }

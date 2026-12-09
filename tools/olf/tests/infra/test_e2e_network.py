@@ -226,6 +226,33 @@ def test_an_unlabelled_untrusted_namespace_is_not_deleted(monkeypatch: pytest.Mo
     assert not [c for c in calls if c[0] in {"delete", "create"} and _network.UNTRUSTED_NAMESPACE in c]
 
 
+@pytest.mark.parametrize(("reached_from", "breach"), [({"olf-dev"}, False), ({"olf-dev", "olf-system"}, True)])
+def test_a_shared_coordinator_is_open_to_a_stage_and_closed_to_the_platform_namespace(
+    monkeypatch: pytest.MonkeyPatch, reached_from: set[str], breach: bool
+) -> None:
+    @contextlib.contextmanager
+    def probe(_cfg: object, namespace: str, _labels: dict, _name: str) -> Iterator[str]:
+        yield namespace
+
+    def pod_ip(_cfg: object, namespace: str, labels: dict) -> str | None:
+        return "10.0.0.9" if (namespace, labels) == ("olf-system", _network.TRINO_LABELS) else None
+
+    monkeypatch.setattr(_network, "kubectl", lambda *_a, **_k: "")
+    monkeypatch.setattr(_network, "_pod_ip", pod_ip)
+    monkeypatch.setattr(_network, "_olf_namespaces", lambda _cfg: ["olf-system", "olf-dev"])
+    monkeypatch.setattr(_network, "_probe_pod", probe)
+    monkeypatch.setattr(_network, "_connect", lambda _c, namespace, *_a: 7 if namespace in reached_from else 28)
+    monkeypatch.setattr(_network, "_connect_after_policy_lag", lambda _c, namespace, *_a: 7 if namespace in reached_from else 28)
+    cfg = SimpleNamespace(
+        namespace="olf-dev", platform_namespace="olf-system", log_collector_namespace="olf-log-collector", environ={}
+    )
+    if breach:
+        with pytest.raises(_network.E2EError, match="trino@olf-system"):
+            _network.check_negative_flows(cfg, FLOWS)  # type: ignore[arg-type]
+    else:
+        _network.check_negative_flows(cfg, FLOWS)  # type: ignore[arg-type]
+
+
 def test_label_drift_flags_pods_missing_flow_labels() -> None:
     workloads = {"trino": {"app": "trino", "component": "coordinator"}}
 

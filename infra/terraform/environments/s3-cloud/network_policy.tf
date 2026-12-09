@@ -1,0 +1,108 @@
+# ADR 0017: the same default-deny policies as the local root, from release/network-flows.yaml, with the rows for the
+# in-cluster SeaweedFS rewritten for the managed object store and for the one shared Trino.
+
+# F20: the policy sees the post-DNAT endpoint address, and whether it also sees the Service address depends on the
+# CNI, so both are allowed.
+data "kubernetes_service_v1" "apiserver" {
+  metadata {
+    name      = "kubernetes"
+    namespace = "default"
+  }
+}
+
+data "kubernetes_endpoints_v1" "apiserver" {
+  metadata {
+    name      = "kubernetes"
+    namespace = "default"
+  }
+}
+
+data "kubernetes_nodes" "all" {}
+
+locals {
+  network_flows = yamldecode(file("${path.root}/../../../../release/network-flows.yaml"))
+
+  # A workload's policy is rendered only if the workload is deployed. Names not listed are always deployed.
+  workload_deployed = merge(
+    { for name in ["seaweedfs", "bucket-bootstrap", "publish-local-ca"] : name => false },
+    { for name in ["traefik", "portal"] : name => local.access_enabled },
+    { for name in ["cert-manager-controller", "cert-manager-cainjector", "cert-manager-webhook", "cert-manager-startupapicheck"] : name => length(module.cert_manager) > 0 },
+    { for name in ["oauth2-proxy", "perimeter-cookie-secret"] : name => local.identity_enabled },
+    { "platform-api" = local.platform_api_enabled },
+    { "alert-evaluator" = local.alerts_enabled },
+    { "quality-reconciler" = length(local.quality_reconciler_secrets) > 0 },
+    { for name in ["prometheus", "kube-state-metrics"] : name => local.metrics_enabled },
+    { for name in ["dex", "dex-credentials"] : name => local.identity_dex },
+    { for name in ["openmetadata", "opensearch"] : name => local.governance_enabled },
+  )
+
+  # The one Trino of the shared namespace, which the flow file models as a coordinator in each stage namespace. It is a
+  # workload here, so only the rows below reach it.
+  trino_pods     = { "app.kubernetes.io/name" = "trino", "app.kubernetes.io/component" = "coordinator" }
+  trino_flow_ids = ["F11", "F36", "F48"]
+
+  # The managed store is outside the cluster: rows that reach SeaweedFS become egress on 443, and the rows between its
+  # own pods go. Rows are matched by position, since a flow id can name several rows.
+  seaweedfs_name  = local.network_flows.workloads.seaweedfs["app.kubernetes.io/name"]
+  flow_to_store   = [for f in local.network_flows.flows : try(f.to.pods["app.kubernetes.io/name"], "") == local.seaweedfs_name]
+  flow_from_store = [for f in local.network_flows.flows : anytrue([for s in flatten([f.from]) : try(s.pods["app.kubernetes.io/name"], "") == local.seaweedfs_name])]
+  base_flows = concat(
+    [for i, f in local.network_flows.flows : f if !local.flow_to_store[i] && !local.flow_from_store[i] && !contains(local.trino_flow_ids, f.id)],
+    [for f in local.network_flows.flows : merge(f, { to = { scope = "shared", pods = local.trino_pods } }) if contains(local.trino_flow_ids, f.id)],
+    # shortcut: egress to any address on 443 for the store, because its public addresses move; upgrade to
+    # object_store CIDRs if the provider publishes stable ranges. F49 scrapes SeaweedFS, which a managed store lacks.
+    [for i, f in local.network_flows.flows : merge(f, { to = { scope = "any" }, ports = [443] }) if local.flow_to_store[i] && !local.flow_from_store[i] && f.id != "F49"],
+  )
+
+  profile_flows = concat(
+    [
+      # F10 and F8 for the shared Trino: stages reach it, and it reaches Polaris and the store.
+      { id = "F10", from = { scope = "stage" }, to = { scope = "shared", pods = local.trino_pods }, ports = [8080], tag = "T" },
+      { id = "F8", from = { scope = "shared", pods = local.trino_pods }, to = { scope = "shared", pods = local.network_flows.workloads.polaris }, ports = [8181], tag = "T" },
+      { id = "F8", from = { scope = "shared", pods = local.trino_pods }, to = { scope = "any" }, ports = [443], tag = "T" },
+    ],
+    # F54: HTTP-01 needs Let's Encrypt, the self-check through the public address (or Traefik, if the CNI translates
+    # it first), and Traefik's own call to the solver pod.
+    length(module.cert_manager) == 0 ? [] : [
+      { id = "F54", from = { scope = "shared", pods = local.network_flows.workloads["cert-manager-controller"] }, to = { scope = "any" }, ports = [80, 443], tag = "T" },
+      { id = "F54", from = { scope = "shared", pods = local.network_flows.workloads["cert-manager-controller"] }, to = { scope = "shared", pods = local.network_flows.workloads.traefik }, ports = [8000], tag = "T" },
+      { id = "F54", from = { scope = "shared", pods = local.network_flows.workloads.traefik }, to = { scope = "shared", pods = { "acme.cert-manager.io/http01-solver" = "true" } }, ports = [8089], tag = "T" },
+    ],
+    # F55: no CoreDNS rewrite here (access.tf), so OpenMetadata's calls to the issuer's public URL leave through the
+    # LoadBalancer address, not through F4's Traefik rows.
+    local.published && local.governance_enabled ? [
+      { id = "F55", from = { scope = "shared", pods = local.network_flows.workloads.openmetadata }, to = { scope = "any" }, ports = [443], tag = "T" },
+    ] : [],
+  )
+
+  # ADR 0024 renders no flow for Prometheus or kube-state-metrics without metrics, on either side.
+  metrics_pods = [for name in ["prometheus", "kube-state-metrics"] : local.network_flows.workloads[name]]
+  policy_flows = [
+    for f in concat(local.base_flows, local.profile_flows) : f
+    if local.metrics_enabled || !anytrue(flatten([for end in concat(flatten([f.from]), [f.to]) : [for pods in local.metrics_pods : try(end.pods, {}) == pods]]))
+  ]
+}
+
+module "network_policy" {
+  source = "../../modules/security/network-policy"
+
+  stage_namespaces        = { for name, namespace in kubernetes_namespace_v1.stage : name => namespace.metadata[0].name }
+  shared_namespace        = kubernetes_namespace_v1.shared.metadata[0].name
+  log_collector_namespace = kubernetes_namespace_v1.log_collector.metadata[0].name
+  flows                   = local.policy_flows
+  workloads = merge(
+    { for name, labels in local.network_flows.workloads : name => labels if lookup(local.workload_deployed, name, true) },
+    { trino = local.trino_pods },
+  )
+  # shortcut: node IPs are read at apply; an autoscaled node needs a re-apply before F21/F47 reach it.
+  node_cidrs = [
+    for node in data.kubernetes_nodes.all.nodes : "${one([for a in node.status[0].addresses : a.address if a.type == "InternalIP"])}/32"
+  ]
+  apiserver_cidrs = [
+    for ip in concat(
+      [data.kubernetes_service_v1.apiserver.spec[0].cluster_ip],
+      flatten([for subset in data.kubernetes_endpoints_v1.apiserver.subset : [for address in subset.address : address.ip]]),
+    ) : "${ip}/32"
+  ]
+  internal_cidrs = local.providers[var.cloud_provider].internal_cidrs
+}
