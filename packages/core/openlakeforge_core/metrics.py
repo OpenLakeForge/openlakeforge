@@ -117,9 +117,7 @@ CATALOG: tuple[MetricSeries, ...] = (
     MetricSeries(
         "trino_running_queries", "queries", _BOTH, ("stage",), _PROMETHEUS, ("trino",), per_stage_targets=True
     ),
-    MetricSeries(
-        "trino_queued_queries", "queries", _BOTH, ("stage",), _PROMETHEUS, ("trino",), per_stage_targets=True
-    ),
+    MetricSeries("trino_queued_queries", "queries", _BOTH, ("stage",), _PROMETHEUS, ("trino",), per_stage_targets=True),
     MetricSeries(
         "trino_failed_queries",
         "queries",

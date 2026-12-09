@@ -173,14 +173,14 @@ def test_a_platform_read_of_trino_with_no_platform_target_is_not_scraped(
 ) -> None:
     prometheus.up = [{"metric": {"job": "trino", "stage": "dev"}, "value": [0, "1"]}]
 
-    body = api.get(
-        "/api/v1/platform/metrics/trino_running_queries?range=1h", headers=_as(mint, "data-engineer")
-    ).json()
+    body = api.get("/api/v1/platform/metrics/trino_running_queries?range=1h", headers=_as(mint, "data-engineer")).json()
 
     assert (body["state"], body["reason"]) == ("unavailable", "no target is scraped")
 
 
-def test_the_catalog_points_a_stage_at_the_shared_trino(settings: Settings, mint: Mint, prometheus: FakePrometheus) -> None:
+def test_the_catalog_points_a_stage_at_the_shared_trino(
+    settings: Settings, mint: Mint, prometheus: FakePrometheus
+) -> None:
     prometheus.up = [{"metric": {"job": "trino", "stage": "platform"}, "value": [0, "1"]}]
     api = _api(settings, metrics_enabled=True, metrics_url=prometheus.url, metrics_retention_days=2)
 
