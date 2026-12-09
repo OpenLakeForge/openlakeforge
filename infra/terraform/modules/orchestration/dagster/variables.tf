@@ -67,6 +67,7 @@ variable "run_pod_resources" {
     requests = map(string)
     limits   = map(string)
   })
+  nullable = false
   default = {
     requests = { cpu = "250m", memory = "512Mi" }
     limits   = { memory = "2Gi" }

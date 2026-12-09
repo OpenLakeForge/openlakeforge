@@ -1392,7 +1392,14 @@ def test_a_small_jobs_size_resolves_and_renders_on_any_provider() -> None:
     assert json.loads(topology.render_json())["jobs"] == {"size": "small"}
 
 
-@pytest.mark.parametrize("fixture", ["valid_slim_local.yaml", _AWS])
+@pytest.mark.parametrize("size", ["medium", "large"])
+def test_a_larger_jobs_size_resolves_on_the_local_root(size: str) -> None:
+    topology = resolve_topology(validate_deployment_profile(_with_sizes(jobs={"size": size})))
+
+    assert topology.jobs_size == Size(size)
+
+
+@pytest.mark.parametrize("fixture", [_AWS])
 def test_a_jobs_size_above_small_is_refused_where_no_root_passes_it_on(fixture: str) -> None:
     with pytest.raises(DeploymentProfileError, match="spec.jobs.size above .small. is not available on provider"):
         validate_deployment_profile(_with_sizes(fixture, jobs={"size": "large"}))
