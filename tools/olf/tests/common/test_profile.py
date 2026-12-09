@@ -1380,6 +1380,22 @@ def test_a_query_size_above_small_is_refused_on_aws_rather_than_ignored(where: s
         validate_deployment_profile(document)
 
 
+@pytest.mark.parametrize("size", ["small", "medium", "large"])
+def test_every_jobs_size_resolves_on_scaleway_and_the_schema_agrees(size: str, tmp_path) -> None:
+    document = _scaleway(jobs={"size": size})
+
+    topology = resolve_topology(validate_deployment_profile(document))
+
+    assert topology.jobs_size == Size(size)
+    assert json.loads(topology.render_json())["jobs"] == {"size": size}
+    assert not _schema_errors(document, tmp_path)
+
+
+def test_a_jobs_size_above_small_is_refused_on_aws_rather_than_ignored() -> None:
+    with pytest.raises(DeploymentProfileError, match="spec.jobs.size above .small. is not available on provider .aws."):
+        validate_deployment_profile(_with_sizes(_AWS, jobs={"size": "large"}))
+
+
 @pytest.mark.parametrize("bad", [{"size": "huge"}, {"size": 3}, {"workers": 4}, {"size": "small", "cpu": "2"}, "small"])
 def test_unknown_or_raw_size_values_are_rejected(bad) -> None:
     with pytest.raises(DeploymentProfileError, match=r"spec\.query"):

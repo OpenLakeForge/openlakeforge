@@ -72,7 +72,7 @@ def resolve(
         else f"region={topology.region}"
     )
     typer.echo(f"provider={topology.provider.value} {where} preset={topology.preset.value}")
-    typer.echo(f"sizes: storage={topology.storage_size.value}")
+    typer.echo(f"sizes: storage={topology.storage_size.value} jobs={topology.jobs_size.value}")
     observability = topology.observability
     typer.echo(
         f"observability: archive_retention_days={observability.archive_retention_days} "

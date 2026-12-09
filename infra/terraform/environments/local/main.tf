@@ -951,6 +951,10 @@ module "dagster" {
   artifact_base_uri     = "${local.artifact_bucket_contract.artifact_base_uri}/activations/${each.key}"
   log_base_uri          = "${local.artifact_bucket_contract.artifact_base_uri}/${local.stage_log_prefixes[each.key]}"
   run_artifact_base_uri = "${local.artifact_bucket_contract.artifact_base_uri}/activations/${each.key}/run-artifacts"
+  # `small` passes nothing, so the module keeps its defaults and choosing it changes nothing on a running stack.
+  max_run_seconds   = local.job_sizing == null ? null : local.job_sizing.max_run_seconds
+  floe_job_sizing   = local.job_sizing == null ? null : local.job_sizing.floe_job
+  run_pod_resources = local.run_pod_resources
 
   # Not module.openmetadata: olf writes the ingestion-bot Secret these pods mount
   # after the apply (#562), and the release does not wait for its pods.
@@ -1097,4 +1101,12 @@ module "network_policy" {
     ) : "${ip}/32"
   ]
   object_store_cidrs = var.storage_egress_cidrs
+}
+
+locals {
+  job_sizing = try(var.job_sizing.size, "small") == "small" ? null : var.job_sizing
+  run_pod_resources = local.job_sizing == null ? null : {
+    requests = { cpu = local.job_sizing.run_pod.cpu_request, memory = local.job_sizing.run_pod.memory_request }
+    limits   = { memory = local.job_sizing.run_pod.memory_limit }
+  }
 }
