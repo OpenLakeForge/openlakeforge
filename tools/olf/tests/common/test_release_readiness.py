@@ -656,6 +656,24 @@ def test_release_workflow_disables_redundant_matrix_sbom_uploads() -> None:
     assert sbom_step["with"]["upload-artifact"] is False
 
 
+def test_release_bundle_ships_the_catalog_the_payload_job_stamped() -> None:
+    """The bundle job's own checkout holds the unstamped catalog; the release asset must be the stamped one."""
+    jobs = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())["jobs"]
+    uploaded = next(
+        step["with"]
+        for step in jobs["python-packages"]["steps"]
+        if step.get("with", {}).get("path") == "release/component-catalog.yaml"
+    )
+    downloaded = next(
+        step["with"] for step in jobs["bundle"]["steps"] if step.get("with", {}).get("name") == uploaded["name"]
+    )
+    assemble = next(step["run"] for step in jobs["bundle"]["steps"] if step.get("id") == "assemble")
+
+    assert f'cp {downloaded["path"]}/component-catalog.yaml "${{bundle_dir}}/component-catalog.yaml"' in assemble
+    assert "cp release/component-catalog.yaml" not in assemble
+    assert assemble.count('--catalog "${bundle_dir}/component-catalog.yaml"') == 2  # manifest and compatibility matrix
+
+
 def test_release_cli_exposes_bundle_building_without_a_shell_wrapper() -> None:
     from typer.testing import CliRunner
 

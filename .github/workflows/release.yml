@@ -315,6 +315,14 @@ jobs:
           path: dist/python/openlakeforge
           if-no-files-found: error
 
+      - name: Upload the stamped component catalog
+        # The bundle job's own checkout holds the committed catalog, without the image pins stamped above.
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: component-catalog-${{ needs.prepare.outputs.version }}
+          path: release/component-catalog.yaml
+          if-no-files-found: error
+
   # Two separate jobs, not two steps in one job: PyPI keys a Trusted
   # Publisher (pending or not) by (owner, repo, workflow, environment).
   # Neither publish step used to declare a `environment:`, so both
@@ -639,6 +647,12 @@ jobs:
           path: python-artifacts
           merge-multiple: true
 
+      - name: Download the stamped component catalog
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: component-catalog-${{ needs.prepare.outputs.version }}
+          path: stamped-catalog
+
       - name: Assemble the release bundle
         id: assemble
         run: |
@@ -655,9 +669,10 @@ jobs:
           cp artifacts/*.trivy.json "${bundle_dir}/"
           cp python-artifacts/* "${bundle_dir}/"
 
-          cp release/component-catalog.yaml "${bundle_dir}/component-catalog.yaml"
+          cp stamped-catalog/component-catalog.yaml "${bundle_dir}/component-catalog.yaml"
 
           uv run --project tools/olf --locked olf release manifest \
+            --catalog "${bundle_dir}/component-catalog.yaml" \
             --git-sha "${GITHUB_SHA}" \
             --image "project-code=${project_code_reference}" \
             --image "superset=${superset_reference}" \
@@ -665,6 +680,7 @@ jobs:
             --output "${bundle_dir}/component-manifest.json"
 
           uv run --project tools/olf --locked olf release compatibility-matrix \
+            --catalog "${bundle_dir}/component-catalog.yaml" \
             --output "${bundle_dir}/compatibility-matrix.md"
 
           cp CHANGELOG.md "${bundle_dir}/CHANGELOG.md"
