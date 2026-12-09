@@ -77,7 +77,12 @@ def platform_var_files(config: LocalDeploymentConfig) -> tuple[str, ...]:
 
 
 def init_platform(
-    config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str], stream_output: bool = True
+    config: LocalDeploymentConfig,
+    tools: Toolkit,
+    *,
+    env: Mapping[str, str],
+    stream_output: bool = True,
+    allow_local_state: bool = False,
 ) -> None:
     """`terraform init` of the platform root. With onprem's Kubernetes state backend it first checks the customer's
     namespace and any local state, and completes the staged root's backend from a config file.
@@ -89,7 +94,7 @@ def init_platform(
     if namespace is None:
         tools.terraform.init(platform_dir, env=env, stream_output=stream_output)
         return
-    _require_kubernetes_state(config, tools, namespace, env)
+    _require_kubernetes_state(config, tools, namespace, env, allow_local_state=allow_local_state)
     backend_config = write_backend_config(config.paths.work_root, **_backend_coordinates(config, namespace))
     tools.terraform.init(
         platform_dir, extra_args=(f"-backend-config={backend_config}",), env=env, stream_output=stream_output
@@ -97,13 +102,19 @@ def init_platform(
 
 
 def _require_kubernetes_state(
-    config: LocalDeploymentConfig, tools: Toolkit, namespace: str, env: Mapping[str, str]
+    config: LocalDeploymentConfig,
+    tools: Toolkit,
+    namespace: str,
+    env: Mapping[str, str],
+    *,
+    allow_local_state: bool = False,
 ) -> None:
     local_state = config.paths.platform_state_path
-    if local_state.is_file():
+    if local_state.is_file() and not allow_local_state:
         raise DeploymentPreconditionError(
             f"spec.state selects the Kubernetes backend, but this deployment has local Terraform state at "
-            f"{local_state}. Moving state between backends is not supported yet (#905); nothing was changed."
+            f"{local_state}. A deploy does not move state between backends: take a copy with `olf infra state "
+            f"export` before selecting the backend, then `olf infra state restore` it; nothing was changed."
         )
     if not kube_ops.namespace_exists(
         tools.kubectl,

@@ -686,7 +686,7 @@ def test_onprem_init_refuses_when_local_state_already_exists(tmp_path: Path) -> 
     config.paths.platform_state_path.write_text("{}")
     runner = _OnpremRunner()
 
-    with pytest.raises(DeploymentPreconditionError, match=r"local Terraform state.*not supported yet \(#905\)"):
+    with pytest.raises(DeploymentPreconditionError, match=r"local Terraform state.*olf infra state export"):
         init_platform(config, _toolkit(runner), env={})
 
     assert not runner.calls

@@ -144,11 +144,36 @@ Terraform state in a Secret (`tfstate-default-<metadata.name>-platform`),
 locked by a Lease, in that namespace of your cluster. The namespace must exist:
 olf never creates, labels or deletes it, and `olf infra destroy` leaves it and
 the Secret in place. A deployment that already has a local state file
-(`.tmp/onprem/platform.tfstate`) is refused, because moving state across
-backends is not supported yet (#905). Your kubeconfig user needs read and write
+(`.tmp/onprem/platform.tfstate`) is refused by a deploy, which never moves state
+across backends: use `olf infra state export` and `restore` below. Your kubeconfig user needs read and write
 access to Secrets and Leases in that namespace. `olf infra state init` checks
 that namespace and those rights without creating anything, and `olf infra state
 status` reports the Secret, the Lease holder and the state's serial and lineage.
+
+#### Exporting, restoring and moving state (onprem)
+
+`olf infra state export --output platform.tfstate` writes the platform state
+(`terraform state pull`, or `platform.tfstate` for local state) to a new file
+with mode 0600, prints its lineage, serial and resource count, and refuses to
+overwrite a file. The file holds secrets in plain text: keep it private.
+
+`olf infra state restore platform.tfstate --yes` pushes a file back to the
+remote backend. It refuses a different lineage, saves the current state to
+`state-backups/<timestamp>.tfstate` under the deployment's work directory first,
+and when the file's serial is not newer pushes it as the current serial plus
+one. It never forces a push or a lock: a running apply holds the lock and makes
+`restore` fail with nothing changed.
+
+To move local state into a backend, export it first, set `spec.state`, then
+restore the file. The backend holds only the empty state `terraform init` made,
+so the file is pushed into that state's lineage (export again afterwards for a
+copy that restores later), and
+`platform.tfstate` is renamed to `platform.tfstate.moved` only after a pull
+back shows the backend holds it. The next deploy then plans no changes.
+
+State is lost when its store is: the cluster's etcd with the Kubernetes
+backend, the external store with S3. Take an export after each deploy you
+cannot redo, and keep it off the cluster.
 
 #### Pod Security (onprem)
 
