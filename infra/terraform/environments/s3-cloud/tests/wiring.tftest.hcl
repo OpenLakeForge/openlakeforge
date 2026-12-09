@@ -771,7 +771,7 @@ run "a_stage_reaches_its_declared_sources_on_their_ports" {
   }
 
   assert {
-    condition     = length([for f in local.policy_flows : f if f.id == "F34" && f.stages == ["dev"] && f.ports == [5432] && f.to.scope == "any"]) == 1
+    condition     = length([for f in local.policy_flows : f if f.id == "F34" && jsonencode(f.stages) == jsonencode(["dev"]) && jsonencode(f.ports) == jsonencode([5432]) && f.to.scope == "any"]) == 1
     error_message = "the dev stage's run pods reach any address on the ports its profile declares (F34)"
   }
 }
