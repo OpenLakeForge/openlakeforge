@@ -46,18 +46,15 @@ def test_status_reports_the_bucket_versioning_state_and_lock_without_state_conte
     stubber = Stubber(client)
     stubber.add_response("head_bucket", {}, {"Bucket": backend.bucket})
     stubber.add_response("get_bucket_versioning", {"Status": "Enabled"}, {"Bucket": backend.bucket})
-    # The state objects are read first (foundation, platform), then the locks in the same order.
-    for key in (None, backend.key("platform"), None, None):
-        if key:
-            stubber.add_response("head_object", {}, {"Bucket": backend.bucket, "Key": key})
-        else:
-            stubber.add_client_error("head_object", service_error_code="404", http_status_code=404)
+    # Onprem has only the platform state: a key limited to it must never be asked about the foundation object.
+    stubber.add_response("head_object", {}, {"Bucket": backend.bucket, "Key": backend.key("platform")})
+    stubber.add_client_error("head_object", service_error_code="404", http_status_code=404)
 
     with stubber:
-        report = json.dumps(state_status(backend, client).as_dict())
+        report = json.dumps(state_status(backend, client, ("platform",)).as_dict())
 
     status = json.loads(report)
     assert (status["bucket"], status["versioning"], status["policy"]) == ("terraform-state", "Enabled", None)
     assert status["keys"]["platform"] == "openlakeforge/acme/platform.tfstate"
-    assert status["states"]["platform"] is True and status["locked"]["platform"] is False
+    assert status["states"] == {"platform": True} and status["locked"] == {"platform": False}
     assert SECRET not in report

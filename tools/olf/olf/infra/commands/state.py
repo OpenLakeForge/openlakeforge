@@ -51,7 +51,7 @@ def _run(project_root: str, *, create: bool) -> None:
             backend = onprem_state_backend(
                 profile.name, endpoint=store.endpoint, bucket=store.bucket, region=store.region
             )
-            status = state_status(backend, s3_client(backend, onprem_state_credentials(os.environ)))
+            status = state_status(backend, s3_client(backend, onprem_state_credentials(os.environ)), ("platform",))
             typer.echo(json.dumps(status.as_dict(), indent=2))
             return
         if topology and topology.remote_state:

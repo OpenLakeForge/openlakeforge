@@ -156,7 +156,7 @@ def _require_s3_state(config: LocalDeploymentConfig, env: Mapping[str, str]) -> 
         )
     backend = _s3_backend(config)
     try:
-        status = state_status(backend, s3_client(backend, credentials))
+        status = state_status(backend, s3_client(backend, credentials), ("platform",))
     except (BotoCoreError, ClientError) as exc:
         cause = exc.response.get("Error", {}).get("Code") if isinstance(exc, ClientError) else type(exc).__name__
         raise DeploymentPreconditionError(

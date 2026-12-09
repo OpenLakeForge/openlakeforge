@@ -328,12 +328,12 @@ def scaleway_key_principal(environ: Mapping[str, str]) -> str:
     return f"user_id:{key['user_id']}"
 
 
-def state_status(backend: S3StateBackend, client: Any) -> StateStatus:
+def state_status(backend: S3StateBackend, client: Any, scopes: tuple[str, ...] = STATE_SCOPES) -> StateStatus:
     # A customer-owned store has no provider row: who else may read its bucket is the customer's to judge.
     row = STATE_PROVIDERS.get(backend.provider)
     has_policies = row is not None and row.key_principal is not None
     if not bucket_exists(client, backend.bucket):
-        absent = {scope: False for scope in STATE_SCOPES}
+        absent = {scope: False for scope in scopes}
         policy = False if has_policies else None
         return StateStatus(backend, bucket_exists=False, versioning=None, policy=policy, states=absent, locks=absent)
     versioning = client.get_bucket_versioning(Bucket=backend.bucket).get("Status")
@@ -346,10 +346,8 @@ def state_status(backend: S3StateBackend, client: Any) -> StateStatus:
         bucket_exists=True,
         versioning=versioning,
         policy=policy,
-        states={scope: _object_exists(client, backend.bucket, backend.key(scope)) for scope in STATE_SCOPES},
-        locks={
-            scope: _object_exists(client, backend.bucket, backend.key(scope) + _LOCK_SUFFIX) for scope in STATE_SCOPES
-        },
+        states={scope: _object_exists(client, backend.bucket, backend.key(scope)) for scope in scopes},
+        locks={scope: _object_exists(client, backend.bucket, backend.key(scope) + _LOCK_SUFFIX) for scope in scopes},
     )
 
 
