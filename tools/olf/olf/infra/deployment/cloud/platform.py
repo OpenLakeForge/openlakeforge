@@ -100,9 +100,9 @@ def platform_up(
     *,
     env: Mapping[str, str],
 ) -> None:
+    require_github_oauth_secret(config, tools, facts, env=env)
     platform_dir = config.paths.platform_terraform_dir
 
-    require_github_oauth_secret(config, tools, facts, env=env)
     config.context.prepare_directories()
     prepare_charts(config, tools, env=env)
 
