@@ -31,8 +31,10 @@ and names the user by `preferred_username` (#536 spike, OpenMetadata 1.13.6).
 to the portal, `olf`'s platform commands and agents.** It serves a versioned
 HTTP API (`/api/v1`) and is a platform-phase component
 ([ADR 0002](0002-deployment-lifecycle.md)): Terraform deploys it, pinned by
-digest in `release/component-catalog.yaml`, and it reads no user code at
-startup. It lives in this repository as the `openlakeforge-platform-api`
+digest in `release/component-catalog.yaml` like Superset (the last published
+image, bumped after each release; `PLATFORM_API_IMAGE` overrides it, and
+`BUILD_PLATFORM_API_IMAGE` builds it from source into kind for API
+development), and it reads no user code at startup. It lives in this repository as the `openlakeforge-platform-api`
 distribution in `packages/platform-api/` with its image in
 `images/platform-api/`; it is not published to PyPI and keeps its own locked
 environment, so FastAPI and uvicorn never enter `olf`'s. The same image hosts
