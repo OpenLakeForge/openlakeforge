@@ -63,16 +63,16 @@ locals {
     ],
     # F54: HTTP-01 needs Let's Encrypt, the self-check through the public address (or Traefik, if the CNI translates
     # it first), and Traefik's own call to the solver pod.
-    length(module.cert_manager) == 0 ? [] : [
+    [for row in [
       { id = "F54", from = { scope = "shared", pods = local.network_flows.workloads["cert-manager-controller"] }, to = { scope = "any" }, ports = [80, 443], tag = "T" },
       { id = "F54", from = { scope = "shared", pods = local.network_flows.workloads["cert-manager-controller"] }, to = { scope = "shared", pods = local.network_flows.workloads.traefik }, ports = [8000], tag = "T" },
       { id = "F54", from = { scope = "shared", pods = local.network_flows.workloads.traefik }, to = { scope = "shared", pods = { "acme.cert-manager.io/http01-solver" = "true" } }, ports = [8089], tag = "T" },
-    ],
+    ] : row if length(module.cert_manager) > 0],
     # F55: no CoreDNS rewrite here (access.tf), so OpenMetadata's calls to the issuer's public URL leave through the
     # LoadBalancer address, not through F4's Traefik rows.
-    local.published && local.governance_enabled ? [
+    [for row in [
       { id = "F55", from = { scope = "shared", pods = local.network_flows.workloads.openmetadata }, to = { scope = "any" }, ports = [443], tag = "T" },
-    ] : [],
+    ] : row if local.published && local.governance_enabled],
   )
 
   # ADR 0024 renders no flow for Prometheus or kube-state-metrics without metrics, on either side.
