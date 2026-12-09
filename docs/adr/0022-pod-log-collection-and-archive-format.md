@@ -25,7 +25,7 @@ stay readable while it runs and after it goes.
 
 **D1. A Fluent Bit DaemonSet is the pod log path where it runs; elsewhere the
 polling CronJob stays.** On local, in Slim and Full alike, a Fluent Bit 5.2.0
-DaemonSet in `olf-system` tails the kubelet's container log files and writes
+DaemonSet in its own namespace, `olf-log-collector`, tails the kubelet's container log files and writes
 the archive to the ops bucket, and the polling CronJob is not rendered there,
 because a second capture would write every line twice. AWS and Azure have no
 collector and keep the CronJob, which writes the v1 layout, as their only

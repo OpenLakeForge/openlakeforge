@@ -1916,10 +1916,10 @@ def test_a_customer_store_key_reaches_the_pods_by_secret_before_the_apply_and_no
     terraform = [i for i, c in enumerate(runner.calls) if c.argv[0] == "terraform" and "apply" in c.argv]
     targeted = [i for i in terraform if any(arg.startswith("-target=") for arg in runner.calls[i].argv)]
     secrets = [i for i, c in enumerate(runner.calls) if "apply" in c.argv and c.kwargs.get("input_text")]
-    assert targeted and len(secrets) == 2  # olf-system and olf-dev
+    assert targeted and len(secrets) == 3  # olf-system, olf-log-collector and olf-dev
     assert targeted[0] < secrets[0] < terraform[-1]
     written = [json.loads(runner.calls[i].kwargs["input_text"]) for i in secrets]
-    assert {w["metadata"]["namespace"] for w in written} == {"olf-system", "olf-dev"}
+    assert {w["metadata"]["namespace"] for w in written} == {"olf-system", "olf-log-collector", "olf-dev"}
     assert {w["metadata"]["name"] for w in written} == {"external-s3-creds"}
     assert all(w["stringData"]["AWS_SECRET_ACCESS_KEY"] == _STORE_KEYS["ONPREM_S3_SECRET_ACCESS_KEY"] for w in written)
     # Everything else olf ran carries neither value: argv, or the stdin of any other command.

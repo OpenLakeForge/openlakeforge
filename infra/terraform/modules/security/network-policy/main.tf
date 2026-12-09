@@ -36,16 +36,20 @@ locals {
   # automatic name label because the cluster, not OLF, creates it.
   scope_labels = {
     shared        = { "openlakeforge.io/scope" = "shared" }
+    log-collector = { "openlakeforge.io/scope" = "log-collector" }
     "kube-system" = { "kubernetes.io/metadata.name" = "kube-system" }
   }
+
+  # The collector's pods run in a namespace of their own, so its rows name the log-collector scope rather than shared.
+  workload_scope = { for name in keys(var.workloads) : name => name == "log-collector" ? "log-collector" : "shared" }
 
   # A row gives a workload a rule when its pods include every label of the
   # workload, so a Job that shares only the name label never matches.
   workload_ingress = { for name, labels in var.workloads : name => [
-    for f in local.rows : f if f.to.scope == "shared" && alltrue([for k, v in labels : try(f.to.pods[k], null) == v])
+    for f in local.rows : f if f.to.scope == local.workload_scope[name] && alltrue([for k, v in labels : try(f.to.pods[k], null) == v])
   ] }
   workload_egress = { for name, labels in var.workloads : name => [
-    for f in local.rows : f if f.from.scope == "shared" && alltrue([for k, v in labels : try(f.from.pods[k], null) == v])
+    for f in local.rows : f if f.from.scope == local.workload_scope[name] && alltrue([for k, v in labels : try(f.from.pods[k], null) == v])
   ] }
 }
 
@@ -213,7 +217,7 @@ resource "kubernetes_network_policy_v1" "workload" {
 
   metadata {
     name      = "olf-flows-${each.key}"
-    namespace = var.shared_namespace
+    namespace = local.workload_scope[each.key] == "shared" ? var.shared_namespace : var.log_collector_namespace
   }
   spec {
     pod_selector {

@@ -241,7 +241,7 @@ def diagnose_missing_lines(cfg: E2EConfig, token: str, since: datetime, run_id: 
     selector = f"app.kubernetes.io/name={COLLECTOR}"
     text = kubectl(
         cfg,
-        ["logs", "-n", cfg.platform_namespace, "-l", selector, "-c", "fluent-bit", "--tail=-1"],
+        ["logs", "-n", cfg.log_collector_namespace, "-l", selector, "-c", "fluent-bit", "--tail=-1"],
         capture=True,
     )
     lines = [line for line in text.splitlines() if re.search(r"kube|filter|metadata|api", line, re.IGNORECASE)]
@@ -292,12 +292,21 @@ def _wait_until(done: Callable[[], bool], what: str, timeout_seconds: float, pol
 def _collector_ready(cfg: E2EConfig) -> bool:
     """Every node has a Ready collector pod; the killed pods are gone from the API, so none is counted twice."""
     daemonset = json.loads(
-        kubectl(cfg, ["get", "daemonset", COLLECTOR, "-n", cfg.platform_namespace, "-o", "json"], capture=True)
+        kubectl(cfg, ["get", "daemonset", COLLECTOR, "-n", cfg.log_collector_namespace, "-o", "json"], capture=True)
     )
     pods = json.loads(
         kubectl(
             cfg,
-            ["get", "pods", "-n", cfg.platform_namespace, "-l", f"app.kubernetes.io/name={COLLECTOR}", "-o", "json"],
+            [
+                "get",
+                "pods",
+                "-n",
+                cfg.log_collector_namespace,
+                "-l",
+                f"app.kubernetes.io/name={COLLECTOR}",
+                "-o",
+                "json",
+            ],
             capture=True,
         )
     )["items"]
@@ -364,7 +373,7 @@ def check_collector_restart(cfg: E2EConfig) -> None:
                 "delete",
                 "pod",
                 "-n",
-                cfg.platform_namespace,
+                cfg.log_collector_namespace,
                 "-l",
                 selector,
                 "--grace-period=0",

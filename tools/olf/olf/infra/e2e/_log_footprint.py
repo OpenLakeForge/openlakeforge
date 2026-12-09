@@ -243,7 +243,7 @@ def _collector_pod(cfg: E2EConfig) -> dict[str, Any]:
                 "get",
                 "pods",
                 "-n",
-                cfg.platform_namespace,
+                cfg.log_collector_namespace,
                 "-l",
                 f"app.kubernetes.io/name={collector.COLLECTOR}",
                 "-o",
@@ -294,7 +294,7 @@ def _take(cfg: E2EConfig, target: Target) -> Sample:
     summary = json.loads(
         kubectl(cfg, ["get", "--raw", f"/api/v1/nodes/{target.node}/proxy/stats/summary"], capture=True)
     )
-    usage = container_usage(summary, cfg.platform_namespace, target.pod["metadata"]["name"])
+    usage = container_usage(summary, cfg.log_collector_namespace, target.pod["metadata"]["name"])
     return Sample(time.monotonic(), usage, _spool_bytes(cfg, target))
 
 
@@ -319,7 +319,7 @@ def _restarts_and_oom(cfg: E2EConfig) -> tuple[int, int]:
                 "get",
                 "pods",
                 "-n",
-                cfg.platform_namespace,
+                cfg.log_collector_namespace,
                 "-l",
                 f"app.kubernetes.io/name={collector.COLLECTOR}",
                 "-o",
