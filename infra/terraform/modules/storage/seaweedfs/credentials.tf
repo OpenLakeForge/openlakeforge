@@ -7,187 +7,40 @@
 # reads the config at startup, so keeping every identity in one config, rather
 # than minting credentials only in Kubernetes, makes a stage Secret incapable of
 # authenticating as a different stage.
+#
+# Who exists and what each may do is the shared identities module's rows, the
+# same ones the cloud stores read; this file translates a row into SeaweedFS's
+# action strings.
 locals {
   auth_secret_name = "${var.release_name}-s3-auth"
 
-  admin_namespaces = distinct(concat([var.namespace], var.workload_namespaces))
+  platform_row     = one([for row in module.identities.rows : row if row.admin])
+  admin_namespaces = local.platform_row.namespaces
 
-  # Secrets the Job mints beside the admin pair, one per namespace that holds it.
-  scoped_credentials = concat(
-    [for stage in values(var.stage_credentials) : { secret = stage.credentials_secret_name, namespace = stage.namespace }],
-    var.log_reader_credentials == null ? [] : [{
-      secret    = var.log_reader_credentials.credentials_secret_name
-      namespace = var.log_reader_credentials.namespace
-    }],
-    var.audit_writer_credentials == null ? [] : [{
-      secret    = var.audit_writer_credentials.credentials_secret_name
-      namespace = var.audit_writer_credentials.namespace
-    }],
-    [for reader in values(var.quality_reader_credentials) : { secret = reader.credentials_secret_name, namespace = reader.namespace }],
-    [for writer in values(var.quality_sync_credentials) : { secret = writer.credentials_secret_name, namespace = writer.namespace }],
-    var.files_credentials == null ? [] : [{
-      secret    = var.files_credentials.credentials_secret_name
-      namespace = var.files_credentials.namespace
-    }],
-    var.log_collector_credentials == null ? [] : [{
-      secret    = var.log_collector_credentials.credentials_secret_name
-      namespace = var.log_collector_credentials.namespace
-    }],
-    var.alerts_credentials == null ? [] : [{
-      secret    = var.alerts_credentials.credentials_secret_name
-      namespace = var.alerts_credentials.namespace
-    }],
-    var.alert_state_reader_credentials == null ? [] : [{
-      secret    = var.alert_state_reader_credentials.credentials_secret_name
-      namespace = var.alert_state_reader_credentials.namespace
-    }],
-  )
+  # A prefix grant ends in `*`. SeaweedFS 4.54 matches an action with
+  # wildcard.MatchesWildcard, where `*` also matches `/`, so the rows' prefixes
+  # end in `/` and `activations/dev/` never reaches a stage named `dev2`. A
+  # whole-bucket grant names the bucket alone.
+  auth_identities = [
+    for row in module.identities.rows : {
+      name       = row.name
+      secret     = row.secret
+      namespaces = row.namespaces
+      actions = row.admin ? ["Admin"] : flatten([
+        for grant in row.grants : [
+          for verb in grant.verbs : grant.prefix == "" ? "${verb}:${grant.bucket}" : "${verb}:${grant.bucket}/${grant.prefix}*"
+        ]
+      ])
+    }
+  ]
 
   # Every namespace that receives a Secret, with the names it may read.
   credential_secret_names = {
-    for namespace in distinct(concat(local.admin_namespaces, [for scoped in local.scoped_credentials : scoped.namespace])) : namespace => concat(
-      contains(local.admin_namespaces, namespace) ? [var.credentials_secret_name] : [],
+    for namespace in distinct(flatten([for row in module.identities.rows : row.namespaces])) : namespace => concat(
+      [for row in module.identities.rows : row.secret if contains(row.namespaces, namespace)],
       namespace == var.namespace ? [local.auth_secret_name] : [],
-      [for scoped in local.scoped_credentials : scoped.secret if scoped.namespace == namespace],
     )
   }
-
-  auth_identities = concat(
-    [{
-      name      = "openlakeforge-platform"
-      secret    = var.credentials_secret_name
-      namespace = var.namespace
-      actions   = ["Admin"]
-    }],
-    [for stage, binding in var.stage_credentials : {
-      name      = "openlakeforge-${stage}"
-      secret    = binding.credentials_secret_name
-      namespace = binding.namespace
-      # Bronze/Silver/Gold are wholly stage-exclusive buckets, so the
-      # bucket-level grant is already scoped. The ops bucket is shared across
-      # every stage's activation artifacts, so its grant is further scoped to
-      # this stage's own prefix. SeaweedFS 4.54 matches an action with
-      # wildcard.MatchesWildcard, where `*` also matches `/`, so the grant
-      # ends at `activations/<stage>/*`: without the slash, `activations/dev*`
-      # would also reach a stage named `dev2`.
-      actions = concat(
-        flatten([for bucket in [
-          binding.bronze_bucket_name,
-          binding.silver_bucket_name,
-          binding.gold_bucket_name,
-        ] : ["Read:${bucket}", "Write:${bucket}", "List:${bucket}"]]),
-        [for action in ["Read", "Write", "List"] : "${action}:${binding.ops_bucket_name}/activations/${stage}/*"],
-      )
-    }],
-    # Read and List only, on each archive prefix: the platform API reads pod
-    # logs and nothing else in the ops bucket. A prefix ends in `/` (variable
-    # validation), so `*` stays under it.
-    var.log_reader_credentials == null ? [] : [{
-      name      = "openlakeforge-platform-api-logs"
-      secret    = var.log_reader_credentials.credentials_secret_name
-      namespace = var.log_reader_credentials.namespace
-      actions = flatten([
-        for prefix in var.log_reader_credentials.prefixes : [
-          for action in ["Read", "List"] : "${action}:${var.log_reader_credentials.ops_bucket_name}/${prefix}*"
-        ]
-      ])
-    }],
-    # Read and List only, one identity per stage, on that stage's quality
-    # manifests: the key cannot read another stage's, nor anything else of its
-    # own. The prefix ends in `/` so `*` stays under it.
-    [for stage, reader in var.quality_reader_credentials : {
-      name      = "openlakeforge-platform-api-quality-${stage}"
-      secret    = reader.credentials_secret_name
-      namespace = reader.namespace
-      actions   = [for action in ["Read", "List"] : "${action}:${reader.ops_bucket_name}/activations/${stage}/run-artifacts/quality/*"]
-    }],
-    # The quality reconciler (ADR 0007), one identity per governed stage: Read and List on that stage's quality
-    # manifests, which it replays and never writes, and Read, Write and List on its own `quality-sync/` state and
-    # summary. The key cannot reach another stage's manifests or state, nor the stage's other evidence. Prefixes end
-    # in `/` so `*` stays under them. SeaweedFS gates overwrite and delete on Write, so the state is tamper-evident
-    # against everyone but this key, not immutable.
-    [for stage, writer in var.quality_sync_credentials : {
-      name      = "openlakeforge-quality-sync-${stage}"
-      secret    = writer.credentials_secret_name
-      namespace = writer.namespace
-      actions = concat(
-        [for action in ["Read", "List"] : "${action}:${writer.ops_bucket_name}/activations/${stage}/run-artifacts/quality/*"],
-        [for action in ["Read", "Write", "List"] : "${action}:${writer.ops_bucket_name}/activations/${stage}/quality-sync/*"],
-      )
-    }],
-    # Read and List only, on the alert evaluator's state prefix: the platform
-    # API answers open incidents from it and can neither change the state nor
-    # read the history, so the evaluator stays the only writer (ADR 0023,
-    # decision 3). The prefix ends in `/` so `*` stays under it.
-    var.alert_state_reader_credentials == null ? [] : [{
-      name      = "openlakeforge-platform-api-alerts"
-      secret    = var.alert_state_reader_credentials.credentials_secret_name
-      namespace = var.alert_state_reader_credentials.namespace
-      actions   = [for action in ["Read", "List"] : "${action}:${var.alert_state_reader_credentials.ops_bucket_name}/${var.alert_state_reader_credentials.prefix}*"]
-    }],
-    # Write only, under one prefix: the platform API stores audit records and
-    # can neither read nor list them back. SeaweedFS 4.54 also gates overwrite
-    # and delete on Write (weed/s3api/s3api_server.go), so this is not
-    # append-only; ADR 0021 decision 3 says what that leaves.
-    var.audit_writer_credentials == null ? [] : [{
-      name      = "openlakeforge-platform-api-audit"
-      secret    = var.audit_writer_credentials.credentials_secret_name
-      namespace = var.audit_writer_credentials.namespace
-      actions   = ["Write:${var.audit_writer_credentials.ops_bucket_name}/${var.audit_writer_credentials.prefix}*"]
-    }],
-    # Write only, on each v2 archive prefix: the log collector (ADR 0022) puts
-    # objects and can neither read nor list them. As with the audit key,
-    # SeaweedFS 4.54 gates overwrite and delete on Write, so the archive is not
-    # append-only.
-    var.log_collector_credentials == null ? [] : [{
-      name      = "openlakeforge-log-collector"
-      secret    = var.log_collector_credentials.credentials_secret_name
-      namespace = var.log_collector_credentials.namespace
-      actions   = [for prefix in var.log_collector_credentials.prefixes : "Write:${var.log_collector_credentials.ops_bucket_name}/${prefix}*"]
-    }],
-    # Read, Write and List on whole buckets: the platform API's files explorer
-    # (ADR 0021) browses and edits the layer buckets and the ops bucket. SeaweedFS
-    # gates delete on Write, so the API itself keeps the audit prefix read-only;
-    # this grant cannot.
-    var.files_credentials == null ? [] : [{
-      name      = "openlakeforge-platform-api-files"
-      secret    = var.files_credentials.credentials_secret_name
-      namespace = var.files_credentials.namespace
-      actions = flatten([
-        for bucket in var.files_credentials.bucket_names : [for action in ["Read", "Write", "List"] : "${action}:${bucket}"]
-      ])
-    }],
-    # The alert evaluator (ADR 0023, decision 3): its own state and history
-    # under one prefix, and the stages' quality manifests read-only. SeaweedFS
-    # gates overwrite and delete on Write, so the history is tamper-evident
-    # against everyone but this key, not immutable.
-    var.alerts_credentials == null ? [] : [{
-      name      = "openlakeforge-alerts"
-      secret    = var.alerts_credentials.credentials_secret_name
-      namespace = var.alerts_credentials.namespace
-      actions = concat(
-        [for action in ["Read", "Write", "List"] : "${action}:${var.alerts_credentials.ops_bucket_name}/${var.alerts_credentials.prefix}*"],
-        flatten([
-          for prefix in var.alerts_credentials.quality_prefixes : [
-            for action in ["Read", "List"] : "${action}:${var.alerts_credentials.ops_bucket_name}/${prefix}*"
-          ]
-        ]),
-        # The alert policy (ADR 0023, decision 10): each stage's pointer and activation records, and the frozen
-        # revisions. Read only, no List: the evaluator follows keys it derives. `project/revisions/*` holds every
-        # file of every revision, wider than the two descriptors it needs; the maintainer accepted that. Whether
-        # SeaweedFS honours a `*` in the middle of an action path, which would narrow it to
-        # `project/revisions/sha256/*/descriptors/*`, is still untested (ADR 0023, D10).
-        flatten([
-          for stage in var.alerts_credentials.policy_stages : [
-            # Trailing `*`: SeaweedFS denies an action naming an exact object (verified on kind, 2026-11-17).
-            "Read:${var.alerts_credentials.ops_bucket_name}/activations/${stage}/ACTIVE.json*",
-            "Read:${var.alerts_credentials.ops_bucket_name}/activations/${stage}/revisions/*",
-          ]
-        ]),
-        length(var.alerts_credentials.policy_stages) == 0 ? [] : ["Read:${var.alerts_credentials.ops_bucket_name}/project/revisions/*"],
-      )
-    }],
-  )
 
   # Polaris vends table-scoped credentials by assuming this role through the
   # gateway's STS, with a session policy naming the table (ADR 0019). Every
@@ -231,7 +84,7 @@ locals {
         Version = "2012-10-17"
         Statement = [{
           Effect    = "Allow"
-          Principal = { AWS = "arn:aws:iam::000000000000:user/${local.auth_identities[0].name}" }
+          Principal = { AWS = "arn:aws:iam::000000000000:user/${local.platform_row.name}" }
           Action    = ["sts:AssumeRole"]
         }]
       }
@@ -239,15 +92,33 @@ locals {
   }
 
   credentials_script = templatefile("${path.module}/templates/credentials.sh.tftpl", {
-    admin_secret     = var.credentials_secret_name
+    admin_secret     = local.platform_row.secret
     admin_namespaces = join(" ", local.admin_namespaces)
     namespace        = var.namespace
     auth_secret      = local.auth_secret_name
     s3_deployment    = local.s3_service_name
     identities       = jsonencode(local.auth_identities)
-    scoped_pairs     = join(" ", [for scoped in local.scoped_credentials : "${scoped.secret}=${scoped.namespace}"])
+    scoped_pairs     = join(" ", [for row in module.identities.rows : "${row.secret}=${join(",", row.namespaces)}" if !row.admin])
     iam_config       = jsonencode(local.iam_config)
   })
+}
+
+module "identities" {
+  source = "../identities"
+
+  namespace                      = var.namespace
+  workload_namespaces            = var.workload_namespaces
+  credentials_secret_name        = var.credentials_secret_name
+  bucket_names                   = var.bucket_names
+  stage_credentials              = var.stage_credentials
+  log_reader_credentials         = var.log_reader_credentials
+  quality_reader_credentials     = var.quality_reader_credentials
+  quality_sync_credentials       = var.quality_sync_credentials
+  audit_writer_credentials       = var.audit_writer_credentials
+  log_collector_credentials      = var.log_collector_credentials
+  alerts_credentials             = var.alerts_credentials
+  alert_state_reader_credentials = var.alert_state_reader_credentials
+  files_credentials              = var.files_credentials
 }
 
 # Earlier releases generated the keys in Terraform. The Secrets stay in the

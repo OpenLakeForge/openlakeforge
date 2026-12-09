@@ -163,6 +163,6 @@ never deletes anything. `olf infra destroy` removes them instead (see Destroy be
 
 | Fact | Source |
 | --- | --- |
-| Identity names and grants | `infra/terraform/modules/storage/seaweedfs/credentials.tf`, and on Scaleway `infra/terraform/modules/storage/scaleway-object-storage/main.tf` |
+| Identity names and grants | `infra/terraform/modules/storage/identities/main.tf`, read by the SeaweedFS, Scaleway and OVHcloud store modules |
 | Secret names, buckets and prefixes | `infra/terraform/environments/local/main.tf` |
 | Mode, and the Secret-reference fields | [Provider contracts](../architecture/provider-contracts.md), `stages.<name>.storage` |
