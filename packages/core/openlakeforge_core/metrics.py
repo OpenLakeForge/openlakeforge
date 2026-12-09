@@ -115,22 +115,22 @@ CATALOG: tuple[MetricSeries, ...] = (
     MetricSeries("node_cpu_usage_cores", "cores", _PLATFORM, (), _PROMETHEUS, ("kubelet-resource",)),
     MetricSeries("node_memory_working_set_bytes", "bytes", _PLATFORM, (), _PROMETHEUS, ("kubelet-resource",)),
     MetricSeries(
-        "trino_running_queries", "queries", _STAGE, ("stage",), _PROMETHEUS, ("trino",), per_stage_targets=True
+        "trino_running_queries", "queries", _BOTH, ("stage",), _PROMETHEUS, ("trino",), per_stage_targets=True
     ),
     MetricSeries(
-        "trino_queued_queries", "queries", _STAGE, ("stage",), _PROMETHEUS, ("trino",), per_stage_targets=True
+        "trino_queued_queries", "queries", _BOTH, ("stage",), _PROMETHEUS, ("trino",), per_stage_targets=True
     ),
     MetricSeries(
         "trino_failed_queries",
         "queries",
-        _STAGE,
+        _BOTH,
         ("stage",),
         _PROMETHEUS,
         ("trino",),
         per_stage_targets=True,
         aggregation=StepAggregation.SUM_OVER_TIME,
     ),
-    MetricSeries("trino_heap_used_bytes", "bytes", _STAGE, ("stage",), _PROMETHEUS, ("trino",), per_stage_targets=True),
+    MetricSeries("trino_heap_used_bytes", "bytes", _BOTH, ("stage",), _PROMETHEUS, ("trino",), per_stage_targets=True),
     MetricSeries("object_store_bucket_bytes", "bytes", _BOTH, ("stage",), _PROMETHEUS, ("object-store",)),
     MetricSeries("object_store_disk_used_bytes", "bytes", _PLATFORM, ("service",), _PROMETHEUS, ("object-store",)),
     MetricSeries("object_store_disk_free_bytes", "bytes", _PLATFORM, ("service",), _PROMETHEUS, ("object-store",)),

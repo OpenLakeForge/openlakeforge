@@ -33,7 +33,7 @@ everything else is dropped before it is stored.
 | kubelet resource metrics | HTTPS to each node's port 10250, path `/metrics/resource`, discovered with `kubernetes_sd_configs` role `node`, the ServiceAccount token as bearer. Authorized as `nodes/metrics`; `nodes/proxy`, which the kubelet treats as exec, is never granted | `container_cpu_usage_seconds_total`, `container_memory_working_set_bytes`, `node_cpu_usage_seconds_total`, `node_memory_working_set_bytes` |
 | kubelet volume stats | Same target, path `/metrics` | `kubelet_volume_stats_capacity_bytes`, `kubelet_volume_stats_used_bytes`. Whether kind's local-path volumes report them is not verified; if they do not, PVC usage is unsupported on local |
 | kube-state-metrics | A Deployment in `olf-system` with `--namespaces` limited to the OLF namespaces, `--resources` to `pods`, `deployments`, `statefulsets` and `daemonsets`, `--metric-allowlist` and `--metric-labels-allowlist=pods=[app.kubernetes.io/name,app.kubernetes.io/component]`; Roles, no ClusterRole; port 8080 | `kube_pod_container_status_restarts_total`, `kube_pod_status_ready`, `kube_pod_labels`, `kube_pod_created`, `kube_deployment_status_replicas_available`, `kube_statefulset_status_replicas_ready`, `kube_daemonset_status_number_ready` |
-| Trino | Each stage's coordinator Service, port 8080, `/metrics` (OpenMetrics), static targets rendered from the stage map, basic-auth user `olf-metrics` with no password. `openmetrics.jmx-object-names` adds the memory bean to the default series (`modules/query/trino/config.tf`). Workers are not scraped | `trino_execution_name_QueryManager_RunningQueries`, `..._QueuedQueries`, `..._FailedQueries`, `..._CompletedQueries` (no `_TotalCount` suffix), `JMX_java_lang_TYPE_Memory_ATTRIBUTE_HeapMemoryUsage_used` |
+| Trino | Each stage's coordinator Service, port 8080 (a managed cloud runs one shared coordinator, scraped as a `platform` target and read under `/api/v1/platform/metrics/`; a stage read of it says so), `/metrics` (OpenMetrics), static targets rendered from the stage map, basic-auth user `olf-metrics` with no password. `openmetrics.jmx-object-names` adds the memory bean to the default series (`modules/query/trino/config.tf`). Workers are not scraped | `trino_execution_name_QueryManager_RunningQueries`, `..._QueuedQueries`, `..._FailedQueries`, `..._CompletedQueries` (no `_TotalCount` suffix), `JMX_java_lang_TYPE_Memory_ATTRIBUTE_HeapMemoryUsage_used` |
 | SeaweedFS | The master, volume, filer and S3 Services' `metrics` port 9327, static targets. `global.seaweedfs.monitoring.enabled` stays `false`: its ServiceMonitors need the operator's CRDs | `SeaweedFS_volumeServer_resource{name,type}`, `SeaweedFS_volumeServer_total_disk_size`, `SeaweedFS_s3_bucket_size_bytes{bucket}`, `SeaweedFS_s3_request_total{type,code,bucket}` |
 | Prometheus itself | `localhost:9090` | `up` of every job, `prometheus_tsdb_head_series`, `prometheus_tsdb_storage_blocks_bytes`, `prometheus_target_scrapes_exceeded_sample_limit_total` |
 
@@ -110,10 +110,10 @@ are derived from the stage's run storage and also exist with metrics off.
 | `container_restarts` | stage, platform | `stage`, `component` | kube-state-metrics | health context |
 | `node_cpu_usage_cores` | platform | none | kubelet | cluster CPU |
 | `node_memory_working_set_bytes` | platform | none | kubelet | cluster memory |
-| `trino_running_queries` | stage | `stage` | Trino | Trino load |
-| `trino_queued_queries` | stage | `stage` | Trino | Trino load |
-| `trino_failed_queries` | stage | `stage` | Trino | Trino query errors |
-| `trino_heap_used_bytes` | stage | `stage` | Trino `java.lang:type=Memory` | Trino memory |
+| `trino_running_queries` | stage, platform | `stage` | Trino | Trino load |
+| `trino_queued_queries` | stage, platform | `stage` | Trino | Trino load |
+| `trino_failed_queries` | stage, platform | `stage` | Trino | Trino query errors |
+| `trino_heap_used_bytes` | stage, platform | `stage` | Trino `java.lang:type=Memory` | Trino memory |
 | `object_store_bucket_bytes` | stage, platform | `stage` | SeaweedFS S3, summed by stage | storage trend |
 | `object_store_disk_used_bytes` | platform | `service` | SeaweedFS volume server | storage trend |
 | `object_store_disk_free_bytes` | platform | `service` | SeaweedFS volume server | storage trend |
@@ -169,7 +169,7 @@ A step without a sample is `null`, never `0`. `complete` is `false` only for a
 Dagster series whose read reached its cap, with `covered_from` set; a
 Prometheus series is always complete within retention. `state` is one of:
 
-- `available`: one of the series' scrape targets (the stage's own, for Trino)
+- `available`: one of the series' scrape targets (the stage's own, for Trino; the platform's, for the shared coordinator)
   is up, from one `up` query; for a Dagster series, the stage's Dagster answers.
 - `unavailable`, with no `lines`: Prometheus does not answer, holds no sample
   of the series in the range, or every target behind it has `up == 0` for the

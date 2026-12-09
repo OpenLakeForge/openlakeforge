@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 import types
@@ -63,6 +64,10 @@ class FakePrometheus(_Server):
                         200, {"status": "success", "data": {"resultType": "matrix", "result": server.matrix}}
                     )
                 result = [] if params["query"] == "vector(1)" else server.up
+                # A target query names the stage it asks about, as Prometheus's label matcher does.
+                asked = re.search(r'stage="([^"]*)"', params["query"])
+                if asked and params["query"].startswith("max_over_time(up{"):
+                    result = [item for item in result if item["metric"].get("stage") == asked.group(1)]
                 self.reply(200, {"status": "success", "data": {"resultType": "vector", "result": result}})
 
         super().__init__(Handler)
@@ -147,6 +152,44 @@ def test_the_query_names_only_the_series_rule_the_stage_and_the_catalogs_step(
     assert float(points["end"]) - float(points["start"]) == 86400 - 300
 
 
+def test_the_platform_reads_the_shared_trino_and_a_stage_read_points_there(
+    api: TestClient, mint: Mint, prometheus: FakePrometheus
+) -> None:
+    steps = _steps(60, 60)
+    prometheus.up = [{"metric": {"job": "trino", "stage": "platform"}, "value": [0, "1"]}]
+    prometheus.matrix = [{"metric": {"stage": "platform"}, "values": [[steps[-1], "2"]]}]
+
+    platform = api.get("/api/v1/platform/metrics/trino_running_queries?range=1h", headers=_as(mint, "data-engineer"))
+    stage = api.get("/api/v1/stages/dev/metrics/trino_running_queries?range=1h", headers=_as(mint, "data-engineer"))
+
+    assert platform.json()["state"] == "available"
+    assert platform.json()["lines"][0]["labels"] == {"stage": "platform"}
+    assert (stage.json()["state"], stage.json()["lines"]) == ("unavailable", [])
+    assert "/api/v1/platform/metrics/trino_running_queries" in stage.json()["reason"]
+
+
+def test_a_platform_read_of_trino_with_no_platform_target_is_not_scraped(
+    api: TestClient, mint: Mint, prometheus: FakePrometheus
+) -> None:
+    prometheus.up = [{"metric": {"job": "trino", "stage": "dev"}, "value": [0, "1"]}]
+
+    body = api.get(
+        "/api/v1/platform/metrics/trino_running_queries?range=1h", headers=_as(mint, "data-engineer")
+    ).json()
+
+    assert (body["state"], body["reason"]) == ("unavailable", "no target is scraped")
+
+
+def test_the_catalog_points_a_stage_at_the_shared_trino(settings: Settings, mint: Mint, prometheus: FakePrometheus) -> None:
+    prometheus.up = [{"metric": {"job": "trino", "stage": "platform"}, "value": [0, "1"]}]
+    api = _api(settings, metrics_enabled=True, metrics_url=prometheus.url, metrics_retention_days=2)
+
+    series = {item["name"]: item for item in api.get(CATALOG, headers=_as(mint, "data-engineer")).json()["series"]}
+
+    assert series["trino_heap_used_bytes"]["state"] == "unavailable"
+    assert "shared platform coordinator" in series["trino_heap_used_bytes"]["reason"]
+
+
 def test_restarts_are_the_rules_per_minute_increments_summed_over_each_step(
     api: TestClient, mint: Mint, prometheus: FakePrometheus
 ) -> None:
@@ -227,7 +270,6 @@ def test_a_query_parameter_never_reaches_prometheus(api: TestClient, mint: Mint,
     [
         "/api/v1/stages/dev/metrics/up?range=1h",
         "/api/v1/stages/dev/metrics/node_cpu_usage_cores?range=1h",
-        "/api/v1/platform/metrics/trino_failed_queries?range=1h",
         "/api/v1/platform/metrics/pipeline_runs?range=1h",
     ],
 )

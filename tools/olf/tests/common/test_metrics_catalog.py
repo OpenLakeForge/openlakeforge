@@ -62,8 +62,9 @@ def test_the_platform_scope_has_no_stage_only_series_and_the_stage_scope_no_node
     stage = {series.name for series in catalog_for(MetricScope.STAGE)}
 
     assert {"node_cpu_usage_cores", "object_store_disk_free_bytes"} <= platform - stage
-    assert {"trino_failed_queries", "pipeline_runs", "pipeline_run_duration_seconds"} <= stage - platform
-    assert "cpu_usage_cores" in platform & stage
+    assert {"pipeline_runs", "pipeline_run_duration_seconds"} <= stage - platform
+    # A managed cloud's one Trino is a platform target; a local stage's own is a stage one.
+    assert {"cpu_usage_cores", "trino_failed_queries"} <= platform & stage
 
 
 @pytest.mark.parametrize(
