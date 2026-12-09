@@ -15,9 +15,7 @@ def _quoted(path: str, pattern: str) -> set[str]:
 
 
 def test_every_identity_the_seaweedfs_module_mints_is_on_the_page() -> None:
-    identities = _quoted(
-        "infra/terraform/modules/storage/seaweedfs/credentials.tf", r'name\s+= "(openlakeforge-[^"]+)"'
-    )
+    identities = _quoted("infra/terraform/modules/storage/identities/main.tf", r'name\s+= "(openlakeforge-[^"]+)"')
 
     assert identities
     assert {name for name in identities if f"`{name}`" not in PAGE} == set()

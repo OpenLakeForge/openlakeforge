@@ -25,12 +25,12 @@ STAGE_ACTIONS = {
     for stage in ("dev", "prod")
 }
 IDENTITIES = [
-    {"name": "openlakeforge-platform", "secret": "seaweedfs-s3-creds", "namespace": "olf-system", "actions": ["Admin"]},
+    {"name": "openlakeforge-platform", "secret": "seaweedfs-s3-creds", "namespaces": ["olf-system"], "actions": ["Admin"]},
     *(
         {
             "name": f"openlakeforge-{stage}",
             "secret": f"seaweedfs-{stage}-s3-creds",
-            "namespace": f"olf-{stage}",
+            "namespaces": [f"olf-{stage}"],
             "actions": a,
         }
         for stage, a in STAGE_ACTIONS.items()
@@ -74,7 +74,7 @@ def _run_job(
         .replace("${auth_secret}", "seaweedfs-s3-auth")
         .replace("${s3_deployment}", "seaweedfs-s3")
         .replace("${identities}", json.dumps(identities, separators=(",", ":")))
-        .replace("${scoped_pairs}", " ".join(f"{i['secret']}={i['namespace']}" for i in identities[1:]))
+        .replace("${scoped_pairs}", " ".join(f"{i['secret']}={','.join(i['namespaces'])}" for i in identities[1:]))
         .replace("${iam_config}", json.dumps(IAM_CONFIG, separators=(",", ":")))
         .replace("$${", "${")
     )
@@ -172,7 +172,7 @@ def test_a_new_stage_changes_the_config_and_so_the_annotation(tmp_path: Path) ->
     extra = {
         "name": "openlakeforge-qa",
         "secret": "seaweedfs-qa-s3-creds",
-        "namespace": "olf-qa",
+        "namespaces": ["olf-qa"],
         "actions": ["List:q"],
     }
 
@@ -181,6 +181,24 @@ def test_a_new_stage_changes_the_config_and_so_the_annotation(tmp_path: Path) ->
     assert result.returncode == 0, result.stderr
     assert [i["name"] for i in _config(tmp_path)["identities"]][-1] == "openlakeforge-qa"
     assert (tmp_path / "secrets.patches").read_text().splitlines()[-1] != first.splitlines()[-1]
+
+
+def test_an_identity_with_several_namespaces_gets_one_key_in_each(tmp_path: Path) -> None:
+    shared = {
+        "name": "openlakeforge-qa",
+        "secret": "seaweedfs-qa-s3-creds",
+        "namespaces": ["olf-qa", "olf-qa-extra"],
+        "actions": ["List:q"],
+    }
+
+    result = _run_job(tmp_path, [*IDENTITIES, shared])
+
+    assert result.returncode == 0, result.stderr
+    for key in KEYS:
+        first = (tmp_path / "secrets/olf-qa/seaweedfs-qa-s3-creds" / key).read_text()
+        assert first == (tmp_path / "secrets/olf-qa-extra/seaweedfs-qa-s3-creds" / key).read_text()
+    qa = next(i for i in _config(tmp_path)["identities"] if i["name"] == "openlakeforge-qa")
+    assert qa["credentials"][0]["accessKey"] == (tmp_path / "secrets/olf-qa/seaweedfs-qa-s3-creds" / KEYS[0]).read_text()
 
 
 def test_the_iam_file_carries_the_rendered_role_and_a_new_signing_key(tmp_path: Path) -> None:
@@ -212,7 +230,7 @@ def test_a_config_from_before_sts_gains_the_iam_file_and_keeps_its_signing_key_a
 LOG_READER = {
     "name": "openlakeforge-platform-api-logs",
     "secret": "platform-api-log-reader-s3-creds",
-    "namespace": "olf-system",
+    "namespaces": ["olf-system"],
     "actions": [f"{verb}:ops/activations/{stage}/logs/k8s/*" for stage in ("dev", "prod") for verb in ("Read", "List")],
 }
 
@@ -228,14 +246,14 @@ def test_the_log_reader_gets_its_own_key_in_olf_system_and_only_read_and_list(tm
     ]
     assert identity["actions"] == LOG_READER["actions"]
     assert {action.split(":")[0] for action in identity["actions"]} == {"Read", "List"}
-    others = {(tmp_path / "secrets" / str(i["namespace"]) / str(i["secret"]) / KEYS[0]).read_text() for i in IDENTITIES}
+    others = {(tmp_path / "secrets" / str(i["namespaces"][0]) / str(i["secret"]) / KEYS[0]).read_text() for i in IDENTITIES}
     assert (key / KEYS[0]).read_text() not in others
 
 
 AUDIT_WRITER = {
     "name": "openlakeforge-platform-api-audit",
     "secret": "platform-api-audit-writer-s3-creds",
-    "namespace": "olf-system",
+    "namespaces": ["olf-system"],
     "actions": ["Write:ops/audit/platform-api/*"],
 }
 
@@ -253,14 +271,14 @@ def test_the_audit_writer_gets_its_own_key_beside_the_log_reader_and_only_write_
     ]
     assert identity["actions"] == ["Write:ops/audit/platform-api/*"]
     reader = tmp_path / "secrets/olf-system/platform-api-log-reader-s3-creds"
-    others = {(tmp_path / "secrets" / str(i["namespace"]) / str(i["secret"]) / KEYS[0]).read_text() for i in IDENTITIES}
+    others = {(tmp_path / "secrets" / str(i["namespaces"][0]) / str(i["secret"]) / KEYS[0]).read_text() for i in IDENTITIES}
     assert (key / KEYS[0]).read_text() not in others | {(reader / KEYS[0]).read_text()}
 
 
 FILES = {
     "name": "openlakeforge-platform-api-files",
     "secret": "platform-api-files-s3-creds",
-    "namespace": "olf-system",
+    "namespaces": ["olf-system"],
     "actions": [f"{verb}:{bucket}" for bucket in ("dev-bronze", "ops") for verb in ("Read", "Write", "List")],
 }
 
