@@ -1,0 +1,40 @@
+# Scaleway's side of the key Job: the IAM API calls, run inside the shared script of ../key-job.
+# The owner of a key is the IAM application it is minted for.
+api=https://api.scaleway.com/iam/v1alpha1/api-keys
+response=$(mktemp)
+trap 'rm -f "$response"' EXIT
+
+# The operator's key goes to curl on stdin, so it never appears in a process list.
+# A refused call prints Scaleway's message, which holds no key; a successful
+# answer is read from the file and never printed.
+call() {
+  method=$1; url=$2; shift 2
+  status=$(printf 'header = "X-Auth-Token: %s"\n' "$SCW_SECRET_KEY" |
+    curl -sS -K - -X "$method" -o "$response" -w '%%{http_code}' "$@" "$url") || exit 1
+  case $status in
+    2??) ;;
+    *) echo "Scaleway answered HTTP $status to $method $url: $(jq -r '.message // empty' "$response" 2>/dev/null)" >&2
+       exit 1 ;;
+  esac
+}
+
+# Scaleway shows a key's secret once, so a new key is the only way to fill a
+# missing Secret. The application's earlier keys are revoked after the check that
+# no Secret holds one, so a rotated key stops working and none is revoked while a
+# copy of it is in use.
+mint() {
+  # shortcut: revokes the first 100 keys of the application, so more exist only if added by hand; page then.
+  call GET "$api?organization_id=${organization_id}&application_id=$2&page_size=100"
+  for old in $(jq -r '(.api_keys // [])[].access_key' "$response"); do
+    call DELETE "$api/$old"
+    echo "Revoked key $old of application $2"
+  done
+  body=$(jq -cn --arg app "$2" --arg project '${project_id}' --arg description "openlakeforge $1" \
+    '{application_id: $app, default_project_id: $project, description: $description}')
+  call POST "$api" -H 'Content-Type: application/json' -d "$body"
+  KEY_ID=$(jq -r '.access_key // empty' "$response")
+  KEY_SECRET=$(jq -r '.secret_key // empty' "$response")
+  : > "$response"
+  [ -n "$KEY_ID" ] && [ -n "$KEY_SECRET" ] || { echo "Scaleway's answer for $1 held no key" >&2; exit 1; }
+  echo "Minted a key for $1"
+}

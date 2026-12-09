@@ -93,10 +93,20 @@ when no namespace holds one for the current application: after a replaced
 application (deleting an application deletes its keys) or a deleted Secret. The
 Job then revokes up to 100 of the application's earlier keys; revoke any
 further key by hand. To rotate one, delete its
-Secret in every namespace and replace the module's `kubernetes_job_v1.credentials`
-(`terraform apply -replace=...`). Restart the Secret's consumers so they read
-it. The bucket policies grant by application, so a rotated key needs no policy
-change.
+Secret in every namespace and replace the module's
+`module.key_job.kubernetes_job_v1.credentials` (`terraform apply -replace=...`).
+Restart the Secret's consumers so they read it. The bucket policies grant by
+application, so a rotated key needs no policy change.
+
+The Job's Kubernetes side lives in the sibling module `storage/key-job`, which
+annotates each Secret with `openlakeforge.io/key-owner`; it still reads the
+earlier `openlakeforge.io/scaleway-application-id`, so an upgrade mints nothing.
+
+A Secret left in a namespace you remove from `extra_namespaces` is not cleaned
+up: the Job's Role there goes with the entry, so it can no longer delete the
+copy. Delete that copy by hand. Its key stays valid until the identity's key is
+rotated, by deleting all the identity's remaining Secrets so the Job mints a new
+key and revokes the old ones.
 
 ## What a store module outputs
 

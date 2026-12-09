@@ -8,8 +8,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-MODULE = Path(__file__).resolve().parents[4] / "infra/terraform/modules/storage/scaleway-object-storage"
-TEMPLATE = MODULE / "templates/keys.sh.tftpl"
+STORAGE = Path(__file__).resolve().parents[4] / "infra/terraform/modules/storage"
+MODULE = STORAGE / "scaleway-object-storage"
+KEY_JOB = STORAGE / "key-job"
+SHARED = KEY_JOB / "templates/keys.sh.tftpl"
+FRAGMENT = MODULE / "templates/scaleway.sh.tftpl"
 KEYS = ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")
 OPERATOR_KEY = "operator-secret-key-value"
 PROJECT = "33333333-3333-4333-8333-333333333333"
@@ -17,12 +20,12 @@ ORGANIZATION = "44444444-4444-4444-8444-444444444444"
 IDENTITIES = [
     {
         "name": "openlakeforge-platform",
-        "application_id": "app-platform",
+        "owner": "app-platform",
         "secret": "platform-s3-creds",
         "namespaces": ["olf-system", "olf-extra"],
     },
-    {"name": "openlakeforge-dev", "application_id": "app-dev", "secret": "dev-s3-creds", "namespaces": ["olf-dev"]},
-    {"name": "openlakeforge-prod", "application_id": "app-prod", "secret": "prod-s3-creds", "namespaces": ["olf-prod"]},
+    {"name": "openlakeforge-dev", "owner": "app-dev", "secret": "dev-s3-creds", "namespaces": ["olf-dev"]},
+    {"name": "openlakeforge-prod", "owner": "app-prod", "secret": "prod-s3-creds", "namespaces": ["olf-prod"]},
 ]
 
 # A stand-in for kubectl that keeps Secrets as directories of files, the application ID the Secret was minted for in
@@ -33,12 +36,14 @@ from pathlib import Path
 
 root, a = Path(os.environ["FAKE"]), sys.argv[1:]
 ns = a[a.index("-n") + 1] if "-n" in a else None
-note = "openlakeforge.io/scaleway-application-id"
+note = "openlakeforge.io/key-owner"
 if a[:2] == ["get", "secret"]:
     d = root / ns / a[2]
     if d.is_dir():
-        data = {f.name: base64.b64encode(f.read_bytes()).decode() for f in d.iterdir() if f.name != ".app"}
-        meta = {"annotations": {note: (d / ".app").read_text()}} if (d / ".app").is_file() else {}
+        files = [f for f in d.iterdir() if f.name not in (".app", ".legacy")]
+        data = {f.name: base64.b64encode(f.read_bytes()).decode() for f in files}
+        key = "openlakeforge.io/scaleway-application-id" if (d / ".legacy").is_file() else note
+        meta = {"annotations": {key: (d / ".app").read_text()}} if (d / ".app").is_file() else {}
         print(json.dumps({"metadata": meta, "data": data}))
 elif a[:2] == ["delete", "secret"]:
     shutil.rmtree(root / ns / a[2])
@@ -94,14 +99,19 @@ def _run_job(
         fake = bin_dir / name
         fake.write_text(f"#!{sys.executable}\n{source}")
         fake.chmod(0o755)
-    # What templatefile renders: the variables and the `$${` and `%%{` escapes.
-    script = (
-        TEMPLATE.read_text()
+    # What templatefile renders: Scaleway's fragment first, then the shared template around it.
+    fragment = (
+        FRAGMENT.read_text()
         .replace("${project_id}", PROJECT)
         .replace("${organization_id}", ORGANIZATION)
-        .replace("${identities}", json.dumps(identities, separators=(",", ":")))
         .replace("$${", "${")
         .replace("%%{", "%{")
+    )
+    script = (
+        SHARED.read_text()
+        .replace("${provider_script}", fragment)
+        .replace("${identities}", json.dumps(identities, separators=(",", ":")))
+        .replace("$${", "${")
     )
     environment = {
         "PATH": f"{bin_dir}:/usr/bin:/bin",
@@ -132,7 +142,7 @@ def test_a_fresh_install_mints_one_key_per_identity_and_writes_it_in_each_namesp
     posts = [json.loads(str(call["body"])) for call in _calls(tmp_path) if call["method"] == "POST"]
     assert posts == [
         {
-            "application_id": i["application_id"],
+            "application_id": i["owner"],
             "default_project_id": PROJECT,
             "description": f"openlakeforge {i['name']}",
         }
@@ -198,7 +208,7 @@ def test_a_secret_minted_for_a_replaced_application_is_minted_again(tmp_path: Pa
     _run_job(tmp_path)
     secrets = tmp_path / "secrets"
     old = (secrets / "olf-dev/dev-s3-creds/AWS_ACCESS_KEY_ID").read_text()
-    replaced = [{**i, "application_id": "app-dev-2"} if i["name"] == "openlakeforge-dev" else i for i in IDENTITIES]
+    replaced = [{**i, "owner": "app-dev-2"} if i["name"] == "openlakeforge-dev" else i for i in IDENTITIES]
     before = len(_calls(tmp_path))
 
     result = _run_job(tmp_path, replaced)
@@ -223,6 +233,22 @@ def test_a_stale_copy_beside_a_current_one_is_replaced_by_it_without_calling_sca
     assert (secrets / "olf-extra/platform-s3-creds/AWS_ACCESS_KEY_ID").read_text() == key
     assert (secrets / "olf-extra/platform-s3-creds/.app").read_text() == "app-platform"
     assert len(_calls(tmp_path)) == before
+
+
+def test_a_secret_with_the_old_scaleway_annotation_is_reused_and_nothing_is_minted(tmp_path: Path) -> None:
+    _run_job(tmp_path)
+    secrets = tmp_path / "secrets"
+    for secret in secrets.glob("*/*"):  # what a deployment from before the generic annotation holds
+        (secret / ".legacy").write_text("")
+    values = _values(secrets)
+    before = len(_calls(tmp_path))
+
+    result = _run_job(tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert len(_calls(tmp_path)) == before
+    assert _values(secrets) == values
+    assert "Secret dev-s3-creds exists in olf-dev; keeping it" in result.stdout
 
 
 def test_no_secret_is_printed_and_the_operator_key_stays_out_of_every_command_line(tmp_path: Path) -> None:
@@ -260,4 +286,4 @@ def test_no_terraform_file_of_the_module_can_hold_a_key_value() -> None:
 
     assert "scaleway_iam_api_key" not in text
     assert "random_" not in text
-    assert "secret_key_ref" in text
+    assert "secret_key_ref" in (KEY_JOB / "main.tf").read_text()

@@ -310,12 +310,12 @@ run "no_key_value_exists_in_terraform" {
   command = apply
 
   assert {
-    condition     = kubernetes_job_v1.credentials.spec[0].template[0].spec[0].container[0].env[0].value_from[0].secret_key_ref[0].name == "scaleway-operator"
+    condition     = module.key_job.job.spec[0].template[0].spec[0].container[0].env[0].value_from[0].secret_key_ref[0].name == "scaleway-operator"
     error_message = "the operator's key reaches the Job as a Secret reference"
   }
 
   assert {
-    condition     = try(kubernetes_job_v1.credentials.spec[0].template[0].spec[0].container[0].env[0].value, null) == null
+    condition     = try(module.key_job.job.spec[0].template[0].spec[0].container[0].env[0].value, null) == null
     error_message = "the operator's key must never be a value in the Job"
   }
 
@@ -355,7 +355,7 @@ run "a_stage_secret_is_also_written_where_a_shared_engine_reads_it" {
   }
 
   assert {
-    condition     = toset(keys(kubernetes_role_v1.credentials)) == toset(["olf-system", "olf-dev"])
+    condition     = toset(keys(module.key_job.roles)) == toset(["olf-system", "olf-dev"])
     error_message = "the Job may write the stage's Secret in its own namespace and in each extra one, once"
   }
 }
@@ -368,12 +368,12 @@ run "the_job_runs_where_the_operator_secret_is" {
   }
 
   assert {
-    condition     = kubernetes_job_v1.credentials.metadata[0].namespace == "olf-operator" && kubernetes_service_account_v1.credentials.metadata[0].namespace == "olf-operator"
+    condition     = module.key_job.job.metadata[0].namespace == "olf-operator" && module.key_job.service_account.metadata[0].namespace == "olf-operator"
     error_message = "a pod reads only Secrets of its own namespace"
   }
 
   assert {
-    condition     = alltrue([for binding in values(kubernetes_role_binding_v1.credentials) : binding.subject[0].namespace == "olf-operator"])
+    condition     = alltrue([for binding in values(module.key_job.role_bindings) : binding.subject[0].namespace == "olf-operator"])
     error_message = "each namespace's Role is bound to the Job's ServiceAccount"
   }
 }
