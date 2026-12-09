@@ -1,0 +1,66 @@
+# The Kubernetes side of the key Job, shared by every S3 store whose keys come from a provider API.
+# The provider fragment below defines `mint <name> <owner>` (sets KEY_ID and KEY_SECRET and revokes
+# the owner's earlier keys) and may replace `prepare` and `finish`, which are no-ops here.
+annotation=openlakeforge.io/key-owner
+# Secrets minted before the owner annotation was generic carry the Scaleway one; reading it keeps a
+# live deployment from minting again on upgrade (the migration path). A rewritten copy gets the new one.
+legacy_annotation=openlakeforge.io/scaleway-application-id
+identities='${identities}'
+
+prepare() { :; }
+finish() { :; }
+
+${provider_script}
+
+# Sets present when the Secret exists, and held_id and held_secret only when it
+# holds a key minted for this owner: a Secret naming another one holds a key the
+# provider no longer honours (or one revoked with it) and counts as missing.
+load() {
+  present= held_id= held_secret=
+  json=$(kubectl get secret "$2" -n "$1" --ignore-not-found -o json)
+  [ -n "$json" ] || return 0
+  present=1
+  [ "$(printf %s "$json" | jq -r --arg a "$annotation" --arg l "$legacy_annotation" '.metadata.annotations[$a] // .metadata.annotations[$l] // empty')" = "$3" ] || return 0
+  held_id=$(printf %s "$json" | jq -r '.data.AWS_ACCESS_KEY_ID // empty | @base64d')
+  held_secret=$(printf %s "$json" | jq -r '.data.AWS_SECRET_ACCESS_KEY // empty | @base64d')
+}
+
+# One key pair in every namespace that runs a consumer: a Secret cannot be read
+# across namespaces. A key held in any namespace is copied to the others, so a
+# redeploy rotates nothing and calls the provider only when no namespace holds one.
+pair() {
+  name=$1; owner=$2; secret_name=$3; shift 3
+  id= secret=
+  for ns in "$@"; do
+    load "$ns" "$secret_name" "$owner"
+    if [ -n "$held_id" ] && [ -n "$held_secret" ]; then id=$held_id; secret=$held_secret; break; fi
+  done
+  if [ -z "$id" ]; then
+    mint "$name" "$owner"
+    id=$KEY_ID secret=$KEY_SECRET
+  fi
+  for ns in "$@"; do
+    load "$ns" "$secret_name" "$owner"
+    if [ "$held_id" = "$id" ] && [ "$held_secret" = "$secret" ]; then
+      echo "Secret $secret_name exists in $ns; keeping it"
+      continue
+    fi
+    [ -z "$present" ] || kubectl delete secret "$secret_name" -n "$ns" >/dev/null
+    # The key is read from the environment, not an argument, so no command line holds it.
+    KEY_ID=$id KEY_SECRET=$secret jq -cn --arg name "$secret_name" --arg ns "$ns" --arg a "$annotation" --arg owner "$owner" \
+      '{apiVersion: "v1", kind: "Secret", metadata: {name: $name, namespace: $ns, annotations: {($a): $owner}},
+        stringData: {AWS_ACCESS_KEY_ID: $ENV.KEY_ID, AWS_SECRET_ACCESS_KEY: $ENV.KEY_SECRET}}' |
+      kubectl create -f - >/dev/null
+    echo "Created Secret $secret_name in $ns"
+  done
+}
+
+prepare
+entries=$(printf %s "$identities" |
+  jq -r '.[] | "\(.name) \(.owner) \(.secret) \(.namespaces | join(" "))"')
+while read -r name owner secret_name namespaces; do
+  pair "$name" "$owner" "$secret_name" $namespaces
+done <<EOF
+$entries
+EOF
+finish

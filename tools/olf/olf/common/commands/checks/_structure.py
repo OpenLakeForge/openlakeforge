@@ -110,6 +110,9 @@ REQUIRED_PATHS: tuple[str, ...] = (
     "infra/terraform/modules/storage/identities/main.tf",
     "infra/terraform/modules/storage/identities/variables.tf",
     "infra/terraform/modules/storage/identities/outputs.tf",
+    "infra/terraform/modules/storage/key-job/main.tf",
+    "infra/terraform/modules/storage/key-job/variables.tf",
+    "infra/terraform/modules/storage/key-job/outputs.tf",
     "infra/terraform/modules/storage/ovhcloud-object-storage/main.tf",
     "infra/terraform/modules/storage/ovhcloud-object-storage/variables.tf",
     "infra/terraform/modules/storage/ovhcloud-object-storage/outputs.tf",
@@ -374,9 +377,13 @@ SHELL_TEMPLATES = {
         _CREDENTIALS_JOB + "`tests/infra/test_seaweedfs_credentials_job.py`; SeaweedFS and every S3 consumer "
         "read the keys it writes into their namespaces"
     ),
-    "infra/terraform/modules/storage/scaleway-object-storage/templates/keys.sh.tftpl": (
-        _CREDENTIALS_JOB + "`tests/infra/test_scaleway_keys_job.py`; Scaleway returns a key's secret once, so the Job "
-        "writes it straight into the Secrets every S3 consumer reads"
+    "infra/terraform/modules/storage/key-job/templates/keys.sh.tftpl": (
+        _CREDENTIALS_JOB + "`tests/infra/test_scaleway_keys_job.py`; the Kubernetes side shared by the S3 stores whose "
+        "keys a provider API mints, so it writes them straight into the Secrets every S3 consumer reads"
+    ),
+    "infra/terraform/modules/storage/scaleway-object-storage/templates/scaleway.sh.tftpl": (
+        _CREDENTIALS_JOB + "`tests/infra/test_scaleway_keys_job.py`; Scaleway returns a key's secret once, so its "
+        "IAM calls run inside the shared key Job and the key goes straight into the Secrets"
     ),
     "infra/terraform/modules/storage/ovhcloud-object-storage/templates/credentials.sh.tftpl": (
         _CREDENTIALS_JOB + "`tests/infra/test_ovhcloud_credentials_job.py`; every S3 consumer reads the keys it writes "
