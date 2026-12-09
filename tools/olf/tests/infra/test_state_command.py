@@ -235,3 +235,107 @@ def test_onprem_with_local_state_keeps_the_no_remote_state_message(
 
     assert result.exit_code == 0
     assert "keeps its Terraform state locally" in result.output
+
+
+_S3_STATE = "  state:\n    backend: s3\n    endpoint: https://s3.infra.example:9000\n    bucket: terraform-state\n"
+_PROBE = "openlakeforge/acme-data/.olf-lock-probe"
+
+
+class _ProbeStore:
+    """A customer's bucket as `state init` sees it; `honours` says whether `If-None-Match: *` is enforced."""
+
+    def __init__(self, *, honours: bool = True, exists: bool = True, versioning: str | None = "Enabled") -> None:
+        self.honours, self.exists, self.versioning = honours, exists, versioning
+        self.objects: set[str] = set()
+        self.written: list[str] = []
+        self.deleted: list[str] = []
+
+    def head_bucket(self, Bucket: str) -> dict:  # noqa: N803
+        from botocore.exceptions import ClientError
+
+        if not self.exists:
+            raise ClientError({"Error": {"Code": "404"}}, "HeadBucket")
+        return {}
+
+    def get_bucket_versioning(self, Bucket: str) -> dict:  # noqa: N803
+        return {"Status": self.versioning} if self.versioning else {}
+
+    def head_object(self, Bucket: str, Key: str) -> dict:  # noqa: N803
+        from botocore.exceptions import ClientError
+
+        raise ClientError({"Error": {"Code": "404"}}, "HeadObject")
+
+    def put_object(self, Bucket: str, Key: str, Body: bytes, IfNoneMatch: str) -> dict:  # noqa: N803
+        from botocore.exceptions import ClientError
+
+        assert IfNoneMatch == "*"
+        self.written.append(Key)
+        if self.honours and Key in self.objects:
+            raise ClientError({"Error": {"Code": "PreconditionFailed"}}, "PutObject")
+        self.objects.add(Key)
+        return {}
+
+    def delete_object(self, Bucket: str, Key: str) -> dict:  # noqa: N803
+        self.deleted.append(Key)
+        self.objects.discard(Key)
+        return {}
+
+
+def _s3_init(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake: _ProbeStore):
+    from olf.infra.deployment.local import platform
+
+    (tmp_path / "openlakeforge.yaml").write_text(_ONPREM.format(state=_S3_STATE))
+    monkeypatch.setattr(platform, "s3_client", lambda backend, credentials: fake)
+    monkeypatch.setattr(terraform_state, "s3_client", lambda backend, credentials: fake)
+    monkeypatch.setenv("OLF_STATE_ACCESS_KEY_ID", "state-id")
+    monkeypatch.setenv("OLF_STATE_SECRET_ACCESS_KEY", "state-secret")
+    return CliRunner().invoke(state_command.app, ["init", "--project-root", str(tmp_path)])
+
+
+def test_s3_init_reports_a_store_that_honours_conditional_writes_and_removes_the_probe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = _ProbeStore()
+
+    result = _s3_init(tmp_path, monkeypatch, fake)
+
+    assert result.exit_code == 0
+    assert json.loads(result.output) == {
+        "backend": "s3",
+        "endpoint": "https://s3.infra.example:9000",
+        "bucket": "terraform-state",
+        "key": "openlakeforge/acme-data/platform.tfstate",
+        "versioning": "Enabled",
+        "conditional_writes": True,
+    }
+    assert (fake.written, fake.deleted, fake.objects) == ([_PROBE, _PROBE], [_PROBE], set())
+    assert "state-secret" not in result.output
+
+
+def test_s3_init_fails_a_store_that_ignores_if_none_match_and_still_removes_the_probe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = _ProbeStore(honours=False)
+
+    result = _s3_init(tmp_path, monkeypatch, fake)
+
+    assert result.exit_code == 1
+    assert '"conditional_writes": false' in result.output
+    assert "would not stop two operators" in result.output
+    assert (fake.written, fake.deleted, fake.objects) == ([_PROBE, _PROBE], [_PROBE], set())
+
+
+@pytest.mark.parametrize(
+    ("bucket", "message"),
+    [({"exists": False}, "does not exist"), ({"versioning": None}, "does not have versioning enabled")],
+)
+def test_s3_init_checks_the_bucket_and_versioning_before_writing_anything(
+    bucket: dict, message: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = _ProbeStore(**bucket)
+
+    result = _s3_init(tmp_path, monkeypatch, fake)
+
+    assert result.exit_code == 1
+    assert message in result.output
+    assert fake.written == []

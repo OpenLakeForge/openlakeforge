@@ -160,7 +160,9 @@ data store's), and a private CA from `AWS_CA_BUNDLE`. A missing key, a missing o
 unversioned bucket, an unreachable endpoint or an existing local state file stops
 the deploy before Terraform runs. `olf infra state status` reports the bucket,
 its versioning and whether the state and lock objects exist, never their content.
-`olf infra state init` does not support this backend yet (#1757).
+`olf infra state init` checks the store before the first deploy and creates nothing: it reports the endpoint, the
+bucket, its versioning and whether the store refuses a second `If-None-Match: *` write (`conditional_writes`), using a
+probe object that it deletes again, and it exits 1 for a store that would not stop two operators.
 
 #### Exporting, restoring and moving state (onprem)
 

@@ -265,7 +265,10 @@ def ensure_staged_platform(
     staged = (config.paths.platform_terraform_dir / REMOTE_BACKEND_FILE).is_file()
     if not (staged and _backend_initialised(config, env)):
         if topology.state_store is not None:
-            if (_terraform_data_dir(config, env) / "terraform.tfstate").is_file():
+            # A marker for these coordinates with the tree gone is only a clone to restage; any other is refused.
+            if (_terraform_data_dir(config, env) / "terraform.tfstate").is_file() and not _backend_initialised(
+                config, env
+            ):
                 # An empty new store must not pass as "nothing applied yet" while the root still points at the old one.
                 raise DeploymentPreconditionError(
                     "the Terraform state backend changed: this root was initialised for another backend or store. "
