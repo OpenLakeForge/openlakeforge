@@ -149,6 +149,7 @@ def test_a_floe_job_runs_as_the_image_user_without_privileges() -> None:
     assert security["runAsUser"] == 10001
     assert security["allowPrivilegeEscalation"] is False
     assert security["capabilities"] == {"drop": ["ALL"]}
+    assert security["seccompProfile"] == {"type": "RuntimeDefault"}
 
 
 def test_floe_runs_one_kubernetes_job_per_domain_on_the_project_code_image() -> None:

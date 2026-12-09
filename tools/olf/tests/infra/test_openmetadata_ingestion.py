@@ -40,6 +40,16 @@ def test_the_crawl_reaches_trino_over_plain_http_with_no_ca_and_no_password():
     assert pod["containers"][0]["image"] == "ingestion@sha256:abc"
 
 
+def test_the_crawl_pod_is_restricted_as_the_image_user():
+    _, pod, _, _ = _build(BASE)
+    container = pod["containers"][0]
+    assert pod["securityContext"]["runAsNonRoot"] is True
+    assert pod["securityContext"]["runAsUser"] == pod["securityContext"]["runAsGroup"] == 1000
+    assert pod["securityContext"]["seccompProfile"] == {"type": "RuntimeDefault"}
+    assert container["securityContext"]["allowPrivilegeEscalation"] is False
+    assert container["securityContext"]["capabilities"] == {"drop": ["ALL"]}
+
+
 def test_bot_token_is_a_secret_reference_never_a_value():
     job, _, workflow, env = _build(BASE)
     assert env["OM_BOT_JWT"]["valueFrom"]["secretKeyRef"] == {

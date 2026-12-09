@@ -39,6 +39,20 @@ _MINT = (
 )
 
 
+# Pod Security restricted (#1727). The ingestion-base image's USER is the name `openmetadata` (uid/gid 1000), which
+# the kubelet cannot prove is not root, so runAsNonRoot needs the number.
+_POD_SECURITY_CONTEXT: dict[str, Any] = {
+    "runAsNonRoot": True,
+    "runAsUser": 1000,
+    "runAsGroup": 1000,
+    "seccompProfile": {"type": "RuntimeDefault"},
+}
+_CONTAINER_SECURITY_CONTEXT: dict[str, Any] = {
+    "runAsNonRoot": True,
+    "runAsUser": 1000,
+    "allowPrivilegeEscalation": False,
+    "capabilities": {"drop": ["ALL"]},
+}
 RESOURCES = {"requests": {"cpu": "250m", "memory": "512Mi"}, "limits": {"cpu": "1", "memory": "1Gi"}}
 
 
@@ -157,6 +171,7 @@ def workflow_job(
         "image": image,
         # The pipeline client's values (openmetadata.yaml); without them the pod is BestEffort.
         "resources": RESOURCES,
+        "securityContext": dict(_CONTAINER_SECURITY_CONTEXT),
         "command": ["sh", "-c", f"{mint}{writes} && {runs}"],
         "env": [
             *({"name": env, "value": yaml.safe_dump(workflow)} for env, workflow in workflows.items()),
@@ -181,7 +196,11 @@ def workflow_job(
         for key in ("CLIENT_ID", "CLIENT_SECRET"):
             ref = {"secretKeyRef": {"name": POLARIS_SECRET, "key": f"POLARIS_OM_{key}"}}
             pod_container["env"].append({"name": f"POLARIS_{key}", "valueFrom": ref})
-    pod: dict[str, Any] = {"restartPolicy": "Never", "containers": [pod_container]}
+    pod: dict[str, Any] = {
+        "restartPolicy": "Never",
+        "securityContext": dict(_POD_SECURITY_CONTEXT),
+        "containers": [pod_container],
+    }
     labels = {"openlakeforge.io/job": name}
     return {
         "apiVersion": "batch/v1",
