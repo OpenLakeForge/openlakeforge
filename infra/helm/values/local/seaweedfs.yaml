@@ -17,6 +17,26 @@ image:
   tag: "4.54@sha256:4b42c212543a0acd4c0e675215ecdcaf62a186ef98def76c7e12701871222d15"
 
 master:
+  # Pod Security restricted (#1727). The image's USER is the name `seaweed` (uid/gid 1000), which the kubelet cannot
+  # prove is not root, so runAsNonRoot needs the number; fsGroup makes the PVCs writable to it. The chart
+  # applies each context only when `enabled` is true.
+  podSecurityContext:
+    enabled: true
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  containerSecurityContext:
+    enabled: true
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
   replicas: 1
   affinity: ""
   data:
@@ -31,6 +51,24 @@ master:
       memory: 256Mi
 
 volume:
+  # Pod Security restricted (#1727), as for the master.
+  podSecurityContext:
+    enabled: true
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  containerSecurityContext:
+    enabled: true
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
   replicas: 1
   affinity: ""
   dataDirs:
@@ -46,6 +84,24 @@ volume:
       memory: 512Mi
 
 filer:
+  # Pod Security restricted (#1727), as for the master.
+  podSecurityContext:
+    enabled: true
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  containerSecurityContext:
+    enabled: true
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
   replicas: 1
   affinity: ""
   data:
@@ -60,6 +116,24 @@ filer:
       memory: 512Mi
 
 s3:
+  # Pod Security restricted (#1727), as for the master.
+  podSecurityContext:
+    enabled: true
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  containerSecurityContext:
+    enabled: true
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
   enabled: true
   enableAuth: true
   port: 8333

@@ -33,6 +33,19 @@ resource "kubernetes_stateful_set_v1" "postgresql" {
       }
 
       spec {
+        # Pod Security restricted (#1727): the image starts as root and its entrypoint chowns PGDATA and drops to `postgres`
+        # (uid/gid 70). Run as that user from the start; fsGroup makes the volume writable to it. PGDATA is already a
+        # subdirectory of the mount, as a data directory must be.
+        security_context {
+          run_as_non_root = true
+          run_as_user     = 70
+          run_as_group    = 70
+          fs_group        = 70
+          seccomp_profile {
+            type = "RuntimeDefault"
+          }
+        }
+
         container {
           name  = "postgresql"
           image = "postgres:18.7-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71"
@@ -123,6 +136,14 @@ resource "kubernetes_stateful_set_v1" "postgresql" {
             }
             initial_delay_seconds = 30
             period_seconds        = 30
+          }
+
+          security_context {
+            run_as_non_root            = true
+            allow_privilege_escalation = false
+            capabilities {
+              drop = ["ALL"]
+            }
           }
 
           resources {
