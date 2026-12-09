@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from _cloud_support import FakeCloudBackend
@@ -124,6 +125,56 @@ class _PlatformScriptedRunner(RecordingRunner):
                 return _ok() if self._legacy_namespace_exists else _fail()
             return _ok() if self._namespace_exists else _fail()
         return _ok()
+
+
+def _github_config(provider: Provider = Provider.SCALEWAY):
+    from olf.common.profile import GitHubOAuthRef, GitHubSpec, IdentitySpec
+
+    github = GitHubSpec("acme", {}, GitHubOAuthRef(name="github-oauth-app"))
+    return SimpleNamespace(
+        context=SimpleNamespace(
+            provider=provider,
+            shared_namespace="olf-system",
+            topology=SimpleNamespace(identity=IdentitySpec(issuer="github", github=github)),
+        ),
+        paths=SimpleNamespace(kubeconfig_path=Path("kc")),
+    )
+
+
+class _SecretKubectl:
+    def __init__(self, result: CommandResult) -> None:
+        self.result, self.reads = result, []
+
+    def get(self, *args, **kwargs):
+        self.reads.append((args, kwargs))
+        return self.result
+
+
+def test_cloud_platform_refuses_a_missing_github_secret_before_any_apply() -> None:
+    kubectl = _SecretKubectl(_fail('Error from server (NotFound): secrets "github-oauth-app" not found'))
+    tools = SimpleNamespace(kubectl=kubectl)  # no terraform or helm: reaching them would fail differently
+
+    with pytest.raises(DeploymentPreconditionError, match="olf infra github connect"):
+        platform.platform_up(_github_config(), tools, FakeCloudBackend(scope="scaleway"), _FACTS, env={})
+
+    assert kubectl.reads[0][1]["context"] == _FACTS.kube_context
+    assert kubectl.reads[0][1]["namespace"] == "olf-system"
+
+
+def test_cloud_platform_refuses_a_github_secret_without_the_client_keys() -> None:
+    tools = SimpleNamespace(kubectl=_SecretKubectl(_ok("private-key\napp-id\n")))
+
+    with pytest.raises(DeploymentPreconditionError, match=r"lacks key\(s\) \['client-id', 'client-secret'\]"):
+        platform.require_github_oauth_secret(_github_config(Provider.OVHCLOUD), tools, _FACTS, env={})
+
+
+def test_cloud_platform_accepts_a_present_github_secret_and_skips_other_providers() -> None:
+    present = SimpleNamespace(kubectl=_SecretKubectl(_ok("client-id\nclient-secret\napp-id\n")))
+    platform.require_github_oauth_secret(_github_config(), present, _FACTS, env={})
+
+    unread = _SecretKubectl(_fail())
+    platform.require_github_oauth_secret(_github_config(Provider.AWS), SimpleNamespace(kubectl=unread), _FACTS, env={})
+    assert unread.reads == []
 
 
 def test_platform_up_does_not_log_in_to_a_registry_for_superset(tmp_path: Path) -> None:

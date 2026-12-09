@@ -12,7 +12,8 @@ from collections.abc import Mapping
 
 from olf.common import log
 from olf.common.deployment.charts import prepare_chart
-from olf.common.deployment.errors import CommandExecutionError
+from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
+from olf.common.profile import Provider
 from olf.common.provider_traits import provider_traits
 from olf.common.tooling.retry import RetryPolicy, run_with_retry
 from olf.common.tooling.toolkit import Toolkit
@@ -43,6 +44,43 @@ def _retry_if_logging(description: str, policy: RetryPolicy):
     return _predicate
 
 
+# Only the shared s3-cloud root runs Dex from this Secret; AWS and Azure take no GitHub sign-in.
+_GITHUB_IDENTITY_PROVIDERS = (Provider.SCALEWAY, Provider.OVHCLOUD)
+
+
+def require_github_oauth_secret(
+    config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
+) -> None:
+    """Dex reads the GitHub App through `secretKeyRef`, and a cloud deploy cannot make it mid-apply (the browser step
+    is `olf infra github connect`), so refuse before the apply. Only key names are read."""
+    identity = config.context.topology.identity
+    if config.context.provider not in _GITHUB_IDENTITY_PROVIDERS or identity is None or identity.github is None:
+        return
+    ref, namespace = identity.github.oauth_app_secret_ref, config.context.shared_namespace
+    result = tools.kubectl.get(
+        "secret",
+        name=ref.name,
+        namespace=namespace,
+        output=r'go-template={{range $key, $_ := .data}}{{$key}}{{"\n"}}{{end}}',
+        context=facts.kube_context,
+        kubeconfig=config.paths.kubeconfig_path,
+        env=env,
+        check=False,
+    )
+    if not result.ok:
+        raise DeploymentPreconditionError(
+            f"spec.identity.github needs the GitHub App Secret '{ref.name}' in namespace '{namespace}' "
+            f"(docs/guides/identity/connect-github.md); kubectl could not read it: "
+            f"{result.stderr.strip() or 'non-zero status'}. Run `olf infra github connect`, then re-run this deploy."
+        )
+    missing = {ref.client_id_key, ref.client_secret_key} - set(result.stdout.split())
+    if missing:
+        raise DeploymentPreconditionError(
+            f"Secret '{ref.name}' in namespace '{namespace}' lacks key(s) {sorted(missing)}; "
+            f"spec.identity.github.oauth_app_secret_ref names them. Re-run `olf infra github connect`."
+        )
+
+
 def prepare_charts(config: CloudDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> None:
     for setting in config.charts.values():
         prepare_chart(
@@ -62,6 +100,7 @@ def platform_up(
     *,
     env: Mapping[str, str],
 ) -> None:
+    require_github_oauth_secret(config, tools, facts, env=env)
     platform_dir = config.paths.platform_terraform_dir
 
     config.context.prepare_directories()

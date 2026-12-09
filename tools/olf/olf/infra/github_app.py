@@ -247,15 +247,34 @@ def create_app(context: Any, *, no_browser: bool = False) -> GitHubApp:
     return created[0]
 
 
-def _kube(context: Any) -> dict[str, Any]:
+def _kube(context: Any, env: Mapping[str, str] | None = None) -> dict[str, Any]:
     return {
         "context": context.kube_context,
         "kubeconfig": context.paths.kubeconfig_path,
-        "env": context.command_env(base=os.environ),
+        "env": context.command_env(base=os.environ) if env is None else env,
     }
 
 
-def store_app(context: Any, app: GitHubApp, kubectl: Any) -> None:
+def cloud_kube_target(context: Any) -> tuple[Any, Mapping[str, str]]:
+    """The context with the foundation's kube context, and the cloud command environment, for a cloud profile.
+    The kube context is unknown until the foundation's outputs are read; this also refreshes the kubeconfig."""
+    from dataclasses import replace
+
+    from olf.common.deployment.errors import DeploymentError
+    from olf.infra.deployment.engine import build_provider
+
+    # A cloud profile builds a CloudProvider; the protocol does not carry foundation facts.
+    provider: Any = build_provider(context, environ=os.environ)
+    try:
+        facts = provider.foundation_facts
+    except DeploymentError as exc:
+        raise GitHubConnectError(
+            f"{exc} Run olf infra deploy first: it stops before the platform and names olf infra github connect."
+        ) from exc
+    return replace(context, kube_context=facts.kube_context), provider.env
+
+
+def store_app(context: Any, app: GitHubApp, kubectl: Any, env: Mapping[str, str] | None = None) -> None:
     from olf.common import log
 
     ref, namespace = context.topology.identity.github.oauth_app_secret_ref, context.shared_namespace
@@ -271,28 +290,48 @@ def store_app(context: Any, app: GitHubApp, kubectl: Any) -> None:
                 "app-slug": app.slug,
             },
         ),
-        **_kube(context),
+        **_kube(context, env),
     )
     log.step(f"Stored the GitHub App credentials in Secret '{ref.name}' (namespace '{namespace}').")
 
 
-def connect_github(context: Any, *, no_browser: bool = False) -> str:
+def connect_github(context: Any, *, no_browser: bool = False, env: Mapping[str, str] | None = None) -> str:
     """Create the GitHub App for spec.identity.github, store it as the Secret `oauth_app_secret_ref` names, and
     return the install link. Used by `olf infra github connect`; `olf infra deploy` runs `create_app` before the
-    cluster exists."""
+    cluster exists. `env` is a cloud deployment's command environment; its presence also lets a missing shared
+    namespace be created, since a cloud deploy stops before the platform that would make it."""
     from olf.common import log
     from olf.common.tooling.toolkit import Toolkit
     from olf.infra.deployment.kube_ops import namespace_exists
 
     namespace = context.shared_namespace
-    kube = _kube(context)
+    kube = _kube(context, env)
     tools = Toolkit.default(environ=kube["env"])
     if not namespace_exists(tools.kubectl, namespace, **kube):
-        raise GitHubConnectError(
-            f"namespace '{namespace}' does not exist; run olf infra deploy once (it creates it), then re-run this"
+        if env is None:
+            raise GitHubConnectError(
+                f"namespace '{namespace}' does not exist; run olf infra deploy once (it creates it), then re-run this"
+            )
+        # The labels Terraform sets, so the platform apply imports it and changes nothing.
+        tools.kubectl.apply_from_manifest(
+            json.dumps(
+                {
+                    "apiVersion": "v1",
+                    "kind": "Namespace",
+                    "metadata": {
+                        "name": namespace,
+                        "labels": {
+                            "openlakeforge.io/managed-by": "openlakeforge",
+                            "openlakeforge.io/profile": context.topology.profile_name,
+                            "openlakeforge.io/scope": "shared",
+                        },
+                    },
+                }
+            ),
+            **kube,
         )
     app = create_app(context, no_browser=no_browser)
-    store_app(context, app, tools.kubectl)
+    store_app(context, app, tools.kubectl, env)
     github = context.topology.identity.github
     install = install_url(github.host or "github.com", app.slug)
     log.info(f"Install the app on {github.organization}: {install}")

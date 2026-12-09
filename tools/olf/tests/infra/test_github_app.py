@@ -9,6 +9,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -17,7 +18,7 @@ import pytest
 from typer.testing import CliRunner
 
 from olf.cli import app
-from olf.common.profile import AccessSpec, GitHubOAuthRef, GitHubSpec, IdentitySpec
+from olf.common.profile import AccessSpec, GitHubOAuthRef, GitHubSpec, IdentitySpec, Provider
 from olf.infra import github_app
 
 CLIENT_SECRET, PEM = "s3cr3t-client-secret", "-----BEGIN RSA PRIVATE KEY-----\nkey-material\n"
@@ -136,6 +137,7 @@ def test_connect_stores_the_secret_on_stdin_and_prints_no_credential(
     )
     context = SimpleNamespace(
         topology=topology,
+        provider=Provider.LOCAL,
         shared_namespace="olf-system",
         kube_context="kind-olf",
         paths=SimpleNamespace(kubeconfig_path=tmp_path / "kc"),
@@ -179,6 +181,96 @@ def test_connect_stores_the_secret_on_stdin_and_prints_no_credential(
     everything = result.output + capsys.readouterr().out + caplog.text
     for value in ("Iv1.abc", CLIENT_SECRET, "key-material", "code123", "BEGIN RSA"):
         assert value not in everything
+
+
+@dataclass
+class _CloudContext:
+    topology: Any
+    paths: Any
+    provider: Provider = Provider.SCALEWAY
+    shared_namespace: str = "olf-system"
+    kube_context: str = ""
+
+    def command_env(self, base: Any = None) -> dict[str, str]:
+        return {}
+
+
+def _cloud_connect_setup(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, facts: Any, namespace_exists: bool = True
+) -> list[tuple[str, tuple[Any, ...], dict[str, Any]]]:
+    calls: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
+
+    def apply(*args: Any, **kw: Any) -> None:
+        calls.append(("apply", args, kw))
+
+    def exists(*args: Any, **kw: Any) -> bool:
+        calls.append(("namespace_exists", args, kw))
+        return namespace_exists
+
+    github = GitHubSpec("acme", {}, GitHubOAuthRef(name="github-oauth-app"))
+    topology = SimpleNamespace(
+        profile_name="demo",
+        access=AccessSpec(base_domain="data.example.com", tls="acme"),
+        identity=IdentitySpec(issuer="github", github=github),
+    )
+    context = _CloudContext(topology, SimpleNamespace(kubeconfig_path=tmp_path / "kc"))
+
+    class _Provider:
+        env = {"KUBE_CONTEXT": "k8s-demo"}
+
+        @property
+        def foundation_facts(self) -> Any:
+            return facts()
+
+    monkeypatch.setattr("olf.infra.commands.github.deployment_context", lambda *a, **k: context)
+    monkeypatch.setattr("olf.infra.deployment.engine.build_provider", lambda ctx, **k: _Provider())
+    monkeypatch.setattr(
+        "olf.common.tooling.toolkit.Toolkit.default",
+        lambda **k: SimpleNamespace(kubectl=SimpleNamespace(apply_from_manifest=apply)),
+    )
+    monkeypatch.setattr("olf.infra.deployment.kube_ops.namespace_exists", exists)
+    monkeypatch.setattr(github_app, "wait_for_code", lambda **kw: str(kw["on_code"]("code123")))
+    monkeypatch.setattr(
+        github_app,
+        "convert_code",
+        lambda code, host: {"id": 42, "client_id": "Iv1.abc", "client_secret": CLIENT_SECRET, "pem": PEM, "slug": "s"},
+    )
+    return calls
+
+
+def test_connect_on_a_cloud_profile_stores_the_secret_in_the_foundation_cluster(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls = _cloud_connect_setup(
+        monkeypatch, tmp_path, facts=lambda: SimpleNamespace(kube_context="k8s-demo"), namespace_exists=False
+    )
+    result = CliRunner().invoke(app, ["infra", "github", "connect", "--no-browser"])
+
+    assert result.exit_code == 0, result.output
+    namespace, secret = [(args, kw) for kind, args, kw in calls if kind == "apply"]
+    assert json.loads(namespace[0][0])["metadata"]["labels"]["openlakeforge.io/scope"] == "shared"
+    assert json.loads(secret[0][0])["kind"] == "Secret"
+    for _args, kw in (namespace, secret):
+        assert kw["context"] == "k8s-demo"
+        assert kw["env"] == {"KUBE_CONTEXT": "k8s-demo"}
+    assert "olf infra deploy --provider scaleway" in result.output
+    assert CLIENT_SECRET not in result.output
+
+
+def test_connect_on_a_cloud_profile_refuses_without_a_foundation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from olf.common.deployment.errors import DeploymentPreconditionError
+
+    def no_foundation() -> Any:
+        raise DeploymentPreconditionError("scaleway foundation Terraform state is missing.")
+
+    calls = _cloud_connect_setup(monkeypatch, tmp_path, facts=no_foundation)
+    result = CliRunner().invoke(app, ["infra", "github", "connect", "--no-browser"])
+
+    assert result.exit_code != 0
+    assert "Run olf infra deploy first" in result.output
+    assert calls == []
 
 
 def _rsa_pem() -> tuple[str, Any]:
