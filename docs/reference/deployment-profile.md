@@ -102,10 +102,11 @@ spec:
 foundation: olf creates no cluster, so only the `platform` and `artifacts`
 phases exist. `olf infra plan`, `doctor`, `status` and `forward` work against
 the named context. `olf infra deploy` (`--phase all`) runs the platform and then the
-artifacts phase for a Slim profile, after checking that the
+artifacts phase for a Slim profile without `spec.access`, after checking that the
 cluster enforces NetworkPolicy; `--phase platform` and `--phase artifacts` run
 alone. `olf project deploy` works with a registry image. The foundation and
-prefetch phases do not exist. A profile with `spec.access`, governance or alert
+prefetch phases do not exist. `spec.access` is refused on onprem (#1768); it
+is for kind and the clouds. A profile with governance or alert
 receivers runs the platform API, whose image olf never builds on onprem: it
 deploys the release-stamped image, or the one named by `PLATFORM_API_IMAGE`
 (for a source checkout, a registry your cluster can pull from), and refuses

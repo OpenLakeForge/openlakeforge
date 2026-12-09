@@ -178,7 +178,7 @@ resolved topology and the selected stage. The provider is the profile's
 one enabled DEV stage with that preset's capability defaults on the
 profile's provider, the single-DEV case of the general model. `onprem`
 runs the platform and artifacts phases only; `olf infra deploy` runs both for a
-profile, and `destroy` removes only
+profile without `spec.access` (#1768 tracks access), and `destroy` removes only
 namespaces carrying olf's ownership labels, after `--yes`. A profile file
 that is invalid or names another provider fails closed, with or without
 `--profile`; with no profile file at all, the shorthand resolves on

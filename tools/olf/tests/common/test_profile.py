@@ -255,11 +255,12 @@ def test_an_onprem_profile_resolves_its_cluster_context_and_the_existing_adapter
     assert json.loads(topology.render_json())["adapters"]["cluster"] == "existing"
 
 
-def test_an_onprem_profile_with_access_is_accepted() -> None:
+def test_an_onprem_profile_with_access_is_refused_naming_the_tracking_issue() -> None:
     document = _load_fixture("valid_slim_onprem.yaml")
     document["spec"]["access"] = {}
 
-    assert resolve_topology(validate_deployment_profile(document)).access is not None
+    with pytest.raises(DeploymentProfileError, match="#1768"):
+        validate_deployment_profile(document)
 
 
 def test_the_schema_agrees_with_the_parser_on_the_onprem_cluster_context(tmp_path: Path) -> None:

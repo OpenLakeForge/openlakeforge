@@ -275,4 +275,4 @@ and `packages/platform-api/tests/test_log_reads.py`.
 - 2026-12-09 (#1404): D1: the image is built: a release publishes and signs it
   and stamps its digest into the payload catalog, like project-code. Onprem
   deploys that pin, or `PLATFORM_API_IMAGE`, and never builds or kind-loads it;
-  kind still builds it.
+  kind still builds it. Onprem `spec.access` stays refused (#1768).
