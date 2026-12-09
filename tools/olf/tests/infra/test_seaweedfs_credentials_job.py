@@ -25,7 +25,12 @@ STAGE_ACTIONS = {
     for stage in ("dev", "prod")
 }
 IDENTITIES = [
-    {"name": "openlakeforge-platform", "secret": "seaweedfs-s3-creds", "namespaces": ["olf-system"], "actions": ["Admin"]},
+    {
+        "name": "openlakeforge-platform",
+        "secret": "seaweedfs-s3-creds",
+        "namespaces": ["olf-system"],
+        "actions": ["Admin"],
+    },
     *(
         {
             "name": f"openlakeforge-{stage}",
@@ -198,7 +203,9 @@ def test_an_identity_with_several_namespaces_gets_one_key_in_each(tmp_path: Path
         first = (tmp_path / "secrets/olf-qa/seaweedfs-qa-s3-creds" / key).read_text()
         assert first == (tmp_path / "secrets/olf-qa-extra/seaweedfs-qa-s3-creds" / key).read_text()
     qa = next(i for i in _config(tmp_path)["identities"] if i["name"] == "openlakeforge-qa")
-    assert qa["credentials"][0]["accessKey"] == (tmp_path / "secrets/olf-qa/seaweedfs-qa-s3-creds" / KEYS[0]).read_text()
+    assert (
+        qa["credentials"][0]["accessKey"] == (tmp_path / "secrets/olf-qa/seaweedfs-qa-s3-creds" / KEYS[0]).read_text()
+    )
 
 
 def test_the_iam_file_carries_the_rendered_role_and_a_new_signing_key(tmp_path: Path) -> None:
@@ -246,7 +253,9 @@ def test_the_log_reader_gets_its_own_key_in_olf_system_and_only_read_and_list(tm
     ]
     assert identity["actions"] == LOG_READER["actions"]
     assert {action.split(":")[0] for action in identity["actions"]} == {"Read", "List"}
-    others = {(tmp_path / "secrets" / str(i["namespaces"][0]) / str(i["secret"]) / KEYS[0]).read_text() for i in IDENTITIES}
+    others = {
+        (tmp_path / "secrets" / str(i["namespaces"][0]) / str(i["secret"]) / KEYS[0]).read_text() for i in IDENTITIES
+    }
     assert (key / KEYS[0]).read_text() not in others
 
 
@@ -271,7 +280,9 @@ def test_the_audit_writer_gets_its_own_key_beside_the_log_reader_and_only_write_
     ]
     assert identity["actions"] == ["Write:ops/audit/platform-api/*"]
     reader = tmp_path / "secrets/olf-system/platform-api-log-reader-s3-creds"
-    others = {(tmp_path / "secrets" / str(i["namespaces"][0]) / str(i["secret"]) / KEYS[0]).read_text() for i in IDENTITIES}
+    others = {
+        (tmp_path / "secrets" / str(i["namespaces"][0]) / str(i["secret"]) / KEYS[0]).read_text() for i in IDENTITIES
+    }
     assert (key / KEYS[0]).read_text() not in others | {(reader / KEYS[0]).read_text()}
 
 
