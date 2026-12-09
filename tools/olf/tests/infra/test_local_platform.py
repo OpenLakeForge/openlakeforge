@@ -123,6 +123,7 @@ def _fake_dagster_archive_bytes() -> bytes:
 
 def test_platform_apply_variables_cover_every_root_input(tmp_path: Path) -> None:
     config = _config(tmp_path)
+    _pin_platform_api(tmp_path)
 
     variables = platform.platform_apply_variables(config)
 
@@ -1409,11 +1410,12 @@ def test_platform_up_deploys_the_platform_api_with_access_issuer_or_not(
     from olf.common.profile import AccessSpec
     from olf.infra.deployment.local import images
 
+
     built: list[LocalDeploymentConfig] = []
 
-    def prepare(config: LocalDeploymentConfig, *_args: object, **_kwargs: object) -> str:
+    def prepare(config: LocalDeploymentConfig, _tools: object, image: str, **_kwargs: object) -> str:
         built.append(config)
-        return images.platform_api_image(config)
+        return image
 
     monkeypatch.setattr(images, "prepare_platform_api_image", prepare)
     # No spec.identity either way: with access the API serves callers anonymously (ADR 0021, decision 8).
@@ -1421,12 +1423,13 @@ def test_platform_up_deploys_the_platform_api_with_access_issuer_or_not(
     config = _config(tmp_path, profile=Profile.SLIM, topology=topology)
     config.paths.foundation_state_path.parent.mkdir(parents=True, exist_ok=True)
     config.paths.foundation_state_path.write_text("{}")
+    _pin_platform_api(tmp_path)
     runner = _PlatformScriptedRunner(namespace_exists=False, seaweedfs_in_state=True)
 
     platform.platform_up(config, _toolkit(runner), env={})
 
     apply = next(c for c in runner.calls if c.argv[0] == "terraform" and "apply" in c.argv)
-    reference = images.platform_api_image(config)
+    reference = _PINNED_API
     assert (f"-var=platform_api_image={reference}" in apply.argv) is with_access
     assert bool(built) is with_access
     # `olf infra plan` passes platform_apply_variables alone; it must name the image the apply loads, or a plan
@@ -1469,12 +1472,12 @@ def _receivers_config(tmp_path: Path, *refs: tuple[str, str, str]):
     return _config(tmp_path, topology=replace(topology, observability=observability))
 
 
-def test_receivers_build_the_platform_api_image_without_an_issuer(tmp_path: Path) -> None:
-    from olf.infra.deployment.local import images
+def test_receivers_deploy_the_platform_api_image_without_an_issuer(tmp_path: Path) -> None:
 
     config = _receivers_config(tmp_path, ("ops", "ops-webhook", "url"))
+    _pin_platform_api(tmp_path)
 
-    assert platform.platform_api_variables(config) == {"platform_api_image": images.platform_api_image(config)}
+    assert platform.platform_api_variables(config) == {"platform_api_image": _PINNED_API}
     assert json.loads(platform.platform_apply_variables(config)["alert_receiver_secrets"]) == {
         "ops": {"secret_name": "ops-webhook", "key": "url", "platform": True}
     }
@@ -1483,13 +1486,13 @@ def test_receivers_build_the_platform_api_image_without_an_issuer(tmp_path: Path
     assert "alert_receiver_secrets" not in platform.platform_apply_variables(slim)
 
 
-def test_governance_builds_the_platform_api_image_for_the_quality_reconciler_and_slim_does_not(tmp_path: Path) -> None:
-    from olf.infra.deployment.local import images
+def test_governance_deploys_the_platform_api_image_for_the_quality_reconciler_and_slim_does_not(tmp_path: Path) -> None:
 
     full = _config(tmp_path)
-    assert platform.platform_api_variables(full) == {"platform_api_image": images.platform_api_image(full)}
+    _pin_platform_api(tmp_path)
+    assert platform.platform_api_variables(full) == {"platform_api_image": _PINNED_API}
 
-    # Slim has no governance, no receiver and no issuer: no image is built and nothing runs it.
+    # Slim has no governance, no receiver and no issuer: no image is deployed and nothing runs it.
     assert platform.platform_api_variables(_config(tmp_path, topology=_topology(analytics=False))) == {}
 
 
@@ -1942,7 +1945,7 @@ def _with_access(config: LocalDeploymentConfig, environ: dict[str, str] | None =
 
 def _pin_platform_api(root: Path) -> None:
     catalog = root / "release/component-catalog.yaml"
-    catalog.parent.mkdir(parents=True)
+    catalog.parent.mkdir(parents=True, exist_ok=True)
     catalog.write_text(f"components:\n  images:\n    platform_api: {_PINNED_API}\n")
 
 
