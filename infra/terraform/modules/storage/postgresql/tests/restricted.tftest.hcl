@@ -17,6 +17,7 @@ run "workload_runs_restricted" {
       && kubernetes_stateful_set_v1.postgresql.spec[0].template[0].spec[0].security_context[0].fs_group == "70"
       && kubernetes_stateful_set_v1.postgresql.spec[0].template[0].spec[0].security_context[0].seccomp_profile[0].type == "RuntimeDefault"
       && kubernetes_stateful_set_v1.postgresql.spec[0].template[0].spec[0].container[0].security_context[0].allow_privilege_escalation == false
+      && kubernetes_stateful_set_v1.postgresql.spec[0].template[0].spec[0].container[0].security_context[0].run_as_non_root == true
       && contains(kubernetes_stateful_set_v1.postgresql.spec[0].template[0].spec[0].container[0].security_context[0].capabilities[0].drop, "ALL")
     )
     error_message = "the PostgreSQL pod must run as uid 70 with seccomp, no escalation and every capability dropped"
@@ -33,6 +34,7 @@ run "jobs_run_restricted" {
         && tonumber(job.spec[0].template[0].spec[0].security_context[0].run_as_user) > 0
         && job.spec[0].template[0].spec[0].security_context[0].seccomp_profile[0].type == "RuntimeDefault"
         && job.spec[0].template[0].spec[0].container[0].security_context[0].allow_privilege_escalation == false
+        && job.spec[0].template[0].spec[0].container[0].security_context[0].run_as_non_root == true
         && contains(job.spec[0].template[0].spec[0].container[0].security_context[0].capabilities[0].drop, "ALL")
       )
     ])

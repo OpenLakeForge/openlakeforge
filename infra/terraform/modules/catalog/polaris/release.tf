@@ -96,6 +96,7 @@ resource "kubernetes_job_v1" "token_broker_key" {
           }
 
           security_context {
+            run_as_non_root            = true
             allow_privilege_escalation = false
             capabilities {
               drop = ["ALL"]

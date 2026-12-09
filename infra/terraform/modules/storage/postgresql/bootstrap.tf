@@ -118,6 +118,7 @@ resource "kubernetes_job_v1" "bootstrap" {
           }
 
           security_context {
+            run_as_non_root            = true
             allow_privilege_escalation = false
             capabilities {
               drop = ["ALL"]
