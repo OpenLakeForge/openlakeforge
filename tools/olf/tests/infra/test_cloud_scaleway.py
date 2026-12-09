@@ -255,7 +255,8 @@ def test_platform_variables_carry_the_access_inputs_only_with_spec_access(
     assert with_access["access_tls"] == "none"
     assert with_access["platform_api_image"] == "ghcr.io/acme/api:1"
     assert "traefik_chart_package_path" in with_access
-    assert not {"access_base_domain", "access_tls", "platform_api_image", "traefik_chart_package_path"} & set(without)
+    # The image rides without spec.access: the alert evaluator runs from it.
+    assert not {"access_base_domain", "access_tls", "traefik_chart_package_path"} & set(without)
 
 
 def test_an_image_the_profile_declares_is_the_project_repository(tmp_path: Path) -> None:
