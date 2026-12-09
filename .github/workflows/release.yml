@@ -655,6 +655,7 @@ jobs:
           cp stamped-catalog/component-catalog.yaml "${bundle_dir}/component-catalog.yaml"
 
           uv run --project tools/olf --locked olf release manifest \
+            --catalog "${bundle_dir}/component-catalog.yaml" \
             --git-sha "${GITHUB_SHA}" \
             --image "project-code=${project_code_reference}" \
             --image "superset=${superset_reference}" \
@@ -662,6 +663,7 @@ jobs:
             --output "${bundle_dir}/component-manifest.json"
 
           uv run --project tools/olf --locked olf release compatibility-matrix \
+            --catalog "${bundle_dir}/component-catalog.yaml" \
             --output "${bundle_dir}/compatibility-matrix.md"
 
           cp CHANGELOG.md "${bundle_dir}/CHANGELOG.md"

@@ -664,6 +664,7 @@ def test_release_bundle_ships_the_catalog_the_payload_job_stamped() -> None:
 
     assert f'cp {downloaded["path"]}/component-catalog.yaml "${{bundle_dir}}/component-catalog.yaml"' in assemble
     assert "cp release/component-catalog.yaml" not in assemble
+    assert assemble.count('--catalog "${bundle_dir}/component-catalog.yaml"') == 2  # manifest and compatibility matrix
 
 
 def test_release_cli_exposes_bundle_building_without_a_shell_wrapper() -> None:
