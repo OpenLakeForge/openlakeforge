@@ -38,7 +38,8 @@ IDENTITIES = [
 # The shared fake, except that reading Secrets in the namespace FAIL_GET names fails.
 KUBECTL = f"""\
 import os, sys
-if os.environ.get("FAIL_GET") and sys.argv[1:3] == ["get", "secret"] and sys.argv[sys.argv.index("-n") + 1] == os.environ["FAIL_GET"]:
+args = sys.argv[1:]
+if args[:2] == ["get", "secret"] and args[args.index("-n") + 1] == os.environ.get("FAIL_GET"):
     sys.exit(1)
 {FAKE_KUBECTL}"""
 
@@ -256,17 +257,14 @@ def test_a_failed_policy_import_fails_the_job_before_any_key_is_minted_or_writte
 
     calls = _calls(tmp_path)
     assert result.returncode != 0
-    assert "POST /user/101/s3Credentials" not in calls
-    assert not (tmp_path / "secrets/olf-dev").exists()
-    assert (tmp_path / "secrets/olf-system/ovhcloud-s3-creds").is_dir()
+    assert not any(call.startswith("POST ") and call.endswith("/s3Credentials") for call in calls)
+    assert not (tmp_path / "secrets").exists()
 
 
 def test_a_namespace_missing_its_copy_gets_the_existing_key_and_none_is_minted(tmp_path: Path) -> None:
     _run_job(tmp_path)
     key = _secret(tmp_path, "olf-system", "ovhcloud-s3-creds")
-    for name in KEYS:
-        (tmp_path / "secrets/olf-extra/ovhcloud-s3-creds" / name).unlink()
-    (tmp_path / "secrets/olf-extra/ovhcloud-s3-creds").rmdir()
+    shutil.rmtree(tmp_path / "secrets/olf-extra/ovhcloud-s3-creds")
     (tmp_path / "api/calls.log").unlink()
 
     result = _run_job(tmp_path)
