@@ -165,7 +165,9 @@ one. It never forces a push or a lock: a running apply holds the lock and makes
 `restore` fail with nothing changed.
 
 To move local state into a backend, export it first, set `spec.state`, then
-restore the file. The backend is empty, so the state is pushed as is, and
+restore the file. The backend holds only the empty state `terraform init` made,
+so the file is pushed into that state's lineage (export again afterwards for a
+copy that restores later), and
 `platform.tfstate` is renamed to `platform.tfstate.moved` only after a pull
 back shows the backend holds it. The next deploy then plans no changes.
 

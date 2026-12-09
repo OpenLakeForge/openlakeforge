@@ -81,7 +81,9 @@ def restore_state(
     current_text = _remote_state(config, tools, env, moving=True)
     current = json.loads(current_text) if current_text.strip() else {}
     backup = None
-    if current.get("lineage"):
+    # `init` makes the Kubernetes backend write an empty state with a fresh lineage: that is an empty backend.
+    empty = not current.get("resources") and not current.get("outputs")
+    if current and not empty:
         if current["lineage"] != lineage:
             raise DeploymentPreconditionError(
                 f"the backend's state has lineage {current['lineage']!r} but {source} has {lineage!r}; "
@@ -91,19 +93,27 @@ def restore_state(
         backup = config.paths.work_root / "state-backups" / f"{stamp}.tfstate"
         backup.parent.mkdir(parents=True, exist_ok=True)
         _write_private(backup, current_text)
-        # Terraform refuses an unforced push at or below the current serial: go one past it instead.
+    if current:
+        # Terraform refuses an unforced push at or below the current serial, or of another lineage: go one serial
+        # past it, and into the empty state's lineage when it has one.
         document["serial"] = max(serial, int(current["serial"]) + 1)
+        document["lineage"] = current["lineage"]
     with tempfile.TemporaryDirectory() as scratch:  # state holds secrets: private dir, removed at once
         pushed = Path(scratch) / "state.json"
         pushed.write_text(json.dumps(document), encoding="utf-8")
         tools.terraform.state_push(platform_dir, pushed, env=env)
     after = json.loads(tools.terraform.state_pull(platform_dir, env=env) or "{}")
-    if (after.get("lineage"), after.get("serial")) != (lineage, document["serial"]):
+    # Persisting may advance the serial past the one pushed.
+    if (
+        after.get("lineage") != document["lineage"]
+        or int(after.get("serial", -1)) < document["serial"]
+        or describe(after)["resources"] != describe(document)["resources"]
+    ):
         raise DeploymentPreconditionError(
             f"the backend does not hold the pushed state (found serial {after.get('serial')}); "
             f"the local state file was left in place{f' and the previous state is in {backup}' if backup else ''}."
         )
     local = config.paths.platform_state_path
-    if not current.get("lineage") and local.is_file():
+    if empty and local.is_file():
         local.rename(local.with_name(f"{local.name}.moved"))
-    return describe(document), backup
+    return describe(after), backup
