@@ -533,18 +533,18 @@ run "each_ops_service_reads_its_own_secret_on_scaleway" {
     condition = (
       local.store_service_credentials.log_collector_credentials.namespace == "olf-log-collector"
       && join(",", local.store_service_credentials.alerts_credentials.policy_stages) == "dev,prod"
-      && length(module.metrics) == 1
+      && length(module.metrics) == 0
     )
-    error_message = "the collector's key lands in its own namespace, and metrics are planned when the profile enables them"
+    error_message = "the collector's key lands in its own namespace, and no Prometheus is planned before NetworkPolicy isolates it"
   }
 
   assert {
     condition = (
-      output.provider_contracts.shared.observability.metrics.supported
+      !output.provider_contracts.shared.observability.metrics.supported
       && output.provider_contracts.shared.observability.alerts.supported
       && !output.provider_contracts.shared.observability.logs.archive.retention_supported
     )
-    error_message = "the contract advertises metrics and alerts, and no archive retention that nothing applies"
+    error_message = "the contract advertises alerts, and neither metrics nor archive retention that nothing deploys"
   }
 
   assert {

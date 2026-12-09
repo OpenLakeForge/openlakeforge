@@ -135,11 +135,12 @@ locals {
   alerts_enabled = length(var.observability.alert_receivers) > 0
   alerts_prefix  = "alerts/"
   # ADR 0007: a reconciler per governed stage. It runs the platform API image, so none without one.
-  # shortcut: no reconciler on a deployment that names no image (no spec.access), upgrade when olf passes the image without it.
   quality_reconciler_secrets = var.platform_api_image == null ? {} : { for name in keys(local.governed_stages) : name => "quality-reconciler-${name}-s3-creds" }
   runbook_base_url           = coalesce(var.runbook_base_url, "https://github.com/OpenLakeForge/openlakeforge/blob/main/docs/guides/operations/alerts.md")
-  metrics_enabled            = var.observability.metrics_enabled
-  metrics_size               = yamldecode(file("${path.root}/../../../../release/storage-sizes.yaml")).sizes[var.storage_size].metrics
+  # shortcut: no Prometheus until NetworkPolicy isolates its unauthenticated API (ADR 0024 D11); #1627 2/2 reads
+  # var.observability.metrics_enabled here again once the policy is wired.
+  metrics_enabled = false
+  metrics_size    = yamldecode(file("${path.root}/../../../../release/storage-sizes.yaml")).sizes[var.storage_size].metrics
   dagster_graphql_urls = {
     for name in keys(local.enabled_stages) :
     name => "http://${module.dagster[name].webserver_service_name}.${local.stage_namespaces[name]}:${module.dagster[name].webserver_port}/graphql"

@@ -278,14 +278,14 @@ module "provider_contract" {
 
   observability = var.observability
   metrics_query = local.metrics_enabled ? { api = "prometheus-http-v1", url = module.metrics[0].query_url } : { api = null, url = null }
-  # The collector archives to the ops bucket, Prometheus and the evaluator run in the cluster (#1627). No object_retention
+  # The collector archives to the ops bucket and the evaluator runs in the cluster (#1627). No object_retention
   # is passed to the store, so the archive's retention is not applied; no adapter implements search or Grafana yet.
   observability_support = {
     logs_archive           = true
     logs_archive_retention = false
     logs_search            = false
-    metrics                = true
-    metrics_retention      = true
+    metrics                = local.metrics_enabled
+    metrics_retention      = local.metrics_enabled
     grafana                = false
     alerts                 = true
   }

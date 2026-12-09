@@ -210,6 +210,8 @@ module "platform_api" {
   alerts_state_base_uri          = local.alerts_enabled ? "${local.artifact_base_uri}/${local.alerts_prefix}" : null
   alert_state_reader_secret_name = local.object_store.alert_state_reader_secret_name
   runbook_base_url               = local.runbook_base_url
+  # Service probes (ADR 0021, decision 7) for the evaluator's health reads; built from the namespace resources.
+  probe_namespaces = { for name, ns in kubernetes_namespace_v1.stage : name => ns.metadata[0].name }
   # The metrics read path (ADR 0024), as the local root passes it.
   metrics = {
     enabled        = local.metrics_enabled
