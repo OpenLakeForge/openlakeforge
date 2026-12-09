@@ -103,17 +103,21 @@ def restore_state(
         pushed.write_text(json.dumps(document), encoding="utf-8")
         tools.terraform.state_push(platform_dir, pushed, env=env)
     after = json.loads(tools.terraform.state_pull(platform_dir, env=env) or "{}")
-    # Persisting may advance the serial past the one pushed.
-    if (
-        after.get("lineage") != document["lineage"]
-        or int(after.get("serial", -1)) < document["serial"]
-        or describe(after)["resources"] != describe(document)["resources"]
-    ):
-        raise DeploymentPreconditionError(
-            f"the backend does not hold the pushed state (found serial {after.get('serial')}); "
-            f"the local state file was left in place{f' and the previous state is in {backup}' if backup else ''}."
-        )
+    # Persisting may advance the serial past the one pushed. A backend with no state object at all (S3) persists the
+    # push as a new state with its own lineage and serial, so there only the content can be compared.
     local = config.paths.platform_state_path
+    if (
+        current and (after.get("lineage") != document["lineage"] or int(after.get("serial", -1)) < document["serial"])
+    ) or describe(after)["resources"] != describe(document)["resources"]:
+        kept = []
+        if local.is_file():
+            kept.append("the local state file was left in place")
+        if backup:
+            kept.append(f"the previous state is in {backup}")
+        raise DeploymentPreconditionError(
+            f"the backend does not hold the pushed state (found serial {after.get('serial')}, "
+            f"{describe(after)['resources']} resource instances); {' and '.join(kept) or 'nothing else was changed'}."
+        )
     if empty and local.is_file():
         local.rename(local.with_name(f"{local.name}.moved"))
     return describe(after), backup
