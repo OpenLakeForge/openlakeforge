@@ -263,7 +263,8 @@ def cloud_kube_target(context: Any) -> tuple[Any, Mapping[str, str]]:
     from olf.common.deployment.errors import DeploymentError
     from olf.infra.deployment.engine import build_provider
 
-    provider = build_provider(context, environ=os.environ)
+    # A cloud profile builds a CloudProvider; the protocol does not carry foundation facts.
+    provider: Any = build_provider(context, environ=os.environ)
     try:
         facts = provider.foundation_facts
     except DeploymentError as exc:
