@@ -13,9 +13,9 @@ from olf.common.log import fail
 
 FLOWS_PATH = "release/network-flows.yaml"
 TABLE_PATH = "docs/architecture/identity/identity-network-policy-and-rbac.md"
-SCOPES = {"stage", "shared", "kube-system", "apiserver", "node", "any"}
+SCOPES = {"stage", "shared", "log-collector", "kube-system", "apiserver", "node", "any"}
 # A stage source may name pods: user code sets stage labels, so it narrows a grant, it does not isolate (ADR 0017, D10).
-UNNARROWABLE = SCOPES - {"shared", "kube-system", "stage"}
+UNNARROWABLE = SCOPES - {"shared", "log-collector", "kube-system", "stage"}
 PROTOCOLS = {"TCP", "UDP"}
 # The ingress routes the whole of Dex (auth.<base_domain>), and the network cannot name a path, so a stage reaches it
 # only from the pods a row names: never Dagster or the run pods user code controls (ADR 0017; flow F4).

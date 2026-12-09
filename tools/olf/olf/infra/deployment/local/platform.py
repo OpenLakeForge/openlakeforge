@@ -21,6 +21,7 @@ from olf.common import log
 from olf.common.contract_state import PROVIDER_CONTRACTS_FILE_ENV
 from olf.common.deployment.charts import TERRAFORM_VARIABLE_KEY, ChartSetting, prepare_chart
 from olf.common.deployment.context import (
+    LOG_COLLECTOR_NAMESPACE,
     alert_receiver_secrets_variables,
     bucket_variables,
     external_store_variables,
@@ -51,6 +52,7 @@ from olf.infra.github_app import GitHubApp, store_app
 _APP_SECRET_KEYS = ("app-id", "app-slug", "private-key")
 _SEAWEEDFS_RESOURCE_ADDR = "module.seaweedfs[0].helm_release.seaweedfs"
 _SHARED_NAMESPACE_RESOURCE_ADDR = "kubernetes_namespace_v1.shared"
+_LOG_COLLECTOR_NAMESPACE_RESOURCE_ADDR = "kubernetes_namespace_v1.log_collector"
 _POLARIS_JOB_PREFIXES = (
     "polaris-metastore-bootstrap-",
     "dex-credentials-",
@@ -1133,7 +1135,10 @@ def platform_up(
         }
     var_files = platform_var_files(config)
 
-    namespace_resources = {_SHARED_NAMESPACE_RESOURCE_ADDR: config.context.shared_namespace} | {
+    namespace_resources = {
+        _SHARED_NAMESPACE_RESOURCE_ADDR: config.context.shared_namespace,
+        _LOG_COLLECTOR_NAMESPACE_RESOURCE_ADDR: LOG_COLLECTOR_NAMESPACE,
+    } | {
         stage_namespace_resource_addr(stage.value): config.context.namespace_for(stage)
         for stage in config.context.enabled_stages
     }

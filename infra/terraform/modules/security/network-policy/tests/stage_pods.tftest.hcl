@@ -4,11 +4,12 @@
 mock_provider "kubernetes" {}
 
 variables {
-  stage_namespaces = { dev = "olf-dev", prod = "olf-prod" }
-  shared_namespace = "olf-system"
-  workloads        = {}
-  apiserver_cidrs  = ["10.96.0.1/32"]
-  node_cidrs       = ["172.18.0.2/32"]
+  stage_namespaces        = { dev = "olf-dev", prod = "olf-prod" }
+  shared_namespace        = "olf-system"
+  log_collector_namespace = "olf-log-collector"
+  workloads               = {}
+  apiserver_cidrs         = ["10.96.0.1/32"]
+  node_cidrs              = ["172.18.0.2/32"]
   flows = [
     {
       id    = "F9"

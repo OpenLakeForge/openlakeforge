@@ -7,8 +7,8 @@ locals {
   ksm_name   = "kube-state-metrics"
   ksm_labels = { "app.kubernetes.io/name" = local.ksm_name }
   ksm_port   = 8080
-  # Each stage namespace and olf-system, whose series take stage = platform.
-  ksm_namespaces = toset(concat([var.namespace], values(var.stage_namespaces)))
+  # Each stage namespace, olf-system and the other platform namespaces, whose series take stage = platform.
+  ksm_namespaces = toset(concat([var.namespace], var.platform_namespaces, values(var.stage_namespaces)))
   ksm_resources  = ["pods", "deployments", "statefulsets", "daemonsets"]
   ksm_metrics = [
     "kube_pod_container_status_restarts_total",

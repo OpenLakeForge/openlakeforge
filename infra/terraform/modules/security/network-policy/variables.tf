@@ -18,6 +18,11 @@ variable "shared_namespace" {
   type        = string
 }
 
+variable "log_collector_namespace" {
+  description = "Namespace of the node log collector (the log-collector scope of the flow table); its workload policy lives there, not in the shared namespace."
+  type        = string
+}
+
 variable "workloads" {
   description = "Workload name to the pod labels that select it in the shared namespace; each gets a default-deny policy plus the flow rows that name it."
   type        = map(map(string))

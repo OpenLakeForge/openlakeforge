@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from olf.common.profile import DeploymentTopology, StageName
 
 SHARED_NAMESPACE = "olf-system"
+LOG_COLLECTOR_NAMESPACE = "olf-log-collector"  # the local Terraform root's kubernetes_namespace_v1.log_collector
 DEFAULT_LOCAL_CLUSTER_NAME = "openlakeforge-local"
 
 
@@ -337,11 +338,15 @@ class DeploymentContext:
 
     @property
     def owned_namespaces(self) -> tuple[str, ...]:
-        """Every namespace this deployment created: the shared platform one
-        plus one per enabled stage. The single-namespace cloud roots collapse
-        to one entry."""
+        """Every namespace this deployment created: the shared platform one,
+        the log collector's (the local root's, so not on AWS or Azure) and one
+        per enabled stage. The single-namespace cloud roots collapse to one
+        entry."""
+        collector = () if self.provider in (Provider.AWS, Provider.AZURE) else (LOG_COLLECTOR_NAMESPACE,)
         return tuple(
-            dict.fromkeys((self.shared_namespace, *(self.namespace_for(stage) for stage in self.enabled_stages)))
+            dict.fromkeys(
+                (self.shared_namespace, *collector, *(self.namespace_for(stage) for stage in self.enabled_stages))
+            )
         )
 
     def namespace_for(self, stage: StageName | str) -> str:

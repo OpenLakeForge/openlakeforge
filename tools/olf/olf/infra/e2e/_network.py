@@ -124,13 +124,15 @@ def positive_probes(document: dict[str, Any]) -> list[tuple[str, dict[str, str],
         destination = row["to"]
         if row["tag"] != "T" or row.get("protocols", ["TCP"]) != ["TCP"]:
             continue
-        if destination["scope"] not in {"shared", "apiserver"} or (
-            destination["scope"] == "shared" and not destination.get("pods")
+        if destination["scope"] not in {"shared", "log-collector", "apiserver"} or (
+            destination["scope"] != "apiserver" and not destination.get("pods")
         ):
             continue
         sources = row["from"] if isinstance(row["from"], list) else [row["from"]]
         for source in sources:
-            if source["scope"] in {"stage", "shared"} and (source["scope"] == "stage" or source.get("pods")):
+            if source["scope"] in {"stage", "shared", "log-collector"} and (
+                source["scope"] == "stage" or source.get("pods")
+            ):
                 for port in row["ports"]:
                     probes.append((source["scope"], source.get("pods", {}), destination, port))
     return probes
@@ -242,6 +244,13 @@ def _connect_after_policy_lag(cfg: E2EConfig, namespace: str, pod: str, ip: str,
     return rc
 
 
+def _scope_namespace(cfg: E2EConfig, scope: str) -> str:
+    """The namespace a flow row's scope names: the stage's, the log collector's, else the shared platform's."""
+    if scope == "stage":
+        return cfg.namespace
+    return cfg.log_collector_namespace if scope == "log-collector" else cfg.platform_namespace
+
+
 def check_positive_flows(cfg: E2EConfig, document: dict[str, Any]) -> None:
     log.step("Checking that the T flows connect with default-deny on...")
     sources: dict[tuple[str, str], list[tuple[Any, int]]] = {}
@@ -250,13 +259,13 @@ def check_positive_flows(cfg: E2EConfig, document: dict[str, Any]) -> None:
     failures: list[str] = []
     for index, ((scope, selector), targets) in enumerate(sorted(sources.items())):
         labels = dict(pair.split("=", 1) for pair in selector.split(",") if pair)
-        namespace = cfg.namespace if scope == "stage" else cfg.platform_namespace
+        namespace = _scope_namespace(cfg, scope)
         with _probe_pod(cfg, namespace, labels, f"olf-e2e-flow-{index}") as pod:
             for destination, port in targets:
                 ip = (
                     _apiserver(cfg)
                     if destination["scope"] == "apiserver"
-                    else _pod_ip(cfg, cfg.platform_namespace, destination["pods"])
+                    else _pod_ip(cfg, _scope_namespace(cfg, destination["scope"]), destination["pods"])
                 )
                 if ip is None:
                     log.info(f"Skipping {scope}[{selector}] -> {destination}:{port}: no such pod or endpoint.")
@@ -278,7 +287,9 @@ def check_negative_flows(cfg: E2EConfig, document: dict[str, Any]) -> None:
         targets[workload] = (ip, workload_ports(document, workload))
     # A coordinator is reached from its own stage namespace alone: from no other stage's, the platform's or an
     # untrusted one.
-    stage_namespaces = [ns for ns in _olf_namespaces(cfg) if ns != cfg.platform_namespace]
+    stage_namespaces = [
+        ns for ns in _olf_namespaces(cfg) if ns not in {cfg.platform_namespace, cfg.log_collector_namespace}
+    ]
     coordinators = {ns: _pod_ip(cfg, ns, TRINO_LABELS) for ns in stage_namespaces}
     targets |= {f"trino@{ns}": (ip, TRINO_PORTS) for ns, ip in coordinators.items() if ip is not None}
     if not targets:
@@ -376,10 +387,10 @@ def _can_i(cfg: E2EConfig, subject: str, *args: str) -> bool:
 
 
 def _olf_namespaces(cfg: E2EConfig) -> list[str]:
-    """The platform namespace, the selected stage, and every other deployed stage."""
+    """The platform namespace, the selected stage, every other deployed stage, and the log collector's namespace
+    where the root created it (the check for absence covers AWS and Azure)."""
     found = list(dict.fromkeys((cfg.platform_namespace, cfg.namespace)))
-    for stage in StageName:
-        namespace = stage_namespace(stage)
+    for namespace in (cfg.log_collector_namespace, *(stage_namespace(stage) for stage in StageName)):
         get = ["get", "namespace", namespace, "--ignore-not-found", "-o", "name"]
         if namespace not in found and kubectl(cfg, get, capture=True).strip():
             found.append(namespace)

@@ -19,6 +19,7 @@ from typing import Any, Literal
 from openlakeforge_core import LakehouseInventory
 
 from olf.common import config, contract_state, log
+from olf.common.deployment.context import LOG_COLLECTOR_NAMESPACE
 from olf.common.terraform_state import backend_credentials
 from olf.common.tooling.process import ProcessRunner, unsets_of
 from olf.common.tooling.resolver import build_resolver
@@ -87,6 +88,11 @@ class E2EConfig:
         so an unset `shared_namespace` falls back to the stage namespace.
         """
         return self.shared_namespace or self.namespace
+
+    @property
+    def log_collector_namespace(self) -> str:
+        """The namespace of the node log collector, apart from the shared one so that one can enforce baseline."""
+        return LOG_COLLECTOR_NAMESPACE
 
 
 def cfg_environ(cfg: E2EConfig) -> Mapping[str, str]:
