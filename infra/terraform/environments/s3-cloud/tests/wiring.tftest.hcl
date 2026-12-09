@@ -633,7 +633,7 @@ run "default_deny_is_planned_with_no_row_naming_seaweedfs" {
 
   assert {
     condition = (
-      sort(keys(module.network_policy.policy_names)) == ["dev", "prod"]
+      toset(keys(module.network_policy.policy_names)) == toset(["dev", "prod"])
       && contains(keys(module.network_policy.workload_policy_names), "polaris")
       && !contains(keys(module.network_policy.workload_policy_names), "seaweedfs")
     )
