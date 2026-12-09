@@ -139,10 +139,9 @@ locals {
   # ADR 0007: a reconciler per governed stage. It runs the platform API image, so none without one.
   quality_reconciler_secrets = var.platform_api_image == null ? {} : { for name in keys(local.governed_stages) : name => "quality-reconciler-${name}-s3-creds" }
   runbook_base_url           = coalesce(var.runbook_base_url, "https://github.com/OpenLakeForge/openlakeforge/blob/main/docs/guides/operations/alerts.md")
-  # shortcut: no Prometheus until NetworkPolicy isolates its unauthenticated API (ADR 0024 D11); #1627 2/2 reads
-  # var.observability.metrics_enabled here again once the policy is wired.
-  metrics_enabled = false
-  metrics_size    = yamldecode(file("${path.root}/../../../../release/storage-sizes.yaml")).sizes[var.storage_size].metrics
+  metrics_enabled            = var.observability.metrics_enabled
+  trino_scrape_targets       = { platform = "${module.trino.service_name}.${var.shared_namespace}.svc:${module.trino.http_port}" }
+  metrics_size               = yamldecode(file("${path.root}/../../../../release/storage-sizes.yaml")).sizes[var.storage_size].metrics
   dagster_graphql_urls = {
     for name in keys(local.enabled_stages) :
     name => "http://${module.dagster[name].webserver_service_name}.${local.stage_namespaces[name]}:${module.dagster[name].webserver_port}/graphql"
@@ -603,8 +602,8 @@ module "metrics" {
   stage_namespaces = { for name, namespace in kubernetes_namespace_v1.stage : name => namespace.metadata[0].name }
   # From the namespace resource, so kube-state-metrics' Role is created after it.
   platform_namespaces = [kubernetes_namespace_v1.log_collector.metadata[0].name]
-  # One Trino serves every stage here, so it is scraped once, under the selected stage.
-  trino_targets        = { (local.selected_stage) = "${module.trino.service_name}.${var.shared_namespace}.svc:${module.trino.http_port}" }
+  # One Trino serves every stage here, so it is one platform-scoped target, not any one stage's.
+  trino_targets        = local.trino_scrape_targets
   object_store_targets = {}
   bucket_stages = merge(
     { for name, binding in local.stage_storage : binding.bronze_bucket_name => name },

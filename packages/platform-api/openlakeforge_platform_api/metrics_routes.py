@@ -47,6 +47,8 @@ log = logging.getLogger(__name__)
 
 # The `stage` label value of the nodes and olf-system components (ADR 0024, decision 3).
 PLATFORM_STAGE = "platform"
+# A managed cloud runs one Trino for every stage, scraped under `platform`; a stage read says where it is served.
+_SHARED_REASON = "served by the shared platform coordinator; read it under /api/v1/platform/metrics/{}"
 # Every Prometheus read the API makes is bounded by this, as the service probes are by PROBE_TIMEOUT: the whole read,
 # any wait included, so a slow or rate-limiting backend reads `unavailable` and never holds a worker or the stage
 # health answer. The client's own timeout bounds each socket read, not the call, so the deadline is held here.
@@ -199,22 +201,28 @@ def _read_prometheus(
     end = _end(metric_range, now)
     times = _times(metric_range, end)
 
-    def read() -> tuple[list[PrometheusSeries], list[PrometheusSeries]]:
+    def read() -> tuple[list[PrometheusSeries], list[PrometheusSeries], bool]:
         targets = client.query(_targets_expression(series, stage, metric_range), time=end.timestamp())
+        if not targets and series.per_stage_targets and stage != PLATFORM_STAGE:
+            shared = client.query(_targets_expression(series, PLATFORM_STAGE, metric_range), time=end.timestamp())
+            if shared:
+                return [], [], True
         found = client.query_range(
             _expression(series, stage, metric_range),
             start=times[0].timestamp(),
             end=end.timestamp(),
             step=metric_range.step.total_seconds(),
         )
-        return targets, found
+        return targets, found, False
 
     try:
-        # Both queries under one deadline: a chart's request is bounded as a whole, not per query.
-        targets, found = bounded(read)
+        # All queries under one deadline: a chart's request is bounded as a whole, not per query.
+        targets, found, shared = bounded(read)
     except ServiceClientError as exc:
         log.warning("metric %s for %s could not be read: %s", series.name, stage, exc)
         return _envelope(series, path_stage, metric_range, now, "unavailable", unavailable_reason(exc))
+    if shared:
+        return _envelope(series, path_stage, metric_range, now, "unavailable", _SHARED_REASON.format(series.name))
     if not any(target.samples[0][1] for target in targets):
         reason = "every target behind the series was down for the whole range" if targets else "no target is scraped"
         return _envelope(series, path_stage, metric_range, now, "unavailable", reason)
@@ -301,16 +309,18 @@ def _prometheus_states(settings: Settings, stage: str, now: datetime) -> dict[st
         return {entry.name: ("unavailable", unavailable_reason(exc)) for entry in series}
     states: dict[str, tuple[MetricState, str]] = {}
     for entry in series:
+        of_series = [target for target in targets if target.labels.get("job") in entry.jobs]
         matched = [
             target.samples[0][1]
-            for target in targets
-            if target.labels.get("job") in entry.jobs
-            and (not entry.per_stage_targets or target.labels.get("stage") == stage)
+            for target in of_series
+            if not entry.per_stage_targets or target.labels.get("stage") == stage
         ]
         if any(matched):
             states[entry.name] = ("available", "a target behind the series is up")
         elif matched:
             states[entry.name] = ("unavailable", "every target behind the series is down")
+        elif entry.per_stage_targets and any(target.labels.get("stage") == PLATFORM_STAGE for target in of_series):
+            states[entry.name] = ("unavailable", _SHARED_REASON.format(entry.name))
         else:
             states[entry.name] = ("unavailable", "no target is scraped")
     return states

@@ -363,7 +363,7 @@ run "a_public_domain_plans_a_load_balancer_and_acme_certificates_for_concrete_ho
   assert {
     condition = (
       length(module.cert_manager) == 1 && length(module.traefik) == 1
-      && endswith(local.traefik_values_file, "/values/cloud/traefik-published.yaml")
+      && endswith(local.traefik_values_file, "/values/scaleway/traefik.yaml")
     )
     error_message = "a public domain plans cert-manager and Traefik on the LoadBalancer values"
   }
@@ -549,18 +549,18 @@ run "each_ops_service_reads_its_own_secret_on_scaleway" {
     condition = (
       local.store_service_credentials.log_collector_credentials.namespace == "olf-log-collector"
       && join(",", local.store_service_credentials.alerts_credentials.policy_stages) == "dev,prod"
-      && length(module.metrics) == 0
+      && length(module.metrics) == 1
     )
-    error_message = "the collector's key lands in its own namespace, and no Prometheus is planned before NetworkPolicy isolates it"
+    error_message = "the collector's key lands in its own namespace, and Prometheus is planned once metrics are enabled"
   }
 
   assert {
     condition = (
-      !output.provider_contracts.shared.observability.metrics.supported
+      output.provider_contracts.shared.observability.metrics.supported
       && output.provider_contracts.shared.observability.alerts.supported
       && !output.provider_contracts.shared.observability.logs.archive.retention_supported
     )
-    error_message = "the contract advertises alerts, and neither metrics nor archive retention that nothing deploys"
+    error_message = "the contract advertises metrics and alerts, and no archive retention that nothing deploys"
   }
 
   assert {
@@ -773,6 +773,29 @@ run "a_stage_reaches_its_declared_sources_on_their_ports" {
   assert {
     condition     = length([for f in local.policy_flows : f if f.id == "F34" && jsonencode(f.stages) == jsonencode(["dev"]) && jsonencode(f.ports) == jsonencode([5432]) && f.to.scope == "any"]) == 1
     error_message = "the dev stage's run pods reach any address on the ports its profile declares (F34)"
+  }
+}
+
+# #1627 2b: Prometheus returns once NetworkPolicy isolates it; the one shared Trino is its platform-scoped target.
+run "metrics_scrape_the_shared_trino_as_a_platform_target_behind_f45_only" {
+  command = plan
+
+  variables {
+    observability = { metrics_enabled = true }
+  }
+
+  assert {
+    condition     = keys(local.trino_scrape_targets) == ["platform"] && endswith(local.trino_scrape_targets.platform, ".${var.shared_namespace}.svc:${module.trino.http_port}")
+    error_message = "the shared Trino is one target under stage platform, not under the selected stage"
+  }
+
+  assert {
+    condition = (
+      length([for f in local.policy_flows : f if f.id == "F45" && f.to.pods["app.kubernetes.io/name"] == "prometheus"]) == 1
+      && anytrue([for f in local.policy_flows : f.id == "F48" && f.to.scope == "shared" && f.to.pods == local.trino_pods])
+      && !anytrue([for f in local.policy_flows : f.id == "F48" && f.to.scope == "stage"])
+    )
+    error_message = "Prometheus is reached only through F45, and F48 scrapes the shared Trino"
   }
 }
 
