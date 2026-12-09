@@ -75,10 +75,10 @@ run "kubectl_jobs_run_restricted" {
         spec.container[0].security_context[0].run_as_non_root == true
         && spec.container[0].security_context[0].run_as_user != 0
         && spec.container[0].security_context[0].allow_privilege_escalation == false
-        && spec.container[0].security_context[0].capabilities[0].drop == ["ALL"]
+        && toset(spec.container[0].security_context[0].capabilities[0].drop) == toset(["ALL"])
         && spec.container[0].security_context[0].seccomp_profile[0].type == "RuntimeDefault"
         && contains([for mount in spec.container[0].volume_mount : mount.mount_path], "/tmp")
-        && contains([for env in spec.container[0].env : env.name if env.value == "/tmp"], "HOME")
+        && one([for env in spec.container[0].env : env.value if env.name == "HOME"]) == "/tmp"
       )
     ])
     error_message = "the credentials and OIDC copy Jobs must run non-root with seccomp, no privileges and a writable HOME"
