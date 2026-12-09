@@ -216,11 +216,11 @@ module "platform_api" {
     query_url      = local.metrics_enabled ? module.metrics[0].query_url : null
     retention_days = var.observability.metrics_retention_days
   }
-  audit_base_uri                 = "${local.artifact_base_uri}/${local.platform_api_audit_prefix}"
-  audit_writer_secret_name       = local.object_store.audit_writer_secret_name
-  file_buckets                   = local.platform_api_file_buckets
-  ops_bucket                     = var.ops_bucket_name
-  files_secret_name              = local.object_store.files_secret_name
+  audit_base_uri           = "${local.artifact_base_uri}/${local.platform_api_audit_prefix}"
+  audit_writer_secret_name = local.object_store.audit_writer_secret_name
+  file_buckets             = local.platform_api_file_buckets
+  ops_bucket               = var.ops_bucket_name
+  files_secret_name        = local.object_store.files_secret_name
   # The alert evaluator reads stage health as a service principal: its token is accepted for this ServiceAccount alone.
   service_callers = local.alerts_enabled ? {
     "alert-evaluator" = { namespace = kubernetes_namespace_v1.shared.metadata[0].name, service_account = "alert-evaluator" }
