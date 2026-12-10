@@ -54,7 +54,8 @@ _POLICIES = frozenset({"warn", "reject", "abort"})
 _UNKNOWN_SEVERITY = "unknown"
 
 # `policy.max_rejection_rate` (floe-python 0.10.2 and later): the report's `policy` block and dagster-floe's
-# `floe/<key>` check metadata carry the same three keys. Past the limit Floe aborts the entity although its severity stays `reject`.
+# `floe/<key>` check metadata carry the same three keys. Past the limit Floe aborts the entity although its
+# severity stays `reject`.
 _RATE_KEYS = ("max_rejection_rate", "rejection_rate", "max_rejection_rate_exceeded")
 
 # Check metadata key -> metric name. A fixed list, so nothing Floe adds to the metadata reaches a record.
