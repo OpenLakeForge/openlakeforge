@@ -58,17 +58,18 @@ are the asset `<domain>/rejected/<table>`. The manifest is named
 
 | Concern | How it works |
 | --- | --- |
-| Execution | The profile's runner is `kubernetes_job` with `job_scope: domain`. A run that materializes a domain's asset launches one Kubernetes Job for that domain in the stage namespace, on the run pod's own project-code image and the `dagster` service account. The Job runs plain `floe run`; dagster-floe passes it the run pod's rendered profile as text (`-p env:FLOE_PROFILE_CONTENT`), and deletes the Job if the Dagster run is terminated or times out. |
+| Execution | The profile's runner is `kubernetes_job` with `job_scope: domain`. A run that materializes a domain's asset launches one Kubernetes Job for that domain in the stage namespace, on the run pod's own project-code image and the `dagster` service account. The Job runs plain `floe run`; dagster-floe passes it the run pod's rendered profile as text (`-p env:FLOE_PROFILE_CONTENT`) from a Secret `<job>-profile` that the Job owns, and deletes the Job if the Dagster run is terminated or times out. |
 | Selection | A run that needs a whole domain passes `--domain <domain>`; one that needs only some of its tables passes just those (`--entities sales.orders,sales.accounts`). |
 | Concurrency | The profile's `parallel` orchestration runs up to four of a Job's entities at once (`max_concurrent_entities: 4`). The product job around it runs its Bronze, Silver and Gold steps one after another in the run pod's own process, on Dagster's in-process executor. Floe never runs two entities that write the same table together, and runs merge entities one at a time, so at most one DuckDB merge shares the Job's memory. |
 | Credentials | Each Job receives only Secret references (`secretKeyRef`): on a REST catalog the Polaris Floe client id and secret, the storage access keys where the stage uses static keys, and, when governance is on, the OpenMetadata ingestion-bot JWT as `OPENLINEAGE_API_KEY`. No credential value enters the profile, the manifest or the Job spec. |
 | Isolation | A domain's Job has its own pod and memory; it does not share the Dagster run pod's memory or its mounted credentials. A run creates one pod per domain it touches. Each Job requests 500m CPU and 1 GiB and is limited to 6 GiB of memory: Floe caps DuckDB (merges, compaction) at 4 GB and needs about 2 GiB above it. The Job and its pod carry the `dagster/run-id` label of the run that started them. |
-| Run reports | Floe writes them to `floe/reports/<domain>/run_<id>/` under the stage's artifact prefix, and dagster-floe reads them back with `boto3` to attach each entity's row, accepted and rejected counts and asset-check detail. |
+| Run reports | Floe writes them to `floe/reports/<domain>/run_<id>/` under the stage's artifact prefix (`<id>` is `<Dagster run id>_<16 hex>`, which dagster-floe 0.9 sets per entity step), and dagster-floe reads them back with `boto3` to attach each entity's row, accepted and rejected counts and asset-check detail. |
 
 ## Quality outcomes and Silver to Gold
 
-OpenLakeForge adds no validation engine. The five Dagster asset checks of each Silver table
-(`floe_cast_error`, `floe_not_null`, `floe_unique`, `floe_schema_mismatch`, `floe_file_status`) come from
+OpenLakeForge adds no validation engine. The twelve Dagster asset checks of each Silver table
+(`FLOE_CHECK_IDS` in `floe_quality.py`: one per validation rule, plus `floe_row_predicates`, `floe_schema_mismatch`,
+`floe_file_status` and `floe_min_rows`) come from
 dagster-floe, and the contract's `policy.severity` decides what a violation does. None of the checks is
 `blocking` in Dagster, so a failed check never stops Gold by itself.
 
@@ -103,7 +104,7 @@ policy: { severity: "reject", max_rejection_rate: 0.05 }
   contract: shared platform code holds no limit and no product list.
 - Past the limit the Silver step fails, which is what stops Gold. Nothing is rolled back: the Silver table holds the
   accepted rows of that run.
-- dagster-floe 0.6.1 shows `floe/max_rejection_rate`, `floe/rejection_rate` and `floe/max_rejection_rate_exceeded`
+- dagster-floe shows `floe/max_rejection_rate`, `floe/rejection_rate` and `floe/max_rejection_rate_exceeded`
   in the metadata of the accepted asset, of the failed step and of the `floe_file_status` check.
   `floe_quality` records the same three as metrics on every check of the entity, `max_rejection_rate_exceeded` as 1
   or 0, and ends such a run `blocked` although the policy word is still `reject`.

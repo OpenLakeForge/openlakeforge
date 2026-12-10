@@ -11,6 +11,7 @@ import pytest
 from openlakeforge_core import Product
 from openlakeforge_core.quality import PipelineOutcome, QualityManifest, QualityOutcome, QualityResult
 from openlakeforge_core.quality_sync import OmStatus
+from openlakeforge_runtime.floe_quality import FLOE_CHECK_IDS
 
 from olf.infra.e2e import _quality_evidence as evidence
 from olf.infra.e2e._quality_evidence import CaseTarget, CheckEvaluation
@@ -24,12 +25,12 @@ REPORT = "s3://ops/activations/dev/floe/reports/sales/orders/run.json"
 DBT_TABLE_TEST = "openlakeforge_dbt_unique_combination_of_columns_mart_order_revenue_by_day_order_date__region"
 DBT_COLUMN_TEST = "not_null_mart_order_revenue_by_day_order_date"
 SILVER = ("accounts", "orders")
-FLOE = ("floe_cast_error", "floe_not_null", "floe_unique", "floe_schema_mismatch", "floe_file_status")
+FLOE = FLOE_CHECK_IDS
 
 
 def floe_metadata(check: str, **extra: Any) -> dict[str, Any]:
     meta: dict[str, Any] = {"rows": 100, "accepted": 98, "rejected": 2, "entity_report_uri": REPORT, "run_id": "floe-1"}
-    if check in ("floe_cast_error", "floe_not_null", "floe_unique"):
+    if check in evidence.FLOE_RULE_CHECKS:
         meta["violations_total"] = 2 if check == "floe_not_null" else 0
     return {**meta, **extra}
 
@@ -137,9 +138,12 @@ def test_a_full_run_has_five_floe_checks_per_silver_table_and_dbt_checks_on_gold
 @pytest.mark.parametrize(
     ("change", "message"),
     [
-        (lambda c: [e for e in c if (e.asset, e.name) != (("sales", "orders"), "floe_unique")], "not the five"),
+        (lambda c: [e for e in c if (e.asset, e.name) != (("sales", "orders"), "floe_unique")], "not the Floe checks"),
         (lambda c: [*c, c[0]], "more than once"),
-        (lambda c: [CheckEvaluation(("sales", "orders"), "not_null_orders_id", True, "ERROR"), *c], "not the five"),
+        (
+            lambda c: [CheckEvaluation(("sales", "orders"), "not_null_orders_id", True, "ERROR"), *c],
+            "not the Floe checks",
+        ),
         (lambda c: [e for e in c if e.asset[0] == "sales"], "no order_revenue Gold table has a dbt check"),
         (lambda c: [e for e in c if e.asset[0] != "sales"], "no sales Silver table has a Floe check"),
         (
@@ -236,7 +240,7 @@ def test_evidence_lines_carry_outcome_counts_and_a_report_without_a_query() -> N
         in lines
     )
     assert f"dbt {DBT_COLUMN_TEST} on order_revenue_gold.mart_order_revenue_by_day: warn, failures=3, report=" in lines
-    assert len(lines) == 2 * 5 + 2
+    assert len(lines) == 2 * len(FLOE_CHECK_IDS) + 2
     assert not any("X-Amz" in line for line in lines)
 
 
@@ -543,9 +547,9 @@ def test_a_product_without_silver_still_needs_its_dbt_checks_and_no_floe_checks(
 
 def test_a_product_with_silver_still_needs_all_five_floe_checks_on_each_table() -> None:
     without_unique = [e for e in run_checks() if (e.asset, e.name) != (("sales", "accounts"), "floe_unique")]
-    with pytest.raises(E2EError, match=r"sales/accounts has checks .*, not the five Floe checks"):
+    with pytest.raises(E2EError, match=r"sales/accounts has checks .*, not the Floe checks"):
         evidence.assert_run_checks(without_unique, PRODUCT, SILVER)
-    with pytest.raises(E2EError, match=r"sales/accounts has checks \[\], not the five Floe checks"):
+    with pytest.raises(E2EError, match=r"sales/accounts has checks \[\], not the Floe checks"):
         evidence.assert_run_checks(run_checks(("orders",)), PRODUCT, SILVER)
     with pytest.raises(E2EError, match="no sales Silver table has a Floe check"):
         evidence.assert_run_checks([e for e in run_checks() if e.asset[0] != "sales"], PRODUCT, SILVER)

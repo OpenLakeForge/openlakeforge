@@ -1,7 +1,7 @@
 """Floe check evidence to `quality_result` records.
 
-The fixtures mirror what floe-python 0.10.2 writes to `run.json` and what dagster-floe 0.6.1 puts in each of
-its five asset checks, down to the metadata keys, so a Floe upgrade that renames one fails here.
+The fixtures mirror what floe-python 1.2 writes to `run.json` and what dagster-floe 0.9 puts in each of
+its asset checks, down to the metadata keys, so a Floe upgrade that renames one fails here.
 """
 
 from __future__ import annotations
@@ -85,7 +85,7 @@ def by_check(manifest: QualityManifest, table: str = "orders") -> dict[str, Qual
     return {r.check_id: r for r in manifest.results if r.table == table}
 
 
-def test_a_clean_run_has_one_passed_result_for_each_of_the_five_checks() -> None:
+def test_a_clean_run_has_one_passed_result_for_each_check() -> None:
     results = by_check(manifest_for(entity(all_passing())))
     assert set(results) == set(FLOE_CHECK_IDS)
     assert {r.outcome for r in results.values()} == {QualityOutcome.PASSED}

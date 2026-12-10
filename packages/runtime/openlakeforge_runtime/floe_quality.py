@@ -1,6 +1,6 @@
 """Maps the Floe check results of a run to `quality_result` records.
 
-dagster-floe already turns each entity's `run.json` into five Dagster asset checks and decides which are
+dagster-floe already turns each entity's `run.json` into Dagster asset checks and decides which are
 failed and which are warnings. This module reads those results, and the entity report only for its policy,
 so no Floe rule is applied twice. What it adds is what Dagster cannot say: a failed `reject` check
 quarantined rows and the run carried on, while an `abort` stopped it.
@@ -32,15 +32,28 @@ from openlakeforge_runtime.s3_artifacts import read_json_uri
 
 ENGINE = "floe"
 
-# dagster_floe.asset_checks.FLOE_CHECK_NAMES, pinned with floe-python 0.10.2 / dagster-floe 0.6.1.
-FLOE_CHECK_IDS = ("floe_cast_error", "floe_not_null", "floe_unique", "floe_schema_mismatch", "floe_file_status")
+# dagster_floe.asset_checks.FLOE_CHECK_NAMES, pinned with floe-python 1.2 / dagster-floe 0.9: it emits every one per entity.
+FLOE_CHECK_IDS = (
+    "floe_cast_error",
+    "floe_not_null",
+    "floe_unique",
+    "floe_out_of_range",
+    "floe_not_allowed",
+    "floe_pattern_mismatch",
+    "floe_length",
+    "floe_min_rows_per_file",
+    "floe_row_predicates",
+    "floe_schema_mismatch",
+    "floe_file_status",
+    "floe_min_rows",
+)
 
 # Statuses Floe gives a run whose pipeline stopped; the check builders treat both as a failed check.
 _TERMINAL_RUN_STATUSES = frozenset({"failed", "aborted"})
 _POLICIES = frozenset({"warn", "reject", "abort"})
 _UNKNOWN_SEVERITY = "unknown"
 
-# `policy.max_rejection_rate` (floe-python 0.10.2): the report's `policy` block and dagster-floe's `floe/<key>` check
+# `policy.max_rejection_rate` (floe-python 0.10.2 and later): the report's `policy` block and dagster-floe's `floe/<key>` check
 # metadata carry the same three keys. Past the limit Floe aborts the entity although its severity stays `reject`.
 _RATE_KEYS = ("max_rejection_rate", "rejection_rate", "max_rejection_rate_exceeded")
 
@@ -113,7 +126,7 @@ def floe_quality_manifest(
     observed_at: datetime,
     entities: Iterable[FloeEntityEvidence],
 ) -> QualityManifest:
-    """All five checks of every entity. Stage and run come from the caller, never from the evidence, so
+    """Every Floe check of every entity. Stage and run come from the caller, never from the evidence, so
     evidence of another stage or run cannot be filed under this one."""
     results: list[QualityResult] = []
     for entity in entities:

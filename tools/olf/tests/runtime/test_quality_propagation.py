@@ -26,6 +26,7 @@ from openlakeforge_core.quality import PipelineOutcome, QualityOutcome
 from openlakeforge_runtime import product_dagster
 from openlakeforge_runtime.floe_profile import write_profile
 from openlakeforge_runtime.floe_quality import (
+    FLOE_CHECK_IDS,
     FloeCheckEvidence,
     FloeEntityEvidence,
     floe_quality_manifest,
@@ -160,16 +161,10 @@ def _silver_check_specs() -> list[Any]:
     return [spec for a in assets for spec in a.check_specs if spec.asset_key == SILVER]
 
 
-def test_floes_five_checks_never_block_downstream_assets() -> None:
+def test_floes_checks_never_block_downstream_assets() -> None:
     specs = _silver_check_specs()
 
-    assert [spec.name for spec in specs] == [
-        "floe_cast_error",
-        "floe_not_null",
-        "floe_unique",
-        "floe_schema_mismatch",
-        "floe_file_status",
-    ]
+    assert [spec.name for spec in specs] == list(FLOE_CHECK_IDS)
     assert not any(spec.blocking for spec in specs)
 
 

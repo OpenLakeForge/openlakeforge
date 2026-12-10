@@ -214,8 +214,8 @@ def _job_runner(
         "job_scope": "domain",
         "image": image,
         "namespace": namespace,
-        # The run launcher's account: the chart grants it Jobs and pod logs
-        # in the stage namespace, which is all dagster-floe needs.
+        # The run launcher's account: the chart grants it Jobs and pod logs in the stage namespace and
+        # the dagster module's Role adds `create` on Secrets, the Job's `<job>-profile` Secret (dagster-floe 0.9).
         "service_account": environ.get("OPENLAKEFORGE_FLOE_SERVICE_ACCOUNT") or "dagster",
         # Floe caps DuckDB (merges, compaction) at 4 GB and asks for 2 GiB
         # above it; the request stays small so a kind node can still place
