@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import platform as host_platform
 import re
 import sys
 import tempfile
@@ -339,12 +340,17 @@ def platform_api_variables(config: LocalDeploymentConfig, environ: Mapping[str, 
     against the issuer under spec.identity, and serves every caller anonymously without one (ADR 0021, decision 8).
     The alert evaluator runs the same image, so alert receivers build it too, as does the quality reconciler (ADR
     0007) for each governed stage. Every provider deploys `PLATFORM_API_IMAGE`, else the catalog pin, as Superset
-    deploys its own; on kind `BUILD_PLATFORM_API_IMAGE` builds it from source instead, under a reference computed
-    from its sources, so a plan and the apply after it name the same image."""
+    deploys its own; on kind `BUILD_PLATFORM_API_IMAGE`, or a non-amd64 host the published image does not serve,
+    builds it from source instead, under a reference computed from its sources. This is the one place that decides,
+    so a plan and the apply after it name the same image."""
     if not needs_platform_api(config):
         return {}
     env = os.environ if environ is None else environ
-    if config.context.has_foundation and config.images.platform_api_build and not env.get(PLATFORM_API_IMAGE_ENV):
+    if (
+        config.context.has_foundation
+        and config.images.builds_platform_api(host_platform.machine())
+        and not env.get(PLATFORM_API_IMAGE_ENV)
+    ):
         from olf.infra.deployment.local import images
 
         return {"platform_api_image": images.platform_api_image(config)}
@@ -1214,9 +1220,7 @@ def platform_up(
     elif platform_api:
         from olf.infra.deployment.local import images
 
-        platform_api["platform_api_image"] = images.prepare_platform_api_image(
-            config, tools, platform_api["platform_api_image"], env=env
-        )
+        images.prepare_platform_api_image(config, tools, platform_api["platform_api_image"], env=env)
 
     prepare_charts(config, tools, env=env)
 

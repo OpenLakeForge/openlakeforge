@@ -17,7 +17,7 @@ kind, olf loads it into the nodes. Deployments do not build it.
 
 To develop the API, build it from the checkout and load it into kind instead,
 as `BUILD_SUPERSET_IMAGE` does for Superset (also the default on a non-amd64
-engine, which the published image does not serve). Onprem refuses the flag,
+host, which the published image does not serve). Onprem refuses the flag,
 having no kind. The CI workflows that deploy kind set it, so a pull request's
 API code is what they test:
 

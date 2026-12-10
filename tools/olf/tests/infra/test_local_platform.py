@@ -1412,9 +1412,8 @@ def test_platform_up_deploys_the_platform_api_with_access_issuer_or_not(
 
     built: list[LocalDeploymentConfig] = []
 
-    def prepare(config: LocalDeploymentConfig, _tools: object, image: str, **_kwargs: object) -> str:
+    def prepare(config: LocalDeploymentConfig, *_args: object, **_kwargs: object) -> None:
         built.append(config)
-        return image
 
     monkeypatch.setattr(images, "prepare_platform_api_image", prepare)
     # No spec.identity either way: with access the API serves callers anonymously (ADR 0021, decision 8).
@@ -1978,3 +1977,16 @@ def test_the_platform_api_image_variable_wins_over_the_pin_and_the_build(tmp_pat
     variables = platform.platform_api_variables(config, {**_BUILD_API, "PLATFORM_API_IMAGE": "registry.lab/api:dev"})
 
     assert variables == {"platform_api_image": "registry.lab/api:dev"}
+
+
+def test_a_non_amd64_host_plans_the_source_built_platform_api_it_deploys(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from olf.infra.deployment.local import images
+
+    monkeypatch.setattr("platform.machine", lambda: "arm64")
+    config = _with_access(_config(tmp_path, profile=Profile.SLIM))
+    _pin_platform_api(tmp_path)
+
+    # `olf infra plan` passes these alone, so the published amd64 pin must not appear where the deploy builds.
+    assert platform.platform_api_variables(config, {}) == {"platform_api_image": images.platform_api_image(config)}

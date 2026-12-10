@@ -16,7 +16,6 @@ from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.deployment.local.config import LocalDeploymentConfig
 from olf.common.image_build import build_platform_api_image, build_superset_image
 from olf.common.tooling.toolkit import Toolkit
-from olf.infra.deployment.cloud.access import PLATFORM_API_IMAGE_ENV
 from olf.infra.project_revision import LOCAL_IMAGE_REPOSITORY, is_local_image
 
 
@@ -129,23 +128,20 @@ def platform_api_image(config: LocalDeploymentConfig) -> str:
 
 def prepare_platform_api_image(
     config: LocalDeploymentConfig, tools: Toolkit, image: str, *, env: Mapping[str, str]
-) -> str:
-    """Make the platform API `image` available to kind and return the reference to deploy.
+) -> None:
+    """Make the platform API `image` that `platform_api_variables` chose available to kind.
 
-    The pinned (or `PLATFORM_API_IMAGE`) image is loaded as it is. As for Superset, it is built from source instead
-    on a `BUILD_PLATFORM_API_IMAGE` opt-in or a non-amd64 Docker engine, which the published image does not serve.
+    The source-named reference is built from the checkout; any other (the catalog pin or `PLATFORM_API_IMAGE`) is
+    loaded as it is.
     """
-    if env.get(PLATFORM_API_IMAGE_ENV) or not config.images.builds_platform_api(
-        tools.docker.server_arch(env=env) or platform.machine()
-    ):
+    reference = platform_api_image(config)
+    if image != reference:
         from olf.infra.deployment.local import prefetch
 
         prefetch.load_image_into_nodes(config, tools, image, env=env)
-        return image
+        return
     log.step("Building the platform API image...")
-    image = build_platform_api_image(config, tools, env=env)
-    reference = platform_api_image(config)
-    tools.docker.tag(image, reference, env=env)
+    built = build_platform_api_image(config, tools, env=env)
+    tools.docker.tag(built, reference, env=env)
     log.step("Ensuring the platform API image is available to kind...")
     load_image_into_kind(reference, config, tools, env=env)
-    return reference

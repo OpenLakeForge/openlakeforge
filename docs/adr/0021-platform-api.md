@@ -32,9 +32,10 @@ to the portal, `olf`'s platform commands and agents.** It serves a versioned
 HTTP API (`/api/v1`) and is a platform-phase component
 ([ADR 0002](0002-deployment-lifecycle.md)): Terraform deploys it, pinned by
 digest in `release/component-catalog.yaml` like Superset (the last published
-image, bumped after each release; `PLATFORM_API_IMAGE` overrides it, and
-`BUILD_PLATFORM_API_IMAGE` builds it from source into kind for API
-development), and it reads no user code at startup. It lives in this repository as the `openlakeforge-platform-api`
+image, bumped after each release; `PLATFORM_API_IMAGE` overrides it). On
+kind, `BUILD_PLATFORM_API_IMAGE`, for API development, or a non-amd64 host,
+which the amd64-only published image does not serve, builds it from source
+instead, as for Superset. It reads no user code at startup. It lives in this repository as the `openlakeforge-platform-api`
 distribution in `packages/platform-api/` with its image in
 `images/platform-api/`; it is not published to PyPI and keeps its own locked
 environment, so FastAPI and uvicorn never enter `olf`'s. The same image hosts
