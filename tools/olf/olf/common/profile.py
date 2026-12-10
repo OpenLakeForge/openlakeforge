@@ -938,7 +938,7 @@ def _validate_access(document: object, *, source: str, provider: Provider) -> Ac
     if tls == "none" and (provider not in (*_LOCAL_LIKE, *_FORWARDED_CLOUDS) or not localhost):
         raise DeploymentProfileError(
             f"{source}: spec.access.tls 'none' (plain HTTP) requires provider 'local', 'scaleway' or 'ovhcloud' "
-            "and a base_domain ending in '.localhost' "
+            "and a base_domain ending in '.localhost'"
         )
     # The customer's edge terminates HTTPS for a public name; nothing upstream can do that for *.localhost.
     if tls == "external" and base_domain.endswith(".localhost"):
@@ -1464,7 +1464,7 @@ def validate_deployment_profile(
     if identity is None and published:
         raise DeploymentProfileError(
             f"{source}: a profile without spec.identity (authentication off) publishes nothing beyond this machine: "
-            "use no spec.access, or on provider 'local', 'scaleway' or 'ovhcloud' a base_domain ending in '.localhost' "
+            "use no spec.access, or on provider 'local', 'scaleway' or 'ovhcloud' a base_domain ending in '.localhost'"
             " (on 'onprem' any spec.access is published: Traefik is reachable from the network)"
         )
     observability = (
