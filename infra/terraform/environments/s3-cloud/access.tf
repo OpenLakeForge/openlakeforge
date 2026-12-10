@@ -152,6 +152,9 @@ module "traefik" {
   cluster_issuer_name = local.published ? module.cert_manager[0].cluster_issuer_name : null
   group_middlewares   = local.identity_enabled ? module.perimeter[0].group_middlewares : {}
   dynamic_config      = local.identity_enabled ? module.perimeter[0].traefik_dynamic_config : null
+
+  # The rewrite is in place before the first certificate request (its target name is known without the release).
+  depends_on = [kubernetes_config_map_v1_data.coredns_published_names]
 }
 
 # Every route's tls_host above is a concrete host when published (HTTP-01 cannot sign a wildcard; DNS-01 could, but is not used for one).
@@ -229,10 +232,40 @@ module "platform_api" {
   } : {}
 }
 
-# No in-cluster resolution of <base_domain>: pods resolve the public names through public DNS, and the perimeter reaches
-# Dex at its Service (internal_url). Superset's back-channel call to the issuer leaves the cluster through the LoadBalancer.
-# shortcut: no CoreDNS rewrite, because the module owns the whole kube-system/coredns Corefile, which Kapsule and MKS
-# manage themselves; upgrade when a managed cluster cannot reach its own LoadBalancer address (hairpin).
+# OVHcloud (#1790): inside the cluster the published names resolve to Traefik's ClusterIP Service. Through the
+# LoadBalancer address kube-proxy source-NATs a cross-node hairpin (cert-manager's HTTP-01 self check) to the sending
+# node's tunnel address, which F4's public row excludes, so the check hangs. Through the Service the pod keeps its own
+# source address and the pod-selector rows apply. Only the `openlakeforge.include` key of kube-system/coredns-custom is
+# owned: OVHcloud documents that ConfigMap as never altered by its services (it exists on every cluster) and imports
+# `custom/*.include` inside the stock `.:53` block, so the `kubernetes` plugin answers the rewritten name. The `coredns`
+# ConfigMap itself is restored on control-plane upgrades and is not touched. Scaleway is unchanged: no CoreDNS extension
+# point is documented for Kapsule, so its pods still resolve the public names through public DNS (the perimeter reaches
+# Dex at its Service, internal_url).
+locals {
+  coredns_rewrite = local.published && var.cloud_provider == "ovhcloud"
+  # The Service the traefik release creates.
+  traefik_fqdn = "traefik.${kubernetes_namespace_v1.shared.metadata[0].name}.svc.cluster.local."
+  # The regex needs each dot of the domain escaped.
+  coredns_escaped_domain = replace(local.base_domain, ".", "\\.")
+}
+
+resource "kubernetes_config_map_v1_data" "coredns_published_names" {
+  count = local.coredns_rewrite ? 1 : 0
+
+  metadata {
+    name      = "coredns-custom"
+    namespace = "kube-system"
+  }
+  data = {
+    "openlakeforge.include" = <<-EOT
+      rewrite stop {
+         name regex ^(.+\.)?${local.coredns_escaped_domain}\.$ ${local.traefik_fqdn}
+         answer auto
+      }
+    EOT
+  }
+  force = true
+}
 
 # ADR 0014 D3. The proxy fetches the issuer's keys and exchanges codes at its Service (internal_url), and waits only for
 # the realm Job (through identity_oidc). The auth route's Ingress is not ordered before it: Traefik takes the middlewares

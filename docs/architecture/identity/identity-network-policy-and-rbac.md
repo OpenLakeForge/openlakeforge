@@ -113,7 +113,7 @@ are not reused.
 | F53 | the quality reconciler | SeaweedFS S3 | 8333 | key `openlakeforge-quality-sync-<stage>`: `Read` and `List` on the stage's `run-artifacts/quality/*`; `Read`, `Write` and `List` on its `quality-sync/*` |
 
 | F54 | the cert-manager controller; Traefik | any address 443 and 80; Traefik 8000; the HTTP-01 solver pod (`acme.cert-manager.io/http01-solver=true`) | 80, 443, 8000, 8089 | rendered by the `s3-cloud` root when cert-manager is deployed: the ACME server, the challenge's self-check through the public address (or Traefik, if the CNI translates it first), and Traefik's call to the solver. With `spec.access.acme_dns01` the 8000 and 8089 rows are not rendered, and the controller instead reaches any address on 53 (UDP and TCP), the public resolvers its propagation self-check queries; Cloudflare's API rides the 443 row |
-| F55 | OpenMetadata | any address outside the pod and Service ranges | 443 | rendered by the `s3-cloud` root for a published domain: with no CoreDNS rewrite the issuer's public URL leaves through the LoadBalancer address, not through F4's Traefik rows |
+| F55 | OpenMetadata | any address outside the pod and Service ranges | 443 | rendered by the `s3-cloud` root for a published domain: on Scaleway, with no CoreDNS rewrite, the issuer's public URL leaves through the LoadBalancer address, not through F4's Traefik rows (on OVHcloud `coredns-custom` resolves it to Traefik's Service, #1790) |
 
 On the managed clouds (Scaleway Kapsule, OVHcloud MKS; the `s3-cloud` root) the
 same file is rendered with three rewrites, because the store and Trino differ.
