@@ -231,6 +231,13 @@ run "the_platform_identity_covers_the_managed_buckets_and_is_materialized_in_eac
   }
 
   assert {
+    condition = alltrue([
+      for i in output.identities : contains(flatten([for s in jsondecode(i.policy).Statement : s.Action]), "s3:DeleteObjectVersion") == (i.name == "openlakeforge-platform")
+    ])
+    error_message = "only the platform identity may delete object versions, which destroy --empty-buckets needs"
+  }
+
+  assert {
     condition     = [for i in output.identities : i.namespaces if i.name == "openlakeforge-platform"][0] == tolist(["olf-system", "olf-dev"])
     error_message = "the platform Secret is in the platform namespace and each workload namespace"
   }

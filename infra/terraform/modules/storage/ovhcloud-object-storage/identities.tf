@@ -49,9 +49,10 @@ locals {
   # manages. The user needs its grants, so it never goes without a policy.
   admin_statements = [
     {
-      Sid      = "Objects"
-      Effect   = "Allow"
-      Action   = concat(local.object_actions.Read, local.object_actions.Write)
+      Sid    = "Objects"
+      Effect = "Allow"
+      # DeleteObjectVersion: `olf infra destroy --empty-buckets` deletes every version with this key (#1779).
+      Action   = concat(local.object_actions.Read, local.object_actions.Write, ["s3:DeleteObjectVersion"])
       Resource = [for bucket in var.bucket_names : "arn:aws:s3:::${bucket}/*"]
     },
     {
