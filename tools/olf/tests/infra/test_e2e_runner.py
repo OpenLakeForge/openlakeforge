@@ -745,7 +745,15 @@ def test_run_retry_retries_transient_command_errors(monkeypatch: pytest.MonkeyPa
     assert attempts == 2
 
 
-def test_run_retry_transient_kubectl_retries_tls_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Unable to connect to the server: net/http: TLS handshake timeout",
+        "Unable to connect to the server: dial tcp 10.0.0.1:443: dial failed",
+        "error: error reading from error stream: next reader: websocket: close 1006 (abnormal closure): unexpected EOF",
+    ],
+)
+def test_run_retry_transient_kubectl_retries_transient_errors(monkeypatch: pytest.MonkeyPatch, message: str) -> None:
     attempts = 0
 
     def run(
@@ -758,7 +766,7 @@ def test_run_retry_transient_kubectl_retries_tls_timeout(monkeypatch: pytest.Mon
         nonlocal attempts
         attempts += 1
         if attempts == 1:
-            raise E2EError("Unable to connect to the server: net/http: TLS handshake timeout")
+            raise E2EError(message)
         return "6"
 
     monkeypatch.setattr(_shell, "_run", run)

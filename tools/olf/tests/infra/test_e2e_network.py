@@ -280,6 +280,18 @@ def test_no_flow_row_names_the_stage_coordinators_as_a_shared_workload() -> None
     assert all("trino" not in str(row["to"].get("pods", {}).get("app.kubernetes.io/name")) for row in FLOWS["flows"])
 
 
+def test_connect_asks_for_the_transient_kubernetes_retry(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, object] = {}
+
+    def fake(_cfg: object, _argv: list[str], **k: object) -> str:
+        seen.update(k)
+        return "rc=0"
+
+    monkeypatch.setattr(_network, "kubectl", fake)
+    assert _network._connect(SimpleNamespace(), "olf-system", "p", "10.0.0.1", 8333) == 0  # type: ignore[arg-type]
+    assert seen["retry_transient"] is True
+
+
 def test_a_positive_probe_that_times_out_once_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
     answers = iter([28, 7])
     monkeypatch.setattr(_network, "_connect", lambda *_a: next(answers))

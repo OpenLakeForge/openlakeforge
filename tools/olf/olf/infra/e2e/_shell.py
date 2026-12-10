@@ -196,10 +196,7 @@ def _run_retry_transient_kubectl(
         except E2EError as exc:
             if attempt == attempts or not is_transient_kubectl_error(exc):
                 raise
-            log.warn(
-                f"Transient Kubernetes API error "
-                f"(attempt {attempt}/{attempts}); retrying..."
-            )
+            log.warn(f"Transient Kubernetes API error (attempt {attempt}/{attempts}); retrying...")
             time.sleep(delay)
     raise E2EError(f"{' '.join(args)} failed.")  # pragma: no cover
 
