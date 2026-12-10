@@ -431,7 +431,7 @@ def test_a_bucket_name_owned_by_another_account_fails_instead_of_being_imported(
 
 
 class _Versions:
-    """ListObjectVersions: `Versions` and `DeleteMarkers` per bucket, answered in two pages; records the buckets read."""
+    """ListObjectVersions: `Versions` and `DeleteMarkers` per bucket, in two pages; records the buckets read."""
 
     def __init__(self, held: dict[str, tuple[int, int]]) -> None:
         self.held = held

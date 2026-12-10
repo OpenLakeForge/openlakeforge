@@ -503,7 +503,9 @@ class _Destroy:
 def _before_destroy(tmp_path: Path, secret_exists: bool = True) -> None:
     stdout = base64.b64encode(b"k").decode() if secret_exists else ""
     runner = RecordingRunner(CommandResult(argv=(), returncode=0, stdout=stdout, stderr="", duration_seconds=0.0))
-    OvhcloudBackend().before_platform_destroy(_config(tmp_path), _toolkit(runner), _FACTS, env=_ENV)
+    OvhcloudBackend().before_platform_destroy(
+        _config(tmp_path), _toolkit(runner), _FACTS, empty_buckets=False, env=_ENV
+    )
 
 
 _BUCKETS = {
