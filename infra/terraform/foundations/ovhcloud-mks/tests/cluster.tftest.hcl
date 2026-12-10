@@ -29,7 +29,6 @@ mock_provider "ovh" {
 variables {
   service_name = "22222222222222222222222222222222"
   flavor_name  = "b3-8"
-  node_count   = 3
 }
 
 run "the_cluster_uses_the_free_plan" {

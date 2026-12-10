@@ -35,6 +35,7 @@ variable "flavor_name" {
 variable "node_count" {
   description = "Node pool size. The pool does not autoscale, so this is also the bill."
   type        = number
+  default     = 3
 
   validation {
     condition     = var.node_count >= 1
