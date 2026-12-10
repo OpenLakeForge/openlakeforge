@@ -351,6 +351,30 @@ def state_status(backend: S3StateBackend, client: Any, scopes: tuple[str, ...] =
     )
 
 
+def conditional_writes_honoured(backend: S3StateBackend, client: Any) -> bool:
+    """Whether the store refuses a second `If-None-Match: *` write with 412: what S3-native locking depends on.
+
+    The probe key sits beside, never on, a state key or its `.tflock`, and is deleted whatever the answer."""
+    from botocore.exceptions import ClientError
+
+    key = f"{backend.key_prefix}/.olf-lock-probe"
+
+    def write() -> None:
+        client.put_object(Bucket=backend.bucket, Key=key, Body=b"", IfNoneMatch="*")
+
+    try:
+        write()
+        try:
+            write()
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") in {"PreconditionFailed", "412"}:
+                return True
+            raise
+        return False
+    finally:
+        client.delete_object(Bucket=backend.bucket, Key=key)
+
+
 def bucket_exists(client: Any, bucket: str) -> bool:
     from botocore.exceptions import ClientError
 
