@@ -80,6 +80,12 @@ variable "shared_namespace" {
   default     = "olf-system"
 }
 
+variable "adopt_scaleway_buckets" {
+  description = "Scaleway buckets to import into state in the apply, name to import ID (`<region>/<name>@<project>`). olf sets it for buckets it created, or found, outside state (#1707)."
+  type        = map(string)
+  default     = {}
+}
+
 variable "adopt_shared_namespace" {
   description = "Import the existing shared namespace into state. olf sets it when olf infra github connect made the namespace before the first platform apply."
   type        = bool

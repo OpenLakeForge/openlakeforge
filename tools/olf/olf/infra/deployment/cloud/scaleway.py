@@ -179,10 +179,11 @@ class ScalewayBackend:
         var_files: Sequence[Path | str],
         variables: Mapping[str, str],
         env: Mapping[str, str],
-    ) -> None:
+    ) -> Mapping[str, str] | None:
         """Scaleway shows a new bucket late (#1707): the provider's read-back 404s and every retry hits
         `BucketAlreadyOwnedByYou`, and workloads write too early. So olf creates each missing bucket and waits
-        until it is visible, then Terraform adopts it by import."""
+        until it is visible, then the apply adopts it with the root's import block: a CLI `terraform import` cannot
+        plan this root's apply-time for_each keys on a fresh stack."""
         region = facts.scaleway_region
         assert region is not None  # foundation facts always carry it on Scaleway
         # Project-scoped key, so HeadBucket looks in the project the import ID names.
@@ -196,21 +197,16 @@ class ScalewayBackend:
         # The same list as the root's local.store_bucket_names: every stage's layer buckets, then the ops bucket.
         stages = json.loads(variables["bucket_names"]).values()
         buckets = [name for layers in stages for name in layers.values()] + [variables["ops_bucket_name"]]
+        adopt: dict[str, str] = {}
         for bucket in buckets:
             address = f'module.scaleway_object_storage[0].scaleway_object_bucket.this["{bucket}"]'
             if state_has_resource(tools.terraform, platform_dir, address, env=env):
                 continue
             if not bucket_exists(client, bucket):
                 _create_and_await_bucket(client, bucket)
-            log.step(f"Importing existing bucket '{bucket}' into Terraform state...")
-            tools.terraform.import_resource(
-                platform_dir,
-                address,
-                f"{region}/{bucket}@{env['SCW_DEFAULT_PROJECT_ID']}",
-                var_files=var_files,
-                variables=variables,
-                env=env,
-            )
+            log.step(f"Adopting existing bucket '{bucket}' into Terraform state in the apply...")
+            adopt[bucket] = f"{region}/{bucket}@{env['SCW_DEFAULT_PROJECT_ID']}"
+        return {"adopt_scaleway_buckets": json.dumps(adopt)} if adopt else None
 
     def platform_apply_variables(self, config: CloudDeploymentConfig, facts: FoundationFacts) -> dict[str, str]:
         variables = self._platform_variables(config, facts)

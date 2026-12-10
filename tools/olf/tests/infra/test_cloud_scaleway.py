@@ -307,7 +307,7 @@ def test_scaleway_pulls_from_ghcr_and_forwards_trino_only(tmp_path: Path) -> Non
     assert backend.foundation_tfvars_file({}, repo_root=tmp_path, foundation_terraform_dir=tmp_path) is None
 
 
-def test_a_bucket_missing_from_state_but_present_in_scaleway_is_imported_before_the_apply(
+def test_a_bucket_missing_from_state_but_present_in_scaleway_is_adopted_by_the_apply(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     prefix = 'module.scaleway_object_storage[0].scaleway_object_bucket.this["{}"]'
@@ -318,7 +318,7 @@ def test_a_bucket_missing_from_state_but_present_in_scaleway_is_imported_before_
     monkeypatch.setattr(scaleway, "bucket_exists", lambda client, bucket: bucket in in_scaleway)
     runner = RecordingRunner()
 
-    ScalewayBackend().before_platform_apply_attempt(
+    adopt = ScalewayBackend().before_platform_apply_attempt(
         _config(tmp_path),
         _toolkit(runner),
         _FACTS,
@@ -331,9 +331,11 @@ def test_a_bucket_missing_from_state_but_present_in_scaleway_is_imported_before_
         env=_ENV,
     )
 
-    imports = [call.argv[-2:] for call in runner.calls if "import" in call.argv]
     project = _ENV["SCW_DEFAULT_PROJECT_ID"]
-    assert imports == [[prefix.format(bucket), f"fr-par/{bucket}@{project}"] for bucket in ("orphaned", "ops")]
+    assert adopt is not None
+    assert json.loads(adopt["adopt_scaleway_buckets"]) == {b: f"fr-par/{b}@{project}" for b in ("orphaned", "ops")}
+    # No CLI import: it cannot plan the root's apply-time for_each keys on a fresh stack.
+    assert not [call for call in runner.calls if "import" in call.argv]
 
 
 class _S3:
@@ -362,34 +364,33 @@ class _S3:
         raise ClientError({"Error": {"Code": "404"}}, "HeadBucket")
 
 
-def _prepare_buckets(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, client: _S3) -> RecordingRunner:
+def _prepare_buckets(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, client: _S3) -> dict[str, str]:
     monkeypatch.setattr(scaleway, "s3_client", lambda *args, **kwargs: client)
     monkeypatch.setattr(scaleway, "state_has_resource", lambda terraform, directory, addr, env=None: False)
     monkeypatch.setattr(scaleway.time, "sleep", lambda seconds: None)
-    runner = RecordingRunner()
-    ScalewayBackend().before_platform_apply_attempt(
+    adopt = ScalewayBackend().before_platform_apply_attempt(
         _config(tmp_path),
-        _toolkit(runner),
+        _toolkit(RecordingRunner()),
         _FACTS,
         platform_dir=tmp_path,
         var_files=(),
         variables={"bucket_names": json.dumps({"dev": {"bronze": "fresh"}}), "ops_bucket_name": "ops"},
         env=_ENV,
     )
-    return runner
+    assert adopt is not None
+    return json.loads(adopt["adopt_scaleway_buckets"])
 
 
-def test_a_missing_bucket_is_created_and_polled_until_three_head_bucket_successes_then_imported(
+def test_a_missing_bucket_is_created_and_polled_until_three_head_bucket_successes_then_adopted(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     client = _S3({"ops"}, hidden=2)
 
-    runner = _prepare_buckets(monkeypatch, tmp_path, client)
+    adopted = _prepare_buckets(monkeypatch, tmp_path, client)
 
     assert client.created == ["fresh"]  # the existing ops bucket is not re-created
     assert client.heads.count("fresh") == 1 + 2 + 3  # the existence check, two 404s, three 200s
-    imports = [call.argv[-1] for call in runner.calls if "import" in call.argv]
-    assert imports == [f"fr-par/fresh@{_ENV['SCW_DEFAULT_PROJECT_ID']}", f"fr-par/ops@{_ENV['SCW_DEFAULT_PROJECT_ID']}"]
+    assert adopted == {b: f"fr-par/{b}@{_ENV['SCW_DEFAULT_PROJECT_ID']}" for b in ("fresh", "ops")}
 
 
 def test_a_bucket_that_never_becomes_visible_fails_naming_it(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
