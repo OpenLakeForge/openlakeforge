@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+import functools
+from pathlib import Path
+from types import SimpleNamespace
+
 import pytest
 import yaml
 
 from olf.common.deployment.errors import DeploymentPreconditionError
+from olf.infra.deployment.local import network_canary
 from olf.infra.deployment.local.network_canary import (
     PolicyNotEnforcedError,
     _namespace,
@@ -152,18 +157,54 @@ def test_canary_namespace_enforces_baseline_only_on_request() -> None:
     assert "pod-security.kubernetes.io/enforce" not in _namespace_labels(baseline=False)
 
 
-def test_pods_are_created_only_after_the_default_service_account_appears() -> None:
-    events: list[str] = []
-    polls = iter([False, True])
+class _Stop(Exception):
+    pass
 
-    def exists() -> bool:
-        events.append("poll")
-        return next(polls)
 
-    wait_for_default_service_account(exists, sleep=lambda _: events.append("sleep"))
-    events.append("create pods")
+class _FakeKubectl:
+    """A cluster whose `default` ServiceAccount appears on the second read and which refuses earlier pods."""
 
-    assert events == ["poll", "sleep", "poll", "create pods"]
+    def __init__(self) -> None:
+        self.sa_reads = 0
+        self.pods_created = False
+
+    def get(self, resource, *, name=None, **kwargs):
+        if resource == "serviceaccount":
+            self.sa_reads += 1
+            return SimpleNamespace(ok=self.sa_reads >= 2, stdout="", stderr="NotFound")
+        return SimpleNamespace(ok=False, stdout="", stderr="NotFound")
+
+    def create_from_manifest(self, manifest, **kwargs):
+        if "kind: Pod" in manifest:
+            assert self.sa_reads >= 2, 'pods "server" is forbidden: serviceaccount "default" not found'
+            self.pods_created = True
+
+    def delete(self, *args, **kwargs):
+        pass
+
+    def wait(self, *args, **kwargs):
+        raise _Stop
+
+
+def test_pods_are_not_created_until_the_default_service_account_exists(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        network_canary,
+        "wait_for_default_service_account",
+        functools.partial(network_canary.wait_for_default_service_account, sleep=lambda _: None),
+    )
+    kubectl = _FakeKubectl()
+    config = SimpleNamespace(
+        kube_context="ctx",
+        paths=SimpleNamespace(kubeconfig_path=None),
+        context=SimpleNamespace(
+            has_foundation=False, paths=SimpleNamespace(distribution_root=Path(__file__).resolve().parents[4])
+        ),
+    )
+
+    with pytest.raises(_Stop):  # the readiness wait is as far as the fake goes
+        network_canary.require_policy_enforcement(config, SimpleNamespace(kubectl=kubectl), env={})  # type: ignore[arg-type]
+
+    assert kubectl.pods_created
 
 
 def test_missing_default_service_account_names_the_namespace() -> None:
