@@ -316,6 +316,13 @@ module "postgresql" {
   ]
 }
 
+# Same reason for the buckets olf created or found outside state on Scaleway (#1707): bucket name to import ID.
+import {
+  for_each = var.adopt_scaleway_buckets
+  to       = module.scaleway_object_storage[0].scaleway_object_bucket.this[each.key]
+  id       = each.value
+}
+
 module "scaleway_object_storage" {
   source = "../../modules/storage/scaleway-object-storage"
   count  = var.cloud_provider == "scaleway" ? 1 : 0
