@@ -154,7 +154,8 @@ def test_foundation_variables_default_to_the_profile_region_and_the_cheapest_kap
 def test_node_pool_follows_the_largest_stage_query_size(
     tmp_path: Path, sizes: dict[str, str], pool: tuple[str, str]
 ) -> None:
-    variables = ScalewayBackend().foundation_apply_variables(sized_cloud_config(tmp_path, Provider.SCALEWAY, **sizes), _ENV)
+    config = sized_cloud_config(tmp_path, Provider.SCALEWAY, **sizes)
+    variables = ScalewayBackend().foundation_apply_variables(config, _ENV)
 
     assert (variables["node_type"], variables["node_count"]) == pool
 
