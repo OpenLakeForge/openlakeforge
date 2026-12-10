@@ -3,6 +3,7 @@
 # requires. AWS S3 keeps the SDK default.
 
 mock_provider "helm" {}
+mock_provider "kubernetes" {}
 
 variables {
   namespace             = "olf-dev"

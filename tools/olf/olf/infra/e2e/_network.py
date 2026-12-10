@@ -102,7 +102,7 @@ E1_PINS: tuple[tuple[str, tuple[str, ...]], ...] = (
 # ADR 0017 E2 to E5: (role kind, role glob, subject glob, the only resources a risky rule may name).
 EXCEPTIONS: tuple[tuple[str, str, str, frozenset[str]], ...] = (
     ("Role", "openmetadata*", "openmetadata*", frozenset({"pods", "configmaps", "secrets", "jobs", "cronjobs"})),  # E2
-    ("Role", "dagster*", "dagster*", frozenset({"pods", "jobs"})),  # E3
+    ("Role", "dagster*", "dagster*", frozenset({"pods", "jobs", "secrets"})),  # E3
     ("ClusterRole", "traefik*", "traefik*", frozenset({"secrets"})),  # E4
     ("Role", "cert-manager*", "cert-manager*", frozenset({"secrets"})),  # E5: the webhook's dynamic-serving Role
     ("ClusterRole", "cert-manager*", "cert-manager*", frozenset({"secrets", "pods", "services"})),  # E5 + solvers
@@ -532,6 +532,9 @@ def _rule_problem(kind: str, role: str, subject: str, rule: dict[str, Any]) -> b
     runs_workloads = resources & WORKLOADS and verbs & {"create", "*"}
     if not (reads_secrets or runs_workloads):
         return False
+    # E3: dagster-floe creates each Job's profile Secret and never reads it, so Dagster gets no other Secret verb
+    if fnmatch.fnmatch(subject, "dagster*") and resources & {"secrets", "*"} and not verbs <= {"create"}:
+        return True
     return not any(
         kind == k and fnmatch.fnmatch(role, r) and fnmatch.fnmatch(subject, s) and resources <= allowed
         for k, r, s, allowed in EXCEPTIONS

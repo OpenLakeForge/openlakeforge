@@ -4,6 +4,7 @@
 
 # `olf check` runs module tests on a copy under .tmp/, one level deeper than the tree, so look for the file at both depths.
 mock_provider "helm" {}
+mock_provider "kubernetes" {}
 
 variables {
   namespace             = "olf-dev"
