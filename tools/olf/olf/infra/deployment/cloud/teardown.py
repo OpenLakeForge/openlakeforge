@@ -19,7 +19,6 @@ from olf.infra.deployment.cloud.backend import CloudBackend, FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.cloud.state import init_terraform
 
-
 # The providers on the s3-cloud root, whose bucket destroy checks or needs empty.
 _S3_CLOUD_SCOPES = ("scaleway", "ovhcloud")
 
