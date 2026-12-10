@@ -151,6 +151,18 @@ class CloudBackend(Protocol):
         outside Terraform (OVHcloud's buckets and users), or raise to stop before anything is destroyed.
         `empty_buckets` is set once the operator confirmed emptying them. Returns variables to add to the destroy."""
 
+    def after_platform_destroy(
+        self,
+        config: CloudDeploymentConfig,
+        tools: Toolkit,
+        facts: FoundationFacts,
+        *,
+        empty_buckets: bool,
+        env: Mapping[str, str],
+    ) -> None:
+        """Runs after the platform Terraform destroy has removed the bucket writers: empty and delete what a Job made
+        outside Terraform (OVHcloud's buckets and users)."""
+
     def platform_apply_variables(self, config: CloudDeploymentConfig, facts: FoundationFacts) -> dict[str, str]: ...
 
     def platform_destroy_variables(self, config: CloudDeploymentConfig, facts: FoundationFacts) -> dict[str, str]:

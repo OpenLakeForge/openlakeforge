@@ -491,7 +491,7 @@ class _Destroy:
     """The Job's leftovers: the S3 client and the users API, recording what is deleted in order."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch, objects: dict[str, int]) -> None:
-        self.objects = objects
+        self.objects = objects  # versions per bucket; the first of them is a delete marker
         self.rejected: str | None = None
         self.deleted: list[str] = []
         monkeypatch.setattr(ovhcloud, "_s3_client", lambda keys, region: self)
@@ -512,19 +512,34 @@ class _Destroy:
             raise ClientError({"Error": {"Code": self.rejected}}, "ListBuckets")
         return {"Buckets": [{"Name": name} for name in self.objects]}
 
-    def list_objects_v2(self, Bucket: str, MaxKeys: int) -> dict[str, Any]:
-        return {"KeyCount": self.objects[Bucket]}
+    def get_paginator(self, operation: str) -> _Destroy:
+        assert operation == "list_object_versions"
+        return self
+
+    def paginate(self, Bucket: str) -> list[dict[str, Any]]:
+        entries = [{"Key": f"k{i}", "VersionId": f"v{i}"} for i in range(self.objects[Bucket])]
+        return [{"Versions": entries[1:], "DeleteMarkers": entries[:1]}]
+
+    def delete_objects(self, Bucket: str, Delete: dict[str, Any]) -> None:
+        assert all(o["VersionId"] for o in Delete["Objects"])  # a version, not the bare key a marker would hide behind
+        self.deleted.append(f"objects {Bucket} x{len(Delete['Objects'])}")
+        self.objects[Bucket] = 0
 
     def delete_bucket(self, Bucket: str) -> None:
+        if self.objects[Bucket]:
+            raise ClientError({"Error": {"Code": "BucketNotEmpty"}}, "DeleteBucket")
         self.deleted.append("bucket " + Bucket)
 
 
-def _before_destroy(tmp_path: Path, secret_exists: bool = True) -> None:
+def _destroy(tmp_path: Path, secret_exists: bool = True, *, empty_buckets: bool = True) -> dict[str, int]:
+    """What destroy does with the Job's leftovers: count them, then (after the platform destroy) remove them."""
     stdout = base64.b64encode(b"k").decode() if secret_exists else ""
     runner = RecordingRunner(CommandResult(argv=(), returncode=0, stdout=stdout, stderr="", duration_seconds=0.0))
-    OvhcloudBackend().before_platform_destroy(
-        _config(tmp_path), _toolkit(runner), _FACTS, empty_buckets=False, env=_ENV
-    )
+    backend, config, tools = OvhcloudBackend(), _config(tmp_path), _toolkit(runner)
+    counts = backend.bucket_object_counts(config, tools, _FACTS, env=_ENV)
+    backend.before_platform_destroy(config, tools, _FACTS, empty_buckets=empty_buckets, env=_ENV)
+    backend.after_platform_destroy(config, tools, _FACTS, empty_buckets=empty_buckets, env=_ENV)
+    return counts
 
 
 _BUCKETS = {
@@ -536,39 +551,48 @@ _BUCKETS = {
 }
 
 
-def test_destroy_refuses_when_a_bucket_holds_objects_and_deletes_nothing(
+def test_the_count_covers_versions_and_markers_of_this_profiles_buckets_in_every_stage(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    fake = _Destroy(monkeypatch, _BUCKETS | {"legacy-dev-silver": 2})
+    # A stage no longer enabled still counts: deleting the platform user would leave its bucket with no reader.
+    fake = _Destroy(monkeypatch, _BUCKETS | {"legacy-dev-silver": 3, "legacy-prod-gold": 1})
 
-    with pytest.raises(DeploymentPreconditionError, match="legacy-dev-silver") as excinfo:
-        _before_destroy(tmp_path)
+    counts = _destroy(tmp_path)
 
-    assert "legacy-dev-bronze" not in str(excinfo.value)
-    assert fake.deleted == []
+    # The state bucket, another profile's bucket, and a profile named `legacy-x`'s bucket are never counted, let alone
+    # touched.
+    assert counts == {"legacy-ops": 0, "legacy-dev-bronze": 0, "legacy-dev-silver": 3, "legacy-prod-gold": 1}
+    assert not {"legacy-tfstate-gra", "legacy-x-dev-gold", "other-dev-gold"} & {
+        entry.split()[1] for entry in fake.deleted if entry.startswith(("bucket", "objects"))
+    }
 
 
-def test_destroy_refuses_for_a_stage_no_longer_enabled_that_holds_objects(
+def test_destroy_never_deletes_objects_the_operator_did_not_confirm_emptying(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    # Deleting the platform user would leave this bucket with no reader.
-    fake = _Destroy(monkeypatch, _BUCKETS | {"legacy-prod-gold": 1})
+    fake = _Destroy(monkeypatch, _BUCKETS | {"legacy-dev-silver": 3})
 
-    with pytest.raises(DeploymentPreconditionError, match="legacy-prod-gold"):
-        _before_destroy(tmp_path)
+    with pytest.raises(ClientError, match="BucketNotEmpty"):
+        _destroy(tmp_path, empty_buckets=False)  # teardown refuses first; were it reached, no object would go
 
-    assert fake.deleted == []
+    assert not any(entry.startswith("objects") for entry in fake.deleted)
 
 
-def test_destroy_deletes_the_empty_buckets_then_only_this_profiles_users(
+def test_destroy_deletes_every_version_then_the_buckets_then_only_this_profiles_users(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    fake = _Destroy(monkeypatch, _BUCKETS)
+    fake = _Destroy(monkeypatch, _BUCKETS | {"legacy-dev-silver": 3})
 
-    _before_destroy(tmp_path)
+    _destroy(tmp_path)
 
-    # The state bucket, another profile's bucket and user, and a profile named `legacy-x`'s bucket (with data) stay.
-    assert fake.deleted == ["bucket legacy-ops", "bucket legacy-dev-bronze", "user u1"]
+    assert fake.deleted == [
+        "bucket legacy-ops",
+        "bucket legacy-dev-bronze",
+        "objects legacy-dev-silver x3",  # the marker with the two versions: one delete of explicit versions
+        "bucket legacy-dev-silver",
+        "user u1",
+    ]
+    assert fake.objects["legacy-tfstate-gra"] == 5 and fake.objects["legacy-x-dev-gold"] == 3
 
 
 def test_destroy_goes_on_when_the_platform_key_belongs_to_a_deleted_user(
@@ -577,7 +601,7 @@ def test_destroy_goes_on_when_the_platform_key_belongs_to_a_deleted_user(
     fake = _Destroy(monkeypatch, _BUCKETS)
     fake.rejected = "InvalidAccessKeyId"
 
-    _before_destroy(tmp_path)
+    assert _destroy(tmp_path) == {}
 
     assert fake.deleted == []
     assert "by hand" in capsys.readouterr().err
@@ -590,7 +614,7 @@ def test_destroy_stops_when_the_bucket_listing_fails_for_another_reason(
     fake.rejected = "ServiceUnavailable"
 
     with pytest.raises(ClientError):
-        _before_destroy(tmp_path)
+        _destroy(tmp_path)
 
     assert fake.deleted == []
 
@@ -600,7 +624,7 @@ def test_destroy_leaves_everything_and_goes_on_when_the_platform_secret_is_gone(
 ) -> None:
     fake = _Destroy(monkeypatch, _BUCKETS)
 
-    _before_destroy(tmp_path, secret_exists=False)
+    assert _destroy(tmp_path, secret_exists=False) == {}
 
     assert fake.deleted == []
     assert "by hand" in capsys.readouterr().err

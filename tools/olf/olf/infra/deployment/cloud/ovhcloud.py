@@ -42,6 +42,7 @@ from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.cloud.state import deployment_state_backend
 from olf.infra.deployment.kube_ops import state_has_resource
 from olf.infra.deployment.portforward import ForwardTarget
+from olf.infra.s3 import count_object_versions
 
 API = "https://eu.api.ovh.com/1.0"
 TOKEN_URL = "https://www.ovh.com/auth/oauth2/token"
@@ -69,6 +70,8 @@ class OvhcloudBackend:
     def __init__(self, environ: Mapping[str, str] | None = None) -> None:
         # The process environment, read when needed: the `CloudBackend` methods that build variables take no environ.
         self._environ = environ if environ is not None else os.environ
+        # The platform key's client and the Job's buckets, kept from the count to the cleanup after the destroy.
+        self._store: tuple[Any, list[str]] | None = None
 
     def preflight(self, tools: Toolkit, *, env: Mapping[str, str]) -> None:
         missing = [name for name in REQUIRED_ENV if not env.get(name)]
@@ -232,20 +235,8 @@ class OvhcloudBackend:
     def bucket_object_counts(
         self, config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
     ) -> dict[str, int]:
-        return {}  # the stacked OVHcloud change counts and empties them
-
-    def before_platform_destroy(
-        self,
-        config: CloudDeploymentConfig,
-        tools: Toolkit,
-        facts: FoundationFacts,
-        *,
-        empty_buckets: bool,
-        env: Mapping[str, str],
-    ) -> None:
-        """Remove what the key-minting Job made outside Terraform: its buckets, then its users. Data is never deleted:
-        a bucket that holds objects stops the destroy before anything is touched. The platform key that reaches the
-        buckets is in a Secret Terraform is about to destroy, so this runs before it."""
+        """The buckets the key-minting Job made, counted with the platform key. That key is in a Secret the platform
+        destroy removes, so its client is kept here for `after_platform_destroy`, which empties and deletes them."""
         topology = config.context.topology
         profile = topology.profile_name
         namespace = config.context.shared_namespace
@@ -269,7 +260,7 @@ class OvhcloudBackend:
             )
             if result.returncode != 0 or not result.stdout.strip():
                 log.warn(notice)
-                return
+                return {}
             keys[name] = base64.b64decode(result.stdout).decode("utf-8")
         client = _s3_client(keys, _object_store_region(topology.region or ""))
         # Only the names the Job makes, for every stage (one disabled since keeps its buckets and their owner): a
@@ -287,17 +278,41 @@ class OvhcloudBackend:
             if error.response.get("Error", {}).get("Code") != "InvalidAccessKeyId":
                 raise
             log.warn(notice)
+            return {}
+        self._store = (client, buckets)
+        return {name: count_object_versions(client, name) for name in buckets}
+
+    def before_platform_destroy(
+        self,
+        config: CloudDeploymentConfig,
+        tools: Toolkit,
+        facts: FoundationFacts,
+        *,
+        empty_buckets: bool,
+        env: Mapping[str, str],
+    ) -> None:
+        return None  # the Job's buckets and users go after the platform destroy
+
+    def after_platform_destroy(
+        self,
+        config: CloudDeploymentConfig,
+        tools: Toolkit,
+        facts: FoundationFacts,
+        *,
+        empty_buckets: bool,
+        env: Mapping[str, str],
+    ) -> None:
+        """Remove what the key-minting Job made outside Terraform: its buckets, then its users. The platform destroy
+        has removed the writers by now, so nothing refills a bucket. Objects go only once the operator confirmed."""
+        if self._store is None:  # the platform key was unusable: bucket_object_counts told the operator
             return
-        full = [name for name in buckets if client.list_objects_v2(Bucket=name, MaxKeys=1).get("KeyCount", 0)]
-        if full:
-            raise DeploymentPreconditionError(
-                f"buckets {', '.join(full)} hold objects, and destroy never deletes data. Empty them yourself, with "
-                f"the platform key in Secret {PLATFORM_KEYS_OBJECT!r} in namespace {namespace!r}, then destroy again. "
-                "Destroy has stopped the platform's writers, so emptied buckets stay empty: "
-                "docs/reference/storage-identities.md#ovhcloud-object-storage"
-            )
+        client, buckets = self._store
+        profile = config.context.topology.profile_name
         for name in buckets:
-            log.step(f"Deleting empty bucket {name}...")
+            if empty_buckets:
+                log.step(f"Deleting every object version in bucket {name}...")
+                _empty_bucket(client, name)
+            log.step(f"Deleting bucket {name}...")
             client.delete_bucket(Bucket=name)
         # Users last: a bucket is private to its creator, so one left behind by a deleted user has no reader.
         token = _token(env)
@@ -446,6 +461,14 @@ def _s3_client(keys: Mapping[str, str], region: str) -> Any:
         endpoint_url=f"https://s3.{region}.io.cloud.ovh.net",
         config=WHEN_REQUIRED_CHECKSUMS,
     )
+
+
+def _empty_bucket(client: Any, bucket: str) -> None:
+    for page in client.get_paginator("list_object_versions").paginate(Bucket=bucket):
+        objects = [{"Key": o["Key"], "VersionId": o["VersionId"]} for o in page.get("Versions", [])]
+        objects += [{"Key": o["Key"], "VersionId": o["VersionId"]} for o in page.get("DeleteMarkers", [])]
+        if objects:
+            client.delete_objects(Bucket=bucket, Delete={"Objects": objects, "Quiet": True})
 
 
 def _get(path: str, token: str) -> requests.Response:

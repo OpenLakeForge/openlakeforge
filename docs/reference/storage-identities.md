@@ -156,12 +156,12 @@ never deletes a bucket or a user (it revokes a user's earlier keys when it mints
 - **Buckets.** Created with the platform identity's key, when `head-bucket` finds none. An OVHcloud bucket is private
   to its creator, so olf's own S3 clients read that key from the platform identity's Secret instead of using the
   operator's `OVH_S3_*` key.
-- **Destroy.** `olf infra destroy` never deletes data. Before the platform Terraform destroy it lists the buckets with the platform key and
-  keeps those the Job makes for this profile (`<profile>-ops` and `<profile>-<stage>-<layer>`); the state bucket and
-  other deployments' buckets stay. If any holds objects, destroy
-  stops, after it has stopped the platform's bucket writers (so emptied buckets stay empty), and names them: emptying a bucket is your step, with the platform key in Secret
-  `ovhcloud-platform-s3-creds` in the shared namespace (for example `aws s3 rm --recursive` against
-  `https://s3.<region>.io.cloud.ovh.net`). Otherwise it deletes those empty buckets, then the Public Cloud users whose
+- **Destroy.** `olf infra destroy` deletes data only after you confirm. Before anything changes it counts, with the platform key,
+  the objects (versions and delete markers included) in the buckets the Job makes for this profile (`<profile>-ops`
+  and `<profile>-<stage>-<layer>`; the state bucket and other deployments' buckets are never listed) and asks to
+  delete them, or takes `--empty-buckets` as the answer; with no TTY and no flag it refuses. It stops the platform's
+  bucket writers, and the platform Terraform destroy, which removes the platform Secret that holds the key, runs
+  next. Only then does olf delete every object version, delete those buckets, and delete the Public Cloud users whose
   description starts with `openlakeforge:<profile>:`, which needs the service account's `user/delete` action. If that
   Secret is already gone, destroy removes nothing here and prints a notice: delete any such buckets and users by hand.
 - **Rotation.** The same as Scaleway's: delete a row's Secret in every namespace that holds a copy and replace the

@@ -112,6 +112,7 @@ def platform_down(
     var_files = (str(config.terraform.var_file),) if config.terraform.var_file is not None else ()
     init_terraform(config, tools, platform_dir, env=env)
     tools.terraform.destroy(platform_dir, var_files=var_files, variables=variables, env=env)
+    backend.after_platform_destroy(config, tools, facts, empty_buckets=empty_buckets, env=env)
 
     log.step(f"Deleting namespace '{config.namespace}' if it still exists...")
     tools.kubectl.delete(
