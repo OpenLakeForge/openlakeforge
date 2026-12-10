@@ -4,8 +4,9 @@ How to see what a local deployment is running, fix the problems that most
 often stop `olf infra deploy --provider local`, and collect evidence for a bug
 report. Cloud-specific problems are at the end of
 [Deploy to AWS](cloud/deploy-to-aws.md#troubleshooting),
-[Deploy to Azure](cloud/deploy-to-azure.md#troubleshooting) and
-[Deploy to Scaleway](cloud/deploy-to-scaleway.md#troubleshooting).
+[Deploy to Azure](cloud/deploy-to-azure.md#troubleshooting),
+[Deploy to Scaleway](cloud/deploy-to-scaleway.md#troubleshooting) and
+[Deploy to OVHcloud](cloud/deploy-to-ovhcloud.md#troubleshooting).
 
 Most fixes end the same way: `olf infra deploy` reconciles what exists, so running it
 again is safe.

@@ -121,5 +121,6 @@ olf infra destroy
 - [Install and configure a local deployment](../guides/local-installation.md):
   pip installs, presets, HTTPS and teardown.
 - Deploy for real: [AWS](../guides/cloud/deploy-to-aws.md),
-  [Azure](../guides/cloud/deploy-to-azure.md) or
-  [Scaleway](../guides/cloud/deploy-to-scaleway.md).
+  [Azure](../guides/cloud/deploy-to-azure.md),
+  [Scaleway](../guides/cloud/deploy-to-scaleway.md) or
+  [OVHcloud](../guides/cloud/deploy-to-ovhcloud.md).
