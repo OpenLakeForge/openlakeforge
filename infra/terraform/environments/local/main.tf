@@ -701,8 +701,9 @@ module "in_cluster_resolution" {
   base_domain      = local.base_domain
   trust_namespaces = values(local.stage_namespaces)
   # `external`: the public name belongs to the customer's edge (and, under the
-  # e2e fixture, to test_edge), not to Traefik, which serves no TLS.
-  rewrite_to_ingress   = var.access_tls != "external" || var.access_test_edge
+  # e2e fixture, to test_edge), not to Traefik, which serves no TLS. Never without a
+  # foundation: on a customer cluster the CoreDNS Corefile is theirs.
+  rewrite_to_ingress   = var.foundation_enabled && (var.access_tls != "external" || var.access_test_edge)
   ingress_service_name = var.access_tls == "external" && var.access_test_edge ? module.traefik[0].test_edge_service_name : "traefik"
   trust_namespace_uids = concat(
     [kubernetes_namespace_v1.shared.metadata[0].uid],
