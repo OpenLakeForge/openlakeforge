@@ -288,14 +288,18 @@ class Kubectl:
         context: str | None = None,
         kubeconfig: Path | None = None,
         timeout: str | None = None,
+        selector: str | None = None,
         env: Mapping[str, str] | None = None,
+        check: bool = True,
     ) -> CommandResult:
         args = ["wait", resource, f"--for={for_condition}"]
         if namespace is not None:
             args += ["-n", namespace]
+        if selector is not None:
+            args += ["-l", selector]
         if timeout is not None:
             args += ["--timeout", timeout]
-        return self._run(args, context=context, kubeconfig=kubeconfig, env=env)
+        return self._run(args, context=context, kubeconfig=kubeconfig, env=env, check=check)
 
     def config_user(
         self, *, context: str, kubeconfig: Path | None = None, env: Mapping[str, str] | None = None

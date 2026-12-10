@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 from _cloud_support import FakeCloudBackend
@@ -88,17 +89,73 @@ def test_platform_down_runs_the_destroy_hook_before_terraform_destroy(tmp_path: 
     assert destroyed()
 
 
+class _Cluster(RecordingRunner):
+    """Answers `kubectl get ... -o name` as a stack with writers on it would."""
+
+    _LISTINGS = {
+        "cronjob": "cronjob.batch/alert-evaluator\n",
+        "deployment": "deployment.apps/platform-api\ndeployment.apps/trino\n",
+        "daemonset": "daemonset.apps/log-collector\n",
+    }
+
+    def run(self, command: Any, **kwargs: Any) -> CommandResult:  # type: ignore[override]
+        result = super().run(command, **kwargs)
+        argv = self.calls[-1].argv
+        if argv[0] == "kubectl" and "get" in argv:
+            return _ok(self._LISTINGS.get(argv[argv.index("get") + 1], ""))
+        return result
+
+
+def _writer_calls(runner: RecordingRunner) -> list[list[str]]:
+    return [c.argv for c in runner.calls if c.argv[0] == "kubectl" and ("patch" in c.argv or "wait" in c.argv)]
+
+
+def test_an_s3_cloud_destroy_stops_the_bucket_writers_before_checking_the_buckets(tmp_path: Path) -> None:
+    runner = _Cluster(_ok())
+    stopped_at_hook: list[list[list[str]]] = []
+
+    class Observing(FakeCloudBackend):
+        def before_platform_destroy(self, *args: object, **kwargs: object) -> None:
+            stopped_at_hook.append(_writer_calls(runner))
+
+    teardown.platform_down(_config(tmp_path), _toolkit(runner), Observing(scope="ovhcloud"), _FACTS, env={})
+
+    stopped = stopped_at_hook[0]
+    suspend = '{"spec":{"suspend":true}}'
+    scale = '{"spec":{"replicas":0}}'
+    assert any("cronjob" in a and "alert-evaluator" in a and suspend in a for a in stopped)
+    assert any("deployment" in a and "platform-api" in a and scale in a for a in stopped)
+    # The shared namespace keeps its non-writers; a stage namespace is scaled down whole.
+    assert not any("trino" in a and "olf-system" in a for a in stopped)
+    assert any("trino" in a and "olf-dev" in a for a in stopped)
+    assert any("daemonset" in a and "log-collector" in a for a in stopped)
+    assert any("wait" in a and "--for=delete" in a and "app.kubernetes.io/name=log-collector" in a for a in stopped)
+    destroy_index = next(i for i, c in enumerate(runner.calls) if c.argv[0] == "terraform" and "destroy" in c.argv)
+    last_writer_index = max(i for i, c in enumerate(runner.calls) if c.argv in stopped)
+    assert last_writer_index < destroy_index
+
+
+def test_a_provider_off_the_s3_cloud_root_has_no_writers_stopped(tmp_path: Path) -> None:
+    runner = _Cluster(_ok())
+
+    teardown.platform_down(_config(tmp_path), _toolkit(runner), FakeCloudBackend(scope="aws"), _FACTS, env={})
+
+    assert _writer_calls(runner) == []
+
+
 def test_a_refusing_destroy_hook_stops_before_anything_is_destroyed(tmp_path: Path) -> None:
     class Refusing(FakeCloudBackend):
         def before_platform_destroy(self, *args: object, **kwargs: object) -> None:
             raise DeploymentPreconditionError("bucket holds objects")
 
-    runner = RecordingRunner(_ok())
+    runner = _Cluster(_ok())
 
     with pytest.raises(DeploymentPreconditionError):
         teardown.platform_down(_config(tmp_path), _toolkit(runner), Refusing(scope="ovhcloud"), _FACTS, env={})
 
-    assert runner.calls == []
+    assert _writer_calls(runner)
+    assert not any(c.argv[0] == "terraform" for c in runner.calls)
+    assert not any("delete" in c.argv for c in runner.calls)
 
 
 def test_platform_down_uses_facts_kube_context_not_config_kube_context(tmp_path: Path) -> None:
