@@ -1,0 +1,199 @@
+# Deploy to Scaleway
+
+How to run your project in your own Scaleway project: Kapsule for Kubernetes,
+Scaleway Object Storage for the lakehouse buckets and for Terraform state, and
+the same in-cluster Polaris catalog and PostgreSQL as the local platform. Your
+`lakehouse_code/` does not change; only the Deployment Profile does.
+
+> [!WARNING]
+> Scaleway is a preview. A live deployment has passed in `nl-ams`, but the full
+> end-to-end drills, the pipeline walkthrough and a benchmark have not run on
+> it yet, and it creates billable resources. Read
+> [Limitations and costs](#limitations-and-costs) first, and tear it down when
+> you are done.
+
+## Prerequisites
+
+- An initialized project (`olf init`) and `olf` installed as in
+  [Install and configure a local deployment](../local-installation.md).
+- A running Docker engine: the deploy builds the project image and downloads
+  DuckDB extensions from `extensions.duckdb.org`.
+- A registry the cluster can pull your project image from, such as a public
+  GHCR package, and push access to it from this machine.
+- A Scaleway project that holds only this deployment: the bucket policies
+  `olf` creates protect the buckets they cover, and any other bucket without
+  a policy in the same project is open to every workload key.
+- An IAM application with an API key dedicated to the deployment. The live run
+  used `AllProductsFullAccess` scoped to that project, plus `IAMManager` at
+  organization scope, because `olf` creates and deletes one API key per
+  workload. Give the key an expiry.
+- A machine that reaches the Kapsule API on TCP 6443. Some networks allow only
+  80 and 443; check once the cluster exists with `nc -vz <host> 6443`
+  (`Test-NetConnection <host> -Port 6443` on Windows).
+
+You do not need the Scaleway CLI, Terraform, Helm or kubectl: `olf` uses its
+own pinned tools.
+
+## 1. Authenticate
+
+Credentials come from the environment only; there is no login command:
+
+```bash
+export SCW_ACCESS_KEY=<access key>
+export SCW_SECRET_KEY=<secret key>
+export SCW_DEFAULT_PROJECT_ID=<project id>
+export SCW_DEFAULT_ORGANIZATION_ID=<organization id>
+```
+
+Check that Scaleway accepts them:
+
+```bash
+olf infra auth status --provider scaleway
+```
+
+## 2. Point the profile at Scaleway
+
+Edit `openlakeforge.yaml`:
+
+```yaml
+spec:
+  provider:
+    type: scaleway
+    region: nl-ams
+  project:
+    image:
+      repository: ghcr.io/your-org/your-project/project-code
+  stages:
+    dev:
+      enabled: true
+```
+
+- `region` is required. Use `nl-ams`: Kapsule in `fr-par` may be unavailable
+  for capacity (the API answers `K8SClustersTypeKapsule quota 0/0`; see
+  [`spec.provider`](../../reference/deployment-profile.md#specprovider)).
+- `spec.project.image.repository` is required: Scaleway has no default
+  registry.
+- Do not set `spec.storage.size`: the object store is managed, so there is
+  nothing to size.
+- The profile `name` becomes the bucket prefix. Bucket names are global to all
+  Scaleway customers, so pick one nobody else has, of at most 31 characters.
+
+Choose how you reach the platform, in `spec.access`
+([reference](../../reference/deployment-profile.md#specaccess)):
+
+| Mode | Profile | Reach it with |
+| --- | --- | --- |
+| Forwarded | `base_domain` ending in `.localhost`, `tls: none`, no `spec.identity` | `olf infra forward` |
+| Published | a public `base_domain`, `tls: acme`, `acme_email`, and `spec.identity` | `https://<service>.<base_domain>` |
+
+```bash
+olf profile validate --project .
+```
+
+## 3. Optional configuration
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `SCW_NODE_TYPE` | `DEV1-XL` | Kapsule node type |
+| `SCW_NODE_COUNT` | `2` | Number of nodes |
+
+Set the same values for every later command.
+
+## 4. Deploy
+
+Create the remote Terraform state bucket first. It is versioned and readable
+only by your key's principal:
+
+```bash
+olf infra state init
+olf infra deploy
+```
+
+`olf infra state status` shows the bucket, its versioning and which scopes
+hold a state or a lock. Creating the cluster takes most of the time.
+
+**Published access.** After the platform phase, point two DNS A records,
+`<base_domain>` and `*.<base_domain>`, at the Traefik LoadBalancer IP. Use
+DNS only, with no CDN proxy in front. Read the IP with `olf`'s own kubectl and
+the deployment's kubeconfig (from a source checkout, the kubeconfig is
+`<project>/.tmp/kubeconfigs/scaleway.yaml` instead; see
+[`--kubeconfig-path`](../../reference/cli.md)):
+
+```bash
+KUBECTL="$(olf toolchain path kubectl)"
+export KUBECONFIG=~/.openlakeforge/state/scaleway/kubeconfig.yaml
+"$KUBECTL" -n olf-system get svc traefik
+```
+
+Certificates are issued once the names resolve. A `.dev` or other
+HSTS-preloaded domain is refused by browsers until its certificate exists. If
+challenges stay pending with `no such host`, restart CoreDNS, in the same shell:
+
+```bash
+"$KUBECTL" -n kube-system rollout restart deployment coredns
+```
+
+**GitHub sign-in.** Published access needs `spec.identity`. The first
+`olf infra deploy` stops before the platform; run `olf infra github connect`,
+then deploy again, as in
+[Connect GitHub](../identity/connect-github.md#scaleway-and-ovhcloud).
+
+## 5. Open and validate the platform
+
+With forwarded access, port-forward the services and stop with Ctrl-C:
+
+```bash
+olf infra forward
+```
+
+Run the end-to-end suite after you stop `olf infra forward`: `olf` runs one
+command at a time.
+
+```bash
+olf infra e2e run --env scaleway
+```
+
+It ends with `... e2e validation passed.`
+
+## 6. Tear down
+
+```bash
+olf infra destroy
+```
+
+Data buckets are not force-destroyed. If destroy stops on a non-empty bucket,
+empty it and run destroy again. The ops bucket may fill again if the log
+collector wrote to it before the platform went down, so expect to empty it a
+second time.
+
+The state bucket survives destroy. Delete it with the operator key when you
+are done, before you delete the IAM application.
+
+## Limitations and costs
+
+| Area | Today |
+| --- | --- |
+| Maturity | Preview. Promotion to supported waits for full end-to-end drills, the pipeline walkthrough, `olf bench` and a cost row. |
+| Clusters | One Kapsule cluster per Scaleway project. |
+| Stages | Validated with DEV only. |
+| Storage | Scaleway Object Storage has no STS: Trino reads with the stage's key, held in a Secret ([storage identities](../../reference/storage-identities.md#how-keys-are-made-on-scaleway)). |
+| State | Remote, in a Scaleway bucket; the foundation state holds the cluster's admin kubeconfig. |
+
+The main running costs are the Kapsule nodes (two `DEV1-XL` by default), the
+load balancer when published, and Object Storage. They accrue until
+`olf infra destroy` finishes. There is no sizing table yet; see
+[Scaleway's pricing](https://www.scaleway.com/en/pricing/).
+
+## Troubleshooting
+
+| Symptom | Fix |
+| --- | --- |
+| `Scaleway credentials are incomplete` | Export the four `SCW_*` variables from step 1. |
+| `K8SClustersTypeKapsule (0/0)` | Kapsule is not open to you in that region. Validate a payment method, or use `nl-ams` from a new project directory and profile name. |
+| `BucketAlreadyExists` | The profile `name` is taken: bucket names are global. Choose another. |
+| The deploy hangs or fails reaching the cluster | Your network blocks TCP 6443. Run from one that allows it. |
+| An error naming `olf infra state init` | Run it, then retry. |
+| Certificates stay pending with `no such host` | Restart CoreDNS as in step 4. |
+
+To promote revisions from CI, see
+[CI/CD and environment promotion](../promote-dev-to-prod.md).

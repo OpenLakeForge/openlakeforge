@@ -193,7 +193,8 @@ AWS and Azure use the same commands with `--provider aws` or
 reached only through `olf infra forward --provider aws`, and `olf infra query` is not
 supported. Follow the provider guide before a first cloud deploy:
 [AWS](https://github.com/OpenLakeForge/openlakeforge/blob/main/docs/guides/cloud/deploy-to-aws.md),
-[Azure](https://github.com/OpenLakeForge/openlakeforge/blob/main/docs/guides/cloud/deploy-to-azure.md).
+[Azure](https://github.com/OpenLakeForge/openlakeforge/blob/main/docs/guides/cloud/deploy-to-azure.md),
+[Scaleway](https://github.com/OpenLakeForge/openlakeforge/blob/main/docs/guides/cloud/deploy-to-scaleway.md).
 
 ## When something fails
 

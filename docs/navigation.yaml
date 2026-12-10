@@ -38,6 +38,7 @@ sections:
       - docs/guides/dashboards-as-code.md
       - docs/guides/cloud/deploy-to-aws.md
       - docs/guides/cloud/deploy-to-azure.md
+      - docs/guides/cloud/deploy-to-scaleway.md
       # Dex and the perimeter's error pages link to connect-github.md#troubleshooting
       # on GitHub: keep that path and anchor.
       - docs/guides/identity/connect-github.md

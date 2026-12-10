@@ -187,3 +187,24 @@ def test_a_serial_the_backend_advanced_after_the_push_passes_the_check_and_is_re
     summary, _ = state_transfer.restore_state(config, tools, {}, _file(tmp_path, _state(3)))
 
     assert summary["serial"] == 9
+
+
+@pytest.mark.parametrize(
+    "initial", [None, {"version": 4, "serial": 0, "lineage": "never-persisted", "resources": [], "outputs": {}}]
+)
+def test_restore_into_a_backend_with_no_state_object_accepts_the_new_lineage_and_serial_it_persists(
+    tmp_path, monkeypatch, initial
+) -> None:
+    class _FreshS3(_Backend):
+        def state_push(self, terraform_dir, state_file, *, env=None):
+            self.events.append("push")
+            pushed = json.loads(Path(state_file).read_text())
+            self.state = {**pushed, "lineage": "new-lineage", "serial": 1}
+
+    backend = _FreshS3(initial)
+    config, tools = _setup(tmp_path, monkeypatch, backend)
+
+    pushed, backup = state_transfer.restore_state(config, tools, {}, _file(tmp_path, _state(65, "old-lineage")))
+
+    assert (pushed["lineage"], pushed["serial"], pushed["resources"]) == ("new-lineage", 1, 2)
+    assert backup is None

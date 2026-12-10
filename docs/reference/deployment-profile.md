@@ -160,7 +160,9 @@ data store's), and a private CA from `AWS_CA_BUNDLE`. A missing key, a missing o
 unversioned bucket, an unreachable endpoint or an existing local state file stops
 the deploy before Terraform runs. `olf infra state status` reports the bucket,
 its versioning and whether the state and lock objects exist, never their content.
-`olf infra state init` does not support this backend yet (#1757).
+`olf infra state init` checks the store before the first deploy and creates nothing: it reports the endpoint, the
+bucket, its versioning and whether the store refuses a second `If-None-Match: *` write (`conditional_writes`), using a
+probe object that it deletes again, and it exits 1 for a store that would not stop two operators.
 
 #### Exporting, restoring and moving state (onprem)
 
@@ -182,6 +184,13 @@ so the file is pushed into that state's lineage (export again afterwards for a
 copy that restores later), and
 `platform.tfstate` is renamed to `platform.tfstate.moved` only after a pull
 back shows the backend holds it. The next deploy then plans no changes.
+
+To move state between remote backends, such as Kubernetes to S3, export it,
+change `spec.state`, then restore the file. `restore` (and only `restore`)
+re-points the root's Terraform data directory at the new backend with
+`terraform init -reconfigure`; it never passes `-migrate-state`, and a deploy
+still refuses a changed backend. The old backend keeps its state, which you
+remove yourself once the next deploy plans no changes.
 
 State is lost when its store is: the cluster's etcd with the Kubernetes
 backend, the external store with S3. Take an export after each deploy you
