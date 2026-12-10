@@ -108,7 +108,7 @@ whose managed S3 has no volume to size. A size selects a row of
 `release/query-sizes.yaml`, `release/job-sizes.yaml` or
 `release/storage-sizes.yaml` and so moves Helm values and the run pods'
 environment, never a `ProjectRevision` or the project image. Only Trino scales
-with size, so on `scaleway` the largest enabled stage's `query.size` also
+with size, so on `scaleway` and `ovhcloud` the largest enabled stage's `query.size` also
 selects the foundation's node type and count from `release/node-sizes.yaml`: a
 size change can resize or replace the node pool. There is no separate cluster
 size. Enforced by: `_UNSIZED_QUERY_PROVIDERS`, `_JOB_SIZED_PROVIDERS` and
@@ -288,3 +288,4 @@ that is invalid or names another provider fails closed, with or without
   than `small` once its root passes the size on.
 - 2026-12-10 (#338): D6: on `scaleway` the node pool follows the largest
   `query.size` (`release/node-sizes.yaml`); there is no separate cluster size.
+- 2026-12-10 (#338): D6: `ovhcloud` follows the same node table.
