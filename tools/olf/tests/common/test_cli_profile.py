@@ -196,7 +196,7 @@ _ONPREM_PROFILE = _VALID_PROFILE.replace("type: local", "type: onprem\n    clust
 
 
 def test_profile_resolve_prints_the_node_pool_a_cloud_profile_follows_from_query_size(tmp_path: Path) -> None:
-    profile = _VALID_PROFILE.replace("type: local", "type: ovhcloud\n    region: GRA11").replace(
+    profile = _VALID_PROFILE.replace("type: local", "type: scaleway\n    region: nl-ams").replace(
         "      enabled: true", "      enabled: true\n      query:\n        size: large"
     )
     (tmp_path / "openlakeforge.yaml").write_text(profile, encoding="utf-8")
@@ -204,7 +204,7 @@ def test_profile_resolve_prints_the_node_pool_a_cloud_profile_follows_from_query
     result = runner.invoke(app, ["profile", "resolve", "--project", str(tmp_path)])
 
     assert result.exit_code == 0
-    assert "nodes: 3 x b3-32 (follows query=large)" in result.output
+    assert "nodes: 3 x PRO2-S (follows query=large)" in result.output
 
 
 def test_profile_resolve_names_the_onprem_context_and_its_phases(tmp_path: Path) -> None:
