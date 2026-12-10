@@ -154,7 +154,11 @@ instead (Traefik behind a LoadBalancer, one HTTP-01 certificate per host, and
 `spec.identity` required); a `*.localhost` profile without `spec.identity` is
 allowed because nothing is reachable beyond the operator's machine. Pods there
 resolve the public names through public DNS, with no CoreDNS rewrite
-(a managed cluster owns its Corefile). Browsers resolve `*.localhost` to loopback
+(a managed cluster owns its Corefile). *Amended 2026-12-10 (#1790): on OVHcloud
+the hosts it routes (no other name under the domain) resolve to Traefik's ClusterIP Service through
+the supported `kube-system/coredns-custom` ConfigMap (one `openlakeforge.include`
+key), because a cross-node hairpin through the LoadBalancer address is
+source-NATed past F4; Scaleway is unchanged.* Browsers resolve `*.localhost` to loopback
 and treat it as a secure context, so the perimeter cookie and the OIDC
 redirects work over HTTP, and Traefik's `127.0.0.1:80` mapping is the only
 exposure. Routes and the contract use `http://`, `tls_mode` is `none`, and
