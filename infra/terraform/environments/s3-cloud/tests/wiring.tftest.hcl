@@ -909,7 +909,7 @@ run "ovhcloud_published_access_plans_the_same_load_balancer_acme_and_dex" {
       && kubernetes_config_map_v1_data.coredns_published_names[0].metadata[0].name == "coredns-custom"
       && kubernetes_config_map_v1_data.coredns_published_names[0].metadata[0].namespace == "kube-system"
       && kubernetes_config_map_v1_data.coredns_published_names[0].force
-      && keys(kubernetes_config_map_v1_data.coredns_published_names[0].data) == ["openlakeforge.include"]
+      && join(",", keys(kubernetes_config_map_v1_data.coredns_published_names[0].data)) == "openlakeforge.include"
       && strcontains(kubernetes_config_map_v1_data.coredns_published_names[0].data["openlakeforge.include"], "^(.+\\.)?data\\.example\\.com\\.$ traefik.olf-system.svc.cluster.local.")
     )
     error_message = "on OVHcloud the published names resolve to Traefik's Service through the coredns-custom include key, and no other key"
