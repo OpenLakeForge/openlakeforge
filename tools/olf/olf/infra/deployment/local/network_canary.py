@@ -227,19 +227,26 @@ def require_policy_enforcement(config: LocalDeploymentConfig, tools: Toolkit, *,
         kubectl.create_from_manifest(
             _namespace(baseline=not config.context.has_foundation), context=context, kubeconfig=kubeconfig, env=env
         )
-        wait_for_default_service_account(
-            lambda: (
-                kubectl.get(
-                    "serviceaccount",
-                    name="default",
-                    namespace=_NAMESPACE,
-                    context=context,
-                    kubeconfig=kubeconfig,
-                    env=env,
-                    check=False,
-                ).ok
+
+        def default_service_account_exists() -> bool:
+            result = kubectl.get(
+                "serviceaccount",
+                name="default",
+                namespace=_NAMESPACE,
+                context=context,
+                kubeconfig=kubeconfig,
+                env=env,
+                check=False,
             )
-        )
+            # Only NotFound means "not yet"; an outage or Forbidden would otherwise read as a missing ServiceAccount.
+            if not result.ok and "NotFound" not in result.stderr and "not found" not in result.stderr:
+                raise DeploymentPreconditionError(
+                    f"could not read the default ServiceAccount in '{_NAMESPACE}': "
+                    f"{(result.stderr or result.stdout).strip() or 'kubectl failed'}"
+                )
+            return result.ok
+
+        wait_for_default_service_account(default_service_account_exists)
         kubectl.create_from_manifest(_pods(image), context=context, kubeconfig=kubeconfig, env=env)
         for pod in ("server", "client"):
             kubectl.wait(

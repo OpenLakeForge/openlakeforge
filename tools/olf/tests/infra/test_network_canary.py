@@ -210,3 +210,24 @@ def test_pods_are_not_created_until_the_default_service_account_exists(monkeypat
 def test_missing_default_service_account_names_the_namespace() -> None:
     with pytest.raises(DeploymentPreconditionError, match="olf-netpol-canary"):
         wait_for_default_service_account(lambda: False, attempts=3, sleep=lambda _: None)
+
+
+def test_unreadable_service_account_is_reported_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    kubectl = _FakeKubectl()
+    kubectl.get = lambda resource, **kw: (
+        SimpleNamespace(  # type: ignore[method-assign]
+            ok=False, stdout="", stderr="Error from server (Forbidden): serviceaccounts is forbidden"
+        )
+        if resource == "serviceaccount"
+        else SimpleNamespace(ok=False, stdout="", stderr="NotFound")
+    )
+    config = SimpleNamespace(
+        kube_context="ctx",
+        paths=SimpleNamespace(kubeconfig_path=None),
+        context=SimpleNamespace(
+            has_foundation=False, paths=SimpleNamespace(distribution_root=Path(__file__).resolve().parents[4])
+        ),
+    )
+
+    with pytest.raises(DeploymentPreconditionError, match="Forbidden"):
+        network_canary.require_policy_enforcement(config, SimpleNamespace(kubectl=kubectl), env={})  # type: ignore[arg-type]
