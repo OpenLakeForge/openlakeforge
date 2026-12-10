@@ -95,8 +95,9 @@ def init_platform(
     """`terraform init` of the platform root. With onprem's Kubernetes or S3 state backend it first checks the
     customer's namespace or bucket and any local state, and completes the staged root's backend from a config file.
 
-    Never `-reconfigure` or `-migrate-state`: changing where state lives is the operator's decision, and Terraform
-    refuses an initialised root until they make it."""
+    Never `-migrate-state`. `-reconfigure` only when `allow_local_state` marks a `restore` and the root's marker records
+    another backend: that points the data dir at the new backend and moves no state, because `restore` pushes the file.
+    A deploy leaves the refusal to Terraform."""
     namespace = config.context.topology.state_namespace
     platform_dir = config.paths.platform_terraform_dir
     if config.context.topology.state_store is not None:
@@ -110,9 +111,11 @@ def init_platform(
     else:
         _require_kubernetes_state(config, tools, namespace, env, allow_local_state=allow_local_state)
         backend_config = write_backend_config(config.paths.work_root, **_backend_coordinates(config, namespace))
-    tools.terraform.init(
-        platform_dir, extra_args=(f"-backend-config={backend_config}",), env=env, stream_output=stream_output
-    )
+    extra_args: tuple[str, ...] = (f"-backend-config={backend_config}",)
+    if allow_local_state and (_terraform_data_dir(config, env) / "terraform.tfstate").is_file():
+        if not _backend_initialised(config, env):
+            extra_args = ("-reconfigure", *extra_args)
+    tools.terraform.init(platform_dir, extra_args=extra_args, env=env, stream_output=stream_output)
 
 
 def _require_kubernetes_state(
@@ -1058,6 +1061,12 @@ def reset_drifted_platform_if_needed(config: LocalDeploymentConfig, tools: Toolk
 
 def _retry_if_logging(description: str, policy: RetryPolicy):
     def _predicate(exc: CommandExecutionError, attempt: int) -> bool:
+        if "Error acquiring the state lock" in exc.stderr:
+            log.error(
+                f"{description} failed: another operator holds the Terraform state lock; "
+                "`olf infra state status` shows who."
+            )
+            return False
         if attempt < policy.max_attempts:
             delay = policy.delay_for_attempt(attempt)
             log.warn(f"{description} failed on attempt {attempt}/{policy.max_attempts}; retrying in {delay:g}s...")

@@ -185,6 +185,13 @@ copy that restores later), and
 `platform.tfstate` is renamed to `platform.tfstate.moved` only after a pull
 back shows the backend holds it. The next deploy then plans no changes.
 
+To move state between remote backends, such as Kubernetes to S3, export it,
+change `spec.state`, then restore the file. `restore` (and only `restore`)
+re-points the root's Terraform data directory at the new backend with
+`terraform init -reconfigure`; it never passes `-migrate-state`, and a deploy
+still refuses a changed backend. The old backend keeps its state, which you
+remove yourself once the next deploy plans no changes.
+
 State is lost when its store is: the cluster's etcd with the Kubernetes
 backend, the external store with S3. Take an export after each deploy you
 cannot redo, and keep it off the cluster.

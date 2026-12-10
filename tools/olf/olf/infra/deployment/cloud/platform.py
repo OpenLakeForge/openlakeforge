@@ -34,6 +34,12 @@ _POLARIS_JOB_PREFIXES = ("polaris-metastore-bootstrap-", "postgresql-credentials
 
 def _retry_if_logging(description: str, policy: RetryPolicy):
     def _predicate(exc: CommandExecutionError, attempt: int) -> bool:
+        if "Error acquiring the state lock" in exc.stderr:
+            log.error(
+                f"{description} failed: another operator holds the Terraform state lock; "
+                "`olf infra state status` shows who."
+            )
+            return False
         if attempt < policy.max_attempts:
             delay = policy.delay_for_attempt(attempt)
             log.warn(f"{description} failed on attempt {attempt}/{policy.max_attempts}; retrying in {delay:g}s...")
