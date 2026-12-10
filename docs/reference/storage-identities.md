@@ -159,7 +159,7 @@ never deletes a bucket or a user (it revokes a user's earlier keys when it mints
 - **Destroy.** `olf infra destroy` never deletes data. Before the platform Terraform destroy it lists the buckets with the platform key and
   keeps those the Job makes for this profile (`<profile>-ops` and `<profile>-<stage>-<layer>`); the state bucket and
   other deployments' buckets stay. If any holds objects, destroy
-  stops before changing anything and names them: emptying a bucket is your step, with the platform key in Secret
+  stops, after it has stopped the platform's bucket writers (so emptied buckets stay empty), and names them: emptying a bucket is your step, with the platform key in Secret
   `ovhcloud-platform-s3-creds` in the shared namespace (for example `aws s3 rm --recursive` against
   `https://s3.<region>.io.cloud.ovh.net`). Otherwise it deletes those empty buckets, then the Public Cloud users whose
   description starts with `openlakeforge:<profile>:`, which needs the service account's `user/delete` action. If that

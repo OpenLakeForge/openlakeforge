@@ -278,7 +278,8 @@ class OvhcloudBackend:
         if full:
             raise DeploymentPreconditionError(
                 f"buckets {', '.join(full)} hold objects, and destroy never deletes data. Empty them yourself, with "
-                f"the platform key in Secret {PLATFORM_KEYS_OBJECT!r} in namespace {namespace!r}, then destroy again: "
+                f"the platform key in Secret {PLATFORM_KEYS_OBJECT!r} in namespace {namespace!r}, then destroy again. "
+                "Destroy has stopped the platform's writers, so emptied buckets stay empty: "
                 "docs/reference/storage-identities.md#ovhcloud-object-storage"
             )
         for name in buckets:

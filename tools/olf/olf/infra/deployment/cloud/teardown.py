@@ -8,13 +8,59 @@ step (`olf.infra.deployment.cloud.foundation`).
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
+from typing import Any
 
 from olf.common import log
+from olf.common.deployment.context import LOG_COLLECTOR_NAMESPACE
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.backend import CloudBackend, FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.cloud.state import init_terraform
+
+
+# The providers on the s3-cloud root, whose bucket destroy checks or needs empty.
+_S3_CLOUD_SCOPES = ("scaleway", "ovhcloud")
+
+
+def _stop_bucket_writers(
+    config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
+) -> None:
+    """Stop what writes to the platform's buckets, so buckets the operator emptied stay empty.
+
+    Destroy is taking the platform down anyway. Listing a missing namespace returns nothing and the DaemonSet is
+    patched only when it exists, so a partial stack or a second destroy works.
+    """
+    log.step("Stopping the platform's bucket writers before destroy...")
+    kube: dict[str, Any] = {"context": facts.kube_context, "kubeconfig": config.paths.kubeconfig_path, "env": env}
+
+    def names(resource: str, namespace: str) -> list[str]:
+        listed = tools.kubectl.get(resource, namespace=namespace, output="name", **kube)
+        return [line.rpartition("/")[2] for line in listed.stdout.split()]
+
+    for namespace in config.context.owned_namespaces:
+        for name in names("cronjob", namespace):
+            tools.kubectl.patch("cronjob", name, '{"spec":{"suspend":true}}', namespace=namespace, **kube)
+        for name in names("deployment", namespace):
+            # The shared namespace also runs query and catalog services that do not write; only the audit writer
+            # there. A stage namespace holds Dagster's daemon and user-code servers, which launch the runs.
+            if namespace == config.namespace and name != "platform-api":
+                continue
+            tools.kubectl.patch("deployment", name, '{"spec":{"replicas":0}}', namespace=namespace, **kube)
+    if "log-collector" in names("daemonset", LOG_COLLECTOR_NAMESPACE):
+        # A DaemonSet cannot scale to zero; a node selector no node matches removes every pod.
+        patch = json.dumps({"spec": {"template": {"spec": {"nodeSelector": {"olf.io/destroying": "none"}}}}})
+        tools.kubectl.patch("daemonset", "log-collector", patch, namespace=LOG_COLLECTOR_NAMESPACE, **kube)
+        tools.kubectl.wait(
+            "pod",
+            for_condition="delete",
+            namespace=LOG_COLLECTOR_NAMESPACE,
+            selector="app.kubernetes.io/name=log-collector",
+            timeout="120s",
+            check=False,
+            **kube,
+        )
 
 
 def platform_down(
@@ -26,6 +72,9 @@ def platform_down(
     env: Mapping[str, str],
 ) -> None:
     platform_dir = config.paths.platform_terraform_dir
+
+    if backend.scope in _S3_CLOUD_SCOPES:
+        _stop_bucket_writers(config, tools, facts, env=env)
 
     backend.before_platform_destroy(config, tools, facts, env=env)
 
