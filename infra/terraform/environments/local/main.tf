@@ -646,7 +646,9 @@ module "traefik" {
   chart_package_path = var.traefik_chart_package_path
   routes             = local.ingress_routes
   route_tls          = local.route_tls
-  trusted_proxies    = var.access_tls == "external" ? var.access_trusted_proxies : []
+  # Only kind labels a node ingress-ready; without a foundation Traefik takes any worker.
+  kind_node_placement = var.foundation_enabled
+  trusted_proxies     = var.access_tls == "external" ? var.access_trusted_proxies : []
   # e2e fixture only: the customer's edge, in front of this Traefik.
   test_edge = var.access_tls == "external" && var.access_test_edge ? {
     base_domain         = local.base_domain

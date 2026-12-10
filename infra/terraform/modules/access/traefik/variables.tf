@@ -57,6 +57,12 @@ variable "dynamic_config" {
   default     = null
 }
 
+variable "kind_node_placement" {
+  description = "Whether Traefik keeps the base values' kind placement (ingress-ready node selector, control-plane toleration). False lets it schedule on any worker."
+  type        = bool
+  default     = true
+}
+
 variable "route_tls" {
   description = "Whether routes terminate TLS on the websecure entrypoint. False serves them over plain HTTP on web (spec.access.tls none): no certificate, no tls block."
   type        = bool
