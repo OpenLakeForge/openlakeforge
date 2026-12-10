@@ -128,9 +128,9 @@ class CloudBackend(Protocol):
         var_files: Sequence[Path | str],
         variables: Mapping[str, str],
         env: Mapping[str, str],
-    ) -> None:
+    ) -> Mapping[str, str] | None:
         """Runs before every apply attempt, retries included: adopt what an earlier attempt created but Terraform
-        lost track of (Scaleway's buckets)."""
+        lost track of (Scaleway's buckets). Returns variables to add to this attempt's apply, if any."""
 
     def before_platform_destroy(
         self, config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]

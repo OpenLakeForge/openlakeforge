@@ -195,7 +195,7 @@ def platform_up(
         )
 
     def _apply_once() -> None:
-        backend.before_platform_apply_attempt(
+        adopt = backend.before_platform_apply_attempt(
             config, tools, facts, platform_dir=platform_dir, var_files=var_files, variables=variables, env=env
         )
         if backend.cleanup_polaris_jobs_before_apply():
@@ -208,7 +208,7 @@ def platform_up(
                     kubeconfig=config.paths.kubeconfig_path,
                     env=env,
                 )
-        tools.terraform.apply(platform_dir, var_files=var_files, variables=variables, env=env)
+        tools.terraform.apply(platform_dir, var_files=var_files, variables={**variables, **(adopt or {})}, env=env)
 
     grow_seaweedfs_volumes(config, tools, kube_context=facts.kube_context, env=env)
     log.step(f"Applying Terraform {backend.scope} platform...")

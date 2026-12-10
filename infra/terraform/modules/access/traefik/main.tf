@@ -75,6 +75,8 @@ resource "helm_release" "traefik" {
 
   values = concat(
     [file(var.base_values_file)],
+    # The base file pins Traefik to kind's ingress-ready node; null deletes the key on merge.
+    var.kind_node_placement ? [] : [yamlencode({ nodeSelector = null, tolerations = null })],
     # Middlewares are defined in the file provider, not as CRD objects: a
     # Middleware kind cannot be planned before this release installs its CRDs.
     var.route_tls ? [yamlencode({ tlsStore = { default = { defaultCertificate = { secretName = local.secret_name } } } })] : [],
@@ -166,6 +168,7 @@ resource "helm_release" "edge" {
 
   values = [
     file(var.base_values_file),
+    yamlencode(var.kind_node_placement ? {} : { nodeSelector = null, tolerations = null }),
     yamlencode({
       # Otherwise the chart names the Service edge-traefik, and the CoreDNS rewrite would point at nothing.
       fullnameOverride = local.edge_name
