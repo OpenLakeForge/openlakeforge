@@ -164,6 +164,10 @@ def render_compatibility_matrix(catalog: dict[str, Any], repo_root: str | Path =
         "| PostgreSQL (in-cluster) |"
     )
     lines.append("| AWS POC (preview) | EKS | S3 | AWS Glue | RDS PostgreSQL |")
+    lines.append(
+        "| Scaleway (preview) | Kapsule | Scaleway Object Storage (S3-compatible), STS off | Polaris (in-cluster) "
+        "| PostgreSQL (in-cluster) |"
+    )
     lines.append("")
     lines.append(
         "Trino reaches a Polaris catalog's data files in one of two modes (ADR 0019 D4); the catalog is keyless "
@@ -181,7 +185,7 @@ def render_compatibility_matrix(catalog: dict[str, Any], repo_root: str | Path =
         "OpenLakeForge is in the Beta lifecycle stage (see "
         "[releasing.md](../release/releasing.md#lifecycle-stages)): forward migration within the beta line is "
         "best effort, with migration notes published in `CHANGELOG.md` for every tag, and the upgrade drill "
-        "gates each tag. The promise covers the `local` provider only; `aws` and `azure` are preview. Until "
+        "gates each tag. The promise covers the `local` provider only; `aws`, `azure` and `scaleway` are preview. Until "
         "the stable support window is declared, only the latest pre-release is maintained; there is no "
         "supported upgrade path guarantee prior to `v0.1.0-alpha.1`."
     )

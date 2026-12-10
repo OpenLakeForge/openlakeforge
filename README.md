@@ -12,7 +12,7 @@ ingestion, orchestration, storage, catalog, governance and analytics tools.
 lakehouse that runs entirely in your own infrastructure**, so a data team
 that has to own its platform gets a complete, tested one instead of building
 it. Run only the core data path, add governance and dashboards when you need
-them, and keep the same architecture locally, on AWS or on Azure.
+them, and keep the same architecture locally, on AWS, on Azure or on Scaleway.
 
 It is built for:
 
@@ -38,7 +38,7 @@ It is built for:
 - 🪶 **Run by a small data team** — assembled, pinned and tested, so you don't need a platform engineer to start.
 - 🔁 **Build once, promote to production** — a change becomes an immutable project revision, tested in DEV and activated unchanged in PROD.
 - 🧩 **Modular** — use the core data platform alone, or add governance and analytics.
-- ☁️ **Deploy anywhere** — the local stack is complete; the AWS and Azure previews
+- ☁️ **Deploy anywhere** — the local stack is complete; the AWS, Azure and Scaleway previews
   implement the same contracts for a subset of it.
 - 🧊 **Open table format** — Apache Iceberg keeps storage independent from the engines that use it.
 - 🏗️ **Infrastructure included** — Kubernetes, Terraform and Helm come with the platform.
@@ -65,7 +65,7 @@ Dagster orchestrates every run. Around that path sit the shared services:
 |Dashboards|Superset _(optional)_|
 
 Infrastructure sits behind provider-neutral contracts. The local provider
-implements all of them; the AWS and Azure previews implement the storage,
+implements all of them; the AWS, Azure and Scaleway previews implement the storage,
 catalog, query, orchestration, governance and analytics ones, with no network
 policy, identity, ingress or node log collector yet.
 → [How the providers differ](/docs/architecture/overview.md#providers)
@@ -143,6 +143,8 @@ The same project runs in your own cloud account:
   [Deploy to AWS](/docs/guides/cloud/deploy-to-aws.md)
 - ☁️ **Azure** _(preview)_ — AKS and ACR with the in-cluster platform services:
   [Deploy to Azure](/docs/guides/cloud/deploy-to-azure.md)
+- ☁️ **Scaleway** _(preview)_ — Kapsule and Object Storage with the in-cluster platform services:
+  [Deploy to Scaleway](/docs/guides/cloud/deploy-to-scaleway.md)
 
 ## Documentation
 
@@ -157,9 +159,9 @@ The same project runs in your own cloud account:
 ## Project status
 
 OpenLakeForge is **beta** and under active development. The beta covers the
-local provider with the Slim and Full presets; AWS and Azure are previews
+local provider with the Slim and Full presets; AWS, Azure and Scaleway are previews
 ([lifecycle stages](/docs/release/releasing.md#lifecycle-stages)). The local provider is complete;
-the AWS and Azure adapters cover a subset of its modules and their validation
+the cloud adapters cover a subset of its modules and their validation
 and support maturity differ.
 Follow the [milestones](https://github.com/OpenLakeForge/openlakeforge/milestones)
 for the current direction.

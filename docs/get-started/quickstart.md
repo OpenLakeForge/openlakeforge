@@ -120,5 +120,6 @@ olf infra destroy
 - [Concepts](concepts.md): presets, stages, project revisions and roles.
 - [Install and configure a local deployment](../guides/local-installation.md):
   pip installs, presets, HTTPS and teardown.
-- Deploy for real: [AWS](../guides/cloud/deploy-to-aws.md) or
-  [Azure](../guides/cloud/deploy-to-azure.md).
+- Deploy for real: [AWS](../guides/cloud/deploy-to-aws.md),
+  [Azure](../guides/cloud/deploy-to-azure.md) or
+  [Scaleway](../guides/cloud/deploy-to-scaleway.md).

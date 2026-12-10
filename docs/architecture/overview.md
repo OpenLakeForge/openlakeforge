@@ -2,7 +2,7 @@
 
 How OpenLakeForge is put together: the services it runs, how data moves from
 Bronze to Gold, how one pipeline run uses them, and what changes between the
-local, AWS and Azure providers.
+local, AWS, Azure and Scaleway providers.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/architecture-local-dark.svg">
@@ -89,15 +89,17 @@ The platform components talk to infrastructure through provider-neutral
 contracts, so your project and its descriptors are identical on every
 provider:
 
-| | Local | AWS | Azure (preview) |
-| --- | --- | --- | --- |
-| Kubernetes | kind on Docker | EKS | AKS |
-| Images | Loaded into kind | ECR | ACR |
-| Storage | SeaweedFS | S3 | SeaweedFS |
-| Catalog | Polaris | AWS Glue | Polaris |
-| Service state | PostgreSQL | RDS PostgreSQL | PostgreSQL |
-| Workload identity | Kubernetes service accounts | EKS Pod Identity | Kubernetes service accounts |
-| Access | Ingress on `*.olf.localhost`, optional sign-in | `olf infra forward` | `olf infra forward` |
+| | Local | AWS | Azure (preview) | Scaleway (preview) |
+| --- | --- | --- | --- | --- |
+| Kubernetes | kind on Docker | EKS | AKS | Kapsule |
+| Images | Loaded into kind | ECR | ACR | Registry you name |
+| Storage | SeaweedFS | S3 | SeaweedFS | Object Storage, no STS ([keys](../reference/storage-identities.md#how-keys-are-made-on-scaleway)) |
+| Catalog | Polaris | AWS Glue | Polaris | Polaris |
+| Service state | PostgreSQL | RDS PostgreSQL | PostgreSQL | PostgreSQL |
+| Workload identity | Kubernetes service accounts | EKS Pod Identity | Kubernetes service accounts | Kubernetes service accounts |
+| Access | Ingress on `*.olf.localhost`, optional sign-in | `olf infra forward` | `olf infra forward` | `olf infra forward`, or ingress with ACME TLS |
+
+On Scaleway, Terraform state lives in a Scaleway bucket; see [Deploy to Scaleway](../guides/cloud/deploy-to-scaleway.md).
 
 On AWS, every stage shares the account's Glue catalog, with stage-prefixed
 database names scoped by IAM.
