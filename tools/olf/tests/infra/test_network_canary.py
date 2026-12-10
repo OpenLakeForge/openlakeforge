@@ -3,7 +3,13 @@ from __future__ import annotations
 import pytest
 import yaml
 
-from olf.infra.deployment.local.network_canary import PolicyNotEnforcedError, _pods, verdict
+from olf.common.deployment.errors import DeploymentPreconditionError
+from olf.infra.deployment.local.network_canary import (
+    PolicyNotEnforcedError,
+    _namespace,
+    verdict,
+    wait_for_default_service_account,
+)
 
 
 class _Pair:
@@ -138,10 +144,28 @@ def test_failure_no_longer_points_at_calico() -> None:
 
 
 def _namespace_labels(*, baseline: bool) -> dict[str, str]:
-    namespace = next(doc for doc in yaml.safe_load_all(_pods("img", baseline=baseline)) if doc["kind"] == "Namespace")
-    return namespace["metadata"]["labels"]
+    return yaml.safe_load(_namespace(baseline=baseline))["metadata"]["labels"]
 
 
 def test_canary_namespace_enforces_baseline_only_on_request() -> None:
     assert _namespace_labels(baseline=True)["pod-security.kubernetes.io/enforce"] == "baseline"
     assert "pod-security.kubernetes.io/enforce" not in _namespace_labels(baseline=False)
+
+
+def test_pods_are_created_only_after_the_default_service_account_appears() -> None:
+    events: list[str] = []
+    polls = iter([False, True])
+
+    def exists() -> bool:
+        events.append("poll")
+        return next(polls)
+
+    wait_for_default_service_account(exists, sleep=lambda _: events.append("sleep"))
+    events.append("create pods")
+
+    assert events == ["poll", "sleep", "poll", "create pods"]
+
+
+def test_missing_default_service_account_names_the_namespace() -> None:
+    with pytest.raises(DeploymentPreconditionError, match="olf-netpol-canary"):
+        wait_for_default_service_account(lambda: False, attempts=3, sleep=lambda _: None)
