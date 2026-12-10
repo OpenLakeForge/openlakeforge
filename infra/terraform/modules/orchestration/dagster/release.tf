@@ -67,7 +67,7 @@ resource "helm_release" "dagster" {
           env        = local.runtime_env
           envSecrets = local.runtime_env_secrets
         },
-        local.run_queue_values,
+        local.daemon_size_values,
       )
 
       computeLogManager = {
