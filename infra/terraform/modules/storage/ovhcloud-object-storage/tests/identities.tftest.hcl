@@ -232,9 +232,9 @@ run "the_platform_identity_covers_the_managed_buckets_and_is_materialized_in_eac
 
   assert {
     condition = alltrue([
-      for i in output.identities : contains(flatten([for s in jsondecode(i.policy).Statement : s.Action]), "s3:DeleteObjectVersion") == (i.name == "openlakeforge-platform")
+      for i in output.identities : !contains(flatten([for s in jsondecode(i.policy).Statement : s.Action]), "s3:DeleteObjectVersion")
     ])
-    error_message = "only the platform identity may delete object versions, which destroy --empty-buckets needs"
+    error_message = "no identity's policy names s3:DeleteObjectVersion, which OVHcloud's user policy API refuses"
   }
 
   assert {
