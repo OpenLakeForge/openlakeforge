@@ -32,6 +32,12 @@ def s3_client(endpoint: str, *, access_key_id: str, secret_access_key: str, regi
     )
 
 
+def count_object_versions(client: Any, bucket: str) -> int:
+    """Every object version and delete marker in `bucket`; ListObjectVersions also answers on an unversioned one."""
+    pages = client.get_paginator("list_object_versions").paginate(Bucket=bucket)
+    return sum(len(page.get("Versions", [])) + len(page.get("DeleteMarkers", [])) for page in pages)
+
+
 @contextlib.contextmanager
 def port_forward_client(
     bucket: str,

@@ -92,6 +92,12 @@ variable "adopt_shared_namespace" {
   default     = false
 }
 
+variable "empty_buckets_on_destroy" {
+  description = "Scaleway: delete a bucket's objects when Terraform destroys it (the store module's force_destroy). olf sets it on a destroy the operator confirmed, never on a deploy: a bucket is otherwise never destroyed with data in it."
+  type        = bool
+  default     = false
+}
+
 variable "bucket_names" {
   description = "Object-store bucket names per enabled stage and layer, derived once by the resolver as <metadata.name>-<stage>-<layer> (ADR 0004). Roots take them as given and never rebuild a name."
   type        = map(object({ bronze = string, silver = string, gold = string }))

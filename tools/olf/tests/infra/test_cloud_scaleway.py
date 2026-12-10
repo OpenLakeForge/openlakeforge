@@ -430,6 +430,64 @@ def test_a_bucket_name_owned_by_another_account_fails_instead_of_being_imported(
         _prepare_buckets(monkeypatch, tmp_path, _S3({"ops"}, create_error="BucketAlreadyExists"))
 
 
+class _Versions:
+    """ListObjectVersions: `Versions` and `DeleteMarkers` per bucket, in two pages; records the buckets read."""
+
+    def __init__(self, held: dict[str, tuple[int, int]]) -> None:
+        self.held = held
+        self.listed: list[str] = []
+
+    def head_bucket(self, Bucket: str) -> None:  # noqa: N803 - boto3 keyword
+        if Bucket not in self.held:
+            raise ClientError({"Error": {"Code": "404"}}, "HeadBucket")
+
+    def get_paginator(self, operation: str) -> _Versions:
+        assert operation == "list_object_versions"
+        return self
+
+    def paginate(self, Bucket: str) -> list[dict[str, list[dict[str, str]]]]:  # noqa: N803 - boto3 keyword
+        self.listed.append(Bucket)
+        versions, markers = self.held[Bucket]
+        return [{"Versions": [{}] * versions}, {"DeleteMarkers": [{}] * markers}]
+
+
+def test_bucket_counts_cover_versions_and_markers_of_existing_buckets_and_never_the_state_bucket(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    client = _Versions({"legacy-dev-bronze": (3, 2), "legacy-ops": (0, 0)})  # the other layer buckets do not exist
+    monkeypatch.setattr(scaleway, "s3_client", lambda *args, **kwargs: client)
+
+    counts = ScalewayBackend(_ENV).bucket_object_counts(
+        _config(tmp_path), _toolkit(RecordingRunner()), _FACTS, env=_ENV
+    )
+
+    assert counts == {"legacy-dev-bronze": 5, "legacy-ops": 0}
+    assert not any("tfstate" in bucket for bucket in client.listed)
+
+
+def test_emptying_runs_a_targeted_apply_with_force_destroy_and_hands_the_variable_to_the_destroy(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(scaleway, "scaleway_key_principal", lambda environ: "user_id:abc")
+    monkeypatch.setattr(scaleway, "init_terraform", lambda *args, **kwargs: None)
+    runner = RecordingRunner()
+    backend = ScalewayBackend(_ENV)
+    config, tools = _config(tmp_path), _toolkit(runner)
+
+    assert backend.before_platform_destroy(config, tools, _FACTS, empty_buckets=False, env=_ENV) is None
+    assert runner.calls == []  # a destroy that empties nothing never touches force_destroy
+
+    extra = backend.before_platform_destroy(config, tools, _FACTS, empty_buckets=True, env=_ENV)
+
+    (apply,) = runner.calls
+    assert apply.argv[2] == "apply"
+    assert "-var=empty_buckets_on_destroy=true" in apply.argv
+    assert "-target=module.scaleway_object_storage[0].scaleway_object_bucket.this" in apply.argv
+    assert extra == {"empty_buckets_on_destroy": "true"}
+    # Deploy never sets it: only the destroy path adds it.
+    assert "empty_buckets_on_destroy" not in backend.platform_apply_variables(config, _FACTS)
+
+
 def test_a_published_domain_passes_acme_and_the_issuer_to_the_root_and_an_unpublished_one_does_not(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

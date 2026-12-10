@@ -158,10 +158,17 @@ It ends with `... e2e validation passed.`
 olf infra destroy
 ```
 
-Data buckets are not force-destroyed. If destroy stops on a non-empty bucket,
-empty it and run destroy again. The ops bucket may fill again if the log
-collector wrote to it before the platform went down, so expect to empty it a
-second time.
+Destroy empties the data and ops buckets itself. Before it changes anything it
+lists the buckets that hold objects and asks:
+
+```text
+This permanently deletes 1,284 objects in 7 buckets (<names>). Continue?
+```
+
+Pass `--empty-buckets` to skip the question; without a terminal and without the
+flag, destroy refuses and changes nothing. `--yes` never empties buckets. It
+then stops the platform's bucket writers, so nothing refills a bucket, and
+Terraform deletes the objects with the buckets.
 
 The state bucket survives destroy. Delete it with the operator key when you
 are done, before you delete the IAM application.

@@ -232,7 +232,7 @@ def destroy(
     empty_buckets: bool = typer.Option(
         False,
         "--empty-buckets",
-        help="Skip the prompt before a cloud destroy deletes every object in the data and ops buckets.",
+        help="Scaleway: delete every object in the data and ops buckets without asking first.",
     ),
 ) -> None:
     """Tear down a provider's lifecycle, or a single phase of it."""

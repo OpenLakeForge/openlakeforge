@@ -36,10 +36,10 @@ from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.access import access_variables, require_platform_api_image
 from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
-from olf.infra.deployment.cloud.state import deployment_state_backend
+from olf.infra.deployment.cloud.state import deployment_state_backend, init_terraform
 from olf.infra.deployment.kube_ops import state_has_resource
 from olf.infra.deployment.portforward import ForwardTarget
-from olf.infra.s3 import s3_client
+from olf.infra.s3 import count_object_versions, s3_client
 
 API = "https://api.scaleway.com"
 OPERATOR_SECRET_NAME = "scaleway-operator"
@@ -168,7 +168,14 @@ class ScalewayBackend:
     def bucket_object_counts(
         self, config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
     ) -> dict[str, int]:
-        return {}  # the stacked Scaleway change counts and empties them
+        assert facts.scaleway_region is not None  # foundation facts always carry it on Scaleway
+        client = _s3_client(facts.scaleway_region, env)
+        # Only the deployment's own buckets: the remote state bucket is never listed, let alone emptied.
+        return {
+            bucket: count_object_versions(client, bucket)
+            for bucket in _store_buckets(bucket_variables(config.context))
+            if bucket_exists(client, bucket)
+        }
 
     def before_platform_destroy(
         self,
@@ -178,8 +185,22 @@ class ScalewayBackend:
         *,
         empty_buckets: bool,
         env: Mapping[str, str],
-    ) -> None:
-        return None
+    ) -> Mapping[str, str] | None:
+        if not empty_buckets:
+            return None
+        # The provider reads `force_destroy` from state, so the buckets get it by a targeted apply before the destroy.
+        emptying = {"empty_buckets_on_destroy": "true"}
+        platform_dir = config.paths.platform_terraform_dir
+        var_files = (str(config.terraform.var_file),) if config.terraform.var_file is not None else ()
+        init_terraform(config, tools, platform_dir, env=env)
+        tools.terraform.apply(
+            platform_dir,
+            var_files=var_files,
+            variables=self.platform_destroy_variables(config, facts) | emptying,
+            extra_args=(f"-target={_BUCKETS_ADDRESS}",),
+            env=env,
+        )
+        return emptying
 
     def before_platform_apply_attempt(
         self,
@@ -198,19 +219,9 @@ class ScalewayBackend:
         plan this root's apply-time for_each keys on a fresh stack."""
         region = facts.scaleway_region
         assert region is not None  # foundation facts always carry it on Scaleway
-        # Project-scoped key, so HeadBucket looks in the project the import ID names.
-        credentials = backend_credentials(self.scope, env)
-        client = s3_client(
-            f"https://s3.{region}.scw.cloud",
-            access_key_id=credentials["AWS_ACCESS_KEY_ID"],
-            secret_access_key=credentials["AWS_SECRET_ACCESS_KEY"],
-            region=region,
-        )
-        # The same list as the root's local.store_bucket_names: every stage's layer buckets, then the ops bucket.
-        stages = json.loads(variables["bucket_names"]).values()
-        buckets = [name for layers in stages for name in layers.values()] + [variables["ops_bucket_name"]]
+        client = _s3_client(region, env)
         adopt: dict[str, str] = {}
-        for bucket in buckets:
+        for bucket in _store_buckets(variables):
             address = f'module.scaleway_object_storage[0].scaleway_object_bucket.this["{bucket}"]'
             if state_has_resource(tools.terraform, platform_dir, address, env=env):
                 continue
@@ -276,6 +287,26 @@ class ScalewayBackend:
 
     def artifact_transport(self) -> str:
         return "direct"
+
+
+_BUCKETS_ADDRESS = "module.scaleway_object_storage[0].scaleway_object_bucket.this"
+
+
+def _s3_client(region: str, env: Mapping[str, str]) -> Any:
+    # Project-scoped key, so HeadBucket looks in the project the import ID names.
+    credentials = backend_credentials("scaleway", env)
+    return s3_client(
+        f"https://s3.{region}.scw.cloud",
+        access_key_id=credentials["AWS_ACCESS_KEY_ID"],
+        secret_access_key=credentials["AWS_SECRET_ACCESS_KEY"],
+        region=region,
+    )
+
+
+def _store_buckets(variables: Mapping[str, str]) -> list[str]:
+    # The same list as the root's local.store_bucket_names: every stage's layer buckets, then the ops bucket.
+    stages = json.loads(variables["bucket_names"]).values()
+    return [name for layers in stages for name in layers.values()] + [variables["ops_bucket_name"]]
 
 
 def _require_project_repository(repository: str) -> None:
