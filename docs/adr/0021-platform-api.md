@@ -277,7 +277,7 @@ and `packages/platform-api/tests/test_log_reads.py`.
   to [Health signals](../reference/health-signals.md). No decision changed.
 - 2026-12-09 (#1404): D1: the image is built: a release publishes and signs it
   and stamps its digest into the payload catalog. The repository catalog pins
-  the last published image like Superset, bumped after each release, and every
-  provider deploys that pin or `PLATFORM_API_IMAGE`; deployments no longer
+  the last published image like Superset, bumped after each release, and kind,
+  onprem, Scaleway and OVHcloud deploy that pin or `PLATFORM_API_IMAGE`; deployments no longer
   build it. `BUILD_PLATFORM_API_IMAGE` builds it into kind for API development,
   and the kind CI workflows set it. Onprem `spec.access` stays refused (#1768).

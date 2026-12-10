@@ -20,6 +20,12 @@ from olf.common.tooling.resolver import PathExecutableResolver
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.local import platform
 
+
+@pytest.fixture(autouse=True)
+def _amd64_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The catalog pin is deployed on an amd64 host only; the arm64 fallback has its own test."""
+    monkeypatch.setattr("platform.machine", lambda: "x86_64")
+
 _TOOLS = ("terraform", "docker", "kind", "kubectl", "helm")
 
 
@@ -1990,3 +1996,28 @@ def test_a_non_amd64_host_plans_the_source_built_platform_api_it_deploys(
 
     # `olf infra plan` passes these alone, so the published amd64 pin must not appear where the deploy builds.
     assert platform.platform_api_variables(config, {}) == {"platform_api_image": images.platform_api_image(config)}
+
+
+def test_an_exported_platform_api_image_reaches_the_apply_as_it_reaches_the_plan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataclasses import replace
+
+    from olf.common.profile import AccessSpec
+    from olf.infra.deployment.local import images
+
+    prepared: list[str] = []
+    monkeypatch.setattr(images, "prepare_platform_api_image", lambda _c, _t, image, **_: prepared.append(image))
+    monkeypatch.setenv("PLATFORM_API_IMAGE", "registry.lab/api:dev")
+    config = _config(tmp_path, profile=Profile.SLIM, topology=replace(_topology(analytics=False), access=AccessSpec()))
+    config.paths.foundation_state_path.parent.mkdir(parents=True, exist_ok=True)
+    config.paths.foundation_state_path.write_text("{}")
+    _pin_platform_api(tmp_path)
+
+    # `env` is the subprocess overlay, which carries no inherited settings.
+    runner = _PlatformScriptedRunner(namespace_exists=False, seaweedfs_in_state=True)
+    platform.platform_up(config, _toolkit(runner), env={})
+
+    apply = next(c for c in runner.calls if c.argv[0] == "terraform" and "apply" in c.argv)
+    assert prepared == ["registry.lab/api:dev"]
+    assert "-var=platform_api_image=registry.lab/api:dev" in apply.argv

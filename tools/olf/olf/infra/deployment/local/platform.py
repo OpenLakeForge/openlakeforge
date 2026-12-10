@@ -339,10 +339,10 @@ def platform_api_variables(config: LocalDeploymentConfig, environ: Mapping[str, 
     """The platform API is served on the portal's host, so it is deployed with spec.access: it validates tokens
     against the issuer under spec.identity, and serves every caller anonymously without one (ADR 0021, decision 8).
     The alert evaluator runs the same image, so alert receivers build it too, as does the quality reconciler (ADR
-    0007) for each governed stage. Every provider deploys `PLATFORM_API_IMAGE`, else the catalog pin, as Superset
-    deploys its own; on kind `BUILD_PLATFORM_API_IMAGE`, or a non-amd64 host the published image does not serve,
-    builds it from source instead, under a reference computed from its sources. This is the one place that decides,
-    so a plan and the apply after it name the same image."""
+    0007) for each governed stage. Kind, onprem, Scaleway and OVHcloud deploy `PLATFORM_API_IMAGE`, else the catalog
+    pin, as Superset deploys its own; on kind `BUILD_PLATFORM_API_IMAGE`, or a non-amd64 host the published image does
+    not serve, builds it from source instead, under a reference computed from its sources. This is the one place that
+    decides, so a plan and the apply after it name the same image."""
     if not needs_platform_api(config):
         return {}
     env = os.environ if environ is None else environ
@@ -1214,7 +1214,7 @@ def platform_up(
 
         superset_tag = images.prepare_superset_image(config, tools, env=env)
 
-    platform_api = platform_api_variables(config, env)
+    platform_api = platform_api_variables(config)  # os.environ, as plan reads it: `env` is only the subprocess overlay
     if not config.context.has_foundation:
         require_published_platform_images(config)
     elif platform_api:
