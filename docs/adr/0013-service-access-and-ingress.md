@@ -155,7 +155,7 @@ instead (Traefik behind a LoadBalancer, one HTTP-01 certificate per host, and
 allowed because nothing is reachable beyond the operator's machine. Pods there
 resolve the public names through public DNS, with no CoreDNS rewrite
 (a managed cluster owns its Corefile). *Amended 2026-12-10 (#1790): on OVHcloud
-the published names resolve to Traefik's ClusterIP Service in-cluster through
+the hosts it routes (no other name under the domain) resolve to Traefik's ClusterIP Service through
 the supported `kube-system/coredns-custom` ConfigMap (one `openlakeforge.include`
 key), because a cross-node hairpin through the LoadBalancer address is
 source-NATed past F4; Scaleway is unchanged.* Browsers resolve `*.localhost` to loopback

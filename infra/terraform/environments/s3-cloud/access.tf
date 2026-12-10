@@ -245,8 +245,9 @@ locals {
   coredns_rewrite = local.published && var.cloud_provider == "ovhcloud"
   # The Service the traefik release creates.
   traefik_fqdn = "traefik.${kubernetes_namespace_v1.shared.metadata[0].name}.svc.cluster.local."
-  # The regex needs each dot of the domain escaped.
-  coredns_escaped_domain = replace(local.base_domain, ".", "\\.")
+  # Only the hosts this deployment routes: another name under the domain (an external issuer, the customer's own
+  # services) keeps public DNS. The regex needs each dot escaped.
+  coredns_hosts = join("|", [for host in sort(distinct(concat([for route in values(local.access_routes) : route.host], [local.perimeter_callback_host]))) : replace(host, ".", "\\.")])
 }
 
 resource "kubernetes_config_map_v1_data" "coredns_published_names" {
@@ -259,7 +260,7 @@ resource "kubernetes_config_map_v1_data" "coredns_published_names" {
   data = {
     "openlakeforge.include" = <<-EOT
       rewrite stop {
-         name regex ^(.+\.)?${local.coredns_escaped_domain}\.$ ${local.traefik_fqdn}
+         name regex ^(${local.coredns_hosts})\.$ ${local.traefik_fqdn}
          answer auto
       }
     EOT

@@ -910,8 +910,12 @@ run "ovhcloud_published_access_plans_the_same_load_balancer_acme_and_dex" {
       && kubernetes_config_map_v1_data.coredns_published_names[0].metadata[0].namespace == "kube-system"
       && kubernetes_config_map_v1_data.coredns_published_names[0].force
       && join(",", keys(kubernetes_config_map_v1_data.coredns_published_names[0].data)) == "openlakeforge.include"
-      && strcontains(kubernetes_config_map_v1_data.coredns_published_names[0].data["openlakeforge.include"], "^(.+\\.)?data\\.example\\.com\\.$ traefik.olf-system.svc.cluster.local.")
+      && strcontains(kubernetes_config_map_v1_data.coredns_published_names[0].data["openlakeforge.include"], "|auth\\.data\\.example\\.com|")
+      && strcontains(kubernetes_config_map_v1_data.coredns_published_names[0].data["openlakeforge.include"], "|oauth2\\.data\\.example\\.com|")
+      && strcontains(kubernetes_config_map_v1_data.coredns_published_names[0].data["openlakeforge.include"], "|data\\.example\\.com|")
+      && strcontains(kubernetes_config_map_v1_data.coredns_published_names[0].data["openlakeforge.include"], ")\\.$ traefik.olf-system.svc.cluster.local.")
+      && !strcontains(kubernetes_config_map_v1_data.coredns_published_names[0].data["openlakeforge.include"], ".+")
     )
-    error_message = "on OVHcloud the published names resolve to Traefik's Service through the coredns-custom include key, and no other key"
+    error_message = "on OVHcloud the hosts this deployment routes, and only those, resolve to Traefik's Service through the coredns-custom include key, and no other key"
   }
 }
