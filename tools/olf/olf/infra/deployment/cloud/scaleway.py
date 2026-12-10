@@ -10,8 +10,10 @@ import base64
 import json
 import os
 import re
+import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 import requests
 import yaml
@@ -178,8 +180,9 @@ class ScalewayBackend:
         variables: Mapping[str, str],
         env: Mapping[str, str],
     ) -> None:
-        """Scaleway's Object Storage is eventually consistent for a new bucket: the provider reads it back, gets a
-        404 and drops it from state, and every retry then fails on `BucketAlreadyOwnedByYou`. Adopt it instead."""
+        """Scaleway shows a new bucket late (#1707): the provider's read-back 404s and every retry hits
+        `BucketAlreadyOwnedByYou`, and workloads write too early. So olf creates each missing bucket and waits
+        until it is visible, then Terraform adopts it by import."""
         region = facts.scaleway_region
         assert region is not None  # foundation facts always carry it on Scaleway
         # Project-scoped key, so HeadBucket looks in the project the import ID names.
@@ -195,8 +198,10 @@ class ScalewayBackend:
         buckets = [name for layers in stages for name in layers.values()] + [variables["ops_bucket_name"]]
         for bucket in buckets:
             address = f'module.scaleway_object_storage[0].scaleway_object_bucket.this["{bucket}"]'
-            if state_has_resource(tools.terraform, platform_dir, address, env=env) or not bucket_exists(client, bucket):
+            if state_has_resource(tools.terraform, platform_dir, address, env=env):
                 continue
+            if not bucket_exists(client, bucket):
+                _create_and_await_bucket(client, bucket)
             log.step(f"Importing existing bucket '{bucket}' into Terraform state...")
             tools.terraform.import_resource(
                 platform_dir,
@@ -287,3 +292,35 @@ def _cluster_path(facts: FoundationFacts) -> str:
             "re-run the foundation apply"
         )
     return f"/k8s/v1/regions/{facts.scaleway_region}/clusters/{cluster_id}"
+
+
+_BUCKET_VISIBLE_POLLS = 3  # consecutive HeadBucket successes before the bucket counts as visible
+_BUCKET_POLL_ATTEMPTS = 60
+_BUCKET_POLL_SECONDS = 5  # 60 x 5s is the 5 minute bound
+
+
+def _create_and_await_bucket(client: Any, bucket: str) -> None:
+    from botocore.exceptions import ClientError
+
+    log.step(f"Creating bucket '{bucket}' and waiting for Scaleway to show it (#1707)...")
+    try:
+        client.create_bucket(Bucket=bucket)
+    except ClientError as exc:
+        code = exc.response.get("Error", {}).get("Code")
+        if code == "BucketAlreadyExists":
+            raise DeploymentPreconditionError(
+                f"bucket {bucket!r} is owned by another Scaleway account; bucket names are global, "
+                "so change the deployment name"
+            ) from exc
+        if code != "BucketAlreadyOwnedByYou":
+            raise
+    seen = 0
+    for _ in range(_BUCKET_POLL_ATTEMPTS):
+        seen = seen + 1 if bucket_exists(client, bucket) else 0
+        if seen == _BUCKET_VISIBLE_POLLS:
+            return
+        time.sleep(_BUCKET_POLL_SECONDS)
+    raise DeploymentPreconditionError(
+        f"bucket {bucket!r} was created but is still not visible after "
+        f"{_BUCKET_POLL_ATTEMPTS * _BUCKET_POLL_SECONDS}s (#1707); re-run the deploy once Scaleway shows it"
+    )
