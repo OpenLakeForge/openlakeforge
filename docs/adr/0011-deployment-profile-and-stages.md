@@ -282,3 +282,6 @@ that is invalid or names another provider fails closed, with or without
 - 2026-12-09: D6: `spec.jobs.size` added, one platform-wide size for Dagster
   runs and Floe Jobs from `release/job-sizes.yaml`; a provider accepts more
   than `small` once its root passes the size on.
+- 2026-12-10 (#338): D6: on `scaleway` and `ovhcloud` the node pool follows the
+  largest `query.size` (`release/node-sizes.yaml`); there is no separate
+  cluster size.

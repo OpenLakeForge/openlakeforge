@@ -249,3 +249,21 @@ def unpublished_access_config(repo_root: Path, provider: Provider) -> CloudDeplo
     build = DeploymentContext.scaleway if provider == Provider.SCALEWAY else DeploymentContext.ovhcloud
     context = build(repo_root=repo_root, topology=resolve_topology(profile))
     return CloudDeploymentConfig.from_environment({}, context=context)
+
+
+def sized_cloud_config(repo_root: Path, provider: Provider, **stage_sizes: str) -> CloudDeploymentConfig:
+    """A Scaleway or OVHcloud config whose enabled stages (`dev`, `test`, ...) carry the given `query.size`."""
+    document = {
+        "apiVersion": "openlakeforge.io/v1beta1",
+        "kind": "DeploymentProfile",
+        "metadata": {"name": "sized"},
+        "spec": {
+            "provider": {"type": provider.value, "region": "fr-par" if provider == Provider.SCALEWAY else "GRA11"},
+            "preset": "slim",
+            "project": {"image": {"repository": "ghcr.io/acme/code"}},
+            "stages": {name: {"enabled": True, "query": {"size": size}} for name, size in stage_sizes.items()},
+        },
+    }
+    build = DeploymentContext.scaleway if provider == Provider.SCALEWAY else DeploymentContext.ovhcloud
+    context = build(repo_root=repo_root, topology=resolve_topology(validate_deployment_profile(document)))
+    return CloudDeploymentConfig.from_environment({}, context=context)

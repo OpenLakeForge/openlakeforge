@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 import requests
-from _cloud_support import OVHCLOUD_ENV, published_access_config, unpublished_access_config
+from _cloud_support import OVHCLOUD_ENV, published_access_config, sized_cloud_config, unpublished_access_config
 from _tooling_support import RecordingRunner
 from botocore.exceptions import ClientError
 
@@ -147,12 +147,30 @@ def test_foundation_variables_default_to_the_profile_region(tmp_path: Path) -> N
     assert OvhcloudBackend().foundation_destroy_variables(_config(tmp_path), _ENV) == variables
 
 
-def test_foundation_variables_take_sizing_from_the_environment(tmp_path: Path) -> None:
-    environ = {**_ENV, "OVH_FLAVOR": "b3-8", "OVH_NODE_COUNT": "3"}
+@pytest.mark.parametrize(
+    ("sizes", "pool"),
+    [
+        ({"dev": "small"}, ("b3-16", "2")),
+        ({"dev": "medium"}, ("b3-16", "3")),
+        ({"dev": "large"}, ("b3-32", "3")),
+        # The shared Trino runs at the largest enabled stage's size, so the pool follows it.
+        ({"dev": "small", "test": "large"}, ("b3-32", "3")),
+    ],
+)
+def test_node_pool_follows_the_largest_stage_query_size(
+    tmp_path: Path, sizes: dict[str, str], pool: tuple[str, str]
+) -> None:
+    variables = OvhcloudBackend().foundation_apply_variables(sized_cloud_config(tmp_path, Provider.OVHCLOUD, **sizes), _ENV)
+
+    assert (variables["flavor_name"], variables["node_count"]) == pool
+
+
+def test_node_sizing_environment_variables_are_ignored(tmp_path: Path) -> None:
+    environ = {**_ENV, "OVH_FLAVOR": "b3-8", "OVH_NODE_COUNT": "9"}
 
     variables = OvhcloudBackend().foundation_apply_variables(_config(tmp_path), environ)
 
-    assert (variables["flavor_name"], variables["node_count"]) == ("b3-8", "3")
+    assert (variables["flavor_name"], variables["node_count"]) == ("b3-16", "2")
 
 
 def test_an_ovhcloud_profile_without_a_region_is_rejected(tmp_path: Path) -> None:

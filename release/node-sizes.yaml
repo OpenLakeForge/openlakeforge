@@ -1,0 +1,18 @@
+# Kubernetes node pool per spec.query.size, for the providers whose cluster olf
+# creates (#338). Only Trino scales with size, so there is no cluster size of
+# its own: on scaleway and ovhcloud the pool follows the largest enabled
+# stage's query.size, the size the shared Trino runs at.
+#
+# PROVISIONAL until `olf bench` and billed sessions measure them (#338, #1303).
+# Only scaleway small (DEV1-XL x 2) was verified live (2026-12-09). Medium and
+# large add only room for the larger Trino coordinator (10Gi/2 CPU, 20Gi/4 CPU).
+sizes:
+  small:
+    scaleway: {node_type: DEV1-XL, node_count: 2}
+    ovhcloud: {node_type: b3-16, node_count: 2}
+  medium:
+    scaleway: {node_type: DEV1-XL, node_count: 3}
+    ovhcloud: {node_type: b3-16, node_count: 3}
+  large:
+    scaleway: {node_type: PRO2-S, node_count: 3}
+    ovhcloud: {node_type: b3-32, node_count: 3}

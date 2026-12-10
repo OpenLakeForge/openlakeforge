@@ -65,6 +65,7 @@ REQUIRED_PATHS: tuple[str, ...] = (
     "release/job-sizes.yaml",
     "release/query-sizes.yaml",
     "release/network-flows.yaml",
+    "release/node-sizes.yaml",
     "release/storage-sizes.yaml",
     "infra/terraform/modules/security/network-policy/main.tf",
     "infra/terraform/modules/security/network-policy/variables.tf",

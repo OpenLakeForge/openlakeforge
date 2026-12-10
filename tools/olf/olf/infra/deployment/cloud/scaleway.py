@@ -27,8 +27,8 @@ from olf.common.deployment.context import (
     source_egress_variables,
     topology_variables,
 )
-from olf.common.deployment.env_settings import env as _env
 from olf.common.deployment.errors import DeploymentPreconditionError
+from olf.common.node_sizes import load_node_pool
 from olf.common.terraform_state import backend_credentials, bucket_exists, scaleway_key_principal
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.access import access_variables, require_platform_api_image
@@ -70,14 +70,15 @@ class ScalewayBackend:
 
     def _foundation_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
         topology = config.context.topology
+        # The shared Trino's size (the largest stage's) sizes the pool: nothing else scales.
+        pool = load_node_pool(config.context.paths.distribution_root, self.scope, topology.query_size)
         return {
             "region": topology.region or "",
             "project_id": environ["SCW_DEFAULT_PROJECT_ID"],
             "cluster_name": f"k8s-{topology.profile_name}",
             "private_network_name": f"pn-{topology.profile_name}",
-            # DEV1-XL: the cheapest Kapsule node of 4 vCPU and 12 GB; the sizing table is #338's.
-            "node_type": _env(environ, "SCW_NODE_TYPE", "DEV1-XL"),
-            "node_count": _env(environ, "SCW_NODE_COUNT", "2"),
+            "node_type": pool.node_type,
+            "node_count": str(pool.node_count),
         }
 
     def foundation_apply_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:

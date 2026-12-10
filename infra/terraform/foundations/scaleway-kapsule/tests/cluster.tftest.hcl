@@ -19,7 +19,8 @@ mock_provider "scaleway" {
 }
 
 variables {
-  node_type = "PRO2-S"
+  node_type  = "PRO2-S"
+  node_count = 3
 }
 
 run "the_cluster_joins_the_private_network" {

@@ -8,6 +8,7 @@ from pathlib import Path
 
 import typer
 
+from olf.common.node_sizes import load_node_pool
 from olf.common.profile import (
     DeploymentProfile,
     DeploymentProfileError,
@@ -73,6 +74,11 @@ def resolve(
     )
     typer.echo(f"provider={topology.provider.value} {where} preset={topology.preset.value}")
     typer.echo(f"sizes: storage={topology.storage_size.value} jobs={topology.jobs_size.value}")
+    if topology.provider in (Provider.SCALEWAY, Provider.OVHCLOUD):
+        from olf.common.distribution import runtime_layout
+
+        pool = load_node_pool(runtime_layout().distribution_root, topology.provider.value, topology.query_size)
+        typer.echo(f"nodes: {pool.node_count} x {pool.node_type} (follows query={topology.query_size.value})")
     observability = topology.observability
     typer.echo(
         f"observability: archive_retention_days={observability.archive_retention_days} "
