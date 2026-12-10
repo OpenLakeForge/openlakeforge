@@ -281,7 +281,7 @@ def test_no_flow_row_names_the_stage_coordinators_as_a_shared_workload() -> None
 
 
 def test_a_probe_cut_off_by_a_transient_api_error_is_run_again(monkeypatch: pytest.MonkeyPatch) -> None:
-    errors = iter([E2EError("kubectl exec failed: Unable to connect to the server: dial tcp 10.0.0.9:443: i/o timeout")])
+    errors = iter([E2EError("kubectl exec failed: Unable to connect to the server: dial tcp 10.0.0.9:443: timeout")])
 
     def run(_args: list[str], **_k: object) -> str:
         error = next(errors, None)
