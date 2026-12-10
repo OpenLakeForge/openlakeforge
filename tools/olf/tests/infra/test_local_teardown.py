@@ -825,6 +825,73 @@ def test_an_initialised_s3_root_counts_only_for_the_profiles_endpoint(
         ensure_staged_platform(config, _toolkit(_OnpremRunner()), env=env, environ={})
 
 
+def test_a_surviving_marker_for_the_profiles_s3_store_restages_instead_of_refusing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state_keys: None
+) -> None:
+    import json
+
+    from olf.common.tooling.terraform import REMOTE_BACKEND_FILE, external_state_options
+    from olf.infra.deployment.local.platform import ensure_staged_platform
+
+    config = _s3_state(monkeypatch, tmp_path)
+    env = config.context.command_env()
+    data_dir = Path(external_state_options(config.paths.platform_terraform_dir, env, create=False)[0]["TF_DATA_DIR"])
+    data_dir.mkdir(parents=True, exist_ok=True)
+    recorded = {
+        "bucket": _STORE.bucket,
+        "key": f"openlakeforge/{config.context.topology.profile_name}/platform.tfstate",
+        "region": _STORE.region,
+        "endpoints": {"s3": _STORE.endpoint},
+    }
+    (data_dir / "terraform.tfstate").write_text(json.dumps({"backend": {"type": "s3", "config": recorded}}))
+    (config.paths.platform_terraform_dir / REMOTE_BACKEND_FILE).unlink()  # a clone: the tree is gone, the marker stays
+
+    class _Applied(_FakeStateStore):
+        def head_object(self, Bucket: str, Key: str) -> dict:  # noqa: N803
+            return {}
+
+    monkeypatch.setattr("olf.infra.deployment.local.platform.s3_client", lambda backend, credentials: _Applied())
+    runner = _OnpremRunner()
+
+    ensure_staged_platform(config, _toolkit(runner), env=env, environ={})
+
+    assert len(_terraform_calls(runner, "init")) == 1
+
+
+def test_only_a_restore_reconfigures_a_root_whose_marker_records_another_backend(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state_keys: None
+) -> None:
+    import json
+
+    from olf.common.tooling.terraform import external_state_options
+
+    config = _s3_state(monkeypatch, tmp_path)
+    env = config.context.command_env()
+    data_dir = Path(external_state_options(config.paths.platform_terraform_dir, env, create=False)[0]["TF_DATA_DIR"])
+    data_dir.mkdir(parents=True, exist_ok=True)
+    (data_dir / "terraform.tfstate").write_text(json.dumps({"backend": {"type": "kubernetes", "config": {}}}))
+    runner = _OnpremRunner()
+
+    init_platform(config, _toolkit(runner), env=env, allow_local_state=True)
+    init_platform(config, _toolkit(runner), env=env)
+
+    restore_init, deploy_init = _terraform_calls(runner, "init")
+    assert "-reconfigure" in restore_init and "-migrate-state" not in restore_init
+    assert "-reconfigure" not in deploy_init
+
+
+def test_a_held_state_lock_is_not_retried() -> None:
+    from olf.common.tooling.retry import RetryPolicy
+    from olf.infra.deployment.local.platform import _retry_if_logging
+
+    predicate = _retry_if_logging("Terraform apply", RetryPolicy(max_attempts=4, delay_seconds=1))
+    lock = CommandExecutionError(("terraform", "apply"), 1, stderr="Error: Error acquiring the state lock")
+    other = CommandExecutionError(("terraform", "apply"), 1, stderr="connection reset")
+
+    assert predicate(lock, 1) is False
+    assert predicate(other, 1) is True
+
+
 def test_onprem_destroy_with_the_s3_backend_never_writes_to_the_bucket(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state_keys: None
 ) -> None:
