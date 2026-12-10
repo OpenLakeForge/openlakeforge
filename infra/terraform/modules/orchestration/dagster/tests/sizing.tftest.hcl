@@ -2,6 +2,7 @@
 # floe_profile.py's own defaults stay in force.
 
 mock_provider "helm" {}
+mock_provider "kubernetes" {}
 
 variables {
   namespace             = "olf-dev"
