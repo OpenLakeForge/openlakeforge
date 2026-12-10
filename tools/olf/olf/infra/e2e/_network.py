@@ -195,6 +195,7 @@ def _pod_ip(cfg: E2EConfig, namespace: str, labels: dict[str, str]) -> str | Non
             "jsonpath={.items[*].status.podIP}",
         ],
         capture=True,
+        retry_transient=True,
     ).split()
     # `items[0]` on an empty list is a kubectl error; a workload that is not deployed is not one.
     return out[0] if out else None
@@ -203,7 +204,7 @@ def _pod_ip(cfg: E2EConfig, namespace: str, labels: dict[str, str]) -> str | Non
 def _apiserver(cfg: E2EConfig) -> str:
     """The API server endpoint address; a refusal (rc 7) on the port not served still proves the policy allowed it."""
     get = ["get", "endpoints", "kubernetes", "-n", "default", "-o", "json"]
-    endpoints = json.loads(kubectl(cfg, get, capture=True))
+    endpoints = json.loads(kubectl(cfg, get, capture=True, retry_transient=True))
     return str(endpoints["subsets"][0]["addresses"][0]["ip"])
 
 
@@ -231,13 +232,20 @@ def _probe_pod(cfg: E2EConfig, namespace: str, labels: dict[str, str], name: str
         run.append(f"--labels={_selector(labels)}")
         # A bare pod with a workload's labels is adopted, then deleted as excess, by that workload's controller (the
         # log-collector DaemonSet did). Controllers never adopt a pod that already has one, so the namespace owns it.
-        uid = kubectl(cfg, ["get", "namespace", namespace, "-o", "jsonpath={.metadata.uid}"], capture=True).strip()
+        uid = kubectl(
+            cfg, ["get", "namespace", namespace, "-o", "jsonpath={.metadata.uid}"], capture=True, retry_transient=True
+        ).strip()
         owner = {"apiVersion": "v1", "kind": "Namespace", "name": namespace, "uid": uid, "controller": True}
         overrides["metadata"] = {"ownerReferences": [owner]}
     run.append("--overrides=" + json.dumps({"apiVersion": "v1", **overrides}))
     kubectl(cfg, run)
     try:
-        kubectl(cfg, ["wait", "--for=condition=Ready", f"pod/{name}", "-n", namespace, "--timeout=120s"])
+        kubectl(
+            cfg,
+            ["wait", "--for=condition=Ready", f"pod/{name}", "-n", namespace, "--timeout=120s"],
+            capture=True,  # the retry reads the transient marker from stderr, which only a captured run keeps
+            retry_transient=True,
+        )
         time.sleep(SETTLE_SECONDS)
         yield name
     finally:
@@ -247,7 +255,7 @@ def _probe_pod(cfg: E2EConfig, namespace: str, labels: dict[str, str], name: str
 def _connect(cfg: E2EConfig, namespace: str, pod: str, ip: str, port: int) -> int:
     """curl's exit code for a TCP connect to ip:port (any HTTP answer is 0, a drop is 28)."""
     script = f"curl -s -o /dev/null --connect-timeout {CONNECT_TIMEOUT} http://{ip}:{port}/; echo rc=$?"
-    out = kubectl(cfg, ["exec", "-n", namespace, pod, "--", "sh", "-c", script], capture=True)
+    out = kubectl(cfg, ["exec", "-n", namespace, pod, "--", "sh", "-c", script], capture=True, retry_transient=True)
     return int(out.rsplit("rc=", 1)[1])
 
 
@@ -315,7 +323,12 @@ def check_negative_flows(cfg: E2EConfig, document: dict[str, Any]) -> None:
     targets |= {f"trino@{ns}": (ip, TRINO_PORTS) for ns, ip in coordinators.items() if ip is not None}
     if not targets:
         raise E2EError("no protected backend is running, so the negative flows prove nothing")
-    existing = kubectl(cfg, ["get", "namespace", UNTRUSTED_NAMESPACE, "--ignore-not-found", "-o", "json"], capture=True)
+    existing = kubectl(
+        cfg,
+        ["get", "namespace", UNTRUSTED_NAMESPACE, "--ignore-not-found", "-o", "json"],
+        capture=True,
+        retry_transient=True,
+    )
     if existing.strip() and json.loads(existing)["metadata"].get("labels", {}).get(_PROBE_LABEL) != "true":
         raise E2EError(
             f"namespace {UNTRUSTED_NAMESPACE} exists without the {_PROBE_LABEL} label, so it is not this check's "
@@ -413,7 +426,7 @@ def _olf_namespaces(cfg: E2EConfig) -> list[str]:
     found = list(dict.fromkeys((cfg.platform_namespace, cfg.namespace)))
     for namespace in (cfg.log_collector_namespace, *(stage_namespace(stage) for stage in StageName)):
         get = ["get", "namespace", namespace, "--ignore-not-found", "-o", "name"]
-        if namespace not in found and kubectl(cfg, get, capture=True).strip():
+        if namespace not in found and kubectl(cfg, get, capture=True, retry_transient=True).strip():
             found.append(namespace)
     return found
 
@@ -422,7 +435,7 @@ def _service_accounts(cfg: E2EConfig) -> list[tuple[str, str]]:
     found = []
     for namespace in _olf_namespaces(cfg):
         get = ["get", "serviceaccount", "-n", namespace, "-o", "json"]
-        items = json.loads(kubectl(cfg, get, capture=True))["items"]
+        items = json.loads(kubectl(cfg, get, capture=True, retry_transient=True))["items"]
         found += [(namespace, item["metadata"]["name"]) for item in items]
     return found
 
@@ -467,7 +480,7 @@ def check_rbac(cfg: E2EConfig) -> None:
         if _can_i(cfg, bootstrap, "get", "secret/postgresql", "-n", cfg.platform_namespace):
             problems.append("polaris-bootstrap may read Secret postgresql, which no flow of its own names")
     get = ["get", "clusterrole", "seaweedfs-rw-cr", "--ignore-not-found", "-o", "name"]
-    leftover = kubectl(cfg, get, capture=True).strip()
+    leftover = kubectl(cfg, get, capture=True, retry_transient=True).strip()
     if leftover:
         problems.append("ClusterRole seaweedfs-rw-cr exists: it grants pod writes in every namespace")
     problems += _undocumented_grants(cfg, accounts)
@@ -540,15 +553,19 @@ def grant_problems(
 
 def _undocumented_grants(cfg: E2EConfig, accounts: list[tuple[str, str]]) -> list[str]:
     bindings = [
-        *json.loads(kubectl(cfg, ["get", "rolebinding", "-A", "-o", "json"], capture=True))["items"],
-        *json.loads(kubectl(cfg, ["get", "clusterrolebinding", "-o", "json"], capture=True))["items"],
+        *json.loads(kubectl(cfg, ["get", "rolebinding", "-A", "-o", "json"], capture=True, retry_transient=True))[
+            "items"
+        ],
+        *json.loads(kubectl(cfg, ["get", "clusterrolebinding", "-o", "json"], capture=True, retry_transient=True))[
+            "items"
+        ],
     ]
 
     def get_role(ref: dict[str, Any], namespace: str | None) -> dict[str, Any]:
         args = ["get", "role", ref["name"], "-n", namespace or ""]
         if ref["kind"] != "Role":
             args = ["get", "clusterrole", ref["name"]]
-        return json.loads(kubectl(cfg, [*args, "-o", "json"], capture=True))
+        return json.loads(kubectl(cfg, [*args, "-o", "json"], capture=True, retry_transient=True))
 
     return grant_problems(bindings, get_role, accounts)
 
@@ -568,7 +585,9 @@ def label_drift(workloads: dict[str, dict[str, str]], pods: list[dict[str, Any]]
 
 
 def _label_drift(cfg: E2EConfig) -> list[str]:
-    pods = json.loads(kubectl(cfg, ["get", "pods", "-n", cfg.platform_namespace, "-o", "json"], capture=True))
+    pods = json.loads(
+        kubectl(cfg, ["get", "pods", "-n", cfg.platform_namespace, "-o", "json"], capture=True, retry_transient=True)
+    )
     return label_drift(load_flows(cfg)["workloads"], pods["items"])
 
 

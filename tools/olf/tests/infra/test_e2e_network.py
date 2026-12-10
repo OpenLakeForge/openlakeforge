@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-from olf.infra.e2e import _network
+from olf.infra.e2e import _network, _shell
 from olf.infra.e2e._network import PROTECTED, judge_probes, positive_probes, rbac_denials, stage_wide, workload_ports
 from olf.infra.e2e._shell import E2EError
 
@@ -278,6 +278,22 @@ def test_no_flow_row_names_the_stage_coordinators_as_a_shared_workload() -> None
     assert "trino" not in FLOWS["workloads"]
     assert "trino-credentials" not in FLOWS["workloads"]
     assert all("trino" not in str(row["to"].get("pods", {}).get("app.kubernetes.io/name")) for row in FLOWS["flows"])
+
+
+def test_a_probe_cut_off_by_a_transient_api_error_is_run_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    errors = iter([E2EError("kubectl exec failed: Unable to connect to the server: dial tcp 10.0.0.9:443: timeout")])
+
+    def run(_args: list[str], **_k: object) -> str:
+        error = next(errors, None)
+        if error:
+            raise error
+        return "rc=7"
+
+    monkeypatch.setattr(_shell, "_kubectl_adapter", lambda _env: SimpleNamespace(argv=lambda args, context: args))
+    monkeypatch.setattr(_shell, "_run", run)
+    monkeypatch.setattr(_shell.time, "sleep", lambda _delay: None)
+    cfg = SimpleNamespace(environ={}, kube_context="ctx")
+    assert _network._connect(cfg, "olf-system", "p", "10.0.0.1", 8333) == 7  # type: ignore[arg-type]
 
 
 def test_a_positive_probe_that_times_out_once_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
