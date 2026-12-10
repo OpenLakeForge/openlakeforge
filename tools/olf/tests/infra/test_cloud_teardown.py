@@ -203,6 +203,7 @@ def test_destroy_asks_with_the_counts_then_empties_then_destroys_with_the_variab
     assert backend.calls[:3] == ["bucket_object_counts", "confirm", "hook(empty_buckets=True, writers_stopped=True)"]
     destroy = next(c for c in runner.calls if c.argv[0] == "terraform" and c.argv[2:3] == ["destroy"])
     assert "-var=empty_buckets_on_destroy=true" in destroy.argv
+    assert backend.calls[-1] == "after_platform_destroy(empty_buckets=True)"  # what a Job made goes once writers are gone
 
 
 @pytest.mark.parametrize("answer", [None, False])

@@ -202,6 +202,17 @@ class ScalewayBackend:
         )
         return emptying
 
+    def after_platform_destroy(
+        self,
+        config: CloudDeploymentConfig,
+        tools: Toolkit,
+        facts: FoundationFacts,
+        *,
+        empty_buckets: bool,
+        env: Mapping[str, str],
+    ) -> None:
+        return None  # Terraform emptied the buckets with the destroy
+
     def before_platform_apply_attempt(
         self,
         config: CloudDeploymentConfig,

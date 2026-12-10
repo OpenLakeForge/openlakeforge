@@ -188,6 +188,17 @@ class FakeCloudBackend:
     ) -> None:
         self.calls.append(f"before_platform_destroy(empty_buckets={empty_buckets})")
 
+    def after_platform_destroy(
+        self,
+        config: CloudDeploymentConfig,
+        tools: Toolkit,
+        facts: FoundationFacts,
+        *,
+        empty_buckets: bool,
+        env: Mapping[str, str],
+    ) -> None:
+        self.calls.append(f"after_platform_destroy(empty_buckets={empty_buckets})")
+
     def before_platform_apply_attempt(
         self,
         config: CloudDeploymentConfig,
