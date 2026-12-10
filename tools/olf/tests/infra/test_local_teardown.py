@@ -825,6 +825,39 @@ def test_an_initialised_s3_root_counts_only_for_the_profiles_endpoint(
         ensure_staged_platform(config, _toolkit(_OnpremRunner()), env=env, environ={})
 
 
+def test_a_surviving_marker_for_the_profiles_s3_store_restages_instead_of_refusing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state_keys: None
+) -> None:
+    import json
+
+    from olf.common.tooling.terraform import REMOTE_BACKEND_FILE, external_state_options
+    from olf.infra.deployment.local.platform import ensure_staged_platform
+
+    config = _s3_state(monkeypatch, tmp_path)
+    env = config.context.command_env()
+    data_dir = Path(external_state_options(config.paths.platform_terraform_dir, env, create=False)[0]["TF_DATA_DIR"])
+    data_dir.mkdir(parents=True, exist_ok=True)
+    recorded = {
+        "bucket": _STORE.bucket,
+        "key": f"openlakeforge/{config.context.topology.profile_name}/platform.tfstate",
+        "region": _STORE.region,
+        "endpoints": {"s3": _STORE.endpoint},
+    }
+    (data_dir / "terraform.tfstate").write_text(json.dumps({"backend": {"type": "s3", "config": recorded}}))
+    (config.paths.platform_terraform_dir / REMOTE_BACKEND_FILE).unlink()  # a clone: the tree is gone, the marker stays
+
+    class _Applied(_FakeStateStore):
+        def head_object(self, Bucket: str, Key: str) -> dict:  # noqa: N803
+            return {}
+
+    monkeypatch.setattr("olf.infra.deployment.local.platform.s3_client", lambda backend, credentials: _Applied())
+    runner = _OnpremRunner()
+
+    ensure_staged_platform(config, _toolkit(runner), env=env, environ={})
+
+    assert len(_terraform_calls(runner, "init")) == 1
+
+
 def test_onprem_destroy_with_the_s3_backend_never_writes_to_the_bucket(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state_keys: None
 ) -> None:
