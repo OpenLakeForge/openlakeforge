@@ -312,3 +312,43 @@ def test_s3_cloud_adopts_the_connect_namespace_in_the_apply_not_by_cli_import(
     assert not any(c.argv[0] == "terraform" and "import" in c.argv for c in runner.calls)
     apply_call = next(c for c in runner.calls if c.argv[0] == "terraform" and c.argv[2:3] == ["apply"])
     assert ("-var=adopt_shared_namespace=true" in apply_call.argv) is adopt
+
+
+def _dns01_config(provider: Provider = Provider.SCALEWAY, *, enabled: bool = True):
+    from olf.common.profile import AccessSpec, AcmeDns01Spec
+
+    dns01 = AcmeDns01Spec("cloudflare-api-token", "api-token") if enabled else None
+    return SimpleNamespace(
+        context=SimpleNamespace(
+            provider=provider,
+            shared_namespace="olf-system",
+            topology=SimpleNamespace(access=AccessSpec("data.example.com", "acme", acme_dns01=dns01)),
+        ),
+        paths=SimpleNamespace(kubeconfig_path=Path("kc")),
+    )
+
+
+def test_cloud_platform_refuses_a_missing_dns01_secret_naming_the_namespace_and_command() -> None:
+    kubectl = _SecretKubectl(_fail('Error from server (NotFound): secrets "cloudflare-api-token" not found'))
+
+    tools = SimpleNamespace(kubectl=kubectl)
+    with pytest.raises(DeploymentPreconditionError, match=r"'olf-system'[\s\S]*kubectl -n olf-system create secret"):
+        platform.require_acme_dns01_secret(_dns01_config(), tools, _FACTS, env={})
+
+    assert kubectl.reads[0][1]["namespace"] == "olf-system"
+
+
+def test_cloud_platform_refuses_a_dns01_secret_without_the_token_key() -> None:
+    tools = SimpleNamespace(kubectl=_SecretKubectl(_ok("other\n")))
+
+    with pytest.raises(DeploymentPreconditionError, match="lacks key 'api-token'"):
+        platform.require_acme_dns01_secret(_dns01_config(Provider.OVHCLOUD), tools, _FACTS, env={})
+
+
+def test_cloud_platform_accepts_a_present_dns01_secret_and_skips_http01() -> None:
+    present = SimpleNamespace(kubectl=_SecretKubectl(_ok("api-token\n")))
+    platform.require_acme_dns01_secret(_dns01_config(), present, _FACTS, env={})
+
+    unread = _SecretKubectl(_fail())
+    platform.require_acme_dns01_secret(_dns01_config(enabled=False), SimpleNamespace(kubectl=unread), _FACTS, env={})
+    assert unread.reads == []

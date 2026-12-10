@@ -70,6 +70,21 @@ variable "acme_email" {
   }
 }
 
+variable "acme_dns01" {
+  description = "Solve ACME challenges with DNS-01 through Cloudflare instead of HTTP-01. The Secret (secret_name, secret_key) holds the Cloudflare API token; the operator creates it in `namespace`, and it is only named here."
+  type = object({
+    provider    = string
+    secret_name = string
+    secret_key  = string
+  })
+  default = null
+
+  validation {
+    condition     = var.acme_dns01 == null || (var.issuer == "acme" && var.acme_dns01.provider == "cloudflare")
+    error_message = "acme_dns01 needs issuer acme and provider cloudflare."
+  }
+}
+
 variable "ingress_class_name" {
   description = "IngressClass the HTTP-01 solver's temporary Ingress uses: Traefik's."
   type        = string

@@ -62,12 +62,18 @@ locals {
       { id = "F8", from = { scope = "shared", pods = local.trino_pods }, to = { scope = "any" }, ports = [443], tag = "T" },
     ],
     # F54: HTTP-01 needs Let's Encrypt, the self-check through the public address (or Traefik, if the CNI translates
-    # it first), and Traefik's own call to the solver pod.
-    [for row in [
-      { id = "F54", from = { scope = "shared", pods = local.network_flows.workloads["cert-manager-controller"] }, to = { scope = "any" }, ports = [80, 443], tag = "T" },
-      { id = "F54", from = { scope = "shared", pods = local.network_flows.workloads["cert-manager-controller"] }, to = { scope = "shared", pods = local.network_flows.workloads.traefik }, ports = [8000], tag = "T" },
-      { id = "F54", from = { scope = "shared", pods = local.network_flows.workloads.traefik }, to = { scope = "shared", pods = { "acme.cert-manager.io/http01-solver" = "true" } }, ports = [8089], tag = "T" },
-    ] : row if length(module.cert_manager) > 0],
+    # it first), and Traefik's own call to the solver pod. DNS-01 needs Let's Encrypt and Cloudflare's API (443) and
+    # the public resolvers its self-check queries (53), and no call to Traefik or a solver pod.
+    [for row in concat(
+      [{ id = "F54", from = { scope = "shared", pods = local.network_flows.workloads["cert-manager-controller"] }, to = { scope = "any" }, ports = [80, 443], tag = "T" }],
+      [for row in [
+        { id = "F54", from = { scope = "shared", pods = local.network_flows.workloads["cert-manager-controller"] }, to = { scope = "any" }, ports = [53], protocols = ["UDP", "TCP"], tag = "T" },
+      ] : row if var.access_acme_dns01 != null],
+      [for row in [
+        { id = "F54", from = { scope = "shared", pods = local.network_flows.workloads["cert-manager-controller"] }, to = { scope = "shared", pods = local.network_flows.workloads.traefik }, ports = [8000], tag = "T" },
+        { id = "F54", from = { scope = "shared", pods = local.network_flows.workloads.traefik }, to = { scope = "shared", pods = { "acme.cert-manager.io/http01-solver" = "true" } }, ports = [8089], tag = "T" },
+      ] : row if var.access_acme_dns01 == null],
+    ) : row if length(module.cert_manager) > 0],
     # F55: no CoreDNS rewrite here (access.tf), so OpenMetadata's calls to the issuer's public URL leave through the
     # LoadBalancer address, not through F4's Traefik rows.
     [for row in [

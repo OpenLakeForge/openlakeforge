@@ -154,7 +154,7 @@ module "traefik" {
   dynamic_config      = local.identity_enabled ? module.perimeter[0].traefik_dynamic_config : null
 }
 
-# HTTP-01 cannot sign a wildcard, so every route's tls_host above is a concrete host when published.
+# Every route's tls_host above is a concrete host when published (HTTP-01 cannot sign a wildcard; DNS-01 could, but is not used for one).
 module "cert_manager" {
   source = "../../modules/access/cert-manager"
   count  = local.published ? 1 : 0
@@ -165,6 +165,7 @@ module "cert_manager" {
   issuer           = "acme"
   acme_server      = var.access_acme_server
   acme_email       = var.access_acme_email
+  acme_dns01       = var.access_acme_dns01
 }
 
 module "portal" {

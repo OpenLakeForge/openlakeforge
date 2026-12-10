@@ -597,4 +597,5 @@ def test_a_published_domain_passes_acme_and_the_issuer_to_the_root_and_an_unpubl
     assert published["access_acme_email"] == "ops@example.com"
     assert published["identity_issuer"] == "github"
     assert json.loads(published["identity_github"])["oauth_app_secret_ref"]["name"] == "github-oauth-app"
+    assert "access_acme_dns01" not in published  # HTTP-01 stays the default
     assert not {"access_acme_email", "identity_issuer", "identity_github"} & set(unpublished)

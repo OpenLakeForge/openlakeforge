@@ -273,6 +273,21 @@ variable "access_acme_server" {
   default     = "https://acme-v02.api.letsencrypt.org/directory"
 }
 
+variable "access_acme_dns01" {
+  description = "Spec.access.acme_dns01: solve ACME with DNS-01 through Cloudflare instead of HTTP-01. secret_name and secret_key name the operator-created Secret holding the API token, in the shared namespace; never the token itself."
+  type = object({
+    provider    = string
+    secret_name = string
+    secret_key  = string
+  })
+  default = null
+
+  validation {
+    condition     = var.access_acme_dns01 == null || (var.access_tls == "acme" && var.access_acme_dns01.provider == "cloudflare")
+    error_message = "access_acme_dns01 needs access_tls acme and provider cloudflare."
+  }
+}
+
 variable "identity_issuer" {
   description = "Deployment Profile spec.identity.issuer (ADR 0014): `github` (Dex) deploys an adapter, `external` takes the contract from identity_external. Required for a published access_base_domain (ADR 0014 D3/D5); null deploys no issuer and no perimeter."
   type        = string

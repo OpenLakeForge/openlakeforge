@@ -347,6 +347,24 @@
               "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
               "description": "The Let's Encrypt account contact. Required with tls acme and refused with any other tls."
             },
+            "acme_dns01": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["provider", "api_token_secret_ref"],
+              "description": "Solve ACME with DNS-01 through Cloudflare instead of HTTP-01. Only with tls acme. The Secret is created out-of-band in the shared namespace; the profile names it and never carries the token.",
+              "properties": {
+                "provider": {"const": "cloudflare"},
+                "api_token_secret_ref": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["name"],
+                  "properties": {
+                    "name": {"type": "string", "maxLength": 253, "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"},
+                    "key": {"type": "string", "default": "api-token", "maxLength": 253, "pattern": "^[-._a-zA-Z0-9]+$"}
+                  }
+                }
+              }
+            },
             "trusted_proxies": {
               "type": "array",
               "minItems": 1,

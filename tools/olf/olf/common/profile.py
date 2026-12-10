@@ -61,7 +61,9 @@ _SPEC_FIELDS = {
 }
 _SIZE_BLOCK_FIELDS = {"size"}
 _PROVIDER_FIELDS = {"type", "region", "cluster"}
-_ACCESS_FIELDS = {"base_domain", "tls", "trusted_proxies", "acme_email"}
+_ACCESS_FIELDS = {"base_domain", "tls", "trusted_proxies", "acme_email", "acme_dns01"}
+_ACME_DNS01_FIELDS = {"provider", "api_token_secret_ref"}
+_ACME_DNS01_REF_FIELDS = {"name", "key"}
 _TLS_MODES = ("none", "local-ca", "external", "acme")
 # One address, no display name: the ACME account contact, which Let's Encrypt rejects when malformed.
 _EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -262,6 +264,16 @@ class ProviderSpec:
 
 
 @dataclass(frozen=True)
+class AcmeDns01Spec:
+    """ACME DNS-01 through Cloudflare. Names the Secret holding the API token, created out-of-band in the shared
+    namespace (cert-manager's cluster resource namespace); the profile never carries the token."""
+
+    secret_name: str
+    secret_key: str = "api-token"
+    provider: str = "cloudflare"
+
+
+@dataclass(frozen=True)
 class AccessSpec:
     """Where user-facing services are published (ADR 0013). Declaring the block
     turns the ingress on; the defaults are the local install: `*.olf.localhost`
@@ -274,6 +286,8 @@ class AccessSpec:
     trusted_proxies: tuple[str, ...] = ()
     # The ACME account's contact (`tls: acme` only): a deployment setting, so it lives in the profile.
     acme_email: str | None = None
+    # `tls: acme` only: solve with DNS-01 instead of HTTP-01.
+    acme_dns01: AcmeDns01Spec | None = None
 
 
 def is_secret_name(value: object) -> bool:
@@ -912,6 +926,7 @@ def _validate_access(document: object, *, source: str, provider: Provider) -> Ac
         )
     if tls != "acme" and acme_email is not None:
         raise DeploymentProfileError(f"{source}: spec.access.acme_email is only valid with tls 'acme', got tls {tls!r}")
+    acme_dns01 = _validate_acme_dns01(document.get("acme_dns01"), tls=tls, source=source)
     # Plain HTTP is safe only where the browser treats the host as loopback and a
     # secure context: *.localhost, on the local kind cluster or behind a forward (ADR 0013).
     if tls == "none" and (provider not in (*_LOCAL_LIKE, *_FORWARDED_CLOUDS) or not localhost):
@@ -926,7 +941,35 @@ def _validate_access(document: object, *, source: str, provider: Provider) -> Ac
             f"'{base_domain}' ends in '.localhost', where no upstream proxy can terminate TLS"
         )
     proxies = _validate_trusted_proxies(document.get("trusted_proxies"), tls=tls, source=source)
-    return AccessSpec(base_domain=base_domain, tls=tls, trusted_proxies=proxies, acme_email=acme_email)
+    return AccessSpec(
+        base_domain=base_domain, tls=tls, trusted_proxies=proxies, acme_email=acme_email, acme_dns01=acme_dns01
+    )
+
+
+def _validate_acme_dns01(value: object, *, tls: str, source: str) -> AcmeDns01Spec | None:
+    where = f"{source}: spec.access.acme_dns01"
+    if value is None:
+        return None
+    if tls != "acme":
+        raise DeploymentProfileError(f"{where} is only valid with tls 'acme', got tls {tls!r}")
+    if not isinstance(value, Mapping):
+        raise DeploymentProfileError(f"{where} must be an object")
+    _forbid_unexpected(value, _ACME_DNS01_FIELDS, where=where)
+    if value.get("provider") != "cloudflare":
+        raise DeploymentProfileError(f"{where}.provider is required and must be 'cloudflare'")
+    ref = value.get("api_token_secret_ref")
+    ref_where = f"{where}.api_token_secret_ref"
+    if not isinstance(ref, Mapping):
+        raise DeploymentProfileError(f"{ref_where} is required and must be an object")
+    _forbid_unexpected(ref, _ACME_DNS01_REF_FIELDS, where=ref_where)
+    if "name" not in ref:
+        raise DeploymentProfileError(f"{ref_where}: missing required field 'name'")
+    spec = AcmeDns01Spec(secret_name=ref["name"], **({"secret_key": ref["key"]} if "key" in ref else {}))
+    if not is_secret_name(spec.secret_name):
+        raise DeploymentProfileError(f"{ref_where}.name is not a valid Kubernetes Secret name")
+    if not is_secret_key(spec.secret_key):
+        raise DeploymentProfileError(f"{ref_where}.key is not a valid Kubernetes Secret key")
+    return spec
 
 
 def _validate_trusted_proxies(value: object, *, tls: str, source: str) -> tuple[str, ...]:

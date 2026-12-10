@@ -10,6 +10,14 @@ spec:
     privateKeySecretRef:
       name: {{ .Values.issuerName }}-account
     solvers:
+{{- if .Values.dns01 }}
+      - dns01:
+          cloudflare:
+            apiTokenSecretRef:
+              name: {{ .Values.dns01.cloudflare.secretName | quote }}
+              key: {{ .Values.dns01.cloudflare.secretKey | quote }}
+{{- else }}
       - http01:
           ingress:
             ingressClassName: {{ .Values.ingressClassName | quote }}
+{{- end }}

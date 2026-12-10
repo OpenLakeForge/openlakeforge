@@ -754,6 +754,37 @@ run "a_published_domain_lets_cert_manager_reach_the_acme_server_and_traefik_reac
   }
 }
 
+run "dns01_trades_the_http01_rows_for_public_resolver_egress_on_53" {
+  command = plan
+
+  variables {
+    access_base_domain = "data.example.com"
+    access_tls         = "acme"
+    access_acme_email  = "ops@example.com"
+    access_acme_dns01  = { provider = "cloudflare", secret_name = "cloudflare-api-token", secret_key = "api-token" }
+    identity_issuer    = "github"
+  }
+
+  assert {
+    condition = (
+      anytrue([for f in local.policy_flows : f.id == "F54" && f.to.scope == "any" && f.ports == [53] && try(f.protocols, []) == ["UDP", "TCP"]])
+      && anytrue([for f in local.policy_flows : f.id == "F54" && f.to.scope == "any" && contains(f.ports, 443)])
+      && !anytrue([for f in local.policy_flows : f.id == "F54" && (f.ports == [8000] || f.ports == [8089])])
+    )
+    error_message = "DNS-01 reaches the ACME server, Cloudflare and the public resolvers, and never Traefik or a solver pod"
+  }
+}
+
+run "dns01_needs_a_published_acme_domain" {
+  command = plan
+
+  variables {
+    access_acme_dns01 = { provider = "cloudflare", secret_name = "cloudflare-api-token", secret_key = "api-token" }
+  }
+
+  expect_failures = [var.access_acme_dns01]
+}
+
 run "an_unpublished_plan_renders_no_acme_rows" {
   command = plan
 

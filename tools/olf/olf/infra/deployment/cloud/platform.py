@@ -87,6 +87,45 @@ def require_github_oauth_secret(
         )
 
 
+def require_acme_dns01_secret(
+    config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
+) -> None:
+    """The ClusterIssuer reads the Cloudflare token from cert-manager's cluster resource namespace, which is the shared
+    namespace it is installed in. The operator makes the Secret (olf never sees the token), so refuse before the
+    apply; only key names are read."""
+    access = config.context.topology.access
+    if config.context.provider not in _GITHUB_IDENTITY_PROVIDERS or access is None or access.acme_dns01 is None:
+        return
+    ref, namespace = access.acme_dns01, config.context.shared_namespace
+    result = tools.kubectl.get(
+        "secret",
+        name=ref.secret_name,
+        namespace=namespace,
+        output=r'go-template={{range $key, $_ := .data}}{{$key}}{{"\n"}}{{end}}',
+        context=facts.kube_context,
+        kubeconfig=config.paths.kubeconfig_path,
+        env=env,
+        check=False,
+    )
+    # The platform apply adopts a namespace made first (the import block), so creating it by hand is safe.
+    create = (
+        f"kubectl create namespace {namespace}  # skip if it exists\n"
+        f"kubectl -n {namespace} create secret generic {ref.secret_name} "
+        f"--from-literal={ref.secret_key}=<cloudflare-api-token>"
+    )
+    if not result.ok:
+        raise DeploymentPreconditionError(
+            f"spec.access.acme_dns01 needs the Cloudflare token Secret '{ref.secret_name}' in namespace '{namespace}'; "
+            f"kubectl could not read it: {result.stderr.strip() or 'non-zero status'}. "
+            f"Create it, then re-run this deploy:\n{create}"
+        )
+    if ref.secret_key not in result.stdout.split():
+        raise DeploymentPreconditionError(
+            f"Secret '{ref.secret_name}' in namespace '{namespace}' lacks key '{ref.secret_key}', which "
+            f"spec.access.acme_dns01.api_token_secret_ref names. Create it:\n{create}"
+        )
+
+
 def prepare_charts(config: CloudDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> None:
     for setting in config.charts.values():
         prepare_chart(
@@ -107,6 +146,7 @@ def platform_up(
     env: Mapping[str, str],
 ) -> None:
     require_github_oauth_secret(config, tools, facts, env=env)
+    require_acme_dns01_secret(config, tools, facts, env=env)
     platform_dir = config.paths.platform_terraform_dir
 
     config.context.prepare_directories()
