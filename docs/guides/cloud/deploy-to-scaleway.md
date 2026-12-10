@@ -92,12 +92,9 @@ olf profile validate --project .
 
 ## 3. Optional configuration
 
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `SCW_NODE_TYPE` | `DEV1-XL` | Kapsule node type |
-| `SCW_NODE_COUNT` | `2` | Number of nodes |
-
-Set the same values for every later command.
+The node type and count follow the profile's `query.size`; there is no
+environment variable for them. See
+[node pool](../../reference/deployment-profile.md#sizes-and-the-node-pool).
 
 ## 4. Deploy
 
@@ -179,9 +176,10 @@ are done, before you delete the IAM application.
 | Storage | Scaleway Object Storage has no STS: Trino reads with the stage's key, held in a Secret ([storage identities](../../reference/storage-identities.md#how-keys-are-made-on-scaleway)). |
 | State | Remote, in a Scaleway bucket; the foundation state holds the cluster's admin kubeconfig. |
 
-The main running costs are the Kapsule nodes (two `DEV1-XL` by default), the
+The main running costs are the Kapsule nodes (set by `query.size`, see the
+[node pool](../../reference/deployment-profile.md#sizes-and-the-node-pool)), the
 load balancer when published, and Object Storage. They accrue until
-`olf infra destroy` finishes. There is no sizing table yet; see
+`olf infra destroy` finishes. See
 [Scaleway's pricing](https://www.scaleway.com/en/pricing/).
 
 ## Troubleshooting

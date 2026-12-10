@@ -118,6 +118,15 @@ def _query_sizes_in_stub_roots(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(context, "load_query_sizing", load_query)
     monkeypatch.setattr(context, "load_job_sizing", load_jobs)
 
+    from olf.common.node_sizes import NODE_SIZES_PATH, load_node_pool
+    from olf.infra.deployment.cloud import scaleway
+
+    def load_pool(distribution_root: Path, provider: str, size):
+        present = (distribution_root / NODE_SIZES_PATH).is_file()
+        return load_node_pool(distribution_root if present else E2E_REPO_ROOT, provider, size)
+
+    monkeypatch.setattr(scaleway, "load_node_pool", load_pool)
+
 
 @pytest.fixture(autouse=True)
 def _services_are_ready(monkeypatch: pytest.MonkeyPatch) -> None:

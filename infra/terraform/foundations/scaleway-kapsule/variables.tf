@@ -40,7 +40,6 @@ variable "node_type" {
 }
 
 variable "node_count" {
-  description = "Node pool size."
+  description = "Node pool size; olf sets it from release/node-sizes.yaml."
   type        = number
-  default     = 3
 }

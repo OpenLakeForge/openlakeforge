@@ -9,7 +9,13 @@ from typing import Any
 import pytest
 import requests
 import yaml
-from _cloud_support import SCALEWAY_ENV, published_access_config, scaleway_context, unpublished_access_config
+from _cloud_support import (
+    SCALEWAY_ENV,
+    published_access_config,
+    scaleway_context,
+    sized_cloud_config,
+    unpublished_access_config,
+)
 from _tooling_support import RecordingRunner
 from botocore.exceptions import ClientError
 
@@ -136,12 +142,31 @@ def test_foundation_variables_default_to_the_profile_region_and_the_cheapest_kap
     assert ScalewayBackend().foundation_destroy_variables(_config(tmp_path), _ENV) == variables
 
 
-def test_foundation_variables_take_node_sizing_from_the_environment(tmp_path: Path) -> None:
-    environ = {**_ENV, "SCW_NODE_TYPE": "PRO2-S", "SCW_NODE_COUNT": "3"}
+@pytest.mark.parametrize(
+    ("sizes", "pool"),
+    [
+        ({"dev": "small"}, ("DEV1-XL", "2")),
+        ({"dev": "medium"}, ("DEV1-XL", "3")),
+        ({"dev": "large"}, ("PRO2-S", "3")),
+        # The shared Trino runs at the largest enabled stage's size, so the pool follows it.
+        ({"dev": "small", "uat": "large"}, ("PRO2-S", "3")),
+    ],
+)
+def test_node_pool_follows_the_largest_stage_query_size(
+    tmp_path: Path, sizes: dict[str, str], pool: tuple[str, str]
+) -> None:
+    config = sized_cloud_config(tmp_path, Provider.SCALEWAY, **sizes)
+    variables = ScalewayBackend().foundation_apply_variables(config, _ENV)
+
+    assert (variables["node_type"], variables["node_count"]) == pool
+
+
+def test_node_sizing_environment_variables_are_ignored(tmp_path: Path) -> None:
+    environ = {**_ENV, "SCW_NODE_TYPE": "PRO2-S", "SCW_NODE_COUNT": "9"}
 
     variables = ScalewayBackend().foundation_apply_variables(_config(tmp_path), environ)
 
-    assert (variables["node_type"], variables["node_count"]) == ("PRO2-S", "3")
+    assert (variables["node_type"], variables["node_count"]) == ("DEV1-XL", "2")
 
 
 def test_foundation_facts_come_from_the_foundation_outputs(tmp_path: Path) -> None:

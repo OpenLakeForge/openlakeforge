@@ -47,6 +47,7 @@ _PAYLOAD_FILES = (
     "release/job-sizes.yaml",
     "release/query-sizes.yaml",
     "release/network-flows.yaml",
+    "release/node-sizes.yaml",
     "release/storage-sizes.yaml",
 )
 _EXCLUDED_PARTS = frozenset({".terraform", ".tmp", "__pycache__", ".pytest_cache", ".venv", "dist", "build"})

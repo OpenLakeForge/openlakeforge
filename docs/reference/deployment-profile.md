@@ -360,7 +360,8 @@ network flows to the coordinator and fault-tolerant execution
 ([#324](https://github.com/OpenLakeForge/openlakeforge/issues/324)). The
 `medium` and `large` values are not measured yet. The node pool must have room
 for the coordinator: a `medium` one requests 10Gi of memory and 2 CPUs, a
-`large` one 20Gi and 4 CPUs, beside the rest of the stack.
+`large` one 20Gi and 4 CPUs, beside the rest of the stack. On `scaleway` the
+[node pool](#sizes-and-the-node-pool) provides it.
 
 Every `query.size` row sets `max_stage_count: 300`, twice Trino's default of
 150. A query uses about two stages per table it reads, so one Gold query can
@@ -384,6 +385,32 @@ A capacity preflight is #327.
 | `small` | Coordinator only (`workers: 0`), 2G heap, 4Gi memory limit | 20Gi, 80 slots | 1Gi / 5Gi | Tens of GB: laptop, evaluation | Yes |
 | `medium` | Coordinator only, 8G heap, 12Gi memory limit | 300Gi, 380 slots | 2Gi / 20Gi | A few hundred GB: one team, one or two domains | Yes; Trino not on `aws` or `azure` |
 | `large` | Coordinator only, 16G heap, 22Gi memory limit | 2Ti, 2128 slots | 5Gi / 50Gi | 1-5 TB: several domains of about 100 tables each | Yes; Trino not on `aws` or `azure` |
+
+#### Sizes and the node pool
+
+Only Trino scales with size, so on `scaleway` the node pool
+follows the largest enabled stage's `query.size`, the size the shared Trino
+runs at. There is no cluster size of its own and no environment variable for
+it; `olf profile resolve` prints the result, such as
+`nodes: 2 x DEV1-XL (follows query=small)`. The rows live in
+`release/node-sizes.yaml` and are provisional until `olf bench` and billed
+sessions measure them
+([#338](https://github.com/OpenLakeForge/openlakeforge/issues/338)). Only
+Scaleway `small` has been run live.
+
+| `query.size` | `scaleway` |
+| --- | --- |
+| `small` | 2 x `DEV1-XL` |
+| `medium` | 3 x `DEV1-XL` |
+| `large` | 3 x `PRO2-S` |
+
+Changing `query.size` and running `olf infra deploy` again changes the pool,
+and olf has no migration step for it. A node-count change is an in-place pool
+update. A node-type change replaces the pool (the node type is a replace-on-change
+argument of `scaleway_k8s_pool`). The
+foundation has one pool and no `create_before_destroy`, so the old nodes go
+before the new ones exist and every pod restarts. In the table that is any move
+to or from `large`; `small` to `medium` only adds a node.
 
 #### Changing the storage size
 
