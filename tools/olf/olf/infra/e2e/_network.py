@@ -243,6 +243,7 @@ def _probe_pod(cfg: E2EConfig, namespace: str, labels: dict[str, str], name: str
         kubectl(
             cfg,
             ["wait", "--for=condition=Ready", f"pod/{name}", "-n", namespace, "--timeout=120s"],
+            capture=True,  # the retry reads the transient marker from stderr, which only a captured run keeps
             retry_transient=True,
         )
         time.sleep(SETTLE_SECONDS)
