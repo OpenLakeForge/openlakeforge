@@ -422,3 +422,10 @@ def test_the_ingress_check_skips_a_stack_without_an_ingress(monkeypatch: pytest.
         namespace="olf-dev", platform_namespace="olf-system", log_collector_namespace="olf-log-collector"
     )
     _network.check_ingress_callers(cfg, FLOWS)  # type: ignore[arg-type]
+
+
+def test_dagster_may_only_create_secrets() -> None:
+    sa, role = ("olf-dev", "dagster"), "dagster-floe-profile-secret"
+    assert not _grants([_rule(["secrets"], ["create"])], sa, "Role", role)
+    assert _grants([_rule(["secrets"], ["get"])], sa, "Role", role)
+    assert _grants([_rule(["secrets"], ["create", "delete"])], sa, "Role", role)

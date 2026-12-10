@@ -532,6 +532,9 @@ def _rule_problem(kind: str, role: str, subject: str, rule: dict[str, Any]) -> b
     runs_workloads = resources & WORKLOADS and verbs & {"create", "*"}
     if not (reads_secrets or runs_workloads):
         return False
+    # E3: dagster-floe creates each Job's profile Secret and never reads it, so Dagster gets no other Secret verb
+    if fnmatch.fnmatch(subject, "dagster*") and resources & {"secrets", "*"} and not verbs <= {"create"}:
+        return True
     return not any(
         kind == k and fnmatch.fnmatch(role, r) and fnmatch.fnmatch(subject, s) and resources <= allowed
         for k, r, s, allowed in EXCEPTIONS
