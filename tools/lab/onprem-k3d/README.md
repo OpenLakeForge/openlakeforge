@@ -143,6 +143,21 @@ store after the drills, under Destroy.
 | An existing ingress controller (#802) | Remove the `--disable=traefik` argument from `k3d-cluster.yaml` and re-create | K3s runs its own Traefik in `kube-system` as the default IngressClass `traefik`, with a ServiceLB address on ports 80 and 443; the preflight must notice it. |
 | Customer data survives teardown | After an OLF teardown: `kubectl $ONPREM -n customer-app get configmap keep-me` | Still there. |
 
+### Lifecycle drills (#50)
+
+Run these on a deployed lab, with `$OLF` set to `uv run --project tools/olf olf`.
+Results from the first run are on #50.
+
+| Drill | Command | Expected |
+| --- | --- | --- |
+| Idempotent redeploy | `$OLF infra deploy` twice | The second run plans `No changes`. |
+| Interrupted deploy | Kill the deploy during the platform apply, then deploy again | The rerun completes. Ctrl-C does not stop a deploy yet (#1803). |
+| Upgrade | Deploy an older commit or release, create a table (`$OLF infra query`), then deploy the current one | The table answers the same query and no durable Secret changes. |
+| Backup and restore | `$OLF infra backup --output <dir> -f openlakeforge.yaml`, `$OLF infra destroy --yes`, `$OLF infra platform apply -f openlakeforge.yaml --phase platform`, `$OLF infra restore --from <dir>` ([guide](../../../docs/guides/backup-and-restore.md)) | The table answers the same query, sign-in still redirects and the API answers 401 without a session. With `spec.identity.github`, create a placeholder `github-oauth-app` Secret in `olf-system` before the platform apply. |
+| Teardown | `$OLF infra destroy --yes` | `customer-app`, the state namespace's Secret and Lease, the StorageClass, the CRDs and the state buckets are all still there. |
+| Restart | `kubectl $ONPREM -n olf-system delete pod postgresql-0`; `k3d cluster stop olf-onprem && k3d cluster start olf-onprem` | Every olf pod is ready again within a few minutes, with its data. |
+| No secret leaks | Grep the deploy, backup and restore logs for each Secret value in `olf-system` and the stage namespaces; print counts only | No match except non-secret keys such as the Polaris `jdbcUrl`. |
+
 ## Destroy
 
 If you ran the deploy block, even one that failed, remove OpenLakeForge first
