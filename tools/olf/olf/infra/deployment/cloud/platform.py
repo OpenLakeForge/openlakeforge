@@ -104,12 +104,14 @@ def require_acme_dns01_secret(
     # The platform apply adopts a namespace made first (the import block), so creating it by hand is safe.
     create = (
         f"kubectl create namespace {namespace}  # skip if it exists\n"
-        f"kubectl -n {namespace} create secret generic {ref.secret_name} --from-literal={ref.secret_key}=<cloudflare-api-token>"
+        f"kubectl -n {namespace} create secret generic {ref.secret_name} "
+        f"--from-literal={ref.secret_key}=<cloudflare-api-token>"
     )
     if not result.ok:
         raise DeploymentPreconditionError(
             f"spec.access.acme_dns01 needs the Cloudflare token Secret '{ref.secret_name}' in namespace '{namespace}'; "
-            f"kubectl could not read it: {result.stderr.strip() or 'non-zero status'}. Create it, then re-run this deploy:\n{create}"
+            f"kubectl could not read it: {result.stderr.strip() or 'non-zero status'}. "
+            f"Create it, then re-run this deploy:\n{create}"
         )
     if ref.secret_key not in result.stdout.split():
         raise DeploymentPreconditionError(

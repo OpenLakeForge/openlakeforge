@@ -1090,7 +1090,7 @@ def test_acme_email_without_acme_is_rejected(provider: str) -> None:
         validate_deployment_profile(_unpublished_cloud(provider, {"tls": "none", "acme_email": "ops@example.com"}))
 
 
-def _dns01_profile(provider: str = "scaleway", **dns01: object) -> dict:
+def _dns01_profile(provider: str = "scaleway", /, **dns01: object) -> dict:
     document = _unpublished_cloud(provider, {"base_domain": "olf.example.com", "acme_email": "ops@example.com"})
     document["spec"]["identity"] = _github_profile()["spec"]["identity"]
     document["spec"]["access"]["acme_dns01"] = {

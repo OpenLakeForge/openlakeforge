@@ -331,8 +331,9 @@ def _dns01_config(provider: Provider = Provider.SCALEWAY, *, enabled: bool = Tru
 def test_cloud_platform_refuses_a_missing_dns01_secret_naming_the_namespace_and_command() -> None:
     kubectl = _SecretKubectl(_fail('Error from server (NotFound): secrets "cloudflare-api-token" not found'))
 
-    with pytest.raises(DeploymentPreconditionError, match=r"namespace 'olf-system'[\s\S]*kubectl -n olf-system create secret generic"):
-        platform.require_acme_dns01_secret(_dns01_config(), SimpleNamespace(kubectl=kubectl), _FACTS, env={})
+    tools = SimpleNamespace(kubectl=kubectl)
+    with pytest.raises(DeploymentPreconditionError, match=r"'olf-system'[\s\S]*kubectl -n olf-system create secret"):
+        platform.require_acme_dns01_secret(_dns01_config(), tools, _FACTS, env={})
 
     assert kubectl.reads[0][1]["namespace"] == "olf-system"
 
