@@ -41,6 +41,8 @@ _PROBE_LABEL = "openlakeforge.io/e2e-probe"
 SETTLE_SECONDS = 5
 POLICY_LAG_RETRY_SECONDS = 15
 CONNECT_TIMEOUT = 5
+# Overall curl limit: a server that accepts the connection and never answers must not hang the exec.
+MAX_TIME = 2 * CONNECT_TIMEOUT
 # curl: 6 no DNS, 7 refused, 28 timed out. Only a timeout proves a drop; 6 and 7 prove a broken probe.
 NOT_REACHED = {6, 7, 28}
 # Targets of the negatives: the protected backends (workload name in the flow file).
@@ -253,10 +255,19 @@ def _probe_pod(cfg: E2EConfig, namespace: str, labels: dict[str, str], name: str
 
 
 def _connect(cfg: E2EConfig, namespace: str, pod: str, ip: str, port: int) -> int:
-    """curl's exit code for a TCP connect to ip:port (any HTTP answer is 0, a drop is 28)."""
-    script = f"curl -s -o /dev/null --connect-timeout {CONNECT_TIMEOUT} http://{ip}:{port}/; echo rc=$?"
+    """curl's exit code for a TCP connect to ip:port, or 0 when the connection opened.
+
+    A NetworkPolicy decides whether the TCP connection opens, so an opened connection (time_connect > 0) is
+    reached even if the server then never answers and curl ends in 28 at --max-time. A drop is 28 with no connect.
+    """
+    script = (
+        f"curl -s -o /dev/null --connect-timeout {CONNECT_TIMEOUT} --max-time {MAX_TIME} "
+        f"-w 'tc=%{{time_connect}} ' http://{ip}:{port}/; echo rc=$?"
+    )
     out = kubectl(cfg, ["exec", "-n", namespace, pod, "--", "sh", "-c", script], capture=True, retry_transient=True)
-    return int(out.rsplit("rc=", 1)[1])
+    rc = int(out.rsplit("rc=", 1)[1])
+    connected = float(out.rsplit("tc=", 1)[1].split()[0]) > 0
+    return 0 if connected else rc
 
 
 def _connect_after_policy_lag(cfg: E2EConfig, namespace: str, pod: str, ip: str, port: int) -> int:

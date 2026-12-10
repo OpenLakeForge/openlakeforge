@@ -256,11 +256,37 @@ def test_an_onprem_profile_resolves_its_cluster_context_and_the_existing_adapter
     assert json.loads(topology.render_json())["adapters"]["cluster"] == "existing"
 
 
-def test_an_onprem_profile_with_access_is_refused_naming_the_tracking_issue() -> None:
+def test_an_onprem_profile_with_access_but_no_identity_is_refused() -> None:
     document = _load_fixture("valid_slim_onprem.yaml")
-    document["spec"]["access"] = {}
+    document["spec"]["access"] = {"base_domain": "olf.example.com"}
 
-    with pytest.raises(DeploymentProfileError, match="#1768"):
+    with pytest.raises(DeploymentProfileError, match="without spec.identity"):
+        validate_deployment_profile(document)
+
+
+def test_an_onprem_profile_with_a_localhost_access_domain_is_refused() -> None:
+    document = _load_fixture("valid_slim_onprem.yaml")
+    document["spec"]["access"] = {"base_domain": "olf.localhost"}
+    document["spec"]["identity"] = _github_identity()
+
+    with pytest.raises(DeploymentProfileError, match="'onprem'.*cannot resolve"):
+        validate_deployment_profile(document)
+
+
+def test_an_onprem_profile_with_access_and_identity_on_a_real_domain_is_accepted() -> None:
+    document = _load_fixture("valid_slim_onprem.yaml")
+    document["spec"]["access"] = {"base_domain": "olf.example.com"}
+    document["spec"]["identity"] = _github_identity()
+
+    assert validate_deployment_profile(document).access.base_domain == "olf.example.com"
+
+
+def test_an_onprem_profile_with_external_tls_is_refused() -> None:
+    document = _load_fixture("valid_slim_onprem.yaml")
+    document["spec"]["access"] = {"base_domain": "olf.example.com", "tls": "external"}
+    document["spec"]["identity"] = _github_identity()
+
+    with pytest.raises(DeploymentProfileError, match="'external' is not supported on provider 'onprem'"):
         validate_deployment_profile(document)
 
 
