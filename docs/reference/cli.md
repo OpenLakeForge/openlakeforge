@@ -45,7 +45,7 @@ needs an `olf login` session.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `--provider` | the profile's `spec.provider.type` | `local`, `aws`, `azure` or `scaleway`; must match the profile when both are given. Without an `openlakeforge.yaml`, `local` |
+| `--provider` | the profile's `spec.provider.type` | `local`, `aws`, `azure`, `scaleway` or `ovhcloud`; must match the profile when both are given. Without an `openlakeforge.yaml`, `local` |
 | `--phase` | `all` | One phase; see each command |
 | `--stage` | `dev` | `dev`, `uat` or `prod` |
 | `--project-root` | current directory | The project holding `openlakeforge.yaml` |
@@ -116,7 +116,7 @@ All `new` commands validate the result before writing and accept
 | `olf check disruption` | A Terraform module that sets `replicas`, `replicaCount` or `workers` to anything but 0 or 1, or a Helm values file with `replicaCount`/`replicas` above 1, defines a PodDisruptionBudget. Single-replica workloads are exempt by design: a budget on one pod blocks node drains |
 | `olf check security` | Every entry in `.trivyignore.yaml` has an owner and an unexpired date within 90 days; not part of `olf check all` |
 | `olf report validate [<dashboard>]` | Superset bundles are promotable; needs no cluster or cloud credentials |
-| `olf infra e2e run [--env local\|aws\|azure\|scaleway\|onprem]` | The deployed platform end to end. `--env` defaults to the Deployment Profile's `spec.provider.type` (`-f <profile>`, else the project's `openlakeforge.yaml`; `local` with no profile) and fails if the profile targets another provider. On `onprem` it runs against `spec.provider.cluster.context` on your cluster, without the kind drills. `--suite smoke` runs the preflight checks only; `--stage` and `-f <profile>` select what to check. |
+| `olf infra e2e run [--env local\|aws\|azure\|scaleway\|ovhcloud\|onprem]` | The deployed platform end to end. `--env` defaults to the Deployment Profile's `spec.provider.type` (`-f <profile>`, else the project's `openlakeforge.yaml`; `local` with no profile) and fails if the profile targets another provider. On `onprem` it runs against `spec.provider.cluster.context` on your cluster, without the kind drills. `--suite smoke` runs the preflight checks only; `--stage` and `-f <profile>` select what to check. |
 | `olf infra e2e durability capture --output <file>` | Reads one local stage (`--stage`, `-f <profile>`) without launching a pipeline and writes a JSON baseline: Gold and Silver row counts and current Iceberg snapshot ids through Trino, Dagster run ids, Superset dashboard uuids, OpenMetadata entity names and one search hit count, the `ACTIVE.json` activation pointer, and every object in the stage's Bronze, Silver and Gold buckets and the ops bucket as key and size. Superset and OpenMetadata are skipped, and recorded empty, for a stage that does not run analytics or governance (Slim). It refuses to write a file that holds the value of a Secret `olf infra e2e run` scans for. |
 | `olf infra e2e durability verify --baseline <file>` | Reads the same state again and lists every loss: a missing table, run, dashboard, entity or object, fewer rows, a changed snapshot id or object size, a changed activation pointer, or an empty search. It exits non-zero if there is any; new runs and objects are not differences. Run it after an upgrade or restore with the `--stage` the baseline was captured with. |
 | `olf infra e2e secret-scan --path <file or dir>` | Fails if a platform Secret's value appears in Terraform state, ConfigMaps, the diagnostics bundle or a pod log (what `olf infra e2e run` checks), or in a file under any `--path` (repeatable; `--exclude <name>` skips a file name such as `secrets.enc`; `--also-env <NAME>` adds an environment variable's value). It launches no pipeline, reads files as bytes so binary dumps are covered, and names the file and the Secret, never the value. The restore drill runs it over the backup and the drill logs. |
@@ -333,7 +333,7 @@ held in memory.
 | `PROJECT_CODE_IMAGE_REPOSITORY`, `PROJECT_CODE_IMAGE_TAG` | `ghcr.io/openlakeforge/openlakeforge/project-code`, `local` | Where `olf infra project image` pushes on the local provider when the profile has no `spec.project.image.repository` |
 | `PLATFORM_API_IMAGE` | unset | A platform API image the cluster can pull, deployed instead of the catalog pin on kind, onprem, Scaleway and OVHcloud (AWS and Azure deploy no platform API) |
 | `BUILD_PLATFORM_API_IMAGE` | unset | `true` builds the platform API from the checkout and loads it into kind, for API development; refused on onprem ([images/platform-api](../../images/platform-api/README.md)) |
-| `AWS_*`, `AZURE_*`, `SCW_*` | | Cloud settings; see [Deploy to AWS](../guides/cloud/deploy-to-aws.md), [Deploy to Azure](../guides/cloud/deploy-to-azure.md) and [Deploy to Scaleway](../guides/cloud/deploy-to-scaleway.md) |
+| `AWS_*`, `AZURE_*`, `SCW_*`, `OVH_*` | | Cloud settings; see [Deploy to AWS](../guides/cloud/deploy-to-aws.md), [Deploy to Azure](../guides/cloud/deploy-to-azure.md), [Deploy to Scaleway](../guides/cloud/deploy-to-scaleway.md) and [Deploy to OVHcloud](../guides/cloud/deploy-to-ovhcloud.md) |
 
 ## Contributor commands
 

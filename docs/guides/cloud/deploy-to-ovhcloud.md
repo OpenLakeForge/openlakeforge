@@ -1,0 +1,240 @@
+# Deploy to OVHcloud
+
+How to run your project in your own OVHcloud Public Cloud project: Managed
+Kubernetes (MKS) for Kubernetes, OVHcloud Object Storage for the lakehouse
+buckets and for Terraform state, and the same in-cluster Polaris catalog and
+PostgreSQL as the local platform. Your `lakehouse_code/` does not change; only
+the Deployment Profile does.
+
+> [!WARNING]
+> OVHcloud is a preview. Live deployments have passed in `GRA11`, but analytics,
+> governance, the Dex perimeter drills, the pipeline walkthrough and a benchmark
+> have not run on it yet, and it creates billable resources. Read
+> [Limitations and costs](#limitations-and-costs) first, and tear it down when
+> you are done.
+
+## Prerequisites
+
+- An initialized project (`olf init`) and `olf` installed as in
+  [Install and configure a local deployment](../local-installation.md).
+- A running Docker engine: the deploy builds the project image and downloads
+  DuckDB extensions from `extensions.duckdb.org`.
+- A registry the cluster can pull your project image from, such as a public
+  GHCR package, and push access to it from this machine.
+- An OVHcloud Public Cloud project that holds only this deployment, and its
+  project id (`OVH_CLOUD_PROJECT_SERVICE`). OVHcloud has no bucket policies, so
+  `olf` cannot restrict a bucket by principal there.
+- An IAM service account (OAuth2 client id and secret) with a policy on that
+  project. `olf` and the job that mints the workload storage keys use it to
+  create and delete one Public Cloud user per workload, so the policy must
+  allow these actions on the project: `publicCloudProject:apiovh:user/get`,
+  `user/create`, `user/delete`, `user/policy/create`, `user/s3Credentials/create`,
+  `user/s3Credentials/get` and `user/s3Credentials/delete`, plus the rights to
+  create and delete the cluster and its node pool. A service account made for
+  an earlier `olf` may lack `user/s3Credentials/delete`: add it before you
+  deploy again.
+- An S3 access key and secret for a Public Cloud user in that project, the
+  operator key. `olf` uses it for the Terraform state bucket only
+  ([storage identities](../../reference/storage-identities.md#ovhcloud-object-storage)).
+- The `ovh-eu` endpoint: it is the only one `olf` supports.
+
+You do not need the OVHcloud CLI, Terraform, Helm or kubectl: `olf` uses its
+own pinned tools.
+
+## 1. Authenticate
+
+Credentials come from the environment only; there is no login command:
+
+```bash
+export OVH_ENDPOINT=ovh-eu        # optional: ovh-eu is the default and the only value accepted
+export OVH_CLIENT_ID=<service account client id>
+export OVH_CLIENT_SECRET=<service account client secret>
+export OVH_CLOUD_PROJECT_SERVICE=<project id>
+export OVH_S3_ACCESS_KEY=<operator S3 access key>
+export OVH_S3_SECRET_KEY=<operator S3 secret key>
+```
+
+Check that OVHcloud accepts them:
+
+```bash
+olf infra auth status --provider ovhcloud
+```
+
+## 2. Point the profile at OVHcloud
+
+Edit `openlakeforge.yaml`:
+
+```yaml
+spec:
+  provider:
+    type: ovhcloud
+    region: GRA11
+  project:
+    image:
+      repository: ghcr.io/your-org/your-project/project-code
+  stages:
+    dev:
+      enabled: true
+```
+
+- `region` is required: the Managed Kubernetes region, such as `GRA11`. The
+  Object Storage region is derived from it
+  ([`spec.provider`](../../reference/deployment-profile.md#specprovider)).
+- `spec.project.image.repository` is required: OVHcloud has no default
+  registry.
+- Do not set `spec.storage.size`: the object store is managed, so there is
+  nothing to size.
+- The profile `name` becomes the bucket prefix. Pick one that is yours; see
+  [`name`](../../reference/deployment-profile.md) for the length limit.
+
+Choose how you reach the platform, in `spec.access`
+([reference](../../reference/deployment-profile.md#specaccess)):
+
+| Mode | Profile | Reach it with |
+| --- | --- | --- |
+| Forwarded | `base_domain` ending in `.localhost`, `tls: none`, no `spec.identity` | `olf infra forward` |
+| Published | a public `base_domain`, `tls: acme`, `acme_email`, and `spec.identity` | `https://<service>.<base_domain>` |
+
+```bash
+olf profile validate --project .
+```
+
+## 3. Optional configuration
+
+The node type and count follow the profile's `query.size`; there is no
+environment variable for them. The default `small` is 2 nodes of `b3-16`. See
+[node pool](../../reference/deployment-profile.md#sizes-and-the-node-pool). The
+cluster uses the free MKS plan.
+
+## 4. Deploy
+
+Create the remote Terraform state bucket first. It is versioned and private to
+the operator's S3 user:
+
+```bash
+olf infra state init
+olf infra deploy
+```
+
+`olf infra state status` shows the bucket, its versioning, whether its ACL is
+still private and which scopes hold a state or a lock. Creating the cluster
+takes most of the time.
+
+**Published access.** OVHcloud gives the Traefik LoadBalancer a public IP and
+no DNS name, so the first deploy cannot know where your names should point.
+After the platform phase, read the IP with `olf`'s own kubectl and the
+deployment's kubeconfig (from a source checkout, the kubeconfig is
+`<project>/.tmp/kubeconfigs/ovhcloud.yaml` instead; see
+[`--kubeconfig-path`](../../reference/cli.md)):
+
+```bash
+KUBECTL="$(olf toolchain path kubectl)"
+export KUBECONFIG=~/.openlakeforge/state/ovhcloud/kubeconfig.yaml
+"$KUBECTL" -n olf-system get svc traefik
+```
+
+Then point two DNS A records, `<base_domain>` and `*.<base_domain>`, at that
+IP. Use DNS only, with no CDN proxy in front. For a test session with no domain
+of your own, use `<ip-with-dashes>.sslip.io` (for `151.80.202.6`,
+`151-80-202-6.sslip.io`) as `base_domain`: deploy once with any public name to
+get the IP, set the profile to the `sslip.io` name and deploy again.
+
+Certificates are issued once the names resolve. Inside the cluster, the routed
+hosts resolve to Traefik's Service through the `openlakeforge.include` key of
+`kube-system/coredns-custom`, so cert-manager's HTTP-01 self check does not
+loop back through the LoadBalancer address.
+
+To solve ACME with DNS-01 through Cloudflare instead, so issuance does not
+depend on the A records, set `access.acme_dns01`: see
+[ACME DNS-01 with Cloudflare](../../reference/deployment-profile.md#acme-dns-01-with-cloudflare).
+
+**GitHub sign-in.** Published access needs `spec.identity`. The first
+`olf infra deploy` stops before the platform; run `olf infra github connect`,
+then deploy again, as in
+[Connect GitHub](../identity/connect-github.md#scaleway-and-ovhcloud). To skip
+the browser step, create the `olf-system` namespace and the OAuth Secret before
+the deploy, as in
+[Use an OAuth App instead](../identity/connect-github.md#use-an-oauth-app-instead),
+with the kubeconfig of this deployment.
+
+## 5. Open and validate the platform
+
+With forwarded access, port-forward the services and stop with Ctrl-C:
+
+```bash
+olf infra forward
+```
+
+Run the end-to-end suite after you stop `olf infra forward`: `olf` runs one
+command at a time.
+
+```bash
+olf infra e2e run --env ovhcloud
+```
+
+It ends with `... e2e validation passed.`
+
+## 6. Tear down
+
+```bash
+olf infra destroy
+```
+
+Destroy empties the data and ops buckets itself. Before it changes anything it
+lists the buckets that hold objects and asks:
+
+```text
+This permanently deletes 1,284 objects in 7 buckets (<names>). Continue?
+```
+
+Pass `--empty-buckets` to skip the question; without a terminal and without the
+flag, destroy refuses and changes nothing. `--yes` never empties buckets. It
+then stops the platform's bucket writers, so nothing refills a bucket, runs the
+platform destroy, and deletes every object version, the buckets and the Public
+Cloud users `olf` made for the workloads. The last step needs the service
+account's `user/delete` action. If you answer no, nothing changes: empty the
+buckets yourself with the platform key
+([storage identities](../../reference/storage-identities.md#ovhcloud-object-storage))
+and run destroy again.
+
+The state bucket survives destroy. Delete it with the operator key when you
+are done, before you delete the service account.
+
+## Limitations and costs
+
+| Area | Today |
+| --- | --- |
+| Maturity | Preview. Promotion to supported waits for the drills a slim stack cannot run (analytics, governance, the Dex perimeter), `olf bench` and a cost row. |
+| Stages | Validated with DEV only. |
+| Control plane | The free MKS plan: no SLA on the control plane. During validation the API server was briefly unreachable once. |
+| Storage | OVHcloud Object Storage has no STS: Trino reads with the stage's key, held in a Secret ([storage identities](../../reference/storage-identities.md#ovhcloud-object-storage)). |
+| State | Remote, in an OVHcloud bucket private to the operator's S3 user by ACL; the foundation state holds the cluster's admin kubeconfig, so give no other user a wildcard S3 policy. |
+
+The main running costs are the MKS nodes (set by `query.size`, see the
+[node pool](../../reference/deployment-profile.md#sizes-and-the-node-pool)), the
+LoadBalancer when published, and Object Storage. The MKS control plane is free.
+They accrue until `olf infra destroy` finishes. See
+[OVHcloud's pricing](https://www.ovhcloud.com/en/public-cloud/prices/).
+
+| Item | Default size | Per hour | Per month |
+| --- | --- | --- | --- |
+| Nodes | 2 x `b3-16` | COST-TBD | COST-TBD |
+| LoadBalancer | size S | COST-TBD | COST-TBD |
+| Object Storage | per GB | COST-TBD | COST-TBD |
+| MKS control plane | free plan | 0 | 0 |
+| A test run (deploy, validate, destroy) | slim, DEV | COST-TBD | |
+
+## Troubleshooting
+
+| Symptom | Fix |
+| --- | --- |
+| `OVHcloud credentials are incomplete` | Export the variables from step 1; the message names the missing ones. |
+| `OVH_ENDPOINT must be ovh-eu` | Unset `OVH_ENDPOINT` or set it to `ovh-eu`. |
+| `OVHcloud did not accept OVH_CLIENT_ID and OVH_CLIENT_SECRET` | The service account is wrong or has no policy on the project in `OVH_CLOUD_PROJECT_SERVICE`. |
+| The certificate stays pending | List the challenges with `"$KUBECTL" get challenge -A`. If one is stuck on the HTTP-01 self check, confirm `kube-system/coredns-custom` has the `openlakeforge.include` key and that the names resolve to the LoadBalancer IP from outside. |
+| `olf infra destroy` refuses with non-empty buckets | Run it in a terminal and answer yes, or pass `--empty-buckets`. |
+| Destroy cannot delete the workload users | Add `publicCloudProject:apiovh:user/delete` to the service account's policy, then run destroy again. |
+| An error naming `olf infra state init` | Run it, then retry. |
+
+To promote revisions from CI, see
+[CI/CD and environment promotion](../promote-dev-to-prod.md).
