@@ -79,7 +79,7 @@ def trust(
     from olf.infra.access import LOCAL_CA_KEY, LOCAL_CA_SECRET
 
     context = deployment_context(
-        "local",
+        "",
         profile="",
         namespace="",
         cluster_name=cluster_name,

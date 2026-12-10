@@ -185,8 +185,10 @@ resolved topology and the selected stage. The provider is the profile's
 `--profile`, the profile is authoritative; `--profile slim|full` resolves to
 one enabled DEV stage with that preset's capability defaults on the
 profile's provider, the single-DEV case of the general model. `onprem`
-runs the platform and artifacts phases only; `olf infra deploy` runs both for a
-profile without `spec.access` (#1768 tracks access), and `destroy` removes only
+runs the platform and artifacts phases only; `olf infra deploy` runs both. On
+`onprem` any `spec.access` is published (Traefik listens on the node IPs), so
+it needs `spec.identity`, a `base_domain` not ending in `.localhost` (olf
+leaves the cluster DNS alone) and `tls: local-ca`; and `destroy` removes only
 namespaces carrying olf's ownership labels, after `--yes`. A profile file
 that is invalid or names another provider fails closed, with or without
 `--profile`; with no profile file at all, the shorthand resolves on
@@ -289,3 +291,6 @@ that is invalid or names another provider fails closed, with or without
 - 2026-12-10 (#338): D6: on `scaleway` the node pool follows the largest
   `query.size` (`release/node-sizes.yaml`); there is no separate cluster size.
 - 2026-12-10 (#338): D6: `ovhcloud` follows the same node table.
+- 2026-12-10 (#1786): D12: on `onprem` `spec.access` is accepted and counts as
+  published: it needs `spec.identity`, a `base_domain` not ending in
+  `.localhost` and `tls: local-ca`.
