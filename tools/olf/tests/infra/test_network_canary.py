@@ -1,9 +1,20 @@
 from __future__ import annotations
 
+import functools
+from pathlib import Path
+from types import SimpleNamespace
+
 import pytest
 import yaml
 
-from olf.infra.deployment.local.network_canary import PolicyNotEnforcedError, _pods, verdict
+from olf.common.deployment.errors import DeploymentPreconditionError
+from olf.infra.deployment.local import network_canary
+from olf.infra.deployment.local.network_canary import (
+    PolicyNotEnforcedError,
+    _namespace,
+    verdict,
+    wait_for_default_service_account,
+)
 
 
 class _Pair:
@@ -138,10 +149,85 @@ def test_failure_no_longer_points_at_calico() -> None:
 
 
 def _namespace_labels(*, baseline: bool) -> dict[str, str]:
-    namespace = next(doc for doc in yaml.safe_load_all(_pods("img", baseline=baseline)) if doc["kind"] == "Namespace")
-    return namespace["metadata"]["labels"]
+    return yaml.safe_load(_namespace(baseline=baseline))["metadata"]["labels"]
 
 
 def test_canary_namespace_enforces_baseline_only_on_request() -> None:
     assert _namespace_labels(baseline=True)["pod-security.kubernetes.io/enforce"] == "baseline"
     assert "pod-security.kubernetes.io/enforce" not in _namespace_labels(baseline=False)
+
+
+class _Stop(Exception):
+    pass
+
+
+class _FakeKubectl:
+    """A cluster whose `default` ServiceAccount appears on the second read and which refuses earlier pods."""
+
+    def __init__(self) -> None:
+        self.sa_reads = 0
+        self.pods_created = False
+
+    def get(self, resource, *, name=None, **kwargs):
+        if resource == "serviceaccount":
+            self.sa_reads += 1
+            return SimpleNamespace(ok=self.sa_reads >= 2, stdout="", stderr="NotFound")
+        return SimpleNamespace(ok=False, stdout="", stderr="NotFound")
+
+    def create_from_manifest(self, manifest, **kwargs):
+        if "kind: Pod" in manifest:
+            assert self.sa_reads >= 2, 'pods "server" is forbidden: serviceaccount "default" not found'
+            self.pods_created = True
+
+    def delete(self, *args, **kwargs):
+        pass
+
+    def wait(self, *args, **kwargs):
+        raise _Stop
+
+
+def test_pods_are_not_created_until_the_default_service_account_exists(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        network_canary,
+        "wait_for_default_service_account",
+        functools.partial(network_canary.wait_for_default_service_account, sleep=lambda _: None),
+    )
+    kubectl = _FakeKubectl()
+    config = SimpleNamespace(
+        kube_context="ctx",
+        paths=SimpleNamespace(kubeconfig_path=None),
+        context=SimpleNamespace(
+            has_foundation=False, paths=SimpleNamespace(distribution_root=Path(__file__).resolve().parents[4])
+        ),
+    )
+
+    with pytest.raises(_Stop):  # the readiness wait is as far as the fake goes
+        network_canary.require_policy_enforcement(config, SimpleNamespace(kubectl=kubectl), env={})  # type: ignore[arg-type]
+
+    assert kubectl.pods_created
+
+
+def test_missing_default_service_account_names_the_namespace() -> None:
+    with pytest.raises(DeploymentPreconditionError, match="olf-netpol-canary"):
+        wait_for_default_service_account(lambda: False, attempts=3, sleep=lambda _: None)
+
+
+def test_unreadable_service_account_is_reported_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    kubectl = _FakeKubectl()
+    kubectl.get = lambda resource, **kw: (
+        SimpleNamespace(  # type: ignore[method-assign]
+            ok=False, stdout="", stderr="Error from server (Forbidden): serviceaccounts is forbidden"
+        )
+        if resource == "serviceaccount"
+        else SimpleNamespace(ok=False, stdout="", stderr="NotFound")
+    )
+    config = SimpleNamespace(
+        kube_context="ctx",
+        paths=SimpleNamespace(kubeconfig_path=None),
+        context=SimpleNamespace(
+            has_foundation=False, paths=SimpleNamespace(distribution_root=Path(__file__).resolve().parents[4])
+        ),
+    )
+
+    with pytest.raises(DeploymentPreconditionError, match="Forbidden"):
+        network_canary.require_policy_enforcement(config, SimpleNamespace(kubectl=kubectl), env={})  # type: ignore[arg-type]

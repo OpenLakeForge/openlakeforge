@@ -32,6 +32,9 @@ _LABEL = "openlakeforge.io/netpol-canary"
 # after the policy is created can still succeed on a cluster that enforces.
 _ATTEMPTS = 6
 _DELAY_SECONDS = 5.0
+# The controller manager creates a namespace's `default` ServiceAccount asynchronously; pods created first are refused.
+_SA_ATTEMPTS = 30
+_SA_DELAY_SECONDS = 1.0
 
 
 # kindnet is the only CNI the local provider is built and tested with (ADR 0017); Calico was never built.
@@ -150,11 +153,32 @@ def _allow_client() -> str:
     )
 
 
-def _pods(image: str, *, baseline: bool = False) -> str:
+def wait_for_default_service_account(
+    exists: Callable[[], bool],
+    *,
+    attempts: int = _SA_ATTEMPTS,
+    delay: float = _SA_DELAY_SECONDS,
+    sleep: Callable[[float], None] = time.sleep,
+) -> None:
+    for attempt in range(attempts):
+        if exists():
+            return
+        if attempt < attempts - 1:
+            sleep(delay)
+    raise DeploymentPreconditionError(
+        f"namespace '{_NAMESPACE}' never got its default ServiceAccount ({attempts} attempts), "
+        "so the NetworkPolicy check's pods cannot be admitted. Check the controller manager, then deploy again."
+    )
+
+
+def _namespace(*, baseline: bool = False) -> str:
     # The pods are plain root containers, which baseline admits; on a cluster that defaults to restricted this
     # label is what lets them start. Kind and the clouds keep the namespace as it was.
     labels = {_LABEL: "true", **({"pod-security.kubernetes.io/enforce": "baseline"} if baseline else {})}
+    return yaml.safe_dump({"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": _NAMESPACE, "labels": labels}})
 
+
+def _pods(image: str) -> str:
     def pod(name: str, command: list[str]) -> dict[str, Any]:
         return {
             "apiVersion": "v1",
@@ -165,7 +189,6 @@ def _pods(image: str, *, baseline: bool = False) -> str:
 
     return yaml.safe_dump_all(
         [
-            {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": _NAMESPACE, "labels": labels}},
             pod("server", ["python3", "-m", "http.server", str(_PORT)]),
             pod("client", ["sleep", "3600"]),
         ]
@@ -202,8 +225,29 @@ def require_policy_enforcement(config: LocalDeploymentConfig, tools: Toolkit, *,
         prefetch.load_image_into_nodes(config, tools, image, env=env)
     try:
         kubectl.create_from_manifest(
-            _pods(image, baseline=not config.context.has_foundation), context=context, kubeconfig=kubeconfig, env=env
+            _namespace(baseline=not config.context.has_foundation), context=context, kubeconfig=kubeconfig, env=env
         )
+
+        def default_service_account_exists() -> bool:
+            result = kubectl.get(
+                "serviceaccount",
+                name="default",
+                namespace=_NAMESPACE,
+                context=context,
+                kubeconfig=kubeconfig,
+                env=env,
+                check=False,
+            )
+            # Only NotFound means "not yet"; an outage or Forbidden would otherwise read as a missing ServiceAccount.
+            if not result.ok and "NotFound" not in result.stderr and "not found" not in result.stderr:
+                raise DeploymentPreconditionError(
+                    f"could not read the default ServiceAccount in '{_NAMESPACE}': "
+                    f"{(result.stderr or result.stdout).strip() or 'kubectl failed'}"
+                )
+            return result.ok
+
+        wait_for_default_service_account(default_service_account_exists)
+        kubectl.create_from_manifest(_pods(image), context=context, kubeconfig=kubeconfig, env=env)
         for pod in ("server", "client"):
             kubectl.wait(
                 f"pod/{pod}",
