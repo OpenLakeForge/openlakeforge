@@ -51,7 +51,7 @@ class _FakeProvider:
     def platform_up(self) -> None:
         self.calls.append("platform_up")
 
-    def platform_down(self) -> None:
+    def platform_down(self, confirm_empty: object = None) -> None:
         self.calls.append("platform_down")
 
     def artifacts_deploy(self) -> None:

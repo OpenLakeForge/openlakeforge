@@ -97,6 +97,7 @@ class FakeCloudBackend:
     facts: FoundationFacts | None = None
     manifest_paths: list[Path] = field(default_factory=list)
     adopt_results: list[bool] = field(default_factory=list)  # one answer per adopt_untracked_foundation call
+    bucket_counts: dict[str, int] = field(default_factory=dict)  # what bucket_object_counts finds
 
     def preflight(self, tools: Toolkit, *, env: Mapping[str, str]) -> None:
         self.calls.append("preflight")
@@ -170,10 +171,22 @@ class FakeCloudBackend:
     ) -> bool:
         return self.adopt_results.pop(0) if self.adopt_results else False
 
-    def before_platform_destroy(
+    def bucket_object_counts(
         self, config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
+    ) -> dict[str, int]:
+        self.calls.append("bucket_object_counts")
+        return self.bucket_counts
+
+    def before_platform_destroy(
+        self,
+        config: CloudDeploymentConfig,
+        tools: Toolkit,
+        facts: FoundationFacts,
+        *,
+        empty_buckets: bool,
+        env: Mapping[str, str],
     ) -> None:
-        self.calls.append("before_platform_destroy")
+        self.calls.append(f"before_platform_destroy(empty_buckets={empty_buckets})")
 
     def before_platform_apply_attempt(
         self,

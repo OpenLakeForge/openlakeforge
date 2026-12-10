@@ -189,8 +189,19 @@ class AzureBackend:
     ) -> bool:
         return False
 
-    def before_platform_destroy(
+    def bucket_object_counts(
         self, config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
+    ) -> dict[str, int]:
+        return {}
+
+    def before_platform_destroy(
+        self,
+        config: CloudDeploymentConfig,
+        tools: Toolkit,
+        facts: FoundationFacts,
+        *,
+        empty_buckets: bool,
+        env: Mapping[str, str],
     ) -> None:
         return None
 
