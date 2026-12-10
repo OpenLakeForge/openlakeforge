@@ -125,7 +125,9 @@ def test_an_s3_cloud_destroy_stops_the_bucket_writers_before_checking_the_bucket
     scale = '{"spec":{"replicas":0}}'
     assert any("cronjob" in a and "alert-evaluator" in a and suspend in a for a in stopped)
     assert any("deployment" in a and "platform-api" in a and scale in a for a in stopped)
-    assert not any("trino" in a for a in stopped)
+    # The shared namespace keeps its non-writers; a stage namespace is scaled down whole.
+    assert not any("trino" in a and "olf-system" in a for a in stopped)
+    assert any("trino" in a and "olf-dev" in a for a in stopped)
     assert any("daemonset" in a and "log-collector" in a for a in stopped)
     assert any("wait" in a and "--for=delete" in a and "app.kubernetes.io/name=log-collector" in a for a in stopped)
     destroy_index = next(i for i, c in enumerate(runner.calls) if c.argv[0] == "terraform" and "destroy" in c.argv)

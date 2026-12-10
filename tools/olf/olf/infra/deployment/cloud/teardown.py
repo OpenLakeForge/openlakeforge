@@ -45,7 +45,7 @@ def _stop_bucket_writers(
         for name in names("deployment", namespace):
             # The shared namespace also runs query and catalog services that do not write; only the audit writer
             # there. A stage namespace holds Dagster's daemon and user-code servers, which launch the runs.
-            if namespace == config.namespace and name != "platform-api":
+            if namespace == config.context.shared_namespace and name != "platform-api":
                 continue
             tools.kubectl.patch("deployment", name, '{"spec":{"replicas":0}}', namespace=namespace, **kube)
     if "log-collector" in names("daemonset", LOG_COLLECTOR_NAMESPACE):
