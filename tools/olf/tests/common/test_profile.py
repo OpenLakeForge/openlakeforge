@@ -13,6 +13,7 @@ from olf.common.profile import (
     BUCKET_LAYERS,
     BUCKET_PREFIX_MAX_LENGTH,
     AccessSpec,
+    AcmeDns01Spec,
     DeploymentProfileError,
     Preset,
     Provider,
@@ -1087,6 +1088,58 @@ def test_a_published_domain_without_identity_is_refused_on_scaleway_and_ovhcloud
 def test_acme_email_without_acme_is_rejected(provider: str) -> None:
     with pytest.raises(DeploymentProfileError, match="acme_email is only valid with tls 'acme'"):
         validate_deployment_profile(_unpublished_cloud(provider, {"tls": "none", "acme_email": "ops@example.com"}))
+
+
+def _dns01_profile(provider: str = "scaleway", **dns01: object) -> dict:
+    document = _unpublished_cloud(provider, {"base_domain": "olf.example.com", "acme_email": "ops@example.com"})
+    document["spec"]["identity"] = _github_profile()["spec"]["identity"]
+    document["spec"]["access"]["acme_dns01"] = {
+        "provider": "cloudflare",
+        "api_token_secret_ref": {"name": "cloudflare-api-token"},
+    } | dns01
+    return document
+
+
+@pytest.mark.parametrize("provider", ["scaleway", "ovhcloud"])
+def test_acme_dns01_names_the_token_secret_with_a_default_key(provider: str) -> None:
+    access = validate_deployment_profile(_dns01_profile(provider)).access
+
+    assert access is not None and access.acme_dns01 == AcmeDns01Spec("cloudflare-api-token", "api-token")
+    document = _dns01_profile(provider, api_token_secret_ref={"name": "tok", "key": "cf"})
+    assert validate_deployment_profile(document).access.acme_dns01 == AcmeDns01Spec("tok", "cf")  # type: ignore[union-attr]
+
+
+def test_acme_dns01_is_optional_and_the_schema_accepts_it(tmp_path: Path) -> None:
+    document = _dns01_profile()
+    assert not _schema_errors(document, tmp_path)
+    del document["spec"]["access"]["acme_dns01"]
+    assert validate_deployment_profile(document).access.acme_dns01 is None  # type: ignore[union-attr]
+
+
+def test_acme_dns01_needs_tls_acme() -> None:
+    document = _unpublished_cloud("scaleway", {"tls": "none", "acme_dns01": {"provider": "cloudflare"}})
+
+    with pytest.raises(DeploymentProfileError, match="acme_dns01 is only valid with tls 'acme'"):
+        validate_deployment_profile(document)
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"provider": "route53"}, "provider is required and must be 'cloudflare'"),
+        ({"zone": "example.com"}, "must not contain"),
+        ({"api_token_secret_ref": {"name": "Bad_Name"}}, "api_token_secret_ref.name is not a valid"),
+        ({"api_token_secret_ref": {"name": "tok", "key": "a/b"}}, "api_token_secret_ref.key is not a valid"),
+        ({"api_token_secret_ref": {"name": "tok", "value": "x"}}, "must not contain"),
+        ({"api_token_secret_ref": {"key": "k"}}, "missing required field 'name'"),
+    ],
+)
+def test_acme_dns01_refuses_a_bad_block(changes: dict, message: str, tmp_path: Path) -> None:
+    document = _dns01_profile(**changes)
+
+    with pytest.raises(DeploymentProfileError, match=message):
+        validate_deployment_profile(document)
+    assert _schema_errors(document, tmp_path)
 
 
 @pytest.mark.parametrize("provider", ["scaleway", "ovhcloud"])

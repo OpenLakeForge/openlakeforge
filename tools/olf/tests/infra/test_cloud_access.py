@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from pathlib import Path
 
@@ -7,7 +8,7 @@ import pytest
 from _cloud_support import published_access_config, unpublished_access_config
 
 from olf.common.deployment.errors import DeploymentPreconditionError
-from olf.common.profile import Provider
+from olf.common.profile import AcmeDns01Spec, Provider
 from olf.infra.deployment.cloud.access import access_variables, require_platform_api_image
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 
@@ -70,3 +71,21 @@ def test_without_access_the_image_still_reaches_the_alert_evaluator(tmp_path: Pa
         CloudDeploymentConfig.from_environment({}, context=context), {"PLATFORM_API_IMAGE": "ghcr.io/acme/api:2"}
     )
     assert variables == {"platform_api_image": "ghcr.io/acme/api:2"}
+
+
+def _with_dns01(config: CloudDeploymentConfig) -> CloudDeploymentConfig:
+    access = replace(config.context.topology.access, acme_dns01=AcmeDns01Spec("cloudflare-api-token", "api-token"))
+    context = replace(config.context, topology=replace(config.context.topology, access=access))
+    return CloudDeploymentConfig.from_environment({}, context=context)
+
+
+@pytest.mark.parametrize("provider", [Provider.SCALEWAY, Provider.OVHCLOUD])
+def test_acme_dns01_reaches_the_root_as_names_only_and_is_absent_without_it(tmp_path: Path, provider: Provider) -> None:
+    published = published_access_config(tmp_path, provider)
+
+    assert "access_acme_dns01" not in access_variables(published, {})
+    assert json.loads(access_variables(_with_dns01(published), {})["access_acme_dns01"]) == {
+        "provider": "cloudflare",
+        "secret_name": "cloudflare-api-token",
+        "secret_key": "api-token",
+    }

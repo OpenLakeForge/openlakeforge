@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 
 from olf.common.deployment.context import identity_variables
@@ -27,6 +28,16 @@ def access_variables(config: CloudDeploymentConfig, environ: Mapping[str, str]) 
     variables |= {"access_base_domain": access.base_domain, "access_tls": access.tls}
     if access.acme_email:
         variables["access_acme_email"] = access.acme_email
+    if access.acme_dns01:
+        variables["access_acme_dns01"] = json.dumps(
+            {
+                "provider": access.acme_dns01.provider,
+                "secret_name": access.acme_dns01.secret_name,
+                "secret_key": access.acme_dns01.secret_key,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        )
     # The profile refuses an issuer without a published `spec.access`, so these never reach an unpublished root.
     variables |= identity_variables(config.context)
     # `traefik_chart_package_path` rides with the other charts: `spec.access` adds Traefik to the chart set.
