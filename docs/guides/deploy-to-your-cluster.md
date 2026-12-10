@@ -24,6 +24,13 @@ not change; only the Deployment Profile does.
   a namespace-only role is not enough.
 - A StorageClass: the cluster's default, or one you name with
   [`spec.storage.storage_class`](../reference/deployment-profile.md#specquery-and-specstorage).
+- No other ingress controller on ports 80 and 443 before you add `spec.access`.
+  Stock K3s runs its own Traefik in `kube-system` on those ports, and `olf`
+  installs its own on hostPorts 80 and 443, so they conflict. `olf` does not
+  check for this (#802). Start every K3s server with `--disable=traefik` (or
+  `disable: [traefik]` in `/etc/rancher/k3s/config.yaml`), restart it, and
+  check that `kubectl -n kube-system get svc traefik` finds nothing. The lab
+  does this.
 - A cluster that enforces NetworkPolicy. K3s does, through kube-router; `olf`
   checks it before it deploys.
 - Outbound access from the nodes to the image registries, and a registry the
@@ -49,6 +56,9 @@ spec:
       enabled: true
 ```
 
+- `olf init` wrote a `spec.access` block (`tls: none`) and comments about it.
+  Delete them: `.localhost` access is refused on on-prem. Step 3 adds the
+  on-prem block back.
 - `cluster.context` is required. `olf` never reads the kubeconfig's current
   context. The kubeconfig is `--kubeconfig-path`, else `ONPREM_KUBECONFIG_PATH`,
   else the first path of `KUBECONFIG`, else `~/.kube/config`
