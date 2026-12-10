@@ -109,7 +109,8 @@ prefetch phases do not exist. On onprem `spec.access` counts as published,
 because Traefik binds port 80 on the node IP and anyone who can reach it can
 send any `Host`. It therefore needs `spec.identity`, and its `base_domain` must
 not end in `.localhost`: olf leaves your cluster DNS alone, so pods resolve the
-name through your DNS. A profile with governance or alert
+name through your DNS. Its `tls` is `local-ca` (the default); `external` is
+not supported on onprem yet. A profile with governance or alert
 receivers runs the platform API from the catalog-pinned image, or the one named
 by `PLATFORM_API_IMAGE` (a registry your cluster can pull from);
 `BUILD_PLATFORM_API_IMAGE` is refused, as there is no kind to load a build into

@@ -281,6 +281,15 @@ def test_an_onprem_profile_with_access_and_identity_on_a_real_domain_is_accepted
     assert validate_deployment_profile(document).access.base_domain == "olf.example.com"
 
 
+def test_an_onprem_profile_with_external_tls_is_refused() -> None:
+    document = _load_fixture("valid_slim_onprem.yaml")
+    document["spec"]["access"] = {"base_domain": "olf.example.com", "tls": "external"}
+    document["spec"]["identity"] = _github_identity()
+
+    with pytest.raises(DeploymentProfileError, match="'external' is not supported on provider 'onprem'"):
+        validate_deployment_profile(document)
+
+
 def test_the_schema_agrees_with_the_parser_on_the_onprem_cluster_context(tmp_path: Path) -> None:
     assert not _schema_errors(_load_fixture("valid_slim_onprem.yaml"), tmp_path)
     for rejected in ("invalid_onprem_without_context.yaml", "invalid_local_with_cluster_context.yaml"):

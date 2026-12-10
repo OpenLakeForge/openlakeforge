@@ -946,6 +946,12 @@ def _validate_access(document: object, *, source: str, provider: Provider) -> Ac
             f"{source}: spec.access.tls 'external' needs a public base_domain; "
             f"'{base_domain}' ends in '.localhost', where no upstream proxy can terminate TLS"
         )
+    # Without the CoreDNS rewrite, pods (Superset OIDC discovery) reach the issuer through the customer's edge,
+    # which no egress policy admits.
+    if tls == "external" and provider == Provider.ONPREM:
+        raise DeploymentProfileError(
+            f"{source}: spec.access.tls 'external' is not supported on provider 'onprem' yet; use 'local-ca'"
+        )
     proxies = _validate_trusted_proxies(document.get("trusted_proxies"), tls=tls, source=source)
     return AccessSpec(
         base_domain=base_domain, tls=tls, trusted_proxies=proxies, acme_email=acme_email, acme_dns01=acme_dns01
