@@ -526,6 +526,10 @@ module "dagster" {
   run_artifact_base_uri = "${local.artifact_base_uri}/activations/${each.key}/run-artifacts"
   # Every stage's runs are clients of the one shared Trino, so each queue follows its size.
   max_concurrent_runs = try(var.query_sizing.max_concurrent_runs, null)
+  # `small` passes nothing, so the module keeps its defaults and choosing it changes nothing on a running stack.
+  max_run_seconds   = local.job_sizing == null ? null : local.job_sizing.max_run_seconds
+  floe_job_sizing   = local.job_sizing == null ? null : local.job_sizing.floe_job
+  run_pod_resources = local.run_pod_resources
 
   # Not module.openmetadata: olf writes the ingestion-bot Secret these pods mount
   # after the apply (#562), and the release does not wait for its pods.
@@ -622,4 +626,12 @@ module "metrics" {
     { for name, binding in local.stage_storage : binding.gold_bucket_name => name },
     { (var.ops_bucket_name) = "platform" },
   )
+}
+
+locals {
+  job_sizing = try(var.job_sizing.size, "small") == "small" ? null : var.job_sizing
+  run_pod_resources = local.job_sizing == null ? null : {
+    requests = { cpu = local.job_sizing.run_pod.cpu_request, memory = local.job_sizing.run_pod.memory_request }
+    limits   = { memory = local.job_sizing.run_pod.memory_limit }
+  }
 }

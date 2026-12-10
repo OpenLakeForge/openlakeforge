@@ -433,9 +433,9 @@ One optional field, `size` (`small`, `medium` or `large`, default `small`),
 sizes the work every stage runs: Dagster's run time limit, the run pods that
 run the dlt Bronze extracts and dbt, and each domain's Floe Job. It picks one
 row of `release/job-sizes.yaml`, which a Terraform root receives as its
-`job_sizing` variable. The local root (providers `local` and `onprem`) passes
-it on; on any other provider a size above `small` fails validation, because
-its root does not yet.
+`job_sizing` variable. The local root (providers `local` and `onprem`) and the
+s3-cloud root (`scaleway`, `ovhcloud`) pass it on; on `aws` and `azure` a size
+above `small` fails validation, because their roots do not yet.
 
 | Size | Run limit | Run pod (request / limit) | Floe Job (request / limit, deadline) |
 | --- | --- | --- | --- |

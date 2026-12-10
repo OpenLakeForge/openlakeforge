@@ -21,6 +21,7 @@ from olf.common.deployment.charts import TERRAFORM_VARIABLE_KEY
 from olf.common.deployment.context import (
     alert_receiver_secrets_variables,
     bucket_variables,
+    job_variables,
     observability_variables,
     shared_query_variables,
     source_egress_variables,
@@ -224,6 +225,7 @@ class ScalewayBackend:
             | observability_variables(config.context)
             | alert_receiver_secrets_variables(config.context)
             | shared_query_variables(config.context)
+            | job_variables(config.context)
             # Sizes the metrics volume: a managed store has none to size.
             | {"storage_size": topology.storage_size.value}
             | access_variables(config, self._environ)
