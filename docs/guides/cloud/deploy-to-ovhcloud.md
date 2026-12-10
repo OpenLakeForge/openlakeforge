@@ -218,14 +218,16 @@ The main running costs are the MKS nodes (set by `query.size`, see the
 LoadBalancer when published, and Object Storage. The MKS control plane is free.
 They accrue until `olf infra destroy` finishes. See
 [OVHcloud's pricing](https://www.ovhcloud.com/en/public-cloud/prices/).
+The figures below are EUR excluding VAT, from OVHcloud's public catalog on
+2026-12-10; a month is 730 hours.
 
 | Item | Default size | Per hour | Per month |
 | --- | --- | --- | --- |
-| Nodes | 2 x `b3-16` | COST-TBD | COST-TBD |
-| LoadBalancer | size S | COST-TBD | COST-TBD |
-| Object Storage | per GB | COST-TBD | COST-TBD |
+| Nodes | 2 x `b3-16` | 0.205 | about 149 |
+| LoadBalancer | size S | 0.008 | about 6 |
+| Object Storage | per GB | | about 0.007 |
 | MKS control plane | free plan | 0 | 0 |
-| A test run (deploy, validate, destroy) | slim, DEV | COST-TBD | |
+| A test run (deploy, validate, destroy) | slim, DEV | about 0.25 for one hour | |
 
 ## Troubleshooting
 
