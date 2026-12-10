@@ -18,6 +18,7 @@ class _FakeEngine:
     def __init__(self) -> None:
         self.deploy_calls: list = []
         self.destroy_calls: list = []
+        self.confirm_empty = None
         self.forward_called = False
         self.raise_on_deploy: Exception | None = None
         self.raise_on_plan: Exception | None = None
@@ -29,8 +30,9 @@ class _FakeEngine:
         if self.raise_on_deploy is not None:
             raise self.raise_on_deploy
 
-    def destroy(self, phase, *, force=False):
+    def destroy(self, phase, *, force=False, confirm_empty=None):
         self.destroy_calls.append((phase, force))
+        self.confirm_empty = confirm_empty
 
     def status(self):
         from olf.infra.deployment.status import StatusReport, StatusSection
@@ -235,6 +237,20 @@ def test_destroy_threads_force_flag(fake_engine: _FakeEngine) -> None:
 
     assert result.exit_code == 0
     assert fake_engine.destroy_calls == [(DeploymentPhase.FOUNDATION, True)]
+
+
+def test_destroy_empties_buckets_only_with_the_flag_or_an_answer(fake_engine: _FakeEngine) -> None:
+    # No TTY under the runner, so there is no answer to give: a cloud destroy that finds data refuses
+    # (test_cloud_teardown).
+    runner.invoke(app, ["infra", "destroy", "--phase", "platform"])
+    assert fake_engine.confirm_empty is None
+
+    runner.invoke(app, ["infra", "destroy", "--phase", "platform", "--yes"])
+    assert fake_engine.confirm_empty is None  # --yes is the onprem namespace confirmation only
+
+    runner.invoke(app, ["infra", "destroy", "--phase", "platform", "--empty-buckets"])
+    assert fake_engine.confirm_empty is not None
+    assert fake_engine.confirm_empty("This permanently deletes 3 objects in 1 buckets (b). Continue?") is True
 
 
 def test_destroy_rejects_artifacts_phase(fake_engine: _FakeEngine) -> None:

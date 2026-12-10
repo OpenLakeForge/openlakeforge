@@ -172,3 +172,58 @@ def test_platform_down_uses_facts_kube_context_not_config_kube_context(tmp_path:
     for call in context_calls:
         idx = call.argv.index("--context")
         assert call.argv[idx + 1] == _FACTS.kube_context
+
+
+class _Holding(FakeCloudBackend):
+    """A backend whose buckets hold data; records the order of what the teardown does with it."""
+
+    def __init__(self, runner: RecordingRunner, **counts: int) -> None:
+        super().__init__(scope="scaleway", bucket_counts=counts)
+        self.runner = runner
+
+    def before_platform_destroy(self, *args: object, empty_buckets: bool, **kwargs: object) -> dict[str, str]:
+        self.calls.append(f"hook(empty_buckets={empty_buckets}, writers_stopped={bool(_writer_calls(self.runner))})")
+        return {"empty_buckets_on_destroy": "true"}
+
+
+def test_destroy_asks_with_the_counts_then_empties_then_destroys_with_the_variable(tmp_path: Path) -> None:
+    runner = _Cluster(_ok())
+    backend = _Holding(runner, bronze=1000, ops=284, silver=0)
+    asked: list[str] = []
+
+    def confirm(message: str) -> bool:
+        backend.calls.append("confirm")
+        asked.append(message)
+        return True
+
+    teardown.platform_down(_config(tmp_path), _toolkit(runner), backend, _FACTS, env={}, confirm_empty=confirm)
+
+    assert asked == ["This permanently deletes 1,284 objects in 2 buckets (bronze, ops). Continue?"]
+    # Counted and confirmed before any writer is stopped; the hook then runs with the writers gone.
+    assert backend.calls[:3] == ["bucket_object_counts", "confirm", "hook(empty_buckets=True, writers_stopped=True)"]
+    destroy = next(c for c in runner.calls if c.argv[0] == "terraform" and c.argv[2:3] == ["destroy"])
+    assert "-var=empty_buckets_on_destroy=true" in destroy.argv
+
+
+@pytest.mark.parametrize("answer", [None, False])
+def test_destroy_changes_nothing_without_a_confirmation(tmp_path: Path, answer: bool | None) -> None:
+    runner = _Cluster(_ok())
+    backend = _Holding(runner, bronze=3)
+    confirm = None if answer is None else (lambda message: answer)
+
+    with pytest.raises(DeploymentPreconditionError, match=r"3 objects in 1 buckets \(bronze\)|cancelled") as raised:
+        teardown.platform_down(_config(tmp_path), _toolkit(runner), backend, _FACTS, env={}, confirm_empty=confirm)
+
+    if answer is None:
+        assert "--empty-buckets" in str(raised.value)
+    assert backend.calls == ["bucket_object_counts"]
+    assert runner.calls == []
+
+
+def test_destroy_does_not_ask_when_every_bucket_is_empty(tmp_path: Path) -> None:
+    runner = _Cluster(_ok())
+    backend = _Holding(runner, bronze=0, ops=0)
+
+    teardown.platform_down(_config(tmp_path), _toolkit(runner), backend, _FACTS, env={}, confirm_empty=None)
+
+    assert "hook(empty_buckets=False, writers_stopped=True)" in backend.calls
