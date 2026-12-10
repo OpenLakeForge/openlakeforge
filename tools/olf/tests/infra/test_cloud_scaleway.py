@@ -9,9 +9,9 @@ from typing import Any
 import pytest
 import requests
 import yaml
-from botocore.exceptions import ClientError
 from _cloud_support import SCALEWAY_ENV, published_access_config, scaleway_context, unpublished_access_config
 from _tooling_support import RecordingRunner
+from botocore.exceptions import ClientError
 
 from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import DeploymentPreconditionError
@@ -312,7 +312,7 @@ def test_a_bucket_missing_from_state_but_present_in_scaleway_is_imported_before_
 ) -> None:
     prefix = 'module.scaleway_object_storage[0].scaleway_object_bucket.this["{}"]'
     in_state = {prefix.format("tracked")}
-    in_scaleway = {"tracked", "orphaned", "never-created"}
+    in_scaleway = {"tracked", "orphaned", "ops"}
     monkeypatch.setattr(scaleway, "s3_client", lambda *args, **kwargs: None)
     monkeypatch.setattr(scaleway, "state_has_resource", lambda terraform, directory, addr, env=None: addr in in_state)
     monkeypatch.setattr(scaleway, "bucket_exists", lambda client, bucket: bucket in in_scaleway)
@@ -326,13 +326,14 @@ def test_a_bucket_missing_from_state_but_present_in_scaleway_is_imported_before_
         var_files=(),
         variables={
             "bucket_names": json.dumps({"dev": {"bronze": "tracked", "silver": "orphaned"}}),
-            "ops_bucket_name": "never-created",
+            "ops_bucket_name": "ops",
         },
         env=_ENV,
     )
 
     imports = [call.argv[-2:] for call in runner.calls if "import" in call.argv]
-    assert imports == [[prefix.format("orphaned"), f"fr-par/orphaned@{_ENV['SCW_DEFAULT_PROJECT_ID']}"]]
+    project = _ENV["SCW_DEFAULT_PROJECT_ID"]
+    assert imports == [[prefix.format(bucket), f"fr-par/{bucket}@{project}"] for bucket in ("orphaned", "ops")]
 
 
 class _S3:
