@@ -108,7 +108,7 @@ def platform_down(
     )
 
     log.step(f"Destroying Terraform {backend.scope} platform...")
-    variables = backend.platform_destroy_variables(config, facts) | (extra_variables or {})
+    variables = {**backend.platform_destroy_variables(config, facts), **(extra_variables or {})}
     var_files = (str(config.terraform.var_file),) if config.terraform.var_file is not None else ()
     init_terraform(config, tools, platform_dir, env=env)
     tools.terraform.destroy(platform_dir, var_files=var_files, variables=variables, env=env)
