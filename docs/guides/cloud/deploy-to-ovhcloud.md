@@ -137,7 +137,10 @@ Then point two DNS A records, `<base_domain>` and `*.<base_domain>`, at that
 IP. Use DNS only, with no CDN proxy in front. For a test session with no domain
 of your own, use `<ip-with-dashes>.sslip.io` (for `151.80.202.6`,
 `151-80-202-6.sslip.io`) as `base_domain`: deploy once with any public name to
-get the IP, set the profile to the `sslip.io` name and deploy again.
+get the IP, set the profile to the `sslip.io` name and deploy again. The
+redeploy does not touch your GitHub App: before signing in, change its
+callback URL to `https://auth.<sslip-domain>/callback` in the App's GitHub
+settings, or sign-in fails on a callback mismatch.
 
 Certificates are issued once the names resolve. Inside the cluster, the routed
 hosts resolve to Traefik's Service through the `openlakeforge.include` key of
