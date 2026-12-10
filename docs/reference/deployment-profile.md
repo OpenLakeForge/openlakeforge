@@ -102,11 +102,14 @@ spec:
 foundation: olf creates no cluster, so only the `platform` and `artifacts`
 phases exist. `olf infra plan`, `doctor`, `status` and `forward` work against
 the named context. `olf infra deploy` (`--phase all`) runs the platform and then the
-artifacts phase for a Slim profile without `spec.access`, after checking that the
+artifacts phase for a Slim profile, after checking that the
 cluster enforces NetworkPolicy; `--phase platform` and `--phase artifacts` run
 alone. `olf project deploy` works with a registry image. The foundation and
-prefetch phases do not exist. `spec.access` is refused on onprem (#1768); it
-is for kind and the clouds. A profile with governance or alert
+prefetch phases do not exist. On onprem `spec.access` counts as published,
+because Traefik binds port 80 on the node IP and anyone who can reach it can
+send any `Host`. It therefore needs `spec.identity`, and its `base_domain` must
+not end in `.localhost`: olf leaves your cluster DNS alone, so pods resolve the
+name through your DNS. A profile with governance or alert
 receivers runs the platform API from the catalog-pinned image, or the one named
 by `PLATFORM_API_IMAGE` (a registry your cluster can pull from);
 `BUILD_PLATFORM_API_IMAGE` is refused, as there is no kind to load a build into
@@ -862,7 +865,8 @@ public client and has no Secret.
 | Region is cloud-only | `spec.provider.region` is set with `type: local`. |
 | Region is missing | `type` is `aws`, `azure`, `scaleway` or `ovhcloud` and `spec.provider.region` is not set. |
 | Identity needs access on local | `type: local` has `spec.identity` but no `spec.access`: sign-in needs the route hostnames. |
-| Authentication off publishes nothing | There is no `spec.identity`, and `spec.access` is declared on `aws` or `azure`, or with a `base_domain` not ending in `.localhost` on `local`. Without identity no one signs in, so it is allowed only where nothing is reachable beyond the operator's machine: locally on `*.localhost`, on `scaleway` and `ovhcloud` with a `*.localhost` base domain (reached through one `olf infra forward`; a public one needs `spec.identity`), and on the clouds without `spec.access`, where services are reached with `olf infra forward`. |
+| Onprem access needs identity and a real domain | `type: onprem` declares `spec.access` without `spec.identity`, or with a `base_domain` ending in `.localhost`. |
+| Authentication off publishes nothing | There is no `spec.identity`, and `spec.access` is declared on `aws` or `azure`, or with a `base_domain` not ending in `.localhost` on `local`. Without identity no one signs in, so it is allowed only where nothing is reachable beyond the operator's machine (never on `onprem`, where any `spec.access` is published): locally on `*.localhost`, on `scaleway` and `ovhcloud` with a `*.localhost` base domain (reached through one `olf infra forward`; a public one needs `spec.identity`), and on the clouds without `spec.access`, where services are reached with `olf infra forward`. |
 | A local, Scaleway or OVHcloud project names its image | `type: local`, `scaleway` or `ovhcloud` declares `spec.project` without `image.repository`: none has a default registry. |
 | Plain HTTP is for `*.localhost` | `spec.access.tls` is `none` and the provider is not `local`, `scaleway` or `ovhcloud`, or `base_domain` does not end in `.localhost`. |
 | Scaleway and OVHcloud sign-in needs a published domain | `type: scaleway` or `ovhcloud` declares `spec.identity` together with `spec.access` on a `*.localhost` `base_domain`. |
