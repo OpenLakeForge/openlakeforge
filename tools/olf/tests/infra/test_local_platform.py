@@ -26,6 +26,7 @@ def _amd64_host(monkeypatch: pytest.MonkeyPatch) -> None:
     """The catalog pin is deployed on an amd64 host only; the arm64 fallback has its own test."""
     monkeypatch.setattr("platform.machine", lambda: "x86_64")
 
+
 _TOOLS = ("terraform", "docker", "kind", "kubectl", "helm")
 
 
