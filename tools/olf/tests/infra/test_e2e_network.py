@@ -287,13 +287,28 @@ def test_a_probe_cut_off_by_a_transient_api_error_is_run_again(monkeypatch: pyte
         error = next(errors, None)
         if error:
             raise error
-        return "rc=7"
+        return "tc=0.000000 rc=7"
 
     monkeypatch.setattr(_shell, "_kubectl_adapter", lambda _env: SimpleNamespace(argv=lambda args, context: args))
     monkeypatch.setattr(_shell, "_run", run)
     monkeypatch.setattr(_shell.time, "sleep", lambda _delay: None)
     cfg = SimpleNamespace(environ={}, kube_context="ctx")
     assert _network._connect(cfg, "olf-system", "p", "10.0.0.1", 8333) == 7  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("output", "expected"),
+    [
+        ("tc=0.002113 rc=28", 0),  # connected, then the server never answered (OVHcloud API server on plain HTTP)
+        ("tc=0.000000 rc=28", 28),  # never connected: a drop
+        ("tc=0.001500 rc=0", 0),  # a normal answer
+    ],
+)
+def test_an_opened_connection_is_reached_even_if_the_server_stays_silent(
+    monkeypatch: pytest.MonkeyPatch, output: str, expected: int
+) -> None:
+    monkeypatch.setattr(_network, "kubectl", lambda *_a, **_k: output)
+    assert _network._connect(SimpleNamespace(), "olf-system", "p", "10.0.0.1", 443) == expected  # type: ignore[arg-type]
 
 
 def test_a_positive_probe_that_times_out_once_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
