@@ -51,8 +51,9 @@ locals {
     {
       Sid    = "Objects"
       Effect = "Allow"
-      # DeleteObjectVersion: `olf infra destroy --empty-buckets` deletes every version with this key (#1779).
-      Action   = concat(local.object_actions.Read, local.object_actions.Write, ["s3:DeleteObjectVersion"])
+      # No s3:DeleteObjectVersion: OVHcloud's user policy API refuses it ("Some fields are not yet managed", HTTP 400,
+      # seen live 2026-12-10), which fails the key Job and so every deploy. The buckets are not versioned.
+      Action   = concat(local.object_actions.Read, local.object_actions.Write)
       Resource = [for bucket in var.bucket_names : "arn:aws:s3:::${bucket}/*"]
     },
     {
