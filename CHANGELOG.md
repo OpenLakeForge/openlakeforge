@@ -16,6 +16,14 @@ for how a release is cut and verified.
 
 ## [Unreleased]
 
+### Added
+
+- `spec.query.size` (and `stages.<stage>.query.size`) accepts `medium` and
+  `large` on `local`, `onprem`, `scaleway` and `ovhcloud`: one coordinator
+  with an 8G or 16G heap instead of 2G, and a run queue of 4 or 6. Scaleway
+  and OVHcloud size their one shared Trino from the largest enabled stage.
+  `aws` and `azure` still accept only `small`. Workers stay with #324.
+
 ## [0.7.5-beta.2] - 2026-12-03
 
 ### Changed

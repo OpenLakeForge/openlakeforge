@@ -211,6 +211,28 @@ def test_the_job_memory_limit_leaves_room_above_floes_duckdb_cap() -> None:
     assert "cpu_limit" not in resources
 
 
+def test_a_larger_cluster_raises_the_job_resources_and_timeout_through_the_activation() -> None:
+    runner = _runner(
+        {
+            **_STAGE,
+            "AWS_REGION": "us-east-1",
+            "OPENLAKEFORGE_FLOE_JOB_CPU_REQUEST": "4",
+            "OPENLAKEFORGE_FLOE_JOB_MEMORY_REQUEST_MB": "16384",
+            "OPENLAKEFORGE_FLOE_JOB_MEMORY_LIMIT_MB": "32768",
+            "OPENLAKEFORGE_FLOE_JOB_TIMEOUT_SECONDS": "43200",
+        }
+    )
+
+    assert runner["resources"] == {"cpu": "4", "memory_mb": 16384, "memory_limit_mb": 32768}
+    assert runner["timeout_seconds"] == 43200
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "6Gi", "1.5"])
+def test_a_job_size_that_is_not_a_positive_integer_is_refused(value: str) -> None:
+    with pytest.raises(FloeProfileError, match="OPENLAKEFORGE_FLOE_JOB_MEMORY_LIMIT_MB must be a positive integer"):
+        _runner({**_STAGE, "AWS_REGION": "us-east-1", "OPENLAKEFORGE_FLOE_JOB_MEMORY_LIMIT_MB": value})
+
+
 def test_the_job_gets_credentials_by_reference_only() -> None:
     environ = {
         **_STAGE,

@@ -9,7 +9,7 @@ import pytest
 import yaml
 from conftest import E2E_REPO_ROOT
 
-from olf.common.deployment.context import DeploymentContext, query_variables
+from olf.common.deployment.context import DeploymentContext, query_variables, shared_query_variables
 from olf.common.profile import Size, resolve_project, resolve_topology, validate_deployment_profile
 from olf.common.query_sizing import QUERY_SIZES_PATH, QuerySizingError, load_query_sizing
 
@@ -51,15 +51,14 @@ def test_a_larger_size_admits_more_runs_at_once() -> None:
     assert runs == [2, 4, 6]
 
 
-def test_each_size_adds_workers_the_coordinator_stops_scheduling_on() -> None:
-    sizing = {size: load_query_sizing(E2E_REPO_ROOT, size) for size in Size}
+def test_each_size_is_one_larger_coordinator_that_runs_the_queries_itself() -> None:
+    sizing = [load_query_sizing(E2E_REPO_ROOT, size) for size in (Size.SMALL, Size.MEDIUM, Size.LARGE)]
 
-    assert [sizing[size].workers for size in (Size.SMALL, Size.MEDIUM, Size.LARGE)] == [0, 2, 4]
-    assert [sizing[size].schedule_on_coordinator for size in (Size.SMALL, Size.MEDIUM, Size.LARGE)] == [
-        True,
-        False,
-        False,
-    ]
+    assert [(s.workers, s.worker, s.schedule_on_coordinator) for s in sizing] == [(0, None, True)] * 3
+    heaps = [_gigabytes(s.coordinator.heap) for s in sizing]
+    per_query = [_gigabytes(s.max_memory_per_node) for s in sizing]
+    assert heaps == sorted(heaps) and len(set(heaps)) == 3
+    assert per_query == sorted(per_query) and len(set(per_query)) == 3
 
 
 @pytest.mark.parametrize("size", list(Size))
@@ -87,8 +86,8 @@ def _write_sizes(root: Path, mutate) -> Path:
     ("size", "mutate", "message"),
     [
         (Size.MEDIUM, lambda sizes: sizes.pop("medium"), "defines no size 'medium'"),
-        (Size.MEDIUM, lambda sizes: sizes["medium"].pop("worker"), "worker resources are required"),
-        (Size.SMALL, lambda sizes: sizes["small"].update(worker=sizes["medium"]["worker"]), "worker resources"),
+        (Size.MEDIUM, lambda sizes: sizes["medium"].update(workers=2), "worker resources are required"),
+        (Size.SMALL, lambda sizes: sizes["small"].update(worker=sizes["small"]["coordinator"]), "worker resources"),
         (Size.SMALL, lambda sizes: sizes["small"].update(schedule_on_coordinator=False), "must schedule queries"),
         (Size.MEDIUM, lambda sizes: sizes["medium"].update(workers=-1), "non-negative integer"),
         (Size.MEDIUM, lambda sizes: sizes["medium"].update(replicas=3), "unknown field"),
@@ -96,7 +95,7 @@ def _write_sizes(root: Path, mutate) -> Path:
         (Size.MEDIUM, lambda sizes: sizes["medium"].update(max_concurrent_runs=0), "max_concurrent_runs must be a pos"),
         (Size.MEDIUM, lambda sizes: sizes["medium"].pop("max_stage_count"), "max_stage_count must be a positive"),
         (Size.MEDIUM, lambda sizes: sizes["medium"].update(max_stage_count=0), "max_stage_count must be a positive"),
-        (Size.MEDIUM, lambda sizes: sizes["medium"]["worker"].pop("heap"), "must set exactly"),
+        (Size.MEDIUM, lambda sizes: sizes["medium"]["coordinator"].pop("heap"), "must set exactly"),
     ],
 )
 def test_a_malformed_mapping_is_refused_by_name(tmp_path: Path, size: Size, mutate, message: str) -> None:
@@ -110,7 +109,6 @@ def test_a_missing_mapping_is_refused(tmp_path: Path) -> None:
 
 
 def _topology(size: Size):
-    # The profile still accepts only `small` (#324), so the larger tiers are set on the resolved topology.
     document = yaml.safe_load((E2E_REPO_ROOT / "openlakeforge.yaml").read_text())
     topology = resolve_topology(validate_deployment_profile(document))
     stages = tuple(dataclasses.replace(stage, query_size=size) for stage in topology.stages)
@@ -125,10 +123,10 @@ def test_the_root_receives_each_stages_size_as_one_typed_variable(tmp_path: Path
     variables = query_variables(_context(tmp_path, Size.MEDIUM))
 
     sizing = json.loads(variables["query_sizing"])["dev"]
-    assert (sizing["size"], sizing["workers"]) == ("medium", 2)
+    assert (sizing["size"], sizing["workers"], sizing["worker"]) == ("medium", 0, None)
     assert sizing["max_stage_count"] == 300
     assert sizing["max_concurrent_runs"] == 4
-    assert sizing["worker"] == {"heap": "2G", "cpu_request": "500m", "memory_request": "2Gi", "memory_limit": "3Gi"}
+    assert sizing["coordinator"] == {"heap": "8G", "cpu_request": "2", "memory_request": "10Gi", "memory_limit": "12Gi"}
 
 
 def test_a_size_change_moves_only_the_query_sizing_variable(tmp_path: Path) -> None:
@@ -177,18 +175,20 @@ def _local_config(tmp_path: Path, topology):
     return LocalDeploymentConfig.from_environment({}, context=context)
 
 
-def test_a_stage_override_reaches_only_its_own_coordinator(tmp_path: Path) -> None:
-    # The profile still accepts only `small` (#324), so the override is set on the resolved topology.
+def _prod_override_context(tmp_path: Path) -> DeploymentContext:
     document = yaml.safe_load((E2E_REPO_ROOT / "openlakeforge.conformance.yaml").read_text())
+    document["spec"]["stages"]["prod"]["query"] = {"size": "medium"}
     topology = resolve_topology(validate_deployment_profile(document))
-    stages = tuple(
-        dataclasses.replace(stage, query_size=Size.MEDIUM) if stage.name.value == "prod" else stage
-        for stage in topology.stages
-    )
-    context = DeploymentContext.local(
-        repo_root=tmp_path, distribution_root=E2E_REPO_ROOT, topology=dataclasses.replace(topology, stages=stages)
-    )
+    return DeploymentContext.local(repo_root=tmp_path, distribution_root=E2E_REPO_ROOT, topology=topology)
 
-    sizing = json.loads(query_variables(context)["query_sizing"])
+
+def test_a_stage_override_reaches_only_its_own_coordinator(tmp_path: Path) -> None:
+    sizing = json.loads(query_variables(_prod_override_context(tmp_path))["query_sizing"])
 
     assert {stage: value["size"] for stage, value in sizing.items()} == {"dev": "small", "prod": "medium"}
+
+
+def test_a_shared_trino_takes_the_largest_enabled_stages_size(tmp_path: Path) -> None:
+    sizing = json.loads(shared_query_variables(_prod_override_context(tmp_path))["query_sizing"])
+
+    assert sizing == load_query_sizing(E2E_REPO_ROOT, Size.MEDIUM).terraform_value()

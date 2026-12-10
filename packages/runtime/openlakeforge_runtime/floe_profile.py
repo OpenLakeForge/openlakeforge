@@ -155,6 +155,15 @@ def render_profile(environ: Mapping[str, str]) -> dict[str, object]:
     return profile
 
 
+def _positive_int(environ: Mapping[str, str], name: str, default: int) -> int:
+    value = environ.get(name, "").strip()
+    if not value:
+        return default
+    if not value.isdigit() or int(value) < 1:
+        raise FloeProfileError(f"{name} must be a positive integer, not {value!r}.")
+    return int(value)
+
+
 def _absolute_prefix(bucket: str, prefix: str) -> str:
     prefix = prefix.strip()
     return prefix if "://" in prefix else f"s3://{bucket}/{prefix.lstrip('/')}".rstrip("/")
@@ -210,7 +219,9 @@ def _job_runner(
         "service_account": environ.get("OPENLAKEFORGE_FLOE_SERVICE_ACCOUNT") or "dagster",
         # Floe caps DuckDB (merges, compaction) at 4 GB and asks for 2 GiB
         # above it; the request stays small so a kind node can still place
-        # every domain's Job. No CPU limit: throttling only slows a Job.
+        # every domain's Job. No CPU limit: throttling only slows a Job. These
+        # are the defaults; the activation raises them for a larger cluster
+        # through the four variables read below.
         # Container level only: dagster-floe's Job spec has no pod securityContext, and it copies this dict into the
         # container verbatim, so seccomp (which Pod Security restricted requires) goes here too.
         # The UID is the one images/project-code/Dockerfile creates.
@@ -221,8 +232,12 @@ def _job_runner(
             "capabilities": {"drop": ["ALL"]},
             "seccompProfile": {"type": "RuntimeDefault"},
         },
-        "resources": {"cpu": "500m", "memory_mb": 1024, "memory_limit_mb": 6144},
-        "timeout_seconds": 3600,
+        "resources": {
+            "cpu": environ.get("OPENLAKEFORGE_FLOE_JOB_CPU_REQUEST") or "500m",
+            "memory_mb": _positive_int(environ, "OPENLAKEFORGE_FLOE_JOB_MEMORY_REQUEST_MB", 1024),
+            "memory_limit_mb": _positive_int(environ, "OPENLAKEFORGE_FLOE_JOB_MEMORY_LIMIT_MB", 6144),
+        },
+        "timeout_seconds": _positive_int(environ, "OPENLAKEFORGE_FLOE_JOB_TIMEOUT_SECONDS", 3600),
         "ttl_seconds_after_finished": 3600,
         # dagster-floe reads the Job's status once per interval, so a domain
         # step ends up to this long after its Job has: one GET every 2 s is

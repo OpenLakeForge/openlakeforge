@@ -94,18 +94,22 @@ were added this way. Enforced by: `PROFILE_API_VERSION` in
 `tools/olf/olf/common/profile.py`, which none of them changed.
 
 **D6. Sizing uses only the `small | medium | large` vocabulary, and only a
-tier with a tested backend is accepted.** The profile never carries CPU,
-memory, worker, heap or volume quantities. `spec.query.size` is the default
-for every stage and `stages.<stage>.query.size` overrides it; storage has one
-platform-wide size; both default to `small`, so a profile without them
-renders as before. A named tier without a tested backend fails validation and
-names the issue that will implement it, rather than being accepted as a
-promise nothing keeps; today `query` accepts only `small` (#324) and
-`storage` accepts all three. `storage.size` is rejected on `aws`, whose
-managed S3 has no volume to size. A size selects a row of
-`release/query-sizes.yaml` or `release/storage-sizes.yaml` and so moves only
-Helm values, never a `ProjectRevision` or the project image. Enforced by:
-`_IMPLEMENTED_SIZES` in `tools/olf/olf/common/profile.py`.
+tier the provider's root deploys is accepted.** The profile never carries CPU,
+memory, worker, heap, timeout or volume quantities. `spec.query.size` is the
+default for every stage and `stages.<stage>.query.size` overrides it; jobs
+(Dagster runs and Floe Jobs) and storage have one platform-wide size each; all
+default to `small`, so a profile without them renders as before. A tier a
+provider's root cannot deploy fails validation rather than being accepted as
+a promise nothing keeps: `query`, `jobs` and `storage` accept all three, but
+`query.size` above `small` is rejected on `aws` and `azure`, whose roots do not
+size Trino from the profile yet, `jobs.size` above `small` on every provider
+whose root does not pass it on yet, and `storage.size` is rejected on `aws`,
+whose managed S3 has no volume to size. A size selects a row of
+`release/query-sizes.yaml`, `release/job-sizes.yaml` or
+`release/storage-sizes.yaml` and so moves only Helm values and the run pods'
+environment, never a `ProjectRevision` or the project image. Enforced by:
+`_UNSIZED_QUERY_PROVIDERS`, `_JOB_SIZED_PROVIDERS` and `validate_deployment_profile` in
+`tools/olf/olf/common/profile.py`.
 
 **D7. A storage volume only grows.** Before any mutation, `olf` refuses a
 size below a claim's current request, and a larger size when the claim's
@@ -194,11 +198,12 @@ that is invalid or names another provider fails closed, with or without
   `olf infra platform apply -f` and `olf infra project deploy -f --stage` take
   the profile file.
 - Each stage gets its own Trino at its own size on the local root (ADR 0019
-  D8); AWS and Azure still render one shared Trino, at the largest
-  enabled stage's size.
-- `query.size` `medium` and `large` stay rejected until workers have network
-  flows, authentication across nodes (#367) and a kind run (#324). The
-  storage `medium` and `large` rows are provisional until #329 measures them.
+  D8); the s3-cloud root (Scaleway, OVHcloud) renders one shared Trino, at
+  the largest enabled stage's size.
+- Every `query.size` is one coordinator: `medium` and `large` are a larger
+  node, not workers. Workers wait for network flows to the coordinator and
+  fault-tolerant execution (#324). The `medium` and `large` rows of both
+  files are provisional until they are measured.
 - kind's default `standard` StorageClass does not expand, so a local
   deployment is sized at creation; changing it means a rebuild.
 - `olf infra deploy` does not read `spec.project` yet (#539).
@@ -271,3 +276,9 @@ that is invalid or names another provider fails closed, with or without
   required `endpoint` and `bucket`, the customer's own versioned bucket; olf
   never creates or deletes it and refuses before Terraform runs when it is not
   usable.
+- 2026-12-09: D6: `query.size` accepts `medium` and `large` as one larger
+  coordinator, on local and the s3-cloud root; `aws` and `azure` reject them
+  until their roots size Trino.
+- 2026-12-09: D6: `spec.jobs.size` added, one platform-wide size for Dagster
+  runs and Floe Jobs from `release/job-sizes.yaml`; a provider accepts more
+  than `small` once its root passes the size on.

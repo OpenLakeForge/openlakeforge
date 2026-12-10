@@ -5,16 +5,23 @@ locals {
   runtime_profile    = coalesce(try(var.catalog_contract.runtime_profile, null), "polaris-rest")
   governance_enabled = try(var.governance_contract.enabled, true)
 
-  # The tag limit and the monitoring settings live in the base values file; only the size-derived limit is set here.
-  run_queue_values = var.max_concurrent_runs == null ? {} : {
-    runCoordinator = {
-      config = {
-        queuedRunCoordinator = {
-          maxConcurrentRuns = var.max_concurrent_runs
+  # The tag limit and the monitoring settings live in the base values file; only the size-derived limits are set here.
+  daemon_size_values = merge(
+    var.max_concurrent_runs == null ? {} : {
+      runCoordinator = {
+        config = {
+          queuedRunCoordinator = {
+            maxConcurrentRuns = var.max_concurrent_runs
+          }
         }
       }
-    }
-  }
+    },
+    var.max_run_seconds == null ? {} : {
+      runMonitoring = {
+        maxRuntimeSeconds = var.max_run_seconds
+      }
+    },
+  )
 
   storage_env = concat(
     [
@@ -307,6 +314,10 @@ locals {
         ["OPENLAKEFORGE_CATALOG_FLOE_CREDENTIALS_SECRET_NAME", try(var.catalog_contract.floe_credentials_secret_name, null)],
         ["OPENLAKEFORGE_GOVERNANCE_INGESTION_BOT_SECRET_NAME", local.governance_enabled ? try(var.governance_contract.ingestion_bot_secret_name, null) : null],
         ["OPENLAKEFORGE_GOVERNANCE_INGESTION_BOT_JWT_KEY", local.governance_enabled ? try(var.governance_contract.ingestion_bot_jwt_key, null) : null],
+        ["OPENLAKEFORGE_FLOE_JOB_CPU_REQUEST", try(var.floe_job_sizing.cpu_request, null)],
+        ["OPENLAKEFORGE_FLOE_JOB_MEMORY_REQUEST_MB", try(tostring(var.floe_job_sizing.memory_request_mb), null)],
+        ["OPENLAKEFORGE_FLOE_JOB_MEMORY_LIMIT_MB", try(tostring(var.floe_job_sizing.memory_limit_mb), null)],
+        ["OPENLAKEFORGE_FLOE_JOB_TIMEOUT_SECONDS", try(tostring(var.floe_job_sizing.timeout_seconds), null)],
       ] : { name = item[0], value = item[1] } if item[1] != null
     ],
   )

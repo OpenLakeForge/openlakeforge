@@ -80,6 +80,12 @@ variable "shared_namespace" {
   default     = "olf-system"
 }
 
+variable "adopt_shared_namespace" {
+  description = "Import the existing shared namespace into state. olf sets it when olf infra github connect made the namespace before the first platform apply."
+  type        = bool
+  default     = false
+}
+
 variable "bucket_names" {
   description = "Object-store bucket names per enabled stage and layer, derived once by the resolver as <metadata.name>-<stage>-<layer> (ADR 0004). Roots take them as given and never rebuild a name."
   type        = map(object({ bronze = string, silver = string, gold = string }))
@@ -341,4 +347,30 @@ variable "stage_source_egress_ports" {
     condition     = alltrue([for ports in values(var.stage_source_egress_ports) : alltrue([for p in ports : p == floor(p) && p > 0 && p < 65536])])
     error_message = "spec.stages.<stage>.source_egress.ports must be port numbers between 1 and 65535."
   }
+}
+
+variable "query_sizing" {
+  description = "The shared Trino's capacity: the largest enabled stage's query.size, rendered by olf from release/query-sizes.yaml. Null deploys the base values file unchanged."
+  type = object({
+    size                    = string
+    workers                 = number
+    max_concurrent_runs     = number
+    schedule_on_coordinator = bool
+    max_memory              = string
+    max_memory_per_node     = string
+    max_stage_count         = number
+    coordinator = object({
+      heap           = string
+      cpu_request    = string
+      memory_request = string
+      memory_limit   = string
+    })
+    worker = optional(object({
+      heap           = string
+      cpu_request    = string
+      memory_request = string
+      memory_limit   = string
+    }))
+  })
+  default = null
 }

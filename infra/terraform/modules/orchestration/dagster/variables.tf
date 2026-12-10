@@ -221,3 +221,20 @@ variable "service_account_annotations" {
   type        = map(string)
   default     = {}
 }
+
+variable "max_run_seconds" {
+  description = "Dagster run monitoring's maxRuntimeSeconds: how long a run may run before the daemon terminates it. Null keeps the base values file's 4 hours."
+  type        = number
+  default     = null
+}
+
+variable "floe_job_sizing" {
+  description = "Resources and timeout of each domain's Floe Job, passed to the run pods as OPENLAKEFORGE_FLOE_JOB_* variables that openlakeforge_runtime/floe_profile.py reads. Null keeps its defaults: 500m and 1024 MB requested, 6144 MB limit, 3600 s."
+  type = object({
+    cpu_request       = string
+    memory_request_mb = number
+    memory_limit_mb   = number
+    timeout_seconds   = number
+  })
+  default = null
+}
