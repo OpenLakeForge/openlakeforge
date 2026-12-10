@@ -135,6 +135,7 @@ def test_platform_apply_variables_cover_every_root_input(tmp_path: Path) -> None
         "stage_source_egress_ports",
         "stages",
         "query_sizing",
+        "job_sizing",
         "storage_size",
         "kube_context",
         "kubeconfig_path",
