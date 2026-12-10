@@ -154,7 +154,7 @@ def test_foundation_variables_default_to_the_profile_region(tmp_path: Path) -> N
         ({"dev": "medium"}, ("b3-16", "3")),
         ({"dev": "large"}, ("b3-32", "3")),
         # The shared Trino runs at the largest enabled stage's size, so the pool follows it.
-        ({"dev": "small", "test": "large"}, ("b3-32", "3")),
+        ({"dev": "small", "uat": "large"}, ("b3-32", "3")),
     ],
 )
 def test_node_pool_follows_the_largest_stage_query_size(

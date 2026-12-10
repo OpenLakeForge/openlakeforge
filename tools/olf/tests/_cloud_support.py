@@ -252,7 +252,7 @@ def unpublished_access_config(repo_root: Path, provider: Provider) -> CloudDeplo
 
 
 def sized_cloud_config(repo_root: Path, provider: Provider, **stage_sizes: str) -> CloudDeploymentConfig:
-    """A Scaleway or OVHcloud config whose enabled stages (`dev`, `test`, ...) carry the given `query.size`."""
+    """A Scaleway or OVHcloud config whose enabled stages (`dev`, `uat`, `prod`) carry the given `query.size`."""
     document = {
         "apiVersion": "openlakeforge.io/v1beta1",
         "kind": "DeploymentProfile",

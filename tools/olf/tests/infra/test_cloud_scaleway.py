@@ -148,7 +148,7 @@ def test_foundation_variables_default_to_the_profile_region_and_the_cheapest_kap
         ({"dev": "medium"}, ("DEV1-XL", "3")),
         ({"dev": "large"}, ("PRO2-S", "3")),
         # The shared Trino runs at the largest enabled stage's size, so the pool follows it.
-        ({"dev": "small", "test": "large"}, ("PRO2-S", "3")),
+        ({"dev": "small", "uat": "large"}, ("PRO2-S", "3")),
     ],
 )
 def test_node_pool_follows_the_largest_stage_query_size(
