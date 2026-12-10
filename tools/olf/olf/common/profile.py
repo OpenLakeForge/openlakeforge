@@ -907,7 +907,13 @@ def _validate_access(document: object, *, source: str, provider: Provider) -> Ac
     # Plain HTTP is only valid on the local provider, and on a cloud reached through a forward, so the other
     # providers (whose roots do not read the block) default to the mode a real install would name.
     localhost = base_domain.endswith(".localhost")
-    plain = provider in _LOCAL_LIKE or (provider in _FORWARDED_CLOUDS and localhost)
+    if localhost and provider == Provider.ONPREM:
+        # No CoreDNS rewrite on onprem (the customer's cluster DNS is untouched), so pods cannot resolve it.
+        raise DeploymentProfileError(
+            f"{source}: spec.access.base_domain '{base_domain}' ends in '.localhost', which provider 'onprem' "
+            "cannot resolve from pods; use a DNS name your cluster resolves"
+        )
+    plain = provider == Provider.LOCAL or (provider in _FORWARDED_CLOUDS and localhost)
     default_tls = defaults.tls if plain else ("acme" if provider in _FORWARDED_CLOUDS else "local-ca")
     tls = document.get("tls", default_tls)
     if tls not in _TLS_MODES:
@@ -931,7 +937,7 @@ def _validate_access(document: object, *, source: str, provider: Provider) -> Ac
     # secure context: *.localhost, on the local kind cluster or behind a forward (ADR 0013).
     if tls == "none" and (provider not in (*_LOCAL_LIKE, *_FORWARDED_CLOUDS) or not localhost):
         raise DeploymentProfileError(
-            f"{source}: spec.access.tls 'none' (plain HTTP) requires provider 'local' or 'onprem' "
+            f"{source}: spec.access.tls 'none' (plain HTTP) requires provider 'local', 'scaleway' or 'ovhcloud' "
             "and a base_domain ending in '.localhost'"
         )
     # The customer's edge terminates HTTPS for a public name; nothing upstream can do that for *.localhost.
@@ -939,6 +945,12 @@ def _validate_access(document: object, *, source: str, provider: Provider) -> Ac
         raise DeploymentProfileError(
             f"{source}: spec.access.tls 'external' needs a public base_domain; "
             f"'{base_domain}' ends in '.localhost', where no upstream proxy can terminate TLS"
+        )
+    # Without the CoreDNS rewrite, pods (Superset OIDC discovery) reach the issuer through the customer's edge,
+    # which no egress policy admits.
+    if tls == "external" and provider == Provider.ONPREM:
+        raise DeploymentProfileError(
+            f"{source}: spec.access.tls 'external' is not supported on provider 'onprem' yet; use 'local-ca'"
         )
     proxies = _validate_trusted_proxies(document.get("trusted_proxies"), tls=tls, source=source)
     return AccessSpec(
@@ -1424,10 +1436,6 @@ def validate_deployment_profile(
                 "(every promotion sources from DEV)"
             )
 
-    if "access" in spec and provider.type == Provider.ONPREM:
-        # The root rewrites the customer's Corefile, schedules Traefik on kind's `ingress-ready` node and relies on
-        # kind's loopback-only port mapping for an unauthenticated `*.localhost` origin.
-        raise DeploymentProfileError(f"{source}: spec.access is not supported on provider 'onprem' yet (#1768)")
     # Block presence is the switch (ADR 0013): `access: {}` is a valid way to ask for the defaults.
     access = _validate_access(spec["access"], source=source, provider=provider.type) if "access" in spec else None
     identity = (
@@ -1457,12 +1465,13 @@ def validate_deployment_profile(
     # without spec.access they are reached only through `olf infra forward`; a
     # cloud spec.access asks for routes and so needs identity first.
     published = access is not None and (
-        provider.type not in (*_LOCAL_LIKE, *_FORWARDED_CLOUDS) or not access.base_domain.endswith(".localhost")
+        provider.type not in (Provider.LOCAL, *_FORWARDED_CLOUDS) or not access.base_domain.endswith(".localhost")
     )
     if identity is None and published:
         raise DeploymentProfileError(
             f"{source}: a profile without spec.identity (authentication off) publishes nothing beyond this machine: "
             "use no spec.access, or on provider 'local', 'scaleway' or 'ovhcloud' a base_domain ending in '.localhost'"
+            " (on 'onprem' any spec.access is published: Traefik is reachable from the network)"
         )
     observability = (
         _validate_observability(
