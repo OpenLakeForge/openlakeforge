@@ -114,18 +114,23 @@ hold a state or a lock. Creating the cluster takes most of the time.
 
 **Published access.** After the platform phase, point two DNS A records,
 `<base_domain>` and `*.<base_domain>`, at the Traefik LoadBalancer IP. Use
-DNS only, with no CDN proxy in front:
+DNS only, with no CDN proxy in front. Read the IP with `olf`'s own kubectl and
+the deployment's kubeconfig (from a source checkout, the kubeconfig is
+`<project>/.tmp/kubeconfigs/scaleway.yaml` instead; see
+[`--kubeconfig-path`](../../reference/cli.md)):
 
 ```bash
-kubectl -n olf-system get svc traefik
+KUBECTL="$(olf toolchain path kubectl)"
+export KUBECONFIG=~/.openlakeforge/state/scaleway/kubeconfig.yaml
+"$KUBECTL" -n olf-system get svc traefik
 ```
 
 Certificates are issued once the names resolve. A `.dev` or other
 HSTS-preloaded domain is refused by browsers until its certificate exists. If
-challenges stay pending with `no such host`, restart CoreDNS:
+challenges stay pending with `no such host`, restart CoreDNS, in the same shell:
 
 ```bash
-kubectl -n kube-system rollout restart deployment coredns
+"$KUBECTL" -n kube-system rollout restart deployment coredns
 ```
 
 **GitHub sign-in.** Published access needs `spec.identity`. The first
