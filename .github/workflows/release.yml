@@ -232,13 +232,13 @@ jobs:
           path: artifacts
 
       - name: Pin the published platform API image in the payload catalog
-        # Same as above: the cloud access path deploys the platform API image this release built.
+        # The repository pins the previous release's image (bumped after each release); the payload deploys this one's.
         if: needs.prepare.outputs.dry_run == 'false'
         run: |
           set -euo pipefail
           reference="$(cat artifacts/platform-api.digest.txt)"
           pinned="${reference%@*}:${{ needs.prepare.outputs.version }}@${reference#*@}"
-          sed -i "s|^    project_code_base:.*|&\n    platform_api: ${pinned}|" release/component-catalog.yaml
+          sed -i "s|^    platform_api:.*|    platform_api: ${pinned}|" release/component-catalog.yaml
           grep -q "^    platform_api: ${pinned}$" release/component-catalog.yaml
 
       - name: Setup Python

@@ -298,6 +298,8 @@ jobs:
       LOCAL_KUBECONFIG_PATH: ${{ github.workspace }}/.tmp/kubeconfigs/kind-smoke.yaml
       KUBECONFIG: ${{ github.workspace }}/.tmp/kubeconfigs/kind-smoke.yaml
       PROJECT_CODE_IMAGE_TAG: local
+      # The catalog pins the last published platform API; deploy this checkout's API code instead.
+      BUILD_PLATFORM_API_IMAGE: "true"
 
     steps:
       - name: Checkout

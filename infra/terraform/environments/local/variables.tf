@@ -248,7 +248,7 @@ variable "superset_image_pull_policy" {
 }
 
 variable "platform_api_image" {
-  description = "The platform API image olf built and loaded into kind (images/platform-api). null deploys no platform API; it is deployed only with spec.access, validating tokens against the issuer under spec.identity and serving callers anonymously without it (ADR 0021, decision 8)."
+  description = "The platform API image (images/platform-api): the catalog pin, PLATFORM_API_IMAGE, or a BUILD_PLATFORM_API_IMAGE build olf loaded into kind. null deploys no platform API; it is deployed only with spec.access, validating tokens against the issuer under spec.identity and serving callers anonymously without it (ADR 0021, decision 8)."
   type        = string
   default     = null
 }

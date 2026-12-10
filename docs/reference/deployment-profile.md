@@ -105,8 +105,12 @@ the named context. `olf infra deploy` (`--phase all`) runs the platform and then
 artifacts phase for a Slim profile without `spec.access`, after checking that the
 cluster enforces NetworkPolicy; `--phase platform` and `--phase artifacts` run
 alone. `olf project deploy` works with a registry image. The foundation and
-prefetch phases do not exist, and a profile with `spec.access`, governance or alert
-receivers is refused (#1404). `olf infra destroy`
+prefetch phases do not exist. `spec.access` is refused on onprem (#1768); it
+is for kind and the clouds. A profile with governance or alert
+receivers runs the platform API from the catalog-pinned image, or the one named
+by `PLATFORM_API_IMAGE` (a registry your cluster can pull from);
+`BUILD_PLATFORM_API_IMAGE` is refused, as there is no kind to load a build into
+([images/platform-api](../../images/platform-api/README.md)). `olf infra destroy`
 removes only what olf created: the namespaces carrying olf's
 `openlakeforge.io/managed-by` and `openlakeforge.io/profile` labels, and the
 Terraform-managed resources. If one of the profile's namespaces exists without

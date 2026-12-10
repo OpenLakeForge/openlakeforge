@@ -259,7 +259,7 @@ def test_an_onprem_profile_with_access_is_refused_naming_the_tracking_issue() ->
     document = _load_fixture("valid_slim_onprem.yaml")
     document["spec"]["access"] = {}
 
-    with pytest.raises(DeploymentProfileError, match="#1404"):
+    with pytest.raises(DeploymentProfileError, match="#1768"):
         validate_deployment_profile(document)
 
 

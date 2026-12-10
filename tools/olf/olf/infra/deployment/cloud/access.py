@@ -3,23 +3,27 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from pathlib import Path
 
 from olf.common.deployment.context import identity_variables
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.deployment.project_code import release_stamped_image
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 
-# A release stamps the platform API image into its catalog; this overrides it, and names one for a source checkout.
+# The catalog pins the published platform API image (components.images.platform_api); this overrides it.
 PLATFORM_API_IMAGE_ENV = "PLATFORM_API_IMAGE"
+
+
+def pinned_platform_api_image(distribution_root: Path, environ: Mapping[str, str]) -> str | None:
+    """`PLATFORM_API_IMAGE`, else the catalog pin, which is bumped after each release (ADR 0021, decision 1)."""
+    return environ.get(PLATFORM_API_IMAGE_ENV) or release_stamped_image(distribution_root, "platform_api")
 
 
 def access_variables(config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
     """Absent `spec.access`, only the image: the root deploys no ingress, but the alert evaluator still runs from it."""
     access = config.context.topology.access
     variables: dict[str, str] = {}
-    image = environ.get(PLATFORM_API_IMAGE_ENV) or release_stamped_image(
-        config.context.paths.distribution_root, "platform_api"
-    )
+    image = pinned_platform_api_image(config.context.paths.distribution_root, environ)
     if image:
         variables["platform_api_image"] = str(image)
     if access is None:
@@ -41,6 +45,5 @@ def require_platform_api_image(config: CloudDeploymentConfig, variables: Mapping
         return
     raise DeploymentPreconditionError(
         f"spec.access deploys the platform API, but no image is named: set {PLATFORM_API_IMAGE_ENV}. "
-        "No released catalog pin (components.images.platform_api) was found, "
-        "as when running from a source checkout."
+        "The catalog has no pin (components.images.platform_api in release/component-catalog.yaml)."
     )

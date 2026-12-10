@@ -58,7 +58,7 @@ def split_published_image(published: str) -> tuple[str, str]:
 
 
 def release_stamped_image(distribution_root: Path, name: str) -> str | None:
-    """A `components.images` pin the release stamps into its catalog (`release.yml`); a source checkout has none."""
+    """A `components.images` pin, read from the catalog; `project_code` only a release stamps in (`release.yml`)."""
     catalog_path = distribution_root / "release/component-catalog.yaml"
     if not catalog_path.is_file():
         return None

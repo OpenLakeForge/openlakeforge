@@ -42,7 +42,7 @@ def test_platform_api_image_env_overrides_the_catalog(tmp_path: Path) -> None:
 def test_access_without_an_image_fails_closed_naming_the_override(tmp_path: Path) -> None:
     config = unpublished_access_config(tmp_path, Provider.SCALEWAY)
 
-    with pytest.raises(DeploymentPreconditionError, match="PLATFORM_API_IMAGE.*No released catalog pin"):
+    with pytest.raises(DeploymentPreconditionError, match="PLATFORM_API_IMAGE.*catalog has no pin"):
         require_platform_api_image(config, access_variables(config, {}))
 
 

@@ -1382,8 +1382,9 @@ def validate_deployment_profile(
             )
 
     if "access" in spec and provider.type == Provider.ONPREM:
-        # The portal's platform API image is built and kind-loaded, and no release publishes it yet.
-        raise DeploymentProfileError(f"{source}: spec.access is not supported on provider 'onprem' yet (#1404)")
+        # The root rewrites the customer's Corefile, schedules Traefik on kind's `ingress-ready` node and relies on
+        # kind's loopback-only port mapping for an unauthenticated `*.localhost` origin.
+        raise DeploymentProfileError(f"{source}: spec.access is not supported on provider 'onprem' yet (#1768)")
     # Block presence is the switch (ADR 0013): `access: {}` is a valid way to ask for the defaults.
     access = _validate_access(spec["access"], source=source, provider=provider.type) if "access" in spec else None
     identity = (

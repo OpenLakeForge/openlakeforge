@@ -110,11 +110,9 @@ def prepare_superset_image(config: LocalDeploymentConfig, tools: Toolkit, *, env
 
 
 def platform_api_image(config: LocalDeploymentConfig) -> str:
-    """The reference a local deploy gives the platform API image, named after what it is built from.
+    """The reference a kind deploy gives a platform API image built from source, named after what it is built from.
 
-    No release has published the image yet, so there is no digest to pin
-    (release/component-catalog.yaml) and every local deploy builds it. Naming
-    it after its sources rather than the built image ID lets `olf infra plan`
+    Naming it after its sources rather than the built image ID lets `olf infra plan`
     resolve the same reference the apply loads without building anything, and
     a changed source still changes the pod spec, so the pod rolls.
     """
@@ -128,12 +126,22 @@ def platform_api_image(config: LocalDeploymentConfig) -> str:
     return f"{config.images.platform_api_repository}:local-{digest.hexdigest()[:12]}"
 
 
-def prepare_platform_api_image(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> str:
-    """Build `images/platform-api` and load it into kind under `platform_api_image`."""
-    log.step("Building the platform API image...")
-    image = build_platform_api_image(config, tools, env=env)
+def prepare_platform_api_image(
+    config: LocalDeploymentConfig, tools: Toolkit, image: str, *, env: Mapping[str, str]
+) -> None:
+    """Make the platform API `image` that `platform_api_variables` chose available to kind.
+
+    The source-named reference is built from the checkout; any other (the catalog pin or `PLATFORM_API_IMAGE`) is
+    loaded as it is.
+    """
     reference = platform_api_image(config)
-    tools.docker.tag(image, reference, env=env)
+    if image != reference:
+        from olf.infra.deployment.local import prefetch
+
+        prefetch.load_image_into_nodes(config, tools, image, env=env)
+        return
+    log.step("Building the platform API image...")
+    built = build_platform_api_image(config, tools, env=env)
+    tools.docker.tag(built, reference, env=env)
     log.step("Ensuring the platform API image is available to kind...")
     load_image_into_kind(reference, config, tools, env=env)
-    return reference

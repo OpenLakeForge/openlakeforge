@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Status | Binding |
-| Built | local ✔, except D5's discovery document (`olf login` reads the Deployment Profile instead) and D1's catalog pin (no release has published the image; `olf` builds it) · AWS ✘ · Azure ✘ (only `environments/local` deploys the API) |
+| Built | local ✔, except D5's discovery document (`olf login` reads the Deployment Profile instead) · AWS ✘ · Azure ✘ (only `environments/local` deploys the API) |
 
 The routes, their permission rows and what each route does are in the
 [platform API reference](../reference/platform-api.md).
@@ -31,8 +31,11 @@ and names the user by `preferred_username` (#536 spike, OpenMetadata 1.13.6).
 to the portal, `olf`'s platform commands and agents.** It serves a versioned
 HTTP API (`/api/v1`) and is a platform-phase component
 ([ADR 0002](0002-deployment-lifecycle.md)): Terraform deploys it, pinned by
-digest in `release/component-catalog.yaml`, and it reads no user code at
-startup. It lives in this repository as the `openlakeforge-platform-api`
+digest in `release/component-catalog.yaml` like Superset (the last published
+image, bumped after each release; `PLATFORM_API_IMAGE` overrides it). On
+kind, `BUILD_PLATFORM_API_IMAGE`, for API development, or a non-amd64 host,
+which the amd64-only published image does not serve, builds it from source
+instead, as for Superset. It reads no user code at startup. It lives in this repository as the `openlakeforge-platform-api`
 distribution in `packages/platform-api/` with its image in
 `images/platform-api/`; it is not published to PyPI and keeps its own locked
 environment, so FastAPI and uvicorn never enter `olf`'s. The same image hosts
@@ -272,3 +275,9 @@ and `packages/platform-api/tests/test_log_reads.py`.
   the files explorer's mechanics moved to the
   [platform API reference](../reference/platform-api.md), and the probe table
   to [Health signals](../reference/health-signals.md). No decision changed.
+- 2026-12-09 (#1404): D1: the image is built: a release publishes and signs it
+  and stamps its digest into the payload catalog. The repository catalog pins
+  the last published image like Superset, bumped after each release, and kind,
+  onprem, Scaleway and OVHcloud deploy that pin or `PLATFORM_API_IMAGE`; deployments no longer
+  build it. `BUILD_PLATFORM_API_IMAGE` builds it into kind for API development,
+  and the kind CI workflows set it. Onprem `spec.access` stays refused (#1768).

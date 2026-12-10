@@ -234,6 +234,8 @@ env:
   # Superset config that imports from it) cannot run on it: the pods crash on the missing symbol and the Helm
   # release times out. Build the image from this checkout, as a maintainer does (images/superset/README.md).
   BUILD_SUPERSET_IMAGE: "true"
+  # Likewise the platform API: the catalog pins the last published image, so build this checkout's API code.
+  BUILD_PLATFORM_API_IMAGE: "true"
   # The full suite's external project: created by `olf init`, outside the
   # checkout, the way a consumer's project is (#119).
   PROJECT_DIR: ${{ github.workspace }}/../lakehouse-project

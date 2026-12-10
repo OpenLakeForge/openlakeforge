@@ -114,6 +114,7 @@ components:
     dagster_busybox: docker.io/busybox:1.28@sha256:141c253bc4c3fd0a201d32dc1f493bcf3fff003b6df416dea4f41046e0f37d47
     opensearch: opensearchproject/opensearch:3.3.2@sha256:798cf28e226a32f5c928dd1ed9478dd3a33d2212176aad3679020088ad3afa1a
     project_code_base: python:3.12.16-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+    platform_api: ghcr.io/openlakeforge/openlakeforge/platform-api:0.7.5-beta.2@sha256:0ce851084663447aa3a3b361a2a578837c9a28ac3d7059215397c1a2677b027f
     superset_base: apache/superset:6.1.0@sha256:fb3464528ec7076f91195f0ff7835755aa023e281f1bb78a84782ce7a36b3705
     superset: ghcr.io/openlakeforge/openlakeforge/superset:0.5.1-alpha.3@sha256:e884c3ee1c3fa9ad78685a6867b9b809a125661df76b65f19dc17e2057b3698b
     superset_init: apache/superset:dockerize@sha256:afe59523a6c8774c3b16d0f44146b2e52f327a7d26a47b4cc63b904fcdedf057
@@ -169,3 +170,4 @@ update_process:
     - Run `uv run --project tools/olf --locked olf check components` and all repository checks.
     - Review the generated dependency diff and build both runtime images.
     - Merge the catalog change before creating an immutable semver release tag.
+    - After each release, bump `images.platform_api` to the platform-api image it published (its stamped payload catalog or `platform-api.digest.txt`).

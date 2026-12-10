@@ -250,15 +250,23 @@ def test_build_platform_api_image_builds_from_the_repository_root_on_the_pinned_
     assert f"PYTHON_BASE_IMAGE={config.images.project_code_python_base_image}" in build_call.argv
 
 
-def test_prepare_platform_api_image_loads_the_source_named_reference_into_kind(tmp_path: Path) -> None:
+def test_prepare_platform_api_image_loads_the_pin_into_kind_without_building(tmp_path: Path) -> None:
+    runner = _ScriptedRunner()
+
+    images.prepare_platform_api_image(_config(tmp_path), _toolkit(runner), _PIN, env={})
+
+    assert not any(c.argv[1] == "build" for c in runner.calls)
+    assert any("crictl" in c.argv and _PIN in c.argv for c in runner.calls)
+
+
+def test_prepare_platform_api_image_builds_the_source_named_reference_into_kind(tmp_path: Path) -> None:
     config = _config(tmp_path)
     runner = _ScriptedRunner()
-    tools = _toolkit(runner)
+    reference = images.platform_api_image(config)
 
-    reference = images.prepare_platform_api_image(config, tools, env={})
+    images.prepare_platform_api_image(config, _toolkit(runner), reference, env={})
 
     repo = "ghcr.io/openlakeforge/openlakeforge/platform-api"
-    assert reference == images.platform_api_image(config)
     assert reference.startswith(f"{repo}:local-")
     argvs = [c.argv for c in runner.calls]
     assert ["docker", "tag", f"{repo}:local", reference] in argvs

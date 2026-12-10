@@ -9,10 +9,10 @@ variable "release_name" {
   default     = "platform-api"
 }
 
-# No default: no release has published the image, so there is no digest to pin
-# here (images/platform-api/README.md). The root passes the image olf built.
+# No default: olf passes the catalog pin (components.images.platform_api), PLATFORM_API_IMAGE,
+# or a BUILD_PLATFORM_API_IMAGE build it loaded into kind (images/platform-api/README.md).
 variable "image" {
-  description = "platform-api image reference: the local build olf loaded into kind until a release pins one in release/component-catalog.yaml."
+  description = "platform-api image reference: the catalog pin, PLATFORM_API_IMAGE, or a local build olf loaded into kind."
   type        = string
 }
 
