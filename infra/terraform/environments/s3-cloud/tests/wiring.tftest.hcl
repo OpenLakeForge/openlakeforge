@@ -310,6 +310,11 @@ run "an_unpublished_localhost_domain_plans_traefik_without_a_load_balancer" {
   }
 
   assert {
+    condition     = length(kubernetes_config_map_v1_data.coredns_published_names) == 0
+    error_message = "an unpublished domain plans no CoreDNS rewrite"
+  }
+
+  assert {
     condition = (
       output.provider_contracts.shared.access.implementation == "access.ingress"
       && output.provider_contracts.shared.access.tls == "none"
@@ -358,6 +363,11 @@ run "a_public_domain_plans_a_load_balancer_and_acme_certificates_for_concrete_ho
   assert {
     condition     = !local.public_admin && length(module.platform_api) == 0
     error_message = "a published plan neither signs visitors in as admin nor deploys the anonymous API"
+  }
+
+  assert {
+    condition     = length(kubernetes_config_map_v1_data.coredns_published_names) == 0
+    error_message = "Scaleway has no documented CoreDNS extension point, so a published plan there rewrites nothing"
   }
 
   assert {
@@ -891,5 +901,21 @@ run "ovhcloud_published_access_plans_the_same_load_balancer_acme_and_dex" {
       && !local.public_admin
     )
     error_message = "Dex serves auth.<base> and the perimeter answers its callback behind it on OVHcloud too"
+  }
+
+  assert {
+    condition = (
+      length(kubernetes_config_map_v1_data.coredns_published_names) == 1
+      && kubernetes_config_map_v1_data.coredns_published_names[0].metadata[0].name == "coredns-custom"
+      && kubernetes_config_map_v1_data.coredns_published_names[0].metadata[0].namespace == "kube-system"
+      && kubernetes_config_map_v1_data.coredns_published_names[0].force
+      && join(",", keys(kubernetes_config_map_v1_data.coredns_published_names[0].data)) == "openlakeforge.include"
+      && strcontains(kubernetes_config_map_v1_data.coredns_published_names[0].data["openlakeforge.include"], "^(auth\\.data\\.example\\.com|")
+      && strcontains(kubernetes_config_map_v1_data.coredns_published_names[0].data["openlakeforge.include"], "|oauth2\\.data\\.example\\.com|")
+      && strcontains(kubernetes_config_map_v1_data.coredns_published_names[0].data["openlakeforge.include"], "|data\\.example\\.com|")
+      && strcontains(kubernetes_config_map_v1_data.coredns_published_names[0].data["openlakeforge.include"], ")\\.$ traefik.olf-system.svc.cluster.local.")
+      && !strcontains(kubernetes_config_map_v1_data.coredns_published_names[0].data["openlakeforge.include"], ".+")
+    )
+    error_message = "on OVHcloud the hosts this deployment routes, and only those, resolve to Traefik's Service through the coredns-custom include key, and no other key"
   }
 }
