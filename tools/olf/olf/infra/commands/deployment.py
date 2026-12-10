@@ -12,6 +12,7 @@ import contextlib
 import json
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import typer
@@ -228,6 +229,11 @@ def destroy(
     var_file: str = typer.Option("", "--var-file", help="Terraform tfvars file override."),
     force: bool = typer.Option(False, "--force", help="Destroy the foundation even if platform resources remain."),
     yes: bool = typer.Option(False, "--yes", help="Confirm the destroy on a cluster olf did not create (onprem)."),
+    empty_buckets: bool = typer.Option(
+        False,
+        "--empty-buckets",
+        help="Scaleway and OVHcloud: delete every object in the data and ops buckets without asking first.",
+    ),
 ) -> None:
     """Tear down a provider's lifecycle, or a single phase of it."""
     from olf.common.deployment.errors import DeploymentError
@@ -256,8 +262,14 @@ def destroy(
             raise typer.Exit(code=fail(f"{notice} Re-run with --yes to confirm."))
         if not typer.confirm(f"{notice} Continue?"):
             raise typer.Exit(code=fail("destroy cancelled"))
+    # Only a cloud destroy that finds data in its buckets calls this; None (no flag, no TTY) makes it refuse.
+    confirm_empty: Callable[[str], bool] | None = None
+    if empty_buckets:
+        confirm_empty = lambda _: True  # noqa: E731 - the flag is the confirmation
+    elif sys.stdin.isatty():
+        confirm_empty = typer.confirm
     try:
-        engine.destroy(resolved_phase, force=force)
+        engine.destroy(resolved_phase, force=force, confirm_empty=confirm_empty)
     except DeploymentError as exc:
         raise typer.Exit(code=fail(str(exc))) from exc
 

@@ -113,7 +113,7 @@ class DeploymentProvider(Protocol):
     def prepare_images(self) -> None: ...
     def build_project_image(self, *, push: bool = True) -> str: ...
     def platform_up(self) -> None: ...
-    def platform_down(self) -> None: ...
+    def platform_down(self, confirm_empty: Callable[[str], bool] | None = None) -> None: ...
     def artifacts_deploy(self) -> None: ...
     def status(self) -> StatusReport: ...
     def forward(self) -> None: ...
@@ -171,14 +171,21 @@ class DeploymentEngine:
         for step in phases:
             self._deploy_step(step)
 
-    def destroy(self, phase: DeploymentPhase = DeploymentPhase.ALL, *, force: bool = False) -> None:
+    def destroy(
+        self,
+        phase: DeploymentPhase = DeploymentPhase.ALL,
+        *,
+        force: bool = False,
+        confirm_empty: Callable[[str], bool] | None = None,
+    ) -> None:
+        """`confirm_empty` answers whether a cloud destroy may empty its buckets; None refuses to when any hold data."""
         if phase == DeploymentPhase.ALL:
-            self.provider.platform_down()
+            self.provider.platform_down(confirm_empty)
             if self.provider.context.has_foundation:  # onprem: the cluster is the customer's
                 self.provider.foundation_down(force=force)
             return
         if phase == DeploymentPhase.PLATFORM:
-            self.provider.platform_down()
+            self.provider.platform_down(confirm_empty)
             return
         if phase == DeploymentPhase.FOUNDATION:
             self.provider.foundation_down(force=force)

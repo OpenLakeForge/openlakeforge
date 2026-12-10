@@ -226,8 +226,19 @@ class OvhcloudBackend:
             json.dumps(manifest), context=facts.kube_context, kubeconfig=config.paths.kubeconfig_path, env=env
         )
 
-    def before_platform_destroy(
+    def bucket_object_counts(
         self, config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
+    ) -> dict[str, int]:
+        return {}  # the stacked OVHcloud change counts and empties them
+
+    def before_platform_destroy(
+        self,
+        config: CloudDeploymentConfig,
+        tools: Toolkit,
+        facts: FoundationFacts,
+        *,
+        empty_buckets: bool,
+        env: Mapping[str, str],
     ) -> None:
         """Remove what the key-minting Job made outside Terraform: its buckets, then its users. Data is never deleted:
         a bucket that holds objects stops the destroy before anything is touched. The platform key that reaches the

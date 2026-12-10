@@ -132,11 +132,24 @@ class CloudBackend(Protocol):
         """Runs before every apply attempt, retries included: adopt what an earlier attempt created but Terraform
         lost track of (Scaleway's buckets). Returns variables to add to this attempt's apply, if any."""
 
-    def before_platform_destroy(
+    def bucket_object_counts(
         self, config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
-    ) -> None:
+    ) -> dict[str, int]:
+        """Object versions and delete markers in each of this deployment's data and ops buckets that exist (never
+        the remote state bucket); empty where the provider keeps no such buckets."""
+
+    def before_platform_destroy(
+        self,
+        config: CloudDeploymentConfig,
+        tools: Toolkit,
+        facts: FoundationFacts,
+        *,
+        empty_buckets: bool,
+        env: Mapping[str, str],
+    ) -> Mapping[str, str] | None:
         """Runs before the platform Terraform destroy, while the platform Secrets still exist: remove what a Job made
-        outside Terraform (OVHcloud's buckets and users), or raise to stop before anything is destroyed."""
+        outside Terraform (OVHcloud's buckets and users), or raise to stop before anything is destroyed.
+        `empty_buckets` is set once the operator confirmed emptying them. Returns variables to add to the destroy."""
 
     def platform_apply_variables(self, config: CloudDeploymentConfig, facts: FoundationFacts) -> dict[str, str]: ...
 

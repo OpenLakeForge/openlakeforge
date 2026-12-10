@@ -339,6 +339,7 @@ module "scaleway_object_storage" {
   credentials_secret_name = "${var.cloud_provider}-platform-s3-creds"
   bootstrap_job_image     = yamldecode(file("${path.root}/../../../../release/component-catalog.yaml")).components.images.k8s_bootstrap
   bucket_names            = local.store_bucket_names
+  force_destroy           = var.empty_buckets_on_destroy
   stage_credentials       = local.store_stage_credentials
 
   log_reader_credentials         = local.store_service_credentials.log_reader_credentials

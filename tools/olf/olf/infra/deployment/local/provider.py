@@ -188,7 +188,7 @@ class LocalProvider:
             self.before_deploy()
         platform.platform_up(self.config, self.tools, env=self.env, github_app=self._github_app)
 
-    def platform_down(self) -> None:
+    def platform_down(self, confirm_empty: Callable[[str], bool] | None = None) -> None:  # no cloud buckets here
         from olf.infra.deployment.local import teardown
 
         teardown.platform_down(self.config, self.tools, env=self.env)

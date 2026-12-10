@@ -18,7 +18,7 @@ foundation reads `env`, which resolves `foundation_facts` first.
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 from pathlib import Path
@@ -161,10 +161,12 @@ class CloudProvider:
 
         platform.platform_up(self.config, self.tools, self.backend, self.foundation_facts, env=self.env)
 
-    def platform_down(self) -> None:
+    def platform_down(self, confirm_empty: Callable[[str], bool] | None = None) -> None:
         from olf.infra.deployment.cloud import teardown
 
-        teardown.platform_down(self.config, self.tools, self.backend, self.foundation_facts, env=self.env)
+        teardown.platform_down(
+            self.config, self.tools, self.backend, self.foundation_facts, env=self.env, confirm_empty=confirm_empty
+        )
 
     def artifacts_deploy(self) -> None:
         from olf.common import log

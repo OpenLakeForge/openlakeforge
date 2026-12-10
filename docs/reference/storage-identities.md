@@ -67,7 +67,7 @@ output or the contract):
 
 | Piece | Made by | Why there |
 | --- | --- | --- |
-| Buckets, with `force_destroy = false` unless the operator opts in | Terraform | No secret; teardown never deletes data by default |
+| Buckets, with `force_destroy = false` unless the operator confirms `olf infra destroy` emptying them (`empty_buckets_on_destroy`, set by a targeted apply before the destroy and never on a deploy) | Terraform | No secret; a deploy, rename or replacement never deletes data |
 | One IAM application per identity above, named `<deployment>-<identity>` | Terraform | No secret; `terraform destroy` removes it |
 | One project-scoped IAM policy per application, with the Object Storage permission sets its row needs (delete only where the row writes) | Terraform | No secret; without it a bucket policy alone gives AccessDenied |
 | One bucket policy per bucket, granting each application exactly its row | Terraform | No secret; a change shows in the plan |

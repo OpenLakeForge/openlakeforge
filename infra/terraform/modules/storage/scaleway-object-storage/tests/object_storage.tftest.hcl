@@ -109,6 +109,19 @@ run "buckets_keep_their_data_on_destroy_by_default" {
   }
 }
 
+run "buckets_are_force_destroyed_when_the_operator_asks_for_it" {
+  command = plan
+
+  variables {
+    force_destroy = true
+  }
+
+  assert {
+    condition     = alltrue([for bucket in scaleway_object_bucket.this : bucket.force_destroy == true])
+    error_message = "force_destroy must reach every bucket when set"
+  }
+}
+
 run "every_identity_has_an_application_a_secret_and_a_grant" {
   command = apply
 
