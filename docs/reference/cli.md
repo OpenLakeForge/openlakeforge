@@ -45,7 +45,7 @@ needs an `olf login` session.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `--provider` | the profile's `spec.provider.type` | `local`, `aws` or `azure`; must match the profile when both are given. Without an `openlakeforge.yaml`, `local` |
+| `--provider` | the profile's `spec.provider.type` | `local`, `aws`, `azure` or `scaleway`; must match the profile when both are given. Without an `openlakeforge.yaml`, `local` |
 | `--phase` | `all` | One phase; see each command |
 | `--stage` | `dev` | `dev`, `uat` or `prod` |
 | `--project-root` | current directory | The project holding `openlakeforge.yaml` |
@@ -331,7 +331,7 @@ held in memory.
 | `OLF_TOOLCHAIN_MODE` | `managed` | `host` uses Terraform, Helm, kubectl and kind from `PATH` |
 | `OLF_PORT_FORWARD` | unset | `1` makes `olf` port-forward instead of using the local ingress |
 | `PROJECT_CODE_IMAGE_REPOSITORY`, `PROJECT_CODE_IMAGE_TAG` | `ghcr.io/openlakeforge/openlakeforge/project-code`, `local` | Where `olf infra project image` pushes on the local provider when the profile has no `spec.project.image.repository` |
-| `AWS_*`, `AZURE_*` | | Cloud settings; see [Deploy to AWS](../guides/cloud/deploy-to-aws.md) and [Deploy to Azure](../guides/cloud/deploy-to-azure.md) |
+| `AWS_*`, `AZURE_*`, `SCW_*` | | Cloud settings; see [Deploy to AWS](../guides/cloud/deploy-to-aws.md), [Deploy to Azure](../guides/cloud/deploy-to-azure.md) and [Deploy to Scaleway](../guides/cloud/deploy-to-scaleway.md) |
 
 ## Contributor commands
 
