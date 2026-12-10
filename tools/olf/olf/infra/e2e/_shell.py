@@ -41,6 +41,8 @@ TRANSIENT_KUBECTL_ERROR_MARKERS = (
     "connection reset by peer",
     "http2: client connection lost",
     "the server is currently unable to handle the request",
+    "unable to connect to the server",
+    "websocket: close 1006",
 )
 
 
@@ -195,7 +197,7 @@ def _run_retry_transient_kubectl(
             if attempt == attempts or not is_transient_kubectl_error(exc):
                 raise
             log.warn(
-                f"Transient Kubernetes API error during read-only Trino probe "
+                f"Transient Kubernetes API error "
                 f"(attempt {attempt}/{attempts}); retrying..."
             )
             time.sleep(delay)
