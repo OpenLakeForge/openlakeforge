@@ -179,6 +179,12 @@
           "description": "The default Trino size for every stage; stages.<stage>.query.size overrides it. Every size is one coordinator; sizes are in release/query-sizes.yaml. AWS and Azure accept only `small` until their roots size Trino from the profile.",
           "properties": {"size": {"enum": ["small", "medium", "large"], "default": "small"}}
         },
+        "jobs": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The size of every stage's Dagster runs and Floe Jobs: the run time limit, the run pods' resources, and each Floe Job's resources and timeout. Sizes are in release/job-sizes.yaml. AWS and Azure accept only `small` until their roots size jobs from the profile.",
+          "properties": {"size": {"enum": ["small", "medium", "large"], "default": "small"}}
+        },
         "storage": {
           "type": "object",
           "additionalProperties": false,

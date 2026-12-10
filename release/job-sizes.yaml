@@ -1,0 +1,60 @@
+# Job sizes for spec.jobs.size (deployment profile). One mapping for every
+# provider: `olf` renders the chosen entry into the `job_sizing` Terraform
+# variable of the local and s3-cloud roots, and modules/orchestration/dagster
+# turns it into Helm values and the Floe Job's OPENLAKEFORGE_FLOE_JOB_*
+# variables. AWS and Azure pass no `job_sizing` yet, so the profile refuses a
+# size above `small` there. The profile carries no CPU, memory or timeout field
+# of its own.
+#
+# `small` is today's laptop sizing and must stay identical to the defaults it
+# replaces (a test enforces it): the Dagster module's run_pod_resources,
+# maxRuntimeSeconds in infra/helm/values/local/dagster.yaml, and the Floe Job
+# in packages/runtime/openlakeforge_runtime/floe_profile.py. A root passes no
+# sizing for `small`, so choosing it changes nothing on a running stack.
+#
+# `medium` and `large` are not measured yet. They are sized for a cloud node
+# pool, so that one Floe Job can load a few hundred GB (`medium`) or about 1 TB
+# (`large`) of Parquet: Floe downloads each file to the Job's temporary
+# directory, so the node's root disk needs about twice the largest file per
+# running entity, and no Job requests that disk yet.
+#
+# max_run_seconds: Dagster run monitoring's maxRuntimeSeconds. A Floe Job runs
+#   inside a run, so it stays above floe_job.timeout_seconds.
+# run_pod: requests and limits of every Dagster run pod, which runs the dlt
+#   Bronze extract and dbt. No CPU limit, so a run is never throttled.
+# floe_job: each domain's Floe Job. memory_limit_mb stays at least 2 GiB above
+#   Floe's 4 GB DuckDB cap. timeout_seconds is the Job's activeDeadlineSeconds.
+sizes:
+  small:
+    max_run_seconds: 14400
+    run_pod:
+      cpu_request: 250m
+      memory_request: 512Mi
+      memory_limit: 2Gi
+    floe_job:
+      cpu_request: 500m
+      memory_request_mb: 1024
+      memory_limit_mb: 6144
+      timeout_seconds: 3600
+  medium:
+    max_run_seconds: 43200
+    run_pod:
+      cpu_request: 500m
+      memory_request: 1Gi
+      memory_limit: 4Gi
+    floe_job:
+      cpu_request: "2"
+      memory_request_mb: 8192
+      memory_limit_mb: 12288
+      timeout_seconds: 21600
+  large:
+    max_run_seconds: 86400
+    run_pod:
+      cpu_request: "1"
+      memory_request: 2Gi
+      memory_limit: 8Gi
+    floe_job:
+      cpu_request: "4"
+      memory_request_mb: 16384
+      memory_limit_mb: 24576
+      timeout_seconds: 64800

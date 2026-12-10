@@ -62,6 +62,7 @@ REQUIRED_PATHS: tuple[str, ...] = (
     "docs/architecture/identity/identity-service-permissions.md",
     "docs/testing/trino_workload_auth_proof.py",
     "release/identity-roles.yaml",
+    "release/job-sizes.yaml",
     "release/query-sizes.yaml",
     "release/network-flows.yaml",
     "release/storage-sizes.yaml",

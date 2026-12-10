@@ -338,8 +338,8 @@ profile never asks for capacity the deployment does not provide. Any other
 value, and any CPU, memory, worker or volume field, is rejected as an unknown
 value or field.
 A profile that omits both fields deploys exactly as it did before they existed,
-and `olf profile resolve` prints `sizes: storage=small` and each enabled
-stage's `query=` size (`query` and `storage` in `--json`, `query` per stage).
+and `olf profile resolve` prints `sizes: storage=small jobs=small` and each enabled
+stage's `query=` size (`query`, `jobs` and `storage` in `--json`, `query` per stage).
 
 `query.size` picks one row of `release/query-sizes.yaml`, which sets Trino's
 workers, heap, memory, per-query limits and `query.max-stage-count`, and the
@@ -422,6 +422,29 @@ cluster, which deletes all Bronze, Silver and Gold data and the run history:
 taken with a different `openlakeforge.yaml`
 ([Back up and restore](../guides/backup-and-restore.md#limits)). If the tables
 cannot be rebuilt from their sources, do not change the size.
+
+### `spec.jobs`
+
+One optional field, `size` (`small`, `medium` or `large`, default `small`),
+sizes the work every stage runs: Dagster's run time limit, the run pods that
+run the dlt Bronze extracts and dbt, and each domain's Floe Job. It picks one
+row of `release/job-sizes.yaml`, which a Terraform root receives as its
+`job_sizing` variable. No root passes it on yet, so a size above `small` fails
+validation on every provider.
+
+| Size | Run limit | Run pod (request / limit) | Floe Job (request / limit, deadline) |
+| --- | --- | --- | --- |
+| `small` | 4 h | 512Mi / 2Gi | 1 GiB / 6 GiB, 1 h |
+| `medium` | 12 h | 1Gi / 4Gi | 8 GiB / 12 GiB, 6 h |
+| `large` | 24 h | 2Gi / 8Gi | 16 GiB / 24 GiB, 18 h |
+
+`small` is the laptop sizing, and a root passes nothing for it, so a profile
+without `spec.jobs` deploys exactly as before. `medium` and `large` are not
+measured yet and need a node pool with room for them: the Floe Job of a
+`large` stage alone requests 16 GiB and 4 CPUs. Floe downloads each source
+file to the Job's temporary directory, and no Job requests that disk, so the
+node's root disk needs about twice the largest file for each entity running at
+once (four at most).
 
 ### `spec.stages`
 

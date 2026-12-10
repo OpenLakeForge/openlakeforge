@@ -51,6 +51,7 @@ _SPEC_FIELDS = {
     "identity",
     "project",
     "query",
+    "jobs",
     "storage",
     "cluster",
     "catalog",
@@ -249,6 +250,8 @@ class Size(StrEnum):
 
 # Their roots pass no `query_sizing` to modules/query/trino, so a larger size would be a silent no-op (ADR 0011).
 _UNSIZED_QUERY_PROVIDERS = (Provider.AWS, Provider.AZURE)
+# The providers whose root passes `job_sizing` on; anywhere else a larger jobs size would be a silent no-op.
+_JOB_SIZED_PROVIDERS: tuple[Provider, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -478,6 +481,7 @@ class DeploymentProfile:
     project: ProjectSpec | None = None
     query_size: Size = Size.SMALL
     storage_size: Size = Size.SMALL
+    jobs_size: Size = Size.SMALL
     observability: ObservabilitySpec | None = None
     storage_endpoint: str | None = None
     storage_region: str = DEFAULT_STORAGE_REGION
@@ -532,6 +536,7 @@ class DeploymentTopology:
     # The largest enabled stage's size, for the s3-cloud root's one shared Trino.
     query_size: Size = Size.SMALL
     storage_size: Size = Size.SMALL
+    jobs_size: Size = Size.SMALL
     observability: ResolvedObservability = ResolvedObservability()
     # The kubeconfig context of the operator's own cluster; set only for provider 'onprem'.
     cluster_context: str | None = None
@@ -580,6 +585,7 @@ class DeploymentTopology:
                 "access": None if self.access is None else vars(self.access),
                 "identity": None if self.identity is None else vars(self.identity),
                 "query": {"size": self.query_size.value},
+                "jobs": {"size": self.jobs_size.value},
                 "storage": {"size": self.storage_size.value}
                 | ({} if self.storage_class is None else {"storage_class": self.storage_class})
                 | (
@@ -1447,6 +1453,12 @@ def validate_deployment_profile(
             f"{source}: query.size above 'small' is not available on provider '{provider.type.value}' yet: its "
             "Terraform root does not size Trino from the profile, so the size would be ignored"
         )
+    jobs_size = _validate_size(spec, "jobs", source=source)
+    if provider.type not in _JOB_SIZED_PROVIDERS and jobs_size is not Size.SMALL:
+        raise DeploymentProfileError(
+            f"{source}: spec.jobs.size above 'small' is not available on provider '{provider.type.value}' yet: its "
+            "Terraform root does not size the Floe Job or the run pods from the profile, so the size would be ignored"
+        )
     storage_endpoint, storage_region = (
         _external_storage(spec, source=source) if provider.type is Provider.ONPREM else (None, DEFAULT_STORAGE_REGION)
     )
@@ -1460,6 +1472,7 @@ def validate_deployment_profile(
         project=project,
         query_size=query_size,
         storage_size=_validate_size(spec, "storage", source=source),
+        jobs_size=jobs_size,
         observability=observability,
         storage_endpoint=storage_endpoint,
         storage_region=storage_region,
@@ -1539,6 +1552,7 @@ def resolve_topology(profile: DeploymentProfile) -> DeploymentTopology:
         project=profile.project,
         query_size=max((stage.query_size for stage in resolved if stage.enabled), key=list(Size).index),
         storage_size=profile.storage_size,
+        jobs_size=profile.jobs_size,
         observability=_resolve_observability(profile),
         cluster_context=profile.provider.cluster_context,
         storage_endpoint=profile.storage_endpoint,
