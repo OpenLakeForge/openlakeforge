@@ -11,7 +11,7 @@ Back up first ([below](#back-up-and-restore)). Then install the new release of
 `olf` and deploy with the same profile:
 
 ```bash
-olf infra deploy -f openlakeforge.yaml
+olf infra deploy
 ```
 
 A second deploy with nothing changed plans "No changes. Your infrastructure
@@ -36,8 +36,9 @@ If another operator holds the Terraform state lock, the deploy fails with:
 another operator holds the Terraform state lock; `olf infra state status` shows who.
 ```
 
-Ctrl-C does not stop a deploy safely yet: in the lab, `olf` ignored it and the
-deploy ran to the end (#1803).
+Do not press Ctrl-C during a deploy yet: `olf` kills Terraform mid-apply, which
+can lose state and leave the lock held (#1803). Let it finish, then fix and
+deploy again.
 
 ## Node and pod loss
 
