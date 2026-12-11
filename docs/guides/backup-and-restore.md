@@ -122,6 +122,9 @@ With `spec.identity.github`, the platform apply stops at the missing
 Create any placeholder Secret of that name in `olf-system` and apply again;
 restore replaces it with the backed-up one.
 
+After a restore everyone signs in again: the rebuilt platform minted a new
+oauth2-proxy cookie secret and new Dex client secrets.
+
 ### What restore does
 
 In order:
