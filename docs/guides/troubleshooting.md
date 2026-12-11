@@ -186,6 +186,28 @@ Terraform 1.12 and later keep the identity on each instance
 (`instances[].identity`), not in `attributes`, so editing only `attributes`
 does not clear the error.
 
+## On your own cluster (onprem)
+
+Find the failing step with `olf infra status` and `kubectl -n olf-system get pods -o wide`, then match the symptom.
+
+| Symptom | Cause and fix |
+| --- | --- |
+| `provider 'onprem' needs spec.provider.cluster.context in the profile` | The profile names no kube context. Set `spec.provider.cluster.context`. olf reads the kubeconfig from `--kubeconfig-path`, then `ONPREM_KUBECONFIG_PATH`, then `KUBECONFIG`, then `~/.kube/config`. |
+| `... (kubeconfig <path>); nothing was changed.` | The context is missing from that kubeconfig, or the cluster is unreachable. Check with `kubectl --kubeconfig <path> --context <ctx> get nodes`. |
+| `namespace '<ns>' already exists in cluster '<ctx>' without olf's labels ...` | The namespace is not olf's to adopt, because a later destroy would delete it. Rename or remove it, or pick another profile name or stage. |
+| `This cluster does not enforce ... NetworkPolicy ...` | The CNI does not enforce NetworkPolicy, so default-deny policies would be inert. Use a CNI that does (Cilium, Calico). Ignore the closing sentence about the local provider and kindnet. |
+| `namespace '...' never got its default ServiceAccount` or `... is not the NetworkPolicy check's` | The check's own namespace is stuck or belongs to something else. Look at it with `kubectl get ns`, remove it if it is a leftover, and run the deploy again. |
+| `BUILD_SUPERSET_IMAGE builds Superset and loads it into kind ...` or `BUILD_PLATFORM_API_IMAGE builds the platform API ...` | Onprem has no `kind load`, so every image comes from a registry. Unset the variable. |
+| `ImagePullBackOff` | The nodes cannot reach the registry (proxy, firewall, DNS or a missing pull secret). `kubectl describe pod` shows the pull error. |
+| A PVC stays `Pending` | The cluster has no default StorageClass, or a `local-path` volume is pinned to a node that is down. See the [lab drills](https://github.com/OpenLakeForge/openlakeforge/blob/main/tools/lab/onprem-k3d/README.md#drills). |
+| A pod is rejected on creation | Pod Security `restricted` refused it. See [Pod Security (onprem)](../reference/deployment-profile.md#pod-security-onprem). |
+| Traefik answers 404 | The Host does not match, or DNS does not point at the node running Traefik. Find the node with `kubectl -n olf-system get pods -o wide`. |
+| Ports 80 and 443 are taken | K3s ships its own Traefik. Start the servers with `--disable=traefik`. |
+| A sign-in error or redirect loop | See [Troubleshoot sign-in](identity/connect-github.md#troubleshooting). |
+| The browser distrusts the certificate | Run `olf infra access trust` and follow what it prints. |
+| ``another operator holds the Terraform state lock; `olf infra state status` shows who.`` | Wait for that operator, or see [Exporting, restoring and moving state](../reference/deployment-profile.md#exporting-restoring-and-moving-state-onprem). |
+| A service crash-loops | Read its archived logs with `olf logs` ([CLI reference](../reference/cli.md)), or `kubectl logs <pod> -n <namespace>`. |
+
 ## Collect diagnostics
 
 `olf infra diagnostics collect` writes a directory of text files for a bug report. A
