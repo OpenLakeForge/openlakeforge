@@ -106,8 +106,8 @@ components:
     project_code_lock: images/project-code/requirements.lock
     tooling_lock: tools/olf/uv.lock
   floe:
-    floe-python: 0.10.2
-    dagster-floe: 0.6.1
+    floe-python: 1.3.0
+    dagster-floe: 0.10.0
   images:
     k8s_bootstrap: alpine/k8s:1.31.13@sha256:7a319b15cfc99c9aaa27ec9891d6b4ca24632b795908591c7b0ba89b03549e0a
     dagster_control_plane: docker.io/dagster/dagster-celery-k8s:1.13.31@sha256:30b8078e9a1a100b5c02e842154c5a3d43e2181452a1578004f77e8ca16a6758

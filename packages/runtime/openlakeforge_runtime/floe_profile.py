@@ -151,6 +151,8 @@ def render_profile(environ: Mapping[str, str]) -> dict[str, object]:
             "dataset_namespace": environ.get("OPENLAKEFORGE_FLOE_LINEAGE_DATASET_NAMESPACE")
             or ("aws_glue" if catalog_type == "glue" else "polaris"),
             "timeout_secs": 5,
+            # the lineage URL is OpenMetadata's in-cluster http Service; Floe 1.2+ drops the key over http without this
+            "allow_plain_http_api_key": True,
         }
     return profile
 

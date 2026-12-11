@@ -52,8 +52,11 @@ from olf.infra.openmetadata._quality_sync import schema_map
 # pair), so the latest one that ran Silver is looked for among this many.
 RUN_LOOKUP_LIMIT = 20
 LOG_PAGE_SIZE = 500
-FLOE_RULE_CHECKS = ("floe_cast_error", "floe_not_null", "floe_unique")
-# Counts dagster-floe 0.6.1 puts on every Floe check from the run summary (`_extract_entity_stats`).
+# The checks that count violations; the other three read the schema, the file statuses and the row floor.
+FLOE_RULE_CHECKS = tuple(
+    n for n in FLOE_CHECK_IDS if n not in ("floe_schema_mismatch", "floe_file_status", "floe_min_rows")
+)
+# Counts dagster-floe puts on every Floe check from the run summary (`_extract_entity_stats`).
 FLOE_COUNTS = ("rows", "accepted", "rejected")
 # A result is found around its own timestamp; a day is the publisher's own identity window.
 RESULT_WINDOW = timedelta(hours=1)
@@ -132,14 +135,14 @@ class CheckEvaluation:
 
 @dataclass(frozen=True)
 class RunChecks:
-    """A run's checks: per Silver table its five Floe checks, and the dbt checks on Gold."""
+    """A run's checks: per Silver table its Floe checks, and the dbt checks on Gold."""
 
     silver: Mapping[str, Mapping[str, CheckEvaluation]]
     dbt: Mapping[str, CheckEvaluation]
 
 
 def check_real_quality_evidence(cfg: E2EConfig, product: Product | None = None) -> None:
-    """The latest full run of the product's job: five Floe checks with counts and a report on each Silver table,
+    """The latest full run of the product's job: Floe checks with counts and a report on each Silver table,
     dbt checks on Gold, a complete manifest that agrees with them and, with governance, one OpenMetadata result per
     case that a second reconciler pass does not duplicate."""
     product = product or cfg.inventory.default_product
@@ -283,7 +286,7 @@ def assert_run_checks(
     evaluations: Sequence[CheckEvaluation], product: Product, silver_tables: Sequence[str]
 ) -> RunChecks:
     """Every Silver table the product reads (`silver_tables`, none for a product on other products' marts alone)
-    carries exactly the five Floe checks, once each, with counts and a report; no other Silver table is checked;
+    carries exactly the Floe checks, once each, with counts and a report; no other Silver table is checked;
     Gold carries the dbt checks, and no check is evaluated twice."""
     domain = product.domain_name
     repeated = sorted(
@@ -319,7 +322,7 @@ def assert_run_checks(
     for table in sorted(silver_tables) if silver else ():
         found = silver.get(table, {})
         if sorted(found) != sorted(FLOE_CHECK_IDS):
-            problems.append(f"{domain}/{table} has checks {sorted(found)}, not the five Floe checks")
+            problems.append(f"{domain}/{table} has checks {sorted(found)}, not the Floe checks")
         for name, evaluation in sorted(found.items()):
             problems.extend(f"{domain}/{table} {name}: {p}" for p in _floe_check_problems(evaluation))
     if problems:
@@ -347,8 +350,8 @@ def assert_manifest(
     run_id: str,
     gold_tables: Mapping[str, str] | None = None,
 ) -> None:
-    """The run's manifest is complete and says what Dagster says: five Floe records per Silver table checked, and a
-    record with the same outcome for every dbt check, on the physical table of the model Dagster checked.
+    """The run's manifest is complete and says what Dagster says: one Floe record per check for each Silver table
+    checked, and a record with the same outcome for every dbt check, on the physical table of the model Dagster checked.
 
     Dagster keys a Gold asset by model name while a record names the relation dbt built, whose alias may differ, so
     `gold_tables` (model name -> `schema.relation`, from the run's dbt manifest) joins the two."""

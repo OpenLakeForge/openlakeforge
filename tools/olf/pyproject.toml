@@ -49,11 +49,11 @@ dev = [
 dagster = [
   "dagster==1.13.31",
   "dagster-dbt==0.29.31",
-  "dagster-floe[floe]==0.6.1",
+  "dagster-floe[floe]==0.10.0",
   "dbt-core==1.11.17",
   "dbt-trino==1.10.2",
   "dlt==1.29.0",
-  "floe-python==0.10.2",
+  "floe-python==1.3.0",
 ]
 # The walkthrough's browser test (test_e2e_walkthrough_browser.py). The version is the one local-full-e2e.yml installs
 # beside olf for the walkthrough drill (PLAYWRIGHT_VERSION).
