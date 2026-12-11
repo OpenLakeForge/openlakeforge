@@ -54,6 +54,9 @@ OPERATOR_NAMESPACE = "olf-operator"
 # A new cluster installs for about 3 minutes; wait up to 15 for it to be READY before importing it.
 ADOPT_POLL_SECONDS = 15
 ADOPT_ATTEMPTS = 60
+# A gateway goes in about a minute; wait up to 5.
+GATEWAY_POLL_SECONDS = 10
+GATEWAY_ATTEMPTS = 30
 _sleep = time.sleep
 REQUIRED_ENV: tuple[str, ...] = (
     "OVH_CLIENT_ID",
@@ -72,6 +75,9 @@ class OvhcloudBackend:
         self._environ = environ if environ is not None else os.environ
         # The platform key's client and the Job's buckets, kept from the count to the cleanup after the destroy.
         self._store: tuple[Any, list[str]] | None = None
+        # The cluster's id, read while it still exists: once the foundation destroy deletes it, its gateway's name
+        # (`k8s-cluster-<id>`) is all that is left of it.
+        self._cluster_id: str | None = None
 
     def preflight(self, tools: Toolkit, *, env: Mapping[str, str]) -> None:
         missing = [name for name in REQUIRED_ENV if not env.get(name)]
@@ -133,9 +139,12 @@ class OvhcloudBackend:
     def cluster_reachable(self, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]) -> bool:
         # A live check: a stale kubeconfig output outlives a deleted cluster. The listing holds IDs, so each is read.
         try:
-            return _scan_clusters(env, _token(env), facts.cluster_name)[0] is not None
+            match = _scan_clusters(env, _token(env), facts.cluster_name)[0]
         except (requests.RequestException, KeyError, ValueError):
             return False
+        # The foundation destroy asks this first, so the id is known when the cluster's gateway is cleaned up.
+        self._cluster_id = match[0] if match is not None else None
+        return match is not None
 
     def adopt_untracked_foundation(
         self, config: CloudDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]
@@ -327,6 +336,35 @@ class OvhcloudBackend:
                 requests.delete(
                     f"{API}/cloud/project/{service}/user/{user['id']}", headers=headers, timeout=30
                 ).raise_for_status()
+
+    def after_foundation_destroy(self, config: CloudDeploymentConfig, *, env: Mapping[str, str]) -> None:
+        """MKS makes a `k8s-cluster-<id>` gateway for the cluster's load balancer and keeps it when the cluster goes.
+        It bills hourly, and a project holds four: the fifth deployment's load balancer fails (#1813). Only this
+        cluster's gateway goes, and the destroy waits until it is gone."""
+        if self._cluster_id is None:  # the cluster was already gone: no id names its gateway
+            log.warn(
+                "The OVHcloud cluster was not found before the destroy, so its k8s-cluster-<id> gateway, if any, "
+                "was not deleted: check the project's gateways"
+            )
+            return
+        name = f"k8s-cluster-{self._cluster_id}"
+        token = _token(env)
+        base = f"/cloud/project/{env['OVH_CLOUD_PROJECT_SERVICE']}/region/{config.context.topology.region}/gateway"
+        listing = _get(base, token)
+        listing.raise_for_status()
+        for gateway in listing.json():
+            if gateway.get("name") != name:
+                continue
+            log.step(f"Deleting gateway {name}...")
+            requests.delete(
+                f"{API}{base}/{gateway['id']}", headers={"Authorization": f"Bearer {token}"}, timeout=30
+            ).raise_for_status()
+            for _ in range(GATEWAY_ATTEMPTS):
+                if _get(f"{base}/{gateway['id']}", token).status_code == 404:
+                    break
+                _sleep(GATEWAY_POLL_SECONDS)
+            else:
+                log.warn(f"Gateway {name} was still there after {GATEWAY_ATTEMPTS * GATEWAY_POLL_SECONDS} seconds")
 
     def before_platform_apply_attempt(
         self,

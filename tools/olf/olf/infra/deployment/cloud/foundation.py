@@ -173,6 +173,7 @@ def foundation_down(
         variables=backend.foundation_destroy_variables(config, environ),
         env=env,
     )
+    backend.after_foundation_destroy(config, env=env)
     log.step(f"{backend.scope.capitalize()} foundation is destroyed.")
 
 

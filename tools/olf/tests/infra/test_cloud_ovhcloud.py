@@ -644,3 +644,62 @@ def test_a_published_domain_passes_acme_and_the_issuer_to_the_root_and_an_unpubl
     assert json.loads(published["identity_github"])["oauth_app_secret_ref"]["name"] == "github-oauth-app"
     assert "access_acme_dns01" not in published  # HTTP-01 stays the default
     assert not {"access_acme_email", "identity_issuer", "identity_github"} & set(unpublished)
+
+
+class _Gateways(_Kube):
+    """The MKS listing, then the region's gateways: one per cluster, named `k8s-cluster-<cluster id>`."""
+
+    def __init__(self, clusters: dict[str, str], gateways: dict[str, str], polls_until_gone: int = 1) -> None:
+        super().__init__(clusters)
+        self.gateways, self.polls_until_gone = gateways, polls_until_gone
+        self.deleted: list[str] = []
+        self.base = f"https://eu.api.ovh.com/1.0/cloud/project/{_ENV['OVH_CLOUD_PROJECT_SERVICE']}/region/GRA11/gateway"
+
+    def get(self, url: str, *, headers: dict[str, str], timeout: float) -> requests.Response:
+        if url == self.base:
+            return _response(200, [{"id": key, "name": name} for key, name in self.gateways.items()])
+        if url.startswith(self.base + "/"):
+            self.polls_until_gone -= 1
+            return _response(404 if self.polls_until_gone <= 0 else 200, {})
+        return super().get(url, headers=headers, timeout=timeout)
+
+    def delete(self, url: str, *, headers: dict[str, str], timeout: float) -> requests.Response:
+        self.deleted.append(url.removeprefix(self.base + "/"))
+        return _response(200, {})
+
+
+def _destroy_foundation(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fake: _Gateways) -> None:
+    monkeypatch.setattr(requests, "post", fake.post)
+    monkeypatch.setattr(requests, "get", fake.get)
+    monkeypatch.setattr(requests, "delete", fake.delete)
+    monkeypatch.setattr(ovhcloud, "_sleep", lambda _seconds: None)
+    backend = OvhcloudBackend()
+    # The foundation destroy reads the cluster before Terraform deletes it, then cleans up after.
+    backend.cluster_reachable(_toolkit(RecordingRunner()), _FACTS, env=_ENV)
+    fake.clusters = {}
+    backend.after_foundation_destroy(_config(tmp_path), env=_ENV)
+
+
+def test_the_destroyed_clusters_gateway_and_only_it_is_deleted_and_awaited(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake = _Gateways(
+        {"id-1": "other", "id-2": "k8s-legacy"},
+        {"gw-a": "k8s-cluster-id-1", "gw-b": "k8s-cluster-id-2", "gw-c": "my-own-gateway"},
+        polls_until_gone=3,
+    )
+
+    _destroy_foundation(monkeypatch, tmp_path, fake)
+
+    assert fake.deleted == ["gw-b"]
+    assert fake.polls_until_gone == 0  # polled until the API answered 404
+
+
+def test_no_gateway_is_deleted_when_the_cluster_was_already_gone(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake = _Gateways({"id-1": "other"}, {"gw-a": "k8s-cluster-id-1"})
+
+    _destroy_foundation(monkeypatch, tmp_path, fake)
+
+    assert fake.deleted == []
