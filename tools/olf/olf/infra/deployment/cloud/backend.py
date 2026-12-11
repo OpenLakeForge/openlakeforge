@@ -163,6 +163,10 @@ class CloudBackend(Protocol):
         """Runs after the platform Terraform destroy has removed the bucket writers: empty and delete what a Job made
         outside Terraform (OVHcloud's buckets and users)."""
 
+    def after_foundation_destroy(self, config: CloudDeploymentConfig, *, env: Mapping[str, str]) -> None:
+        """Runs after the foundation Terraform destroy: delete what the cloud made for the cluster and keeps once the
+        cluster is gone (OVHcloud's `k8s-cluster-<id>` gateway)."""
+
     def platform_apply_variables(self, config: CloudDeploymentConfig, facts: FoundationFacts) -> dict[str, str]: ...
 
     def platform_destroy_variables(self, config: CloudDeploymentConfig, facts: FoundationFacts) -> dict[str, str]:

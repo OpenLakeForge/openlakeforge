@@ -140,6 +140,8 @@ def test_foundation_down_honors_explicit_var_file_override_for_azure(tmp_path: P
     destroy_call = next(c for c in runner.calls if c.argv[2:3] == ["destroy"])
     assert f"-var-file={explicit}" in destroy_call.argv
     assert "foundation_tfvars_file" not in backend.calls
+    # After Terraform: what the cloud keeps once the cluster is gone (OVHcloud's gateway, #1813).
+    assert backend.calls[-1] == "after_foundation_destroy"
 
 
 def test_foundation_up_falls_back_to_backend_resolution_when_no_explicit_var_file(tmp_path: Path) -> None:

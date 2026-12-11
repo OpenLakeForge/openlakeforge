@@ -216,6 +216,9 @@ class AzureBackend:
     ) -> None:
         return None
 
+    def after_foundation_destroy(self, config: CloudDeploymentConfig, *, env: Mapping[str, str]) -> None:
+        return None
+
     def before_platform_apply_attempt(
         self,
         config: CloudDeploymentConfig,
