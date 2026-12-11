@@ -188,7 +188,7 @@ does not clear the error.
 
 ## On your own cluster (onprem)
 
-Find the failing step with `olf infra status` and `kubectl -n olf-system get pods -o wide`, then match the symptom. Every `kubectl` command below means `kubectl --kubeconfig <path> --context <ctx>`, the kubeconfig and context olf uses (the first row's order).
+Find the failing step with `olf infra status` and `kubectl -n olf-system get pods -o wide`, then match the symptom. Every `kubectl` command in this section means `kubectl --kubeconfig <path> --context <ctx>`, the kubeconfig and context olf uses (the first row's order).
 
 | Symptom | Cause and fix |
 | --- | --- |
@@ -200,7 +200,8 @@ Find the failing step with `olf infra status` and `kubectl -n olf-system get pod
 | `namespace '...' exists in cluster '<ctx>' and is not the NetworkPolicy check's` | Something else owns that namespace. Rename or remove it, then deploy again. |
 | `BUILD_SUPERSET_IMAGE builds Superset and loads it into kind ...` or `BUILD_PLATFORM_API_IMAGE builds the platform API ...` | Onprem has no `kind load`, so every image comes from a registry. Unset the variable. |
 | `ImagePullBackOff` | The nodes cannot reach the registry (proxy, firewall, DNS or a missing pull secret). `kubectl describe pod <pod> -n <namespace>` shows the pull error. |
-| A PVC stays `Pending` | The cluster has no default StorageClass, or a `local-path` volume is pinned to a node that is down. See the [lab drills](https://github.com/OpenLakeForge/openlakeforge/blob/main/tools/lab/onprem-k3d/README.md#drills). |
+| A PVC stays `Pending` | The cluster has no default StorageClass. Set one, or name an existing class in `spec.storage.storage_class` in the profile. |
+| A pod stays `Pending` after a node went down | Its `local-path` volume is pinned to that node by node affinity, so the pod waits for the node to come back. See the [lab drills](https://github.com/OpenLakeForge/openlakeforge/blob/main/tools/lab/onprem-k3d/README.md#drills). |
 | A pod is rejected on creation | Pod Security `restricted` refused it. See [Pod Security (onprem)](../reference/deployment-profile.md#pod-security-onprem). |
 | Traefik answers 404 | The Host does not match, or DNS does not point at the node running Traefik. Find the node with `kubectl -n olf-system get pods -o wide`. |
 | Ports 80 and 443 are taken | K3s ships its own Traefik. Start the servers with `--disable=traefik`. |
