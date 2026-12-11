@@ -43,6 +43,7 @@ TRANSIENT_KUBECTL_ERROR_MARKERS = (
     "the server is currently unable to handle the request",
     "unable to connect to the server",
     "websocket: close 1006",
+    "unable to upgrade connection",
 )
 
 

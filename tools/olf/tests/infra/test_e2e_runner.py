@@ -751,6 +751,7 @@ def test_run_retry_retries_transient_command_errors(monkeypatch: pytest.MonkeyPa
         "Unable to connect to the server: net/http: TLS handshake timeout",
         "Unable to connect to the server: dial tcp 10.0.0.1:443: dial failed",
         "error: error reading from error stream: next reader: websocket: close 1006 (abnormal closure): unexpected EOF",
+        "error: unable to upgrade connection: ",  # seen on OVHcloud MKS, 2026-12-11
     ],
 )
 def test_run_retry_transient_kubectl_retries_transient_errors(monkeypatch: pytest.MonkeyPatch, message: str) -> None:
