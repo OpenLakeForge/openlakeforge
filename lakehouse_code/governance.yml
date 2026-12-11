@@ -4,7 +4,7 @@ domains:
   - name: sales
     displayName: Sales
     description: Sales proof-of-concept domain for the OpenLakeForge v1 lakehouse path.
-    # Demo people: local-demo-teams.yml creates them on the local stack. A real deployment names its own teams.
+    # Demo people: local-demo-teams.yml creates them on deploy. A real project names its own teams.
     owner: {type: team, ref: sales-analytics}
     experts: [{type: user, ref: demo-analyst}]
     products:

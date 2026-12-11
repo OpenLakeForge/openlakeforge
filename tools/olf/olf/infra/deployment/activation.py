@@ -1047,8 +1047,9 @@ def deploy_revision(
                 deploy_optional_layer_artifacts(
                     contract_environ,
                     allow_missing_assets=None if "OPENMETADATA_ALLOW_MISSING_ASSETS" in contract_environ else True,
-                    # Demo people exist only on the local stack; cloud deployments bring their own teams.
-                    seed_demo_owners=provider.context.provider is Provider.LOCAL,
+                    # Seeds only a project that ships local-demo-teams.yml (the bundled demo), on any provider: its
+                    # governance names those people. A real project ships no such file and brings its own (#1823).
+                    seed_demo_owners=True,
                 )
             config = provider.config
             prepare_chart(
