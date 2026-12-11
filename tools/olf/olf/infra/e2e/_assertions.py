@@ -109,7 +109,7 @@ def assert_superset_dashboards(dashboards: list[Mapping[str, Any]], expected: Ma
 @contextmanager
 def openmetadata_client(cfg: E2EConfig) -> Iterator[tuple[OpenMetadataClient, str | None]]:
     """An OpenMetadata client for the shared platform, reached through its service route, and the automation token
-    it carries (None when it must log in as the admin)."""
+    it carries (None when the client logged in as the admin, as on a cloud with no automation bot)."""
     assert cfg.openmetadata_local_port is not None
     log_path = f"/tmp/openlakeforge-{cfg.env}-openmetadata-port-forward.log"
     with access.service_route(
@@ -126,7 +126,10 @@ def openmetadata_client(cfg: E2EConfig) -> Iterator[tuple[OpenMetadataClient, st
         if not k8s.http_wait(f"{route.url}/api/v1/system/config/jwks", attempts=90, delay=2, session=route.session()):
             raise E2EError("OpenMetadata endpoint did not become reachable.")
         token = automation_token(cfg.platform_namespace, kube_context=cfg.kube_context, environ=cfg.environ)
-        yield route.client(OpenMetadataClient, token=token), token
+        client = route.client(OpenMetadataClient, token=token)
+        # Every check reads through this client: without the bot's token it carries no credentials until it logs in.
+        _openmetadata_e2e_login(client, _admin_login(cfg, token).get("admin_password", ""))
+        yield client, token
 
 
 def check_openmetadata_assets(cfg: E2EConfig) -> None:

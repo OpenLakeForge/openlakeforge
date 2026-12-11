@@ -401,6 +401,7 @@ def test_openmetadata_check_skips_stage_roots_for_a_v2_contract(
     monkeypatch.setattr(_assertions.k8s, "secret_value", _secret_value)
     monkeypatch.setattr(_assertions.k8s, "port_forward", _port_forward)
     monkeypatch.setattr(_assertions.k8s, "http_wait", lambda *_a, **_k: True)
+    monkeypatch.setattr(_assertions.OpenMetadataClient, "login", lambda *_a: checked.append("login"))
     monkeypatch.setattr(_assertions, "assert_openmetadata_assets", lambda *_a: checked.append("assets"))
     monkeypatch.setattr(_assertions, "load_provider_contracts_or_raise", lambda _cfg: {"version": 2})
     monkeypatch.setattr(
@@ -409,7 +410,7 @@ def test_openmetadata_check_skips_stage_roots_for_a_v2_contract(
 
     _assertions.check_openmetadata_assets(replace(e2e_cfg(tmp_path), openmetadata_local_port=18585))
 
-    assert checked == ["assets"]
+    assert checked == ["login", "assets"]
 
 
 def _drift_cfg(
