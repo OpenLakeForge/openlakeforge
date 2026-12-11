@@ -294,7 +294,9 @@ class ProcessRunner:
 
         try:
             returncode = process.wait(timeout=timeout_seconds)
-        except BaseException:
+        except BaseException as exc:
+            if isinstance(exc, KeyboardInterrupt) and os.name == "posix":
+                _forward_sigint(process)
             # A caller may enforce a deadline with a signal (as `olf smoke`
             # does), which interrupts `wait()` with its own exception rather
             # than subprocess.TimeoutExpired. Stop the child before joining
@@ -308,6 +310,25 @@ class ProcessRunner:
             stderr_thread.join()
 
         return returncode, "".join(stdout_lines), "".join(stderr_lines)
+
+
+def _forward_sigint(process) -> None:
+    """Let a streamed child stop gracefully on Ctrl-C.
+
+    The child runs in its own session, so the terminal's SIGINT never reaches
+    it. Forward it to the child's process group and wait: Terraform then
+    finishes in-flight operations, writes state and releases its lock. A second
+    Ctrl-C raises out of the wait and falls through to the SIGKILL path.
+    """
+    from olf.common import log
+
+    try:
+        os.killpg(process.pid, signal.SIGINT)
+        log.warn("interrupted: waiting for the command to stop; press Ctrl-C again to kill it")
+        process.wait()
+    except (ProcessLookupError, KeyboardInterrupt):
+        return
+    log.warn("interrupted: the command stopped cleanly; rerun the same olf command to continue")
 
 
 def _terminate_streaming_process(process) -> None:

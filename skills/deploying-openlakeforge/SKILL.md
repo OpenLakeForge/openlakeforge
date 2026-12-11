@@ -194,7 +194,8 @@ reached only through `olf infra forward --provider aws`, and `olf infra query` i
 supported. Follow the provider guide before a first cloud deploy:
 [AWS](https://github.com/OpenLakeForge/openlakeforge/blob/main/docs/guides/cloud/deploy-to-aws.md),
 [Azure](https://github.com/OpenLakeForge/openlakeforge/blob/main/docs/guides/cloud/deploy-to-azure.md),
-[Scaleway](https://github.com/OpenLakeForge/openlakeforge/blob/main/docs/guides/cloud/deploy-to-scaleway.md).
+[Scaleway](https://github.com/OpenLakeForge/openlakeforge/blob/main/docs/guides/cloud/deploy-to-scaleway.md),
+[OVHcloud](https://github.com/OpenLakeForge/openlakeforge/blob/main/docs/guides/cloud/deploy-to-ovhcloud.md).
 
 ## When something fails
 
