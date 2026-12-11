@@ -147,6 +147,8 @@ The same project runs in your own cloud account:
   [Deploy to Scaleway](/docs/guides/cloud/deploy-to-scaleway.md)
 - ☁️ **OVHcloud** _(preview)_ — Managed Kubernetes and Object Storage with the in-cluster platform services:
   [Deploy to OVHcloud](/docs/guides/cloud/deploy-to-ovhcloud.md)
+- 🖥️ **Your own K3s cluster** _(preview)_ — on-prem, with the in-cluster platform services:
+  [Deploy to your own cluster](/docs/guides/deploy-to-your-cluster.md)
 
 ## Documentation
 
