@@ -2072,3 +2072,12 @@ def test_a_redeploy_rechecks_routes_after_the_profile_drops_a_receiver(harness, 
         activation_module.deploy_revision(second, revision=revision, store=harness.store, profile_name="acceptance")
 
     assert project_activation.active(harness.store, stage=StageName.DEV) == active
+
+
+def test_the_code_server_readiness_probe_runs_the_grpc_only_health_check() -> None:
+    from olf.infra.deployment.activation import CODE_SERVER_HEALTH_CHECK
+
+    deployment = _values()["deployments"][0]
+
+    assert deployment["readinessProbe"]["exec"]["command"] == ["python", "-c", CODE_SERVER_HEALTH_CHECK]
+    assert deployment["resources"]["requests"] == {"cpu": "500m", "memory": "384Mi"}

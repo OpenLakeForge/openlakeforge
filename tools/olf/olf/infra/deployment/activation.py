@@ -76,6 +76,15 @@ def runs_node_collector(provider: DeploymentProvider) -> bool:
 # The gRPC port the platform's workspace entries expect on every code-location
 # host (modules/orchestration/dagster/main.tf, local.workspace_servers).
 _CODE_SERVER_PORT = 3030
+# The code server's readiness probe asks its gRPC health service for `DagsterApi` with grpc alone. The chart's default
+# runs `dagster api grpc-health-check`, which imports all of Dagster on every check and timed out at 10 s on busy
+# shared-vCPU nodes, dropping the server from its Service (#1778). The chart renders only exec probes, not `grpc`.
+CODE_SERVER_HEALTH_CHECK = (
+    "import sys, grpc; from grpc_health.v1 import health_pb2 as h, health_pb2_grpc as g; "
+    f"r = g.HealthStub(grpc.insecure_channel('localhost:{_CODE_SERVER_PORT}'))"
+    ".Check(h.HealthCheckRequest(service='DagsterApi'), timeout=5); "
+    "sys.exit(r.status != h.HealthCheckResponse.SERVING)"
+)
 # The UID/GID images/project-code/Dockerfile creates; runAsNonRoot needs a
 # numeric user, since the kubelet cannot prove a named one is not root.
 PROJECT_CODE_UID = 10001
@@ -357,6 +366,17 @@ def _user_values(
                 "dagsterApiGrpcArgs": ["--module-name", location.definitions_module],
                 "port": _CODE_SERVER_PORT,
                 "includeConfigInLaunchedRuns": {"enabled": True},
+                # The chart's own thresholds; only the command changes (#1778).
+                "readinessProbe": {
+                    "exec": {"command": ["python", "-c", CODE_SERVER_HEALTH_CHECK]},
+                    "periodSeconds": 20,
+                    "timeoutSeconds": 10,
+                    "successThreshold": 1,
+                    "failureThreshold": 15,
+                },
+                # Measured 410m on average and 830m at peak in a Scaleway full e2e (#1778); with no request the pod was
+                # BestEffort and got only the CPU the node had left.
+                "resources": {"requests": {"cpu": "500m", "memory": "384Mi"}},
                 "podSecurityContext": dict(PROJECT_CODE_POD_SECURITY_CONTEXT),
                 "securityContext": dict(PROJECT_CODE_CONTAINER_SECURITY_CONTEXT),
                 "env": env,
