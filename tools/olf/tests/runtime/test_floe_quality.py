@@ -1,6 +1,6 @@
 """Floe check evidence to `quality_result` records.
 
-The fixtures mirror what floe-python 1.2 writes to `run.json` and what dagster-floe 0.9 puts in each of
+The fixtures mirror what floe-python 1.3 writes to `run.json` and what dagster-floe 0.10 puts in each of
 its asset checks, down to the metadata keys, so a Floe upgrade that renames one fails here.
 """
 

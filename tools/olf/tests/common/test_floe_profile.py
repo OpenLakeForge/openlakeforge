@@ -45,6 +45,7 @@ def test_activation_contract_env_binds_storages_and_lineage() -> None:
     assert ops["endpoint"] == "http://seaweedfs:8333"
     assert ops["path_style_access"] is True
     assert profile["lineage"]["url"] == "http://openmetadata:8585"
+    assert profile["lineage"]["allow_plain_http_api_key"] is True
 
 
 def test_terraform_managed_env_falls_back_to_the_aws_aliases() -> None:

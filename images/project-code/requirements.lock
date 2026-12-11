@@ -630,9 +630,9 @@ dagster-dbt==0.29.31 \
     --hash=sha256:5fbf056b7d92e630390da8cd19261b5e1b2b95332de7770124456afa31b24c14 \
     --hash=sha256:acf46f9bad9d5d21211204029fd2b0d1431b8cf25c025aed84323c3db86c5b8a
     # via openlakeforge-project-code (images/project-code/pyproject.toml)
-dagster-floe==0.9.0 \
-    --hash=sha256:6e99b250797e0d57db11414f9a0121d4fe0635e9fb3de448239e50e4e197b490 \
-    --hash=sha256:77b53872495a98440edcac3369f2ba610a20756b03419eb33b66defb6fc49633
+dagster-floe==0.10.0 \
+    --hash=sha256:5e921b171e863c728d19a381554fbc21de5810bc1a36fe670b92f7193d19d66c \
+    --hash=sha256:656cae4e10e538fac6da1f50394b4e80678adbcbe9bf7590e513510d0dce7717
     # via openlakeforge-project-code (images/project-code/pyproject.toml)
 dagster-graphql==1.13.31 \
     --hash=sha256:4799c1d25813901e661a57e71f01492d3e023101a4d90d3159c1f1e743ff329a \
@@ -800,9 +800,9 @@ filelock==3.30.3 \
     --hash=sha256:06e1c6d5e12277022172b7f8d090affe0e8f940f1a37ca45f548855ee51a6b86 \
     --hash=sha256:6575420cd497ed15fc43a7ac46c48f6b6371c733fc40cf5a4e216871397bc1e2
     # via dagster
-floe-python==1.2.0 \
-    --hash=sha256:2f1360d8be437004f923d223070e50f65a675c1e218662f153abcf1a42f213dd \
-    --hash=sha256:8bb858afa7eb36c9aceb011d7bd42aea97e05d786ea336d3b74218ac573f3684
+floe-python==1.3.0 \
+    --hash=sha256:263468950cd1b10c97a8fcebea0d0f5bf5314e037f61bd15c8c637bfaf4dd46a \
+    --hash=sha256:8ac0e5a23f8f477b21aa196e308c12ca3660257d30392283b870a6f92e88a2dd
     # via
     #   openlakeforge-project-code (images/project-code/pyproject.toml)
     #   dagster-floe

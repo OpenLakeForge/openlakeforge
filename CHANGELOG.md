@@ -18,8 +18,11 @@ for how a release is cut and verified.
 
 ### Changed
 
-- The project-code image and `olf` pin `floe-python` 1.2.0 and `dagster-floe`
-  0.9.0 (from 0.10.2 and 0.6.1). dagster-floe 0.9 creates a Secret
+- The project-code image and `olf` pin `floe-python` 1.3.0 and `dagster-floe`
+  0.10.0 (from 0.10.2 and 0.6.1). The Floe profile sets
+  `lineage.allow_plain_http_api_key: true`, since Floe 1.2 and later drop the
+  lineage key over `http://` otherwise and OpenMetadata's in-cluster URL is
+  plain http. dagster-floe 0.9 and later create a Secret
   `<job>-profile` for each Floe Job, so the Dagster module grants the `dagster`
   service account `create` on Secrets in its stage namespace; an existing
   stage needs `olf infra deploy` to receive it. Each Silver table now carries
