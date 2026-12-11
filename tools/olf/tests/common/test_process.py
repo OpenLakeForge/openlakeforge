@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import os
+import signal
+import sys
 from io import StringIO
 from pathlib import Path
 
@@ -142,6 +144,38 @@ def test_stream_output_kills_child_when_an_external_deadline_interrupts_wait(
         ProcessRunner().run(["long-running-command"], stream_output=True)
 
     assert process.killed
+
+
+@pytest.mark.skipif(os.name != "posix", reason="process groups are POSIX-only")
+def test_stream_output_forwards_sigint_to_child_and_reraises_keyboard_interrupt(tmp_path: Path) -> None:
+    marker = tmp_path / "got-sigint"
+    script = tmp_path / "child.py"
+    script.write_text(
+        f"#!{sys.executable}\n"
+        "import signal, sys, time\n"
+        "def stop(*_):\n"
+        f"    open({str(marker)!r}, 'w').close()\n"
+        "    sys.exit(0)\n"
+        "signal.signal(signal.SIGINT, stop)\n"
+        "time.sleep(30)\n"
+        "sys.exit(9)\n"
+    )
+    script.chmod(0o755)
+
+    def interrupt(*_: object) -> None:
+        raise KeyboardInterrupt
+
+    previous = signal.signal(signal.SIGALRM, interrupt)
+    signal.setitimer(signal.ITIMER_REAL, 1.0)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            ProcessRunner().run([str(script)], stream_output=True)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+    # The handler ran (so the child was not SIGKILLed) and olf waited for it.
+    assert marker.exists()
 
 
 def test_cwd_is_observed_by_child(tmp_path: Path) -> None:
