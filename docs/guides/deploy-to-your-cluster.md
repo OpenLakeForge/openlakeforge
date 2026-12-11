@@ -176,7 +176,7 @@ the same notice and asks.
 | Maturity | Preview. Tested on the k3d lab only, until #804. |
 | Availability | No HA (#803). Traefik runs on one node. |
 | Interrupt | Ctrl-C does not stop a deploy yet (#1803). |
-| Backup | See [Back up and restore](backup-and-restore.md); on-prem notes come with #1806. |
+| Upgrade, backup and failures | See [Operate OpenLakeForge on your own cluster](operate-your-cluster.md). |
 
 ## Troubleshooting
 
