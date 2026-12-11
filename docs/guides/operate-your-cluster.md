@@ -36,9 +36,9 @@ If another operator holds the Terraform state lock, the deploy fails with:
 another operator holds the Terraform state lock; `olf infra state status` shows who.
 ```
 
-Do not press Ctrl-C during a deploy yet: `olf` kills Terraform mid-apply, which
-can lose state and leave the lock held (#1803). Let it finish, then fix and
-deploy again.
+Ctrl-C stops a deploy cleanly: `olf` passes it to Terraform, which finishes
+what it is doing, saves the state and releases the lock. Run the same command
+again to continue. A second Ctrl-C kills Terraform at once and can lose state.
 
 ## Node and pod loss
 
