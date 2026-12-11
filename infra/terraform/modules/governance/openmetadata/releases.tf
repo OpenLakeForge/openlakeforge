@@ -10,12 +10,15 @@ locals {
   # the init container cannot drift from the server.
   server_image = "${yamldecode(file(var.base_values_file)).image.repository}:${yamldecode(file(var.base_values_file)).image.tag}"
 
+  # A private CA to add to the JVM's trust store; a public issuer certificate verifies with the default one.
+  oidc_ca = try(var.oidc.ca_configmap_name, null)
+
   # Jetty's 8 KiB default rejects the request (431) once the perimeter's
   # chunked session cookies and per-request CSRF cookies on .<base_domain> add
   # up. Helm replaces lists, so every extraEnvs entry lives here.
   extra_envs = concat([
     { name = "SERVER_MAX_REQUEST_HEADER_SIZE", value = "64KiB" },
-    ], var.oidc == null ? [] : [{
+    ], local.oidc_ca == null ? [] : [{
       name  = "JAVA_TOOL_OPTIONS"
       value = "-Djavax.net.ssl.trustStore=/etc/olf/java-trust/cacerts -Djavax.net.ssl.trustStorePassword=changeit"
   }])
@@ -83,7 +86,7 @@ resource "helm_release" "openmetadata" {
         }
       }
     }),
-    ], var.oidc == null ? [] : [
+    ], local.oidc_ca == null ? [] : [
     # The JVM does not read the system CA store, so a copy of its cacerts with
     # the local CA added is built before the server (and its migration) start.
     # The one issuer caller that keeps the public URL (ADR 0013, decision 8,
@@ -94,7 +97,7 @@ resource "helm_release" "openmetadata" {
     # The provider itself is switched by `olf infra openmetadata deploy-metadata`, not here (main.tf).
     yamlencode({
       extraVolumes = [
-        { name = "olf-oidc-ca", configMap = { name = var.oidc.ca_configmap_name } },
+        { name = "olf-oidc-ca", configMap = { name = local.oidc_ca } },
         { name = "olf-java-trust", emptyDir = {} },
       ]
       extraVolumeMounts = [

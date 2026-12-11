@@ -450,12 +450,28 @@ module "openmetadata" {
     gold_bucket_name   = local.stage_storage[local.governance_dagster_stage].gold_bucket_name
   })
   postgresql_contract = local.metadata_database_contract
+  oidc                = local.openmetadata_oidc
 
   depends_on = [
     module.polaris,
     module.postgresql,
     kubernetes_namespace_v1.stage,
   ]
+}
+
+locals {
+  # Only with an issuer deployed (spec.identity); without one OpenMetadata keeps its basic login, so the bootstrap
+  # mints no automation bot and GitHub role sync cannot run (#1819).
+  openmetadata_oidc = !local.identity_deployed ? null : {
+    issuer_url   = local.identity_oidc.issuer_url
+    scope        = local.identity_scope
+    client_id    = local.identity_oidc.clients.openmetadata.client_id
+    secret_ref   = local.identity_oidc.clients.openmetadata.secret_ref
+    base_url     = "${local.route_scheme}://openmetadata.${local.base_domain}"
+    internal_url = local.identity_oidc.internal_url
+    # Let's Encrypt chains to a public root, so there is no CA to add.
+    ca_configmap_name = null
+  }
 }
 
 # A precondition, not a check: a check only warns, and a second governed stage would get no OpenMetadata connection.

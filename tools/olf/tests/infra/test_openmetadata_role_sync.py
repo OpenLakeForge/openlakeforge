@@ -185,7 +185,9 @@ def test_github_dot_com_uses_the_api_subdomain(host: str | None) -> None:
     assert _role_sync.github_api(host) == "https://api.github.com"
 
 
-def _apply(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, identity, app_id: str | None) -> tuple[str, list[dict]]:
+def _apply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, identity, app_id: str | None, bot: str | None = "jwt"
+) -> tuple[str, list[dict]]:
     applied: list[dict] = []
     (tmp_path / "openlakeforge.yaml").write_text("")
     monkeypatch.setenv("OPENLAKEFORGE_PROJECT_ROOT", str(tmp_path))
@@ -194,10 +196,11 @@ def _apply(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, identity, app_id: st
     )
     monkeypatch.setattr(k8s, "apply_manifest", lambda manifest, **_kwargs: applied.append(manifest))
 
-    def secret(*_args: object, **_kwargs: object) -> str:
-        if app_id is None:
+    def secret(name: str, *_args: object, **_kwargs: object) -> str:
+        value = bot if name == _role_sync.AUTOMATION_BOT else app_id
+        if value is None:
             raise k8s.KubectlError("not found")
-        return app_id
+        return value
 
     monkeypatch.setattr(k8s, "secret_value", secret)
     return _role_sync.apply_role_sync("olf-system", om_url="http://om"), applied
@@ -234,6 +237,13 @@ def test_the_role_sync_pod_passes_pod_security_restricted() -> None:
     assert pod["securityContext"]["seccompProfile"] == {"type": "RuntimeDefault"}
     assert container["runAsNonRoot"] is True and container["allowPrivilegeEscalation"] is False
     assert container["capabilities"] == {"drop": ["ALL"]}
+
+
+def test_no_sync_without_the_automation_bot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without SSO there is no bot, and a CronJob reading its Secret would never start (#1819)."""
+    message, applied = _apply(tmp_path, monkeypatch, SimpleNamespace(github=GITHUB), "1", bot=None)
+    assert "automation bot" in message
+    assert applied == []
 
 
 def test_github_issuer_applies_the_script_and_the_cronjob(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

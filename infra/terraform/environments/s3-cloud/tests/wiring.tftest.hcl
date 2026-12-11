@@ -919,3 +919,43 @@ run "ovhcloud_published_access_plans_the_same_load_balancer_acme_and_dex" {
     error_message = "on OVHcloud the hosts this deployment routes, and only those, resolve to Traefik's Service through the coredns-custom include key, and no other key"
   }
 }
+
+run "a_governed_plan_with_identity_signs_openmetadata_in_through_dex" {
+  command = plan
+
+  variables {
+    access_base_domain = "data.example.com"
+    access_tls         = "acme"
+    access_acme_email  = "ops@example.com"
+    identity_issuer    = "github"
+    stages = {
+      dev  = { enabled = true, analytics = false, governance = true }
+      prod = { enabled = true, analytics = false, governance = false }
+    }
+  }
+
+  assert {
+    condition = (
+      local.openmetadata_oidc.client_id == "openmetadata"
+      && local.openmetadata_oidc.base_url == "https://openmetadata.data.example.com"
+      && local.openmetadata_oidc.ca_configmap_name == null
+    )
+    error_message = "with an issuer, OpenMetadata gets the SSO config, so the bootstrap mints its automation bot (#1819)"
+  }
+}
+
+run "a_governed_plan_without_identity_keeps_openmetadata_basic_login" {
+  command = plan
+
+  variables {
+    stages = {
+      dev  = { enabled = true, analytics = false, governance = true }
+      prod = { enabled = true, analytics = false, governance = false }
+    }
+  }
+
+  assert {
+    condition     = local.openmetadata_oidc == null
+    error_message = "without an issuer there is no SSO config"
+  }
+}

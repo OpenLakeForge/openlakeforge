@@ -16,7 +16,7 @@ from typing import Any
 
 from olf.common.profile import GitHubSpec
 from olf.infra import github_app
-from olf.infra.openmetadata._auth import AUTOMATION_BOT, AUTOMATION_JWT_KEY
+from olf.infra.openmetadata._auth import AUTOMATION_BOT, AUTOMATION_JWT_KEY, automation_token
 from olf.infra.pod_security import CONTAINER_SECURITY_CONTEXT, POD_SECURITY_CONTEXT
 
 NAME = "openmetadata-role-sync"
@@ -115,6 +115,9 @@ def apply_role_sync(namespace: str, *, om_url: str, environ: Mapping[str, str] |
         has_app = False
     if not has_app:
         return "no role sync: the GitHub Secret has no 'app-id' (a hand-made OAuth App); run 'olf github connect'"
+    # The Job writes with the automation bot's token, which exists only once OpenMetadata signs in through the issuer.
+    if automation_token(namespace, environ=environ) is None:
+        return f"no role sync: OpenMetadata has no automation bot (Secret {AUTOMATION_BOT}), so SSO is not on"
     catalog = yaml.safe_load((config.distribution_root(environ=environ) / "release/component-catalog.yaml").read_text())
     image = catalog["components"]["images"]["openmetadata_ingestion"]
     roles = yaml.safe_load((config.distribution_root(environ=environ) / "release/identity-roles.yaml").read_text())
