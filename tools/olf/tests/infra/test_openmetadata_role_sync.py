@@ -258,7 +258,9 @@ def test_the_profile_is_read_from_the_named_deployment_profile(tmp_path: Path, m
     )
     environ = {"OPENLAKEFORGE_PROJECT_ROOT": str(tmp_path / "revision"), "OLF_DEPLOYMENT_PROFILE": str(profile)}
 
-    assert "does not sign in with GitHub" in _role_sync.apply_role_sync("olf-system", om_url="http://om", environ=environ)
+    assert "does not sign in with GitHub" in _role_sync.apply_role_sync(
+        "olf-system", om_url="http://om", environ=environ
+    )
     assert seen == [profile]
 
 
@@ -269,7 +271,9 @@ def test_no_sync_without_the_automation_bot(tmp_path: Path, monkeypatch: pytest.
     assert applied == []
 
 
-def test_a_failed_read_of_the_bot_secret_fails_instead_of_skipping(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_failed_read_of_the_bot_secret_fails_instead_of_skipping(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Only an absent Secret means no bot; a read that fails must not silently leave the CronJob unapplied."""
     with pytest.raises(k8s.KubectlError):
         _apply(tmp_path, monkeypatch, SimpleNamespace(github=GITHUB), "1", bot=_READ_ERROR)
