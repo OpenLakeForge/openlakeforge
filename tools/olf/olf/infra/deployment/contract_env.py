@@ -89,8 +89,10 @@ def applied_contract_environment(
 
     extra = {
         "OPENLAKEFORGE_REPO_ROOT": str(repo_root),
-        # An installed olf's --project-root is not the source root: the profile and project live there (#1819).
-        "OPENLAKEFORGE_PROJECT_ROOT": base.get("OPENLAKEFORGE_PROJECT_ROOT") or str(repo_root),
+        "OPENLAKEFORGE_PROJECT_ROOT": str(repo_root),
+        # repo_root is the project content (a frozen revision on activation); the profile stays in the writable
+        # project the provider was given (#1819). Not OPENLAKEFORGE_*: activation forwards those into pods.
+        "OLF_DEPLOYMENT_PROFILE": str(Path(base.get("OPENLAKEFORGE_PROJECT_ROOT") or repo_root) / "openlakeforge.yaml"),
         "NAMESPACE": namespace,
         "KUBE_CONTEXT": kube_context,
         "KUBECONFIG": str(kubeconfig_path),

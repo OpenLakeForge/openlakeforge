@@ -10,6 +10,7 @@ the ingestion CronJob; the App credentials reach the pod through secretKeyRefs, 
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -100,7 +101,11 @@ def apply_role_sync(namespace: str, *, om_url: str, environ: Mapping[str, str] |
     from olf.common.profile import load_deployment_profile
     from olf.infra import k8s
 
-    profile_path = config.project_root(environ=environ) / "openlakeforge.yaml"
+    # A deploy's contract environment names the profile: its project root is then the frozen revision (#1819).
+    source = os.environ if environ is None else environ
+    profile_path = Path(
+        source.get("OLF_DEPLOYMENT_PROFILE") or config.project_root(environ=environ) / "openlakeforge.yaml"
+    )
     if not profile_path.is_file():
         return "no role sync: no Deployment Profile"
     identity = load_deployment_profile(

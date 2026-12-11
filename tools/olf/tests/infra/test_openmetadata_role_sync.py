@@ -239,6 +239,22 @@ def test_the_role_sync_pod_passes_pod_security_restricted() -> None:
     assert container["capabilities"] == {"drop": ["ALL"]}
 
 
+def test_the_profile_is_read_from_the_named_deployment_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """On activation the project root is a frozen revision with no profile; the contract environment names it."""
+    profile = tmp_path / "project" / "openlakeforge.yaml"
+    profile.parent.mkdir()
+    profile.write_text("")
+    seen: list[Path] = []
+    monkeypatch.setattr(
+        "olf.common.profile.load_deployment_profile",
+        lambda path, **_k: seen.append(Path(path)) or SimpleNamespace(identity=None),
+    )
+    environ = {"OPENLAKEFORGE_PROJECT_ROOT": str(tmp_path / "revision"), "OLF_DEPLOYMENT_PROFILE": str(profile)}
+
+    assert "does not sign in with GitHub" in _role_sync.apply_role_sync("olf-system", om_url="http://om", environ=environ)
+    assert seen == [profile]
+
+
 def test_no_sync_without_the_automation_bot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Without SSO there is no bot, and a CronJob reading its Secret would never start (#1819)."""
     message, applied = _apply(tmp_path, monkeypatch, SimpleNamespace(github=GITHUB), "1", bot=None)

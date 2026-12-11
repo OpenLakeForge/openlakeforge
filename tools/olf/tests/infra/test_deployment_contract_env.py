@@ -101,8 +101,10 @@ def test_uses_the_scoped_environment_for_contract_terraform(monkeypatch: pytest.
     assert observed["OPENLAKEFORGE_TERRAFORM_STATE_ROOT"] == str(tmp_path / "state/aws")
 
 
-def test_the_project_root_comes_from_the_scoped_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """An installed olf deploys `--project-root` elsewhere than the source root; the profile is read there (#1819)."""
+def test_the_profile_comes_from_the_writable_project_not_the_content_root(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Activation passes a frozen revision as repo_root; the profile stays in `--project-root` (#1819)."""
     monkeypatch.setattr("olf.common.contract_state.load_provider_contracts", lambda terraform_dir, *, environ: None)
     monkeypatch.setattr(contracts_module, "build_contract_env", lambda *args, **kwargs: ({}, []))
     project = tmp_path / "my-project"
@@ -110,7 +112,8 @@ def test_the_project_root_comes_from_the_scoped_environment(monkeypatch: pytest.
     with contract_env.applied_contract_environment(
         **_kwargs(tmp_path), environ={"OPENLAKEFORGE_PROJECT_ROOT": str(project)}
     ) as env:
-        assert env["OPENLAKEFORGE_PROJECT_ROOT"] == str(project)
+        assert env["OPENLAKEFORGE_PROJECT_ROOT"] == str(tmp_path)
+        assert env["OLF_DEPLOYMENT_PROFILE"] == str(project / "openlakeforge.yaml")
 
 
 def test_selected_stage_survives_into_the_contract_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
