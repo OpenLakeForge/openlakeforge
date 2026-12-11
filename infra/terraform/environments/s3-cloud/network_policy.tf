@@ -41,6 +41,9 @@ locals {
   trino_pods     = { "app.kubernetes.io/name" = "trino", "app.kubernetes.io/component" = "coordinator" }
   trino_flow_ids = ["F11", "F36", "F48"]
 
+  # The OpenMetadata workflow Jobs (_ingestion.py, _profiler.py) label their Job and CronJob pods with their job name.
+  om_workflow_jobs = ["openmetadata-trino-ingestion", "openmetadata-trino-profiler"]
+
   # The managed store is outside the cluster: rows that reach SeaweedFS become egress on 443, and the rows between its
   # own pods go. Rows are matched by position, since a flow id can name several rows.
   seaweedfs_name  = local.network_flows.workloads.seaweedfs["app.kubernetes.io/name"]
@@ -74,6 +77,14 @@ locals {
         { id = "F54", from = { scope = "shared", pods = local.network_flows.workloads.traefik }, to = { scope = "shared", pods = { "acme.cert-manager.io/http01-solver" = "true" } }, ports = [8089], tag = "T" },
       ] : row if var.access_acme_dns01 == null],
     ) : row if length(module.cert_manager) > 0],
+    # F9, F10, F12 for the OpenMetadata ingestion and profiler Jobs (#1815): they run in Trino's namespace, the shared
+    # one here, not beside a stage's coordinator as the flow file assumes, and mint a Polaris token, query Trino and
+    # write to OpenMetadata.
+    flatten([for job in local.om_workflow_jobs : [
+      { id = "F9", from = { scope = "shared", pods = { "openlakeforge.io/job" = job } }, to = { scope = "shared", pods = local.network_flows.workloads.polaris }, ports = [8181], tag = "T" },
+      { id = "F10", from = { scope = "shared", pods = { "openlakeforge.io/job" = job } }, to = { scope = "shared", pods = local.trino_pods }, ports = [8080], tag = "T" },
+      { id = "F12", from = { scope = "shared", pods = { "openlakeforge.io/job" = job } }, to = { scope = "shared", pods = local.network_flows.workloads.openmetadata }, ports = [8585], tag = "T" },
+    ] if local.governance_enabled]),
     # F55: no CoreDNS rewrite here (access.tf), so OpenMetadata's calls to the issuer's public URL leave through the
     # LoadBalancer address, not through F4's Traefik rows.
     [for row in [

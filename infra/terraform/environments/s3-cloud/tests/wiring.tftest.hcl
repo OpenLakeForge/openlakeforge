@@ -795,6 +795,36 @@ run "dns01_needs_a_published_acme_domain" {
   expect_failures = [var.access_acme_dns01]
 }
 
+run "a_governed_plan_admits_the_shared_ingestion_job" {
+  command = plan
+
+  variables {
+    stages = {
+      dev  = { enabled = true, analytics = false, governance = true }
+      prod = { enabled = true, analytics = false, governance = false }
+    }
+  }
+
+  assert {
+    condition = toset([
+      for f in local.policy_flows : "${f.from.pods["openlakeforge.io/job"]}>${f.id}:${f.to.pods["app.kubernetes.io/name"]}:${f.ports[0]}"
+      if startswith(try(f.from.pods["openlakeforge.io/job"], ""), "openmetadata-trino-")
+      ]) == toset(flatten([for job in ["openmetadata-trino-ingestion", "openmetadata-trino-profiler"] : [
+        "${job}>F9:polaris:8181", "${job}>F10:trino:8080", "${job}>F12:openmetadata:8585",
+    ]]))
+    error_message = "the ingestion and profiler Jobs, in the shared namespace here, reach Polaris, the shared Trino and OpenMetadata"
+  }
+}
+
+run "an_ungoverned_plan_renders_no_ingestion_rows" {
+  command = plan
+
+  assert {
+    condition     = !anytrue([for f in local.policy_flows : startswith(try(f.from.pods["openlakeforge.io/job"], ""), "openmetadata-trino-")])
+    error_message = "without governance there is no ingestion or profiler Job to admit"
+  }
+}
+
 run "an_unpublished_plan_renders_no_acme_rows" {
   command = plan
 
