@@ -9,8 +9,7 @@ not change; only the Deployment Profile does.
 > [!WARNING]
 > On-prem is a preview. It has been tested only on the K3s lab in
 > `tools/lab/onprem-k3d` (#804 tracks wider testing), it has no high
-> availability (#803), and Ctrl-C does not stop a deploy yet (#1803). Read
-> [Limitations](#limitations) first.
+> availability (#803). Read [Limitations](#limitations) first.
 
 ## Prerequisites
 
@@ -175,7 +174,6 @@ the same notice and asks.
 | --- | --- |
 | Maturity | Preview. Tested on the k3d lab only, until #804. |
 | Availability | No HA (#803). Traefik runs on one node. |
-| Interrupt | Ctrl-C does not stop a deploy yet (#1803). |
 | Upgrade, backup and failures | See [Operate OpenLakeForge on your own cluster](operate-your-cluster.md). |
 
 ## Troubleshooting
