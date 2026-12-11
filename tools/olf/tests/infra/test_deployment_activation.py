@@ -523,7 +523,7 @@ def test_a_first_activation_deploys_metadata_before_the_gold_tables_exist(
     assert harness.environ_seen == [None]  # the process environment is not mutated
 
 
-def test_only_the_local_provider_seeds_the_demo_owners(
+def test_every_provider_seeds_the_demo_owners_a_project_ships(
     external_project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     harness = _build_report_harness(
@@ -534,7 +534,9 @@ def test_only_the_local_provider_seeds_the_demo_owners(
     harness.deploy("prod", provider_kind=Provider.AWS)
     harness.deploy("prod", provider_kind=Provider.ONPREM)
 
-    assert harness.metadata_seeds == [True, False, False]
+    # The bundled demo's governance names its demo people on a cloud too (#1823). A project without
+    # local-demo-teams.yml seeds nothing: test_a_project_without_the_demo_file_seeds_nothing.
+    assert harness.metadata_seeds == [True, True, True]
 
 
 def test_an_operator_can_still_require_the_gold_tables_at_activation(

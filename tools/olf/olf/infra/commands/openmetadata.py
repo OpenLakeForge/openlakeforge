@@ -97,7 +97,7 @@ def deploy_openmetadata_metadata(
     """Seed OpenMetadata domains, data products, and medallion containers.
 
     ``allow_missing_assets`` overrides ``OPENMETADATA_ALLOW_MISSING_ASSETS`` when not None. ``seed_demo_owners``
-    is set only by the local provider's deploy: it creates the demo users and teams the descriptors name.
+    is set by a deploy: it creates the demo users and teams the descriptors name, when the project ships them.
     """
     from olf.infra import k8s
     from olf.infra import openmetadata as om

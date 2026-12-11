@@ -1,9 +1,9 @@
-"""Demo seeding for the local stack: the OpenMetadata users and Group teams `governance.yml` names.
+"""Demo seeding: the OpenMetadata users and Group teams the bundled demo's `governance.yml` names.
 
 `MetadataReconciler.resolve_reference` never creates a user or team, so a deploy whose descriptors name owners
-fails on a fresh local stack where nobody exists yet. This step runs only for the local provider, before the
-governance deploy, and creates what `lakehouse_code/local-demo-teams.yml` lists. Real deployments create their
-teams in OpenMetadata or their identity provider; nothing here runs for them.
+fails on a fresh stack where nobody exists yet. This step runs before the governance deploy, on any provider, and
+creates what `lakehouse_code/local-demo-teams.yml` lists, only when the project ships that file (#1823). Real
+projects ship no such file and create their teams in OpenMetadata or their identity provider.
 
 It lives beside the bootstrap because that is where local stack setup already prepares OpenMetadata, and it needs
 the same admin client. It reads before it writes, so a repeat run makes no request that changes anything.
