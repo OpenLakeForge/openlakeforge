@@ -10,7 +10,7 @@ from openlakeforge_services.glossary_publish import om_fqns
 from openlakeforge_services.openmetadata import OpenMetadataClient
 
 from olf.common import config, log
-from olf.infra.e2e._assertions import openmetadata_client
+from olf.infra.e2e._assertions import _admin_login, _openmetadata_e2e_login, openmetadata_client
 from olf.infra.e2e._shell import E2EConfig, E2EError, cfg_environ
 
 
@@ -77,7 +77,9 @@ def check_glossary_publication(cfg: E2EConfig) -> None:
     # The Gold tables reach OpenMetadata through a crawl after the pipelines; the deploy crawls first, then
     # publishes and attaches, so the column links resolve.
     deploy_openmetadata_metadata(environ=environ)
-    with openmetadata_client(cfg) as (client, _token):
+    with openmetadata_client(cfg) as (client, token):
+        # Without the automation bot's token (a cloud has none) the client must log in, as the other checks do.
+        _openmetadata_e2e_login(client, _admin_login(cfg, token).get("admin_password", ""))
         before = _snapshot(client, inventory, database_fqn)
         problems: list[str] = []
         for glossary in inventory.glossaries:
