@@ -205,6 +205,11 @@ def _stub_openmetadata(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     class Client:
         def __init__(self, _base_url: str, *, token: str | None = None, **_kwargs: Any) -> None:
             seen["token"] = token
+            self.token = token
+
+        def login(self, _email: str, password: str) -> None:
+            seen["login"] = password
+            self.token = "session"
 
     monkeypatch.setattr(_assertions.access, "service_route", service_route)
     monkeypatch.setattr(_assertions.k8s, "http_wait", lambda *_a, **_kw: True)
