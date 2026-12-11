@@ -128,7 +128,7 @@ variable "oidc" {
     client_id         = string
     secret_ref        = object({ name = string, key = string })
     base_url          = string
-    ca_configmap_name = string
+    ca_configmap_name = optional(string) # null when the issuer's certificate chains to a public root (Let's Encrypt)
     internal_url      = optional(string)
   })
   default = null

@@ -10,6 +10,7 @@ the ingestion CronJob; the App credentials reach the pod through secretKeyRefs, 
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -100,7 +101,11 @@ def apply_role_sync(namespace: str, *, om_url: str, environ: Mapping[str, str] |
     from olf.common.profile import load_deployment_profile
     from olf.infra import k8s
 
-    profile_path = config.project_root(environ=environ) / "openlakeforge.yaml"
+    # A deploy's contract environment names the profile: its project root is then the frozen revision (#1819).
+    source = os.environ if environ is None else environ
+    profile_path = Path(
+        source.get("OLF_DEPLOYMENT_PROFILE") or config.project_root(environ=environ) / "openlakeforge.yaml"
+    )
     if not profile_path.is_file():
         return "no role sync: no Deployment Profile"
     identity = load_deployment_profile(
@@ -115,6 +120,10 @@ def apply_role_sync(namespace: str, *, om_url: str, environ: Mapping[str, str] |
         has_app = False
     if not has_app:
         return "no role sync: the GitHub Secret has no 'app-id' (a hand-made OAuth App); run 'olf github connect'"
+    # The Job writes with the automation bot's token, which exists only once OpenMetadata signs in through the issuer.
+    # Only an absent Secret means no bot: any other read error raises, so the deploy fails instead of skipping.
+    if not k8s.secret_value(AUTOMATION_BOT, AUTOMATION_JWT_KEY, namespace, missing_ok=True, environ=environ):
+        return f"no role sync: OpenMetadata has no automation bot (Secret {AUTOMATION_BOT}), so SSO is not on"
     catalog = yaml.safe_load((config.distribution_root(environ=environ) / "release/component-catalog.yaml").read_text())
     image = catalog["components"]["images"]["openmetadata_ingestion"]
     roles = yaml.safe_load((config.distribution_root(environ=environ) / "release/identity-roles.yaml").read_text())
