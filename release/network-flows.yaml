@@ -140,7 +140,7 @@ flows:
     from: [{scope: shared, pods: {app.kubernetes.io/name: traefik, app.kubernetes.io/instance: traefik-olf-system}}, {scope: shared, pods: {app.kubernetes.io/name: openmetadata, app.kubernetes.io/instance: openmetadata}}]
     to: {scope: stage}
     ports: [8080] # a stage's coordinator (modules/query/trino), plain HTTP: it has no authentication of its own; the stage rule is namespace-wide, and a stage pod reaches only its own namespace
-    tag: T # the OLF-owned ingestion Job (#410) runs beside the stage's coordinator, so it needs no row; the OpenMetadata pipeline client's pods are not read and are denied
+    tag: T # the OLF-owned ingestion Job (#410) runs beside the stage's coordinator, so it needs no row (with the shared Trino of s3-cloud it runs in olf-system, and that root admits it, #1815); the OpenMetadata pipeline client's pods are not read and are denied
   - id: F17
     from: {scope: shared, pods: {app.kubernetes.io/name: seaweedfs, app.kubernetes.io/instance: seaweedfs}}
     to: {scope: shared, pods: {app.kubernetes.io/name: seaweedfs, app.kubernetes.io/instance: seaweedfs}}
