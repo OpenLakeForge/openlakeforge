@@ -34,8 +34,16 @@ run "no_ca_configmap_mounts_no_ca_and_appends_none" {
   command = plan
 
   assert {
-    condition     = !anytrue([for doc in helm_release.superset.values : strcontains(doc, "oidc-ca")])
-    error_message = "a null ca_configmap_name must mount no CA volume and write no CA bundle"
+    condition     = !anytrue([for doc in helm_release.superset.values : strcontains(doc, "mountPath: /etc/olf/oidc-ca") || strcontains(doc, "mountPath: \"/etc/olf/oidc-ca\"")])
+    error_message = "a null ca_configmap_name must mount no CA volume"
+  }
+
+  assert {
+    condition = anytrue([
+      for doc in helm_release.superset.values : startswith(try(yamldecode(doc).configOverrides.openlakeforge_oidc, ""), "import json, os, sys\n")
+      && strcontains(try(yamldecode(doc).configOverrides.openlakeforge_oidc, ""), "\nif False:\n")
+    ])
+    error_message = "the OIDC override is flush Python (it starts at column 0) and skips the CA bundle"
   }
 }
 
@@ -60,7 +68,10 @@ run "a_ca_configmap_is_mounted_and_appended" {
   }
 
   assert {
-    condition     = anytrue([for doc in helm_release.superset.values : strcontains(doc, "olf-local-ca")]) && anytrue([for doc in helm_release.superset.values : strcontains(doc, "olf-ca-bundle.pem")])
+    condition = anytrue([for doc in helm_release.superset.values : strcontains(doc, "olf-local-ca")]) && anytrue([
+      for doc in helm_release.superset.values : startswith(try(yamldecode(doc).configOverrides.openlakeforge_oidc, ""), "import json, os, sys\n")
+      && strcontains(try(yamldecode(doc).configOverrides.openlakeforge_oidc, ""), "\nif True:\n    with open(\"/tmp/olf-ca-bundle.pem\"")
+    ])
     error_message = "a CA ConfigMap is mounted and appended to the trust bundle"
   }
 }
