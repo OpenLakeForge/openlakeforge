@@ -23,3 +23,8 @@ resources:
     memory: 512Mi
   limits:
     memory: 1Gi
+
+# The JVM starts in ~15 s, but over 35 s on a busy shared-vCPU node (Scaleway DEV1-XL), and the chart has no startup
+# probe, so its default liveness window (5 s + 3 x 10 s) restarted Polaris before it ever listened.
+livenessProbe:
+  initialDelaySeconds: 90
