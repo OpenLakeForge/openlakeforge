@@ -13,8 +13,7 @@ from pathlib import Path
 
 import yaml
 
-from olf.common.deployment.errors import DeploymentError, ExecutableNotFoundError
-from olf.common.deployment.inspection import docker_health
+from olf.common.deployment.errors import DeploymentError
 from olf.common.distribution import DistributionError, RuntimeLayout, runtime_layout
 from olf.common.profile import (
     PROFILE_API_VERSION,
@@ -161,8 +160,7 @@ class ProjectInitializer:
             return InitializationResult(
                 project_root=layout.project_root, lakehouse_root=target, empty=False, profile_only=True
             )
-        tools = self._prepare_toolchain(layout, env)
-        self._verify_docker(tools, env)
+        self._prepare_toolchain(layout, env)
         self._create_project(layout, target, profile_target, profile, empty=empty)
         return InitializationResult(project_root=layout.project_root, lakehouse_root=target, empty=empty)
 
@@ -180,19 +178,6 @@ class ProjectInitializer:
             return tools
         except (DeploymentError, OSError, ValueError) as exc:
             raise InitializationError(str(exc)) from exc
-
-    def _verify_docker(self, tools: Toolkit, env: Mapping[str, str]) -> None:
-        try:
-            docker_env = dict(env)
-            if not docker_env.get("DOCKER_HOST"):
-                endpoint = tools.docker.resolve_current_engine_endpoint(env=docker_env)
-                if endpoint:
-                    docker_env["DOCKER_HOST"] = endpoint
-            health = docker_health(tools, env=docker_env)
-        except (DeploymentError, ExecutableNotFoundError) as exc:
-            raise InitializationError(str(exc)) from exc
-        if not health.ok:
-            raise InitializationError(f"Docker engine is not reachable: {health.detail}")
 
     def _create_project(
         self, layout: RuntimeLayout, target: Path, profile_target: Path, profile: str, *, empty: bool
