@@ -54,7 +54,7 @@ resource "helm_release" "seaweedfs" {
   wait    = true
   timeout = 900
 
-  values = [
+  values = concat([
     file(var.base_values_file),
     yamlencode({
       image = {
@@ -81,7 +81,16 @@ resource "helm_release" "seaweedfs" {
         existingConfigSecret = local.auth_secret_name
       }
     }),
-  ]
+    ], var.pod_security_restricted ? [] : [
+    # The base file is restricted (#1727). Elsewhere the pods keep running as root: an upgraded 0.7 stack's PVCs hold
+    # root-owned files that uid 1000 cannot open, and local-path volumes do not apply fsGroup.
+    yamlencode({
+      for component in ["master", "volume", "filer", "s3"] : component => {
+        podSecurityContext       = { enabled = false }
+        containerSecurityContext = { enabled = false }
+      }
+    }),
+  ])
 
   depends_on = [kubernetes_job_v1.credentials]
 }

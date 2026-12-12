@@ -38,6 +38,12 @@ variable "storage_size" {
   default     = "small"
 }
 
+variable "pod_security_restricted" {
+  description = "Run master, volume, filer and the S3 gateway as uid 1000 for Pod Security restricted (on-prem). Off keeps the image's root user, which data written before 0.8 needs: kind's local-path volumes ignore fsGroup."
+  type        = bool
+  default     = false
+}
+
 variable "storage_class_name" {
   description = "StorageClass of the master, filer and volume server PVCs; null uses the cluster default."
   type        = string

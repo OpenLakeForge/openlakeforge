@@ -152,7 +152,8 @@ locals {
     if out="$(kubectl create secret generic "${local.fernet_secret}" -n "$NAMESPACE" \
       --from-literal=fernet-key="$(head -c 32 /dev/urandom | base64 | tr '+/' '-_')" 2>&1)"; then
       echo "Created Secret ${local.fernet_secret}"
-    elif echo "$out" | grep -q AlreadyExists; then
+    # kubectl wraps the API error as `failed to create secret secrets "..." already exists`, without the reason.
+    elif echo "$out" | grep -q "already exists"; then
       echo "Secret ${local.fernet_secret} exists; keeping it"
     else
       echo "$out" >&2

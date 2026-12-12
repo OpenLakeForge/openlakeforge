@@ -19,6 +19,7 @@ variables {
   bucket_names            = ["ops"]
   region                  = "us-east-1"
   credentials_secret_name = "seaweedfs-s3-creds"
+  pod_security_restricted = true
   object_retention = {
     bucket         = "ops"
     days_by_prefix = { "platform/logs/v2/" = 30 }
@@ -59,5 +60,25 @@ run "jobs_run_restricted" {
       )
     ])
     error_message = "the SeaweedFS Jobs must run non-root with seccomp, no escalation and every capability dropped"
+  }
+}
+
+# Off on-prem, an upgraded stack's data was written by root, so the chart's contexts are switched off again (the
+# Jobs stay restricted: they touch no volume).
+run "chart_components_keep_root_off_onprem" {
+  command = plan
+
+  variables {
+    pod_security_restricted = false
+  }
+
+  assert {
+    condition = length(helm_release.seaweedfs.values) == 3 && alltrue([
+      for component in ["master", "volume", "filer", "s3"] : (
+        yamldecode(helm_release.seaweedfs.values[2])[component].podSecurityContext.enabled == false
+        && yamldecode(helm_release.seaweedfs.values[2])[component].containerSecurityContext.enabled == false
+      )
+    ])
+    error_message = "off on-prem, every SeaweedFS component must keep the image's root user"
   }
 }
