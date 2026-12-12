@@ -1,0 +1,47 @@
+#cloud-config
+# RKE2 server with embedded etcd. Node 0 initialises the cluster; nodes 1 and 2
+# join it. All three are servers and run workloads.
+package_update: true
+packages:
+  - curl
+  - open-iscsi
+  - nfs-common
+
+write_files:
+  # The join token is in this file's mode-0600 copy on the node and, like all
+  # user data, in the instance metadata and the Terraform state.
+  - path: /etc/rancher/rke2/config.yaml
+    permissions: "0600"
+    content: |
+      token: "${token}"
+%{ if index != 0}
+      server: "https://${join_ip}:9345"
+%{ endif}
+      # olf brings its own Traefik (#802), so no bundled ingress controller.
+      disable:
+        - rke2-ingress-nginx
+%{ if index == 0}
+  # RKE2 ships no default StorageClass, so Longhorn is the only one.
+  - path: /var/lib/rancher/rke2/server/manifests/longhorn.yaml
+    permissions: "0644"
+    content: |
+      apiVersion: helm.cattle.io/v1
+      kind: HelmChart
+      metadata:
+        name: longhorn
+        namespace: kube-system
+      spec:
+        repo: https://charts.longhorn.io
+        chart: longhorn
+        version: "${longhorn_version}"
+        targetNamespace: longhorn-system
+        createNamespace: true
+        valuesContent: |-
+          persistence:
+            defaultClass: true
+%{ endif}
+
+runcmd:
+  - systemctl enable --now iscsid
+  - curl -sfL https://get.rke2.io | INSTALL_RKE2_VERSION="${version}" sh -
+  - systemctl enable --now rke2-server

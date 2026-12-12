@@ -1,0 +1,49 @@
+#cloud-config
+# K3s server with embedded etcd. Node 0 initialises the cluster; nodes 1 and 2
+# join it. All three are servers and run workloads.
+package_update: true
+packages:
+  - curl
+  - open-iscsi
+  - nfs-common
+
+write_files:
+  # The join token is in this file's mode-0600 copy on the node and, like all
+  # user data, in the instance metadata and the Terraform state.
+  - path: /etc/rancher/k3s/config.yaml
+    permissions: "0600"
+    content: |
+      token: "${token}"
+%{ if index == 0}
+      cluster-init: true
+%{ else}
+      server: "https://${join_ip}:6443"
+%{ endif}
+      disable:
+        # olf brings its own Traefik (#802).
+        - traefik
+        # Longhorn is the default StorageClass; local-path would be a second one.
+        - local-storage
+%{ if index == 0}
+  - path: /var/lib/rancher/k3s/server/manifests/longhorn.yaml
+    permissions: "0644"
+    content: |
+      apiVersion: helm.cattle.io/v1
+      kind: HelmChart
+      metadata:
+        name: longhorn
+        namespace: kube-system
+      spec:
+        repo: https://charts.longhorn.io
+        chart: longhorn
+        version: "${longhorn_version}"
+        targetNamespace: longhorn-system
+        createNamespace: true
+        valuesContent: |-
+          persistence:
+            defaultClass: true
+%{ endif}
+
+runcmd:
+  - systemctl enable --now iscsid
+  - curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="${version}" sh -s - server

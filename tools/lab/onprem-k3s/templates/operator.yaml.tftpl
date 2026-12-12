@@ -1,0 +1,21 @@
+#cloud-config
+# The operator VM: the only host reachable from outside. SSH is admitted from
+# one range only; everything else inbound is dropped. It fetches nothing secret.
+package_update: true
+packages:
+  - git
+  - ufw
+  - curl
+  - snapd
+
+runcmd:
+  - ufw default deny incoming
+  - ufw default allow outgoing
+  - ufw allow from ${ssh_allowed_cidr} to any port 22 proto tcp
+  # Traffic from the private network (the nodes) stays open.
+  - ufw allow from ${network_cidr}
+  - ufw --force enable
+  - snap install kubectl --classic
+  - snap install helm --classic
+  - snap install terraform --classic
+  - curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh
