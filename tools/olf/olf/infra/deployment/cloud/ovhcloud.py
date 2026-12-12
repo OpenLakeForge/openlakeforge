@@ -338,13 +338,14 @@ class OvhcloudBackend:
                 ).raise_for_status()
 
     def after_foundation_destroy(self, config: CloudDeploymentConfig, *, env: Mapping[str, str]) -> None:
-        """MKS makes a `k8s-cluster-<id>` gateway for the cluster's load balancer and keeps it when the cluster goes.
-        It bills hourly, and a project holds four: the fifth deployment's load balancer fails (#1813). Only this
-        cluster's gateway goes, and the destroy waits until it is gone."""
+        """MKS makes a `k8s-cluster-<id>` gateway and private network for the cluster's load balancer and keeps both
+        when the cluster goes. The gateway bills hourly, and a project holds four: the fifth deployment's load
+        balancer fails (#1813). Only this cluster's gateway goes, the destroy waits until it is gone, then its
+        network goes."""
         if self._cluster_id is None:  # the cluster was already gone: no id names its gateway
             log.warn(
-                "The OVHcloud cluster was not found before the destroy, so its k8s-cluster-<id> gateway, if any, "
-                "was not deleted: check the project's gateways"
+                "The OVHcloud cluster was not found before the destroy, so its k8s-cluster-<id> gateway and private "
+                "network, if any, were not deleted: check the project's gateways and private networks"
             )
             return
         name = f"k8s-cluster-{self._cluster_id}"
@@ -365,6 +366,16 @@ class OvhcloudBackend:
                 _sleep(GATEWAY_POLL_SECONDS)
             else:
                 log.warn(f"Gateway {name} was still there after {GATEWAY_ATTEMPTS * GATEWAY_POLL_SECONDS} seconds")
+        networks = f"/cloud/project/{env['OVH_CLOUD_PROJECT_SERVICE']}/network/private"
+        listing = _get(networks, token)
+        listing.raise_for_status()
+        for network in listing.json():
+            if network.get("name") != name:
+                continue
+            log.step(f"Deleting private network {name}...")
+            requests.delete(
+                f"{API}{networks}/{network['id']}", headers={"Authorization": f"Bearer {token}"}, timeout=30
+            ).raise_for_status()
 
     def before_platform_apply_attempt(
         self,
