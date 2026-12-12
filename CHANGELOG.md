@@ -40,9 +40,11 @@ The 0.8 line opens with Scaleway as a supported deployment target, next to
   S3-compatible store. `olf infra destroy` removes only what OLF created. A
   local k3d lab (`tools/lab/onprem-k3d`) reproduces it for development.
 - **Remote Terraform state:** Scaleway and OVHcloud keep it in a versioned
-  bucket of the provider's Object Storage with S3-native locking; onprem keeps
-  it in a Kubernetes Secret with a Lease, or in your S3-compatible store.
-  `olf infra state init|status|export|restore` manage it.
+  bucket of the provider's Object Storage with S3-native locking. Onprem keeps
+  it locally unless `spec.state` selects a Kubernetes Secret with a Lease or
+  your S3-compatible store. `olf infra state init|status` manage it;
+  `export|restore` are onprem only, and also move local state to a remote
+  backend.
 - `olf infra destroy` on Scaleway and OVHcloud counts the objects in the data
   and ops buckets and asks before deleting them; `--empty-buckets` answers yes.
   The state bucket is never touched.
@@ -83,7 +85,9 @@ The 0.8 line opens with Scaleway as a supported deployment target, next to
 - The node log collector runs in its own namespace, `olf-log-collector`, so
   `olf-system` no longer needs a privileged Pod Security level.
 - The platform API image deployed on onprem, Scaleway and OVHcloud is the one
-  the release catalog pins; it is built only on opt-in (`PLATFORM_API_IMAGE`).
+  the release catalog pins. `PLATFORM_API_IMAGE` deploys another existing
+  image instead; `BUILD_PLATFORM_API_IMAGE=true` builds one from the checkout
+  on kind only, and onprem refuses it.
 
 ### Fixed
 
