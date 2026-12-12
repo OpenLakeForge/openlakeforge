@@ -290,6 +290,8 @@ module "seaweedfs" {
   storage_sizes_file = "${path.root}/../../../../release/storage-sizes.yaml"
   storage_class_name = var.storage_class_name
   chart_package_path = var.seaweedfs_chart_package_path
+  # Only on-prem enforces restricted, and it has no pre-0.8 data.
+  pod_security_restricted = var.provider_name == "onprem"
   bucket_names = concat(flatten([
     for binding in values(local.stage_storage) : [
       binding.bronze_bucket_name,
