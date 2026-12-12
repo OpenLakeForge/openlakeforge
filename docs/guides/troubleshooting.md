@@ -55,7 +55,7 @@ is `kind-openlakeforge-local`.
 
 ## Docker is unavailable
 
-`olf init` stops with `Docker engine is not reachable`, or `olf infra deploy` cannot
+`olf infra deploy` stops with `Docker is not reachable at ...`, or cannot
 create the cluster or build images. Start your Docker engine, check that
 `docker ps` works, and run `olf` from that same shell.
 

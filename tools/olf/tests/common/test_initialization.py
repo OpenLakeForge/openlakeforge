@@ -68,11 +68,7 @@ class _Manager:
 
 def _initializer(layout: RuntimeLayout, manager: _Manager | None = None) -> ProjectInitializer:
     active_manager = manager or _Manager()
-    docker = SimpleNamespace(
-        resolve_current_engine_endpoint=lambda **_kwargs: "unix:///tmp/docker.sock",
-        version=lambda **_kwargs: SimpleNamespace(stdout="Docker Engine 1.0\n"),
-    )
-    tools = SimpleNamespace(docker=docker, resolver=SimpleNamespace(resolve=lambda _name: Path("/usr/bin/tool")))
+    tools = SimpleNamespace(resolver=SimpleNamespace(resolve=lambda _name: Path("/usr/bin/tool")))
     return ProjectInitializer(
         layout_resolver=lambda _env: layout,
         manager_factory=lambda _path: active_manager,
@@ -220,29 +216,6 @@ def test_default_profile_name_is_a_valid_label(directory: str, expected: str) ->
     assert default_profile_name(Path("/x") / directory) == expected
 
 
-def test_init_leaves_no_project_when_docker_is_unreachable(tmp_path: Path) -> None:
-    layout = _layout(tmp_path)
-    manager = _Manager()
-    from olf.common.deployment.errors import CommandExecutionError
-
-    docker = SimpleNamespace(
-        resolve_current_engine_endpoint=lambda **_kwargs: None,
-        version=lambda **_kwargs: (_ for _ in ()).throw(CommandExecutionError(["docker", "version"], 1)),
-    )
-    tools = SimpleNamespace(docker=docker, resolver=SimpleNamespace(resolve=lambda _name: Path("/usr/bin/tool")))
-    initializer = ProjectInitializer(
-        layout_resolver=lambda _env: layout,
-        manager_factory=lambda _path: manager,
-        toolkit_factory=lambda **_kwargs: tools,
-    )
-
-    with pytest.raises(InitializationError, match="Docker engine"):
-        initializer.initialize(environ={"OLF_TOOLCHAIN_MODE": "managed"})
-
-    assert manager.calls == 1
-    assert not (layout.project_root / "lakehouse_code").exists()
-
-
 def test_cli_init_renders_the_follow_up_command(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     result = SimpleNamespace(
         lakehouse_root=tmp_path / "lakehouse_code",
@@ -282,14 +255,7 @@ def test_host_toolchain_mode_resolves_every_managed_tool_without_provisioning(tm
     layout = _layout(tmp_path)
     manager = _Manager()
     resolved: list[str] = []
-    docker = SimpleNamespace(
-        resolve_current_engine_endpoint=lambda **_kwargs: "unix:///tmp/docker.sock",
-        version=lambda **_kwargs: SimpleNamespace(stdout="Docker Engine 1.0\n"),
-    )
-    tools = SimpleNamespace(
-        docker=docker,
-        resolver=SimpleNamespace(resolve=lambda name: resolved.append(name) or Path("/usr/bin/tool")),
-    )
+    tools = SimpleNamespace(resolver=SimpleNamespace(resolve=lambda name: resolved.append(name) or Path("/usr/bin/tool")))
     initializer = ProjectInitializer(
         layout_resolver=lambda _env: layout,
         manager_factory=lambda _path: manager,
@@ -334,24 +300,13 @@ def test_init_reports_toolchain_provisioning_failure_and_writes_nothing(tmp_path
     assert list(layout.project_root.iterdir()) == []
 
 
-def test_init_reports_a_missing_docker_cli(tmp_path: Path) -> None:
-    from olf.common.deployment.errors import ExecutableNotFoundError
-
+def test_init_succeeds_without_docker(tmp_path: Path) -> None:
+    # The toolkit has no `docker` at all: init must not ask for it (an on-prem host may have none).
     layout = _layout(tmp_path)
-    docker = SimpleNamespace(
-        resolve_current_engine_endpoint=lambda **_kwargs: (_ for _ in ()).throw(ExecutableNotFoundError("docker")),
-    )
-    tools = SimpleNamespace(docker=docker, resolver=SimpleNamespace(resolve=lambda _name: Path("/usr/bin/tool")))
-    initializer = ProjectInitializer(
-        layout_resolver=lambda _env: layout,
-        manager_factory=lambda _path: _Manager(),
-        toolkit_factory=lambda **_kwargs: tools,
-    )
 
-    with pytest.raises(InitializationError, match="docker"):
-        initializer.initialize()
+    result = _initializer(layout).initialize()
 
-    assert list(layout.project_root.iterdir()) == []
+    assert (result.lakehouse_root / "demo.txt").is_file()
 
 
 def test_init_leaves_no_staging_directory_when_the_distribution_has_no_template(tmp_path: Path) -> None:

@@ -115,7 +115,7 @@ def guard(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Guard:
 
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, guard: Guard) -> Path:
-    """The demo project `olf init` copies, with its profile, built without running init's Docker check."""
+    """The demo project `olf init` copies, with its profile, built without running init."""
     root = tmp_path / "project"
     shutil.copytree(REPO_ROOT / "lakehouse_code", root / "lakehouse_code", ignore=shutil.ignore_patterns("__pycache__"))
     profile = render_profile(name="project", stages=(StageName.DEV,), preset=Preset.SLIM)

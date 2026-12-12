@@ -8,7 +8,7 @@ checkout it is `.tmp/kubeconfigs/local.yaml` under the repository root.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `Docker engine is not reachable` | Docker is stopped, or `olf` runs in another shell | Start Docker, check `docker ps`, rerun `olf` from that shell |
+| `Docker is not reachable at ...` (local `olf infra deploy`) | Docker is stopped, or `olf` runs in another shell | Start Docker, check `docker ps`, rerun `olf` from that shell |
 | `127.0.0.1:80 already in use` (or `:443`) | Another process holds the port | Find it with `lsof -nP -iTCP:80 -sTCP:LISTEN`, stop it |
 | A tool is missing | Usually Docker; managed tools download on first use | `olf infra doctor --provider local --phase foundation` names it. With `OLF_TOOLCHAIN_MODE=host` the tool must be on `PATH` |
 | `x509: certificate signed by unknown authority` on image pulls | A proxy intercepts HTTPS | The person configures Docker to trust their CA, then `olf infra deploy --provider local --phase prefetch` |
