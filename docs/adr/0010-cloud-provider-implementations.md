@@ -2,8 +2,8 @@
 
 | | |
 | --- | --- |
-| Status | Binding; AWS and Azure are proof-of-concept maturity, Scaleway and OVHcloud are previews |
-| Built | AWS ✔ (verified end to end against a live account) · Azure ✔ (`terraform validate`/`plan` only) · Scaleway ✔ (live deploy passed in `nl-ams` 2026-12-08, with published access over ACME and sign-in; full e2e drills, walkthrough and `olf bench` not yet) · OVHcloud ✔ (live deploys passed in `GRA11` 2026-12-09 and 2026-12-10, with published access over ACME; on the second every e2e assertion that applies to the slim stack passed; analytics, governance, the Dex perimeter drills, walkthrough and `olf bench` not yet) |
+| Status | Binding; AWS and Azure are proof-of-concept maturity, Scaleway is supported in the beta, OVHcloud is a preview |
+| Built | AWS ✔ (verified end to end against a live account) · Azure ✔ (`terraform validate`/`plan` only) · Scaleway ✔ (live deploy passed in `nl-ams` 2026-12-08, with published access over ACME and sign-in; deploy, full e2e and destroy passed there 2026-12-11 with the Slim preset; the e2e drills and walkthrough run on local kind only) · OVHcloud ✔ (live deploys passed in `GRA11` 2026-12-09 and 2026-12-10, with published access over ACME; on the second every e2e assertion that applies to the slim stack passed; analytics, governance, the Dex perimeter drills, walkthrough and `olf bench` not yet) |
 
 ## Context
 
@@ -177,3 +177,6 @@ Terraform or its state; egress opens to the addresses its host resolves to at de
   and a compatibility row; promotion to supported waits for #336's evidence.
 - 2026-12-10 (#1643): OVHcloud is documented as a preview, with a deploy guide
   and a compatibility row; promotion to supported waits for the same evidence.
+- 2026-12-12 (#1628): Scaleway is supported in the beta, after #336's live
+  run (deploy, full e2e and destroy, 2026-12-11); its guide records the
+  monthly cost of each size.

@@ -5,8 +5,8 @@ the **Beta** lifecycle stage (see
 [docs/release/releasing.md](docs/release/releasing.md#lifecycle-stages)):
 forward migration within the beta line is best effort, with migration notes
 recorded below for every tag, and the upgrade drill gates each tag. The beta
-promise covers the `local` provider only; `aws` and `azure` are preview and may
-change or break between beta releases. Until the stable support window is
+promise covers the `local` and `scaleway` providers; `aws`, `azure`, `onprem`
+and `ovhcloud` are preview and may change or break between beta releases. Until the stable support window is
 declared, only the latest pre-release is maintained.
 
 Release tags are create-only semantic versions (`release_tag_policy:
@@ -18,6 +18,10 @@ for how a release is cut and verified.
 
 ### Changed
 
+- Scaleway is supported: the beta promise covers it with `local`, and
+  `olf profile validate` no longer prints a preview notice for it. It is
+  validated on DEV with the Slim preset (deploy, full e2e and destroy in
+  `nl-ams`, 2026-12-11); the deploy guide lists monthly costs per size (#1628).
 - The project-code image and `olf` pin `floe-python` 1.3.0 and `dagster-floe`
   0.10.0 (from 0.10.2 and 0.6.1). The Floe profile sets
   `lineage.allow_plain_http_api_key: true`, since Floe 1.2 and later drop the

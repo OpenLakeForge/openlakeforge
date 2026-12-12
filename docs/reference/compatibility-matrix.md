@@ -126,7 +126,7 @@ Terraform, Helm, kubectl, and kind are provisioned by `olf toolchain` (#127) rat
 | Local | kind | SeaweedFS (in-cluster), STS on | Polaris (in-cluster) | PostgreSQL (in-cluster) |
 | Azure POC (preview) | AKS | SeaweedFS (in-cluster), STS on | Polaris (in-cluster) | PostgreSQL (in-cluster) |
 | AWS POC (preview) | EKS | S3 | AWS Glue | RDS PostgreSQL |
-| Scaleway (preview) | Kapsule | Scaleway Object Storage (S3-compatible), STS off | Polaris (in-cluster) | PostgreSQL (in-cluster) |
+| Scaleway | Kapsule | Scaleway Object Storage (S3-compatible), STS off | Polaris (in-cluster) | PostgreSQL (in-cluster) |
 | OVHcloud (preview) | Managed Kubernetes (MKS) | OVHcloud Object Storage (S3-compatible), STS off | Polaris (in-cluster) | PostgreSQL (in-cluster) |
 | On-prem (preview) | your K3s cluster | SeaweedFS (in-cluster) or your S3-compatible store, STS off | Polaris (in-cluster) | PostgreSQL (in-cluster) |
 
@@ -134,6 +134,6 @@ Trino reaches a Polaris catalog's data files in one of two modes (ADR 0019 D4); 
 
 ## Supported upgrade paths
 
-OpenLakeForge is in the Beta lifecycle stage (see [releasing.md](../release/releasing.md#lifecycle-stages)): forward migration within the beta line is best effort, with migration notes published in `CHANGELOG.md` for every tag, and the upgrade drill gates each tag. The promise covers the `local` provider only; `aws`, `azure`, `onprem`, `scaleway` and `ovhcloud` are preview. Until the stable support window is declared, only the latest pre-release is maintained; there is no supported upgrade path guarantee prior to `v0.1.0-alpha.1`.
+OpenLakeForge is in the Beta lifecycle stage (see [releasing.md](../release/releasing.md#lifecycle-stages)): forward migration within the beta line is best effort, with migration notes published in `CHANGELOG.md` for every tag, and the upgrade drill gates each tag. The promise covers the `local` and `scaleway` providers; `aws`, `azure`, `onprem` and `ovhcloud` are preview. Until the stable support window is declared, only the latest pre-release is maintained; there is no supported upgrade path guarantee prior to `v0.1.0-alpha.1`.
 
 Platform state written before v0.3 is not supported: `olf` refuses its schema `2.0.0` provider contract. Upgrade from state written by v0.3 or later. Older state keeps its shared services in the `lakehouse` namespace, which the platform apply refuses to replace: migrate the SeaweedFS, PostgreSQL and Polaris data into the current shared namespace by hand, then run `olf infra deploy --phase platform`, or run it with `--allow-stage-removal` to start over and lose that data.

@@ -381,9 +381,12 @@ already existed.
 | Deprecated | Still functional but scheduled for removal | Removal release and migration path published |
 | Unsupported | Outside the maintained version window | No fixes or compatibility guarantees |
 
-The beta promise covers the `local` provider only. `aws` and `azure` are
-accepted by the Deployment Profile schema as preview: they may change or break
-between beta releases, and `olf profile validate` prints a notice for them. The
+The beta promise covers the `local` and `scaleway` providers. Scaleway is
+validated on its DEV stage with the Slim preset (full e2e, 2026-12-11), and the
+upgrade drill that gates each tag runs on `local` only. `aws`, `azure`,
+`onprem` and `ovhcloud` are accepted by the Deployment Profile schema as
+preview: they may change or break between beta releases, and
+`olf profile validate` prints a notice for them. The
 beta also does not promise production use or high availability.
 
 The exact stable support window should be declared before `v1.0`; until then,

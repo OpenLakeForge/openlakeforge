@@ -38,8 +38,8 @@ It is built for:
 - 🪶 **Run by a small data team** — assembled, pinned and tested, so you don't need a platform engineer to start.
 - 🔁 **Build once, promote to production** — a change becomes an immutable project revision, tested in DEV and activated unchanged in PROD.
 - 🧩 **Modular** — use the core data platform alone, or add governance and analytics.
-- ☁️ **Deploy anywhere** — the local stack is complete; the AWS, Azure, Scaleway and OVHcloud previews
-  implement the same contracts for a subset of it.
+- ☁️ **Deploy anywhere** — the local stack is complete; Scaleway is supported, and the AWS, Azure and
+  OVHcloud previews implement the same contracts for a subset of it.
 - 🧊 **Open table format** — Apache Iceberg keeps storage independent from the engines that use it.
 - 🏗️ **Infrastructure included** — Kubernetes, Terraform and Helm come with the platform.
 
@@ -65,9 +65,9 @@ Dagster orchestrates every run. Around that path sit the shared services:
 |Dashboards|Superset _(optional)_|
 
 Infrastructure sits behind provider-neutral contracts. The local provider
-implements all of them; the AWS, Azure, Scaleway and OVHcloud previews implement the storage,
-catalog, query, orchestration, governance and analytics ones, with no network
-policy, identity, ingress or node log collector yet.
+implements all of them; the AWS, Azure, Scaleway and OVHcloud adapters implement the storage,
+catalog, query, orchestration, governance and analytics ones. Scaleway and OVHcloud add network
+policy, ingress and the node log collector; AWS and Azure have none of these, nor identity, yet.
 → [How the providers differ](/docs/architecture/overview.md#providers)
 
 ### Is it a good fit?
@@ -143,7 +143,7 @@ The same project runs in your own cloud account:
   [Deploy to AWS](/docs/guides/cloud/deploy-to-aws.md)
 - ☁️ **Azure** _(preview)_ — AKS and ACR with the in-cluster platform services:
   [Deploy to Azure](/docs/guides/cloud/deploy-to-azure.md)
-- ☁️ **Scaleway** _(preview)_ — Kapsule and Object Storage with the in-cluster platform services:
+- ☁️ **Scaleway** — Kapsule and Object Storage with the in-cluster platform services:
   [Deploy to Scaleway](/docs/guides/cloud/deploy-to-scaleway.md)
 - ☁️ **OVHcloud** _(preview)_ — Managed Kubernetes and Object Storage with the in-cluster platform services:
   [Deploy to OVHcloud](/docs/guides/cloud/deploy-to-ovhcloud.md)
@@ -163,7 +163,7 @@ The same project runs in your own cloud account:
 ## Project status
 
 OpenLakeForge is **beta** and under active development. The beta covers the
-local provider with the Slim and Full presets; AWS, Azure, Scaleway and OVHcloud are previews
+local provider with the Slim and Full presets, and Scaleway; AWS, Azure, OVHcloud and on-prem are previews
 ([lifecycle stages](/docs/release/releasing.md#lifecycle-stages)). The local provider is complete;
 the cloud adapters cover a subset of its modules and their validation
 and support maturity differ.
