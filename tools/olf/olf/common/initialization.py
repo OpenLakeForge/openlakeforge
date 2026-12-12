@@ -110,7 +110,7 @@ class InitializationResult:
     @property
     def next_command(self) -> str:
         if not self.empty:
-            return "olf infra platform apply -f openlakeforge.yaml"
+            return "olf infra deploy"
         return (
             "olf source new <source> --resource <resource>, then olf product new "
             "<domain>/<product> --input <source>/<resource> --gold-table <table>"
