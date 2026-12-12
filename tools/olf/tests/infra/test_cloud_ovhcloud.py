@@ -647,13 +647,21 @@ def test_a_published_domain_passes_acme_and_the_issuer_to_the_root_and_an_unpubl
 
 
 class _Gateways(_Kube):
-    """The MKS listing, then the region's gateways: one per cluster, named `k8s-cluster-<cluster id>`."""
+    """The MKS listing, then the region's gateways and the project's private networks: one each per cluster, named
+    `k8s-cluster-<cluster id>`."""
 
-    def __init__(self, clusters: dict[str, str], gateways: dict[str, str], polls_until_gone: int = 1) -> None:
+    def __init__(
+        self,
+        clusters: dict[str, str],
+        gateways: dict[str, str],
+        polls_until_gone: int = 1,
+        networks: dict[str, str] | None = None,
+    ) -> None:
         super().__init__(clusters)
-        self.gateways, self.polls_until_gone = gateways, polls_until_gone
+        self.gateways, self.polls_until_gone, self.networks = gateways, polls_until_gone, networks or {}
         self.deleted: list[str] = []
-        self.base = f"https://eu.api.ovh.com/1.0/cloud/project/{_ENV['OVH_CLOUD_PROJECT_SERVICE']}/region/GRA11/gateway"
+        project = f"https://eu.api.ovh.com/1.0/cloud/project/{_ENV['OVH_CLOUD_PROJECT_SERVICE']}"
+        self.base, self.network_base = f"{project}/region/GRA11/gateway", f"{project}/network/private"
 
     def get(self, url: str, *, headers: dict[str, str], timeout: float) -> requests.Response:
         if url == self.base:
@@ -661,10 +669,12 @@ class _Gateways(_Kube):
         if url.startswith(self.base + "/"):
             self.polls_until_gone -= 1
             return _response(404 if self.polls_until_gone <= 0 else 200, {})
+        if url == self.network_base:
+            return _response(200, [{"id": key, "name": name} for key, name in self.networks.items()])
         return super().get(url, headers=headers, timeout=timeout)
 
     def delete(self, url: str, *, headers: dict[str, str], timeout: float) -> requests.Response:
-        self.deleted.append(url.removeprefix(self.base + "/"))
+        self.deleted.append(url.removeprefix(self.base + "/").removeprefix(self.network_base + "/"))
         return _response(200, {})
 
 
@@ -680,18 +690,19 @@ def _destroy_foundation(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fake: _
     backend.after_foundation_destroy(_config(tmp_path), env=_ENV)
 
 
-def test_the_destroyed_clusters_gateway_and_only_it_is_deleted_and_awaited(
+def test_the_destroyed_clusters_gateway_then_its_network_and_only_those_are_deleted(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     fake = _Gateways(
         {"id-1": "other", "id-2": "k8s-legacy"},
         {"gw-a": "k8s-cluster-id-1", "gw-b": "k8s-cluster-id-2", "gw-c": "my-own-gateway"},
         polls_until_gone=3,
+        networks={"pn-1": "k8s-cluster-id-1", "pn-2": "k8s-cluster-id-2", "pn-3": "my-own-network"},
     )
 
     _destroy_foundation(monkeypatch, tmp_path, fake)
 
-    assert fake.deleted == ["gw-b"]
+    assert fake.deleted == ["gw-b", "pn-2"]
     assert fake.polls_until_gone == 0  # polled until the API answered 404
 
 
