@@ -149,10 +149,16 @@ def test_profile_validate_notes_preview_providers_only(tmp_path: Path) -> None:
     (tmp_path / "openlakeforge.yaml").write_text(azure_profile, encoding="utf-8")
 
     azure = runner.invoke(app, ["profile", "validate", "--project", str(tmp_path)])
+    scaleway_profile = _VALID_PROFILE.replace("type: local", "type: scaleway\n    region: nl-ams")
+    (tmp_path / "openlakeforge.yaml").write_text(scaleway_profile, encoding="utf-8")
+    scaleway = runner.invoke(app, ["profile", "validate", "--project", str(tmp_path)])
 
     assert "preview" not in local.output
     assert azure.exit_code == 0
     assert "preview" in azure.output
+    assert scaleway.exit_code == 0, scaleway.output
+    assert "Deployment Profile is valid." in scaleway.output
+    assert "preview" not in scaleway.output
 
 
 def test_profile_resolve_reports_the_observability_defaults_for_slim_and_full(tmp_path: Path) -> None:
