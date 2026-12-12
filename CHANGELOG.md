@@ -16,6 +16,54 @@ for how a release is cut and verified.
 
 ## [Unreleased]
 
+## [0.8.0-beta.1] - 2026-12-12
+
+The 0.8 line opens with Scaleway as a supported deployment target, next to
+`local`, and previews of OVHcloud and of an existing on-prem K3s cluster.
+
+### Added
+
+- **Scaleway** (`spec.provider.type: scaleway`): a Kapsule foundation, Scaleway
+  Object Storage in keyed mode (no STS, ADR 0019 D4) with keys minted in the
+  cluster, the in-cluster Polaris, PostgreSQL and Trino, published access with
+  Traefik on a LoadBalancer, ACME (HTTP-01, or DNS-01 through Cloudflare) and
+  GitHub sign-in, default-deny NetworkPolicies, the node log collector and
+  Prometheus. `olf infra auth status`, `doctor`, `e2e run --env scaleway` and
+  `olf infra github connect` cover it. See
+  [Deploy to Scaleway](docs/guides/cloud/deploy-to-scaleway.md).
+- **OVHcloud** (`ovhcloud`, preview): the same platform on Managed Kubernetes
+  (MKS) and OVHcloud Object Storage. See
+  [Deploy to OVHcloud](docs/guides/cloud/deploy-to-ovhcloud.md).
+- **On-prem** (`onprem`, preview): deploy onto an existing K3s cluster, with
+  the project image pulled from your registry, Pod Security `restricted` on
+  OLF's namespaces, a StorageClass of your choice, and SeaweedFS or your own
+  S3-compatible store. `olf infra destroy` removes only what OLF created. A
+  local k3d lab (`tools/lab/onprem-k3d`) reproduces it for development.
+- **Remote Terraform state:** Scaleway and OVHcloud keep it in a versioned
+  bucket of the provider's Object Storage with S3-native locking. Onprem keeps
+  it locally unless `spec.state` selects a Kubernetes Secret with a Lease or
+  your S3-compatible store. `olf infra state init|status` manage it;
+  `export|restore` are onprem only, and also move local state to a remote
+  backend.
+- `olf infra destroy` on Scaleway and OVHcloud counts the objects in the data
+  and ops buckets and asks before deleting them; `--empty-buckets` answers yes.
+  The state bucket is never touched.
+- `spec.query.size` (and `stages.<stage>.query.size`) accepts `medium` and
+  `large` on `local`, `onprem`, `scaleway` and `ovhcloud`: one coordinator
+  with an 8G or 16G heap instead of 2G, and a run queue of 4 or 6. Scaleway
+  and OVHcloud size their one shared Trino from the largest enabled stage, and
+  their node pool follows `query.size` (`release/node-sizes.yaml`).
+  `aws` and `azure` still accept only `small`. Workers stay with #324.
+- `spec.jobs.size` (`small`, `medium`, `large`) sizes every stage's Dagster run
+  limit, run pods (dlt, dbt) and Floe Jobs from `release/job-sizes.yaml`. The
+  larger sizes are not measured yet: `large`, aimed at about 1 TB, gives each Floe Job
+  16 GiB requested, 24 GiB limit and an 18 h deadline, and runs 24 h. `small`
+  keeps today's values and changes nothing on a running stack. `aws` and
+  `azure` still accept only `small`.
+- A generic S3-compatible storage contract, selected by `local` against
+  SeaweedFS, and a keyed storage mode in which Trino reads with the stage's
+  key where the store has no STS.
+
 ### Changed
 
 - Scaleway is supported: the beta promise covers it with `local`, and
@@ -32,19 +80,40 @@ for how a release is cut and verified.
   stage needs `olf infra deploy` to receive it. Each Silver table now carries
   twelve Floe asset checks instead of five.
 
-### Added
+- **Breaking:** `spec.provider.region` is required for every cloud provider,
+  `aws` and `azure` included (#1688).
+- The node log collector runs in its own namespace, `olf-log-collector`, so
+  `olf-system` no longer needs a privileged Pod Security level.
+- The platform API image deployed on onprem, Scaleway and OVHcloud is the one
+  the release catalog pins. `PLATFORM_API_IMAGE` deploys another existing
+  image instead; `BUILD_PLATFORM_API_IMAGE=true` builds one from the checkout
+  on kind only, and onprem refuses it.
 
-- `spec.query.size` (and `stages.<stage>.query.size`) accepts `medium` and
-  `large` on `local`, `onprem`, `scaleway` and `ovhcloud`: one coordinator
-  with an 8G or 16G heap instead of 2G, and a run queue of 4 or 6. Scaleway
-  and OVHcloud size their one shared Trino from the largest enabled stage.
-  `aws` and `azure` still accept only `small`. Workers stay with #324.
-- `spec.jobs.size` (`small`, `medium`, `large`) sizes every stage's Dagster run
-  limit, run pods (dlt, dbt) and Floe Jobs from `release/job-sizes.yaml`. The
-  larger sizes are not measured yet: `large`, aimed at about 1 TB, gives each Floe Job
-  16 GiB requested, 24 GiB limit and an 18 h deadline, and runs 24 h. `small`
-  keeps today's values and changes nothing on a running stack. `aws` and
-  `azure` still accept only `small`.
+### Fixed
+
+- Polaris waits 90 s before its first liveness check, so a JVM that starts
+  slowly on a busy node is no longer restarted before it listens (#1820).
+- The Dagster code server's readiness probe asks its gRPC health service with
+  grpc alone instead of importing Dagster on every check, and the code server
+  requests 500m CPU and 384Mi; under load the old probe timed out and dropped
+  it from its Service (#1778).
+- Ctrl-C stops `olf infra deploy` cleanly by forwarding SIGINT to Terraform
+  (#1803).
+- Superset starts with the OIDC config override (#1812).
+- `olf` hints at a source-tree deployment when the installed `olf` refuses a
+  project, and keeps `--cluster-name` in the rerun hints of an unreachable
+  cluster.
+
+### Migration notes
+
+- Add `region` under `spec.provider` to an `aws` or `azure` profile that has
+  none; `olf profile validate` names it.
+- Run `olf infra deploy` on each existing stage: the `dagster` service account
+  gets `create` on Secrets for dagster-floe's per-Job profile Secret, the log
+  collector moves to `olf-log-collector` (log lines from the move's seconds may
+  be missing from the archive), and the code server's probe and requests change.
+- The project-code image now pins `floe-python` 1.3.0 and `dagster-floe` 0.10.0:
+  rebuild and redeploy the project revision (`olf infra deploy`) to pick them up.
 
 ## [0.7.5-beta.2] - 2026-12-03
 

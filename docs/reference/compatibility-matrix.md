@@ -12,7 +12,7 @@ what a tagged release publishes as of the last catalog update.
 regenerate it whenever release/component-catalog.yaml changes.
 -->
 
-# OpenLakeForge 0.7.5-beta.2 compatibility matrix
+# OpenLakeForge 0.8.0-beta.1 compatibility matrix
 
 Generated from `release/component-catalog.yaml`. Every version below is the exact input pinned for this release; see [docs/reference/component-catalog.md](component-catalog.md) for the update process.
 
