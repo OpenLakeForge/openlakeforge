@@ -30,6 +30,10 @@ def _load(project: str) -> DeploymentProfile:
     return load_deployment_profile(spec.profile_path, distribution_root=spec.distribution_root)
 
 
+# The providers the beta compatibility promise covers (docs/release/releasing.md#lifecycle-stages).
+BETA_PROVIDERS = frozenset({Provider.LOCAL, Provider.SCALEWAY})
+
+
 @app.command("validate")
 def validate(
     project: str = typer.Option(..., "--project", help="Explicit writable project root."),
@@ -41,10 +45,10 @@ def validate(
         typer.echo(str(exc))
         raise typer.Exit(code=1) from exc
     typer.echo("Deployment Profile is valid.")
-    if profile.provider.type is not Provider.LOCAL:
+    if profile.provider.type not in BETA_PROVIDERS:
         typer.echo(
             f"Notice: provider '{profile.provider.type.value}' is preview. "
-            "The beta compatibility promise covers 'local' only."
+            "The beta compatibility promise covers 'local' and 'scaleway' only."
         )
 
 

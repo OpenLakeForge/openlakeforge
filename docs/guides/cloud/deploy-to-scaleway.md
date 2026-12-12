@@ -6,9 +6,7 @@ the same in-cluster Polaris catalog and PostgreSQL as the local platform. Your
 `lakehouse_code/` does not change; only the Deployment Profile does.
 
 > [!WARNING]
-> Scaleway is a preview. A live deployment has passed in `nl-ams`, but the full
-> end-to-end drills, the pipeline walkthrough and a benchmark have not run on
-> it yet, and it creates billable resources. Read
+> A deployment creates billable resources. Read
 > [Limitations and costs](#limitations-and-costs) first, and tear it down when
 > you are done.
 
@@ -177,7 +175,7 @@ are done, before you delete the IAM application.
 
 | Area | Today |
 | --- | --- |
-| Maturity | Preview. Promotion to supported waits for full end-to-end drills, the pipeline walkthrough, `olf bench` and a cost row. |
+| Maturity | Supported in the beta ([lifecycle stages](../../release/releasing.md#lifecycle-stages)). Deploy, full e2e and destroy passed in `nl-ams` on 2026-12-11 with the Slim preset. The e2e drills and the pipeline walkthrough run on local kind only, and the upgrade drill that gates each tag runs on `local`. |
 | Clusters | One Kapsule cluster per Scaleway project. |
 | Stages | Validated with DEV only. |
 | Storage | Scaleway Object Storage has no STS: Trino reads with the stage's key, held in a Secret ([storage identities](../../reference/storage-identities.md#how-keys-are-made-on-scaleway)). |
@@ -186,8 +184,27 @@ are done, before you delete the IAM application.
 The main running costs are the Kapsule nodes (set by `query.size`, see the
 [node pool](../../reference/deployment-profile.md#sizes-and-the-node-pool)), the
 load balancer when published, and Object Storage. They accrue until
-`olf infra destroy` finishes. See
-[Scaleway's pricing](https://www.scaleway.com/en/pricing/).
+`olf infra destroy` finishes.
+
+Monthly cost of the nodes at list price, 730 hours, read from Scaleway's public
+catalog on 2026-12-11 (Scaleway announces price changes for 2027-01-01):
+
+| `query.size` | Nodes | Per month |
+| --- | --- | --- |
+| `small` | 2 × DEV1-XL (€0.065076/h) | about €95 |
+| `medium` | 3 × DEV1-XL | about €143 |
+| `large` | 3 × PRO2-S (€0.22338/h) | about €489 |
+
+On top of the nodes:
+
+- The Kapsule control plane (Mutualized) is free.
+- A published deployment adds an LB-S load balancer, about €17 a month, plus
+  its IP.
+- Block Storage SSD volumes cost about €0.095 per GB a month.
+- Object Storage (Standard, Multi-AZ) costs about €0.016 per GB a month.
+
+A full deploy, e2e and destroy of `small` in `nl-ams` cost about €0.30. See
+[Scaleway's pricing](https://www.scaleway.com/en/pricing/) for current prices.
 
 ## Troubleshooting
 

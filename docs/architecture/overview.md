@@ -89,7 +89,7 @@ The platform components talk to infrastructure through provider-neutral
 contracts, so your project and its descriptors are identical on every
 provider:
 
-| | Local | AWS | Azure (preview) | Scaleway (preview) | OVHcloud (preview) |
+| | Local | AWS | Azure (preview) | Scaleway | OVHcloud (preview) |
 | --- | --- | --- | --- | --- | --- |
 | Kubernetes | kind on Docker | EKS | AKS | Kapsule | Managed Kubernetes (MKS) |
 | Images | Loaded into kind | ECR | ACR | Registry you name | Registry you name |

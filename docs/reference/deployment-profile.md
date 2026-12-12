@@ -94,7 +94,7 @@ spec:
 
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `type` | `local`, `aws`, `azure`, `onprem`, `scaleway` or `ovhcloud` | yes | The deployment target. `local` is a kind cluster on this machine. `aws`, `azure`, `onprem`, `scaleway` and `ovhcloud` are preview: the schema accepts them, but the beta compatibility promise covers `local` only (see [releasing.md](../release/releasing.md#lifecycle-stages)). `olf profile validate` prints a notice for them. |
+| `type` | `local`, `aws`, `azure`, `onprem`, `scaleway` or `ovhcloud` | yes | The deployment target. `local` is a kind cluster on this machine. `aws`, `azure`, `onprem` and `ovhcloud` are preview: the schema accepts them, but the beta compatibility promise covers `local` and `scaleway` only (see [releasing.md](../release/releasing.md#lifecycle-stages)). `olf profile validate` prints a notice for them. |
 | `region` | string, non-empty | yes for `aws`, `azure`, `scaleway` and `ovhcloud` | Cloud region, with no default: a profile without one is rejected, whatever `AWS_REGION` says. Rejected when `type` is `local` or `onprem`. For `aws` it is the region of the cluster, buckets and Glue catalog, such as `eu-west-1`. For `azure`, such as `westeurope`, it is the AKS location; a foundation tfvars `location` that differs is rejected, and with an existing resource group that group must be in this region. For `scaleway` it is the Kapsule and Object Storage region, such as `fr-par`. For `ovhcloud` it is the Managed Kubernetes region, such as `GRA11`. |
 | `cluster.context` | string, non-empty | `onprem` only | The kubeconfig context of your own cluster. Every kubectl, Helm and Terraform call uses it; the kubeconfig's current context is never read. Rejected on every other type. The kubeconfig is `--kubeconfig-path`, else `ONPREM_KUBECONFIG_PATH`, else the first path of `KUBECONFIG`, else `~/.kube/config`. |
 
@@ -139,7 +139,7 @@ capability. The optional selectors below currently accept only those
 defaults. Unsupported selections name their implementation issue; they never
 silently deploy the provider default instead.
 
-| Field under `spec` | Local | AWS (preview) | Azure (preview) | Onprem (preview) | Scaleway (preview) | OVHcloud (preview) | Other selections |
+| Field under `spec` | Local | AWS (preview) | Azure (preview) | Onprem (preview) | Scaleway | OVHcloud (preview) | Other selections |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `cluster.adapter` | `kind` | `eks` | `aks` | `existing` | `kapsule` | `mks` | |
 | `storage.adapter` | `seaweedfs` | `s3` | `seaweedfs` | `seaweedfs`, or `s3_compatible` with `storage.endpoint` | `s3_compatible` | `s3_compatible` | External S3-compatible elsewhere: #803 |
