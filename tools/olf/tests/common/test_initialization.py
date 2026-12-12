@@ -255,7 +255,9 @@ def test_host_toolchain_mode_resolves_every_managed_tool_without_provisioning(tm
     layout = _layout(tmp_path)
     manager = _Manager()
     resolved: list[str] = []
-    tools = SimpleNamespace(resolver=SimpleNamespace(resolve=lambda name: resolved.append(name) or Path("/usr/bin/tool")))
+    tools = SimpleNamespace(
+        resolver=SimpleNamespace(resolve=lambda name: resolved.append(name) or Path("/usr/bin/tool"))
+    )
     initializer = ProjectInitializer(
         layout_resolver=lambda _env: layout,
         manager_factory=lambda _path: manager,
