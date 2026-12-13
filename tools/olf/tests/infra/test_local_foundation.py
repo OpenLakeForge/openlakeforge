@@ -1,11 +1,17 @@
 from __future__ import annotations
 
+import base64
 import dataclasses
+import ipaddress
 import socket
 from pathlib import Path
 
 import pytest
 from _tooling_support import RecordedCall, RecordingRunner
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
 
 from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
@@ -484,15 +490,34 @@ def test_foundation_up_keeps_state_of_a_running_cluster(tmp_path: Path) -> None:
     assert all(file.exists() for file in files)
 
 
-_NODES = "openlakeforge-local-control-plane\nopenlakeforge-local-worker\n"
+_CP, _WORKER = "openlakeforge-local-control-plane", "openlakeforge-local-worker"
+_SIGNER = "kubernetes.io/kubelet-serving"
 
 
-def _serving_runner(*, restarted: str, csrs: str) -> _ScriptedRunner:
+def _csr(node: str, *names: x509.GeneralName, cn: str | None = None) -> str:
+    key = ec.generate_private_key(ec.SECP256R1())
+    builder = x509.CertificateSigningRequestBuilder().subject_name(
+        x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, cn or f"system:node:{node}")])
+    )
+    if names:
+        builder = builder.add_extension(x509.SubjectAlternativeName(list(names)), critical=False)
+    pem = builder.sign(key, hashes.SHA256()).public_bytes(serialization.Encoding.PEM)
+    return base64.b64encode(pem).decode()
+
+
+def _serving_runner(*, csrs: list[str], without_certificate: tuple[str, ...] = ()) -> _ScriptedRunner:
+    def missing(argv: list[str]) -> bool:
+        return argv[:2] == ["docker", "exec"] and argv[3:5] == ["test", "-e"] and argv[2] in without_certificate
+
     return _ScriptedRunner(
         rules=[
-            (lambda argv: argv[:3] == ["kind", "get", "nodes"], _ok(_NODES)),
-            (lambda argv: argv[:3] == ["docker", "exec", restarted], _ok("restarted\n")),
-            (lambda argv: argv[0] == "kubectl" and "csr" in argv, _ok(csrs)),
+            (lambda argv: argv[:3] == ["kind", "get", "nodes"], _ok(f"{_CP}\n{_WORKER}\n")),
+            (missing, _fail()),
+            (
+                lambda argv: argv[0] == "kubectl" and "nodes" in argv,
+                _ok(f"{_CP} 172.18.0.2 {_CP}\n{_WORKER} 172.18.0.3 {_WORKER}\n"),
+            ),
+            (lambda argv: argv[0] == "kubectl" and "csr" in argv, _ok("".join(line + "\n" for line in csrs))),
         ],
         default=_ok(),
     )
@@ -502,36 +527,43 @@ def _approved(runner: RecordingRunner) -> list[str]:
     return [c.argv[-1] for c in runner.calls if "approve" in c.argv]
 
 
-def test_kubelet_serving_csrs_of_the_cluster_nodes_are_approved(tmp_path: Path) -> None:
-    signer = "kubernetes.io/kubelet-serving"
+def _ip(address: str) -> x509.IPAddress:
+    return x509.IPAddress(ipaddress.ip_address(address))
+
+
+def test_only_kubelet_serving_csrs_for_a_node_s_own_names_are_approved(tmp_path: Path) -> None:
+    own = (x509.DNSName(_WORKER), _ip("172.18.0.3"))
     runner = _serving_runner(
-        restarted="openlakeforge-local-worker",
-        csrs=(
-            f"csr-node {signer} system:node:openlakeforge-local-worker \n"
-            f"csr-done {signer} system:node:openlakeforge-local-control-plane Approved\n"
-            f"csr-stranger {signer} system:node:elsewhere \n"
-            "csr-client kubernetes.io/kube-apiserver-client-kubelet system:node:openlakeforge-local-worker \n"
-        ),
+        csrs=[
+            f"csr-node {_SIGNER} system:node:{_WORKER} {_csr(_WORKER, *own)} ",
+            f"csr-done {_SIGNER} system:node:{_CP} {_csr(_CP, x509.DNSName(_CP))} Approved",
+            f"csr-other-ip {_SIGNER} system:node:{_WORKER} {_csr(_WORKER, _ip('172.18.0.2'))} ",
+            f"csr-uri {_SIGNER} system:node:{_WORKER} {_csr(_WORKER, x509.UniformResourceIdentifier('spiffe://x'))} ",
+            f"csr-cn {_SIGNER} system:node:{_WORKER} {_csr(_WORKER, *own, cn='system:node:elsewhere')} ",
+            f"csr-stranger {_SIGNER} system:node:elsewhere {_csr('elsewhere')} ",
+            f"csr-client kubernetes.io/kube-apiserver-client-kubelet system:node:{_WORKER} {_csr(_WORKER)} ",
+        ]
     )
 
     foundation.enable_kubelet_serving_certificates(_config(tmp_path), _toolkit_with_runner(runner), env={})
 
     assert _approved(runner) == ["csr-node"]
-    exec_calls = [c.argv for c in runner.calls if c.argv[:2] == ["docker", "exec"]]
-    assert [argv[2] for argv in exec_calls] == ["openlakeforge-local-control-plane", "openlakeforge-local-worker"]
-    assert all("serverTLSBootstrap: true" in argv[-1] for argv in exec_calls)
+    enabled = [c.argv for c in runner.calls if c.argv[:2] == ["docker", "exec"] and c.argv[3] == "sh"]
+    assert [argv[2] for argv in enabled] == [_CP, _WORKER]
+    assert all("serverTLSBootstrap: true" in argv[-1] for argv in enabled)
 
 
-def test_a_restarted_kubelet_without_a_csr_fails_the_deploy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_kubelet_without_its_certificate_fails_the_deploy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Also on a retried deploy, where the config line is already there: the certificate on disk decides.
     monkeypatch.setattr("olf.common.tooling.retry.time.sleep", lambda _s: None)
-    runner = _serving_runner(restarted="openlakeforge-local-worker", csrs="")
+    runner = _serving_runner(csrs=[], without_certificate=(_WORKER,))
 
-    with pytest.raises(DeploymentPreconditionError, match="openlakeforge-local-worker"):
+    with pytest.raises(DeploymentPreconditionError, match=_WORKER):
         foundation.enable_kubelet_serving_certificates(_config(tmp_path), _toolkit_with_runner(runner), env={})
 
 
 def test_kubelets_already_serving_need_no_csr(tmp_path: Path) -> None:
-    runner = _serving_runner(restarted="none", csrs="")
+    runner = _serving_runner(csrs=[])
 
     foundation.enable_kubelet_serving_certificates(_config(tmp_path), _toolkit_with_runner(runner), env={})
 
