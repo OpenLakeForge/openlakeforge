@@ -476,8 +476,8 @@ module "metrics" {
     { for name, binding in local.stage_storage : binding.gold_bucket_name => name },
     { (var.ops_bucket_name) = "platform" },
   )
-  # kind's kubelets serve self-signed certificates (ADR 0024, D12).
-  kubelet_insecure_skip_verify = true
+  # olf has kind's kubelets serve CA-signed certificates; on-prem is not verified yet (ADR 0024, D12).
+  kubelet_insecure_skip_verify = var.provider_name == "onprem"
 }
 
 module "cert_manager" {

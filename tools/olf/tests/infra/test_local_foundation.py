@@ -482,3 +482,57 @@ def test_foundation_up_keeps_state_of_a_running_cluster(tmp_path: Path) -> None:
     foundation.foundation_up(config, _toolkit_with_runner(runner), env={})
 
     assert all(file.exists() for file in files)
+
+
+_NODES = "openlakeforge-local-control-plane\nopenlakeforge-local-worker\n"
+
+
+def _serving_runner(*, restarted: str, csrs: str) -> _ScriptedRunner:
+    return _ScriptedRunner(
+        rules=[
+            (lambda argv: argv[:3] == ["kind", "get", "nodes"], _ok(_NODES)),
+            (lambda argv: argv[:3] == ["docker", "exec", restarted], _ok("restarted\n")),
+            (lambda argv: argv[0] == "kubectl" and "csr" in argv, _ok(csrs)),
+        ],
+        default=_ok(),
+    )
+
+
+def _approved(runner: RecordingRunner) -> list[str]:
+    return [c.argv[-1] for c in runner.calls if "approve" in c.argv]
+
+
+def test_kubelet_serving_csrs_of_the_cluster_nodes_are_approved(tmp_path: Path) -> None:
+    signer = "kubernetes.io/kubelet-serving"
+    runner = _serving_runner(
+        restarted="openlakeforge-local-worker",
+        csrs=(
+            f"csr-node {signer} system:node:openlakeforge-local-worker \n"
+            f"csr-done {signer} system:node:openlakeforge-local-control-plane Approved\n"
+            f"csr-stranger {signer} system:node:elsewhere \n"
+            "csr-client kubernetes.io/kube-apiserver-client-kubelet system:node:openlakeforge-local-worker \n"
+        ),
+    )
+
+    foundation.enable_kubelet_serving_certificates(_config(tmp_path), _toolkit_with_runner(runner), env={})
+
+    assert _approved(runner) == ["csr-node"]
+    exec_calls = [c.argv for c in runner.calls if c.argv[:2] == ["docker", "exec"]]
+    assert [argv[2] for argv in exec_calls] == ["openlakeforge-local-control-plane", "openlakeforge-local-worker"]
+    assert all("serverTLSBootstrap: true" in argv[-1] for argv in exec_calls)
+
+
+def test_a_restarted_kubelet_without_a_csr_fails_the_deploy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("olf.common.tooling.retry.time.sleep", lambda _s: None)
+    runner = _serving_runner(restarted="openlakeforge-local-worker", csrs="")
+
+    with pytest.raises(DeploymentPreconditionError, match="openlakeforge-local-worker"):
+        foundation.enable_kubelet_serving_certificates(_config(tmp_path), _toolkit_with_runner(runner), env={})
+
+
+def test_kubelets_already_serving_need_no_csr(tmp_path: Path) -> None:
+    runner = _serving_runner(restarted="none", csrs="")
+
+    foundation.enable_kubelet_serving_certificates(_config(tmp_path), _toolkit_with_runner(runner), env={})
+
+    assert _approved(runner) == []

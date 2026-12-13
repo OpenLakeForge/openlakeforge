@@ -21,7 +21,7 @@ One Prometheus server in `olf-system`, deployed by
 | Query limits | `--query.timeout=10s`, `--query.max-samples=5000000`, `--query.max-concurrency=4` | Stop a bad template from exhausting the pod |
 | Admin | No `--web.enable-admin-api`, no `--web.enable-lifecycle`, no remote write, no OTLP receiver | Nothing deletes series or reloads over HTTP; a configuration change is a rollout |
 | Pod | uid 65534, read-only root filesystem except the data volume, no capability, `RuntimeDefault` seccomp | As the platform API |
-| Service account token | Projected, `expirationSeconds: 600` | The kubelet job on kind skips certificate verification ([ADR 0024](../adr/0024-metrics-prometheus-reference-and-read-path.md), D12) |
+| Service account token | Projected, `expirationSeconds: 600` | The kubelet job verifies the kubelet certificate, except on `onprem` ([ADR 0024](../adr/0024-metrics-prometheus-reference-and-read-path.md), D12) |
 
 ## Scrape baseline
 

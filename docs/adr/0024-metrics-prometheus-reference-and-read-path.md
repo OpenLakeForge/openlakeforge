@@ -144,13 +144,14 @@ control, as for Trino ([ADR 0016](0016-trino-workload-authentication.md)): its
 one ingress row is the platform API (F45). Basic auth or TLS through
 `--web.config.file` is added when a second consumer (#210) needs a route.
 
-**D12. On the local kind reference only, the kubelet job skips certificate
-verification.** This is a local-only exception, to be removed by #1409. kind's
-kubelets serve self-signed certificates, so an endpoint impersonating a node
-address would receive Prometheus's token and could replay its node reads (node
-objects and usage; no Secret, log, exec or spec). The projected token lives 600
-seconds, every other provider verifies, and enabling `serverTLSBootstrap` in
-the kind foundation removes the exception.
+**D12. Prometheus verifies every kubelet's serving certificate, except on
+`onprem`.** On kind, `olf infra deploy` turns on `serverTLSBootstrap` for each
+kubelet and approves the kubelet-serving CSRs of the cluster's own nodes, so the
+kubelets serve certificates signed by the cluster CA (#1409). On `onprem` the
+kubelet job still skips verification until it is checked on K3s and RKE2:
+there, an endpoint impersonating a node address would receive Prometheus's
+token and could replay its node reads (node objects and usage; no Secret, log,
+exec or spec). The projected token lives 600 seconds.
 
 **D13. `stage` is set by scrape-time relabelling from maps Terraform renders**:
 each stage namespace to its stage and `olf-system` to `platform`; for SeaweedFS
@@ -250,3 +251,5 @@ limits. The ten questions of the 2026-11-17 proposal were closed on 2026-11-23:
   to `docs/reference/metrics.md`; no decision changed.
 - 2026-11-23: D5, D7–D17 accepted by the maintainer; open items closed.
 - 2026-11-23: D3: the 30-minute over-budget warning dropped (never built).
+- 2026-12-13 (#1409): D12: kind kubelets serve CA-signed certificates and
+  Prometheus verifies them; the exception is narrowed to `onprem`.

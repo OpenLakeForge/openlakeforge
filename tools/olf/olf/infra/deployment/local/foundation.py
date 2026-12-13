@@ -109,7 +109,70 @@ def foundation_up(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping
             f"Kubernetes context '{config.kube_context}' is not reachable after applying the foundation: {exc}"
         ) from exc
 
+    enable_kubelet_serving_certificates(config, tools, env=env)
+
     log.step(f"Local foundation is ready. Kubernetes context: {config.kube_context}")
+
+
+_KUBELET_CONFIG = "/var/lib/kubelet/config.yaml"
+# Appended, not set in the kind config: a changed kind config replaces the cluster and its data.
+_ENABLE_SERVING_CERTIFICATE = (
+    f"grep -qx 'serverTLSBootstrap: true' {_KUBELET_CONFIG} && exit 0; "
+    f"echo 'serverTLSBootstrap: true' >> {_KUBELET_CONFIG} && systemctl restart kubelet && echo restarted"
+)
+_KUBELET_SERVING_SIGNER = "kubernetes.io/kubelet-serving"
+_CSR_COLUMNS = (
+    "jsonpath={range .items[*]}{.metadata.name} {.spec.signerName} {.spec.username} "
+    '{.status.conditions[*].type}{"\\n"}{end}'
+)
+
+
+class _ServingCertificatePending(Exception):
+    pass
+
+
+def enable_kubelet_serving_certificates(
+    config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]
+) -> None:
+    """Have every kind kubelet serve a certificate signed by the cluster CA, so Prometheus verifies it (ADR 0024 D12).
+
+    A kubelet with `serverTLSBootstrap` asks for its serving certificate with a CSR that nothing approves on kind.
+    This approves the pending kubelet-serving CSRs of the cluster's own nodes on every deploy, which also covers
+    the kubelet's renewal; the API server's signer still checks that each one names only its node.
+    """
+    nodes = set(tools.kind.get_nodes(config.cluster.name, env=env))
+    restarted = {
+        node
+        for node in sorted(nodes)
+        if "restarted" in tools.docker.exec_(node, ["sh", "-c", _ENABLE_SERVING_CERTIFICATE], env=env).stdout
+    }
+    if restarted:
+        log.step(f"Enabled kubelet serving certificates on {', '.join(sorted(restarted))}.")
+    kube = {"context": config.kube_context, "kubeconfig": config.paths.kubeconfig_path, "env": env}
+
+    def approve_pending() -> None:
+        issued: set[str] = set()
+        for line in tools.kubectl.get("csr", output=_CSR_COLUMNS, **kube).stdout.splitlines():
+            name, signer, user, *conditions = line.split()
+            node = user.removeprefix("system:node:")
+            if signer != _KUBELET_SERVING_SIGNER or node not in nodes or {"Denied", "Failed"} & set(conditions):
+                continue
+            if "Approved" not in conditions:
+                tools.kubectl.certificate_approve(name, **kube)
+            issued.add(node)
+        if missing := restarted - issued:
+            raise _ServingCertificatePending(f"no kubelet serving CSR yet from {', '.join(sorted(missing))}")
+
+    # A restarted kubelet files its CSR within seconds: 3 s x 20 tries ~ 60 s.
+    try:
+        run_with_retry(
+            approve_pending,
+            policy=RetryPolicy(max_attempts=20, delay_seconds=3.0),
+            retry_on=(_ServingCertificatePending,),
+            description="Kubelet serving certificate approval",
+        )
+    except _ServingCertificatePending as exc:
+        raise DeploymentPreconditionError(f"{exc}: Prometheus cannot verify those kubelets") from exc
 
 
 def _require_docker_reachable(tools: Toolkit, *, env: Mapping[str, str]) -> None:
