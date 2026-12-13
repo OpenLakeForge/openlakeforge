@@ -34,7 +34,7 @@ made is refused at the next login.
 | --- | --- | --- | --- |
 | Issuer session | Dex, `auth.<base_domain>` (refresh token) | 30 min unused or 10 h absolute, or membership removed. Sign-out does not revoke it | None; the user logs in again |
 | Perimeter cookie | oauth2-proxy cookie on `.<base_domain>` | 30 min idle, 10 h absolute, or a refresh the issuer refuses | While the cookie is valid the proxy refreshes the access token at the issuer before it is 5 min old; the refresh re-reads the user's groups |
-| Native app session | Superset and OpenMetadata, behind the perimeter | 15 min after it was created, not sliding | The app sends the browser back through the issuer, which answers silently while the SSO session is valid, and the app re-reads the role claim. That silent sign-in is not verified on a cluster ([#1397](https://github.com/OpenLakeForge/openlakeforge/issues/1397)) |
+| Native app session | Superset and OpenMetadata, behind the perimeter | 15 min after it was created, not sliding | The app sends the browser back through the issuer, which answers silently while the SSO session is valid, and the app re-reads the role claim. The full e2e checks that the app's own sign-in runs on redirects alone through the issuer ([Single sign-on](identity-perimeter-and-adapter.md)) |
 
 Native sessions are short because the app, not the perimeter, evaluates them:
 the perimeter cannot end a Superset session it did not create. Dagster, the
