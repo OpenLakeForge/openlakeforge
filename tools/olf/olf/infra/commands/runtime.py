@@ -71,3 +71,29 @@ def provider_contract_environment(
             stage=context.stage,
         ) as contract_environment:
             yield contract_environment
+
+
+def provider_artifact_transport(
+    *,
+    provider: str,
+    profile: str,
+    namespace: str,
+    cluster_name: str,
+    kubeconfig_path: str,
+    project_root: str = "",
+    stage: str = "",
+) -> str:
+    """The `--via` mode the selected provider prescribes for its ops bucket."""
+    from olf.infra.commands.deployment import _build_context, _build_engine
+    from olf.infra.deployment.revision_build import artifact_transport
+
+    context = _build_context(
+        provider,
+        profile=profile,
+        namespace=namespace,
+        cluster_name=cluster_name,
+        kubeconfig_path=kubeconfig_path,
+        project_root=project_root,
+        stage=stage,
+    )
+    return artifact_transport(_build_engine(context, var_file="").provider)
