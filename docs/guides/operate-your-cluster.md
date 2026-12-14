@@ -67,12 +67,14 @@ node. Name the profile's cluster explicitly: without `--context`, `kubectl`
 acts on the kubeconfig's current context, which may be another cluster.
 
 ```bash
-kubectl --kubeconfig <kubeconfig> --context <cluster.context> \
+KUBECONFIG_PATH=~/.kube/config   # the kubeconfig olf reads
+CONTEXT=my-k3s                   # spec.provider.cluster.context in your profile
+kubectl --kubeconfig "$KUBECONFIG_PATH" --context "$CONTEXT" \
   -n olf-system delete pod postgresql-0 --force --grace-period=0
 ```
 
-Use the kubeconfig `olf` reads and the `cluster.context` from your profile
-(see [Deploy to your own Kubernetes cluster](deploy-to-your-cluster.md)).
+Set both variables as in
+[Deploy to your own Kubernetes cluster](deploy-to-your-cluster.md#1-point-the-profile-at-your-cluster).
 
 Longhorn then attaches the volume on the new node. That needs a healthy
 replica of the volume on another node. This manual step was not run in the
