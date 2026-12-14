@@ -287,9 +287,9 @@ def revision_inspect(
     revision: str = typer.Option(..., "--revision", help="Revision to inspect, e.g. sha256:<digest>."),
     output: str = typer.Option("", "--output", help="Read from this local directory instead of the ops bucket."),
     via: str = typer.Option(
-        "port-forward",
+        "",
         "--via",
-        help="'port-forward' for in-cluster S3-compatible storage, 'direct' for cloud S3. Ignored with --output.",
+        help="'port-forward' or 'direct'; defaults to the provider's transport. Ignored with --output.",
     ),
     json_output: bool = typer.Option(False, "--json", help="Print the full manifest instead of a summary."),
 ) -> None:
@@ -299,7 +299,7 @@ def revision_inspect(
     from olf.infra.project_revision import inspect as inspect_revision
 
     try:
-        with _revision_store(via=via, output=output) as store:
+        with _build_store_for_project(Path.cwd(), via=via, output=output) as store:
             manifest = inspect_revision(store, revision)
     except (ProjectRevisionError, ArtifactStoreError) as exc:
         raise typer.Exit(code=fail(str(exc))) from exc
@@ -315,9 +315,9 @@ def revision_verify(
     revision: str = typer.Option(..., "--revision", help="Revision to verify, e.g. sha256:<digest>."),
     output: str = typer.Option("", "--output", help="Read from this local directory instead of the ops bucket."),
     via: str = typer.Option(
-        "port-forward",
+        "",
         "--via",
-        help="'port-forward' for in-cluster S3-compatible storage, 'direct' for cloud S3. Ignored with --output.",
+        help="'port-forward' or 'direct'; defaults to the provider's transport. Ignored with --output.",
     ),
     skip_compatibility_check: bool = typer.Option(
         False, "--skip-compatibility-check", help="Verify content only; do not gate on the running distribution."
@@ -334,7 +334,7 @@ def revision_verify(
     running_version = None if layout is None else layout.distribution_version
     try:
         running_contract = None if layout is None else runtime_contract_at(layout.distribution_root)
-        with _revision_store(via=via, output=output) as store:
+        with _build_store_for_project(Path.cwd(), via=via, output=output) as store:
             manifest = verify_revision(
                 store, revision, running_distribution_version=running_version, running_contract=running_contract
             )
