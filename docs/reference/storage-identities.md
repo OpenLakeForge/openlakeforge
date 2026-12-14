@@ -152,7 +152,7 @@ never deletes a bucket or a user (it revokes a user's earlier keys when it mints
   credentials, held in a Secret in the platform namespace under `OVH_CLIENT_ID` and `OVH_CLIENT_SECRET`. The
   account needs these actions on the project: `publicCloudProject:apiovh:user/get`, `user/create`,
   `user/policy/create`, `user/s3Credentials/create`, `user/s3Credentials/get` and `user/s3Credentials/delete` (a new
-  key revokes the user's earlier ones), plus `user/delete` for destroy.
+  key revokes the user's earlier ones), plus `user/delete` and `region/storage/get` for destroy.
 - **Buckets.** Created with the platform identity's key, when `head-bucket` finds none. An OVHcloud bucket is private
   to its creator, so olf's own S3 clients read that key from the platform identity's Secret instead of using the
   operator's `OVH_S3_*` key.
@@ -162,8 +162,15 @@ never deletes a bucket or a user (it revokes a user's earlier keys when it mints
   delete them, or takes `--empty-buckets` as the answer; with no TTY and no flag it refuses. It stops the platform's
   bucket writers, and the platform Terraform destroy, which removes the platform Secret that holds the key, runs
   next. Only then does olf delete every object version, delete those buckets, and delete the Public Cloud users whose
-  description starts with `openlakeforge:<profile>:`, which needs the service account's `user/delete` action. If that
-  Secret is already gone, destroy removes nothing here and prints a notice: delete any such buckets and users by hand.
+  description starts with `openlakeforge:<profile>:`, which needs the service account's `user/delete` action. A bucket
+  that is already gone is skipped. If that Secret is already gone, destroy asks the OVHcloud API whether any of those
+  buckets or users remain: with none it goes on, and with some it stops before the foundation is destroyed and names
+  them. The operator's S3 key cannot read them (a bucket is private to its creator), but it can be granted access one
+  bucket at a time: `POST /cloud/project/{p}/region/{REGION}/storage/{bucket}/policy/{operatorUserId}` with body
+  `{"roleName": "admin"}`, which needs the `publicCloudProject:apiovh:region/storage/policy/create` action (olf
+  never uses it, so add it for the recovery or make the call with an identity that has it). That call replaces the operator user's whole storage policy, so a grant covers only the last
+  bucket and the policy needs resetting afterwards. With it the operator's key can empty and delete that bucket. Then
+  delete the users with `DELETE /cloud/project/{p}/user/{id}`.
 - **Rotation.** The same as Scaleway's: delete a row's Secret in every namespace that holds a copy and replace the
   module's `module.key_job.kubernetes_job_v1.credentials`. The Job mints a new credential for the same user and
   revokes the user's earlier ones. A copy left in one namespace is copied back to the others instead, so the old key
