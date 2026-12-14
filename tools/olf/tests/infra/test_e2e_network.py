@@ -439,3 +439,23 @@ def test_dagster_may_only_create_secrets() -> None:
     assert not _grants([_rule(["secrets"], ["create"])], sa, "Role", role)
     assert _grants([_rule(["secrets"], ["get"])], sa, "Role", role)
     assert _grants([_rule(["secrets"], ["create", "delete"])], sa, "Role", role)
+
+
+def test_an_api_server_refusal_proves_the_flow_without_marking_a_workload_served(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    @contextlib.contextmanager
+    def probe(_cfg: object, _namespace: str, _labels: dict, _name: str) -> Iterator[str]:
+        yield "pod"
+
+    document = {"workloads": {"polaris": {"a": "b"}}}
+    api = {"scope": "apiserver"}
+    monkeypatch.setattr(_network, "_probe_pod", probe)
+    monkeypatch.setattr(_network, "_apiserver", lambda _cfg: "10.0.0.2")
+    monkeypatch.setattr(_network, "positive_probes", lambda _doc: [("stage", {}, api, 6443)])
+    cfg = SimpleNamespace(namespace="olf-dev", platform_namespace="olf-system", log_collector_namespace="olf-log")
+    monkeypatch.setattr(_network, "_connect_after_policy_lag", lambda *_a: 7)
+    assert _network.check_positive_flows(cfg, document) == set()  # type: ignore[arg-type]
+    monkeypatch.setattr(_network, "_connect_after_policy_lag", lambda *_a: 28)
+    with pytest.raises(E2EError, match="blocked"):
+        _network.check_positive_flows(cfg, document)  # type: ignore[arg-type]

@@ -318,7 +318,9 @@ def check_positive_flows(cfg: E2EConfig, document: dict[str, Any]) -> set[str]:
                 if ip is None:
                     log.info(f"Skipping {scope}[{selector}] -> {destination}:{port}: no such pod or endpoint.")
                     continue
-                if _connect_after_policy_lag(cfg, namespace, pod, ip, port) in DENIED:
+                rc = _connect_after_policy_lag(cfg, namespace, pod, ip, port)
+                # The API-server endpoint refuses a Service port it does not serve: that still proves the flow.
+                if rc in ({28} if destination["scope"] == "apiserver" else DENIED):
                     failures.append(
                         f"{namespace}[{selector or 'no labels'}] -> {ip}:{port} {destination} did not connect"
                     )
