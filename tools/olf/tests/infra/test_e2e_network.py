@@ -61,6 +61,16 @@ def test_a_stage_pod_reaching_polaris_management_port_is_an_isolation_breach() -
     assert judge_probes("olf-dev", "polaris", "10.0.0.1", {8181: 0, 8182: dropped}, allowed) == []
 
 
+def test_a_refused_connect_is_a_drop_only_for_a_served_workload() -> None:
+    allowed = stage_wide(FLOWS)
+    refused = 7  # K3s rejects a denied connect where kindnet drops it
+    args = ("olf-dev", "polaris", "10.0.0.1", {8181: 0, 8182: refused}, allowed)
+    assert judge_probes(*args, served=True) == []
+    assert judge_probes(*args) == ["olf-dev -> polaris 10.0.0.1:8182 was not dropped (rc=7)"]
+    assert judge_probes("olf-dev", "polaris", "10.0.0.1", {8181: 0, 8182: 0}, allowed, served=True)
+    assert judge_probes("x", "polaris", "10.0.0.1", {8181: refused, 8182: refused}, allowed, served=True)  # control
+
+
 def test_a_stage_pod_that_cannot_reach_polaris_rest_port_fails_the_control() -> None:
     problems = judge_probes("olf-dev", "polaris", "10.0.0.1", {8181: 28, 8182: 28}, stage_wide(FLOWS))
     assert len(problems) == 1 and problems[0].startswith("control olf-dev -> polaris:[8181]")
@@ -429,3 +439,23 @@ def test_dagster_may_only_create_secrets() -> None:
     assert not _grants([_rule(["secrets"], ["create"])], sa, "Role", role)
     assert _grants([_rule(["secrets"], ["get"])], sa, "Role", role)
     assert _grants([_rule(["secrets"], ["create", "delete"])], sa, "Role", role)
+
+
+def test_an_api_server_refusal_proves_the_flow_without_marking_a_workload_served(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    @contextlib.contextmanager
+    def probe(_cfg: object, _namespace: str, _labels: dict, _name: str) -> Iterator[str]:
+        yield "pod"
+
+    document = {"workloads": {"polaris": {"a": "b"}}}
+    api = {"scope": "apiserver"}
+    monkeypatch.setattr(_network, "_probe_pod", probe)
+    monkeypatch.setattr(_network, "_apiserver", lambda _cfg: "10.0.0.2")
+    monkeypatch.setattr(_network, "positive_probes", lambda _doc: [("stage", {}, api, 6443)])
+    cfg = SimpleNamespace(namespace="olf-dev", platform_namespace="olf-system", log_collector_namespace="olf-log")
+    monkeypatch.setattr(_network, "_connect_after_policy_lag", lambda *_a: 7)
+    assert _network.check_positive_flows(cfg, document) == set()  # type: ignore[arg-type]
+    monkeypatch.setattr(_network, "_connect_after_policy_lag", lambda *_a: 28)
+    with pytest.raises(E2EError, match="blocked"):
+        _network.check_positive_flows(cfg, document)  # type: ignore[arg-type]
