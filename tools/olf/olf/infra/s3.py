@@ -12,6 +12,7 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
+from olf.common.terraform_state import S3_RETRIES
 from olf.infra import k8s
 
 # Newer botocore adds CRC checksum headers that S3-compatible stores such as OVHcloud reject (#1721).
@@ -28,7 +29,7 @@ def s3_client(endpoint: str, *, access_key_id: str, secret_access_key: str, regi
         aws_access_key_id=access_key_id,
         aws_secret_access_key=secret_access_key,
         region_name=region,
-        config=Config(s3={"addressing_style": "path"}).merge(WHEN_REQUIRED_CHECKSUMS),
+        config=Config(s3={"addressing_style": "path"}, retries=dict(S3_RETRIES)).merge(WHEN_REQUIRED_CHECKSUMS),
     )
 
 

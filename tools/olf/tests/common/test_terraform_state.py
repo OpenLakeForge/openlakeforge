@@ -14,6 +14,7 @@ from olf.common.terraform_state import (
     backend_credentials,
     ensure_state_bucket,
     owner_only_policy,
+    s3_client,
     s3_state_backend,
     state_status,
 )
@@ -27,6 +28,12 @@ ENVIRON = {"SCW_ACCESS_KEY": "SCWXXXXXXXXXXXXXXXXX", "SCW_SECRET_KEY": SECRET, "
 
 def _backend() -> S3StateBackend:
     return s3_state_backend("scaleway", deployment="acme", region="fr-par", environ=ENVIRON)
+
+
+def test_the_state_bucket_client_retries_a_server_error_in_standard_mode() -> None:
+    client = s3_client(_backend(), {"AWS_ACCESS_KEY_ID": "a", "AWS_SECRET_ACCESS_KEY": "k"})
+
+    assert client.meta.config.retries == {"mode": "standard", "total_max_attempts": 9}  # botocore counts the first
 
 
 def test_scaleway_state_lives_in_a_project_scoped_bucket_with_one_key_per_scope() -> None:

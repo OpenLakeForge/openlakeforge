@@ -243,6 +243,9 @@ class StateStatus:
         }
 
 
+S3_RETRIES = {"mode": "standard", "max_attempts": 8}
+
+
 def s3_client(backend: S3StateBackend, credentials: Mapping[str, str]) -> Any:
     import boto3
     from botocore.config import Config
@@ -253,8 +256,13 @@ def s3_client(backend: S3StateBackend, credentials: Mapping[str, str]) -> Any:
         endpoint_url=backend.endpoint,
         aws_access_key_id=credentials["AWS_ACCESS_KEY_ID"],
         aws_secret_access_key=credentials["AWS_SECRET_ACCESS_KEY"],
-        # botocore's default CRC checksums are an AWS extension S3-compatible stores do not all accept.
-        config=Config(request_checksum_calculation="when_required", response_checksum_validation="when_required"),
+        # botocore's default CRC checksums are an AWS extension S3-compatible stores do not all accept. Standard
+        # retries: one 500 from the store must not stop a deploy before Terraform runs (#1864).
+        config=Config(
+            request_checksum_calculation="when_required",
+            response_checksum_validation="when_required",
+            retries=dict(S3_RETRIES),
+        ),
     )
 
 
