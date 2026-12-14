@@ -38,8 +38,8 @@ It is built for:
 - 🪶 **Run by a small data team** — assembled, pinned and tested, so you don't need a platform engineer to start.
 - 🔁 **Build once, promote to production** — a change becomes an immutable project revision, tested in DEV and activated unchanged in PROD.
 - 🧩 **Modular** — use the core data platform alone, or add governance and analytics.
-- ☁️ **Deploy anywhere** — the local stack is complete; Scaleway and your own K3s cluster are supported, and the AWS, Azure and
-  OVHcloud previews implement the same contracts for a subset of it.
+- ☁️ **Deploy anywhere** — the local stack is complete; Scaleway, OVHcloud and your own K3s cluster are supported, and the AWS and Azure
+  previews implement the same contracts for a subset of it.
 - 🧊 **Open table format** — Apache Iceberg keeps storage independent from the engines that use it.
 - 🏗️ **Infrastructure included** — Kubernetes, Terraform and Helm come with the platform.
 
@@ -145,7 +145,7 @@ The same project runs in your own cloud account:
   [Deploy to Azure](/docs/guides/cloud/deploy-to-azure.md)
 - ☁️ **Scaleway** — Kapsule and Object Storage with the in-cluster platform services:
   [Deploy to Scaleway](/docs/guides/cloud/deploy-to-scaleway.md)
-- ☁️ **OVHcloud** _(preview)_ — Managed Kubernetes and Object Storage with the in-cluster platform services:
+- ☁️ **OVHcloud** — Managed Kubernetes and Object Storage with the in-cluster platform services:
   [Deploy to OVHcloud](/docs/guides/cloud/deploy-to-ovhcloud.md)
 - 🖥️ **Your own K3s cluster** — on-prem, with the in-cluster platform services:
   [Deploy to your own cluster](/docs/guides/deploy-to-your-cluster.md)
@@ -163,7 +163,7 @@ The same project runs in your own cloud account:
 ## Project status
 
 OpenLakeForge is **beta** and under active development. The beta covers the
-local provider with the Slim and Full presets, Scaleway and on-prem K3s; AWS, Azure and OVHcloud are previews
+local provider with the Slim and Full presets, Scaleway, OVHcloud and on-prem K3s; AWS and Azure are previews
 ([lifecycle stages](/docs/release/releasing.md#lifecycle-stages)). The local provider is complete;
 the cloud adapters cover a subset of its modules and their validation
 and support maturity differ.
