@@ -391,6 +391,8 @@ module "polaris" {
   namespace           = kubernetes_namespace_v1.shared.metadata[0].name
   base_values_file    = "${path.root}/../../../helm/values/local/polaris.yaml"
   chart_package_path  = var.polaris_chart_package_path
+  # A Gold statement may run as long as a Floe Job of the same size (ADR 0019 D10); one hour at small.
+  token_lifetime_seconds = local.job_sizing == null ? 3600 : local.job_sizing.floe_job.timeout_seconds
   catalog_name        = "lakehouse_${local.selected_stage}"
   storage_contract    = local.storage_contract
   postgresql_contract = local.metadata_database_contract

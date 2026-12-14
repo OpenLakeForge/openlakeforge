@@ -468,11 +468,11 @@ row of `release/job-sizes.yaml`, which a Terraform root receives as its
 s3-cloud root (`scaleway`, `ovhcloud`) pass it on; on `aws` and `azure` a size
 above `small` fails validation, because their roots do not yet.
 
-| Size | Run limit | Run pod (request / limit) | Floe Job (request / limit, deadline) |
-| --- | --- | --- | --- |
-| `small` | 4 h | 512Mi / 2Gi | 1 GiB / 6 GiB, 1 h |
-| `medium` | 12 h | 1Gi / 4Gi | 8 GiB / 12 GiB, 6 h |
-| `large` | 24 h | 2Gi / 8Gi | 16 GiB / 24 GiB, 18 h |
+| Size | Run limit | Run pod (request / limit) | Floe Job (request / limit, deadline) | Polaris token lifetime |
+| --- | --- | --- | --- | --- |
+| `small` | 4 h | 512Mi / 2Gi | 1 GiB / 6 GiB, 1 h | 1 h |
+| `medium` | 12 h | 1Gi / 4Gi | 8 GiB / 12 GiB, 6 h | 6 h |
+| `large` | 24 h | 2Gi / 8Gi | 16 GiB / 24 GiB, 18 h | 18 h |
 
 `small` is the laptop sizing, and a root passes nothing for it, so a profile
 without `spec.jobs` deploys exactly as before. `medium` and `large` are not
@@ -481,6 +481,12 @@ measured yet and need a node pool with room for them: the Floe Job of a
 file to the Job's temporary directory, and no Job requests that disk, so the
 node's root disk needs about twice the largest file for each entity running at
 once (four at most).
+
+The token lifetime is how long a token from Polaris lives, set to the Floe Job
+deadline. Trino never refreshes the Gold dbt token during a query, so a Gold
+statement may run as long as a Floe Job of the same size; a longer one is
+refused at commit. It also applies to every other Polaris token of the
+deployment.
 
 ### `spec.stages`
 

@@ -140,3 +140,14 @@ variable "person_access" {
     error_message = "A role_mapping claim or the connector id contains [, ], \\ or ^, which Polaris's role mapper cannot match literally."
   }
 }
+
+variable "token_lifetime_seconds" {
+  description = "Lifetime of the tokens Polaris issues (authentication.tokenBroker.maxTokenGeneration). Trino never refreshes the Gold dbt token mid-query (ADR 0019), so it must cover the longest Gold statement; the roots pass the job size's Floe Job deadline."
+  type        = number
+  default     = 3600
+
+  validation {
+    condition     = var.token_lifetime_seconds >= 60 && var.token_lifetime_seconds == floor(var.token_lifetime_seconds)
+    error_message = "token_lifetime_seconds must be a whole number of at least 60."
+  }
+}
