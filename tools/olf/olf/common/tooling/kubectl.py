@@ -244,6 +244,16 @@ class Kubectl:
             args += ["-n", namespace]
         return self._run(args, context=context, kubeconfig=kubeconfig, env=env)
 
+    def certificate_approve(
+        self,
+        name: str,
+        *,
+        context: str | None = None,
+        kubeconfig: Path | None = None,
+        env: Mapping[str, str] | None = None,
+    ) -> CommandResult:
+        return self._run(["certificate", "approve", name], context=context, kubeconfig=kubeconfig, env=env)
+
     def rollout_status(
         self,
         resource: str,
