@@ -95,6 +95,15 @@ class ResultSync:
         delay = min(BACKOFF_BASE * 2 ** (attempts - 1), BACKOFF_CAP)
         return replace(self, attempts=attempts, next_attempt_at=now + delay, reason=reason)
 
+    def wait(self, reason: str) -> ResultSync:
+        """Waiting on the catalog, not failing: due again on the next pass, no attempt spent."""
+        return replace(self, next_attempt_at=None, reason=sanitize(reason))
+
+    @property
+    def waiting(self) -> bool:
+        """Pending on the catalog: only `wait` leaves a reason with no next attempt time."""
+        return self.state is ResultState.PENDING and self.next_attempt_at is None and self.reason is not None
+
     def synced(self) -> ResultSync:
         return replace(self, state=ResultState.SYNCED, next_attempt_at=None, reason=None)
 

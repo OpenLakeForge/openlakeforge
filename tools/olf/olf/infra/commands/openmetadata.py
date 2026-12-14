@@ -257,7 +257,9 @@ def openmetadata_quality_sync(
         "--warn-status",
         help="OpenMetadata status of a WARN: Aborted (no incident) or Failed (opens an incident).",
     ),
-    via: str = typer.Option("port-forward", "--via", help="Reach the ops bucket by 'port-forward' or 'direct'."),
+    via: str = typer.Option(
+        "", "--via", help="Reach the ops bucket by 'port-forward' or 'direct'; defaults to the provider's transport."
+    ),
 ) -> None:
     """Publish a stage's quality results to OpenMetadata from the ops bucket, without rerunning the pipeline.
 
@@ -271,7 +273,7 @@ def openmetadata_quality_sync(
 
     from olf.infra import k8s
     from olf.infra.artifact_store import ArtifactStoreError, artifact_storage_client
-    from olf.infra.commands.runtime import provider_contract_environment
+    from olf.infra.commands.runtime import provider_artifact_transport, provider_contract_environment
     from olf.infra.openmetadata._quality_sync import QualitySyncError, run_quality_sync
     from olf.infra.openmetadata._quality_writer import JWT_KEY, writer_credentials
 
@@ -289,6 +291,18 @@ def openmetadata_quality_sync(
     ) as contract:
         governance = _governance_service(contract)
 
+        def transport() -> str:
+            # Resolved only when the bucket is opened: a stage without governance never needs it.
+            return via or provider_artifact_transport(
+                provider=provider,
+                profile=profile,
+                namespace=namespace,
+                cluster_name=cluster_name,
+                kubeconfig_path=kubeconfig_path,
+                project_root=project_root,
+                stage=stage,
+            )
+
         @contextmanager
         def open_catalog(catalog_stage: str) -> Iterator[OpenMetadataClient]:
             with governance.url(contract) as route:
@@ -301,7 +315,7 @@ def openmetadata_quality_sync(
         try:
             outcome = run_quality_sync(
                 contract,
-                open_store=lambda bucket: artifact_storage_client(via, bucket, environ=contract),
+                open_store=lambda bucket: artifact_storage_client(transport(), bucket, environ=contract),
                 open_catalog=open_catalog,
                 limit=limit,
                 run_id=run_id or None,

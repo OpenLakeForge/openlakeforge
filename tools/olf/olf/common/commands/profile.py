@@ -31,7 +31,7 @@ def _load(project: str) -> DeploymentProfile:
 
 
 # The providers the beta compatibility promise covers (docs/release/releasing.md#lifecycle-stages).
-BETA_PROVIDERS = frozenset({Provider.LOCAL, Provider.ONPREM, Provider.SCALEWAY})
+BETA_PROVIDERS = frozenset({Provider.LOCAL, Provider.ONPREM, Provider.SCALEWAY, Provider.OVHCLOUD})
 
 
 @app.command("validate")
@@ -48,7 +48,7 @@ def validate(
     if profile.provider.type not in BETA_PROVIDERS:
         typer.echo(
             f"Notice: provider '{profile.provider.type.value}' is preview. "
-            "The beta compatibility promise covers 'local', 'onprem' and 'scaleway' only."
+            "The beta compatibility promise covers 'local', 'onprem', 'scaleway' and 'ovhcloud' only."
         )
 
 

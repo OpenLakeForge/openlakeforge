@@ -2,8 +2,8 @@
 
 | | |
 | --- | --- |
-| Status | Binding; AWS and Azure are proof-of-concept maturity, Scaleway and on-prem are supported in the beta, OVHcloud is a preview |
-| Built | AWS ✔ (verified end to end against a live account) · Azure ✔ (`terraform validate`/`plan` only) · Scaleway ✔ (live deploy passed in `nl-ams` 2026-12-08, with published access over ACME and sign-in; deploy, full e2e and destroy passed there 2026-12-11 with the Slim preset; the e2e drills and walkthrough run on local kind only) · OVHcloud ✔ (live deploys passed in `GRA11` 2026-12-09 and 2026-12-10, with published access over ACME; on the second every e2e assertion that applies to the slim stack passed; analytics, governance, the Dex perimeter drills, walkthrough and `olf bench` not yet) |
+| Status | Binding; AWS and Azure are proof-of-concept maturity, Scaleway, OVHcloud and on-prem are supported in the beta |
+| Built | AWS ✔ (verified end to end against a live account) · Azure ✔ (`terraform validate`/`plan` only) · Scaleway ✔ (live deploy passed in `nl-ams` 2026-12-08, with published access over ACME and sign-in; deploy, full e2e and destroy passed there 2026-12-11 with the Slim preset; the e2e drills and walkthrough run on local kind only) · OVHcloud ✔ (live deploys passed in `GRA11` 2026-12-09 and 2026-12-10, with published access over ACME; on the second every e2e assertion that applies to the slim stack passed; the published `v0.8.0-beta.1` passed deploy, full e2e and destroy there 2026-12-14 with the Full preset; the Dex perimeter drills and walkthrough run on local kind only) |
 
 ## Context
 
@@ -180,6 +180,9 @@ Terraform or its state; egress opens to the addresses its host resolves to at de
 - 2026-12-12 (#1628): Scaleway is supported in the beta, after #336's live
   run (deploy, full e2e and destroy, 2026-12-11); its guide records the
   monthly cost of each size.
+- 2026-12-14 (#1643): OVHcloud is supported in the beta, after run 7 of the
+  published `v0.8.0-beta.1` (deploy, full e2e and destroy in `GRA11`); the
+  Dex perimeter drills run on local kind only (#1866).
 - 2026-12-12 (#804): on-prem K3s is supported in the beta, after the run on
   three real K3s VMs with Longhorn (deploy, query and destroy); the guides
   record what was tested.

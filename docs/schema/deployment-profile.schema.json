@@ -127,7 +127,7 @@
           "properties": {
             "type": {
               "enum": ["local", "aws", "azure", "onprem", "scaleway", "ovhcloud"],
-              "description": "The deployment target, and the default adapter for each capability (storage, metadata database, catalog). Only `local` is covered by the v1beta1 compatibility promise; `aws`, `azure`, `onprem`, `scaleway` and `ovhcloud` are accepted as preview."
+              "description": "The deployment target, and the default adapter for each capability (storage, metadata database, catalog). The beta compatibility promise covers `local`, `onprem`, `scaleway` and `ovhcloud`; `aws` and `azure` are accepted as preview."
             },
             "region": {"type": "string", "minLength": 1},
             "cluster": {

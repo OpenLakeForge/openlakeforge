@@ -5,8 +5,8 @@ the **Beta** lifecycle stage (see
 [docs/release/releasing.md](docs/release/releasing.md#lifecycle-stages)):
 forward migration within the beta line is best effort, with migration notes
 recorded below for every tag, and the upgrade drill gates each tag. The beta
-promise covers the `local`, `onprem` and `scaleway` providers; `aws`, `azure`
-and `ovhcloud` are preview and may change or break between beta releases. Until
+promise covers the `local`, `onprem`, `scaleway` and `ovhcloud` providers;
+`aws` and `azure` are preview and may change or break between beta releases. Until
 the stable support window is
 declared, only the latest pre-release is maintained.
 
@@ -23,6 +23,11 @@ for how a release is cut and verified.
   PostgreSQL and Polaris run in the cluster under the local root's names, so
   nothing backed them up before; the buckets are copied with the platform
   identity's key (#1871).
+- OVHcloud is supported: the beta promise covers it, and `olf profile validate`
+  no longer prints a preview notice for it. The published `v0.8.0-beta.1`
+  passed deploy, the full e2e, a role-sync team change and destroy in `GRA11`
+  with the Full preset (2026-12-14). The Dex perimeter drills run on local kind
+  only (#1643).
 - On-prem K3s is supported: the beta promise covers it with `local` and
   `scaleway`, and `olf profile validate` no longer prints a preview notice for
   it. Deploy, query and destroy passed on three real K3s VMs with Longhorn and

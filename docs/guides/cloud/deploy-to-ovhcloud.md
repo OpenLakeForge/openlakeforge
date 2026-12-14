@@ -7,9 +7,7 @@ PostgreSQL as the local platform. Your `lakehouse_code/` does not change; only
 the Deployment Profile does.
 
 > [!WARNING]
-> OVHcloud is a preview. Live deployments have passed in `GRA11`, but analytics,
-> governance, the Dex perimeter drills, the pipeline walkthrough and a benchmark
-> have not run on it yet, and it creates billable resources. Read
+> A deployment creates billable resources. Read
 > [Limitations and costs](#limitations-and-costs) first, and tear it down when
 > you are done.
 
@@ -208,7 +206,8 @@ are done, before you delete the service account.
 
 | Area | Today |
 | --- | --- |
-| Maturity | Preview. Promotion to supported waits for the drills a slim stack cannot run (analytics, governance, the Dex perimeter), `olf bench` and a cost row. |
+| Maturity | Supported in the beta ([lifecycle stages](../../release/releasing.md#lifecycle-stages)). The published `v0.8.0-beta.1` passed deploy, the full e2e and destroy in `GRA11` on 2026-12-14 with the Full preset. The Dex perimeter drills and the pipeline walkthrough run on local kind only, and the upgrade drill that gates each tag runs on `local`. |
+| Backup | `olf infra backup` and `restore` cover it ([Back up and restore](../backup-and-restore.md)); not yet run against a live OVHcloud stack. |
 | Stages | Validated with DEV only. |
 | Control plane | The free MKS plan: no SLA on the control plane. During validation the API server was briefly unreachable once. |
 | Storage | OVHcloud Object Storage has no STS: Trino reads with the stage's key, held in a Secret ([storage identities](../../reference/storage-identities.md#ovhcloud-object-storage)). |
