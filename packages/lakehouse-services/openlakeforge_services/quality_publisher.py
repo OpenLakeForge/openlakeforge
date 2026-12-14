@@ -339,10 +339,10 @@ class QualityPublisher:
             columns = self._catalog.table_columns(table_fqn)
             if columns is None:
                 outcome.deferred += 1
-                return sync.retry(now, "table not registered in OpenMetadata")
+                return sync.wait("table not registered in OpenMetadata")
             if column is not None and column not in columns:
                 outcome.deferred += 1
-                return sync.retry(now, "column not registered in OpenMetadata")
+                return sync.wait("column not registered in OpenMetadata")
             name = case_name(result)
             timestamp = epoch_millis(result.observed_at)
             self._catalog.ensure_definition(definition_name(result), column=column is not None)
