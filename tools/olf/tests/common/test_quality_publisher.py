@@ -481,7 +481,9 @@ def test_a_restamped_record_of_the_same_execution_is_not_published_twice(bucket,
 def test_runs_that_only_wait_on_the_catalog_do_not_crowd_out_newer_runs(bucket, om):
     for i in range(2):
         run = f"old-{i}"
-        put_manifest(bucket, [result("floe_not_null", table="ghost", run=run)], run=run, modified=T0 + timedelta(hours=i))
+        put_manifest(
+            bucket, [result("floe_not_null", table="ghost", run=run)], run=run, modified=T0 + timedelta(hours=i)
+        )
     pub = publisher(bucket, om)
     assert pub.reconcile(now=T0 + timedelta(hours=3)).deferred == 2
     put_manifest(bucket, [result("floe_unique", run="new")], run="new", modified=T0 + timedelta(hours=4))
