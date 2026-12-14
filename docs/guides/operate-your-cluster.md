@@ -2,8 +2,9 @@
 
 What to do after the first deploy on the `onprem` provider: upgrade, back up,
 recover from a stopped deploy, and what to expect when a node or pod is lost.
-Everything here was run on a lab of K3s with three servers and two agents
-(#50). It is not a promise for other clusters.
+Everything here was run on the k3d lab of K3s with three servers and two agents
+(#50), and the node-loss and teardown drills on three real K3s VMs with
+Longhorn (#804). It is not a promise for other clusters.
 
 ## Upgrade
 
@@ -48,7 +49,31 @@ again to continue. A second Ctrl-C kills Terraform at once and can lose state.
   data.
 - After the whole cluster was stopped and started, every olf pod was ready
   about 80 seconds after the start, and the table still answered.
-- Nothing here claims high availability. #803 tracks it.
+
+On three real K3s VMs with Longhorn, the node that ran `postgresql-0` and the
+Trino coordinator was powered off:
+
+| Time | What happened |
+| --- | --- |
+| +65 s | The node is NotReady. The API stays up, with 2 of 3 etcd members. |
+| After the 300 s toleration | Trino moves to another node. `postgresql-0` stays Terminating. |
+| +468 s | Queries fail: Polaris cannot mint tokens without PostgreSQL. |
+| +525 s | With the node powered back on, it is Ready. |
+| +542 s | All pods are Running, the Longhorn volume is reattached and queries return. |
+
+Queries stay down until that node returns or you step in. If it will not
+come back, delete the stuck pod so the StatefulSet recreates it on another
+node:
+
+```bash
+kubectl -n olf-system delete pod postgresql-0 --force --grace-period=0
+```
+
+Longhorn then attaches the volume on the new node. That needs a healthy
+replica of the volume on another node. This manual step was not run in the
+drill.
+
+Nothing here claims high availability. #803 tracks it.
 
 ## Terraform state
 

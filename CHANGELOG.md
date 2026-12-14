@@ -5,8 +5,9 @@ the **Beta** lifecycle stage (see
 [docs/release/releasing.md](docs/release/releasing.md#lifecycle-stages)):
 forward migration within the beta line is best effort, with migration notes
 recorded below for every tag, and the upgrade drill gates each tag. The beta
-promise covers the `local` and `scaleway` providers; `aws`, `azure`, `onprem`
-and `ovhcloud` are preview and may change or break between beta releases. Until the stable support window is
+promise covers the `local`, `onprem` and `scaleway` providers; `aws`, `azure`
+and `ovhcloud` are preview and may change or break between beta releases. Until
+the stable support window is
 declared, only the latest pre-release is maintained.
 
 Release tags are create-only semantic versions (`release_tag_policy:
@@ -15,6 +16,15 @@ force-updated. See [docs/release/releasing.md](docs/release/releasing.md)
 for how a release is cut and verified.
 
 ## [Unreleased]
+
+### Changed
+
+- On-prem K3s is supported: the beta promise covers it with `local` and
+  `scaleway`, and `olf profile validate` no longer prints a preview notice for
+  it. Deploy, query and destroy passed on three real K3s VMs with Longhorn and
+  the Slim preset, and an RKE2 smoke test passed (#804). The guides record
+  what was tested and the node-loss drill, and there is still no high
+  availability (#803).
 
 ## [0.8.0-beta.1] - 2026-12-12
 

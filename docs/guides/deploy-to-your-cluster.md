@@ -6,18 +6,32 @@ same in-cluster platform as the local install (SeaweedFS or your own S3 store,
 Polaris, PostgreSQL) into namespaces of its own. Your `lakehouse_code/` does
 not change; only the Deployment Profile does.
 
-> [!WARNING]
-> On-prem is a preview. It has been tested only on the K3s lab in
-> `tools/lab/onprem-k3d` (#804 tracks wider testing), it has no high
-> availability (#803). Read [Limitations](#limitations) first.
+> [!NOTE]
+> On-prem K3s is supported in the beta, for what was tested: K3s
+> v1.36.7+k3s1 with 3 servers on embedded etcd, all able to run workloads,
+> Longhorn as the StorageClass, your own S3-compatible store (OVHcloud Object
+> Storage through `s3_compatible`) with the S3 state backend, the Slim preset
+> and private access (#804). The k3d lab in `tools/lab/onprem-k3d` (3 servers,
+> 2 agents, `local-path`, in-cluster SeaweedFS) is tested too. There is no
+> high availability (#803), and the Full preset has not been run on on-prem.
+> Read [Limitations](#limitations) first.
 
 ## Prerequisites
 
 - An initialized project (`olf init`) and `olf` installed as in
   [Install and configure a local deployment](local-installation.md).
-- A K3s cluster. The tested one is K3s v1.36.7+k3s1 with 3 servers on embedded
-  etcd and 2 agents, the `local-path` StorageClass and kube-router network
-  policy. Other distributions are untested.
+- A K3s cluster. Two setups are tested:
+  - Three real VMs: K3s v1.36.7+k3s1, 3 servers on embedded etcd, all able to
+    run workloads, Longhorn as the only default StorageClass, no cloud
+    controller or CSI from a provider (#804).
+  - The k3d lab: 3 servers and 2 agents, the `local-path` StorageClass and
+    kube-router network policy.
+
+  RKE2 v1.36.7+rke2r1 (Canal, its bundled ingress-nginx disabled, Longhorn)
+  passed a smoke test on the same VMs. Other distributions are untested.
+- A node network outside the K3s and RKE2 default pod CIDR 10.42.0.0/16 and
+  service CIDR 10.43.0.0/16. In the VM run, a node subnet inside 10.42.0.0/16
+  cut the node off.
 - A kubeconfig context with cluster-admin-level rights. `olf` creates
   namespaces, NetworkPolicies and resources backed by CRDs (cert-manager), so
   a namespace-only role is not enough.
@@ -37,7 +51,12 @@ not change; only the Deployment Profile does.
   ([the onprem paragraph](../reference/deployment-profile.md#specprovider)).
 - Resources: one Slim stage needs about 4 CPU, 16 GB of memory and 35 GB of
   disk ([Hardware](local-installation.md#hardware)). The lab runs Slim on
-  small nodes capped at 4 GB each. There is no capacity check yet (#327).
+  small nodes capped at 4 GB each. On the three K3s VMs, Slim used 350m and
+  2.7 Gi, 304m and 1.4 Gi, and 274m and 1.2 Gi (CPU and memory) per node. By
+  namespace: `olf-dev` 131m and 1.26 Gi, `olf-system` 183m and 363 Mi,
+  Longhorn 204m and 657 Mi, the log collector 19m and 67 Mi. RKE2 used more
+  (471m to 824m and 1.9 to 2.1 Gi per node) for Canal and its control plane.
+  There is no capacity check yet (#327).
 
 ## 1. Point the profile at your cluster
 
@@ -172,8 +191,8 @@ the same notice and asks.
 
 | Area | Today |
 | --- | --- |
-| Maturity | Preview. Tested on the k3d lab only, until #804. |
-| Availability | No HA (#803). Traefik runs on one node. |
+| Maturity | Supported (K3s). RKE2 smoke-tested. The Full preset is not run. See [#804](https://github.com/OpenLakeForge/openlakeforge/issues/804). |
+| Availability | No HA (#803). Traefik runs on one node. PostgreSQL runs as one pod, so losing its node stops queries until the node returns ([what to do](operate-your-cluster.md#node-and-pod-loss)). |
 | Upgrade, backup and failures | See [Operate OpenLakeForge on your own cluster](operate-your-cluster.md). |
 
 ## Troubleshooting
@@ -183,6 +202,7 @@ the same notice and asks.
 | `nothing was changed` after an unreachable context | Check `cluster.context` and the kubeconfig `olf` reads (step 1). |
 | A namespace "already exists ... without olf's labels" | Rename or remove it, or pick another profile name or stage. |
 | The browser warns about the certificate | Run `olf infra access trust` and follow the commands it prints. |
+| A `403` on the state object right after you created the S3 user policy | A new policy can take about a minute to apply on OVHcloud Object Storage. Wait, then rerun `olf infra deploy`. |
 
 To promote revisions from CI, see
 [CI/CD and environment promotion](promote-dev-to-prod.md).
