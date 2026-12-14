@@ -63,11 +63,16 @@ Trino coordinator was powered off:
 
 Queries stay down until that node returns or you step in. If it will not
 come back, delete the stuck pod so the StatefulSet recreates it on another
-node:
+node. Name the profile's cluster explicitly: without `--context`, `kubectl`
+acts on the kubeconfig's current context, which may be another cluster.
 
 ```bash
-kubectl -n olf-system delete pod postgresql-0 --force --grace-period=0
+kubectl --kubeconfig <kubeconfig> --context <cluster.context> \
+  -n olf-system delete pod postgresql-0 --force --grace-period=0
 ```
+
+Use the kubeconfig `olf` reads and the `cluster.context` from your profile
+(see [Deploy to your own Kubernetes cluster](deploy-to-your-cluster.md)).
 
 Longhorn then attaches the volume on the new node. That needs a healthy
 replica of the volume on another node. This manual step was not run in the
