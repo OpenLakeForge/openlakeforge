@@ -614,9 +614,12 @@ class PortForwardHandle:
     def wait_ready(self) -> None:
         _wait_for_port_forward(self._process, self.port, self._log_path)
 
-    def revive(self) -> None:
-        """Re-establish the forward if it is dead; a no-op while it still accepts connections."""
-        if self.alive():
+    def revive(self, *, force: bool = False) -> None:
+        """Re-establish the forward if it is dead; a no-op while it still accepts connections.
+
+        `force` relaunches it anyway, for a forward whose port still accepts TCP but whose requests fail.
+        """
+        if not force and self.alive():
             return
         if self._revivals >= PORT_FORWARD_MAX_REVIVALS:
             raise _port_forward_failure(

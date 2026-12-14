@@ -735,3 +735,23 @@ def test_port_forward_never_starts_when_no_pod_becomes_ready(monkeypatch: pytest
             pass
 
     assert launched == []
+
+
+def test_forced_revive_relaunches_a_forward_that_still_accepts_connections(
+    forwarder: _FakeForwarder, tmp_path: Path
+) -> None:
+    with _forward(tmp_path) as handle:
+        assert handle.alive()
+        handle.revive(force=True)
+        assert handle.alive()
+    assert len(forwarder.processes) == 2
+    forwarder.processes[0].terminate.assert_called_once_with()
+
+
+def test_forced_revivals_count_against_the_cap(forwarder: _FakeForwarder, tmp_path: Path) -> None:
+    with _forward(tmp_path) as handle:
+        for _ in range(k8s.PORT_FORWARD_MAX_REVIVALS):
+            handle.revive(force=True)
+        with pytest.raises(k8s.KubectlError, match=r"died again after 3"):
+            handle.revive(force=True)
+    assert len(forwarder.processes) == 1 + k8s.PORT_FORWARD_MAX_REVIVALS

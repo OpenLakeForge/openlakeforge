@@ -73,25 +73,38 @@ def _graphql_over(route: access.Route) -> Callable[[str, Mapping[str, Any] | Non
             timeout=30,
         )
 
+    def send(query: str, variables: Mapping[str, Any] | None) -> requests.Response:
+        try:
+            return post(query, variables)
+        except (requests.ConnectionError, requests.Timeout) as exc:
+            # The webserver pod is Ready but the kubectl forward in front of it can die mid-suite, or keep listening
+            # while carrying nothing ("error creating error stream ... Timeout occurred"). A refusal, a reset and a
+            # timeout all make the forward suspect, so it is relaunched even if its port still accepts TCP. Then
+            # only a request that never reached the server, or a read, is sent again: after a reset or a timeout
+            # Dagster may already have acted on a mutation, and replaying `launchPipelineExecution` would start
+            # the run twice.
+            refused = _never_reached_server(exc)
+            read = _is_query(query)
+            # The webserver closes an idle keep-alive connection after 5 s and the forward does not say so, so
+            # the first request on a pooled connection that sat through a slow check fails with
+            # RemoteDisconnected before it reaches Dagster. A read is safe to send again, once, on a new one,
+            # before the forward is blamed.
+            plain = isinstance(exc, requests.ConnectionError) and read and (not refused or route.revive is None)
+            if plain:
+                try:
+                    return post(query, variables)
+                except (requests.ConnectionError, requests.Timeout):
+                    pass
+            if route.revive is None:
+                raise
+            route.revive()
+            if refused or (read and not plain):
+                return post(query, variables)
+            raise
+
     def request_json(query: str, variables: Mapping[str, Any] | None) -> Mapping[str, Any]:
         try:
-            try:
-                response = post(query, variables)
-            except requests.ConnectionError as exc:
-                # The webserver pod is Ready but the kubectl forward in front of it can die mid-suite; a plain
-                # retry against the dead local port would only repeat "connection refused". Only a request that
-                # never reached the server is replayed: after a reset mid-flight Dagster may already have acted
-                # on it, and replaying `launchPipelineExecution` would start the run twice.
-                if route.revive is not None and _never_reached_server(exc):
-                    route.revive()
-                    response = post(query, variables)
-                elif _is_query(query):
-                    # The webserver closes an idle keep-alive connection after 5 s and the forward does not say so, so
-                    # the first request on a pooled connection that sat through a slow check fails with
-                    # RemoteDisconnected before it reaches Dagster. A read is safe to send again, once, on a new one.
-                    response = post(query, variables)
-                else:
-                    raise
+            response = send(query, variables)
             response.raise_for_status()
         except requests.HTTPError as exc:
             status = exc.response.status_code if exc.response is not None else None
