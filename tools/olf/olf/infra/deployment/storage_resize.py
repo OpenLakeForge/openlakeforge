@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from olf.common import log
@@ -28,6 +28,7 @@ MIGRATION_DOC = "docs/reference/deployment-profile.md#changing-the-storage-size"
 _RELEASE = "seaweedfs"
 _PVC_NAME = re.compile(rf"^(?P<template>.+)-(?P<statefulset>{_RELEASE}-(?P<role>master|filer|volume))-\d+$")
 _DEFAULT_CLASS = "storageclass.kubernetes.io/is-default-class"
+_LOCAL_PATH = "rancher.io/local-path"
 
 
 @dataclass(frozen=True)
@@ -129,6 +130,7 @@ def grow_seaweedfs_volumes(
 class _Classes:
     expandable: Mapping[str, bool]
     default: str
+    provisioners: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -254,7 +256,11 @@ def _storage_classes(
         ),
         "",
     )
-    return _Classes({item["metadata"]["name"]: item.get("allowVolumeExpansion") is True for item in items}, default)
+    return _Classes(
+        {item["metadata"]["name"]: item.get("allowVolumeExpansion") is True for item in items},
+        default,
+        {item["metadata"]["name"]: str(item.get("provisioner", "")) for item in items},
+    )
 
 
 def require_storage_class(
@@ -267,6 +273,28 @@ def require_storage_class(
     if config.context.topology.storage_class is not None:
         _require_named_class(config, tools, kube_context=kube_context, env=env)
     _class_drift(config, tools, kube_context=kube_context, env=env)
+    _warn_local_path_on_many_nodes(config, tools, kube_context=kube_context, env=env)
+
+
+def _warn_local_path_on_many_nodes(
+    config: DeploymentConfig, tools: Toolkit, *, kube_context: str, env: Mapping[str, str]
+) -> None:
+    """Warn, never refuse, when `local-path` backs a cluster of several nodes: each volume is pinned to one node.
+
+    Read-only. A cluster whose nodes cannot be read is not worth a warning, so that is skipped quietly."""
+    nodes = tools.kubectl.get(
+        "nodes", context=kube_context, kubeconfig=config.paths.kubeconfig_path, output="json", env=env, check=False
+    )
+    if not nodes.ok or len(_items(nodes.stdout, what="nodes")) < 2:
+        return
+    classes = _storage_classes(config, tools, kube_context=kube_context, env=env)
+    name = config.context.topology.storage_class or classes.default
+    if classes.provisioners.get(name) == _LOCAL_PATH:
+        log.warn(
+            f"StorageClass '{name}' keeps each volume on one node, so if that node stops, the pods on it "
+            "(PostgreSQL, SeaweedFS) wait for it to return. Use a CSI StorageClass that replicates volumes "
+            "(for example Longhorn) for node-loss tolerance."
+        )
 
 
 def _require_named_class(

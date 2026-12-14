@@ -49,8 +49,12 @@ class _Cluster(RecordingRunner):
         claim_class: str | None = "standard",
         template_class: str | None = None,
         templates: dict[str, str] | None = None,
+        nodes: int = 1,
+        provisioner: str = "rancher.io/local-path",
     ) -> None:
         super().__init__()
+        self.nodes = nodes
+        self.provisioner = provisioner
         self.claims = claims
         self.classes = classes
         self.claim_class = claim_class
@@ -92,11 +96,14 @@ class _Cluster(RecordingRunner):
             items = [
                 {
                     "metadata": {"name": name, "annotations": default if name == "standard" else {}},
+                    "provisioner": self.provisioner,
                     **({"allowVolumeExpansion": True} if expandable else {}),
                 }
                 for name, expandable in self.classes.items()
             ]
             return _ok(json.dumps({"items": items}))
+        if verb == "nodes":
+            return _ok(json.dumps({"items": [{"metadata": {"name": f"node-{n}"}} for n in range(self.nodes)]}))
         if verb == "statefulset":
             items = [
                 {
@@ -326,6 +333,23 @@ def test_a_named_class_passes_when_no_claim_exists_or_every_claim_is_on_it(tmp_p
 
     _require(config, _Cluster({}, classes={"olf-test": False}, claim_class="olf-test"))
     _require(config, _Cluster(_SMALL, classes={"olf-test": False}, claim_class="olf-test"))
+
+
+@pytest.mark.parametrize(
+    ("nodes", "provisioner", "warns"),
+    [(3, "rancher.io/local-path", True), (1, "rancher.io/local-path", False), (3, "driver.longhorn.io", False)],
+)
+def test_local_path_on_several_nodes_warns_and_changes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, nodes: int, provisioner: str, warns: bool
+) -> None:
+    warnings: list[str] = []
+    monkeypatch.setattr("olf.infra.deployment.storage_resize.log.warn", warnings.append)
+    cluster = _Cluster({}, classes={"standard": False}, nodes=nodes, provisioner=provisioner)
+
+    _require(_config(tmp_path, Size.SMALL), cluster)
+
+    assert (len(warnings) == 1 and "'standard'" in warnings[0] and "Longhorn" in warnings[0]) is warns
+    assert cluster.mutations() == []
 
 
 def _onprem(config: LocalDeploymentConfig) -> LocalDeploymentConfig:
