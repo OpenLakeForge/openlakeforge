@@ -127,6 +127,8 @@ class FakeOpenMetadata(_Server):
                 if server.fail_status:
                     return self.reply(server.fail_status, {"code": server.fail_status, "message": "refused"})
                 path = urllib.parse.urlsplit(self.path).path
+                if path == "/api/v1/system/config/authorizer":
+                    return self.reply(200, {"principalDomain": "open-metadata.org"})
                 if server.unknown:
                     name = next(iter(server.unknown))
                     return self.reply(404, {"code": 404, "message": f"user instance for {name} not found"})
@@ -369,9 +371,10 @@ def test_a_caller_openmetadata_has_never_seen_is_registered_once_with_their_own_
     again = api.get(path, headers=bearer(token))
 
     assert response.status_code == 200 and again.status_code == 200
-    assert openmetadata.registered == [{"name": "ada", "email": "ada@example.com"}]
-    # The read, the registration and the retry, then the second read: always the caller's own token.
-    assert openmetadata.authorizations == [f"Bearer {token}"] * 4
+    # The email OpenMetadata's own sign-in derives, not the token's: a mismatch locks the person out of it.
+    assert openmetadata.registered == [{"name": "ada", "email": "ada@open-metadata.org"}]
+    # The read, the domain, the registration and the retry, then the second read: always the caller's own token.
+    assert openmetadata.authorizations == [f"Bearer {token}"] * 5
 
 
 @pytest.mark.parametrize(
