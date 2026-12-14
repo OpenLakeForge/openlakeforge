@@ -202,6 +202,7 @@ Find the failing step with `olf infra status` and `kubectl -n olf-system get pod
 | `ImagePullBackOff` | The nodes cannot reach the registry (proxy, firewall, DNS or a missing pull secret). `kubectl describe pod <pod> -n <namespace>` shows the pull error. |
 | A PVC stays `Pending` | The cluster has no default StorageClass. Set one, or name an existing class in `spec.storage.storage_class` in the profile. |
 | A pod stays `Pending` after a node went down | Its `local-path` volume is pinned to that node by node affinity, so the pod waits for the node to come back. See the [lab drills](https://github.com/OpenLakeForge/openlakeforge/blob/main/tools/lab/onprem-k3d/README.md#drills). |
+| `StorageClass '<name>' keeps each volume on one node, so if that node stops, the pods on it ... wait for it to return.` | The class is K3s `local-path` and the cluster has more than one node. Choose a CSI StorageClass that replicates volumes (for example Longhorn) with `spec.storage.storage_class`, or accept that a lost node stops its pods until it returns. |
 | A pod is rejected on creation | Pod Security `restricted` refused it. See [Pod Security (onprem)](../reference/deployment-profile.md#pod-security-onprem). |
 | Traefik answers 404 | The Host does not match, or DNS does not point at the node running Traefik. Find the node with `kubectl -n olf-system get pods -o wide`. |
 | Ports 80 and 443 are taken | K3s ships its own Traefik. Start the servers with `--disable=traefik`. |
