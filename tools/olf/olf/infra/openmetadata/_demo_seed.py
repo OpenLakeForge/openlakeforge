@@ -158,6 +158,6 @@ def seed_demo_owners(client: OpenMetadataClient, code_root: Path) -> None:
     seed = load_demo_seed(path)
     writes = seed_demo_teams(client, seed)
     log.info(
-        f"Local demo owners: {len(seed.users)} user(s), {len(seed.teams)} Group team(s), "
+        f"Demo owners: {len(seed.users)} user(s), {len(seed.teams)} Group team(s), "
         + (f"{writes} created or completed." if writes else "already in place.")
     )
