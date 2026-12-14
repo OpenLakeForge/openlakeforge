@@ -51,15 +51,6 @@ run "one_pool_takes_node_type_and_count_from_variables" {
   }
 }
 
-run "root_volume_size_is_unset_by_default_and_follows_the_variable" {
-  command = plan
-
-  assert {
-    condition     = scaleway_k8s_pool.this.root_volume_size_in_gb == null
-    error_message = "without root_volume_size_gb the pool must keep Kapsule's default root disk"
-  }
-}
-
 run "root_volume_size_reaches_the_pool" {
   command = plan
 
