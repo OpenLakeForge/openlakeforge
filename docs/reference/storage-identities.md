@@ -152,7 +152,7 @@ never deletes a bucket or a user (it revokes a user's earlier keys when it mints
   credentials, held in a Secret in the platform namespace under `OVH_CLIENT_ID` and `OVH_CLIENT_SECRET`. The
   account needs these actions on the project: `publicCloudProject:apiovh:user/get`, `user/create`,
   `user/policy/create`, `user/s3Credentials/create`, `user/s3Credentials/get` and `user/s3Credentials/delete` (a new
-  key revokes the user's earlier ones), plus `user/delete` for destroy.
+  key revokes the user's earlier ones), plus `user/delete` and `region/storage/get` for destroy.
 - **Buckets.** Created with the platform identity's key, when `head-bucket` finds none. An OVHcloud bucket is private
   to its creator, so olf's own S3 clients read that key from the platform identity's Secret instead of using the
   operator's `OVH_S3_*` key.

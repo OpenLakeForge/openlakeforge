@@ -29,7 +29,8 @@ the Deployment Profile does.
   create and delete one Public Cloud user per workload, so the policy must
   allow these actions on the project: `publicCloudProject:apiovh:user/get`,
   `user/create`, `user/delete`, `user/policy/create`, `user/s3Credentials/create`,
-  `user/s3Credentials/get` and `user/s3Credentials/delete`, plus the rights to
+  `user/s3Credentials/get`, `user/s3Credentials/delete` and `region/storage/get` (destroy
+  lists the buckets with it when the platform key is gone), plus the rights to
   create and delete the cluster and its node pool. A service account made for
   an earlier `olf` may lack `user/s3Credentials/delete`: add it before you
   deploy again.
