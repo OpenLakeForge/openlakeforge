@@ -25,6 +25,7 @@ from olf.infra.openmetadata import (
     _quality_writer,
     _replication,
     _search_reindex,
+    _signin_emails,
     _signup_baseline,
     _stage_services,
     _stale_services,
@@ -59,6 +60,7 @@ def run_bootstrap(
     _stale_services.remove_legacy_services(client)
     if sso:
         _signup_baseline.restrict_signup_defaults(client)
+        _signin_emails.repair_signin_emails(client)
     if seed:
         _search_reindex.ensure_search_indexed(client, seed)
 
