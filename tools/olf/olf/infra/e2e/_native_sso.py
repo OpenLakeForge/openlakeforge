@@ -60,6 +60,8 @@ def id_token_from(reply: requests.Response) -> str | None:
 def _permissions(browser: requests.Session, base: str, resource: str) -> list[str]:
     query = quote("(keys:!(permissions))")
     reply = browser.get(f"{base}/api/v1/{resource}/_info?q={query}", headers=_JSON, timeout=REQUEST_TIMEOUT)
+    if reply.status_code == 403:  # a role with no permission on the resource at all, as the viewer on datasets
+        return []
     if reply.status_code != 200:
         raise E2EError(f"Superset {resource} permissions: HTTP {reply.status_code} {reply.text[:200]}")
     return list(reply.json().get("permissions", []))

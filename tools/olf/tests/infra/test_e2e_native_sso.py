@@ -51,10 +51,13 @@ def test_the_id_token_is_found_in_a_redirect_query_or_fragment() -> None:
     assert native_sso.id_token_from(_reply("https://om/", [])) is None
 
 
-def _browser(dashboard: list[str], dataset: list[str]) -> Any:
+def _browser(dashboard: list[str] | None, dataset: list[str] | None) -> Any:
+    """Superset's `_info` replies; None is its 403 to a role without any permission on the resource."""
+
     def get(url: str, **_: Any) -> Any:
         permissions = dashboard if "/dashboard/" in url else dataset
-        return SimpleNamespace(status_code=200, json=lambda: {"permissions": permissions}, text="")
+        status = 403 if permissions is None else 200
+        return SimpleNamespace(status_code=status, json=lambda: {"permissions": permissions}, text="")
 
     return SimpleNamespace(get=get)
 
@@ -64,10 +67,11 @@ def _browser(dashboard: list[str], dataset: list[str]) -> Any:
     [
         ("Gamma", ["can_read", "can_write"], ["can_read"]),
         ("read-only", ["can_read"], ["can_read"]),
+        ("read-only", ["can_read"], None),  # olf_viewer: Superset refuses its dataset _info
         ("Alpha", ["can_read", "can_write"], ["can_read", "can_write"]),
     ],
 )
-def test_the_mapped_superset_role_passes(grant: str, dashboard: list[str], dataset: list[str]) -> None:
+def test_the_mapped_superset_role_passes(grant: str, dashboard: list[str], dataset: list[str] | None) -> None:
     native_sso.check_superset_role("someone", grant, _browser(dashboard, dataset), "https://superset")
 
 
@@ -77,8 +81,9 @@ def test_the_mapped_superset_role_passes(grant: str, dashboard: list[str], datas
         ("Gamma", ["can_read", "can_write"], ["can_read", "can_write"]),  # an analyst given Alpha
         ("read-only", ["can_read", "can_write"], ["can_read"]),  # a viewer given Gamma
         ("Gamma", [], []),  # the no-access role: refusals alone must not pass
+        ("read-only", None, None),  # refused even dashboards
     ],
 )
-def test_a_role_superset_did_not_map_fails(grant: str, dashboard: list[str], dataset: list[str]) -> None:
+def test_a_role_superset_did_not_map_fails(grant: str, dashboard: list[str] | None, dataset: list[str] | None) -> None:
     with pytest.raises(E2EError):
         native_sso.check_superset_role("someone", grant, _browser(dashboard, dataset), "https://superset")
