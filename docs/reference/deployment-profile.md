@@ -479,8 +479,12 @@ without `spec.jobs` deploys exactly as before. `medium` and `large` are not
 measured yet and need a node pool with room for them: the Floe Job of a
 `large` stage alone requests 16 GiB and 4 CPUs. Floe downloads each source
 file to the Job's temporary directory, and no Job requests that disk, so the
-node's root disk needs about twice the largest file for each entity running at
-once (four at most).
+node's root disk must hold about 3 times the Parquet being loaded at once on
+that node. Measured on Scaleway with `large`: four entities of 10 GB files
+used about 130 GB of node disk and were still growing when the Job was
+evicted; 1 GB files loaded 2.1 TB in total on a 150 GB root disk. On Scaleway
+set the disk with `SCW_ROOT_VOLUME_GB`
+([guide](../guides/cloud/deploy-to-scaleway.md#3-optional-configuration)).
 
 The token lifetime is how long a token from Polaris lives, set to the Floe Job
 deadline. Trino never refreshes the Gold dbt token during a query, so a Gold

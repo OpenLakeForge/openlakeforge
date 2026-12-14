@@ -142,6 +142,19 @@ def test_foundation_variables_default_to_the_profile_region_and_the_cheapest_kap
     assert ScalewayBackend().foundation_destroy_variables(_config(tmp_path), _ENV) == variables
 
 
+def test_scw_root_volume_gb_reaches_the_foundation_variables(tmp_path: Path) -> None:
+    variables = ScalewayBackend().foundation_apply_variables(_config(tmp_path), {**_ENV, "SCW_ROOT_VOLUME_GB": "150"})
+
+    assert variables["root_volume_size_gb"] == "150"
+    assert "root_volume_size_gb" not in ScalewayBackend().foundation_apply_variables(_config(tmp_path), _ENV)
+
+
+@pytest.mark.parametrize("value", ["19", "abc", "1.5"])
+def test_scw_root_volume_gb_below_the_kapsule_minimum_is_refused(tmp_path: Path, value: str) -> None:
+    with pytest.raises(DeploymentPreconditionError, match="SCW_ROOT_VOLUME_GB"):
+        ScalewayBackend().foundation_apply_variables(_config(tmp_path), {**_ENV, "SCW_ROOT_VOLUME_GB": value})
+
+
 @pytest.mark.parametrize(
     ("sizes", "pool"),
     [

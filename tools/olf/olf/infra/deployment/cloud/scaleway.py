@@ -45,6 +45,7 @@ API = "https://api.scaleway.com"
 OPERATOR_SECRET_NAME = "scaleway-operator"
 # Not a namespace the platform root creates: Terraform cannot create one kubectl already made.
 OPERATOR_NAMESPACE = "olf-operator"
+MIN_ROOT_VOLUME_GB = 20  # Kapsule's minimum root disk
 REQUIRED_ENV = ("SCW_ACCESS_KEY", "SCW_SECRET_KEY", "SCW_DEFAULT_PROJECT_ID", "SCW_DEFAULT_ORGANIZATION_ID")
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
@@ -74,7 +75,7 @@ class ScalewayBackend:
         topology = config.context.topology
         # The shared Trino's size (the largest stage's) sizes the pool: nothing else scales.
         pool = load_node_pool(config.context.paths.distribution_root, self.scope, topology.query_size)
-        return {
+        variables = {
             "region": topology.region or "",
             "project_id": environ["SCW_DEFAULT_PROJECT_ID"],
             "cluster_name": f"k8s-{topology.profile_name}",
@@ -82,6 +83,14 @@ class ScalewayBackend:
             "node_type": pool.node_type,
             "node_count": str(pool.node_count),
         }
+        # Unset keeps Kapsule's default root disk, so an existing pool is not replaced.
+        if root_volume := environ.get("SCW_ROOT_VOLUME_GB"):
+            if not root_volume.isdigit() or int(root_volume) < MIN_ROOT_VOLUME_GB:
+                raise DeploymentPreconditionError(
+                    f"SCW_ROOT_VOLUME_GB must be a whole number of at least {MIN_ROOT_VOLUME_GB}, got {root_volume!r}"
+                )
+            variables["root_volume_size_gb"] = root_volume
+        return variables
 
     def foundation_apply_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
         # Checked before the cluster exists, so a deployment that cannot place its image costs nothing; destroy

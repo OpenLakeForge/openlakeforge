@@ -15,8 +15,10 @@
 # `medium` and `large` are not measured yet. They are sized for a cloud node
 # pool, so that one Floe Job can load a few hundred GB (`medium`) or about 1 TB
 # (`large`) of Parquet: Floe downloads each file to the Job's temporary
-# directory, so the node's root disk needs about twice the largest file per
-# running entity, and no Job requests that disk yet.
+# directory, so the node's root disk must hold about 3 times the Parquet being
+# loaded at once on that node (measured on Scaleway: about 130 GB of node disk
+# for 4 entities of 10 GB files, and still growing), and no Job requests that
+# disk yet. Scaleway sets it with SCW_ROOT_VOLUME_GB.
 #
 # max_run_seconds: Dagster run monitoring's maxRuntimeSeconds. A Floe Job runs
 #   inside a run, so it stays above floe_job.timeout_seconds.

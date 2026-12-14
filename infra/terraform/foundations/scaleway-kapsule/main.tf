@@ -40,4 +40,7 @@ resource "scaleway_k8s_pool" "this" {
   zone       = coalesce(var.zone, "${var.region}-1")
   node_type  = var.node_type
   size       = var.node_count
+
+  # null keeps Kapsule's default. Changing it replaces the pool (ForceNew).
+  root_volume_size_in_gb = var.root_volume_size_gb
 }

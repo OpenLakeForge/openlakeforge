@@ -51,6 +51,19 @@ run "one_pool_takes_node_type_and_count_from_variables" {
   }
 }
 
+run "root_volume_size_reaches_the_pool" {
+  command = plan
+
+  variables {
+    root_volume_size_gb = 150
+  }
+
+  assert {
+    condition     = scaleway_k8s_pool.this.root_volume_size_in_gb == 150
+    error_message = "the pool must use the root_volume_size_gb variable"
+  }
+}
+
 run "outputs_carry_no_credential" {
   command = apply
 
