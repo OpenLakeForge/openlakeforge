@@ -105,6 +105,8 @@ class FakeEntities(_Server):
                         "authorization": self.headers.get("Authorization"),
                     }
                 )
+                if path == "/api/v1/system/config/authorizer":
+                    return self.reply(200, {"principalDomain": "open-metadata.org"})
                 if server.unknown:
                     return self.reply(404, {"message": f"user instance for {next(iter(server.unknown))} not found"})
                 answer = server.entities[path] if path in server.entities else server.fallback(path)
@@ -345,7 +347,7 @@ def test_a_person_openmetadata_has_never_seen_is_registered_then_read(
 
     published = _get(client, "semantic/metrics/net_revenue", viewer)["published"]
 
-    assert om.registered == [{"name": "ada", "email": "ada@example.com"}]
+    assert om.registered == [{"name": "ada", "email": "ada@open-metadata.org"}]
     assert published["state"] == "ok"
 
 

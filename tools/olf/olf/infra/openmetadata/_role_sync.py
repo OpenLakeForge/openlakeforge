@@ -89,6 +89,15 @@ def role_sync_manifests(
     ]
 
 
+def deployment_profile_path(environ: Mapping[str, str] | None = None) -> Path:
+    """The Deployment Profile a deploy runs under, which may not exist."""
+    from olf.common import config
+
+    # A deploy's contract environment names the profile: its project root is then the frozen revision (#1819).
+    source = os.environ if environ is None else environ
+    return Path(source.get("OLF_DEPLOYMENT_PROFILE") or config.project_root(environ=environ) / "openlakeforge.yaml")
+
+
 def apply_role_sync(namespace: str, *, om_url: str, environ: Mapping[str, str] | None = None) -> str:
     """Apply the CronJob when the profile signs in with GitHub and the App Secret holds its credentials.
 
@@ -101,11 +110,7 @@ def apply_role_sync(namespace: str, *, om_url: str, environ: Mapping[str, str] |
     from olf.common.profile import load_deployment_profile
     from olf.infra import k8s
 
-    # A deploy's contract environment names the profile: its project root is then the frozen revision (#1819).
-    source = os.environ if environ is None else environ
-    profile_path = Path(
-        source.get("OLF_DEPLOYMENT_PROFILE") or config.project_root(environ=environ) / "openlakeforge.yaml"
-    )
+    profile_path = deployment_profile_path(environ)
     if not profile_path.is_file():
         return "no role sync: no Deployment Profile"
     identity = load_deployment_profile(

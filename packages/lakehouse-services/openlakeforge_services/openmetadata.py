@@ -54,14 +54,24 @@ class OpenMetadataClient(JsonHttpClient):
         except ServiceClientError as exc:
             raise OpenMetadataError(f"OpenMetadata login failed: {exc}") from exc
 
-    def register_self(self, name: str, email: str) -> None:
+    def register_self(self, name: str, claim: str) -> None:
         """Create the token holder's own user, as its browser sign-in would have.
 
         OpenMetadata creates a user only on the browser SSO callback, so a
         person who has only used the CLI is unknown to it and every request
         fails. Self-signup (`enableSelfSignup`) lets a token create exactly
         the user it names; `name` is the `preferred_username` OpenMetadata
-        keys users on (ADR 0021, decision 2). A 409 means it now exists."""
+        keys users on (ADR 0021, decision 2). A 409 means it now exists.
+
+        The email is the one OpenMetadata derives from the raw `claim`: the
+        claim itself when it holds an `@`, else `<name>@<principalDomain>`
+        (SecurityUtil.findEmailFromClaims). Its own sign-in rejects a user
+        whose stored email differs ("Account already exists")."""
+        if "@" in claim:
+            email = claim
+        else:
+            domain = self.request("GET", "/api/v1/system/config/authorizer")["principalDomain"]
+            email = f"{name}@{domain}"
         self.request("POST", "/api/v1/users", json_body={"name": name, "email": email}, ok_statuses=(200, 201, 409))
 
     def list_domains(self, *, page_size: int = 100) -> list[tuple[str, str]]:

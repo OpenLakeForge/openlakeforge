@@ -309,10 +309,10 @@ def _read_openmetadata[T](request: Request, read: Callable[[OpenMetadataClient],
         except ServiceClientError as exc:
             principal: Principal = request.state.principal
             name = openmetadata_user_name(principal.username)
-            if exc.status != 404 or "user instance for" not in str(exc) or not name or not principal.email:
+            if exc.status != 404 or "user instance for" not in str(exc) or not name:
                 raise
             log.info("Registering %s in OpenMetadata on first use", name)
-            client.register_self(name, principal.email)
+            client.register_self(name, principal.username or name)
             return read(client)
 
 

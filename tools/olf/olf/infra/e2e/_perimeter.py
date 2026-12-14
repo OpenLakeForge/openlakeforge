@@ -29,6 +29,7 @@ from olf.infra.e2e._identity_github import (
     sign_in_with_stub,
     stub_host,
 )
+from olf.infra.e2e._native_sso import check_native_sso
 from olf.infra.e2e._perimeter_bearer import PLATFORM_API_HOST_REF, check_bearer_tokens
 from olf.infra.e2e._person_access import check_person_access
 from olf.infra.e2e._shell import E2EConfig, E2EError, cfg_environ, load_provider_contracts_or_raise
@@ -125,6 +126,7 @@ def _check_dex_perimeter(
         check_person_access(route, cfg, identity, stages, routes, logins)
         stage = cfg_environ(cfg).get(CONTRACT_STAGE_ENV, "dev")
         check_person_chart_data(identity, routes, stage, logins, sign_in)
+        check_native_sso(identity, routes, stage, logins, sign_in, portal=routes[PORTAL_REF], stub=stub_host(cfg))
 
 
 def check_unauthenticated_requests(

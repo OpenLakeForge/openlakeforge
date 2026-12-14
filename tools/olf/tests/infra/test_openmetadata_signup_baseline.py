@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 import pytest
 from openlakeforge_services.openmetadata import OpenMetadataClient, OpenMetadataError
 
-from olf.infra.openmetadata import _bootstrap, _signup_baseline, _stale_services
+from olf.infra.openmetadata import _bootstrap, _signin_emails, _signup_baseline, _stale_services
 
 ORG = "/api/v1/teams/name/Organization"
 POLICY = "/api/v1/policies/name/OrganizationPolicy"
@@ -118,6 +118,7 @@ def test_the_command_applies_the_baseline_only_under_sso(
     monkeypatch.setattr(_bootstrap, "bootstrap_auth", lambda *_args, **_kwargs: client)
     monkeypatch.setattr(_stale_services, "remove_legacy_services", lambda _client: None)
     monkeypatch.setattr(_signup_baseline, "restrict_signup_defaults", restricted.append)
+    monkeypatch.setattr(_signin_emails, "repair_signin_emails", lambda *_args: [])
 
     result = CliRunner().invoke(app, ["infra", "openmetadata", "bootstrap", "--om-url", "http://om:8585", *flags])
 
