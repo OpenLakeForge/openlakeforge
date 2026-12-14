@@ -167,7 +167,8 @@ never deletes a bucket or a user (it revokes a user's earlier keys when it mints
   buckets or users remain: with none it goes on, and with some it stops before the foundation is destroyed and names
   them. The operator's S3 key cannot read them (a bucket is private to its creator), but it can be granted access one
   bucket at a time: `POST /cloud/project/{p}/region/{REGION}/storage/{bucket}/policy/{operatorUserId}` with body
-  `{"roleName": "admin"}`. That call replaces the operator user's whole storage policy, so a grant covers only the last
+  `{"roleName": "admin"}`, which needs the `publicCloudProject:apiovh:region/storage/policy/create` action (olf
+  never uses it, so add it for the recovery or make the call with an identity that has it). That call replaces the operator user's whole storage policy, so a grant covers only the last
   bucket and the policy needs resetting afterwards. With it the operator's key can empty and delete that bucket. Then
   delete the users with `DELETE /cloud/project/{p}/user/{id}`.
 - **Rotation.** The same as Scaleway's: delete a row's Secret in every namespace that holds a copy and replace the
