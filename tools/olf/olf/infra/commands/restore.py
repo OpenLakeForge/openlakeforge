@@ -37,7 +37,7 @@ def restore(
     from olf.common import config
     from olf.common.deployment.errors import DeploymentError
     from olf.infra import k8s
-    from olf.infra.backup import BackupError
+    from olf.infra.backup import PROVIDER_NAMES, PROVIDERS, BackupError
     from olf.infra.backup._bundle import read_passphrase
     from olf.infra.backup._cluster import dagster_runs_in_flight
     from olf.infra.backup._restore import open_store, reissue_after_reconcile
@@ -48,9 +48,9 @@ def restore(
     context = _build_context(
         "", profile="", namespace="", cluster_name="", project_root=project_root, github_connect=False
     )
-    if context.provider.value not in ("local", "onprem"):
+    if context.provider.value not in PROVIDERS:
         raise typer.Exit(
-            code=fail(f"the profile targets provider {context.provider.value!r}; only local and onprem are supported.")
+            code=fail(f"the profile targets provider {context.provider.value!r}; only {PROVIDER_NAMES} are supported.")
         )
     try:
         if context.topology.storage_endpoint is not None:
