@@ -381,12 +381,15 @@ already existed.
 | Deprecated | Still functional but scheduled for removal | Removal release and migration path published |
 | Unsupported | Outside the maintained version window | No fixes or compatibility guarantees |
 
-The beta promise covers the `local`, `onprem` and `scaleway` providers.
+The beta promise covers the `local`, `onprem`, `scaleway` and `ovhcloud`
+providers. OVHcloud is validated on its DEV stage with the Full preset (the
+published `v0.8.0-beta.1`: deploy, full e2e and destroy in `GRA11`,
+2026-12-14).
 Scaleway is validated on its DEV stage with the Slim preset (full e2e,
 2026-12-11). On-prem is validated on K3s with Longhorn and the Slim preset
 ([what was tested](../guides/deploy-to-your-cluster.md#limitations)). The
-upgrade drill that gates each tag runs on `local` only. `aws`, `azure` and
-`ovhcloud` are accepted by the Deployment Profile schema as preview: they may
+upgrade drill that gates each tag runs on `local` only. `aws` and `azure` are
+accepted by the Deployment Profile schema as preview: they may
 change or break between beta releases, and `olf profile validate` prints a
 notice for them. The
 beta also does not promise production use or high availability.
