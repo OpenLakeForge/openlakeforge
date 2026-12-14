@@ -61,6 +61,16 @@ def test_a_stage_pod_reaching_polaris_management_port_is_an_isolation_breach() -
     assert judge_probes("olf-dev", "polaris", "10.0.0.1", {8181: 0, 8182: dropped}, allowed) == []
 
 
+def test_a_refused_connect_is_a_drop_only_for_a_served_workload() -> None:
+    allowed = stage_wide(FLOWS)
+    refused = 7  # K3s rejects a denied connect where kindnet drops it
+    args = ("olf-dev", "polaris", "10.0.0.1", {8181: 0, 8182: refused}, allowed)
+    assert judge_probes(*args, served=True) == []
+    assert judge_probes(*args) == ["olf-dev -> polaris 10.0.0.1:8182 was not dropped (rc=7)"]
+    assert judge_probes("olf-dev", "polaris", "10.0.0.1", {8181: 0, 8182: 0}, allowed, served=True)
+    assert judge_probes("x", "polaris", "10.0.0.1", {8181: refused, 8182: refused}, allowed, served=True)  # control
+
+
 def test_a_stage_pod_that_cannot_reach_polaris_rest_port_fails_the_control() -> None:
     problems = judge_probes("olf-dev", "polaris", "10.0.0.1", {8181: 28, 8182: 28}, stage_wide(FLOWS))
     assert len(problems) == 1 and problems[0].startswith("control olf-dev -> polaris:[8181]")

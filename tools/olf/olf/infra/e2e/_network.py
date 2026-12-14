@@ -43,8 +43,10 @@ POLICY_LAG_RETRY_SECONDS = 15
 CONNECT_TIMEOUT = 5
 # Overall curl limit: a server that accepts the connection and never answers must not hang the exec.
 MAX_TIME = 2 * CONNECT_TIMEOUT
-# curl: 6 no DNS, 7 refused, 28 timed out. Only a timeout proves a drop; 6 and 7 prove a broken probe.
+# curl: 6 no DNS, 7 refused, 28 timed out. kindnet drops (28), kube-router rejects (7); 6 always means a broken probe,
+# and 7 means a denial only for a workload known to be served.
 NOT_REACHED = {6, 7, 28}
+DENIED = {7, 28}
 # Targets of the negatives: the protected backends (workload name in the flow file).
 PROTECTED = ("postgresql", "polaris", "openmetadata", "dex")
 # A coordinator is not a workload of the flow file: each stage runs its own in the stage namespace, and a managed cloud
@@ -157,14 +159,22 @@ def stage_wide(document: dict[str, Any]) -> set[tuple[str, int]]:
 
 
 def judge_probes(
-    namespace: str, workload: str, ip: str, rcs: dict[int, int], allowed: set[tuple[str, int]]
+    namespace: str,
+    workload: str,
+    ip: str,
+    rcs: dict[int, int],
+    allowed: set[tuple[str, int]],
+    served: bool = False,
 ) -> list[str]:
-    """Isolation problems from one probe pod's connects to one workload (port to curl exit code)."""
+    """Isolation problems from one probe pod's connects to one workload (port to curl exit code).
+
+    A refusal counts as a drop only when `served`: another source reached the workload, so nothing is broken.
+    """
     open_ports = {port for port in rcs if (workload, port) in allowed}
     problems = [
         f"{namespace} -> {workload} {ip}:{port} was not dropped (rc={rc})"
         for port, rc in rcs.items()
-        if port not in open_ports and rc != 28
+        if port not in open_ports and rc not in (DENIED if served else {28})
     ]
     # A control: a broken probe cannot pass vacuously. One served port is enough.
     if open_ports and all(rcs[port] in NOT_REACHED for port in open_ports):
@@ -274,7 +284,7 @@ def _connect_after_policy_lag(cfg: E2EConfig, namespace: str, pod: str, ip: str,
     """A timeout can be kindnet applying the fresh probe's egress policy late (module docstring); one late retry
     tells that lag from a drop. Seen on kind and in the nightly, each time on a different flow."""
     rc = _connect(cfg, namespace, pod, ip, port)
-    if rc == 28:
+    if rc in DENIED:
         time.sleep(POLICY_LAG_RETRY_SECONDS)
         rc = _connect(cfg, namespace, pod, ip, port)
     return rc
@@ -287,12 +297,14 @@ def _scope_namespace(cfg: E2EConfig, scope: str) -> str:
     return cfg.log_collector_namespace if scope == "log-collector" else cfg.platform_namespace
 
 
-def check_positive_flows(cfg: E2EConfig, document: dict[str, Any]) -> None:
+def check_positive_flows(cfg: E2EConfig, document: dict[str, Any]) -> set[str]:
+    """Fail on a blocked T flow; return the workloads a flow reached, which the negative checks then know are served."""
     log.step("Checking that the T flows connect with default-deny on...")
     sources: dict[tuple[str, str], list[tuple[Any, int]]] = {}
     for scope, labels, destination, port in positive_probes(document):
         sources.setdefault((scope, _selector(labels)), []).append((destination, port))
     failures: list[str] = []
+    served: set[str] = set()
     for index, ((scope, selector), targets) in enumerate(sorted(sources.items())):
         labels = dict(pair.split("=", 1) for pair in selector.split(",") if pair)
         namespace = _scope_namespace(cfg, scope)
@@ -306,13 +318,20 @@ def check_positive_flows(cfg: E2EConfig, document: dict[str, Any]) -> None:
                 if ip is None:
                     log.info(f"Skipping {scope}[{selector}] -> {destination}:{port}: no such pod or endpoint.")
                     continue
-                if _connect_after_policy_lag(cfg, namespace, pod, ip, port) == 28:
-                    failures.append(f"{namespace}[{selector or 'no labels'}] -> {ip}:{port} {destination} timed out")
+                if _connect_after_policy_lag(cfg, namespace, pod, ip, port) in DENIED:
+                    failures.append(
+                        f"{namespace}[{selector or 'no labels'}] -> {ip}:{port} {destination} did not connect"
+                    )
+                else:
+                    served.update(
+                        name for name, labels in document["workloads"].items() if labels == destination.get("pods")
+                    )
     if failures:
         raise E2EError("a documented flow is blocked:\n" + "\n".join(failures))
+    return served
 
 
-def check_negative_flows(cfg: E2EConfig, document: dict[str, Any]) -> None:
+def check_negative_flows(cfg: E2EConfig, document: dict[str, Any], served: frozenset[str] = frozenset()) -> None:
     log.step("Checking that pods with no allowed flow cannot reach the protected backends...")
     targets = {}
     for workload in PROTECTED:
@@ -358,16 +377,18 @@ def check_negative_flows(cfg: E2EConfig, document: dict[str, Any]) -> None:
     try:
         # (namespace, name, allowed (workload, port) pairs): the probes are unlabelled, so only the stage-wide rows
         # (F6, F9, F12) apply, and a stage namespace reaches its own coordinator or the shared one.
+        # The stage probes come first: a connect they make proves a workload served before a refusal counts as a drop.
         cases = [
-            (UNTRUSTED_NAMESPACE, "outside", set()),
             (cfg.namespace, "stage", stage_wide(document) | trino_open(cfg.namespace)),
-            (cfg.platform_namespace, "platform", set()),
             *(
                 (ns, f"stage-{ns}", stage_wide(document) | trino_open(ns))
                 for ns in stage_namespaces
                 if ns != cfg.namespace
             ),
+            (cfg.platform_namespace, "platform", set()),
+            (UNTRUSTED_NAMESPACE, "outside", set()),
         ]
+        proven = set(served)
         for namespace, name, allowed in cases:
             with _probe_pod(cfg, namespace, {}, f"olf-e2e-deny-{name}") as pod:
                 for workload, (ip, ports) in targets.items():
@@ -378,7 +399,9 @@ def check_negative_flows(cfg: E2EConfig, document: dict[str, Any]) -> None:
                         )
                         for port in ports
                     }
-                    problems += judge_probes(namespace, workload, ip, rcs, allowed)
+                    problems += judge_probes(namespace, workload, ip, rcs, allowed, workload in proven)
+                    if any(rcs[port] == 0 for port in rcs if (workload, port) in allowed):
+                        proven.add(workload)
     finally:
         kubectl(cfg, ["delete", "namespace", UNTRUSTED_NAMESPACE, "--ignore-not-found", "--wait=false"])
     if problems:
@@ -409,13 +432,15 @@ def check_ingress_callers(cfg: E2EConfig, document: dict[str, Any]) -> None:
     callers, ports = ingress_callers(document)
     allowed = {(INGRESS, port) for port in ports}
     cases = [(labels, allowed) for labels in callers] + [(RUN_POD_LABELS, set())]
+    served = False
     problems: list[str] = []
     for index, (labels, open_to) in enumerate(cases):
         with _probe_pod(cfg, cfg.namespace, labels, f"olf-e2e-ingress-{index}") as pod:
             # Only an allowed probe is retried: a drop is what the run pod should get.
             connect = _connect_after_policy_lag if open_to else _connect
             rcs = {port: connect(cfg, cfg.namespace, pod, ip, port) for port in ports}
-            problems += judge_probes(f"{cfg.namespace}[{_selector(labels)}]", INGRESS, ip, rcs, open_to)
+            problems += judge_probes(f"{cfg.namespace}[{_selector(labels)}]", INGRESS, ip, rcs, open_to, served)
+            served = served or any(rcs[port] == 0 for port in rcs if (INGRESS, port) in open_to)
     if problems:
         raise E2EError("stage access to the ingress is wrong:\n" + "\n".join(problems))
 
@@ -607,7 +632,7 @@ def _label_drift(cfg: E2EConfig) -> list[str]:
 
 def check_network_and_rbac(cfg: E2EConfig) -> None:
     document = load_flows(cfg)
-    check_negative_flows(cfg, document)
+    served = check_positive_flows(cfg, document)
+    check_negative_flows(cfg, document, frozenset(served))
     check_ingress_callers(cfg, document)
-    check_positive_flows(cfg, document)
     check_rbac(cfg)
