@@ -348,7 +348,10 @@ def test_local_path_on_several_nodes_warns_and_changes_nothing(
 
     _require(_config(tmp_path, Size.SMALL), cluster)
 
-    assert (len(warnings) == 1 and "'standard'" in warnings[0] and "Longhorn" in warnings[0]) is warns
+    if warns:
+        assert len(warnings) == 1 and "'standard'" in warnings[0] and "Longhorn" in warnings[0]
+    else:
+        assert warnings == []
     assert cluster.mutations() == []
 
 
@@ -404,9 +407,10 @@ def test_templates_already_on_the_named_class_are_left_alone(tmp_path: Path) -> 
     assert cluster.mutations() == []
 
 
-def test_without_a_named_class_nothing_is_read(tmp_path: Path) -> None:
+def test_without_a_named_class_only_the_node_list_is_read(tmp_path: Path) -> None:
     cluster = _Cluster(_SMALL, classes={"standard": False})
 
     _require(_config(tmp_path, Size.SMALL), cluster)
 
-    assert cluster.calls == []
+    assert [call.argv[call.argv.index("get") + 1] for call in cluster.calls] == ["nodes"]
+    assert cluster.mutations() == []

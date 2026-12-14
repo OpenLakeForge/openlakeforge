@@ -285,9 +285,15 @@ def _warn_local_path_on_many_nodes(
     nodes = tools.kubectl.get(
         "nodes", context=kube_context, kubeconfig=config.paths.kubeconfig_path, output="json", env=env, check=False
     )
-    if not nodes.ok or len(_items(nodes.stdout, what="nodes")) < 2:
+    try:
+        if not nodes.ok or len(_items(nodes.stdout, what="nodes")) < 2:
+            return
+    except DeploymentPreconditionError:
         return
-    classes = _storage_classes(config, tools, kube_context=kube_context, env=env)
+    try:
+        classes = _storage_classes(config, tools, kube_context=kube_context, env=env)
+    except DeploymentPreconditionError:
+        return
     name = config.context.topology.storage_class or classes.default
     if classes.provisioners.get(name) == _LOCAL_PATH:
         log.warn(
