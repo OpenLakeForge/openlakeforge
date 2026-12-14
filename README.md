@@ -38,7 +38,7 @@ It is built for:
 - 🪶 **Run by a small data team** — assembled, pinned and tested, so you don't need a platform engineer to start.
 - 🔁 **Build once, promote to production** — a change becomes an immutable project revision, tested in DEV and activated unchanged in PROD.
 - 🧩 **Modular** — use the core data platform alone, or add governance and analytics.
-- ☁️ **Deploy anywhere** — the local stack is complete; Scaleway is supported, and the AWS, Azure and
+- ☁️ **Deploy anywhere** — the local stack is complete; Scaleway and your own K3s cluster are supported, and the AWS, Azure and
   OVHcloud previews implement the same contracts for a subset of it.
 - 🧊 **Open table format** — Apache Iceberg keeps storage independent from the engines that use it.
 - 🏗️ **Infrastructure included** — Kubernetes, Terraform and Helm come with the platform.
@@ -147,7 +147,7 @@ The same project runs in your own cloud account:
   [Deploy to Scaleway](/docs/guides/cloud/deploy-to-scaleway.md)
 - ☁️ **OVHcloud** _(preview)_ — Managed Kubernetes and Object Storage with the in-cluster platform services:
   [Deploy to OVHcloud](/docs/guides/cloud/deploy-to-ovhcloud.md)
-- 🖥️ **Your own K3s cluster** _(preview)_ — on-prem, with the in-cluster platform services:
+- 🖥️ **Your own K3s cluster** — on-prem, with the in-cluster platform services:
   [Deploy to your own cluster](/docs/guides/deploy-to-your-cluster.md)
 
 ## Documentation
@@ -163,7 +163,7 @@ The same project runs in your own cloud account:
 ## Project status
 
 OpenLakeForge is **beta** and under active development. The beta covers the
-local provider with the Slim and Full presets, and Scaleway; AWS, Azure, OVHcloud and on-prem are previews
+local provider with the Slim and Full presets, Scaleway and on-prem K3s; AWS, Azure and OVHcloud are previews
 ([lifecycle stages](/docs/release/releasing.md#lifecycle-stages)). The local provider is complete;
 the cloud adapters cover a subset of its modules and their validation
 and support maturity differ.

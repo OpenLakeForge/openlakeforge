@@ -159,6 +159,10 @@ def test_profile_validate_notes_preview_providers_only(tmp_path: Path) -> None:
     assert scaleway.exit_code == 0, scaleway.output
     assert "Deployment Profile is valid." in scaleway.output
     assert "preview" not in scaleway.output
+    (tmp_path / "openlakeforge.yaml").write_text(_ONPREM_PROFILE, encoding="utf-8")
+    onprem = runner.invoke(app, ["profile", "validate", "--project", str(tmp_path)])
+    assert onprem.exit_code == 0, onprem.output
+    assert "preview" not in onprem.output
 
 
 def test_profile_resolve_reports_the_observability_defaults_for_slim_and_full(tmp_path: Path) -> None:
