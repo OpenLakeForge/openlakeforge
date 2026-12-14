@@ -22,6 +22,8 @@ from olf.common import log
 # Every User field OpenMetadata 1.13.6 lists (UserResource.FIELDS); each but roles and teams is state a
 # re-created user would lose, so any of them set rules the user out.
 _KEPT = ("roles", "teams")
+# Plain User fields CreateUser also takes, carried over as they are.
+_COPIED = ("displayName", "description", "timezone")
 _LOST = ("owns", "follows", "domains", "personas", "defaultPersona", "personaPreferences", "profile")
 
 
@@ -73,6 +75,7 @@ def repair_signin_emails(client: OpenMetadataClient, environ: Mapping[str, str] 
                 "email": email,
                 "roles": [role["id"] for role in roles],
                 "teams": [team["id"] for team in teams],
+                **{field: user[field] for field in _COPIED if user.get(field)},
             },
             ok_statuses=(200, 201),
         )

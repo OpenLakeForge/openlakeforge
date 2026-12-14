@@ -50,13 +50,32 @@ def _repair(client: FakeClient) -> list[str]:
 
 
 def test_a_self_registered_user_with_the_token_email_is_recreated_with_its_roles_and_teams() -> None:
-    ada = _user("u1", "ada", "ada@example.com", roles=[{"id": "r1", "name": "R"}], teams=[{"id": "t1", "name": "T"}])
+    ada = _user(
+        "u1",
+        "ada",
+        "ada@example.com",
+        roles=[{"id": "r1", "name": "R"}],
+        teams=[{"id": "t1", "name": "T"}],
+        displayName="Ada L.",
+        timezone="Europe/Paris",
+    )
     client = FakeClient([ada], {"u1": "ada"})
 
     assert _repair(client) == ["ada"]
     assert client.writes == [
         ("DELETE", "/api/v1/users/u1", {"hardDelete": "true"}),
-        ("POST", "/api/v1/users", {"name": "ada", "email": "ada@open-metadata.org", "roles": ["r1"], "teams": ["t1"]}),
+        (
+            "POST",
+            "/api/v1/users",
+            {
+                "name": "ada",
+                "email": "ada@open-metadata.org",
+                "roles": ["r1"],
+                "teams": ["t1"],
+                "displayName": "Ada L.",
+                "timezone": "Europe/Paris",
+            },
+        ),
     ]
 
 
