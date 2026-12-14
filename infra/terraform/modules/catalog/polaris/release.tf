@@ -176,6 +176,8 @@ resource "helm_release" "polaris" {
       authentication = {
         tokenBroker = {
           type = "symmetric-key"
+          # Lifetime of every token Polaris issues, so of the Gold dbt token, which Trino never refreshes mid-query.
+          maxTokenGeneration = "PT${var.token_lifetime_seconds}S"
           secret = {
             name = local.token_broker_secret
             symmetricKey = {

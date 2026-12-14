@@ -278,8 +278,8 @@ query` needs `issuer: github`, which AWS has no adapter for. Enforced by:
   both modes, so their fence is per stage either way. Keys are minted in the
   cluster by a Job of the store's module (ADR 0014: no key enters Terraform
   state) or, on premises, come from Secrets the operator supplies.
-- A Gold generation must build within the processing token's lifetime (one
-  hour), start-up included.
+- A Gold statement must finish within the processing token's lifetime, which
+  follows `spec.jobs.size` (the Floe Job deadline: one hour at `small`).
 - Polaris denials reach a Superset chart as Trino's generic error; Superset has
   no hook for a custom message.
 - One coordinator per stage costs about 2 Gi requested per extra stage at
