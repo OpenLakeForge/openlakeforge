@@ -741,7 +741,7 @@ def test_graphql_transport_never_replays_a_request_the_server_may_have_received(
     with pytest.raises(DagsterTransientError):
         _dagster._graphql_over(route)("mutation { launchPipelineExecution }", None)
 
-    assert revived == []
+    assert revived == [True]  # relaunched for the next request, never replayed
     assert session.calls == 1
 
 
@@ -818,3 +818,46 @@ def test_launching_several_products_starts_the_one_another_reads_from_first(
     _dagster.launch_and_poll_dagster_jobs(cfg)  # type: ignore[arg-type]
 
     assert launched == ["widgets_beta_pipeline", "widgets_alpha_pipeline"]
+
+
+_TIMEOUT = requests.ReadTimeout("Read timed out. (read timeout=30)")
+
+
+def test_graphql_transport_relaunches_a_forward_that_times_out_and_retries_the_query() -> None:
+    from olf.infra import access
+
+    revived: list[int] = []
+    session = _dead_then_alive_session("http://127.0.0.1:13000", failures=1, error=_TIMEOUT)
+    route = access.Route("http://127.0.0.1:13000", revive=lambda: revived.append(session.calls))
+    object.__setattr__(route, "session", lambda: session)
+
+    assert _dagster._graphql_over(route)("query Runs { runs }", None) == {"data": {"ok": True}}
+    assert revived == [1]
+    assert session.calls == 2
+
+
+def test_graphql_transport_relaunches_after_a_timed_out_mutation_but_never_replays_it() -> None:
+    from olf.infra import access
+
+    revived: list[bool] = []
+    session = _dead_then_alive_session("http://127.0.0.1:13000", failures=5, error=_TIMEOUT)
+    route = access.Route("http://127.0.0.1:13000", revive=lambda: revived.append(True))
+    object.__setattr__(route, "session", lambda: session)
+
+    with pytest.raises(DagsterTransientError, match="timed out"):
+        _dagster._graphql_over(route)("mutation { launchPipelineExecution }", None)
+
+    assert revived == [True]
+    assert session.calls == 1
+
+
+def test_graphql_transport_without_a_forward_does_not_retry_a_timeout() -> None:
+    from olf.infra import access
+
+    session = _dead_then_alive_session("https://dagster.olf.localhost", failures=5, error=_TIMEOUT)
+    route = access.Route("https://dagster.olf.localhost")
+    object.__setattr__(route, "session", lambda: session)
+
+    with pytest.raises(DagsterTransientError):
+        _dagster._graphql_over(route)("query Runs { runs }", None)
+    assert session.calls == 1
