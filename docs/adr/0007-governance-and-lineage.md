@@ -118,10 +118,15 @@ and the Slim case in `infra/terraform/environments/local/tests/wiring.tftest.hcl
 **D10. A result is published only to an existing table in its own stage.** The
 table FQN is `<catalog service>.lakehouse_<stage>.<schema>.<table>`, built from
 the stage the manifest was written for, so a DEV manifest can name only DEV
-FQNs. An unregistered table or column keeps the result pending, retried with
-backoff, and nothing is created implicitly; after `MAX_ATTEMPTS` (10) the
-result is `failed` until a replay with `--retry-failed`. Enforced by:
-`QualityCatalog` in `quality_publisher.py` and `MAX_ATTEMPTS` in
+FQNs. An unregistered table or column keeps the result pending and nothing is created
+implicitly. It is retried on every pass, with no backoff and no attempt spent
+(#1862), so it publishes on the first pass after the table is registered; it
+stays visible as pending and the publication lag signal still counts it, until
+its manifest is older than the 30-day scan window. A pass works runs that only
+wait after every other run, so they never crowd out newer ones. Transient errors and
+refusals keep the backoff and give up as `failed` after `MAX_ATTEMPTS` (10),
+until a replay with `--retry-failed`. Enforced by: `QualityCatalog` in
+`quality_publisher.py`, and `MAX_ATTEMPTS` and `ResultSync.wait` in
 `packages/core/openlakeforge_core/quality_sync.py`.
 
 **D11. A case is stable, and an execution adds one result.** A case is named

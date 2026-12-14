@@ -53,3 +53,11 @@ def test_summary_reports_lag_of_the_oldest_unpublished_result():
     summary = summarize("dev", [old, done], now=NOW)
     assert (summary.pending, summary.synced, summary.lag_seconds) == (1, 1, 7200)
     assert SyncSummary.from_json(summary.to_json()) == summary
+
+
+def test_wait_is_due_on_the_next_pass_and_spends_no_attempt():
+    sync = ResultSync("a").retry(NOW, "down").wait("table not registered in OpenMetadata")
+    assert sync.attempts == 1
+    assert sync.state is ResultState.PENDING
+    assert sync.due(NOW)
+    assert "not registered" in (sync.reason or "")
