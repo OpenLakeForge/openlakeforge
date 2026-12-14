@@ -78,7 +78,7 @@ class Route:
     # requests reads `no_proxy` from the call, not from `Session.proxies`, so `session()` injects it per request.
     proxies: Mapping[str, str] = field(default_factory=dict)
     verify: bool | str = True
-    # Relaunches a port-forward that died or stopped carrying traffic; None for an ingress URL, which has nothing to re-establish.
+    # Relaunches a port-forward that died or stopped carrying traffic; None for an ingress URL (nothing to relaunch).
     revive: Callable[[], None] | None = field(default=None, compare=False)
 
     def session(self) -> requests.Session:
