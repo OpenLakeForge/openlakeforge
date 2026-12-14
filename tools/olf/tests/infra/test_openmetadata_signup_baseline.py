@@ -118,7 +118,7 @@ def test_the_command_applies_the_baseline_only_under_sso(
     monkeypatch.setattr(_bootstrap, "bootstrap_auth", lambda *_args, **_kwargs: client)
     monkeypatch.setattr(_stale_services, "remove_legacy_services", lambda _client: None)
     monkeypatch.setattr(_signup_baseline, "restrict_signup_defaults", restricted.append)
-    monkeypatch.setattr(_signin_emails, "repair_signin_emails", lambda _client: [])
+    monkeypatch.setattr(_signin_emails, "repair_signin_emails", lambda *_args: [])
 
     result = CliRunner().invoke(app, ["infra", "openmetadata", "bootstrap", "--om-url", "http://om:8585", *flags])
 

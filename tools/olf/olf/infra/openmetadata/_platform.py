@@ -60,7 +60,7 @@ def run_bootstrap(
     _stale_services.remove_legacy_services(client)
     if sso:
         _signup_baseline.restrict_signup_defaults(client)
-        _signin_emails.repair_signin_emails(client)
+        _signin_emails.repair_signin_emails(client, environ)
     if seed:
         _search_reindex.ensure_search_indexed(client, seed)
 

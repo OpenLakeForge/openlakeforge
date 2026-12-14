@@ -384,6 +384,17 @@ def test_the_registered_name_is_the_principal_openmetadata_derives(claim: str | 
     assert reads.openmetadata_user_name(claim) == name
 
 
+def test_an_email_form_claim_is_registered_with_that_email(
+    api: TestClient, openmetadata: FakeOpenMetadata, mint: Mint
+) -> None:
+    openmetadata.unknown = {"ada"}
+    token = mint(groups=list(ROLE_MAPPING["viewer"]), preferred_username="Ada@example.org")
+
+    assert api.get("/api/v1/domains", headers=bearer(token)).status_code == 200
+    # OpenMetadata takes an email-form claim as the email, not `<name>@<principalDomain>`.
+    assert openmetadata.registered == [{"name": "ada", "email": "Ada@example.org"}]
+
+
 def test_a_caller_without_preferred_username_is_not_registered(
     api: TestClient, openmetadata: FakeOpenMetadata, mint: Mint
 ) -> None:

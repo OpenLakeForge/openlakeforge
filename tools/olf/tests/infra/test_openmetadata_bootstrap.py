@@ -235,7 +235,7 @@ def test_the_command_bootstraps_the_shared_namespace(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(_bootstrap, "bootstrap_auth", lambda *args, **kwargs: calls.append((args, kwargs)))
     monkeypatch.setattr(_stale_services, "remove_legacy_services", lambda _client: None)
     monkeypatch.setattr(_signup_baseline, "restrict_signup_defaults", lambda _client: None)
-    monkeypatch.setattr(_signin_emails, "repair_signin_emails", lambda _client: [])
+    monkeypatch.setattr(_signin_emails, "repair_signin_emails", lambda *_args: [])
 
     result = CliRunner().invoke(app, ["infra", "openmetadata", "bootstrap", "--om-url", "http://om:8585", "--sso"])
 

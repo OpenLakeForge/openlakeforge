@@ -312,7 +312,7 @@ def _read_openmetadata[T](request: Request, read: Callable[[OpenMetadataClient],
             if exc.status != 404 or "user instance for" not in str(exc) or not name:
                 raise
             log.info("Registering %s in OpenMetadata on first use", name)
-            client.register_self(name)
+            client.register_self(name, principal.username or name)
             return read(client)
 
 
