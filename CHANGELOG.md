@@ -19,11 +19,15 @@ for how a release is cut and verified.
 
 ### Changed
 
+- `olf infra backup` and `restore` cover Scaleway and OVHcloud. Their
+  PostgreSQL and Polaris run in the cluster under the local root's names, so
+  nothing backed them up before; the buckets are copied with the platform
+  identity's key (#1871).
 - OVHcloud is supported: the beta promise covers it, and `olf profile validate`
   no longer prints a preview notice for it. The published `v0.8.0-beta.1`
   passed deploy, the full e2e, a role-sync team change and destroy in `GRA11`
   with the Full preset (2026-12-14). The Dex perimeter drills run on local kind
-  only, and backup and restore do not cover it yet (#1871) (#1643).
+  only (#1643).
 - On-prem K3s is supported: the beta promise covers it with `local` and
   `scaleway`, and `olf profile validate` no longer prints a preview notice for
   it. Deploy, query and destroy passed on three real K3s VMs with Longhorn and

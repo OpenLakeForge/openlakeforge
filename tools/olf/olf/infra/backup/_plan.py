@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from olf.common.provider_contracts import ProviderContracts
-from olf.infra.backup import BackupError
+from olf.infra.backup import PROVIDER_NAMES, PROVIDERS, BackupError
 from olf.infra.backup._manifest import SecretRef
 from olf.infra.polaris_bootstrap import ROOT_CREDENTIALS_SECRET, bootstrap_plan
 
@@ -42,11 +42,11 @@ def plan_from_contract(
     """`github_oauth_secret` is the Secret `spec.identity.github.oauth_app_secret_ref` names; it is the
     operator's, created out-of-band, so the contract does not carry it."""
     provider = contracts.deployment.get("provider")
-    if provider not in ("local", "onprem"):
-        # The names below are the local root's, which onprem deploys too; a cloud root names its databases and
-        # catalog differently, and its managed services back up their own state (cloud restore is tracked in #47).
+    if provider not in PROVIDERS:
+        # The names below are the local root's, which onprem deploys and the s3-cloud root keeps; the AWS and Azure
+        # roots name their databases and catalog differently (cloud restore there is tracked in #47).
         raise BackupError(
-            f"olf infra backup supports the local and onprem providers only; this deployment is {provider!r}."
+            f"olf infra backup supports the {PROVIDER_NAMES} providers only; this deployment is {provider!r}."
         )
     shared = contracts.shared.values
     stages = sorted(contracts.stages.values(), key=lambda stage: stage.name.value)

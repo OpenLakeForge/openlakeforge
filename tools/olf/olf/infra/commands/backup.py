@@ -33,7 +33,7 @@ def backup(
     from olf.common.deployment.errors import DeploymentError
     from olf.common.provider_contracts import ProviderContractError, parse_provider_contracts
     from olf.infra import k8s
-    from olf.infra.backup import BackupError
+    from olf.infra.backup import PROVIDER_NAMES, PROVIDERS, BackupError
     from olf.infra.backup._backup import run_backup
     from olf.infra.backup._bundle import read_passphrase
     from olf.infra.backup._cluster import cluster_operations
@@ -44,10 +44,10 @@ def backup(
         context = deployment_context_for_profile(profile_file)
     else:
         context = deployment_context("", profile="", namespace="", cluster_name="", project_root=project_root)
-    if context.provider.value not in ("local", "onprem"):
+    if context.provider.value not in PROVIDERS:
         raise typer.Exit(
             code=fail(
-                f"backup supports the local and onprem providers only; this deployment is {context.provider.value}."
+                f"backup supports the {PROVIDER_NAMES} providers only; this deployment is {context.provider.value}."
             )
         )
     profile_path = Path(profile_file) if profile_file else context.paths.repo_root / "openlakeforge.yaml"

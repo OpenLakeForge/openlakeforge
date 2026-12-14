@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from olf.infra import k8s
-from olf.infra.backup import BackupError
+from olf.infra.backup import PROVIDER_NAMES, PROVIDERS, BackupError
 from olf.infra.backup._bundle import decrypt_secrets
 from olf.infra.backup._manifest import FORMAT, Manifest, load_manifest, sha256_file, verify_checksums
 
@@ -48,9 +48,9 @@ def preflight(
 def _check_compatible(manifest: Manifest, *, release: str, profile: Path, stages: tuple[str, ...]) -> None:
     if manifest.format != FORMAT:
         raise BackupError(f"backup format {manifest.format} is not the format {FORMAT} this olf restores")
-    if manifest.provider not in ("local", "onprem"):
+    if manifest.provider not in PROVIDERS:
         raise BackupError(
-            f"only the local and onprem providers are restored; this backup is from {manifest.provider!r}"
+            f"only the {PROVIDER_NAMES} providers are restored; this backup is from {manifest.provider!r}"
         )
     if manifest.release != release:
         raise BackupError(

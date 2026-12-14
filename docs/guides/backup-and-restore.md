@@ -2,7 +2,8 @@
 
 How to back up a local OpenLakeForge deployment, and how to restore the backup
 onto the same cluster or onto a cluster you destroyed and created again from
-the same release. The commands cover the local and onprem providers.
+the same release. The commands cover the local, onprem, Scaleway and OVHcloud
+providers.
 
 ## What a backup holds
 
@@ -222,7 +223,8 @@ stage.
 
 | Limit | Detail |
 | --- | --- |
-| Local and onprem only | `olf infra backup` and `restore` refuse AWS, Azure, Scaleway and OVHcloud deployments. Their managed services back up their own state (#47). |
+| Not AWS or Azure | `olf infra backup` and `restore` refuse AWS and Azure deployments, whose roots name their databases and catalog differently (#47). |
+| Scaleway and OVHcloud | PostgreSQL, Polaris and the Secrets are read in the cluster, as on local. The buckets are copied straight from the provider's Object Storage with the platform identity's key, read from its Secret in `olf-system`, so the machine running `olf` needs no other key. The copy goes over the internet and egress is billed by the provider; a restore uploads every object again. |
 | Your own S3 store (onprem) | Backup copies the buckets from your store at its endpoint, and restore makes each one equal to the backup. The objects are copied with the key in the Secret `external-s3-creds` in `olf-system`, which both fail without; restore's platform reconcile uses the key exported as `ONPREM_S3_ACCESS_KEY_ID` and `ONPREM_S3_SECRET_ACCESS_KEY`. The store must be reachable from the machine running `olf`. |
 | Same release | Restore refuses a backup from another release. Restore on the release that took it, then upgrade. |
 | Same profile | The backup records the SHA-256 of `openlakeforge.yaml`. Any edit, including a different stage set, is refused. |

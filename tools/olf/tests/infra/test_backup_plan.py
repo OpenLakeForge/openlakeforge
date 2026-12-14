@@ -95,8 +95,18 @@ def test_a_stage_without_analytics_or_governance_or_dex_is_not_planned() -> None
 def test_a_cloud_deployment_is_refused_rather_than_planned_with_local_names() -> None:
     contracts = full_contracts()
     aws = replace(contracts, deployment={**contracts.deployment, "provider": "aws"})
-    with pytest.raises(BackupError, match="local and onprem providers only"):
+    with pytest.raises(BackupError, match="local, onprem, scaleway and ovhcloud providers only"):
         plan_from_contract(aws, shared_namespace="olf-system")
+
+
+@pytest.mark.parametrize("provider", ["scaleway", "ovhcloud"])
+def test_an_s3_cloud_deployment_is_planned_with_the_local_names(provider: str) -> None:
+    contracts = full_contracts()
+    cloud = replace(contracts, deployment={**contracts.deployment, "provider": provider})
+
+    plan = plan_from_contract(cloud, shared_namespace="olf-system")
+
+    assert plan == plan_from_contract(contracts, shared_namespace="olf-system")
 
 
 def _port_forward(contracts: ProviderContracts, *, trino_tls: bool) -> ProviderContracts:
