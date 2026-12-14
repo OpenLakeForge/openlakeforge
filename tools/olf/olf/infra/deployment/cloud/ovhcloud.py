@@ -255,6 +255,11 @@ class OvhcloudBackend:
             f"{profile}-<stage>-<layer> buckets and 'openlakeforge:{profile}:*' users by hand: "
             "docs/reference/storage-identities.md#ovhcloud-object-storage"
         )
+        # Only the names the Job makes, for every stage (one disabled since keeps its buckets and their owner): a
+        # prefix match would take another deployment's `<profile>-x-...` buckets.
+        ours = [topology.ops_bucket_name()] + [
+            bucket_name(profile, stage, layer) for stage in StageName for layer in BUCKET_LAYERS
+        ]
         keys = {}
         for name in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"):
             result = tools.kubectl.get(
@@ -268,15 +273,11 @@ class OvhcloudBackend:
                 check=False,
             )
             if result.returncode != 0 or not result.stdout.strip():
-                log.warn(notice)
+                # Nothing can empty what is left once the foundation goes: stop here if anything is.
+                _require_nothing_left(env, profile, ours, _object_store_region(topology.region or "").upper(), notice)
                 return {}
             keys[name] = base64.b64decode(result.stdout).decode("utf-8")
         client = _s3_client(keys, _object_store_region(topology.region or ""))
-        # Only the names the Job makes, for every stage (one disabled since keeps its buckets and their owner): a
-        # prefix match would take another deployment's `<profile>-x-...` buckets.
-        ours = [topology.ops_bucket_name()] + [
-            bucket_name(profile, stage, layer) for stage in StageName for layer in BUCKET_LAYERS
-        ]
         try:
             listed = {bucket["Name"] for bucket in client.list_buckets()["Buckets"]}
             # Names come from `ours`, not the listing: what came back on the platform key is not logged.
@@ -318,11 +319,17 @@ class OvhcloudBackend:
         client, buckets = self._store
         profile = config.context.topology.profile_name
         for name in buckets:
-            if empty_buckets:
-                log.step(f"Deleting every object version in bucket {name}...")
-                _empty_bucket(client, name)
-            log.step(f"Deleting bucket {name}...")
-            client.delete_bucket(Bucket=name)
+            try:
+                if empty_buckets:
+                    log.step(f"Deleting every object version in bucket {name}...")
+                    _empty_bucket(client, name)
+                log.step(f"Deleting bucket {name}...")
+                client.delete_bucket(Bucket=name)
+            except ClientError as error:
+                # Gone already (a destroy that stopped part-way): go on to the next bucket and the users.
+                if error.response.get("Error", {}).get("Code") not in {"404", "NoSuchBucket", "NotFound"}:
+                    raise
+                log.step(f"Bucket {name} is already gone.")
         # Users last: a bucket is private to its creator, so one left behind by a deleted user has no reader.
         token = _token(env)
         service = env["OVH_CLOUD_PROJECT_SERVICE"]
@@ -518,6 +525,27 @@ def _empty_bucket(client: Any, bucket: str) -> None:
         objects += [{"Key": o["Key"], "VersionId": o["VersionId"]} for o in page.get("DeleteMarkers", [])]
         if objects:
             client.delete_objects(Bucket=bucket, Delete={"Objects": objects, "Quiet": True})
+
+
+def _require_nothing_left(env: Mapping[str, str], profile: str, ours: Sequence[str], region: str, notice: str) -> None:
+    """With the platform key gone, ask the API (the operator's own credentials still work) whether the Job's buckets or
+    users remain, and stop before the foundation goes if so."""
+    token = _token(env)
+    service = env["OVH_CLOUD_PROJECT_SERVICE"]
+    containers = _get(f"/cloud/project/{service}/region/{region}/storage", token)
+    containers.raise_for_status()
+    users = _get(f"/cloud/project/{service}/user", token)
+    users.raise_for_status()
+    left = [name for name in ours if name in {str(item.get("name")) for item in containers.json()}]
+    left += [
+        f"user {user.get('description')}"
+        for user in users.json()
+        if str(user.get("description", "")).startswith(f"openlakeforge:{profile}:")
+    ]
+    if left:
+        raise DeploymentPreconditionError(
+            f"{notice}. Destroy stops before the foundation goes, because these are still there: {', '.join(left)}"
+        )
 
 
 def _get(path: str, token: str) -> requests.Response:

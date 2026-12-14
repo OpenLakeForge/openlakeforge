@@ -493,6 +493,7 @@ class _Destroy:
     def __init__(self, monkeypatch: pytest.MonkeyPatch, objects: dict[str, int]) -> None:
         self.objects = objects  # versions per bucket; the first of them is a delete marker
         self.rejected: str | None = None
+        self.gone: set[str] = set()  # buckets that answer NoSuchBucket
         self.deleted: list[str] = []
         monkeypatch.setattr(ovhcloud, "_s3_client", lambda keys, region: self)
         monkeypatch.setattr(requests, "post", lambda url, *, data, timeout: _response(200, {"access_token": "tok"}))
@@ -500,7 +501,15 @@ class _Destroy:
             {"id": "u1", "description": "openlakeforge:legacy:platform"},
             {"id": "u2", "description": "openlakeforge:other:platform"},
         ]
-        monkeypatch.setattr(requests, "get", lambda url, *, headers, timeout: _response(200, users))
+        self.users = users
+        self.remote = list(objects)  # the containers the API lists
+        monkeypatch.setattr(
+            requests,
+            "get",
+            lambda url, *, headers, timeout: _response(
+                200, [{"name": n} for n in self.remote] if url.endswith("/storage") else self.users
+            ),
+        )
         monkeypatch.setattr(
             requests,
             "delete",
@@ -526,6 +535,8 @@ class _Destroy:
         self.objects[Bucket] = 0
 
     def delete_bucket(self, Bucket: str) -> None:
+        if Bucket in self.gone:
+            raise ClientError({"Error": {"Code": "NoSuchBucket"}}, "DeleteBucket")
         if self.objects[Bucket]:
             raise ClientError({"Error": {"Code": "BucketNotEmpty"}}, "DeleteBucket")
         self.deleted.append("bucket " + Bucket)
@@ -619,15 +630,44 @@ def test_destroy_stops_when_the_bucket_listing_fails_for_another_reason(
     assert fake.deleted == []
 
 
-def test_destroy_leaves_everything_and_goes_on_when_the_platform_secret_is_gone(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+def test_destroy_goes_on_past_a_bucket_that_is_already_gone(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    fake = _Destroy(monkeypatch, _BUCKETS | {"legacy-dev-silver": 3})
+    fake.gone = {"legacy-dev-bronze"}  # a destroy that stopped here before
+
+    _destroy(tmp_path)
+
+    assert fake.deleted == [
+        "bucket legacy-ops",
+        "objects legacy-dev-silver x3",
+        "bucket legacy-dev-silver",
+        "user u1",
+    ]
+
+
+def test_destroy_stops_before_the_foundation_when_the_platform_secret_is_gone_and_things_are_left(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     fake = _Destroy(monkeypatch, _BUCKETS)
+
+    with pytest.raises(DeploymentPreconditionError) as raised:
+        _destroy(tmp_path, secret_exists=False)
+
+    message = str(raised.value)
+    assert "legacy-dev-bronze" in message and "openlakeforge:legacy:platform" in message
+    assert "other" not in message.split("still there:")[1]  # another deployment's leftovers are not named
+    assert fake.deleted == []
+
+
+def test_destroy_goes_on_when_the_platform_secret_is_gone_and_nothing_is_left(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake = _Destroy(monkeypatch, _BUCKETS)
+    fake.remote = ["other-dev-gold", "legacy-tfstate-gra"]
+    fake.users = [{"id": "u2", "description": "openlakeforge:other:platform"}]
 
     assert _destroy(tmp_path, secret_exists=False) == {}
 
     assert fake.deleted == []
-    assert "by hand" in capsys.readouterr().err
 
 
 def test_a_published_domain_passes_acme_and_the_issuer_to_the_root_and_an_unpublished_one_does_not(
