@@ -94,6 +94,10 @@ The node type and count follow the profile's `query.size`; there is no
 environment variable for them. See
 [node pool](../../reference/deployment-profile.md#sizes-and-the-node-pool).
 
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `SCW_ROOT_VOLUME_GB` | unset (Kapsule's default, 20 GB) | Root disk of each node, at least 20. Floe downloads source files there. Changing it replaces the node pool, so set it before the first deploy. A `jobs.size: large` load of 40 GB and 200 GB entities needed 150 GB (3 nodes, about 0.06 EUR per hour for the disks at SBS 5K). |
+
 ## 4. Deploy
 
 Create the remote Terraform state bucket first. It is versioned and readable
