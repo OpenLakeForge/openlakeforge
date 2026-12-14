@@ -293,9 +293,9 @@ def test_unregistered_table_stays_pending_and_publishes_once_registered(bucket, 
     assert pub.reconcile(now=T0 + timedelta(hours=1)).published == 1
 
 
-def test_results_that_never_find_their_table_end_failed_and_replay_resets_them(bucket, om):
+def test_results_the_catalog_keeps_refusing_end_failed_and_replay_resets_them(bucket, om):
     put_manifest(bucket, [result("floe_not_null")])
-    del om.tables[SILVER]
+    om.refuse = 401
     pub = publisher(bucket, om)
     now = T0
     for _ in range(MAX_ATTEMPTS):
@@ -306,7 +306,7 @@ def test_results_that_never_find_their_table_end_failed_and_replay_resets_them(b
     state = RunSync.from_json(bucket.objects[STATE_KEY][0].decode())
     assert state.count(ResultState.FAILED) == 1
 
-    om.tables[SILVER] = ["id"]
+    om.refuse = None
     assert pub.reconcile(now=now + timedelta(hours=2)).published == 0
     assert pub.reconcile(now=now + timedelta(hours=3), retry_failed=True).published == 1
 
@@ -403,11 +403,11 @@ def test_retry_failed_is_not_spent_on_settled_runs(bucket, om):
     for _ in range(2):
         pub.reconcile(now=now, limit=25)
     put_manifest(bucket, [result("floe_not_null", run="run-99")], run="run-99", modified=T0 + timedelta(days=2))
-    del om.tables[SILVER]
+    om.refuse = 401
     for step in range(MAX_ATTEMPTS):
         pub.reconcile(now=now + timedelta(hours=2 * (step + 1)), limit=25)
     assert summary(bucket).failed == 1
-    om.tables[SILVER] = ["id"]
+    om.refuse = None
     report = pub.reconcile(now=now + timedelta(days=2), limit=25, retry_failed=True)
     assert report.published == 1
     assert summary(bucket).failed == 0
