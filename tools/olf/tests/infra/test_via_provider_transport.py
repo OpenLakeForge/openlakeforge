@@ -56,9 +56,7 @@ def test_revision_commands_open_the_store_with_the_providers_transport(
         stage="dev",
         paths=SimpleNamespace(platform_terraform_dir=tmp_path, kubeconfig_path=None, port_forward_log_prefix="x"),
     )
-    provider = SimpleNamespace(
-        context=context, env={}, backend=SimpleNamespace(artifact_transport=lambda: "direct")
-    )
+    provider = SimpleNamespace(context=context, env={}, backend=SimpleNamespace(artifact_transport=lambda: "direct"))
     seen: list[str] = []
 
     @contextlib.contextmanager
