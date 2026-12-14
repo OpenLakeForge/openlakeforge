@@ -122,7 +122,8 @@ FQNs. An unregistered table or column keeps the result pending and nothing is cr
 implicitly. It is retried on every pass, with no backoff and no attempt spent
 (#1862), so it publishes on the first pass after the table is registered; it
 stays visible as pending and the publication lag signal still counts it, until
-its manifest is older than the 30-day scan window. Transient errors and
+its manifest is older than the 30-day scan window. A pass works runs that only
+wait after every other run, so they never crowd out newer ones. Transient errors and
 refusals keep the backoff and give up as `failed` after `MAX_ATTEMPTS` (10),
 until a replay with `--retry-failed`. Enforced by: `QualityCatalog` in
 `quality_publisher.py`, and `MAX_ATTEMPTS` and `ResultSync.wait` in

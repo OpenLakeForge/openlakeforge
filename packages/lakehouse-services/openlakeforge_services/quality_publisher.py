@@ -232,6 +232,8 @@ class QualityPublisher:
                     work.append((ref, state))
             elif _needs_work(ref, state, now) or (retry_failed and _has_failed(state)):
                 work.append((ref, state))
+        # Runs that only wait on the catalog come last, so they never crowd out new or retrying runs.
+        work.sort(key=lambda item: _only_waiting(item[1], now))
         outcome = _Pass()
         examined = 0
         for ref, state in work[:limit]:
@@ -510,6 +512,13 @@ def _needs_work(ref: ManifestRef, state: RunSync | None, now: datetime) -> bool:
     if state.rejected:
         return False
     return any(r.due(now) for r in state.results.values())
+
+
+def _only_waiting(state: RunSync | None, now: datetime) -> bool:
+    if state is None:
+        return False
+    due = [r for r in state.results.values() if r.due(now)]
+    return bool(due) and all(r.waiting for r in due)
 
 
 def _with_result(run: RunSync, update: ResultSync, now: datetime) -> RunSync:
