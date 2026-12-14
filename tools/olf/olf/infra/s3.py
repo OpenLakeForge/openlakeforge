@@ -28,10 +28,7 @@ def s3_client(endpoint: str, *, access_key_id: str, secret_access_key: str, regi
         aws_access_key_id=access_key_id,
         aws_secret_access_key=secret_access_key,
         region_name=region,
-        # Standard retries, as for the state bucket (#1864).
-        config=Config(s3={"addressing_style": "path"}, retries={"mode": "standard", "max_attempts": 8}).merge(
-            WHEN_REQUIRED_CHECKSUMS
-        ),
+        config=Config(s3={"addressing_style": "path"}).merge(WHEN_REQUIRED_CHECKSUMS),
     )
 
 

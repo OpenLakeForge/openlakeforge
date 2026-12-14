@@ -89,4 +89,3 @@ def test_the_port_forward_client_asks_only_for_required_checksums() -> None:
 
     assert client.meta.config.request_checksum_calculation == "when_required"
     assert client.meta.config.response_checksum_validation == "when_required"
-    assert client.meta.config.retries == {"mode": "standard", "total_max_attempts": 9}  # botocore counts the first
