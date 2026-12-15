@@ -201,7 +201,8 @@ def _pod_ip(cfg: E2EConfig, namespace: str, labels: dict[str, str]) -> str | Non
             "-n",
             namespace,
             "-l",
-            _selector(labels),
+            # Never a probe pod: one carrying the workload's labels (live or still terminating) would be its own target.
+            f"{_selector(labels)},!{_PROBE_LABEL}",
             "--field-selector=status.phase=Running",
             "-o",
             "jsonpath={.items[*].status.podIP}",
@@ -240,8 +241,8 @@ def _probe_pod(cfg: E2EConfig, namespace: str, labels: dict[str, str], name: str
             ],
         }
     }
+    run.append(f"--labels={_selector({**labels, _PROBE_LABEL: 'true'})}")
     if labels:
-        run.append(f"--labels={_selector(labels)}")
         # A bare pod with a workload's labels is adopted, then deleted as excess, by that workload's controller (the
         # log-collector DaemonSet did). Controllers never adopt a pod that already has one, so the namespace owns it.
         uid = kubectl(

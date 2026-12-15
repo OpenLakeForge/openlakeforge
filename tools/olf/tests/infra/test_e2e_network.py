@@ -459,3 +459,11 @@ def test_an_api_server_refusal_proves_the_flow_without_marking_a_workload_served
     monkeypatch.setattr(_network, "_connect_after_policy_lag", lambda *_a: 28)
     with pytest.raises(E2EError, match="blocked"):
         _network.check_positive_flows(cfg, document)  # type: ignore[arg-type]
+
+
+def test_pod_ip_never_selects_a_probe_pod(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[list[str]] = []
+    monkeypatch.setattr(_network, "kubectl", lambda _cfg, argv, **_k: seen.append(argv) or "10.0.0.5")
+    cfg = SimpleNamespace()
+    assert _network._pod_ip(cfg, "olf-system", {"app": "openmetadata"}) == "10.0.0.5"  # type: ignore[arg-type]
+    assert seen[0][seen[0].index("-l") + 1] == f"app=openmetadata,!{_network._PROBE_LABEL}"
