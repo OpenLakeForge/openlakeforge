@@ -362,7 +362,7 @@ def test_a_store_secret_that_cannot_open_the_client_stops_restore_before_any_res
     )
 
     @contextlib.contextmanager
-    def runtime(_context: object, *, env: str):
+    def runtime(_context: object, *, env: str, kube_context: str):
         yield {"OPENLAKEFORGE_OPS_BUCKET_NAME": "ops"}
 
     def refused(*_a: object, **_k: object) -> None:
@@ -378,3 +378,31 @@ def test_a_store_secret_that_cannot_open_the_client_stops_restore_before_any_res
 
     assert result.exit_code != 0
     assert "refused the key" in result.output
+
+
+def test_backup_addresses_the_cluster_its_foundation_made(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    from olf.common.profile import Provider
+    from olf.infra.commands import backup as backup_cmd
+
+    (tmp_path / "openlakeforge.yaml").write_text("")
+    context = SimpleNamespace(
+        provider=Provider.OVHCLOUD,
+        topology=SimpleNamespace(identity=None),
+        paths=SimpleNamespace(repo_root=tmp_path),
+    )
+
+    def runtime(_context: object, *, env: str, kube_context: str) -> None:
+        raise BackupError(f"opened {env} on {kube_context}")
+
+    monkeypatch.setattr(backup_cmd, "deployment_context", lambda *_a, **_k: context)
+    monkeypatch.setattr(backup_cmd, "foundation_kube_context", lambda _ctx: "foundation-cluster")
+    monkeypatch.setattr(backup_cmd, "applied_runtime_environment", runtime)
+    monkeypatch.setenv("OLF_BACKUP_PASSPHRASE", "pw")
+    monkeypatch.setenv("KUBE_CONTEXT", "stale-cluster")
+
+    result = CliRunner().invoke(app, ["infra", "backup", "--output", str(tmp_path / "out")])
+
+    assert result.exit_code != 0
+    assert "opened ovhcloud on foundation-cluster" in result.output

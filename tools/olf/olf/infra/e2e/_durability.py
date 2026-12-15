@@ -12,8 +12,10 @@ to write one that holds the value of a Secret.
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -24,10 +26,10 @@ from olf.infra.artifact_store import ArtifactStoreError, S3RevisionStore, artifa
 from olf.infra.contracts import CONTRACT_STAGE_ENV
 from olf.infra.e2e._assertions import _openmetadata_e2e_login, openmetadata_client, superset_client
 from olf.infra.e2e._dagster import dagster_client
-from olf.infra.e2e._isolation import _materialized_tables, stage_bucket_items
+from olf.infra.e2e._isolation import _materialized_tables, _stage_bucket
 from olf.infra.e2e._layers import configured_layers
 from olf.infra.e2e._secret_exposure import scan, secret_values
-from olf.infra.e2e._shell import E2EConfig, E2EError, load_provider_contracts_or_raise
+from olf.infra.e2e._shell import E2EConfig, E2EError, cfg_environ, load_provider_contracts_or_raise
 from olf.infra.e2e._trino import (
     check_trino_product_tables_and_marts,
     stage_catalog_name,
@@ -154,7 +156,7 @@ def verify(baseline: State, sources: Sources) -> list[str]:
 
 
 def cluster_sources(cfg: E2EConfig) -> Sources:
-    """`Sources` over a deployed local stack: Trino, Dagster, Superset and OpenMetadata APIs, and the S3 buckets."""
+    """`Sources` over a deployed stack: Trino, Dagster, Superset and OpenMetadata APIs, and the S3 buckets."""
     stage = config.env(CONTRACT_STAGE_ENV, "dev", environ=cfg.environ)
     # A layer the stage does not run has no service to ask (Slim runs neither): it records and verifies empty.
     layers = configured_layers(cfg)
@@ -254,11 +256,18 @@ def _login(cfg: E2EConfig, client: Any, token: str | None) -> None:
     _openmetadata_e2e_login(client, password)
 
 
+def _store(cfg: E2EConfig, bucket: str) -> AbstractContextManager[Any]:
+    """A client with the platform identity's key, which reads every bucket. A managed store has no service to forward
+    to, so it is reached at its own endpoint."""
+    via = "direct" if cfg.env in ("scaleway", "ovhcloud") else "port-forward"
+    return artifact_storage_client(via, bucket, environ={**os.environ, **cfg_environ(cfg)})
+
+
 def _activation(cfg: E2EConfig, stage: str) -> State:
     bucket = artifact_bucket(environ=cfg.environ)
     key = project_activation.active_key(stage)
     try:
-        with artifact_storage_client("port-forward", bucket, environ=cfg.environ) as client:
+        with _store(cfg, bucket) as client:
             pointer = S3RevisionStore(client, bucket).read(key)
     except ArtifactStoreError as exc:
         raise E2EError(str(exc)) from exc
@@ -267,14 +276,19 @@ def _activation(cfg: E2EConfig, stage: str) -> State:
 
 
 def _objects(cfg: E2EConfig, stage: str) -> State:
+    from botocore.exceptions import BotoCoreError, ClientError
+
     contracts = load_provider_contracts_or_raise(cfg)
-    items = stage_bucket_items(contracts, stage, LAYERS, namespace=cfg.platform_namespace, environ=cfg.environ)
-    objects: State = {path: item["Size"] for path, item in items.items()}
-    bucket = contracts["shared"]["ops_storage"]["bucket_name"]
+    ops_bucket = contracts["shared"]["ops_storage"]["bucket_name"]
+    objects: State = {}
     try:
-        with artifact_storage_client("port-forward", bucket, environ=cfg.environ) as client:
-            for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket):
-                objects.update({f"{bucket}/{item['Key']}": item["Size"] for item in page.get("Contents", [])})
+        with _store(cfg, ops_bucket) as client:
+            for bucket in [*(_stage_bucket(contracts, stage, layer) for layer in LAYERS), ops_bucket]:
+                try:
+                    for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket):
+                        objects.update({f"{bucket}/{item['Key']}": item["Size"] for item in page.get("Contents", [])})
+                except (BotoCoreError, ClientError) as exc:
+                    raise E2EError(f"could not list bucket {bucket!r}: {exc}") from exc
     except ArtifactStoreError as exc:
         raise E2EError(str(exc)) from exc
     return objects
