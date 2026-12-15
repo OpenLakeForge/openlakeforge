@@ -4,13 +4,8 @@
 # replace the component, then delete the entry.
 
 misconfigurations:
-  - {id: DS-0002, owner: malon64, expired_at: 2026-12-15, statement: "Image user should not be 'root'"}
   - {id: AWS-0031, owner: malon64, expired_at: 2027-03-15, statement: "ECR images tags shouldn't be mutable: ECR project-code tags stay mutable so the same tag can be pushed again; accepted by the maintainer 2026-12-15"}
-  - {id: AWS-0039, owner: malon64, expired_at: 2026-12-15, statement: "EKS should have the encryption of secrets enabled"}
   - {id: AWS-0040, owner: malon64, expired_at: 2027-03-15, statement: "EKS Clusters should have the public access disabled: the public EKS endpoint is needed because olf and kubectl connect from outside the VPC; public_access_cidrs is required and never defaults to open; accepted by the maintainer 2026-12-15"}
-  - {id: AWS-0041, owner: malon64, expired_at: 2026-12-15, statement: "EKS cluster should not have open CIDR range for public access"}
-  - {id: AZU-0041, owner: malon64, expired_at: 2026-12-15, statement: "Ensure AKS has an API Server Authorized IP Ranges enabled"}
-  - {id: AZU-0043, owner: malon64, expired_at: 2026-12-15, statement: "Ensure AKS cluster has Network Policy configured"}
   - {id: AWS-0132, owner: malon64, expired_at: 2027-03-15, statement: "S3 encryption should use Customer Managed Keys: buckets are encrypted with SSE-S3 (AES256); a customer managed key adds cost and key management; accepted by the maintainer 2026-12-15"}
 
 # Waives an image by name; it is still scanned and reported.
