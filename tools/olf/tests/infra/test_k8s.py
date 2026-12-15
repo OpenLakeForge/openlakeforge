@@ -1,6 +1,7 @@
 import base64
 import json
 import os
+import socket
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
@@ -115,23 +116,60 @@ def test_port_forward_uses_explicit_kube_context(monkeypatch: pytest.MonkeyPatch
     process.wait.assert_called_once_with(timeout=10)
 
 
-def test_wait_for_port_forward_retries_until_the_listener_accepts(
+def test_wait_for_port_forward_ignores_the_dead_forwards_line_and_retries(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    log_path = tmp_path / "port-forward.log"
+    bound = "Forwarding from 127.0.0.1:18088 -> 8088\n"
+    relaunched = f"{bound}--- port-forward relaunched ---\n"
+    log_path.write_text(relaunched)
     process = Mock()
     process.poll.return_value = None
-    attempts = iter((OSError("not ready"), MagicMock()))
+    waits: list[float] = []
 
-    def create_connection(*_args: object, **_kwargs: object) -> MagicMock:
-        result = next(attempts)
-        if isinstance(result, OSError):
-            raise result
-        return result
+    def sleep(delay: float) -> None:
+        waits.append(delay)
+        log_path.write_text(relaunched + bound)
 
-    monkeypatch.setattr(k8s.socket, "create_connection", create_connection)
-    monkeypatch.setattr(k8s.time, "sleep", lambda _delay: None)
+    monkeypatch.setattr(k8s.time, "sleep", sleep)
 
-    k8s._wait_for_port_forward(process, 18088, str(tmp_path / "port-forward.log"))
+    k8s._wait_for_port_forward(process, 18088, str(log_path))
+
+    assert len(waits) == 1
+
+
+@pytest.mark.parametrize("taken", ["before the check", "before kubectl binds"])
+def test_port_forward_never_uses_another_process_listening_on_the_fixed_port(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, taken: str
+) -> None:
+    """A product run was launched on another cluster whose port-forward held the port."""
+    with socket.socket() as other:
+        other.bind(("127.0.0.1", 0))
+        port = other.getsockname()[1]
+        process = Mock()
+        process.poll.side_effect = [None, 1, 1, 1]  # still dialing the API server, then failed to bind
+
+        def popen(*_args: object, **_kwargs: object) -> Mock:
+            assert taken == "before kubectl binds", "kubectl started on a port already in use"
+            other.listen()
+            return process
+
+        if taken == "before the check":
+            other.listen()
+        monkeypatch.setattr(k8s.ProcessRunner, "popen", popen)
+        monkeypatch.setattr(k8s, "_kubectl_executable", lambda: "kubectl")
+
+        error = "DAGSTER_LOCAL_PORT" if taken == "before the check" else "exited before"
+        with pytest.raises(k8s.KubectlError, match=rf"(?s)localhost:{port}.*{error}|{error} localhost:{port}"):
+            with k8s.port_forward(
+                "dagster-webserver",
+                80,
+                "olf-prod",
+                local_port=port,
+                log_path=str(tmp_path / "pf.log"),
+                kube_context="ctx",
+            ):
+                pytest.fail("the forward reached another process")
 
 
 def test_wait_for_port_forward_reports_an_early_process_exit(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -151,7 +189,6 @@ def test_wait_for_port_forward_times_out_and_reports_the_log(monkeypatch: pytest
     process.poll.return_value = None
     clock = iter((0.0, 0.0, k8s.PORT_FORWARD_READY_TIMEOUT_SECONDS + 0.1))
 
-    monkeypatch.setattr(k8s.socket, "create_connection", Mock(side_effect=OSError("not ready")))
     monkeypatch.setattr(k8s.time, "monotonic", lambda: next(clock))
     monkeypatch.setattr(k8s.time, "sleep", lambda _delay: None)
 

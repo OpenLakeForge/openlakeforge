@@ -37,6 +37,7 @@ if "port-forward" in args:
     server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     server.bind(("127.0.0.1", port))
     server.listen()
+    print(f"Forwarding from 127.0.0.1:{{port}} -> 80", flush=True)
     time.sleep(60)
 elif "secret" in args:
     secret = args[args.index("secret") + 1]
