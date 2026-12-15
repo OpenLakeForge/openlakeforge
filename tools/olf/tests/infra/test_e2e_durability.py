@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -283,3 +283,25 @@ def test_a_managed_store_is_listed_at_its_endpoint(monkeypatch: pytest.MonkeyPat
 
     assert durability._objects(cfg, "dev") == {"bronze/a": 6, "silver/a": 6, "gold/a": 4, "ops/a": 3}
     assert opened == [(via, "ops")]
+
+
+def test_a_bucket_that_cannot_be_listed_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    from botocore.exceptions import ClientError
+
+    class Store:
+        def get_paginator(self, _name: str) -> Store:
+            return self
+
+        def paginate(self, *, Bucket: str) -> list[dict[str, Any]]:  # noqa: N803
+            raise ClientError({"Error": {"Code": "AccessDenied", "Message": "no"}}, "ListObjectsV2")
+
+    contracts = {
+        "stages": {"dev": {"storage": {layer: {"bucket_name": layer} for layer in durability.LAYERS}}},
+        "shared": {"ops_storage": {"bucket_name": "ops"}},
+    }
+    monkeypatch.setattr(durability, "artifact_storage_client", lambda *_a, **_k: nullcontext(Store()))
+    monkeypatch.setattr(durability, "load_provider_contracts_or_raise", lambda _cfg: contracts)
+    cfg: Any = SimpleNamespace(env="ovhcloud", environ={})
+
+    with pytest.raises(E2EError, match="could not list bucket 'bronze'.*AccessDenied"):
+        durability._objects(cfg, "dev")

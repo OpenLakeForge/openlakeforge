@@ -28,6 +28,7 @@ class _Platform:
         self.phases: list[DeploymentPhase] = []
         self.running: dict[StageName, str] = {}
         self.checkout_builds = 0
+        self.kube_contexts: list[str] = []
 
 
 @pytest.fixture
@@ -65,12 +66,15 @@ def platform(monkeypatch: pytest.MonkeyPatch) -> _Platform:
 
     @contextmanager
     def runtime(_context: object, *, env: str, kube_context: str):
+        state.kube_contexts.append(kube_context)
         yield {}
 
     monkeypatch.setattr(restore_command, "_build_context", context)
     monkeypatch.setattr(restore_command, "_build_engine", lambda ctx, var_file: Engine(ctx))
     monkeypatch.setattr(restore_command, "applied_runtime_environment", runtime)
-    monkeypatch.setattr(backup_restore, "restore", lambda *_a, **_k: None)
+    monkeypatch.setattr(restore_command, "foundation_kube_context", lambda _ctx: "foundation-cluster")
+    monkeypatch.setattr(backup_restore, "restore", lambda *_a, **_k: True)  # the backup held the CA
+    monkeypatch.setattr(backup_restore, "reissue_after_reconcile", lambda *_a: None)
     monkeypatch.setattr(backup_restore, "open_store", lambda *_a, **_k: nullcontext())
     monkeypatch.setattr(revision_build, "reactivate_active_revision", reactivate)
     monkeypatch.setenv("OLF_BACKUP_PASSPHRASE", "pw")
@@ -86,6 +90,9 @@ def test_each_stage_runs_its_restored_revision_and_the_checkout_is_not_deployed(
     # dev has a pointer and runs it; prod has none and is left alone.
     assert platform.running == {StageName.DEV: "sha256:restored-dev"}
     assert "Stage prod has no active project revision" in result.output
+    # The data restore and the CA reissue after the reconcile both address the cluster the foundation made.
+    assert len(platform.kube_contexts) == 2
+    assert set(platform.kube_contexts) == {"foundation-cluster"}
 
 
 @pytest.mark.parametrize(("provider", "expected"), [(Provider.OVHCLOUD, "kubernetes-admin@k8s"), (Provider.LOCAL, "")])

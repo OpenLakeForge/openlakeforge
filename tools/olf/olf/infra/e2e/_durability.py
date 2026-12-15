@@ -276,14 +276,19 @@ def _activation(cfg: E2EConfig, stage: str) -> State:
 
 
 def _objects(cfg: E2EConfig, stage: str) -> State:
+    from botocore.exceptions import BotoCoreError, ClientError
+
     contracts = load_provider_contracts_or_raise(cfg)
     ops_bucket = contracts["shared"]["ops_storage"]["bucket_name"]
     objects: State = {}
     try:
         with _store(cfg, ops_bucket) as client:
             for bucket in [*(_stage_bucket(contracts, stage, layer) for layer in LAYERS), ops_bucket]:
-                for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket):
-                    objects.update({f"{bucket}/{item['Key']}": item["Size"] for item in page.get("Contents", [])})
+                try:
+                    for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket):
+                        objects.update({f"{bucket}/{item['Key']}": item["Size"] for item in page.get("Contents", [])})
+                except (BotoCoreError, ClientError) as exc:
+                    raise E2EError(f"could not list bucket {bucket!r}: {exc}") from exc
     except ArtifactStoreError as exc:
         raise E2EError(str(exc)) from exc
     return objects
