@@ -32,7 +32,7 @@ POLARIS_SECRET = "polaris-om-creds"
 _POLARIS_TOKEN_PLACEHOLDER = "__POLARIS_TOKEN__"
 _MINT_ENV = "OM_POLARIS_MINT"
 # A new pod's first connections are refused until kube-router applies its NetworkPolicy rules (K3s, ~0.25 s), so a
-# refused connect is retried for up to 10 s. Any other error, an HTTP status included, fails at once. Stdout is the token.
+# refused connect is retried for up to 10 s. Any other error, an HTTP status included, fails at once. Stdout: the token.
 _MINT = """\
 import json,os,time,urllib.error as u,urllib.parse as p,urllib.request as r
 e=os.environ
