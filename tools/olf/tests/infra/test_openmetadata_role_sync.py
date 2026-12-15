@@ -285,6 +285,7 @@ def test_github_issuer_applies_the_script_and_the_cronjob(tmp_path: Path, monkey
 
 
 def test_request_retries_a_refused_connection_but_not_an_http_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    import contextlib
     import io
     import urllib.error
     import urllib.request
@@ -299,7 +300,9 @@ def test_request_retries_a_refused_connection_but_not_an_http_error(monkeypatch:
         outcome = outcomes[min(len(calls), len(outcomes)) - 1]  # the last outcome repeats
         if isinstance(outcome, Exception):
             raise outcome
-        return io.BytesIO(outcome)
+        response = io.BytesIO(outcome)
+        response.headers = {}  # type: ignore[attr-defined]
+        return contextlib.closing(response)
 
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
     monkeypatch.setattr(script.time, "sleep", lambda _s: None)
