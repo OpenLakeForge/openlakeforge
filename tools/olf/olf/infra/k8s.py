@@ -562,22 +562,42 @@ def _port_forward_failure(log_path: str, detail: str) -> KubectlError:
     return KubectlError(detail)
 
 
+def _require_free_port(port: int) -> None:
+    """Fail when something already listens on the port: it may forward to another cluster."""
+    try:
+        socket.create_connection(("127.0.0.1", port), timeout=1).close()
+    except OSError:
+        return
+    raise KubectlError(
+        f"localhost:{port} is already in use, possibly by a port-forward to another cluster. Stop that process, or "
+        "choose another port with DAGSTER_LOCAL_PORT, SUPERSET_LOCAL_PORT, OPENMETADATA_LOCAL_PORT or "
+        "SEAWEEDFS_LOCAL_PORT."
+    )
+
+
+_RELAUNCHED = "--- port-forward relaunched ---\n"
+
+
 def _wait_for_port_forward(process: Popen[bytes], port: int, log_path: str) -> None:
-    """Wait until kubectl has bound the local forwarding socket."""
+    """Wait until kubectl says it has bound the local port.
+
+    Connecting to the port proves nothing: another process that took it answers too, while kubectl is still
+    dialing the API server and has not yet failed to bind.
+    """
     deadline = time.monotonic() + PORT_FORWARD_READY_TIMEOUT_SECONDS
     while True:
         if process.poll() is not None:
             raise _port_forward_failure(log_path, f"kubectl port-forward exited before localhost:{port} became ready.")
-        try:
-            with socket.create_connection(("127.0.0.1", port), timeout=PORT_FORWARD_READY_POLL_SECONDS):
+        # Only the newest launch counts: the log keeps the dead forward's lines.
+        with contextlib.suppress(OSError):
+            current = Path(log_path).read_text(encoding="utf-8").rpartition(_RELAUNCHED)[2]
+            if f"Forwarding from 127.0.0.1:{port} ->" in current:
                 return
-        except OSError as err:
-            if time.monotonic() >= deadline:
-                raise _port_forward_failure(
-                    log_path,
-                    f"timed out waiting for kubectl port-forward to bind localhost:{port}.",
-                ) from err
-            time.sleep(PORT_FORWARD_READY_POLL_SECONDS)
+        if time.monotonic() >= deadline:
+            raise _port_forward_failure(
+                log_path, f"timed out waiting for kubectl port-forward to bind localhost:{port}."
+            )
+        time.sleep(PORT_FORWARD_READY_POLL_SECONDS)
 
 
 # A re-established forward that dies again each time is a cluster problem, not a blip.
@@ -658,6 +678,8 @@ def supervised_port_forward(
 
     It first waits for a Ready pod behind the Service, so every caller can forward right after a rollout.
     """
+    if local_port:
+        _require_free_port(local_port)
     wait_for_service_ready(service, namespace, kube_context=kube_context, environ=environ)
     port = local_port or _free_local_port()
     command = _kubectl_adapter(environ).port_forward_argv(
@@ -671,7 +693,8 @@ def supervised_port_forward(
         nonlocal launched
         with open(log_path, "a" if launched else "w", encoding="utf-8") as log_file:
             if launched:
-                log_file.write("--- port-forward relaunched ---\n")
+                log_file.write(_RELAUNCHED)
+                log_file.flush()  # before kubectl writes to the same file
             launched = True
             return ProcessRunner().popen(command, stdout=log_file, stderr=STDOUT, env=environ, unset=unsets_of(environ))
 
