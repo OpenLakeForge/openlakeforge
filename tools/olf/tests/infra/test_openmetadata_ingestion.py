@@ -218,3 +218,46 @@ def test_the_live_check_names_a_crawl_cronjob_whose_workflow_lacks_the_flag():
     workflow["value"] = yaml.safe_dump(parsed)
 
     assert crawl_workflows_without_override({"items": [good, stale]}) == ["stale"]
+
+
+def _run_mint(monkeypatch: pytest.MonkeyPatch, outcomes: list, calls: list[int]) -> None:
+    import io
+    import time
+    import urllib.request
+
+    from olf.infra.openmetadata._ingestion import _MINT
+
+    def urlopen(*_args, **_kwargs):
+        calls.append(1)
+        outcome = outcomes[min(len(calls), len(outcomes)) - 1]  # the last outcome repeats
+        if isinstance(outcome, Exception):
+            raise outcome
+        return io.BytesIO(outcome)
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(time, "sleep", lambda _s: None)
+    for key in ("POLARIS_CLIENT_ID", "POLARIS_CLIENT_SECRET", "POLARIS_SCOPE", "POLARIS_TOKEN_URI"):
+        monkeypatch.setenv(key, "x")
+    exec(_MINT, {})
+
+
+def test_the_mint_retries_a_refused_connection_and_nothing_else(monkeypatch, capsys) -> None:
+    import urllib.error
+
+    refused = urllib.error.URLError(ConnectionRefusedError(111, "refused"))
+    unauthorized = urllib.error.HTTPError("http://p", 401, "no", None, None)  # type: ignore[arg-type]
+    token = b'{"access_token": "tok"}'
+
+    calls: list[int] = []
+    _run_mint(monkeypatch, [refused, refused, token], calls)
+    assert (len(calls), capsys.readouterr().out) == (3, "tok\n")
+
+    calls = []
+    with pytest.raises(urllib.error.HTTPError):
+        _run_mint(monkeypatch, [unauthorized, token], calls)
+    assert (len(calls), capsys.readouterr().out) == (1, "")
+
+    calls = []
+    with pytest.raises(urllib.error.URLError):
+        _run_mint(monkeypatch, [refused], calls)
+    assert (len(calls), capsys.readouterr().out) == (10, "")
