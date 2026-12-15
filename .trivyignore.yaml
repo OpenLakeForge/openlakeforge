@@ -5,38 +5,10 @@
 
 vulnerabilities:
   - {id: CVE-2026-69247, owner: malon64, expired_at: 2026-12-15, statement: "cryptography 49.0.0 in project-code lock"}
-  - {id: CVE-2026-112940, owner: malon64, expired_at: 2026-12-15, statement: "filelock 3.30.3 in project-code lock"}
   - {id: CVE-2026-104851, owner: malon64, expired_at: 2026-12-15, statement: "fsspec 2025.3.0 in project-code lock"}
-  - {id: CVE-2026-78676, owner: malon64, expired_at: 2026-12-15, statement: "gitpython 3.1.52 in project-code lock"}
-  - {id: CVE-2026-114145, owner: malon64, expired_at: 2026-12-15, statement: "gitpython 3.1.52 in project-code lock"}
-  - {id: CVE-2026-69097, owner: malon64, expired_at: 2026-12-15, statement: "gitpython 3.1.52 in project-code lock"}
-  - {id: CVE-2026-76218, owner: malon64, expired_at: 2026-12-15, statement: "gitpython 3.1.52 in project-code lock"}
-  - {id: CVE-2026-76219, owner: malon64, expired_at: 2026-12-15, statement: "gitpython 3.1.52 in project-code lock"}
-  - {id: CVE-2026-76220, owner: malon64, expired_at: 2026-12-15, statement: "gitpython 3.1.52 in project-code lock"}
-  - {id: CVE-2026-76222, owner: malon64, expired_at: 2026-12-15, statement: "gitpython 3.1.52 in project-code lock"}
-  - {id: CVE-2026-78675, owner: malon64, expired_at: 2026-12-15, statement: "gitpython 3.1.52 in project-code lock"}
-  - {id: CVE-2026-78677, owner: malon64, expired_at: 2026-12-15, statement: "gitpython 3.1.52 in project-code lock"}
-  - {id: CVE-2026-87817, owner: malon64, expired_at: 2026-12-15, statement: "gitpython 3.1.52 in project-code lock"}
-  - {id: CVE-2026-87819, owner: malon64, expired_at: 2026-12-15, statement: "gitpython 3.1.52 in project-code lock"}
-  - {id: GHSA-23mf-xhv8-69c2, owner: malon64, expired_at: 2026-12-15, statement: "gitpython 3.1.52 in project-code lock"}
-  - {id: GHSA-3f7w-8rr8-f37f, owner: malon64, expired_at: 2026-12-15, statement: "gitpython 3.1.52 in project-code lock"}
-  - {id: GHSA-6p8h-3wgx-97gf, owner: malon64, expired_at: 2026-12-15, statement: "gitpython 3.1.52 in project-code lock"}
-  - {id: GHSA-94p4-4cq8-9g67, owner: malon64, expired_at: 2026-12-15, statement: "gitpython 3.1.52 in project-code lock"}
-  - {id: GHSA-f9j4-qggq-h239, owner: malon64, expired_at: 2026-12-15, statement: "gitpython 3.1.52 in project-code lock"}
-  - {id: GHSA-fjr4-x663-mwxc, owner: malon64, expired_at: 2026-12-15, statement: "gitpython 3.1.52 in project-code lock"}
-  - {id: GHSA-jm78-9fvv-mhgr, owner: malon64, expired_at: 2026-12-15, statement: "gitpython 3.1.52 in project-code lock"}
-  - {id: GHSA-m64x-33q8-m5h7, owner: malon64, expired_at: 2026-12-15, statement: "gitpython 3.1.52 in project-code lock"}
-  - {id: GHSA-r9mr-m37c-5fr3, owner: malon64, expired_at: 2026-12-15, statement: "gitpython 3.1.52 in project-code lock"}
-  - {id: GHSA-w8jc-g24h-crhw, owner: malon64, expired_at: 2026-12-15, statement: "gitpython 3.1.52 in project-code lock"}
-  - {id: CVE-2026-75507, owner: malon64, expired_at: 2026-12-15, statement: "graphql-core 3.2.11 in project-code lock"}
-  - {id: CVE-2026-75508, owner: malon64, expired_at: 2026-12-15, statement: "graphql-core 3.2.11 in project-code lock"}
-  - {id: CVE-2026-114613, owner: malon64, expired_at: 2026-12-15, statement: "msgpack 1.2.1 in project-code lock"}
-  - {id: CVE-2026-49272, owner: malon64, expired_at: 2026-12-15, statement: "oauthlib 3.3.1 in project-code lock"}
   - {id: CVE-2026-54284, owner: malon64, expired_at: 2026-12-15, statement: "sqlparse 0.5.5 in project-code lock"}
   - {id: CVE-2026-59893, owner: malon64, expired_at: 2026-12-15, statement: "sqlparse 0.5.5 in project-code lock"}
   - {id: CVE-2026-71491, owner: malon64, expired_at: 2026-12-15, statement: "sqlparse 0.5.5 in project-code lock"}
-  - {id: CVE-2026-97687, owner: malon64, expired_at: 2026-12-15, statement: "urllib3 2.7.0 in project-code lock"}
-  - {id: CVE-2026-97689, owner: malon64, expired_at: 2026-12-15, statement: "urllib3 2.7.0 in project-code lock"}
 
 misconfigurations:
   - {id: DS-0002, owner: malon64, expired_at: 2026-12-15, statement: "Image user should not be 'root'"}
