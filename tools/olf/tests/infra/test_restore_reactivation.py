@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from typer.testing import CliRunner
@@ -12,7 +13,9 @@ from typer.testing import CliRunner
 from olf.cli import app
 from olf.common.profile import Provider, StageName
 from olf.infra.backup import _restore as backup_restore
+from olf.infra.commands import deployment
 from olf.infra.commands import restore as restore_command
+from olf.infra.commands.runtime import foundation_kube_context
 from olf.infra.deployment import revision_build
 from olf.infra.deployment.engine import DeploymentPhase
 
@@ -61,7 +64,7 @@ def platform(monkeypatch: pytest.MonkeyPatch) -> _Platform:
         return object()
 
     @contextmanager
-    def runtime(_context: object, *, env: str):
+    def runtime(_context: object, *, env: str, kube_context: str):
         yield {}
 
     monkeypatch.setattr(restore_command, "_build_context", context)
@@ -83,3 +86,15 @@ def test_each_stage_runs_its_restored_revision_and_the_checkout_is_not_deployed(
     # dev has a pointer and runs it; prod has none and is left alone.
     assert platform.running == {StageName.DEV: "sha256:restored-dev"}
     assert "Stage prod has no active project revision" in result.output
+
+
+@pytest.mark.parametrize(("provider", "expected"), [(Provider.OVHCLOUD, "kubernetes-admin@k8s"), (Provider.LOCAL, "")])
+def test_a_cloud_restore_names_the_cluster_its_foundation_made(
+    monkeypatch: pytest.MonkeyPatch, provider: Provider, expected: str
+) -> None:
+    facts = SimpleNamespace(kube_context="kubernetes-admin@k8s")
+    engine = SimpleNamespace(provider=SimpleNamespace(foundation_facts=facts))
+    monkeypatch.setattr(deployment, "_build_engine", lambda _ctx, var_file: engine)
+    context: Any = SimpleNamespace(provider=provider)
+
+    assert foundation_kube_context(context) == expected

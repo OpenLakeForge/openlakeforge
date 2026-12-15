@@ -362,7 +362,7 @@ def test_a_store_secret_that_cannot_open_the_client_stops_restore_before_any_res
     )
 
     @contextlib.contextmanager
-    def runtime(_context: object, *, env: str):
+    def runtime(_context: object, *, env: str, kube_context: str):
         yield {"OPENLAKEFORGE_OPS_BUCKET_NAME": "ops"}
 
     def refused(*_a: object, **_k: object) -> None:

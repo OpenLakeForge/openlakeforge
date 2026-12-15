@@ -22,7 +22,8 @@ for how a release is cut and verified.
 - `olf infra backup` and `restore` cover Scaleway and OVHcloud. Their
   PostgreSQL and Polaris run in the cluster under the local root's names, so
   nothing backed them up before; the buckets are copied with the platform
-  identity's key (#1871).
+  identity's key. Proven live on OVHcloud: back up, destroy, rebuild,
+  restore. `olf infra e2e durability` checks both clouds too (#1871).
 - OVHcloud is supported: the beta promise covers it, and `olf profile validate`
   no longer prints a preview notice for it. The published `v0.8.0-beta.1`
   passed deploy, the full e2e, a role-sync team change and destroy in `GRA11`

@@ -255,3 +255,31 @@ def test_an_upgrade_that_activates_a_new_revision_loses_nothing() -> None:
     after = _sources(activation=lambda: {"activations/dev/ACTIVE.json": "sha256:def"})
 
     assert durability.verify(baseline, after) == []
+
+
+@pytest.mark.parametrize(("env", "via"), [("local", "port-forward"), ("scaleway", "direct"), ("ovhcloud", "direct")])
+def test_a_managed_store_is_listed_at_its_endpoint(monkeypatch: pytest.MonkeyPatch, env: str, via: str) -> None:
+    opened: list[tuple[str, str]] = []
+
+    class Store:
+        def get_paginator(self, _name: str) -> Store:
+            return self
+
+        def paginate(self, *, Bucket: str) -> list[dict[str, Any]]:  # noqa: N803
+            return [{"Contents": [{"Key": "a", "Size": len(Bucket)}]}]
+
+    @contextmanager
+    def fake_client(transport: str, bucket: str, **_kw: Any) -> Iterator[Store]:
+        opened.append((transport, bucket))
+        yield Store()
+
+    contracts = {
+        "stages": {"dev": {"storage": {layer: {"bucket_name": layer} for layer in durability.LAYERS}}},
+        "shared": {"ops_storage": {"bucket_name": "ops"}},
+    }
+    monkeypatch.setattr(durability, "artifact_storage_client", fake_client)
+    monkeypatch.setattr(durability, "load_provider_contracts_or_raise", lambda _cfg: contracts)
+    cfg: Any = SimpleNamespace(env=env, environ={})
+
+    assert durability._objects(cfg, "dev") == {"bronze/a": 6, "silver/a": 6, "gold/a": 4, "ops/a": 3}
+    assert opened == [(via, "ops")]

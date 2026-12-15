@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from olf.common.deployment.context import DeploymentContext
     from olf.infra.deployment.contract_env import ContractEnvironment
 
 
@@ -97,3 +98,16 @@ def provider_artifact_transport(
         stage=stage,
     )
     return artifact_transport(_build_engine(context, var_file="").provider)
+
+
+def foundation_kube_context(context: DeploymentContext) -> str:
+    """The kube context of the cluster a cloud foundation made, or "" where the context is not read from one.
+
+    A cloud context is a foundation output: `KUBE_CONTEXT` is usually unset there, and could name another cluster.
+    """
+    from olf.common.provider_traits import provider_traits
+    from olf.infra.commands.deployment import _build_engine
+
+    if not provider_traits(context.provider).cloud:
+        return ""
+    return _build_engine(context, var_file="").provider.foundation_facts.kube_context

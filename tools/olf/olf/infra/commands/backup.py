@@ -9,6 +9,7 @@ import typer
 
 from olf.common.log import fail
 from olf.infra.commands._shared import applied_runtime_environment, deployment_context, deployment_context_for_profile
+from olf.infra.commands.runtime import foundation_kube_context
 
 
 def backup(
@@ -24,7 +25,8 @@ def backup(
 
     Pauses the Dagster daemon of every stage and refuses while a run is in flight; the daemon is resumed
     whatever happens. The Secrets are sealed under a passphrase read from OLF_BACKUP_PASSPHRASE or a prompt, never
-    from an argument. Keep the passphrase: without it the Secrets cannot be restored. Local and onprem providers only.
+    from an argument. Keep the passphrase: without it the Secrets cannot be restored. Local, onprem, Scaleway and
+    OVHcloud only.
     """
     from openlakeforge_services.base import ServiceClientError
 
@@ -57,7 +59,8 @@ def backup(
     try:
         # Asked before anything is paused: a prompt must not wait while the daemon is stopped.
         passphrase = read_passphrase(confirm=True, environ=os.environ)
-        with applied_runtime_environment(context, env=context.provider.value) as contract:
+        kube_context = foundation_kube_context(context)
+        with applied_runtime_environment(context, env=context.provider.value, kube_context=kube_context) as contract:
             raw = contract_state.load_provider_contracts(
                 config.env("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", str(context.paths.platform_terraform_dir)),
                 environ=context.command_env(base=os.environ),

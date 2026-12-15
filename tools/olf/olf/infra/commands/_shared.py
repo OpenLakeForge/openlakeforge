@@ -277,19 +277,20 @@ def default_kube_context(env: str, foundation_state_path: Path | None = None) ->
 
 
 @contextmanager
-def applied_runtime_environment(context, *, env: str) -> Iterator[ContractEnvironment]:
+def applied_runtime_environment(context, *, env: str, kube_context: str = "") -> Iterator[ContractEnvironment]:
     """Apply the stage's provider-contract environment and yield it (`.kube_context` is its kube context).
 
     What `olf infra e2e run` and `olf infra query` both need before talking to the
     cluster: the in-process equivalent of sourcing the contract exports, with
     the same installed-vs-source path resolution `olf infra deploy` used.
+    A `kube_context` the caller resolved wins over `KUBE_CONTEXT` and the default.
     """
     from olf.infra.deployment import contract_env
 
     contract_dir = Path(config.env("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", str(context.paths.platform_terraform_dir)))
     # Onprem takes its context and kubeconfig from the profile's context, never from `KUBE_CONTEXT` or a default.
     onprem = env == "onprem"
-    kube_context = (
+    kube_context = kube_context or (
         context.kube_context
         if onprem
         else config.env("KUBE_CONTEXT") or default_kube_context(env, context.paths.foundation_state_path)

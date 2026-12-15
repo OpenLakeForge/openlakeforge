@@ -166,25 +166,35 @@ def e2e_stage_buckets(
     print(json.dumps(objects, indent=1, sort_keys=True))
 
 
-def _run_on_local_stage(action: Callable[[Any], None], *, stage: str, profile_file: str, project_root: str) -> None:
+def _run_on_local_stage(
+    action: Callable[[Any], None],
+    *,
+    stage: str,
+    profile_file: str,
+    project_root: str,
+    providers: tuple[str, ...] = ("local",),
+) -> None:
+    """Run `action` on a deployed stage. `providers` are the ones a `-f` profile may target; no profile is local."""
     from olf.common.deployment.errors import DeploymentError
     from olf.infra import e2e
 
     if profile_file:
         context = deployment_context_for_profile(profile_file, stage=stage)
-        if context.provider.value != "local":
+        if context.provider.value not in providers:
+            supported = ", ".join(providers)
             raise typer.Exit(
-                code=fail(f"{profile_file} targets provider {context.provider.value!r}; only local is supported.")
+                code=fail(f"{profile_file} targets provider {context.provider.value!r}; supported: {supported}.")
             )
     else:
         context = deployment_context(
             "local", profile="", namespace="", cluster_name="", project_root=project_root, stage=stage
         )
+    env = context.provider.value
     try:
-        with applied_runtime_environment(context, env="local") as contract:
+        with applied_runtime_environment(context, env=env) as contract:
             action(
                 e2e.connect(
-                    "local",
+                    env,
                     namespace=context.namespace,
                     shared_namespace=context.shared_namespace,
                     kube_context=contract.kube_context,
@@ -203,7 +213,11 @@ def _run_durability(action: str, path: str, *, stage: str, profile_file: str, pr
 
     run = e2e.capture_to_file if action == "capture" else e2e.verify_file
     _run_on_local_stage(
-        lambda cfg: run(cfg, Path(path)), stage=stage, profile_file=profile_file, project_root=project_root
+        lambda cfg: run(cfg, Path(path)),
+        stage=stage,
+        profile_file=profile_file,
+        project_root=project_root,
+        providers=("local", "scaleway", "ovhcloud"),
     )
 
 

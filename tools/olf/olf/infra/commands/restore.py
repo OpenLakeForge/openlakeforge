@@ -12,6 +12,7 @@ from olf.common.log import fail
 from olf.infra.commands._shared import applied_runtime_environment
 from olf.infra.commands._shared import deployment_context as _build_context
 from olf.infra.commands.deployment import _build_engine
+from olf.infra.commands.runtime import foundation_kube_context
 
 
 def restore(
@@ -63,7 +64,8 @@ def restore(
             external_store.require_buckets(store_config, credentials)
             external_store.egress_cidrs(context.topology.storage_endpoint)
         passphrase = read_passphrase(confirm=False, environ=os.environ)
-        with applied_runtime_environment(context, env=context.provider.value) as contract:
+        kube_context = foundation_kube_context(context)
+        with applied_runtime_environment(context, env=context.provider.value, kube_context=kube_context) as contract:
             log_prefix = config.env("OPENLAKEFORGE_PORT_FORWARD_LOG_PREFIX", "/tmp/openlakeforge", environ=contract)
             # The upload reads the key from the cluster Secret, after the databases are replaced: open the same
             # client on the ops bucket now, so a missing Secret or a refused key stops before any change.
@@ -94,7 +96,9 @@ def restore(
                 log.info(f"Stage {stage.value} has no active project revision; left as restored.")
         # Last, so the restarts also pick up the workloads the reactivation rolled out.
         if ca_restored:
-            with applied_runtime_environment(context, env=context.provider.value) as contract:
+            with applied_runtime_environment(
+                context, env=context.provider.value, kube_context=kube_context
+            ) as contract:
                 reissue_after_reconcile(
                     {stage.value: context.namespace_for(stage) for stage in context.enabled_stages},
                     context.shared_namespace,

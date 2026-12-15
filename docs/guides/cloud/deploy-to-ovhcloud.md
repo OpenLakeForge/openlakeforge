@@ -207,7 +207,7 @@ are done, before you delete the service account.
 | Area | Today |
 | --- | --- |
 | Maturity | Supported in the beta ([lifecycle stages](../../release/releasing.md#lifecycle-stages)). The published `v0.8.0-beta.1` passed deploy, the full e2e and destroy in `GRA11` on 2026-12-14 with the Full preset. The Dex perimeter drills and the pipeline walkthrough run on local kind only, and the upgrade drill that gates each tag runs on `local`. |
-| Backup | `olf infra backup` and `restore` cover it ([Back up and restore](../backup-and-restore.md)); not yet run against a live OVHcloud stack. |
+| Backup | `olf infra backup` and `restore` cover it ([Back up and restore](../backup-and-restore.md)). On 2026-12-15 a Slim DEV stack in `GRA11` was backed up, destroyed, rebuilt and restored with its tables, runs and objects intact. |
 | Stages | Validated with DEV only. |
 | Control plane | The free MKS plan: no SLA on the control plane. During validation the API server was briefly unreachable once. |
 | Storage | OVHcloud Object Storage has no STS: Trino reads with the stage's key, held in a Secret ([storage identities](../../reference/storage-identities.md#ovhcloud-object-storage)). |
