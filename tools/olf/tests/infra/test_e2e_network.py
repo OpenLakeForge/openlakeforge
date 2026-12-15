@@ -361,6 +361,9 @@ def test_a_labelled_probe_pod_has_a_controller_so_no_workload_adopts_it(monkeypa
     # The merge patch replaces the generated container, so the probe must keep its own sleep.
     assert override["spec"]["containers"][0]["command"] == ["sleep", "600"]
     assert "--" not in run
+    # The target lookup excludes this label, so a probe carrying a workload's labels is never picked as the workload.
+    labels = next(a for a in run if a.startswith("--labels=")).split("=", 1)[1].split(",")
+    assert {"app.kubernetes.io/name=log-collector", f"{_network._PROBE_LABEL}=true"} <= set(labels)
 
 
 def test_a_negative_probe_retries_only_its_control_ports(monkeypatch: pytest.MonkeyPatch) -> None:
