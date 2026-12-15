@@ -51,7 +51,10 @@ OPERATOR_SECRET_NAME = "ovhcloud-api-credentials"
 PLATFORM_KEYS_OBJECT = "ovhcloud-platform-s3-creds"
 # Not a namespace the platform root creates: Terraform cannot create one kubectl already made.
 OPERATOR_NAMESPACE = "olf-operator"
-# A new cluster installs for about 3 minutes; wait up to 15 for it to be READY before importing it.
+NODE_POOL_ADDR = "ovh_cloud_project_kube_nodepool.this"
+# The name infra/terraform/foundations/ovhcloud-mks/main.tf gives the pool.
+NODE_POOL_NAME = "default"
+# A new cluster installs for about 3 minutes; wait up to 15 for it, or its node pool, to be READY before importing it.
 ADOPT_POLL_SECONDS = 15
 ADOPT_ATTEMPTS = 60
 # A gateway goes in about a minute; wait up to 5.
@@ -150,10 +153,11 @@ class OvhcloudBackend:
         self, config: CloudDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]
     ) -> bool:
         """The provider polls the new cluster while it installs (~3 min), the API answers 500 meanwhile, and the
-        provider gives up: the cluster exists, billed, and Terraform never recorded it. Wait for it and import it."""
+        provider gives up: the cluster exists, billed, and Terraform never recorded it. Wait for it and import it.
+        The same goes for the node pool of a cluster that is recorded."""
         terraform_dir = config.paths.foundation_terraform_dir
         if state_has_resource(tools.terraform, terraform_dir, self.foundation_state_resource_addr(), env=env):
-            return False
+            return self._adopt_untracked_node_pool(config, tools, env=env)
         variables = self.foundation_apply_variables(config, env)
         service = variables["service_name"]
         token = _token(env)
@@ -172,15 +176,7 @@ class OvhcloudBackend:
                 return False
             if match is not None and match[1] == "READY":
                 log.step(f"Adopting OVHcloud cluster {match[0]} that Terraform did not record...")
-                foundation_var_file = config.terraform.foundation_var_file
-                tools.terraform.import_resource(
-                    terraform_dir,
-                    self.foundation_state_resource_addr(),
-                    f"{service}/{match[0]}",
-                    var_files=(str(foundation_var_file),) if foundation_var_file is not None else (),
-                    variables=variables,
-                    env=env,
-                )
+                self._import(config, tools, self.foundation_state_resource_addr(), f"{service}/{match[0]}", env=env)
                 return True
             _sleep(ADOPT_POLL_SECONDS)
         # A cluster that answers 500 has no readable name yet, so its id is all there is to name.
@@ -194,6 +190,53 @@ class OvhcloudBackend:
             f"OVHcloud cluster {', '.join(named)} is not READY after {ADOPT_ATTEMPTS * ADOPT_POLL_SECONDS} seconds: "
             "it may be this deployment's cluster still installing, or another one that is broken. Check it in the "
             "OVHcloud control panel, wait or delete it, then rerun the deploy"
+        )
+
+    def _adopt_untracked_node_pool(
+        self, config: CloudDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]
+    ) -> bool:
+        terraform_dir = config.paths.foundation_terraform_dir
+        if state_has_resource(tools.terraform, terraform_dir, NODE_POOL_ADDR, env=env):
+            return False
+        # The id comes from the state, not from a cluster name: only the recorded cluster's pools are ever read.
+        cluster_id = _recorded_cluster_id(tools.terraform.state_pull(terraform_dir, env=env))
+        service = env["OVH_CLOUD_PROJECT_SERVICE"]
+        token = _token(env)
+        found = "its node pools could not be listed"
+        for _ in range(ADOPT_ATTEMPTS):
+            try:
+                listing = _get(f"/cloud/project/{service}/kube/{cluster_id}/nodepool", token)
+                if listing.status_code == 404:  # the cluster was deleted outside Terraform, whose plan handles that
+                    return False
+                listing.raise_for_status()
+                pool = next((pool for pool in listing.json() if pool.get("name") == NODE_POOL_NAME), None)
+            except requests.RequestException:
+                _sleep(ADOPT_POLL_SECONDS)
+                continue
+            if pool is None:
+                return False
+            if pool.get("status") == "READY":
+                log.step(f"Adopting OVHcloud node pool {pool['id']} that Terraform did not record...")
+                self._import(config, tools, NODE_POOL_ADDR, f"{service}/{cluster_id}/{pool['id']}", env=env)
+                return True
+            found = f"its node pool {pool['id']} is {pool.get('status')}, not READY"
+            _sleep(ADOPT_POLL_SECONDS)
+        raise DeploymentPreconditionError(
+            f"OVHcloud cluster {cluster_id}: {found}, after {ADOPT_ATTEMPTS * ADOPT_POLL_SECONDS} seconds. Terraform "
+            "has no record of a pool there. Check the cluster in the OVHcloud control panel, then rerun the deploy"
+        )
+
+    def _import(
+        self, config: CloudDeploymentConfig, tools: Toolkit, address: str, resource_id: str, *, env: Mapping[str, str]
+    ) -> None:
+        var_file = config.terraform.foundation_var_file
+        tools.terraform.import_resource(
+            config.paths.foundation_terraform_dir,
+            address,
+            resource_id,
+            var_files=(str(var_file),) if var_file is not None else (),
+            variables=self.foundation_apply_variables(config, env),
+            env=env,
         )
 
     def update_kubeconfig(
@@ -472,6 +515,14 @@ def _scan_clusters(env: Mapping[str, str], token: str, name: str) -> tuple[tuple
         elif body.get("name") == name:
             match = (cluster_id, str(body.get("status")))
     return match, unreadable
+
+
+def _recorded_cluster_id(state: str) -> str:
+    return next(
+        resource["instances"][0]["attributes"]["id"]
+        for resource in json.loads(state)["resources"]
+        if resource["type"] == "ovh_cloud_project_kube" and resource["name"] == "this"
+    )
 
 
 def _require_project_repository(repository: str) -> None:
