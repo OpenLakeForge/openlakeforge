@@ -145,12 +145,13 @@ def foundation_down(
     log.step(f"Initializing Terraform {backend.scope} foundation...")
     init_terraform(config, tools, foundation_dir, env=env)
 
-    state_result = tools.terraform.state_show(
-        foundation_dir, backend.foundation_state_resource_addr(), env=env, check=False
+    # Raises on a failed state read: only a cluster known to be absent may skip the namespace guard below.
+    cluster_in_state = state_has_resource(
+        tools.terraform, foundation_dir, backend.foundation_state_resource_addr(), env=env
     )
     # A cluster that left the state while other resources stayed (an earlier destroy stopped partway) still needs
     # the destroy for what is left.
-    if not state_result.ok and not tools.terraform.state_list(foundation_dir, env=env):
+    if not cluster_in_state and not tools.terraform.state_list(foundation_dir, env=env):
         log.step(f"No {backend.scope} foundation state exists.")
         return
 
@@ -164,7 +165,7 @@ def foundation_down(
     tfvars_file = _resolve_foundation_tfvars_file(config, backend, environ, foundation_dir)
     var_files = (str(tfvars_file),) if tfvars_file is not None else ()
 
-    if state_result.ok and restore_foundation_outputs(config, tools, backend, environ=environ, env=env):
+    if cluster_in_state and restore_foundation_outputs(config, tools, backend, environ=environ, env=env):
         _require_platform_gone(config, tools, backend, env=env, force=force)
 
     log.step(f"Destroying Terraform {backend.scope} foundation...")

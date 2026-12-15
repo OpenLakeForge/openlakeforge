@@ -571,6 +571,24 @@ def test_foundation_down_destroys_what_is_left_when_the_cluster_already_left_the
     assert backend.calls[-1] == "after_foundation_destroy"
 
 
+def test_foundation_down_stops_when_the_state_read_fails_instead_of_skipping_the_namespace_guard(
+    tmp_path: Path,
+) -> None:
+    backend = FakeCloudBackend(scope="aws")
+    runner = _ScriptedRunner(
+        rules=[
+            (lambda argv: argv[2:4] == ["state", "show"], _fail("Error: Failed to load state: i/o timeout")),
+            (lambda argv: argv[2:4] == ["state", "list"], _ok("fake_cluster.this")),
+        ],
+        default=_ok(),
+    )
+
+    with pytest.raises(CommandExecutionError):
+        foundation.foundation_down(_config(tmp_path), _toolkit(runner), backend, environ={}, env={})
+
+    assert "destroy" not in _verbs(runner)
+
+
 def test_foundation_down_destroys_what_is_left_when_the_refresh_drops_the_cluster(tmp_path: Path) -> None:
     config = _config(tmp_path)
     backend = FakeCloudBackend(scope="aws")

@@ -240,7 +240,7 @@ The figures below are EUR excluding VAT, from OVHcloud's public catalog on
 | `olf infra destroy` refuses with non-empty buckets | Run it in a terminal and answer yes, or pass `--empty-buckets`. |
 | Destroy cannot delete the workload users | Add `publicCloudProject:apiovh:user/delete` to the service account's policy, then run destroy again. |
 | An error naming `olf infra state init` | Run it, then retry. |
-| `olf infra destroy` stopped partway, for example on a lost connection | Run the same command again. It picks up what is left. |
+| `olf infra destroy` stopped partway, for example on a lost connection | Run the same command again. If it says the cluster is already gone, check that the platform buckets are gone too, then run the `--phase foundation` command it prints. |
 
 To promote revisions from CI, see
 [CI/CD and environment promotion](../promote-dev-to-prod.md).
