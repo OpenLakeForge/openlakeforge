@@ -16,9 +16,10 @@ from olf.common.deployment.errors import CommandExecutionError, DeploymentPrecon
 from olf.common.tooling.kubectl import KubeContextUnreachableError
 from olf.common.tooling.terraform import declares_remote_backend
 from olf.common.tooling.toolkit import Toolkit
-from olf.infra.deployment.cloud.backend import CloudBackend, FoundationFacts
+from olf.infra.deployment.cloud.backend import CloudBackend, FoundationFacts, output_raw_or_empty
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.cloud.state import init_terraform, local_foundation_state_missing
+from olf.infra.deployment.kube_ops import state_has_resource
 
 
 def _resolve_foundation_tfvars_file(
@@ -95,6 +96,41 @@ def foundation_up(
     return facts
 
 
+def restore_foundation_outputs(
+    config: CloudDeploymentConfig,
+    tools: Toolkit,
+    backend: CloudBackend,
+    *,
+    environ: Mapping[str, str],
+    env: Mapping[str, str],
+) -> bool:
+    """Bring back the root outputs that a destroy stopped partway has dropped; True while the cluster is in the state.
+
+    Terraform removes every output from the state when a destroy fails, while the resources stay. A refresh-only
+    apply recomputes them and changes no infrastructure. Destroy paths only: it writes the state.
+    """
+    foundation_dir = config.paths.foundation_terraform_dir
+    log.step(f"Initializing Terraform {backend.scope} foundation...")
+    init_terraform(config, tools, foundation_dir, env=env)
+
+    if not state_has_resource(tools.terraform, foundation_dir, backend.foundation_state_resource_addr(), env=env):
+        return False
+    if output_raw_or_empty(tools, foundation_dir, "cluster_name", env=env):
+        return True
+
+    log.step(f"An earlier {backend.scope} foundation destroy stopped partway. Refreshing the Terraform outputs...")
+    tfvars_file = _resolve_foundation_tfvars_file(config, backend, environ, foundation_dir)
+    tools.terraform.apply(
+        foundation_dir,
+        var_files=(str(tfvars_file),) if tfvars_file is not None else (),
+        variables=backend.foundation_destroy_variables(config, environ),
+        extra_args=("-refresh-only",),
+        env=env,
+    )
+    # The refresh drops a cluster that the cloud already deleted.
+    return state_has_resource(tools.terraform, foundation_dir, backend.foundation_state_resource_addr(), env=env)
+
+
 def foundation_down(
     config: CloudDeploymentConfig,
     tools: Toolkit,
@@ -112,7 +148,9 @@ def foundation_down(
     state_result = tools.terraform.state_show(
         foundation_dir, backend.foundation_state_resource_addr(), env=env, check=False
     )
-    if not state_result.ok:
+    # A cluster that left the state while other resources stayed (an earlier destroy stopped partway) still needs
+    # the destroy for what is left.
+    if not state_result.ok and not tools.terraform.state_list(foundation_dir, env=env):
         log.step(f"No {backend.scope} foundation state exists.")
         return
 
@@ -126,6 +164,29 @@ def foundation_down(
     tfvars_file = _resolve_foundation_tfvars_file(config, backend, environ, foundation_dir)
     var_files = (str(tfvars_file),) if tfvars_file is not None else ()
 
+    if state_result.ok and restore_foundation_outputs(config, tools, backend, environ=environ, env=env):
+        _require_platform_gone(config, tools, backend, env=env, force=force)
+
+    log.step(f"Destroying Terraform {backend.scope} foundation...")
+    tools.terraform.destroy(
+        foundation_dir,
+        var_files=var_files,
+        variables=backend.foundation_destroy_variables(config, environ),
+        env=env,
+    )
+    backend.after_foundation_destroy(config, env=env)
+    log.step(f"{backend.scope.capitalize()} foundation is destroyed.")
+
+
+def _require_platform_gone(
+    config: CloudDeploymentConfig,
+    tools: Toolkit,
+    backend: CloudBackend,
+    *,
+    env: Mapping[str, str],
+    force: bool,
+) -> None:
+    foundation_dir = config.paths.foundation_terraform_dir
     facts = backend.resolve_foundation_facts(tools, foundation_terraform_dir=foundation_dir, env=env)
 
     if backend.cluster_reachable(tools, facts, env=env):
@@ -165,16 +226,6 @@ def foundation_down(
                 "foundation without knowing whether platform resources remain. Re-run with --force once you "
                 "have confirmed the platform is removed."
             )
-
-    log.step(f"Destroying Terraform {backend.scope} foundation...")
-    tools.terraform.destroy(
-        foundation_dir,
-        var_files=var_files,
-        variables=backend.foundation_destroy_variables(config, environ),
-        env=env,
-    )
-    backend.after_foundation_destroy(config, env=env)
-    log.step(f"{backend.scope.capitalize()} foundation is destroyed.")
 
 
 def require_foundation_facts(

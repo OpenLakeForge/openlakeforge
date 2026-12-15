@@ -516,3 +516,21 @@ def test_a_published_domain_passes_acme_and_the_issuer_to_the_root_and_an_unpubl
     assert json.loads(published["identity_github"])["oauth_app_secret_ref"]["name"] == "github-oauth-app"
     assert "access_acme_dns01" not in published  # HTTP-01 stays the default
     assert not {"access_acme_email", "identity_issuer", "identity_github"} & set(unpublished)
+
+
+def test_a_scaleway_foundation_with_empty_outputs_is_refreshed_before_a_destroy(tmp_path: Path) -> None:
+    from _cloud_support import FoundationStateRunner
+
+    from olf.infra.deployment.cloud import foundation
+
+    backend = ScalewayBackend()
+    runner = FoundationStateRunner([backend.foundation_state_resource_addr(), "scaleway_vpc_private_network.this"])
+
+    restored = foundation.restore_foundation_outputs(
+        _config(tmp_path), _toolkit(runner), backend, environ=_ENV, env=_ENV
+    )
+
+    assert restored
+    (refresh,) = [c for c in runner.calls if "-refresh-only" in c.argv]
+    # The destroy variables: the apply ones need a project image, which a destroy does not have.
+    assert any(arg.startswith("-var=cluster_name=") for arg in refresh.argv)

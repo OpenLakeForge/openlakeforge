@@ -201,7 +201,8 @@ class OvhcloudBackend:
     ) -> None:
         if not facts.kubeconfig:
             raise DeploymentPreconditionError(
-                "the OVHcloud foundation published an empty kubeconfig output; re-run the foundation apply"
+                "the OVHcloud foundation published an empty kubeconfig output. If a destroy stopped partway, run "
+                "the destroy again; otherwise re-run the foundation apply"
             )
         # The file embeds cluster credentials: created 0600 and never widened.
         fd = os.open(kubeconfig_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)

@@ -162,7 +162,20 @@ class CloudProvider:
         platform.platform_up(self.config, self.tools, self.backend, self.foundation_facts, env=self.env)
 
     def platform_down(self, confirm_empty: Callable[[str], bool] | None = None) -> None:
-        from olf.infra.deployment.cloud import teardown
+        from olf.common.deployment.errors import DeploymentPreconditionError
+        from olf.infra.deployment.cloud import foundation, teardown
+
+        # An earlier destroy that stopped partway left no outputs for `foundation_facts` to read.
+        if not foundation.restore_foundation_outputs(
+            self.config, self.tools, self.backend, environ=self._environ, env=self._base_env
+        ):
+            left = self.tools.terraform.state_list(self.config.paths.foundation_terraform_dir, env=self._base_env)
+            if left:
+                raise DeploymentPreconditionError(
+                    f"the {self.backend.scope} cluster is already gone, but the foundation state still holds "
+                    f"{', '.join(left)}. Run 'olf infra destroy --provider {self.backend.scope} --phase foundation' "
+                    "to remove them. If the platform buckets may still exist, check them first."
+                )
 
         teardown.platform_down(
             self.config, self.tools, self.backend, self.foundation_facts, env=self.env, confirm_empty=confirm_empty
