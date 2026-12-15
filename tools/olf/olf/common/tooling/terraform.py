@@ -220,6 +220,16 @@ class Terraform:
     ) -> CommandResult:
         return self._run(terraform_dir, ["state", "show", resource_addr], env=env, check=check)
 
+    def state_list(self, terraform_dir: Path, *, env: Mapping[str, str] | None = None) -> list[str]:
+        """The managed resource addresses in the state; empty when there is no state yet. Data sources are left out."""
+        result = self._run(terraform_dir, ["state", "list"], env=env, check=False)
+        if not result.ok:
+            if "No state file was found" in result.stderr:
+                return []
+            raise CommandExecutionError(result.argv, result.returncode, stdout=result.stdout, stderr=result.stderr)
+        lines = (line.strip() for line in result.stdout.splitlines())
+        return [line for line in lines if line and not (line.startswith("data.") or ".data." in line)]
+
     def state_pull(self, terraform_dir: Path, *, env: Mapping[str, str] | None = None) -> str:
         """The state as JSON, wherever the root keeps it; empty when there is none yet."""
         return self._run(terraform_dir, ["state", "pull"], env=env).stdout

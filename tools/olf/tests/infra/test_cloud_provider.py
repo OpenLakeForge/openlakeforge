@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from _cloud_support import FakeCloudBackend
+from _cloud_support import FakeCloudBackend, FoundationStateRunner
 
 from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import DeploymentPreconditionError
@@ -523,3 +523,87 @@ def test_ovhcloud_doctor_asks_the_remote_state_for_the_foundation(
     item = next(item for item in report.items if item.name == "foundation state")
     assert asked == ["remote"]
     assert item.ok is False
+
+
+def _destroy_provider(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runner: FoundationStateRunner
+) -> tuple[CloudProvider, list[str]]:
+    from olf.common.tooling.resolver import PathExecutableResolver
+    from olf.common.tooling.terraform import Terraform
+    from olf.infra.deployment.cloud import foundation, teardown
+
+    resolver = PathExecutableResolver(overrides={"terraform": Path("terraform")})
+    toolkit = SimpleNamespace(terraform=Terraform(runner, resolver))
+    provider = CloudProvider.create(
+        _config(tmp_path),
+        FakeCloudBackend(scope="aws"),
+        toolkit=toolkit,
+        environ={},  # type: ignore[arg-type]
+    )
+    provider.__dict__["_base_env"] = {}
+    provider.__dict__["env"] = {}
+    order: list[str] = []
+
+    def _facts(*_args, **_kwargs):
+        order.append(f"facts(outputs_restored={runner.outputs_present})")
+        return _FACTS
+
+    monkeypatch.setattr(foundation, "require_foundation_facts", _facts)
+    monkeypatch.setattr(teardown, "platform_down", lambda *_a, **_k: order.append("platform_down"))
+    return provider, order
+
+
+def test_platform_down_refreshes_the_outputs_a_partial_destroy_dropped_before_reading_the_facts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner = FoundationStateRunner(["fake_cluster.this", "fake_pool.this"])
+    provider, order = _destroy_provider(tmp_path, monkeypatch, runner)
+
+    provider.platform_down()
+
+    refreshes = [c for c in runner.calls if "-refresh-only" in c.argv]
+    assert len(refreshes) == 1
+    assert "-var=cluster_name=fake-cluster" in refreshes[0].argv
+    assert order == ["facts(outputs_restored=True)", "platform_down"]
+
+
+def test_platform_down_runs_no_apply_when_the_outputs_are_present(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner = FoundationStateRunner(["fake_cluster.this"], outputs_present=True)
+    provider, order = _destroy_provider(tmp_path, monkeypatch, runner)
+
+    provider.platform_down()
+
+    assert not any(c.argv[2:3] == ["apply"] for c in runner.calls)
+    assert order == ["facts(outputs_restored=True)", "platform_down"]
+
+
+@pytest.mark.parametrize("drops", [[], ["fake_cluster.this"]])
+def test_platform_down_stops_and_names_what_is_left_when_the_cluster_is_gone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, drops: list[str]
+) -> None:
+    resources = ["fake_network.this", "data.fake_zone.this"] + (["fake_cluster.this"] if drops else [])
+    runner = FoundationStateRunner(resources, refresh_drops=drops)
+    provider, order = _destroy_provider(tmp_path, monkeypatch, runner)
+
+    with pytest.raises(DeploymentPreconditionError, match="already gone") as raised:
+        provider.platform_down()
+
+    message = str(raised.value)
+    assert "fake_network.this" in message
+    assert "data.fake_zone" not in message
+    assert "olf infra destroy --provider aws --phase foundation" in message
+    assert order == []
+
+
+def test_platform_down_with_an_empty_foundation_state_reaches_the_facts_as_before(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner = FoundationStateRunner([])
+    provider, order = _destroy_provider(tmp_path, monkeypatch, runner)
+
+    provider.platform_down()
+
+    assert not any(c.argv[2:3] == ["apply"] for c in runner.calls)
+    assert order == ["facts(outputs_restored=False)", "platform_down"]

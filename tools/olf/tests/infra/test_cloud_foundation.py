@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from _cloud_support import FakeCloudBackend
+from _cloud_support import FakeCloudBackend, FoundationStateRunner
 from _tooling_support import RecordedCall, RecordingRunner
 
 from olf.common.deployment.context import DeploymentContext
@@ -202,7 +202,7 @@ def test_foundation_up_includes_tfvars_file_when_backend_resolves_one(tmp_path: 
 def test_foundation_down_is_idempotent_when_no_state_exists(tmp_path: Path) -> None:
     config = _config(tmp_path)
     backend = FakeCloudBackend(scope="aws")
-    runner = _ScriptedRunner(rules=[(lambda argv: "state" in argv, _fail())], default=_ok())
+    runner = _ScriptedRunner(rules=[(lambda argv: "state" in argv, _fail("No state file was found!"))], default=_ok())
     tools = _toolkit(runner)
 
     foundation.foundation_down(config, tools, backend, environ={}, env={})
@@ -226,7 +226,7 @@ def test_foundation_down_does_not_require_cloud_login_when_no_state_exists(tmp_p
             raise DeploymentPreconditionError("not authenticated")
 
     backend = _RaisingPreflightBackend(scope="aws")
-    runner = _ScriptedRunner(rules=[(lambda argv: "state" in argv, _fail())], default=_ok())
+    runner = _ScriptedRunner(rules=[(lambda argv: "state" in argv, _fail("No state file was found!"))], default=_ok())
     tools = _toolkit(runner)
 
     foundation.foundation_down(config, tools, backend, environ={}, env={})
@@ -500,3 +500,127 @@ def test_a_failed_apply_with_nothing_to_adopt_raises_the_original_error_after_on
         foundation.foundation_up(_config(tmp_path), _toolkit(runner), backend, environ={}, env={})
 
     assert _applies(runner) == 1
+
+
+def _verbs(runner: RecordingRunner) -> list[str]:
+    return [c.argv[2] for c in runner.calls if c.argv[0] == "terraform"]
+
+
+def _refreshes(runner: RecordingRunner) -> list[RecordedCall]:
+    return [c for c in runner.calls if c.argv[2:3] == ["apply"] and "-refresh-only" in c.argv]
+
+
+def test_foundation_down_refreshes_the_outputs_a_partial_destroy_dropped_before_reading_the_facts(
+    tmp_path: Path,
+) -> None:
+    config = _config(tmp_path)
+    backend = FakeCloudBackend(scope="aws", cluster_reachable_result=False)
+    runner = FoundationStateRunner(["fake_cluster.this", "fake_pool.this"], namespace_error=_not_found(config))
+
+    foundation.foundation_down(config, _toolkit(runner), backend, environ={}, env={})
+
+    (refresh,) = _refreshes(runner)
+    assert "-auto-approve" in refresh.argv
+    assert "-var=cluster_name=fake-cluster" in refresh.argv
+    # The refresh runs with the destroy variables, never the apply ones that demand a project image.
+    assert "foundation_apply_variables" not in backend.calls
+    # Terraform outputs are read only after the refresh restored them, and the namespace guard still ran.
+    assert _verbs(runner).index("apply") < _verbs(runner).index("destroy")
+    assert backend.calls.index("foundation_destroy_variables") < backend.calls.index("resolve_foundation_facts")
+    assert any("namespace" in c.argv for c in runner.calls)
+    assert backend.calls[-1] == "after_foundation_destroy"
+
+
+def test_foundation_down_runs_no_refresh_when_the_outputs_are_present(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    backend = FakeCloudBackend(scope="aws", cluster_reachable_result=False)
+    runner = FoundationStateRunner(["fake_cluster.this"], outputs_present=True, namespace_error=_not_found(config))
+
+    foundation.foundation_down(config, _toolkit(runner), backend, environ={}, env={})
+
+    assert _refreshes(runner) == []
+    assert not any(c.argv[2:3] == ["apply"] for c in runner.calls)
+    assert _verbs(runner).count("destroy") == 1
+
+
+def test_foundation_down_still_refuses_a_live_namespace_after_the_refresh(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    backend = FakeCloudBackend(scope="aws", cluster_reachable_result=True)
+    runner = FoundationStateRunner(["fake_cluster.this"])
+
+    with pytest.raises(DeploymentPreconditionError, match="still exists"):
+        foundation.foundation_down(config, _toolkit(runner), backend, environ={}, env={})
+
+    assert len(_refreshes(runner)) == 1
+    assert "destroy" not in _verbs(runner)
+
+
+def test_foundation_down_destroys_what_is_left_when_the_cluster_already_left_the_state(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    backend = FakeCloudBackend(scope="aws")
+    runner = FoundationStateRunner(["fake_network.this"])
+
+    foundation.foundation_down(config, _toolkit(runner), backend, environ={}, env={})
+
+    assert _refreshes(runner) == []
+    assert "destroy" in _verbs(runner)
+    # No cluster, so nothing to probe and no namespace to check.
+    assert "resolve_foundation_facts" not in backend.calls
+    assert not any("namespace" in c.argv for c in runner.calls)
+    assert backend.calls[0] == "preflight"
+    assert backend.calls[-1] == "after_foundation_destroy"
+
+
+def test_foundation_down_stops_when_the_state_read_fails_instead_of_skipping_the_namespace_guard(
+    tmp_path: Path,
+) -> None:
+    backend = FakeCloudBackend(scope="aws")
+    runner = _ScriptedRunner(
+        rules=[
+            (lambda argv: argv[2:4] == ["state", "show"], _fail("Error: Failed to load state: i/o timeout")),
+            (lambda argv: argv[2:4] == ["state", "list"], _ok("fake_cluster.this")),
+        ],
+        default=_ok(),
+    )
+
+    with pytest.raises(CommandExecutionError):
+        foundation.foundation_down(_config(tmp_path), _toolkit(runner), backend, environ={}, env={})
+
+    assert "destroy" not in _verbs(runner)
+
+
+def test_foundation_down_destroys_what_is_left_when_the_refresh_drops_the_cluster(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    backend = FakeCloudBackend(scope="aws")
+    runner = FoundationStateRunner(["fake_cluster.this", "fake_network.this"], refresh_drops=["fake_cluster.this"])
+
+    foundation.foundation_down(config, _toolkit(runner), backend, environ={}, env={})
+
+    assert len(_refreshes(runner)) == 1
+    assert "destroy" in _verbs(runner)
+    assert "resolve_foundation_facts" not in backend.calls
+    assert backend.calls[-1] == "after_foundation_destroy"
+
+
+def test_foundation_down_is_a_no_op_for_an_empty_state_and_for_data_sources_only(tmp_path: Path) -> None:
+    for resources in ([], ["data.fake_zone.this"]):
+        backend = FakeCloudBackend(scope="aws")
+        runner = FoundationStateRunner(resources)
+
+        foundation.foundation_down(_config(tmp_path), _toolkit(runner), backend, environ={}, env={})
+
+        assert "destroy" not in _verbs(runner)
+        assert _refreshes(runner) == []
+        assert backend.calls == []
+
+
+def test_restore_foundation_outputs_reports_whether_the_cluster_is_in_the_state(tmp_path: Path) -> None:
+    backend = FakeCloudBackend(scope="aws")
+
+    for resources, expected in ((["fake_cluster.this"], True), (["fake_network.this"], False), ([], False)):
+        runner = FoundationStateRunner(resources, outputs_present=True)
+        restored = foundation.restore_foundation_outputs(
+            _config(tmp_path), _toolkit(runner), backend, environ={}, env={}
+        )
+        assert restored is expected
+        assert _refreshes(runner) == []

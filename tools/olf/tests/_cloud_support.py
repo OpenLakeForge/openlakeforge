@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
+from _tooling_support import RecordingRunner
 from botocore.exceptions import ClientError
 
 from olf.common.deployment.context import DeploymentContext
@@ -25,6 +26,7 @@ from olf.common.profile import (
     resolve_topology,
     validate_deployment_profile,
 )
+from olf.common.tooling.process import CommandResult
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
@@ -294,3 +296,55 @@ def sized_cloud_config(repo_root: Path, provider: Provider, **stage_sizes: str) 
     build = DeploymentContext.scaleway if provider == Provider.SCALEWAY else DeploymentContext.ovhcloud
     context = build(repo_root=repo_root, topology=resolve_topology(validate_deployment_profile(document)))
     return CloudDeploymentConfig.from_environment({}, context=context)
+
+
+class FoundationStateRunner(RecordingRunner):
+    """Terraform answers for a foundation whose destroy stopped partway.
+
+    `resources` stay in the state while the root outputs are gone, until an `apply -refresh-only` brings the outputs
+    back and drops `refresh_drops`. kubectl fails with `namespace_error` when it is set.
+    """
+
+    def __init__(
+        self,
+        resources: Sequence[str],
+        *,
+        outputs_present: bool = False,
+        refresh_drops: Sequence[str] = (),
+        namespace_error: str = "",
+    ) -> None:
+        super().__init__()
+        self.resources = list(resources)
+        self.outputs_present = outputs_present
+        self.refresh_drops = tuple(refresh_drops)
+        self.namespace_error = namespace_error
+
+    def run(self, command, **kwargs):  # type: ignore[override]
+        super().run(command, **kwargs)
+        argv = list(command.argv) if hasattr(command, "argv") else [str(part) for part in command]
+        stdout, stderr, returncode = "", "", 0
+        if "kubectl" in argv[0]:
+            if self.namespace_error:
+                stderr, returncode = self.namespace_error, 1
+        elif argv[2:4] == ["state", "show"]:
+            if argv[4] not in self.resources:
+                stderr, returncode = "No instance found for the given address", 1
+        elif argv[2:4] == ["state", "list"]:
+            if self.resources:
+                stdout = "\n".join(self.resources)
+            else:
+                stderr, returncode = "No state file was found!", 1
+        elif argv[2:4] == ["output", "-raw"]:
+            # Terraform 1.11 exits 0 here and prints its warning on stdout.
+            stdout = "fake-cluster" if self.outputs_present else "Warning: No outputs found"
+        elif argv[2:4] == ["output", "-json"]:
+            if self.outputs_present:
+                stdout = '"fake-cluster"'
+            else:
+                stderr, returncode = f'Error: Output "{argv[4]}" not found', 1
+        elif argv[2] == "apply" and "-refresh-only" in argv:
+            self.outputs_present = True
+            self.resources = [name for name in self.resources if name not in self.refresh_drops]
+        return CommandResult(
+            argv=tuple(argv), returncode=returncode, stdout=stdout, stderr=stderr, duration_seconds=0.0
+        )

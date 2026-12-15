@@ -219,6 +219,7 @@ A full deploy, e2e and destroy of `small` in `nl-ams` cost about €0.30. See
 | `BucketAlreadyExists` | The profile `name` is taken: bucket names are global. Choose another. |
 | The deploy hangs or fails reaching the cluster | Your network blocks TCP 6443. Run from one that allows it. |
 | An error naming `olf infra state init` | Run it, then retry. |
+| `olf infra destroy` stopped partway, for example on a lost connection | Run the same command again. If it says the cluster is already gone, check that the platform buckets are gone too, then run the `--phase foundation` command it prints. |
 | Certificates stay pending with `no such host` | Restart CoreDNS as in step 4. |
 
 To promote revisions from CI, see
