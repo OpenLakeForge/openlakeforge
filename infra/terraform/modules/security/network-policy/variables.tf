@@ -29,7 +29,7 @@ variable "workloads" {
 }
 
 variable "node_cidrs" {
-  description = "Addresses (/32) of the cluster nodes, for rows whose peer scope is node (F21: the API server calls the cert-manager webhook from a node)."
+  description = "Addresses (/32) of the cluster nodes and of each node's pod-network gateway, for rows whose peer scope is node (F21: the API server calls the cert-manager webhook from one of them)."
   type        = list(string)
 }
 

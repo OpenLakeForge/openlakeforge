@@ -231,7 +231,7 @@ flows:
     from: [{scope: apiserver}, {scope: node}, {scope: kube-system, pods: {k8s-app: ovhcloud-konnectivity-agent}}]
     to: {scope: shared, pods: {app.kubernetes.io/name: webhook, app.kubernetes.io/instance: cert-manager, app.kubernetes.io/component: webhook}}
     ports: [10250]
-    tag: T # the API server calls the webhook from the control-plane node; its source address under kindnet is unconfirmed; on MKS it is the agent's (seen live 2026-12-09)
+    tag: T # the API server calls the webhook from its node's address, or from another node under flannel the first address of that node's pod range; under kindnet it is unconfirmed; on MKS it is the agent's (seen live 2026-12-09)
   - id: F28
     from: {scope: shared, pods: {app.kubernetes.io/name: dex, app.kubernetes.io/instance: dex}}
     to: {scope: any}
