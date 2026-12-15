@@ -361,6 +361,9 @@ def test_a_labelled_probe_pod_has_a_controller_so_no_workload_adopts_it(monkeypa
     # The merge patch replaces the generated container, so the probe must keep its own sleep.
     assert override["spec"]["containers"][0]["command"] == ["sleep", "600"]
     assert "--" not in run
+    # The target lookup excludes this label, so a probe carrying a workload's labels is never picked as the workload.
+    labels = next(a for a in run if a.startswith("--labels=")).split("=", 1)[1].split(",")
+    assert {"app.kubernetes.io/name=log-collector", f"{_network._PROBE_LABEL}=true"} <= set(labels)
 
 
 def test_a_negative_probe_retries_only_its_control_ports(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -459,3 +462,11 @@ def test_an_api_server_refusal_proves_the_flow_without_marking_a_workload_served
     monkeypatch.setattr(_network, "_connect_after_policy_lag", lambda *_a: 28)
     with pytest.raises(E2EError, match="blocked"):
         _network.check_positive_flows(cfg, document)  # type: ignore[arg-type]
+
+
+def test_pod_ip_never_selects_a_probe_pod(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[list[str]] = []
+    monkeypatch.setattr(_network, "kubectl", lambda _cfg, argv, **_k: seen.append(argv) or "10.0.0.5")
+    cfg = SimpleNamespace()
+    assert _network._pod_ip(cfg, "olf-system", {"app": "openmetadata"}) == "10.0.0.5"  # type: ignore[arg-type]
+    assert seen[0][seen[0].index("-l") + 1] == f"app=openmetadata,!{_network._PROBE_LABEL}"
