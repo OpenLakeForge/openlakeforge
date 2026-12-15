@@ -528,14 +528,17 @@ def test_ovhcloud_doctor_asks_the_remote_state_for_the_foundation(
 def _destroy_provider(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runner: FoundationStateRunner
 ) -> tuple[CloudProvider, list[str]]:
-    from olf.infra.deployment.cloud import foundation, teardown
     from olf.common.tooling.resolver import PathExecutableResolver
     from olf.common.tooling.terraform import Terraform
+    from olf.infra.deployment.cloud import foundation, teardown
 
     resolver = PathExecutableResolver(overrides={"terraform": Path("terraform")})
     toolkit = SimpleNamespace(terraform=Terraform(runner, resolver))
     provider = CloudProvider.create(
-        _config(tmp_path), FakeCloudBackend(scope="aws"), toolkit=toolkit, environ={}  # type: ignore[arg-type]
+        _config(tmp_path),
+        FakeCloudBackend(scope="aws"),
+        toolkit=toolkit,
+        environ={},  # type: ignore[arg-type]
     )
     provider.__dict__["_base_env"] = {}
     provider.__dict__["env"] = {}
@@ -601,6 +604,6 @@ def test_platform_down_with_an_empty_foundation_state_reaches_the_facts_as_befor
     provider, order = _destroy_provider(tmp_path, monkeypatch, runner)
 
     provider.platform_down()
-    assert order == ["facts(outputs_restored=False)", "platform_down"]
+
     assert not any(c.argv[2:3] == ["apply"] for c in runner.calls)
-    assert order == ["facts(outputs_restored=True)", "platform_down"]
+    assert order == ["facts(outputs_restored=False)", "platform_down"]

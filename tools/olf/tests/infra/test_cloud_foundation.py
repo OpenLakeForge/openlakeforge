@@ -534,9 +534,7 @@ def test_foundation_down_refreshes_the_outputs_a_partial_destroy_dropped_before_
 def test_foundation_down_runs_no_refresh_when_the_outputs_are_present(tmp_path: Path) -> None:
     config = _config(tmp_path)
     backend = FakeCloudBackend(scope="aws", cluster_reachable_result=False)
-    runner = FoundationStateRunner(
-        ["fake_cluster.this"], outputs_present=True, namespace_error=_not_found(config)
-    )
+    runner = FoundationStateRunner(["fake_cluster.this"], outputs_present=True, namespace_error=_not_found(config))
 
     foundation.foundation_down(config, _toolkit(runner), backend, environ={}, env={})
 
