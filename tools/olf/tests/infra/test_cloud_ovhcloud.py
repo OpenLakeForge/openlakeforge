@@ -487,6 +487,84 @@ def test_a_later_record_that_fails_to_read_does_not_hide_the_match(monkeypatch: 
     assert OvhcloudBackend().cluster_reachable(_toolkit(RecordingRunner()), _FACTS, env=_ENV) is True
 
 
+class _PoolStateRunner(RecordingRunner):
+    """The state an apply leaves when it gives up on the node pool: cluster id-2 is recorded, the pool is not."""
+
+    def run(self, command, **kwargs):  # type: ignore[override]
+        result = super().run(command, **kwargs)
+        argv = self.last_call.argv
+        if argv[2:4] == ["state", "show"] and argv[-1] == "ovh_cloud_project_kube_nodepool.this":
+            return CommandResult(result.argv, 1, "", "No instance found for the given address!", 0.0)
+        if argv[2:4] == ["state", "pull"]:
+            cluster = {"type": "ovh_cloud_project_kube", "name": "this", "instances": [{"attributes": {"id": "id-2"}}]}
+            return CommandResult(result.argv, 0, json.dumps({"resources": [cluster]}), "", 0.0)
+        return result
+
+
+def _adopt_pool(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, answers: list[requests.Response]
+) -> tuple[bool, RecordingRunner]:
+    """`answers` are the recorded cluster's node pool listings, one per read, the last one repeating."""
+    pools = f"https://eu.api.ovh.com/1.0/cloud/project/{_ENV['OVH_CLOUD_PROJECT_SERVICE']}/kube/id-2/nodepool"
+
+    def get(url: str, *, headers: dict[str, str], timeout: float) -> requests.Response:
+        assert url == pools, "only the recorded cluster's node pools may be read"
+        return answers.pop(0) if len(answers) > 1 else answers[0]
+
+    monkeypatch.setattr(requests, "post", _Kube({}).post)
+    monkeypatch.setattr(requests, "get", get)
+    monkeypatch.setattr(ovhcloud, "_sleep", lambda seconds: None)
+    runner = _PoolStateRunner()
+    adopted = OvhcloudBackend().adopt_untracked_foundation(_config(tmp_path), _toolkit(runner), env=_ENV)
+    return adopted, runner
+
+
+def _pool(status: str, name: str = "default") -> dict[str, str]:
+    return {"id": f"pool-{name}", "name": name, "status": status}
+
+
+def test_an_unrecorded_node_pool_is_waited_for_then_imported_under_its_cluster(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    answers = [
+        _response(500),
+        _response(200, [_pool("READY", "batch"), _pool("INSTALLING")]),
+        _response(200, [_pool("READY", "batch"), _pool("READY")]),
+    ]
+
+    adopted, runner = _adopt_pool(monkeypatch, tmp_path, answers)
+
+    assert adopted is True
+    (argv,) = _imports(runner)
+    assert argv[-2:] == [
+        "ovh_cloud_project_kube_nodepool.this",
+        f"{_ENV['OVH_CLOUD_PROJECT_SERVICE']}/id-2/pool-default",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("status", "pools"), [(200, []), (200, [_pool("READY", "batch")]), (404, {"message": "no such cluster"})]
+)
+def test_without_a_pool_of_the_roots_name_terraform_is_left_to_create_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, status: int, pools: Any
+) -> None:
+    adopted, runner = _adopt_pool(monkeypatch, tmp_path, [_response(status, pools)])
+
+    assert adopted is False
+    assert _imports(runner) == []
+
+
+@pytest.mark.parametrize(
+    ("answer", "message"),
+    [(_response(200, [_pool("ERROR")]), "pool-default is ERROR"), (_response(503), "could not be listed")],
+)
+def test_a_node_pool_that_cannot_be_adopted_is_reported(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, answer: requests.Response, message: str
+) -> None:
+    with pytest.raises(DeploymentPreconditionError, match=message):
+        _adopt_pool(monkeypatch, tmp_path, [answer])
+
+
 class _Destroy:
     """The Job's leftovers: the S3 client and the users API, recording what is deleted in order."""
 

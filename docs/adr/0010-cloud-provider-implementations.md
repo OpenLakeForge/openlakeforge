@@ -105,7 +105,8 @@ ACL is still private; olf does not change it. The OVHcloud provider gives up
 while a new cluster installs (the API answers 500 for about 3 minutes) and
 leaves it out of state, so the foundation deploy first waits for such a
 cluster (named `k8s-<profile>`) to be READY and imports it, rather than
-planning a second one (#1719).
+planning a second one (#1719). It does the same for the node pool `default`
+of the cluster in its state, whose name a second create would refuse.
 
 **D8. One generic S3-compatible adapter serves every store OLF does not
 run.** `storage.s3_compatible.generic` names an endpoint, region, path-style
@@ -173,6 +174,7 @@ Terraform or its state; egress opens to the addresses its host resolves to at de
   variables.
 - 2026-12-08 (#1719): D9 notes that the OVHcloud foundation adopts a cluster
   the provider created but did not record.
+- 2026-12-15: D9 extends that adoption to the cluster's node pool.
 - 2026-12-10 (#1628): Scaleway is documented as a preview, with a deploy guide
   and a compatibility row; promotion to supported waits for #336's evidence.
 - 2026-12-10 (#1643): OVHcloud is documented as a preview, with a deploy guide
