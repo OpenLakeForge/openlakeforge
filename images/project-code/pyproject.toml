@@ -32,7 +32,7 @@ dependencies = [
   "grpcio-health-checking<1.77",
   "kubernetes<36",
   "openlineage-dbt==1.45.0",
-  "pyOpenSSL==26.3.0",
+  "pyOpenSSL==26.5.1",
 ]
 
 [tool.setuptools.packages.find]
