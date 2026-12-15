@@ -16,7 +16,7 @@ from olf.common.deployment.errors import CommandExecutionError, DeploymentPrecon
 from olf.common.tooling.kubectl import KubeContextUnreachableError
 from olf.common.tooling.terraform import declares_remote_backend
 from olf.common.tooling.toolkit import Toolkit
-from olf.infra.deployment.cloud.backend import CloudBackend, FoundationFacts, output_raw_or_empty
+from olf.infra.deployment.cloud.backend import CloudBackend, FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.cloud.state import init_terraform, local_foundation_state_missing
 from olf.infra.deployment.kube_ops import state_has_resource
@@ -115,8 +115,12 @@ def restore_foundation_outputs(
 
     if not state_has_resource(tools.terraform, foundation_dir, backend.foundation_state_resource_addr(), env=env):
         return False
-    if output_raw_or_empty(tools, foundation_dir, "cluster_name", env=env):
-        return True
+    # Not `output -raw`: without any output, Terraform 1.11 exits 0 and prints a warning on stdout.
+    try:
+        if tools.terraform.output_json(foundation_dir, "cluster_name", env=env):
+            return True
+    except CommandExecutionError:
+        pass
 
     log.step(f"An earlier {backend.scope} foundation destroy stopped partway. Refreshing the Terraform outputs...")
     tfvars_file = _resolve_foundation_tfvars_file(config, backend, environ, foundation_dir)

@@ -335,7 +335,13 @@ class FoundationStateRunner(RecordingRunner):
             else:
                 stderr, returncode = "No state file was found!", 1
         elif argv[2:4] == ["output", "-raw"]:
-            stdout = "fake-cluster" if self.outputs_present else ""
+            # Terraform 1.11 exits 0 here and prints its warning on stdout.
+            stdout = "fake-cluster" if self.outputs_present else "Warning: No outputs found"
+        elif argv[2:4] == ["output", "-json"]:
+            if self.outputs_present:
+                stdout = '"fake-cluster"'
+            else:
+                stderr, returncode = f'Error: Output "{argv[4]}" not found', 1
         elif argv[2] == "apply" and "-refresh-only" in argv:
             self.outputs_present = True
             self.resources = [name for name in self.resources if name not in self.refresh_drops]
