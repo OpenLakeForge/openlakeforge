@@ -71,14 +71,21 @@ def _request(
         headers={"Authorization": f"Bearer {token}", "Accept": "application/json", "Content-Type": content_type},
     )
     path = urllib.parse.urlsplit(url).path
-    try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            raw = response.read()
-            return (json.loads(raw) if raw else {}), response.headers.get("Link", "")
-    except urllib.error.HTTPError as exc:
-        raise SystemExit(f"{method} {path} failed: HTTP {exc.code}") from None
-    except OSError as exc:
-        raise SystemExit(f"{method} {path} failed: {type(exc).__name__}") from None
+    attempt = 0
+    while True:
+        attempt += 1
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                raw = response.read()
+                return (json.loads(raw) if raw else {}), response.headers.get("Link", "")
+        except urllib.error.HTTPError as exc:
+            raise SystemExit(f"{method} {path} failed: HTTP {exc.code}") from None
+        except OSError as exc:
+            # A new pod's first connects are refused until kube-router applies its NetworkPolicy (K3s, ~0.25 s). A
+            # refused request never reached the server, so any method can be retried.
+            if attempt == 10 or not isinstance(getattr(exc, "reason", exc), ConnectionRefusedError):
+                raise SystemExit(f"{method} {path} failed: {type(exc).__name__}") from None
+            time.sleep(1)
 
 
 def team_roles(

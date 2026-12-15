@@ -31,12 +31,22 @@ _TOKEN_PLACEHOLDER = "__OM_BOT_JWT__"
 POLARIS_SECRET = "polaris-om-creds"
 _POLARIS_TOKEN_PLACEHOLDER = "__POLARIS_TOKEN__"
 _MINT_ENV = "OM_POLARIS_MINT"
-_MINT = (
-    "import json,os,urllib.parse as p,urllib.request as r;"
-    'e=os.environ;d=p.urlencode({"grant_type":"client_credentials","client_id":e["POLARIS_CLIENT_ID"],'
-    '"client_secret":e["POLARIS_CLIENT_SECRET"],"scope":e["POLARIS_SCOPE"]}).encode();'
-    'print(json.load(r.urlopen(e["POLARIS_TOKEN_URI"],d,timeout=30))["access_token"])'
-)
+# A new pod's first connections are refused until kube-router applies its NetworkPolicy rules (K3s, ~0.25 s), so a
+# refused connect is retried for up to 10 s. Any other error, an HTTP status included, fails at once. Stdout is the token.
+_MINT = """\
+import json,os,time,urllib.error as u,urllib.parse as p,urllib.request as r
+e=os.environ
+d=p.urlencode({"grant_type":"client_credentials","client_id":e["POLARIS_CLIENT_ID"],"client_secret":e["POLARIS_CLIENT_SECRET"],"scope":e["POLARIS_SCOPE"]}).encode()
+for n in range(10):
+    try:
+        t=r.urlopen(e["POLARIS_TOKEN_URI"],d,timeout=30)
+        break
+    except u.URLError as x:
+        if n==9 or not isinstance(x.reason,ConnectionRefusedError):
+            raise
+        time.sleep(1)
+print(json.load(t)["access_token"])
+"""
 
 
 # Pod Security restricted (#1727). The ingestion-base image's USER is the name `openmetadata` (uid/gid 1000), which

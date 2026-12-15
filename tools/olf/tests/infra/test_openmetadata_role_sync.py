@@ -282,3 +282,40 @@ def test_a_failed_read_of_the_bot_secret_fails_instead_of_skipping(
 def test_github_issuer_applies_the_script_and_the_cronjob(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _, applied = _apply(tmp_path, monkeypatch, SimpleNamespace(github=GITHUB), "1")
     assert [m["kind"] for m in applied] == ["ConfigMap", "CronJob"]
+
+
+def test_request_retries_a_refused_connection_but_not_an_http_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+    import urllib.error
+    import urllib.request
+
+    refused = urllib.error.URLError(ConnectionRefusedError(111, "refused"))
+    unauthorized = urllib.error.HTTPError("http://x", 401, "no", None, None)  # type: ignore[arg-type]
+    outcomes: list = []
+    calls: list[int] = []
+
+    def urlopen(*_args, **_kwargs):
+        calls.append(1)
+        outcome = outcomes[min(len(calls), len(outcomes)) - 1]  # the last outcome repeats
+        if isinstance(outcome, Exception):
+            raise outcome
+        return io.BytesIO(outcome)
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(script.time, "sleep", lambda _s: None)
+
+    outcomes[:] = [refused, b'{"ok": true}']
+    assert script._request("POST", "http://x/a", "t", {})[0] == {"ok": True}
+    assert len(calls) == 2
+
+    calls.clear()
+    outcomes[:] = [unauthorized, b"{}"]
+    with pytest.raises(SystemExit, match="HTTP 401"):
+        script._request("GET", "http://x/a", "t")
+    assert len(calls) == 1
+
+    calls.clear()
+    outcomes[:] = [refused]
+    with pytest.raises(SystemExit, match="URLError"):
+        script._request("GET", "http://x/a", "t")
+    assert len(calls) == 10
