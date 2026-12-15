@@ -181,8 +181,10 @@ platform already runs with, including a rebuilt cluster's new one.
 
 OpenSearch has no volume, so the OpenMetadata search index is empty after
 the platform is deployed again. The entities are in the restored database. The
-OpenMetadata bootstrap of the reconcile (step 7) finds the empty index and runs
-the reindex, so search returns hits once it finishes (#909).
+OpenMetadata bootstrap of the reconcile (step 7) finds that the data products
+are missing from search and runs the reindex, so search returns hits once it
+finishes (#909). A restart of the OpenSearch node or pod empties it the same
+way; see [Node and pod loss](operate-your-cluster.md#node-and-pod-loss).
 
 ## Renaming buckets
 

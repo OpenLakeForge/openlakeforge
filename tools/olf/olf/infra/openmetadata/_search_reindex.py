@@ -1,13 +1,17 @@
 """Reindex OpenMetadata search when OpenSearch has come back empty.
 
 OpenSearch runs without a volume, so a pod restart, an upgrade or a restore empties the index
-while the entities survive in the OpenMetadata database. The bootstrap probes search for a
-database it knows exists through REST and, on no hit, runs the SearchIndexingApplication.
+while the entities survive in the OpenMetadata database. The hourly crawl writes the database
+entities back by itself, so they prove nothing about a full index; data products only return with
+a reindex. The bootstrap therefore asks REST whether data products exist and, when search holds
+none of them, runs the SearchIndexingApplication. With no data product yet (a first deploy) it
+probes search for a database it knows exists instead.
 
 The endpoints, the trigger keys and the run statuses match OpenMetadata 1.13.6's source
 (`AppResource` `/trigger/{name}` and `/name/{name}/runs/latest`, `searchIndexingAppConfig.json`,
-`appRunRecord.json`, `SearchResource` `/query`); they have not yet been exercised against a live
-stack, so they live in the constants below.
+`appRunRecord.json`, `SearchResource` `/query`) and were exercised against a live 1.13.6 stack:
+the trigger works, the run status goes from running to success, and `runs/latest` answers 204
+when the application has never run. They live in the constants below.
 """
 
 from __future__ import annotations
@@ -23,6 +27,8 @@ from olf.infra.openmetadata._catalog_seed import CatalogSeed
 
 SEARCH_PATH = "/api/v1/search/query"
 SEARCH_INDEX = "database_search_index"
+PRODUCT_INDEX = "data_product_search_index"
+PRODUCTS_PATH = "/api/v1/dataProducts"
 TRIGGER_PATH = "/api/v1/apps/trigger/SearchIndexingApplication"
 LATEST_RUN_PATH = "/api/v1/apps/name/SearchIndexingApplication/runs/latest"
 TRIGGER_BODY = {"recreateIndex": True, "entities": ["all"]}
@@ -32,11 +38,9 @@ TIMEOUT_SECONDS = 600.0
 POLL_SECONDS = 5.0
 
 
-def _hits(client: OpenMetadataClient, fqn: str) -> int:
+def _hits(client: OpenMetadataClient, query: str, index: str) -> int:
     try:
-        result = client.request(
-            "GET", SEARCH_PATH, params={"q": f'fullyQualifiedName:"{fqn}"', "index": SEARCH_INDEX, "size": 1}
-        )
+        result = client.request("GET", SEARCH_PATH, params={"q": query, "index": index, "size": 1})
     except (OpenMetadataError, OpenMetadataTransientError) as exc:
         # A wiped OpenSearch has no index to query, which OpenMetadata reports as an error status
         # (a 5xx reaches us as the client's transient error, after its retries).
@@ -51,9 +55,16 @@ def _latest_run(client: OpenMetadataClient) -> Mapping[str, Any]:
     try:
         return client.request("GET", LATEST_RUN_PATH)
     except OpenMetadataError as exc:
-        if exc.status == 404:  # the application has never run
+        if exc.status in (404, 204):  # the application has never run
             return {}
         raise
+
+
+def _indexed(client: OpenMetadataClient, fqn: str) -> bool:
+    """Whether search holds the data products REST knows; on a first deploy, the first database."""
+    if client.request("GET", PRODUCTS_PATH, params={"limit": 1}).get("paging", {}).get("total", 0):
+        return _hits(client, "*", PRODUCT_INDEX) > 0
+    return _hits(client, f'fullyQualifiedName:"{fqn}"', SEARCH_INDEX) > 0
 
 
 def ensure_search_indexed(
@@ -65,11 +76,11 @@ def ensure_search_indexed(
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
-    """Do nothing when search finds the first stage database; otherwise reindex and wait for it."""
+    """Do nothing when search holds the data products (or the first database); otherwise reindex and wait."""
     if not seed.databases:
         return
     fqn = f"{seed.service}.{seed.databases[0]}"
-    if _hits(client, fqn):
+    if _indexed(client, fqn):
         return
     log.step("OpenMetadata search is empty (OpenSearch has no volume); reindexing...")
     before = _latest_run(client).get("timestamp")
@@ -84,7 +95,7 @@ def ensure_search_indexed(
             continue
         if status in _FAILED:
             raise OpenMetadataError(f"OpenMetadata search reindex ended as {status!r}; see the openmetadata pod logs.")
-        if _hits(client, fqn):
+        if _indexed(client, fqn):
             log.info("OpenMetadata search reindexed.")
             return
     raise OpenMetadataError(
