@@ -5,7 +5,7 @@ OpenMetadata and Git disagree. Read it before editing an OpenLakeForge-managed e
 
 ## Who writes what
 
-OpenMetadata holds metadata from three writers: Git, the Trino crawl and the pipelines at run time. A deploy changes
+OpenMetadata holds metadata from three writers: Git, the hourly crawl and the pipelines at run time. A deploy changes
 only the fields in the middle column and leaves the rest alone.
 
 | Entity | Written by `olf infra openmetadata deploy-metadata` (Git) | Never touched by a deploy |
@@ -13,10 +13,10 @@ only the fields in the middle column and leaves the rest alone.
 | Domain | `displayName`, `description`, `domainType` | owners, tags, conversations, followers |
 | Data product | `displayName`, `description`, its assets (the tables under its Gold schema), its `consumesFrom` edges, the domain it is created in | tags, owners, manually attached assets |
 | Database schema (Silver, Gold) | the domain it belongs to | tags, owners, description |
-| Table | created empty if absent; on Gold tables, the `GoldRole` tag and the product's tags | columns (Trino crawl), lineage (OpenLineage), quality results, other tags |
+| Table | created empty if absent; on Gold tables, the `GoldRole` tag and the product's tags | columns (the crawl), lineage (OpenLineage), quality results, other tags |
 | Storage service and containers | display name, S3 region and endpoint; container `description` | everything else |
 
-Columns come from the Trino crawl, lineage from the pipelines' OpenLineage events, and quality results from the
+Columns come from the crawl of Polaris, lineage from the pipelines' OpenLineage events, and quality results from the
 quality writer (ADR 0007). A deploy never deletes: an entity removed from Git stays in OpenMetadata until someone
 removes it by hand.
 
@@ -76,7 +76,7 @@ deploy warns about it and the report leaves it out.
 2. `changed`: to keep the edit, change `lakehouse_code/governance.yml` to match it. To discard it, run
    `olf infra openmetadata deploy-metadata` (with `--stage` for a finding in another stage), which restores Git's value. A data product's domain is set only when the
    deploy creates the product; to move one, edit its domain in the UI.
-3. `missing`: run the product's pipeline, wait for the Trino crawl, then rerun `deploy-metadata`.
+3. `missing`: run the product's pipeline, wait for the hourly crawl, then rerun `deploy-metadata`.
 4. `changed`, `consumesFrom: <product> is held but no longer declared`: Git dropped
    the dependency and a deploy never removes an edge. Remove it from the data
    product's page in OpenMetadata, or restore the `ref()` if it was dropped by

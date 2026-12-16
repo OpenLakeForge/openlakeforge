@@ -29,7 +29,7 @@ def _build(environ):
     return job, pod, yaml.safe_load(env["OM_WORKFLOW"]["value"]), env
 
 
-def test_the_crawl_reaches_trino_over_plain_http_with_no_ca_and_no_password():
+def test_on_glue_the_crawl_reaches_trino_over_plain_http_with_no_ca_and_no_password():
     job, pod, workflow, env = _build(BASE)
     connection = workflow["source"]["serviceConnection"]["config"]
     assert connection["hostPort"] == "trino.olf-system:8080"
@@ -129,6 +129,7 @@ def test_the_crawl_runs_beside_the_stage_coordinator_and_addresses_openmetadata_
 
 POLARIS = {
     **BASE,
+    "OPENLAKEFORGE_CATALOG_REST_URI": "http://polaris.olf-system:8181/api/catalog",
     "OPENLAKEFORGE_CATALOG_TOKEN_URI": "http://polaris.olf-system:8181/api/catalog/v1/oauth/tokens",
     "OPENLAKEFORGE_CATALOG_OAUTH_SCOPE": "PRINCIPAL_ROLE:ALL",
 }
@@ -138,8 +139,11 @@ def test_the_polaris_token_is_minted_in_the_pod_and_never_stored():
     job, pod, workflow, env = _build(POLARIS)
     container = pod["containers"][0]
 
-    arguments = workflow["source"]["serviceConnection"]["config"]["connectionArguments"]
-    assert arguments == {"extra_credential": [["token", "__POLARIS_TOKEN__"]]}  # plain HTTP: no scheme, no CA
+    assert workflow["source"]["serviceConnection"]["config"]["connectionOptions"] == {
+        "uri": "http://polaris.olf-system:8181/api/catalog",
+        "catalog": "lakehouse_dev",
+        "token": "__POLARIS_TOKEN__",
+    }
     assert 'POLARIS_JWT=$(python -c "$OM_POLARIS_MINT")' in container["command"][2]
     assert "s|__POLARIS_TOKEN__|$POLARIS_JWT|" in container["command"][2]
     assert {n: e["valueFrom"]["secretKeyRef"] for n, e in env.items() if n.startswith("POLARIS_CLIENT")} == {
@@ -149,12 +153,25 @@ def test_the_polaris_token_is_minted_in_the_pod_and_never_stored():
     assert "eyJ" not in json.dumps(job)
 
 
+def test_a_polaris_stage_is_crawled_without_trino_by_the_source_the_pod_writes():
+    _, pod, workflow, env = _build(POLARIS)
+    source = workflow["source"]
+
+    assert source["serviceName"] == "polaris"
+    assert source["serviceConnection"]["config"]["sourcePythonClass"] == "polaris_source.PolarisSource"
+    assert "trino" not in json.dumps(workflow).lower()
+    assert "class PolarisSource(" in env["OM_POLARIS_SOURCE"]["value"]
+    assert '"$OM_POLARIS_SOURCE" > /tmp/polaris_source.py' in pod["containers"][0]["command"][2]
+    assert env["PYTHONPATH"]["value"] == "/tmp"
+
+
 def test_without_a_polaris_contract_the_crawl_mints_nothing():
     _, pod, workflow, env = _build(BASE)
 
     assert "connectionArguments" not in workflow["source"]["serviceConnection"]["config"]
     assert "POLARIS" not in pod["containers"][0]["command"][2]
     assert "POLARIS_CLIENT_ID" not in env
+    assert "OM_POLARIS_SOURCE" not in env
 
 
 def test_the_workflow_reads_no_rows():

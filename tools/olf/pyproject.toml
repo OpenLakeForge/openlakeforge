@@ -115,6 +115,7 @@ module = [
   "floe_dagster.*",
   "kubernetes.*",
   "lakehouse_code.*",
+  "metadata.*",
   "sqlalchemy.*",
   "trino.*",
 ]

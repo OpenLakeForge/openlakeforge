@@ -1,4 +1,7 @@
-"""The Trino metadata ingestion, run as a Kubernetes Job and hourly CronJob OLF owns.
+"""The metadata crawl, run as a Kubernetes Job and hourly CronJob OLF owns.
+
+It reads a stage's catalog from Polaris (`polaris_source.py`), or through Trino on AWS Glue. The Job keeps its
+`openmetadata-trino-ingestion` name on both, because a renamed CronJob would leave the old one running.
 
 OpenMetadata's pipeline client would generate the same workflow, but its
 pods take only plain-string environment values, and the crawl needs the
@@ -11,6 +14,7 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 import yaml
@@ -25,12 +29,16 @@ REFRESH_SCHEDULE = "0 * * * *"
 # the Job spec nor Terraform state holds it.
 _TOKEN_ENV = "OM_BOT_JWT"
 _TOKEN_PLACEHOLDER = "__OM_BOT_JWT__"
-# Trino carries no policy of its own: the crawl presents the `openmetadata` Polaris principal's token as the `token`
-# extra credential (ADR 0019 D12). The pod mints it from the principal's client credentials just before the
-# crawl, so the token is in neither the Job spec nor the stored service; the 3600 s deadline fits its one hour.
+# The crawl reads as the `openmetadata` Polaris principal (ADR 0019 D12); the profiler, which goes through Trino,
+# presents the same token as the `token` extra credential. The pod mints it from the principal's client credentials
+# just before it runs, so the token is in neither the Job spec nor the stored service; the 3600 s deadline fits its
+# one hour.
 POLARIS_SECRET = "polaris-om-creds"
 _POLARIS_TOKEN_PLACEHOLDER = "__POLARIS_TOKEN__"
 _MINT_ENV = "OM_POLARIS_MINT"
+# The image has no `olf`, so the crawl's source travels in the Job spec and the pod writes it here.
+_SOURCE_ENV = "OM_POLARIS_SOURCE"
+_SOURCE_DIR = "/tmp"
 # A new pod's first connections are refused until kube-router applies its NetworkPolicy rules (K3s, ~0.25 s), so a
 # refused connect is retried for up to 10 s. Any other error, an HTTP status included, fails at once. Stdout: the token.
 _MINT = """\
@@ -71,7 +79,7 @@ def _polaris(environ: Mapping[str, str]) -> bool:
 
 
 def trino_connection(environ: Mapping[str, str]) -> dict[str, Any]:
-    """The Trino service connection of the crawl and the profiler: one principal, one token."""
+    """The Trino service connection of the profiler, and of the crawl on AWS Glue."""
     port = environ["OPENLAKEFORGE_QUERY_TRINO_PORT"]
     connection: dict[str, Any] = {
         "type": "Trino",
@@ -96,12 +104,25 @@ def server_config(om_api: str) -> dict[str, Any]:
     }
 
 
+def polaris_connection(environ: Mapping[str, str]) -> dict[str, Any]:
+    return {
+        "type": "CustomDatabase",
+        "sourcePythonClass": "polaris_source.PolarisSource",
+        "connectionOptions": {
+            "uri": environ["OPENLAKEFORGE_CATALOG_REST_URI"],
+            "catalog": environ["OPENLAKEFORGE_CATALOG_NAME"],
+            "token": _POLARIS_TOKEN_PLACEHOLDER,
+        },
+    }
+
+
 def ingestion_config(environ: Mapping[str, str], *, service: str, om_api: str) -> dict[str, Any]:
-    """The workflow `metadata ingest -c` runs, as the pipeline client generates it."""
-    connection = trino_connection(environ)
+    """The workflow `metadata ingest -c` runs."""
+    polaris = _polaris(environ)
+    connection = polaris_connection(environ) if polaris else trino_connection(environ)
     return {
         "source": {
-            "type": "trino",
+            "type": "custom-database" if polaris else "trino",
             "serviceName": service,
             "serviceConnection": {"config": connection},
             "sourceConfig": {
@@ -116,7 +137,7 @@ def ingestion_config(environ: Mapping[str, str], *, service: str, om_api: str) -
                     "markDeletedDatabases": False,
                     "markDeletedSchemas": False,
                     "markDeletedTables": False,
-                    # Without it a crawl copies a table's and column's description from Trino only the first time
+                    # Without it a crawl copies a table's and column's description only the first time
                     # it sees the table, so a dbt `persist_docs` change never arrives. dbt owns these descriptions
                     # (ADR 0007 D15); the probe showed this flag leaves glossary tags, constraints and other
                     # columns alone but overwrites a description edited in OpenMetadata.
@@ -143,6 +164,7 @@ def ingestion_job(
         verb="ingest",
         backoff_limit=1,
         deadline_seconds=3600,
+        source=Path(__file__).with_name("polaris_source.py").read_text() if _polaris(environ) else None,
     )
 
 
@@ -157,18 +179,22 @@ def workflow_job(
     verb: str,
     backoff_limit: int,
     deadline_seconds: int,
+    source: str | None = None,
 ) -> dict[str, Any]:
     """The Job that runs `metadata <verb> -c` on each workflow, with the crawl's pod spec, identity and token minting.
 
     `workflows` maps the environment variable that carries a workflow to its config; each is written to
     `/tmp/<name>.yaml` after the bot JWT and the Polaris token are substituted. A single workflow keeps the crawl's
-    one-command shape; several run one after the other, and the Job fails if any of them did.
+    one-command shape; several run one after the other, and the Job fails if any of them did. `source` is the text
+    of `polaris_source.py`, for a workflow that names it.
     """
     mint = f'POLARIS_JWT=$(python -c "${_MINT_ENV}") && ' if _polaris(environ) else ""
+    if source is not None:
+        mint += f"printf '%s' \"${_SOURCE_ENV}\" > {_SOURCE_DIR}/polaris_source.py && "
     files = {env: f"/tmp/{env.lower().removeprefix('om_')}.yaml" for env in workflows}
     writes = " && ".join(
         f'printf \'%s\' "${env}" | sed -e "s|{_TOKEN_PLACEHOLDER}|${_TOKEN_ENV}|"'
-        + (f' -e "s|{_POLARIS_TOKEN_PLACEHOLDER}|$POLARIS_JWT|"' if mint else "")
+        + (f' -e "s|{_POLARIS_TOKEN_PLACEHOLDER}|$POLARIS_JWT|"' if _polaris(environ) else "")
         + f" > {file}"
         for env, file in files.items()
     )
@@ -196,7 +222,12 @@ def workflow_job(
             },
         ],
     }
-    if mint:
+    if source is not None:
+        pod_container["env"] += [
+            {"name": _SOURCE_ENV, "value": source},
+            {"name": "PYTHONPATH", "value": _SOURCE_DIR},
+        ]
+    if _polaris(environ):
         scope = environ.get("OPENLAKEFORGE_CATALOG_OAUTH_SCOPE") or "PRINCIPAL_ROLE:ALL"
         pod_container["env"] += [
             {"name": _MINT_ENV, "value": _MINT},

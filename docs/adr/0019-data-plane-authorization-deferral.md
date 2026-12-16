@@ -227,10 +227,11 @@ token and administer, import and export only. Enforced by:
 **D12. OpenMetadata governs its own users, and its crawler reads with its own
 `openmetadata` principal.** OpenMetadata never queries data for the person
 signed in to it; its own roles decide what a person sees there (ADR 0014
-D11). The crawler mints the `openmetadata` token at start and sends it as the
-`token` extra credential; that principal reads every stage catalog and writes
-nothing, and the workflow enables no profiler, sampler, data-quality or usage
-feature that would read rows. Enforced by:
+D11). The crawler mints the `openmetadata` token at start and sends it to
+Polaris; the profiler sends it as Trino's `token` extra credential. That
+principal reads every stage catalog and writes nothing, and the crawl's
+workflow enables no profiler, sampler, data-quality or usage feature that
+would read rows. Enforced by:
 `tools/olf/olf/infra/openmetadata/_ingestion.py`,
 `tools/olf/olf/infra/polaris_bootstrap.py`.
 

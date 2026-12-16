@@ -162,7 +162,7 @@ def local() -> list[Path]:
         "Dagster launches dlt, Floe and dbt-trino. dlt lands raw files in the Bronze bucket, Floe validates "
         "it into Silver Iceberg tables through Polaris, and dbt-trino builds Gold marts by running SQL in "
         "Trino. Superset queries Gold through Trino. Floe and dbt-trino send OpenLineage to OpenMetadata, "
-        "which crawls the catalog through Trino every hour. olf applies Terraform, which installs Helm "
+        "which crawls the catalog in Polaris every hour. olf applies Terraform, which installs Helm "
         "releases on kind. Users reach the UIs through Traefik, oauth2-proxy and Dex with GitHub login.",
     )
 
