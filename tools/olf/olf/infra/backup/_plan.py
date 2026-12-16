@@ -71,11 +71,12 @@ def plan_from_contract(
             credentials += [stage.processing, stage.deployer, stage.catalog]
         secrets += [(credential.namespace, credential.secret) for credential in credentials]
     secrets += [(stage.namespace, "superset-credentials") for stage in contracts.analytics_stages.values()]
-    for name, analytics in sorted(contracts.analytics_stages.items(), key=lambda item: item[0].value):
-        secrets += [
-            (shared_namespace, f"{SUPERSET_USER_SOURCE_PREFIX}{name.value}"),
-            (analytics.namespace, SUPERSET_USER_STAGE_SECRET),
-        ]
+    if provider in ("local", "onprem"):  # the s3-cloud root creates no such user
+        for name, analytics in sorted(contracts.analytics_stages.items(), key=lambda item: item[0].value):
+            secrets += [
+                (shared_namespace, f"{SUPERSET_USER_SOURCE_PREFIX}{name.value}"),
+                (analytics.namespace, SUPERSET_USER_STAGE_SECRET),
+            ]
     if governed:
         secrets += [(shared_namespace, name) for name in ("openmetadata-fernet-key", "openmetadata-admin")]
         secrets.append((shared_namespace, "openmetadata-ingestion-bot"))
