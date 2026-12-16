@@ -52,27 +52,32 @@ def test_dbt_threads_default_to_one_and_follow_the_stage_override(tmp_path: Path
 
 
 @pytest.mark.parametrize(("engine", "subdir"), [(None, "."), ("trino", "."), ("polars", "polars")])
-def test_a_pod_reads_the_profile_of_its_gold_engine(
+def test_a_pod_reads_the_profile_of_its_compute_engine(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, engine: str | None, subdir: str
 ) -> None:
     monkeypatch.setenv(render_profiles.PROFILES_DIR_ENV, str(tmp_path))
     monkeypatch.delenv("OPENLAKEFORGE_CATALOG_TYPE", raising=False)
+    monkeypatch.setattr(render_profiles, "_installed", lambda name: True)
     if engine is None:
-        monkeypatch.delenv(render_profiles.GOLD_ENGINE_ENV, raising=False)
+        monkeypatch.delenv(render_profiles.COMPUTE_ENGINE_ENV, raising=False)
     else:
-        monkeypatch.setenv(render_profiles.GOLD_ENGINE_ENV, engine)
+        monkeypatch.setenv(render_profiles.COMPUTE_ENGINE_ENV, engine)
 
     assert render_profiles.resolve_profiles_dir() == tmp_path / subdir
 
 
 @pytest.mark.parametrize(
     ("engine", "catalog_type", "message"),
-    [("spark", "rest", "Unsupported OPENLAKEFORGE_GOLD_ENGINE 'spark'"), ("polars", "glue", "not 'glue'")],
+    [
+        ("spark", "rest", "Unsupported OPENLAKEFORGE_COMPUTE_ENGINE 'spark'"),
+        ("polars", "glue", "not 'glue'"),
+        ("polars", "rest", "does not install"),
+    ],
 )
 def test_an_engine_that_cannot_run_on_this_stage_is_refused(
     monkeypatch: pytest.MonkeyPatch, engine: str, catalog_type: str, message: str
 ) -> None:
-    monkeypatch.setenv(render_profiles.GOLD_ENGINE_ENV, engine)
+    monkeypatch.setenv(render_profiles.COMPUTE_ENGINE_ENV, engine)
     monkeypatch.setenv("OPENLAKEFORGE_CATALOG_TYPE", catalog_type)
 
     with pytest.raises(ValueError, match=message):

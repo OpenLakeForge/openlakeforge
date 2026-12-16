@@ -19,7 +19,7 @@ from openlakeforge_services.dagster import DagsterClient
 from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import CommandExecutionError
 from olf.common.distribution import distribution_version_at
-from olf.common.profile import Provider, StageName, resolve_topology, validate_deployment_profile
+from olf.common.profile import ComputeEngine, Provider, StageName, resolve_topology, validate_deployment_profile
 from olf.common.project import ProjectSpec
 from olf.common.provider_contracts import CodeLocation
 from olf.common.runtime_contract import runtime_contract_at
@@ -567,6 +567,24 @@ def test_reapplying_the_active_revision_changes_nothing(harness) -> None:
     assert len(harness.image_calls) == 1
 
 
+def test_changing_only_the_compute_engine_rolls_the_stage_out_again(harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    def engine() -> str:
+        env = harness.helm.rollouts[-1][1]["deployments"][0]["env"]
+        return next(entry["value"] for entry in env if entry["name"] == "OPENLAKEFORGE_COMPUTE_ENGINE")
+
+    harness.deploy("dev")
+    assert engine() == "trino"
+    local = DeploymentContext.local
+
+    def with_polars(**kwargs) -> DeploymentContext:
+        return local(**{**kwargs, "topology": replace(kwargs["topology"], compute_engine=ComputeEngine.POLARS)})
+
+    monkeypatch.setattr(DeploymentContext, "local", with_polars)
+    harness.deploy("dev")
+
+    assert len(harness.helm.rollouts) == 2 and engine() == "polars"
+
+
 def test_the_same_revision_on_a_newer_distribution_is_rolled_out_again(
     harness,
     monkeypatch: pytest.MonkeyPatch,
@@ -959,14 +977,13 @@ _RUNTIME_NAMES_SET_ELSEWHERE = {
     "OPENLAKEFORGE_KUBE_NAMESPACE": "activation",
     "OPENLAKEFORGE_PROJECT_CODE_IMAGE": "activation",
     "OPENLAKEFORGE_STAGE": "activation",
+    "OPENLAKEFORGE_COMPUTE_ENGINE": "activation",
     # openlakeforge_runtime.k8s_log_archive runs in its own CronJob (`_archive_env`).
     "OPENLAKEFORGE_LOG_BASE_URI": "log archiver",
     "OPENLAKEFORGE_LOG_ARCHIVE_SINCE_SECONDS": "log archiver",
     "OPENLAKEFORGE_DBT_EXECUTABLE": "Terraform runtime env",
     # Optional per-stage override of the dbt profile's thread count; unset means 1.
     "OPENLAKEFORGE_DBT_THREADS": "operator, optional",
-    # Experimental and unset by every deployment, which means Trino (#879).
-    "OPENLAKEFORGE_GOLD_ENGINE": "operator, optional",
     # The image's ENV, or openlakeforge_runtime.product_dagster's default; never a stage value.
     "OPENLAKEFORGE_DBT_PACKAGES_DIR": "project-code image",
     # Only `olf check project-code` sets it; pods read the image's baked profile.

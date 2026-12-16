@@ -24,7 +24,7 @@ so `olf` and project-code install the identical implementation.
 The dbt profile templates live under `openlakeforge_runtime/dbt/profiles/`, one file per Gold
 engine. `openlakeforge_runtime.dbt.render_profiles` renders `trino.yml` into
 `generated/dbt-profiles/` and `polars.yml` into its `polars/` folder at image
-build, and a run pod reads the one `OPENLAKEFORGE_GOLD_ENGINE` names (see
+build, and a run pod reads the one `OPENLAKEFORGE_COMPUTE_ENGINE` names (see
 [Gold on Polars](#gold-on-polars)). Every stage value in them is an
 `env_var()` reference, never a default. `olf check project-code` renders the
 checked project's own profile into its cache and points the code location at
@@ -44,11 +44,14 @@ applied when `product_dagster` is imported); `olf check dbt`,
 
 ## Gold on Polars
 
-Experimental (#1415). With `OPENLAKEFORGE_GOLD_ENGINE=polars` on the run pod,
-`dbt build` runs the Gold models with Polars inside that pod and commits the
-tables to Polaris, instead of sending SQL to Trino. Unset means `trino`. The
-project-code image does not install `dbt-polars` yet, because the build this
-needs is not published, and no Deployment Profile field sets the variable.
+Experimental (#1415). `spec.compute.engine: polars` in the Deployment Profile
+makes project activation set `OPENLAKEFORGE_COMPUTE_ENGINE=polars` on the code
+servers and run pods. `dbt build` then runs the Gold models with Polars inside
+the run pod and commits the tables to Polaris, instead of sending SQL to Trino.
+The project-code image does not install `dbt-polars` yet, because the build
+this needs is not published, so a code server refuses to load with this engine
+and the activation fails. The field and its limits are in the
+[Deployment Profile reference](../../../docs/reference/deployment-profile.md#specqueryengine-and-speccomputeengine).
 
 | Topic | Behaviour |
 | --- | --- |

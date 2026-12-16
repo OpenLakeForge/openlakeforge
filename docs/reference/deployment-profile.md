@@ -82,7 +82,8 @@ spec:
 | `access` | object | no | absent: no ingress | How user-facing services are published. |
 | `identity` | object | no | absent: sign-in off | Who may sign in and which roles they hold. |
 | `project` | object | no | absent: the public example image | Your project's source repository and image registry. |
-| `query` | object | no | `size: small` | Default Trino size for every stage. |
+| `query` | object | no | `engine: trino`, `size: small` | What answers SQL, and its default size for every stage. |
+| `compute` | object | no | `engine: trino` | What builds the Gold dbt models, chosen apart from `query`. |
 | `storage` | object | no | provider adapter; `size: small` | Object storage adapter and self-hosted size. `size` is rejected on `aws`, `scaleway` and `ovhcloud`. `onprem` can name [your own S3 store](#your-own-s3-store-onprem) and a `storage_class` for its volumes. |
 | `cluster` | object | no | provider default | Cluster adapter selector. |
 | `catalog` | object | no | provider default | Catalog adapter selector. |
@@ -256,9 +257,43 @@ implementation.
 The preset is the default for each stage's `capabilities` (below); a stage that
 states its capabilities keeps its own values.
 
+### `spec.query.engine` and `spec.compute.engine`
+
+Two engines, chosen separately. The query engine answers SQL from people,
+Superset and OpenMetadata. The compute engine builds the Gold dbt models.
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `spec.query.engine` | `trino` | `trino` | The only query engine today. Every deployment runs it, whatever the compute engine: Gold maintenance and the OpenMetadata profiler use it too. |
+| `spec.compute.engine` | `trino`, `polars` | `trino` | `trino` sends the models' SQL to the query engine. `polars` runs them inside the Dagster run pod. |
+
+Both hold for every stage, so a revision promoted from DEV to PROD is built by
+the same engine. After changing `compute.engine`, run `olf project deploy` for
+each stage: it rolls out again even when the revision has not changed. Tables
+stay where they are, and the next run replaces them.
+
+```yaml
+spec:
+  query:
+    engine: trino
+  compute:
+    engine: polars
+```
+
+`polars` is experimental, and `olf profile validate` says so:
+
+- It is accepted on `local`, and on `onprem` with the in-cluster SeaweedFS.
+  On AWS, Azure, Scaleway, OVHcloud and your own S3 store it is refused,
+  because it relies on Polaris issuing storage credentials.
+- The project-code image must install `dbt-polars`. The published image does
+  not yet, and its code servers refuse to start with this engine.
+- The models use the run pod's memory, which `spec.jobs.size` sets.
+- An amount of exactly half a cent can round to the other cent, because Trino
+  and Polars round floating-point values to `decimal` differently.
+
 ### `spec.query` and `spec.storage`
 
-Each takes one optional field, `size`, which defaults to `small`.
+Each takes an optional `size`, which defaults to `small`.
 `spec.storage.size` is one size for the whole platform. `spec.query.size` is
 the default for every stage, and `stages.<stage>.query.size` overrides it for
 one stage (a small DEV beside a larger PROD). On the local provider each

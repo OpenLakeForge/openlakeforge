@@ -19,4 +19,6 @@
       atomic_create: true
       # dbt-trino settings of the Gold project; Polars always replaces atomically and has no view security.
       ignored_model_configs: [on_table_exists, view_security]
+      # Models share this pod's memory, so one computes at a time; more threads only overlap the catalog commits.
+      compute_threads: 1
       threads: "{{ env_var('OPENLAKEFORGE_DBT_THREADS', '1') | int }}"
