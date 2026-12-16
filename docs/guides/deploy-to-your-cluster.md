@@ -12,8 +12,10 @@ not change; only the Deployment Profile does.
 > Longhorn as the StorageClass, your own S3-compatible store (OVHcloud Object
 > Storage through `s3_compatible`) with the S3 state backend, the Slim preset
 > and private access (#804). The k3d lab in `tools/lab/onprem-k3d` (3 servers,
-> 2 agents, `local-path`, in-cluster SeaweedFS) is tested too. There is no
-> high availability (#803), and the Full preset has not been run on on-prem.
+> 2 agents, `local-path`, in-cluster SeaweedFS) is tested too. The Full preset
+> with sign-in passed the end-to-end suite in that lab, with one stage and an
+> external S3 store. It has not been run on real VMs (#1867). There is no high
+> availability (#803).
 > Read [Limitations](#limitations) first.
 
 ## Prerequisites
@@ -56,6 +58,9 @@ not change; only the Deployment Profile does.
   namespace: `olf-dev` 131m and 1.26 Gi, `olf-system` 183m and 363 Mi,
   Longhorn 204m and 657 Mi, the log collector 19m and 67 Mi. RKE2 used more
   (471m to 824m and 1.9 to 2.1 Gi per node) for Canal and its control plane.
+  In the k3d lab, Full with one stage and sign-in used 0.6 CPU and 7.2 GiB when
+  idle. Its pods request 3.4 CPU and 9.0 GiB, and their memory limits add up to
+  17.9 GiB.
   There is no capacity check yet (#327).
 
 ## 1. Point the profile at your cluster
@@ -191,7 +196,7 @@ the same notice and asks.
 
 | Area | Today |
 | --- | --- |
-| Maturity | Supported (K3s). RKE2 smoke-tested. The Full preset is not run. See [#804](https://github.com/OpenLakeForge/openlakeforge/issues/804). |
+| Maturity | Supported (K3s). RKE2 smoke-tested. The Full preset is tested in the k3d lab only. See [#804](https://github.com/OpenLakeForge/openlakeforge/issues/804) and [#1867](https://github.com/OpenLakeForge/openlakeforge/issues/1867). |
 | Availability | No HA (#803). Traefik runs on one node. PostgreSQL runs as one pod, so losing its node stops queries until the node returns ([what to do](operate-your-cluster.md#node-and-pod-loss)). |
 | Upgrade, backup and failures | See [Operate OpenLakeForge on your own cluster](operate-your-cluster.md). |
 
