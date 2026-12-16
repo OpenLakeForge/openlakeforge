@@ -399,8 +399,8 @@ it; `olf profile resolve` prints the result, such as
 `nodes: 2 x DEV1-XL (follows query=small)`. The rows live in
 `release/node-sizes.yaml` and are provisional until `olf bench` and billed
 sessions measure them
-([#338](https://github.com/OpenLakeForge/openlakeforge/issues/338)). Only
-Scaleway `small` has been run live.
+([#338](https://github.com/OpenLakeForge/openlakeforge/issues/338)). Run
+live so far: `small` on Scaleway, `small` and `medium` on OVHcloud.
 
 | `query.size` | `scaleway` | `ovhcloud` |
 | --- | --- | --- |

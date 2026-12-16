@@ -147,7 +147,7 @@ never deletes a bucket or a user (it revokes a user's earlier keys when it mints
   it to the row's Secret. The minted user needs its grants, so a failed
   policy import fails the Job before that identity gets a new key or Secret (an existing one is left as it is). The policies are imported on every run, so they follow the inputs.
   A List grant on a prefix becomes `s3:ListBucket` on the bucket with a `StringLike` condition on `s3:prefix`, so a
-  key lists only its own prefixes; whether OVHcloud enforces that condition key is to be checked on a live project.
+  key lists only its own prefixes. OVHcloud enforces that condition (checked live on 2026-12-16).
 - **The operator's Secret.** The Job signs in to the OVHcloud API with an IAM service account's OAuth2 client
   credentials, held in a Secret in the platform namespace under `OVH_CLIENT_ID` and `OVH_CLIENT_SECRET`. The
   account needs these actions on the project: `publicCloudProject:apiovh:user/get`, `user/create`,
