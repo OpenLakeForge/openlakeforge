@@ -15,7 +15,7 @@ not change; only the Deployment Profile does.
 > 2 agents, `local-path`, in-cluster SeaweedFS) is tested too. The Full preset
 > with sign-in passed the end-to-end suite in that lab, with one stage and an
 > external S3 store. It has not been run on real VMs (#1867). There is no high
-> availability (#803).
+> availability (#1852).
 > Read [Limitations](#limitations) first.
 
 ## Prerequisites
@@ -197,7 +197,7 @@ the same notice and asks.
 | Area | Today |
 | --- | --- |
 | Maturity | Supported (K3s). RKE2 smoke-tested. The Full preset is tested in the k3d lab only. See [#804](https://github.com/OpenLakeForge/openlakeforge/issues/804) and [#1867](https://github.com/OpenLakeForge/openlakeforge/issues/1867). |
-| Availability | No HA (#803). Traefik runs on one node. PostgreSQL runs as one pod, so losing its node stops queries until the node returns ([what to do](operate-your-cluster.md#node-and-pod-loss)). |
+| Availability | No HA (#1852). Traefik runs on one node. PostgreSQL runs as one pod, so losing its node stops queries until the node returns ([what to do](operate-your-cluster.md#node-and-pod-loss)). |
 | Upgrade, backup and failures | See [Operate OpenLakeForge on your own cluster](operate-your-cluster.md). |
 
 ## Troubleshooting

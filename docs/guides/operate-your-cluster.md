@@ -84,7 +84,7 @@ Longhorn then attaches the volume on the new node. That needs a healthy
 replica of the volume on another node. This manual step was not run in the
 drill.
 
-Nothing here claims high availability. #803 tracks it.
+Nothing here claims high availability. #1852 tracks it.
 
 ## Terraform state
 
