@@ -66,6 +66,8 @@ class _Cluster:
             stdout = json.dumps(found) if found else ""
         elif argv[:2] == ["delete", "secret"]:
             self.secrets.pop((argv[4], argv[2]), None)
+        elif argv[:2] == ["delete", "cronjob"] and argv[2] != "-l":
+            self.crawls.discard((argv[4], argv[1], argv[2]))
         elif argv[0] == "delete" and argv[1] in {"cronjob", "job"}:
             assert argv[2] == "-l" and argv[3] in {
                 "openlakeforge.io/job=openmetadata-trino-ingestion",
@@ -207,6 +209,17 @@ def test_the_shared_namespace_keeps_the_crawl_credential_the_governed_stages_cop
 
     assert ("olf-system", _OM_CREDS) in cluster.secrets
     assert cluster.writes() == []
+
+
+def test_a_stage_that_drops_governance_loses_its_crawl_beside_the_shared_trino(cluster: _Cluster) -> None:
+    # The s3-cloud root: one Trino in the shared namespace, so every stage's CronJobs are there, named by catalog.
+    jobs = ("openmetadata-trino-ingestion", "openmetadata-trino-profiler")
+    dev = {("olf-system", "cronjob", f"{job}-lakehouse-dev") for job in jobs}
+    cluster.crawls = dev | {("olf-system", "cronjob", f"{job}-lakehouse-prod") for job in jobs}
+
+    revoke_trino_crawl("olf-system", ["olf-prod"], ["uat", "prod"], environ=_ENVIRON)
+
+    assert cluster.crawls == dev
 
 
 def test_with_no_governed_stage_the_crawl_and_every_stage_credential_are_revoked(cluster: _Cluster) -> None:
