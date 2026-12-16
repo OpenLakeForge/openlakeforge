@@ -1090,6 +1090,14 @@ locals {
   ]
 }
 
+locals {
+  # each node's address, and the first address of its pod range: flannel sends traffic between nodes from it; a node without a range adds none
+  node_cidrs = concat(
+    [for node in data.kubernetes_nodes.all.nodes : "${one([for a in node.status[0].addresses : a.address if a.type == "InternalIP"])}/32"],
+    [for node in data.kubernetes_nodes.all.nodes : "${cidrhost(node.spec[0].pod_cidr, 0)}/32" if try(node.spec[0].pod_cidr, "") != "" && !strcontains(node.spec[0].pod_cidr, ":")],
+  )
+}
+
 module "network_policy" {
   source = "../../modules/security/network-policy"
 
@@ -1098,9 +1106,7 @@ module "network_policy" {
   log_collector_namespace = kubernetes_namespace_v1.log_collector.metadata[0].name
   flows                   = local.policy_flows
   workloads               = { for name, labels in local.network_flows.workloads : name => labels if lookup(local.workload_deployed, name, true) }
-  node_cidrs = [
-    for node in data.kubernetes_nodes.all.nodes : "${one([for a in node.status[0].addresses : a.address if a.type == "InternalIP"])}/32"
-  ]
+  node_cidrs              = local.node_cidrs
   apiserver_cidrs = [
     for ip in concat(
       [data.kubernetes_service_v1.apiserver.spec[0].cluster_ip],

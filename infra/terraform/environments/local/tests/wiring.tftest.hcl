@@ -265,6 +265,25 @@ run "the_e2e_edge_is_reached_from_the_f4_stage_pods_only" {
   }
 }
 
+run "the_node_scope_holds_each_nodes_pod_network_gateway" {
+  command = plan
+
+  override_data {
+    target = data.kubernetes_nodes.all
+    values = {
+      nodes = [
+        { spec = [{ pod_cidr = "10.42.1.0/24" }], status = [{ addresses = [{ type = "InternalIP", address = "172.18.0.2" }] }] },
+        { spec = [{ pod_cidr = "" }], status = [{ addresses = [{ type = "InternalIP", address = "172.18.0.3" }] }] },
+      ]
+    }
+  }
+
+  assert {
+    condition     = toset(local.node_cidrs) == toset(["172.18.0.2/32", "172.18.0.3/32", "10.42.1.0/32"])
+    error_message = "F21's node scope holds each node's address and the first address of its pod range, and a node without a range adds none"
+  }
+}
+
 run "the_default_issuer_serves_plain_http" {
   command = plan
 
