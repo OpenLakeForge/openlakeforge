@@ -217,6 +217,8 @@ class DeploymentEngine:
             bootstrap_polaris(self.provider)
             # Before the artifacts phase: deploy-metadata logs in with the credentials it creates.
             bootstrap_openmetadata(self.provider)
+            if after := getattr(self.provider, "after_bootstrap", None):
+                after()  # waits on pods that start only with the Secrets the bootstraps write
         elif phase == DeploymentPhase.ARTIFACTS:
             self.provider.artifacts_deploy()
         else:

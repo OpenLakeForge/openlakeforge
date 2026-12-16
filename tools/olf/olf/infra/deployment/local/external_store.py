@@ -12,6 +12,7 @@ import json
 import os
 import socket
 from collections.abc import Mapping
+from functools import partial
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -19,6 +20,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
 from olf.common.deployment.local.config import LocalDeploymentConfig
+from olf.common.tooling.retry import RetryPolicy, run_with_retry
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.activation import _RELEASE as PROJECT_RELEASE
 from olf.infra.s3 import s3_client
@@ -132,14 +134,21 @@ def write_secrets(
 def wait_for_readers(
     config: LocalDeploymentConfig, tools: Toolkit, pending: list[tuple[str, str]], *, env: Mapping[str, str]
 ) -> None:
+    # A Deployment that was stuck for its progress deadline keeps that verdict until a pod becomes ready, and
+    # `rollout status` then fails at once instead of waiting, also when what blocked the pods was just fixed.
     for namespace, resource in pending:
-        tools.kubectl.rollout_status(
-            resource,
-            namespace=namespace,
-            timeout="300s",
-            context=config.kube_context,
-            kubeconfig=config.paths.kubeconfig_path,
-            env=env,
+        run_with_retry(
+            partial(
+                tools.kubectl.rollout_status,
+                resource,
+                namespace=namespace,
+                timeout="300s",
+                context=config.kube_context,
+                kubeconfig=config.paths.kubeconfig_path,
+                env=env,
+            ),
+            policy=RetryPolicy(max_attempts=31, delay_seconds=10.0),
+            retry_if=lambda exc, _attempt: "exceeded its progress deadline" in exc.stderr,
         )
 
 

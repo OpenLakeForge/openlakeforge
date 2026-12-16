@@ -24,6 +24,12 @@ for how a release is cut and verified.
   refuse a second one. A stage that turns governance off also loses its hourly
   crawl beside the shared Trino (#1906).
 
+### Fixed
+
+- On-prem with your own S3 store, a deploy that stopped before the OpenMetadata
+  bootstrap can be rerun. Each rerun used to wait for Trino and Dagster pods
+  whose Secrets only the bootstraps write, and stopped there (#1911).
+
 ## [0.8.0-beta.2] - 2026-12-16
 
 OVHcloud and on-prem K3s join Scaleway and `local` as supported targets, and
