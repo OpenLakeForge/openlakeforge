@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openlakeforge.io/schemas/job-profiles/v1beta1",
+  "title": "OpenLakeForge job profiles",
+  "description": "The optional descriptor at lakehouse_code/jobs.yml: the Kubernetes size of each dlt, Floe and dbt job.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind"],
+  "properties": {
+    "apiVersion": { "const": "openlakeforge.io/v1beta1" },
+    "kind": { "const": "JobProfiles" },
+    "sources": { "$ref": "#/$defs/jobs", "description": "By source name: the dlt load of that source." },
+    "domains": { "$ref": "#/$defs/jobs", "description": "By domain name: the domain's Floe Job." },
+    "products": { "$ref": "#/$defs/jobs", "description": "By product id: the product's dbt build." }
+  },
+  "$defs": {
+    "jobs": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$" },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "anyOf": [{ "required": ["resources"] }, { "required": ["stages"] }],
+        "properties": {
+          "resources": { "$ref": "#/$defs/resources", "description": "On every stage that stages does not name." },
+          "stages": {
+            "type": "object",
+            "minProperties": 1,
+            "propertyNames": { "enum": ["dev", "uat", "prod"] },
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["resources"],
+              "properties": { "resources": { "$ref": "#/$defs/resources" } }
+            }
+          }
+        }
+      }
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cpu", "memory_mb", "memory_limit_mb"],
+      "properties": {
+        "cpu": { "type": "string", "pattern": "^[1-9][0-9]*m?$", "description": "CPU request, in cores or millicores. There is no CPU limit." },
+        "memory_mb": { "type": "integer", "minimum": 1, "description": "Memory request, in MiB." },
+        "memory_limit_mb": { "type": "integer", "minimum": 1, "description": "Memory limit, in MiB; not below memory_mb." }
+      }
+    }
+  }
+}
