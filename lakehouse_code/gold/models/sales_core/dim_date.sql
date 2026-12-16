@@ -1,8 +1,8 @@
 -- The company calendar: one row per day of fiscal years FY2024 to FY2030. The fiscal year starts on
 -- 1 February and is named after the calendar year it starts in (FY2026 runs 2026-02-01 to 2027-01-31).
 with days as (
-    select calendar_day
-    from unnest(sequence(date '2024-02-01', date '2031-01-31', interval '1' day)) as t (calendar_day)
+    select cast({{ dbt.dateadd('day', 'cast(generated_number as integer) - 1', "date '2024-02-01'") }} as date) as calendar_day
+    from ({{ dbt.generate_series(2557) }}) as numbers
 ),
 
 fiscal as (
