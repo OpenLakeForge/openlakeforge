@@ -66,13 +66,15 @@ OVHcloud, Scaleway and K3s.
   that login answered "Account already exists". They now get the email it
   expects, and `olf infra deploy` repairs the accounts already affected; see
   the migration notes (#1397).
-- **On-prem K3s:**
-  - With several servers, an API server on another node can reach
+- **On-prem:**
+  - On K3s with several servers, an API server on another node can reach
     cert-manager's webhook; a deploy with `spec.access` used to fail at random
     (#1890).
   - The catalog crawl's Polaris token request and the OpenMetadata role sync
     retry a connection refused while a new pod's network rules are applied
     (#1880).
+  - With your own S3 store, a deploy no longer restarts the platform API and the
+    log collector each time (#1897).
 - **OVHcloud:**
   - `olf infra destroy` deletes the cluster's private network (#1834), skips a
     bucket that is already gone, and stops before removing the platform when
@@ -91,6 +93,8 @@ OVHcloud, Scaleway and K3s.
   could send a command to a different cluster. It now stops and names the port
   and the variable that chooses another (#1884).
 - A port-forward that still listens but carries nothing is relaunched (#1840).
+- With an installed `olf`, deploys by operators with different `OLF_HOME`s no
+  longer upgrade every Helm release each time (#1896).
 - A deploy rebuilds OpenMetadata's search index when the data products are
   missing from it, as after a node restart (#1888).
 - A quality result that waits for its table to be registered in OpenMetadata is
@@ -112,6 +116,8 @@ OVHcloud, Scaleway and K3s.
   Polaris token lifetime and OpenMetadata changes above.
 - `local`: that deploy restarts the kubelet once on each kind node, to turn on
   CA-signed serving certificates. The cluster and its data stay.
+- With an installed `olf` on `local` or `onprem`, the first deploy updates every
+  Helm release once, because the recorded chart path changes (#1896).
 - With GitHub sign-in, that deploy deletes and recreates the OpenMetadata
   accounts registered with the wrong email. Roles, teams, display name,
   description and time zone are kept. An account that owns or follows assets,
