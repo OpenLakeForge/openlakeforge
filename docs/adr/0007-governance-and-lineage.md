@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Status | Binding |
-| Built | local ✔ · AWS and Azure: one governed stage registered (#131), no quality reconciler |
+| Built | local, Scaleway and OVHcloud ✔ · AWS and Azure: one governed stage registered (#131), no quality reconciler |
 
 ## Context
 

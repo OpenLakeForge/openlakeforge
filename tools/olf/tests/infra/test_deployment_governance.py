@@ -64,8 +64,8 @@ def cluster(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
                 reached = route.url
         seen["retired"] = (namespace, tuple(stage_namespaces), reached)
 
-    def revoke_crawl(shared: str, revoked: Any, **_: Any) -> None:
-        seen["crawl_revoked"] = (shared, tuple(revoked))
+    def revoke_crawl(shared: str, revoked: Any, *, ungoverned_stages: Any, **_: Any) -> None:
+        seen["crawl_revoked"] = (shared, tuple(revoked), tuple(ungoverned_stages))
 
     def bootstrap_polaris(contracts: ProviderContracts, *, environ: Any, trino_timeout: str) -> None:
         seen["calls"].append("polaris")
@@ -168,7 +168,7 @@ def test_nothing_is_bootstrapped_when_no_stage_is_governed_but_the_crawl_and_cre
     assert cluster["calls"] == ["retire"] and "forwarded" not in cluster
     assert cluster["retired"] == ("olf-system", ("olf-dev", "olf-prod"), None)
     # The `openmetadata` Polaris principal outlives the last governed stage, so its copies must not.
-    assert cluster["crawl_revoked"] == ("olf-system", ("olf-dev", "olf-prod"))
+    assert cluster["crawl_revoked"] == ("olf-system", ("olf-dev", "olf-prod"), ("dev", "uat", "prod"))
 
 
 def test_with_no_stage_governed_an_openmetadata_still_serving_is_reached_to_retire_the_bots(cluster: dict) -> None:

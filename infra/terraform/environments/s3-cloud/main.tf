@@ -81,10 +81,10 @@ locals {
   selected_stage           = contains(keys(local.enabled_stages), "dev") ? "dev" : sort(keys(local.enabled_stages))[0]
   selected_stage_namespace = local.stage_namespaces[local.selected_stage]
 
-  # The one governed stage OpenMetadata registers until the root follows the
-  # local one to every governed stage (#131). The selected stage need not have
-  # enabled governance, so prefer it when it qualifies, else the first stage
-  # that does.
+  # The canonical governance stage, whose buckets fill the single-stage storage
+  # contract the OpenMetadata module takes; olf registers every governed stage.
+  # The selected stage need not have enabled governance, so prefer it when it
+  # qualifies, else the first stage that does.
   governance_dagster_stage = contains(keys(local.governed_stages), local.selected_stage) ? local.selected_stage : try(sort(keys(local.governed_stages))[0], local.selected_stage)
   stage_service_accounts   = { for name in keys(local.enabled_stages) : name => "olf-${name}-runtime" }
   stage_storage = {
@@ -473,16 +473,6 @@ locals {
     internal_url = local.identity_oidc.internal_url
     # Let's Encrypt chains to a public root, so there is no CA to add.
     ca_configmap_name = null
-  }
-}
-
-# A precondition, not a check: a check only warns, and a second governed stage would get no OpenMetadata connection.
-resource "terraform_data" "one_governed_stage" {
-  lifecycle {
-    precondition {
-      condition     = length(local.governed_stages) <= 1
-      error_message = "OpenMetadata currently has one Iceberg connection. Enable governance for one stage only; multi-stage OpenMetadata catalog connections are tracked by #131."
-    }
   }
 }
 

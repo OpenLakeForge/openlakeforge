@@ -18,15 +18,23 @@ from olf.infra.openmetadata._profiler import PROFILER_JOB_NAME
 
 
 def revoke_trino_crawl(
-    shared_namespace: str, revoked: Sequence[str], *, environ: Mapping[str, str] | None = None
+    shared_namespace: str,
+    revoked: Sequence[str],
+    ungoverned_stages: Sequence[str] = (),
+    *,
+    environ: Mapping[str, str] | None = None,
 ) -> None:
     """Remove the Trino crawl and its Polaris credential from the stages in `revoked`.
 
     The crawl runs beside the stage's coordinator with a copy of the `openmetadata` principal's Secret,
     and that principal reads every stage's catalog (ADR 0019 D12). A stage that turns governance
     off keeps its namespace, where run pods execute project code, so the copy must not outlive the crawl.
-    The shared namespace holds the source, which the governed stages still need.
+    The shared namespace holds the source, which the governed stages still need. With one shared Trino every
+    stage's CronJobs run there (the s3-cloud root), so those of `ungoverned_stages` go by name.
     """
+    for stage in ungoverned_stages:
+        for job_name in (JOB_NAME, PROFILER_JOB_NAME):
+            k8s.delete_cronjob(f"{job_name}-lakehouse-{stage}", shared_namespace, environ=environ)
     for namespace in revoked:
         if namespace == shared_namespace:
             continue

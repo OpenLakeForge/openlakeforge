@@ -816,6 +816,28 @@ run "a_governed_plan_admits_the_shared_ingestion_job" {
   }
 }
 
+run "two_governed_stages_share_one_openmetadata" {
+  command = plan
+
+  variables {
+    access_base_domain = "olf.localhost"
+    platform_api_image = "platform-api:test"
+    stages = {
+      dev  = { enabled = true, analytics = false, governance = true }
+      prod = { enabled = true, analytics = false, governance = true }
+    }
+  }
+
+  assert {
+    condition = (
+      length(module.openmetadata) == 1
+      && alltrue([for stage in values(local.provider_contracts.stages) : can(stage.governance.service_ref)])
+      && local.object_store.quality_sync_secret_names == { dev = "quality-reconciler-dev-s3-creds", prod = "quality-reconciler-prod-s3-creds" }
+    )
+    error_message = "one OpenMetadata serves both stages, and each stage gets the governance service and its own reconciler key"
+  }
+}
+
 run "an_ungoverned_plan_renders_no_ingestion_rows" {
   command = plan
 

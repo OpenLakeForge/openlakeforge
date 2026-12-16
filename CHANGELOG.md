@@ -15,6 +15,15 @@ immutable-semver` in `release/component-catalog.yaml`) and are never
 force-updated. See [docs/release/releasing.md](docs/release/releasing.md)
 for how a release is cut and verified.
 
+## [Unreleased]
+
+### Changed
+
+- Scaleway and OVHcloud accept governance on several stages: the one shared
+  OpenMetadata catalogues each of them, as on `local`. The deploy used to
+  refuse a second one. A stage that turns governance off also loses its hourly
+  crawl beside the shared Trino (#1906).
+
 ## [0.8.0-beta.2] - 2026-12-16
 
 OVHcloud and on-prem K3s join Scaleway and `local` as supported targets, and
