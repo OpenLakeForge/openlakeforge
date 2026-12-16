@@ -47,6 +47,10 @@ again to continue. A second Ctrl-C kills Terraform at once and can lose state.
   stops, its pod waits for the node to come back. Kubernetes cannot move it.
 - A deleted `postgresql-0` pod came back ready in about 20 seconds with its
   data.
+- OpenSearch has no volume, so a restart of the node or pod that runs it
+  empties OpenMetadata search and the asset lists of the data products. The
+  entities are safe in PostgreSQL. Run `olf infra deploy` to rebuild the
+  search index; see [Search](backup-and-restore.md#search).
 - After the whole cluster was stopped and started, every olf pod was ready
   about 80 seconds after the start, and the table still answered.
 
