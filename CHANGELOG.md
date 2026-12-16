@@ -85,6 +85,8 @@ OVHcloud, Scaleway and K3s.
   - `olf openmetadata quality-sync` and `olf project revision inspect|verify`
     reach the provider's object store without `--via` (#1863).
   - The Terraform state-bucket client retries a transient S3 error (#1864).
+  - `olf infra backup` no longer fails on a stage with Superset. It asked for
+    the Secrets of a platform API user that only `local` and on-prem create.
 - `olf` never uses another process's listener on a fixed port-forward port: it
   could send a command to a different cluster. It now stops and names the port
   and the variable that chooses another (#1884).

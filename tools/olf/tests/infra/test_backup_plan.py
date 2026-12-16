@@ -100,13 +100,18 @@ def test_a_cloud_deployment_is_refused_rather_than_planned_with_local_names() ->
 
 
 @pytest.mark.parametrize("provider", ["scaleway", "ovhcloud"])
-def test_an_s3_cloud_deployment_is_planned_with_the_local_names(provider: str) -> None:
+def test_an_s3_cloud_deployment_is_planned_with_the_local_names_but_no_superset_user(provider: str) -> None:
     contracts = full_contracts()
     cloud = replace(contracts, deployment={**contracts.deployment, "provider": provider})
 
     plan = plan_from_contract(cloud, shared_namespace="olf-system")
 
-    assert plan == plan_from_contract(contracts, shared_namespace="olf-system")
+    local = plan_from_contract(contracts, shared_namespace="olf-system")
+    assert (plan.databases, plan.buckets) == (local.databases, local.buckets)
+    # The s3-cloud root does not mint the platform API's Superset user: asking for it failed every backup with Superset.
+    assert plan.secrets == tuple(ref for ref in local.secrets if not ref.name.startswith(SUPERSET_USER_STAGE_SECRET))
+    s3_cloud = Path(__file__).resolve().parents[4] / "infra/terraform/environments/s3-cloud"
+    assert not any("superset_service_users" in tf.read_text(encoding="utf-8") for tf in s3_cloud.glob("*.tf"))
 
 
 def _port_forward(contracts: ProviderContracts, *, trino_tls: bool) -> ProviderContracts:
