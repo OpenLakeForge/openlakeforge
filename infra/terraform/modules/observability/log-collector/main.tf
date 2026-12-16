@@ -310,6 +310,11 @@ resource "kubernetes_daemon_set_v1" "collector" {
       }
     }
   }
+
+  # olf patches this on to roll the pods when the customer S3 key changes.
+  lifecycle {
+    ignore_changes = [spec[0].template[0].metadata[0].annotations["openlakeforge.io/s3-credentials-digest"]]
+  }
 }
 
 # One A record per collector pod, so the platform API asks every node's probe.
