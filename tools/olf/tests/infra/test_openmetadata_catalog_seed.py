@@ -65,6 +65,7 @@ SEED = CatalogSeed(
     pipeline_service="dagster_dev",
     databases=("lakehouse_dev", "lakehouse_prod"),
     schemas=("silver", "gold"),
+    catalog_uri="http://polaris.olf-system:8181/api/catalog",
 )
 
 
@@ -77,6 +78,7 @@ def test_maps_every_stage_trino_onto_one_service_with_a_database_per_stage(om: F
         "trino://trino-dev.olf-dev:8080": "polaris",
         "trino://trino-dev.olf-dev:8443": "polaris",
         "trino://trino-prod.olf-prod:8080": "polaris",
+        "http://polaris.olf-system:8181/api/catalog": "polaris",
         "polaris": "polaris",
     }
     service = om.entities["/api/v1/services/databaseServices/polaris"]
@@ -105,7 +107,11 @@ def test_without_a_tls_listener_only_the_plain_namespace_is_mapped(om: FakeServe
     _catalog_seed.enable_openlineage(OpenMetadataClient(om.url), seed)
 
     mapping = om.entities["/api/v1/system/settings/openLineageSettings"]["config_value"]["namespaceToServiceMapping"]
-    assert mapping == {"trino://trino.olf-shared:8080": "polaris", "polaris": "polaris"}
+    assert mapping == {
+        "trino://trino.olf-shared:8080": "polaris",
+        "http://polaris.olf-system:8181/api/catalog": "polaris",
+        "polaris": "polaris",
+    }
 
 
 def test_a_rerun_upserts_the_same_entities(om: FakeServer) -> None:

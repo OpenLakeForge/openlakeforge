@@ -128,6 +128,7 @@ def bootstrap_inputs(contracts: ProviderContracts) -> tuple[CatalogSeed, tuple[S
         service="aws_glue" if canonical.catalog.get("catalog_type") == "glue" else "polaris",
         display_name=CATALOG_DISPLAY,
         trino_namespaces=tuple(namespaces),
+        catalog_uri=(canonical.catalog.get("rest_uri") or "").rstrip("/"),
         pipeline_service=canonical.orchestration.get("pipeline_service_name", f"dagster_{canonical.name.value}"),
         databases=tuple(stage.catalog["catalog_name"] for stage in governed.values()),
     )
