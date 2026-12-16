@@ -15,7 +15,19 @@ immutable-semver` in `release/component-catalog.yaml`) and are never
 force-updated. See [docs/release/releasing.md](docs/release/releasing.md)
 for how a release is cut and verified.
 
-## [Unreleased]
+## [0.8.0-beta.2] - 2026-12-16
+
+OVHcloud and on-prem K3s join Scaleway and `local` as supported targets, and
+backup and restore cover both clouds. The rest is fixes from live runs on
+OVHcloud, Scaleway and K3s.
+
+### Added
+
+- `SCW_ROOT_VOLUME_GB` sets the root disk of the Scaleway nodes. Unset keeps
+  Kapsule's default and leaves an existing pool alone; changing it replaces the
+  node pool. The disk rule in the deployment-profile reference now follows a
+  measured run: about three times the Parquet being loaded at once on a node
+  (#1845).
 
 ### Changed
 
@@ -35,6 +47,80 @@ for how a release is cut and verified.
   the Slim preset, and an RKE2 smoke test passed (#804). The guides record
   what was tested and the node-loss drill, and there is still no high
   availability (#803).
+- `olf init` no longer requires Docker, so an on-prem operator host without it
+  can run it. The local `olf infra deploy` and `olf infra doctor` still check
+  (#1831). On a project that already has files, it now points to
+  `olf infra deploy` (#1832).
+- On kind, each kubelet serves a certificate signed by the cluster CA and
+  Prometheus verifies it. On-prem still skips that check (#1409).
+- The Polaris token lifetime follows `spec.jobs.size`: one hour at `small`, as
+  before, 6 hours at `medium` and 18 hours at `large`. A Gold statement longer
+  than an hour was refused at commit (#1839).
+- On-prem warns when `local-path` storage backs a cluster with more than one
+  node, because each volume then stays on one node (#803).
+
+### Fixed
+
+- **OpenMetadata sign-in:** a person first seen through the portal or the CLI
+  was registered with an email OpenMetadata's own login does not accept, and
+  that login answered "Account already exists". They now get the email it
+  expects, and `olf infra deploy` repairs the accounts already affected; see
+  the migration notes (#1397).
+- **On-prem K3s:**
+  - With several servers, an API server on another node can reach
+    cert-manager's webhook; a deploy with `spec.access` used to fail at random
+    (#1890).
+  - The catalog crawl's Polaris token request and the OpenMetadata role sync
+    retry a connection refused while a new pod's network rules are applied
+    (#1880).
+- **OVHcloud:**
+  - `olf infra destroy` deletes the cluster's private network (#1834), skips a
+    bucket that is already gone, and stops before removing the platform when
+    buckets or users remain and the key to delete them is missing (#1838).
+  - A node pool the API created but Terraform did not record is adopted instead
+    of failing the next deploy (#1885).
+- **Scaleway and OVHcloud:**
+  - `olf infra destroy` resumes after a foundation destroy that stopped partway
+    (#1886).
+  - `olf openmetadata quality-sync` and `olf project revision inspect|verify`
+    reach the provider's object store without `--via` (#1863).
+  - The Terraform state-bucket client retries a transient S3 error (#1864).
+- `olf` never uses another process's listener on a fixed port-forward port: it
+  could send a command to a different cluster. It now stops and names the port
+  and the variable that chooses another (#1884).
+- A port-forward that still listens but carries nothing is relaunched (#1840).
+- A deploy rebuilds OpenMetadata's search index when the data products are
+  missing from it, as after a node restart (#1888).
+- A quality result that waits for its table to be registered in OpenMetadata is
+  retried on every pass, without backoff and without using up an attempt
+  (#1862).
+
+### Security
+
+- The project-code image upgrades `cryptography` to 51.0.1, `pyOpenSSL` to
+  26.5.1, `gitpython` to 3.2.1, `urllib3` to 2.8.1, `filelock` to 4.6.1,
+  `oauthlib` to 4.0.1, `graphql-core` to 3.2.14 and `msgpack` to 1.2.4, which
+  clears their known vulnerabilities (#1878).
+- AWS: the RDS security group no longer allows any outbound traffic. Validated
+  with `terraform validate` only, not applied on AWS (#1878).
+
+### Migration notes
+
+- Run `olf infra deploy` on each existing stage. It brings the network policy,
+  Polaris token lifetime and OpenMetadata changes above.
+- `local`: that deploy restarts the kubelet once on each kind node, to turn on
+  CA-signed serving certificates. The cluster and its data stay.
+- With GitHub sign-in, that deploy deletes and recreates the OpenMetadata
+  accounts registered with the wrong email. Roles, teams, display name,
+  description and time zone are kept. An account that owns or follows assets,
+  or has a domain, persona or profile, is not touched: the deploy warns and
+  names it, and an administrator must fix it by hand.
+- At `spec.jobs.size` `medium` or `large`, every Polaris token of the
+  deployment now lives 6 or 18 hours instead of one.
+- The project-code image changed: rebuild and redeploy the project revision
+  (`olf infra deploy`) to pick up the upgraded packages.
+- If `olf` now stops because a port-forward port is in use, stop the process
+  that holds it or set the `*_LOCAL_PORT` variable the error names.
 
 ## [0.8.0-beta.1] - 2026-12-12
 
