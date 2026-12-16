@@ -331,6 +331,11 @@ resource "kubernetes_deployment_v1" "platform_api" {
     }
   }
 
+  # olf patches this on to roll the pods when the customer S3 key changes.
+  lifecycle {
+    ignore_changes = [spec[0].template[0].metadata[0].annotations["openlakeforge.io/s3-credentials-digest"]]
+  }
+
   # The pod reads the Superset passwords and the signing key at start; their Secrets exist once the Jobs have run.
   depends_on = [kubernetes_job_v1.superset_users, kubernetes_job_v1.query_signing_key]
 }
