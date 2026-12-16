@@ -355,6 +355,20 @@ def test_chart_variables_do_not_depend_on_where_the_clone_lives(tmp_path: Path) 
     assert _chart_variables(_config(tmp_path / "olf-a")) == _chart_variables(_config(tmp_path / "olf-b"))
 
 
+def test_installed_chart_variables_do_not_depend_on_olf_home(tmp_path: Path) -> None:
+    def installed(home: Path) -> LocalDeploymentConfig:
+        context = DeploymentContext.local(
+            repo_root=tmp_path,
+            distribution_root=home / "distributions" / "1.0.0" / "sha" / "payload",
+            state_root=home / "state",
+            work_root=home / "work",
+            cache_root=home / "cache",
+        )
+        return LocalDeploymentConfig.from_environment({}, context=context)
+
+    assert _chart_variables(installed(tmp_path / "home-a")) == _chart_variables(installed(tmp_path / "home-b"))
+
+
 def test_chart_variable_changes_with_the_chart_version(tmp_path: Path) -> None:
     from dataclasses import replace
 
@@ -365,7 +379,7 @@ def test_chart_variable_changes_with_the_chart_version(tmp_path: Path) -> None:
     assert platform.chart_path_variable(config, bumped) != platform.chart_path_variable(config, trino)
 
 
-def test_an_archive_outside_the_work_root_keeps_its_absolute_path(tmp_path: Path) -> None:
+def test_an_archive_outside_the_chart_cache_keeps_its_absolute_path(tmp_path: Path) -> None:
     from dataclasses import replace
 
     config = _config(tmp_path)
