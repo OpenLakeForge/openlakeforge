@@ -36,13 +36,13 @@ def dbt(repo_root: str = typer.Option("", "--repo-root", help="Checkout or proje
     if project is None:
         raise typer.Exit(code=fail(f"no Gold dbt project at {project_spec.gold_root / 'dbt_project.yml'}"))
     cache = _check_cache_root(project_spec.root, project_spec.distribution_root) / "dbt"
-    dependency_key = hashlib.sha256(b"dbt-trino==1.10.2\nopenlineage-dbt==1.45.0").hexdigest()[:16]
+    dependency_key = hashlib.sha256(b"dbt-trino==1.10.2\nopenlineage-dbt==1.56.0").hexdigest()[:16]
     site = cache / f"py{sys.version_info.major}{sys.version_info.minor}-{dependency_key}" / "site"
     if not (site / ".complete").is_file():
         site.mkdir(parents=True, exist_ok=True)
         _uv_pip_install(
             target=site,
-            requirements=["dbt-trino==1.10.2", "openlineage-dbt==1.45.0"],
+            requirements=["dbt-trino==1.10.2", "openlineage-dbt==1.56.0"],
             cwd=project_spec.root,
         )
         (site / ".complete").touch()
