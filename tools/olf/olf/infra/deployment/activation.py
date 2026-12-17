@@ -763,6 +763,8 @@ class _RollbackTarget:
     # as well as its values, so the restore cannot pair old values with the chart this activation pins.
     revision: int
     pull_secret: str | None = None
+    # The engine the image ran with: it may not install the newly requested one's adapter.
+    compute_engine: ComputeEngine = ComputeEngine.TRINO
 
 
 def _rollback_target(provider: DeploymentProvider, *, namespace: str, env: Mapping[str, str]) -> _RollbackTarget | None:
@@ -852,8 +854,27 @@ def _rollback_target(provider: DeploymentProvider, *, namespace: str, env: Mappi
     # The Secret the live release pulls with, not the profile's current one:
     # a rollback restores what ran, and that Secret may since have been dropped.
     pull_secrets = [item.get("name") for item in (values or {}).get("imagePullSecrets") or []]
+    # A release from before the engine was configurable ran Trino.
+    engines = {
+        entry.get("value")
+        for deployment in (values or {}).get("deployments") or []
+        for entry in deployment.get("env") or []
+        if entry.get("name") == "OPENLAKEFORGE_COMPUTE_ENGINE"
+    } or {ComputeEngine.TRINO.value}
+    try:
+        (engine,) = (ComputeEngine(value) for value in engines)
+    except ValueError as exc:
+        raise _RollbackUncapturable(
+            f"the current {_RELEASE!r} release in {namespace} does not name one known compute engine "
+            f"({sorted(map(str, engines))}), so a failed activation could not be rolled back onto it. "
+            "Refusing to upgrade."
+        ) from exc
     return _RollbackTarget(
-        image=images.pop(), locations=tuple(locations), revision=revision, pull_secret=(pull_secrets or [None])[0]
+        image=images.pop(),
+        locations=tuple(locations),
+        revision=revision,
+        pull_secret=(pull_secrets or [None])[0],
+        compute_engine=engine,
     )
 
 
@@ -1202,7 +1223,7 @@ def deploy_revision(
                                 code_locations=rollback.locations,
                                 image=rollback.image,
                                 pull_secret=rollback.pull_secret,
-                                compute_engine=context.topology.compute_engine,
+                                compute_engine=rollback.compute_engine,
                                 node_collector=runs_node_collector(provider),
                             ),
                             sort_keys=False,
