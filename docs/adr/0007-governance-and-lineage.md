@@ -276,3 +276,6 @@ fields the reconciler owns (D4). Enforced by: `run_trino_ingestion` in
   crawl.
 - 2026-11-28 (#1465): D15 adds the policy-gated profiler Job and CronJob; the
   profile is optional and its failure never blocks a deploy.
+- 2026-12-17: D7 also maps the catalog's REST address, because dbt-polars
+  names its datasets by it; without it OpenMetadata kept 17 of the reference
+  project's 37 Gold table links.
