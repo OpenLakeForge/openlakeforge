@@ -74,7 +74,7 @@ def load_catalog(catalog_path: str | Path = DEFAULT_CATALOG_PATH) -> dict[str, A
     if not isinstance(version, str) or not RELEASE_VERSION_PATTERN.fullmatch(version):
         raise ReleaseError(
             f"component catalog distribution.version {version!r} does not match "
-            f"the expected alpha or beta semver pattern (e.g. 0.6.0-alpha.3, 0.7.0-beta.1)"
+            f"the expected release semver pattern (e.g. 0.6.0-alpha.3, 0.7.0-beta.1, 0.8.0)"
         )
     return data
 

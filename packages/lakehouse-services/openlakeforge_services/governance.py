@@ -1097,6 +1097,7 @@ class MetadataDeployer:
         glossary.log_report()
         # Metrics, their lineage and the key constraints need the products and Gold tables reconciled above.
         semantic.publish()
+        glossary.publish_statuses()
         self._reconciler.verify_tags(expected_tags)
 
         if missing_assets:
