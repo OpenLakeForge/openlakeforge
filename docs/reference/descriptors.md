@@ -3,7 +3,8 @@
 The fields and rules of the descriptors that declare a project's data:
 `lakehouse_code/governance.yml`, one per project, and
 `lakehouse_code/bronze/<source>/source.yaml`, one per source. The optional
-`lakehouse_code/alerts.yml` declares its alert policy, and
+`lakehouse_code/alerts.yml` declares its alert policy,
+`lakehouse_code/jobs.yml` sizes its jobs, and
 `lakehouse_code/glossaries/<name>.yml` holds a business glossary. It also lists
 the names OpenLakeForge derives from them.
 
@@ -14,9 +15,10 @@ inventory, with `olf check contracts`. Unknown fields are rejected at every
 level, and every identifier matches `^[a-z][a-z0-9_]*$`.
 
 Descriptors are provider-neutral: they name logical things only. They never
-contain Polaris, Glue, S3 or SeaweedFS names, endpoints, Kubernetes resources,
+contain Polaris, Glue, S3 or SeaweedFS names, endpoints, Kubernetes objects,
 account ids or credentials; OpenLakeForge derives those from the active
-provider.
+provider. `jobs.yml` alone holds CPU and memory amounts, which mean the same on
+every provider.
 
 ## `source.yaml`
 
@@ -601,6 +603,50 @@ Every key, type, default and allowed value is in the
 name that YAML reads as a boolean (`on`, `off`, `yes`, `no`, `y`, `n`).
 `olf check contracts` does not check receiver names, because only activation
 has the profile.
+
+## `jobs.yml`
+
+Optional. It sets the Kubernetes CPU and memory of each job that loads or
+builds data, because a job grows with its own tables and not with the
+platform. The schema is
+[`job-profiles.schema.json`](../schema/job-profiles.schema.json), and
+`olf check contracts` refuses a name the project does not declare.
+
+```yaml
+apiVersion: openlakeforge.io/v1beta1
+kind: JobProfiles
+sources: # by source name: its dlt load
+  crm:
+    resources: {cpu: 500m, memory_mb: 1024, memory_limit_mb: 4096}
+domains: # by domain name: its Floe Job
+  sales:
+    resources: {cpu: 500m, memory_mb: 1024, memory_limit_mb: 6144}
+    stages:
+      prod:
+        resources: {cpu: "4", memory_mb: 16384, memory_limit_mb: 24576}
+products: # by product id: its dbt build
+  order_revenue:
+    stages:
+      prod:
+        resources: {cpu: "2", memory_mb: 4096, memory_limit_mb: 8192}
+```
+
+`resources` is the job's size on every stage, and `stages.<stage>.resources`
+replaces it on `dev`, `uat` or `prod`. A job needs at least one of the two. In
+the example, `order_revenue` has a size of its own in PROD only. The keys are
+those of a Floe runner's `resources`, and each size sets all three.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `cpu` | string | CPU request, in cores (`"2"`) or millicores (`500m`). There is no CPU limit. |
+| `memory_mb` | integer | Memory request, in MiB. The scheduler reserves it while the job runs. |
+| `memory_limit_mb` | integer | Memory limit, in MiB. A job that exceeds it is OOMKilled and its step fails. |
+
+The runtime does not apply these sizes yet, so every job keeps the size of
+[`spec.jobs.size`](deployment-profile.md#specjobs).
+
+The sizes are part of the project, so the revision promoted from DEV already
+holds those of PROD. Changing one needs a new revision.
 
 ## Implementation files
 
