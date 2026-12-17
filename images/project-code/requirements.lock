@@ -215,7 +215,7 @@ anyio==4.14.2 \
     --hash=sha256:cfa139f3ed1a23ee8f88a145ddb5ac7605b8bbfd8592baacd7ce3d8bb4313c7f
     # via
     #   gql
-    #   httpx
+    #   httpx2
     #   starlette
     #   watchfiles
 arro3-core==0.9.1 \
@@ -332,8 +332,6 @@ certifi==2026.10.19 \
     --hash=sha256:035c1e85572b141bf1c3a3eff0e33a8eb74917522f2559075ff8d2fea780a1ae \
     --hash=sha256:42d35340cc5b9ba78e818ddbff0c5b1c2b779de448a340fd1b989f5fa8670e1b
     # via
-    #   httpcore
-    #   httpx
     #   kubernetes
     #   requests
 cffi==2.1.0 \
@@ -693,7 +691,6 @@ dbt-core==1.11.17 \
     # via
     #   openlakeforge-project-code (images/project-code/pyproject.toml)
     #   dbt-trino
-    #   openlineage-dbt
 dbt-extractor==0.6.0 \
     --hash=sha256:05bcfab7ebd70296ceb31742e8333ba66a2c939de44e61a7088bebafa939aaf6 \
     --hash=sha256:080fd1edf123926ed97929c65a75874d0fea687ccd5d3ebbc9e81b339f099604 \
@@ -1148,12 +1145,12 @@ h11==0.16.0 \
     --hash=sha256:4e35b956cf45792e4caa5885e69fba00bdbc6ffafbfa020300e549b208ee5ff1 \
     --hash=sha256:63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86
     # via
-    #   httpcore
+    #   httpcore2
     #   uvicorn
-httpcore==1.0.9 \
-    --hash=sha256:2d400746a40668fc9dec9810239072b40b4484b640a8c38fd654a024c7a1bf55 \
-    --hash=sha256:6e34463af53fd2ab5d807f399a9b45ea31c3dfa2276f15a2c3f00afff6e176e8
-    # via httpx
+httpcore2==2.18.1 \
+    --hash=sha256:102fedc5041ea203b7776445c5a3a41566d8225b030a4bb33cd9c7486645cd5e \
+    --hash=sha256:7efa2a2bb6ee1c499859276252e65083b7ac434f9781a96c9a6d7178b9eec252
+    # via httpx2
 httptools==0.8.0 \
     --hash=sha256:0770728beb05094c809b98e814edff5fef69d26ad7d21185f2f6d5884a0ba683 \
     --hash=sha256:0ea897f0c729581ebf72131a438a7932d9b14efef72d75ada966700cac3caaeb \
@@ -1206,9 +1203,9 @@ httptools==0.8.0 \
     --hash=sha256:f256d6ce930c52ca1cb2a960b7da03548c454e7d28b06059ad41bfe789036ce0 \
     --hash=sha256:fe2a4c95aeba2209434e7b31172da572846cae8ca0bf1e7013e61b99fbbf5e72
     # via uvicorn
-httpx==0.28.1 \
-    --hash=sha256:75e98c5f16b0f35b567856f597f06ff2270a374470a5c2392242528e3e3e42fc \
-    --hash=sha256:d909fcccc110f8c7faf814ca82a9a4d816bc5a6dbfea25d6591d6985b8ba59ad
+httpx2==2.18.1 \
+    --hash=sha256:72412b3d2491b60287ed0d261b197e3b1b884212a2054925cc486a8f3d878372 \
+    --hash=sha256:f88c9d269efd0b6ee4a8e646a58d2729e91deca8573c99b735de5c9623cb58d6
     # via openlineage-python
 humanfriendly==10.0 \
     --hash=sha256:1697e1a8a8f550fd43c2865cd84542fc175a61dcb779b6fee18cf6b6ccba1477 \
@@ -1223,7 +1220,7 @@ idna==3.18 \
     --hash=sha256:ffb385a7e039654cef1ab9ef32c6fafe283c0c0467bba1d9029738ce4a14a848
     # via
     #   anyio
-    #   httpx
+    #   httpx2
     #   requests
     #   yarl
 importlib-metadata==8.9.0 \
@@ -1246,6 +1243,7 @@ jinja2==3.1.6 \
     #   dbt-common
     #   dbt-core
     #   dbt-semantic-interfaces
+    #   openlineage-integration-common
 jmespath==1.1.0 \
     --hash=sha256:472c87d80f36026ae83c6ddd0f1d05d4e510134ed462851fd5f754c8c3cbb88d \
     --hash=sha256:a5663118de4908c91729bea0acadca56526eb2698e83de10cd116ae0f4e97c64
@@ -1933,20 +1931,22 @@ obstore==0.12.1 \
     --hash=sha256:fc673c165955d3b91fac276c8720daa10276f31d685f1e12fa16e4bb0144e82f \
     --hash=sha256:fd80719105c062b941b172ffe758b8cebee7ab0526562793fb2e9d57961f8072
     # via floe-python
-openlineage-dbt==1.45.0 \
-    --hash=sha256:6bfd56dc7faa87eb7f89f79c11b0800c014c5f6734a09940ac80a01c3b4ac18a
+openlineage-dbt==1.56.0 \
+    --hash=sha256:328fe919cab1501bd8edd2704d0b1385a61f67a95ef8a252c39a9fc279b63c8f
     # via openlakeforge-project-code (images/project-code/pyproject.toml)
-openlineage-integration-common==1.45.0 \
-    --hash=sha256:0338ace651697b2185b306a9987f742285e3fa94607d4fabebf7d57dd47c8d43
+openlineage-integration-common==1.56.0 \
+    --hash=sha256:a3e03ed300a648a238979c4c6037844934860bd3fce5f4f06e698e70311eb120
     # via openlineage-dbt
-openlineage-python==1.51.0 \
-    --hash=sha256:bbf03eeb2271ccb23dc6b7a5f39e9968585d10160fa1d7ac345d07f59b45f568
-    # via openlineage-integration-common
-openlineage-sql==1.51.0 \
-    --hash=sha256:45e9c1b2f8c5450debb732d0e975c1edbe90a9d133539fe9b33887951873a22b \
-    --hash=sha256:4dc6430a950f0040a5347203d484ed2a391820c835aabdbc8bee1c6f245e2ecf \
-    --hash=sha256:b0913f4cacaa0c86b0ba4038bd895a52f998810083cffd4dc7da39cfd601e6f1 \
-    --hash=sha256:bd774e9a8ee048a477445755a5f264e91cdae58724f5ea5ab6965f9c351e81fa
+openlineage-python==1.56.0 \
+    --hash=sha256:53ddd1cb2b6ca07df96b2b3feeae081dca17bb98a45dca8b8cab1f2fac330ce5
+    # via
+    #   openlineage-dbt
+    #   openlineage-integration-common
+openlineage-sql==1.56.0 \
+    --hash=sha256:14c692b2946aee4e26ac2014e1c86f22973788dba83bd9a891ce73897378b03a \
+    --hash=sha256:4a9945b137c01674d5cf0dbb2709030843dcdd205a7873ee630f33ea1d35580d \
+    --hash=sha256:dc56233bc2bce8d2793c25be5215ddd80e5722ebab1b59b1e989bc5ea157028a \
+    --hash=sha256:f2d059943d348e08955ac62dca81ed774fe2e36c3a8c9f974db08927aaa7022d
     # via openlineage-integration-common
 orderly-set==5.5.0 \
     --hash=sha256:46f0b801948e98f427b412fcabb831677194c05c3b699b80de260374baa0b1e7 \
@@ -3408,6 +3408,12 @@ trino==0.338.0 \
     --hash=sha256:093952f8a53b6f47ab357b77cbe92f1d66453290f7d8bcc4b74bd662e5ff2704 \
     --hash=sha256:1103d249cb96ba8f88f699588581965e2be088c16b9f8178e34cb64aa8a6c011
     # via dbt-trino
+truststore==0.10.5 \
+    --hash=sha256:30d36967ccaded5cbb38d602c433f53600036c79d502f4533a49b60a03bbefcd \
+    --hash=sha256:9aaaedaefaf06d8b206278cf8b5012bc897f485a874503501e12d776df78951c
+    # via
+    #   httpcore2
+    #   httpx2
 typer==0.27.0 \
     --hash=sha256:629bd12ea5d13a17148125d9a264f949eb171fb3f120f9b04d85873cab054fa5 \
     --hash=sha256:6f4b27631e47f077871b7dc30e933ec0131c1390fbe0e387ea5574b5bac9ccf1
@@ -3431,6 +3437,7 @@ typing-extensions==4.16.0 \
     #   dlt
     #   graphene
     #   grpcio
+    #   httpx2
     #   mashumaro
     #   obstore
     #   pydantic
