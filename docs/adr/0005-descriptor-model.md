@@ -27,7 +27,7 @@ Enforced by: `olf check contracts`.
 | `Governance` (`openlakeforge.io/v1beta2`) | `lakehouse_code/governance.yml`, one per project | Domains, and the data products nested under them |
 | `Source` (`openlakeforge.io/v1beta1`) | `lakehouse_code/bronze/<source>/source.yaml`, one per source | A Bronze source and the resources it exposes |
 | `AlertPolicy` (`openlakeforge.io/v1beta1`) | `lakehouse_code/alerts.yml`, optional, one per project | Which conditions alert for which products and stages, and through which routes (ADR 0023) |
-| `JobProfiles` (`openlakeforge.io/v1beta1`) | `lakehouse_code/jobs.yml`, optional, one per project | The CPU and memory of a source's dlt load, a domain's Floe Job and a product's dbt build (ADR 0006 D10) |
+| `JobProfiles` (`openlakeforge.io/v1beta1`) | `lakehouse_code/jobs.yml`, optional, one per project | The CPU and memory of a source's dlt load, a domain's Floe Job and a product's dbt build |
 
 **D2. A table belongs to a domain or product by its schema, not by a list.** A
 product's `id` is its only identity and is unique across the lakehouse.

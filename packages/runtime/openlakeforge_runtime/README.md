@@ -46,9 +46,8 @@ applied when `product_dagster` is imported); `olf check dbt`,
 
 Experimental (#1415). `spec.compute.engine: polars` in the Deployment Profile
 makes project activation set `OPENLAKEFORGE_COMPUTE_ENGINE=polars` on the code
-servers and run pods. Each product's `dbt build` then runs its Gold models with
-Polars in a Kubernetes Job of its own and commits the tables to Polaris, instead
-of sending SQL to Trino.
+servers and run pods. `dbt build` then runs the Gold models with Polars inside
+the run pod and commits the tables to Polaris, instead of sending SQL to Trino.
 The project-code image does not install `dbt-polars` yet, because the build
 this needs is not published, so a code server refuses to load with this engine
 and the activation fails. The field and its limits are in the
@@ -58,6 +57,6 @@ and the activation fails. The field and its limits are in the
 | --- | --- |
 | Catalog | Polaris with vended storage credentials only; AWS Glue is refused |
 | Project | The same Gold project as on Trino; `on_table_exists` and `view_security` are ignored |
-| Memory | Models compute in the dbt step's Job, one at a time; `lakehouse_code/jobs.yml` sizes it per product |
+| Memory | Models compute in the run pod, so its memory limit must fit them |
 | Money | An amount that is exactly half a cent can round to the other cent, because Trino and Polars round floating-point values to `decimal` differently |
 | Still on Trino | Queries, Gold maintenance and the OpenMetadata profiler |

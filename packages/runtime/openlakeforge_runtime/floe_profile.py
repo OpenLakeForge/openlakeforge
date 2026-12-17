@@ -38,13 +38,8 @@ class FloeProfileError(RuntimeError):
 FLOE_ORCHESTRATION = {"strategy": "parallel", "max_concurrent_entities": 4}
 
 
-def render_profile(
-    environ: Mapping[str, str], domain_resources: Mapping[str, Mapping[str, object]] | None = None
-) -> dict[str, object]:
-    """The stage's profile, read from the contract values on this pod.
-
-    `domain_resources` is each sized domain's `resources`, which replaces the runner's own for that domain's Job.
-    """
+def render_profile(environ: Mapping[str, str]) -> dict[str, object]:
+    """The stage's profile, read from the contract values on this pod."""
 
     def required(name: str) -> str:
         value = environ.get(name, "").strip()
@@ -140,8 +135,6 @@ def render_profile(
         region=region,
         self_hosted_storage=bool(endpoint),
     )
-    if domain_resources:
-        runner["domain_resources"] = domain_resources
     profile: dict[str, object] = {
         "apiVersion": "floe/v1",
         "kind": "EnvironmentProfile",
@@ -276,11 +269,10 @@ def profile_path(directory: Path | None = None) -> Path:
 def write_profile(
     environ: Mapping[str, str] | None = None,
     directory: Path | None = None,
-    domain_resources: Mapping[str, Mapping[str, object]] | None = None,
 ) -> Path:
     """Render the profile for this pod's stage and return its path (JSON is valid YAML)."""
     target = profile_path(directory)
     target.parent.mkdir(parents=True, exist_ok=True)
-    profile = render_profile(os.environ if environ is None else environ, domain_resources)
+    profile = render_profile(os.environ if environ is None else environ)
     target.write_text(json.dumps(profile, indent=2) + "\n")
     return target

@@ -6,11 +6,10 @@ import tempfile
 import time
 from collections.abc import Callable
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
-from typing import Any
 
 import floe
 import lakehouse_code
@@ -22,7 +21,6 @@ from dagster import (
     DagsterRunStatus,
     DefaultScheduleStatus,
     Definitions,
-    ExecutorDefinition,
     Failure,
     Field,
     MetadataValue,
@@ -42,18 +40,12 @@ from floe_dagster.assets import load_floe_assets
 from floe_dagster.definitions import build_runner_from_env
 from floe_dagster.manifest import ManifestEntity
 from openlakeforge_core import full_refresh_scope, inventory_for
-from openlakeforge_core.job_profiles import JobProfiles, JobResources, load_job_profiles
 from openlakeforge_core.quality import MANIFEST_FILENAME, QualityManifest, QualityOutcome
 
 from openlakeforge_runtime import gold_maintenance
 from openlakeforge_runtime.bronze_csv import BronzeLoadResult
 from openlakeforge_runtime.bronze_retry import DEFAULT_BRONZE_RETRY_ATTEMPTS, call_with_transient_retry
-from openlakeforge_runtime.dbt.render_profiles import (
-    compute_engine,
-    dbt_environment,
-    ensure_baked_manifest,
-    resolve_profiles_dir,
-)
+from openlakeforge_runtime.dbt.render_profiles import dbt_environment, ensure_baked_manifest, resolve_profiles_dir
 from openlakeforge_runtime.dbt_build import (
     DbtTest,
     build_by_generation,
@@ -78,7 +70,7 @@ from openlakeforge_runtime.floe_quality import (
 from openlakeforge_runtime.openlakeforge_logging import log_event
 from openlakeforge_runtime.polaris_token import GENERATION_PAUSE_TAG, TOKEN_MINTED_MESSAGE, polaris_token_env
 from openlakeforge_runtime.s3_artifacts import read_json_uri, split_s3_uri, upload_file, upload_file_to_base_uri
-from openlakeforge_runtime.source_bindings import K8S_CONFIG_TAG, source_binding_tags
+from openlakeforge_runtime.source_bindings import source_binding_tags
 
 __all__ = [
     "ProductDefinitionSpec",
@@ -308,7 +300,6 @@ def build_source_definitions(spec: SourceDefinitionSpec) -> Definitions:
         },
         group_name=spec.source,
         can_subset=True,
-        op_tags=_step_size_tags(_job_profiles().sources.get(spec.source)),
     )
     def bronze_resources(context):
         # A full refresh re-ingests the Bronze already landed and never
@@ -363,55 +354,9 @@ def build_source_definitions(spec: SourceDefinitionSpec) -> Definitions:
     return Definitions(assets=[bronze_resources])
 
 
-def _job_profiles() -> JobProfiles:
-    stage = os.environ.get(_STAGE_ENV, "").strip().lower()
-    return load_job_profiles(_LAKEHOUSE_CODE_ROOT, inventory_for(_LAKEHOUSE_CODE_ROOT), stage)
-
-
-def _step_size_tags(resources: JobResources | None) -> dict[str, Any]:
-    """The op tag that sizes a step's own pod; the in-process executor ignores it."""
-    return {} if resources is None else {K8S_CONFIG_TAG: {"container_config": {"resources": resources.kubernetes()}}}
-
-
-def _executor(spec: ProductDefinitionSpec, inputs: ResolvedProductInputs) -> ExecutorDefinition:
-    """One process for the whole run, or a Kubernetes Job per step once a step needs a size of its own.
-
-    In one process the steps run one after another, and the heavy work is elsewhere: Silver's in a Floe Kubernetes Job,
-    Gold's in the query engine. A pod or process per step would re-import the whole code location (about 6 s) before
-    its first line. Floe's own entity concurrency is unaffected: the Job reads it from the profile. dagster-floe's job
-    run config would only carry it as a multiprocess setting, which the in-process executor rejects, so the job takes
-    none.
-
-    Polars computes inside the dbt step, so that step never shares the run pod's memory.
-    """
-    sized = _job_profiles()
-    if not (
-        compute_engine() == "polars"
-        or spec.product in sized.products
-        or any(source in sized.sources for source, _ in inputs.bronze_inputs)
-    ):
-        return in_process_executor
-    from dagster_k8s import k8s_job_executor
-
-    # Dagster gives step pods the run launcher's config but not the job's tags, so the source bindings are repeated.
-    config = json.loads(_bronze_source_binding_tags(inputs).get(K8S_CONFIG_TAG, "{}"))
-    return k8s_job_executor.configured(
-        {
-            "max_concurrent": 1,
-            # A lost run pod takes its step with it, instead of leaving a build no run tracks.
-            "enable_owner_references": True,
-            # The NetworkPolicies select run pods by this label, and a step does a run pod's work.
-            "step_k8s_config": {
-                **config,
-                "pod_template_spec_metadata": {"labels": {"app.kubernetes.io/component": "run_worker"}},
-            },
-        }
-    )
-
-
 @cache
 def _floe_profile() -> str:
-    return str(write_profile(domain_resources={name: asdict(size) for name, size in _job_profiles().domains.items()}))
+    return str(write_profile())
 
 
 def _bronze_resource(entity: ManifestEntity) -> AssetKey | None:
@@ -669,9 +614,13 @@ def build_product_definitions(spec: ProductDefinitionSpec) -> Definitions:
         manifest=manifest_path,
         select=spec.dbt_select,
         dagster_dbt_translator=ProductDbtTranslator(),
-        op_tags=_step_size_tags(_job_profiles().products.get(spec.product)),
     )(_dbt_gold_assets)
 
+    # The steps run one after another, and the heavy work is elsewhere: Silver's in a Floe Kubernetes Job, Gold's
+    # in the dbt CLI. Dagster's default multiprocess executor would start a Python process per step, each
+    # re-importing the whole code location (about 6 s) before its first line. Floe's own entity concurrency is
+    # unaffected: the Job reads it from the profile. dagster-floe's job run config would only carry it as a
+    # multiprocess setting, which the in-process executor rejects, so the job takes none.
     product_pipeline = define_asset_job(
         name=spec.job_name,
         selection=(
@@ -681,7 +630,7 @@ def build_product_definitions(spec: ProductDefinitionSpec) -> Definitions:
                 *[AssetKey([spec.product, asset_name]) for asset_name in inputs.gold_assets],
             ).required_multi_asset_neighbors()
         ),
-        executor_def=_executor(spec, inputs),
+        executor_def=in_process_executor,
         tags={**_bronze_source_binding_tags(inputs), SILVER_DOMAIN_TAG: spec.domain, PRODUCT_TAG: spec.product},
         hooks=_quality_manifest_hooks(spec, inputs.silver_inputs),
     )
