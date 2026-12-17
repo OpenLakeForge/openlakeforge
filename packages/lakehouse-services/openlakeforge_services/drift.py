@@ -188,6 +188,10 @@ def detect_drift(
 
     for want in declared:
         current = reconciler.lookup(want.collection, want.fqn, want.fields)
+        # A deploy never creates a table (lineage and the crawl do) and writes nothing on a Silver one, which is
+        # declared only so a table an older deploy marked is not reported stale.
+        if want.collection == "tables" and (current is None or "tags" not in want.fields):
+            continue
         if current is None:
             items.append(DriftItem(MISSING, want.entity, want.fqn, want.stage))
             continue
