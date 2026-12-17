@@ -90,8 +90,9 @@ identities. There is no lineage proxy and no lineage REST push. Enforced by:
 
 **D7. The dataset namespace is the catalog identity.** It is `polaris` locally
 and on Azure and `aws_glue` on AWS. dbt-trino's namespace is the Trino URI it
-connects to, so each governed stage's coordinator address is mapped to the
-catalog service. Only the HTTP listener is mapped: the coordinators serve
+connects to, and dbt-polars's is the catalog's REST address, so each governed
+stage's coordinator address and that address are mapped to the catalog
+service. Only the HTTP listener is mapped: the coordinators serve
 plain HTTP and nothing else (ADR 0016 D1). Enforced by: `_trino_namespaces` in
 `tools/olf/olf/infra/openmetadata/_platform.py` and `enable_openlineage` in
 `_catalog_seed.py`.
@@ -282,3 +283,6 @@ fields the reconciler owns (D4). Enforced by: `run_trino_ingestion` in
 - 2026-12-16: the crawl reads Polaris instead of Trino, except on AWS Glue
   (D3). Its Job keeps the name `openmetadata-trino-ingestion`, because a
   renamed CronJob would leave the old one running.
+- 2026-12-17: D7 also maps the catalog's REST address, because dbt-polars
+  names its datasets by it; without it OpenMetadata kept 17 of the reference
+  project's 37 Gold table links.

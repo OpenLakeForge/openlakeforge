@@ -78,7 +78,7 @@ A stage that leaves a required variable unset fails the run rather than reach
 another stage. The Gold project reaches `openlakeforge_dbt` through
 `OPENLAKEFORGE_DBT_PACKAGES_DIR`, never a path relative to the project, so a
 customer repository resolves it too. Enforced by:
-`packages/runtime/openlakeforge_runtime/dbt/profiles/trino.yml` and
+the templates in `packages/runtime/openlakeforge_runtime/dbt/profiles/` and
 `render_profiles.py`.
 
 **D7. One merged code location by default.** The deployed configuration is

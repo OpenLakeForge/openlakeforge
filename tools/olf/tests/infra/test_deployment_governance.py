@@ -104,6 +104,7 @@ def test_the_platform_phase_bootstraps_openmetadata_after_the_apply_from_the_con
         trino_namespaces=("trino://trino.olf-dev:8080", "trino://trino.olf-prod:8080"),
         pipeline_service="dagster_dev",
         databases=("lakehouse_dev", "lakehouse_prod"),
+        catalog_uri=_parsed().stages[StageName.DEV].catalog["rest_uri"],
     )
     assert given["stages"] == (
         StageServices("dev", "http://dagster-dagster-webserver.olf-dev:80", "http://superset.olf-dev:8088", "olf-dev"),

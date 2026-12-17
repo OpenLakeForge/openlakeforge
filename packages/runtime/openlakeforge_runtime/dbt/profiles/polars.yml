@@ -1,0 +1,22 @@
+{{PROFILE_NAME}}:
+  target: runtime
+  outputs:
+    runtime:
+      type: polars
+      catalog: "{{ env_var('OPENLAKEFORGE_CATALOG_NAME') }}"
+      catalog_type: iceberg
+      pyiceberg_type: rest
+      uri: "{{ env_var('OPENLAKEFORGE_CATALOG_REST_URI') }}"
+      warehouse: "{{ env_var('OPENLAKEFORGE_CATALOG_NAME') }}"
+      # Minted for each dbt build, like the token dbt sends through Trino; Polaris vends the storage
+      # credentials for it, so no key is named here.
+      token: "{{ env_var('OPENLAKEFORGE_POLARIS_TOKEN', '') }}"
+      header.X-Iceberg-Access-Delegation: vended-credentials
+      # No model is written here: openlakeforge_dbt's generate_schema_name puts each
+      # model in its product's <product>_gold (ADR 0004). dbt still needs a target schema.
+      schema: gold
+      # A first build that fails leaves no empty table behind.
+      atomic_create: true
+      # dbt-trino settings of the Gold project; Polars always replaces atomically and has no view security.
+      ignored_model_configs: [on_table_exists, view_security]
+      threads: "{{ env_var('OPENLAKEFORGE_DBT_THREADS', '1') | int }}"
