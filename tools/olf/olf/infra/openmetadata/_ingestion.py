@@ -148,6 +148,8 @@ def ingestion_config(environ: Mapping[str, str], *, service: str, om_api: str) -
         "sink": {"type": "metadata-rest", "config": {}},
         # OpenMetadata fails a run only below 90% of records by default, which would pass a crawl that could not
         # read a few tables. Polaris answers each table on its own, so any error is one to see.
+        # ponytail: 1.13.6 rounds the rate to two decimals, so one failure passes once a run has about 20,000 records;
+        # a stage catalog holds far fewer. Past that, run the workflow from a script that checks the failure count.
         "workflowConfig": {**server_config(om_api), **({"successThreshold": 100} if polaris else {})},
     }
 
