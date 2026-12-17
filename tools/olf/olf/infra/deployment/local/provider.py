@@ -60,6 +60,7 @@ class LocalProvider:
     tools: Toolkit
     _environ: Mapping[str, str] = field(default_factory=lambda: os.environ)
     _github_app: GitHubApp | None = field(default=None, init=False, repr=False)
+    _stage_readers: list[tuple[str, str]] = field(default_factory=list, init=False, repr=False)
 
     @classmethod
     def create(
@@ -186,7 +187,13 @@ class LocalProvider:
 
         if self.config.paths.foundation_state_path.is_file():  # else platform_up refuses; do not spend the App first
             self.before_deploy()
-        platform.platform_up(self.config, self.tools, env=self.env, github_app=self._github_app)
+        self._stage_readers = platform.platform_up(self.config, self.tools, env=self.env, github_app=self._github_app)
+
+    def after_bootstrap(self) -> None:
+        """Finish a rotation of the customer's S3 key: the platform phase succeeds only once its readers run on it."""
+        from olf.infra.deployment.local import external_store
+
+        external_store.wait_for_readers(self.config, self.tools, self._stage_readers, env=self.env)
 
     def platform_down(self, confirm_empty: Callable[[str], bool] | None = None) -> None:  # no cloud buckets here
         from olf.infra.deployment.local import teardown

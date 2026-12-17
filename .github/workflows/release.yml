@@ -742,7 +742,7 @@ jobs:
           tag_name: ${{ needs.prepare.outputs.tag }}
           name: OpenLakeForge ${{ needs.prepare.outputs.version }}
           body_path: ${{ steps.notes.outputs.notes_file }}
-          prerelease: true
+          prerelease: ${{ contains(needs.prepare.outputs.version, '-') }}
           draft: true
           files: |
             ${{ steps.assemble.outputs.bundle_dir }}/component-catalog.yaml

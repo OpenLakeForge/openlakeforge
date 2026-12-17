@@ -42,8 +42,8 @@ def _check_version_matches_tag(catalog: dict[str, Any], tag: str | None) -> Chec
     version = catalog_version(catalog)
     if tag is None:
         valid = RELEASE_VERSION_PATTERN.fullmatch(version) is not None
-        detail = version if valid else f"{version!r} is not <x.y.z>-alpha.<n> or <x.y.z>-beta.<n>"
-        return CheckResult("catalog version is valid alpha or beta semver", valid, detail)
+        detail = version if valid else f"{version!r} is not <x.y.z>, <x.y.z>-alpha.<n> or <x.y.z>-beta.<n>"
+        return CheckResult("catalog version is valid release semver", valid, detail)
     expected_tag = tag_for_version(version)
     if tag != expected_tag:
         return CheckResult(
