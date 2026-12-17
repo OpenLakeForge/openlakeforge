@@ -1054,6 +1054,18 @@ locals {
         tag   = "T"
       },
     ] : row if var.access_tls == "external" && var.access_test_edge],
+    # F55: a customer cluster has no CoreDNS rewrite, so the issuer's public URL leads to the address the customer's
+    # DNS gives it: a node serving Traefik's hostPort, or whatever stands in front. F4 names only Traefik's pod.
+    [for row in [{
+      id = "F55"
+      from = [
+        { scope = "stage", pods = local.ingress_callers },
+        { scope = "shared", pods = local.network_flows.workloads.openmetadata },
+      ]
+      to    = { scope = "any" }
+      ports = [var.access_tls == "none" ? 80 : 443]
+      tag   = "T"
+    }] : row if !var.foundation_enabled && local.access_enabled && local.identity_enabled],
     # F34: a stage's run pods reach the external sources the profile declares
     # for it (spec.stages.<stage>.source_egress.ports); nothing when it
     # declares none.

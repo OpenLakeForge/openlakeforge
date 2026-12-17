@@ -14,11 +14,11 @@ name: External project e2e (weekly and manual)
 #      lock, after the conflict check;
 #   5. assert on the image and the code location: the requirements were
 #      installed, there is no `libs/`, and no `sys.path.insert` in olf or acme;
-#   6. run the `food_quality` product (Bronze -> Silver -> Gold) and read its
-#      Gold table through Trino.
+#   6. run `food_core`, then the `food_quality` product built on it (Bronze ->
+#      Silver -> Gold), and read a `food_quality` Gold table through Trino.
 #
-# `food_quality` is the product that needs no secret: its only source, Open Food
-# Facts, is a public HTTPS API. `rna_catalog` reads RNAcentral's PostgreSQL with
+# Both products need no secret: their only source, Open Food Facts, is a public
+# HTTPS API. `rna_catalog` reads RNAcentral's PostgreSQL with
 # a credential, and EBI's public database is a shared service; the run never
 # extracts from it. Activation still needs every source of the revision bound,
 # so step 2 binds rnacentral with placeholders that name nothing reachable.
@@ -222,11 +222,15 @@ jobs:
           ' 2>&1 | tee "${E2E_DIR}/4-code-location.log"
           olf infra project status -f openlakeforge.yaml 2>&1 | tee "${E2E_DIR}/4-project-status.log"
 
-      - name: "5. Run the product, Bronze to Gold"
+      - name: "5. Run the products, Bronze to Gold"
+        # food_quality refs food_core's Gold models and refuses to start before
+        # they exist.
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
           set -euo pipefail
-          olf infra product run "${PRODUCT}" --stage dev -f openlakeforge.yaml 2>&1 | tee "${E2E_DIR}/5-run.log"
+          for product in food_core "${PRODUCT}"; do
+            olf infra product run "${product}" --stage dev -f openlakeforge.yaml 2>&1 | tee "${E2E_DIR}/5-run-${product}.log"
+          done
 
       - name: "6. The Gold table is queryable through Trino"
         working-directory: ${{ env.PROJECT_DIR }}
