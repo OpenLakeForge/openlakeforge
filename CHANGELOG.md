@@ -8,7 +8,7 @@ recorded below for every tag, and the upgrade drill gates each tag. The beta
 promise covers the `local`, `onprem`, `scaleway` and `ovhcloud` providers;
 `aws` and `azure` are preview and may change or break between beta releases. Until
 the stable support window is
-declared, only the latest pre-release is maintained.
+declared, only the latest release is maintained.
 
 Release tags are create-only semantic versions (`release_tag_policy:
 immutable-semver` in `release/component-catalog.yaml`) and are never
@@ -17,7 +17,17 @@ for how a release is cut and verified.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-17
+
+The first 0.8 release that is not a pre-release: PyPI and GitHub publish it as
+a normal release. The project stays in the Beta lifecycle stage. It brings the
+on-prem and glossary fixes found by the live runs after `0.8.0-beta.2`.
+
 ### Changed
+
+- The release tooling accepts a final `<x.y.z>` version beside
+  `<x.y.z>-alpha.<n>` and `<x.y.z>-beta.<n>`, and publishes it as a normal
+  GitHub release instead of a pre-release.
 
 - Scaleway and OVHcloud accept governance on several stages: the one shared
   OpenMetadata catalogues each of them, as on `local`. The deploy used to
