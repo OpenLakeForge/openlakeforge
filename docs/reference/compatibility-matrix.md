@@ -66,8 +66,8 @@ The exact version `.terraform.lock.hcl` pins for each root -- what a consumer of
 | --- | --- |
 | cert-manager | v1.21.3 |
 | dagster | 1.13.31 |
-| openmetadata | 1.13.6 |
-| openmetadata-dependencies | 1.13.6 |
+| openmetadata | 2.1.2 |
+| openmetadata-dependencies | 2.1.2 |
 | polaris | 1.9.0 |
 | seaweedfs | 4.54.0 |
 | superset | 0.15.5 |
@@ -101,8 +101,8 @@ Terraform, Helm, kubectl, and kind are provisioned by `olf toolchain` (#127) rat
 | k8s_bootstrap | `alpine/k8s:1.31.13@sha256:7a319b15cfc99c9aaa27ec9891d6b4ca24632b795908591c7b0ba89b03549e0a` |
 | kube_state_metrics | `registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0@sha256:42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b` |
 | oauth2_proxy | `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048` |
-| openmetadata_ingestion | `docker.io/openmetadata/ingestion-base:1.13.6@sha256:29f8dcafc52bdbdb60dc3901569d9cd752cd10cb942375f5e08b53d38b05239e` |
-| openmetadata_server | `docker.io/openmetadata/server:1.13.6@sha256:a6505716f264ea54c1bbd3cc4a82ccf052e3b172ec53bd17a5271323f0e61bab` |
+| openmetadata_ingestion | `docker.io/openmetadata/ingestion-base:2.1.2@sha256:b89e1eafd0b277dd04e1c7b1b1c5ffc000110a0b5adb0676cbcec5fec45e8fef` |
+| openmetadata_server | `docker.io/openmetadata/server:2.1.2@sha256:0a9eebfc52f076373d3e4b2fb7cc9986b638f0ee3d75a2ef532ee3eee2ced515` |
 | opensearch | `opensearchproject/opensearch:3.3.2@sha256:798cf28e226a32f5c928dd1ed9478dd3a33d2212176aad3679020088ad3afa1a` |
 | platform_api | `ghcr.io/openlakeforge/openlakeforge/platform-api:0.8.0-beta.2@sha256:b4b1d0f53ff3ff1cff21775a068b700e99675fcb05829083428849ab39223703` |
 | polaris | `apache/polaris:1.9.0@sha256:bc548500f5ba8e798b7f8e107ad0b8fbd5b5c6d0c5437f56c5ca101219b796d0` |
