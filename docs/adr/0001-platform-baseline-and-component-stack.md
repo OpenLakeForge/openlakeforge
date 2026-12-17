@@ -42,8 +42,8 @@ Iceberg) -> dbt-trino (Gold Iceberg) -> Trino -> Superset`. Enforced by:
 | --- | --- |
 | Extraction | dlt, writing Bronze from source systems |
 | Validation and Silver | Floe; owns Bronze to Silver and runs as one Kubernetes Job per domain on the project-code image |
-| Gold transformation | dbt-trino, executing through Trino (D6) |
-| Query engine | Trino: the Gold compute engine and the analytics query path |
+| Gold transformation | dbt-trino, executing through Trino by default (D6) |
+| Query engine | Trino: the analytics query path and the default Gold compute engine (D6) |
 | Orchestration | Dagster (ADR 0006) |
 | Catalog | Apache Polaris (local, Azure) · AWS Glue (AWS) (ADR 0003, ADR 0010) |
 | Object storage | SeaweedFS (local, D7) · Amazon S3 (AWS); per-layer buckets (ADR 0004) |
@@ -57,7 +57,10 @@ Iceberg) -> dbt-trino (Gold Iceberg) -> Trino -> Superset`. Enforced by:
 | Pod log collection | Fluent Bit, a DaemonSet archiving pod logs to the ops bucket (ADR 0022); local, Slim and Full |
 | Metrics, optional | Prometheus with a restricted kube-state-metrics (ADR 0024); local, on by default in Full, or with `spec.observability.metrics.enabled` |
 
-**D6. Trino is the Gold compute engine.** Gold dbt models run through Trino's
+**D6. Trino is the query engine and the default Gold compute engine.**
+`spec.compute.engine: polars` (ADR 0011 D1) builds Gold with dbt-polars inside
+the Dagster run pod instead, as an experiment; Trino still answers queries and
+runs Gold maintenance. On Trino, Gold dbt models run through Trino's
 Iceberg connector with `table` materialization and `on_table_exists:
 replace`, so each build is an Iceberg `CREATE OR REPLACE TABLE` commit and a
 failed replacement keeps the previous snapshot. dbt executes against, and
@@ -124,3 +127,5 @@ Enforced by: `olf check components`.
   the project-code image; the separate Floe runner image is removed.
 - 2026-11-22 (#1387): Rewritten in the standard form; no decision changed.
 - 2026-11-23: D5 lists the access, identity and observability components.
+- 2026-12-16: D6: `spec.compute.engine: polars` can build Gold instead of Trino,
+  as an experiment; Trino stays the query engine and the default.

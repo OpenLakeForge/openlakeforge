@@ -21,8 +21,8 @@ in the [Deployment Profile reference](../reference/deployment-profile.md).
 
 ## Decision
 
-**D1. Provider, stage, preset and sizing are distinct typed concepts; runtime
-is not a field.** They stay separate types throughout the resolver:
+**D1. Provider, stage, preset, sizing, query engine and compute engine are
+distinct typed concepts.** They stay separate types throughout the resolver:
 
 | Concept | Values (v1beta1) | Lives in |
 | --- | --- | --- |
@@ -30,13 +30,19 @@ is not a field.** They stay separate types throughout the resolver:
 | Stage | `dev`, `uat` (optional), `prod` | `spec.stages.<name>` |
 | Preset | `slim`, `full` | `spec.preset` |
 | Sizing | `small`, `medium`, `large` (D6) | `spec.query.size`, `spec.stages.<stage>.query.size`, `spec.storage.size` |
+| Query engine | `trino` | `spec.query.engine` |
+| Compute engine | `trino`, `polars` | `spec.compute.engine` |
 
 A provider is not a stage. A stage is not a Kubernetes cluster: every stage
 runs on one shared cluster. A preset is a default/override set for optional
-per-stage capabilities, not a second architecture. Runtime choice stays out
-of the schema while Trino is the only shared-stage runtime; adding it later is
-an additive change. Enforced by: `Provider`, `Preset`, `Size` and `StageSpec`
-in `tools/olf/olf/common/profile.py`.
+per-stage capabilities, not a second architecture. What answers queries and
+what builds Gold are two choices: `spec.query.engine` accepts only `trino`, and
+`spec.compute.engine` accepts `trino` (the default) or `polars` (experimental).
+Each is one platform-wide value, never per stage, so a promoted revision is
+built by the engine that built it in DEV. `polars` is refused where Polaris
+issues no storage credentials. Enforced by: `Provider`, `Preset`, `Size`,
+`QueryEngine`, `ComputeEngine`, `StageSpec` and `_compute_engine` in
+`tools/olf/olf/common/profile.py`.
 
 **D2. `spec.provider.type` selects a deployment target and the default
 adapter for each capability; the adapter selectors are reserved and accept
@@ -294,3 +300,6 @@ that is invalid or names another provider fails closed, with or without
 - 2026-12-10 (#1786): D12: on `onprem` `spec.access` is accepted and counts as
   published: it needs `spec.identity`, a `base_domain` not ending in
   `.localhost` and `tls: local-ca`.
+- 2026-12-16: D1: `spec.query.engine` (`trino`) and `spec.compute.engine`
+  (`trino`, or experimental `polars`) added; they were kept out of the schema
+  while Trino was the only choice.

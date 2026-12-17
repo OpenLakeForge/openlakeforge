@@ -74,9 +74,9 @@ scheme.
 
 ### Fields that are not in v1beta1
 
-`spec.expose` (public gateway, DNS) does not exist and is rejected. A
-`query.engine` field does not exist either; Trino is the query engine, and a
-DuckDB engine is not part of this beta. Both fail validation as unknown fields.
+`spec.expose` (public gateway, DNS) does not exist and fails validation as an
+unknown field. `spec.query.engine` accepts only `trino`: a DuckDB engine is not
+part of this beta.
 
 ### Query size per stage
 

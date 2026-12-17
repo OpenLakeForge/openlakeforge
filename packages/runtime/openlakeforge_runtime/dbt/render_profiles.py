@@ -4,6 +4,7 @@ import argparse
 import os
 import re
 import subprocess
+from importlib import metadata
 from pathlib import Path
 
 # The project root is an input, never derived from where this module is installed.
@@ -22,10 +23,10 @@ PROFILES_DIR_ENV = "OPENLAKEFORGE_DBT_PROFILES_DIR"
 # distribution's own.
 PACKAGES_DIR_ENV = "OPENLAKEFORGE_DBT_PACKAGES_DIR"
 DBT_PACKAGES_DIR = Path(__file__).resolve().parent
-# A template per Gold engine, whose stage values stay env_var() references.
+# A template per compute engine, whose stage values stay env_var() references.
 DEFAULT_ADAPTER = "trino"
-# The engine that builds Gold on this pod (#879). It does not change who answers queries.
-GOLD_ENGINE_ENV = "OPENLAKEFORGE_GOLD_ENGINE"
+# `spec.compute.engine`, set by activation: what builds Gold on this pod. Queries go to `spec.query.engine`.
+COMPUTE_ENGINE_ENV = "OPENLAKEFORGE_COMPUTE_ENGINE"
 
 # The bake parse never connects, but the profile reads these with no
 # default, so it needs values. They are deliberately no stage's: the image
@@ -50,19 +51,29 @@ def baked_profiles_dir() -> Path:
     return project_root() / BAKED_PROFILES_SUBDIR
 
 
-def gold_engine() -> str:
-    """The stage's Gold engine, refused where it cannot run rather than at the first table."""
-    engine = os.environ.get(GOLD_ENGINE_ENV) or DEFAULT_ADAPTER
+def compute_engine() -> str:
+    """The stage's compute engine, refused where it cannot run rather than at the first table."""
+    engine = os.environ.get(COMPUTE_ENGINE_ENV) or DEFAULT_ADAPTER
     if engine not in supported_adapters():
-        raise ValueError(f"Unsupported {GOLD_ENGINE_ENV} {engine!r}. Supported: {', '.join(supported_adapters())}.")
+        raise ValueError(f"Unsupported {COMPUTE_ENGINE_ENV} {engine!r}. Supported: {', '.join(supported_adapters())}.")
     catalog_type = os.environ.get("OPENLAKEFORGE_CATALOG_TYPE") or "rest"
     if engine == "polars" and catalog_type != "rest":
-        raise ValueError(f"The polars Gold engine needs a Polaris REST catalog, not {catalog_type!r}.")
+        raise ValueError(f"The polars compute engine needs a Polaris REST catalog, not {catalog_type!r}.")
+    if engine == "polars" and not _installed("dbt-polars"):
+        raise ValueError("The polars compute engine needs dbt-polars, which this project-code image does not install.")
     return engine
 
 
+def _installed(distribution: str) -> bool:
+    try:
+        metadata.version(distribution)
+    except metadata.PackageNotFoundError:
+        return False
+    return True
+
+
 def resolve_profiles_dir() -> Path:
-    return engine_profiles_dir(Path(os.environ.get(PROFILES_DIR_ENV) or baked_profiles_dir()), gold_engine())
+    return engine_profiles_dir(Path(os.environ.get(PROFILES_DIR_ENV) or baked_profiles_dir()), compute_engine())
 
 
 def engine_profiles_dir(profiles_dir: Path, engine: str) -> Path:
@@ -141,7 +152,7 @@ def ensure_baked_manifest(project_dir: Path, profiles_dir: Path | None = None) -
     """
     profiles_dir = profiles_dir or resolve_profiles_dir()
     if not (profiles_dir / "profiles.yml").is_file():
-        write_profile(project_dir, profiles_dir, adapter=gold_engine())
+        write_profile(project_dir, profiles_dir, adapter=compute_engine())
     manifest_path = project_dir / "target" / "manifest.json"
     if manifest_path.is_file():
         return manifest_path

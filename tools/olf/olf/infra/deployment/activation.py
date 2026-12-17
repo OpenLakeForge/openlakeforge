@@ -28,7 +28,7 @@ from olf.common.deployment.charts import prepare_chart
 from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import DeploymentPreconditionError, ToolingError
 from olf.common.distribution import distribution_version_at
-from olf.common.profile import Provider, StageName
+from olf.common.profile import ComputeEngine, Provider, StageName
 from olf.common.provider_contracts import CodeLocation, ProviderContractError, StageContract, parse_provider_contracts
 from olf.common.runtime_contract import RUNTIME_ALIASES as _RUNTIME_ALIASES
 from olf.common.runtime_contract import RUNTIME_ENV as _RUNTIME_ENV
@@ -149,9 +149,11 @@ def _selected_stage(
     return parsed.deployment, parsed.for_stage(stage)
 
 
-def _binding_digest(deployment: Mapping[str, Any], selected: StageContract) -> str:
+def _binding_digest(deployment: Mapping[str, Any], selected: StageContract, compute_engine: ComputeEngine) -> str:
     payload = {
         "deployment": dict(deployment),
+        # Not a contract binding, but the pods read it: without it, changing only the engine would roll out nothing.
+        "compute_engine": compute_engine.value,
         "shared": {
             "ops_storage": dict(selected.shared.values["ops_storage"]),
             "identity": dict(selected.shared.values["identity"]),
@@ -189,7 +191,7 @@ def stage_code_locations(
 
 def provider_binding_digest(raw_contract: Mapping[str, Any], *, topology, stage: StageName) -> str:
     """Hash the selected non-secret provider contract binding deterministically."""
-    return _binding_digest(*_selected_stage(raw_contract, topology=topology, stage=stage))
+    return _binding_digest(*_selected_stage(raw_contract, topology=topology, stage=stage), topology.compute_engine)
 
 
 def _contract_dir(context: DeploymentContext, environ: Mapping[str, str]) -> Path:
@@ -279,6 +281,7 @@ def _user_values(
     namespace: str,
     platform_globals: Mapping[str, Any],
     code_locations: Sequence[CodeLocation],
+    compute_engine: ComputeEngine = ComputeEngine.TRINO,
     image: str | None = None,
     pull_secret: str | None = None,
     node_collector: bool = False,
@@ -306,6 +309,7 @@ def _user_values(
         "OPENLAKEFORGE_KUBE_NAMESPACE": namespace,
         "OPENLAKEFORGE_PROJECT_CODE_IMAGE": f"{repository}@{digest}",
         "OPENLAKEFORGE_STAGE": activation.stage.value,
+        "OPENLAKEFORGE_COMPUTE_ENGINE": compute_engine.value,
     }
     env.extend({"name": name, "value": contract_environ[name]} for name in _RUNTIME_ENV if name in contract_environ)
     env.extend({"name": name, "value": value} for name, value in stage_env.items())
@@ -759,6 +763,8 @@ class _RollbackTarget:
     # as well as its values, so the restore cannot pair old values with the chart this activation pins.
     revision: int
     pull_secret: str | None = None
+    # The engine the image ran with: it may not install the newly requested one's adapter.
+    compute_engine: ComputeEngine = ComputeEngine.TRINO
 
 
 def _rollback_target(provider: DeploymentProvider, *, namespace: str, env: Mapping[str, str]) -> _RollbackTarget | None:
@@ -848,8 +854,27 @@ def _rollback_target(provider: DeploymentProvider, *, namespace: str, env: Mappi
     # The Secret the live release pulls with, not the profile's current one:
     # a rollback restores what ran, and that Secret may since have been dropped.
     pull_secrets = [item.get("name") for item in (values or {}).get("imagePullSecrets") or []]
+    # A release from before the engine was configurable ran Trino.
+    engines = {
+        entry.get("value")
+        for deployment in (values or {}).get("deployments") or []
+        for entry in deployment.get("env") or []
+        if entry.get("name") == "OPENLAKEFORGE_COMPUTE_ENGINE"
+    } or {ComputeEngine.TRINO.value}
+    try:
+        (engine,) = (ComputeEngine(value) for value in engines)
+    except ValueError as exc:
+        raise _RollbackUncapturable(
+            f"the current {_RELEASE!r} release in {namespace} does not name one known compute engine "
+            f"({sorted(map(str, engines))}), so a failed activation could not be rolled back onto it. "
+            "Refusing to upgrade."
+        ) from exc
     return _RollbackTarget(
-        image=images.pop(), locations=tuple(locations), revision=revision, pull_secret=(pull_secrets or [None])[0]
+        image=images.pop(),
+        locations=tuple(locations),
+        revision=revision,
+        pull_secret=(pull_secrets or [None])[0],
+        compute_engine=engine,
     )
 
 
@@ -949,7 +974,7 @@ def deploy_revision(
             stage=context.stage,
             distribution_root=context.paths.distribution_root,
         )
-        binding = _binding_digest(deployment, selected)
+        binding = _binding_digest(deployment, selected, context.topology.compute_engine)
         code_locations = selected.code_locations
         running_version = distribution_version_at(context.paths.distribution_root)
         manifest = verify(
@@ -1090,6 +1115,7 @@ def deploy_revision(
                         platform_globals=platform_globals,
                         code_locations=code_locations,
                         pull_secret=pull_secret,
+                        compute_engine=context.topology.compute_engine,
                         node_collector=runs_node_collector(provider),
                     ),
                     sort_keys=False,
@@ -1197,6 +1223,7 @@ def deploy_revision(
                                 code_locations=rollback.locations,
                                 image=rollback.image,
                                 pull_secret=rollback.pull_secret,
+                                compute_engine=rollback.compute_engine,
                                 node_collector=runs_node_collector(provider),
                             ),
                             sort_keys=False,

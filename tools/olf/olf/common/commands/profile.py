@@ -10,6 +10,7 @@ import typer
 
 from olf.common.node_sizes import load_node_pool
 from olf.common.profile import (
+    ComputeEngine,
     DeploymentProfile,
     DeploymentProfileError,
     Provider,
@@ -50,6 +51,11 @@ def validate(
             f"Notice: provider '{profile.provider.type.value}' is preview. "
             "The beta compatibility promise covers 'local', 'onprem', 'scaleway' and 'ovhcloud' only."
         )
+    if profile.compute_engine is ComputeEngine.POLARS:
+        typer.echo(
+            "Notice: compute engine 'polars' is experimental. The project-code image must install dbt-polars, "
+            "which the published one does not yet."
+        )
 
 
 @app.command("resolve")
@@ -77,6 +83,7 @@ def resolve(
         else f"region={topology.region}"
     )
     typer.echo(f"provider={topology.provider.value} {where} preset={topology.preset.value}")
+    typer.echo(f"engines: query={topology.query_engine.value} compute={topology.compute_engine.value}")
     typer.echo(f"sizes: storage={topology.storage_size.value} jobs={topology.jobs_size.value}")
     if topology.provider in (Provider.SCALEWAY, Provider.OVHCLOUD):
         from olf.common.distribution import runtime_layout

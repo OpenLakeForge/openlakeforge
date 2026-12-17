@@ -81,7 +81,8 @@ def test_profile_resolve_json_is_machine_readable_and_deterministic(tmp_path: Pa
     assert payload["schema_version"] == 1
     assert payload["provider"] == "local"
     assert payload["preset"] == "slim"
-    assert payload["query"] == {"size": "small"}
+    assert payload["query"] == {"engine": "trino", "size": "small"}
+    assert payload["compute"] == {"engine": "trino"}
     assert payload["storage"] == {"size": "small"}
     assert payload["adapters"] == {
         "cluster": "kind",

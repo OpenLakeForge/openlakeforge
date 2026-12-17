@@ -177,7 +177,18 @@
           "type": "object",
           "additionalProperties": false,
           "description": "The default Trino size for every stage; stages.<stage>.query.size overrides it. Every size is one coordinator; sizes are in release/query-sizes.yaml. AWS and Azure accept only `small` until their roots size Trino from the profile.",
-          "properties": {"size": {"enum": ["small", "medium", "large"], "default": "small"}}
+          "properties": {
+            "engine": { "enum": ["trino"], "default": "trino", "description": "What answers SQL from people, Superset and OpenMetadata." },
+            "size": { "enum": ["small", "medium", "large"], "default": "small" }
+          }
+        },
+        "compute": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "What builds the Gold dbt models, on every stage and independently of query.engine. `polars` is experimental: it runs inside the Dagster run pods, and only with the in-cluster SeaweedFS of providers `local` and `onprem`.",
+          "properties": {
+            "engine": { "enum": ["trino", "polars"], "default": "trino" }
+          }
         },
         "jobs": {
           "type": "object",

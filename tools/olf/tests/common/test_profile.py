@@ -1196,9 +1196,9 @@ def test_a_v1alpha1_profile_is_refused_with_the_command_that_migrates_it() -> No
 
 @pytest.mark.parametrize(
     ("block", "field"),
-    [("query", "engine"), ("storage", "engine")],
+    [("storage", "engine"), ("jobs", "engine")],
 )
-def test_no_query_engine_field_is_accepted(block: str, field: str) -> None:
+def test_only_query_and_compute_take_an_engine(block: str, field: str) -> None:
     document = _load_fixture("valid_slim_local.yaml")
     document["spec"][block] = {field: "duckdb"}
 
@@ -1433,7 +1433,7 @@ def test_small_storage_resolves_where_object_storage_is_self_hosted() -> None:
     topology = resolve_topology(validate_deployment_profile(_with_sizes(storage={"size": "small"}, query={})))
 
     assert json.loads(topology.render_json())["storage"] == {"size": "small"}
-    assert json.loads(topology.render_json())["query"] == {"size": "small"}
+    assert json.loads(topology.render_json())["query"] == {"engine": "trino", "size": "small"}
 
 
 @pytest.mark.parametrize("size", ["small", "medium", "large"])
@@ -2043,3 +2043,54 @@ def test_every_cloud_provider_requires_a_region_and_resolves_to_it(provider: str
     if provider in ("scaleway", "ovhcloud"):
         document["spec"]["project"] = {"image": {"repository": "registry.example/acme/x"}}
     assert resolve_topology(validate_deployment_profile(document)).region == "somewhere-1"
+
+
+@pytest.mark.parametrize("engine", ["trino", "polars"])
+def test_the_compute_engine_is_chosen_apart_from_the_query_engine(engine: str, tmp_path) -> None:
+    document = _with_sizes(query={"engine": "trino", "size": "medium"}, compute={"engine": engine})
+
+    topology = resolve_topology(validate_deployment_profile(document))
+
+    rendered = json.loads(topology.render_json())
+    assert rendered["query"] == {"engine": "trino", "size": "medium"}
+    assert rendered["compute"] == {"engine": engine}
+    assert not _schema_errors(document, tmp_path)
+
+
+def test_a_profile_without_engines_uses_trino_for_both() -> None:
+    topology = resolve_topology(validate_deployment_profile(_with_sizes()))
+
+    assert (topology.query_engine, topology.compute_engine) == ("trino", "trino")
+
+
+@pytest.mark.parametrize(
+    ("blocks", "message"),
+    [
+        ({"query": {"engine": "polars"}}, r"spec.query.engine must be one of \['trino'\]"),
+        ({"compute": {"engine": "spark"}}, r"spec.compute.engine must be one of \['trino', 'polars'\]"),
+        ({"compute": {"engine": ["polars"]}}, "spec.compute.engine must be one of"),
+        ({"compute": "polars"}, "spec.compute must be an object"),
+        ({"compute": {"size": "small"}}, "spec.compute"),
+    ],
+)
+def test_an_unknown_engine_is_refused(blocks: dict, message: str, tmp_path) -> None:
+    document = _with_sizes(**blocks)
+
+    with pytest.raises(DeploymentProfileError, match=message):
+        validate_deployment_profile(document)
+    assert _schema_errors(document, tmp_path)
+
+
+def test_a_stage_has_no_engine_of_its_own() -> None:
+    document = _with_sizes()
+    document["spec"]["stages"]["dev"]["query"] = {"engine": "trino"}
+
+    with pytest.raises(DeploymentProfileError, match="spec.stages.dev.query"):
+        validate_deployment_profile(document)
+
+
+def test_polars_is_refused_where_polaris_issues_no_storage_credentials() -> None:
+    polars = {"compute": {"engine": "polars"}}
+    for document in (_with_sizes(_AWS, **polars), _scaleway(**polars)):
+        with pytest.raises(DeploymentProfileError, match="needs Polaris to issue its storage credentials"):
+            validate_deployment_profile(document)

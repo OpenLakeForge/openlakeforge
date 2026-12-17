@@ -51,6 +51,7 @@ _SPEC_FIELDS = {
     "identity",
     "project",
     "query",
+    "compute",
     "jobs",
     "storage",
     "cluster",
@@ -248,6 +249,19 @@ class Size(StrEnum):
     SMALL = "small"
     MEDIUM = "medium"
     LARGE = "large"
+
+
+class QueryEngine(StrEnum):
+    """What answers SQL from people, Superset and OpenMetadata (`spec.query.engine`)."""
+
+    TRINO = "trino"
+
+
+class ComputeEngine(StrEnum):
+    """What builds the Gold dbt models (`spec.compute.engine`)."""
+
+    TRINO = "trino"
+    POLARS = "polars"
 
 
 # Their roots pass no `query_sizing` to modules/query/trino, so a larger size would be a silent no-op (ADR 0011).
@@ -493,6 +507,8 @@ class DeploymentProfile:
     access: AccessSpec | None = None
     identity: IdentitySpec | None = None
     project: ProjectSpec | None = None
+    query_engine: QueryEngine = QueryEngine.TRINO
+    compute_engine: ComputeEngine = ComputeEngine.TRINO
     query_size: Size = Size.SMALL
     storage_size: Size = Size.SMALL
     jobs_size: Size = Size.SMALL
@@ -547,6 +563,8 @@ class DeploymentTopology:
     access: AccessSpec | None = None
     identity: IdentitySpec | None = None
     project: ProjectSpec | None = None
+    query_engine: QueryEngine = QueryEngine.TRINO
+    compute_engine: ComputeEngine = ComputeEngine.TRINO
     # The largest enabled stage's size, for the s3-cloud root's one shared Trino.
     query_size: Size = Size.SMALL
     storage_size: Size = Size.SMALL
@@ -598,7 +616,8 @@ class DeploymentTopology:
                 "stage_services": list(self.stage_services),
                 "access": None if self.access is None else vars(self.access),
                 "identity": None if self.identity is None else vars(self.identity),
-                "query": {"size": self.query_size.value},
+                "query": {"engine": self.query_engine.value, "size": self.query_size.value},
+                "compute": {"engine": self.compute_engine.value},
                 "jobs": {"size": self.jobs_size.value},
                 "storage": {"size": self.storage_size.value}
                 | ({} if self.storage_class is None else {"storage_class": self.storage_class})
@@ -744,6 +763,9 @@ def _validate_size(spec: Mapping[str, Any], block: str, *, source: str) -> Size:
     if block not in spec:
         return Size.SMALL
     document = spec[block]
+    if block == "query" and isinstance(document, Mapping):
+        # `_engine` validates it; a stage's own query block has no engine, so `_size_block` refuses it there.
+        document = {key: value for key, value in document.items() if key != "engine"}
     if block == "storage" and isinstance(document, Mapping):
         # The adapter block is validated separately; only size reaches the sizing parser.
         document = {
@@ -875,6 +897,36 @@ def _state_namespace(spec: Mapping[str, Any], *, source: str) -> str | None:
             "outside the namespaces olf manages"
         )
     return namespace
+
+
+def _engine[E: (QueryEngine, ComputeEngine)](
+    spec: Mapping[str, Any], block: str, engines: type[E], *, source: str
+) -> E:
+    """`spec.query.engine` / `spec.compute.engine`: optional, `trino` by default."""
+    document = spec.get(block, {})
+    if not isinstance(document, Mapping):
+        raise DeploymentProfileError(f"{source}: spec.{block} must be an object")
+    try:
+        return engines(document.get("engine", "trino"))
+    except ValueError as exc:
+        raise DeploymentProfileError(
+            f"{source}: spec.{block}.engine must be one of {[member.value for member in engines]!r}"
+        ) from exc
+
+
+def _compute_engine(
+    spec: Mapping[str, Any], provider: Provider, *, external_storage: bool, source: str
+) -> ComputeEngine:
+    if "compute" in spec and isinstance(spec["compute"], Mapping):
+        _forbid_unexpected(spec["compute"], {"engine"}, where=f"{source}: spec.compute")
+    engine = _engine(spec, "compute", ComputeEngine, source=source)
+    if engine is ComputeEngine.POLARS and (provider not in _LOCAL_LIKE or external_storage):
+        # Elsewhere the catalog is Glue, or Polaris runs keyed and hands out no storage credentials (ADR 0019 D4).
+        raise DeploymentProfileError(
+            f"{source}: spec.compute.engine 'polars' needs Polaris to issue its storage credentials, which olf "
+            "supports only with the in-cluster SeaweedFS of providers 'local' and 'onprem'; use 'trino'"
+        )
+    return engine
 
 
 def _size_block(document: object, *, where: str) -> Size | None:
@@ -1523,6 +1575,10 @@ def validate_deployment_profile(
         access=access,
         identity=identity,
         project=project,
+        query_engine=_engine(spec, "query", QueryEngine, source=source),
+        compute_engine=_compute_engine(
+            spec, provider.type, external_storage=storage_endpoint is not None, source=source
+        ),
         query_size=query_size,
         storage_size=_validate_size(spec, "storage", source=source),
         jobs_size=jobs_size,
@@ -1603,6 +1659,8 @@ def resolve_topology(profile: DeploymentProfile) -> DeploymentTopology:
         access=profile.access,
         identity=profile.identity,
         project=profile.project,
+        query_engine=profile.query_engine,
+        compute_engine=profile.compute_engine,
         query_size=max((stage.query_size for stage in resolved if stage.enabled), key=list(Size).index),
         storage_size=profile.storage_size,
         jobs_size=profile.jobs_size,
