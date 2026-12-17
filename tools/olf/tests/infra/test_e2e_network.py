@@ -25,6 +25,14 @@ def test_positive_probes_cover_pod_to_pod_t_rows() -> None:
     assert any(scope == "stage" and not labels and port == 8181 for scope, labels, _, port in probes)
 
 
+def test_s3_probes_target_the_s3_pods_not_another_seaweedfs_pod() -> None:
+    # The filer, master and volume pods share the name and instance labels and refuse 8333, which reads as blocked.
+    targets = [to for _, _, to, port in positive_probes(FLOWS) if port == 8333]
+
+    assert targets
+    assert all(to["pods"]["app.kubernetes.io/component"] == "s3" for to in targets)
+
+
 def test_only_the_platform_api_is_probed_against_polaris_management_port() -> None:
     probes = positive_probes(FLOWS)
     to_polaris = FLOWS["workloads"]["polaris"]

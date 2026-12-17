@@ -67,9 +67,9 @@ shows alerts as not provided, and everything else in this walkthrough is the sam
 ## 1. See that something needs attention
 
 Open **Monitoring**, then select the stage. The overview shows the stage's state, its services, the pipelines and
-data quality. **What needs attention** is one list of the stage's failing signals and open alert incidents, worst
-first, each once, with whether its notification went out. A failed run makes its pipeline `critical`, and the run
-appears in that list with a link to it.
+data quality. **DEV needs attention** (named for the stage) is one list of the stage's failing signals and
+open alert incidents, worst first, each once. A failed run makes its pipeline `critical` and adds a **Run failed**
+row; select the row to see its reason, whether its notification went out, and a link to the run.
 
 Times on the Monitoring pages are in UTC until you pick **Local** in the **Time zone** switch; the browser keeps the
 choice across pages and reloads.

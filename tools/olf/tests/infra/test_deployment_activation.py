@@ -585,6 +585,30 @@ def test_changing_only_the_compute_engine_rolls_the_stage_out_again(harness, mon
     assert len(harness.helm.rollouts) == 2 and engine() == "polars"
 
 
+def test_a_rollback_restores_the_engine_the_previous_release_ran(harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The previous image may not install the new engine's adapter, so its code location would not load."""
+    harness.deploy("dev")
+    local = DeploymentContext.local
+    monkeypatch.setattr(
+        DeploymentContext,
+        "local",
+        lambda **kwargs: local(
+            **{**kwargs, "topology": replace(kwargs["topology"], compute_engine=ComputeEngine.POLARS)}
+        ),
+    )
+    monkeypatch.setattr(
+        activation_module,
+        "commit_active",
+        lambda *a, **k: (_ for _ in ()).throw(project_activation.ProjectActivationError("pointer write failed")),
+    )
+
+    with pytest.raises(project_activation.ProjectActivationError):
+        harness.deploy("dev")
+
+    env = harness.helm.installed["olf-dev"]["deployments"][0]["env"]
+    assert {"name": "OPENLAKEFORGE_COMPUTE_ENGINE", "value": "trino"} in env
+
+
 def test_the_same_revision_on_a_newer_distribution_is_rolled_out_again(
     harness,
     monkeypatch: pytest.MonkeyPatch,

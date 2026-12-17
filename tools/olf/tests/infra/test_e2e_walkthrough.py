@@ -118,10 +118,13 @@ class FakeLocator:
     def get_by_text(self, text: Any) -> FakeLocator:
         return FakeLocator(self.page, (*self.path, f"text:{getattr(text, 'pattern', text)}"))
 
-    def filter(self, has_text: re.Pattern[str]) -> FakeLocator:
+    def filter(self, has_text: re.Pattern[str] | str) -> FakeLocator:
         located = FakeLocator(self.page, self.path)
-        located.has_text = has_text
+        located.has_text = re.compile(has_text) if isinstance(has_text, str) else has_text
         return located
+
+    def locator(self, selector: str) -> FakeLocator:
+        return FakeLocator(self.page, (*self.path, f"css:{selector}"))
 
     def or_(self, other: FakeLocator) -> FakeLocator:
         return self if self.count() else other
@@ -140,6 +143,8 @@ class FakeLocator:
         return self
 
     def click(self) -> None:
+        if self.path[-1:] == ("css:summary",):
+            self.page.expanded = True
         if any("Open run" in part for part in self.path):
             self.page.url = f"{PORTAL}/monitoring/lakehouse/runs/{RUN_ID}"
 
@@ -169,6 +174,7 @@ class FakePage(FakeLocator):
         super().__init__(self, ())
         self.missing, self.shown, self.url = missing, shown, PORTAL
         self.statuses = statuses or {}
+        self.expanded = False
         self.saved = [] if saved is None else saved
 
     def goto(self, url: str) -> None:
@@ -204,6 +210,9 @@ class FakeExpect:
     def _there(self) -> None:
         if hits := [m for m in self.locator.page.missing if any(m in part for part in self.locator.path)]:
             raise AssertionError(f"{hits} not visible")
+        collapsed = {"list:What needs attention", f"link:Open run {RUN_ID[:8]}"}
+        if not self.locator.page.expanded and collapsed <= {*self.locator.path}:
+            raise AssertionError("the run link is inside a collapsed item")
 
     def to_be_visible(self) -> None:
         self._there()
@@ -394,7 +403,7 @@ def test_a_page_showing_a_secret_value_is_not_saved(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("label", "shot"),
     [
-        ("What needs attention", "01-monitoring-overview"),
+        ("list:What needs attention", "01-monitoring-overview"),
         ("Time zone", "01-monitoring-overview"),
         ("Quality reports", "02-failed-run"),
         ("Only this run's lines", "03-run-logs"),

@@ -922,6 +922,41 @@ run "no_foundation_names_the_cluster_by_its_context" {
   }
 }
 
+# #1918: without the CoreDNS rewrite the issuer's name is a node's address, which F4's row to Traefik's pod does not allow.
+run "onprem_callers_of_the_issuer_reach_its_public_address" {
+  command = plan
+
+  variables {
+    foundation_enabled = false
+    provider_name      = "onprem"
+    kube_context       = "k3d-olf-onprem"
+    access_tls         = "local-ca"
+  }
+
+  assert {
+    condition = one([for f in local.policy_flows : f if f.id == "F55"]) == {
+      id = "F55"
+      from = [
+        { scope = "stage", pods = { app = "superset" } },
+        { scope = "shared", pods = { "app.kubernetes.io/name" = "openmetadata", "app.kubernetes.io/instance" = "openmetadata" } },
+      ]
+      to    = { scope = "any" }
+      ports = [443]
+      tag   = "T"
+    }
+    error_message = "OpenMetadata and Superset's web pods reach the issuer's public address, and no other pod does"
+  }
+}
+
+run "the_coredns_rewrite_needs_no_row_to_the_issuers_address" {
+  command = plan
+
+  assert {
+    condition     = length([for f in local.policy_flows : f if f.id == "F55"]) == 0
+    error_message = "on kind the issuer's name leads to Traefik's Service, which F4 covers"
+  }
+}
+
 # Pod Security Admission labels are onprem only: a cluster defaulting to restricted still admits OLF's namespaces,
 # and kind renders none.
 run "onprem_labels_its_namespaces_with_pod_security_levels" {
