@@ -142,7 +142,7 @@ def test_every_entity_a_deploy_creates_carries_the_marker_and_revision(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     deployer = _deployer(tmp_path, allow_missing_assets=True, progress=_Recorder(), revision="abc123")
-    fake = _serve(deployer, monkeypatch, gold_tables=[])
+    fake = _serve(deployer, monkeypatch, gold_tables=["order_revenue"])
 
     deployer.deploy()
 
@@ -153,7 +153,8 @@ def test_every_entity_a_deploy_creates_carries_the_marker_and_revision(
     assert managed["domains"] == {"sales"}
     assert managed["dataProducts"] == {"order_revenue"}
     assert managed["databaseSchemas"] == {"polaris.lakehouse_dev.sales_silver", GOLD}
-    assert managed["tables"] == {"polaris.lakehouse_dev.sales_silver.orders"}
+    # Tables come from lineage and the crawl: a crawled table no Gold model declares is attached, never marked.
+    assert managed["tables"] == set()
     assert len(managed["containers"]) == 5
     assert all(
         any(prop["name"] == "olfManaged" for prop in fake.types[t]["customProperties"])
@@ -256,16 +257,18 @@ def test_drift_reports_missing_changed_and_stale_per_entity_and_stage(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     deployer, fake = _deployed(tmp_path, monkeypatch)
-    del fake.entities["tables"]["polaris.lakehouse_dev.sales_silver.orders"]
+    del fake.entities["databaseSchemas"]["polaris.lakehouse_dev.sales_silver"]
     fake.entities["dataProducts"]["order_revenue"]["description"] = "edited in the UI"
     fake.seed("dataProducts", "renamed_product", {"extension": {"olfManaged": "git:old"}})
     fake.seed("tables", f"{GOLD}.removed_model", {"extension": {"olfManaged": "git:old"}})
     fake.seed("tables", f"{GOLD}.crawled_only", {})
+    # An older deploy registered and marked this Silver table; it is in Git, so it is not stale.
+    fake.seed("tables", f"{GOLD.rpartition('.')[0]}.sales_silver.orders", {"extension": {"olfManaged": "git:old"}})
 
     report = {(item.kind, item.entity, item.fqn, item.stage) for item in deployer.drift()}
 
     assert report == {
-        ("missing", "table", "polaris.lakehouse_dev.sales_silver.orders", "dev"),
+        ("missing", "database schema", "polaris.lakehouse_dev.sales_silver", "dev"),
         ("changed", "data product", "order_revenue", "shared"),
         ("stale", "data product", "renamed_product", "shared"),
         ("stale", "table", f"{GOLD}.removed_model", "dev"),
