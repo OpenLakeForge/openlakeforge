@@ -396,4 +396,4 @@ notice for them. The
 beta also does not promise production use or high availability.
 
 The exact stable support window should be declared before `v1.0`; until then,
-only the latest pre-release is maintained.
+only the latest release is maintained.
