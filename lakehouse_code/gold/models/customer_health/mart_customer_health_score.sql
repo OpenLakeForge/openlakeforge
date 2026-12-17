@@ -48,7 +48,7 @@ subscription_rollup as (
                 end
             ) as double
         ) as monthly_recurring_revenue,
-        bool_or(status = 'past_due') as has_past_due
+        {{ dbt.bool_or("status = 'past_due'") }} as has_past_due
     from subscriptions
     group by account_id
 ),

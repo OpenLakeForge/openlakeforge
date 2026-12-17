@@ -23,7 +23,7 @@ select
     cast(count(*) as bigint) as purchase_order_count,
     cast(sum(receipts.ordered_units) as bigint) as ordered_units,
     cast(sum(receipts.received_units) as bigint) as received_units,
-    cast(avg(date_diff('day', receipts.expected_date, receipts.delivered_date)) as double) as avg_days_late,
+    cast(avg({{ dbt.datediff('receipts.expected_date', 'receipts.delivered_date', 'day') }}) as double) as avg_days_late,
     cast(avg(case when receipts.delivered_date <= receipts.expected_date then 1.0 else 0.0 end) as double) as on_time_rate
 from receipts
 join suppliers on receipts.supplier_id = suppliers.supplier_id
