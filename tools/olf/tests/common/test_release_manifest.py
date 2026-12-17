@@ -35,7 +35,7 @@ def _write_catalog(tmp_path: Path, **overrides) -> Path:
 
 def test_load_catalog_reads_real_repo_catalog() -> None:
     catalog = _manifest.load_catalog(ROOT / "release/component-catalog.yaml")
-    assert _manifest.catalog_version(catalog) == "0.8.0-beta.2"
+    assert _manifest.catalog_version(catalog) == "0.8.0"
 
 
 def test_load_catalog_rejects_missing_file(tmp_path: Path) -> None:
@@ -43,7 +43,7 @@ def test_load_catalog_rejects_missing_file(tmp_path: Path) -> None:
         _manifest.load_catalog(tmp_path / "missing.yaml")
 
 
-@pytest.mark.parametrize("version", ["not-a-version", "0.7.0", "0.7.0-rc.1", "0.7.0-beta"])
+@pytest.mark.parametrize("version", ["not-a-version", "0.7", "0.7.0-rc.1", "0.7.0-beta"])
 def test_load_catalog_rejects_bad_version(tmp_path: Path, version: str) -> None:
     path = _write_catalog(tmp_path, distribution={"version": version})
     with pytest.raises(_manifest.ReleaseError):
