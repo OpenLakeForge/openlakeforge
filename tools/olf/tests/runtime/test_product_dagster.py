@@ -27,6 +27,7 @@ from dagster import (
     multi_asset,
 )
 from openlakeforge_core import FULL_REFRESH_TAG, full_refresh_tags
+from openlakeforge_core.job_profiles import JobProfiles, JobResources
 from openlakeforge_core.quality import PipelineOutcome, QualityManifest, QualityOutcome, QualityResult
 from openlakeforge_runtime import product_dagster
 from openlakeforge_runtime.bronze_csv import BronzeLoadResult
@@ -1596,3 +1597,96 @@ def test_a_run_refused_by_the_readiness_guard_leaves_its_incomplete_artifacts_ma
 
     assert not result.success
     assert any(key.endswith("/artifacts_incomplete.json") for key in keys)
+
+
+def _sizes(**sections: dict[str, JobResources]) -> JobProfiles:
+    return JobProfiles(**sections)
+
+
+_LARGE = JobResources(cpu="2", memory_mb=4096, memory_limit_mb=8192)
+
+
+def _sales_product(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    sizes: JobProfiles,
+    engine: str = "trino",
+    product: str = "order_revenue",
+):
+    monkeypatch.setenv("OPENLAKEFORGE_DBT_PROFILES_DIR", str(tmp_path))
+    monkeypatch.setattr(product_dagster, "_job_profiles", lambda: sizes)
+    monkeypatch.setattr(product_dagster, "compute_engine", lambda: engine)
+    return product_dagster.build_product_definitions(ProductDefinitionSpec(domain="sales", product=product))
+
+
+@pytest.mark.parametrize(
+    ("product", "sizes", "engine", "executor"),
+    [
+        ("order_revenue", _sizes(), "trino", "in_process"),
+        ("order_revenue", _sizes(products={"sales_core": _LARGE}), "trino", "in_process"),
+        ("order_revenue", _sizes(domains={"sales": _LARGE}), "trino", "in_process"),  # Floe has its own Job already
+        ("order_revenue", _sizes(sources={"crm": _LARGE}), "trino", "in_process"),  # it reads sales_core, no source
+        ("sales_core", _sizes(sources={"crm": _LARGE}), "trino", "k8s"),
+        ("order_revenue", _sizes(products={"order_revenue": _LARGE}), "trino", "k8s"),
+        ("order_revenue", _sizes(), "polars", "k8s"),
+    ],
+)
+def test_a_product_runs_its_steps_in_their_own_pods_only_when_one_needs_a_size(
+    product: str, sizes: JobProfiles, engine: str, executor: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (job,) = _sales_product(monkeypatch, tmp_path, sizes, engine, product).jobs
+
+    assert job.executor_def.name == executor
+
+
+def test_a_sized_gold_step_asks_for_its_own_resources(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (gold,) = _sales_product(monkeypatch, tmp_path, _sizes(products={"order_revenue": _LARGE})).assets
+
+    config = gold.op.tags["dagster-k8s/config"]
+    config = json.loads(config) if isinstance(config, str) else config
+    assert config["container_config"]["resources"] == {
+        "requests": {"cpu": "2", "memory": "4096Mi"},
+        "limits": {"memory": "8192Mi"},
+    }
+
+
+def test_step_pods_keep_the_source_bindings_and_the_run_pod_label(monkeypatch: pytest.MonkeyPatch) -> None:
+    env = [{"name": "CRM_TOKEN", "valueFrom": {"secretKeyRef": {"name": "crm", "key": "token"}}}]
+    binding = {"dagster-k8s/config": json.dumps({"container_config": {"env": env}})}
+    monkeypatch.setattr(product_dagster, "_job_profiles", lambda: _sizes(sources={"shop": _LARGE}))
+    monkeypatch.setattr(product_dagster, "_bronze_source_binding_tags", lambda inputs: binding)
+    inputs = ResolvedProductInputs(silver_inputs=("orders",), bronze_inputs=(("shop", "orders"),), gold_assets=("d",))
+
+    executor = product_dagster._executor(_SPEC, inputs)
+
+    config = executor.config_schema.resolve_config({}).value["config"]["step_k8s_config"]
+    assert config["container_config"]["env"] == env
+    assert config["pod_template_spec_metadata"]["labels"] == {"app.kubernetes.io/component": "run_worker"}
+
+
+def test_a_sized_domain_runs_its_floe_job_at_its_own_size(tmp_path: Path) -> None:
+    from dataclasses import asdict
+
+    from floe_dagster.kubernetes_runner import sized_for_domain
+    from floe_dagster.manifest import load_manifest_source
+    from openlakeforge_runtime.floe_profile import write_profile
+
+    environ = {
+        "OPENLAKEFORGE_STORAGE_REGION": "us-east-1",
+        "OPENLAKEFORGE_ARTIFACT_BASE_URI": "s3://ops/dev",
+        "OPENLAKEFORGE_STORAGE_BRONZE_BUCKET": "bronze",
+        "OPENLAKEFORGE_STORAGE_SILVER_BUCKET": "silver",
+        "OPENLAKEFORGE_CATALOG_REST_URI": "http://polaris:8181/api/catalog",
+        "OPENLAKEFORGE_CATALOG_TOKEN_URI": "http://polaris:8181/api/catalog/v1/oauth/tokens",
+        "OPENLAKEFORGE_CATALOG_NAME": "lakehouse_dev",
+        "OPENLAKEFORGE_CATALOG_FLOE_CREDENTIALS_SECRET_NAME": "polaris-floe-creds",
+        "OPENLAKEFORGE_PROJECT_CODE_IMAGE": "example/project-code:test",
+        "OPENLAKEFORGE_KUBE_NAMESPACE": "olf-dev",
+    }
+    profile = write_profile(environ, tmp_path, {"sales": asdict(_LARGE)})
+
+    manifest, _ = load_manifest_source(None, str(product_dagster.FLOE_PROJECT), str(profile), "openlakeforge")
+
+    runner = manifest.runners.definitions[manifest.runners.default]
+    assert sized_for_domain(runner, "sales").resources == asdict(_LARGE)
+    assert sized_for_domain(runner, "supply_chain").resources["memory_limit_mb"] == 6144

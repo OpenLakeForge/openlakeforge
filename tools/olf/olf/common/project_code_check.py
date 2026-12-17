@@ -285,14 +285,14 @@ def _verify_floe_orchestration(orchestration: Any) -> None:
 
 
 def _verify_in_process_execution(product: Product, job: _Job) -> None:
-    """Require the product job to run its steps in the run's own process.
+    """Require the product job to run its steps in the run's own process, or in a pod each when a step is sized.
 
     A process per step re-imports the code location before each one, about a
     third of a product run. Any `execution` run config is a multiprocess
     setting, which the in-process executor refuses when the run starts.
     """
-    if job.executor_def.name != "in_process":
-        _fail(f"{product.job_name} must use the in-process executor; it uses {job.executor_def.name!r}")
+    if job.executor_def.name not in ("in_process", "k8s"):
+        _fail(f"{product.job_name} must use the in-process or Kubernetes executor; it uses {job.executor_def.name!r}")
     if "execution" in (job.run_config or {}):
         _fail(f"{product.job_name} run config must not set execution; the in-process executor takes none")
 
