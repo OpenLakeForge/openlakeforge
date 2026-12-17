@@ -33,6 +33,9 @@ for how a release is cut and verified.
   node. With Traefik on a worker node and OpenMetadata on another one, the
   network policy refused the connection and OpenMetadata's sign-in stayed off
   (#1918).
+- A glossary term declared `Draft` stays Draft after a deploy from a new
+  commit. OpenMetadata's approval workflow approved it during the deploy, and
+  only the next deploy set it back (#1921).
 
 ## [0.8.0-beta.2] - 2026-12-16
 
