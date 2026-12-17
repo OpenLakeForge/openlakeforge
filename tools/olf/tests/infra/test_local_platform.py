@@ -1873,6 +1873,49 @@ def test_replacing_the_key_restarts_only_the_workloads_that_read_it(
     assert not any(value in " ".join(c.argv) for c in runner.calls for value in _STORE_KEYS.values())
 
 
+def test_a_rerun_waits_for_the_stage_readers_only_once_the_bootstraps_wrote_their_secrets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A first deploy that stopped before the OpenMetadata bootstrap left Dagster without its bot Secret."""
+    from olf.infra.deployment.engine import DeploymentEngine, DeploymentPhase
+    from olf.infra.deployment.local.provider import LocalProvider
+
+    events: list[str] = []
+
+    class _StageBlockedUntilBootstrap(_KeyChangeRunner):
+        stale_verdicts = 1
+
+        def run(self, command, **kwargs):  # type: ignore[override]
+            argv = list(command.argv) if hasattr(command, "argv") else [str(p) for p in command]
+            if "rollout" in argv and "olf-dev" in argv:
+                if "openmetadata" not in events:
+                    raise CommandExecutionError(argv, 1, stderr="error: timed out waiting for the condition")
+                if self.stale_verdicts:
+                    self.stale_verdicts -= 1
+                    raise CommandExecutionError(argv, 1, stderr='error: deployment "x" exceeded its progress deadline')
+            if "rollout" in argv:
+                events.append(f"{argv[argv.index('-n') + 1]} {argv[argv.index('status') + 1]}")
+            return super().run(command, **kwargs)
+
+    _canary_result(monkeypatch)
+    _the_host_resolves_to(monkeypatch, "203.0.113.5")
+    for name, value in _STORE_KEYS.items():
+        monkeypatch.setenv(name, value)
+    _the_store_holds(monkeypatch, *_ALL_BUCKETS)
+    monkeypatch.setattr("olf.common.tooling.retry.time.sleep", lambda _seconds: None)
+    governance = "olf.infra.deployment.governance"
+    monkeypatch.setattr(f"{governance}.bootstrap_polaris", lambda _provider: events.append("polaris"))
+    monkeypatch.setattr(f"{governance}.bootstrap_openmetadata", lambda _provider: events.append("openmetadata"))
+    provider = LocalProvider(_external_config(tmp_path), _toolkit(_StageBlockedUntilBootstrap()), {})
+
+    DeploymentEngine(provider).deploy(DeploymentPhase.PLATFORM)
+
+    # The Polaris bootstrap connects to Polaris, so that one has rolled before it.
+    assert events.index("olf-system deployment/polaris") < events.index("polaris")
+    # The deploy still succeeds only once the stage's readers run on the key.
+    assert {"olf-dev deployment/polaris", "olf-dev statefulset/collector"} <= set(events)
+
+
 def test_a_customer_store_reaches_terraform_as_an_endpoint_and_never_as_a_key(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

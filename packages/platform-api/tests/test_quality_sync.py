@@ -5,7 +5,7 @@ from __future__ import annotations
 import io
 import json
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -18,7 +18,8 @@ from openlakeforge_platform_api import quality_sync
 from openlakeforge_platform_api.quality_sync import ReconcilerSettings, reconcile
 from openlakeforge_platform_api.settings import SettingsError
 
-NOW = datetime(2026, 11, 17, 10, 0, tzinfo=UTC)
+# Relative to the clock: the publisher skips results older than 30 days.
+NOW = datetime.now(UTC).replace(microsecond=0) - timedelta(hours=1)
 TOKEN = "ingestion-bot-token-value"
 ENVIRON = {
     "OPENLAKEFORGE_STAGE": "dev",

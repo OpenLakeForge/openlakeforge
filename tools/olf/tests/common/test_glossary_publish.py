@@ -1,6 +1,8 @@
 """Glossary publishing against the in-memory OpenMetadata: order, idempotence, pending columns, no deletes."""
 
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 import pytest
 from conftest import write_floe_entity
@@ -131,6 +133,27 @@ def test_product_domain_and_crawled_column_are_tagged_and_an_uncrawled_column_is
     assert [tag["tagFQN"] for tag in column["tags"]] == ["sales.NetRevenue"]
     assert column["tags"][0]["source"] == "Glossary"
     assert len(fake.entities["tables"][f"{GOLD}.order_revenue"]["columns"]) == 1  # no stub for the pending column
+
+
+def test_a_declared_status_outlasts_an_approval_made_during_the_deploy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # #1921: in a glossary without reviewers, OpenMetadata's workflow approves a term moments after an edit to it.
+    deployer, fake = _deploy(tmp_path, monkeypatch)
+    glossary = tmp_path / "glossaries" / "sales.yml"
+    glossary.write_text(GLOSSARY.replace("at list price.\n", "at list price.\n    status: Draft\n"))
+    request = fake.request
+
+    def approving(method: str, path: str, **kwargs: Any) -> Mapping[str, Any]:
+        if method == "PATCH" and "/dataProducts/" in path:
+            for term in fake.entities["glossaryTerms"].values():
+                term["entityStatus"] = "Approved"
+        return request(method, path, **kwargs)
+
+    monkeypatch.setattr(deployer.client, "request", approving)
+    deployer.deploy()
+
+    assert fake.entities["glossaryTerms"]["sales.GrossRevenue"]["entityStatus"] == "Draft"
 
 
 def test_a_repeat_deploy_writes_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -48,7 +48,7 @@ PHONE = {"width": 390, "height": 844}
 SCALE = 2
 STATE_TIMEOUT_MS = 30_000
 CHROMIUM_ERROR_PAGE = "chrome-error://"
-# Portal 0.7.3 shows a card or chart that is still loading as a `status` reading "Reading …" (the run page's Logs
+# Portal 0.7.7 shows a card or chart that is still loading as a `status` reading "Reading …" (the run page's Logs
 # card: "Reading the run's archived lines…"). Its other statuses are not placeholders and do not start that way.
 LOADING_PLACEHOLDER = re.compile(r"^Reading .+…$")
 INSTALL_HINT = (
@@ -214,7 +214,7 @@ def walk(
     stub: str,
 ) -> None:
     """Overview, the failed run, its logs and quality, its job's runs, the run on the Logs page, the Metrics tab, then
-    the failed run at phone width. The selectors are the Portal's own (0.7.3), as its e2e tests use them."""
+    the failed run at phone width. The selectors are the Portal's own (0.7.7), as its e2e tests use them."""
     expect = pw.expect
     page = context.new_page()
     page.set_default_timeout(STATE_TIMEOUT_MS)
@@ -223,6 +223,9 @@ def walk(
 
     def region(name: str) -> Any:
         return page.get_by_role("region", name=name, exact=True)
+
+    def attention() -> Any:
+        return page.get_by_role("list", name="What needs attention", exact=True)
 
     def loaded(on: Any, reach: Callable[[], Any]) -> Callable[[], Any]:
         """`reach`, then wait until no part of the page still shows its loading placeholder: the shot shows data."""
@@ -243,12 +246,13 @@ def walk(
         expect(page.get_by_role("heading", level=1, name="Monitoring")).to_be_visible()
         # Times open in UTC until the reader picks Local, so every shot reads the same whatever the runner's zone.
         expect(page.get_by_role("group", name="Time zone").get_by_role("radio", name="UTC", exact=True)).to_be_checked()
-        expect(
-            region("What needs attention").get_by_role("link", name=f"Open run {_short(run.run_id)}")
-        ).to_be_visible()
+        # Each item is collapsed, its run link inside; a pipeline can have several, so open the one for the failed run.
+        item = attention().get_by_role("listitem").filter(has_text=run.job_name).filter(has_text="Run failed")
+        item.first.locator("summary").click()
+        expect(attention().get_by_role("link", name=f"Open run {_short(run.run_id)}").first).to_be_visible()
 
     def failed_run() -> None:
-        region("What needs attention").get_by_role("link", name=f"Open run {_short(run.run_id)}").first.click()
+        attention().get_by_role("link", name=f"Open run {_short(run.run_id)}").first.click()
         page.wait_for_url(re.compile(rf"/monitoring/{re.escape(stage)}/runs/{re.escape(run.run_id)}$"))
         expect(page.get_by_role("heading", level=1)).to_be_visible()
         failed = region("What failed")
