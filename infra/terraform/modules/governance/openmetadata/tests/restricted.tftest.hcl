@@ -1,6 +1,6 @@
-# OpenMetadata, OpenSearch and the fernet-key Job pass Pod Security `restricted` (#1727). The server image's USER is the
-# name `openmetadata` (uid/gid 1000); the chart applies the securityContext value to the server and its migration
-# init container, so the values must carry it.
+# OpenMetadata, OpenSearch and the fernet-key Job pass Pod Security `restricted` (#1727). The server image runs as
+# uid/gid 65532 since 2.x; the chart applies the securityContext value to the server and its migration init container,
+# so the values must carry it.
 
 # `olf check` runs module tests on a copy under .tmp/, one level deeper than the tree, so look for the files at both depths.
 mock_provider "helm" {}
@@ -50,18 +50,18 @@ run "server_and_opensearch_values_are_restricted" {
 
   assert {
     condition = alltrue([
-      for context in [
-        yamldecode(helm_release.openmetadata.values[0]).securityContext,
-        yamldecode(helm_release.openmetadata.values[2]).preMigrateInitContainers[0].securityContext,
-        yamldecode(helm_release.openmetadata_deps.values[0]).opensearch.securityContext,
+      for pair in [
+        [yamldecode(helm_release.openmetadata.values[0]).securityContext, 65532],
+        [yamldecode(helm_release.openmetadata.values[2]).preMigrateInitContainers[0].securityContext, 65532],
+        [yamldecode(helm_release.openmetadata_deps.values[0]).opensearch.securityContext, 1000],
         ] : (
-        context.runAsNonRoot == true
-        && context.runAsUser == 1000
-        && context.allowPrivilegeEscalation == false
-        && contains(context.capabilities.drop, "ALL")
+        pair[0].runAsNonRoot == true
+        && pair[0].runAsUser == pair[1]
+        && pair[0].allowPrivilegeEscalation == false
+        && contains(pair[0].capabilities.drop, "ALL")
       )
     ])
-    error_message = "the server, its init containers and OpenSearch must run as uid 1000 without escalation or capabilities"
+    error_message = "the server and its init containers must run as its image's uid 65532, OpenSearch as 1000, without escalation or capabilities"
   }
 
   assert {

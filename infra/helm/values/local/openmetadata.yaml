@@ -18,18 +18,19 @@ image:
   tag: "2.1.2@sha256:0a9eebfc52f076373d3e4b2fb7cc9986b638f0ee3d75a2ef532ee3eee2ced515"
   pullPolicy: IfNotPresent
 
-# Pod Security restricted (#1727). The image's USER is the name `openmetadata` (uid/gid 1000), which the kubelet cannot
-# prove is not root. The chart applies securityContext to the server and its migration init container alike.
+# Pod Security restricted (#1727). The chart applies securityContext to the server and its migration init container
+# alike. The uid is the image's own: 2.x runs as 65532:65532 and owns /opt/openmetadata/logs as that user, so any
+# other uid cannot write the GC log and the JVM refuses to start.
 podSecurityContext:
   runAsNonRoot: true
-  runAsUser: 1000
-  runAsGroup: 1000
-  fsGroup: 1000
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
   seccompProfile:
     type: RuntimeDefault
 securityContext:
   runAsNonRoot: true
-  runAsUser: 1000
+  runAsUser: 65532
   allowPrivilegeEscalation: false
   capabilities:
     drop: [ALL]
