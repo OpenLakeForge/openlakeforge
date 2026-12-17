@@ -48,7 +48,8 @@ def enable_openlineage(client: OpenMetadataClient, seed: CatalogSeed) -> None:
 
 
 def ensure_lakehouse_service(client: OpenMetadataClient, seed: CatalogSeed) -> None:
-    """The database service crawls through Trino as the `openmetadata` user (1.13 removed the Iceberg connector)."""
+    """The service the crawl fills. Its type and connection stay Trino: the profiler queries through it, and
+    OpenMetadata refuses to change a service's type in place (ADR 0007 D3)."""
     host_port = seed.trino_namespaces[0].removeprefix("trino://")
     client.request(
         "PUT",
