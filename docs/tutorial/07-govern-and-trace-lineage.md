@@ -41,7 +41,7 @@ artifacts`.
 
 ## 3. Find the tables
 
-OpenMetadata crawls the Iceberg catalog through Trino, so every Silver and
+OpenMetadata crawls the Iceberg catalog in Polaris, so every Silver and
 Gold table is listed under the database of your stage, `lakehouse_dev`.
 Search for `mart_campaign_performance`. Its full name is
 `polaris.lakehouse_dev.campaign_performance_gold.mart_campaign_performance`.

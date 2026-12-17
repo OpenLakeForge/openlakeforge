@@ -4,6 +4,7 @@ import argparse
 import os
 import re
 import subprocess
+from importlib import metadata
 from pathlib import Path
 
 # The project root is an input, never derived from where this module is installed.
@@ -22,9 +23,10 @@ PROFILES_DIR_ENV = "OPENLAKEFORGE_DBT_PROFILES_DIR"
 # distribution's own.
 PACKAGES_DIR_ENV = "OPENLAKEFORGE_DBT_PACKAGES_DIR"
 DBT_PACKAGES_DIR = Path(__file__).resolve().parent
-# A template per query engine. Trino is the only one; a second engine (#547)
-# adds a template here, while the stage values stay env_var() references.
+# A template per compute engine, whose stage values stay env_var() references.
 DEFAULT_ADAPTER = "trino"
+# `spec.compute.engine`, set by activation: what builds Gold on this pod. Queries go to `spec.query.engine`.
+COMPUTE_ENGINE_ENV = "OPENLAKEFORGE_COMPUTE_ENGINE"
 
 # The bake parse never connects, but the profile reads these with no
 # default, so it needs values. They are deliberately no stage's: the image
@@ -36,6 +38,7 @@ PARSE_PLACEHOLDERS = {
     "OPENLAKEFORGE_DBT_TRINO_USER": "stage-query-user",
     "OPENLAKEFORGE_CATALOG_NAME": "stage_catalog",
     "OPENLAKEFORGE_CATALOG_SCHEMA_PREFIX": "",
+    "OPENLAKEFORGE_CATALOG_REST_URI": "http://stage-catalog-host/api/catalog",
 }
 
 
@@ -48,8 +51,34 @@ def baked_profiles_dir() -> Path:
     return project_root() / BAKED_PROFILES_SUBDIR
 
 
+def compute_engine() -> str:
+    """The stage's compute engine, refused where it cannot run rather than at the first table."""
+    engine = os.environ.get(COMPUTE_ENGINE_ENV) or DEFAULT_ADAPTER
+    if engine not in supported_adapters():
+        raise ValueError(f"Unsupported {COMPUTE_ENGINE_ENV} {engine!r}. Supported: {', '.join(supported_adapters())}.")
+    catalog_type = os.environ.get("OPENLAKEFORGE_CATALOG_TYPE") or "rest"
+    if engine == "polars" and catalog_type != "rest":
+        raise ValueError(f"The polars compute engine needs a Polaris REST catalog, not {catalog_type!r}.")
+    if engine == "polars" and not _installed("dbt-polars"):
+        raise ValueError("The polars compute engine needs dbt-polars, which this project-code image does not install.")
+    return engine
+
+
+def _installed(distribution: str) -> bool:
+    try:
+        metadata.version(distribution)
+    except metadata.PackageNotFoundError:
+        return False
+    return True
+
+
 def resolve_profiles_dir() -> Path:
-    return Path(os.environ.get(PROFILES_DIR_ENV) or baked_profiles_dir())
+    return engine_profiles_dir(Path(os.environ.get(PROFILES_DIR_ENV) or baked_profiles_dir()), compute_engine())
+
+
+def engine_profiles_dir(profiles_dir: Path, engine: str) -> Path:
+    """One image serves every engine, so each has its own baked profiles.yml; Trino's is at the root."""
+    return profiles_dir if engine == DEFAULT_ADAPTER else profiles_dir / engine
 
 
 def dbt_environment() -> dict[str, str]:
@@ -78,12 +107,15 @@ def profile_name(project_dir: Path) -> str:
     return name
 
 
+def supported_adapters() -> list[str]:
+    return sorted(path.stem for path in PROFILE_TEMPLATE_DIR.glob("*.yml"))
+
+
 def render_profile(project_dir: Path, adapter: str = DEFAULT_ADAPTER) -> str:
     project_dir = project_dir.resolve()
     template_path = PROFILE_TEMPLATE_DIR / f"{adapter}.yml"
     if not template_path.is_file():
-        supported = ", ".join(sorted(path.stem for path in PROFILE_TEMPLATE_DIR.glob("*.yml")))
-        raise ValueError(f"Unsupported dbt adapter {adapter!r}. Supported: {supported}.")
+        raise ValueError(f"Unsupported dbt adapter {adapter!r}. Supported: {', '.join(supported_adapters())}.")
 
     return template_path.read_text(encoding="utf-8").replace("{{PROFILE_NAME}}", profile_name(project_dir))
 
@@ -120,7 +152,7 @@ def ensure_baked_manifest(project_dir: Path, profiles_dir: Path | None = None) -
     """
     profiles_dir = profiles_dir or resolve_profiles_dir()
     if not (profiles_dir / "profiles.yml").is_file():
-        write_profile(project_dir, profiles_dir)
+        write_profile(project_dir, profiles_dir, adapter=compute_engine())
     manifest_path = project_dir / "target" / "manifest.json"
     if manifest_path.is_file():
         return manifest_path
@@ -138,7 +170,6 @@ def _read_dbt_project_field(path: Path, field: str) -> str | None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Render the OpenLakeForge dbt profile and bake the Gold manifest.")
-    parser.add_argument("--adapter", default=DEFAULT_ADAPTER)
     parser.add_argument("--project-dir", type=Path, help="The dbt project; default lakehouse_code/gold.")
     parser.add_argument("--root", type=Path, help=f"Project root; default ${PROJECT_ROOT_ENV}, else the working dir.")
     parser.add_argument("--output-dir", type=Path)
@@ -151,8 +182,8 @@ def main() -> None:
     if project_dir is None:
         raise SystemExit("ERROR: no Gold dbt project at lakehouse_code/gold/dbt_project.yml.")
 
-    profile_path = write_profile(project_dir, output_dir, adapter=args.adapter)
-    print(f"Rendered {profile_path}")
+    for engine in supported_adapters():
+        print(f"Rendered {write_profile(project_dir, engine_profiles_dir(output_dir, engine), adapter=engine)}")
     if args.bake:
         print(f"dbt manifest baked at {bake_manifest(project_dir, output_dir)}")
 

@@ -104,7 +104,7 @@ Terraform, Helm, kubectl, and kind are provisioned by `olf toolchain` (#127) rat
 | openmetadata_ingestion | `docker.io/openmetadata/ingestion-base:2.1.2@sha256:b89e1eafd0b277dd04e1c7b1b1c5ffc000110a0b5adb0676cbcec5fec45e8fef` |
 | openmetadata_server | `docker.io/openmetadata/server:2.1.2@sha256:0a9eebfc52f076373d3e4b2fb7cc9986b638f0ee3d75a2ef532ee3eee2ced515` |
 | opensearch | `opensearchproject/opensearch:3.3.2@sha256:798cf28e226a32f5c928dd1ed9478dd3a33d2212176aad3679020088ad3afa1a` |
-| platform_api | `ghcr.io/openlakeforge/openlakeforge/platform-api:0.8.0-beta.2@sha256:b4b1d0f53ff3ff1cff21775a068b700e99675fcb05829083428849ab39223703` |
+| platform_api | `ghcr.io/openlakeforge/openlakeforge/platform-api:0.8.0@sha256:09f5be378318348abbdfa8884d6bb43c4eba34e75bbb103f20d4ef0ebfc43c45` |
 | polaris | `apache/polaris:1.9.0@sha256:bc548500f5ba8e798b7f8e107ad0b8fbd5b5c6d0c5437f56c5ca101219b796d0` |
 | polaris_admin_tool | `apache/polaris-admin-tool:1.9.0@sha256:9ec2467615132f6a837b13fcbb8be23d770c0ffa5a8bb90faf8ebdf513ab14a0` |
 | portal | `ghcr.io/openlakeforge/openlakeforge-portal:0.7.7@sha256:b503f7a8ed4c2108bfbd6fea8b41e424230df3691e96a0fe41a371dfef5f0bf2` |

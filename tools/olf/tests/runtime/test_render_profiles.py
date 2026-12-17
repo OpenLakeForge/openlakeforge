@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+import yaml
 from openlakeforge_runtime.dbt import render_profiles
 
 
@@ -29,7 +30,9 @@ def test_cli_renders_the_gold_projects_profile_under_root(monkeypatch: pytest.Mo
 
     render_profiles.main()
 
-    assert (tmp_path / "generated/dbt-profiles/profiles.yml").read_text(encoding="utf-8").startswith("gold:\n")
+    baked = tmp_path / "generated/dbt-profiles"
+    assert "type: trino" in (baked / "profiles.yml").read_text(encoding="utf-8")
+    assert "type: polars" in (baked / "polars/profiles.yml").read_text(encoding="utf-8")
 
 
 def test_cli_without_a_gold_project_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -46,3 +49,48 @@ def test_dbt_threads_default_to_one_and_follow_the_stage_override(tmp_path: Path
     # default it falls back to; a literal number would leave a stage no way to size its own concurrency.
     (threads,) = [line for line in profile.splitlines() if line.strip().startswith("threads:")]
     assert "env_var('OPENLAKEFORGE_DBT_THREADS', '1')" in threads
+
+
+@pytest.mark.parametrize(("engine", "subdir"), [(None, "."), ("trino", "."), ("polars", "polars")])
+def test_a_pod_reads_the_profile_of_its_compute_engine(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, engine: str | None, subdir: str
+) -> None:
+    monkeypatch.setenv(render_profiles.PROFILES_DIR_ENV, str(tmp_path))
+    monkeypatch.delenv("OPENLAKEFORGE_CATALOG_TYPE", raising=False)
+    monkeypatch.setattr(render_profiles, "_installed", lambda name: True)
+    if engine is None:
+        monkeypatch.delenv(render_profiles.COMPUTE_ENGINE_ENV, raising=False)
+    else:
+        monkeypatch.setenv(render_profiles.COMPUTE_ENGINE_ENV, engine)
+
+    assert render_profiles.resolve_profiles_dir() == tmp_path / subdir
+
+
+@pytest.mark.parametrize(
+    ("engine", "catalog_type", "message"),
+    [
+        ("spark", "rest", "Unsupported OPENLAKEFORGE_COMPUTE_ENGINE 'spark'"),
+        ("polars", "glue", "not 'glue'"),
+        ("polars", "rest", "does not install"),
+    ],
+)
+def test_an_engine_that_cannot_run_on_this_stage_is_refused(
+    monkeypatch: pytest.MonkeyPatch, engine: str, catalog_type: str, message: str
+) -> None:
+    monkeypatch.setenv(render_profiles.COMPUTE_ENGINE_ENV, engine)
+    monkeypatch.setenv("OPENLAKEFORGE_CATALOG_TYPE", catalog_type)
+
+    with pytest.raises(ValueError, match=message):
+        render_profiles.resolve_profiles_dir()
+
+
+def test_the_polars_profile_holds_no_credential_and_no_stage_default(tmp_path: Path) -> None:
+    output = yaml.safe_load(render_profiles.render_profile(_gold_project(tmp_path), adapter="polars"))["gold"][
+        "outputs"
+    ]["runtime"]
+
+    assert output["token"] == "{{ env_var('OPENLAKEFORGE_POLARIS_TOKEN', '') }}"
+    assert output["uri"] == "{{ env_var('OPENLAKEFORGE_CATALOG_REST_URI') }}"
+    assert output["catalog"] == output["warehouse"] == "{{ env_var('OPENLAKEFORGE_CATALOG_NAME') }}"
+    assert output["header.X-Iceberg-Access-Delegation"] == "vended-credentials"
+    assert not {"credential", "s3.access-key-id", "s3.secret-access-key"} & set(output)

@@ -13,9 +13,9 @@ goal is a governed catalog with end-to-end lineage and the pipelines' quality
 results beside the tables. Two earlier designs, a normalising lineage proxy
 and lineage pushed from Dagster, produced graphs that looked right without the
 engines having reported them. OpenMetadata has had no Iceberg connector since
-1.13, so the catalog reaches the tables through Trino. Quality results are a record the
-platform already keeps, the per-run manifest in the stage's ops bucket
-(ADR 0023), so the catalog consumes them rather than re-running checks.
+1.13, so OpenLakeForge brings its own source for Polaris. Quality results are a
+record the platform already keeps, the per-run manifest in the stage's ops
+bucket (ADR 0023), so the catalog consumes them rather than re-running checks.
 
 ## Decision
 
@@ -37,13 +37,17 @@ The bootstrap removes the services of a stage that stopped being governed.
 Enforced by: `bootstrap_inputs` in `tools/olf/olf/infra/openmetadata/_platform.py`
 and `_stage_services.py`.
 
-**D3. The lakehouse service crawls through Trino, one governed stage's catalog
-at a time, and never deletes.** In Trino every stage is one catalog,
-`lakehouse_<stage>`, which OpenMetadata lists as one database; the crawl is
-filtered to that catalog and runs as the read-only `openmetadata` user. It
-never marks schemas or tables deleted, so a crawl before a stage's first run
-cannot retire what D5 registered. Enforced by: `ingestion_config` in
-`tools/olf/olf/infra/openmetadata/_ingestion.py`.
+**D3. The lakehouse service crawls Polaris, one governed stage's catalog at a
+time, and never deletes.** Every stage is one catalog, `lakehouse_<stage>`,
+which OpenMetadata lists as one database. The crawl is a `CustomDatabase`
+source that reads namespaces and tables from Polaris's Iceberg REST API as the
+read-only `openmetadata` principal, so it needs no query engine and reads no
+data file. On AWS Glue, which has no such token endpoint, the crawl still goes
+through Trino, filtered to the stage's catalog. The service's stored type stays
+`Trino` on both: OpenMetadata refuses to change it in place, and the profiler
+(D15) still needs SQL. The crawl never marks schemas or tables deleted, so a
+crawl before a stage's first run cannot retire what D5 registered. Enforced by: `ingestion_config` in
+`tools/olf/olf/infra/openmetadata/_ingestion.py` and `polaris_source.py`.
 
 **D4. Domains are set on schemas, and a data product's assets are its Gold
 tables.** `olf infra openmetadata deploy-metadata` adds each stage's domains and
@@ -85,8 +89,9 @@ identities. There is no lineage proxy and no lineage REST push. Enforced by:
 
 **D7. The dataset namespace is the catalog identity.** It is `polaris` locally
 and on Azure and `aws_glue` on AWS. dbt-trino's namespace is the Trino URI it
-connects to, so each governed stage's coordinator address is mapped to the
-catalog service. Only the HTTP listener is mapped: the coordinators serve
+connects to, and dbt-polars's is the catalog's REST address, so each governed
+stage's coordinator address and that address are mapped to the catalog
+service. Only the HTTP listener is mapped: the coordinators serve
 plain HTTP and nothing else (ADR 0016 D1). Enforced by: `_trino_namespaces` in
 `tools/olf/olf/infra/openmetadata/_platform.py` and `enable_openlineage` in
 `_catalog_seed.py`.
@@ -170,8 +175,8 @@ exposes `Runs`. The service definition stays in place for when the connector
 is corrected. Enforced by: `_stage_services.py` (pipeline created paused,
 deployed without a run).
 
-**D15. The Trino metadata crawl runs as an OLF-owned Job, not as an
-OpenMetadata ingestion pipeline.** `olf infra openmetadata deploy-metadata`
+**D15. The metadata crawl runs as an OLF-owned Job, not as an OpenMetadata
+ingestion pipeline.** `olf infra openmetadata deploy-metadata`
 runs the crawl of D3 once per artifacts deploy as the Job
 `openmetadata-trino-ingestion` beside the stage's coordinator, and applies
 the hourly refresh as a CronJob per governed stage
@@ -181,7 +186,7 @@ ingestion-bot JWT from a `secretKeyRef` and the `openmetadata` principal's
 Polaris token minted in the pod just before the crawl, so no token is in the
 Job spec or the service OpenMetadata stores. The crawl sets
 `overrideMetadata: true`, so dbt owns table and column descriptions: each crawl
-refreshes them from the Trino comments `persist_docs` writes, and replaces a
+refreshes them from the Iceberg comments `persist_docs` writes, and replaces a
 description edited in OpenMetadata. Glossary tags, table constraints and the
 columns a comment does not describe are left alone (probe,
 `docs/testing/openmetadata-governance-findings.md` section 5). OpenMetadata registers no
@@ -222,7 +227,7 @@ fields the reconciler owns (D4). Enforced by: `run_trino_ingestion` in
 | Not decided here | Where |
 | --- | --- |
 | The quality manifest's content and its ops-bucket location | ADR 0023 |
-| How the Trino crawl authenticates (its Polaris token) | ADR 0016 D1, ADR 0019 D12 |
+| How the crawl authenticates (its Polaris token) | ADR 0019 D12; ADR 0016 D1 for the profiler |
 | The quality reconciler's network flows (F52, F53) | ADR 0017, `release/network-flows.yaml` |
 | Publication health and the re-sync runbook | [health signals](../reference/health-signals.md#quality-publication-to-openmetadata), [service health](../guides/operations/service-health.md#quality-syncpublication) |
 
@@ -273,6 +278,12 @@ fields the reconciler owns (D4). Enforced by: `run_trino_ingestion` in
   crawl.
 - 2026-11-28 (#1465): D15 adds the policy-gated profiler Job and CronJob; the
   profile is optional and its failure never blocks a deploy.
+- 2026-12-16: the crawl reads Polaris instead of Trino, except on AWS Glue
+  (D3). Its Job keeps the name `openmetadata-trino-ingestion`, because a
+  renamed CronJob would leave the old one running.
+- 2026-12-17: D7 also maps the catalog's REST address, because dbt-polars
+  names its datasets by it; without it OpenMetadata kept 17 of the reference
+  project's 37 Gold table links.
 - 2026-12-17 (#1554): OpenMetadata 2.1.2 creates the tables an OpenLineage
   event names, so D5 no longer registers tables at activation; it registers
   the schemas only.

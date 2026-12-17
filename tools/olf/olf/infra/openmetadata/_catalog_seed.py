@@ -25,11 +25,14 @@ class CatalogSeed:
     pipeline_service: str  # OpenLineage's default pipeline service for the canonical stage
     databases: tuple[str, ...] = ()
     schemas: tuple[str, ...] = ()
+    # The catalog's REST address, by which dbt-polars names datasets. Unmapped, OpenMetadata drops most Gold edges.
+    catalog_uri: str = ""
 
 
 def enable_openlineage(client: OpenMetadataClient, seed: CatalogSeed) -> None:
-    """Native OpenLineage ingestion for dbt-trino and Floe, both mapped onto the catalog service."""
-    mapping = {namespace: seed.service for namespace in seed.trino_namespaces} | {seed.service: seed.service}
+    """Native OpenLineage ingestion for dbt and Floe, all mapped onto the catalog service."""
+    namespaces = (*seed.trino_namespaces, seed.catalog_uri, seed.service)
+    mapping = {namespace: seed.service for namespace in namespaces if namespace}
     client.request(
         "PUT",
         "/api/v1/system/settings",
@@ -48,7 +51,8 @@ def enable_openlineage(client: OpenMetadataClient, seed: CatalogSeed) -> None:
 
 
 def ensure_lakehouse_service(client: OpenMetadataClient, seed: CatalogSeed) -> None:
-    """The database service crawls through Trino as the `openmetadata` user (1.13 removed the Iceberg connector)."""
+    """The service the crawl fills. Its type and connection stay Trino: the profiler queries through it, and
+    OpenMetadata refuses to change a service's type in place (ADR 0007 D3)."""
     host_port = seed.trino_namespaces[0].removeprefix("trino://")
     client.request(
         "PUT",
