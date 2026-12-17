@@ -1187,9 +1187,11 @@ def platform_up(
     *,
     env: Mapping[str, str],
     github_app: GitHubApp | None = None,
-) -> None:
+) -> list[tuple[str, str]]:
     """Apply the static platform. `github_app` is the App `olf infra deploy` created before the foundation apply; it is
-    written as the identity Secret once the shared namespace exists."""
+    written as the identity Secret once the shared namespace exists.
+
+    Returns the stages' readers of the customer's S3 key, for the caller to wait on after the bootstraps."""
     platform_dir = config.paths.platform_terraform_dir
 
     # Before any call to the cluster: a store the deploy cannot use must not leave a half-applied platform, and the
@@ -1356,6 +1358,12 @@ def platform_up(
         )
 
     # After the apply, which repairs a release a failed run left unhealthy, so a retry is not stopped at its wait.
-    external_store.wait_for_readers(config, tools, readers_to_wait_on, env=env)
+    # The stages' Trino and Dagster also need Secrets the bootstraps write, so waiting for them here would stop a
+    # rerun before the step that unblocks them. Polaris is waited on here: its bootstrap connects to the pod.
+    stage_namespaces = {config.context.namespace_for(stage) for stage in config.context.enabled_stages}
+    stage_readers = [reader for reader in readers_to_wait_on if reader[0] in stage_namespaces]
+    shared_readers = [reader for reader in readers_to_wait_on if reader[0] not in stage_namespaces]
+    external_store.wait_for_readers(config, tools, shared_readers, env=env)
 
     log.step("Static OpenLakeForge local platform is applied.")
+    return stage_readers

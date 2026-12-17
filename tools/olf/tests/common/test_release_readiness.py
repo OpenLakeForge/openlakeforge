@@ -606,7 +606,7 @@ def test_check_actions_flags_unused_catalog_entry(tmp_path: Path) -> None:
 
 
 def test_run_release_check_passes_on_real_repo_catalog() -> None:
-    report = _readiness.run_release_check(ROOT, tag="v0.8.0-beta.2")
+    report = _readiness.run_release_check(ROOT, tag="v0.8.0")
     assert report.ok, report.render()
 
 
@@ -618,7 +618,7 @@ def test_run_release_check_fails_on_tag_mismatch() -> None:
 
 def test_run_release_check_without_tag_only_validates_catalog_shape() -> None:
     report = _readiness.run_release_check(ROOT)
-    version_result = next(r for r in report.results if "valid alpha or beta semver" in r.name)
+    version_result = next(r for r in report.results if "valid release semver" in r.name)
     assert version_result.ok
 
 

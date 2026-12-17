@@ -191,7 +191,8 @@ kind and nothing is pushed):
    `lakehouse_code.pipelines.definitions` and `openlakeforge_runtime` and has no `libs`
    package, and `grep -rn "sys.path.insert"` finds nothing in `tools/olf/olf` or
    acme.
-5. `olf infra product run food_quality --stage dev`, then `olf infra query` on
+5. `olf infra product run` for `food_core`, then for `food_quality`, which reads
+   its Gold models; then `olf infra query` on
    `food_quality_gold.mart_product_scores` must return rows.
 
 **Run it from GitHub:** Actions, "External project e2e (weekly and manual)",
@@ -395,4 +396,4 @@ notice for them. The
 beta also does not promise production use or high availability.
 
 The exact stable support window should be declared before `v1.0`; until then,
-only the latest pre-release is maintained.
+only the latest release is maintained.

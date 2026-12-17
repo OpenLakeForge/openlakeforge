@@ -9,7 +9,7 @@
     "access": {
       "base_domain": "olf.localhost",
       "implementation": "access.ingress",
-      "tls": "local-ca",
+      "local_only": true,
       "perimeter": {
         "callback_url": "https://oauth2.olf.localhost/oauth2/callback",
         "enabled": true,
@@ -47,6 +47,11 @@
           "exposure": "user-facing",
           "url": "https://dagster-dev.olf.localhost"
         },
+        "stage/dev/query": {
+          "enabled": true,
+          "exposure": "user-facing",
+          "url": "https://trino-dev.olf.localhost"
+        },
         "stage/dev/reporting": {
           "enabled": true,
           "exposure": "user-facing",
@@ -57,22 +62,18 @@
           "exposure": "user-facing",
           "url": "https://dagster-prod.olf.localhost"
         },
-        "stage/prod/reporting": {
-          "enabled": true,
-          "exposure": "user-facing",
-          "url": "https://superset-prod.olf.localhost"
-        },
-        "stage/dev/query": {
-          "enabled": true,
-          "exposure": "user-facing",
-          "url": "https://trino-dev.olf.localhost"
-        },
         "stage/prod/query": {
           "enabled": true,
           "exposure": "user-facing",
           "url": "https://trino-prod.olf.localhost"
+        },
+        "stage/prod/reporting": {
+          "enabled": true,
+          "exposure": "user-facing",
+          "url": "https://superset-prod.olf.localhost"
         }
       },
+      "tls": "local-ca",
       "tls_mode": "ingress-terminated"
     },
     "artifact_registry": {
@@ -101,15 +102,15 @@
         "logout_endpoint": false
       },
       "clients": {
+        "olf-cli": {
+          "client_id": "olf-cli"
+        },
         "openmetadata": {
           "client_id": "openmetadata",
           "secret_ref": {
             "key": "client-secret",
             "name": "dex-client-openmetadata"
           }
-        },
-        "olf-cli": {
-          "client_id": "olf-cli"
         },
         "perimeter": {
           "client_id": "perimeter",
@@ -401,6 +402,7 @@
         },
         "ssl_mode": "disabled",
         "sts_endpoint": "http://seaweedfs-s3.olf-system:8333",
+        "sts_role_arn": "arn:aws:iam::000000000000:role/polaris-vending",
         "virtual_host_endpoint": "http://olf-system.svc.cluster.local:8333"
       }
     },
@@ -499,6 +501,7 @@
         },
         "ssl_mode": "disabled",
         "sts_endpoint": "http://seaweedfs-s3.olf-system:8333",
+        "sts_role_arn": "arn:aws:iam::000000000000:role/polaris-vending",
         "virtual_host_endpoint": "http://olf-system.svc.cluster.local:8333"
       }
     }
