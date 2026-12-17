@@ -163,3 +163,14 @@ def test_a_dropped_table_is_skipped_and_any_other_error_is_reported(source) -> N
     [denied] = source.yield_table(("denied", "Iceberg"))
     assert denied.left.name == "sales_silver.denied"
     assert "403" in denied.left.error
+
+
+def test_a_namespace_with_a_dot_is_quoted_in_the_names_that_reference_it(source) -> None:
+    source.context.get().database_schema = "sales.v2"
+    source.responses[("/sales.v2/tables/t", "")] = {
+        "metadata": {"current-schema-id": 0, "schemas": [{"schema-id": 0, "fields": [_field("long")]}]}
+    }
+
+    [result] = source.yield_table(("t", "Iceberg"))
+
+    assert result.right.databaseSchema == 'polaris.lakehouse_dev."sales.v2"'

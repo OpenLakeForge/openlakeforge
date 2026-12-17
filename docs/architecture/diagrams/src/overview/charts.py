@@ -24,6 +24,7 @@ def _data_path(
     catalog: tuple[str, str, str, list[str]],
     database: tuple[str, str, list[str], str],
     om_catalog: str,
+    crawls_catalog: bool = False,
 ) -> None:
     """Orchestration and data-path zones shared by the local and AWS charts."""
     zone(12, 12, 1296, 128, "ORCHESTRATE")
@@ -89,9 +90,13 @@ def _data_path(
         tcls="title sm",
         cs=42,
     )
-    edge(f"M1150,{sb} C1130,376 1080,368 1050,{y + nh + 2}", "lin", "crawls hourly", 1078, 377, "end")
-
     cy = 586
+    if crawls_catalog:
+        # Through the gap between the storage band and the bottom row, into the catalog's right side.
+        edge(f"M1205,{sb + 152} L1205,570 L789,570 L789,{cy + 30} L777,{cy + 30}", "lin", "crawls hourly", 1000, 583)
+    else:
+        edge(f"M1150,{sb} C1130,376 1080,368 1050,{y + nh + 2}", "lin", "crawls hourly", 1078, 377, "end")
+
     logo, stage, title, subs = catalog
     node(444, cy, 330, 112, logo, stage, title, subs)
     edge(f"M524,{cy} L524,{bt + 90}", "ctl", "metadata", 532, cy - 10, "start")
@@ -127,7 +132,8 @@ def local() -> list[Path]:
         ("openlakeforge-ops", "revisions · reports"),
         ("polaris", "ICEBERG REST CATALOG", "Apache Polaris", ["Floe commits and Trino", "resolves tables here"]),
         ("postgresql", "PostgreSQL", ["Dagster · Polaris ·", "OpenMetadata · Superset"], "title"),
-        "catalog via Trino hourly",
+        "catalog in Polaris hourly",
+        crawls_catalog=True,
     )
     zone(12, 720, 636, 208, "DEPLOY")
     zone(672, 720, 636, 208, "ACCESS")

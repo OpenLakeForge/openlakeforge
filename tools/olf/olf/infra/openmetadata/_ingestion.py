@@ -146,7 +146,9 @@ def ingestion_config(environ: Mapping[str, str], *, service: str, om_api: str) -
             },
         },
         "sink": {"type": "metadata-rest", "config": {}},
-        "workflowConfig": server_config(om_api),
+        # OpenMetadata fails a run only below 90% of records by default, which would pass a crawl that could not
+        # read a few tables. Polaris answers each table on its own, so any error is one to see.
+        "workflowConfig": {**server_config(om_api), **({"successThreshold": 100} if polaris else {})},
     }
 
 

@@ -71,6 +71,11 @@ def _display(iceberg_type: str | Json) -> str:
     return "struct<" + ",".join(f"{f['name']}:{_display(f['type'])}" for f in iceberg_type["fields"]) + ">"
 
 
+def _fqn(*names: str) -> str:
+    """A fully qualified name as OpenMetadata writes it: a name with a dot, which Polaris allows, is quoted."""
+    return ".".join(f'"{name}"' if "." in name else name for name in names)
+
+
 def column(field: Json) -> Json:
     """An Iceberg schema field as an OpenMetadata column."""
     iceberg_type = field["type"]
@@ -147,7 +152,7 @@ class PolarisSource(DatabaseServiceSource):
 
     def yield_database_schema(self, schema_name: str) -> Iterator[Either]:
         request = CreateDatabaseSchemaRequest(
-            name=schema_name, database=f"{self.context.get().database_service}.{self.catalog}"
+            name=schema_name, database=_fqn(self.context.get().database_service, self.catalog)
         )
         yield Either(right=request)
         self.register_record_schema_request(request)
@@ -167,12 +172,13 @@ class PolarisSource(DatabaseServiceSource):
                 tableType=table_type,
                 description=table.get("properties", {}).get("comment") or None,
                 columns=[column(field) for field in schema["fields"]],
-                databaseSchema=f"{context.database_service}.{self.catalog}.{context.database_schema}",
+                databaseSchema=_fqn(context.database_service, self.catalog, context.database_schema),
             )
         except Exception as exc:
             if isinstance(exc, urllib.error.HTTPError) and exc.code == 404:
                 return  # dropped since it was listed
-            # Reported, so the Job fails, but the other tables are still crawled.
+            # Reported, so the Job fails (the workflow's successThreshold is 100), but the other tables are still
+            # crawled.
             yield Either(
                 left=StackTraceError(
                     name=f"{context.database_schema}.{name}", error=str(exc), stackTrace=traceback.format_exc()

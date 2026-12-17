@@ -165,6 +165,11 @@ def test_a_polaris_stage_is_crawled_without_trino_by_the_source_the_pod_writes()
     assert env["PYTHONPATH"]["value"] == "/tmp"
 
 
+def test_one_table_polaris_cannot_read_fails_the_polaris_crawl():
+    assert _build(POLARIS)[2]["workflowConfig"]["successThreshold"] == 100
+    assert "successThreshold" not in _build(BASE)[2]["workflowConfig"]
+
+
 def test_without_a_polaris_contract_the_crawl_mints_nothing():
     _, pod, workflow, env = _build(BASE)
 

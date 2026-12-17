@@ -367,3 +367,6 @@ query` needs `issuer: github`, which AWS has no adapter for. Enforced by:
   module mounts each named stage Secret and that catalog reads only with it
   (`stage_storage_secrets`), not one key shared by every catalog; a stage
   without an entry keeps reading with the storage contract's key.
+- 2026-12-16: D12's crawler sends the `openmetadata` token to Polaris, which
+  it now crawls; the profiler still sends it to Trino as the `token` extra
+  credential.

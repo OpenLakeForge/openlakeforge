@@ -16,8 +16,8 @@ only the fields in the middle column and leaves the rest alone.
 | Table | created empty if absent; on Gold tables, the `GoldRole` tag and the product's tags | columns (the crawl), lineage (OpenLineage), quality results, other tags |
 | Storage service and containers | display name, S3 region and endpoint; container `description` | everything else |
 
-Columns come from the crawl of Polaris, lineage from the pipelines' OpenLineage events, and quality results from the
-quality writer (ADR 0007). A deploy never deletes: an entity removed from Git stays in OpenMetadata until someone
+Columns come from the crawl of Polaris, or of Trino on AWS Glue, lineage from the pipelines' OpenLineage events, and
+quality results from the quality writer (ADR 0007). A deploy never deletes: an entity removed from Git stays in OpenMetadata until someone
 removes it by hand.
 
 ## Table and column descriptions
