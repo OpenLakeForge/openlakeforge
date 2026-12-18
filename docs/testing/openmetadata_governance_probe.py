@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""OpenMetadata 1.13.6 governance probe for v0.7.5 (#918, #920, #1464, #1465).
+"""OpenMetadata governance probe for v0.7.5 (#918, #920, #1464, #1465).
 
 Runs against a deployed local stack, on one stage, and answers the questions those issues mark "verify before
 coding": which governance fields the OLF automation bot may write, what the Trino crawl keeps or overwrites, whether
@@ -255,7 +255,7 @@ SCHEMAS = [
 
 
 def probe_schemas(ctx: Ctx) -> None:
-    f = ctx.finding("S", "Generated 1.13.6 models for the governance fields (from the pinned ingestion image)")
+    f = ctx.finding("S", "Generated models for the governance fields (from the pinned ingestion image)")
     ok, output = run_in_ingestion_image(ctx, f"{P}-schemas", SCHEMA_CODE % json.dumps(SCHEMAS))
     f.verdict, f.response = ("RECORDED" if ok else "ERROR"), output
     ctx.fix["profiler_properties"] = _profiler_properties(output)
@@ -906,6 +906,10 @@ def probe_profile(ctx: Ctx) -> None:
     }
     variants = {"explicit metric list": {**base, "metrics": PROFILE_METRICS}, "default metrics": base}
     workflow = _ingestion.ingestion_config(cfg_environ(ctx.cfg), service=ctx.service, om_api=om_api(ctx))
+    # The crawl reads Polaris through a custom connector the profiler cannot load: profile through Trino, as the
+    # product's own profiler does.
+    trino_config = _ingestion.trino_connection(cfg_environ(ctx.cfg))
+    workflow["source"].update(type="trino", serviceConnection={"config": trino_config})
     workflow["processor"] = {"type": "orm-profiler", "config": {}}
     runs: list[dict[str, Any]] = []
     f.payload = {"processor": workflow["processor"], "sourceConfig variants": variants}
