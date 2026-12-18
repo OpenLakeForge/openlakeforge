@@ -28,8 +28,10 @@
       header.X-Iceberg-Access-Delegation: vended-credentials
     runtime_keyed:
       <<: *build
-      # Polaris refuses delegation it cannot vend, so this output asks for none and names the stage's key. The pod
+      # Polaris refuses delegation it cannot vend, so this output asks for none and names the stage's key. PyIceberg
+      # sends the vended-credentials header unless the profile sets it; null leaves it out of every request. The pod
       # has the stage's storage Secret as variables named after its keys, which the contract names.
+      header.X-Iceberg-Access-Delegation: ~
       s3.endpoint: "{{ env_var('OPENLAKEFORGE_STORAGE_ENDPOINT') }}"
       s3.region: "{{ env_var('OPENLAKEFORGE_STORAGE_REGION') }}"
       s3.path-style-access: "{{ env_var('OPENLAKEFORGE_STORAGE_PATH_STYLE_ACCESS', 'false') }}"

@@ -96,3 +96,14 @@ def test_the_polars_profile_holds_no_credential_and_no_stage_default(tmp_path: P
     assert output["catalog"] == output["warehouse"] == "{{ env_var('OPENLAKEFORGE_CATALOG_NAME') }}"
     assert output["header.X-Iceberg-Access-Delegation"] == "vended-credentials"
     assert not {"credential", "s3.access-key-id", "s3.secret-access-key"} & set(output)
+
+
+def test_only_the_vended_polars_output_asks_polaris_for_credentials() -> None:
+    """Polaris answers 400 to a delegation it cannot vend, and PyIceberg asks unless the profile says otherwise."""
+    template = (render_profiles.PROFILE_TEMPLATE_DIR / "polars.yml").read_text()
+    outputs = yaml.safe_load(template.replace("{{PROFILE_NAME}}", "gold"))["gold"]["outputs"]
+
+    assert outputs["runtime"]["header.X-Iceberg-Access-Delegation"] == "vended-credentials"
+    assert "s3.access-key-id" not in outputs["runtime"]
+    assert outputs["runtime_keyed"]["header.X-Iceberg-Access-Delegation"] is None
+    assert "s3.access-key-id" in outputs["runtime_keyed"]
