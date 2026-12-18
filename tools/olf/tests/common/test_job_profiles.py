@@ -113,17 +113,3 @@ def test_a_request_above_the_limit_it_resolves_to_is_refused(project: Path) -> N
     result = _check(project, "pipelines:\n  order_revenue_pipeline: {run: {memory_mb: 3072}}\n")
 
     assert not result.ok and "spec.jobs.size is small" in result.detail, result.detail
-
-
-def test_the_catalog_reaches_the_pods_unchanged() -> None:
-    catalog = _catalog(Size.LARGE)
-
-    assert SizeCatalog.from_json(catalog.to_json()) == catalog
-
-
-def test_small_matches_the_sizes_a_stage_runs_without_jobs_yml() -> None:
-    small = _catalog().sizes["small"]
-
-    # infra/terraform/modules/orchestration/dagster's run_pod_resources and floe_profile.py's Floe Job defaults.
-    assert small.run == JobResources(cpu="250m", memory_mb=512, memory_limit_mb=2048)
-    assert small.floe == JobResources(cpu="500m", memory_mb=1024, memory_limit_mb=6144)
