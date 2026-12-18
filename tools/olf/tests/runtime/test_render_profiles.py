@@ -81,6 +81,8 @@ def test_a_pod_reads_the_profile_of_its_compute_engine(
 def test_an_engine_that_cannot_run_on_this_stage_is_refused(
     monkeypatch: pytest.MonkeyPatch, engine: str, catalog_type: str, message: str
 ) -> None:
+    # The project-code image installs dbt-polars; a derived image without it is refused.
+    monkeypatch.setattr(render_profiles, "_installed", lambda name: False)
     monkeypatch.setenv(render_profiles.COMPUTE_ENGINE_ENV, engine)
     monkeypatch.setenv("OPENLAKEFORGE_CATALOG_TYPE", catalog_type)
 

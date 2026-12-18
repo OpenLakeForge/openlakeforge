@@ -52,10 +52,7 @@ def validate(
             "The beta compatibility promise covers 'local', 'onprem', 'scaleway' and 'ovhcloud' only."
         )
     if profile.compute_engine is ComputeEngine.POLARS:
-        typer.echo(
-            "Notice: compute engine 'polars' is experimental. The project-code image must install dbt-polars, "
-            "which the published one does not yet."
-        )
+        typer.echo("Notice: compute engine 'polars' is experimental.")
     if profile.compute_engine is ComputeEngine.SPARK:
         typer.echo(
             "Notice: compute engine 'spark' is experimental. olf builds the project-code image with Spark for it; "

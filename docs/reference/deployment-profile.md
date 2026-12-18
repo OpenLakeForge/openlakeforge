@@ -297,8 +297,9 @@ spec:
 - It is accepted on `local`, and on `onprem` with the in-cluster SeaweedFS.
   On AWS, Azure, Scaleway, OVHcloud and your own S3 store it is refused,
   because it relies on Polaris issuing storage credentials.
-- The project-code image must install `dbt-polars`. The published image does
-  not yet, and its code servers refuse to start with this engine.
+- The project-code image installs `dbt-polars` 0.6.2+olf.1: 0.6.2 plus
+  `ignored_model_configs`, which the Polars profile sets, built from a fork
+  until a dbt-polars release includes it.
 - Each product's dbt build runs in its own Kubernetes Job. Give it the memory
   its models need in [`jobs.yml`](descriptors.md#jobsyml).
 - An amount of exactly half a cent can round to the other cent, because Trino
