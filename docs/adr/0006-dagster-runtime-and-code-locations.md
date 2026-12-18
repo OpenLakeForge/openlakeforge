@@ -119,7 +119,8 @@ A project sizes a source's dlt load, a domain's Floe Job and a product's dbt
 build one by one in `jobs.yml` (ADR 0005 D1), with a size per stage where they
 differ, because each grows with its own data and a stage holds its own share of
 it. A pipeline runs its steps in the run pod, one after another, until one of
-its sources or its product is sized there, or Gold builds on Polars; then
+its sources or its product is sized there, or Gold builds on an in-pod engine
+(Polars or DuckDB, ADR 0025); then
 `k8s_job_executor` gives each step a Kubernetes Job. Floe takes its sizes as the
 runner's `domain_resources`. Enforced by: `run_pod_resources` in
 `infra/terraform/modules/orchestration/dagster/variables.tf`, `_executor` in
