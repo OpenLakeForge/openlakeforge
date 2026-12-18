@@ -66,3 +66,26 @@ run "a_private_ca_is_added_to_the_trust_store" {
     error_message = "a private CA is mounted and added to the JVM's trust store"
   }
 }
+
+run "bearer_tokens_of_the_cli_client_are_accepted_beside_its_own_sign_in" {
+  command = plan
+
+  variables {
+    oidc = {
+      issuer_url   = "https://auth.olf.localhost"
+      scope        = "openid"
+      client_id    = "openmetadata"
+      secret_ref   = { name = "om-oidc", key = "secret" }
+      base_url     = "https://openmetadata.olf.localhost"
+      api_audience = "olf-cli"
+    }
+  }
+
+  assert {
+    condition = (
+      jsondecode(kubernetes_config_map_v1.sso_config[0].data["config.json"]).authenticationConfiguration.clientId == "olf-cli"
+      && jsondecode(kubernetes_config_map_v1.sso_config[0].data["config.json"]).authenticationConfiguration.oidcConfiguration.id == "openmetadata"
+    )
+    error_message = "OpenMetadata 2.x accepts only tokens addressed to its configured clients: the CLI's beside its own sign-in client"
+  }
+}
