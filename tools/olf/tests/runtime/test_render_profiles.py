@@ -146,13 +146,25 @@ def test_the_spark_profile_holds_no_credential_and_no_stage_default(tmp_path: Pa
         assert Path(jar).parent == render_profiles.SPARK_JARS_DIR
 
 
-@pytest.mark.parametrize(("limit", "heap"), [("4294967296\n", "2457m"), ("max\n", "1g"), (None, "1g")])
-def test_spark_takes_sixty_percent_of_the_pod_memory_for_its_heap(tmp_path: Path, limit: str | None, heap: str) -> None:
-    cgroup = tmp_path / "memory.max"
-    if limit is not None:
-        cgroup.write_text(limit, encoding="utf-8")
+@pytest.mark.parametrize(
+    ("v2", "v1", "heap"),
+    [
+        ("4294967296\n", None, "2457m"),
+        ("max\n", None, "1g"),
+        (None, "4294967296\n", "2457m"),  # cgroup v1 only
+        (None, "9223372036854771712\n", "1g"),  # cgroup v1's "no limit"
+        (None, None, "1g"),
+    ],
+)
+def test_spark_takes_sixty_percent_of_the_pod_memory_for_its_heap(
+    tmp_path: Path, v2: str | None, v1: str | None, heap: str
+) -> None:
+    paths = (tmp_path / "memory.max", tmp_path / "memory.limit_in_bytes")
+    for path, limit in zip(paths, (v2, v1), strict=True):
+        if limit is not None:
+            path.write_text(limit, encoding="utf-8")
 
-    assert render_profiles.spark_driver_memory(cgroup) == heap
+    assert render_profiles.spark_driver_memory(paths) == heap
 
 
 def test_only_a_spark_pod_gets_a_driver_heap(monkeypatch: pytest.MonkeyPatch) -> None:

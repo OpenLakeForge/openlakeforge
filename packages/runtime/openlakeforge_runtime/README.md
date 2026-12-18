@@ -99,6 +99,16 @@ refuses to load. The Spark packages are locked in
 lock so they move no pin, and the Iceberg jars are pinned by SHA-256 in
 `images/project-code/spark/jars.txt`.
 
+A Gold project scaffolded before Spark sets the database to the catalog name in
+`dbt_project.yml` (`+database`) and in each `models/_sources/*.yml`. dbt-spark refuses a
+database (`Cannot set database in spark!`), so before switching, make each of
+those `database` values
+`"{{ env_var('OPENLAKEFORGE_CATALOG_NAME') if target.type != 'spark' else '' }}"`
+and add
+`+file_format: "{{ 'iceberg' if target.type == 'spark' else 'parquet' }}"`
+under `models:` in `dbt_project.yml`, as the reference project and new
+scaffolds do. Other engines build the same as before.
+
 | Topic | Behaviour |
 | --- | --- |
 | Catalog | Polaris with vended storage credentials only; AWS Glue is refused |

@@ -78,15 +78,24 @@ def compute_engine() -> str:
     return engine
 
 
-def spark_driver_memory(cgroup_limit: Path = Path("/sys/fs/cgroup/memory.max")) -> str:
-    """60% of the pod's memory limit for Spark's heap: its off-heap buffers need the rest (measured, #880)."""
-    try:
-        limit = cgroup_limit.read_text(encoding="utf-8").strip()
-    except OSError:
-        return SPARK_DEFAULT_DRIVER_MEMORY
-    if not limit.isdigit():  # "max": no limit to fit inside
-        return SPARK_DEFAULT_DRIVER_MEMORY
-    return f"{int(limit) * 6 // 10 // 2**20}m"
+def spark_driver_memory(
+    cgroup_limits: tuple[Path, ...] = (
+        Path("/sys/fs/cgroup/memory.max"),
+        Path("/sys/fs/cgroup/memory/memory.limit_in_bytes"),
+    ),
+) -> str:
+    """60% of the pod's memory limit for Spark's heap: its off-heap buffers need the rest (measured, #880).
+    Reads cgroup v2, then v1, as `duckdb_iceberg.container_memory_limit` does."""
+    for path in cgroup_limits:
+        try:
+            limit = path.read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+        # "max" (v2) or a number near 2**63 (v1): no limit to fit inside.
+        if limit.isdigit() and int(limit) < 2**60:
+            return f"{int(limit) * 6 // 10 // 2**20}m"
+        break
+    return SPARK_DEFAULT_DRIVER_MEMORY
 
 
 def _installed(distribution: str) -> bool:
