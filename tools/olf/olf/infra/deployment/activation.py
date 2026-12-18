@@ -212,7 +212,7 @@ def _image_parts(image: str) -> tuple[str, str]:
 def storage_credentials_mode(contract_environ: Mapping[str, str]) -> str:
     """`vended` where Polaris issues each table's storage credentials, `keyed` where its store has no STS and engines
     use the stage's key (ADR 0019 D4). The rule is Trino's: a Polaris catalog without `sts_endpoint`, which the
-    contract allows only on the generic adapter. The Polars profile reads it to choose its output."""
+    contract allows only on the generic adapter. The Polars and DuckDB profiles read it to choose their output."""
     keyed = (
         contract_environ.get("OPENLAKEFORGE_CATALOG_TYPE", "rest") != "glue"
         and contract_environ.get("OPENLAKEFORGE_STORAGE_IMPLEMENTATION") == GENERIC_S3_STORAGE
@@ -221,13 +221,13 @@ def storage_credentials_mode(contract_environ: Mapping[str, str]) -> str:
     return "keyed" if keyed else "vended"
 
 
-# The runtime contract whose project-code image first carries the keyed Polars profile (#1945). An older image's
-# profile asks Polaris to vend credentials, which a store without STS refuses: its Gold build would fail after the
-# activation looked healthy.
-_KEYED_POLARS_CONTRACT = 2
+# The runtime contract whose project-code image first carries the keyed profiles of the in-pod Gold engines (#1945).
+# An older image's profile asks Polaris to vend credentials, which a store without STS refuses: its Gold build would
+# fail after the activation looked healthy.
+_KEYED_PROFILE_CONTRACT = 2
 
 
-def require_keyed_polars_profile(
+def require_keyed_profile(
     runtime_contract_version: int | None,
     *,
     revision: str,
@@ -235,13 +235,13 @@ def require_keyed_polars_profile(
     contract_environ: Mapping[str, str],
 ) -> None:
     if (
-        compute_engine is ComputeEngine.POLARS
+        compute_engine is not ComputeEngine.TRINO
         and storage_credentials_mode(contract_environ) == "keyed"
-        and (runtime_contract_version or 1) < _KEYED_POLARS_CONTRACT
+        and (runtime_contract_version or 1) < _KEYED_PROFILE_CONTRACT
     ):
         raise ActivationError(
             f"revision {revision} was built for runtime contract {runtime_contract_version or 1}, whose image has no "
-            f"Polars profile for a store without STS (contract {_KEYED_POLARS_CONTRACT}). Rebuild the revision "
+            f"{compute_engine.value} profile for a store without STS (contract {_KEYED_PROFILE_CONTRACT}). Rebuild the revision "
             "(olf infra project build) and promote it, or set spec.compute.engine to 'trino' for this stage."
         )
 
@@ -1092,7 +1092,7 @@ def deploy_revision(
             topology=context.topology,
             stage=context.stage,
         ) as contract_environ:
-            require_keyed_polars_profile(
+            require_keyed_profile(
                 manifest.runtime_contract_version,
                 revision=manifest.revision,
                 compute_engine=context.topology.compute_engine,

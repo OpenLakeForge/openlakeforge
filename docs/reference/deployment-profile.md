@@ -298,9 +298,9 @@ spec:
 
 `duckdb` is experimental too, and `olf profile validate` says so:
 
-- It is accepted only with the in-cluster SeaweedFS of `local` and `onprem`,
-  where Polaris issues each table's storage credentials. Its profile has no
-  keyed output yet, so a store without STS refuses it.
+- It is accepted where `polars` is, and gets its storage credentials the
+  same way: vended where the store has STS, the stage's own key where it has
+  none. Its profile uses the Polars profile's catalog settings.
 - The published project-code image installs `dbt-duckdb`.
 - The Gold project needs `macros/materialization_table_duckdb.sql`, which
   `olf product new` writes when it creates the Gold project. Add it by hand to a

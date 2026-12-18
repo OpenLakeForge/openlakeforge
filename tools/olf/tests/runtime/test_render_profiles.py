@@ -132,3 +132,29 @@ def test_the_duckdb_profile_holds_no_credential_and_no_stage_default(tmp_path: P
     uri = "{{ env_var('OPENLAKEFORGE_CATALOG_REST_URI') }}"
     assert attach["options"]["endpoint"] == plugin["config"]["uri"] == uri
     assert not {"credential", "s3.access-key-id", "s3.secret-access-key"} & set(plugin["config"])
+
+
+def test_duckdb_keyed_output_uses_the_polars_keyed_catalog_settings(tmp_path: Path) -> None:
+    """One logic for bucket credentials: DuckDB's keyed writes use exactly Polars's keyed catalog settings."""
+    outputs = yaml.safe_load(render_profiles.render_profile(_gold_project(tmp_path), adapter="duckdb"))["gold"][
+        "outputs"
+    ]
+    polars = yaml.safe_load(
+        (render_profiles.PROFILE_TEMPLATE_DIR / "polars.yml").read_text().replace("{{PROFILE_NAME}}", "gold")
+    )["gold"]["outputs"]["runtime_keyed"]
+    keyed = outputs["runtime_keyed"]
+    (plugin,) = keyed["plugins"]
+    (attach,) = keyed["attach"]
+    catalog_secret, storage_secret = keyed["secrets"]
+
+    shared = {key: value for key, value in polars.items() if key.startswith(("s3.", "header."))}
+    assert {key: plugin["config"][key] for key in shared} == shared
+    assert attach["options"]["access_delegation_mode"] == "none"
+    assert catalog_secret == outputs["runtime"]["secrets"][0]
+    assert storage_secret["type"] == "s3" and storage_secret["key_id"] == polars["s3.access-key-id"]
+    # The vended output names no key and keeps asking Polaris for credentials.
+    assert len(outputs["runtime"]["secrets"]) == 1
+    assert outputs["runtime"]["attach"][0]["options"]["access_delegation_mode"] == "vended_credentials"
+    assert {k: v for k, v in keyed.items() if k not in {"secrets", "attach", "plugins"}} == {
+        k: v for k, v in outputs["runtime"].items() if k not in {"secrets", "attach", "plugins"}
+    }
