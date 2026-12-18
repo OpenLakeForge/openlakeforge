@@ -56,6 +56,8 @@ def validate(
             "Notice: compute engine 'polars' is experimental. The project-code image must install dbt-polars, "
             "which the published one does not yet."
         )
+    if profile.compute_engine is ComputeEngine.DUCKDB:
+        typer.echo("Notice: compute engine 'duckdb' is experimental.")
 
 
 @app.command("resolve")

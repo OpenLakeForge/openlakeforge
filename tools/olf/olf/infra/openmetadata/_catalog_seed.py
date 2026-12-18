@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from openlakeforge_services.openmetadata import OpenMetadataClient
 
 _UPSERT = (200, 201)
+# dbt-duckdb's namespace is its database file, and the duckdb compute engine keeps none (ADR 0007 D7).
+DUCKDB_NAMESPACE = "duckdb://:memory:"
 
 
 @dataclass(frozen=True)
@@ -31,7 +33,7 @@ class CatalogSeed:
 
 def enable_openlineage(client: OpenMetadataClient, seed: CatalogSeed) -> None:
     """Native OpenLineage ingestion for dbt and Floe, all mapped onto the catalog service."""
-    namespaces = (*seed.trino_namespaces, seed.catalog_uri, seed.service)
+    namespaces = (*seed.trino_namespaces, seed.catalog_uri, DUCKDB_NAMESPACE, seed.service)
     mapping = {namespace: seed.service for namespace in namespaces if namespace}
     client.request(
         "PUT",

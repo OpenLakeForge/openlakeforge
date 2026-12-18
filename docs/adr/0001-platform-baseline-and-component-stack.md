@@ -58,9 +58,10 @@ Iceberg) -> dbt-trino (Gold Iceberg) -> Trino -> Superset`. Enforced by:
 | Metrics, optional | Prometheus with a restricted kube-state-metrics (ADR 0024); local, on by default in Full, or with `spec.observability.metrics.enabled` |
 
 **D6. Trino is the query engine and the default Gold compute engine.**
-`spec.compute.engine: polars` (ADR 0011 D1) builds Gold with dbt-polars inside
-the Dagster run pod instead, as an experiment; Trino still answers queries and
-runs Gold maintenance. On Trino, Gold dbt models run through Trino's
+`spec.compute.engine: polars` or `duckdb` (ADR 0011 D1) builds Gold with
+dbt-polars, or with dbt-duckdb and a PyIceberg commit, inside the Dagster run
+pod instead, as an experiment; Trino still answers queries and runs Gold
+maintenance. On Trino, Gold dbt models run through Trino's
 Iceberg connector with `table` materialization and `on_table_exists:
 replace`, so each build is an Iceberg `CREATE OR REPLACE TABLE` commit and a
 failed replacement keeps the previous snapshot. dbt executes against, and
@@ -129,3 +130,5 @@ Enforced by: `olf check components`.
 - 2026-11-23: D5 lists the access, identity and observability components.
 - 2026-12-16: D6: `spec.compute.engine: polars` can build Gold instead of Trino,
   as an experiment; Trino stays the query engine and the default.
+- 2026-12-18: D6: `spec.compute.engine: duckdb` can build Gold too, as an
+  experiment.
