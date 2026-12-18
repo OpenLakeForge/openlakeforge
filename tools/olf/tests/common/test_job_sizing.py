@@ -8,9 +8,10 @@ import hcl2
 import pytest
 import yaml
 from conftest import E2E_REPO_ROOT
+from openlakeforge_core.job_profiles import JobResources, SizeCatalog
 
 from olf.common.deployment.context import DeploymentContext, job_variables
-from olf.common.job_sizing import JOB_SIZES_PATH, JobSizingError, load_job_sizing
+from olf.common.job_sizing import JOB_SIZES_PATH, JobSizingError, load_job_sizing, load_size_catalog
 from olf.common.profile import Size, resolve_topology, validate_deployment_profile
 
 sys.path.insert(0, str(E2E_REPO_ROOT / "packages/runtime"))
@@ -112,3 +113,20 @@ def test_the_roots_receive_the_profiles_size_as_one_typed_variable(tmp_path: Pat
 
     assert sizing == load_job_sizing(E2E_REPO_ROOT, Size.LARGE).terraform_value()
     assert sizing["size"] == "large"
+
+
+def test_the_pods_get_every_size_in_the_units_a_jobs_yml_entry_uses() -> None:
+    catalog = load_size_catalog(E2E_REPO_ROOT, Size.MEDIUM)
+
+    assert catalog.default == "medium" and set(catalog.sizes) == {size.value for size in Size}
+    # The same small as the run pod and the Floe Job get when the stage sizes nothing.
+    assert catalog.sizes["small"].run == JobResources(cpu="250m", memory_mb=512, memory_limit_mb=2048)
+    assert catalog.sizes["small"].floe == JobResources(cpu="500m", memory_mb=1024, memory_limit_mb=6144)
+    assert SizeCatalog.from_json(catalog.to_json()) == catalog
+
+
+def test_a_run_pod_quantity_the_catalog_cannot_read_is_refused_by_name(tmp_path: Path) -> None:
+    root = _write_sizes(tmp_path, lambda sizes: sizes["large"]["run_pod"].update(memory_limit="8G"))
+
+    with pytest.raises(JobSizingError, match=r"sizes.large.run_pod.memory_limit must be a whole number of Mi or Gi"):
+        load_size_catalog(root, Size.SMALL)
