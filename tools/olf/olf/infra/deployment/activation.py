@@ -776,6 +776,8 @@ class _RollbackTarget:
     pull_secret: str | None = None
     # The engine the image ran with: it may not install the newly requested one's adapter.
     compute_engine: ComputeEngine = ComputeEngine.TRINO
+    # The size catalog it ran with: a jobs.yml entry without a size starts from that release's spec.jobs.size.
+    job_sizes: str = ""
 
 
 def _rollback_target(provider: DeploymentProvider, *, namespace: str, env: Mapping[str, str]) -> _RollbackTarget | None:
@@ -880,12 +882,25 @@ def _rollback_target(provider: DeploymentProvider, *, namespace: str, env: Mappi
             f"({sorted(map(str, engines))}), so a failed activation could not be rolled back onto it. "
             "Refusing to upgrade."
         ) from exc
+    # A release from before jobs.yml sized jobs got no catalog and ran every job at the platform's size.
+    catalogs = {
+        str(entry.get("value") or "")
+        for deployment in (values or {}).get("deployments") or []
+        for entry in deployment.get("env") or []
+        if entry.get("name") == JOB_SIZES_ENV
+    } or {""}
+    if len(catalogs) != 1:
+        raise _RollbackUncapturable(
+            f"the current {_RELEASE!r} release in {namespace} gives its code locations different job sizes, so a "
+            "failed activation could not be rolled back onto it. Refusing to upgrade."
+        )
     return _RollbackTarget(
         image=images.pop(),
         locations=tuple(locations),
         revision=revision,
         pull_secret=(pull_secrets or [None])[0],
         compute_engine=engine,
+        job_sizes=catalogs.pop(),
     )
 
 
@@ -1237,7 +1252,7 @@ def deploy_revision(
                                 image=rollback.image,
                                 pull_secret=rollback.pull_secret,
                                 compute_engine=rollback.compute_engine,
-                                job_sizes=job_sizes,
+                                job_sizes=rollback.job_sizes,
                                 node_collector=runs_node_collector(provider),
                             ),
                             sort_keys=False,

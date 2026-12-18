@@ -636,6 +636,32 @@ def test_a_rollback_restores_the_engine_the_previous_release_ran(harness, monkey
     assert {"name": "OPENLAKEFORGE_COMPUTE_ENGINE", "value": "trino"} in env
 
 
+def test_a_rollback_restores_the_job_sizes_the_previous_release_ran(harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A jobs.yml entry without a size starts from the stage's size, which the rollback must put back."""
+
+    def catalog() -> dict:
+        env = harness.helm.installed["olf-dev"]["deployments"][0]["env"]
+        return json.loads(next(entry["value"] for entry in env if entry["name"] == "OPENLAKEFORGE_JOB_SIZES"))
+
+    harness.deploy("dev")
+    local = DeploymentContext.local
+    monkeypatch.setattr(
+        DeploymentContext,
+        "local",
+        lambda **kwargs: local(**{**kwargs, "topology": replace(kwargs["topology"], jobs_size=Size.MEDIUM)}),
+    )
+    monkeypatch.setattr(
+        activation_module,
+        "commit_active",
+        lambda *a, **k: (_ for _ in ()).throw(project_activation.ProjectActivationError("pointer write failed")),
+    )
+
+    with pytest.raises(project_activation.ProjectActivationError):
+        harness.deploy("dev")
+
+    assert catalog()["default"] == "small"
+
+
 def test_the_same_revision_on_a_newer_distribution_is_rolled_out_again(
     harness,
     monkeypatch: pytest.MonkeyPatch,
