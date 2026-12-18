@@ -265,7 +265,7 @@ Superset and OpenMetadata. The compute engine builds the Gold dbt models.
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `spec.query.engine` | `trino` | `trino` | The only query engine today. Every deployment runs it, whatever the compute engine: Gold maintenance and the OpenMetadata profiler use it too. |
-| `spec.compute.engine` | `trino`, `polars` | `trino` | `trino` sends the models' SQL to the query engine. `polars` runs them inside the Dagster run pod. |
+| `spec.compute.engine` | `trino`, `polars`, `duckdb` | `trino` | `trino` sends the models' SQL to the query engine. `polars` and `duckdb` run them in a Kubernetes Job per product. |
 
 Both hold for every stage, so a revision promoted from DEV to PROD is built by
 the same engine. After changing `compute.engine`, run `olf project deploy` for
@@ -285,11 +285,23 @@ spec:
 - It is accepted on `local`, and on `onprem` with the in-cluster SeaweedFS.
   On AWS, Azure, Scaleway, OVHcloud and your own S3 store it is refused,
   because it relies on Polaris issuing storage credentials.
-- The project-code image must install `dbt-polars`. The published image does
-  not yet, and its code servers refuse to start with this engine.
-- The models use the run pod's memory, which `spec.jobs.size` sets.
+- The project-code image installs `dbt-polars` 0.6.2+olf.2: 0.6.2 plus
+  `ignored_model_configs`, which the Polars profile sets, built from a fork
+  until a dbt-polars release includes it.
+- Each product's dbt build runs in its own Kubernetes Job. Give it the memory
+  its models need in [`jobs.yml`](descriptors.md#jobsyml).
 - An amount of exactly half a cent can round to the other cent, because Trino
   and Polars round floating-point values to `decimal` differently.
+
+`duckdb` is experimental too, and `olf profile validate` says so:
+
+- It is accepted where `polars` is, for the same reason.
+- The published project-code image installs `dbt-duckdb`.
+- The Gold project needs `macros/materialization_table_duckdb.sql`, which
+  `olf product new` writes when it creates the Gold project. Add it by hand to a
+  project created before it: without it every model fails.
+- DuckDB takes its Job's memory limit (`jobs.yml`) less 1 GiB, and spills what does not
+  fit to the pod's disk, so a model can be larger than the pod's memory.
 
 ### `spec.query` and `spec.storage`
 
@@ -496,7 +508,8 @@ cannot be rebuilt from their sources, do not change the size.
 ### `spec.jobs`
 
 One optional field, `size` (`small`, `medium` or `large`, default `small`),
-sizes the work every stage runs: Dagster's run time limit, the run pods that
+is the size of every job that the project's
+[`jobs.yml`](descriptors.md#jobsyml) does not size itself: Dagster's run time limit, the run pods that
 run the dlt Bronze extracts and dbt, and each domain's Floe Job. It picks one
 row of `release/job-sizes.yaml`, which a Terraform root receives as its
 `job_sizing` variable. The local root (providers `local` and `onprem`) and the

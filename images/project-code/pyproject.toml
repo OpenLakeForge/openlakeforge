@@ -24,6 +24,13 @@ dependencies = [
   # dagster-dbt 0.29.26 stopped installing dbt-core (it is now an extra); pin the
   # dbt engine the runtime is built and tested against.
   "dbt-core==1.11.17",
+  "dbt-duckdb==1.12.0",
+  # Builds Gold when spec.compute.engine is polars. 0.6.2 plus ignored_model_configs
+  # (datamindedbe/dbt-polars#104), which the Polars profile sets; built from the
+  # openlakeforge/0.6.2 branch of the fork, commit 20c5aa7a6f49843af13cea925450e9c59861d42e, until a
+  # release includes it. Its hash is in requirements.lock. Its Iceberg extra's pins are
+  # already the image's (pyiceberg 0.12.0).
+  "dbt-polars[iceberg] @ https://github.com/malon64/dbt-polars/releases/download/v0.6.2%2Bolf.2/dbt_polars-0.6.2%2Bolf.2-py3-none-any.whl",
   "dbt-trino==1.10.2",
   "dlt[s3]>=1.17,<2",
   "floe-python==1.3.0",

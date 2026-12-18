@@ -57,7 +57,9 @@ def test_a_product_job_runs_its_steps_in_process() -> None:
 def test_a_product_job_on_the_multiprocess_executor_is_refused() -> None:
     product = SimpleNamespace(id="order_revenue", job_name="order_revenue_job")
 
-    with pytest.raises(RuntimeError, match="order_revenue_job must use the in-process executor; it uses 'multi"):
+    with pytest.raises(
+        RuntimeError, match="order_revenue_job must use the in-process or Kubernetes executor; it uses 'multi"
+    ):
         project_code_check._verify_in_process_execution(product, _job("multi_or_in_process_executor"))
 
 
