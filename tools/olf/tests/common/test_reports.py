@@ -150,8 +150,9 @@ def _platform_api_superset(server: FakeSuperset) -> None:
     server.users[reports.PLATFORM_API_USERNAME] = 9
     server.dashboards[_DASHBOARD_UUID] = 4
     server.dashboard_assets[4] = {"charts": [5], "datasets": [6]}
-    # admin (1) imported everything; a person (2) co-owns the chart; the dataset was already handed over.
-    server.owners.update({("dashboard", 4): [1], ("chart", 5): [1, 2], ("dataset", 6): [1, 9]})
+    # admin (1) imported everything; a person (2) co-edits the chart; the dataset was already handed over (the
+    # user's subject is 9 + 100).
+    server.owners.update({("dashboard", 4): [1], ("chart", 5): [1, 2], ("dataset", 6): [1, 109]})
 
 
 def test_import_reports_grants_the_platform_api_its_schemas_and_hands_each_dashboard_over(
@@ -176,8 +177,8 @@ def test_import_reports_grants_the_platform_api_its_schemas_and_hands_each_dashb
 
     assert fake_superset.roles[reports.PLATFORM_API_ROLE] == {1}
     assert fake_superset.roles[reports.DATA_ACCESS_ROLE] == {1}
-    # Every owner is kept; the dataset that already had the user is left alone.
-    assert fake_superset.owner_puts == [("dashboard", 4, [1, 9]), ("chart", 5, [1, 2, 9])]
+    # Every editor is kept; the dataset that already had the user is left alone.
+    assert fake_superset.owner_puts == [("dashboard", 4, [1, 109]), ("chart", 5, [1, 2, 109])]
     made, granted = ("info", "Made olf-platform-api a co-owner of 2 report asset(s)"), progress.messages[-1]
     # The handover comes first: it is what makes Superset create the catalog-qualified permission.
     assert progress.messages.index(made) < progress.messages.index(granted)

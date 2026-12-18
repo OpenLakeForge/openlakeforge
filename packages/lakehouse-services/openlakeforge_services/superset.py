@@ -180,29 +180,41 @@ class SupersetClient(JsonHttpClient):
         found = self.request("GET", "/api/v1/security/users/", params={"q": _filter("username", username)})
         return next((int(u["id"]) for u in found.get("result", []) if u.get("username") == username), None)
 
-    def add_owner(self, dashboard: str, user_id: int) -> int:
-        """Make `user_id` an owner of a dashboard (by uuid or slug), its charts and their datasets.
+    def subject_id(self, user_id: int) -> int | None:
+        """The id of the subject Superset 7 keeps for a user, or None when it has none.
 
-        Each keeps every owner it has: Superset's PUT replaces the list, so the
-        new list is the current one plus this user. Returns how many objects
-        gained the owner; repeating it changes nothing.
+        Editors are subjects (a user, a role or a group), no longer user ids.
         """
+        query = json.dumps({"filters": [{"col": "user_id", "opr": "eq", "value": user_id}], "page_size": 1})
+        found = self.request("GET", "/api/v1/security/subject/", params={"q": query})
+        return next((int(s["id"]) for s in found.get("result", []) if s.get("user_id") == user_id), None)
+
+    def add_owner(self, dashboard: str, user_id: int) -> int:
+        """Make `user_id` an editor of a dashboard (by uuid or slug), its charts and their datasets.
+
+        Superset 7 calls owners editors and names them by subject. Each object keeps every editor it has:
+        the PUT replaces the list, so the new list is the current one plus this user's subject. Returns
+        how many objects gained the editor; repeating it changes nothing.
+        """
+        subject = self.subject_id(user_id)
+        if subject is None:
+            raise ServiceClientError(f"Superset has no subject for user {user_id}")
         ref = quote(dashboard, safe="")
         board = self.request("GET", f"/api/v1/dashboard/{ref}")["result"]
-        targets = [("dashboard", int(board["id"]), board.get("owners") or [])]
+        targets = [("dashboard", int(board["id"]), board.get("editors") or [])]
         for kind, path in (("chart", "charts"), ("dataset", "datasets")):
             for item in self.request("GET", f"/api/v1/dashboard/{ref}/{path}").get("result", []):
                 shown = self.request("GET", f"/api/v1/{kind}/{int(item['id'])}")["result"]
-                targets.append((kind, int(item["id"]), shown.get("owners") or []))
+                targets.append((kind, int(item["id"]), shown.get("editors") or []))
         changed = 0
-        for kind, pk, owners in targets:
-            held = [int(owner["id"]) for owner in owners]
-            if user_id in held:
+        for kind, pk, editors in targets:
+            held = [int(editor["id"]) for editor in editors]
+            if subject in held:
                 continue
             self.send(
                 "PUT",
                 f"/api/v1/{kind}/{pk}",
-                json={"owners": [*held, user_id]},
+                json={"editors": [*held, subject]},
                 headers={"X-CSRFToken": self._csrf_token(), "Referer": self.base_url},
             )
             changed += 1
