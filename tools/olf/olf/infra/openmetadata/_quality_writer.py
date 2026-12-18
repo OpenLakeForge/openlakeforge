@@ -27,15 +27,15 @@ JWT_KEY = "OPENMETADATA_QUALITY_WRITER_JWT"
 _UPSERT = (200, 201)
 
 # Exactly what the publisher's calls (openlakeforge_services.quality_publisher.QualityCatalog) are authorized
-# against on 1.13.6:
+# against on 2.1.2:
 # - GET tables/name/{fqn}?fields=columns: VIEW_BASIC on the table (TableResource maps `columns` to it).
 # - PUT testDefinitions: CREATE on the definition, or EDIT_ALL once it exists (EntityResource.createOrUpdate).
-# - PUT testCases: EDIT_TESTS on the table, or CREATE or EDIT_ALL on the case, any one of them.
+# - PUT testCases: a new case needs CREATE_TESTS on the table or CREATE on the case; an existing one EDIT_TESTS on the
+#   table, or CREATE or EDIT_ALL on the case (TestCaseWriteAuthRequests).
 # - POST testCaseResults/{fqn}: EDIT_TESTS on the table or EDIT_ALL on the case; GET: VIEW_TESTS on the table or
 #   VIEW_ALL on the case. There is no testCaseResult resource to grant.
-# The case-side alternatives cannot create a case: DefaultAuthorizer tries them with a context that resolves the case
-# by name, and a case that does not exist yet raises EntityNotFoundException, which the ANY evaluation does not catch.
-# EDIT_TESTS on the table is therefore the one grant that works, and it covers the results too. VIEW_TESTS is chosen
+# The table-side grants are chosen over CREATE and EDIT_ALL on the case, which would reach every case on the server;
+# EDIT_TESTS also covers the results. VIEW_TESTS is chosen
 # over VIEW_ALL on the case, which would also match ViewTestCaseFailedRowsSample, the failed rows a case may hold.
 # The table's test suite is created by the server with the first case, so no testSuite grant is needed.
 RULES: tuple[dict[str, Any], ...] = (
@@ -43,7 +43,7 @@ RULES: tuple[dict[str, Any], ...] = (
         "name": "QualityWriter-Tables",
         "description": "Find a registered table and its columns, and add and read its test cases and results.",
         "resources": ["table"],
-        "operations": ["ViewBasic", "ViewTests", "EditTests"],
+        "operations": ["ViewBasic", "ViewTests", "CreateTests", "EditTests"],
         "effect": "allow",
     },
     {

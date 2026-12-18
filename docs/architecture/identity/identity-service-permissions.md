@@ -277,15 +277,15 @@ Each governed stage publishes its quality results as its own bot,
 `olf-quality-writer-<stage>` (ADR 0007 D13). Every bot holds one role,
 `OlfQualityWriterRole` (`tools/olf/olf/infra/openmetadata/_quality_writer.py`),
 whose policy grants what the publisher's routes are authorized against on
-1.13.6 and nothing else:
+2.1.2 and nothing else:
 
 | Resource | Operations |
 | --- | --- |
-| Tables | `ViewBasic`, `ViewTests`, `EditTests` |
+| Tables | `ViewBasic`, `ViewTests`, `CreateTests`, `EditTests` |
 | Test definitions | `Create`, `EditAll` |
 
-`EditTests` on the table is the only grant that lets 1.13.6 create a new test
-case, and it also covers adding a result. The role has no other edit on a
+On 2.1.2 `CreateTests` on the table creates a new test case and `EditTests`
+updates one and adds its results. The role has no other edit on a
 table, so a description, tag or lineage edit answers 403; the Full e2e
 (`tools/olf/olf/infra/e2e/_quality_writer.py`) asserts the description and
 lineage refusals with the stage's own token. It has no `ViewAll`, which would
