@@ -613,20 +613,30 @@ class MetadataReconciler:
         self.reconcile("databaseSchemas", schema_fqn, payload, owned, fields="domains,extension")
         self._ensured_schema_fqns.add(schema_fqn)
 
-    def tag_table(self, schema_fqn: str, name: str, tags: Sequence[str]) -> bool:
-        """Stamp the marker and the product's `tags` on a table OpenMetadata holds; False when it holds none yet.
+    def ensure_table(self, schema_fqn: str, name: str, tags: Sequence[str] = ()) -> None:
+        """Register a table the stage's pipelines write, before their lineage arrives.
 
-        Tables are never registered ahead of their pipelines: OpenMetadata 2.1 creates the table an OpenLineage
-        event names under the mapped service, and the Trino crawl finds the rest. A Gold table its pipeline has
-        not built yet gets its tags on the next deploy. The schema is scoped to the current stage, so the tags
+        OpenMetadata 2.1 creates the tables an OpenLineage edge names, but not
+        a table on no edge (a model that reads no table), and the tags and
+        asset links this deploy writes need the table before its pipeline runs
+        (a live run without registration lost both, ADR 0007 History). The
+        crawl adopts the entity by FQN and fills in its columns. POST, not
+        PUT: an upsert with no columns would delete the ones the ingestion
+        found, so an existing table (409) is left alone, and is only read first
+        so a deploy that changes nothing writes nothing. The marker and the
+        product's `tags` are the only fields patched onto a table this deploy
+        did not create. The schema is scoped to the current stage, so the tags
         never reach another stage's tables.
         """
         self.require_stage_scoped(schema_fqn, "table")
-        fqn = f"{schema_fqn}.{name}"
-        if self.lookup("tables", fqn, "") is None:
-            return False
-        self.reconcile("tables", fqn, {}, {}, fields="extension,tags", tags=tags)
-        return True
+        self.reconcile(
+            "tables",
+            f"{schema_fqn}.{name}",
+            {"name": name, "databaseSchema": schema_fqn, "columns": []},
+            {},
+            fields="extension,tags" if tags else "extension",
+            tags=tags,
+        )
 
     def held_asset_ids(self, product_name: str) -> set[str] | None:
         """The ids of the assets a data product holds, or None when OpenMetadata does not answer with a list
@@ -722,8 +732,8 @@ class MetadataDeployer:
     def ensure_database_schema(self, schema_fqn: str, domain: Mapping[str, Any] | None = None) -> None:
         self._reconciler.ensure_database_schema(schema_fqn, domain)
 
-    def tag_table(self, schema_fqn: str, name: str, tags: Sequence[str]) -> bool:
-        return self._reconciler.tag_table(schema_fqn, name, tags)
+    def ensure_table(self, schema_fqn: str, name: str, tags: Sequence[str] = ()) -> None:
+        self._reconciler.ensure_table(schema_fqn, name, tags)
 
     def list_schema_tables(self, schema_fqn: str) -> list[dict]:
         return self._reconciler.list_schema_tables(schema_fqn)
@@ -1022,8 +1032,12 @@ class MetadataDeployer:
             self.progress.info(f"Reconciled OpenMetadata domain: {domain_body['name']}")
             glossary.tag_entity("domains", domain.name, glossary.domain_terms(domain.name))
             silver_fqn = self.config.catalog_silver_schema_fqns[domain.name]
-            # Silver tables come from lineage and the crawl; their domain comes from the schema.
             self.ensure_database_schema(silver_fqn, domain_entity)
+            # Every table a pipeline writes is registered before it runs, so
+            # its lineage resolves (ensure_table); the domain comes from the
+            # schema.
+            for table in domain.silver_tables:
+                self.ensure_table(silver_fqn, table)
 
             for product in domain.products:
                 product_body = product_payload(product)
@@ -1052,8 +1066,8 @@ class MetadataDeployer:
                 for table in product.gold_tables:
                     role = product.gold_roles.get(table)
                     table_tags = (*product_tags, *([gold_role_tag(role)] if role else []))
-                    if self.tag_table(schema_fqn, table, table_tags):
-                        expected_tags.append(("tables", f"{schema_fqn}.{table}", table_tags))
+                    self.ensure_table(schema_fqn, table, table_tags)
+                    expected_tags.append(("tables", f"{schema_fqn}.{table}", table_tags))
                 glossary.tag_entity("dataProducts", product.id, glossary.product_terms(product.id))
                 glossary.tag_columns(product.id, schema_fqn)
 

@@ -61,17 +61,17 @@ so a repeat deploy of one revision writes nothing and deletes nothing; see
 [metadata ownership](../guides/operations/metadata-ownership.md). Enforced by:
 `MetadataReconciler` in `packages/lakehouse-services/openlakeforge_services/governance.py`.
 
-**D5. Each governed stage's lineage lands on its own tables, which
-OpenMetadata creates from the lineage.** Each stage emits under its own
-`dagster_<stage>` namespace, and OpenMetadata resolves a dataset by
+**D5. Each governed stage's lineage lands on its own tables, which are
+registered at activation.** Each stage emits under its own `dagster_<stage>`
+namespace, and OpenMetadata resolves a dataset by
 `<service>.<database>.<schema>.<table>`, so a stage's edges stay on its own
-`lakehouse_<stage>` tables. `deploy-metadata` registers at activation each
-`<domain>_silver` and `<product>_gold` schema, never a table: OpenMetadata
-creates the table an event names under the service its
-`namespaceToServiceMapping` maps the Trino namespace to, and the crawl fills
-in the rest. A Gold table gets its product tags on the first deploy after its
-pipeline built it. Edges are recorded without a pipeline reference, and
-nothing may rely on pipeline entities. Enforced by:
+`lakehouse_<stage>` tables. An edge needs both tables registered before the
+event arrives, so `deploy-metadata` registers at activation each
+`<domain>_silver` and `<product>_gold` schema and every table the stage's
+pipelines write: one per Floe entity under Silver, one per dbt model under
+Gold. A table is only ever created, never overwritten; the crawl adopts it by
+name and fills in its columns. Edges are recorded without a pipeline
+reference, and nothing may rely on pipeline entities. Enforced by:
 `assert_openmetadata_stage_lineage` in `tools/olf/olf/infra/e2e/_assertions.py`
 (each stage's Gold lineage exists and never reaches another stage's database).
 
@@ -207,8 +207,10 @@ fields the reconciler owns (D4). Enforced by: `run_trino_ingestion` in
 
 - The Bronze→Silver→Gold graph resolves in OpenMetadata only when governance
   is enabled, and the Floe profile stays credential-free.
-- An edge whose Trino namespace is not in `namespaceToServiceMapping` is
-  lost: OpenMetadata creates a missing table only under a mapped service.
+- OpenMetadata 2.1 creates the tables an OpenLineage edge names, but D5 still
+  registers them: a model that reads no table (`dim_date`) is on no edge, and
+  the product tags, role tags and asset links D4 writes at activation need the
+  Gold tables before their pipelines run.
 - OpenMetadata policies cannot match a table's FQN, so `OlfQualityWriterRole`
   does not keep stages apart. A stage's bot is a separate credential to revoke
   and a separate author in a result's history; the DEV/PROD boundary is the
@@ -284,6 +286,7 @@ fields the reconciler owns (D4). Enforced by: `run_trino_ingestion` in
 - 2026-12-17: D7 also maps the catalog's REST address, because dbt-polars
   names its datasets by it; without it OpenMetadata kept 17 of the reference
   project's 37 Gold table links.
-- 2026-12-17 (#1554): OpenMetadata 2.1.2 creates the tables an OpenLineage
-  event names, so D5 no longer registers tables at activation; it registers
-  the schemas only.
+- 2026-12-18 (#1554): on OpenMetadata 2.1.2, which creates the tables a
+  lineage edge names, a live run without D5's table registration lost the
+  Gold tables on no edge and every Gold role tag and asset link until a later
+  deploy (run 50253712301), so D5 keeps registering them.
