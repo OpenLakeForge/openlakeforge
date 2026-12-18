@@ -171,7 +171,8 @@ def test_the_role_grants_exactly_what_the_publishers_calls_are_authorized_agains
 
 def test_the_role_edits_only_tests_reads_no_row_sample_and_holds_nothing_on_lineage_or_every_resource() -> None:
     grants = _grants()
-    assert not {op for resource, op in grants if resource == "table"} - {"ViewBasic", "ViewTests", "CreateTests", "EditTests"}
+    table_ops = {op for resource, op in grants if resource == "table"}
+    assert not table_ops - {"ViewBasic", "ViewTests", "CreateTests", "EditTests"}
     assert not {resource for resource, _ in grants} & {"all", "All", "*", "lineage", "bot", "user", "role", "policy"}
     # ViewAll would match ViewSampleData on a table and ViewTestCaseFailedRowsSample on a case: row samples.
     assert not {op for _, op in grants} & {"All", "ViewAll", "EditDescription", "EditLineage", "EditTags", "Delete"}
