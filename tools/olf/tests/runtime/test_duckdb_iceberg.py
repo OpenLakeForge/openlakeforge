@@ -54,6 +54,20 @@ def test_a_rebuild_without_a_description_clears_the_comment(tmp_path: Path) -> N
     assert _table(plugin).properties["comment"] == "Back again."
 
 
+def test_a_rebuild_without_a_column_doc_clears_it(tmp_path: Path) -> None:
+    plugin = _plugin(tmp_path)
+    sql = "select 1 as order_id, 'open' as status"
+    _store(plugin, sql, column_docs={"order_id": "The order.", "status": "Its state."})
+
+    _store(plugin, sql, column_docs={"order_id": "The order.", "status": ""})
+    schema = _table(plugin).schema()
+    assert schema.find_field("order_id").doc == "The order."
+    assert not schema.find_field("status").doc
+
+    _store(plugin, sql)  # column docs not persisted: they stay
+    assert _table(plugin).schema().find_field("order_id").doc == "The order."
+
+
 def test_a_rebuild_replaces_rows_and_columns_in_one_snapshot(tmp_path: Path) -> None:
     plugin = _plugin(tmp_path, chunk_bytes=1)  # one chunk per batch: the rebuild appends after its overwrite
     _store(plugin, "select 1 as order_id, 'open' as status")

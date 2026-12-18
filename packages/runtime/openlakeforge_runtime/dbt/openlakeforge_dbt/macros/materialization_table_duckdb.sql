@@ -9,8 +9,8 @@
   {% call statement('main') -%}
     describe ({{ sql }})
   {%- endcall %}
-  {%- set column_docs = {} -%}
-  {%- if config.persist_column_docs() -%}
+  {%- set column_docs = {} if config.persist_column_docs() else none -%}
+  {%- if column_docs is not none -%}
     {%- for name, column in model.columns.items() -%}
       {%- do column_docs.update({name: column.description}) -%}
     {%- endfor -%}

@@ -50,6 +50,7 @@ dagster = [
   "dagster==1.13.31",
   "dagster-dbt==0.29.31",
   "dagster-floe[floe]==0.10.0",
+  "dagster-k8s==0.29.31",
   "dbt-core==1.11.17",
   "dbt-duckdb==1.12.0",
   "dbt-trino==1.10.2",
@@ -109,6 +110,7 @@ warn_unreachable = true
 module = [
   "dagster.*",
   "dagster_dbt.*",
+  "dagster_k8s.*",
   "dbt.adapters.duckdb.*",
   "dlt",
   "dlt.*",

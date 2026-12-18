@@ -81,7 +81,9 @@ class Plugin(BasePlugin):
         config = target_config.config
         relation = target_config.relation
         identifier = (relation.schema, relation.identifier)
-        docs = {name.lower(): doc for name, doc in (config.get("column_docs") or {}).items() if doc}
+        # None when the model does not persist column docs: then the columns' docs are left alone.
+        column_docs = config.get("column_docs")
+        docs = None if column_docs is None else {name.lower(): doc for name, doc in column_docs.items() if doc}
         # None when the model does not persist relation docs: then the table's comment is left alone.
         comment = config.get("description")
 
@@ -109,11 +111,13 @@ class Plugin(BasePlugin):
                         update.delete_column(field.name)
                 update.union_by_name(schema)
 
-        with transaction.update_schema() as update:
-            for field in transaction.table_metadata.schema().fields:
-                doc = docs.get(field.name.lower())
-                if doc and doc != field.doc:
-                    update.update_column(field.name, doc=doc)
+        if docs is not None:
+            # A column the model no longer describes loses its doc, as a Trino rebuild would drop it.
+            with transaction.update_schema() as update:
+                for field in transaction.table_metadata.schema().fields:
+                    doc = docs.get(field.name.lower(), "")
+                    if doc != (field.doc or ""):
+                        update.update_column(field.name, doc=doc)
         if comment:
             transaction.set_properties(comment=comment)
         elif comment is not None and table is not None and "comment" in table.properties:
