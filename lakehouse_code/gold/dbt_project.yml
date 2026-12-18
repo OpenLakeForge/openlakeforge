@@ -11,7 +11,10 @@ clean-targets: ["target", "dbt_packages"]
 
 models:
   gold:
-    +database: "{{ env_var('OPENLAKEFORGE_CATALOG_NAME') }}"
+    # Spark names relations schema.table and takes the stage's catalog as its default (profiles/spark.yml).
+    +database: "{{ env_var('OPENLAKEFORGE_CATALOG_NAME') if target.type != 'spark' else '' }}"
+    # Spark writes Iceberg only when asked; Trino's catalog is Iceberg already and reads this as the data file format.
+    +file_format: "{{ 'iceberg' if target.type == 'spark' else 'parquet' }}"
     +materialized: table
     +on_table_exists: replace
     # Descriptions in schema.yml become table and column comments, which Trino DESCRIBE and the OpenMetadata Trino

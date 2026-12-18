@@ -263,6 +263,7 @@ class ComputeEngine(StrEnum):
     TRINO = "trino"
     POLARS = "polars"
     DUCKDB = "duckdb"
+    SPARK = "spark"
 
 
 # Their roots pass no `query_sizing` to modules/query/trino, so a larger size would be a silent no-op (ADR 0011).

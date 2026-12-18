@@ -58,9 +58,10 @@ Iceberg) -> dbt-trino (Gold Iceberg) -> Trino -> Superset`. Enforced by:
 | Metrics, optional | Prometheus with a restricted kube-state-metrics (ADR 0024); local, on by default in Full, or with `spec.observability.metrics.enabled` |
 
 **D6. Trino is the query engine and the default Gold compute engine.**
-`spec.compute.engine: polars` (ADR 0011 D1) builds Gold with dbt-polars in
-a Kubernetes Job per product instead, as an experiment; Trino still answers queries and
-runs Gold maintenance. `spec.compute.engine: duckdb` is a second
+`spec.compute.engine: polars` or `spark` (ADR 0011 D1) builds Gold with dbt-polars,
+or dbt-spark running Spark in local mode, in a Kubernetes Job per product instead,
+as an experiment; Trino still answers queries and
+runs Gold maintenance. `spec.compute.engine: duckdb` is a third
 experiment, in the same Job: DuckDB computes each model and does not write it.
 DuckDB's Iceberg writer has no `CREATE OR REPLACE`, so openlakeforge_dbt's
 `table` materialization hands the result to a dbt-duckdb plugin that commits
@@ -139,3 +140,5 @@ Enforced by: `olf check components`.
 - 2026-12-18: D6: DuckDB can compute Gold in the run pod, as an experiment,
   with PyIceberg committing each table; the rejected alternative is now
   dbt-duckdb writing Gold itself.
+- 2026-12-18: D6: `spec.compute.engine: spark` can build Gold too, as an
+  experiment.

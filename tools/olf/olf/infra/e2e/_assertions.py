@@ -20,6 +20,7 @@ from openlakeforge_services.openmetadata import OpenMetadataClient, OpenMetadata
 from openlakeforge_services.superset import SupersetClient
 
 from olf.common import config, log
+from olf.common.profile import ComputeEngine
 from olf.common.project import ProjectSpec
 from olf.infra import access, k8s, superset, trino
 from olf.infra.contracts import CONTRACT_STAGE_ENV
@@ -163,6 +164,11 @@ def check_openmetadata_assets(cfg: E2EConfig) -> None:
             database_fqn=database_fqn,
             tables={product.id: product_gold_tables(cfg, product) for product in cfg.inventory.products},
         )
+        topology = getattr(cfg.deployment, "topology", None)
+        if topology is not None and topology.compute_engine is ComputeEngine.SPARK:
+            # dbt-ol refuses dbt-spark's session method, so the runtime builds Gold with plain dbt and emits none.
+            log.info("Skipping Gold lineage: Gold on Spark emits no OpenLineage events.")
+            return
         try:
             assert_openmetadata_stage_lineage(client, stage=stage, database_fqn=database_fqn, tables=lineage_tables)
         except E2EError as exc:
