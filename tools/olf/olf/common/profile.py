@@ -207,6 +207,8 @@ class Provider(StrEnum):
 _LOCAL_LIKE = (Provider.LOCAL, Provider.ONPREM)
 # Reach their stack through one forward of Traefik on *.localhost, plain HTTP; nothing is published (#1673).
 _FORWARDED_CLOUDS = (Provider.SCALEWAY, Provider.OVHCLOUD)
+# Where Gold is catalogued in Polaris, with credentials it vends or the stage's key (ADR 0019 D4).
+_POLARS_PROVIDERS = (*_LOCAL_LIKE, *_FORWARDED_CLOUDS)
 
 
 @dataclass(frozen=True)
@@ -914,17 +916,15 @@ def _engine[E: (QueryEngine, ComputeEngine)](
         ) from exc
 
 
-def _compute_engine(
-    spec: Mapping[str, Any], provider: Provider, *, external_storage: bool, source: str
-) -> ComputeEngine:
+def _compute_engine(spec: Mapping[str, Any], provider: Provider, *, source: str) -> ComputeEngine:
     if "compute" in spec and isinstance(spec["compute"], Mapping):
         _forbid_unexpected(spec["compute"], {"engine"}, where=f"{source}: spec.compute")
     engine = _engine(spec, "compute", ComputeEngine, source=source)
-    if engine is ComputeEngine.POLARS and (provider not in _LOCAL_LIKE or external_storage):
-        # Elsewhere the catalog is Glue, or Polaris runs keyed and hands out no storage credentials (ADR 0019 D4).
+    if engine is ComputeEngine.POLARS and provider not in _POLARS_PROVIDERS:
+        # AWS catalogs Gold in Glue, which dbt-polars cannot write through; Azure has not run it.
         raise DeploymentProfileError(
-            f"{source}: spec.compute.engine 'polars' needs Polaris to issue its storage credentials, which olf "
-            "supports only with the in-cluster SeaweedFS of providers 'local' and 'onprem'; use 'trino'"
+            f"{source}: spec.compute.engine 'polars' runs only on providers "
+            f"{', '.join(repr(p.value) for p in _POLARS_PROVIDERS)}; use 'trino'"
         )
     return engine
 
@@ -1576,9 +1576,7 @@ def validate_deployment_profile(
         identity=identity,
         project=project,
         query_engine=_engine(spec, "query", QueryEngine, source=source),
-        compute_engine=_compute_engine(
-            spec, provider.type, external_storage=storage_endpoint is not None, source=source
-        ),
+        compute_engine=_compute_engine(spec, provider.type, source=source),
         query_size=query_size,
         storage_size=_validate_size(spec, "storage", source=source),
         jobs_size=jobs_size,

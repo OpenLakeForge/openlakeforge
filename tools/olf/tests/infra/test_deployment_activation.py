@@ -585,6 +585,31 @@ def test_changing_only_the_compute_engine_rolls_the_stage_out_again(harness, mon
     assert len(harness.helm.rollouts) == 2 and engine() == "polars"
 
 
+_SEAWEEDFS, _GENERIC = "storage.s3_compatible.seaweedfs", "storage.s3_compatible.generic"
+
+
+@pytest.mark.parametrize(
+    ("contract", "mode"),
+    [
+        # In-cluster SeaweedFS: Polaris vends each table's credentials.
+        ({"OPENLAKEFORGE_STORAGE_STS_ENDPOINT": "http://seaweedfs-s3.olf-system:8333", "IMPL": _SEAWEEDFS}, "vended"),
+        # A store with STS behind the generic adapter (Ceph, say) is vended too.
+        ({"OPENLAKEFORGE_STORAGE_STS_ENDPOINT": "https://sts.example", "IMPL": _GENERIC}, "vended"),
+        # A store without STS (Scaleway, OVHcloud, your own): engines use the stage's key (ADR 0019 D4).
+        ({"IMPL": _GENERIC}, "keyed"),
+        # No contract names a store: the in-cluster SeaweedFS defaults.
+        ({"IMPL": _SEAWEEDFS}, "vended"),
+        # Glue issues nothing either way; nothing reads the mode there.
+        ({"OPENLAKEFORGE_CATALOG_TYPE": "glue", "IMPL": _GENERIC}, "vended"),
+    ],
+)
+def test_the_storage_credentials_mode_follows_the_contracts_sts_endpoint(contract: dict, mode: str) -> None:
+    environ = {
+        "OPENLAKEFORGE_STORAGE_IMPLEMENTATION" if key == "IMPL" else key: value for key, value in contract.items()
+    }
+    assert activation_module.storage_credentials_mode(environ) == mode
+
+
 def test_a_rollback_restores_the_engine_the_previous_release_ran(harness, monkeypatch: pytest.MonkeyPatch) -> None:
     """The previous image may not install the new engine's adapter, so its code location would not load."""
     harness.deploy("dev")
@@ -1002,6 +1027,7 @@ _RUNTIME_NAMES_SET_ELSEWHERE = {
     "OPENLAKEFORGE_PROJECT_CODE_IMAGE": "activation",
     "OPENLAKEFORGE_STAGE": "activation",
     "OPENLAKEFORGE_COMPUTE_ENGINE": "activation",
+    "OPENLAKEFORGE_STORAGE_CREDENTIALS_MODE": "activation",
     # openlakeforge_runtime.k8s_log_archive runs in its own CronJob (`_archive_env`).
     "OPENLAKEFORGE_LOG_BASE_URI": "log archiver",
     "OPENLAKEFORGE_LOG_ARCHIVE_SINCE_SECONDS": "log archiver",

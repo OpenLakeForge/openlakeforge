@@ -1,24 +1,37 @@
 {{PROFILE_NAME}}:
-  target: runtime
+  # Where the stage's store has STS, Polaris vends each table's storage credentials. Where it has none (Scaleway,
+  # OVHcloud, your own store), Polaris runs keyed and vends nothing, so the build reads and writes with the stage's
+  # own key, as the stage's dlt and Floe runs do (ADR 0019 D4). The activation sets the mode.
+  target: "{{ 'runtime_keyed' if env_var('OPENLAKEFORGE_STORAGE_CREDENTIALS_MODE', 'vended') == 'keyed' else 'runtime' }}"
   outputs:
     runtime:
-      type: polars
-      catalog: "{{ env_var('OPENLAKEFORGE_CATALOG_NAME') }}"
-      catalog_type: iceberg
-      pyiceberg_type: rest
-      uri: "{{ env_var('OPENLAKEFORGE_CATALOG_REST_URI') }}"
-      warehouse: "{{ env_var('OPENLAKEFORGE_CATALOG_NAME') }}"
-      # Minted for each dbt build, like the token dbt sends through Trino; Polaris vends the storage
-      # credentials for it, so no key is named here.
-      token: "{{ env_var('OPENLAKEFORGE_POLARIS_TOKEN', '') }}"
+      <<: &build
+        type: polars
+        catalog: "{{ env_var('OPENLAKEFORGE_CATALOG_NAME') }}"
+        catalog_type: iceberg
+        pyiceberg_type: rest
+        uri: "{{ env_var('OPENLAKEFORGE_CATALOG_REST_URI') }}"
+        warehouse: "{{ env_var('OPENLAKEFORGE_CATALOG_NAME') }}"
+        # Minted for each dbt build, like the token dbt sends through Trino; Polaris authorizes every table with it.
+        token: "{{ env_var('OPENLAKEFORGE_POLARIS_TOKEN', '') }}"
+        # No model is written here: openlakeforge_dbt's generate_schema_name puts each
+        # model in its product's <product>_gold (ADR 0004). dbt still needs a target schema.
+        schema: gold
+        # A first build that fails leaves no empty table behind.
+        atomic_create: true
+        # dbt-trino settings of the Gold project; Polars always replaces atomically and has no view security.
+        ignored_model_configs: [on_table_exists, view_security]
+        # Models share this pod's memory, so one computes at a time; more threads only overlap the catalog commits.
+        compute_threads: 1
+        threads: "{{ env_var('OPENLAKEFORGE_DBT_THREADS', '1') | int }}"
+      # No key is named here: Polaris vends one for each table.
       header.X-Iceberg-Access-Delegation: vended-credentials
-      # No model is written here: openlakeforge_dbt's generate_schema_name puts each
-      # model in its product's <product>_gold (ADR 0004). dbt still needs a target schema.
-      schema: gold
-      # A first build that fails leaves no empty table behind.
-      atomic_create: true
-      # dbt-trino settings of the Gold project; Polars always replaces atomically and has no view security.
-      ignored_model_configs: [on_table_exists, view_security]
-      # Models share this pod's memory, so one computes at a time; more threads only overlap the catalog commits.
-      compute_threads: 1
-      threads: "{{ env_var('OPENLAKEFORGE_DBT_THREADS', '1') | int }}"
+    runtime_keyed:
+      <<: *build
+      # Polaris refuses delegation it cannot vend, so this output asks for none and names the stage's key. The pod
+      # has the stage's storage Secret as variables named after its keys, which the contract names.
+      s3.endpoint: "{{ env_var('OPENLAKEFORGE_STORAGE_ENDPOINT') }}"
+      s3.region: "{{ env_var('OPENLAKEFORGE_STORAGE_REGION') }}"
+      s3.path-style-access: "{{ env_var('OPENLAKEFORGE_STORAGE_PATH_STYLE_ACCESS', 'false') }}"
+      s3.access-key-id: "{{ env_var(env_var('OPENLAKEFORGE_STORAGE_ACCESS_KEY_ID_KEY', 'AWS_ACCESS_KEY_ID')) }}"
+      s3.secret-access-key: "{{ env_var(env_var('OPENLAKEFORGE_STORAGE_SECRET_ACCESS_KEY_KEY', 'AWS_SECRET_ACCESS_KEY')) }}"

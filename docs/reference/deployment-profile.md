@@ -282,9 +282,12 @@ spec:
 
 `polars` is experimental, and `olf profile validate` says so:
 
-- It is accepted on `local`, and on `onprem` with the in-cluster SeaweedFS.
-  On AWS, Azure, Scaleway, OVHcloud and your own S3 store it is refused,
-  because it relies on Polaris issuing storage credentials.
+- It is accepted on `local`, `onprem`, `scaleway` and `ovhcloud`, with the
+  in-cluster SeaweedFS or your own S3 store. Where the store has STS, Polaris
+  issues each table's storage credentials. Where it has none, the build uses
+  the stage's own key, as Trino does
+  ([ADR 0019](../adr/0019-data-plane-authorization-deferral.md) D4). On AWS
+  and Azure it is refused: AWS catalogs Gold in Glue, and Azure has not run it.
 - The project-code image installs `dbt-polars` 0.6.2+olf.1: 0.6.2 plus
   `ignored_model_configs`, which the Polars profile sets, built from a fork
   until a dbt-polars release includes it.

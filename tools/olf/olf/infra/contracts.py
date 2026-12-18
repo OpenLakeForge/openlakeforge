@@ -265,6 +265,13 @@ def _apply_provider_contracts(env: _Env, contracts: dict[str, Any]) -> None:
     emit("OPENLAKEFORGE_STORAGE_ENDPOINT", storage.get("endpoint"))
     emit("OPENLAKEFORGE_STORAGE_VIRTUAL_HOST_ENDPOINT", storage.get("virtual_host_endpoint"))
     emit("OPENLAKEFORGE_STORAGE_PATH_STYLE_ACCESS", storage.get("path_style_access"))
+    # Not a runtime binding: the activation derives the stage's storage credentials mode from it (ADR 0019 D4).
+    # A store without one is keyed, so an endpoint left in the shell must not survive it.
+    if storage:
+        if storage.get("sts_endpoint"):
+            emit("OPENLAKEFORGE_STORAGE_STS_ENDPOINT", storage["sts_endpoint"])
+        else:
+            env.unset("OPENLAKEFORGE_STORAGE_STS_ENDPOINT")
     emit("OPENLAKEFORGE_STORAGE_SSL_MODE", storage.get("ssl_mode"))
     emit("OPENLAKEFORGE_STORAGE_CREDENTIALS_SECRET_NAME", storage.get("credentials_secret_name"))
     emit("OPENLAKEFORGE_STORAGE_ACCESS_KEY_ID_KEY", storage.get("access_key_id_key"))
