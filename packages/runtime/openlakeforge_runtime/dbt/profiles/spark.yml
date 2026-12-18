@@ -1,42 +1,58 @@
 {{PROFILE_NAME}}:
-  target: runtime
+  # As for Polars and DuckDB: where the stage's store has STS, Polaris vends each table's storage credentials. Where it
+  # has none (Scaleway, OVHcloud, your own store), Polaris runs keyed and vends nothing, so the build reads and writes
+  # with the stage's own key, as the stage's dlt and Floe runs do (ADR 0019 D4). The activation sets the mode.
+  target: "{{ 'runtime_keyed' if env_var('OPENLAKEFORGE_STORAGE_CREDENTIALS_MODE', 'vended') == 'keyed' else 'runtime' }}"
   outputs:
     runtime:
-      type: spark
-      # Spark runs inside this dbt process, on its pod's own CPUs: no cluster, no Thrift Server.
-      method: session
-      # Required by dbt-spark, read by nothing in session mode.
-      host: run-pod
-      # No model is written here: openlakeforge_dbt's generate_schema_name puts each
-      # model in its product's <product>_gold (ADR 0004). dbt still needs a target schema.
-      # dbt-spark names relations schema.table, so the stage's catalog is Spark's default catalog below.
-      schema: gold
-      threads: "{{ env_var('OPENLAKEFORGE_DBT_THREADS', '1') | int }}"
+      <<: &build
+        type: spark
+        # Spark runs inside this dbt process, on its pod's own CPUs: no cluster, no Thrift Server.
+        method: session
+        # Required by dbt-spark, read by nothing in session mode.
+        host: run-pod
+        # No model is written here: openlakeforge_dbt's generate_schema_name puts each
+        # model in its product's <product>_gold (ADR 0004). dbt still needs a target schema.
+        # dbt-spark names relations schema.table, so the stage's catalog is Spark's default catalog below.
+        schema: gold
+        threads: "{{ env_var('OPENLAKEFORGE_DBT_THREADS', '1') | int }}"
       server_side_parameters:
-        spark.master: local[*]
-        # Set by the runtime from the pod's memory limit (render_profiles.spark_driver_memory): the JVM's
-        # off-heap buffers need the rest, and a larger heap gets the pod OOM-killed.
-        spark.driver.memory: "{{ env_var('OPENLAKEFORGE_SPARK_DRIVER_MEMORY', '1g') }}"
-        spark.jars: /opt/spark-jars/iceberg-spark-runtime-4.1_2.13-1.12.0.jar,/opt/spark-jars/iceberg-aws-bundle-1.12.0.jar
-        spark.sql.extensions: org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions
-        # No Hive metastore: every table is in the Polaris catalog, and Derby would write into the working directory.
-        spark.sql.catalogImplementation: in-memory
-        spark.sql.defaultCatalog: stage
-        spark.sql.catalog.stage: org.apache.iceberg.spark.SparkCatalog
-        spark.sql.catalog.stage.type: rest
-        spark.sql.catalog.stage.uri: "{{ env_var('OPENLAKEFORGE_CATALOG_REST_URI') }}"
-        spark.sql.catalog.stage.warehouse: "{{ env_var('OPENLAKEFORGE_CATALOG_NAME') }}"
-        # Minted for each dbt build, like the token dbt sends through Trino; Polaris vends the storage
-        # credentials for it, so no key is named here.
-        spark.sql.catalog.stage.token: "{{ env_var('OPENLAKEFORGE_POLARIS_TOKEN', '') }}"
+        <<: &session
+          spark.master: local[*]
+          # Set by the runtime from the pod's memory limit (render_profiles.spark_driver_memory): the JVM's
+          # off-heap buffers need the rest, and a larger heap gets the pod OOM-killed.
+          spark.driver.memory: "{{ env_var('OPENLAKEFORGE_SPARK_DRIVER_MEMORY', '1g') }}"
+          spark.jars: /opt/spark-jars/iceberg-spark-runtime-4.1_2.13-1.12.0.jar,/opt/spark-jars/iceberg-aws-bundle-1.12.0.jar
+          spark.sql.extensions: org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions
+          # No Hive metastore: every table is in the Polaris catalog, and Derby would write into the working directory.
+          spark.sql.catalogImplementation: in-memory
+          spark.sql.defaultCatalog: stage
+          spark.sql.catalog.stage: org.apache.iceberg.spark.SparkCatalog
+          spark.sql.catalog.stage.type: rest
+          spark.sql.catalog.stage.uri: "{{ env_var('OPENLAKEFORGE_CATALOG_REST_URI') }}"
+          spark.sql.catalog.stage.warehouse: "{{ env_var('OPENLAKEFORGE_CATALOG_NAME') }}"
+          # Minted for each dbt build, like the token dbt sends through Trino; Polaris authorizes every table with it.
+          spark.sql.catalog.stage.token: "{{ env_var('OPENLAKEFORGE_POLARIS_TOKEN', '') }}"
+          spark.sql.catalog.stage.io-impl: org.apache.iceberg.aws.s3.S3FileIO
+          # Polaris answers the scan-metrics report with an error; nothing reads it.
+          spark.sql.catalog.stage.rest-metrics-reporting-enabled: "false"
+          # A pod's few cores; Spark's default of 200 shuffle partitions only adds tasks.
+          spark.sql.shuffle.partitions: "8"
+          spark.sql.session.timeZone: UTC
+          spark.ui.enabled: "false"
+          # Its progress bar ends in a carriage return, not a newline, so the next line of dbt's JSON log joins it and
+          # dagster-dbt drops that event: the model built, but its materialisation was never recorded.
+          spark.ui.showConsoleProgress: "false"
+        # No key is named here: Polaris vends one for each table.
         spark.sql.catalog.stage.header.X-Iceberg-Access-Delegation: vended-credentials
-        spark.sql.catalog.stage.io-impl: org.apache.iceberg.aws.s3.S3FileIO
-        # Polaris answers the scan-metrics report with an error; nothing reads it.
-        spark.sql.catalog.stage.rest-metrics-reporting-enabled: "false"
-        # A pod's few cores; Spark's default of 200 shuffle partitions only adds tasks.
-        spark.sql.shuffle.partitions: "8"
-        spark.sql.session.timeZone: UTC
-        spark.ui.enabled: "false"
-        # Its progress bar ends in a carriage return, not a newline, so the next line of dbt's JSON log joins it and
-        # dagster-dbt drops that event: the model built, but its materialisation was never recorded.
-        spark.ui.showConsoleProgress: "false"
+    runtime_keyed:
+      <<: *build
+      server_side_parameters:
+        <<: *session
+        # Polaris refuses delegation it cannot vend, so this output sends no delegation header (Iceberg's REST client
+        # sends one only when configured) and gives S3FileIO the stage's key: the Polars profile's keyed settings.
+        spark.sql.catalog.stage.s3.endpoint: "{{ env_var('OPENLAKEFORGE_STORAGE_ENDPOINT') }}"
+        spark.sql.catalog.stage.client.region: "{{ env_var('OPENLAKEFORGE_STORAGE_REGION') }}"
+        spark.sql.catalog.stage.s3.path-style-access: "{{ env_var('OPENLAKEFORGE_STORAGE_PATH_STYLE_ACCESS', 'false') }}"
+        spark.sql.catalog.stage.s3.access-key-id: "{{ env_var(env_var('OPENLAKEFORGE_STORAGE_ACCESS_KEY_ID_KEY', 'AWS_ACCESS_KEY_ID')) }}"
+        spark.sql.catalog.stage.s3.secret-access-key: "{{ env_var(env_var('OPENLAKEFORGE_STORAGE_SECRET_ACCESS_KEY_KEY', 'AWS_SECRET_ACCESS_KEY')) }}"

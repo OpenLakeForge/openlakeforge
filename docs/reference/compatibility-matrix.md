@@ -28,7 +28,7 @@ A ProjectRevision built for any accepted contract version activates on this dist
 
 | Current contract | Accepted contracts |
 | --- | --- |
-| 1 | 1 |
+| 2 | 1, 2 |
 
 ## Terraform providers
 

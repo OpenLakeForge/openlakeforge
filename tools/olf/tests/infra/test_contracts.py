@@ -98,6 +98,23 @@ def test_defaults_without_contracts_match_local_profile() -> None:
     assert unsets == []
 
 
+def test_the_contract_says_whether_the_stages_store_has_sts() -> None:
+    """The activation turns this into the Polars profile's credentials mode (ADR 0019 D4)."""
+    contracts = load_fixture("local-provider-contracts-v3.json")
+    storage = contracts["stages"]["dev"]["storage"]
+    with_sts, _ = build_contract_env({}, contracts, repo_root=REPO_ROOT)
+    # Only the generic adapter runs keyed: the contract refuses any other store without STS.
+    del storage["sts_endpoint"]
+    storage["implementation"] = "storage.s3_compatible.generic"
+    without, unsets = build_contract_env(
+        {"OPENLAKEFORGE_STORAGE_STS_ENDPOINT": "http://left-in-the-shell:8333"}, contracts, repo_root=REPO_ROOT
+    )
+
+    assert with_sts["OPENLAKEFORGE_STORAGE_STS_ENDPOINT"] == storage["endpoint"]
+    assert "OPENLAKEFORGE_STORAGE_STS_ENDPOINT" not in without
+    assert "OPENLAKEFORGE_STORAGE_STS_ENDPOINT" in unsets
+
+
 def test_unsupported_provider_contract_version_is_rejected() -> None:
     from olf.common.provider_contracts import ProviderContractError
 

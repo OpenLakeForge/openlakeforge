@@ -40,7 +40,9 @@ what builds Gold are two choices: `spec.query.engine` accepts only `trino`, and
 `spec.compute.engine` accepts `trino` (the default), or `polars`, `duckdb` or
 `spark` (experimental). Each is one platform-wide value, never per stage, so a
 promoted revision is built by the engine that built it in DEV. `polars`,
-`duckdb` and `spark` are refused where Polaris issues no storage credentials. Enforced by: `Provider`, `Preset`, `Size`,
+`duckdb` and `spark` run on `local`, `onprem`, `scaleway` and `ovhcloud`,
+with vended credentials or, without STS, the stage's key (ADR 0019 D4); they
+are refused on AWS and Azure. Enforced by: `Provider`, `Preset`, `Size`,
 `QueryEngine`, `ComputeEngine`, `StageSpec` and `_compute_engine` in
 `tools/olf/olf/common/profile.py`.
 
@@ -306,3 +308,5 @@ that is invalid or names another provider fails closed, with or without
 - 2026-12-18: D1: `spec.compute.engine` also accepts experimental `duckdb`.
 - 2026-12-18: D1: `spec.compute.engine` accepts experimental `spark`, which runs
   Spark inside the dbt step's Job; olf then builds the project-code image with Spark.
+- 2026-12-18 (#1945): D1: `polars`, `duckdb` and `spark` also run on stores
+  without STS, Scaleway's and OVHcloud's included, with the stage's key.

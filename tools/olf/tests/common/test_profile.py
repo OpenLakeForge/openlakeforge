@@ -2093,8 +2093,26 @@ def test_a_stage_has_no_engine_of_its_own() -> None:
 
 
 @pytest.mark.parametrize("engine", ["polars", "duckdb", "spark"])
-def test_an_in_pod_engine_is_refused_where_polaris_issues_no_storage_credentials(engine: str) -> None:
-    compute = {"compute": {"engine": engine}}
-    for document in (_with_sizes(_AWS, **compute), _scaleway(**compute)):
-        with pytest.raises(DeploymentProfileError, match="needs Polaris to issue its storage credentials"):
-            validate_deployment_profile(document)
+def test_an_in_pod_engine_is_refused_where_gold_is_not_catalogued_in_polaris(engine: str) -> None:
+    document = _with_sizes(_AWS, compute={"engine": engine})
+
+    with pytest.raises(DeploymentProfileError, match=f"spec.compute.engine '{engine}' runs only on providers"):
+        validate_deployment_profile(document)
+
+
+@pytest.mark.parametrize("engine", ["polars", "duckdb", "spark"])
+@pytest.mark.parametrize("build", [_scaleway, _ovhcloud])
+def test_an_in_pod_engine_runs_where_polaris_vends_no_credentials(build, engine: str, tmp_path) -> None:
+    # A store without STS: the build uses the stage's key (ADR 0019 D4).
+    document = build(compute={"engine": engine}, project={"image": {"repository": "registry.example/acme/x"}})
+
+    assert resolve_topology(validate_deployment_profile(document)).compute_engine == engine
+    assert not _schema_errors(document, tmp_path)
+
+
+@pytest.mark.parametrize("engine", ["polars", "duckdb", "spark"])
+def test_an_in_pod_engine_runs_on_the_customers_own_store(engine: str) -> None:
+    document = _onprem_store(endpoint="https://s3.example.internal:9000")
+    document["spec"]["compute"] = {"engine": engine}
+
+    assert resolve_topology(validate_deployment_profile(document)).compute_engine == engine
