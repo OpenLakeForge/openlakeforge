@@ -47,12 +47,12 @@ CHART_DEFAULTS: Mapping[str, ChartDefault] = {
     "openmetadata": ChartDefault(
         chart_ref="open-metadata/openmetadata",
         repository="https://helm.open-metadata.org",
-        version="1.13.6",
+        version="2.1.2",
     ),
     "openmetadata-dependencies": ChartDefault(
         chart_ref="open-metadata/openmetadata-dependencies",
         repository="https://helm.open-metadata.org",
-        version="1.13.6",
+        version="2.1.2",
     ),
     "superset": ChartDefault(
         chart_ref="superset/superset",

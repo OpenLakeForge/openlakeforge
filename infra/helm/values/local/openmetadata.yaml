@@ -15,21 +15,22 @@ resources:
 # catalog's openmetadata_server pin, which the kind prefetch preloads, must match it (olf check components).
 image:
   repository: docker.io/openmetadata/server
-  tag: "1.13.6@sha256:a6505716f264ea54c1bbd3cc4a82ccf052e3b172ec53bd17a5271323f0e61bab"
+  tag: "2.1.2@sha256:0a9eebfc52f076373d3e4b2fb7cc9986b638f0ee3d75a2ef532ee3eee2ced515"
   pullPolicy: IfNotPresent
 
-# Pod Security restricted (#1727). The image's USER is the name `openmetadata` (uid/gid 1000), which the kubelet cannot
-# prove is not root. The chart applies securityContext to the server and its migration init container alike.
+# Pod Security restricted (#1727). The chart applies securityContext to the server and its migration init container
+# alike. The uid is the image's own: 2.x runs as 65532:65532 and owns /opt/openmetadata/logs as that user, so any
+# other uid cannot write the GC log and the JVM refuses to start.
 podSecurityContext:
   runAsNonRoot: true
-  runAsUser: 1000
-  runAsGroup: 1000
-  fsGroup: 1000
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
   seccompProfile:
     type: RuntimeDefault
 securityContext:
   runAsNonRoot: true
-  runAsUser: 1000
+  runAsUser: 65532
   allowPrivilegeEscalation: false
   capabilities:
     drop: [ALL]
@@ -96,7 +97,7 @@ openmetadata:
       metadataApiEndpoint: http://openmetadata:8585/api
       k8s:
         # namespace injected by Terraform yamlencode override
-        ingestionImage: "docker.io/openmetadata/ingestion-base:1.13.6@sha256:29f8dcafc52bdbdb60dc3901569d9cd752cd10cb942375f5e08b53d38b05239e"
+        ingestionImage: "docker.io/openmetadata/ingestion-base:2.1.2@sha256:b89e1eafd0b277dd04e1c7b1b1c5ffc000110a0b5adb0676cbcec5fec45e8fef"
         imagePullPolicy: "IfNotPresent"
         ttlSecondsAfterFinished: 3600
         activeDeadlineSeconds: 3600

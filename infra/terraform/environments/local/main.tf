@@ -864,6 +864,7 @@ module "openmetadata" {
     base_url          = "${local.route_scheme}://openmetadata.${local.base_domain}"
     ca_configmap_name = "olf-local-ca" # the fixed name in_cluster_resolution publishes
     internal_url      = local.identity_oidc.internal_url
+    api_audience      = try(local.identity_oidc.clients["olf-cli"].client_id, null)
   }
 
   depends_on = [
