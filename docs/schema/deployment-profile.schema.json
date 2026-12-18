@@ -185,9 +185,9 @@
         "compute": {
           "type": "object",
           "additionalProperties": false,
-          "description": "What builds the Gold dbt models, on every stage and independently of query.engine. `polars` is experimental: it runs in a Kubernetes Job per product, sized by the project's jobs.yml, and only with the in-cluster SeaweedFS of providers `local` and `onprem`.",
+          "description": "What builds the Gold dbt models, on every stage and independently of query.engine. `polars` and `duckdb` are experimental: they run in a Kubernetes Job per product, sized by the project's jobs.yml, and only with the in-cluster SeaweedFS of providers `local` and `onprem`.",
           "properties": {
-            "engine": { "enum": ["trino", "polars"], "default": "trino" }
+            "engine": { "enum": ["trino", "polars", "duckdb"], "default": "trino" }
           }
         },
         "jobs": {

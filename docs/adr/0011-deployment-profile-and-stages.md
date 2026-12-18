@@ -31,16 +31,16 @@ distinct typed concepts.** They stay separate types throughout the resolver:
 | Preset | `slim`, `full` | `spec.preset` |
 | Sizing | `small`, `medium`, `large` (D6) | `spec.query.size`, `spec.stages.<stage>.query.size`, `spec.storage.size` |
 | Query engine | `trino` | `spec.query.engine` |
-| Compute engine | `trino`, `polars` | `spec.compute.engine` |
+| Compute engine | `trino`, `polars`, `duckdb` | `spec.compute.engine` |
 
 A provider is not a stage. A stage is not a Kubernetes cluster: every stage
 runs on one shared cluster. A preset is a default/override set for optional
 per-stage capabilities, not a second architecture. What answers queries and
 what builds Gold are two choices: `spec.query.engine` accepts only `trino`, and
-`spec.compute.engine` accepts `trino` (the default) or `polars` (experimental).
-Each is one platform-wide value, never per stage, so a promoted revision is
-built by the engine that built it in DEV. `polars` is refused where Polaris
-issues no storage credentials. Enforced by: `Provider`, `Preset`, `Size`,
+`spec.compute.engine` accepts `trino` (the default), or `polars` or `duckdb`
+(experimental). Each is one platform-wide value, never per stage, so a
+promoted revision is built by the engine that built it in DEV. `polars` and
+`duckdb` are refused where Polaris issues no storage credentials. Enforced by: `Provider`, `Preset`, `Size`,
 `QueryEngine`, `ComputeEngine`, `StageSpec` and `_compute_engine` in
 `tools/olf/olf/common/profile.py`.
 
@@ -303,3 +303,4 @@ that is invalid or names another provider fails closed, with or without
 - 2026-12-16: D1: `spec.query.engine` (`trino`) and `spec.compute.engine`
   (`trino`, or experimental `polars`) added; they were kept out of the schema
   while Trino was the only choice.
+- 2026-12-18: D1: `spec.compute.engine` also accepts experimental `duckdb`.
