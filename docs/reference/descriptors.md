@@ -547,9 +547,9 @@ Each term:
 | `references` | array of `{name, endpoint}` | no | External pages for the term; `endpoint` is an `https` URL that does not contain `http://`. |
 | `parent` | string | no | The `name` of another term in the same glossary. |
 
-`status` takes the OpenMetadata 1.13.6 `EntityStatus` values. In a glossary
-without reviewers, OpenMetadata approves a term whenever it is edited, so the
-deploy writes the statuses last. A term is
+`status` takes OpenMetadata's `EntityStatus` values. When a term declares
+one, the deploy suspends OpenMetadata's glossary term approval workflow, which
+otherwise owns every term's status, and writes the statuses last. A term is
 referenced as `<glossary>.<Term>`, for example `sales.NetRevenue`, whether or
 not it has a `parent`.
 

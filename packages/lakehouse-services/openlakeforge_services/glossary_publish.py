@@ -195,9 +195,8 @@ class GlossaryPublisher:
         self._patch("glossaryTerms", entity["id"], operations)
 
     def publish_statuses(self) -> None:
-        """Apply the declared statuses, last in the deploy. In a glossary without reviewers, OpenMetadata's approval
-        workflow approves a term moments after any edit to it, and a new commit rewrites every term's marker: a status
-        written with the terms would be overwritten (#1921). A status-only change starts no workflow run."""
+        """Apply the declared statuses, last in the deploy: an approval run a term edit started before the workflow
+        was suspended still finishes, and would overwrite a status written with the terms (#1921)."""
         for glossary in self.inventory.glossaries:
             for term in glossary.terms:
                 self._set_status(term)

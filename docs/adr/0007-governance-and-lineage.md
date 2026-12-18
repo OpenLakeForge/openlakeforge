@@ -207,6 +207,11 @@ fields the reconciler owns (D4). Enforced by: `run_trino_ingestion` in
 
 - The Bronze→Silver→Gold graph resolves in OpenMetadata only when governance
   is enabled, and the Floe profile stays credential-free.
+- Git is the record of a glossary term's status, so `deploy-metadata`
+  suspends OpenMetadata's `GlossaryTermApprovalWorkflow` when a term declares
+  one. On 2.x an active workflow that sets the status owns it and refuses any
+  other change with 403; with it suspended, no term is approved in OpenMetadata,
+  including a term a person creates there.
 - OpenMetadata 2.1 creates the tables an OpenLineage edge names, but D5 still
   registers them: a model that reads no table (`dim_date`) is on no edge, and
   the product tags, role tags and asset links D4 writes at activation need the
@@ -290,3 +295,6 @@ fields the reconciler owns (D4). Enforced by: `run_trino_ingestion` in
   lineage edge names, a live run without D5's table registration lost the
   Gold tables on no edge and every Gold role tag and asset link until a later
   deploy (run 50253712301), so D5 keeps registering them.
+- 2026-12-18 (#1554): `deploy-metadata` suspends OpenMetadata's glossary term
+  approval workflow, because on 2.1.2 the workflow owns a term's status and
+  refused the `Draft` Git declares (run 50262664082).
