@@ -9,7 +9,8 @@ fiscal as (
     select
         calendar_day,
         cast(case when month(calendar_day) >= 2 then year(calendar_day) else year(calendar_day) - 1 end as integer) as fiscal_year,
-        cast((month(calendar_day) + 10) % 12 / 3 + 1 as integer) as fiscal_quarter
+        -- floor(): DuckDB divides integers to a fraction and its cast rounds it; Trino divides to an integer.
+        cast(floor(((month(calendar_day) + 10) % 12) / 3) + 1 as integer) as fiscal_quarter
     from days
 )
 

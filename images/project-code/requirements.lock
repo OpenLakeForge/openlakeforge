@@ -3,7 +3,9 @@
 adlfs==2026.8.0 \
     --hash=sha256:858d8999b83ad70baae89ee2ad67f40443f9d94e0257351a74866d643f22d54d \
     --hash=sha256:b78a01bd892c2a99f461b2b2ef4592c2eb45934e728f318472291ccaa6378e06
-    # via floe-python
+    # via
+    #   floe-python
+    #   pyiceberg
 agate==1.9.1 \
     --hash=sha256:1cf329510b3dde07c4ad1740b7587c9c679abc3dcd92bb1107eabc10c2e03c50 \
     --hash=sha256:bc60880c2ee59636a2a80cd8603d63f995be64526abf3cbba12f00767bcd5b3d
@@ -678,6 +680,7 @@ dbt-adapters==1.24.5 \
     # via
     #   dbt-core
     #   dbt-duckdb
+    #   dbt-polars
     #   dbt-trino
 dbt-common==1.38.0 \
     --hash=sha256:05f9c682c1c09b6a0ce79fe18dd7244a4549c3740329692bc19be9e7498f516f \
@@ -686,6 +689,7 @@ dbt-common==1.38.0 \
     #   dbt-adapters
     #   dbt-core
     #   dbt-duckdb
+    #   dbt-polars
     #   dbt-trino
 dbt-core==1.11.17 \
     --hash=sha256:5ca4c9df1d9f40f36c042de9f301ad8693cd2b5953cfcef74a1e7bf86209a8ed \
@@ -693,6 +697,7 @@ dbt-core==1.11.17 \
     # via
     #   openlakeforge-project-code (images/project-code/pyproject.toml)
     #   dbt-duckdb
+    #   dbt-polars
     #   dbt-trino
 dbt-duckdb==1.12.0 \
     --hash=sha256:9c036ce894c7018b292bf3b4ce8f966e063d876984259db55ff71f65df9a3137 \
@@ -716,6 +721,15 @@ dbt-extractor==0.6.0 \
     --hash=sha256:d6cf08ec793b8bc2bd6e260ef818230ae68a4f71436fa489f08d7db1a52e2ffe \
     --hash=sha256:dcf14ed245de8df269815ff4c4f555fa72d2621f4fff37c023b8c99d0e421b4f
     # via dbt-core
+dbt-polars @ https://github.com/malon64/dbt-polars/releases/download/v0.6.2%2Bolf.1/dbt_polars-0.6.2%2Bolf.1-py3-none-any.whl \
+    --hash=sha256:e49fd92d1f479371aa3b1c3927b5fc5a4b5b320699add8381893c05d122fa5ae
+    # via
+    #   openlakeforge-project-code (images/project-code/pyproject.toml)
+    #   dbt-polars-catalog-local
+dbt-polars-catalog-local==0.6.2 \
+    --hash=sha256:6c1d710e2cec5a1ae89fcd2c863e883e5a7939ea3dc7f5253f9221d2ea88e1f3 \
+    --hash=sha256:938334dffde08a4d1eaf2376483beb769ac62a9a05f4e97ee4714c7ddbb73b06
+    # via dbt-polars
 dbt-protos==1.0.541 \
     --hash=sha256:4e03f88e6b5c13a8cac68c6aa78267d8eb4396e6341a807112d619ab938318d5 \
     --hash=sha256:c1900f543c1b170bc8e065209537d9b5a8fa5577bc12e06ea26c41f1a4ec7ecc
@@ -744,7 +758,9 @@ deltalake==1.6.6 \
     --hash=sha256:9b9883cc1236a44f62ed360abd1f39e564d892848b8a1aa5483871d12d23f74e \
     --hash=sha256:9e97c964ac768e104a58f147c3b41f281e9ed010825e02a3846d4a9c571a5d8a \
     --hash=sha256:e2829c996dcf32bd6135e2eafe5b807f47ad40e84711c1453ee7b63f4548c034
-    # via floe-python
+    # via
+    #   floe-python
+    #   polars
 deprecated==3.0.1 \
     --hash=sha256:2f5a9fecc9961e26462846cf1e57f73a612b1d0b79c27dceeed8de647beadcee \
     --hash=sha256:eda314c115e8bc0fe52b90a6869e19240ac3cedb7449adfdba5981cf9ef693e1
@@ -2149,7 +2165,9 @@ pluggy==1.6.0 \
 polars==2.1.0 \
     --hash=sha256:63c50ce3533f5a03d17c3a2a24f1d0e0c7eda98fbde4268a3cba900d34060e67 \
     --hash=sha256:9eee488d6e10773c028753dfc8dac647fd60a708108dcb818a733e85d33df253
-    # via floe-python
+    # via
+    #   dbt-polars
+    #   floe-python
 polars-runtime-32==2.1.0 \
     --hash=sha256:04cfc3db1571b74ea4145944de7feceed4bfc9b26e5b2c265e27ad3b2d3866a9 \
     --hash=sha256:0af30dd53a7725f703d0d21dd421a39e0165378bfaa41431008f286608376d71 \
@@ -2424,7 +2442,9 @@ pyarrow==26.0.0 \
     --hash=sha256:f800e9e722c145ccd18012d82a864cb21bfee4ba4ceffde77100d25eced511a9 \
     --hash=sha256:fcdd1e04982637c6042337d3e24d472f938f01fdc502e2b994844b726d12c3f4 \
     --hash=sha256:ff1e816af7abff71f289242e109217036723ce36aca74ad6691e52d964a74afa
-    # via floe-python
+    # via
+    #   floe-python
+    #   polars
 pyasn1==0.6.5 \
     --hash=sha256:4017b0fce125096b8573b39c989fdb1a4b19cf761e683398184550fea0e66587 \
     --hash=sha256:6b11616a6bcf3a40e635f082bb232fa57b5e0dd7f517bd7ddd69ec3794508a47
@@ -2626,7 +2646,9 @@ pyiceberg==0.12.0 \
     --hash=sha256:ee7b572d209a39224a093661f462f95551b2bd3982a07aecd80c7dd560be15ea \
     --hash=sha256:f53afc4ae649d35d43eee2b32515f22bc64fa0d4921c359ed9e7744ca1101ae0 \
     --hash=sha256:fd57f73a55dc9439f183e13aa1d9c79ac4274564bdd412da735314e4e26b77ff
-    # via floe-python
+    # via
+    #   dbt-polars
+    #   floe-python
 pyiceberg-core==0.10.1 \
     --hash=sha256:413bb2e699d1957c98302c1bce5a0bf36fc5acf11797c48de5c08067df7b27b4 \
     --hash=sha256:5ae7490fa3d03d32eab6e15116ddbeb0899cb3ba8af9332e302f2f3ca8e7667c \
@@ -3247,11 +3269,13 @@ sqlalchemy==2.0.51 \
     # via
     #   alembic
     #   dagster
+    #   pyiceberg
 sqlglot==28.0.0 \
     --hash=sha256:ac1778e7fa4812f4f7e5881b260632fc167b00ca4c1226868891fb15467122e4 \
     --hash=sha256:cc9a651ef4182e61dac58aa955e5fb21845a5865c6a4d7d7b5a7857450285ad4
     # via
     #   dagster-dbt
+    #   dbt-polars
     #   dlt
 sqlglotrs==0.7.3 \
     --hash=sha256:016f51409ed3d87c33ca5a31dd6766e75a809909e418a0ffd2965e0ae7b84a7b \
@@ -3319,7 +3343,9 @@ sqlglotrs==0.7.3 \
 sqlparse==0.6.1 \
     --hash=sha256:3be5a72d04c873d690d7c6dedd33d6fae2ef82759881ceec02fc2efd0cba564f \
     --hash=sha256:ca722573f848ff2d30e40ea30f53a104b7dea7635ea9285891263eb2c58fb6e7
-    # via dbt-core
+    # via
+    #   dbt-core
+    #   dbt-polars
 starlette==1.3.1 \
     --hash=sha256:05d0213193f2fbaae60e2ecb593b4add4262ad4e46536b54abe36f11a71724e0 \
     --hash=sha256:c7372aae11c3c3f26a42df7bd626cec2f47d03483d261d369516a615a53714c6
