@@ -23,9 +23,10 @@ so `olf` and project-code install the identical implementation.
 
 The dbt profile templates live under `openlakeforge_runtime/dbt/profiles/`, one file per Gold
 engine. `openlakeforge_runtime.dbt.render_profiles` renders `trino.yml` into
-`generated/dbt-profiles/` and `polars.yml` into its `polars/` folder at image
-build, and a run pod reads the one `OPENLAKEFORGE_COMPUTE_ENGINE` names (see
-[Gold on Polars](#gold-on-polars)). Every stage value in them is an
+`generated/dbt-profiles/`, and `polars.yml` and `duckdb.yml` into its `polars/`
+and `duckdb/` folders, at image build. A run pod reads the one
+`OPENLAKEFORGE_COMPUTE_ENGINE` names (see [Gold on Polars](#gold-on-polars) and
+[Gold on DuckDB](#gold-on-duckdb)). Every stage value in them is an
 `env_var()` reference, never a default. `olf check project-code` renders the
 checked project's own profile into its cache and points the code location at
 it with `OPENLAKEFORGE_DBT_PROFILES_DIR`. The Gold dbt project holds a folder
@@ -59,4 +60,24 @@ and the activation fails. The field and its limits are in the
 | Project | The same Gold project as on Trino; `on_table_exists` and `view_security` are ignored |
 | Memory | Models compute in the run pod, so its memory limit must fit them |
 | Money | An amount that is exactly half a cent can round to the other cent, because Trino and Polars round floating-point values to `decimal` differently |
+| Still on Trino | Queries, Gold maintenance and the OpenMetadata profiler |
+
+## Gold on DuckDB
+
+Experimental. With `OPENLAKEFORGE_COMPUTE_ENGINE=duckdb`, `dbt build` runs each
+Gold model in DuckDB inside the run pod, reading Silver through DuckDB's
+Iceberg catalog attached to Polaris. DuckDB does not write the table: its
+Iceberg writer has no `CREATE OR REPLACE`, so it cannot rebuild a table in one
+commit. `openlakeforge_dbt`'s `table` materialization hands the model's SQL to
+the `openlakeforge_runtime.dbt.duckdb_iceberg` dbt-duckdb plugin instead. The
+plugin streams the result and commits it with PyIceberg: the schema change, the
+column docs, the table comment and the rows go into one Iceberg transaction.
+
+| Topic | Behaviour |
+| --- | --- |
+| Catalog | Polaris with vended storage credentials only; AWS Glue is refused |
+| Project | The Gold project needs `macros/materialization_table_duckdb.sql`, which `olf` scaffolds: dbt takes a built-in materialization only from the root project. Other engines never call it |
+| Failure | A failed first build leaves no table, and a failed rebuild keeps the previous snapshot. A rebuild that fails while writing can leave unreferenced data files, which Iceberg's orphan-file cleanup removes |
+| Memory | DuckDB's memory limit is the pod's limit less 1 GiB (never under half of it), and it spills the rest to `/tmp/duckdb` on the pod's disk. The result is written in chunks of about 128 MiB, so a model larger than memory still builds |
+| Lineage | dbt-ol names the datasets as on Trino, under the `duckdb://:memory:` namespace |
 | Still on Trino | Queries, Gold maintenance and the OpenMetadata profiler |

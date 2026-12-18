@@ -54,6 +54,11 @@ def _gold_project_changes(
         files.append(ScaffoldFile(project_path, _templates.render_dbt_project_yml(products=(product,))))
         files.append(ScaffoldFile(f"{_GOLD}/packages.yml", _templates.render_dbt_packages_yml()))
         files.append(ScaffoldFile(f"{_GOLD}/{_templates.GOLD_SCHEMA_MACRO_PATH}", _templates.render_dbt_schema_macro()))
+        files.append(
+            ScaffoldFile(
+                f"{_GOLD}/{_templates.GOLD_DUCKDB_MATERIALIZATION_PATH}", _templates.render_dbt_duckdb_materialization()
+            )
+        )
     else:
         text = project_file.read_text(encoding="utf-8")
         edited = _append(text, _templates.render_dbt_product_block(product=product))

@@ -24,6 +24,7 @@ dependencies = [
   # dagster-dbt 0.29.26 stopped installing dbt-core (it is now an extra); pin the
   # dbt engine the runtime is built and tested against.
   "dbt-core==1.11.17",
+  "dbt-duckdb==1.12.0",
   "dbt-trino==1.10.2",
   "dlt[s3]>=1.17,<2",
   "floe-python==1.3.0",
