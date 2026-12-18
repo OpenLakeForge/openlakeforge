@@ -2,7 +2,7 @@ version: 2
 
 sources:
   - name: supply_chain
-    database: "{{ env_var('OPENLAKEFORGE_CATALOG_NAME') }}"
+    database: "{{ env_var('OPENLAKEFORGE_CATALOG_NAME') if target.type != 'spark' else '' }}"
     schema: "{{ env_var('OPENLAKEFORGE_CATALOG_SCHEMA_PREFIX', '') }}supply_chain_silver"
     description: The supply_chain domain's Floe-owned Silver Iceberg tables.
     tables:

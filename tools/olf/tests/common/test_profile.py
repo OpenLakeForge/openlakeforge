@@ -2045,7 +2045,7 @@ def test_every_cloud_provider_requires_a_region_and_resolves_to_it(provider: str
     assert resolve_topology(validate_deployment_profile(document)).region == "somewhere-1"
 
 
-@pytest.mark.parametrize("engine", ["trino", "polars", "duckdb"])
+@pytest.mark.parametrize("engine", ["trino", "polars", "duckdb", "spark"])
 def test_the_compute_engine_is_chosen_apart_from_the_query_engine(engine: str, tmp_path) -> None:
     document = _with_sizes(query={"engine": "trino", "size": "medium"}, compute={"engine": engine})
 
@@ -2067,7 +2067,10 @@ def test_a_profile_without_engines_uses_trino_for_both() -> None:
     ("blocks", "message"),
     [
         ({"query": {"engine": "polars"}}, r"spec.query.engine must be one of \['trino'\]"),
-        ({"compute": {"engine": "spark"}}, r"spec.compute.engine must be one of \['trino', 'polars', 'duckdb'\]"),
+        (
+            {"compute": {"engine": "flink"}},
+            r"spec.compute.engine must be one of \['trino', 'polars', 'duckdb', 'spark'\]",
+        ),
         ({"compute": {"engine": ["polars"]}}, "spec.compute.engine must be one of"),
         ({"compute": "polars"}, "spec.compute must be an object"),
         ({"compute": {"size": "small"}}, "spec.compute"),
@@ -2089,7 +2092,7 @@ def test_a_stage_has_no_engine_of_its_own() -> None:
         validate_deployment_profile(document)
 
 
-@pytest.mark.parametrize("engine", ["polars", "duckdb"])
+@pytest.mark.parametrize("engine", ["polars", "duckdb", "spark"])
 def test_an_in_pod_engine_is_refused_where_gold_is_not_catalogued_in_polaris(engine: str) -> None:
     document = _with_sizes(_AWS, compute={"engine": engine})
 
@@ -2097,7 +2100,7 @@ def test_an_in_pod_engine_is_refused_where_gold_is_not_catalogued_in_polaris(eng
         validate_deployment_profile(document)
 
 
-@pytest.mark.parametrize("engine", ["polars", "duckdb"])
+@pytest.mark.parametrize("engine", ["polars", "duckdb", "spark"])
 @pytest.mark.parametrize("build", [_scaleway, _ovhcloud])
 def test_an_in_pod_engine_runs_where_polaris_vends_no_credentials(build, engine: str, tmp_path) -> None:
     # A store without STS: the build uses the stage's key (ADR 0019 D4).
@@ -2107,7 +2110,7 @@ def test_an_in_pod_engine_runs_where_polaris_vends_no_credentials(build, engine:
     assert not _schema_errors(document, tmp_path)
 
 
-@pytest.mark.parametrize("engine", ["polars", "duckdb"])
+@pytest.mark.parametrize("engine", ["polars", "duckdb", "spark"])
 def test_an_in_pod_engine_runs_on_the_customers_own_store(engine: str) -> None:
     document = _onprem_store(endpoint="https://s3.example.internal:9000")
     document["spec"]["compute"] = {"engine": engine}

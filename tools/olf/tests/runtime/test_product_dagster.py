@@ -1630,6 +1630,7 @@ def _sales_product(
         ("order_revenue", _sizes(products={"order_revenue": _LARGE}), "trino", "k8s"),
         ("order_revenue", _sizes(), "polars", "k8s"),
         ("order_revenue", _sizes(), "duckdb", "k8s"),
+        ("order_revenue", _sizes(), "spark", "k8s"),
     ],
 )
 def test_a_product_runs_its_steps_in_their_own_pods_only_when_one_needs_a_size(

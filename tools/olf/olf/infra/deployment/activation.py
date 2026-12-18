@@ -212,7 +212,7 @@ def _image_parts(image: str) -> tuple[str, str]:
 def storage_credentials_mode(contract_environ: Mapping[str, str]) -> str:
     """`vended` where Polaris issues each table's storage credentials, `keyed` where its store has no STS and engines
     use the stage's key (ADR 0019 D4). The rule is Trino's: a Polaris catalog without `sts_endpoint`, which the
-    contract allows only on the generic adapter. The Polars and DuckDB profiles read it to choose their output."""
+    contract allows only on the generic adapter. The in-pod engines' profiles read it to choose their output."""
     keyed = (
         contract_environ.get("OPENLAKEFORGE_CATALOG_TYPE", "rest") != "glue"
         and contract_environ.get("OPENLAKEFORGE_STORAGE_IMPLEMENTATION") == GENERIC_S3_STORAGE
@@ -241,8 +241,9 @@ def require_keyed_profile(
     ):
         raise ActivationError(
             f"revision {revision} was built for runtime contract {runtime_contract_version or 1}, whose image has no "
-            f"{compute_engine.value} profile for a store without STS (contract {_KEYED_PROFILE_CONTRACT}). Rebuild the revision "
-            "(olf infra project build) and promote it, or set spec.compute.engine to 'trino' for this stage."
+            f"{compute_engine.value} profile for a store without STS (contract {_KEYED_PROFILE_CONTRACT}). "
+            "Rebuild the revision (olf infra project build) and promote it, or set spec.compute.engine to 'trino' "
+            "for this stage."
         )
 
 

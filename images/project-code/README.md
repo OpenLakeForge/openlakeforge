@@ -38,6 +38,11 @@ the installed packages are root-owned. Every pod that runs the image pins the
 same UID with `runAsNonRoot`, `allowPrivilegeEscalation: false` and all
 capabilities dropped. A derived image that needs root for a build step must
 switch back with `USER 10001:10001`.
+The `COMPUTE_ENGINES` build argument adds optional engines. `spark` installs a
+Java runtime, the packages in `spark/requirements.lock` and the Iceberg jars in
+`spark/jars.txt` into `/opt/spark-jars`, about 785 MB; olf passes it when the
+Deployment Profile sets `spec.compute.engine: spark`, and the published image
+is built without it.
 The base image is configurable with `PROJECT_CODE_PYTHON_BASE_IMAGE`; AWS
 builds default this to `public.ecr.aws/docker/library/python:3.12.16-slim` to avoid
 Docker Hub during `olf infra deploy --provider aws --phase artifacts`.

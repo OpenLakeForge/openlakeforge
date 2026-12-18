@@ -97,6 +97,47 @@ def test_build_project_code_image_bakes_no_stage_or_revision_binding(tmp_path: P
     # One image serves every stage: nothing stage- or revision-bound is baked in.
     assert not any("REVISION=" in arg or "STAGE=" in arg for arg in build_call.argv)
     assert build_call.argv[2] == str(config.paths.repo_root)
+    assert not any(arg.startswith("COMPUTE_ENGINES=") for arg in build_call.argv)
+
+
+def test_a_spark_profile_builds_the_image_with_spark(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from olf.common.profile import ComputeEngine
+
+    trino = DeploymentContext.local(repo_root=tmp_path, profile=Profile.FULL)
+    spark = DeploymentContext.local(
+        repo_root=tmp_path,
+        profile=Profile.FULL,
+        topology=replace(trino.topology, compute_engine=ComputeEngine.SPARK),
+    )
+    runner = RecordingRunner(_ok())
+
+    image_build.build_project_code_image(
+        LocalDeploymentConfig.from_environment({}, context=spark), _toolkit(runner), env={}
+    )
+
+    build_call = next(c for c in runner.calls if c.argv[1] == "build")
+    assert "COMPUTE_ENGINES=spark" in build_call.argv
+
+
+def test_the_image_command_reads_the_compute_engine_from_the_projects_profile(tmp_path: Path) -> None:
+    from olf.common.profile import ComputeEngine
+
+    profile = tmp_path / "openlakeforge.yaml"
+    profile.write_text(
+        "apiVersion: openlakeforge.io/v1beta1\nkind: DeploymentProfile\nmetadata:\n  name: acme\n"
+        "spec:\n  provider:\n    type: local\n  preset: slim\n  stages:\n    dev:\n      enabled: true\n"
+        "  compute:\n    engine: spark\n",
+        encoding="utf-8",
+    )
+
+    settings, _ = image_build.local_image_config("openlakeforge-local", project_root=str(tmp_path))
+    assert settings.context.topology.compute_engine is ComputeEngine.SPARK
+
+    profile.unlink()
+    settings, _ = image_build.local_image_config("openlakeforge-local", project_root=str(tmp_path))
+    assert settings.context.topology.compute_engine is ComputeEngine.TRINO
 
 
 def test_load_image_into_kind_raises_when_image_missing(tmp_path: Path) -> None:

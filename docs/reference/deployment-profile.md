@@ -265,12 +265,24 @@ Superset and OpenMetadata. The compute engine builds the Gold dbt models.
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `spec.query.engine` | `trino` | `trino` | The only query engine today. Every deployment runs it, whatever the compute engine: Gold maintenance and the OpenMetadata profiler use it too. |
-| `spec.compute.engine` | `trino`, `polars`, `duckdb` | `trino` | `trino` sends the models' SQL to the query engine. `polars` and `duckdb` run them in a Kubernetes Job per product. |
+| `spec.compute.engine` | `trino`, `polars`, `duckdb`, `spark` | `trino` | `trino` sends the models' SQL to the query engine. `polars`, `duckdb` and `spark` run them in a Kubernetes Job per product. |
 
 Both hold for every stage, so a revision promoted from DEV to PROD is built by
 the same engine. After changing `compute.engine`, run `olf project deploy` for
 each stage: it rolls out again even when the revision has not changed. Tables
 stay where they are, and the next run replaces them.
+
+Switching to `spark` is the exception: the current revision's image does not
+install Spark, so it cannot run the new engine. Build a new revision instead.
+This builds the image with Spark and a revision from it, and activates that
+revision on DEV:
+
+```bash
+olf infra deploy --phase artifacts
+```
+
+Then promote that revision to the other stages with `olf infra project deploy`
+([CLI reference](cli.md)).
 
 ```yaml
 spec:
@@ -307,6 +319,22 @@ spec:
   project created before it: without it every model fails.
 - DuckDB takes its Job's memory limit (`jobs.yml`) less 1 GiB, and spills what does not
   fit to the pod's disk, so a model can be larger than the pod's memory.
+
+`spark` is experimental too. It runs Spark in local mode inside each product's
+dbt Job, with no Spark cluster:
+
+- It is accepted where `polars` is, and gets its storage credentials the
+  same way. Its catalog uses the Polars profile's keyed settings.
+- olf builds the project-code image with Spark when the profile picks it:
+  Java, PySpark and the Iceberg jars add about 785 MB. The published image
+  does not install Spark, and its code servers refuse to start with this
+  engine.
+- Spark takes 60% of the Job's memory limit for its heap and leaves the rest
+  to its buffers outside the heap. Give larger products more memory in
+  [`jobs.yml`](descriptors.md#jobsyml).
+- A build starts Spark first, which adds about 20 seconds to each run.
+- OpenMetadata gets no lineage for Gold: OpenLineage's dbt wrapper does not
+  support Spark running inside dbt, so these builds run plain `dbt`.
 
 ### `spec.query` and `spec.storage`
 
