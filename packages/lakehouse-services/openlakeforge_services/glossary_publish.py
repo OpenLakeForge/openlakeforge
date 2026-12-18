@@ -27,6 +27,8 @@ if TYPE_CHECKING:
 
 _TERM_FIELDS = "owners,relatedTerms,extension"
 _RELATION = "relatedTo"
+# OpenMetadata's default approval workflow, which runs on every glossary term.
+_APPROVAL_WORKFLOW = "/api/v1/governance/workflowDefinitions/name/GlossaryTermApprovalWorkflow"
 
 
 def om_fqns(glossaries: tuple[Glossary, ...]) -> dict[str, str]:
@@ -105,6 +107,8 @@ class GlossaryPublisher:
 
     def publish(self) -> None:
         glossaries = self.inventory.glossaries
+        if any(term.status for glossary in glossaries for term in glossary.terms):
+            self._suspend_approval_workflow()
         for glossary in glossaries:
             self._publish_glossary(glossary)
         terms = [term for glossary in glossaries for term in glossary.terms]
@@ -197,6 +201,14 @@ class GlossaryPublisher:
         for glossary in self.inventory.glossaries:
             for term in glossary.terms:
                 self._set_status(term)
+
+    def _suspend_approval_workflow(self) -> None:
+        """Git is the record of a term's status, so OpenMetadata's approval workflow is suspended: on 2.x an active
+        workflow that sets the status owns it, and refuses any other change to it with 403 (ADR 0007)."""
+        if self._client.request("GET", _APPROVAL_WORKFLOW, params={"fields": "suspended"}).get("suspended"):
+            return
+        self._client.request("PUT", f"{_APPROVAL_WORKFLOW}/suspend")
+        self._progress.info("Suspended OpenMetadata's glossary term approval workflow: Git declares the statuses")
 
     def _set_status(self, term: GlossaryTerm) -> None:
         """Patch the approval status. OpenMetadata applies transition rules (reviewers, its approval workflow), so a

@@ -156,6 +156,22 @@ def test_a_declared_status_outlasts_an_approval_made_during_the_deploy(
     assert fake.entities["glossaryTerms"]["sales.GrossRevenue"]["entityStatus"] == "Draft"
 
 
+def test_the_approval_workflow_is_suspended_once_so_the_declared_status_lands(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # OpenMetadata 2.x refuses a status change with 403 while its approval workflow runs.
+    deployer, fake = _deploy(tmp_path, monkeypatch)
+    glossary = tmp_path / "glossaries" / "sales.yml"
+    glossary.write_text(GLOSSARY.replace("at list price.\n", "at list price.\n    status: Draft\n"))
+
+    deployer.deploy()
+    deployer.deploy()
+
+    suspends = [call for call in fake.writes if call[1].endswith("/GlossaryTermApprovalWorkflow/suspend")]
+    assert len(suspends) == 1
+    assert fake.entities["glossaryTerms"]["sales.GrossRevenue"]["entityStatus"] == "Draft"
+
+
 def test_a_repeat_deploy_writes_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     deployer, fake = _deploy(tmp_path, monkeypatch)
     deployer.deploy()
