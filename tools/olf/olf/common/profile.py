@@ -264,6 +264,7 @@ class ComputeEngine(StrEnum):
 
     TRINO = "trino"
     POLARS = "polars"
+    DUCKDB = "duckdb"
 
 
 # Their roots pass no `query_sizing` to modules/query/trino, so a larger size would be a silent no-op (ADR 0011).
@@ -916,15 +917,25 @@ def _engine[E: (QueryEngine, ComputeEngine)](
         ) from exc
 
 
-def _compute_engine(spec: Mapping[str, Any], provider: Provider, *, source: str) -> ComputeEngine:
+def _compute_engine(
+    spec: Mapping[str, Any], provider: Provider, *, external_storage: bool, source: str
+) -> ComputeEngine:
     if "compute" in spec and isinstance(spec["compute"], Mapping):
         _forbid_unexpected(spec["compute"], {"engine"}, where=f"{source}: spec.compute")
     engine = _engine(spec, "compute", ComputeEngine, source=source)
     if engine is ComputeEngine.POLARS and provider not in _POLARS_PROVIDERS:
-        # AWS catalogs Gold in Glue, which dbt-polars cannot write through; Azure has not run it.
+        # AWS catalogs Gold in Glue, which dbt-polars cannot write through; Azure has not run it. Without STS the
+        # Polars profile builds with the stage's key (ADR 0019 D4).
         raise DeploymentProfileError(
             f"{source}: spec.compute.engine 'polars' runs only on providers "
             f"{', '.join(repr(p.value) for p in _POLARS_PROVIDERS)}; use 'trino'"
+        )
+    if engine is ComputeEngine.DUCKDB and (provider not in _LOCAL_LIKE or external_storage):
+        # The DuckDB profile has no keyed output yet: it needs Polaris to vend, and elsewhere the catalog is Glue or
+        # Polaris runs keyed and hands out no storage credentials (ADR 0019 D4).
+        raise DeploymentProfileError(
+            f"{source}: spec.compute.engine 'duckdb' needs Polaris to issue its storage credentials, which olf "
+            "supports only with the in-cluster SeaweedFS of providers 'local' and 'onprem'; use 'trino'"
         )
     return engine
 
@@ -1576,7 +1587,9 @@ def validate_deployment_profile(
         identity=identity,
         project=project,
         query_engine=_engine(spec, "query", QueryEngine, source=source),
-        compute_engine=_compute_engine(spec, provider.type, source=source),
+        compute_engine=_compute_engine(
+            spec, provider.type, external_storage=storage_endpoint is not None, source=source
+        ),
         query_size=query_size,
         storage_size=_validate_size(spec, "storage", source=source),
         jobs_size=jobs_size,

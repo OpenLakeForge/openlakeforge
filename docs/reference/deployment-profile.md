@@ -265,7 +265,7 @@ Superset and OpenMetadata. The compute engine builds the Gold dbt models.
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `spec.query.engine` | `trino` | `trino` | The only query engine today. Every deployment runs it, whatever the compute engine: Gold maintenance and the OpenMetadata profiler use it too. |
-| `spec.compute.engine` | `trino`, `polars` | `trino` | `trino` sends the models' SQL to the query engine. `polars` runs them in a Kubernetes Job per product. |
+| `spec.compute.engine` | `trino`, `polars`, `duckdb` | `trino` | `trino` sends the models' SQL to the query engine. `polars` and `duckdb` run them in a Kubernetes Job per product. |
 
 Both hold for every stage, so a revision promoted from DEV to PROD is built by
 the same engine. After changing `compute.engine`, run `olf project deploy` for
@@ -295,6 +295,18 @@ spec:
   its models need in [`jobs.yml`](descriptors.md#jobsyml).
 - An amount of exactly half a cent can round to the other cent, because Trino
   and Polars round floating-point values to `decimal` differently.
+
+`duckdb` is experimental too, and `olf profile validate` says so:
+
+- It is accepted only with the in-cluster SeaweedFS of `local` and `onprem`,
+  where Polaris issues each table's storage credentials. Its profile has no
+  keyed output yet, so a store without STS refuses it.
+- The published project-code image installs `dbt-duckdb`.
+- The Gold project needs `macros/materialization_table_duckdb.sql`, which
+  `olf product new` writes when it creates the Gold project. Add it by hand to a
+  project created before it: without it every model fails.
+- DuckDB takes its Job's memory limit (`jobs.yml`) less 1 GiB, and spills what does not
+  fit to the pod's disk, so a model can be larger than the pod's memory.
 
 ### `spec.query` and `spec.storage`
 

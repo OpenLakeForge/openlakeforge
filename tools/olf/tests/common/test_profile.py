@@ -2045,7 +2045,7 @@ def test_every_cloud_provider_requires_a_region_and_resolves_to_it(provider: str
     assert resolve_topology(validate_deployment_profile(document)).region == "somewhere-1"
 
 
-@pytest.mark.parametrize("engine", ["trino", "polars"])
+@pytest.mark.parametrize("engine", ["trino", "polars", "duckdb"])
 def test_the_compute_engine_is_chosen_apart_from_the_query_engine(engine: str, tmp_path) -> None:
     document = _with_sizes(query={"engine": "trino", "size": "medium"}, compute={"engine": engine})
 
@@ -2067,7 +2067,7 @@ def test_a_profile_without_engines_uses_trino_for_both() -> None:
     ("blocks", "message"),
     [
         ({"query": {"engine": "polars"}}, r"spec.query.engine must be one of \['trino'\]"),
-        ({"compute": {"engine": "spark"}}, r"spec.compute.engine must be one of \['trino', 'polars'\]"),
+        ({"compute": {"engine": "spark"}}, r"spec.compute.engine must be one of \['trino', 'polars', 'duckdb'\]"),
         ({"compute": {"engine": ["polars"]}}, "spec.compute.engine must be one of"),
         ({"compute": "polars"}, "spec.compute must be an object"),
         ({"compute": {"size": "small"}}, "spec.compute"),
@@ -2110,3 +2110,11 @@ def test_polars_runs_on_the_customers_own_store() -> None:
     document["spec"]["compute"] = {"engine": "polars"}
 
     assert resolve_topology(validate_deployment_profile(document)).compute_engine == "polars"
+
+
+def test_duckdb_is_refused_where_polaris_issues_no_storage_credentials() -> None:
+    # Its profile has no keyed output yet, unlike Polars's.
+    compute = {"compute": {"engine": "duckdb"}}
+    for document in (_with_sizes(_AWS, **compute), _scaleway(**compute)):
+        with pytest.raises(DeploymentProfileError, match="needs Polaris to issue its storage credentials"):
+            validate_deployment_profile(document)
