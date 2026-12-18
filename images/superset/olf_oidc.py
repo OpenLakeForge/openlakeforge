@@ -50,6 +50,10 @@ def settings(cfg: dict, client_secret: str) -> dict:
     issuer = cfg["issuer_url"].rstrip("/")
     return {
         "AUTH_TYPE": 4,  # flask_appbuilder.const.AUTH_OAUTH
+        # The platform's service client logs in to the REST API with the admin's database account
+        # (`provider: "db"`). Flask-AppBuilder 5 (Superset 7) refuses that provider under OAuth
+        # unless this is on; Superset 6.1 accepted it.
+        "AUTH_API_LOGIN_ALLOW_MULTIPLE_PROVIDERS": True,
         "OAUTH_PROVIDERS": [
             {
                 "name": "olf",

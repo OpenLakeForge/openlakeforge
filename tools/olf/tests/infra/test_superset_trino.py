@@ -185,6 +185,21 @@ def test_the_trino_sign_in_reuses_the_superset_client_and_keeps_shared_caches_pe
     assert "line" in out["VIZ_TYPE_DENYLIST"]
 
 
+def test_the_service_clients_database_login_stays_allowed_under_oauth() -> None:
+    # Flask-AppBuilder 5 (Superset 7) refuses `provider: "db"` on /api/v1/security/login under OAuth without it.
+    cfg = {
+        "issuer_url": "https://auth.olf.localhost/",
+        "client_id": "superset",
+        "scope": "openid",
+        "role_claim": "groups",
+        "sign_out_url": "https://auth.olf.localhost/logout",
+        "role_mapping": {},
+        "grants": {},
+    }
+
+    assert olf_oidc.settings(cfg, "s")["AUTH_API_LOGIN_ALLOW_MULTIPLE_PROVIDERS"] is True
+
+
 def test_the_image_pins_the_trino_client_and_ships_the_module() -> None:
     dockerfile = (ROOT / "images/superset/Dockerfile").read_text()
 
