@@ -610,6 +610,19 @@ def test_the_storage_credentials_mode_follows_the_contracts_sts_endpoint(contrac
     assert activation_module.storage_credentials_mode(environ) == mode
 
 
+def test_a_keyed_polars_stage_refuses_a_revision_built_before_the_keyed_profile() -> None:
+    keyed = {"OPENLAKEFORGE_STORAGE_IMPLEMENTATION": _GENERIC}
+    vended = {**keyed, "OPENLAKEFORGE_STORAGE_STS_ENDPOINT": "https://sts.example"}
+    check = activation_module.require_keyed_polars_profile
+    for version in (None, 1):
+        with pytest.raises(activation_module.ActivationError, match="Rebuild the revision"):
+            check(version, revision="r1", compute_engine=ComputeEngine.POLARS, contract_environ=keyed)
+        # Trino, or a store that vends, runs the older revision as before.
+        check(version, revision="r1", compute_engine=ComputeEngine.TRINO, contract_environ=keyed)
+        check(version, revision="r1", compute_engine=ComputeEngine.POLARS, contract_environ=vended)
+    check(2, revision="r2", compute_engine=ComputeEngine.POLARS, contract_environ=keyed)
+
+
 def test_a_rollback_restores_the_engine_the_previous_release_ran(harness, monkeypatch: pytest.MonkeyPatch) -> None:
     """The previous image may not install the new engine's adapter, so its code location would not load."""
     harness.deploy("dev")

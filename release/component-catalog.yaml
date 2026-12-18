@@ -11,8 +11,10 @@ distribution:
   # `olf release check` detects through `binding_fingerprint`; `accepts` lists
   # the revision contract versions this distribution still runs.
   runtime_contract:
-    version: 1
-    accepts: [1]
+    version: 2
+    # 2 (#1945): the image carries the keyed Polars profile. A version 1 revision still runs everywhere except a
+    # Polars stage on a store without STS, which activation refuses (require_keyed_polars_profile).
+    accepts: [1, 2]
     binding_fingerprint: sha256:7ed0740d199674e888a4bdba743f68190cc32e9b6674ba54c18ad442c5ae5995
 components:
   terraform:

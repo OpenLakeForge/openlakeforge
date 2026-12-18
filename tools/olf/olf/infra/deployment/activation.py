@@ -221,6 +221,31 @@ def storage_credentials_mode(contract_environ: Mapping[str, str]) -> str:
     return "keyed" if keyed else "vended"
 
 
+# The runtime contract whose project-code image first carries the keyed Polars profile (#1945). An older image's
+# profile asks Polaris to vend credentials, which a store without STS refuses: its Gold build would fail after the
+# activation looked healthy.
+_KEYED_POLARS_CONTRACT = 2
+
+
+def require_keyed_polars_profile(
+    runtime_contract_version: int | None,
+    *,
+    revision: str,
+    compute_engine: ComputeEngine,
+    contract_environ: Mapping[str, str],
+) -> None:
+    if (
+        compute_engine is ComputeEngine.POLARS
+        and storage_credentials_mode(contract_environ) == "keyed"
+        and (runtime_contract_version or 1) < _KEYED_POLARS_CONTRACT
+    ):
+        raise ActivationError(
+            f"revision {revision} was built for runtime contract {runtime_contract_version or 1}, whose image has no "
+            f"Polars profile for a store without STS (contract {_KEYED_POLARS_CONTRACT}). Rebuild the revision "
+            "(olf infra project build) and promote it, or set spec.compute.engine to 'trino' for this stage."
+        )
+
+
 def _archive_env(contract_environ: Mapping[str, str], *, namespace: str) -> list[dict[str, str]]:
     env = [{"name": name, "value": contract_environ[name]} for name in _ARCHIVE_ENV if contract_environ.get(name)]
     env.append({"name": "OPENLAKEFORGE_KUBE_NAMESPACE", "value": namespace})
@@ -1067,6 +1092,12 @@ def deploy_revision(
             topology=context.topology,
             stage=context.stage,
         ) as contract_environ:
+            require_keyed_polars_profile(
+                manifest.runtime_contract_version,
+                revision=manifest.revision,
+                compute_engine=context.topology.compute_engine,
+                contract_environ=contract_environ,
+            )
             sync_catalog_namespaces(contract_environ)
             activation = ProjectActivation(
                 deployment_profile=profile_name,

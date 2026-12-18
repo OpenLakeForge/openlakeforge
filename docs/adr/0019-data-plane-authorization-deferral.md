@@ -102,7 +102,10 @@ Polaris answers that request with `400` when it cannot vend, and reads and
 writes with the stage's key from the storage Secret, as Trino does. The
 activation sets `OPENLAKEFORGE_STORAGE_CREDENTIALS_MODE` on the code servers
 from the contract, by Trino's rule, and the profile chooses its output from
-it.
+it. An image built before that profile existed asks for vended credentials
+whatever the mode, so runtime contract 2 marks the images that carry it, and
+activation refuses a revision built at contract 1 on a Polars stage without
+STS. Trino stages, and stores that vend, still run contract 1 revisions.
 
 Trino's key in this mode is an interim. The target is Iceberg REST remote
 signing: Polaris keeps the stage's key and signs each S3 request Trino
@@ -381,3 +384,5 @@ query` needs `issuer: github`, which AWS has no adapter for. Enforced by:
 - 2026-12-18: D4 covers the Polars compute engine. Without STS it builds Gold
   with the stage's key, as Trino reads, so it runs on Scaleway, OVHcloud and
   a customer's store.
+  Runtime contract 2 marks the images with that profile; activation refuses
+  an older revision there.
