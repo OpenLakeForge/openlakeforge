@@ -27,6 +27,8 @@ DBT_PACKAGES_DIR = Path(__file__).resolve().parent
 DEFAULT_ADAPTER = "trino"
 # `spec.compute.engine`, set by activation: what builds Gold on this pod. Queries go to `spec.query.engine`.
 COMPUTE_ENGINE_ENV = "OPENLAKEFORGE_COMPUTE_ENGINE"
+# The engines that build Gold inside the run pod, by the dbt adapter each needs; both write through Polaris.
+_IN_POD_ADAPTERS = {"duckdb": "dbt-duckdb", "polars": "dbt-polars"}
 
 # The bake parse never connects, but the profile reads these with no
 # default, so it needs values. They are deliberately no stage's: the image
@@ -57,10 +59,11 @@ def compute_engine() -> str:
     if engine not in supported_adapters():
         raise ValueError(f"Unsupported {COMPUTE_ENGINE_ENV} {engine!r}. Supported: {', '.join(supported_adapters())}.")
     catalog_type = os.environ.get("OPENLAKEFORGE_CATALOG_TYPE") or "rest"
-    if engine == "polars" and catalog_type != "rest":
-        raise ValueError(f"The polars compute engine needs a Polaris REST catalog, not {catalog_type!r}.")
-    if engine == "polars" and not _installed("dbt-polars"):
-        raise ValueError("The polars compute engine needs dbt-polars, which this project-code image does not install.")
+    if engine in _IN_POD_ADAPTERS and catalog_type != "rest":
+        raise ValueError(f"The {engine} compute engine needs a Polaris REST catalog, not {catalog_type!r}.")
+    adapter = _IN_POD_ADAPTERS.get(engine)
+    if adapter and not _installed(adapter):
+        raise ValueError(f"The {engine} compute engine needs {adapter}, which this project-code image does not have.")
     return engine
 
 

@@ -52,8 +52,8 @@ def test_profile_reaches_trino_over_plain_http_with_no_password() -> None:
 def test_an_unknown_adapter_is_refused() -> None:
     from openlakeforge_runtime.dbt.render_profiles import render_profile
 
-    with pytest.raises(ValueError, match="Unsupported dbt adapter 'duckdb'"):
-        render_profile(GOLD, adapter="duckdb")
+    with pytest.raises(ValueError, match="Unsupported dbt adapter 'spark'"):
+        render_profile(GOLD, adapter="spark")
 
 
 def test_the_reference_project_is_one_gold_project_with_a_folder_per_product() -> None:
