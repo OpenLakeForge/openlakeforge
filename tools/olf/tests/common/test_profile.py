@@ -2067,7 +2067,10 @@ def test_a_profile_without_engines_uses_trino_for_both() -> None:
     ("blocks", "message"),
     [
         ({"query": {"engine": "polars"}}, r"spec.query.engine must be one of \['trino'\]"),
-        ({"compute": {"engine": "flink"}}, r"spec.compute.engine must be one of \['trino', 'polars', 'duckdb', 'spark'\]"),
+        (
+            {"compute": {"engine": "flink"}},
+            r"spec.compute.engine must be one of \['trino', 'polars', 'duckdb', 'spark'\]",
+        ),
         ({"compute": {"engine": ["polars"]}}, "spec.compute.engine must be one of"),
         ({"compute": "polars"}, "spec.compute must be an object"),
         ({"compute": {"size": "small"}}, "spec.compute"),
