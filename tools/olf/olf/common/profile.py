@@ -265,7 +265,7 @@ class ComputeEngine(StrEnum):
     SPARK = "spark"
 
 
-# The engines that build Gold inside the run pod and reach storage only with the credentials Polaris vends.
+# The engines that build Gold inside the dbt step and reach storage only with the credentials Polaris vends.
 IN_POD_COMPUTE_ENGINES = (ComputeEngine.POLARS, ComputeEngine.SPARK)
 
 

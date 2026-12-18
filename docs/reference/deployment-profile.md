@@ -265,7 +265,7 @@ Superset and OpenMetadata. The compute engine builds the Gold dbt models.
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `spec.query.engine` | `trino` | `trino` | The only query engine today. Every deployment runs it, whatever the compute engine: Gold maintenance and the OpenMetadata profiler use it too. |
-| `spec.compute.engine` | `trino`, `polars`, `spark` | `trino` | `trino` sends the models' SQL to the query engine. `polars` and `spark` run them inside the Dagster run pod. |
+| `spec.compute.engine` | `trino`, `polars`, `spark` | `trino` | `trino` sends the models' SQL to the query engine. `polars` and `spark` run them in a Kubernetes Job per product. |
 
 Both hold for every stage, so a revision promoted from DEV to PROD is built by
 the same engine. After changing `compute.engine`, run `olf project deploy` for
@@ -287,21 +287,22 @@ spec:
   because it relies on Polaris issuing storage credentials.
 - The project-code image must install `dbt-polars`. The published image does
   not yet, and its code servers refuse to start with this engine.
-- The models use the run pod's memory, which `spec.jobs.size` sets.
+- Each product's dbt build runs in its own Kubernetes Job. Give it the memory
+  its models need in [`jobs.yml`](descriptors.md#jobsyml).
 - An amount of exactly half a cent can round to the other cent, because Trino
   and Polars round floating-point values to `decimal` differently.
 
-`spark` is experimental too. It runs Spark in local mode inside the run pod,
-with no Spark cluster:
+`spark` is experimental too. It runs Spark in local mode inside each product's
+dbt Job, with no Spark cluster:
 
 - It is accepted where `polars` is, for the same reason.
 - olf builds the project-code image with Spark when the profile picks it:
   Java, PySpark and the Iceberg jars add about 785 MB. The published image
   does not install Spark, and its code servers refuse to start with this
   engine.
-- Spark takes 60% of the run pod's memory limit for its heap and leaves the
-  rest to its buffers outside the heap. Larger tables need a larger
-  `spec.jobs.size`.
+- Spark takes 60% of the Job's memory limit for its heap and leaves the rest
+  to its buffers outside the heap. Give larger products more memory in
+  [`jobs.yml`](descriptors.md#jobsyml).
 - A build starts Spark first, which adds about 20 seconds to each run.
 - OpenMetadata gets no lineage for Gold: OpenLineage's dbt wrapper does not
   support Spark running inside dbt, so these builds run plain `dbt`.
@@ -511,7 +512,8 @@ cannot be rebuilt from their sources, do not change the size.
 ### `spec.jobs`
 
 One optional field, `size` (`small`, `medium` or `large`, default `small`),
-sizes the work every stage runs: Dagster's run time limit, the run pods that
+is the size of every job that the project's
+[`jobs.yml`](descriptors.md#jobsyml) does not size itself: Dagster's run time limit, the run pods that
 run the dlt Bronze extracts and dbt, and each domain's Floe Job. It picks one
 row of `release/job-sizes.yaml`, which a Terraform root receives as its
 `job_sizing` variable. The local root (providers `local` and `onprem`) and the

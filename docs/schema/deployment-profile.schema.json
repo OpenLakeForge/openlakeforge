@@ -185,7 +185,7 @@
         "compute": {
           "type": "object",
           "additionalProperties": false,
-          "description": "What builds the Gold dbt models, on every stage and independently of query.engine. `polars` and `spark` are experimental: they run inside the Dagster run pods, and only with the in-cluster SeaweedFS of providers `local` and `onprem`. `spark` makes olf build the project-code image with Spark (about 785 MB more).",
+          "description": "What builds the Gold dbt models, on every stage and independently of query.engine. `polars` and `spark` are experimental: they run in a Kubernetes Job per product, sized by the project's jobs.yml, and only with the in-cluster SeaweedFS of providers `local` and `onprem`. `spark` makes olf build the project-code image with Spark (about 785 MB more).",
           "properties": {
             "engine": { "enum": ["trino", "polars", "spark"], "default": "trino" }
           }

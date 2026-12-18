@@ -27,8 +27,8 @@ DBT_PACKAGES_DIR = Path(__file__).resolve().parent
 DEFAULT_ADAPTER = "trino"
 # `spec.compute.engine`, set by activation: what builds Gold on this pod. Queries go to `spec.query.engine`.
 COMPUTE_ENGINE_ENV = "OPENLAKEFORGE_COMPUTE_ENGINE"
-# The engines that compute inside the run pod and reach storage only through the credentials Polaris vends.
-_IN_POD_ADAPTERS = ("polars", "spark")
+# The engines that compute inside the dbt process, in a Job per product, and reach storage only with vended credentials.
+IN_PROCESS_ENGINES = ("polars", "spark")
 # Where images/project-code/Dockerfile puts the Iceberg jars when it installs Spark.
 SPARK_JARS_DIR = Path("/opt/spark-jars")
 SPARK_DRIVER_MEMORY_ENV = "OPENLAKEFORGE_SPARK_DRIVER_MEMORY"
@@ -63,7 +63,7 @@ def compute_engine() -> str:
     if engine not in supported_adapters():
         raise ValueError(f"Unsupported {COMPUTE_ENGINE_ENV} {engine!r}. Supported: {', '.join(supported_adapters())}.")
     catalog_type = os.environ.get("OPENLAKEFORGE_CATALOG_TYPE") or "rest"
-    if engine in _IN_POD_ADAPTERS and catalog_type != "rest":
+    if engine in IN_PROCESS_ENGINES and catalog_type != "rest":
         raise ValueError(f"The {engine} compute engine needs a Polaris REST catalog, not {catalog_type!r}.")
     if engine == "polars" and not _installed("dbt-polars"):
         raise ValueError("The polars compute engine needs dbt-polars, which this project-code image does not install.")

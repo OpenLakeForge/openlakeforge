@@ -115,8 +115,16 @@ resources.** Every run pod requests 250m CPU and 512Mi memory, with a 2Gi
 memory limit and no CPU limit; the dlt extract and dbt run inside it, so this
 sizes them too. The values are a safe Slim default, not a measurement: a run
 that outgrows the limit is OOMKilled. Floe Jobs are sized by their own runner.
-Enforced by: `run_pod_resources` in
-`infra/terraform/modules/orchestration/dagster/variables.tf`.
+A project sizes a source's dlt load, a domain's Floe Job and a product's dbt
+build one by one in `jobs.yml` (ADR 0005 D1), with a size per stage where they
+differ, because each grows with its own data and a stage holds its own share of
+it. A pipeline runs its steps in the run pod, one after another, until one of
+its sources or its product is sized there, or Gold builds on Polars; then
+`k8s_job_executor` gives each step a Kubernetes Job. Floe takes its sizes as the
+runner's `domain_resources`. Enforced by: `run_pod_resources` in
+`infra/terraform/modules/orchestration/dagster/variables.tf`, `_executor` in
+`packages/runtime/openlakeforge_runtime/product_dagster.py`, and
+`packages/core/openlakeforge_core/job_profiles.py`.
 
 ## Consequences
 
@@ -177,3 +185,5 @@ Enforced by: `run_pod_resources` in
 - 2026-11-20 (#1339): D7 changed: the entry point is
   `lakehouse_code.pipelines.definitions`.
 - 2026-11-23: Rewritten in the standard form; no decision changed.
+- 2026-12-16: D10 changed: `jobs.yml` sizes each dlt, Floe and dbt job, per
+  stage if need be, and a sized dlt or dbt step runs in its own Kubernetes Job.

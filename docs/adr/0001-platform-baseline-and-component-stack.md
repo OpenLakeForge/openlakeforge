@@ -59,8 +59,8 @@ Iceberg) -> dbt-trino (Gold Iceberg) -> Trino -> Superset`. Enforced by:
 
 **D6. Trino is the query engine and the default Gold compute engine.**
 `spec.compute.engine: polars` or `spark` (ADR 0011 D1) builds Gold with dbt-polars,
-or dbt-spark running Spark in local mode, inside the Dagster run pod instead, as
-an experiment; Trino still answers queries and
+or dbt-spark running Spark in local mode, in a Kubernetes Job per product instead,
+as an experiment; Trino still answers queries and
 runs Gold maintenance. On Trino, Gold dbt models run through Trino's
 Iceberg connector with `table` materialization and `on_table_exists:
 replace`, so each build is an Iceberg `CREATE OR REPLACE TABLE` commit and a

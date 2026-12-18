@@ -304,4 +304,4 @@ that is invalid or names another provider fails closed, with or without
   (`trino`, or experimental `polars`) added; they were kept out of the schema
   while Trino was the only choice.
 - 2026-12-18: D1: `spec.compute.engine` accepts experimental `spark`, which runs
-  Spark inside the run pod; olf then builds the project-code image with Spark.
+  Spark inside the dbt step's Job; olf then builds the project-code image with Spark.

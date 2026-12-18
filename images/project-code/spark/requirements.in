@@ -1,5 +1,5 @@
 # What COMPUTE_ENGINES=spark adds to the project-code image: dbt-spark in session mode, which runs Spark
-# inside the Dagster run pod. Compiled against ../requirements.lock so no platform pin moves:
+# inside the dbt step's Job. Compiled against ../requirements.lock so no platform pin moves:
 #    uv pip compile images/project-code/spark/requirements.in -c images/project-code/requirements.lock --generate-hashes --python-version 3.12 --python-platform x86_64-manylinux2014 --output-file images/project-code/spark/requirements.lock
 dbt-spark[session]==1.11.0
 pyspark==4.1.4

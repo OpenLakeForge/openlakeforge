@@ -3,7 +3,7 @@
   outputs:
     runtime:
       type: spark
-      # Spark runs inside this dbt process, on the run pod's own CPUs: no cluster, no Thrift Server.
+      # Spark runs inside this dbt process, on its pod's own CPUs: no cluster, no Thrift Server.
       method: session
       # Required by dbt-spark, read by nothing in session mode.
       host: run-pod
