@@ -37,3 +37,6 @@
         spark.sql.shuffle.partitions: "8"
         spark.sql.session.timeZone: UTC
         spark.ui.enabled: "false"
+        # Its progress bar ends in a carriage return, not a newline, so the next line of dbt's JSON log joins it and
+        # dagster-dbt drops that event: the model built, but its materialisation was never recorded.
+        spark.ui.showConsoleProgress: "false"

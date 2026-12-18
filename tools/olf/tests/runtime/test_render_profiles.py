@@ -110,6 +110,7 @@ def test_the_spark_profile_holds_no_credential_and_no_stage_default(tmp_path: Pa
     catalog = f"spark.sql.catalog.{spark['spark.sql.defaultCatalog']}"
 
     assert output["method"] == "session"
+    assert spark["spark.ui.showConsoleProgress"] == "false"  # it would corrupt the JSON log dagster-dbt parses
     assert spark[f"{catalog}.token"] == "{{ env_var('OPENLAKEFORGE_POLARIS_TOKEN', '') }}"
     assert spark[f"{catalog}.uri"] == "{{ env_var('OPENLAKEFORGE_CATALOG_REST_URI') }}"
     assert spark[f"{catalog}.warehouse"] == "{{ env_var('OPENLAKEFORGE_CATALOG_NAME') }}"
