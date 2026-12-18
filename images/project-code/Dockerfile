@@ -25,6 +25,20 @@ COPY packages/core ./packages/core
 RUN pip install --no-cache-dir --require-hashes --no-deps -r requirements.lock
 RUN pip install --no-cache-dir --no-build-isolation --no-deps ./packages/core
 
+# `spec.compute.engine: spark` builds Gold with Spark inside the run pod, which
+# needs a Java runtime, PySpark and the Iceberg jars: about 785 MB, so they are
+# installed only when olf passes COMPUTE_ENGINES=spark for a profile that uses
+# it. The Spark lock is compiled against requirements.lock and moves no pin.
+ARG COMPUTE_ENGINES=""
+COPY images/project-code/spark ./spark
+RUN case " ${COMPUTE_ENGINES} " in *" spark "*) \
+        apt-get update \
+        && apt-get install -y --no-install-recommends openjdk-21-jre-headless \
+        && rm -rf /var/lib/apt/lists/* \
+        && pip install --no-cache-dir --require-hashes --no-deps -r spark/requirements.lock \
+        && python spark/install_jars.py spark/jars.txt /opt/spark-jars ;; \
+    esac
+
 # The optional project layer (lakehouse_code/requirements.txt) goes on top of the
 # platform lock, constrained to its exact pins so it cannot change them. The glob
 # makes the file optional: without it only the lock is copied and the image is

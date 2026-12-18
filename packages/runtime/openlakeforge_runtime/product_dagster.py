@@ -45,7 +45,12 @@ from openlakeforge_core.quality import MANIFEST_FILENAME, QualityManifest, Quali
 from openlakeforge_runtime import gold_maintenance
 from openlakeforge_runtime.bronze_csv import BronzeLoadResult
 from openlakeforge_runtime.bronze_retry import DEFAULT_BRONZE_RETRY_ATTEMPTS, call_with_transient_retry
-from openlakeforge_runtime.dbt.render_profiles import dbt_environment, ensure_baked_manifest, resolve_profiles_dir
+from openlakeforge_runtime.dbt.render_profiles import (
+    dbt_environment,
+    dbt_executable,
+    ensure_baked_manifest,
+    resolve_profiles_dir,
+)
 from openlakeforge_runtime.dbt_build import (
     DbtTest,
     build_by_generation,
@@ -532,7 +537,7 @@ def build_product_definitions(spec: ProductDefinitionSpec) -> Definitions:
         dbt = DbtCliResource(
             project_dir=str(spec.dbt_project_dir),
             profiles_dir=str(resolve_profiles_dir()),
-            dbt_executable=os.environ.get("OPENLAKEFORGE_DBT_EXECUTABLE", "dbt-ol"),
+            dbt_executable=dbt_executable(),
         )
         # Both scopes rebuild Gold: after a Bronze reload, an incremental model
         # would otherwise keep rows its rebuilt inputs no longer hold.

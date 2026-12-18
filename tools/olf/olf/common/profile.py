@@ -262,6 +262,11 @@ class ComputeEngine(StrEnum):
 
     TRINO = "trino"
     POLARS = "polars"
+    SPARK = "spark"
+
+
+# The engines that build Gold inside the run pod and reach storage only with the credentials Polaris vends.
+IN_POD_COMPUTE_ENGINES = (ComputeEngine.POLARS, ComputeEngine.SPARK)
 
 
 # Their roots pass no `query_sizing` to modules/query/trino, so a larger size would be a silent no-op (ADR 0011).
@@ -920,10 +925,10 @@ def _compute_engine(
     if "compute" in spec and isinstance(spec["compute"], Mapping):
         _forbid_unexpected(spec["compute"], {"engine"}, where=f"{source}: spec.compute")
     engine = _engine(spec, "compute", ComputeEngine, source=source)
-    if engine is ComputeEngine.POLARS and (provider not in _LOCAL_LIKE or external_storage):
+    if engine in IN_POD_COMPUTE_ENGINES and (provider not in _LOCAL_LIKE or external_storage):
         # Elsewhere the catalog is Glue, or Polaris runs keyed and hands out no storage credentials (ADR 0019 D4).
         raise DeploymentProfileError(
-            f"{source}: spec.compute.engine 'polars' needs Polaris to issue its storage credentials, which olf "
+            f"{source}: spec.compute.engine '{engine.value}' needs Polaris to issue its storage credentials, which olf "
             "supports only with the in-cluster SeaweedFS of providers 'local' and 'onprem'; use 'trino'"
         )
     return engine

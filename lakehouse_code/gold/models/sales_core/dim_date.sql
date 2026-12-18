@@ -19,6 +19,6 @@ select
     cast(month(calendar_day) as integer) as calendar_month,
     fiscal_year,
     fiscal_quarter,
-    'FY' || cast(fiscal_year as varchar) || '-Q' || cast(fiscal_quarter as varchar) as fiscal_quarter_label,
+    'FY' || cast(fiscal_year as {{ dbt.type_string() }}) || '-Q' || cast(fiscal_quarter as {{ dbt.type_string() }}) as fiscal_quarter_label,
     fiscal_year * 4 + fiscal_quarter as fiscal_quarter_seq
 from fiscal

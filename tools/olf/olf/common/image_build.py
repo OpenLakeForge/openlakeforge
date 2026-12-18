@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from olf.common import config, host_images, log
 from olf.common.deployment.context import DeploymentContext, Profile
 from olf.common.deployment.local.config import LocalDeploymentConfig
-from olf.common.deployment.project_code import project_code_build_context
+from olf.common.deployment.project_code import project_code_build_args, project_code_build_context
 from olf.common.deployment.project_dependencies import check_project_requirements
 from olf.common.tooling.toolkit import Toolkit
 
@@ -72,7 +72,7 @@ def build_project_code_image(
             build_context,
             tag=images.project_code_build_image,
             file=build_context / "images/project-code/Dockerfile",
-            build_args={"PYTHON_BASE_IMAGE": images.project_code_python_base_image},
+            build_args=project_code_build_args(config.context, images.project_code_python_base_image),
             env=env,
             retry_policy=images.build_retry,
         )

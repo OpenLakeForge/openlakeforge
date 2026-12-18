@@ -1,0 +1,39 @@
+{{PROFILE_NAME}}:
+  target: runtime
+  outputs:
+    runtime:
+      type: spark
+      # Spark runs inside this dbt process, on the run pod's own CPUs: no cluster, no Thrift Server.
+      method: session
+      # Required by dbt-spark, read by nothing in session mode.
+      host: run-pod
+      # No model is written here: openlakeforge_dbt's generate_schema_name puts each
+      # model in its product's <product>_gold (ADR 0004). dbt still needs a target schema.
+      # dbt-spark names relations schema.table, so the stage's catalog is Spark's default catalog below.
+      schema: gold
+      threads: "{{ env_var('OPENLAKEFORGE_DBT_THREADS', '1') | int }}"
+      server_side_parameters:
+        spark.master: local[*]
+        # Set by the runtime from the pod's memory limit (render_profiles.spark_driver_memory): the JVM's
+        # off-heap buffers need the rest, and a larger heap gets the pod OOM-killed.
+        spark.driver.memory: "{{ env_var('OPENLAKEFORGE_SPARK_DRIVER_MEMORY', '1g') }}"
+        spark.jars: /opt/spark-jars/iceberg-spark-runtime-4.1_2.13-1.12.0.jar,/opt/spark-jars/iceberg-aws-bundle-1.12.0.jar
+        spark.sql.extensions: org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions
+        # No Hive metastore: every table is in the Polaris catalog, and Derby would write into the working directory.
+        spark.sql.catalogImplementation: in-memory
+        spark.sql.defaultCatalog: stage
+        spark.sql.catalog.stage: org.apache.iceberg.spark.SparkCatalog
+        spark.sql.catalog.stage.type: rest
+        spark.sql.catalog.stage.uri: "{{ env_var('OPENLAKEFORGE_CATALOG_REST_URI') }}"
+        spark.sql.catalog.stage.warehouse: "{{ env_var('OPENLAKEFORGE_CATALOG_NAME') }}"
+        # Minted for each dbt build, like the token dbt sends through Trino; Polaris vends the storage
+        # credentials for it, so no key is named here.
+        spark.sql.catalog.stage.token: "{{ env_var('OPENLAKEFORGE_POLARIS_TOKEN', '') }}"
+        spark.sql.catalog.stage.header.X-Iceberg-Access-Delegation: vended-credentials
+        spark.sql.catalog.stage.io-impl: org.apache.iceberg.aws.s3.S3FileIO
+        # Polaris answers the scan-metrics report with an error; nothing reads it.
+        spark.sql.catalog.stage.rest-metrics-reporting-enabled: "false"
+        # A pod's few cores; Spark's default of 200 shuffle partitions only adds tasks.
+        spark.sql.shuffle.partitions: "8"
+        spark.sql.session.timeZone: UTC
+        spark.ui.enabled: "false"

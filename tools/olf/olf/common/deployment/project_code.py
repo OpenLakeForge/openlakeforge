@@ -12,7 +12,15 @@ import yaml
 
 from olf.common.deployment.context import DeploymentContext, DeploymentPaths
 from olf.common.deployment.errors import DeploymentPreconditionError
-from olf.common.profile import resolve_declared_project
+from olf.common.profile import ComputeEngine, resolve_declared_project
+
+
+def project_code_build_args(context: DeploymentContext, base_image: str) -> dict[str, str]:
+    """The project-code Dockerfile's build arguments. Spark (about 785 MB) is installed only for a profile using it."""
+    args = {"PYTHON_BASE_IMAGE": base_image}
+    if context.topology.compute_engine is ComputeEngine.SPARK:
+        args["COMPUTE_ENGINES"] = ComputeEngine.SPARK.value
+    return args
 
 
 @contextmanager

@@ -265,7 +265,7 @@ Superset and OpenMetadata. The compute engine builds the Gold dbt models.
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `spec.query.engine` | `trino` | `trino` | The only query engine today. Every deployment runs it, whatever the compute engine: Gold maintenance and the OpenMetadata profiler use it too. |
-| `spec.compute.engine` | `trino`, `polars` | `trino` | `trino` sends the models' SQL to the query engine. `polars` runs them inside the Dagster run pod. |
+| `spec.compute.engine` | `trino`, `polars`, `spark` | `trino` | `trino` sends the models' SQL to the query engine. `polars` and `spark` run them inside the Dagster run pod. |
 
 Both hold for every stage, so a revision promoted from DEV to PROD is built by
 the same engine. After changing `compute.engine`, run `olf project deploy` for
@@ -290,6 +290,21 @@ spec:
 - The models use the run pod's memory, which `spec.jobs.size` sets.
 - An amount of exactly half a cent can round to the other cent, because Trino
   and Polars round floating-point values to `decimal` differently.
+
+`spark` is experimental too. It runs Spark in local mode inside the run pod,
+with no Spark cluster:
+
+- It is accepted where `polars` is, for the same reason.
+- olf builds the project-code image with Spark when the profile picks it:
+  Java, PySpark and the Iceberg jars add about 785 MB. The published image
+  does not install Spark, and its code servers refuse to start with this
+  engine.
+- Spark takes 60% of the run pod's memory limit for its heap and leaves the
+  rest to its buffers outside the heap. Larger tables need a larger
+  `spec.jobs.size`.
+- A build starts Spark first, which adds about 20 seconds to each run.
+- OpenMetadata gets no lineage for Gold: OpenLineage's dbt wrapper does not
+  support Spark running inside dbt, so these builds run plain `dbt`.
 
 ### `spec.query` and `spec.storage`
 

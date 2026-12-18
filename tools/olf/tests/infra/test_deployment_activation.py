@@ -1012,6 +1012,8 @@ _RUNTIME_NAMES_SET_ELSEWHERE = {
     "OPENLAKEFORGE_GOLD_ENGINE": "operator, optional",
     # The image's ENV, or openlakeforge_runtime.product_dagster's default; never a stage value.
     "OPENLAKEFORGE_DBT_PACKAGES_DIR": "project-code image",
+    # Set by render_profiles.dbt_environment() from the pod's memory limit, on Spark only.
+    "OPENLAKEFORGE_SPARK_DRIVER_MEMORY": "openlakeforge_runtime",
     # Only `olf check project-code` sets it; pods read the image's baked profile.
     "OPENLAKEFORGE_DBT_PROFILES_DIR": "olf check project-code",
     "OPENLAKEFORGE_PROJECT_ROOT": "the project-code image's ENV",

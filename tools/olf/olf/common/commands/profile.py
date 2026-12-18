@@ -56,6 +56,11 @@ def validate(
             "Notice: compute engine 'polars' is experimental. The project-code image must install dbt-polars, "
             "which the published one does not yet."
         )
+    if profile.compute_engine is ComputeEngine.SPARK:
+        typer.echo(
+            "Notice: compute engine 'spark' is experimental. olf builds the project-code image with Spark for it; "
+            "the published image does not install Spark."
+        )
 
 
 @app.command("resolve")

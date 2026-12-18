@@ -2,7 +2,7 @@ version: 2
 
 sources:
   - name: sales
-    database: "{{ env_var('OPENLAKEFORGE_CATALOG_NAME') }}"
+    database: "{{ env_var('OPENLAKEFORGE_CATALOG_NAME') if target.type != 'spark' else '' }}"
     schema: "{{ env_var('OPENLAKEFORGE_CATALOG_SCHEMA_PREFIX', '') }}sales_silver"
     description: The sales domain's Floe-owned Silver Iceberg tables.
     tables:

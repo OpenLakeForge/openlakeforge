@@ -23,9 +23,10 @@ so `olf` and project-code install the identical implementation.
 
 The dbt profile templates live under `openlakeforge_runtime/dbt/profiles/`, one file per Gold
 engine. `openlakeforge_runtime.dbt.render_profiles` renders `trino.yml` into
-`generated/dbt-profiles/` and `polars.yml` into its `polars/` folder at image
-build, and a run pod reads the one `OPENLAKEFORGE_COMPUTE_ENGINE` names (see
-[Gold on Polars](#gold-on-polars)). Every stage value in them is an
+`generated/dbt-profiles/`, and each other template into a folder of its name
+(`polars/`, `spark/`) at image build. A run pod reads the one
+`OPENLAKEFORGE_COMPUTE_ENGINE` names (see [Gold on Polars](#gold-on-polars) and
+[Gold on Spark](#gold-on-spark)). Every stage value in them is an
 `env_var()` reference, never a default. `olf check project-code` renders the
 checked project's own profile into its cache and points the code location at
 it with `OPENLAKEFORGE_DBT_PROFILES_DIR`. The Gold dbt project holds a folder
@@ -59,4 +60,28 @@ and the activation fails. The field and its limits are in the
 | Project | The same Gold project as on Trino; `on_table_exists` and `view_security` are ignored |
 | Memory | Models compute in the run pod, so its memory limit must fit them |
 | Money | An amount that is exactly half a cent can round to the other cent, because Trino and Polars round floating-point values to `decimal` differently |
+| Still on Trino | Queries, Gold maintenance and the OpenMetadata profiler |
+
+## Gold on Spark
+
+Experimental. `spec.compute.engine: spark` sets `OPENLAKEFORGE_COMPUTE_ENGINE=spark`
+the same way, and `dbt build` runs dbt-spark in `session` mode: Spark runs
+inside the dbt process on the run pod's CPUs, with no cluster and no Thrift
+Server. Its `stage` catalog is the stage's Polaris catalog, reached with the
+run's own Polaris token and the storage credentials Polaris vends.
+
+The image installs Spark only when built with `COMPUTE_ENGINES=spark`, which
+olf passes for a profile that picks this engine. Without it, a code server
+refuses to load. The Spark packages are locked in
+`images/project-code/spark/requirements.lock`, compiled against the platform
+lock so they move no pin, and the Iceberg jars are pinned by SHA-256 in
+`images/project-code/spark/jars.txt`.
+
+| Topic | Behaviour |
+| --- | --- |
+| Catalog | Polaris with vended storage credentials only; AWS Glue is refused |
+| Project | The same Gold project as on Trino. dbt-spark names relations `schema.table`, so the project sets no `database` on Spark, and `file_format: iceberg` makes each build an Iceberg `CREATE OR REPLACE TABLE` |
+| Memory | `render_profiles.spark_driver_memory()` gives Spark's heap 60% of the pod's memory limit; a larger heap gets the pod OOM-killed |
+| Results | The same rows, types and column checksums as Trino in the evaluation, at up to 41 million Silver rows |
+| Lineage | None for Gold: `dbt-ol` (openlineage-dbt 1.56.0) refuses dbt-spark's `session` connection and would fail the build, so `render_profiles.dbt_executable()` runs plain `dbt` |
 | Still on Trino | Queries, Gold maintenance and the OpenMetadata profiler |

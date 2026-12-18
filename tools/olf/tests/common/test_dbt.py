@@ -11,8 +11,8 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(REPO_ROOT / "packages/runtime"))
 GOLD = REPO_ROOT / "lakehouse_code/gold"
-# No default: an unset stage catalog fails the run instead of reaching DEV.
-STAGE_CATALOG = "\"{{ env_var('OPENLAKEFORGE_CATALOG_NAME') }}\""
+# No default: an unset stage catalog fails the run instead of reaching DEV. Spark takes it as its default catalog.
+STAGE_CATALOG = "\"{{ env_var('OPENLAKEFORGE_CATALOG_NAME') if target.type != 'spark' else '' }}\""
 
 
 def _runtime_output() -> dict:

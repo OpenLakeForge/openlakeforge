@@ -27,6 +27,12 @@ DBT_PACKAGES_DIR = Path(__file__).resolve().parent
 DEFAULT_ADAPTER = "trino"
 # `spec.compute.engine`, set by activation: what builds Gold on this pod. Queries go to `spec.query.engine`.
 COMPUTE_ENGINE_ENV = "OPENLAKEFORGE_COMPUTE_ENGINE"
+# The engines that compute inside the run pod and reach storage only through the credentials Polaris vends.
+_IN_POD_ADAPTERS = ("polars", "spark")
+# Where images/project-code/Dockerfile puts the Iceberg jars when it installs Spark.
+SPARK_JARS_DIR = Path("/opt/spark-jars")
+SPARK_DRIVER_MEMORY_ENV = "OPENLAKEFORGE_SPARK_DRIVER_MEMORY"
+SPARK_DEFAULT_DRIVER_MEMORY = "1g"
 
 # The bake parse never connects, but the profile reads these with no
 # default, so it needs values. They are deliberately no stage's: the image
@@ -57,11 +63,27 @@ def compute_engine() -> str:
     if engine not in supported_adapters():
         raise ValueError(f"Unsupported {COMPUTE_ENGINE_ENV} {engine!r}. Supported: {', '.join(supported_adapters())}.")
     catalog_type = os.environ.get("OPENLAKEFORGE_CATALOG_TYPE") or "rest"
-    if engine == "polars" and catalog_type != "rest":
-        raise ValueError(f"The polars compute engine needs a Polaris REST catalog, not {catalog_type!r}.")
+    if engine in _IN_POD_ADAPTERS and catalog_type != "rest":
+        raise ValueError(f"The {engine} compute engine needs a Polaris REST catalog, not {catalog_type!r}.")
     if engine == "polars" and not _installed("dbt-polars"):
         raise ValueError("The polars compute engine needs dbt-polars, which this project-code image does not install.")
+    if engine == "spark" and not (_installed("dbt-spark") and _installed("pyspark") and SPARK_JARS_DIR.is_dir()):
+        raise ValueError(
+            "The spark compute engine needs Spark, which this project-code image does not install: "
+            "build it with COMPUTE_ENGINES=spark (olf does for a profile whose compute engine is spark)."
+        )
     return engine
+
+
+def spark_driver_memory(cgroup_limit: Path = Path("/sys/fs/cgroup/memory.max")) -> str:
+    """60% of the pod's memory limit for Spark's heap: its off-heap buffers need the rest (measured, #880)."""
+    try:
+        limit = cgroup_limit.read_text(encoding="utf-8").strip()
+    except OSError:
+        return SPARK_DEFAULT_DRIVER_MEMORY
+    if not limit.isdigit():  # "max": no limit to fit inside
+        return SPARK_DEFAULT_DRIVER_MEMORY
+    return f"{int(limit) * 6 // 10 // 2**20}m"
 
 
 def _installed(distribution: str) -> bool:
@@ -82,8 +104,19 @@ def engine_profiles_dir(profiles_dir: Path, engine: str) -> Path:
 
 
 def dbt_environment() -> dict[str, str]:
-    """The variables a dbt invocation needs to resolve the distribution's package."""
-    return {PACKAGES_DIR_ENV: str(DBT_PACKAGES_DIR)}
+    """The variables a dbt invocation needs: the distribution's package, and on Spark the heap that fits the pod."""
+    env = {PACKAGES_DIR_ENV: str(DBT_PACKAGES_DIR)}
+    if os.environ.get(COMPUTE_ENGINE_ENV) == "spark" and not os.environ.get(SPARK_DRIVER_MEMORY_ENV):
+        env[SPARK_DRIVER_MEMORY_ENV] = spark_driver_memory()
+    return env
+
+
+def dbt_executable() -> str:
+    """The dbt CLI for Gold: on Spark plain dbt, since dbt-ol refuses a `session` connection and fails the build."""
+    executable = os.environ.get("OPENLAKEFORGE_DBT_EXECUTABLE", "dbt-ol")
+    if os.environ.get(COMPUTE_ENGINE_ENV) == "spark" and Path(executable).name == "dbt-ol":
+        return "dbt"
+    return executable
 
 
 def gold_project_dir(gold_root: Path) -> Path | None:
