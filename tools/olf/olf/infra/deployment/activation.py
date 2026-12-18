@@ -32,6 +32,7 @@ from olf.common.distribution import distribution_version_at
 from olf.common.job_sizing import load_size_catalog
 from olf.common.profile import ComputeEngine, Provider, Size, StageName
 from olf.common.provider_contracts import CodeLocation, ProviderContractError, StageContract, parse_provider_contracts
+from olf.common.provider_contracts._validation import GENERIC_S3_STORAGE
 from olf.common.runtime_contract import RUNTIME_ALIASES as _RUNTIME_ALIASES
 from olf.common.runtime_contract import RUNTIME_ENV as _RUNTIME_ENV
 from olf.common.runtime_contract import RuntimeContractError, runtime_contract_at
@@ -216,6 +217,44 @@ def _image_parts(image: str) -> tuple[str, str]:
     return repository, digest
 
 
+def storage_credentials_mode(contract_environ: Mapping[str, str]) -> str:
+    """`vended` where Polaris issues each table's storage credentials, `keyed` where its store has no STS and engines
+    use the stage's key (ADR 0019 D4). The rule is Trino's: a Polaris catalog without `sts_endpoint`, which the
+    contract allows only on the generic adapter. The in-pod engines' profiles read it to choose their output."""
+    keyed = (
+        contract_environ.get("OPENLAKEFORGE_CATALOG_TYPE", "rest") != "glue"
+        and contract_environ.get("OPENLAKEFORGE_STORAGE_IMPLEMENTATION") == GENERIC_S3_STORAGE
+        and not contract_environ.get("OPENLAKEFORGE_STORAGE_STS_ENDPOINT")
+    )
+    return "keyed" if keyed else "vended"
+
+
+# The runtime contract whose project-code image first carries the keyed profiles of the in-pod Gold engines (#1945).
+# An older image's profile asks Polaris to vend credentials, which a store without STS refuses: its Gold build would
+# fail after the activation looked healthy.
+_KEYED_PROFILE_CONTRACT = 2
+
+
+def require_keyed_profile(
+    runtime_contract_version: int | None,
+    *,
+    revision: str,
+    compute_engine: ComputeEngine,
+    contract_environ: Mapping[str, str],
+) -> None:
+    if (
+        compute_engine is not ComputeEngine.TRINO
+        and storage_credentials_mode(contract_environ) == "keyed"
+        and (runtime_contract_version or 1) < _KEYED_PROFILE_CONTRACT
+    ):
+        raise ActivationError(
+            f"revision {revision} was built for runtime contract {runtime_contract_version or 1}, whose image has no "
+            f"{compute_engine.value} profile for a store without STS (contract {_KEYED_PROFILE_CONTRACT}). "
+            "Rebuild the revision (olf infra project build) and promote it, or set spec.compute.engine to 'trino' "
+            "for this stage."
+        )
+
+
 def _archive_env(contract_environ: Mapping[str, str], *, namespace: str) -> list[dict[str, str]]:
     env = [{"name": name, "value": contract_environ[name]} for name in _ARCHIVE_ENV if contract_environ.get(name)]
     env.append({"name": "OPENLAKEFORGE_KUBE_NAMESPACE", "value": namespace})
@@ -321,6 +360,7 @@ def _user_values(
         "OPENLAKEFORGE_COMPUTE_ENGINE": compute_engine.value,
         # The sizes `jobs.yml` picks from: the image holds the project's jobs.yml but not the platform's catalog.
         **({JOB_SIZES_ENV: job_sizes} if job_sizes else {}),
+        "OPENLAKEFORGE_STORAGE_CREDENTIALS_MODE": storage_credentials_mode(contract_environ),
     }
     env.extend({"name": name, "value": contract_environ[name]} for name in _RUNTIME_ENV if name in contract_environ)
     env.extend({"name": name, "value": value} for name, value in stage_env.items())
@@ -1080,6 +1120,12 @@ def deploy_revision(
             topology=context.topology,
             stage=context.stage,
         ) as contract_environ:
+            require_keyed_profile(
+                manifest.runtime_contract_version,
+                revision=manifest.revision,
+                compute_engine=context.topology.compute_engine,
+                contract_environ=contract_environ,
+            )
             sync_catalog_namespaces(contract_environ)
             activation = ProjectActivation(
                 deployment_profile=profile_name,

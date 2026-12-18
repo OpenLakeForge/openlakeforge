@@ -612,6 +612,45 @@ def test_the_pods_get_the_size_catalog_and_a_new_stage_size_rolls_them_out_again
     assert len(harness.helm.rollouts) == 2 and catalog()["default"] == "medium"
 
 
+_SEAWEEDFS, _GENERIC = "storage.s3_compatible.seaweedfs", "storage.s3_compatible.generic"
+
+
+@pytest.mark.parametrize(
+    ("contract", "mode"),
+    [
+        # In-cluster SeaweedFS: Polaris vends each table's credentials.
+        ({"OPENLAKEFORGE_STORAGE_STS_ENDPOINT": "http://seaweedfs-s3.olf-system:8333", "IMPL": _SEAWEEDFS}, "vended"),
+        # A store with STS behind the generic adapter (Ceph, say) is vended too.
+        ({"OPENLAKEFORGE_STORAGE_STS_ENDPOINT": "https://sts.example", "IMPL": _GENERIC}, "vended"),
+        # A store without STS (Scaleway, OVHcloud, your own): engines use the stage's key (ADR 0019 D4).
+        ({"IMPL": _GENERIC}, "keyed"),
+        # No contract names a store: the in-cluster SeaweedFS defaults.
+        ({"IMPL": _SEAWEEDFS}, "vended"),
+        # Glue issues nothing either way; nothing reads the mode there.
+        ({"OPENLAKEFORGE_CATALOG_TYPE": "glue", "IMPL": _GENERIC}, "vended"),
+    ],
+)
+def test_the_storage_credentials_mode_follows_the_contracts_sts_endpoint(contract: dict, mode: str) -> None:
+    environ = {
+        "OPENLAKEFORGE_STORAGE_IMPLEMENTATION" if key == "IMPL" else key: value for key, value in contract.items()
+    }
+    assert activation_module.storage_credentials_mode(environ) == mode
+
+
+@pytest.mark.parametrize("engine", [ComputeEngine.POLARS, ComputeEngine.DUCKDB, ComputeEngine.SPARK])
+def test_a_keyed_in_pod_stage_refuses_a_revision_built_before_the_keyed_profile(engine: ComputeEngine) -> None:
+    keyed = {"OPENLAKEFORGE_STORAGE_IMPLEMENTATION": _GENERIC}
+    vended = {**keyed, "OPENLAKEFORGE_STORAGE_STS_ENDPOINT": "https://sts.example"}
+    check = activation_module.require_keyed_profile
+    for version in (None, 1):
+        with pytest.raises(activation_module.ActivationError, match=f"no {engine.value} profile .* Rebuild"):
+            check(version, revision="r1", compute_engine=engine, contract_environ=keyed)
+        # Trino, or a store that vends, runs the older revision as before.
+        check(version, revision="r1", compute_engine=ComputeEngine.TRINO, contract_environ=keyed)
+        check(version, revision="r1", compute_engine=engine, contract_environ=vended)
+    check(2, revision="r2", compute_engine=engine, contract_environ=keyed)
+
+
 def test_a_rollback_restores_the_engine_the_previous_release_ran(harness, monkeypatch: pytest.MonkeyPatch) -> None:
     """The previous image may not install the new engine's adapter, so its code location would not load."""
     harness.deploy("dev")
@@ -1056,6 +1095,7 @@ _RUNTIME_NAMES_SET_ELSEWHERE = {
     "OPENLAKEFORGE_STAGE": "activation",
     "OPENLAKEFORGE_COMPUTE_ENGINE": "activation",
     "OPENLAKEFORGE_JOB_SIZES": "activation",
+    "OPENLAKEFORGE_STORAGE_CREDENTIALS_MODE": "activation",
     # openlakeforge_runtime.k8s_log_archive runs in its own CronJob (`_archive_env`).
     "OPENLAKEFORGE_LOG_BASE_URI": "log archiver",
     "OPENLAKEFORGE_LOG_ARCHIVE_SINCE_SECONDS": "log archiver",

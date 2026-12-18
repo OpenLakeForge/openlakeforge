@@ -109,6 +109,24 @@ def test_the_polars_profile_holds_no_credential_and_no_stage_default(tmp_path: P
     assert not {"credential", "s3.access-key-id", "s3.secret-access-key"} & set(output)
 
 
+def test_only_the_vended_polars_output_asks_polaris_for_credentials() -> None:
+    """Polaris answers 400 to a delegation it cannot vend, and PyIceberg asks unless the profile says otherwise."""
+    template = (render_profiles.PROFILE_TEMPLATE_DIR / "polars.yml").read_text()
+    outputs = yaml.safe_load(template.replace("{{PROFILE_NAME}}", "gold"))["gold"]["outputs"]
+
+    assert outputs["runtime"]["header.X-Iceberg-Access-Delegation"] == "vended-credentials"
+    assert "s3.access-key-id" not in outputs["runtime"]
+    assert outputs["runtime_keyed"]["header.X-Iceberg-Access-Delegation"] is None
+    assert "s3.access-key-id" in outputs["runtime_keyed"]
+
+
+def test_every_duckdb_output_turns_off_the_progress_bar(tmp_path: Path) -> None:
+    profile = yaml.safe_load(render_profiles.render_profile(_gold_project(tmp_path), adapter="duckdb"))
+    outputs = profile["gold"]["outputs"]
+
+    assert all(output["settings"]["enable_progress_bar"] is False for output in outputs.values())
+
+
 def test_the_duckdb_profile_holds_no_credential_and_no_stage_default(tmp_path: Path) -> None:
     output = yaml.safe_load(render_profiles.render_profile(_gold_project(tmp_path), adapter="duckdb"))["gold"][
         "outputs"
@@ -126,6 +144,32 @@ def test_the_duckdb_profile_holds_no_credential_and_no_stage_default(tmp_path: P
     uri = "{{ env_var('OPENLAKEFORGE_CATALOG_REST_URI') }}"
     assert attach["options"]["endpoint"] == plugin["config"]["uri"] == uri
     assert not {"credential", "s3.access-key-id", "s3.secret-access-key"} & set(plugin["config"])
+
+
+def test_duckdb_keyed_output_uses_the_polars_keyed_catalog_settings(tmp_path: Path) -> None:
+    """One logic for bucket credentials: DuckDB's keyed writes use exactly Polars's keyed catalog settings."""
+    outputs = yaml.safe_load(render_profiles.render_profile(_gold_project(tmp_path), adapter="duckdb"))["gold"][
+        "outputs"
+    ]
+    polars = yaml.safe_load(
+        (render_profiles.PROFILE_TEMPLATE_DIR / "polars.yml").read_text().replace("{{PROFILE_NAME}}", "gold")
+    )["gold"]["outputs"]["runtime_keyed"]
+    keyed = outputs["runtime_keyed"]
+    (plugin,) = keyed["plugins"]
+    (attach,) = keyed["attach"]
+    catalog_secret, storage_secret = keyed["secrets"]
+
+    shared = {key: value for key, value in polars.items() if key.startswith(("s3.", "header."))}
+    assert {key: plugin["config"][key] for key in shared} == shared
+    assert attach["options"]["access_delegation_mode"] == "none"
+    assert catalog_secret == outputs["runtime"]["secrets"][0]
+    assert storage_secret["type"] == "s3" and storage_secret["key_id"] == polars["s3.access-key-id"]
+    # The vended output names no key and keeps asking Polaris for credentials.
+    assert len(outputs["runtime"]["secrets"]) == 1
+    assert outputs["runtime"]["attach"][0]["options"]["access_delegation_mode"] == "vended_credentials"
+    assert {k: v for k, v in keyed.items() if k not in {"secrets", "attach", "plugins"}} == {
+        k: v for k, v in outputs["runtime"].items() if k not in {"secrets", "attach", "plugins"}
+    }
 
 
 def test_the_spark_profile_holds_no_credential_and_no_stage_default(tmp_path: Path) -> None:
@@ -198,3 +242,29 @@ def test_spark_builds_with_plain_dbt_because_dbt_ol_refuses_a_session_connection
         monkeypatch.setenv("OPENLAKEFORGE_DBT_EXECUTABLE", configured)
 
     assert render_profiles.dbt_executable() == executable
+
+
+def test_spark_keyed_output_uses_the_polars_keyed_catalog_settings(tmp_path: Path) -> None:
+    """One logic for bucket credentials: Spark's keyed catalog carries Polars's keyed key, endpoint and path style."""
+    outputs = yaml.safe_load(render_profiles.render_profile(_gold_project(tmp_path), adapter="spark"))["gold"][
+        "outputs"
+    ]
+    polars = yaml.safe_load(
+        (render_profiles.PROFILE_TEMPLATE_DIR / "polars.yml").read_text().replace("{{PROFILE_NAME}}", "gold")
+    )["gold"]["outputs"]["runtime_keyed"]
+    vended, keyed = outputs["runtime"]["server_side_parameters"], outputs["runtime_keyed"]["server_side_parameters"]
+    catalog = f"spark.sql.catalog.{keyed['spark.sql.defaultCatalog']}"
+    header = f"{catalog}.header.X-Iceberg-Access-Delegation"
+
+    for key in ("s3.endpoint", "s3.path-style-access", "s3.access-key-id", "s3.secret-access-key"):
+        assert keyed[f"{catalog}.{key}"] == polars[key]
+    assert keyed[f"{catalog}.client.region"] == polars["s3.region"]
+    # Iceberg's REST client sends the delegation header only when configured, so the keyed catalog leaves it out.
+    assert header not in keyed and vended[header] == "vended-credentials"
+    assert not [key for key in vended if key.endswith(("access-key-id", "secret-access-key"))]
+    assert {
+        k: v for k, v in keyed.items() if not k.startswith(f"{catalog}.s3.") and k != f"{catalog}.client.region"
+    } == {k: v for k, v in vended.items() if k != header}
+    assert {k: v for k, v in outputs["runtime_keyed"].items() if k != "server_side_parameters"} == {
+        k: v for k, v in outputs["runtime"].items() if k != "server_side_parameters"
+    }

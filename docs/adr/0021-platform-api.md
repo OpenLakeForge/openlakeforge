@@ -91,7 +91,16 @@ calls.** Whoever reaches the API reaches what its credentials can do, so:
   Secret (architectural rule 7): a non-admin Superset service user that co-owns
   the report assets it may overwrite, no OpenMetadata credential, and one
   object-store key per purpose (log reader, quality reader, alert state reader,
-  audit writer, files), each with its own client.
+  audit writer, files), each with its own client. On Scaleway, whose bucket
+  policies hold at most 10 statements (#1947), a key's bucket scope is wider
+  than its purpose. On a bucket where the files key holds the whole bucket,
+  the API's other keys that have a grant there share the files key's
+  statement. Each keeps only its own IAM verbs: a quality reader can read
+  every stage's quality artifacts in ops, and the audit writer can write
+  anywhere in ops. The pod's reach is unchanged, since its files key already
+  holds those buckets, but one leaked key reaches more than its purpose.
+  Splitting the ops bucket per stage would restore per-purpose scope there.
+  Enforced by: `infra/terraform/modules/storage/scaleway-object-storage/main.tf`.
 - It reaches Dagster over its own rows in `release/network-flows.yaml`; the
   matrix is the only check on what it asks there.
 - It audits before it acts: every operation that changes state stores an
@@ -281,3 +290,6 @@ and `packages/platform-api/tests/test_log_reads.py`.
   onprem, Scaleway and OVHcloud deploy that pin or `PLATFORM_API_IMAGE`; deployments no longer
   build it. `BUILD_PLATFORM_API_IMAGE` builds it into kind for API development,
   and the kind CI workflows set it. Onprem `spec.access` stays refused (#1768).
+- 2026-12-18 (#1947): D3: on Scaleway the platform API's object-store keys
+  share the files key's bucket statement where it holds the whole bucket, so
+  each key is scoped by its IAM verbs there, not by its purpose's prefixes.

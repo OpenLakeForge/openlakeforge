@@ -294,9 +294,12 @@ spec:
 
 `polars` is experimental, and `olf profile validate` says so:
 
-- It is accepted on `local`, and on `onprem` with the in-cluster SeaweedFS.
-  On AWS, Azure, Scaleway, OVHcloud and your own S3 store it is refused,
-  because it relies on Polaris issuing storage credentials.
+- It is accepted on `local`, `onprem`, `scaleway` and `ovhcloud`, with the
+  in-cluster SeaweedFS or your own S3 store. Where the store has STS, Polaris
+  issues each table's storage credentials. Where it has none, the build uses
+  the stage's own key, as Trino does
+  ([ADR 0019](../adr/0019-data-plane-authorization-deferral.md) D4). On AWS
+  and Azure it is refused: AWS catalogs Gold in Glue, and Azure has not run it.
 - The project-code image installs `dbt-polars` 0.6.2+olf.2: 0.6.2 plus
   `ignored_model_configs`, which the Polars profile sets, built from a fork
   until a dbt-polars release includes it.
@@ -307,7 +310,9 @@ spec:
 
 `duckdb` is experimental too, and `olf profile validate` says so:
 
-- It is accepted where `polars` is, for the same reason.
+- It is accepted where `polars` is, and gets its storage credentials the
+  same way: vended where the store has STS, the stage's own key where it has
+  none. Its profile uses the Polars profile's catalog settings.
 - The published project-code image installs `dbt-duckdb`.
 - The Gold project needs `macros/materialization_table_duckdb.sql`, which
   `olf product new` writes when it creates the Gold project. Add it by hand to a
@@ -318,7 +323,8 @@ spec:
 `spark` is experimental too. It runs Spark in local mode inside each product's
 dbt Job, with no Spark cluster:
 
-- It is accepted where `polars` is, for the same reason.
+- It is accepted where `polars` is, and gets its storage credentials the
+  same way. Its catalog uses the Polars profile's keyed settings.
 - olf builds the project-code image with Spark when the profile picks it:
   Java, PySpark and the Iceberg jars add about 785 MB. The published image
   does not install Spark, and its code servers refuse to start with this
