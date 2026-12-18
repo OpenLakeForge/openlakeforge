@@ -3,7 +3,9 @@
 # the Secret that receives its key, the namespaces that Secret lands in and its grants. A grant is a bucket, a key
 # prefix and the verbs on it: `Read` and `Write` act on the objects under the prefix, `List` on the bucket's listing
 # narrowed to the prefix. A prefix ends in `/` (variable validation), so it never reaches a sibling, or is "" for the
-# whole bucket; the one exception is the key of an ACTIVE.json pointer, which names the object itself.
+# whole bucket; the one exception is the key of an ACTIVE.json pointer, which names the object itself. A row's
+# `workload` is the pod that holds its key: the platform API's container mounts all five of its keys, so a store whose
+# policy language runs short (Scaleway, #1947) may let them share the widest grant without widening that pod's reach.
 locals {
   all_verbs = ["Read", "Write", "List"]
 
@@ -14,6 +16,7 @@ locals {
     # provider needs on top (OVHcloud adds bucket creation). The grants say what the key may do to objects.
     [{
       name       = "openlakeforge-platform"
+      workload   = "openlakeforge-platform"
       secret     = var.credentials_secret_name
       namespaces = local.platform_namespaces
       admin      = true
@@ -23,6 +26,7 @@ locals {
     # store tests compare them with.
     [for stage, binding in var.stage_credentials : {
       name       = "openlakeforge-${stage}"
+      workload   = "openlakeforge-${stage}"
       secret     = binding.credentials_secret_name
       namespaces = [for namespace in distinct(concat([binding.namespace], binding.extra_namespaces)) : namespace]
       admin      = false
@@ -35,6 +39,7 @@ locals {
     }],
     var.log_reader_credentials == null ? [] : [{
       name       = "openlakeforge-platform-api-logs"
+      workload   = "openlakeforge-platform-api"
       secret     = var.log_reader_credentials.credentials_secret_name
       namespaces = [var.log_reader_credentials.namespace]
       admin      = false
@@ -42,6 +47,7 @@ locals {
     }],
     [for stage, reader in var.quality_reader_credentials : {
       name       = "openlakeforge-platform-api-quality-${stage}"
+      workload   = "openlakeforge-platform-api"
       secret     = reader.credentials_secret_name
       namespaces = [reader.namespace]
       admin      = false
@@ -49,6 +55,7 @@ locals {
     }],
     [for stage, writer in var.quality_sync_credentials : {
       name       = "openlakeforge-quality-sync-${stage}"
+      workload   = "openlakeforge-quality-sync-${stage}"
       secret     = writer.credentials_secret_name
       namespaces = [writer.namespace]
       admin      = false
@@ -59,6 +66,7 @@ locals {
     }],
     var.alert_state_reader_credentials == null ? [] : [{
       name       = "openlakeforge-platform-api-alerts"
+      workload   = "openlakeforge-platform-api"
       secret     = var.alert_state_reader_credentials.credentials_secret_name
       namespaces = [var.alert_state_reader_credentials.namespace]
       admin      = false
@@ -66,6 +74,7 @@ locals {
     }],
     var.audit_writer_credentials == null ? [] : [{
       name       = "openlakeforge-platform-api-audit"
+      workload   = "openlakeforge-platform-api"
       secret     = var.audit_writer_credentials.credentials_secret_name
       namespaces = [var.audit_writer_credentials.namespace]
       admin      = false
@@ -73,6 +82,7 @@ locals {
     }],
     var.log_collector_credentials == null ? [] : [{
       name       = "openlakeforge-log-collector"
+      workload   = "openlakeforge-log-collector"
       secret     = var.log_collector_credentials.credentials_secret_name
       namespaces = [var.log_collector_credentials.namespace]
       admin      = false
@@ -80,6 +90,7 @@ locals {
     }],
     var.files_credentials == null ? [] : [{
       name       = "openlakeforge-platform-api-files"
+      workload   = "openlakeforge-platform-api"
       secret     = var.files_credentials.credentials_secret_name
       namespaces = [var.files_credentials.namespace]
       admin      = false
@@ -87,6 +98,7 @@ locals {
     }],
     var.alerts_credentials == null ? [] : [{
       name       = "openlakeforge-alerts"
+      workload   = "openlakeforge-alerts"
       secret     = var.alerts_credentials.credentials_secret_name
       namespaces = [var.alerts_credentials.namespace]
       admin      = false

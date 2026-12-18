@@ -28,7 +28,10 @@ locals {
       providerName = "OpenLakeForge"
       clientType   = "confidential"
       authority    = var.oidc.issuer_url
-      clientId     = var.oidc.client_id
+      # OpenMetadata 2.x accepts a provider token only when its audience names authenticationConfiguration.clientId
+      # or oidcConfiguration.id (ProviderTokenValidator). Its own sign-in is confidential and uses only the latter, so
+      # this one names the client the perimeter's bearer tokens are issued to.
+      clientId     = coalesce(var.oidc.api_audience, var.oidc.client_id)
       callbackUrl  = "${var.oidc.base_url}/callback"
       responseType = "id_token"
       # OpenMetadata's own keys stay trusted beside the issuer's: bot tokens

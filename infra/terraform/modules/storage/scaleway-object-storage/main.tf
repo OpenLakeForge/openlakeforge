@@ -62,38 +62,74 @@ locals {
     }
   }
 
-  # Per bucket, the statements of every identity that has a grant on it. Resources are bucket names, which is how
-  # Scaleway writes them.
-  bucket_statements = {
-    for bucket in var.bucket_names : bucket => flatten([
-      for identity in module.identities.rows : concat(
-        [
-          for grant in identity.grants : {
-            Effect    = "Allow"
-            Principal = { SCW = ["application_id:${scaleway_iam_application.this[identity.name].id}"] }
-            Action    = distinct(flatten([for verb in grant.verbs : lookup(local.object_actions, verb, [])]))
-            Resource  = ["${bucket}/${grant.prefix}*"]
-          } if grant.bucket == bucket && length(setintersection(grant.verbs, ["Read", "Write"])) > 0
-        ],
-        [
-          for _ in [1] : {
-            Effect    = "Allow"
-            Principal = { SCW = ["application_id:${scaleway_iam_application.this[identity.name].id}"] }
-            Action    = ["s3:ListBucket"]
-            Resource  = [bucket]
-          } if anytrue([for grant in identity.grants : grant.bucket == bucket && grant.prefix == "" && contains(grant.verbs, "List")])
-        ],
-        [
-          for _ in [1] : {
-            Effect    = "Allow"
-            Principal = { SCW = ["application_id:${scaleway_iam_application.this[identity.name].id}"] }
-            Action    = ["s3:ListBucket"]
-            Resource  = [bucket]
-            Condition = { StringLike = { "s3:prefix" = local.listed_prefixes[identity.name][bucket] } }
-          } if length(local.listed_prefixes[identity.name][bucket]) > 0 && !anytrue([for grant in identity.grants : grant.bucket == bucket && grant.prefix == "" && contains(grant.verbs, "List")])
-        ],
-      )
+  # A Scaleway bucket policy holds at most 10 statements and has no `...IfExists` condition, so a prefix-scoped
+  # listing needs a statement of its own (#1947). Three rules keep the count down, and none widens what a pod reaches:
+  # - an identity's grants with the same verbs share one statement, over all their prefixes;
+  # - a whole-bucket grant is one statement for its objects and its listing;
+  # - where a workload holds a whole bucket (the platform API's files key holds ops), its other keys that have a grant
+  #   on that bucket join that statement instead of their narrower ones: the pod already holds the wider key. Each
+  #   key's IAM permission sets still cap it, so a read-only key stays read-only.
+  # Statements that then differ only by principal are one statement.
+  full_verbs = ["List", "Read", "Write"]
+  full_grant_buckets = {
+    for identity in module.identities.rows : identity.name => toset([
+      for grant in identity.grants : grant.bucket if grant.prefix == "" && length(setsubtract(local.full_verbs, grant.verbs)) == 0
     ])
+  }
+  workload_full_buckets = {
+    for identity in module.identities.rows : identity.workload => local.full_grant_buckets[identity.name]...
+  }
+
+  # Each identity's statements on each bucket it has a grant on, as a body (actions, resources, condition) and its
+  # principal; `body` is JSON so that statements with the same body group below.
+  identity_statements = flatten([
+    for identity in module.identities.rows : [
+      # Only buckets this module creates: a grant on another is refused by the precondition below.
+      for bucket in distinct([for grant in identity.grants : grant.bucket if contains(var.bucket_names, grant.bucket)]) : (
+        contains(flatten([for buckets in local.workload_full_buckets[identity.workload] : tolist(buckets)]), bucket)
+        ? [{
+          bucket    = bucket
+          principal = "application_id:${scaleway_iam_application.this[identity.name].id}"
+          body = jsonencode({
+            Action   = concat(local.object_actions.Read, local.object_actions.Write, ["s3:ListBucket"])
+            Resource = [bucket, "${bucket}/*"]
+          })
+        }]
+        : concat(
+          [
+            for actions, resources in {
+              for grant in identity.grants : jsonencode(distinct(flatten([for verb in sort(grant.verbs) : lookup(local.object_actions, verb, [])]))) => "${bucket}/${grant.prefix}*"...
+              if grant.bucket == bucket && length(setintersection(grant.verbs, ["Read", "Write"])) > 0
+              } : {
+              bucket    = bucket
+              principal = "application_id:${scaleway_iam_application.this[identity.name].id}"
+              body      = jsonencode({ Action = jsondecode(actions), Resource = sort(distinct(resources)) })
+            }
+          ],
+          [
+            for _ in [1] : {
+              bucket    = bucket
+              principal = "application_id:${scaleway_iam_application.this[identity.name].id}"
+              body = jsonencode({
+                Action    = ["s3:ListBucket"]
+                Resource  = [bucket]
+                Condition = { StringLike = { "s3:prefix" = sort(local.listed_prefixes[identity.name][bucket]) } }
+              })
+            } if length(local.listed_prefixes[identity.name][bucket]) > 0
+          ],
+        )
+      )
+    ]
+  ])
+
+  # Per bucket, one statement per body, granted to every principal that has it. Resources are bucket names, which is
+  # how Scaleway writes them.
+  bucket_statements = {
+    for bucket in var.bucket_names : bucket => [
+      for body, principals in {
+        for statement in local.identity_statements : statement.body => statement.principal... if statement.bucket == bucket
+      } : merge({ Effect = "Allow", Principal = { SCW = sort(distinct(principals)) } }, jsondecode(body))
+    ]
   }
 }
 
@@ -168,6 +204,11 @@ resource "scaleway_object_bucket_policy" "this" {
   })
 
   lifecycle {
+    # Scaleway's own limit, refused only at apply time; the per-stage ops buckets that would lift it are #1947.
+    precondition {
+      condition     = length(local.bucket_statements[each.key]) + 1 <= 10
+      error_message = "The ${each.key} bucket policy needs ${length(local.bucket_statements[each.key]) + 1} statements, and Scaleway accepts at most 10 (#1947). Enable fewer stages, or no alert receivers, on this store."
+    }
     precondition {
       condition     = length(setsubtract(local.granted_buckets, toset(var.bucket_names))) == 0
       error_message = "An identity is granted a bucket that bucket_names does not create: ${join(", ", setsubtract(local.granted_buckets, toset(var.bucket_names)))}."
