@@ -11,8 +11,8 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(REPO_ROOT / "packages/runtime"))
 GOLD = REPO_ROOT / "lakehouse_code/gold"
-# No default: an unset stage catalog fails the run instead of reaching DEV.
-STAGE_CATALOG = "\"{{ env_var('OPENLAKEFORGE_CATALOG_NAME') }}\""
+# No default: an unset stage catalog fails the run instead of reaching DEV. Spark takes it as its default catalog.
+STAGE_CATALOG = "\"{{ env_var('OPENLAKEFORGE_CATALOG_NAME') if target.type != 'spark' else '' }}\""
 
 
 def _runtime_output() -> dict:
@@ -52,8 +52,8 @@ def test_profile_reaches_trino_over_plain_http_with_no_password() -> None:
 def test_an_unknown_adapter_is_refused() -> None:
     from openlakeforge_runtime.dbt.render_profiles import render_profile
 
-    with pytest.raises(ValueError, match="Unsupported dbt adapter 'spark'"):
-        render_profile(GOLD, adapter="spark")
+    with pytest.raises(ValueError, match="Unsupported dbt adapter 'flink'"):
+        render_profile(GOLD, adapter="flink")
 
 
 def test_the_reference_project_is_one_gold_project_with_a_folder_per_product() -> None:

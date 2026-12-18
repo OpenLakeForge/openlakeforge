@@ -163,7 +163,7 @@ code is 1.
 | Command | Does |
 | --- | --- |
 | `olf infra platform apply -f openlakeforge.yaml` | Create the cluster, shared services and every enabled stage, without your code. Takes `--allow-platform-reset`, as `olf infra deploy` does. |
-| `olf infra project image -f openlakeforge.yaml` | Build and push the project-code image; prints a digest-pinned reference. On `local` it pushes to `spec.project.image.repository`, else `PROJECT_CODE_IMAGE_REPOSITORY`; edited code with neither is refused rather than pushed over the public example. For the unmodified public example it prints the release-pinned reference and builds nothing. |
+| `olf infra project image -f openlakeforge.yaml` | Build and push the project-code image; prints a digest-pinned reference. On `local` it pushes to `spec.project.image.repository`, else `PROJECT_CODE_IMAGE_REPOSITORY`; edited code with neither is refused rather than pushed over the public example. For the unmodified public example it prints the release-pinned reference and builds nothing, unless `spec.compute.engine` is `spark`, which the published image does not install. |
 | `olf infra project build --project . --image <ref>` | Build and publish an immutable revision; prints its id. |
 | `olf infra project deploy -f openlakeforge.yaml --stage <s> --revision <id>` | Activate a revision in a stage without rebuilding. |
 | `olf infra project status -f openlakeforge.yaml` | The revision active in each stage. |

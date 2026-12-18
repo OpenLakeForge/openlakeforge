@@ -49,8 +49,10 @@ from openlakeforge_runtime import gold_maintenance
 from openlakeforge_runtime.bronze_csv import BronzeLoadResult
 from openlakeforge_runtime.bronze_retry import DEFAULT_BRONZE_RETRY_ATTEMPTS, call_with_transient_retry
 from openlakeforge_runtime.dbt.render_profiles import (
+    IN_PROCESS_ENGINES,
     compute_engine,
     dbt_environment,
+    dbt_executable,
     ensure_baked_manifest,
     resolve_profiles_dir,
 )
@@ -382,11 +384,11 @@ def _executor(spec: ProductDefinitionSpec, inputs: ResolvedProductInputs) -> Exe
     run config would only carry it as a multiprocess setting, which the in-process executor rejects, so the job takes
     none.
 
-    Polars and DuckDB compute inside the dbt step, so that step never shares the run pod's memory.
+    Polars, DuckDB and Spark compute inside the dbt step, so that step never shares the run pod's memory.
     """
     sized = _job_profiles()
     if not (
-        compute_engine() in ("polars", "duckdb")
+        compute_engine() in IN_PROCESS_ENGINES
         or spec.product in sized.products
         or any(source in sized.sources for source, _ in inputs.bronze_inputs)
     ):
@@ -587,7 +589,7 @@ def build_product_definitions(spec: ProductDefinitionSpec) -> Definitions:
         dbt = DbtCliResource(
             project_dir=str(spec.dbt_project_dir),
             profiles_dir=str(resolve_profiles_dir()),
-            dbt_executable=os.environ.get("OPENLAKEFORGE_DBT_EXECUTABLE", "dbt-ol"),
+            dbt_executable=dbt_executable(),
         )
         # Both scopes rebuild Gold: after a Bronze reload, an incremental model
         # would otherwise keep rows its rebuilt inputs no longer hold.

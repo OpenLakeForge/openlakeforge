@@ -413,6 +413,39 @@ def test_openmetadata_check_skips_stage_roots_for_a_v2_contract(
     assert checked == ["login", "assets"]
 
 
+@pytest.mark.parametrize(("engine", "lineage_checked"), [("trino", True), ("spark", False)])
+def test_openmetadata_check_skips_gold_lineage_only_on_spark(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, engine: str, lineage_checked: bool
+) -> None:
+    """Gold on Spark runs plain dbt, which emits no OpenLineage events, so its lineage cannot be asserted."""
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from conftest import e2e_cfg
+
+    from olf.common.profile import ComputeEngine
+
+    @contextmanager
+    def client(_cfg: E2EConfig) -> Iterator[tuple[object, str | None]]:
+        yield object(), "bot"
+
+    checked: list[str] = []
+    monkeypatch.setattr(_assertions, "openmetadata_client", client)
+    monkeypatch.setattr(_assertions, "assert_openmetadata_assets", lambda *_a: None)
+    monkeypatch.setattr(_assertions, "load_provider_contracts_or_raise", lambda _cfg: {"stages": {"dev": {}}})
+    monkeypatch.setattr(_assertions, "stage_catalog_name", lambda _cfg: "lakehouse_dev")
+    monkeypatch.setattr(_assertions, "assert_openmetadata_stage_roots", lambda *_a, **_k: None)
+    monkeypatch.setattr(_assertions, "product_gold_tables", lambda *_a: ["order_revenue_gold.mart_order_revenue"])
+    monkeypatch.setattr(_assertions, "_project", lambda _cfg: SimpleNamespace(code_root=tmp_path))
+    monkeypatch.setattr(_assertions, "assert_openmetadata_product_graph", lambda *_a, **_k: checked.append("graph"))
+    monkeypatch.setattr(_assertions, "assert_openmetadata_stage_lineage", lambda *_a, **_k: checked.append("lineage"))
+    deployment = SimpleNamespace(topology=SimpleNamespace(compute_engine=ComputeEngine(engine)))
+
+    _assertions.check_openmetadata_assets(replace(e2e_cfg(tmp_path), deployment=deployment))
+
+    assert checked == (["graph", "lineage"] if lineage_checked else ["graph"])
+
+
 def _drift_cfg(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, items: list, seen: list, token: str | None = "bot"
 ) -> E2EConfig:

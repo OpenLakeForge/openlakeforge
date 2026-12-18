@@ -610,7 +610,7 @@ def test_the_storage_credentials_mode_follows_the_contracts_sts_endpoint(contrac
     assert activation_module.storage_credentials_mode(environ) == mode
 
 
-@pytest.mark.parametrize("engine", [ComputeEngine.POLARS, ComputeEngine.DUCKDB])
+@pytest.mark.parametrize("engine", [ComputeEngine.POLARS, ComputeEngine.DUCKDB, ComputeEngine.SPARK])
 def test_a_keyed_in_pod_stage_refuses_a_revision_built_before_the_keyed_profile(engine: ComputeEngine) -> None:
     keyed = {"OPENLAKEFORGE_STORAGE_IMPLEMENTATION": _GENERIC}
     vended = {**keyed, "OPENLAKEFORGE_STORAGE_STS_ENDPOINT": "https://sts.example"}
@@ -1052,6 +1052,8 @@ _RUNTIME_NAMES_SET_ELSEWHERE = {
     "OPENLAKEFORGE_GOLD_ENGINE": "operator, optional",
     # The image's ENV, or openlakeforge_runtime.product_dagster's default; never a stage value.
     "OPENLAKEFORGE_DBT_PACKAGES_DIR": "project-code image",
+    # Set by render_profiles.dbt_environment() from the pod's memory limit, on Spark only.
+    "OPENLAKEFORGE_SPARK_DRIVER_MEMORY": "openlakeforge_runtime",
     # Only `olf check project-code` sets it; pods read the image's baked profile.
     "OPENLAKEFORGE_DBT_PROFILES_DIR": "olf check project-code",
     "OPENLAKEFORGE_PROJECT_ROOT": "the project-code image's ENV",

@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 
 from olf.common import log
-from olf.common.deployment.project_code import project_code_build_context
+from olf.common.deployment.project_code import project_code_build_args, project_code_build_context
 from olf.common.provider_traits import provider_traits
 from olf.common.tooling.docker import ambient_registry_env
 from olf.common.tooling.toolkit import Toolkit
@@ -58,7 +58,7 @@ def build_and_push_project_code_image(
             build_context,
             tag=images.project_code_image,
             file=build_context / "images/project-code/Dockerfile",
-            build_args={"PYTHON_BASE_IMAGE": images.project_code_python_base_image},
+            build_args=project_code_build_args(config.context, images.project_code_python_base_image),
             extra_args=("--platform", images.image_platform),
             env=env,
             retry_policy=images.build_retry,

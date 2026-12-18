@@ -23,10 +23,10 @@ so `olf` and project-code install the identical implementation.
 
 The dbt profile templates live under `openlakeforge_runtime/dbt/profiles/`, one file per Gold
 engine. `openlakeforge_runtime.dbt.render_profiles` renders `trino.yml` into
-`generated/dbt-profiles/`, and `polars.yml` and `duckdb.yml` into its `polars/`
-and `duckdb/` folders, at image build. A run pod reads the one
-`OPENLAKEFORGE_COMPUTE_ENGINE` names (see [Gold on Polars](#gold-on-polars) and
-[Gold on DuckDB](#gold-on-duckdb)). Every stage value in them is an
+`generated/dbt-profiles/`, and each other template into a folder of its name
+(`polars/`, `duckdb/`, `spark/`) at image build. A run pod reads the one
+`OPENLAKEFORGE_COMPUTE_ENGINE` names (see [Gold on Polars](#gold-on-polars),
+[Gold on DuckDB](#gold-on-duckdb) and [Gold on Spark](#gold-on-spark)). Every stage value in them is an
 `env_var()` reference, never a default. `olf check project-code` renders the
 checked project's own profile into its cache and points the code location at
 it with `OPENLAKEFORGE_DBT_PROFILES_DIR`. The Gold dbt project holds a folder
@@ -82,4 +82,38 @@ column docs, the table comment and the rows go into one Iceberg transaction.
 | Failure | A failed first build leaves no table, and a failed rebuild keeps the previous snapshot. A rebuild that fails while writing can leave unreferenced data files, which Iceberg's orphan-file cleanup removes |
 | Memory | DuckDB's memory limit is the Job's limit (`lakehouse_code/jobs.yml`) less 1 GiB, never under half of it, and it spills the rest to `/tmp/duckdb` on the pod's disk. The result is written in chunks of about 128 MiB, so a model larger than memory still builds |
 | Lineage | dbt-ol names the datasets as on Trino, under the `duckdb://:memory:` namespace |
+| Still on Trino | Queries, Gold maintenance and the OpenMetadata profiler |
+
+## Gold on Spark
+
+Experimental. `spec.compute.engine: spark` sets `OPENLAKEFORGE_COMPUTE_ENGINE=spark`
+the same way, and `dbt build` runs dbt-spark in `session` mode: Spark runs
+inside the dbt process, on the CPUs of the product's dbt Job, with no cluster and no Thrift
+Server. Its `stage` catalog is the stage's Polaris catalog, reached with the
+run's own Polaris token and the storage credentials Polaris vends.
+
+The image installs Spark only when built with `COMPUTE_ENGINES=spark`, which
+olf passes for a profile that picks this engine. Without it, a code server
+refuses to load. The Spark packages are locked in
+`images/project-code/spark/requirements.lock`, compiled against the platform
+lock so they move no pin, and the Iceberg jars are pinned by SHA-256 in
+`images/project-code/spark/jars.txt`.
+
+A Gold project scaffolded before Spark sets the database to the catalog name in
+`dbt_project.yml` (`+database`) and in each `models/_sources/*.yml`. dbt-spark refuses a
+database (`Cannot set database in spark!`), so before switching, make each of
+those `database` values
+`"{{ env_var('OPENLAKEFORGE_CATALOG_NAME') if target.type != 'spark' else '' }}"`
+and add
+`+file_format: "{{ 'iceberg' if target.type == 'spark' else 'parquet' }}"`
+under `models:` in `dbt_project.yml`, as the reference project and new
+scaffolds do. Other engines build the same as before.
+
+| Topic | Behaviour |
+| --- | --- |
+| Catalog | Polaris with vended storage credentials only; AWS Glue is refused |
+| Project | The same Gold project as on Trino. dbt-spark names relations `schema.table`, so the project sets no `database` on Spark, and `file_format: iceberg` makes each build an Iceberg `CREATE OR REPLACE TABLE` |
+| Memory | Models compute in the dbt step's Job, sized per product by `lakehouse_code/jobs.yml`; `render_profiles.spark_driver_memory()` gives Spark's heap 60% of its memory limit, since a larger heap gets the pod OOM-killed |
+| Results | The same rows, types and column checksums as Trino in the evaluation, at up to 41 million Silver rows |
+| Lineage | None for Gold: `dbt-ol` (openlineage-dbt 1.56.0) refuses dbt-spark's `session` connection and would fail the build, so `render_profiles.dbt_executable()` runs plain `dbt` |
 | Still on Trino | Queries, Gold maintenance and the OpenMetadata profiler |

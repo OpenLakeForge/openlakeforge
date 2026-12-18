@@ -96,19 +96,20 @@ Polaris identity (D3), Polaris answers every table request from it, and a
 key never reaches another stage's namespace. Polaris itself holds the
 platform key, as it does with STS, for its own storage calls.
 
-The in-pod compute engines, Polars and DuckDB, follow the same two modes,
-with one logic for both. With STS their dbt profiles ask for vended
-credentials. Without STS it asks for none, since
-Polaris answers that request with `400` when it cannot vend, and reads and
-writes with the stage's key from the storage Secret, as Trino does. DuckDB's
-PyIceberg writes use the Polars profile's catalog settings, and its own reads
-an S3 secret with the same key. The activation sets
-`OPENLAKEFORGE_STORAGE_CREDENTIALS_MODE` on the code servers from the
-contract, by Trino's rule, and each profile chooses its output from it. An
-image built before those profiles existed asks for vended credentials
-whatever the mode, so runtime contract 2 marks the images that carry them,
-and activation refuses a revision built at contract 1 on a Polars or DuckDB
-stage without STS. Trino stages, and stores that vend, still run contract 1 revisions.
+The in-pod compute engines, Polars, DuckDB and Spark, follow the same two
+modes, with one logic for all three. With STS their dbt profiles ask for
+vended credentials. Without STS they ask for none, since Polaris answers that
+request with `400` when it cannot vend, and read and write with the stage's
+key from the storage Secret, as Trino does. DuckDB's PyIceberg writes use the
+Polars profile's catalog settings, and its reads an S3 secret with the same
+key; Spark's catalog gives S3FileIO that key and sends no delegation header.
+The activation sets `OPENLAKEFORGE_STORAGE_CREDENTIALS_MODE` on the code
+servers from the contract, by Trino's rule, and each profile chooses its
+output from it. An image built before those profiles asks for vended
+credentials whatever the mode, so runtime contract 2 marks the images that
+carry them, and activation refuses a revision built at contract 1 on an
+in-pod stage without STS. Trino stages, and stores that vend, still run
+contract 1 revisions.
 
 Trino's key in this mode is an interim. The target is Iceberg REST remote
 signing: Polaris keeps the stage's key and signs each S3 request Trino
@@ -384,8 +385,8 @@ query` needs `issuer: github`, which AWS has no adapter for. Enforced by:
 - 2026-12-16: D12's crawler sends the `openmetadata` token to Polaris, which
   it now crawls; the profiler still sends it to Trino as the `token` extra
   credential.
-- 2026-12-18: D4 covers the Polars and DuckDB compute engines, with one logic
-  for both. Without STS they build Gold with the stage's key, as Trino reads,
+- 2026-12-18: D4 covers the Polars, DuckDB and Spark compute engines, with
+  one logic for all three. Without STS they build Gold with the stage's key, as Trino reads,
   so they run on Scaleway, OVHcloud and a customer's store. Runtime contract 2
   marks the images with those profiles; activation refuses an older revision
   there.

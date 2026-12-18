@@ -267,6 +267,7 @@ class ComputeEngine(StrEnum):
     TRINO = "trino"
     POLARS = "polars"
     DUCKDB = "duckdb"
+    SPARK = "spark"
 
 
 # Their roots pass no `query_sizing` to modules/query/trino, so a larger size would be a silent no-op (ADR 0011).
@@ -924,8 +925,7 @@ def _compute_engine(spec: Mapping[str, Any], provider: Provider, *, source: str)
         _forbid_unexpected(spec["compute"], {"engine"}, where=f"{source}: spec.compute")
     engine = _engine(spec, "compute", ComputeEngine, source=source)
     if engine is not ComputeEngine.TRINO and provider not in _IN_POD_ENGINE_PROVIDERS:
-        # AWS catalogs Gold in Glue, which neither dbt-polars nor the DuckDB plugin writes through; Azure has not run
-        # them.
+        # AWS catalogs Gold in Glue, which no in-pod engine's profile writes through; Azure has not run them.
         raise DeploymentProfileError(
             f"{source}: spec.compute.engine '{engine.value}' runs only on providers "
             f"{', '.join(repr(p.value) for p in _IN_POD_ENGINE_PROVIDERS)}; use 'trino'"
