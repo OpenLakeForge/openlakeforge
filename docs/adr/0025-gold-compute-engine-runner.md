@@ -2,13 +2,13 @@
 
 | | |
 | --- | --- |
-| Status | Proposed: D1 to D5 describe how Polars and DuckDB run today (#1945); D6 is not built |
+| Status | Proposed: D1 to D5 describe how Polars, DuckDB and Spark in local mode run today (#1941, #1945); D6 is not built |
 | Built | local ✔ · Scaleway ✔ (Polars, keyed) · onprem and OVHcloud ✘ (not run) · AWS ✘ (Glue, D5) · Azure ✘ (not run) |
 
 ## Context
 
-Gold can build on Trino, Polars or DuckDB (ADR 0001 D6, ADR 0011 D1), and
-more engines will follow: Spark on one node, Spark on a cluster, others. Each
+Gold can build on Trino, Polars, DuckDB or Spark in local mode (ADR 0001 D6,
+ADR 0011 D1), and more engines will follow: Spark on a cluster, others. Each
 must reach the stage's Iceberg tables on every provider. The credentials
 differ by provider, not by engine: Polaris vends them where the store has STS,
 and elsewhere the engine uses the stage's key (ADR 0019 D4). If every engine
@@ -22,8 +22,8 @@ build, so it has to exist before the build, like Trino.
 
 **D1. A Gold compute engine is either in-pod or a service.** An in-pod engine
 computes inside the dbt step's own pod and keeps nothing between builds:
-Polars and DuckDB today, and any later single-node engine, Spark in local mode
-included. A service engine is a long-lived cluster per stage that dbt connects
+Polars, DuckDB and Spark in local mode today, and any later single-node
+engine. A service engine is a long-lived cluster per stage that dbt connects
 to: Trino today, and distributed Spark (D6). Enforced by: `_IN_POD_ADAPTERS`
 in `packages/runtime/openlakeforge_runtime/dbt/render_profiles.py`.
 
@@ -43,9 +43,10 @@ provider is wired once, for every in-pod engine. Enforced by:
 
 **D4. An in-pod engine is a dbt adapter and one profile template with two
 outputs.** `runtime` asks Polaris to vend. `runtime_keyed` asks for no
-delegation and names the stage's key. The mode chooses between them. An engine
-that commits through PyIceberg uses the shared catalog settings, so its keyed
-output matches Polars's key for key. An engine carries no credential code and
+delegation and names the stage's key. The mode chooses between them. Every keyed
+output uses the Polars profile's keyed endpoint, region, path style and key:
+DuckDB's PyIceberg commits take its catalog settings key for key, and Spark's
+S3FileIO the same values. An engine carries no credential code and
 no provider rule of its own. Enforced by:
 `tools/olf/tests/runtime/test_render_profiles.py`.
 
@@ -53,8 +54,8 @@ no provider rule of its own. Enforced by:
 engines are accepted where Polaris catalogs Gold: `local`, `onprem`,
 `scaleway` and `ovhcloud`. They are refused on AWS, where Gold is in Glue, and
 on Azure, where none has run. An engine becomes selectable only once it ships
-both outputs (D4). Activation refuses a revision whose image predates the
-keyed profiles (runtime contract 1) on a keyed stage. Enforced by:
+both outputs (D4). Activation refuses a revision built at runtime contract 1
+on a keyed stage: contract 2 marks the images that carry the keyed profiles. Enforced by:
 `_compute_engine` in `tools/olf/olf/common/profile.py` and
 `require_keyed_profile` in `tools/olf/olf/infra/deployment/activation.py`.
 
@@ -63,8 +64,9 @@ before any build, which dbt connects to.** For Spark, that is a Spark Connect
 or Thrift server per stage, deployed in the platform phase and sized with the
 stage like the query engine, which dbt-spark connects to. The cluster holds
 the stage's storage credentials itself, as Trino does, so it is outside the
-D2 runner. Not built: `spec.compute.engine` accepts Spark only once its chart and a
-conformance gate exist, and this decision is rewritten to say how it binds.
+D2 runner. Not built: `spec.compute.engine: spark` is local mode (D1). A
+distributed Spark gets its own value only once its chart and a conformance
+gate exist, and this decision is rewritten to say how it binds.
 
 ## Consequences
 
@@ -76,8 +78,8 @@ conformance gate exist, and this decision is rewritten to say how it binds.
   larger than one pod can spill (DuckDB) or needs a service engine.
 - In keyed mode every in-pod build holds the stage-wide key, a risk ADR 0019
   D4 accepts. Remote signing would remove it for every engine at once.
-- AWS has no in-pod engine until Gold is catalogued where PyIceberg can commit
-  with the pod's identity.
+- AWS has no in-pod engine until Gold is catalogued where the in-pod engines
+  can commit with the pod's identity.
 
 ## Boundaries
 
@@ -100,4 +102,5 @@ conformance gate exist, and this decision is rewritten to say how it binds.
 
 ## History
 
-- 2026-12-18 (#1945): D1 to D6 added; D6 proposed, not built.
+- 2026-12-18 (#1945): D1 to D6 added; D6 proposed, not built. Spark in local
+  mode (#1941) is an in-pod engine under D1 to D5.
