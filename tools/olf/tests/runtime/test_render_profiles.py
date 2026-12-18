@@ -109,6 +109,13 @@ def test_the_polars_profile_holds_no_credential_and_no_stage_default(tmp_path: P
     assert not {"credential", "s3.access-key-id", "s3.secret-access-key"} & set(output)
 
 
+def test_every_duckdb_output_turns_off_the_progress_bar(tmp_path: Path) -> None:
+    profile = yaml.safe_load(render_profiles.render_profile(_gold_project(tmp_path), adapter="duckdb"))
+    outputs = profile["gold"]["outputs"]
+
+    assert all(output["settings"]["enable_progress_bar"] is False for output in outputs.values())
+
+
 def test_the_duckdb_profile_holds_no_credential_and_no_stage_default(tmp_path: Path) -> None:
     output = yaml.safe_load(render_profiles.render_profile(_gold_project(tmp_path), adapter="duckdb"))["gold"][
         "outputs"

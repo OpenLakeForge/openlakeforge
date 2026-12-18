@@ -20,9 +20,11 @@
             secret: openlakeforge_catalog
             access_delegation_mode: vended_credentials
       database: "{{ env_var('OPENLAKEFORGE_CATALOG_NAME') }}"
-      # The run pod's own disk, where DuckDB spills what does not fit its memory limit.
       settings:
+        # The run pod's own disk, where DuckDB spills what does not fit its memory limit.
         temp_directory: /tmp/duckdb
+        # The bar ends in a carriage return that glues it to dbt's next JSON log line, so Dagster misses that model.
+        enable_progress_bar: false
       # openlakeforge_dbt's table materialization hands each model to this plugin, which writes it.
       plugins:
         - module: openlakeforge_runtime.dbt.duckdb_iceberg
