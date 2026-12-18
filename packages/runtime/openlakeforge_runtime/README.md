@@ -78,7 +78,7 @@ column docs, the table comment and the rows go into one Iceberg transaction.
 | Topic | Behaviour |
 | --- | --- |
 | Catalog | Polaris with vended storage credentials only; AWS Glue is refused |
-| Project | The Gold project needs `macros/materialization_table_duckdb.sql`, which `olf` scaffolds: dbt takes a built-in materialization only from the root project. Other engines never call it |
+| Project | The Gold project needs `macros/materialization_table_duckdb.sql`, as the reference project has: dbt takes a built-in materialization only from the root project. Other engines never call it |
 | Failure | A failed first build leaves no table, and a failed rebuild keeps the previous snapshot. A rebuild that fails while writing can leave unreferenced data files, which Iceberg's orphan-file cleanup removes |
 | Memory | DuckDB's memory limit is the Job's limit (`lakehouse_code/jobs.yml`) less 1 GiB, never under half of it, and it spills the rest to `/tmp/duckdb` on the pod's disk. The result is written in chunks of about 128 MiB, so a model larger than memory still builds |
 | Lineage | dbt-ol names the datasets as on Trino, under the `duckdb://:memory:` namespace |
