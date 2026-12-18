@@ -51,13 +51,10 @@ def validate(
             f"Notice: provider '{profile.provider.type.value}' is preview. "
             "The beta compatibility promise covers 'local', 'onprem', 'scaleway' and 'ovhcloud' only."
         )
-    if profile.compute_engine is ComputeEngine.POLARS:
-        typer.echo("Notice: compute engine 'polars' is experimental.")
+    if profile.compute_engine is not ComputeEngine.TRINO:
+        typer.echo(f"Notice: compute engine '{profile.compute_engine.value}' is experimental.")
     if profile.compute_engine is ComputeEngine.SPARK:
-        typer.echo(
-            "Notice: compute engine 'spark' is experimental. olf builds the project-code image with Spark for it; "
-            "the published image does not install Spark."
-        )
+        typer.echo("Notice: olf builds the project-code image with Spark for it; the published image does not install Spark.")
 
 
 @app.command("resolve")

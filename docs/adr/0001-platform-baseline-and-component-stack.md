@@ -61,7 +61,7 @@ Iceberg) -> dbt-trino (Gold Iceberg) -> Trino -> Superset`. Enforced by:
 `spec.compute.engine: polars` or `spark` (ADR 0011 D1) builds Gold with dbt-polars,
 or dbt-spark running Spark in local mode, in a Kubernetes Job per product instead,
 as an experiment; Trino still answers queries and
-runs Gold maintenance. `OPENLAKEFORGE_COMPUTE_ENGINE=duckdb` is a third
+runs Gold maintenance. `spec.compute.engine: duckdb` is a third
 experiment, in the same Job: DuckDB computes each model and does not write it.
 DuckDB's Iceberg writer has no `CREATE OR REPLACE`, so openlakeforge_dbt's
 `table` materialization hands the result to a dbt-duckdb plugin that commits
