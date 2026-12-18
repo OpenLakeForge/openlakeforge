@@ -42,6 +42,18 @@ def test_a_build_creates_the_table_with_its_docs(tmp_path: Path) -> None:
     assert table.schema().find_field("status").doc is None
 
 
+def test_a_rebuild_without_a_description_clears_the_comment(tmp_path: Path) -> None:
+    plugin = _plugin(tmp_path)
+    _store(plugin, "select 1 as order_id", description="One row per order.")
+
+    _store(plugin, "select 1 as order_id", description="")
+    assert "comment" not in _table(plugin).properties
+
+    _store(plugin, "select 1 as order_id", description="Back again.")
+    _store(plugin, "select 1 as order_id")  # relation docs not persisted: the comment stays
+    assert _table(plugin).properties["comment"] == "Back again."
+
+
 def test_a_rebuild_replaces_rows_and_columns_in_one_snapshot(tmp_path: Path) -> None:
     plugin = _plugin(tmp_path, chunk_bytes=1)  # one chunk per batch: the rebuild appends after its overwrite
     _store(plugin, "select 1 as order_id, 'open' as status")
