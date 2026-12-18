@@ -27,7 +27,7 @@ Enforced by: `olf check contracts`.
 | `Governance` (`openlakeforge.io/v1beta2`) | `lakehouse_code/governance.yml`, one per project | Domains, and the data products nested under them |
 | `Source` (`openlakeforge.io/v1beta1`) | `lakehouse_code/bronze/<source>/source.yaml`, one per source | A Bronze source and the resources it exposes |
 | `AlertPolicy` (`openlakeforge.io/v1beta1`) | `lakehouse_code/alerts.yml`, optional, one per project | Which conditions alert for which products and stages, and through which routes (ADR 0023) |
-| `JobProfiles` (`openlakeforge.io/v1beta1`) | `lakehouse_code/jobs.yml`, optional, one per project | The CPU and memory of a source's dlt load, a domain's Floe Job and a product's dbt build (ADR 0006 D10) |
+| `JobProfiles` (`openlakeforge.io/v1beta1`) | `lakehouse_code/jobs.yml`, optional, one per project | The CPU and memory of each Dagster job, per stage: a named size, and the resources of its run pod, Floe Jobs and dbt step (ADR 0006 D10) |
 
 **D2. A table belongs to a domain or product by its schema, not by a list.** A
 product's `id` is its only identity and is unique across the lakehouse.
@@ -142,3 +142,5 @@ commands in `tools/olf/olf/common/scaffold/`.
 - 2026-11-22 (#1387): Rewritten in the standard form; no decision changed.
 - 2026-12-16: D1 changed: `jobs.yml` (`JobProfiles` v1beta1) is the fourth
   descriptor.
+- 2026-12-18 (#1944): D1 changed: `jobs.yml` sizes each Dagster job, by its
+  name, instead of each source, domain and product.

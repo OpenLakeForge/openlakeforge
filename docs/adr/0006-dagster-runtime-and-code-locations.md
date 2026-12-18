@@ -115,16 +115,22 @@ resources.** Every run pod requests 250m CPU and 512Mi memory, with a 2Gi
 memory limit and no CPU limit; the dlt extract and dbt run inside it, so this
 sizes them too. The values are a safe Slim default, not a measurement: a run
 that outgrows the limit is OOMKilled. Floe Jobs are sized by their own runner.
-A project sizes a source's dlt load, a domain's Floe Job and a product's dbt
-build one by one in `jobs.yml` (ADR 0005 D1), with a size per stage where they
-differ, because each grows with its own data and a stage holds its own share of
-it. A pipeline runs its steps in the run pod, one after another, until one of
-its sources or its product is sized there, or Gold builds on Polars; then
-`k8s_job_executor` gives each step a Kubernetes Job. Floe takes its sizes as the
-runner's `domain_resources`. Enforced by: `run_pod_resources` in
-`infra/terraform/modules/orchestration/dagster/variables.tf`, `_executor` in
-`packages/runtime/openlakeforge_runtime/product_dagster.py`, and
-`packages/core/openlakeforge_core/job_profiles.py`.
+A project sizes each Dagster job in `jobs.yml` (ADR 0005 D1), with a size per
+stage where they differ: the data a job moves goes through all its steps, and a
+stage holds its own share of it. A job takes a named size from
+`release/job-sizes.yaml`, which activation hands the pods as
+`OPENLAKEFORGE_JOB_SIZES`, and can then set the CPU and memory of its run pod,
+its Floe Jobs and its dbt step. Time limits stay with `spec.jobs.size`, because
+the platform sets them before any project code is deployed. Sizing never
+changes how a job runs: its steps share the run pod, one after another, unless
+the compute engine computes inside the dbt step (Polars, DuckDB, Spark); then
+`k8s_job_executor` gives each step a Kubernetes Job and the dbt step its own
+size. Floe sizes its Jobs by the Dagster job that launches them, through the
+runner's `job_resources` (dagster-floe 0.13), because a domain's Silver assets
+are shared by every job that selects them. Enforced by: `run_pod_resources` in
+`infra/terraform/modules/orchestration/dagster/variables.tf`, `_executor` and
+`_job_sizes` in `packages/runtime/openlakeforge_runtime/product_dagster.py`,
+and `packages/core/openlakeforge_core/job_profiles.py`.
 
 ## Consequences
 
@@ -187,3 +193,6 @@ runner's `domain_resources`. Enforced by: `run_pod_resources` in
 - 2026-11-23: Rewritten in the standard form; no decision changed.
 - 2026-12-16: D10 changed: `jobs.yml` sizes each dlt, Floe and dbt job, per
   stage if need be, and a sized dlt or dbt step runs in its own Kubernetes Job.
+- 2026-12-18 (#1944): D10 changed: `jobs.yml` sizes each Dagster job rather
+  than each source, domain and product, and a sized job no longer runs its steps
+  in their own Kubernetes Jobs.
