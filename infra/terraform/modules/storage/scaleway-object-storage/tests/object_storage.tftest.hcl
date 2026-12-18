@@ -26,6 +26,16 @@ override_resource {
   values = { id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc" }
 }
 
+override_resource {
+  target = scaleway_iam_application.this["openlakeforge-platform-api-files"]
+  values = { id = "ffffffff-ffff-4fff-8fff-ffffffffffff" }
+}
+
+override_resource {
+  target = scaleway_iam_application.this["openlakeforge-platform-api-logs"]
+  values = { id = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee" }
+}
+
 variables {
   deployment_name         = "acme"
   project_id              = "33333333-3333-4333-8333-333333333333"
@@ -84,20 +94,10 @@ variables {
     credentials_secret_name = "files-s3-creds"
     bucket_names            = ["dev-bronze", "ops"]
   }
-  alerts_credentials = {
-    namespace               = "olf-system"
-    credentials_secret_name = "alerts-s3-creds"
-    ops_bucket_name         = "ops"
-    prefix                  = "alerts/"
-    quality_prefixes        = ["activations/dev/run-artifacts/quality/"]
-    policy_stages           = ["dev"]
-  }
-  alert_state_reader_credentials = {
-    namespace               = "olf-system"
-    credentials_secret_name = "alert-state-s3-creds"
-    ops_bucket_name         = "ops"
-    prefix                  = "alerts/state/"
-  }
+  # Two stages with alert receivers need more statements on ops than Scaleway accepts (#1947); a run below enables
+  # them and expects the refusal.
+  alerts_credentials             = null
+  alert_state_reader_credentials = null
 }
 
 run "buckets_keep_their_data_on_destroy_by_default" {
@@ -132,7 +132,6 @@ run "every_identity_has_an_application_a_secret_and_a_grant" {
       "openlakeforge-platform-api-quality-dev", "openlakeforge-platform-api-quality-prod",
       "openlakeforge-quality-sync-dev",
       "openlakeforge-platform-api-audit", "openlakeforge-log-collector", "openlakeforge-platform-api-files",
-      "openlakeforge-alerts", "openlakeforge-platform-api-alerts",
     ])
     error_message = "one application per row of docs/reference/storage-identities.md that the variables enable"
   }
@@ -154,13 +153,13 @@ run "every_identity_has_an_application_a_secret_and_a_grant" {
   assert {
     condition = toset([
       output.log_reader_secret_name, output.audit_writer_secret_name, output.log_collector_secret_name,
-      output.files_secret_name, output.alert_state_reader_secret_name, output.alerts_secret_name,
+      output.files_secret_name,
       output.quality_reader_secret_names["dev"], output.quality_reader_secret_names["prod"],
       output.quality_sync_secret_names["dev"], output.stage_credentials["dev"].credentials_secret_name,
       output.stage_credentials["prod"].credentials_secret_name, output.contract.credentials_secret_name,
       ]) == toset([
-      "log-reader-s3-creds", "audit-s3-creds", "log-collector-s3-creds", "files-s3-creds", "alert-state-s3-creds",
-      "alerts-s3-creds", "quality-reader-dev-s3-creds", "quality-reader-prod-s3-creds", "quality-sync-dev-s3-creds",
+      "log-reader-s3-creds", "audit-s3-creds", "log-collector-s3-creds", "files-s3-creds",
+      "quality-reader-dev-s3-creds", "quality-reader-prod-s3-creds", "quality-sync-dev-s3-creds",
       "dev-s3-creds", "prod-s3-creds", "platform-s3-creds",
     ])
     error_message = "every identity's Secret name must reach its output"
@@ -259,7 +258,7 @@ run "a_prefix_scoped_key_lists_only_its_prefixes_and_a_whole_bucket_key_lists_al
     condition = alltrue([
       for statement in jsondecode(scaleway_object_bucket_policy.this["ops"].policy).Statement :
       !contains(keys(statement), "Condition")
-      if contains(statement.Principal.SCW, "application_id:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa") && statement.Action == ["s3:ListBucket"]
+      if contains(statement.Principal.SCW, "application_id:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa") && contains(statement.Action, "s3:ListBucket")
     ])
     error_message = "a key granted the whole bucket lists it without a condition"
   }
@@ -267,7 +266,7 @@ run "a_prefix_scoped_key_lists_only_its_prefixes_and_a_whole_bucket_key_lists_al
   assert {
     condition = length([
       for statement in jsondecode(scaleway_object_bucket_policy.this["dev-gold"].policy).Statement : statement
-      if contains(statement.Principal.SCW, "application_id:dddddddd-dddd-4ddd-8ddd-dddddddddddd") && statement.Action == ["s3:ListBucket"] && !contains(keys(statement), "Condition")
+      if contains(statement.Principal.SCW, "application_id:dddddddd-dddd-4ddd-8ddd-dddddddddddd") && contains(statement.Action, "s3:ListBucket") && !contains(keys(statement), "Condition")
     ]) == 1
     error_message = "the dev key lists its own dev-gold bucket without a condition"
   }
@@ -280,8 +279,8 @@ run "a_write_only_key_can_neither_read_nor_list" {
     condition = length([
       for statement in jsondecode(scaleway_object_bucket_policy.this["ops"].policy).Statement : statement
       if contains(statement.Principal.SCW, "application_id:cccccccc-cccc-4ccc-8ccc-cccccccccccc")
-    ]) == 2
-    error_message = "the log collector has one statement per v2 prefix and no listing"
+    ]) == 1
+    error_message = "the log collector has one statement for its v2 prefixes and no listing"
   }
 
   assert {
@@ -292,6 +291,69 @@ run "a_write_only_key_can_neither_read_nor_list" {
     ]))
     error_message = "the log collector may only write"
   }
+}
+
+run "every_bucket_policy_fits_scaleways_limit" {
+  command = apply
+
+  assert {
+    condition     = alltrue([for policy in values(scaleway_object_bucket_policy.this) : length(jsondecode(policy.policy).Statement) <= 10])
+    error_message = "Scaleway refuses a bucket policy of more than 10 statements (#1947)"
+  }
+
+  assert {
+    condition = length([
+      for statement in jsondecode(scaleway_object_bucket_policy.this["ops"].policy).Statement : statement
+      if contains(statement.Principal.SCW, "application_id:dddddddd-dddd-4ddd-8ddd-dddddddddddd")
+    ]) == 2
+    error_message = "the dev key's grants on ops are one statement for its objects and one for its listing"
+  }
+}
+
+run "the_platform_api_keys_share_the_files_grant_only_where_they_have_a_grant" {
+  command = apply
+
+  assert {
+    condition = length([
+      for statement in jsondecode(scaleway_object_bucket_policy.this["ops"].policy).Statement : statement
+      if contains(statement.Principal.SCW, "application_id:eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")
+      && contains(statement.Principal.SCW, "application_id:ffffffff-ffff-4fff-8fff-ffffffffffff")
+    ]) == 1
+    error_message = "the log reader shares the files key's ops statement: one pod holds both keys"
+  }
+
+  assert {
+    condition     = !strcontains(scaleway_object_bucket_policy.this["dev-bronze"].policy, "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")
+    error_message = "the log reader has no grant on dev-bronze, so the files key's grant there must not carry it"
+  }
+
+  assert {
+    condition     = toset(scaleway_iam_policy.this["openlakeforge-platform-api-logs"].rule[0].permission_set_names) == toset(["ObjectStorageBucketsRead", "ObjectStorageObjectsRead"])
+    error_message = "the log reader's IAM permission sets still keep it read-only"
+  }
+}
+
+run "alert_receivers_on_two_stages_exceed_scaleways_limit" {
+  command = plan
+
+  variables {
+    alerts_credentials = {
+      namespace               = "olf-system"
+      credentials_secret_name = "alerts-s3-creds"
+      ops_bucket_name         = "ops"
+      prefix                  = "alerts/"
+      quality_prefixes        = ["activations/dev/run-artifacts/quality/"]
+      policy_stages           = ["dev"]
+    }
+    alert_state_reader_credentials = {
+      namespace               = "olf-system"
+      credentials_secret_name = "alert-state-s3-creds"
+      ops_bucket_name         = "ops"
+      prefix                  = "alerts/state/"
+    }
+  }
+
+  expect_failures = [scaleway_object_bucket_policy.this]
 }
 
 run "the_platform_key_cannot_rewrite_a_bucket_policy" {
