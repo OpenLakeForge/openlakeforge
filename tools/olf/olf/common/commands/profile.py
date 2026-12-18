@@ -51,13 +51,8 @@ def validate(
             f"Notice: provider '{profile.provider.type.value}' is preview. "
             "The beta compatibility promise covers 'local', 'onprem', 'scaleway' and 'ovhcloud' only."
         )
-    if profile.compute_engine is ComputeEngine.POLARS:
-        typer.echo(
-            "Notice: compute engine 'polars' is experimental. The project-code image must install dbt-polars, "
-            "which the published one does not yet."
-        )
-    if profile.compute_engine is ComputeEngine.DUCKDB:
-        typer.echo("Notice: compute engine 'duckdb' is experimental.")
+    if profile.compute_engine is not ComputeEngine.TRINO:
+        typer.echo(f"Notice: compute engine '{profile.compute_engine.value}' is experimental.")
 
 
 @app.command("resolve")
