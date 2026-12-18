@@ -90,9 +90,9 @@ identities. There is no lineage proxy and no lineage REST push. Enforced by:
 
 **D7. The dataset namespace is the catalog identity.** It is `polaris` locally
 and on Azure and `aws_glue` on AWS. dbt-trino's namespace is the Trino URI it
-connects to, dbt-polars's is the catalog's REST address, and dbt-duckdb's is
-`duckdb://:memory:`, the database file it does not keep. Each governed stage's
-coordinator address and those two are mapped to the catalog service. Only the HTTP listener is mapped: the coordinators serve
+connects to, and dbt-polars's is the catalog's REST address, so each governed
+stage's coordinator address and that address are mapped to the catalog
+service. Only the HTTP listener is mapped: the coordinators serve
 plain HTTP and nothing else (ADR 0016 D1). Enforced by: `_trino_namespaces` in
 `tools/olf/olf/infra/openmetadata/_platform.py` and `enable_openlineage` in
 `_catalog_seed.py`.
@@ -286,4 +286,3 @@ fields the reconciler owns (D4). Enforced by: `run_trino_ingestion` in
 - 2026-12-17: D7 also maps the catalog's REST address, because dbt-polars
   names its datasets by it; without it OpenMetadata kept 17 of the reference
   project's 37 Gold table links.
-- 2026-12-18: D7 also maps `duckdb://:memory:`, dbt-duckdb's namespace.
