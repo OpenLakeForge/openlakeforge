@@ -15,7 +15,7 @@
       {%- do column_docs.update({name: column.description}) -%}
     {%- endfor -%}
   {%- endif -%}
-  {%- set description = model.description if config.persist_relation_docs() else '' -%}
+  {%- set description = model.description if config.persist_relation_docs() else none -%}
   {% do adapter.store_relation('duckdb_iceberg', target_relation, [], '', 'iceberg',
        {'sql': sql, 'description': description, 'column_docs': column_docs}) %}
   {{ run_hooks(post_hooks) }}

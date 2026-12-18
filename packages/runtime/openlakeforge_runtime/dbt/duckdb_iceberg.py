@@ -82,7 +82,8 @@ class Plugin(BasePlugin):
         relation = target_config.relation
         identifier = (relation.schema, relation.identifier)
         docs = {name.lower(): doc for name, doc in (config.get("column_docs") or {}).items() if doc}
-        comment = config.get("description") or ""
+        # None when the model does not persist relation docs: then the table's comment is left alone.
+        comment = config.get("description")
 
         # A relation streams its result; cursor.execute() would build all of it first, past memory_limit.
         reader = self._conn.cursor().sql(config["sql"]).to_arrow_reader(READ_BATCH_ROWS)
@@ -115,6 +116,9 @@ class Plugin(BasePlugin):
                     update.update_column(field.name, doc=doc)
         if comment:
             transaction.set_properties(comment=comment)
+        elif comment is not None and table is not None and "comment" in table.properties:
+            # The model lost its description, so the table loses the comment it had.
+            transaction.remove_properties("comment")
 
         first = True
         for chunk in self._chunks(reader):
