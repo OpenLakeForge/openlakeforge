@@ -265,7 +265,7 @@ Superset and OpenMetadata. The compute engine builds the Gold dbt models.
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `spec.query.engine` | `trino` | `trino` | The only query engine today. Every deployment runs it, whatever the compute engine: Gold maintenance and the OpenMetadata profiler use it too. |
-| `spec.compute.engine` | `trino`, `polars` | `trino` | `trino` sends the models' SQL to the query engine. `polars` runs them inside the Dagster run pod. |
+| `spec.compute.engine` | `trino`, `polars` | `trino` | `trino` sends the models' SQL to the query engine. `polars` runs them in a Kubernetes Job per product. |
 
 Both hold for every stage, so a revision promoted from DEV to PROD is built by
 the same engine. After changing `compute.engine`, run `olf project deploy` for
@@ -287,7 +287,8 @@ spec:
   because it relies on Polaris issuing storage credentials.
 - The project-code image must install `dbt-polars`. The published image does
   not yet, and its code servers refuse to start with this engine.
-- The models use the run pod's memory, which `spec.jobs.size` sets.
+- Each product's dbt build runs in its own Kubernetes Job. Give it the memory
+  its models need in [`jobs.yml`](descriptors.md#jobsyml).
 - An amount of exactly half a cent can round to the other cent, because Trino
   and Polars round floating-point values to `decimal` differently.
 
@@ -496,7 +497,8 @@ cannot be rebuilt from their sources, do not change the size.
 ### `spec.jobs`
 
 One optional field, `size` (`small`, `medium` or `large`, default `small`),
-sizes the work every stage runs: Dagster's run time limit, the run pods that
+is the size of every job that the project's
+[`jobs.yml`](descriptors.md#jobsyml) does not size itself: Dagster's run time limit, the run pods that
 run the dlt Bronze extracts and dbt, and each domain's Floe Job. It picks one
 row of `release/job-sizes.yaml`, which a Terraform root receives as its
 `job_sizing` variable. The local root (providers `local` and `onprem`) and the
