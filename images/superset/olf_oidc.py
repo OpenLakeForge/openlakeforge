@@ -109,6 +109,4 @@ def trino_settings(cfg: dict, client_secret: str) -> dict:
             "THUMBNAILS": False,
         },
         "VIZ_TYPE_DENYLIST": LEGACY_VIZ_TYPES,
-        # Read by patches/patch_trino_iceberg_partitions.py.
-        "OLF_ICEBERG_CATALOGS": ["iceberg", cfg["people_catalog"]],
     }

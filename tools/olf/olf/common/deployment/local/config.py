@@ -134,7 +134,7 @@ class ImageSettings:
             superset_base_image=_env(
                 environ,
                 "SUPERSET_BASE_IMAGE",
-                "apache/superset:6.1.0@sha256:fb3464528ec7076f91195f0ff7835755aa023e281f1bb78a84782ce7a36b3705",
+                "apache/superset:7.0.0rc3@sha256:7b1737c55350b1c744879ec99d5faccd472d16d55097ae6d9e8cd43e62bd1c77",
             ),
             # The release workflow's namespace (ghcr.io/<owner>/<repo>/<image>).
             platform_api_repository=_env(

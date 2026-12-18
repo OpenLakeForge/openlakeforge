@@ -183,7 +183,6 @@ def test_the_trino_sign_in_reuses_the_superset_client_and_keeps_shared_caches_pe
         "THUMBNAILS": False,
     }
     assert "line" in out["VIZ_TYPE_DENYLIST"]
-    assert out["OLF_ICEBERG_CATALOGS"] == ["iceberg", "lakehouse_prod"]
 
 
 def test_the_image_pins_the_trino_client_and_ships_the_module() -> None:
