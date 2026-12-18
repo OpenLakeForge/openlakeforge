@@ -433,20 +433,6 @@ def render_dbt_schema_macro() -> str:
     )
 
 
-GOLD_DUCKDB_MATERIALIZATION_PATH = "macros/materialization_table_duckdb.sql"
-
-
-def render_dbt_duckdb_materialization() -> str:
-    # Like generate_schema_name: dbt takes a built-in materialization only from the root project.
-    return (
-        "{#- Gold's tables on spec.compute.engine duckdb. dbt takes a built-in materialization only from the\n"
-        "    root project, so this delegates to the OpenLakeForge package's; other engines never call it. -#}\n"
-        "{% materialization table, adapter='duckdb' %}\n"
-        "  {{ return(openlakeforge_dbt.materialization_table_duckdb()) }}\n"
-        "{% endmaterialization %}\n"
-    )
-
-
 def render_dbt_product_block(*, product: str) -> str:
     return f"    {product}:\n      +group: {product}\n"
 

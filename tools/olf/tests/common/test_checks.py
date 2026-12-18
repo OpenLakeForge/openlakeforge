@@ -96,9 +96,6 @@ def test_the_reference_project_and_the_scaffold_reach_the_dbt_package_the_same_w
     assert (gold / "packages.yml").read_text() == _templates.render_dbt_packages_yml()
     # Without it dbt keeps every model in the profile's target schema, not its product's.
     assert (gold / _templates.GOLD_SCHEMA_MACRO_PATH).read_text() == _templates.render_dbt_schema_macro()
-    # Without it a duckdb build takes dbt-duckdb's own table materialization, which cannot replace an Iceberg table.
-    duckdb_materialization = (gold / _templates.GOLD_DUCKDB_MATERIALIZATION_PATH).read_text()
-    assert duckdb_materialization == _templates.render_dbt_duckdb_materialization()
     _shared._refuse_per_product_dbt_projects(gold)
 
 
