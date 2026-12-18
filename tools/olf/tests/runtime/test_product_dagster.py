@@ -1669,7 +1669,7 @@ def test_step_pods_keep_the_source_bindings_and_the_run_pod_label(monkeypatch: p
 def test_a_sized_domain_runs_its_floe_job_at_its_own_size(tmp_path: Path) -> None:
     from dataclasses import asdict
 
-    from floe_dagster.kubernetes_runner import sized_for_domain
+    from floe_dagster.kubernetes_runner import sized_for
     from floe_dagster.manifest import load_manifest_source
     from openlakeforge_runtime.floe_profile import write_profile
 
@@ -1690,5 +1690,5 @@ def test_a_sized_domain_runs_its_floe_job_at_its_own_size(tmp_path: Path) -> Non
     manifest, _ = load_manifest_source(None, str(product_dagster.FLOE_PROJECT), str(profile), "openlakeforge")
 
     runner = manifest.runners.definitions[manifest.runners.default]
-    assert sized_for_domain(runner, "sales").resources == asdict(_LARGE)
-    assert sized_for_domain(runner, "supply_chain").resources["memory_limit_mb"] == 6144
+    assert sized_for(runner, None, "sales").resources == asdict(_LARGE)
+    assert sized_for(runner, None, "supply_chain").resources["memory_limit_mb"] == 6144
