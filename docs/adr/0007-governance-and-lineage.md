@@ -65,8 +65,9 @@ so a repeat deploy of one revision writes nothing and deletes nothing; see
 registered at activation.** Each stage emits under its own `dagster_<stage>`
 namespace, and OpenMetadata resolves a dataset by
 `<service>.<database>.<schema>.<table>`, so a stage's edges stay on its own
-`lakehouse_<stage>` tables. An edge needs both tables registered before the
-event arrives, so `deploy-metadata` registers at activation each
+`lakehouse_<stage>` tables. OpenMetadata creates the tables an edge names, but
+a model that reads no table is on no edge and D4 tags the tables at
+activation, so `deploy-metadata` registers at activation each
 `<domain>_silver` and `<product>_gold` schema and every table the stage's
 pipelines write: one per Floe entity under Silver, one per dbt model under
 Gold. A table is only ever created, never overwritten; the crawl adopts it by
@@ -210,8 +211,9 @@ fields the reconciler owns (D4). Enforced by: `run_trino_ingestion` in
 - Git is the record of a glossary term's status, so `deploy-metadata`
   suspends OpenMetadata's `GlossaryTermApprovalWorkflow` when a term declares
   one. On 2.x an active workflow that sets the status owns it and refuses any
-  other change with 403; with it suspended, no term is approved in OpenMetadata,
-  including a term a person creates there.
+  other change with 403; with it suspended, the workflow approves no term,
+  including a term a person creates there. A term still takes the status Git
+  declares, `Approved` included.
 - OpenMetadata 2.1 creates the tables an OpenLineage edge names, but D5 still
   registers them: a model that reads no table (`dim_date`) is on no edge, and
   the product tags, role tags and asset links D4 writes at activation need the
