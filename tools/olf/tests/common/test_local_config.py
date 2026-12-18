@@ -260,6 +260,13 @@ def test_edits_to_the_writable_project_are_never_replaced_by_the_example(tmp_pat
     assert not _published_config(tmp_path, project_root=project).images.project_code_published
 
 
+def test_a_spark_profile_builds_the_example_itself(tmp_path: Path) -> None:
+    """The published image does not install Spark, so its code servers would refuse the engine."""
+    from olf.common.profile import ComputeEngine
+
+    assert not _published_config(tmp_path, compute_engine=ComputeEngine.SPARK).images.project_code_published
+
+
 def test_a_non_amd64_machine_builds_the_example_itself(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(platform, "machine", lambda: "arm64")
 

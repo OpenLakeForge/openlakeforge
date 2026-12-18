@@ -407,7 +407,10 @@ clean-targets: ["target", "dbt_packages"]
 
 models:
   {GOLD_DBT_PROJECT_NAME}:
-    +database: "{{{{ env_var('OPENLAKEFORGE_CATALOG_NAME') }}}}"
+    # Spark names relations schema.table and takes the stage's catalog as its default.
+    +database: "{{{{ env_var('OPENLAKEFORGE_CATALOG_NAME') if target.type != 'spark' else '' }}}}"
+    # Spark writes Iceberg only when asked; Trino reads this as the data file format.
+    +file_format: "{{{{ 'iceberg' if target.type == 'spark' else 'parquet' }}}}"
     +materialized: table
     +on_table_exists: replace
     # A definer view is re-read by Polaris without the caller's token.
@@ -449,7 +452,7 @@ def render_dbt_sources_yml(*, domain: str, tables: tuple[tuple[str, str], ...]) 
         "",
         "sources:",
         f"  - name: {domain}",
-        "    database: \"{{ env_var('OPENLAKEFORGE_CATALOG_NAME') }}\"",
+        "    database: \"{{ env_var('OPENLAKEFORGE_CATALOG_NAME') if target.type != 'spark' else '' }}\"",
         f"    schema: \"{{{{ env_var('OPENLAKEFORGE_CATALOG_SCHEMA_PREFIX', '') }}}}{domain}_silver\"",
         f"    description: The {domain} domain's Floe-owned Silver Iceberg tables.",
         "    tables:",

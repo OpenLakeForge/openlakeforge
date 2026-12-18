@@ -81,9 +81,12 @@ def published_example_image(context: DeploymentContext, environ: Mapping[str, st
     image (`release.yml`), so that image and the bundled `lakehouse_code/` come from the same commit. A checkout
     without one builds the example instead. The same goes for a declared project, an image override, an explicit
     `PROJECT_CODE_IMAGE_TAG` and a writable `lakehouse_code/` that differs from the bundled one: `olf init` writes no
-    `spec.project`, and a user's edits must reach the cluster, never be replaced by the demo.
+    `spec.project`, and a user's edits must reach the cluster, never be replaced by the demo. A Spark profile builds
+    too: the published image does not install Spark.
     """
     topology = context.topology
+    if topology.compute_engine is ComputeEngine.SPARK:
+        return None
     if resolve_declared_project(topology.project, topology.provider, environ).source != "public-example":
         return None
     if environ.get("PROJECT_CODE_IMAGE_TAG"):

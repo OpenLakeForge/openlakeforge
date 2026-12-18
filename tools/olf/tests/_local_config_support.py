@@ -7,7 +7,7 @@ from pathlib import Path
 
 from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.local.config import LocalDeploymentConfig
-from olf.common.profile import Preset, ProjectSpec, legacy_single_stage_topology
+from olf.common.profile import ComputeEngine, Preset, ProjectSpec, legacy_single_stage_topology
 from olf.common.profile import Provider as ProfileProvider
 
 
@@ -46,11 +46,14 @@ def _published_config(
     *,
     project: ProjectSpec | None = None,
     project_root: Path | None = None,
+    compute_engine: ComputeEngine = ComputeEngine.TRINO,
 ):
     catalog = _write_full_catalog(tmp_path)
     catalog.write_text(catalog.read_text() + f"  images:\n    project_code: {_PIN}\n")
     topology = replace(
-        legacy_single_stage_topology(provider=ProfileProvider.LOCAL, preset=Preset.FULL), project=project
+        legacy_single_stage_topology(provider=ProfileProvider.LOCAL, preset=Preset.FULL),
+        project=project,
+        compute_engine=compute_engine,
     )
     context = DeploymentContext.local(repo_root=project_root or tmp_path, distribution_root=tmp_path, topology=topology)
     return LocalDeploymentConfig.from_environment(environ or {}, context=context)
