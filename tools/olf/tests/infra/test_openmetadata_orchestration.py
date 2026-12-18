@@ -269,11 +269,13 @@ def test_deploy_does_not_touch_the_unscoped_legacy_database(tmp_path: Path, monk
 DEV = "polaris.lakehouse_dev"
 
 
-def test_deploy_never_creates_a_table(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """OpenMetadata creates the tables lineage names and the crawl finds the rest; a first deploy, before any
-    pipeline ran, reports the empty Gold schema instead."""
+def test_deploy_registers_every_table_a_pipeline_writes_before_it_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """OpenMetadata 1.13.6 drops lineage for a table it does not hold yet, so
+    each Silver (Floe entity) and Gold (dbt model) table is registered first,
+    and an existing table is never overwritten."""
     deployer = _single_product_deployer(tmp_path)
-    monkeypatch.setattr(deployer.config, "allow_missing_assets", True)
     fake = FakeOpenMetadata()
 
     monkeypatch.setattr(deployer, "wait_for_openmetadata", lambda: None)
@@ -284,8 +286,12 @@ def test_deploy_never_creates_a_table(tmp_path: Path, monkeypatch: pytest.Monkey
 
     deployer.deploy()
 
-    assert ("POST", "/api/v1/tables") not in fake.calls
-    assert not fake.entities.get("tables")
+    posts = [call for call in fake.calls if call == ("POST", "/api/v1/tables")]
+    assert len(posts) == 2
+    assert set(fake.entities["tables"]) == {
+        f"{DEV}.sales_silver.orders",
+        f"{DEV}.order_revenue_gold.mart_revenue_by_day",
+    }
 
 
 def test_deploy_sets_the_domain_on_schemas_and_attaches_only_gold_tables(
@@ -293,9 +299,6 @@ def test_deploy_sets_the_domain_on_schemas_and_attaches_only_gold_tables(
 ) -> None:
     deployer = _single_product_deployer(tmp_path)
     fake = FakeOpenMetadata()
-    # What lineage and the crawl left: one Silver and one Gold table.
-    fake.seed("tables", f"{DEV}.sales_silver.orders", {"columns": []})
-    fake.seed("tables", f"{DEV}.order_revenue_gold.mart_revenue_by_day", {"columns": []})
 
     monkeypatch.setattr(deployer, "wait_for_openmetadata", lambda: None)
     monkeypatch.setattr(deployer, "login", lambda: None)
