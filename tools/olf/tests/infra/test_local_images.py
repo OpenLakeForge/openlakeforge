@@ -121,6 +121,25 @@ def test_a_spark_profile_builds_the_image_with_spark(tmp_path: Path) -> None:
     assert "COMPUTE_ENGINES=spark" in build_call.argv
 
 
+def test_the_image_command_reads_the_compute_engine_from_the_projects_profile(tmp_path: Path) -> None:
+    from olf.common.profile import ComputeEngine
+
+    profile = tmp_path / "openlakeforge.yaml"
+    profile.write_text(
+        "apiVersion: openlakeforge.io/v1beta1\nkind: DeploymentProfile\nmetadata:\n  name: acme\n"
+        "spec:\n  provider:\n    type: local\n  preset: slim\n  stages:\n    dev:\n      enabled: true\n"
+        "  compute:\n    engine: spark\n",
+        encoding="utf-8",
+    )
+
+    settings, _ = image_build.local_image_config("openlakeforge-local", project_root=str(tmp_path))
+    assert settings.context.topology.compute_engine is ComputeEngine.SPARK
+
+    profile.unlink()
+    settings, _ = image_build.local_image_config("openlakeforge-local", project_root=str(tmp_path))
+    assert settings.context.topology.compute_engine is ComputeEngine.TRINO
+
+
 def test_load_image_into_kind_raises_when_image_missing(tmp_path: Path) -> None:
     config = _config(tmp_path)
     tools = _toolkit(_ScriptedRunner(image_exists=False))

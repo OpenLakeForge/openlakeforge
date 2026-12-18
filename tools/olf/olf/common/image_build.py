@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
+from dataclasses import replace
 
 from olf.common import config, host_images, log
 from olf.common.deployment.context import DeploymentContext, Profile
 from olf.common.deployment.local.config import LocalDeploymentConfig
 from olf.common.deployment.project_code import project_code_build_args, project_code_build_context
 from olf.common.deployment.project_dependencies import check_project_requirements
+from olf.common.profile import load_deployment_profile
 from olf.common.tooling.toolkit import Toolkit
 
 
@@ -100,5 +102,12 @@ def local_image_config(
         cluster_name=cluster_name,
         profile=Profile.FULL,
     )
+    profile_path = layout.project.root / "openlakeforge.yaml"
+    if profile_path.is_file():
+        # The project's compute engine decides what the image installs (COMPUTE_ENGINES); the rest stays local.
+        engine = load_deployment_profile(
+            profile_path, distribution_root=layout.project.distribution_root
+        ).compute_engine
+        context = replace(context, topology=replace(context.topology, compute_engine=engine))
     resolved_environ = os.environ if environ is None else environ
     return LocalDeploymentConfig.from_environment(resolved_environ, context=context), Toolkit.default()

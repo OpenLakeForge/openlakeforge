@@ -272,6 +272,18 @@ the same engine. After changing `compute.engine`, run `olf project deploy` for
 each stage: it rolls out again even when the revision has not changed. Tables
 stay where they are, and the next run replaces them.
 
+Switching to `spark` is the exception: the current revision's image does not
+install Spark, so it cannot run the new engine. Build a new revision instead.
+This builds the image with Spark and a revision from it, and activates that
+revision on DEV:
+
+```bash
+olf infra deploy --phase artifacts
+```
+
+Then promote that revision to the other stages with `olf infra project deploy`
+([CLI reference](cli.md)).
+
 ```yaml
 spec:
   query:
