@@ -651,9 +651,9 @@ of its sources or its product has a size here, each of its steps runs in a Kuber
 Job of its own, so the size is reserved only while that step runs. Each step
 then takes a few seconds longer to start. A listed domain changes nothing else:
 Floe already runs one Job per domain. With
-[`spec.compute.engine: polars`](deployment-profile.md#specqueryengine-and-speccomputeengine)
-the steps always run in their own Jobs, because Polars computes inside the dbt
-step.
+[`spec.compute.engine: polars` or `spark`](deployment-profile.md#specqueryengine-and-speccomputeengine)
+the steps always run in their own Jobs, because Polars and Spark compute inside
+the dbt step.
 
 The sizes are part of the project, so the revision promoted from DEV already
 holds those of PROD. Changing one needs a new revision.
