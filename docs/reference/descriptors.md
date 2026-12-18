@@ -642,8 +642,18 @@ those of a Floe runner's `resources`, and each size sets all three.
 | `memory_mb` | integer | Memory request, in MiB. The scheduler reserves it while the job runs. |
 | `memory_limit_mb` | integer | Memory limit, in MiB. A job that exceeds it is OOMKilled and its step fails. |
 
-The runtime does not apply these sizes yet, so every job keeps the size of
-[`spec.jobs.size`](deployment-profile.md#specjobs).
+A job with no size on a stage keeps the one of
+[`spec.jobs.size`](deployment-profile.md#specjobs). That setting still decides
+the run time limit, the Floe Job deadline and the Polaris token lifetime.
+
+A pipeline normally runs its dlt and dbt steps in one pod. On a stage where one
+of its sources or its product has a size here, each of its steps runs in a Kubernetes
+Job of its own, so the size is reserved only while that step runs. Each step
+then takes a few seconds longer to start. A listed domain changes nothing else:
+Floe already runs one Job per domain. With
+[`spec.compute.engine: polars`](deployment-profile.md#specqueryengine-and-speccomputeengine)
+the steps always run in their own Jobs, because Polars computes inside the dbt
+step.
 
 The sizes are part of the project, so the revision promoted from DEV already
 holds those of PROD. Changing one needs a new revision.
