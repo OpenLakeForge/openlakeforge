@@ -28,7 +28,9 @@ DEFAULT_ADAPTER = "trino"
 # `spec.compute.engine`, set by activation: what builds Gold on this pod. Queries go to `spec.query.engine`.
 COMPUTE_ENGINE_ENV = "OPENLAKEFORGE_COMPUTE_ENGINE"
 # The engines that compute inside the dbt process, in a Job per product, and reach storage only with vended credentials.
-IN_PROCESS_ENGINES = ("polars", "spark")
+IN_PROCESS_ENGINES = ("polars", "duckdb", "spark")
+# The dbt adapter each of them but Spark needs; Spark also needs a JVM and its jars (checked in compute_engine).
+_IN_POD_ADAPTERS = {"duckdb": "dbt-duckdb", "polars": "dbt-polars"}
 # Where images/project-code/Dockerfile puts the Iceberg jars when it installs Spark.
 SPARK_JARS_DIR = Path("/opt/spark-jars")
 SPARK_DRIVER_MEMORY_ENV = "OPENLAKEFORGE_SPARK_DRIVER_MEMORY"
@@ -65,8 +67,9 @@ def compute_engine() -> str:
     catalog_type = os.environ.get("OPENLAKEFORGE_CATALOG_TYPE") or "rest"
     if engine in IN_PROCESS_ENGINES and catalog_type != "rest":
         raise ValueError(f"The {engine} compute engine needs a Polaris REST catalog, not {catalog_type!r}.")
-    if engine == "polars" and not _installed("dbt-polars"):
-        raise ValueError("The polars compute engine needs dbt-polars, which this project-code image does not install.")
+    adapter = _IN_POD_ADAPTERS.get(engine)
+    if adapter and not _installed(adapter):
+        raise ValueError(f"The {engine} compute engine needs {adapter}, which this project-code image does not have.")
     if engine == "spark" and not (_installed("dbt-spark") and _installed("pyspark") and SPARK_JARS_DIR.is_dir()):
         raise ValueError(
             "The spark compute engine needs Spark, which this project-code image does not install: "

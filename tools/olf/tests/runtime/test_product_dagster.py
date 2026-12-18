@@ -1629,6 +1629,7 @@ def _sales_product(
         ("sales_core", _sizes(sources={"crm": _LARGE}), "trino", "k8s"),
         ("order_revenue", _sizes(products={"order_revenue": _LARGE}), "trino", "k8s"),
         ("order_revenue", _sizes(), "polars", "k8s"),
+        ("order_revenue", _sizes(), "duckdb", "k8s"),
         ("order_revenue", _sizes(), "spark", "k8s"),
     ],
 )

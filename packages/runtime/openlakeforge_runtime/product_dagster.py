@@ -384,7 +384,7 @@ def _executor(spec: ProductDefinitionSpec, inputs: ResolvedProductInputs) -> Exe
     run config would only carry it as a multiprocess setting, which the in-process executor rejects, so the job takes
     none.
 
-    Polars and Spark compute inside the dbt step, so that step never shares the run pod's memory.
+    Polars, DuckDB and Spark compute inside the dbt step, so that step never shares the run pod's memory.
     """
     sized = _job_profiles()
     if not (

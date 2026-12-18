@@ -61,7 +61,12 @@ Iceberg) -> dbt-trino (Gold Iceberg) -> Trino -> Superset`. Enforced by:
 `spec.compute.engine: polars` or `spark` (ADR 0011 D1) builds Gold with dbt-polars,
 or dbt-spark running Spark in local mode, in a Kubernetes Job per product instead,
 as an experiment; Trino still answers queries and
-runs Gold maintenance. On Trino, Gold dbt models run through Trino's
+runs Gold maintenance. `OPENLAKEFORGE_COMPUTE_ENGINE=duckdb` is a third
+experiment, in the same Job: DuckDB computes each model and does not write it.
+DuckDB's Iceberg writer has no `CREATE OR REPLACE`, so openlakeforge_dbt's
+`table` materialization hands the result to a dbt-duckdb plugin that commits
+it with PyIceberg, through Polaris's per-build token and vended credentials,
+as one Iceberg transaction. A failed rebuild keeps the previous snapshot. On Trino, Gold dbt models run through Trino's
 Iceberg connector with `table` materialization and `on_table_exists:
 replace`, so each build is an Iceberg `CREATE OR REPLACE TABLE` commit and a
 failed replacement keeps the previous snapshot. dbt executes against, and
@@ -69,7 +74,9 @@ records in its manifest, the provider catalog name (`lakehouse_<stage>`), so
 lineage events carry names that resolve to real catalog entities. Trino is
 sized for transformation load, not only for interactive queries. Enforced by:
 `lakehouse_code/gold/dbt_project.yml`, checked by
-`tools/olf/tests/common/test_dbt.py`.
+`tools/olf/tests/common/test_dbt.py`, and for DuckDB
+`packages/runtime/openlakeforge_runtime/dbt/duckdb_iceberg.py`, checked by
+`tools/olf/tests/runtime/test_duckdb_iceberg.py`.
 
 **D7. Local object storage is SeaweedFS**, from its upstream Helm chart with no
 S3-compatibility workarounds. Enforced by: the `seaweedfs` chart pin in
@@ -115,7 +122,7 @@ Enforced by: `olf check components`.
 
 | Option | Why not |
 | --- | --- |
-| dbt-duckdb for Gold | Needed a custom Iceberg materialization, a Glue UDF or plugin and dbt-held catalog credentials, and its Gold replacement was not atomic |
+| dbt-duckdb writing Gold itself | DuckDB's Iceberg writer cannot replace a table in one commit, refuses `COMMENT ON`, and adds a delete file per rebuild; the first dbt-duckdb Gold also needed a Glue plugin and dbt-held catalog credentials |
 | Garage for local object storage | Polaris writes through AWS SDK v2 failed until a JVM property disabled optional S3 checksums, the chart had to be kept in-repo, and the failure surfaced in Trino as a misleading catalog error |
 | Installing Superset's drivers at runtime | Startup would depend on a package index |
 
@@ -130,5 +137,8 @@ Enforced by: `olf check components`.
 - 2026-11-23: D5 lists the access, identity and observability components.
 - 2026-12-16: D6: `spec.compute.engine: polars` can build Gold instead of Trino,
   as an experiment; Trino stays the query engine and the default.
+- 2026-12-18: D6: DuckDB can compute Gold in the run pod, as an experiment,
+  with PyIceberg committing each table; the rejected alternative is now
+  dbt-duckdb writing Gold itself.
 - 2026-12-18: D6: `spec.compute.engine: spark` can build Gold too, as an
   experiment.

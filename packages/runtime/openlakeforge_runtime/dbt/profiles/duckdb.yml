@@ -1,0 +1,39 @@
+{{PROFILE_NAME}}:
+  target: runtime
+  outputs:
+    runtime:
+      type: duckdb
+      # Nothing is kept here: Silver is read, and Gold written, through Polaris.
+      path: ":memory:"
+      # Minted for each dbt build, like the token dbt sends through Trino; Polaris vends the storage
+      # credentials for it, so no key is named here. The extensions are the image's baked ones, loaded on use.
+      secrets:
+        - type: iceberg
+          name: openlakeforge_catalog
+          token: "{{ env_var('OPENLAKEFORGE_POLARIS_TOKEN', '') }}"
+      attach:
+        - path: "{{ env_var('OPENLAKEFORGE_CATALOG_NAME') }}"
+          alias: "{{ env_var('OPENLAKEFORGE_CATALOG_NAME') }}"
+          type: iceberg
+          options:
+            endpoint: "{{ env_var('OPENLAKEFORGE_CATALOG_REST_URI') }}"
+            secret: openlakeforge_catalog
+            access_delegation_mode: vended_credentials
+      database: "{{ env_var('OPENLAKEFORGE_CATALOG_NAME') }}"
+      # The run pod's own disk, where DuckDB spills what does not fit its memory limit.
+      settings:
+        temp_directory: /tmp/duckdb
+      # openlakeforge_dbt's table materialization hands each model to this plugin, which writes it.
+      plugins:
+        - module: openlakeforge_runtime.dbt.duckdb_iceberg
+          config:
+            type: rest
+            uri: "{{ env_var('OPENLAKEFORGE_CATALOG_REST_URI') }}"
+            warehouse: "{{ env_var('OPENLAKEFORGE_CATALOG_NAME') }}"
+            token: "{{ env_var('OPENLAKEFORGE_POLARIS_TOKEN', '') }}"
+            header.X-Iceberg-Access-Delegation: vended-credentials
+      # No model is written here: openlakeforge_dbt's generate_schema_name puts each
+      # model in its product's <product>_gold (ADR 0004). dbt still needs a target schema.
+      schema: "{{ env_var('OPENLAKEFORGE_CATALOG_SCHEMA_PREFIX', '') }}gold"
+      # Models share this pod's memory, so one computes at a time unless the stage says otherwise.
+      threads: "{{ env_var('OPENLAKEFORGE_DBT_THREADS', '1') | int }}"
