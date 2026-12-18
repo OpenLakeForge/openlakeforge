@@ -7,9 +7,10 @@ no size on a stage keeps the platform's.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,12 @@ from .inventory import LakehouseInventory
 JOB_PROFILES_API_VERSION = "openlakeforge.io/v1beta1"
 JOB_PROFILES_KIND = "JobProfiles"
 JOB_PROFILES_FILE = "jobs.yml"
+# The size catalog activation hands the pods (`SizeCatalog.to_json`): the runtime reads `jobs.yml` from the image,
+# but the sizes are the platform's.
+JOB_SIZES_ENV = "OPENLAKEFORGE_JOB_SIZES"
+# `run`: the run pod (dlt, the dbt CLI, the maintenance ops). `floe`: each Floe Job the job launches. `dbt`: the dbt
+# step's own pod, where an engine that computes in the pod (Polars, DuckDB, Spark) runs.
+PARTS = ("run", "floe", "dbt")
 
 _SECTIONS = ("sources", "domains", "products")
 _RESOURCE_FIELDS = {"cpu", "memory_mb", "memory_limit_mb"}
@@ -41,6 +48,36 @@ class JobResources:
             "requests": {"cpu": self.cpu, "memory": f"{self.memory_mb}Mi"},
             "limits": {"memory": f"{self.memory_limit_mb}Mi"},
         }
+
+
+@dataclass(frozen=True)
+class JobSize:
+    run: JobResources
+    floe: JobResources
+    dbt: JobResources
+
+
+@dataclass(frozen=True)
+class SizeCatalog:
+    """The platform's named sizes, and the one a stage's jobs start from (`spec.jobs.size`)."""
+
+    default: str
+    sizes: Mapping[str, JobSize]
+
+    def to_json(self) -> str:
+        sizes = {name: asdict(size) for name, size in self.sizes.items()}
+        return json.dumps({"default": self.default, "sizes": sizes}, sort_keys=True, separators=(",", ":"))
+
+    @classmethod
+    def from_json(cls, text: str) -> SizeCatalog:
+        document = json.loads(text)
+        sizes = {
+            name: JobSize(**{part: JobResources(**size[part]) for part in PARTS})
+            for name, size in document["sizes"].items()
+        }
+        if document["default"] not in sizes:
+            raise ValueError(f"{JOB_SIZES_ENV} names no size {document['default']!r}")
+        return cls(document["default"], sizes)
 
 
 @dataclass(frozen=True)
