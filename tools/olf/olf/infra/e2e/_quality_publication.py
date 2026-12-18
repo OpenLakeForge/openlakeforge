@@ -261,7 +261,14 @@ def _drain_with_reconciler_jobs(
     history: list[dict[str, Any]] = []
     for _ in range(MAX_RECONCILER_PASSES):
         _run_reconciler_job(cfg, cronjob)
-        if history := _results(client, fqn):
+        try:
+            history = _results(client, fqn)
+        except OpenMetadataError as exc:
+            # The pass publishing the run creates the case; OpenMetadata 2.x answers 404 for a case not made yet.
+            if exc.status != 404:
+                raise
+            continue
+        if history:
             break
     if [r["testCaseStatus"] for r in history] != ["Success"]:
         raise E2EError(

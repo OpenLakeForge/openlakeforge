@@ -616,10 +616,11 @@ class MetadataReconciler:
     def ensure_table(self, schema_fqn: str, name: str, tags: Sequence[str] = ()) -> None:
         """Register a table the stage's pipelines write, before their lineage arrives.
 
-        OpenMetadata 1.13.6 attaches an OpenLineage edge only to tables it
-        already holds: its auto-create path inserts the entity without
-        updatedAt, Postgres refuses the row, and the edge is dropped. The Trino
-        ingestion adopts the entity by FQN and fills in its columns. POST, not
+        OpenMetadata 2.1 creates the tables an OpenLineage edge names, but not
+        a table on no edge (a model that reads no table), and the tags and
+        asset links this deploy writes need the table before its pipeline runs
+        (a live run without registration lost both, ADR 0007 History). The
+        crawl adopts the entity by FQN and fills in its columns. POST, not
         PUT: an upsert with no columns would delete the ones the ingestion
         found, so an existing table (409) is left alone, and is only read first
         so a deploy that changes nothing writes nothing. The marker and the

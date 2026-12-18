@@ -17,6 +17,12 @@ for how a release is cut and verified.
 
 ## [Unreleased]
 
+### Changed
+
+- The project-code image and `olf` use floe-python 1.6.0 and dagster-floe
+  0.13.0 (from 1.3.0 and 0.10.0). dagster-floe 0.13 can size a Floe Job by the
+  Dagster job that launches it (`job_resources`), which per-job sizing needs.
+
 ## [0.8.0] - 2026-12-17
 
 The first 0.8 release that is not a pre-release: PyPI and GitHub publish it as

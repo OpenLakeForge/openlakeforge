@@ -912,15 +912,15 @@ wheels = [
 
 [[package]]
 name = "dagster-floe"
-version = "0.10.0"
+version = "0.13.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "dagster" },
     { name = "jsonschema" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/6c/be/6280a2dd11a514be99978c0b70ad48915ea392bb73323d11079a1b55b911/dagster_floe-0.10.0.tar.gz", hash = "sha256:5e921b171e863c728d19a381554fbc21de5810bc1a36fe670b92f7193d19d66c", size = 93187, upload-time = "2026-12-11T11:17:53.684Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/8e/d8/c1f6bad490333ded16eef6474c92fde6f344f60fc3154fef92863a0e1de5/dagster_floe-0.13.0.tar.gz", hash = "sha256:63c166b9badcfce90a5c90d1d8b3563f44c8165dc264d31c0f9c1751778ffab1", size = 96110, upload-time = "2026-12-18T16:37:53.756Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a7/1a/0dec0b0c0654ef28f2e198976643427bcc88f04133e1b166c0f0d87281a0/dagster_floe-0.10.0-py3-none-any.whl", hash = "sha256:656cae4e10e538fac6da1f50394b4e80678adbcbe9bf7590e513510d0dce7717", size = 52377, upload-time = "2026-12-11T11:17:52.389Z" },
+    { url = "https://files.pythonhosted.org/packages/70/e0/fffab65b197fe9f511af195a3adc33c93fad919a4a1106daa24d0215d3ac/dagster_floe-0.13.0-py3-none-any.whl", hash = "sha256:04be311dae29b77a2adf6ceeddfe04d4885e43934b79bddc972f800f25b19edf", size = 53334, upload-time = "2026-12-18T16:37:52.385Z" },
 ]
 
 [package.optional-dependencies]
@@ -1299,7 +1299,7 @@ wheels = [
 
 [[package]]
 name = "floe-python"
-version = "1.3.0"
+version = "1.6.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "polars" },
@@ -1307,9 +1307,9 @@ dependencies = [
     { name = "pydantic" },
     { name = "pyyaml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/09/9f/49de60e662f37ad99d79e536d2f57fcfe6cdc05d45fe79b4e084b62de18d/floe_python-1.3.0.tar.gz", hash = "sha256:8ac0e5a23f8f477b21aa196e308c12ca3660257d30392283b870a6f92e88a2dd", size = 2136803, upload-time = "2026-12-11T10:40:04.089Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/2e/58/2f1760d7e383fd80bf4d31cad9c8b1233551b182a2b7cdc1aa7679439ed8/floe_python-1.6.0.tar.gz", hash = "sha256:aea0b96d6310f17c8fab9429199a7504429b1df2877eaf5790314721de501b92", size = 2172692, upload-time = "2026-12-18T16:38:48.816Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/22/e4/9765e8fe9fbca0916ff5297ac16e96b6abc47d78b0434be7c009b4c17fe8/floe_python-1.3.0-py3-none-any.whl", hash = "sha256:263468950cd1b10c97a8fcebea0d0f5bf5314e037f61bd15c8c637bfaf4dd46a", size = 245598, upload-time = "2026-12-11T10:40:02.321Z" },
+    { url = "https://files.pythonhosted.org/packages/57/b4/344540ac4dafcd6bb51c11539db3b674b54f631b1b374db293c0d584074a/floe_python-1.6.0-py3-none-any.whl", hash = "sha256:c4dec44d5f2d5c2b2aa6bcf72a3850e67af3473690b7acf68505c7dfc3033fd1", size = 254913, upload-time = "2026-12-18T16:38:47.229Z" },
 ]
 
 [package.optional-dependencies]
@@ -2621,13 +2621,13 @@ browser = [{ name = "playwright", specifier = "==1.64.1" }]
 dagster = [
     { name = "dagster", specifier = "==1.13.31" },
     { name = "dagster-dbt", specifier = "==0.29.31" },
-    { name = "dagster-floe", extras = ["floe"], specifier = "==0.10.0" },
+    { name = "dagster-floe", extras = ["floe"], specifier = "==0.13.0" },
     { name = "dagster-k8s", specifier = "==0.29.31" },
     { name = "dbt-core", specifier = "==1.11.17" },
     { name = "dbt-duckdb", specifier = "==1.12.0" },
     { name = "dbt-trino", specifier = "==1.10.2" },
     { name = "dlt", specifier = "==1.29.0" },
-    { name = "floe-python", specifier = "==1.3.0" },
+    { name = "floe-python", specifier = "==1.6.0" },
 ]
 dev = [
     { name = "boto3-stubs", specifier = ">=1.43.88" },

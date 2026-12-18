@@ -534,11 +534,11 @@ run "each_ops_service_reads_its_own_secret_on_scaleway" {
       dev  = { enabled = true, analytics = false, governance = true }
       prod = { enabled = true, analytics = false, governance = false }
     }
+    # No alert receiver: with two stages it would need more ops bucket statements than Scaleway accepts (#1947). The
+    # OVHcloud run below plans the alert evaluator's keys.
     observability = {
       metrics_enabled = true
-      alert_receivers = [{ name = "ops", type = "webhook" }]
     }
-    alert_receiver_secrets = { ops = { secret_name = "ops-webhook", key = "url" } }
   }
 
   assert {
@@ -547,8 +547,6 @@ run "each_ops_service_reads_its_own_secret_on_scaleway" {
       && local.object_store.log_reader_secret_name == "platform-api-log-reader-s3-creds"
       && local.object_store.audit_writer_secret_name == "platform-api-audit-writer-s3-creds"
       && local.object_store.files_secret_name == "platform-api-files-s3-creds"
-      && local.object_store.alerts_secret_name == "alert-evaluator-s3-creds"
-      && local.object_store.alert_state_reader_secret_name == "platform-api-alert-state-s3-creds"
       && local.object_store.quality_reader_secret_names == { dev = "platform-api-quality-reader-dev-s3-creds", prod = "platform-api-quality-reader-prod-s3-creds" }
       && local.object_store.quality_sync_secret_names == { dev = "quality-reconciler-dev-s3-creds" }
     )
@@ -558,7 +556,6 @@ run "each_ops_service_reads_its_own_secret_on_scaleway" {
   assert {
     condition = (
       local.store_service_credentials.log_collector_credentials.namespace == "olf-log-collector"
-      && join(",", local.store_service_credentials.alerts_credentials.policy_stages) == "dev,prod"
       && length(module.metrics) == 1
     )
     error_message = "the collector's key lands in its own namespace, and Prometheus is planned once metrics are enabled"
@@ -606,6 +603,15 @@ run "ovhcloud_ops_services_read_the_same_secrets" {
     operator_secret_namespace = "olf-operator"
     access_base_domain        = "olf.localhost"
     platform_api_image        = "platform-api:test"
+    stages = {
+      dev  = { enabled = true, analytics = false, governance = true }
+      prod = { enabled = true, analytics = false, governance = false }
+    }
+    observability = {
+      metrics_enabled = true
+      alert_receivers = [{ name = "ops", type = "webhook" }]
+    }
+    alert_receiver_secrets = { ops = { secret_name = "ops-webhook", key = "url" } }
   }
 
   override_data {
@@ -631,8 +637,15 @@ run "ovhcloud_ops_services_read_the_same_secrets" {
       local.object_store.log_collector_secret_name == "log-collector-s3-creds"
       && local.object_store.log_reader_secret_name == "platform-api-log-reader-s3-creds"
       && local.object_store.files_secret_name == "platform-api-files-s3-creds"
+      && local.object_store.alerts_secret_name == "alert-evaluator-s3-creds"
+      && local.object_store.alert_state_reader_secret_name == "platform-api-alert-state-s3-creds"
     )
     error_message = "the OVHcloud store mints the same per-service Secrets"
+  }
+
+  assert {
+    condition     = join(",", local.store_service_credentials.alerts_credentials.policy_stages) == "dev,prod"
+    error_message = "the alert evaluator reads the policy of every enabled stage"
   }
 }
 
@@ -816,15 +829,40 @@ run "a_governed_plan_admits_the_shared_ingestion_job" {
   }
 }
 
+# On OVHcloud: two governed stages need more ops bucket statements than Scaleway accepts (#1947).
 run "two_governed_stages_share_one_openmetadata" {
   command = plan
 
   variables {
-    access_base_domain = "olf.localhost"
-    platform_api_image = "platform-api:test"
+    cloud_provider            = "ovhcloud"
+    foundation_state_region   = "gra"
+    organization_id           = null
+    admin_principal           = null
+    operator_secret_name      = "ovhcloud-api-credentials"
+    operator_secret_namespace = "olf-operator"
+    access_base_domain        = "olf.localhost"
+    platform_api_image        = "platform-api:test"
     stages = {
       dev  = { enabled = true, analytics = false, governance = true }
       prod = { enabled = true, analytics = false, governance = true }
+    }
+  }
+
+  override_data {
+    target = data.terraform_remote_state.foundation
+    values = {
+      outputs = {
+        foundation_contract = {
+          provider       = "ovhcloud"
+          implementation = "mks"
+          cluster_name   = "test"
+          kube_context   = "test"
+          region         = "GRA11"
+          project_id     = "0123456789abcdef0123456789abcdef"
+          cluster_type   = "free"
+          plan           = "free"
+        }
+      }
     }
   }
 

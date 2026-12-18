@@ -7,7 +7,7 @@ import urllib.parse
 from collections.abc import Mapping
 from typing import Any
 
-from openlakeforge_services.openmetadata import fqn_part
+from openlakeforge_services.openmetadata import OpenMetadataError, fqn_part
 
 _CREATE_FIELDS = {
     "glossaryTerms": {
@@ -72,6 +72,8 @@ class FakeOpenMetadata:
         self.calls: list[tuple[str, str]] = []
         # Paths the server answers 200 to and then does not keep, as 1.13.6 does for `lifecycleStage`.
         self.ignored_paths: set[str] = set()
+        # 2.x: while the approval workflow runs, only it may change a term's status.
+        self.approval_workflow_suspended = False
         self._ids = 0
 
     @property
@@ -127,6 +129,12 @@ class FakeOpenMetadata:
         route = path.partition("?")[0]
         if route == "/api/v1/system/config/jwks":
             return {}
+        if route == "/api/v1/governance/workflowDefinitions/name/GlossaryTermApprovalWorkflow":
+            return {"name": "GlossaryTermApprovalWorkflow", "suspended": self.approval_workflow_suspended}
+        if route == "/api/v1/governance/workflowDefinitions/name/GlossaryTermApprovalWorkflow/suspend":
+            assert method == "PUT"
+            self.approval_workflow_suspended = True
+            return {"status": "suspended"}
         if route.startswith("/api/v1/metadata/types/name/"):
             return self.types[route.rsplit("/", 1)[1]]
         if route.startswith("/api/v1/metadata/types/"):
@@ -197,6 +205,8 @@ class FakeOpenMetadata:
                     assert all(set(r) == {"term", "relationType"} for r in relations), "bad TermRelation"
                 if op["path"] == "/entityStatus":  # type/status.json, 1.13.6
                     assert op["value"] in _ENTITY_STATUSES, f"bad entityStatus {op['value']!r}"
+                    if not self.approval_workflow_suspended:
+                        raise OpenMetadataError("HTTP 403: managed by the workflow", status=403)
                 if "/tags" in op["path"] and "value" in op:
                     labels = op["value"] if isinstance(op["value"], list) else [op["value"]]
                     assert all(set(t) == {"tagFQN", "source", "labelType", "state"} for t in labels), "bad tag label"

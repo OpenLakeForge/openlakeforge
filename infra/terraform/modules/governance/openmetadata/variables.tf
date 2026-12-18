@@ -18,7 +18,7 @@ variable "chart_repository" {
 variable "chart_version" {
   description = "OpenMetadata Helm chart version."
   type        = string
-  default     = "1.13.6"
+  default     = "2.1.2"
 }
 
 variable "chart_package_path" {
@@ -40,7 +40,7 @@ variable "deps_values_file" {
 variable "deps_chart_version" {
   description = "openmetadata-dependencies Helm chart version. Should match chart_version."
   type        = string
-  default     = "1.13.6"
+  default     = "2.1.2"
 }
 
 variable "deps_chart_package_path" {
@@ -130,6 +130,9 @@ variable "oidc" {
     base_url          = string
     ca_configmap_name = optional(string) # null when the issuer's certificate chains to a public root (Let's Encrypt)
     internal_url      = optional(string)
+    # The client the bearer tokens of the perimeter's API routes are issued to (olf-cli): OpenMetadata 2.x refuses
+    # a provider token whose audience names none of its configured clients. Null accepts only its own.
+    api_audience = optional(string)
   })
   default = null
 }

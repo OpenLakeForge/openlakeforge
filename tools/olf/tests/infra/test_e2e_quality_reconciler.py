@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from openlakeforge_services.openmetadata import OpenMetadataError
 
 from olf.infra.e2e import _quality_publication as quality
 from olf.infra.e2e._shell import E2EError
@@ -121,9 +122,17 @@ def test_a_backlog_is_drained_with_further_passes_until_the_result_is_published(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     passes: list[int] = []
-    answers = iter([[], [], [{"testCaseStatus": "Success"}]])
+    # The case does not exist until a pass publishes the run: OpenMetadata 2.x answers 404 for it until then.
+    answers = iter([OpenMetadataError("not found", status=404), [], [{"testCaseStatus": "Success"}]])
+
+    def results(client: object, fqn: str) -> list[dict[str, str]]:
+        answer = next(answers)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
     monkeypatch.setattr(quality, "_run_reconciler_job", lambda cfg, cronjob: passes.append(1))
-    monkeypatch.setattr(quality, "_results", lambda client, fqn: next(answers))
+    monkeypatch.setattr(quality, "_results", results)
 
     quality._drain_with_reconciler_jobs(_cfg(), CRONJOB, object(), 't."olf.floe.e2e_cron_rule"')
 

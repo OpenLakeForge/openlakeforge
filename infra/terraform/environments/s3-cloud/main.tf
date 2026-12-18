@@ -471,6 +471,7 @@ locals {
     secret_ref   = local.identity_oidc.clients.openmetadata.secret_ref
     base_url     = "${local.route_scheme}://openmetadata.${local.base_domain}"
     internal_url = local.identity_oidc.internal_url
+    api_audience = try(local.identity_oidc.clients["olf-cli"].client_id, null)
     # Let's Encrypt chains to a public root, so there is no CA to add.
     ca_configmap_name = null
   }

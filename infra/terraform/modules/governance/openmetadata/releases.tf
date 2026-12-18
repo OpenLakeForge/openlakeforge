@@ -111,7 +111,7 @@ resource "helm_release" "openmetadata" {
         # The chart gives its own containers the securityContext value; this one is not rendered by it.
         securityContext = {
           runAsNonRoot             = true
-          runAsUser                = 1000
+          runAsUser                = 65532 # the server image's own uid, as in the values file
           allowPrivilegeEscalation = false
           capabilities             = { drop = ["ALL"] }
         }

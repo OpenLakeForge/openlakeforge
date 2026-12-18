@@ -12,11 +12,10 @@ Gold, and both engines can report what they wrote as OpenLineage events. The
 goal is a governed catalog with end-to-end lineage and the pipelines' quality
 results beside the tables. Two earlier designs, a normalising lineage proxy
 and lineage pushed from Dagster, produced graphs that looked right without the
-engines having reported them. OpenMetadata 1.13 has no Iceberg connector, so
-OpenLakeForge brings its own source for Polaris, and 1.13.6 cannot create the
-tables and pipelines a lineage event names. Quality results are a record the
-platform already keeps, the per-run manifest in the stage's ops bucket
-(ADR 0023), so the catalog consumes them rather than re-running checks.
+engines having reported them. OpenMetadata has had no Iceberg connector since
+1.13, so OpenLakeForge brings its own source for Polaris. Quality results are a
+record the platform already keeps, the per-run manifest in the stage's ops
+bucket (ADR 0023), so the catalog consumes them rather than re-running checks.
 
 ## Decision
 
@@ -66,8 +65,9 @@ so a repeat deploy of one revision writes nothing and deletes nothing; see
 registered at activation.** Each stage emits under its own `dagster_<stage>`
 namespace, and OpenMetadata resolves a dataset by
 `<service>.<database>.<schema>.<table>`, so a stage's edges stay on its own
-`lakehouse_<stage>` tables. An edge needs both tables registered before the
-event arrives, so `deploy-metadata` registers at activation each
+`lakehouse_<stage>` tables. OpenMetadata creates the tables an edge names, but
+a model that reads no table is on no edge and D4 tags the tables at
+activation, so `deploy-metadata` registers at activation each
 `<domain>_silver` and `<product>_gold` schema and every table the stage's
 pipelines write: one per Floe entity under Silver, one per dbt model under
 Gold. A table is only ever created, never overwritten; the crawl adopts it by
@@ -208,9 +208,16 @@ fields the reconciler owns (D4). Enforced by: `run_trino_ingestion` in
 
 - The Bronze→Silver→Gold graph resolves in OpenMetadata only when governance
   is enabled, and the Floe profile stays credential-free.
-- An edge whose table was not registered is lost: OpenMetadata 1.13.6 does not
-  auto-create the entities an event names (the entity is inserted without
-  `updatedAt`), which is why D5 registers tables.
+- Git is the record of a glossary term's status, so `deploy-metadata`
+  suspends OpenMetadata's `GlossaryTermApprovalWorkflow` when a term declares
+  one. On 2.x an active workflow that sets the status owns it and refuses any
+  other change with 403; with it suspended, the workflow approves no term,
+  including a term a person creates there. A term still takes the status Git
+  declares, `Approved` included.
+- OpenMetadata 2.1 creates the tables an OpenLineage edge names, but D5 still
+  registers them: a model that reads no table (`dim_date`) is on no edge, and
+  the product tags, role tags and asset links D4 writes at activation need the
+  Gold tables before their pipelines run.
 - OpenMetadata policies cannot match a table's FQN, so `OlfQualityWriterRole`
   does not keep stages apart. A stage's bot is a separate credential to revoke
   and a separate author in a result's history; the DEV/PROD boundary is the
@@ -286,4 +293,11 @@ fields the reconciler owns (D4). Enforced by: `run_trino_ingestion` in
 - 2026-12-17: D7 also maps the catalog's REST address, because dbt-polars
   names its datasets by it; without it OpenMetadata kept 17 of the reference
   project's 37 Gold table links.
+- 2026-12-18 (#1554): on OpenMetadata 2.1.2, which creates the tables a
+  lineage edge names, a live run without D5's table registration lost the
+  Gold tables on no edge and every Gold role tag and asset link until a later
+  deploy (run 50253712301), so D5 keeps registering them.
+- 2026-12-18 (#1554): `deploy-metadata` suspends OpenMetadata's glossary term
+  approval workflow, because on 2.1.2 the workflow owns a term's status and
+  refused the `Draft` Git declares (run 50262664082).
 - 2026-12-18: D7 also maps `duckdb://:memory:`, dbt-duckdb's namespace.
