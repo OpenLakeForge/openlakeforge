@@ -193,6 +193,15 @@ def test_a_second_import_hands_nothing_over_again(tmp_path: Path, fake_superset:
     assert len(fake_superset.owner_puts) == 2
 
 
+def test_a_superset_6_1_is_handed_over_by_owners_and_user_id(tmp_path: Path, fake_superset: FakeSuperset) -> None:
+    _platform_api_superset(fake_superset)
+    fake_superset.owner_field = "owners"
+    fake_superset.owners.update({("dashboard", 4): [1], ("chart", 5): [1, 2], ("dataset", 6): [1, 9]})
+
+    assert _client(fake_superset).add_owner(_DASHBOARD_UUID, 9) == 2
+    assert fake_superset.owner_puts == [("dashboard", 4, [1, 9]), ("chart", 5, [1, 2, 9])]
+
+
 def test_without_the_platform_api_user_nothing_is_handed_over(tmp_path: Path, fake_superset: FakeSuperset) -> None:
     _write_bundle(tmp_path)
     (tmp_path / _REPORT_DIR / "dashboards" / "dash.yaml").write_text(

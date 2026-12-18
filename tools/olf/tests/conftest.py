@@ -254,6 +254,7 @@ class FakeSuperset(ThreadingHTTPServer):
         ] = {}  # dashboard id -> {"charts": [...], "datasets": [...]}
         self.owners: dict[tuple[str, int], list[int]] = {}  # (dashboard|chart|dataset, id) -> editor subject ids
         self.owner_puts: list[tuple[str, int, list[int]]] = []
+        self.owner_field = "editors"  # Superset 7; "owners" (by user id, not subject id) is the 6.1 API
         self.databases: dict[str, str] = {}  # uuid -> database name
         self.my_roles: dict[str, list[list[str]]] = {}  # role -> [[permission, view menu], ...] of the signed-in user
         self.import_forms: list[dict[str, str]] = []
@@ -330,9 +331,9 @@ class _FakeSupersetHandler(BaseHTTPRequestHandler):
             return self._reply(404, {"message": "Not found"})
         if self.headers.get("X-CSRFToken") != "csrf-1":
             return self._reply(400, {"errors": "The CSRF token is missing."})
-        # Superset 7's PUT replaces the editors list (subject ids) with the one sent.
-        self.server.owners[(target[1], int(target[2]))] = list(body["editors"])
-        self.server.owner_puts.append((target[1], int(target[2]), list(body["editors"])))
+        # Superset's PUT replaces the list (editors, or owners on 6.1) with the one sent.
+        self.server.owners[(target[1], int(target[2]))] = list(body[self.server.owner_field])
+        self.server.owner_puts.append((target[1], int(target[2]), list(body[self.server.owner_field])))
         return self._reply(200, {"id": int(target[2]), "result": body})
 
     def do_GET(self) -> None:
@@ -398,14 +399,16 @@ class _FakeSupersetHandler(BaseHTTPRequestHandler):
         shown = re.fullmatch(r"/api/v1/(chart|dataset)/(\d+)", url.path)
         if shown:
             owners = self.server.owners.get((shown[1], int(shown[2])), [])
-            return self._reply(200, {"result": {"id": int(shown[2]), "editors": [{"id": o} for o in owners]}})
+            return self._reply(
+                200, {"result": {"id": int(shown[2]), self.server.owner_field: [{"id": o} for o in owners]}}
+            )
         if url.path.startswith("/api/v1/dashboard/"):
             ref = urllib.parse.unquote(url.path.removeprefix("/api/v1/dashboard/"))
             if ref not in self.server.dashboards:
                 return self._reply(404, {"message": "Not found"})
             board = self.server.dashboards[ref]
             owners = [{"id": o} for o in self.server.owners.get(("dashboard", board), [])]
-            return self._reply(200, {"id": board, "result": {"id": board, "editors": owners}})
+            return self._reply(200, {"id": board, "result": {"id": board, self.server.owner_field: owners}})
         self._reply(404, {"message": "Not found"})
 
 

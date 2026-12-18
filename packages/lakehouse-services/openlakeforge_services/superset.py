@@ -192,29 +192,31 @@ class SupersetClient(JsonHttpClient):
     def add_owner(self, dashboard: str, user_id: int) -> int:
         """Make `user_id` an editor of a dashboard (by uuid or slug), its charts and their datasets.
 
-        Superset 7 calls owners editors and names them by subject. Each object keeps every editor it has:
-        the PUT replaces the list, so the new list is the current one plus this user's subject. Returns
-        how many objects gained the editor; repeating it changes nothing.
+        Superset 7 calls owners editors and names them by subject; Superset 6.1 keeps `owners` by user id,
+        and the field the dashboard answers with says which one this is. Each object keeps every one it has:
+        the PUT replaces the list, so the new list is the current one plus this user. Returns how many
+        objects gained the user; repeating it changes nothing.
         """
-        subject = self.subject_id(user_id)
-        if subject is None:
-            raise ServiceClientError(f"Superset has no subject for user {user_id}")
         ref = quote(dashboard, safe="")
         board = self.request("GET", f"/api/v1/dashboard/{ref}")["result"]
-        targets = [("dashboard", int(board["id"]), board.get("editors") or [])]
+        field_name = "editors" if "editors" in board else "owners"
+        who: int | None = self.subject_id(user_id) if field_name == "editors" else user_id
+        if who is None:
+            raise ServiceClientError(f"Superset has no subject for user {user_id}")
+        targets = [("dashboard", int(board["id"]), board.get(field_name) or [])]
         for kind, path in (("chart", "charts"), ("dataset", "datasets")):
             for item in self.request("GET", f"/api/v1/dashboard/{ref}/{path}").get("result", []):
                 shown = self.request("GET", f"/api/v1/{kind}/{int(item['id'])}")["result"]
-                targets.append((kind, int(item["id"]), shown.get("editors") or []))
+                targets.append((kind, int(item["id"]), shown.get(field_name) or []))
         changed = 0
-        for kind, pk, editors in targets:
-            held = [int(editor["id"]) for editor in editors]
-            if subject in held:
+        for kind, pk, holders in targets:
+            held = [int(holder["id"]) for holder in holders]
+            if who in held:
                 continue
             self.send(
                 "PUT",
                 f"/api/v1/{kind}/{pk}",
-                json={"editors": [*held, subject]},
+                json={field_name: [*held, who]},
                 headers={"X-CSRFToken": self._csrf_token(), "Referer": self.base_url},
             )
             changed += 1
