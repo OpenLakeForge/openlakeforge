@@ -71,13 +71,16 @@ def _parts(found: dict[str, list[PrometheusSeries]]) -> dict[Part, RunPartUsage]
     parts: dict[Part, RunPartUsage] = {}
     for part in get_args(Part):
         if part in memory or part in cpu:
+            # A pod sampled once has a memory peak but no CPU rate: its CPU size is still known, from the container
+            # that holds the part's other peak.
+            for_memory, for_cpu = memory.get(part) or cpu.get(part), cpu.get(part) or memory.get(part)
             parts[part] = RunPartUsage(
                 memory_peak_bytes=_value(memory.get(part)),
-                memory_request_bytes=_size(requests, memory.get(part), "memory"),
-                memory_limit_bytes=_size(limits, memory.get(part), "memory"),
+                memory_request_bytes=_size(requests, for_memory, "memory"),
+                memory_limit_bytes=_size(limits, for_memory, "memory"),
                 cpu_peak_cores=_value(cpu.get(part)),
-                cpu_request_cores=_size(requests, cpu.get(part), "cpu"),
-                cpu_limit_cores=_size(limits, cpu.get(part), "cpu"),
+                cpu_request_cores=_size(requests, for_cpu, "cpu"),
+                cpu_limit_cores=_size(limits, for_cpu, "cpu"),
             )
     return parts
 

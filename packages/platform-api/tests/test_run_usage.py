@@ -302,3 +302,19 @@ def test_a_step_pod_takes_the_run_size_and_only_the_dbt_gold_step_takes_the_dbt_
 
     assert parts["run"]["memory_peak_bytes"] == 6.0 * GI
     assert parts["dbt"]["memory_peak_bytes"] == 4.0 * GI
+
+
+def test_a_part_with_no_cpu_peak_still_reports_its_cpu_request_and_limit(
+    api: TestClient, mint: Mint, prometheus: FakePrometheus
+) -> None:
+    # A pod sampled once has a memory peak but no CPU rate.
+    prometheus.up = []
+    prometheus.instant = {
+        "container_memory_working_set_bytes": [_container(GI, "dagster-run-1", "dagster")],
+        "kube_pod_container_resource_requests": [_container(0.25, "dagster-run-1", "dagster", resource="cpu")],
+        "kube_pod_container_resource_limits": [_container(1.0, "dagster-run-1", "dagster", resource="cpu")],
+    }
+
+    run = api.get(PATH, headers=_as(mint, "data-engineer")).json()["parts"]["run"]
+
+    assert (run["cpu_peak_cores"], run["cpu_request_cores"], run["cpu_limit_cores"]) == (None, 0.25, 1.0)
