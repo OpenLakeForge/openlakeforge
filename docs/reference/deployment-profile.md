@@ -304,7 +304,8 @@ spec:
   `ignored_model_configs`, which the Polars profile sets, built from a fork
   until a dbt-polars release includes it.
 - Each product's dbt build runs in its own Kubernetes Job. Give it the memory
-  its models need in [`jobs.yml`](descriptors.md#jobsyml).
+  its models need with the `dbt` part of its job in
+  [`jobs.yml`](descriptors.md#jobsyml).
 - An amount of exactly half a cent can round to the other cent, because Trino
   and Polars round floating-point values to `decimal` differently.
 
@@ -540,14 +541,16 @@ cannot be rebuilt from their sources, do not change the size.
 
 ### `spec.jobs`
 
-One optional field, `size` (`small`, `medium` or `large`, default `small`),
-is the size of every job that the project's
-[`jobs.yml`](descriptors.md#jobsyml) does not size itself: Dagster's run time limit, the run pods that
-run the dlt Bronze extracts and dbt, and each domain's Floe Job. It picks one
-row of `release/job-sizes.yaml`, which a Terraform root receives as its
-`job_sizing` variable. The local root (providers `local` and `onprem`) and the
-s3-cloud root (`scaleway`, `ovhcloud`) pass it on; on `aws` and `azure` a size
-above `small` fails validation, because their roots do not yet.
+One optional field, `size` (`small`, `medium` or `large`, default `small`).
+It sets Dagster's run time limit, the Floe Job deadline and the Polaris token
+lifetime for every job. It also sizes the run pods (the dlt Bronze extracts and
+dbt) and the Floe Jobs of every job that the project's
+[`jobs.yml`](descriptors.md#jobsyml) does not size, and it is the size a
+`jobs.yml` entry without one starts from. It picks one row of
+`release/job-sizes.yaml`, which a Terraform root receives as its `job_sizing`
+variable. The local root (providers `local` and `onprem`) and the s3-cloud root
+(`scaleway`, `ovhcloud`) pass it on; on `aws` and `azure` a size above `small`
+fails validation, because their roots do not yet.
 
 | Size | Run limit | Run pod (request / limit) | Floe Job (request / limit, deadline) | Polaris token lifetime |
 | --- | --- | --- | --- | --- |

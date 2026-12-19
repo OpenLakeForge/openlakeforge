@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -27,7 +28,7 @@ from dagster import (
     multi_asset,
 )
 from openlakeforge_core import FULL_REFRESH_TAG, full_refresh_tags
-from openlakeforge_core.job_profiles import JobProfiles, JobResources
+from openlakeforge_core.job_profiles import JobResources, JobSize
 from openlakeforge_core.quality import PipelineOutcome, QualityManifest, QualityOutcome, QualityResult
 from openlakeforge_runtime import product_dagster
 from openlakeforge_runtime.bronze_csv import BronzeLoadResult
@@ -396,7 +397,7 @@ def test_maintenance_runs_floe_with_its_retention_defaults_and_reports_the_summa
 ) -> None:
     calls = _fake_maintain(monkeypatch, _MAINTAINED)
 
-    result = product_dagster.silver_maintenance.execute_in_process()
+    result = product_dagster._silver_maintenance_job().execute_in_process()
 
     assert result.success
     assert calls == [
@@ -422,7 +423,7 @@ def test_run_config_sets_dry_run_and_the_windows(monkeypatch: pytest.MonkeyPatch
     calls = _fake_maintain(monkeypatch, [])
     config = {"dry_run": True, "older_than_days": 14, "retain_last": 20, "orphan_delay_days": 5}
 
-    result = product_dagster.silver_maintenance.execute_in_process(
+    result = product_dagster._silver_maintenance_job().execute_in_process(
         run_config={"ops": {"maintain_silver": {"config": config}}}
     )
 
@@ -437,7 +438,7 @@ def test_a_floe_refusal_fails_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(product_dagster.floe, "maintain", refuse)
     monkeypatch.setattr(product_dagster, "_floe_profile", lambda: "/profile.yml")
 
-    assert not product_dagster.silver_maintenance.execute_in_process(raise_on_error=False).success
+    assert not product_dagster._silver_maintenance_job().execute_in_process(raise_on_error=False).success
 
 
 def test_the_maintenance_job_is_scheduled_only_in_prod_and_stopped() -> None:
@@ -486,7 +487,7 @@ def test_gold_maintenance_expires_then_removes_orphans_of_each_table(monkeypatch
     trino = _FakeTrino(["daily", "weekly"])
     _gold(monkeypatch, trino)
 
-    result = product_dagster.gold_maintenance_job.execute_in_process()
+    result = product_dagster._gold_maintenance_job().execute_in_process()
 
     assert result.success
     assert trino.statements[1:] == [
@@ -502,7 +503,7 @@ def test_gold_dry_run_counts_snapshots_past_the_window_and_changes_nothing(monke
     trino = _FakeTrino(["daily"])
     _gold(monkeypatch, trino)
 
-    result = product_dagster.gold_maintenance_job.execute_in_process(
+    result = product_dagster._gold_maintenance_job().execute_in_process(
         run_config={"ops": {"maintain_gold": {"config": {"dry_run": True, "older_than_days": 14}}}}
     )
 
@@ -521,7 +522,7 @@ def test_gold_retention_below_trinos_minimum_fails_before_touching_a_table(
     trino = _FakeTrino(["daily"])
     _gold(monkeypatch, trino)
 
-    result = product_dagster.gold_maintenance_job.execute_in_process(
+    result = product_dagster._gold_maintenance_job().execute_in_process(
         run_config={"ops": {"maintain_gold": {"config": {key: 6}}}}, raise_on_error=False
     )
 
@@ -535,7 +536,7 @@ def test_an_interrupted_gold_table_fails_the_run_after_the_other_tables_are_main
     trino = _FakeTrino(["daily", "weekly"], fail_on='"daily" EXECUTE expire_snapshots')
     _gold(monkeypatch, trino)
 
-    result = product_dagster.gold_maintenance_job.execute_in_process(raise_on_error=False)
+    result = product_dagster._gold_maintenance_job().execute_in_process(raise_on_error=False)
 
     assert not result.success
     assert any('"weekly" EXECUTE remove_orphan_files' in statement for statement in trino.statements)
@@ -1599,74 +1600,121 @@ def test_a_run_refused_by_the_readiness_guard_leaves_its_incomplete_artifacts_ma
     assert any(key.endswith("/artifacts_incomplete.json") for key in keys)
 
 
-def _sizes(**sections: dict[str, JobResources]) -> JobProfiles:
-    return JobProfiles(**sections)
-
-
 _LARGE = JobResources(cpu="2", memory_mb=4096, memory_limit_mb=8192)
+_SIZE = JobSize(
+    run=JobResources(cpu="1", memory_mb=2048, memory_limit_mb=4096),
+    floe=_LARGE,
+    dbt=JobResources(cpu="4", memory_mb=8192, memory_limit_mb=16384),
+)
+_BINDING_ENV = [{"name": "CRM_TOKEN", "valueFrom": {"secretKeyRef": {"name": "crm", "key": "token"}}}]
+
+
+def _k8s_config(tags: Any) -> dict[str, Any]:
+    value = tags.get("dagster-k8s/config", "{}")
+    return json.loads(value) if isinstance(value, str) else value
 
 
 def _sales_product(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    sizes: JobProfiles,
-    engine: str = "trino",
-    product: str = "order_revenue",
-):
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, sizes: dict[str, JobSize], engine: str = "trino"
+) -> Definitions:
     monkeypatch.setenv("OPENLAKEFORGE_DBT_PROFILES_DIR", str(tmp_path))
-    monkeypatch.setattr(product_dagster, "_job_profiles", lambda: sizes)
+    monkeypatch.setattr(product_dagster, "_job_sizes", lambda: sizes)
     monkeypatch.setattr(product_dagster, "compute_engine", lambda: engine)
-    return product_dagster.build_product_definitions(ProductDefinitionSpec(domain="sales", product=product))
+    binding = {"dagster-k8s/config": json.dumps({"container_config": {"env": _BINDING_ENV}})}
+    monkeypatch.setattr(product_dagster, "_bronze_source_binding_tags", lambda inputs: binding)
+    return product_dagster.build_product_definitions(ProductDefinitionSpec(domain="sales", product="order_revenue"))
 
 
 @pytest.mark.parametrize(
-    ("product", "sizes", "engine", "executor"),
+    ("sizes", "engine", "executor"),
     [
-        ("order_revenue", _sizes(), "trino", "in_process"),
-        ("order_revenue", _sizes(products={"sales_core": _LARGE}), "trino", "in_process"),
-        ("order_revenue", _sizes(domains={"sales": _LARGE}), "trino", "in_process"),  # Floe has its own Job already
-        ("order_revenue", _sizes(sources={"crm": _LARGE}), "trino", "in_process"),  # it reads sales_core, no source
-        ("sales_core", _sizes(sources={"crm": _LARGE}), "trino", "k8s"),
-        ("order_revenue", _sizes(products={"order_revenue": _LARGE}), "trino", "k8s"),
-        ("order_revenue", _sizes(), "polars", "k8s"),
-        ("order_revenue", _sizes(), "duckdb", "k8s"),
-        ("order_revenue", _sizes(), "spark", "k8s"),
+        ({}, "trino", "in_process"),
+        # Sizing never changes how a job runs: on Trino the heavy work is outside the run pod.
+        ({"order_revenue_pipeline": _SIZE}, "trino", "in_process"),
+        ({}, "polars", "k8s"),
+        ({}, "duckdb", "k8s"),
+        ({}, "spark", "k8s"),
     ],
 )
-def test_a_product_runs_its_steps_in_their_own_pods_only_when_one_needs_a_size(
-    product: str, sizes: JobProfiles, engine: str, executor: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_only_an_engine_that_computes_in_the_dbt_step_gives_the_steps_their_own_pods(
+    sizes: dict[str, JobSize], engine: str, executor: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (job,) = _sales_product(monkeypatch, tmp_path, sizes, engine, product).jobs
+    (job,) = _sales_product(monkeypatch, tmp_path, sizes, engine).jobs
 
     assert job.executor_def.name == executor
 
 
-def test_a_sized_gold_step_asks_for_its_own_resources(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (gold,) = _sales_product(monkeypatch, tmp_path, _sizes(products={"order_revenue": _LARGE})).assets
+def test_a_sized_job_sizes_its_run_pod_beside_the_source_bindings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (job,) = _sales_product(monkeypatch, tmp_path, {"order_revenue_pipeline": _SIZE}).jobs
 
-    config = gold.op.tags["dagster-k8s/config"]
-    config = json.loads(config) if isinstance(config, str) else config
-    assert config["container_config"]["resources"] == {
-        "requests": {"cpu": "2", "memory": "4096Mi"},
-        "limits": {"memory": "8192Mi"},
-    }
+    assert _k8s_config(job.tags)["container_config"] == {"env": _BINDING_ENV, "resources": _SIZE.run.kubernetes()}
 
 
-def test_step_pods_keep_the_source_bindings_and_the_run_pod_label(monkeypatch: pytest.MonkeyPatch) -> None:
-    env = [{"name": "CRM_TOKEN", "valueFrom": {"secretKeyRef": {"name": "crm", "key": "token"}}}]
-    binding = {"dagster-k8s/config": json.dumps({"container_config": {"env": env}})}
-    monkeypatch.setattr(product_dagster, "_job_profiles", lambda: _sizes(sources={"shop": _LARGE}))
-    monkeypatch.setattr(product_dagster, "_bronze_source_binding_tags", lambda inputs: binding)
-    inputs = ResolvedProductInputs(silver_inputs=("orders",), bronze_inputs=(("shop", "orders"),), gold_assets=("d",))
+def test_another_jobs_size_leaves_this_job_at_the_platforms(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (job,) = _sales_product(monkeypatch, tmp_path, {"sales_core_pipeline": _SIZE}).jobs
 
-    executor = product_dagster._executor(_SPEC, inputs)
-
-    config = executor.config_schema.resolve_config({}).value["config"]["step_k8s_config"]
-    assert config["container_config"]["env"] == env
-    assert config["pod_template_spec_metadata"]["labels"] == {"app.kubernetes.io/component": "run_worker"}
+    assert _k8s_config(job.tags)["container_config"] == {"env": _BINDING_ENV}
 
 
-def test_a_sized_domain_runs_its_floe_job_at_its_own_size(tmp_path: Path) -> None:
+def test_on_an_in_pod_engine_the_dbt_step_alone_takes_the_dbt_part(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    definitions = _sales_product(monkeypatch, tmp_path, {"order_revenue_pipeline": _SIZE}, engine="polars")
+    (job,), (gold,) = definitions.jobs, definitions.assets
+
+    config = job.executor_def.config_schema.resolve_config({}).value["config"]
+
+    step = config["step_k8s_config"]
+    assert step["container_config"] == {"env": _BINDING_ENV, "resources": _SIZE.run.kubernetes()}
+    # The NetworkPolicies select run pods by this label, and a step does a run pod's work.
+    assert step["pod_template_spec_metadata"]["labels"] == {"app.kubernetes.io/component": "run_worker"}
+    assert set(config["per_step_k8s_config"]) == {gold.op.name}
+    assert config["per_step_k8s_config"][gold.op.name]["container_config"] == {"resources": _SIZE.dbt.kubernetes()}
+
+
+def test_a_sized_maintenance_job_sizes_its_run_pod(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(product_dagster, "_job_sizes", lambda: {"silver_maintenance": _SIZE})
+
+    (silver,) = product_dagster.build_maintenance_definitions(stage="dev").jobs
+    (gold,) = product_dagster.build_gold_maintenance_definitions(stage="dev").jobs
+
+    assert _k8s_config(silver.tags)["container_config"]["resources"] == _SIZE.run.kubernetes()
+    assert "dagster-k8s/config" not in gold.tags
+
+
+def test_a_job_is_sized_from_the_images_jobs_yml_and_the_catalog_activation_hands_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from olf.common.job_sizing import load_size_catalog
+    from olf.common.profile import Size
+
+    root = Path(__file__).parents[4]
+    code = tmp_path / "lakehouse_code"
+    ignore = shutil.ignore_patterns("target", "dbt_packages", "logs", "__pycache__", "examples")
+    shutil.copytree(root / "lakehouse_code", code, ignore=ignore)
+    (code / "jobs.yml").write_text(
+        "apiVersion: openlakeforge.io/v1beta1\nkind: JobProfiles\n"
+        "pipelines:\n  order_revenue_pipeline: {stages: {prod: {size: large}}}\n",
+        encoding="utf-8",
+    )
+    catalog = load_size_catalog(root, Size.SMALL)
+    monkeypatch.setattr(product_dagster, "_LAKEHOUSE_CODE_ROOT", code)
+    monkeypatch.setenv("OPENLAKEFORGE_STAGE", "prod")
+
+    product_dagster._job_sizes.cache_clear()
+    unsized = product_dagster._job_sizes()  # no catalog: activation did not hand the pod one
+    monkeypatch.setenv("OPENLAKEFORGE_JOB_SIZES", catalog.to_json())
+    product_dagster._job_sizes.cache_clear()
+    sized = product_dagster._job_sizes()
+    product_dagster._job_sizes.cache_clear()
+
+    assert unsized == {}
+    assert sized == {"order_revenue_pipeline": catalog.sizes["large"]}
+
+
+def test_a_sized_job_runs_its_floe_jobs_at_its_own_size(tmp_path: Path) -> None:
     from dataclasses import asdict
 
     from floe_dagster.kubernetes_runner import sized_for
@@ -1685,10 +1733,11 @@ def test_a_sized_domain_runs_its_floe_job_at_its_own_size(tmp_path: Path) -> Non
         "OPENLAKEFORGE_PROJECT_CODE_IMAGE": "example/project-code:test",
         "OPENLAKEFORGE_KUBE_NAMESPACE": "olf-dev",
     }
-    profile = write_profile(environ, tmp_path, {"sales": asdict(_LARGE)})
+    profile = write_profile(environ, tmp_path, {"order_revenue_pipeline": asdict(_LARGE)})
 
     manifest, _ = load_manifest_source(None, str(product_dagster.FLOE_PROJECT), str(profile), "openlakeforge")
 
     runner = manifest.runners.definitions[manifest.runners.default]
-    assert sized_for(runner, None, "sales").resources == asdict(_LARGE)
-    assert sized_for(runner, None, "supply_chain").resources["memory_limit_mb"] == 6144
+    # The sales Floe Job takes the size of the job that launches it, whichever of the domain's jobs that is.
+    assert sized_for(runner, "order_revenue_pipeline", "sales").resources == asdict(_LARGE)
+    assert sized_for(runner, "sales_core_pipeline", "sales").resources["memory_limit_mb"] == 6144

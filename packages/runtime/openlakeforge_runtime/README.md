@@ -59,7 +59,7 @@ The field and its limits are in the
 | --- | --- |
 | Catalog | Polaris with vended storage credentials only; AWS Glue is refused |
 | Project | The same Gold project as on Trino; `on_table_exists` and `view_security` are ignored |
-| Memory | Models compute in the dbt step's Job, one at a time; `lakehouse_code/jobs.yml` sizes it per product |
+| Memory | Models compute in the dbt step's Job, one at a time; the `dbt` part of the product's job in `lakehouse_code/jobs.yml` sizes it |
 | Money | An amount that is exactly half a cent can round to the other cent, because Trino and Polars round floating-point values to `decimal` differently |
 | Still on Trino | Queries, Gold maintenance and the OpenMetadata profiler |
 
@@ -113,7 +113,7 @@ scaffolds do. Other engines build the same as before.
 | --- | --- |
 | Catalog | Polaris with vended storage credentials only; AWS Glue is refused |
 | Project | The same Gold project as on Trino. dbt-spark names relations `schema.table`, so the project sets no `database` on Spark, and `file_format: iceberg` makes each build an Iceberg `CREATE OR REPLACE TABLE` |
-| Memory | Models compute in the dbt step's Job, sized per product by `lakehouse_code/jobs.yml`; `render_profiles.spark_driver_memory()` gives Spark's heap 60% of its memory limit, since a larger heap gets the pod OOM-killed |
+| Memory | Models compute in the dbt step's Job, sized by the `dbt` part of the product's job in `lakehouse_code/jobs.yml`; `render_profiles.spark_driver_memory()` gives Spark's heap 60% of its memory limit, since a larger heap gets the pod OOM-killed |
 | Results | The same rows, types and column checksums as Trino in the evaluation, at up to 41 million Silver rows |
 | Lineage | None for Gold: `dbt-ol` (openlineage-dbt 1.56.0) refuses dbt-spark's `session` connection and would fail the build, so `render_profiles.dbt_executable()` runs plain `dbt` |
 | Still on Trino | Queries, Gold maintenance and the OpenMetadata profiler |

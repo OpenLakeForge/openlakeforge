@@ -17,6 +17,15 @@ for how a release is cut and verified.
 
 ## [Unreleased]
 
+### Added
+
+- The optional `lakehouse_code/jobs.yml` sizes each Dagster job, per stage if
+  need be: a product's `<product>_pipeline`, `silver_maintenance` and
+  `gold_maintenance`. A job takes `small`, `medium` or `large`, and can then set
+  the CPU and memory of its run pod, its Floe Jobs and, with an engine that
+  computes in the dbt step, that step's pod. A job it does not list keeps
+  `spec.jobs.size`, which still sets every job's time limits (#1944).
+
 ### Changed
 
 - The project-code image and `olf` use floe-python 1.6.0 and dagster-floe

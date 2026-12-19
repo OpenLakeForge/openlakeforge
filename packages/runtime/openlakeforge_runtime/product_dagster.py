@@ -25,6 +25,7 @@ from dagster import (
     ExecutorDefinition,
     Failure,
     Field,
+    JobDefinition,
     MetadataValue,
     Output,
     RunsFilter,
@@ -42,7 +43,14 @@ from floe_dagster.assets import load_floe_assets
 from floe_dagster.definitions import build_runner_from_env
 from floe_dagster.manifest import ManifestEntity
 from openlakeforge_core import full_refresh_scope, inventory_for
-from openlakeforge_core.job_profiles import JobProfiles, JobResources, load_job_profiles
+from openlakeforge_core.job_profiles import (
+    JOB_SIZES_ENV,
+    MAINTENANCE_JOBS,
+    JobSize,
+    SizeCatalog,
+    load_job_profiles,
+    product_job_name,
+)
 from openlakeforge_core.quality import MANIFEST_FILENAME, QualityManifest, QualityOutcome
 
 from openlakeforge_runtime import gold_maintenance
@@ -185,7 +193,7 @@ class ProductDefinitionSpec:
 
     @property
     def job_name(self) -> str:
-        return f"{self.product}_pipeline"
+        return product_job_name(self.product)
 
     @property
     def dbt_project_dir(self) -> Path:
@@ -310,7 +318,6 @@ def build_source_definitions(spec: SourceDefinitionSpec) -> Definitions:
         },
         group_name=spec.source,
         can_subset=True,
-        op_tags=_step_size_tags(_job_profiles().sources.get(spec.source)),
     )
     def bronze_resources(context):
         # A full refresh re-ingests the Bronze already landed and never
@@ -365,18 +372,37 @@ def build_source_definitions(spec: SourceDefinitionSpec) -> Definitions:
     return Definitions(assets=[bronze_resources])
 
 
-def _job_profiles() -> JobProfiles:
+@cache
+def _job_sizes() -> dict[str, JobSize]:
+    """The size of each job `jobs.yml` sizes on this pod's stage; a job left out keeps the platform's.
+
+    Without the catalog activation hands the pods, nothing is sized: the run would otherwise fail on a value only
+    activation knows.
+    """
+    catalog = os.environ.get(JOB_SIZES_ENV)
+    if not catalog:
+        return {}
     stage = os.environ.get(_STAGE_ENV, "").strip().lower()
-    return load_job_profiles(_LAKEHOUSE_CODE_ROOT, inventory_for(_LAKEHOUSE_CODE_ROOT), stage)
+    profiles = load_job_profiles(_LAKEHOUSE_CODE_ROOT, inventory_for(_LAKEHOUSE_CODE_ROOT))
+    sizes = SizeCatalog.from_json(catalog)
+    return {job: size for job in profiles.jobs(stage) if (size := profiles.size(job, stage, sizes)) is not None}
 
 
-def _step_size_tags(resources: JobResources | None) -> dict[str, Any]:
-    """The op tag that sizes a step's own pod; the in-process executor ignores it."""
-    return {} if resources is None else {K8S_CONFIG_TAG: {"container_config": {"resources": resources.kubernetes()}}}
+def _run_sized(tags: dict[str, str], size: JobSize | None) -> dict[str, str]:
+    """`tags` with the run pod's resources in its `dagster-k8s/config`, beside what that tag already carries."""
+    if size is None:
+        return tags
+    config = json.loads(tags.get(K8S_CONFIG_TAG, "{}"))
+    config.setdefault("container_config", {})["resources"] = size.run.kubernetes()
+    return {**tags, K8S_CONFIG_TAG: json.dumps(config, sort_keys=True)}
+
+
+def _dbt_op_name(product: str) -> str:
+    return f"{product}_dbt_gold_assets"
 
 
 def _executor(spec: ProductDefinitionSpec, inputs: ResolvedProductInputs) -> ExecutorDefinition:
-    """One process for the whole run, or a Kubernetes Job per step once a step needs a size of its own.
+    """One process for the whole run, or a Kubernetes Job per step when the engine computes inside the dbt step.
 
     In one process the steps run one after another, and the heavy work is elsewhere: Silver's in a Floe Kubernetes Job,
     Gold's in the query engine. A pod or process per step would re-import the whole code location (about 6 s) before
@@ -384,36 +410,40 @@ def _executor(spec: ProductDefinitionSpec, inputs: ResolvedProductInputs) -> Exe
     run config would only carry it as a multiprocess setting, which the in-process executor rejects, so the job takes
     none.
 
-    Polars, DuckDB and Spark compute inside the dbt step, so that step never shares the run pod's memory.
+    Polars, DuckDB and Spark compute inside the dbt step. In the run pod, the run would hold that memory while the Floe
+    Job holds its own, so the dbt step gets a pod of its own, sized by the job's `dbt` part.
     """
-    sized = _job_profiles()
-    if not (
-        compute_engine() in IN_PROCESS_ENGINES
-        or spec.product in sized.products
-        or any(source in sized.sources for source, _ in inputs.bronze_inputs)
-    ):
+    if compute_engine() not in IN_PROCESS_ENGINES:
         return in_process_executor
     from dagster_k8s import k8s_job_executor
 
-    # Dagster gives step pods the run launcher's config but not the job's tags, so the source bindings are repeated.
-    config = json.loads(_bronze_source_binding_tags(inputs).get(K8S_CONFIG_TAG, "{}"))
-    return k8s_job_executor.configured(
-        {
-            "max_concurrent": 1,
-            # A lost run pod takes its step with it, instead of leaving a build no run tracks.
-            "enable_owner_references": True,
-            # The NetworkPolicies select run pods by this label, and a step does a run pod's work.
-            "step_k8s_config": {
-                **config,
-                "pod_template_spec_metadata": {"labels": {"app.kubernetes.io/component": "run_worker"}},
-            },
+    size = _job_sizes().get(spec.job_name)
+    # Dagster gives step pods the run launcher's config but not the job's tags, so the job's own is repeated.
+    config = json.loads(_run_sized(_bronze_source_binding_tags(inputs), size).get(K8S_CONFIG_TAG, "{}"))
+    executor: dict[str, Any] = {
+        "max_concurrent": 1,
+        # A lost run pod takes its step with it, instead of leaving a build no run tracks.
+        "enable_owner_references": True,
+        # The NetworkPolicies select run pods by this label, and a step does a run pod's work.
+        "step_k8s_config": {
+            **config,
+            "pod_template_spec_metadata": {"labels": {"app.kubernetes.io/component": "run_worker"}},
+        },
+    }
+    if size is not None:
+        # Merged over step_k8s_config by op name, so the dbt step keeps the label and the bindings.
+        executor["per_step_k8s_config"] = {
+            _dbt_op_name(spec.product): {"container_config": {"resources": size.dbt.kubernetes()}}
         }
-    )
+    return k8s_job_executor.configured(executor)
 
 
 @cache
 def _floe_profile() -> str:
-    return str(write_profile(domain_resources={name: asdict(size) for name, size in _job_profiles().domains.items()}))
+    # A Floe Job is sized by the job that launches it (dagster-floe's `job_resources`), not by its domain: the
+    # domain's Silver assets are shared by every job that selects them.
+    sized = {job: asdict(size.floe) for job, size in _job_sizes().items() if job not in MAINTENANCE_JOBS}
+    return str(write_profile(job_resources=sized))
 
 
 def _bronze_resource(entity: ManifestEntity) -> AssetKey | None:
@@ -510,16 +540,22 @@ def maintain_gold(context) -> None:
         raise Failure(f"Gold maintenance failed for {len(failed)} of {len(results)} tables; rerun is safe")
 
 
-@job(name="gold_maintenance")
-def gold_maintenance_job():
-    """Expire old snapshots and remove orphan files of the Gold tables dbt-trino writes, through Trino."""
-    maintain_gold()
+def _gold_maintenance_job() -> JobDefinition:
+    @job(name="gold_maintenance", tags=_run_sized({}, _job_sizes().get("gold_maintenance")))
+    def gold_maintenance():
+        """Expire old snapshots and remove orphan files of the Gold tables dbt-trino writes, through Trino."""
+        maintain_gold()
+
+    return gold_maintenance
 
 
-@job
-def silver_maintenance():
-    """Expire old snapshots and remove orphan files of the Silver tables Floe writes (not Gold: dbt-trino owns it)."""
-    maintain_silver()
+def _silver_maintenance_job() -> JobDefinition:
+    @job(name="silver_maintenance", tags=_run_sized({}, _job_sizes().get("silver_maintenance")))
+    def silver_maintenance():
+        """Expire old snapshots and remove orphan files of the Silver tables Floe writes; Gold's are dbt's."""
+        maintain_silver()
+
+    return silver_maintenance
 
 
 def build_maintenance_definitions(*, stage: str | None = None) -> Definitions:
@@ -529,6 +565,7 @@ def build_maintenance_definitions(*, stage: str | None = None) -> Definitions:
     prod only, and `STOPPED` so deploying a revision never starts deletion.
     """
     resolved = (os.environ.get(_STAGE_ENV, "") if stage is None else stage).strip().lower()
+    silver_maintenance = _silver_maintenance_job()
     schedules = (
         [
             ScheduleDefinition(
@@ -547,6 +584,7 @@ def build_maintenance_definitions(*, stage: str | None = None) -> Definitions:
 
 def build_gold_maintenance_definitions(*, stage: str | None = None) -> Definitions:
     """Silver's counterpart for Gold, with the same stage rule: the job everywhere, the STOPPED schedule on prod."""
+    gold_maintenance_job = _gold_maintenance_job()
     resolved = (os.environ.get(_STAGE_ENV, "") if stage is None else stage).strip().lower()
     schedules = (
         [
@@ -664,14 +702,13 @@ def build_product_definitions(spec: ProductDefinitionSpec) -> Definitions:
         if target_paths:
             _upload_dbt_artifacts(context, spec, merge_run_results(target_paths))
 
-    _dbt_gold_assets.__name__ = f"{spec.product}_dbt_gold_assets"
+    _dbt_gold_assets.__name__ = _dbt_op_name(spec.product)
     manifest_path = ensure_baked_manifest(spec.dbt_project_dir)
     inputs = spec.resolve(manifest_path)
     dbt_gold_assets = dbt_assets(
         manifest=manifest_path,
         select=spec.dbt_select,
         dagster_dbt_translator=ProductDbtTranslator(),
-        op_tags=_step_size_tags(_job_profiles().products.get(spec.product)),
     )(_dbt_gold_assets)
 
     product_pipeline = define_asset_job(
@@ -684,7 +721,11 @@ def build_product_definitions(spec: ProductDefinitionSpec) -> Definitions:
             ).required_multi_asset_neighbors()
         ),
         executor_def=_executor(spec, inputs),
-        tags={**_bronze_source_binding_tags(inputs), SILVER_DOMAIN_TAG: spec.domain, PRODUCT_TAG: spec.product},
+        tags={
+            **_run_sized(_bronze_source_binding_tags(inputs), _job_sizes().get(spec.job_name)),
+            SILVER_DOMAIN_TAG: spec.domain,
+            PRODUCT_TAG: spec.product,
+        },
         hooks=_quality_manifest_hooks(spec, inputs.silver_inputs),
     )
 
