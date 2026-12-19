@@ -55,6 +55,11 @@ until a release includes `ignored_model_configs`, which the Polars profile sets.
 The field and its limits are in the
 [Deployment Profile reference](../../../docs/reference/deployment-profile.md#specqueryengine-and-speccomputeengine).
 
+dbt-polars refuses `file_format` on an Iceberg catalog. If `dbt_project.yml` sets
+`+file_format` to a value for Polars, replace that line with
+`+file_format: "{{ none if target.type == 'polars' else 'iceberg' if target.type == 'spark' else 'parquet' }}"`,
+as the reference project and new scaffolds do.
+
 | Topic | Behaviour |
 | --- | --- |
 | Catalog | Polaris with vended storage credentials only; AWS Glue is refused |
