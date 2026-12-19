@@ -4,6 +4,8 @@ import pytest
 import yaml
 from openlakeforge_runtime.dbt import render_profiles
 
+from olf.common.scaffold import _templates
+
 
 def _gold_project(root: Path) -> Path:
     gold = root / "lakehouse_code/gold"
@@ -268,3 +270,17 @@ def test_spark_keyed_output_uses_the_polars_keyed_catalog_settings(tmp_path: Pat
     assert {k: v for k, v in outputs["runtime_keyed"].items() if k != "server_side_parameters"} == {
         k: v for k, v in outputs["runtime"].items() if k != "server_side_parameters"
     }
+
+
+@pytest.mark.parametrize(
+    ("engine", "expected"), [("trino", "parquet"), ("duckdb", "parquet"), ("spark", "iceberg"), ("polars", None)]
+)
+def test_the_gold_project_gives_each_engine_the_file_format_it_accepts(engine: str, expected: str | None) -> None:
+    """dbt-polars fails every model that sets file_format on an Iceberg catalog; ignored_model_configs does not help."""
+    native = pytest.importorskip("jinja2.nativetypes")  # comes with Dagster and dbt
+    bundled = (Path(__file__).resolve().parents[4] / "lakehouse_code/gold/dbt_project.yml").read_text(encoding="utf-8")
+
+    for text in (bundled, _templates.render_dbt_project_yml(products=("sales_core",))):
+        expression = yaml.safe_load(text)["models"]["gold"]["+file_format"]
+        # dbt renders project configs natively, so `none` leaves the config unset instead of the string "None".
+        assert native.NativeEnvironment().from_string(expression).render(target={"type": engine}) == expected
