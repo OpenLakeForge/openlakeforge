@@ -276,7 +276,7 @@ def test_memory_is_summed_per_component_through_the_pod_label_join(tmp_path: Pat
 
 
 def test_the_run_usage_queries_give_each_containers_peak_size_and_only_for_the_runs_pods(tmp_path: Path) -> None:
-    """The exact query text of `GET .../runs/{run_id}/usage` (ADR 0024, decision 4), over a 5-minute window."""
+    """The exact query text of `GET .../runs/{run_id}/usage` (ADR 0024, decision 14), over a 5-minute window."""
 
     def run_pod(name: str, op: str = "", run: str = "r1", stage: str = "dev", values: str = "1x20") -> dict[str, str]:
         series = labels("kube_pod_labels", name, f"olf-{stage}", stage, label_dagster_run_id=run, label_dagster_op=op)

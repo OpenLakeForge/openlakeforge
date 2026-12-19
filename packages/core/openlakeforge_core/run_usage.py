@@ -1,4 +1,4 @@
-"""The one run-usage read (ADR 0024, decision 4): the queries behind `GET .../runs/{run_id}/usage`.
+"""The queries of the run-usage read (ADR 0024, decision 14): peak memory and CPU, requests and limits of one run.
 
 Four fixed instant queries, each giving one value per (pod, container) of the pods labelled with the run's ID, joined
 from `kube_pod_labels`: a peak over the run's window, or a request or limit. Only the stage and the run ID vary, both

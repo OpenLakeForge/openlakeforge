@@ -278,7 +278,8 @@ limits. The ten questions of the 2026-11-17 proposal were closed on 2026-11-23:
 - 2026-11-23: D3: the 30-minute over-budget warning dropped (never built).
 - 2026-12-13 (#1409): D12: kind kubelets serve CA-signed certificates and
   Prometheus verifies them; the exception is narrowed to `onprem`.
-- 2026-12-19 (#1944): D3, D4, D14: one exception to "no raw series, no run ID
-  label": the run-usage read, with peak values per part and no series.
-  kube-state-metrics exposes `dagster/run-id` and `dagster/op` on
-  `kube_pod_labels` and the two resource metrics.
+- 2026-12-19 (#1944): D3, D14: the run ID is a label of `kube_pod_labels`, and
+  kube-state-metrics keeps the `dagster/run-id` and `dagster/op` pod labels and
+  the two pod resource metrics, for the run-usage read.
+- 2026-12-19 (#1944): D3, D4, D14: one exception to "no raw series": the
+  run-usage read, with peak values per part and no series.
