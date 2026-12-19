@@ -37,7 +37,7 @@ needs an `olf login` session.
 | --- | --- |
 | Infra | `deploy`, `plan`, `destroy`, `doctor`, `status`, `forward`, `break-glass`, `query`, `auth *`, `platform *`, `access trust`, `github connect`, `secrets rotate`, `k8s`, `catalog`, `artifacts`, `openmetadata *`, `superset *`, `report import\|export`, `project build\|deploy\|status\|image\|revision *`, `product run`, `images load`, `contracts env`, `diagnostics collect`, `dbt parse`, `e2e`, `smoke`, `restore`, `backup`, `maintenance run`, `source bindings\|bind\|unbind`, `alerts bind\|bindings\|test` |
 | Common | `init`, `version`, `check *`, `release *`, `toolchain *`, `distribution *`, `profile validate\|resolve`, `source new`, `domain new`, `product new`, `project validate\|graph`, `report validate`, `contracts check`, `images build`, `layers enabled`, `diagnostics tree`, `alert explain` |
-| Platform | `login`, `whoami`, `logout`, `query`, `jobs list`, `runs list\|show\|launch`, `logs`, `domain list`, `product list`, `report import\|export`, `health`, `pipelines health`, `bucket *` |
+| Platform | `login`, `whoami`, `logout`, `query`, `jobs list\|usage`, `runs list\|show\|launch`, `logs`, `domain list`, `product list`, `report import\|export`, `health`, `pipelines health`, `bucket *` |
 
 ## Options shared by lifecycle commands
 
@@ -241,6 +241,7 @@ what it may launch.
 | Command | Reads | Lowest role |
 | --- | --- | --- |
 | `olf jobs list` | The stage's pipeline jobs | `data-engineer` |
+| `olf jobs usage <job>` | The peak memory and CPU per part of the job's latest successful run (`--run <run-id>` for another, whatever its status), and the smallest size of `jobs.yml` that holds its memory. It reads only: it never edits `jobs.yml` | `data-engineer` |
 | `olf runs list` | The stage's most recent runs, newest first; `--job` for one job, `--limit` 1 to 100 (default 20) | `data-engineer` |
 | `olf runs show <run-id>` | One run's status, times and tags | `data-engineer` |
 | `olf runs launch <job>` | Launches the job as you, on `dev` only; the API stores an audit record first and launches nothing if it cannot | `data-engineer` |

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import shutil
 import threading
 import time
 from collections.abc import Iterator
@@ -13,6 +14,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+import yaml
 from typer.testing import CliRunner
 
 from olf.cli import app
@@ -512,3 +514,145 @@ def test_a_date_that_is_not_one_is_refused_before_any_request(fake: FakeAPI) -> 
     assert result.exit_code == 1
     assert "not a date in YYYY-MM-DD form" in result.stderr
     assert fake.requests == []
+
+
+JOB = "order_revenue_pipeline"
+USAGE_PATH = "/api/v1/stages/dev/runs/{}/usage"
+
+
+def _part(peak_mib: float | None, limit_mib: int = 2048) -> dict[str, Any]:
+    return {
+        "memory_peak_bytes": None if peak_mib is None else int(peak_mib * 1024 * 1024),
+        "memory_request_bytes": 512 * 1024 * 1024,
+        "memory_limit_bytes": limit_mib * 1024 * 1024,
+        "cpu_peak_cores": 0.4,
+        "cpu_request_cores": 0.25,
+        "cpu_limit_cores": None,
+    }
+
+
+def _usage(monkeypatch: pytest.MonkeyPatch, parts: dict[str, Any], *, job: str = JOB, state: str = "available") -> None:
+    """The one successful run `run-ok` of `job`, with this usage."""
+    runs = [{**RUN, "run_id": "run-new", "job_name": job, "status": "FAILURE"}, {**RUN, "run_id": "run-ok"}]
+    monkeypatch.setitem(ANSWERS, "/api/v1/stages/dev/runs", {"runs": [{**r, "job_name": job} for r in runs]})
+    answer = {
+        "stage": "dev", "run_id": "run-ok", "job": job, "state": state, "reason": "the reason", "parts": parts,
+        "observed_at": "2026-12-19T10:00:00Z",
+    }  # fmt: skip
+    monkeypatch.setitem(ANSWERS, USAGE_PATH.format("run-ok"), answer)
+
+
+def test_usage_reads_the_latest_successful_run_and_prints_its_table_and_the_smallest_size(
+    fake: FakeAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _usage(monkeypatch, {"run": _part(100), "floe": _part(3584, 4096)})
+
+    result = _olf("jobs", "usage", JOB)
+
+    assert result.exit_code == 0, result.output
+    assert [(r["path"], r["query"]) for r in fake.requests] == [
+        ("/api/v1/stages/dev/runs", {"job": [JOB], "limit": ["100"]}),
+        (USAGE_PATH.format("run-ok"), {}),
+    ]
+    assert result.stdout.splitlines()[:5] == [
+        f"Run run-ok of {JOB} on dev",
+        "part | memory peak | memory request | memory limit | cpu peak | cpu request | cpu limit",
+        "-----+-------------+----------------+--------------+----------+-------------+----------",
+        "run  | 100 MiB     | 512 MiB        | 2048 MiB     | 0.40     | 0.25        | -        ",
+        "floe | 3584 MiB    | 512 MiB        | 4096 MiB     | 0.40     | 0.25        | -        ",
+    ]
+    assert "lower bound" in result.stdout
+    assert yaml.safe_load(result.stdout.split("jobs.yml:\n")[1]) == {
+        "pipelines": {JOB: {"stages": {"dev": {"size": "medium"}}}}
+    }
+
+
+def test_usage_of_a_job_without_a_successful_run_asks_for_run(fake: FakeAPI, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(ANSWERS, "/api/v1/stages/dev/runs", {"runs": [{**RUN, "status": "FAILURE"}]})
+
+    result = _olf("jobs", "usage", "orders_job")
+
+    assert result.exit_code == 1
+    assert "no successful run among its last 100" in result.stderr and "--run" in result.stderr
+    assert len(fake.requests) == 1
+
+
+def test_usage_of_a_run_of_another_job_is_refused_naming_both(fake: FakeAPI, monkeypatch: pytest.MonkeyPatch) -> None:
+    _usage(monkeypatch, {"run": _part(100)}, job="other_pipeline")
+
+    result = _olf("jobs", "usage", JOB, "--run", "run-ok")
+
+    assert result.exit_code == 1
+    assert "other_pipeline" in result.stderr and JOB in result.stderr
+    assert [r["path"] for r in fake.requests] == [USAGE_PATH.format("run-ok")]
+
+
+@pytest.mark.parametrize(
+    ("parts", "expected"),
+    [
+        ({"run": _part(1000), "floe": _part(5000), "dbt": _part(5000)}, {"size": "small"}),
+        # 5200 MiB is under small's 6144 MiB limit, but 20% above it is not.
+        ({"run": _part(1000), "floe": _part(5200)}, {"size": "medium"}),
+        ({"run": _part(1000), "floe": _part(11000)}, {"size": "large"}),
+        (
+            {"run": _part(1000), "floe": _part(1000), "dbt": _part(30000.5)},
+            {"size": "large", "dbt": {"memory_limit_mb": 36001}},
+        ),
+        (
+            {"run": _part(8000.5), "floe": _part(30000.5)},
+            {"size": "large", "run": {"memory_limit_mb": 9601}, "floe": {"memory_limit_mb": 36001}},
+        ),
+    ],
+)  # fmt: skip
+def test_usage_suggests_the_smallest_size_or_large_with_the_limits_that_do_not_fit(
+    fake: FakeAPI, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, parts: dict[str, Any], expected: dict[str, Any]
+) -> None:
+    _usage(monkeypatch, parts)
+
+    assert json.loads(_olf("jobs", "usage", JOB, "--json").stdout)["suggestion"] == expected
+
+    # What the command prints is what jobs.yml accepts.
+    from openlakeforge_core import load_lakehouse_inventory
+    from openlakeforge_core.job_profiles import load_job_profiles
+
+    code = tmp_path / "lakehouse_code"
+    shutil.copytree(
+        Path(__file__).parents[4] / "lakehouse_code", code, ignore=shutil.ignore_patterns("target", "dbt_packages")
+    )
+    (code / "jobs.yml").unlink(missing_ok=True)
+    text = _olf("jobs", "usage", JOB).stdout.split("jobs.yml:\n")[1]
+    (code / "jobs.yml").write_text(
+        f"apiVersion: openlakeforge.io/v1beta1\nkind: JobProfiles\n{text}", encoding="utf-8"
+    )
+    assert load_job_profiles(code, load_lakehouse_inventory(code)).jobs("dev") == (JOB,)
+
+
+@pytest.mark.parametrize(
+    ("parts", "job", "state", "said"),
+    [
+        ({"run": _part(100), "floe": _part(None)}, JOB, "available", "the floe part has no memory peak"),
+        ({}, JOB, "unavailable", "the usage is unavailable: the reason"),
+        ({"run": _part(100)}, "orders_job", "available", "sizes only the project's jobs"),
+        ({}, JOB, "available", "no part with usage"),
+    ],
+)
+def test_usage_without_a_basis_for_a_suggestion_says_why_and_still_succeeds(
+    fake: FakeAPI, monkeypatch: pytest.MonkeyPatch, parts: dict[str, Any], job: str, state: str, said: str
+) -> None:
+    _usage(monkeypatch, parts, job=job, state=state)
+
+    result = _olf("jobs", "usage", job)
+
+    assert result.exit_code == 0, result.output
+    assert f"No suggestion: {said}" in result.stdout
+    assert json.loads(_olf("jobs", "usage", job, "--json").stdout)["suggestion"] is None
+
+
+def test_usage_json_is_the_apis_answer_with_a_suggestion_and_nothing_else(
+    fake: FakeAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _usage(monkeypatch, {"run": _part(100)})
+
+    result = _olf("jobs", "usage", JOB, "--json")
+
+    assert json.loads(result.stdout) == {**ANSWERS[USAGE_PATH.format("run-ok")], "suggestion": {"size": "small"}}

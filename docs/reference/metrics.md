@@ -194,6 +194,8 @@ parameter. The API first reads the run from the stage's Dagster, so a run of
 another stage is a 404 and Prometheus is not asked; the run ID in the queries is
 the one Dagster returned.
 
+`olf jobs usage <job>` reads it and suggests a size; see [`jobs.yml`](descriptors.md#jobsyml).
+
 A run has up to three parts, told apart by container name and the
 `dagster/op` pod label: `floe` (the container `floe-runner` of the Floe Job
 pods), `dbt` (the pod of the op `<product>_dbt_gold_assets`, on engines other

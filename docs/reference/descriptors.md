@@ -683,6 +683,13 @@ Job or a step with its own pod, the failed step in the Dagster UI says it. For
 the run pod, Dagster reports only `OOMKilled`, and the platform API's run
 failure adds the setting.
 
+To size a job from a test run, run it on `dev`, then `olf jobs usage <job>`. It prints the
+peak memory and CPU of each part of the latest successful run (`--run <run-id>` picks
+another) and the `jobs.yml` lines for the smallest size whose memory limits hold every
+peak with 20% headroom, or `large` with the limit of each part that still does not fit.
+Peaks come from samples every 30 s, so they are a lower bound. `medium` and `large` are
+not measured yet. It never edits `jobs.yml`.
+
 The sizes are part of the project, so the revision promoted from DEV already
 holds those of PROD. Changing one needs a new revision.
 
