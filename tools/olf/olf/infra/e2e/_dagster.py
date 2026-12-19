@@ -186,6 +186,7 @@ def launch_and_poll(
             timeout_seconds=timeout_seconds,
             on_status=log.info,
             failure_details=lambda failed_run: run_pod_failure_details(cfg, failed_run),
+            stage=cfg_environ(cfg).get(CONTRACT_STAGE_ENV),
         )
     except ServiceClientError as exc:
         raise E2EError(str(exc)) from exc

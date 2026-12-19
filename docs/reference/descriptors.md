@@ -676,6 +676,13 @@ that computes in the dbt step gives each step a Kubernetes Job of its own, so
 the dbt step's memory is reserved only while it runs. A Floe Job takes the
 size of the job that launched it, whichever of its domain's jobs that is.
 
+When a pod of the run is OOMKilled, the run's failure says which one, on which
+stage, and the setting to raise, such as
+`pipelines.order_revenue_pipeline.stages.prod.floe.memory_limit_mb`. For a Floe
+Job or a step with its own pod, the failed step in the Dagster UI says it. For
+the run pod, Dagster reports only `OOMKilled`, and the platform API's run
+failure adds the setting.
+
 The sizes are part of the project, so the revision promoted from DEV already
 holds those of PROD. Changing one needs a new revision.
 

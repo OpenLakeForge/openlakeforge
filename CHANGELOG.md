@@ -25,6 +25,10 @@ for how a release is cut and verified.
   the CPU and memory of its run pod, its Floe Jobs and, with an engine that
   computes in the dbt step, that step's pod. A job it does not list keeps
   `spec.jobs.size`, which still sets every job's time limits (#1944).
+- A run that fails because a pod was OOMKilled says which pod, on which stage,
+  and the `jobs.yml` setting to raise. The failed step says it for a Floe Job
+  or a step with its own pod, and the platform API's run failure for the run
+  pod (#1944).
 
 ### Changed
 

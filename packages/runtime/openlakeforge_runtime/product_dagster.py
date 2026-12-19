@@ -85,6 +85,7 @@ from openlakeforge_runtime.floe_quality import (
     floe_quality_manifest,
     read_entity_report,
 )
+from openlakeforge_runtime.oom_hint import OomHintRunner, with_oom_hint
 from openlakeforge_runtime.openlakeforge_logging import log_event
 from openlakeforge_runtime.polaris_token import GENERATION_PAUSE_TAG, TOKEN_MINTED_MESSAGE, polaris_token_env
 from openlakeforge_runtime.s3_artifacts import read_json_uri, split_s3_uri, upload_file, upload_file_to_base_uri
@@ -372,6 +373,10 @@ def build_source_definitions(spec: SourceDefinitionSpec) -> Definitions:
     return Definitions(assets=[bronze_resources])
 
 
+def _stage() -> str:
+    return os.environ.get(_STAGE_ENV, "").strip().lower()
+
+
 @cache
 def _job_sizes() -> dict[str, JobSize]:
     """The size of each job `jobs.yml` sizes on this pod's stage; a job left out keeps the platform's.
@@ -382,7 +387,7 @@ def _job_sizes() -> dict[str, JobSize]:
     catalog = os.environ.get(JOB_SIZES_ENV)
     if not catalog:
         return {}
-    stage = os.environ.get(_STAGE_ENV, "").strip().lower()
+    stage = _stage()
     profiles = load_job_profiles(_LAKEHOUSE_CODE_ROOT, inventory_for(_LAKEHOUSE_CODE_ROOT))
     sizes = SizeCatalog.from_json(catalog)
     return {job: size for job in profiles.jobs(stage) if (size := profiles.size(job, stage, sizes)) is not None}
@@ -435,7 +440,7 @@ def _executor(spec: ProductDefinitionSpec, inputs: ResolvedProductInputs) -> Exe
         executor["per_step_k8s_config"] = {
             _dbt_op_name(spec.product): {"container_config": {"resources": size.dbt.kubernetes()}}
         }
-    return k8s_job_executor.configured(executor)
+    return with_oom_hint(k8s_job_executor.configured(executor), stage=_stage(), dbt_op_name=_dbt_op_name(spec.product))
 
 
 @cache
@@ -466,7 +471,7 @@ def build_silver_definitions() -> Definitions:
         config_path=str(FLOE_PROJECT),
         profile_path=_floe_profile(),
         manifest_name=_FLOE_MANIFEST_NAME,
-        runner=build_runner_from_env(),
+        runner=OomHintRunner(build_runner_from_env(), _stage()),
         register_source_assets=False,
         source_key_fn=_bronze_resource,
     )

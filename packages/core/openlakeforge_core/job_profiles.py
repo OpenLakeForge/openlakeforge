@@ -49,6 +49,23 @@ def job_parts(inventory: LakehouseInventory) -> dict[str, tuple[str, ...]]:
     return jobs
 
 
+# Kubernetes' termination reason. Exit code 137 alone is any SIGKILL, so it proves nothing about memory.
+OOM_KILLED = "OOMKilled"
+_PART_PODS = {"run": "run pod", "floe": "Floe Job", "dbt": "dbt step"}
+
+
+def out_of_memory_hint(job: str, part: str, *, stage: str | None = None, limit: str | None = None) -> str:
+    """One line: which pod of which job ran out of memory, its limit where the caller knows it, and the setting to
+    raise. It is served cut to 300 characters by the platform API, so it stays short."""
+    where = f" on {stage}" if stage else ""
+    at = f" at its {limit} limit" if limit else ""
+    killed = f"out of memory: the {_PART_PODS[part]} of {job}{where} was {OOM_KILLED}{at}."
+    if job not in MAINTENANCE_JOBS and not job.endswith(product_job_name("")):
+        return f"{killed} {JOB_PROFILES_FILE} sizes only the project's jobs, and this run has the platform's size."
+    setting = ".".join(["pipelines", job, *(["stages", stage] if stage else []), part, "memory_limit_mb"])
+    return f"{killed} Raise {setting} in lakehouse_code/{JOB_PROFILES_FILE}."
+
+
 @dataclass(frozen=True)
 class JobResources:
     """A CPU request, a memory request and a memory limit. There is no CPU limit: throttling only slows a job."""
