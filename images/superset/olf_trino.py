@@ -76,26 +76,17 @@ def store_login_token(user_id: int, token: dict) -> None:
 
 
 def install(app=None) -> None:
-    """Fix the stock refresh for a refresh token Dex refuses.
+    """Count a refreshed token as expired a minute before Dex does.
 
-    Superset 6.1.0 deletes the stored token only when the engine spec raises
-    its `oauth2_exception`; `get_oauth2_fresh_token` raises `HTTPError` on Dex's
-    400 `invalid_grant`, so the dead token stays and every query errors instead
-    of asking the user to sign in again.
+    A refresh token Dex refuses needs nothing here: Superset 7 deletes the
+    stored token and asks the user to sign in again.
     """
-    from requests import HTTPError
     from superset.db_engine_specs.trino import TrinoEngineSpec
-    from trino.exceptions import TrinoAuthError
 
     fresh = TrinoEngineSpec.get_oauth2_fresh_token.__func__
 
     def get_oauth2_fresh_token(cls, config, refresh_token):
-        try:
-            token = fresh(cls, config, refresh_token)
-        except HTTPError as ex:
-            if ex.response is not None and ex.response.status_code in (400, 401):
-                raise TrinoAuthError("error 401: the identity provider refused the refresh token") from ex
-            raise
+        token = fresh(cls, config, refresh_token)
         if "expires_in" in token:
             token = {**token, "expires_in": max(token["expires_in"] - EXPIRY_MARGIN_SECONDS, 0)}
         return token

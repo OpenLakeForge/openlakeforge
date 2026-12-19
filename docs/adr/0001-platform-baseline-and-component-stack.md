@@ -83,8 +83,8 @@ S3-compatibility workarounds. Enforced by: the `seaweedfs` chart pin in
 `release/component-catalog.yaml`.
 
 **D8. Superset runs a custom image and reads Trino read-only.** The image
-extends `apache/superset` with the `trino` and `psycopg2-binary` drivers and a
-patch for Trino Iceberg partition discovery, so startup never depends on a
+extends `apache/superset` with the `trino` driver and the OpenLakeForge sign-in
+modules (the base already carries `psycopg2`), so startup never depends on a
 package index. Superset connects to Trino with `allow_dml: false`, holds no
 copy of the data, and uses the platform PostgreSQL for metadata and a
 chart-managed Redis for cache and workers. Enforced by:
@@ -142,3 +142,5 @@ Enforced by: `olf check components`.
   dbt-duckdb writing Gold itself.
 - 2026-12-18: D6: `spec.compute.engine: spark` can build Gold too, as an
   experiment.
+- 2026-12-19: D8: the Superset image no longer patches Trino partition discovery,
+  which Superset 7 does itself.
