@@ -409,8 +409,8 @@ models:
   {GOLD_DBT_PROJECT_NAME}:
     # Spark names relations schema.table and takes the stage's catalog as its default.
     +database: "{{{{ env_var('OPENLAKEFORGE_CATALOG_NAME') if target.type != 'spark' else '' }}}}"
-    # Spark writes Iceberg only when asked; Trino reads this as the data file format.
-    +file_format: "{{{{ 'iceberg' if target.type == 'spark' else 'parquet' }}}}"
+    # Spark writes Iceberg only when asked; Trino reads this as the data file format; Polars refuses any value.
+    +file_format: "{{{{ none if target.type == 'polars' else 'iceberg' if target.type == 'spark' else 'parquet' }}}}"
     +materialized: table
     +on_table_exists: replace
     # A definer view is re-read by Polaris without the caller's token.

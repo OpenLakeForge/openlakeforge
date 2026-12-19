@@ -105,7 +105,7 @@ database (`Cannot set database in spark!`), so before switching, make each of
 those `database` values
 `"{{ env_var('OPENLAKEFORGE_CATALOG_NAME') if target.type != 'spark' else '' }}"`
 and add
-`+file_format: "{{ 'iceberg' if target.type == 'spark' else 'parquet' }}"`
+`+file_format: "{{ none if target.type == 'polars' else 'iceberg' if target.type == 'spark' else 'parquet' }}"`
 under `models:` in `dbt_project.yml`, as the reference project and new
 scaffolds do. Other engines build the same as before.
 
