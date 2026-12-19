@@ -621,9 +621,7 @@ def test_usage_suggests_the_smallest_size_or_large_with_the_limits_that_do_not_f
     )
     (code / "jobs.yml").unlink(missing_ok=True)
     text = _olf("jobs", "usage", JOB).stdout.split("jobs.yml:\n")[1]
-    (code / "jobs.yml").write_text(
-        f"apiVersion: openlakeforge.io/v1beta1\nkind: JobProfiles\n{text}", encoding="utf-8"
-    )
+    (code / "jobs.yml").write_text(f"apiVersion: openlakeforge.io/v1beta1\nkind: JobProfiles\n{text}", encoding="utf-8")
     assert load_job_profiles(code, load_lakehouse_inventory(code)).jobs("dev") == (JOB,)
 
 
@@ -632,8 +630,8 @@ def test_usage_suggests_the_smallest_size_or_large_with_the_limits_that_do_not_f
     [
         ({"run": _part(100), "floe": _part(None)}, JOB, "available", "the floe part has no memory peak"),
         ({}, JOB, "unavailable", "the usage is unavailable: the reason"),
-        ({"run": _part(100)}, "orders_job", "available", "sizes only the project's jobs"),
-        ({}, JOB, "available", "no part with usage"),
+        ({"run": _part(100)}, "orders_job", "available", "jobs.yml sizes only the project's jobs"),
+        ({}, JOB, "available", "the run has no part with usage"),
     ],
 )
 def test_usage_without_a_basis_for_a_suggestion_says_why_and_still_succeeds(
