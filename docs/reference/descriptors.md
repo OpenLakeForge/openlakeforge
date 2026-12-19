@@ -686,6 +686,17 @@ failure adds the setting.
 The sizes are part of the project, so the revision promoted from DEV already
 holds those of PROD. Changing one needs a new revision.
 
+On `scaleway` and `ovhcloud`, activation reads the allocatable CPU and memory
+of the cluster's nodes and refuses a revision with a part whose request (`cpu`
+and `memory_mb`) no single node can hold, because that pod would stay Pending
+with no error. The error lists every such part with the largest node's
+capacity, and says to lower the setting (`pipelines.<job>.stages.<stage>.<part>`
+when `jobs.yml` sizes the job, else `spec.jobs.size`) or to use a larger node
+pool, which follows `spec.query.size`. The `dbt` part is skipped on `trino`. The
+check compares with an empty node, so a part that fits can still wait while
+other pods fill the nodes. A revision built before `jobs.yml` was part of the
+revision is checked with `spec.jobs.size` only.
+
 ## Implementation files
 
 Each identity selects the files that implement it:

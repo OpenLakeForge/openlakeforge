@@ -130,7 +130,10 @@ through the runner's `job_resources` (dagster-floe 0.13), because a domain's
 Silver assets are shared by every job that selects them. A pod that is OOMKilled
 fails the run with the `jobs.yml` setting to raise: the failed step says it, or
 for the run pod, which cannot report its own end, the reader of Dagster's
-message. Enforced by:
+message. On `scaleway` and `ovhcloud`, activation refuses a part whose request
+no node of the pool can hold, since that pod would stay Pending with no error.
+Enforced by:
+`_require_job_sizes_fit_a_node` in `tools/olf/olf/infra/deployment/activation.py`,
 `run_pod_resources` in
 `infra/terraform/modules/orchestration/dagster/variables.tf`, `_executor` and
 `_job_sizes` in `packages/runtime/openlakeforge_runtime/product_dagster.py`,
@@ -202,3 +205,5 @@ and `packages/core/openlakeforge_core/job_profiles.py`.
   than each source, domain and product. Only the compute engine, not a size,
   now gives the steps their own Kubernetes Jobs.
 - 2026-12-19 (#1944): D10 changed: an OOMKilled pod names the setting to raise.
+- 2026-12-19 (#1944): D10 changed: activation refuses a job size that fits no
+  node of the pool, on `scaleway` and `ovhcloud`.

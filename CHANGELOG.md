@@ -37,6 +37,11 @@ for how a release is cut and verified.
   and the `jobs.yml` setting to raise. The failed step says it for a Floe Job
   or a step with its own pod, and the platform API's run failure for the run
   pod (#1944).
+- On `scaleway` and `ovhcloud`, activation refuses a job size that no node of
+  the pool can hold, and names the job, stage, part and the setting to lower.
+  Such a pod would stay Pending with no error. The check compares each part's
+  request with the allocatable CPU and memory of the live nodes, as if the
+  node were empty (#1944).
 
 ### Changed
 

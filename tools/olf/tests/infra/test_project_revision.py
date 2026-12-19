@@ -967,3 +967,18 @@ def test_glossaries_are_frozen_with_the_descriptors_and_change_the_revision(exte
     assert descriptors is not None
     assert "lakehouse_code/glossaries/sales.yml" in descriptors.entries
     assert before.revision != after.revision
+
+
+def test_jobs_yml_is_part_of_the_descriptors_component_only_when_the_project_has_one(external_project: Path) -> None:
+    jobs = external_project / "lakehouse_code" / "jobs.yml"
+    jobs.unlink(missing_ok=True)
+    without = _build(external_project)
+    jobs.write_text("apiVersion: openlakeforge.io/v1beta1\nkind: JobProfiles\n")
+    with_jobs = _build(external_project)
+
+    descriptors_without = without.component("descriptors")
+    descriptors_with = with_jobs.component("descriptors")
+    assert descriptors_without is not None and descriptors_with is not None
+    assert not any(key.endswith("jobs.yml") for key in descriptors_without.entries)
+    assert "lakehouse_code/jobs.yml" in descriptors_with.entries
+    assert without.revision != with_jobs.revision
