@@ -19,7 +19,14 @@ from openlakeforge_services.dagster import DagsterClient
 from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import CommandExecutionError
 from olf.common.distribution import distribution_version_at
-from olf.common.profile import ComputeEngine, Provider, StageName, resolve_topology, validate_deployment_profile
+from olf.common.profile import (
+    ComputeEngine,
+    Provider,
+    Size,
+    StageName,
+    resolve_topology,
+    validate_deployment_profile,
+)
 from olf.common.project import ProjectSpec
 from olf.common.provider_contracts import CodeLocation
 from olf.common.runtime_contract import runtime_contract_at
@@ -585,6 +592,26 @@ def test_changing_only_the_compute_engine_rolls_the_stage_out_again(harness, mon
     assert len(harness.helm.rollouts) == 2 and engine() == "polars"
 
 
+def test_the_pods_get_the_size_catalog_and_a_new_stage_size_rolls_them_out_again(
+    harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def catalog() -> dict:
+        env = harness.helm.rollouts[-1][1]["deployments"][0]["env"]
+        return json.loads(next(entry["value"] for entry in env if entry["name"] == "OPENLAKEFORGE_JOB_SIZES"))
+
+    harness.deploy("dev")
+    assert catalog()["default"] == "small" and set(catalog()["sizes"]) == {"small", "medium", "large"}
+    local = DeploymentContext.local
+
+    def with_medium(**kwargs) -> DeploymentContext:
+        return local(**{**kwargs, "topology": replace(kwargs["topology"], jobs_size=Size.MEDIUM)})
+
+    monkeypatch.setattr(DeploymentContext, "local", with_medium)
+    harness.deploy("dev")
+
+    assert len(harness.helm.rollouts) == 2 and catalog()["default"] == "medium"
+
+
 _SEAWEEDFS, _GENERIC = "storage.s3_compatible.seaweedfs", "storage.s3_compatible.generic"
 
 
@@ -646,6 +673,32 @@ def test_a_rollback_restores_the_engine_the_previous_release_ran(harness, monkey
 
     env = harness.helm.installed["olf-dev"]["deployments"][0]["env"]
     assert {"name": "OPENLAKEFORGE_COMPUTE_ENGINE", "value": "trino"} in env
+
+
+def test_a_rollback_restores_the_job_sizes_the_previous_release_ran(harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A jobs.yml entry without a size starts from the stage's size, which the rollback must put back."""
+
+    def catalog() -> dict:
+        env = harness.helm.installed["olf-dev"]["deployments"][0]["env"]
+        return json.loads(next(entry["value"] for entry in env if entry["name"] == "OPENLAKEFORGE_JOB_SIZES"))
+
+    harness.deploy("dev")
+    local = DeploymentContext.local
+    monkeypatch.setattr(
+        DeploymentContext,
+        "local",
+        lambda **kwargs: local(**{**kwargs, "topology": replace(kwargs["topology"], jobs_size=Size.MEDIUM)}),
+    )
+    monkeypatch.setattr(
+        activation_module,
+        "commit_active",
+        lambda *a, **k: (_ for _ in ()).throw(project_activation.ProjectActivationError("pointer write failed")),
+    )
+
+    with pytest.raises(project_activation.ProjectActivationError):
+        harness.deploy("dev")
+
+    assert catalog()["default"] == "small"
 
 
 def test_the_same_revision_on_a_newer_distribution_is_rolled_out_again(
@@ -1041,6 +1094,7 @@ _RUNTIME_NAMES_SET_ELSEWHERE = {
     "OPENLAKEFORGE_PROJECT_CODE_IMAGE": "activation",
     "OPENLAKEFORGE_STAGE": "activation",
     "OPENLAKEFORGE_COMPUTE_ENGINE": "activation",
+    "OPENLAKEFORGE_JOB_SIZES": "activation",
     "OPENLAKEFORGE_STORAGE_CREDENTIALS_MODE": "activation",
     # openlakeforge_runtime.k8s_log_archive runs in its own CronJob (`_archive_env`).
     "OPENLAKEFORGE_LOG_BASE_URI": "log archiver",

@@ -19,6 +19,7 @@ import yaml
 from openlakeforge_core import load_lakehouse_inventory
 from openlakeforge_core.alert_policy import parse_alert_policy
 from openlakeforge_core.descriptors import LakehouseDescriptorError
+from openlakeforge_core.job_profiles import JOB_SIZES_ENV
 from openlakeforge_core.log_archive import V1_LOOKBACK_SECONDS
 from openlakeforge_services.base import ServiceClientError
 from openlakeforge_services.dagster import DagsterClient
@@ -28,7 +29,8 @@ from olf.common.deployment.charts import prepare_chart
 from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import DeploymentPreconditionError, ToolingError
 from olf.common.distribution import distribution_version_at
-from olf.common.profile import ComputeEngine, Provider, StageName
+from olf.common.job_sizing import load_size_catalog
+from olf.common.profile import ComputeEngine, Provider, Size, StageName
 from olf.common.provider_contracts import CodeLocation, ProviderContractError, StageContract, parse_provider_contracts
 from olf.common.provider_contracts._validation import GENERIC_S3_STORAGE
 from olf.common.runtime_contract import RUNTIME_ALIASES as _RUNTIME_ALIASES
@@ -150,11 +152,16 @@ def _selected_stage(
     return parsed.deployment, parsed.for_stage(stage)
 
 
-def _binding_digest(deployment: Mapping[str, Any], selected: StageContract, compute_engine: ComputeEngine) -> str:
+def _binding_digest(
+    deployment: Mapping[str, Any], selected: StageContract, compute_engine: ComputeEngine, jobs_size: Size
+) -> str:
     payload = {
         "deployment": dict(deployment),
         # Not a contract binding, but the pods read it: without it, changing only the engine would roll out nothing.
         "compute_engine": compute_engine.value,
+        # The size a job of `jobs.yml` starts from (OPENLAKEFORGE_JOB_SIZES); the catalog changes only with the
+        # distribution, which already rolls a stage out again.
+        "jobs_size": jobs_size.value,
         "shared": {
             "ops_storage": dict(selected.shared.values["ops_storage"]),
             "identity": dict(selected.shared.values["identity"]),
@@ -192,7 +199,8 @@ def stage_code_locations(
 
 def provider_binding_digest(raw_contract: Mapping[str, Any], *, topology, stage: StageName) -> str:
     """Hash the selected non-secret provider contract binding deterministically."""
-    return _binding_digest(*_selected_stage(raw_contract, topology=topology, stage=stage), topology.compute_engine)
+    selected = _selected_stage(raw_contract, topology=topology, stage=stage)
+    return _binding_digest(*selected, topology.compute_engine, topology.jobs_size)
 
 
 def _contract_dir(context: DeploymentContext, environ: Mapping[str, str]) -> Path:
@@ -321,6 +329,7 @@ def _user_values(
     platform_globals: Mapping[str, Any],
     code_locations: Sequence[CodeLocation],
     compute_engine: ComputeEngine = ComputeEngine.TRINO,
+    job_sizes: str = "",
     image: str | None = None,
     pull_secret: str | None = None,
     node_collector: bool = False,
@@ -349,6 +358,8 @@ def _user_values(
         "OPENLAKEFORGE_PROJECT_CODE_IMAGE": f"{repository}@{digest}",
         "OPENLAKEFORGE_STAGE": activation.stage.value,
         "OPENLAKEFORGE_COMPUTE_ENGINE": compute_engine.value,
+        # The sizes `jobs.yml` picks from: the image holds the project's jobs.yml but not the platform's catalog.
+        **({JOB_SIZES_ENV: job_sizes} if job_sizes else {}),
         "OPENLAKEFORGE_STORAGE_CREDENTIALS_MODE": storage_credentials_mode(contract_environ),
     }
     env.extend({"name": name, "value": contract_environ[name]} for name in _RUNTIME_ENV if name in contract_environ)
@@ -805,6 +816,8 @@ class _RollbackTarget:
     pull_secret: str | None = None
     # The engine the image ran with: it may not install the newly requested one's adapter.
     compute_engine: ComputeEngine = ComputeEngine.TRINO
+    # The size catalog it ran with: a jobs.yml entry without a size starts from that release's spec.jobs.size.
+    job_sizes: str = ""
 
 
 def _rollback_target(provider: DeploymentProvider, *, namespace: str, env: Mapping[str, str]) -> _RollbackTarget | None:
@@ -909,12 +922,25 @@ def _rollback_target(provider: DeploymentProvider, *, namespace: str, env: Mappi
             f"({sorted(map(str, engines))}), so a failed activation could not be rolled back onto it. "
             "Refusing to upgrade."
         ) from exc
+    # A release from before jobs.yml sized jobs got no catalog and ran every job at the platform's size.
+    catalogs = {
+        str(entry.get("value") or "")
+        for deployment in (values or {}).get("deployments") or []
+        for entry in deployment.get("env") or []
+        if entry.get("name") == JOB_SIZES_ENV
+    } or {""}
+    if len(catalogs) != 1:
+        raise _RollbackUncapturable(
+            f"the current {_RELEASE!r} release in {namespace} gives its code locations different job sizes, so a "
+            "failed activation could not be rolled back onto it. Refusing to upgrade."
+        )
     return _RollbackTarget(
         image=images.pop(),
         locations=tuple(locations),
         revision=revision,
         pull_secret=(pull_secrets or [None])[0],
         compute_engine=engine,
+        job_sizes=catalogs.pop(),
     )
 
 
@@ -1014,7 +1040,8 @@ def deploy_revision(
             stage=context.stage,
             distribution_root=context.paths.distribution_root,
         )
-        binding = _binding_digest(deployment, selected, context.topology.compute_engine)
+        binding = _binding_digest(deployment, selected, context.topology.compute_engine, context.topology.jobs_size)
+        job_sizes = load_size_catalog(context.paths.distribution_root, context.topology.jobs_size).to_json()
         code_locations = selected.code_locations
         running_version = distribution_version_at(context.paths.distribution_root)
         manifest = verify(
@@ -1162,6 +1189,7 @@ def deploy_revision(
                         code_locations=code_locations,
                         pull_secret=pull_secret,
                         compute_engine=context.topology.compute_engine,
+                        job_sizes=job_sizes,
                         node_collector=runs_node_collector(provider),
                     ),
                     sort_keys=False,
@@ -1270,6 +1298,7 @@ def deploy_revision(
                                 image=rollback.image,
                                 pull_secret=rollback.pull_secret,
                                 compute_engine=rollback.compute_engine,
+                                job_sizes=rollback.job_sizes,
                                 node_collector=runs_node_collector(provider),
                             ),
                             sort_keys=False,
