@@ -8,6 +8,7 @@ quality manifest (ADR 0023), which this route reads and never changes.
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from collections.abc import Callable, Mapping
@@ -15,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 
 from fastapi import HTTPException, Request
+from openlakeforge_core.job_profiles import OOM_KILLED, out_of_memory_hint
 from openlakeforge_core.quality import QualityManifest
 from openlakeforge_services.base import ServiceClientError
 from openlakeforge_services.dagster import DagsterClient, DagsterFailure, DagsterRun
@@ -76,8 +78,25 @@ def _step(failure: DagsterFailure) -> FailedStep:
     )
 
 
+def _memory_limit(run: DagsterRun) -> str | None:
+    """The run pod's limit where `jobs.yml` set it, from the tag the run launcher reads; else the platform's, unknown
+    here."""
+    try:
+        limit = json.loads(run.tags["dagster-k8s/config"])["container_config"]["resources"]["limits"]["memory"]
+    except (KeyError, TypeError, ValueError):
+        return None
+    return str(limit)
+
+
+def _run_message(stage: str, run: DagsterRun, message: str) -> str:
+    # Dagster's run monitoring puts the pod's termination reason lines below the first, which alone is served.
+    if OOM_KILLED in message:
+        message = out_of_memory_hint(run.job_name, "run", stage=stage, limit=_memory_limit(run))
+    return _bounded(message)[0]
+
+
 def _failures(
-    client: DagsterClient, run: DagsterRun, expires: float
+    client: DagsterClient, stage: str, run: DagsterRun, expires: float
 ) -> tuple[list[FailedStep] | None, str | None, bool, IntegrationStatus]:
     if run.status == "SUCCESS":
         # A step retried to success leaves a failure event behind; the run did not fail, so none is reported.
@@ -93,7 +112,7 @@ def _failures(
         return None, None, False, unavailable
     steps = [failure for failure in failures if failure.step_key is not None]
     killed = next((failure for failure in failures if failure.step_key is None), None)
-    run_message = _bounded(killed.errors[0].message)[0] if killed and not steps else None
+    run_message = _run_message(stage, run, killed.errors[0].message) if killed and not steps else None
     available = IntegrationStatus(name="dagster", status="available", reason="read from the run's event log")
     return [_step(failure) for failure in steps[:MAX_STEPS]], run_message, len(steps) > MAX_STEPS, available
 
@@ -190,7 +209,7 @@ def get_run_failure(request: Request, stage: str, run_id: str) -> RunFailure:
     client = _dagster(request, stage)
     expires = time.monotonic() + READ_DEADLINE_SECONDS
     run = fetch_run(client, stage, run_id, expires)
-    steps, run_message, steps_truncated, dagster = _failures(client, run, expires)
+    steps, run_message, steps_truncated, dagster = _failures(client, stage, run, expires)
     tags = _job_tags(client, stage, run, expires)
     manifest, quality = _manifest(request, stage, run, tags, expires)
     rows = _sum_rows(manifest) if manifest else None

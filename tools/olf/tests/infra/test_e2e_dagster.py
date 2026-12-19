@@ -408,17 +408,21 @@ def test_dagster_poll_failure_names_the_failed_steps_error() -> None:
         client.poll("sales_order_revenue_pipeline", "run-1", attempts=1, delay=0)
 
 
+_STEP_HINT = "out of memory: the Floe Job of order_revenue_pipeline on dev was OOMKilled. Raise the Floe setting."
+
+
 @pytest.mark.parametrize(
-    "event",
+    ("event", "expected"),
     [
-        {
-            "stepKey": "crm_floe",
-            "error": {"message": "Floe job failed: OOMKilled (exit_code=137)", "cause": None},
-        },
-        {"message": "Terminated with exit code 137: OOMKilled"},
+        (
+            {"message": "Marking run run-1 as failed.\nTerminated with exit code 137: OOMKilled"},
+            "Raise pipelines.order_revenue_pipeline.stages.dev.run.memory_limit_mb in lakehouse_code/jobs.yml.",
+        ),
+        # The step already names its own pod, so the run pod is not blamed as well.
+        ({"stepKey": "crm_floe", "error": {"message": _STEP_HINT, "cause": None}}, _STEP_HINT),
     ],
 )
-def test_dagster_poll_failure_diagnoses_out_of_memory(event: dict[str, Any]) -> None:
+def test_dagster_poll_failure_says_once_which_pod_ran_out_of_memory(event: dict[str, Any], expected: str) -> None:
     def request_json(query: str, _variables: dict[str, Any] | None = None) -> dict[str, Any]:
         if "logsForRun" in query:
             return {"data": {"logsForRun": {"events": [event]}}}
@@ -426,8 +430,11 @@ def test_dagster_poll_failure_diagnoses_out_of_memory(event: dict[str, Any]) -> 
 
     client = DagsterClient("http://dagster/graphql", request_json=request_json)
 
-    with pytest.raises(ServiceClientError, match=r"(?s)out of memory.*Floe profile.*run_pod_resources"):
-        client.poll("sales_order_revenue_pipeline", "run-1", attempts=1, delay=0)
+    with pytest.raises(ServiceClientError) as error:
+        client.poll("order_revenue_pipeline", "run-1", attempts=1, delay=0, stage="dev")
+
+    assert str(error.value).endswith(expected)
+    assert str(error.value).count("out of memory") == 1
 
 
 @pytest.mark.parametrize("message", ["Terminated with exit code 137: Error", "K8s job failed"])
@@ -536,7 +543,9 @@ def test_launch_and_poll_dagster_jobs_defaults_to_previous_shell_timeout(
         def launch(self, _job: str, *, tags=None, run_config=None) -> str:
             return "run-1"
 
-        def poll(self, _job: str, _run_id: str, *, timeout_seconds: int, on_status=None, failure_details=None) -> None:
+        def poll(
+            self, _job: str, _run_id: str, *, timeout_seconds: int, on_status=None, stage=None, failure_details=None
+        ) -> None:
             timeouts.append(timeout_seconds)
 
     monkeypatch.delenv("DAGSTER_JOB_TIMEOUT_SECONDS", raising=False)
@@ -627,7 +636,7 @@ def test_dagster_poll_reports_kubernetes_oom_when_worker_event_is_generic(
         return {"data": {"runOrError": {"__typename": "Run", "status": "FAILURE"}}}
 
     client = DagsterClient("http://dagster/graphql", request_json=request_json)
-    with pytest.raises(ServiceClientError, match=r"(?s)run-pod.*OOMKilled.*out of memory.*run_pod_resources"):
+    with pytest.raises(ServiceClientError, match=r"(?s)run-pod.*OOMKilled.*out of memory.*the run pod of job was"):
         client.poll("job", "run-1", attempts=1, failure_details=lambda run: _dagster.run_pod_failure_details(cfg, run))
 
 

@@ -1674,6 +1674,23 @@ def test_on_an_in_pod_engine_the_dbt_step_alone_takes_the_dbt_part(
     assert config["per_step_k8s_config"][gold.op.name]["container_config"] == {"resources": _SIZE.dbt.kubernetes()}
 
 
+def test_an_in_pod_engines_steps_and_the_floe_jobs_carry_the_out_of_memory_hint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from openlakeforge_runtime.oom_hint import OomHintRunner
+
+    hinted: dict[str, str] = {}
+    monkeypatch.setattr(product_dagster, "with_oom_hint", lambda executor, **kwargs: hinted.update(kwargs) or executor)
+    monkeypatch.setattr(product_dagster, "load_floe_assets", lambda **kwargs: kwargs["runner"])
+    monkeypatch.setattr(product_dagster, "_floe_profile", lambda: "profile.yml")
+    monkeypatch.setenv("OPENLAKEFORGE_STAGE", "prod")
+
+    (gold,) = _sales_product(monkeypatch, tmp_path, {}, engine="polars").assets
+
+    assert hinted == {"stage": "prod", "dbt_op_name": gold.op.name}
+    assert isinstance(product_dagster.build_silver_definitions(), OomHintRunner)
+
+
 def test_a_sized_maintenance_job_sizes_its_run_pod(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(product_dagster, "_job_sizes", lambda: {"silver_maintenance": _SIZE})
 

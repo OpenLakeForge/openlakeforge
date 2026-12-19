@@ -127,10 +127,14 @@ the compute engine computes inside the dbt step (Polars, DuckDB, Spark; ADR
 0025); then `k8s_job_executor` gives each step a Kubernetes Job and the dbt
 step its own size. Floe sizes its Jobs by the Dagster job that launches them,
 through the runner's `job_resources` (dagster-floe 0.13), because a domain's
-Silver assets are shared by every job that selects them. Enforced by:
+Silver assets are shared by every job that selects them. A pod that is OOMKilled
+fails the run with the `jobs.yml` setting to raise: the failed step says it, or
+for the run pod, which cannot report its own end, the reader of Dagster's
+message. Enforced by:
 `run_pod_resources` in
 `infra/terraform/modules/orchestration/dagster/variables.tf`, `_executor` and
 `_job_sizes` in `packages/runtime/openlakeforge_runtime/product_dagster.py`,
+`packages/runtime/openlakeforge_runtime/oom_hint.py`,
 and `packages/core/openlakeforge_core/job_profiles.py`.
 
 ## Consequences
@@ -197,3 +201,4 @@ and `packages/core/openlakeforge_core/job_profiles.py`.
 - 2026-12-18 (#1944): D10 changed: `jobs.yml` sizes each Dagster job rather
   than each source, domain and product. Only the compute engine, not a size,
   now gives the steps their own Kubernetes Jobs.
+- 2026-12-19 (#1944): D10 changed: an OOMKilled pod names the setting to raise.

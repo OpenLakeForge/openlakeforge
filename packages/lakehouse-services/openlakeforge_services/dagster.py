@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import requests
+from openlakeforge_core.job_profiles import OOM_KILLED, out_of_memory_hint
 
 from .base import ServiceClientError, TransientServiceError
 
@@ -18,13 +19,6 @@ LAUNCH_RETRY_ATTEMPTS = 4
 LAUNCH_RETRY_DELAY_SECONDS = 3
 # The tag a launch is found by after an ambiguous response; the e2e's default.
 E2E_KEY_TAG = "openlakeforge/e2e-key"
-# Exit code 137 also occurs for other SIGKILLs; only Kubernetes' termination
-# reason establishes that the container exceeded its memory limit.
-_OOM_HINT = (
-    "\n  out of memory: the pod was killed for exceeding its memory limit."
-    " Floe job: raise the runner `resources` of the stage's rendered Floe profile."
-    " Dagster run pod (dlt): raise the `run_pod_resources` Terraform variable."
-)
 
 
 class DagsterTransientError(TransientServiceError):
@@ -488,6 +482,7 @@ class DagsterClient:
         attempts: int | None = None,
         on_status: Callable[[str], None] | None = None,
         failure_details: Callable[[str], str] | None = None,
+        stage: str | None = None,
     ) -> None:
         terminal = {"SUCCESS", "FAILURE", "CANCELED"}
         last_error: Exception | None = None
@@ -528,8 +523,9 @@ class DagsterClient:
                     failures = self._step_failures(run_id)
                     if failure_details is not None:
                         failures += failure_details(run_id)
-                    if "oomkilled" in failures.lower():
-                        failures += _OOM_HINT
+                    if OOM_KILLED in failures and "out of memory" not in failures:
+                        # A step names its own pod (openlakeforge_runtime.oom_hint); what is left is the run pod.
+                        failures += "\n  " + out_of_memory_hint(job_name, "run", stage=stage)
                     raise ServiceClientError(f"{job_name} run {run_id} ended with {status}{failures}")
                 return
             time.sleep(delay)

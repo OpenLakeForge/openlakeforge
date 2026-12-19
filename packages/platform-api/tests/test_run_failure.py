@@ -180,11 +180,41 @@ def test_a_failed_step_names_its_innermost_cause(api: TestClient, mint: Mint, da
 def test_a_run_killed_with_no_failed_step_carries_the_runs_own_message(
     api: TestClient, mint: Mint, dagster: Dagster
 ) -> None:
-    dagster.events = [{"message": "Run worker pod was terminated: OOMKilled (exit code 137)\nmore detail"}]
+    dagster.events = [{"message": "Run worker pod was terminated: Error (exit code 137)\nmore detail"}]
 
     body = _get(api, mint)
 
-    assert (body["steps"], body["run_message"]) == ([], "Run worker pod was terminated: OOMKilled (exit code 137)")
+    assert (body["steps"], body["run_message"]) == ([], "Run worker pod was terminated: Error (exit code 137)")
+
+
+@pytest.mark.parametrize(
+    ("tags", "limit"),
+    [
+        ({}, ""),
+        ({"dagster-k8s/config": "not json"}, ""),
+        (
+            {"dagster-k8s/config": '{"container_config": {"resources": {"limits": {"memory": "4096Mi"}}}}'},
+            " at its 4096Mi limit",
+        ),
+    ],
+)
+def test_a_run_pod_killed_for_memory_names_the_setting_to_raise(
+    api: TestClient, mint: Mint, dagster: Dagster, tags: dict[str, str], limit: str
+) -> None:
+    dagster.runs = [{**FAILED, "tags": [{"key": key, "value": value} for key, value in tags.items()]}]
+    # As Dagster's run monitoring writes it: the termination reason is below the first line.
+    dagster.events = [
+        {
+            "message": "Detected run worker status (FAILED). Marking run run-1 as failed.\n"
+            "Debug information for pod dagster-run-1:\n\nPod status: Failed\n"
+            "Container 'dagster' status: Terminated with exit code 137: OOMKilled"
+        }
+    ]
+
+    assert _get(api, mint)["run_message"] == (
+        f"out of memory: the run pod of orders_pipeline on dev was OOMKilled{limit}. "
+        "Raise pipelines.orders_pipeline.stages.dev.run.memory_limit_mb in lakehouse_code/jobs.yml."
+    )
 
 
 def test_more_than_five_failed_steps_keep_the_first_five_in_event_order(

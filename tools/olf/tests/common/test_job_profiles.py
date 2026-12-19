@@ -6,7 +6,14 @@ from pathlib import Path
 
 import pytest
 from openlakeforge_core import load_lakehouse_inventory
-from openlakeforge_core.job_profiles import JobProfiles, JobResources, SizeCatalog, load_job_profiles
+from openlakeforge_core.job_profiles import (
+    JobProfiles,
+    JobResources,
+    SizeCatalog,
+    load_job_profiles,
+    out_of_memory_hint,
+    product_job_name,
+)
 
 from olf.common.contracts_check._job_profiles import _check_job_profiles
 from olf.common.job_sizing import load_size_catalog
@@ -118,3 +125,21 @@ def test_a_request_above_the_limit_it_resolves_to_is_refused(project: Path) -> N
     result = _check(project, "pipelines:\n  order_revenue_pipeline: {run: {memory_mb: 3072}}\n")
 
     assert not result.ok and "spec.jobs.size is small" in result.detail, result.detail
+
+
+@pytest.mark.parametrize(
+    ("job", "stage", "setting"),
+    [
+        ("order_revenue_pipeline", "prod", "pipelines.order_revenue_pipeline.stages.prod.run.memory_limit_mb"),
+        ("silver_maintenance", "dev", "pipelines.silver_maintenance.stages.dev.run.memory_limit_mb"),
+        ("order_revenue_pipeline", None, "pipelines.order_revenue_pipeline.run.memory_limit_mb"),
+    ],
+)
+def test_the_out_of_memory_hint_names_the_setting_to_raise(job: str, stage: str | None, setting: str) -> None:
+    assert f"Raise {setting} in lakehouse_code/jobs.yml." in out_of_memory_hint(job, "run", stage=stage)
+
+
+def test_the_out_of_memory_hint_fits_the_platform_apis_bound() -> None:
+    job = product_job_name("a_rather_long_data_product_name_here")
+
+    assert len(out_of_memory_hint(job, "floe", stage="prod", limit="24576Mi")) <= 300
