@@ -13,7 +13,7 @@ import math
 from datetime import UTC, datetime
 from typing import Literal, get_args
 
-from fastapi import HTTPException, Request
+from fastapi import Request
 from openlakeforge_core.run_usage import DBT_OP_SUFFIX, usage_queries
 from openlakeforge_services.base import ServiceClientError
 from openlakeforge_services.prometheus import PrometheusSeries
@@ -90,7 +90,12 @@ def get_run_usage(request: Request, stage: str, run_id: str) -> RunUsage:
 
     def answer(state: MetricState, reason: str, parts: dict[Part, RunPartUsage] | None = None) -> RunUsage:
         return RunUsage(
-            stage=stage, run_id=run.run_id, job=run.job_name, state=state, reason=reason, observed_at=now,
+            stage=stage,
+            run_id=run.run_id,
+            job=run.job_name,
+            state=state,
+            reason=reason,
+            observed_at=now,
             parts=parts or {},
         )
 

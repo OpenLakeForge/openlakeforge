@@ -1,5 +1,6 @@
 """The run-usage route (ADR 0024, decision 4): peaks per part against requests and limits, never a zero for a gap."""
 
+# ruff: noqa: F811 - the imported fixtures are used by name as test arguments
 from __future__ import annotations
 
 import time
@@ -41,7 +42,7 @@ DBT_OP = f"orders{DBT_OP_SUFFIX}"
 
 
 @pytest.fixture
-def usage(prometheus: FakePrometheus) -> FakePrometheus:  # noqa: F811
+def usage(prometheus: FakePrometheus) -> FakePrometheus:
     """Three parts: the run pod, two Floe pods (the second is larger) and the dbt step's pod."""
     prometheus.up = []  # a query this fake does not answer finds nothing
     prometheus.instant = {
@@ -74,7 +75,7 @@ def usage(prometheus: FakePrometheus) -> FakePrometheus:  # noqa: F811
 
 
 @pytest.fixture
-def api(settings: Settings, prometheus: FakePrometheus, dagster: FakeDagster) -> Iterator[TestClient]:  # noqa: F811
+def api(settings: Settings, prometheus: FakePrometheus, dagster: FakeDagster) -> Iterator[TestClient]:
     prometheus.up = []
     now = time.time()
     dagster.runs = [_run(now - 600, now - 60)]
@@ -174,7 +175,7 @@ def test_a_run_of_another_stage_is_not_found_and_asks_prometheus_nothing(
 
 @pytest.mark.parametrize(("metrics", "state"), [({}, "disabled"), ({"metrics_enabled": True}, "not_provided")])
 def test_no_backend_answers_disabled_or_not_provided(
-    settings: Settings, mint: Mint, dagster: FakeDagster, metrics: dict[str, Any], state: str  # noqa: F811
+    settings: Settings, mint: Mint, dagster: FakeDagster, metrics: dict[str, Any], state: str
 ) -> None:
     now = time.time()
     dagster.runs = [_run(now - 600, now - 60)]
@@ -197,7 +198,7 @@ def test_prometheus_down_is_unavailable(api: TestClient, mint: Mint, usage: Fake
     )
 
 
-def test_prometheus_unreachable_is_unavailable(settings: Settings, mint: Mint, dagster: FakeDagster) -> None:  # noqa: F811
+def test_prometheus_unreachable_is_unavailable(settings: Settings, mint: Mint, dagster: FakeDagster) -> None:
     now = time.time()
     dagster.runs = [_run(now - 600, now - 60)]
     api = _api(
@@ -208,7 +209,9 @@ def test_prometheus_unreachable_is_unavailable(settings: Settings, mint: Mint, d
 
 
 def test_no_samples_is_unavailable_with_no_parts_never_zero(
-    api: TestClient, mint: Mint, prometheus: FakePrometheus  # noqa: F811
+    api: TestClient,
+    mint: Mint,
+    prometheus: FakePrometheus,
 ) -> None:
     body = api.get(PATH, headers=_as(mint, "data-engineer")).json()
 
@@ -217,7 +220,9 @@ def test_no_samples_is_unavailable_with_no_parts_never_zero(
 
 
 def test_a_part_with_no_request_or_limit_has_nulls_not_zeros(
-    api: TestClient, mint: Mint, prometheus: FakePrometheus  # noqa: F811
+    api: TestClient,
+    mint: Mint,
+    prometheus: FakePrometheus,
 ) -> None:
     # kube-state-metrics not yet exposing the sizes: the peaks stand alone.
     prometheus.instant = {"container_memory_working_set_bytes": [_container(GI, "dagster-run-1", "dagster")]}
@@ -279,7 +284,9 @@ def test_an_analyst_reads_no_run_usage(api: TestClient, mint: Mint, usage: FakeP
 
 
 def test_a_step_pod_takes_the_run_size_and_only_the_dbt_gold_step_takes_the_dbt_size(
-    api: TestClient, mint: Mint, prometheus: FakePrometheus  # noqa: F811
+    api: TestClient,
+    mint: Mint,
+    prometheus: FakePrometheus,
 ) -> None:
     # Off Trino every step has its own pod labelled `dagster/op`: the Bronze step is not the dbt step.
     prometheus.up = []
