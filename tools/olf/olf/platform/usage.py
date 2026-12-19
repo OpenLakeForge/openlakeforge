@@ -98,6 +98,7 @@ def jobs_usage(
         return
     entry = {"pipelines": {job: {"stages": {stage: suggestion}}}}
     typer.echo(
-        f"Smallest size that holds every part's memory peak with {HEADROOM - 1:.0%} headroom (CPU has no limit, so "
-        f"it takes no part), for lakehouse_code/jobs.yml:\n{yaml.safe_dump(entry, sort_keys=False)}", nl=False
-    )  # fmt: skip
+        f"Memory limits with {HEADROOM - 1:.0%} headroom over each peak, for lakehouse_code/jobs.yml:\n"
+        f"{yaml.safe_dump(entry, sort_keys=False)}",
+        nl=False,
+    )

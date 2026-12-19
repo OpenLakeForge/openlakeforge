@@ -29,7 +29,7 @@ for how a release is cut and verified.
   changes ADR 0024, D4.
 - kube-state-metrics keeps the `dagster/run-id` and `dagster/op` pod labels on
   `kube_pod_labels`, and the pod resource requests and limits, so a job can be
-  sized from what it used (#1944; the run-usage read follows). This changes
+  sized from what it used (#1944). This changes
   ADR 0024, D3 and D14. Apply the platform to take effect.
 - The optional `lakehouse_code/jobs.yml` sizes each Dagster job, per stage if
   need be: a product's `<product>_pipeline`, `silver_maintenance` and
