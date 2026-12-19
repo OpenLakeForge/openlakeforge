@@ -57,10 +57,11 @@ Sources, allowlists and what is not collected:
 `packages/platform-api/openlakeforge_platform_api/pipeline_series.py`.
 
 **D3. Only `olf:` recording-rule series are served, labelled by a subset of
-`stage`, `component`, `service` and `domain`; no run ID is a label; every
-scrape has limits, and the deployment has a series budget.** Raw scraped
-series are inputs to the rules and are never served. `stage` takes a stage
-name or `platform` (nodes, `olf-system`, the ops bucket). The two Dagster
+`stage`, `component`, `service` and `domain`; no run ID is a label of a served
+series; every scrape has limits, and the deployment has a series budget.** Raw
+scraped series are inputs to the rules and are never served. The run ID is a
+label of `kube_pod_labels` alone (D14). `stage` takes a stage name or
+`platform` (nodes, `olf-system`, the ops bucket). The two Dagster
 series take `job` and, on `pipeline_runs`, the run's `status` from the run
 storage, both bounded. Every job sets `sample_limit`, `label_limit`,
 `label_value_length_limit` and `target_limit`, and every rule group a series
@@ -158,11 +159,24 @@ each stage namespace to its stage and `olf-system` to `platform`; for SeaweedFS
 each stage's buckets to its stage and the ops bucket to `platform`, as the log
 collector's routes are rendered.
 
-**D14. Run IDs are accepted in the raw `pod` label of run pods.** A run's Job
-is `dagster-run-<run_id>`, so raw kubelet and kube-state-metrics series carry
-it; they are never served, are bounded by concurrent pods and the size cap, and
-dropping the label would merge pods' samples. The alternative, dropping run
-pods' series, loses the pipelines' share of stage usage.
+**D14. Run IDs are accepted in the raw `pod` label of run pods, and as a label
+of `kube_pod_labels`.** A run's Job is `dagster-run-<run_id>`, so raw kubelet
+and kube-state-metrics series carry it; they are bounded by concurrent pods and
+the size cap, and dropping the label would merge pods' samples. They are never
+served as series. kube-state-metrics also keeps two pod labels, `dagster/run-id`
+and `dagster/op`, on `kube_pod_labels` and nowhere else (the recording rules
+drop them, so no `olf:` series carries them), and the metrics
+`kube_pod_container_resource_requests` and `..._limits`. They are collected so
+that a job can be sized from what it used (#1944): the run-usage read that
+follows finds a run's pods by the two labels and compares their peaks with
+their requests and limits. The cost: the labels add no series, since every pod
+already has its own `kube_pod_labels` series; the two resource metrics add up
+to four series per container (CPU and memory, request and limit), more where a
+container sets another resource such as ephemeral storage. That counts against
+kube-state-metrics' sample limit of 3,000 and the 10,000 head-series budget
+(D3). It has not been measured on a running cluster. The alternative, dropping
+run pods' series, loses the pipelines' share of stage usage.
+
 
 **D15. The catalog lives in `openlakeforge_core`**, one module read by the API
 and by tests; each entry names its scope, unit, recording rule and labels, and
@@ -253,3 +267,6 @@ limits. The ten questions of the 2026-11-17 proposal were closed on 2026-11-23:
 - 2026-11-23: D3: the 30-minute over-budget warning dropped (never built).
 - 2026-12-13 (#1409): D12: kind kubelets serve CA-signed certificates and
   Prometheus verifies them; the exception is narrowed to `onprem`.
+- 2026-12-19 (#1944): D3, D14: the run ID is a label of `kube_pod_labels`, and
+  kube-state-metrics keeps the `dagster/run-id` and `dagster/op` pod labels and
+  the two pod resource metrics, for the run-usage read that follows.

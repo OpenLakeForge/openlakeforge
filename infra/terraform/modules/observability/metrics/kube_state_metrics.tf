@@ -14,6 +14,9 @@ locals {
     "kube_pod_container_status_restarts_total",
     "kube_pod_status_ready",
     "kube_pod_labels",
+    # The run-usage read (ADR 0024, decision 14): a part's request and limit, beside the kubelet's peaks.
+    "kube_pod_container_resource_requests",
+    "kube_pod_container_resource_limits",
     # Tells a new container from one seen again after a scrape gap (rules.tf).
     "kube_pod_created",
     "kube_deployment_status_replicas_available",
@@ -124,8 +127,9 @@ resource "kubernetes_deployment_v1" "kube_state_metrics" {
             "--namespaces=${join(",", sort(tolist(local.ksm_namespaces)))}",
             "--resources=${join(",", local.ksm_resources)}",
             "--metric-allowlist=${join(",", local.ksm_metrics)}",
-            # Decision 3's component label; nothing else of a pod's labels is exposed.
-            "--metric-labels-allowlist=pods=[app.kubernetes.io/name,app.kubernetes.io/component]",
+            # Decision 3's component label, and the run ID and step of the run-usage read (decision 14); nothing
+            # else of a pod's labels is exposed, and only kube_pod_labels carries them.
+            "--metric-labels-allowlist=pods=[app.kubernetes.io/name,app.kubernetes.io/component,dagster/run-id,dagster/op]",
           ]
 
           port {
