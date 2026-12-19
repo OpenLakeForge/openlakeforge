@@ -2275,7 +2275,7 @@ def test_a_job_size_no_node_can_hold_is_refused_with_the_setting_to_lower(harnes
 
 
 def test_a_size_that_comes_from_the_profile_default_names_spec_jobs_size(harness) -> None:
-    harness.kubectl.nodes = [{"cpu": "400m", "memory": "3500000Ki"}]
+    harness.kubectl.nodes = [{"cpu": "200m", "memory": "3500000Ki"}]
 
     with pytest.raises(activation_module.ActivationError, match=r"gold_maintenance on dev, run: .*spec\.jobs\.size"):
         harness.deploy("dev", provider_kind=Provider.SCALEWAY)

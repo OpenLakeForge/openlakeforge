@@ -558,6 +558,9 @@ fails validation, because their roots do not yet.
 | `medium` | 12 h | 1Gi / 4Gi | 8 GiB / 12 GiB, 6 h | 6 h |
 | `large` | 24 h | 2Gi / 8Gi | 16 GiB / 24 GiB, 18 h | 18 h |
 
+On `scaleway` and `ovhcloud`, activation refuses a job part that no node of the
+pool can hold (see [`jobs.yml`](descriptors.md#jobsyml)).
+
 `small` is the laptop sizing, and a root passes nothing for it, so a profile
 without `spec.jobs` deploys exactly as before. `medium` and `large` are not
 measured yet and need a node pool with room for them: the Floe Job of a
