@@ -93,6 +93,10 @@ def trino_settings(cfg: dict, client_secret: str) -> dict:
     """Superset's per-user Trino sign-in on the same client as the login (ADR 0019 section 9)."""
     issuer = cfg["issuer_url"].rstrip("/")
     return {
+        # The issuer resolves to an address inside the cluster, which Superset 7 refuses for a database's
+        # OAuth2 endpoints (Superset 6.1 had no such check), so no token would ever be refreshed. Only an
+        # Admin can edit a database connection, which is who this check guards against.
+        "DATABASE_OAUTH2_ALLOW_INTERNAL_HOSTS": True,
         "DATABASE_OAUTH2_CLIENTS": {
             "Trino": {
                 "id": cfg["client_id"],

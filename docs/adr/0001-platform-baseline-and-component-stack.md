@@ -142,3 +142,5 @@ Enforced by: `olf check components`.
   dbt-duckdb writing Gold itself.
 - 2026-12-18: D6: `spec.compute.engine: spark` can build Gold too, as an
   experiment.
+- 2026-12-19: D8: the Superset image no longer patches Trino partition discovery,
+  which Superset 7 does itself.

@@ -144,6 +144,8 @@ def test_the_trino_sign_in_reuses_the_superset_client_and_keeps_shared_caches_pe
         "THUMBNAILS": False,
     }
     assert "line" in out["VIZ_TYPE_DENYLIST"]
+    # Without it Superset 7 refuses the in-cluster issuer's token endpoint, and no token is refreshed.
+    assert out["DATABASE_OAUTH2_ALLOW_INTERNAL_HOSTS"] is True
 
 
 def test_the_service_clients_database_login_stays_allowed_under_oauth() -> None:
