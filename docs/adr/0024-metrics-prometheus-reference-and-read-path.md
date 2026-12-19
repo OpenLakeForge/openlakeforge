@@ -59,11 +59,12 @@ Sources, allowlists and what is not collected:
 **D3. Only `olf:` recording-rule series are served, labelled by a subset of
 `stage`, `component`, `service` and `domain`; no run ID is a label of a served
 series; every scrape has limits, and the deployment has a series budget.** Raw
-scraped series are inputs to the rules and are never served. The run ID is a
-label of `kube_pod_labels` alone (D14). `stage` takes a stage name or
-`platform` (nodes, `olf-system`, the ops bucket). The two Dagster
-series take `job` and, on `pipeline_runs`, the run's `status` from the run
-storage, both bounded. Every job sets `sample_limit`, `label_limit`,
+scraped series are inputs to the rules and are never served, except through the
+one run-usage read of D4. The run ID is a label of `kube_pod_labels` alone
+(D14). `stage` takes a stage name or `platform` (nodes, `olf-system`, the
+ops bucket). The two Dagster series take `job` and, on `pipeline_runs`, the
+run's `status` from the run storage, both bounded. Every job sets
+`sample_limit`, `label_limit`,
 `label_value_length_limit` and `target_limit`, and every rule group a series
 `limit`, so a misbehaving target fails its scrape (`up` 0, read as
 `unavailable`) instead of growing the database. The series budget is 10,000
@@ -75,21 +76,32 @@ not a bound Prometheus enforces. Values:
 `tools/olf/olf/infra/e2e/_metrics.py`.
 
 **D4. Only the platform API queries Prometheus, through a fixed catalog of
-named series with fixed ranges and no PromQL; unavailable reads as
-`unavailable`, never healthy and never zero.** A route names a series from the
-catalog and a range from `1h`, `6h`, `24h`, `7d`; no route takes `start`,
-`end`, `step` or a query, and the query text is server-side. A range longer
-than the retention is a 400, not a short answer that looks complete. The stage
+named series with fixed ranges and no PromQL (one fixed exception, below);
+unavailable reads as `unavailable`, never healthy and never zero.** A route
+names a series from the catalog and a range from `1h`, `6h`, `24h`, `7d`; no
+route takes `start`, `end`, `step` or a query, and the query text is
+server-side. A range longer than the retention is a 400, not a short answer that looks complete. The stage
 health routes' `range` is the same list (one `RANGES` in code), where it scopes
 only the failed-run counts. Prometheus not answering, every target behind a
 series down for the range, or no sample in the range reads `unavailable` with
 a reason; a step without a sample is `null`; the profile turning metrics off
 reads `disabled` and an unsupported provider `not_provided`, the
 `IntegrationStatus` vocabulary. Each read is one attempt with a 5 s deadline.
+One exception, the run-usage read (#1944): `GET /api/v1/stages/{stage}/runs/
+{run_id}/usage` runs four fixed queries built from the stage and from the run
+ID that the stage's Dagster returned; a run of another stage is a 404 before
+Prometheus is asked. It answers each part of the run (`run`, `floe`, `dbt`)
+with its peak memory and CPU beside its request and limit, so a job can be
+sized from what it used. It returns peak values only, never a series, takes
+no query, start, end or step, and reads `unavailable` for a run older than the
+retention or with no samples. Peaks come from samples every 30 s, so a short
+spike can be missed. It has the floor of D17.
 Routes, ranges and envelope:
 [metrics reference](../reference/metrics.md#ranges-and-responses). Enforced
 by: `packages/core/openlakeforge_core/metrics.py`,
 `packages/platform-api/openlakeforge_platform_api/metrics_routes.py`,
+`packages/core/openlakeforge_core/run_usage.py`,
+`packages/platform-api/openlakeforge_platform_api/run_usage.py`,
 `permissions.toml`, `tools/olf/tests/common/test_metrics_catalog.py`.
 
 **D5. Network and RBAC: Prometheus and kube-state-metrics run in `olf-system`,
@@ -159,24 +171,23 @@ each stage namespace to its stage and `olf-system` to `platform`; for SeaweedFS
 each stage's buckets to its stage and the ops bucket to `platform`, as the log
 collector's routes are rendered.
 
-**D14. Run IDs are accepted in the raw `pod` label of run pods, and as a label
-of `kube_pod_labels`.** A run's Job is `dagster-run-<run_id>`, so raw kubelet
-and kube-state-metrics series carry it; they are bounded by concurrent pods and
-the size cap, and dropping the label would merge pods' samples. They are never
-served as series. kube-state-metrics also keeps two pod labels, `dagster/run-id`
-and `dagster/op`, on `kube_pod_labels` and nowhere else (the recording rules
-drop them, so no `olf:` series carries them), and the metrics
-`kube_pod_container_resource_requests` and `..._limits`. They are collected so
-that a job can be sized from what it used (#1944): the run-usage read that
-follows finds a run's pods by the two labels and compares their peaks with
-their requests and limits. The cost: the labels add no series, since every pod
-already has its own `kube_pod_labels` series; the two resource metrics add up
-to four series per container (CPU and memory, request and limit), more where a
-container sets another resource such as ephemeral storage. That counts against
-kube-state-metrics' sample limit of 3,000 and the 10,000 head-series budget
-(D3). It has not been measured on a running cluster. The alternative, dropping
-run pods' series, loses the pipelines' share of stage usage.
-
+**D14. Run IDs are accepted in the raw `pod` label of run pods, and, for the
+run-usage read of D4, as a label of `kube_pod_labels`.** A run's Job is
+`dagster-run-<run_id>`, so raw kubelet and kube-state-metrics series carry it;
+they are bounded by concurrent pods and the size cap, and dropping the label
+would merge pods' samples. They are never served as series. The one exception
+is D4's run-usage read, which returns a peak value per part and never a
+series (#1944: size a job from what it used). It finds a run's pods by two pod
+labels, `dagster/run-id` and `dagster/op`, which kube-state-metrics exposes
+on `kube_pod_labels` and nowhere else (the recording rules drop them, so no
+`olf:` series carries them). The cost: the two labels add no series, since
+every pod already has its own `kube_pod_labels` series; the two resource
+metrics, `kube_pod_container_resource_requests` and `..._limits`, add up to
+four series per container (CPU and memory, request and limit), more where a
+container sets another resource such as ephemeral storage. That counts
+against kube-state-metrics' sample limit of 3,000 and the 10,000 head-series
+budget (D3). It has not been measured on a running cluster. The alternative,
+dropping run pods' series, loses the pipelines' share of stage usage.
 
 **D15. The catalog lives in `openlakeforge_core`**, one module read by the API
 and by tests; each entry names its scope, unit, recording rule and labels, and
@@ -269,4 +280,6 @@ limits. The ten questions of the 2026-11-17 proposal were closed on 2026-11-23:
   Prometheus verifies them; the exception is narrowed to `onprem`.
 - 2026-12-19 (#1944): D3, D14: the run ID is a label of `kube_pod_labels`, and
   kube-state-metrics keeps the `dagster/run-id` and `dagster/op` pod labels and
-  the two pod resource metrics, for the run-usage read that follows.
+  the two pod resource metrics, for the run-usage read.
+- 2026-12-19 (#1944): D3, D4, D14: one exception to "no raw series": the
+  run-usage read, with peak values per part and no series.

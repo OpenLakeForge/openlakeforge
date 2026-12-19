@@ -681,3 +681,32 @@ class DeleteError(BaseModel):
 class Deleted(BaseModel):
     deleted: list[str]
     errors: list[DeleteError]
+
+
+class RunPartUsage(BaseModel):
+    """One part of a run: its largest container peak against that container's request and limit.
+
+    A value the backend does not hold is null, never 0. Peaks come from samples every 30 s, so a short spike can be
+    missed.
+    """
+
+    memory_peak_bytes: float | None
+    memory_request_bytes: float | None
+    memory_limit_bytes: float | None
+    cpu_peak_cores: float | None
+    cpu_request_cores: float | None
+    cpu_limit_cores: float | None
+
+
+class RunUsage(BaseModel):
+    """ADR 0024's one run-usage read: peak values per part, never a series."""
+
+    stage: str
+    run_id: str
+    job: str
+    state: MetricState
+    reason: str
+    observed_at: datetime
+    # `floe` (the Floe Job pods), `dbt` (the dbt Gold step) and `run` (the run pod and every other step pod): only the
+    # parts the run had. A part with several pods reports the largest peak of one pod.
+    parts: dict[Literal["run", "floe", "dbt"], RunPartUsage]

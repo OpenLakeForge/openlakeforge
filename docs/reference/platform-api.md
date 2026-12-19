@@ -127,6 +127,7 @@ the stages given.
 | `GET` | `/stages/{stage}/metrics` | `list_stage_metrics` | `data-engineer` | every | |
 | `GET` | `/stages/{stage}/metrics/{series}` | `get_stage_metric` | `data-engineer` | every | |
 | `GET` | `/platform/metrics/{series}` | `get_platform_metric` | `data-engineer` | — | |
+| `GET` | `/stages/{stage}/runs/{run_id}/usage` | `get_run_usage` | `data-engineer` | every | |
 | `GET` | `/domains` | `list_domains` | `viewer` | — | |
 | `GET` | `/data-products` | `list_data_products` | `viewer` | — | |
 | `GET` | `/stages/{stage}/glossary` | `search_glossary` | `viewer` | every (`viewer`: dev) | |
@@ -177,7 +178,7 @@ and `viewer`, reads included.
 | `search_glossary`, `get_glossary_term`, `list_metrics`, `get_metric`, `get_product_context` | Object store | The files key, reading the stage's activated project revision |
 | `get_stage_sla` | Each stage's Dagster GraphQL API, and the object store | None for Dagster; the files key for the activated revision and the stage's quality reader key for manifests |
 | Audit records | Object store | The audit key |
-| Metrics routes, the health routes' `metrics` integration | Prometheus | None |
+| Metrics routes, `get_run_usage`, the health routes' `metrics` integration | Prometheus | None |
 | Health probes | Kubernetes API, in each stage namespace | The API's ServiceAccount token, `list` only |
 
 ### Object-store keys
@@ -363,6 +364,11 @@ cannot be read in time. There is no acknowledgement route
 the named series of [Metrics](metrics.md) over its fixed ranges. No route takes
 a query, start, end or step; an unknown series is 404 and an unknown range 400.
 Each read is held to 5 seconds.
+
+`get_run_usage` is the one metrics read outside that catalog: peak memory and CPU
+per part of one run beside its request and limit, never a series. The run is
+read from the stage's Dagster first, so another stage's run is 404. See [Run
+usage](metrics.md#run-usage).
 
 ## Governed context
 

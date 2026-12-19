@@ -33,6 +33,8 @@ class FakePrometheus(_Server):
         self.retry_after: str | None = None
         self.delay = 0.0
         self.truncate = False
+        # Instant results by a metric name the query holds, ahead of the `up` answer (the run-usage reads).
+        self.instant: dict[str, list[dict[str, Any]]] = {}
         self.queries: list[dict[str, str]] = []
         server = self
 
@@ -63,6 +65,9 @@ class FakePrometheus(_Server):
                     return self.reply(
                         200, {"status": "success", "data": {"resultType": "matrix", "result": server.matrix}}
                     )
+                for needle, items in server.instant.items():
+                    if needle in params["query"]:
+                        return self.reply(200, {"status": "success", "data": {"resultType": "vector", "result": items}})
                 result = [] if params["query"] == "vector(1)" else server.up
                 # A target query names the stage it asks about, as Prometheus's label matcher does.
                 asked = re.search(r'stage="([^"]*)"', params["query"])

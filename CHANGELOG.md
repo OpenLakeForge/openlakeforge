@@ -19,6 +19,11 @@ for how a release is cut and verified.
 
 ### Added
 
+- `GET /api/v1/stages/{stage}/runs/{run_id}/usage` answers, for one run, each
+  part's peak memory and CPU beside its request and limit, from the metrics
+  backend, so a job can be sized from what it used (the CLI command follows).
+  Peaks come from samples every 30 s, so a short spike can be missed. This
+  changes ADR 0024, D4.
 - kube-state-metrics keeps the `dagster/run-id` and `dagster/op` pod labels on
   `kube_pod_labels`, and the pod resource requests and limits, so a job can be
   sized from what it used (#1944; the run-usage read follows). This changes
