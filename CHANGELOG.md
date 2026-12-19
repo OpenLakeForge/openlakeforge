@@ -19,6 +19,14 @@ for how a release is cut and verified.
 
 ### Added
 
+- `GET /api/v1/stages/{stage}/runs/{run_id}/usage` answers, for one run, each
+  part's peak memory and CPU beside its request and limit, from the metrics
+  backend, so a job can be sized from what it used (first half of #1944; the
+  CLI command follows). Peaks come from samples every 30 s, so a short spike
+  can be missed. This changes ADR 0024: kube-state-metrics now exposes the
+  `dagster/run-id` and `dagster/op` pod labels and the pod requests and limits,
+  and the platform API serves this one fixed read of peak values. Apply the
+  platform to enable it.
 - The optional `lakehouse_code/jobs.yml` sizes each Dagster job, per stage if
   need be: a product's `<product>_pipeline`, `silver_maintenance` and
   `gold_maintenance`. A job takes `small`, `medium` or `large`, and can then set

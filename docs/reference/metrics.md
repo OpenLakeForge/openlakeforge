@@ -1,4 +1,5 @@
 # Metrics
+| `GET /api/v1/stages/{stage}/runs/{run_id}/usage` | `get_run_usage` | `data-engineer` |
 
 What the optional metrics backend serves, how the end-to-end suite verifies it,
 and what it costs. The decisions behind it are
@@ -32,7 +33,7 @@ everything else is dropped before it is stored.
 | --- | --- | --- |
 | kubelet resource metrics | HTTPS to each node's port 10250, path `/metrics/resource`, discovered with `kubernetes_sd_configs` role `node`, the ServiceAccount token as bearer. Authorized as `nodes/metrics`; `nodes/proxy`, which the kubelet treats as exec, is never granted | `container_cpu_usage_seconds_total`, `container_memory_working_set_bytes`, `node_cpu_usage_seconds_total`, `node_memory_working_set_bytes` |
 | kubelet volume stats | Same target, path `/metrics` | `kubelet_volume_stats_capacity_bytes`, `kubelet_volume_stats_used_bytes`. Whether kind's local-path volumes report them is not verified; if they do not, PVC usage is unsupported on local |
-| kube-state-metrics | A Deployment in `olf-system` with `--namespaces` limited to the OLF namespaces, `--resources` to `pods`, `deployments`, `statefulsets` and `daemonsets`, `--metric-allowlist` and `--metric-labels-allowlist=pods=[app.kubernetes.io/name,app.kubernetes.io/component]`; Roles, no ClusterRole; port 8080 | `kube_pod_container_status_restarts_total`, `kube_pod_status_ready`, `kube_pod_labels`, `kube_pod_created`, `kube_deployment_status_replicas_available`, `kube_statefulset_status_replicas_ready`, `kube_daemonset_status_number_ready` |
+| kube-state-metrics | A Deployment in `olf-system` with `--namespaces` limited to the OLF namespaces, `--resources` to `pods`, `deployments`, `statefulsets` and `daemonsets`, `--metric-allowlist` and `--metric-labels-allowlist=pods=[app.kubernetes.io/name,app.kubernetes.io/component,dagster/run-id,dagster/op]`; Roles, no ClusterRole; port 8080 | `kube_pod_container_status_restarts_total`, `kube_pod_status_ready`, `kube_pod_labels`, `kube_pod_created`, `kube_pod_container_resource_requests`, `kube_pod_container_resource_limits`, `kube_deployment_status_replicas_available`, `kube_statefulset_status_replicas_ready`, `kube_daemonset_status_number_ready` |
 | Trino | Each stage's coordinator Service, port 8080 (a managed cloud runs one shared coordinator, scraped as a `platform` target and read under `/api/v1/platform/metrics/`; a stage read of it says so), `/metrics` (OpenMetrics), static targets rendered from the stage map, basic-auth user `olf-metrics` with no password. `openmetrics.jmx-object-names` adds the memory bean to the default series (`modules/query/trino/config.tf`). Workers are not scraped | `trino_execution_name_QueryManager_RunningQueries`, `..._QueuedQueries`, `..._FailedQueries`, `..._CompletedQueries` (no `_TotalCount` suffix), `JMX_java_lang_TYPE_Memory_ATTRIBUTE_HeapMemoryUsage_used` |
 | SeaweedFS | The master, volume, filer and S3 Services' `metrics` port 9327, static targets. `global.seaweedfs.monitoring.enabled` stays `false`: its ServiceMonitors need the operator's CRDs | `SeaweedFS_volumeServer_resource{name,type}`, `SeaweedFS_volumeServer_total_disk_size`, `SeaweedFS_s3_bucket_size_bytes{bucket}`, `SeaweedFS_s3_request_total{type,code,bucket}` |
 | Prometheus itself | `localhost:9090` | `up` of every job, `prometheus_tsdb_head_series`, `prometheus_tsdb_storage_blocks_bytes`, `prometheus_target_scrapes_exceeded_sample_limit_total` |
@@ -78,9 +79,12 @@ stage's buckets to its stage and the ops bucket to `platform`.
 The Dagster series take `job` and, on `pipeline_runs`, the run's `status` from
 the run storage; both are bounded by the stage's jobs and four statuses. The
 raw kubelet and kube-state-metrics series of run pods carry the run ID in their
-`pod` label (a run's Job is `dagster-run-<run_id>`). They live for the pod's
-lifetime plus the staleness window, are bounded by how many pods run at once,
-and are never served.
+`pod` label (a run's Job is `dagster-run-<run_id>`), and `kube_pod_labels`
+carries it as `label_dagster_run_id`, with the step as `label_dagster_op`. They
+live for the pod's lifetime plus the staleness window and are bounded by how
+many pods run at once. They are never served as series; [Run
+usage](#run-usage) reads peak values from them, and the recording rules drop the
+labels.
 
 | Limit | Value | Effect |
 | --- | --- | --- |
@@ -179,6 +183,44 @@ Prometheus series is always complete within retention. `state` is one of:
 
 `reason` says which. The stage health routes' `metrics` integration takes the
 same vocabulary ([health signals](health-signals.md)).
+
+## Run usage
+
+`GET /api/v1/stages/{stage}/runs/{run_id}/usage` answers, for one Dagster run,
+each part's peak memory and CPU next to its request and limit, so a job can be
+sized from what it used (#1944). It is the one read outside the catalog
+([ADR 0024](../adr/0024-metrics-prometheus-reference-and-read-path.md), D4 and
+D14): four fixed queries, no series, and no query, start, end or step
+parameter. The API first reads the run from the stage's Dagster, so a run of
+another stage is a 404 and Prometheus is not asked; the run ID in the queries is
+the one Dagster returned.
+
+A run has up to three parts, told apart by container name and the
+`dagster/op` pod label: `run` (the run pod), `floe` (the container
+`floe-runner` of the Floe Job pods) and `dbt` (the dbt step's pod, on engines
+other than Trino). Only the parts found are listed. Where a run has several
+Floe pods, the part is the pod with the largest peak, because a size applies to
+each pod. A value Prometheus does not hold, such as a limit that is not set, is
+`null`, never `0`.
+
+```json
+{"stage": "dev", "run_id": "6c1f3a5e-0000-4000-8000-000000000002",
+ "job": "orders_job", "state": "available",
+ "reason": "read from the metrics backend; peaks come from samples every 30 s",
+ "observed_at": "2026-12-19T10:00:00Z",
+ "parts": {"floe": {"memory_peak_bytes": 3758096384,
+                    "memory_request_bytes": 1073741824,
+                    "memory_limit_bytes": 4294967296,
+                    "cpu_peak_cores": 0.5, "cpu_request_cores": null,
+                    "cpu_limit_cores": 2}}}
+```
+
+The peaks are over the run's window plus 60 s either side, evaluated at its end
+(now, for a running run). The kubelet is scraped every 30 s, so a short spike
+can be missed and a peak is a lower bound. `state` uses the vocabulary above:
+`unavailable` when Prometheus does not answer, when the run is older than
+`retention_days`, or when no sample was kept, for example for a run shorter
+than the scrape interval.
 
 ## Routes
 

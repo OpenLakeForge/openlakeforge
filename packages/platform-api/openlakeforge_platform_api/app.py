@@ -35,6 +35,7 @@ from openlakeforge_platform_api import (
     run_failure,
     run_logs,
     run_quality,
+    run_usage,
     sla_routes,
     writes,
 )
@@ -463,6 +464,9 @@ def create_app(
                 "content": {"application/json": {"schema": {"type": "string", "format": "binary"}}},
             }
         },
+    )
+    app.add_api_route(
+        "/api/v1/stages/{stage}/runs/{run_id}/usage", run_usage.get_run_usage, methods=["GET"], name="get_run_usage"
     )
     app.add_api_route(
         "/api/v1/stages/{stage}/health", health_routes.get_stage_health, methods=["GET"], name="get_stage_health"

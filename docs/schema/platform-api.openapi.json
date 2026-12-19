@@ -4529,6 +4529,87 @@
         "title": "RunLogs",
         "type": "object"
       },
+      "RunPartUsage": {
+        "description": "One part of a run: its largest container peak against that container's request and limit.\n\nA value the backend does not hold is null, never 0. Peaks come from samples every 30 s, so a short spike can be\nmissed.",
+        "properties": {
+          "cpu_limit_cores": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Limit Cores"
+          },
+          "cpu_peak_cores": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Peak Cores"
+          },
+          "cpu_request_cores": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Request Cores"
+          },
+          "memory_limit_bytes": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Limit Bytes"
+          },
+          "memory_peak_bytes": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Peak Bytes"
+          },
+          "memory_request_bytes": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Request Bytes"
+          }
+        },
+        "required": [
+          "memory_peak_bytes",
+          "memory_request_bytes",
+          "memory_limit_bytes",
+          "cpu_peak_cores",
+          "cpu_request_cores",
+          "cpu_limit_cores"
+        ],
+        "title": "RunPartUsage",
+        "type": "object"
+      },
       "RunQuality": {
         "description": "Every quality check of one run, from its quality manifest; nothing is re-run or re-evaluated.",
         "properties": {
@@ -4641,6 +4722,67 @@
           "complete"
         ],
         "title": "RunRows",
+        "type": "object"
+      },
+      "RunUsage": {
+        "description": "ADR 0024's one run-usage read: peak values per part, never a series.",
+        "properties": {
+          "job": {
+            "title": "Job",
+            "type": "string"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "title": "Observed At",
+            "type": "string"
+          },
+          "parts": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RunPartUsage"
+            },
+            "propertyNames": {
+              "enum": [
+                "run",
+                "floe",
+                "dbt"
+              ]
+            },
+            "title": "Parts",
+            "type": "object"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "available",
+              "disabled",
+              "unavailable",
+              "not_provided"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "run_id",
+          "job",
+          "state",
+          "reason",
+          "observed_at",
+          "parts"
+        ],
+        "title": "RunUsage",
         "type": "object"
       },
       "Runs": {
@@ -7958,6 +8100,55 @@
           }
         },
         "summary": "Get Run Quality Report"
+      }
+    },
+    "/api/v1/stages/{stage}/runs/{run_id}/usage": {
+      "get": {
+        "description": "Peak memory and CPU per part of one run. Blocks on Dagster and Prometheus, so it runs on a worker thread.",
+        "operationId": "get_run_usage_api_v1_stages__stage__runs__run_id__usage_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "stage",
+            "required": true,
+            "schema": {
+              "title": "Stage",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunUsage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Run Usage"
       }
     },
     "/api/v1/stages/{stage}/schemas": {
