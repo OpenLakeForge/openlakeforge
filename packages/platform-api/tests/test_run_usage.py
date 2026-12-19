@@ -14,6 +14,7 @@ from openlakeforge_core.run_usage import DBT_OP_SUFFIX
 from test_metrics import FakePrometheus, _api, dagster, prometheus  # noqa: F401 - the fixtures
 from test_reads import UNREACHABLE, FakeDagster, _as
 
+from openlakeforge_platform_api import metrics_routes
 from openlakeforge_platform_api.settings import Settings
 
 RUN_ID = "6c1f3a5e-0000-4000-8000-000000000002"
@@ -196,6 +197,19 @@ def test_prometheus_down_is_unavailable(api: TestClient, mint: Mint, usage: Fake
         "the metrics backend did not answer",
         {},
     )
+
+
+def test_no_query_starts_after_the_read_deadline(
+    api: TestClient, mint: Mint, usage: FakePrometheus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(metrics_routes, "READ_DEADLINE_SECONDS", 0.3)
+    usage.delay = 0.2
+
+    body = api.get(PATH, headers=_as(mint, "data-engineer")).json()
+    time.sleep(0.8)  # time for all four queries, had the abandoned read gone on
+
+    assert (body["state"], body["reason"]) == ("unavailable", "the metrics backend did not answer within 0.3 s")
+    assert len(usage.queries) < 4
 
 
 def test_prometheus_unreachable_is_unavailable(settings: Settings, mint: Mint, dagster: FakeDagster) -> None:

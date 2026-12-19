@@ -199,9 +199,9 @@ A run has up to three parts, told apart by container name and the
 pods), `dbt` (the pod of the op `<product>_dbt_gold_assets`, on engines other
 than Trino) and `run` (every other pod: the run pod and, off Trino, the pod of
 each other step, such as Bronze). Only the parts found are listed. Where a part
-has several pods, it reports the pod with the largest peak, because a size
-applies to each pod. A value Prometheus does not hold, such as a limit that is
-not set, is `null`, never `0`.
+has several pods, each peak is the largest of any one pod, because a size
+applies to each pod; memory and CPU can come from different pods. A value
+Prometheus does not hold, such as a limit that is not set, is `null`, never `0`.
 
 ```json
 {"stage": "dev", "run_id": "6c1f3a5e-0000-4000-8000-000000000002",
@@ -215,10 +215,10 @@ not set, is `null`, never `0`.
                     "cpu_limit_cores": 2}}}
 ```
 
-The peaks are over the run's window plus 60 s either side, evaluated at its end
-(now, for a running run). The kubelet is scraped every 30 s, so a short spike
-can be missed and a peak is a lower bound. `state` uses the vocabulary above:
-`unavailable` when Prometheus does not answer, when the run is older than
+The peaks are over the run's window plus 60 s either side, evaluated 60 s after
+its end, or now if that is earlier or the run is still running. The kubelet is
+scraped every 30 s, so a short spike can be missed and a peak is a lower bound.
+`state` uses the vocabulary above: `unavailable` when Prometheus does not answer, when the run is older than
 `retention_days`, or when no sample was kept, for example for a run shorter
 than the scrape interval.
 

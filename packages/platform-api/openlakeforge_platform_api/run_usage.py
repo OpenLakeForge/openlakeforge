@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import math
+import time
 from datetime import UTC, datetime
 from typing import Literal, get_args
 
@@ -18,8 +19,8 @@ from openlakeforge_core.run_usage import DBT_OP_SUFFIX, usage_queries
 from openlakeforge_services.base import ServiceClientError
 from openlakeforge_services.prometheus import PrometheusSeries
 
-from openlakeforge_platform_api import reads
-from openlakeforge_platform_api.metrics_routes import _backend, bounded, unavailable_reason
+from openlakeforge_platform_api import metrics_routes, reads
+from openlakeforge_platform_api.metrics_routes import ReadDeadlineError, _backend, bounded, unavailable_reason
 from openlakeforge_platform_api.models import IntegrationStatus, MetricState, RunPartUsage, RunUsage
 from openlakeforge_platform_api.settings import Settings
 
@@ -112,8 +113,17 @@ def get_run_usage(request: Request, stage: str, run_id: str) -> RunUsage:
     at = min((run.ended_at if run.ended_at is not None else now.timestamp()) + MARGIN_SECONDS, now.timestamp())
     queries = usage_queries(stage, run.run_id, max(math.ceil(at - begins), MARGIN_SECONDS))
 
+    deadline = metrics_routes.READ_DEADLINE_SECONDS
+    expires = time.monotonic() + deadline
+
     def read() -> dict[str, list[PrometheusSeries]]:
-        return {name: client.query(text, time=at) for name, text in queries.items()}
+        found = {}
+        for name, text in queries.items():
+            # bounded() cannot stop a read that has started: past the deadline, free the shared worker.
+            if time.monotonic() >= expires:
+                raise ReadDeadlineError(f"the metrics backend did not answer within {deadline:g} s")
+            found[name] = client.query(text, time=at)
+        return found
 
     try:
         found = bounded(read)
