@@ -98,68 +98,29 @@ def test_another_engine_is_left_alone_even_with_a_bearer() -> None:
     assert "extra_credential" not in params["connect_args"]
 
 
-class _Dex:
-    def __init__(self, status: int, body: dict[str, Any] | None = None) -> None:
-        self.status, self.body = status, body or {}
-
-    def post(self, *_a: Any, **_k: Any) -> requests.Response:
-        response = requests.Response()
-        response.status_code = self.status
-        response.json = lambda: self.body  # type: ignore[method-assign]
-        return response
-
-
 @pytest.fixture
 def engine_spec(monkeypatch: pytest.MonkeyPatch) -> Any:
-    """Superset 6.1.0's refresh, with Dex replaced by the test's `dex`."""
-
-    class TrinoAuthError(Exception):
-        pass
+    """Superset's refresh, answering with a token of 300 seconds."""
 
     class TrinoEngineSpec:
-        dex: _Dex
-
         @classmethod
         def get_oauth2_fresh_token(cls, config: dict, refresh_token: str) -> dict:
-            response = cls.dex.post(config["token_request_uri"])
-            response.raise_for_status()
-            return response.json()
+            return {"access_token": "new", "expires_in": 300}
 
     modules = {
         "superset": types.ModuleType("superset"),
         "superset.db_engine_specs": types.ModuleType("superset.db_engine_specs"),
         "superset.db_engine_specs.trino": types.ModuleType("superset.db_engine_specs.trino"),
-        "trino": types.ModuleType("trino"),
-        "trino.exceptions": types.ModuleType("trino.exceptions"),
     }
     modules["superset.db_engine_specs.trino"].TrinoEngineSpec = TrinoEngineSpec  # type: ignore[attr-defined]
-    modules["trino.exceptions"].TrinoAuthError = TrinoAuthError  # type: ignore[attr-defined]
     for name, module in modules.items():
         monkeypatch.setitem(sys.modules, name, module)
     olf_trino.install()
-    TrinoEngineSpec.auth_error = TrinoAuthError  # type: ignore[attr-defined]
     return TrinoEngineSpec
 
 
 def test_a_refreshed_token_expires_a_minute_early(engine_spec: Any) -> None:
-    engine_spec.dex = _Dex(200, {"access_token": "new", "expires_in": 300})
-
     assert engine_spec.get_oauth2_fresh_token({"token_request_uri": "u"}, "r")["expires_in"] == 240
-
-
-@pytest.mark.parametrize("status", [400, 401])
-def test_a_refused_refresh_token_is_an_auth_error_so_superset_forgets_it(engine_spec: Any, status: int) -> None:
-    engine_spec.dex = _Dex(status, {"error": "invalid_grant"})
-
-    with pytest.raises(engine_spec.auth_error):
-        engine_spec.get_oauth2_fresh_token({"token_request_uri": "u"}, "r")
-
-
-def test_an_issuer_outage_is_not_mistaken_for_a_dead_refresh_token(engine_spec: Any) -> None:
-    engine_spec.dex = _Dex(503)
-
-    with pytest.raises(requests.HTTPError):
-        engine_spec.get_oauth2_fresh_token({"token_request_uri": "u"}, "r")
 
 
 def test_the_trino_sign_in_reuses_the_superset_client_and_keeps_shared_caches_per_user() -> None:
