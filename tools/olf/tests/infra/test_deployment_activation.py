@@ -140,7 +140,8 @@ class _Kubectl:
     def get(self, kind, *, name=None, namespace=None, output=None, **kwargs):
         if kind == "nodes":
             self.node_reads += 1
-            return SimpleNamespace(ok=True, stdout=json.dumps({"items": [{"status": {"allocatable": a}} for a in self.nodes]}))
+            items = [{"status": {"allocatable": allocatable}} for allocatable in self.nodes]
+            return SimpleNamespace(ok=True, stdout=json.dumps({"items": items}))
         if kind == "serviceaccount":
             return SimpleNamespace(ok=True, stdout=" ".join(self.account_secrets))
         if kind == "secret" and name in self.secrets:
