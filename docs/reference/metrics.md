@@ -32,7 +32,7 @@ everything else is dropped before it is stored.
 | --- | --- | --- |
 | kubelet resource metrics | HTTPS to each node's port 10250, path `/metrics/resource`, discovered with `kubernetes_sd_configs` role `node`, the ServiceAccount token as bearer. Authorized as `nodes/metrics`; `nodes/proxy`, which the kubelet treats as exec, is never granted | `container_cpu_usage_seconds_total`, `container_memory_working_set_bytes`, `node_cpu_usage_seconds_total`, `node_memory_working_set_bytes` |
 | kubelet volume stats | Same target, path `/metrics` | `kubelet_volume_stats_capacity_bytes`, `kubelet_volume_stats_used_bytes`. Whether kind's local-path volumes report them is not verified; if they do not, PVC usage is unsupported on local |
-| kube-state-metrics | A Deployment in `olf-system` with `--namespaces` limited to the OLF namespaces, `--resources` to `pods`, `deployments`, `statefulsets` and `daemonsets`, `--metric-allowlist` and `--metric-labels-allowlist=pods=[app.kubernetes.io/name,app.kubernetes.io/component]`; Roles, no ClusterRole; port 8080 | `kube_pod_container_status_restarts_total`, `kube_pod_status_ready`, `kube_pod_labels`, `kube_pod_created`, `kube_deployment_status_replicas_available`, `kube_statefulset_status_replicas_ready`, `kube_daemonset_status_number_ready` |
+| kube-state-metrics | A Deployment in `olf-system` with `--namespaces` limited to the OLF namespaces, `--resources` to `pods`, `deployments`, `statefulsets` and `daemonsets`, `--metric-allowlist` and `--metric-labels-allowlist=pods=[app.kubernetes.io/name,app.kubernetes.io/component,dagster/run-id,dagster/op]`; Roles, no ClusterRole; port 8080 | `kube_pod_container_status_restarts_total`, `kube_pod_status_ready`, `kube_pod_labels`, `kube_pod_created`, `kube_pod_container_resource_requests`, `kube_pod_container_resource_limits`, `kube_deployment_status_replicas_available`, `kube_statefulset_status_replicas_ready`, `kube_daemonset_status_number_ready` |
 | Trino | Each stage's coordinator Service, port 8080 (a managed cloud runs one shared coordinator, scraped as a `platform` target and read under `/api/v1/platform/metrics/`; a stage read of it says so), `/metrics` (OpenMetrics), static targets rendered from the stage map, basic-auth user `olf-metrics` with no password. `openmetrics.jmx-object-names` adds the memory bean to the default series (`modules/query/trino/config.tf`). Workers are not scraped | `trino_execution_name_QueryManager_RunningQueries`, `..._QueuedQueries`, `..._FailedQueries`, `..._CompletedQueries` (no `_TotalCount` suffix), `JMX_java_lang_TYPE_Memory_ATTRIBUTE_HeapMemoryUsage_used` |
 | SeaweedFS | The master, volume, filer and S3 Services' `metrics` port 9327, static targets. `global.seaweedfs.monitoring.enabled` stays `false`: its ServiceMonitors need the operator's CRDs | `SeaweedFS_volumeServer_resource{name,type}`, `SeaweedFS_volumeServer_total_disk_size`, `SeaweedFS_s3_bucket_size_bytes{bucket}`, `SeaweedFS_s3_request_total{type,code,bucket}` |
 | Prometheus itself | `localhost:9090` | `up` of every job, `prometheus_tsdb_head_series`, `prometheus_tsdb_storage_blocks_bytes`, `prometheus_target_scrapes_exceeded_sample_limit_total` |
@@ -78,9 +78,12 @@ stage's buckets to its stage and the ops bucket to `platform`.
 The Dagster series take `job` and, on `pipeline_runs`, the run's `status` from
 the run storage; both are bounded by the stage's jobs and four statuses. The
 raw kubelet and kube-state-metrics series of run pods carry the run ID in their
-`pod` label (a run's Job is `dagster-run-<run_id>`). They live for the pod's
-lifetime plus the staleness window, are bounded by how many pods run at once,
-and are never served.
+`pod` label (a run's Job is `dagster-run-<run_id>`), and `kube_pod_labels`
+carries it as `label_dagster_run_id`, with the step as `label_dagster_op`. They
+live for the pod's lifetime plus the staleness window and are bounded by how
+many pods run at once. They are never served as series, and the recording
+rules drop the labels. They are collected for the run-usage read that follows
+(#1944), which compares a run's peaks with its requests and limits.
 
 | Limit | Value | Effect |
 | --- | --- | --- |

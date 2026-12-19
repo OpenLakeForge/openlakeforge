@@ -52,6 +52,7 @@ from openlakeforge_core.job_profiles import (
     product_job_name,
 )
 from openlakeforge_core.quality import MANIFEST_FILENAME, QualityManifest, QualityOutcome
+from openlakeforge_core.run_usage import DBT_OP_SUFFIX
 
 from openlakeforge_runtime import gold_maintenance
 from openlakeforge_runtime.bronze_csv import BronzeLoadResult
@@ -403,7 +404,7 @@ def _run_sized(tags: dict[str, str], size: JobSize | None) -> dict[str, str]:
 
 
 def _dbt_op_name(product: str) -> str:
-    return f"{product}_dbt_gold_assets"
+    return f"{product}{DBT_OP_SUFFIX}"
 
 
 def _executor(spec: ProductDefinitionSpec, inputs: ResolvedProductInputs) -> ExecutorDefinition:

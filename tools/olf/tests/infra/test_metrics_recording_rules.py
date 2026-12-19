@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from openlakeforge_core.run_usage import usage_queries
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 MODULE = REPO_ROOT / "infra/terraform/modules/observability/metrics"
@@ -266,6 +267,68 @@ def test_memory_is_summed_per_component_through_the_pod_label_join(tmp_path: Pat
         ],
         "promql_expr_test": [
             expect("olf:memory_working_set_bytes", "1m", {("dev", "trino"): 150, ("platform", "polaris"): 70}),
+        ],
+    }
+
+    result = promtool_test(tmp_path, [case])
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_the_run_usage_queries_give_each_containers_peak_size_and_only_for_the_runs_pods(tmp_path: Path) -> None:
+    """The exact query text of `GET .../runs/{run_id}/usage` (ADR 0024, decision 14), over a 5-minute window."""
+
+    def run_pod(name: str, op: str = "", run: str = "r1", stage: str = "dev", values: str = "1x20") -> dict[str, str]:
+        series = labels("kube_pod_labels", name, f"olf-{stage}", stage, label_dagster_run_id=run, label_dagster_op=op)
+        return {"series": series, "values": values}
+
+    def container(
+        metric: str, name: str, container: str, values: str, stage: str = "dev", **extra: str
+    ) -> dict[str, str]:
+        return {"series": labels(metric, name, f"olf-{stage}", stage, container=container, **extra), "values": values}
+
+    def sample(pod_name: str, container: str, value: float, **extra: str) -> dict[str, object]:
+        pairs = {"pod": pod_name, "container": container, **extra}
+        return {"labels": "{" + ",".join(f'{key}="{item}"' for key, item in pairs.items()) + "}", "value": value}
+
+    memory, cpu = "container_memory_working_set_bytes", "container_cpu_usage_seconds_total"
+    requests, limits = "kube_pod_container_resource_requests", "kube_pod_container_resource_limits"
+    dbt = {"label_dagster_op": "dbt_models"}
+    queries = usage_queries("dev", "r1", 300)
+    expected = {
+        "memory_peak": [
+            sample("run-pod", "dagster", 50),
+            sample("floe-a", "floe-runner", 300),
+            sample("dbt-pod", "dbt", 700, **dbt),
+        ],
+        # Half a core, as the float rate gives it.
+        "cpu_peak": [sample("dbt-pod", "dbt", 0.49999999999999994, **dbt)],
+        "requests": [sample("dbt-pod", "dbt", 2000, resource="memory", **dbt)],
+        "limits": [
+            sample("dbt-pod", "dbt", 4000, resource="memory", **dbt),
+            sample("dbt-pod", "dbt", 2, resource="cpu", **dbt),
+        ],
+    }
+    case: dict[str, object] = {
+        "interval": "30s",
+        "input_series": [
+            run_pod("run-pod"),
+            run_pod("floe-a", values="1 1 1 stale"),  # deleted before the evaluation: its peak still counts
+            run_pod("dbt-pod", op="dbt_models"),
+            run_pod("other-run", run="r2"),
+            run_pod("run-pod", stage="prod"),
+            container(memory, "run-pod", "dagster", "50x20"),
+            container(memory, "floe-a", "floe-runner", "100 300 200 stale"),
+            container(memory, "dbt-pod", "dbt", "700x20"),
+            container(memory, "other-run", "dagster", "9999x20"),
+            container(memory, "run-pod", "dagster", "8888x20", stage="prod"),
+            container(cpu, "dbt-pod", "dbt", "0+15x20"),  # 15 s of CPU every 30 s: half a core
+            container(requests, "dbt-pod", "dbt", "2000x20", resource="memory", unit="byte"),
+            container(limits, "dbt-pod", "dbt", "4000x20", resource="memory", unit="byte"),
+            container(limits, "dbt-pod", "dbt", "2x20", resource="cpu", unit="core"),
+        ],
+        "promql_expr_test": [
+            {"expr": queries[name], "eval_time": "5m", "exp_samples": samples} for name, samples in expected.items()
         ],
     }
 
