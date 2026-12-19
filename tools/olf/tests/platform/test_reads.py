@@ -545,7 +545,7 @@ def _usage(monkeypatch: pytest.MonkeyPatch, parts: dict[str, Any], *, job: str =
 def test_usage_reads_the_latest_successful_run_and_prints_its_table_and_the_smallest_size(
     fake: FakeAPI, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _usage(monkeypatch, {"run": _part(100), "floe": _part(3584, 4096)})
+    _usage(monkeypatch, {"run": _part(100), "floe": _part(5200, 6144)})
 
     result = _olf("jobs", "usage", JOB)
 
@@ -559,7 +559,7 @@ def test_usage_reads_the_latest_successful_run_and_prints_its_table_and_the_smal
         "part | memory peak | memory request | memory limit | cpu peak | cpu request | cpu limit",
         "-----+-------------+----------------+--------------+----------+-------------+----------",
         "run  | 100 MiB     | 512 MiB        | 2048 MiB     | 0.40     | 0.25        | -        ",
-        "floe | 3584 MiB    | 512 MiB        | 4096 MiB     | 0.40     | 0.25        | -        ",
+        "floe | 5200 MiB    | 512 MiB        | 6144 MiB     | 0.40     | 0.25        | -        ",
     ]
     assert "lower bound" in result.stdout
     assert yaml.safe_load(result.stdout.split("jobs.yml:\n")[1]) == {
