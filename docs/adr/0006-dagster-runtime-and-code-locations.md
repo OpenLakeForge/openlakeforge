@@ -123,11 +123,12 @@ stage holds its own share of it. A job takes a named size from
 its Floe Jobs and its dbt step. Time limits stay with `spec.jobs.size`, because
 the platform sets them before any project code is deployed. Sizing never
 changes how a job runs: its steps share the run pod, one after another, unless
-the compute engine computes inside the dbt step (Polars, DuckDB, Spark); then
-`k8s_job_executor` gives each step a Kubernetes Job and the dbt step its own
-size. Floe sizes its Jobs by the Dagster job that launches them, through the
-runner's `job_resources` (dagster-floe 0.13), because a domain's Silver assets
-are shared by every job that selects them. Enforced by: `run_pod_resources` in
+the compute engine computes inside the dbt step (Polars, DuckDB, Spark; ADR
+0025); then `k8s_job_executor` gives each step a Kubernetes Job and the dbt
+step its own size. Floe sizes its Jobs by the Dagster job that launches them,
+through the runner's `job_resources` (dagster-floe 0.13), because a domain's
+Silver assets are shared by every job that selects them. Enforced by:
+`run_pod_resources` in
 `infra/terraform/modules/orchestration/dagster/variables.tf`, `_executor` and
 `_job_sizes` in `packages/runtime/openlakeforge_runtime/product_dagster.py`,
 and `packages/core/openlakeforge_core/job_profiles.py`.
