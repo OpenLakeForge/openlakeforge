@@ -134,8 +134,13 @@ class _Kubectl:
     def __init__(self) -> None:
         self.secrets: dict[str, dict] = {}
         self.account_secrets: list[str] = []
+        self.nodes: list[dict[str, str]] = []  # each node's status.allocatable
+        self.node_reads = 0
 
-    def get(self, kind, *, name, namespace, output, **kwargs):
+    def get(self, kind, *, name=None, namespace=None, output=None, **kwargs):
+        if kind == "nodes":
+            self.node_reads += 1
+            return SimpleNamespace(ok=True, stdout=json.dumps({"items": [{"status": {"allocatable": a}} for a in self.nodes]}))
         if kind == "serviceaccount":
             return SimpleNamespace(ok=True, stdout=" ".join(self.account_secrets))
         if kind == "secret" and name in self.secrets:
@@ -2224,3 +2229,87 @@ def test_the_code_server_readiness_probe_runs_the_grpc_only_health_check() -> No
 
     assert deployment["readinessProbe"]["exec"]["command"] == ["python", "-c", CODE_SERVER_HEALTH_CHECK]
     assert deployment["resources"]["requests"] == {"cpu": "500m", "memory": "384Mi"}
+
+
+def _publish_with_jobs(harness, jobs: str | None) -> str:
+    """A new revision of the project with `jobs.yml` as given; returns its id."""
+    path = harness.spec.root / "lakehouse_code" / "jobs.yml"
+    path.write_text(jobs, encoding="utf-8") if jobs else path.unlink(missing_ok=True)
+    manifest = project_revision.build_project_revision(
+        harness.spec,
+        image=_IMAGE,
+        distribution_version=distribution_version_at(ROOT),
+        runtime_contract_version=runtime_contract_at(ROOT).version,
+    )
+    project_revision.publish(harness.store, manifest, harness.spec)
+    return manifest.revision
+
+
+_PROD_MEDIUM = """\
+apiVersion: openlakeforge.io/v1beta1
+kind: JobProfiles
+pipelines:
+  order_revenue_pipeline:
+    stages:
+      prod: {size: medium}
+"""
+# `medium` floe Job requests 2 CPU and 8192 MiB; `small` requests 500m and 1024 MiB.
+_SMALL_NODE = {"cpu": "1930m", "memory": "3500000Ki"}
+_BIG_NODE = {"cpu": "7910m", "memory": "30000000Ki"}
+
+
+@pytest.mark.parametrize("provider", [Provider.SCALEWAY, Provider.OVHCLOUD])
+def test_a_job_size_no_node_can_hold_is_refused_with_the_setting_to_lower(harness, provider: Provider) -> None:
+    revision = _publish_with_jobs(harness, _PROD_MEDIUM)
+    harness.kubectl.nodes = [_SMALL_NODE, _SMALL_NODE]
+
+    with pytest.raises(activation_module.ActivationError) as refused:
+        harness.deploy("prod", revision=revision, provider_kind=provider)
+
+    message = str(refused.value)
+    assert "order_revenue_pipeline on prod, floe: requests 2 CPU and 8192 MiB" in message
+    assert "the largest node allows 1.93 CPU and 3417 MiB" in message
+    assert "pipelines.order_revenue_pipeline.stages.prod.floe in lakehouse_code/jobs.yml" in message
+    assert message.count(" on prod, ") == 1  # the other jobs keep a size that fits
+    assert harness.helm.rollouts == []
+
+
+def test_a_size_that_comes_from_the_profile_default_names_spec_jobs_size(harness) -> None:
+    harness.kubectl.nodes = [{"cpu": "400m", "memory": "3500000Ki"}]
+
+    with pytest.raises(activation_module.ActivationError, match=r"gold_maintenance on dev, run: .*spec\.jobs\.size"):
+        harness.deploy("dev", provider_kind=Provider.SCALEWAY)
+
+
+def test_a_job_size_one_of_several_nodes_can_hold_is_accepted(harness) -> None:
+    revision = _publish_with_jobs(harness, _PROD_MEDIUM)
+    harness.kubectl.nodes = [_SMALL_NODE, _BIG_NODE, _SMALL_NODE]
+
+    harness.deploy("prod", revision=revision, provider_kind=Provider.SCALEWAY)
+
+    assert len(harness.helm.rollouts) == 1
+
+
+def test_a_stage_entry_is_checked_on_that_stage_only(harness) -> None:
+    revision = _publish_with_jobs(harness, _PROD_MEDIUM)
+    harness.kubectl.nodes = [_SMALL_NODE]
+
+    harness.deploy("dev", revision=revision, provider_kind=Provider.SCALEWAY)
+
+    assert len(harness.helm.rollouts) == 1
+
+
+def test_the_same_sizes_are_not_checked_on_the_local_provider(harness) -> None:
+    revision = _publish_with_jobs(harness, _PROD_MEDIUM)
+    harness.kubectl.nodes = [_SMALL_NODE]
+
+    harness.deploy("prod", revision=revision)
+
+    assert len(harness.helm.rollouts) == 1 and harness.kubectl.node_reads == 0
+
+
+def test_an_unreadable_node_list_stops_the_activation(harness) -> None:
+    harness.kubectl.nodes = []
+
+    with pytest.raises(activation_module.ActivationError, match="the cluster has no node"):
+        harness.deploy("dev", provider_kind=Provider.OVHCLOUD)
