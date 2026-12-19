@@ -19,7 +19,7 @@ import yaml
 from openlakeforge_core import load_lakehouse_inventory
 from openlakeforge_core.alert_policy import parse_alert_policy
 from openlakeforge_core.descriptors import LakehouseDescriptorError
-from openlakeforge_core.job_profiles import JOB_SIZES_ENV
+from openlakeforge_core.job_profiles import JOB_SIZES_ENV, job_parts, load_job_profiles
 from openlakeforge_core.log_archive import V1_LOOKBACK_SECONDS
 from openlakeforge_services.base import ServiceClientError
 from openlakeforge_services.dagster import DagsterClient
@@ -36,6 +36,7 @@ from olf.common.provider_contracts._validation import GENERIC_S3_STORAGE
 from olf.common.runtime_contract import RUNTIME_ALIASES as _RUNTIME_ALIASES
 from olf.common.runtime_contract import RUNTIME_ENV as _RUNTIME_ENV
 from olf.common.runtime_contract import RuntimeContractError, runtime_contract_at
+from olf.common.storage_sizes import quantity_bytes
 from olf.common.tooling import docker as docker_tooling
 from olf.common.tooling.helm import DEFAULT_ATOMIC_TIMEOUT
 from olf.infra import k8s
@@ -475,6 +476,81 @@ def _require_source_bindings(
             + "\nRun these commands with --set KEY=VALUE and --secret-from-env KEY=VAR as declared by each source:\n  "
             + "\n  ".join(commands)
         )
+
+
+_NODE_FIT_PROVIDERS = (Provider.SCALEWAY, Provider.OVHCLOUD)
+
+
+def _require_job_sizes_fit_a_node(provider: DeploymentProvider, *, root: Path, env: Mapping[str, str]) -> None:
+    """Refuse a job part whose request no node of the pool can hold: its pod would stay Pending with no error (#1944).
+
+    Capacity is read from the live nodes (`status.allocatable`), so there is no table of node types to keep. The
+    scheduler places by request, so the limit is not compared. A node is taken empty: a part that fits can still wait
+    while other pods fill the nodes.
+    """
+    context = provider.context
+    if context.provider not in _NODE_FIT_PROVIDERS:
+        return
+    stage = context.stage.value
+    inventory = load_lakehouse_inventory(root / "lakehouse_code")
+    catalog = load_size_catalog(context.paths.distribution_root, context.topology.jobs_size)
+    try:
+        profiles = load_job_profiles(root / "lakehouse_code", inventory)
+    except LakehouseDescriptorError as exc:
+        raise ActivationError(f"the revision's jobs.yml cannot be read, so its sizes cannot be checked: {exc}") from exc
+    result = provider.tools.kubectl.get(
+        "nodes",
+        context=_kube_context(provider),
+        kubeconfig=context.paths.kubeconfig_path,
+        output="json",
+        env=env,
+        check=False,
+    )
+    try:
+        if not result.ok:
+            raise ValueError(result.stderr.strip() or "kubectl get nodes failed")
+        nodes = [
+            (_millicores(node["status"]["allocatable"]["cpu"]), quantity_bytes(node["status"]["allocatable"]["memory"]))
+            for node in json.loads(result.stdout)["items"]
+        ]
+        if not nodes:
+            raise ValueError("the cluster has no node")
+    except (ValueError, KeyError, TypeError) as exc:
+        raise ActivationError(f"the node capacity cannot be read, so the job sizes cannot be checked: {exc}") from exc
+    biggest_cpu, biggest_memory = max(nodes, key=lambda node: (node[1], node[0]))
+    problems = []
+    for job, parts in job_parts(inventory).items():
+        size = profiles.size(job, stage, catalog)
+        entry_sets_it = size is not None
+        size = size or catalog.sizes[catalog.default]
+        for part in parts:
+            if part == "dbt" and context.topology.compute_engine == ComputeEngine.TRINO:
+                continue
+            resources = getattr(size, part)
+            cpu, memory = _millicores(resources.cpu), resources.memory_mb * 2**20
+            if any(cpu <= node_cpu and memory <= node_memory for node_cpu, node_memory in nodes):
+                continue
+            fix = (
+                f"pipelines.{job}.stages.{stage}.{part} in lakehouse_code/jobs.yml"
+                if entry_sets_it
+                else "spec.jobs.size in openlakeforge.yaml"
+            )
+            problems.append(
+                f"{job} on {stage}, {part}: requests {resources.cpu} CPU and {resources.memory_mb} MiB; the largest "
+                f"node allows {biggest_cpu / 1000:g} CPU and {biggest_memory // 2**20} MiB (lower {fix})"
+            )
+    if problems:
+        raise ActivationError(
+            "a job size does not fit on one node of the pool, so its pod would stay Pending:\n  "
+            + "\n  ".join(problems)
+            + "\nLower the size as shown, or use a larger node pool (it follows spec.query.size)."
+        )
+
+
+def _millicores(quantity: str) -> float:
+    """A Kubernetes CPU quantity ("4", "3920m", "0.5") in millicores."""
+    text = quantity.strip()
+    return float(text[:-1]) if text.endswith("m") else float(text) * 1000
 
 
 def _require_alert_receivers(provider: DeploymentProvider, *, store: RevisionStore, revision: str) -> None:
@@ -1151,6 +1227,7 @@ def deploy_revision(
             # binds per stage but this stage has not bound would only fail
             # later, as a run pod that cannot start.
             _require_source_bindings(provider, root=root, namespace=context.namespace, env=env)
+            _require_job_sizes_fit_a_node(provider, root=root, env=env)
             # Report import must run inside this stage-scoped contract
             # environment: it is what makes `deploy_optional_layer_artifacts`
             # below read the revision `materialize()`d above, under `root`,
