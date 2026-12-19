@@ -707,5 +707,6 @@ class RunUsage(BaseModel):
     state: MetricState
     reason: str
     observed_at: datetime
-    # `run`, `floe` and `dbt`: only the parts the run had. Several Floe pods report the largest peak of one pod.
+    # `floe` (the Floe Job pods), `dbt` (the dbt Gold step) and `run` (the run pod and every other step pod): only the
+    # parts the run had. A part with several pods reports the largest peak of one pod.
     parts: dict[Literal["run", "floe", "dbt"], RunPartUsage]

@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from typing import Literal, get_args
 
 from fastapi import HTTPException, Request
-from openlakeforge_core.run_usage import usage_queries
+from openlakeforge_core.run_usage import DBT_OP_SUFFIX, usage_queries
 from openlakeforge_services.base import ServiceClientError
 from openlakeforge_services.prometheus import PrometheusSeries
 
@@ -34,8 +34,9 @@ Part = Literal["run", "floe", "dbt"]
 def _part(series: PrometheusSeries) -> Part:
     if series.labels.get("container") == FLOE_CONTAINER:
         return "floe"
-    # Only the dbt step's pod carries `dagster/op`; the run pod and the Floe Job pods do not.
-    return "dbt" if series.labels.get("label_dagster_op") else "run"
+    # Off Trino every step has its own pod labelled `dagster/op`; only the dbt Gold step takes the `dbt` size, and the
+    # run pod and the other step pods (Bronze, Silver) take the `run` size.
+    return "dbt" if series.labels.get("label_dagster_op", "").endswith(DBT_OP_SUFFIX) else "run"
 
 
 def _value(series: PrometheusSeries | None) -> float | None:

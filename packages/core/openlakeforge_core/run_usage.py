@@ -10,6 +10,9 @@ from __future__ import annotations
 # The kubelet is scraped every 30 s (ADR 0024, decision 8); a 2 m rate holds four samples.
 RATE_WINDOW = "2m"
 SUBQUERY_STEP = "30s"
+# A product's dbt Gold step is the op `<product>_dbt_gold_assets`; the runtime names it from this suffix, and it takes
+# the `dbt` size. Every other step pod (Bronze, Silver) takes the `run` size.
+DBT_OP_SUFFIX = "_dbt_gold_assets"
 _BY = "pod, container, label_dagster_op"
 
 

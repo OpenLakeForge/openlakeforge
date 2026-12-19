@@ -1,5 +1,4 @@
 # Metrics
-| `GET /api/v1/stages/{stage}/runs/{run_id}/usage` | `get_run_usage` | `data-engineer` |
 
 What the optional metrics backend serves, how the end-to-end suite verifies it,
 and what it costs. The decisions behind it are
@@ -196,12 +195,13 @@ another stage is a 404 and Prometheus is not asked; the run ID in the queries is
 the one Dagster returned.
 
 A run has up to three parts, told apart by container name and the
-`dagster/op` pod label: `run` (the run pod), `floe` (the container
-`floe-runner` of the Floe Job pods) and `dbt` (the dbt step's pod, on engines
-other than Trino). Only the parts found are listed. Where a run has several
-Floe pods, the part is the pod with the largest peak, because a size applies to
-each pod. A value Prometheus does not hold, such as a limit that is not set, is
-`null`, never `0`.
+`dagster/op` pod label: `floe` (the container `floe-runner` of the Floe Job
+pods), `dbt` (the pod of the op `<product>_dbt_gold_assets`, on engines other
+than Trino) and `run` (every other pod: the run pod and, off Trino, the pod of
+each other step, such as Bronze). Only the parts found are listed. Where a part
+has several pods, it reports the pod with the largest peak, because a size
+applies to each pod. A value Prometheus does not hold, such as a limit that is
+not set, is `null`, never `0`.
 
 ```json
 {"stage": "dev", "run_id": "6c1f3a5e-0000-4000-8000-000000000002",
@@ -226,6 +226,7 @@ than the scrape interval.
 
 | Route | Operation | Floor |
 | --- | --- | --- |
+| `GET /api/v1/stages/{stage}/runs/{run_id}/usage` | `get_run_usage` | `data-engineer` |
 | `GET /api/v1/stages/{stage}/metrics` | `list_stage_metrics` | `data-engineer` |
 | `GET /api/v1/stages/{stage}/metrics/{series}?range=<r>` | `get_stage_metric` | `data-engineer` |
 | `GET /api/v1/platform/metrics/{series}?range=<r>` | `get_platform_metric` | `data-engineer` |

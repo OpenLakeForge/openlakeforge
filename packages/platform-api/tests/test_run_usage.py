@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from conftest import Mint
 from fastapi.testclient import TestClient
+from openlakeforge_core.run_usage import DBT_OP_SUFFIX
 from test_metrics import FakePrometheus, _api, dagster, prometheus  # noqa: F401 - the fixtures
 from test_reads import UNREACHABLE, FakeDagster, _as
 
@@ -36,6 +37,7 @@ def _container(value: float, pod: str, container: str, op: str = "", **extra: st
 
 
 GI = 1024**3
+DBT_OP = f"orders{DBT_OP_SUFFIX}"
 
 
 @pytest.fixture
@@ -47,25 +49,25 @@ def usage(prometheus: FakePrometheus) -> FakePrometheus:  # noqa: F811
             _container(1.0 * GI, "dagster-run-1", "dagster"),
             _container(2.0 * GI, "floe-a", "floe-runner"),
             _container(3.5 * GI, "floe-b", "floe-runner"),
-            _container(4.0 * GI, "dbt-pod", "dbt", "dbt_models"),
+            _container(4.0 * GI, "dbt-pod", "dbt", DBT_OP),
         ],
         "container_cpu_usage_seconds_total": [
             _container(0.25, "dagster-run-1", "dagster"),
             _container(0.5, "floe-a", "floe-runner"),
             _container(0.0, "floe-b", "floe-runner"),
-            _container(1.5, "dbt-pod", "dbt", "dbt_models"),
+            _container(1.5, "dbt-pod", "dbt", DBT_OP),
         ],
         "kube_pod_container_resource_requests": [
             _container(0.5 * GI, "dagster-run-1", "dagster", resource="memory"),
             _container(1 * GI, "floe-b", "floe-runner", resource="memory"),
             _container(0.1, "floe-b", "floe-runner", resource="cpu"),
-            _container(2 * GI, "dbt-pod", "dbt", "dbt_models", resource="memory"),
+            _container(2 * GI, "dbt-pod", "dbt", DBT_OP, resource="memory"),
         ],
         "kube_pod_container_resource_limits": [
             _container(2 * GI, "dagster-run-1", "dagster", resource="memory"),
             _container(4 * GI, "floe-b", "floe-runner", resource="memory"),
             _container(2.0, "floe-b", "floe-runner", resource="cpu"),
-            _container(4 * GI, "dbt-pod", "dbt", "dbt_models", resource="memory"),
+            _container(4 * GI, "dbt-pod", "dbt", DBT_OP, resource="memory"),
         ],
     }
     return prometheus
@@ -274,3 +276,22 @@ def test_a_running_run_is_read_up_to_now(
 def test_an_analyst_reads_no_run_usage(api: TestClient, mint: Mint, usage: FakePrometheus) -> None:
     assert api.get(PATH, headers=_as(mint, "analyst")).status_code == 403
     assert usage.queries == []
+
+
+def test_a_step_pod_takes_the_run_size_and_only_the_dbt_gold_step_takes_the_dbt_size(
+    api: TestClient, mint: Mint, prometheus: FakePrometheus  # noqa: F811
+) -> None:
+    # Off Trino every step has its own pod labelled `dagster/op`: the Bronze step is not the dbt step.
+    prometheus.up = []
+    prometheus.instant = {
+        "container_memory_working_set_bytes": [
+            _container(1.0 * GI, "dagster-run-1", "dagster"),
+            _container(6.0 * GI, "bronze-pod", "dagster", "orders_dlt_bronze"),
+            _container(4.0 * GI, "dbt-pod", "dbt", DBT_OP),
+        ]
+    }
+
+    parts = api.get(PATH, headers=_as(mint, "data-engineer")).json()["parts"]
+
+    assert parts["run"]["memory_peak_bytes"] == 6.0 * GI
+    assert parts["dbt"]["memory_peak_bytes"] == 4.0 * GI

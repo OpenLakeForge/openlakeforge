@@ -62,8 +62,9 @@ series; every scrape has limits, and the deployment has a series budget.** Raw
 scraped series are inputs to the rules and are never served, except through the
 one run-usage read of D4. The run ID is a label of `kube_pod_labels` alone
 (D14). `stage` takes a stage name or `platform` (nodes, `olf-system`, the
-ops bucket). The two Dagster series take `job` and, on `pipeline_runs`, the run's `status` from the run
-storage, both bounded. Every job sets `sample_limit`, `label_limit`,
+ops bucket). The two Dagster series take `job` and, on `pipeline_runs`, the
+run's `status` from the run storage, both bounded. Every job sets
+`sample_limit`, `label_limit`,
 `label_value_length_limit` and `target_limit`, and every rule group a series
 `limit`, so a misbehaving target fails its scrape (`up` 0, read as
 `unavailable`) instead of growing the database. The series budget is 10,000
@@ -75,11 +76,11 @@ not a bound Prometheus enforces. Values:
 `tools/olf/olf/infra/e2e/_metrics.py`.
 
 **D4. Only the platform API queries Prometheus, through a fixed catalog of
-named series with fixed ranges and no PromQL (one fixed exception, below); unavailable reads as `unavailable`,
-never healthy and never zero.** A route names a series from the
-catalog and a range from `1h`, `6h`, `24h`, `7d`; no route takes `start`,
-`end`, `step` or a query, and the query text is server-side. A range longer
-than the retention is a 400, not a short answer that looks complete. The stage
+named series with fixed ranges and no PromQL (one fixed exception, below);
+unavailable reads as `unavailable`, never healthy and never zero.** A route
+names a series from the catalog and a range from `1h`, `6h`, `24h`, `7d`; no
+route takes `start`, `end`, `step` or a query, and the query text is
+server-side. A range longer than the retention is a 400, not a short answer that looks complete. The stage
 health routes' `range` is the same list (one `RANGES` in code), where it scopes
 only the failed-run counts. Prometheus not answering, every target behind a
 series down for the range, or no sample in the range reads `unavailable` with
@@ -177,7 +178,7 @@ they are bounded by concurrent pods and the size cap, and dropping the label
 would merge pods' samples. They are never served as series. The one exception
 is D4's run-usage read, which returns a peak value per part and never a
 series (#1944: size a job from what it used). It finds a run's pods by two pod
-labels, `dagster/run-id` and `dagster/op`, which kube-state-metrics now exposes
+labels, `dagster/run-id` and `dagster/op`, which kube-state-metrics exposes
 on `kube_pod_labels` and nowhere else (the recording rules drop them, so no
 `olf:` series carries them). The cost: the two labels add no series, since
 every pod already has its own `kube_pod_labels` series; the two resource
@@ -280,5 +281,4 @@ limits. The ten questions of the 2026-11-17 proposal were closed on 2026-11-23:
 - 2026-12-19 (#1944): D3, D4, D14: one exception to "no raw series, no run ID
   label": the run-usage read, with peak values per part and no series.
   kube-state-metrics exposes `dagster/run-id` and `dagster/op` on
-  `kube_pod_labels` and the two resource metrics. Needs the maintainer's
-  approval.
+  `kube_pod_labels` and the two resource metrics.
