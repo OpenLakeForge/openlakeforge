@@ -2,8 +2,8 @@
 
 | | |
 | --- | --- |
-| Status | Proposed: D1 to D5 describe how Polars, DuckDB and Spark in local mode run today (#1941, #1945); D6 is not built |
-| Built | local ✔ · Scaleway ✔ (Polars, DuckDB, Spark; keyed) · onprem and OVHcloud ✘ (not run) · AWS ✘ (Glue, D5) · Azure ✘ (not run) |
+| Status | Binding: D1 to D5 describe how Polars, DuckDB and Spark in local mode run today (#1941, #1945); D6 is proposed, not built |
+| Built | local ✔ · Scaleway and OVHcloud ✔ (Polars, DuckDB, Spark; keyed) · onprem ✘ (not run) · AWS ✘ (Glue, D5) · Azure ✘ (not run) |
 
 ## Context
 
