@@ -111,13 +111,13 @@ step. A full refresh re-ingests Bronze and never re-extracts: cursors and
 files stay. Enforced by: `packages/core/openlakeforge_core/runs.py`.
 
 **D10. Runs execute in isolated pods on the project-code image, with default
-resources.** Every run pod requests 250m CPU and 512Mi memory, with a 2Gi
-memory limit and no CPU limit; the dlt extract and dbt run inside it, so this
-sizes them too. The values are a safe Slim default, not a measurement: a run
-that outgrows the limit is OOMKilled. Floe Jobs are sized by their own runner.
-A project sizes each Dagster job in `jobs.yml` (ADR 0005 D1), with a size per
-stage where they differ: the data a job moves goes through all its steps, and a
-stage holds its own share of it. A job takes a named size from
+resources.** By default a run pod requests 250m CPU and 512Mi memory, with a
+2Gi memory limit and no CPU limit. The dlt extract runs inside it, and so does
+dbt on Trino, so this sizes them too. The values are a safe Slim default, not a
+measurement: a run that outgrows the limit is OOMKilled. Floe Jobs are sized by
+their own runner. A project sizes each Dagster job in `jobs.yml` (ADR 0005 D1),
+with a size per stage where they differ: the data a job moves goes through all
+its steps, and a stage holds its own share of it. A job takes a named size from
 `release/job-sizes.yaml`, which activation hands the pods as
 `OPENLAKEFORGE_JOB_SIZES`, and can then set the CPU and memory of its run pod,
 its Floe Jobs and its dbt step. Time limits stay with `spec.jobs.size`, because
@@ -195,5 +195,5 @@ and `packages/core/openlakeforge_core/job_profiles.py`.
 - 2026-12-16: D10 changed: `jobs.yml` sizes each dlt, Floe and dbt job, per
   stage if need be, and a sized dlt or dbt step runs in its own Kubernetes Job.
 - 2026-12-18 (#1944): D10 changed: `jobs.yml` sizes each Dagster job rather
-  than each source, domain and product, and a sized job no longer runs its steps
-  in their own Kubernetes Jobs.
+  than each source, domain and product. Only the compute engine, not a size,
+  now gives the steps their own Kubernetes Jobs.

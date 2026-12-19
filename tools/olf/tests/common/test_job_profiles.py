@@ -99,6 +99,11 @@ def test_the_maintenance_jobs_are_sized_like_any_job(project: Path) -> None:
         ("pipelines:\n  order_revenue_pipeline: {run: {}}\n", "run"),
         ("pipelines:\n  order_revenue_pipeline: {run: {cpu: 2}}\n", "cpu"),
         ("pipelines:\n  order_revenue_pipeline: {run: {memory_mb: 2Gi}}\n", "memory_mb"),
+        # The runtime loads jobs.yml without the schema, so the loader must refuse a null itself.
+        ("pipelines:\n  order_revenue_pipeline: {size: null}\n", "size must be one of"),
+        ("pipelines:\n  order_revenue_pipeline: {run: {cpu: null}}\n", "cpu must be a quoted"),
+        ("pipelines:\n  order_revenue_pipeline: {run: {memory_mb: null}}\n", "memory_mb must be a positive"),
+        ("pipelines:\n  order_revenue_pipeline: {run: {memory_limit_mb: null}}\n", "memory_limit_mb must be a pos"),
         ("sources:\n  crm: {size: large}\n", "sources"),
     ],
 )

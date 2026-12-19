@@ -165,7 +165,7 @@ def load_job_profiles(lakehouse_root: str | Path, inventory: LakehouseInventory)
 
 def _setting(fields: Mapping[str, Any], where: str) -> _Setting:
     size = fields.get("size")
-    if size is not None and size not in SIZES:
+    if "size" in fields and size not in SIZES:
         raise LakehouseDescriptorError(f"{where}.size must be one of {list(SIZES)}")
     parts = {part: _resources(fields[part], f"{where}.{part}") for part in PARTS if part in fields}
     return _Setting(size, parts)
@@ -176,11 +176,11 @@ def _resources(document: object, where: str) -> dict[str, Any]:
     if not values:
         raise LakehouseDescriptorError(f"{where} must set at least one of {list(_RESOURCE_FIELDS)}")
     cpu = values.get("cpu")
-    if cpu is not None and (not isinstance(cpu, str) or not _CPU.fullmatch(cpu)):
+    if "cpu" in values and (not isinstance(cpu, str) or not _CPU.fullmatch(cpu)):
         raise LakehouseDescriptorError(f'{where}.cpu must be a quoted number of cores or millicores ("2", "500m")')
     for key in ("memory_mb", "memory_limit_mb"):
         value = values.get(key)
-        if value is not None and (not isinstance(value, int) or isinstance(value, bool) or value < 1):
+        if key in values and (not isinstance(value, int) or isinstance(value, bool) or value < 1):
             raise LakehouseDescriptorError(f"{where}.{key} must be a positive integer, in MiB")
     return values
 
