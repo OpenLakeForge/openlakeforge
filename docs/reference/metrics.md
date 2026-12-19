@@ -81,9 +81,9 @@ raw kubelet and kube-state-metrics series of run pods carry the run ID in their
 `pod` label (a run's Job is `dagster-run-<run_id>`), and `kube_pod_labels`
 carries it as `label_dagster_run_id`, with the step as `label_dagster_op`. They
 live for the pod's lifetime plus the staleness window and are bounded by how
-many pods run at once. They are never served as series, and the recording
-rules drop the labels. They are collected for the run-usage read that follows
-(#1944), which compares a run's peaks with its requests and limits.
+many pods run at once. They are never served as series; [Run
+usage](#run-usage) reads peak values from them, and the recording rules drop the
+labels.
 
 | Limit | Value | Effect |
 | --- | --- | --- |
@@ -183,10 +183,50 @@ Prometheus series is always complete within retention. `state` is one of:
 `reason` says which. The stage health routes' `metrics` integration takes the
 same vocabulary ([health signals](health-signals.md)).
 
+## Run usage
+
+`GET /api/v1/stages/{stage}/runs/{run_id}/usage` answers, for one Dagster run,
+each part's peak memory and CPU next to its request and limit, so a job can be
+sized from what it used (#1944). It is the one read outside the catalog
+([ADR 0024](../adr/0024-metrics-prometheus-reference-and-read-path.md), D4 and
+D14): four fixed queries, no series, and no query, start, end or step
+parameter. The API first reads the run from the stage's Dagster, so a run of
+another stage is a 404 and Prometheus is not asked; the run ID in the queries is
+the one Dagster returned.
+
+A run has up to three parts, told apart by container name and the
+`dagster/op` pod label: `floe` (the container `floe-runner` of the Floe Job
+pods), `dbt` (the pod of the op `<product>_dbt_gold_assets`, on engines other
+than Trino) and `run` (every other pod: the run pod and, off Trino, the pod of
+each other step, such as Bronze). Only the parts found are listed. Where a part
+has several pods, each peak is the largest of any one pod, because a size
+applies to each pod; memory and CPU can come from different pods. A value
+Prometheus does not hold, such as a limit that is not set, is `null`, never `0`.
+
+```json
+{"stage": "dev", "run_id": "6c1f3a5e-0000-4000-8000-000000000002",
+ "job": "orders_job", "state": "available",
+ "reason": "read from the metrics backend; peaks come from samples every 30 s",
+ "observed_at": "2026-12-19T10:00:00Z",
+ "parts": {"floe": {"memory_peak_bytes": 3758096384,
+                    "memory_request_bytes": 1073741824,
+                    "memory_limit_bytes": 4294967296,
+                    "cpu_peak_cores": 0.5, "cpu_request_cores": null,
+                    "cpu_limit_cores": 2}}}
+```
+
+The peaks are over the run's window plus 60 s either side, evaluated 60 s after
+its end, or now if that is earlier or the run is still running. The kubelet is
+scraped every 30 s, so a short spike can be missed and a peak is a lower bound.
+`state` uses the vocabulary above: `unavailable` when Prometheus does not answer, when the run is older than
+`retention_days`, or when no sample was kept, for example for a run shorter
+than the scrape interval.
+
 ## Routes
 
 | Route | Operation | Floor |
 | --- | --- | --- |
+| `GET /api/v1/stages/{stage}/runs/{run_id}/usage` | `get_run_usage` | `data-engineer` |
 | `GET /api/v1/stages/{stage}/metrics` | `list_stage_metrics` | `data-engineer` |
 | `GET /api/v1/stages/{stage}/metrics/{series}?range=<r>` | `get_stage_metric` | `data-engineer` |
 | `GET /api/v1/platform/metrics/{series}?range=<r>` | `get_platform_metric` | `data-engineer` |
