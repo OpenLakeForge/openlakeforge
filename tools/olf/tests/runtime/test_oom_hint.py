@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Generator
-from types import SimpleNamespace
+from datetime import UTC, datetime, timedelta
+from itertools import count
+from pathlib import Path
 from typing import Any
-from unittest.mock import create_autospec
 
 import pytest
 
@@ -13,18 +14,17 @@ pytest.importorskip("dagster")
 pytest.importorskip("dagster_k8s")
 pytest.importorskip("floe_dagster")
 
-from dagster import DagsterInstance, Failure
-from dagster._core.executor.step_delegating import CheckStepHealthResult
+from dagster import DagsterInstance, Failure, execute_job, job, op, reconstructable
+from dagster._core.executor.step_delegating import step_delegating_executor
 from dagster_k8s import k8s_job_executor
-from dagster_k8s.client import DagsterKubernetesClient
-from dagster_k8s.executor import K8sStepHandler
 from floe_dagster.manifest import ManifestRunnerDefinition
 from floe_dagster.runner import Runner, RunResult, drain
 from kubernetes import client as k8s
-from openlakeforge_runtime.oom_hint import OomHintRunner, OomHintStepHandler, with_oom_hint
+from openlakeforge_runtime.oom_hint import OomHintRunner, with_oom_hint
 
 JOB = "order_revenue_pipeline"
 DBT_OP = "order_revenue_dbt_gold_assets"
+BRONZE_OP = "crm_bronze_resources"
 
 
 # The fields without a default that the hint does not read.
@@ -87,71 +87,113 @@ def test_any_other_end_of_a_floe_job_is_left_to_dagster_floe(reason: str | None,
     assert drain(_stream(reason, exit_code)).failure_reason == reason
 
 
-def _pod(reason: str) -> k8s.V1Pod:
-    terminated = k8s.V1ContainerStateTerminated(exit_code=137, reason=reason)
-    status = k8s.V1ContainerStatus(
-        name="dagster",
-        image="project-code",
-        image_id="",
-        ready=False,
-        restart_count=0,
-        state=k8s.V1ContainerState(terminated=terminated),
+@op(name=DBT_OP)
+def _dbt() -> None: ...
+
+
+@op(name=BRONZE_OP)
+def _bronze() -> None: ...
+
+
+_EXECUTOR = {
+    "job_image": "example/project-code:test",
+    "step_k8s_config": {"container_config": {"resources": {"limits": {"memory": "4096Mi"}}}},
+    "per_step_k8s_config": {DBT_OP: {"container_config": {"resources": {"limits": {"memory": "16384Mi"}}}}},
+}
+
+
+_RUN_LAUNCHER = {
+    "module": "dagster_k8s",
+    "class": "K8sRunLauncher",
+    "config": {
+        "service_account_name": "dagster",
+        "job_namespace": "olf-prod",
+        "instance_config_map": "dagster-instance",
+        "dagster_home": "/opt/dagster/dagster_home",
+        "load_incluster_config": False,
+    },
+}
+
+
+@job(name=JOB, executor_def=with_oom_hint(k8s_job_executor.configured(_EXECUTOR), stage="prod", dbt_op_name=DBT_OP))
+def _pipeline() -> None:
+    _dbt()
+    _bronze()
+
+
+class _Cluster:
+    """The Kubernetes API the executor calls: each Job it creates fails, its pod terminated for `reason`."""
+
+    def __init__(self, reason: str | None) -> None:
+        self.reason = reason
+        self.jobs: dict[str, k8s.V1Job] = {}
+
+    def create_namespaced_job(self, *, body: k8s.V1Job, **_kwargs: Any) -> None:
+        self.jobs[body.metadata.name] = body
+
+    def read_namespaced_job_status(self, _name: str, **_kwargs: Any) -> k8s.V1Job:
+        return k8s.V1Job(status=k8s.V1JobStatus(failed=1))
+
+    def list_namespaced_pod(self, *, label_selector: str, **_kwargs: Any) -> k8s.V1PodList:
+        if self.reason is None:
+            raise k8s.ApiException(status=403, reason="Forbidden")
+        spec = self.jobs[label_selector.removeprefix("job-name=")].spec.template.spec
+        status = k8s.V1ContainerStatus(
+            name=spec.containers[0].name,
+            image="project-code",
+            image_id="",
+            ready=False,
+            restart_count=0,
+            state=k8s.V1ContainerState(
+                terminated=k8s.V1ContainerStateTerminated(exit_code=137, reason=self.reason),
+            ),
+        )
+        return k8s.V1PodList(items=[k8s.V1Pod(spec=spec, status=k8s.V1PodStatus(container_statuses=[status]))])
+
+
+def _failures(reason: str | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    """Each step's failure message, from a run whose step pods all end with `reason`."""
+    cluster = _Cluster(reason)
+    monkeypatch.setattr("kubernetes.config.load_kube_config", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr("kubernetes.client.BatchV1Api", lambda **_kwargs: cluster)
+    monkeypatch.setattr("kubernetes.client.CoreV1Api", lambda **_kwargs: cluster)
+    # Dagster checks a step's health every 20 s: a clock that gains a minute per reading makes each loop due.
+    monkeypatch.setenv("DAGSTER_STEP_DELEGATING_EXECUTOR_SLEEP_SECONDS", "0.01")
+    ticks = (datetime.now(UTC) + timedelta(minutes=minute) for minute in count())
+    monkeypatch.setattr(step_delegating_executor, "get_current_datetime", lambda: next(ticks))
+    with (
+        DagsterInstance.local_temp(str(tmp_path), overrides={"run_launcher": _RUN_LAUNCHER}) as instance,
+        execute_job(reconstructable(_pipeline), instance) as run,
+    ):
+        return {
+            event.step_key: event.step_failure_data.error.message
+            for event in run.all_events
+            if event.is_step_failure and event.step_key
+        }
+
+
+def test_an_oomkilled_step_pod_fails_its_step_with_the_part_that_sizes_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    failures = _failures("OOMKilled", tmp_path, monkeypatch)
+
+    assert set(failures) == {DBT_OP, BRONZE_OP}
+    assert failures[DBT_OP].endswith(
+        "out of memory: the dbt step of order_revenue_pipeline on prod was OOMKilled at its 16384Mi limit. "
+        "Raise pipelines.order_revenue_pipeline.stages.prod.dbt.memory_limit_mb in lakehouse_code/jobs.yml."
     )
-    resources = k8s.V1ResourceRequirements(limits={"memory": "16384Mi"})
-    container = k8s.V1Container(name="dagster", resources=resources)
-    return k8s.V1Pod(spec=k8s.V1PodSpec(containers=[container]), status=k8s.V1PodStatus(container_statuses=[status]))
-
-
-def _handler(step: str, pods: Any, *, healthy: bool = False) -> OomHintStepHandler:
-    # Autospec of the pinned dagster-k8s: an upgrade that renames what the hint reads fails here.
-    inner = create_autospec(K8sStepHandler, instance=True)
-    inner.check_step_health.return_value = (
-        CheckStepHealthResult.healthy() if healthy else CheckStepHealthResult.unhealthy(reason="failed Kubernetes job")
+    # Outside the dbt step, a step does a run pod's work at the run pod's size.
+    assert failures[BRONZE_OP].endswith(
+        "out of memory: the run pod of order_revenue_pipeline on prod was OOMKilled at its 4096Mi limit. "
+        "Raise pipelines.order_revenue_pipeline.stages.prod.run.memory_limit_mb in lakehouse_code/jobs.yml."
     )
-    inner._get_step_key.return_value = step
-    inner._get_k8s_step_job_name.return_value = "dagster-step-1"
-    inner._get_container_context.return_value = SimpleNamespace(namespace="olf-prod")
-    inner._api_client = create_autospec(DagsterKubernetesClient, instance=True)
-    inner._api_client.get_pods_in_job.side_effect = pods if isinstance(pods, Exception) else [pods]
-    return OomHintStepHandler(inner, "prod", DBT_OP)
 
 
-_CONTEXT: Any = SimpleNamespace(dagster_run=SimpleNamespace(job_name=JOB))
+@pytest.mark.parametrize("reason", ["Error", None], ids=["another kill", "pod unreadable"])
+def test_a_step_pod_that_failed_otherwise_keeps_dagsters_reason(
+    reason: str | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    failures = _failures(reason, tmp_path, monkeypatch)
 
-
-@pytest.mark.parametrize(("step", "part"), [(DBT_OP, "dbt"), ("crm_bronze_resources", "run")])
-def test_an_oomkilled_step_pod_names_the_part_that_sizes_it(step: str, part: str) -> None:
-    health = _handler(step, [_pod("OOMKilled")]).check_step_health(_CONTEXT)
-
-    assert not health.is_healthy
-    assert "OOMKilled at its 16384Mi limit" in health.unhealthy_reason
-    assert f"pipelines.{JOB}.stages.prod.{part}.memory_limit_mb" in health.unhealthy_reason
-
-
-@pytest.mark.parametrize("pods", [[_pod("Error")], [], RuntimeError("forbidden")])
-def test_a_step_that_failed_otherwise_keeps_dagsters_reason(pods: Any) -> None:
-    assert _handler(DBT_OP, pods).check_step_health(_CONTEXT).unhealthy_reason == "failed Kubernetes job"
-
-
-def test_a_healthy_step_reads_no_pod() -> None:
-    handler = _handler(DBT_OP, [], healthy=True)
-
-    assert handler.check_step_health(_CONTEXT).is_healthy
-    handler._handler._api_client.get_pods_in_job.assert_not_called()
-
-
-def test_the_hint_wraps_the_step_handler_of_the_real_kubernetes_executor(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("kubernetes.config.load_incluster_config", lambda: None)
-    definition = with_oom_hint(
-        k8s_job_executor.configured({"max_concurrent": 1, "job_namespace": "olf-prod"}),
-        stage="prod",
-        dbt_op_name=DBT_OP,
-    )
-    config = definition.config_schema.resolve_config({}).value["config"]
-
-    with DagsterInstance.ephemeral() as instance:
-        executor = definition.executor_creation_fn(SimpleNamespace(instance=instance, executor_config=config))
-
-    assert definition.name == "k8s"
-    assert isinstance(executor._step_handler, OomHintStepHandler)
-    assert isinstance(executor._step_handler._handler, K8sStepHandler)
+    assert set(failures) == {DBT_OP, BRONZE_OP}
+    assert all("Discovered failed Kubernetes job" in message for message in failures.values())
