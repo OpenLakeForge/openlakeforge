@@ -365,13 +365,10 @@ the named series of [Metrics](metrics.md) over its fixed ranges. No route takes
 a query, start, end or step; an unknown series is 404 and an unknown range 400.
 Each read is held to 5 seconds.
 
-`get_run_usage` is the one metrics read outside that catalog: for one run it
-answers each part's (`run`, `floe`, `dbt`) peak memory and CPU beside its
-request and limit, as peak values and never a series, with `null` for a value
-the backend does not hold. It reads the run from the stage's Dagster first, so
-a run of another stage is 404, and takes no query, start, end or step. Peaks
-come from samples every 30 s, so a short spike can be missed. See [Run
-usage](metrics.md#run-usage) and [ADR 0024](../adr/0024-metrics-prometheus-reference-and-read-path.md).
+`get_run_usage` is the one metrics read outside that catalog: peak memory and CPU
+per part of one run beside its request and limit, never a series. The run is
+read from the stage's Dagster first, so another stage's run is 404. See [Run
+usage](metrics.md#run-usage).
 
 ## Governed context
 
