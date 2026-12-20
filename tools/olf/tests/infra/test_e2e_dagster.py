@@ -3,6 +3,7 @@ from http.client import RemoteDisconnected
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 import requests
@@ -870,3 +871,81 @@ def test_graphql_transport_without_a_forward_does_not_retry_a_timeout() -> None:
     with pytest.raises(DagsterTransientError):
         _dagster._graphql_over(route)("query Runs { runs }", None)
     assert session.calls == 1
+
+
+class _FlakyForward:
+    """A Dagster route over a real `PortForwardHandle`, whose forward has just died.
+
+    `relaunches` says how each relaunch goes: "up", "exits" (kubectl gives up before it binds the port) or "hangs"
+    (kubectl never binds it). `first_error` is how the first request fails; later ones are refused while down.
+    """
+
+    def __init__(self, tmp_path: Path, relaunches: list[str], first_error: Exception | None = None) -> None:
+        from olf.infra import access, k8s
+
+        self.sent: list[str] = []
+        self._first_error = first_error
+        self._log = tmp_path / "pf.log"
+        self._outcomes = iter(["up", *relaunches])
+        self.launches = 0
+        handle = k8s.PortForwardHandle(self._launch, k8s._free_local_port(), str(self._log), label="olf-dev/dagster")
+        self._port = handle.port
+        self._up = False
+        self.route = access.Route(f"http://127.0.0.1:{handle.port}", revive=lambda: handle.revive(force=True))
+        object.__setattr__(self.route, "session", lambda: self)
+
+    def _launch(self) -> Any:
+        outcome = next(self._outcomes)
+        self.launches += 1
+        self._up = outcome == "up"
+        bound = f"Forwarding from 127.0.0.1:{getattr(self, '_port', 0)} -> 80\n"
+        self._log.write_text(bound if self._up else "error: dial tcp: connect: network is unreachable\n")
+        process = Mock()
+        process.poll.return_value = 1 if outcome == "exits" else None
+        return process
+
+    def post(self, _url: str, *, json: dict[str, Any], **_kwargs: object) -> Any:
+        self.sent.append(json["query"])
+        if self._first_error is not None:
+            error, self._first_error = self._first_error, None
+            raise error
+        if not self._up:
+            raise requests.ConnectionError(ConnectionRefusedError(111, "Connection refused"))
+        answer = {"data": {"runOrError": {"__typename": "Run", "status": "SUCCESS"}}}
+        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: answer)
+
+    def client(self) -> DagsterClient:
+        return DagsterClient("http://dagster/graphql", request_json=_dagster._graphql_over(self.route))
+
+
+@pytest.mark.parametrize("failure", ["exits", "hangs"])
+def test_a_poll_carries_on_after_relaunches_of_the_forward_that_failed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failure: str
+) -> None:
+    monkeypatch.setattr("olf.infra.k8s.PORT_FORWARD_READY_TIMEOUT_SECONDS", 0)
+    forward = _FlakyForward(tmp_path, [failure, failure, "up"])
+
+    forward.client().poll("sales_order_revenue_pipeline", "run-1", attempts=3, delay=0)
+
+    assert forward.launches == 1 + 3
+
+
+def test_a_poll_gives_up_with_the_clear_error_after_three_failed_relaunches_in_a_row(tmp_path: Path) -> None:
+    from olf.infra import k8s
+
+    forward = _FlakyForward(tmp_path, ["exits"] * 4)
+
+    with pytest.raises(k8s.KubectlError, match=r"(?s)died again after 3.*network is unreachable"):
+        forward.client().poll("sales_order_revenue_pipeline", "run-1", attempts=10, delay=0)
+
+    assert forward.launches == 1 + k8s.PORT_FORWARD_MAX_REVIVALS
+
+
+@pytest.mark.parametrize("error", [None, _RESET, _TIMEOUT], ids=["refused", "reset", "timeout"])
+def test_a_mutation_is_not_sent_again_when_the_relaunch_fails(tmp_path: Path, error: Exception | None) -> None:
+    forward = _FlakyForward(tmp_path, ["exits"], first_error=error)
+
+    with pytest.raises(DagsterTransientError):
+        _dagster._graphql_over(forward.route)("mutation { launchPipelineExecution }", None)
+
+    assert len(forward.sent) == 1

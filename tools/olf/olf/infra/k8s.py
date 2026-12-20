@@ -38,6 +38,10 @@ class KubectlError(RuntimeError):
     pass
 
 
+class PortForwardRelaunchError(KubectlError):
+    """One relaunch of a port-forward failed; the next `revive` tries again until the cap."""
+
+
 REPLICAS_ANNOTATION = "openlakeforge.io/restore-replicas"
 PORT_FORWARD_READY_TIMEOUT_SECONDS = 30.0
 PORT_FORWARD_READY_POLL_SECONDS = 0.1
@@ -616,6 +620,7 @@ class PortForwardHandle:
     refused" against a healthy service. `revive` replaces the dead process on
     the same local port, at most `PORT_FORWARD_MAX_REVIVALS` times in a row: a
     relaunch that lasted `PORT_FORWARD_SETTLED_SECONDS` starts the count again.
+    A relaunch that does not come up counts too, and raises `PortForwardRelaunchError`.
     """
 
     def __init__(self, launch: Callable[[], Popen[bytes]], port: int, log_path: str, *, label: str) -> None:
@@ -658,7 +663,13 @@ class PortForwardHandle:
         self._relaunched_at = time.monotonic()
         self._stop()
         self._process = self._launch()
-        self.wait_ready()
+        try:
+            self.wait_ready()
+        except KubectlError as exc:
+            # The caller's next request goes to this port, so nothing else may answer on it.
+            self._stop()
+            _require_free_port(self.port)
+            raise PortForwardRelaunchError(str(exc)) from exc
 
     def close(self) -> None:
         self._stop()

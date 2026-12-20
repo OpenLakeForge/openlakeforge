@@ -828,3 +828,16 @@ def test_forced_revivals_count_against_the_cap(forwarder: _FakeForwarder, tmp_pa
         with pytest.raises(k8s.KubectlError, match=r"died again after 3"):
             handle.revive(force=True)
     assert len(forwarder.processes) == 1 + k8s.PORT_FORWARD_MAX_REVIVALS
+
+
+def test_a_failed_relaunch_is_not_retryable_once_another_process_holds_the_port(tmp_path: Path) -> None:
+    """The next request would reach that process, which may be a forward to another cluster."""
+    log = tmp_path / "pf.log"
+    with socket.create_server(("127.0.0.1", 0)) as other:
+        port = other.getsockname()[1]
+        exited = Mock()
+        exited.poll.return_value = 1
+        handle = k8s.PortForwardHandle(lambda: exited, port, str(log), label="olf-dev/dagster")
+        with pytest.raises(k8s.KubectlError, match="already in use") as raised:
+            handle.revive(force=True)
+    assert not isinstance(raised.value, k8s.PortForwardRelaunchError)

@@ -111,7 +111,7 @@ def _graphql_over(route: access.Route) -> Callable[[str, Mapping[str, Any] | Non
             if status is not None and 500 <= status < 600:
                 raise DagsterTransientError(f"Dagster GraphQL HTTP {status}: {exc}") from exc
             raise DagsterHTTPError(f"Dagster GraphQL HTTP {status}: {exc}") from exc
-        except (requests.ConnectionError, requests.Timeout) as exc:
+        except (requests.ConnectionError, requests.Timeout, k8s.PortForwardRelaunchError) as exc:
             raise DagsterTransientError(f"Dagster GraphQL request failed: {exc}") from exc
         return response.json()
 
