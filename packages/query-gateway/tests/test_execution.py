@@ -1,0 +1,265 @@
+"""Sessions against a fake pod connection; the forwarder against a local TLS server."""
+
+from __future__ import annotations
+
+import shutil
+import socket
+import ssl
+import subprocess
+import threading
+import time
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+import duckdb
+import pytest
+
+from openlakeforge_query_gateway.claims import Pod
+from openlakeforge_query_gateway.execution import (
+    POD_GONE,
+    BusyError,
+    Column,
+    NotFoundError,
+    QueryError,
+    Sessions,
+    TlsForwarder,
+    iceberg_identity,
+    jsonable,
+)
+
+
+class FakeConnection:
+    def __init__(self, pod: Pod, rows: int = 5) -> None:
+        self.pod = pod
+        self.rows = rows
+        self.identified: list[str] = []
+        self.block = threading.Event()  # set: execute returns
+        self.hold = False
+        self.deaf = False  # ignores interrupt(), like a pod computing before its first row
+        self.stuck = False  # ignores abort() too, like a call wedged inside DuckDB
+        self.fail: str | None = None
+        self.is_alive = True
+        self.closed = False
+        self._left: list[Sequence[Any]] = []
+        self._interrupted = threading.Event()
+
+    def identify(self, token: str) -> None:
+        self.identified.append(token)
+
+    def execute(self, sql: str) -> list[Column]:
+        if self.hold:
+            self._interrupted.clear()
+            while not self.block.wait(0.01):
+                if self._interrupted.is_set():
+                    raise duckdb.InterruptException("INTERRUPT Error: Interrupted!")
+        if self.fail:
+            raise duckdb.Error(self.fail)
+        self._left = [(i, f"row {i}") for i in range(self.rows)]
+        return [("n", "BIGINT"), ("s", "VARCHAR")]
+
+    def fetchmany(self, size: int) -> list[Sequence[Any]]:
+        taken, self._left = self._left[:size], self._left[size:]
+        return taken
+
+    def close_result(self) -> None:
+        self._left = []
+
+    def interrupt(self) -> None:
+        if not self.deaf:
+            self._interrupted.set()
+
+    def abort(self) -> None:
+        if not self.stuck:
+            self._interrupted.set()
+
+    def alive(self) -> bool:
+        return self.is_alive
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class FakeClaims:
+    def ensure(self, subject: str) -> Pod:
+        return Pod(f"claim-{subject}", "quack-token", f"{subject}.pods")
+
+    def wait_ready(self, pod: Pod, timeout: float) -> Pod:
+        return pod
+
+
+def sessions(**options: Any) -> tuple[Sessions, dict[str, FakeConnection]]:
+    connections: dict[str, FakeConnection] = {}
+
+    def connect(pod: Pod) -> FakeConnection:
+        connections[pod.name] = FakeConnection(pod)
+        return connections[pod.name]
+
+    return Sessions(FakeClaims(), connect, **options), connections
+
+
+def test_paging_reports_more_until_the_last_row() -> None:
+    s, _ = sessions()
+    statement = s.submit("ann", "tok", "select")
+    first = s.page("ann", statement, 3)
+    assert (first.rows, first.more) == ([[0, "row 0"], [1, "row 1"], [2, "row 2"]], True)
+    assert first.columns == [("n", "BIGINT"), ("s", "VARCHAR")]
+    last = s.page("ann", statement, 3)
+    assert (len(last.rows), last.more) == (2, False)
+
+
+def test_two_subjects_share_no_connection_and_no_statement() -> None:
+    s, connections = sessions()
+    ann = s.submit("ann", "tok-a", "select")
+    bob = s.submit("bob", "tok-b", "select")
+    assert ann != bob
+    assert connections["claim-ann"] is not connections["claim-bob"]
+    assert connections["claim-ann"].identified == ["tok-a"]
+    with pytest.raises(NotFoundError):
+        s.page("bob", ann, 10)
+    with pytest.raises(NotFoundError):
+        s.cancel("bob", ann)
+    assert s.page("ann", ann, 10).rows
+
+
+def test_a_new_statement_replaces_the_previous_result_on_the_same_connection() -> None:
+    s, connections = sessions()
+    first = s.submit("ann", "tok", "select")
+    second = s.submit("ann", "tok", "select")
+    assert len(connections) == 1
+    with pytest.raises(NotFoundError):
+        s.page("ann", first, 10)
+    assert s.page("ann", second, 10).rows
+
+
+def test_busy_then_cancel_frees_the_lock_at_once() -> None:
+    s, connections = sessions(busy_wait=0.1, first_page_wait=0.05)
+    s.submit("ann", "tok", "select")
+    connections["claim-ann"].hold = True
+    running = s.submit("ann", "tok", "select")
+    assert s.page("ann", running, 10).pending
+    with pytest.raises(BusyError):
+        s.submit("ann", "tok", "select")
+    s.cancel("ann", running)
+    connections["claim-ann"].hold = False
+    assert s.page("ann", s.submit("ann", "tok", "select"), 10).rows
+
+
+def test_cancel_drops_the_link_when_the_pod_ignores_the_interrupt() -> None:
+    s, connections = sessions(first_page_wait=0.05, cancel_wait=0.1)
+    s.submit("ann", "tok", "select")
+    connections["claim-ann"].hold = connections["claim-ann"].deaf = True
+    running = s.submit("ann", "tok", "select")
+    s.cancel("ann", running)
+    connections["claim-ann"].hold = connections["claim-ann"].deaf = False
+    assert s.page("ann", s.submit("ann", "tok", "select"), 10).rows
+
+
+def test_a_wedged_call_is_abandoned_with_a_fresh_lock_and_connection() -> None:
+    s, connections = sessions(first_page_wait=0.05, cancel_wait=0.1)
+    s.submit("ann", "tok", "select")
+    wedged = connections["claim-ann"]
+    wedged.hold = wedged.deaf = wedged.stuck = True
+    running = s.submit("ann", "tok", "select")
+    s.cancel("ann", running)
+    assert wedged.closed
+    assert s.page("ann", s.submit("ann", "tok", "select"), 10).rows
+    assert connections["claim-ann"] is not wedged
+    wedged.block.set()  # let the stuck thread end
+
+
+def test_a_statement_that_fails_quickly_raises_from_submit_without_the_token() -> None:
+    s, connections = sessions()
+    s.submit("ann", "tok", "select")
+    connections["claim-ann"].fail = "Binder Error: secret-token is not a column"
+    with pytest.raises(QueryError) as error:
+        s.submit("ann", "secret-token", "select")
+    assert "secret-token" not in str(error.value)
+    assert error.value.__cause__ is None
+
+
+def test_a_vanished_pod_gives_the_run_it_again_error() -> None:
+    s, connections = sessions()
+    s.submit("ann", "tok", "select")
+    connections["claim-ann"].fail = "connection reset"
+    connections["claim-ann"].is_alive = False
+    with pytest.raises(QueryError, match=POD_GONE):
+        s.submit("ann", "tok", "select")
+
+
+def test_an_unfetched_result_is_closed_after_the_abandon_time() -> None:
+    s, _ = sessions(abandon_after=0.05)
+    statement = s.submit("ann", "tok", "select")
+    time.sleep(0.3)
+    with pytest.raises(NotFoundError):
+        s.page("ann", statement, 10)
+
+
+def test_values_become_json_ready() -> None:
+    import datetime as dt
+    import decimal
+    import uuid
+
+    value = {"d": dt.date(2026, 1, 2), "n": decimal.Decimal("1.50"), "b": b"\x00\xff", "l": [uuid.UUID(int=1)]}
+    assert jsonable(value) == {
+        "d": "2026-01-02",
+        "n": "1.50",
+        "b": "AP8=",
+        "l": ["00000000-0000-0000-0000-000000000001"],
+    }
+    assert jsonable(float("nan")) == "nan"
+
+
+def test_the_token_is_quoted_as_a_sql_literal() -> None:
+    drop, secret, attach = iceberg_identity("lakehouse_dev", "http://polaris:8181/api/catalog")("a'b")
+    assert "TOKEN 'a''b'" in secret
+    assert drop == "DETACH DATABASE IF EXISTS lake"
+    assert "ATTACH 'lakehouse_dev' AS lake (TYPE iceberg, ENDPOINT 'http://polaris:8181/api/catalog'" in attach
+    assert "ACCESS_DELEGATION_MODE 'vended_credentials'" in attach
+
+
+def _certificate(directory: Path, name: str) -> tuple[Path, Path]:
+    cert, key = directory / f"{name}.pem", directory / f"{name}.key"
+    subprocess.run(
+        ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=pod.test",
+         "-addext", "subjectAltName=DNS:localhost", "-keyout", str(key), "-out", str(cert)],
+        check=True, capture_output=True,
+    )  # fmt: skip
+    return cert, key
+
+
+@pytest.mark.skipif(shutil.which("openssl") is None, reason="the openssl command is needed to make certificates")
+def test_the_forwarder_trusts_only_the_stage_ca(tmp_path: Path) -> None:
+    cert, key = _certificate(tmp_path, "pod")
+    other, _ = _certificate(tmp_path, "other")
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    server = socket.create_server(("127.0.0.1", 0))
+
+    def echo() -> None:
+        while True:
+            try:
+                raw, _ = server.accept()
+                with context.wrap_socket(raw, server_side=True) as tls:
+                    tls.sendall(tls.recv(100))
+            except OSError:
+                continue
+
+    threading.Thread(target=echo, daemon=True).start()
+    port = server.getsockname()[1]
+
+    def roundtrip(ca: Path) -> bytes:
+        forwarder = TlsForwarder("localhost", port, str(ca))
+        try:
+            with socket.create_connection(("127.0.0.1", forwarder.port), timeout=5) as client:
+                client.sendall(b"ping")
+                try:
+                    return client.recv(100)
+                except ConnectionResetError:
+                    return b""
+        finally:
+            forwarder.close()
+
+    assert roundtrip(cert) == b"ping"
+    assert roundtrip(other) == b""
+    server.close()
