@@ -25,6 +25,7 @@ OVERRIDES: tuple[Override, ...] = (
     Override("{SCOPE}_PROJECT_CODE_IMAGE_REVISION", "the same revision, under the provider-prefixed alias"),
     Override("PROJECT_CODE_PYTHON_BASE_IMAGE", "the pinned Python base image of the project-code build"),
     Override("{SCOPE}_PROJECT_CODE_PYTHON_BASE_IMAGE", "the same base image, under the provider-prefixed alias"),
+    Override("{SCOPE}_IMAGE_TAG", "the fallback tag of the images olf builds"),
     Override("{SCOPE}_IMAGE_PLATFORM", "the image platform (linux/amd64); any other platform is built, not pulled"),
     Override("{SCOPE}_FOUNDATION_FORCE_DOWN", "the foundation teardown guard"),
     Override("LOCAL_FOUNDATION_FORCE_DOWN", "the foundation teardown guard"),

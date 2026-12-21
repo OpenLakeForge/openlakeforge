@@ -24,10 +24,11 @@ READERS = (
 NOT_OVERRIDES = {
     "PROJECT_CODE_IMAGE_REPOSITORY": "the documented fallback for `spec.project.image.repository`; `resolve` shows it",
     "{SCOPE}_PROJECT_CODE_IMAGE_REPOSITORY": "the same fallback, under the provider-prefixed alias",
+    "PYTHON_BASE_IMAGE": "a Docker build-arg name, not a variable read from the environment",
 }
 
 _NAME = re.compile(r"^[A-Z][A-Z0-9_]+$")
-_DEPLOY_CHANGING = re.compile(r"IMAGE|BUILD_|FORCE_DOWN|_RESET")
+_DEPLOY_CHANGING = re.compile(r"IMAGE|^BUILD_|FORCE_DOWN|_RESET")
 
 
 def _names(source: str) -> set[str]:
@@ -38,7 +39,11 @@ def _names(source: str) -> set[str]:
             names.add(node.value)
         elif isinstance(node, ast.JoinedStr) and len(node.values) == 2:
             head, tail = node.values
-            if isinstance(head, ast.FormattedValue) and "upper()" in ast.unparse(head) and isinstance(tail, ast.Constant):
+            if (
+                isinstance(head, ast.FormattedValue)
+                and "upper()" in ast.unparse(head)
+                and isinstance(tail, ast.Constant)
+            ):
                 names.add("{SCOPE}" + tail.value)
         elif isinstance(node, ast.Call) and ast.unparse(node.func) == "_image_env":
             names |= {"{SCOPE}_" + kw.value.value for kw in node.keywords if kw.arg == "name"}  # type: ignore[attr-defined]
