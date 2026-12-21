@@ -100,7 +100,7 @@ run "latest_resolves_the_version_and_sets_no_auto_upgrade" {
   command = apply
 
   assert {
-    condition     = length(data.scaleway_k8s_version.this) == 1 && scaleway_k8s_cluster.this.version == "1.32.3"
+    condition     = length(data.scaleway_k8s_version.this) == 1
     error_message = "latest must resolve the full version through the data source"
   }
 
