@@ -94,7 +94,7 @@ spec:
 | `query` | object | no | `engine: trino`, `size: small` | What answers SQL, and its default size for every stage. |
 | `compute` | object | no | `engine: trino` | What builds the Gold dbt models, chosen apart from `query`. |
 | `storage` | object | no | provider adapter; `size: small` | Object storage adapter and self-hosted size. `size` is rejected on `aws`, `scaleway` and `ovhcloud`. `onprem` can name [your own S3 store](#your-own-s3-store-onprem) and a `storage_class` for its volumes. |
-| `cluster` | object | no | provider default | Cluster adapter selector, and on a cloud provider the [Kubernetes version](#kubernetes-version). |
+| `cluster` | object | no | provider default | Cluster adapter selector, and on a cloud provider the [Kubernetes version](#specclusterkubernetes_version). |
 | `catalog` | object | no | provider default | Catalog adapter selector. |
 | `metadata_database` | object | no | provider default | Metadata database adapter selector. |
 | `state` | object | no | `backend: local` | Terraform state backend selector. |
