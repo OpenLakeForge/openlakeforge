@@ -57,7 +57,10 @@ def api() -> FakeApi:
 
 @pytest.fixture
 def manager(api: FakeApi) -> ClaimManager:
-    return ClaimManager(NAMESPACE, transport=api, clock=lambda: api.now, sleep=lambda s: setattr(api, "now", api.now + timedelta(seconds=s)))
+    def sleep(seconds: float) -> None:
+        api.now += timedelta(seconds=seconds)
+
+    return ClaimManager(NAMESPACE, transport=api, clock=lambda: api.now, sleep=sleep)
 
 
 def shutdown(api: FakeApi, pod: Pod) -> str:

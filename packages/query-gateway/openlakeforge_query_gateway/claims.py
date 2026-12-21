@@ -170,9 +170,8 @@ class ClaimManager:
         created = _parse(claim["metadata"]["annotations"][CREATED_ANNOTATION])
         shutdown = min(self._clock() + self._idle_ttl, created + self._max_age)
         patch = {"spec": {"lifecycle": {"shutdownTime": _format(shutdown)}}}
-        return self._request(
-            "PATCH", f"{self._base}/{claim['metadata']['name']}", body=patch, content_type="application/merge-patch+json"
-        )
+        path = f"{self._base}/{claim['metadata']['name']}"
+        return self._request("PATCH", path, body=patch, content_type="application/merge-patch+json")
 
     def _pod(self, claim: Mapping[str, Any]) -> Pod:
         status = claim.get("status") or {}
