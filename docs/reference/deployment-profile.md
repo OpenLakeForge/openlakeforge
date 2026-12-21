@@ -321,6 +321,11 @@ patch.
 The field is for `aws`, `azure`, `scaleway` and `ovhcloud`. `local` and `onprem`
 refuse it: kind pins its node image, and an onprem cluster is not olf's.
 
+On `scaleway`, a pinned minor turns on Kapsule's auto upgrade: the cluster
+receives the patch releases of that minor on its own, in a window that starts
+at 03:00 UTC every day and lasts two hours. `ovhcloud` also patches within the
+minor.
+
 Moving to a higher minor version is an upgrade: `olf infra plan` prints
 `Kubernetes upgrade: 1.31 -> 1.32`. A lower minor than the cluster runs is
 refused before Terraform runs, because a cluster cannot be downgraded. On a

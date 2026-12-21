@@ -29,7 +29,7 @@ variable "private_network_name" {
 }
 
 variable "kubernetes_version" {
-  description = "Kapsule Kubernetes version, such as \"1.32\". \"latest\" resolves to the newest version Scaleway offers."
+  description = "Kapsule Kubernetes version. \"latest\" resolves to the newest version Scaleway offers; a minor such as \"1.32\" enables auto upgrade, so Kapsule applies its patch releases."
   type        = string
   default     = "latest"
 }
