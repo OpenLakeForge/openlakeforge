@@ -26,7 +26,7 @@ distinct typed concepts.** They stay separate types throughout the resolver:
 
 | Concept | Values (v1beta1) | Lives in |
 | --- | --- | --- |
-| Provider | `local`, `aws`, `azure` | `spec.provider.type` |
+| Provider | `local`, `onprem`, `scaleway`, `ovhcloud`, `aws`, `azure` | `spec.provider.type` |
 | Stage | `dev`, `uat` (optional), `prod` | `spec.stages.<name>` |
 | Preset | `slim`, `full` | `spec.preset` |
 | Sizing | `small`, `medium`, `large` (D6) | `spec.query.size`, `spec.stages.<stage>.query.size`, `spec.storage.size` |
@@ -78,7 +78,8 @@ resolver prints the chosen adapters (`adapters` in `olf profile resolve
 `tools/olf/olf/common/profile.py`.
 
 **D3. In v1beta1, `aws` and `azure` are preview.** The schema accepts them,
-but the beta compatibility promise covers `local` only, and `olf profile
+but the beta compatibility promise covers `local`, `onprem`, `scaleway` and
+`ovhcloud` only, and `olf profile
 validate` prints a notice for a preview provider. Enforced by:
 `tools/olf/olf/common/commands/profile.py`.
 
@@ -102,8 +103,11 @@ were added this way. Enforced by: `PROFILE_API_VERSION` in
 `tools/olf/olf/common/profile.py`, which none of them changed.
 
 **D6. Sizing uses only the `small | medium | large` vocabulary, and only a
-tier the provider's root deploys is accepted.** The profile never carries CPU,
-memory, worker, heap, timeout or volume quantities. `spec.query.size` is the
+tier the provider's root deploys is accepted.** Workload sizing (`query`, `jobs`,
+`storage`) never carries CPU, memory, worker, heap, timeout or volume
+quantities. The one place quantities are allowed is `spec.cluster.nodes`: a node
+type, a count and a disk size, because they are cloud products the operator
+buys, not tuning knobs (D13). `spec.query.size` is the
 default for every stage and `stages.<stage>.query.size` overrides it; jobs
 (Dagster runs and Floe Jobs) and storage have one platform-wide size each; all
 default to `small`, so a profile without them renders as before. A tier a
@@ -121,7 +125,8 @@ selects the foundation's node type and count from `release/node-sizes.yaml`: a
 size change can resize or replace the node pool. There is no separate cluster
 size. Enforced by: `_UNSIZED_QUERY_PROVIDERS`, `_JOB_SIZED_PROVIDERS` and
 `validate_deployment_profile` in `tools/olf/olf/common/profile.py`, and
-`load_node_pool` in `tools/olf/olf/common/node_sizes.py`.
+`load_node_pool` in `tools/olf/olf/common/node_sizes.py`. `spec.cluster.nodes`
+is decided here and implemented by #1932.
 
 **D7. A storage volume only grows.** Before any mutation, `olf` refuses a
 size below a claim's current request, and a larger size when the claim's
@@ -203,6 +208,25 @@ that is invalid or names another provider fails closed, with or without
 `--provider`, or `local`. Enforced by: `resolve_topology` in
 `tools/olf/olf/infra/commands/_shared.py` and
 `legacy_single_stage_topology` in `tools/olf/olf/common/profile.py`.
+
+**D13. The profile owns the platform's shape.** It describes everything that
+makes the platform what it is: the cluster (node pool, API access), the cloud
+account, the tags on its resources and where its images come from. The
+environment keeps only credentials, operator-machine paths (the kubeconfig),
+retries and timeouts, and CI flags, so two people with the same
+`openlakeforge.yaml` get the same platform. There is no generic override
+(`helm_values`, `tfvars`): olf could no longer say what it deployed, and the
+rule against accepted no-op fields would stop holding. A need that recurs gets
+a typed field. Developer-only variables (`PLATFORM_API_IMAGE`, `BUILD_*_IMAGE`,
+`*_IMAGE_PLATFORM`) stay out of the profile, and `olf profile resolve` reports
+any that are set. The project-code image tag is not a profile field: it changes
+with every build and belongs to the ProjectRevision (ADR 0012). Enforced by:
+nothing yet. The fields are decided here and implemented by #1931
+(`spec.provider.account`), #1932 (`spec.cluster.nodes`), #1933
+(`spec.provider.tags`, `spec.cluster.api_access_cidrs`), #1934 (`spec.images`),
+#1935 (`spec.platform.version`), #1936 (`spec.scheduling`), #1949
+(`spec.access.portal.enabled`), #1937 (developer overrides reported by
+`resolve`, `deploy` and `plan`) and #1930 (`spec.cluster.kubernetes_version`).
 
 ## Consequences
 
@@ -310,3 +334,7 @@ that is invalid or names another provider fails closed, with or without
   Spark inside the dbt step's Job; olf then builds the project-code image with Spark.
 - 2026-12-18 (#1945): D1: `polars`, `duckdb` and `spark` also run on stores
   without STS, Scaleway's and OVHcloud's included, with the stage's key.
+- 2026-12-21 (#1929): D1, D3: the provider list and the beta promise match the
+  reference (`local`, `onprem`, `scaleway`, `ovhcloud`). D6 narrowed: quantities
+  only in `spec.cluster.nodes`. D13 added: the profile owns the platform's shape;
+  no generic override.
