@@ -31,6 +31,9 @@ class FakeConnection:
         self.block = threading.Event()  # set: execute returns
         self.hold = False
         self.hold_fetch = False
+        self.pause_fetch = False  # fetchmany waits for `proceed` before returning
+        self.fetched = threading.Event()
+        self.proceed = threading.Event()
         self.deaf = False  # ignores interrupt(), like a pod computing before its first row
         self.stuck = False  # ignores abort() too, like a call wedged inside DuckDB
         self.fail: str | None = None
@@ -56,6 +59,9 @@ class FakeConnection:
         return [("n", "BIGINT"), ("s", "VARCHAR")]
 
     def fetchmany(self, size: int) -> list[Sequence[Any]]:
+        if self.pause_fetch:
+            self.fetched.set()
+            self.proceed.wait(5)
         if self.hold_fetch:
             self._interrupted.clear()
             while not self.block.wait(0.01):
@@ -348,3 +354,21 @@ def test_cancel_ends_a_fetch_the_pod_never_answers_and_the_next_statement_runs()
 
     conn.hold_fetch = conn.deaf = False
     assert s.page("ann", s.submit("ann", "tok", "select"), 10).rows
+
+
+def test_a_page_finishing_after_its_statement_was_replaced_does_not_close_the_successor() -> None:
+    s, connections = sessions()
+    old = s.submit("ann", "tok", "select")
+    conn = connections["claim-ann"]
+    conn.pause_fetch = True
+    paging = threading.Thread(target=lambda: s.page("ann", old, 100), daemon=True)
+    paging.start()
+    assert conn.fetched.wait(2)  # the old page has its rows and has not yet closed the result
+    new: list[str] = []
+    submitting = threading.Thread(target=lambda: new.append(s.submit("ann", "tok", "select")), daemon=True)
+    submitting.start()
+    time.sleep(0.05)
+    conn.proceed.set()  # the old page now finishes while the replacement waits for it to be quiet
+    submitting.join(5)
+    paging.join(5)
+    assert len(s.page("ann", new[0], 10).rows) == 5

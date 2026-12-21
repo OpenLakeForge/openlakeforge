@@ -280,23 +280,15 @@ class Sessions:
                 raise self._failure(statement, str(exc), "") from None
             statement.carry = rows[size:]
             if not statement.carry:
-                statement.conn.close_result()
+                with entry.guard:  # a replaced statement must not close its successor's result
+                    if entry.statement is statement and not statement.closed:
+                        statement.conn.close_result()
             return Page(columns, [[jsonable(v) for v in row] for row in rows[:size]], more=bool(statement.carry))
 
     def cancel(self, subject: str, statement_id: str) -> None:
         """Interrupt the statement; the person's lock is free again when this returns."""
         entry, statement = self._find(subject, statement_id)
         statement.cancelled = True
-        for _ in range(8):  # repeated: an interrupt between two remote statements is lost
-            if not self._signal(entry, statement, statement.conn.interrupt):
-                return
-            if self._quiet(statement, self._cancel_wait / 8):
-                break
-        else:  # Quack only notices an interrupt while rows stream; otherwise drop the link to the pod
-            if not self._signal(entry, statement, statement.conn.abort):
-                return
-            if not self._quiet(statement, self._cancel_wait):
-                self._signal(entry, statement, lambda: self._abandon(entry))
         self._close_statement(entry, statement)
 
     def _quiet(self, statement: _Statement, timeout: float) -> bool:
@@ -312,7 +304,7 @@ class Sessions:
     def _signal(self, entry: _Subject, statement: _Statement, action: Callable[[], None]) -> bool:
         """Act on the shared connection for `statement` only while it is still the live one."""
         with entry.guard:
-            if statement.closed or entry.statement is not statement:
+            if entry.statement is not statement:
                 return False
             action()
             return True
@@ -398,26 +390,37 @@ class Sessions:
         return QueryError(fallback or message)
 
     def _close_statement(self, entry: _Subject, statement: _Statement | None = None) -> None:
-        """Close the live statement's result. A stale caller (an expiry timer for a replaced statement) does nothing:
-        the connection is shared, so only the statement still in `entry.statement` may touch it."""
+        """Retire a statement and stop it: interrupt, then abort, then abandon (as for a cancel), so that it and its
+        successor never use the connection at the same time. A stale caller (an expiry timer for a replaced
+        statement) does nothing: only the statement still in `entry.statement` may touch the shared connection."""
         with entry.guard:
             statement = statement or entry.statement
             if statement is None or statement.closed:
                 return
-            statement.closed = True
+            statement.closed = True  # no page() starts a fetch from here on
             if statement.timer is not None:
                 statement.timer.cancel()
             if entry.statement is not statement:
                 return
-            entry.statement = None
-            statement.conn.interrupt()  # a result being paged must not hold up its successor
-            # Never wait on `io` here: a fetch still blocked holds it, and it ends the interrupted result itself
-            # (the next statement closes any leftover result before it starts).
-            if statement.io.acquire(blocking=False):
-                try:
-                    statement.conn.close_result()
-                finally:
-                    statement.io.release()
+        for _ in range(8):  # repeated: an interrupt between two remote statements is lost
+            if not self._signal(entry, statement, statement.conn.interrupt):
+                return
+            if self._quiet(statement, self._cancel_wait / 8):
+                break
+        else:  # Quack only notices an interrupt while rows stream; otherwise drop the link to the pod
+            if not self._signal(entry, statement, statement.conn.abort):
+                return
+            if not self._quiet(statement, self._cancel_wait):
+                self._signal(entry, statement, lambda: self._abandon(entry))
+        with entry.guard:
+            if entry.statement is statement:
+                entry.statement = None
+                # Never wait on `io` under the guard: a fetch still blocked ends its interrupted result itself.
+                if statement.io.acquire(blocking=False):
+                    try:
+                        statement.conn.close_result()
+                    finally:
+                        statement.io.release()
 
     def _arm(self, subject: str, entry: _Subject, statement: _Statement) -> None:
         if statement.timer is not None:
