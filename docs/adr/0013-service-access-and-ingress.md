@@ -122,8 +122,11 @@ route. The pinned [openlakeforge-portal](https://github.com/OpenLakeForge/openla
 image serves it, and the page Logout lands on, from `olf-system` in the
 platform phase: the route set is static infrastructure (ADR 0002). Links are
 not filtered by role; the portal sits behind the perimeter like every other
-route, which denies what a role cannot open. Enforced by:
-`infra/terraform/modules/access/portal`.
+route, which denies what a role cannot open. `spec.access.portal.enabled: false`
+(local, kind and onprem) leaves the portal out: a pinned BusyBox static server
+then serves `/signed-out.html` and the base-domain root as one-line HTML pages.
+Enforced by: `infra/terraform/modules/access/portal` and
+`infra/terraform/modules/access/static-pages`.
 
 **D8. Pods reach the issuer at its Service, not at its public URL.** The
 issuer's public URL is the token's `iss` and the browser's login page, and is
@@ -242,3 +245,5 @@ profile does, so the nightly keeps exercising the TLS routes. Enforced by:
   reached through one forward of Traefik; a public name stays refused there until #1626.
 - 2026-12-08 (#1626): Built and D9 changed: Scaleway and OVHcloud publish a public `base_domain` with `tls: acme`,
   `acme_email` and `spec.identity`; pods use public DNS, not the CoreDNS rewrite.
+- 2026-12-21 (#1949): D7 changed: the portal is optional on the local root; with it off, a BusyBox static
+  server serves the two pages it served.

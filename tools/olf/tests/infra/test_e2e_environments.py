@@ -46,7 +46,7 @@ def test_environment_table_attributes() -> None:
 
 
 def test_a_contract_with_routes_runs_the_route_assertions(tmp_path: Path) -> None:
-    contracts = {"shared": {"access": {"routes": {}}}}
+    contracts = {"shared": {"access": {"routes": {"shared/portal": {}}}}}
     cfg = dataclasses.replace(e2e_cfg(tmp_path, env="aws"), provider_contracts=contracts)
     assert ROUTES_LABEL in _labels(cfg)
     assert not PERIMETER_LABELS & _labels(cfg)
@@ -61,7 +61,7 @@ def test_a_contract_without_routes_skips_the_route_assertions(tmp_path: Path) ->
 
 @pytest.mark.parametrize("enabled", [True, False])
 def test_the_perimeter_assertions_follow_an_enabled_perimeter(tmp_path: Path, enabled: bool) -> None:
-    contracts = {"shared": {"access": {"routes": {}, "perimeter": {"enabled": enabled}}}}
+    contracts = {"shared": {"access": {"routes": {"shared/portal": {}}, "perimeter": {"enabled": enabled}}}}
     cfg = dataclasses.replace(e2e_cfg(tmp_path, env="aws"), provider_contracts=contracts)
     assert (PERIMETER_LABELS <= _labels(cfg)) is enabled
 

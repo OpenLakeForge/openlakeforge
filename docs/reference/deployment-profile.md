@@ -889,6 +889,7 @@ Without it there is no ingress at all.
 | `acme_email` | email address | none | The Let's Encrypt account contact. Required with `tls: acme`, refused with any other `tls`. |
 | `acme_dns01` | object | none (HTTP-01) | Solve ACME with DNS-01 through Cloudflare; only with `tls: acme`. See [ACME DNS-01 with Cloudflare](#acme-dns-01-with-cloudflare). |
 | `trusted_proxies` | list of CIDR blocks | none | Required with `tls: external`, refused with any other `tls`. The address range your proxy connects to Traefik from; only those peers' `X-Forwarded-Proto` and `X-Forwarded-Host` are believed, and a request from anywhere else is handled as plain HTTP whatever headers it carries. `0.0.0.0/0` and `::/0` are refused. |
+| `portal.enabled` | boolean | `true` | Deploy the portal at the base domain. `false` leaves it out: `<base_domain>/signed-out.html` and the base domain root answer one-line HTML pages (`Signed out` and `OpenLakeForge`) from a static server, the access-denied page loses its "Return to the portal" link, alert notifications carry no portal link, and the platform API keeps answering at `/api`. `olf profile resolve` prints `portal: on` or `portal: off`. Built for `local`, kind and `onprem`; `scaleway` and `ovhcloud` refuse `false` until their root supports it (#1949). |
 
 #### ACME DNS-01 with Cloudflare
 
@@ -1014,6 +1015,7 @@ public client and has no Secret.
 | External TLS needs a public name | `spec.access.tls` is `external` and `base_domain` ends in `.localhost`: no upstream proxy can terminate TLS there. |
 | Renamed TLS field | `spec.access` says `issuer`, the v1alpha1 name of `tls`. |
 | Trusted proxies | `tls` is `external` without `trusted_proxies`; `trusted_proxies` with another `tls`; an entry that is not a CIDR block, or that is `0.0.0.0/0` or `::/0`. |
+| Portal off | `portal` is not an object, sets a field other than `enabled`, or `enabled` is not a boolean; `enabled: false` on `scaleway` or `ovhcloud`. |
 | Issuer shape | `external` lacks `issuer_url`, `role_claim` or `role_mapping`; `github` lacks `github` or sets `issuer_url`, `role_claim` or `role_mapping`; `github` is set without `issuer: github`; `client_ids` is set without `issuer: external`. |
 
 On `local`, `olf infra deploy` also refuses a `spec.access.tls` other than

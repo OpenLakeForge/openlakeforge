@@ -32,8 +32,9 @@ variable "callback_host" {
 }
 
 variable "portal_url" {
-  description = "Where the role-restricted page sends the user back to."
+  description = "Where the role-restricted page sends the user back to. null (no portal) leaves the link out."
   type        = string
+  default     = null
 }
 
 variable "scope" {

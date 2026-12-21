@@ -2118,6 +2118,30 @@ def test_an_in_pod_engine_runs_on_the_customers_own_store(engine: str) -> None:
     assert resolve_topology(validate_deployment_profile(document)).compute_engine == engine
 
 
+def test_the_portal_is_on_unless_the_profile_turns_it_off() -> None:
+    for portal in (None, {}, {"enabled": True}):
+        document = _access(tls="local-ca", **({} if portal is None else {"portal": portal}))
+        assert validate_deployment_profile(document).access.portal_enabled is True
+    off = validate_deployment_profile(_access(tls="local-ca", portal={"enabled": False}))
+    assert off.access.portal_enabled is False
+
+
+@pytest.mark.parametrize("portal", ["off", {"enabled": "no"}, {"theme": "dark"}])
+def test_a_malformed_portal_block_is_rejected(portal: object, tmp_path: Path) -> None:
+    with pytest.raises(DeploymentProfileError, match="spec.access.portal"):
+        validate_deployment_profile(_access(tls="local-ca", portal=portal))
+    assert _schema_errors(_access(tls="local-ca", portal=portal), tmp_path)
+
+
+@pytest.mark.parametrize("provider", ["scaleway", "ovhcloud"])
+def test_turning_the_portal_off_is_refused_where_the_root_cannot_honour_it_yet(provider: str) -> None:
+    document = _unpublished_cloud(provider, {"portal": {"enabled": False}})
+    with pytest.raises(DeploymentProfileError, match=r"#1949"):
+        validate_deployment_profile(document)
+    document["spec"]["access"]["portal"] = {"enabled": True}
+    assert validate_deployment_profile(document).access.portal_enabled is True
+
+
 def _account_document(provider: str, account: object) -> dict:
     document = _load_fixture("valid_slim_local.yaml")
     document["spec"]["provider"] = {"type": provider, "account": account}

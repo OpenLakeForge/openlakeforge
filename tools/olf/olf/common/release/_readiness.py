@@ -261,9 +261,19 @@ _IMAGE_DEPLOYMENT_SOURCES: dict[str, _ImageDeploymentSource | tuple[_ImageDeploy
         paths=("infra/helm/values/local/dagster.yaml",),
         image_key_paths=(("dagsterWebserver", "image"), ("dagsterDaemon", "image")),
     ),
-    "dagster_busybox": _ImageDeploymentSource(
-        paths=("infra/helm/values/local/dagster.yaml",),
-        image_key_paths=(("busybox", "image"),),
+    "dagster_busybox": (
+        _ImageDeploymentSource(
+            paths=("infra/helm/values/local/dagster.yaml",),
+            image_key_paths=(("busybox", "image"),),
+        ),
+        # The static pages server (the portal-off signed-out and root pages) runs its httpd applet.
+        _ImageDeploymentSource(
+            paths=("infra/terraform/modules/access/static-pages/variables.tf",),
+            full_ref_pattern=re.compile(
+                r'variable\s+"image"\s*\{.*?default\s*=\s*"([^"\n]+@sha256:[0-9a-f]{64})"',
+                re.DOTALL,
+            ),
+        ),
     ),
     "opensearch": _ImageDeploymentSource(
         paths=("infra/helm/values/local/openmetadata-deps.yaml",),
