@@ -669,8 +669,9 @@ Its run pod takes the `run` part of that size, and on an engine that computes in
 the dbt step, the dbt step takes the `dbt` part.
 That setting also decides the run time limit, the Floe Job deadline and the
 Polaris token lifetime of every job, because the platform sets them before any
-project code is deployed. The `dbt` part is the Floe Job's size until it is
-measured.
+project code is deployed. The `dbt` part takes the Floe Job's values. On
+DuckDB and Polars, up to about 14M rows, the dbt step peaked at 1.5 GiB on
+every size, well under `small`'s limit.
 
 Sizing a job never changes how it runs. On `trino` its steps run in the run
 pod, one after another, and the Floe Job and Trino do the heavy work. An engine
@@ -689,8 +690,9 @@ To size a job from a test run, run it on `dev`, then `olf jobs usage <job>`. It 
 peak memory and CPU of each part of the latest successful run (`--run <run-id>` picks
 another) and the `jobs.yml` lines for the smallest size whose memory limits hold every
 peak with 20% headroom, or `large` with the limit of each part that still does not fit.
-Peaks come from samples every 30 s, so they are a lower bound. `medium` and `large` are
-not measured yet. It never edits `jobs.yml`.
+Peaks come from samples every 30 s, so they are a lower bound. The volume at which
+`medium` or `large` becomes necessary is not measured yet
+([#2013](https://github.com/OpenLakeForge/openlakeforge/issues/2013)). It never edits `jobs.yml`.
 
 The sizes are part of the project, so the revision promoted from DEV already
 holds those of PROD. Changing one needs a new revision.
