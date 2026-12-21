@@ -227,6 +227,8 @@ resource "aws_eks_node_group" "system" {
   node_role_arn   = aws_iam_role.node.arn
   subnet_ids      = values(aws_subnet.public)[*].id
   instance_types  = var.node_instance_types
+  # Set, so a minor upgrade moves the workers with the control plane: the provider checks drift only on a set value.
+  version         = aws_eks_cluster.this.version
 
   scaling_config {
     desired_size = var.node_desired_size
