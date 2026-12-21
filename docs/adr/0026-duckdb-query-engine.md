@@ -1,0 +1,123 @@
+# ADR 0026: DuckDB query engine — one on-demand pod per person and stage, behind a query gateway
+
+| | |
+| --- | --- |
+| Status | Proposed |
+| Built | local ✘ (#888) · onprem ✘ (#888) · AWS and Azure not planned |
+
+## Context
+
+Trino answers every SQL query today (ADR 0001 D6). It is heavy and slow to
+start, and a small team pays for it while no one is querying. DuckDB is a
+lighter second engine for people's own SQL. It runs in one process with no
+shared state, so a single instance for the whole stage would let one person's
+session, settings and credentials reach another's. The engine therefore runs
+one process per person, only while that person queries. Polaris must still
+decide what each person can read (ADR 0003, ADR 0019), so DuckDB reaches
+tables with the person's own token and credentials that Polaris vends. A
+store that cannot vend (no STS) cannot serve it. The person's SQL runs inside
+the pod, so the pod must hold nothing worth stealing and reach nothing it does
+not need. The Platform API (#889) already sits between the Portal, `olf query`
+and the engine, and must not gain Kubernetes rights.
+
+## Decision
+
+**D1. `spec.query.engine: duckdb` is experimental.** It is for Slim only, on
+stages whose storage vends credentials (STS), and only for the Portal SQL
+editor and `olf query`. Superset and OpenMetadata stay on Trino (#890).
+Enforced by: `QueryEngine` and the profile checks in
+`tools/olf/olf/common/profile.py`, extended by #1990.
+
+**D2. One DuckDB pod per person and stage, made by agent-sandbox from a
+`SandboxClaim` that the stage's query gateway creates.** The claim names a
+`SandboxWarmPool` with `replicas: 0`, because a claim must name a pool, so no
+pod runs while no one queries. Claim names are unique per session, and the
+gateway finds a person's claim by label. The agent-sandbox controller and CRDs
+are pinned and deployed only for stages that select DuckDB. Enforced by:
+`release/component-catalog.yaml` (#1991) and the gateway's claim manager
+(#1989).
+
+**D3. A pod starts when the Portal query page opens or on the first query,
+never at Dex sign-in.** It is deleted 15 minutes after the last query, and 8
+hours after creation whatever its activity. The claim sets
+`lifecycle.shutdownTime` with `shutdownPolicy: Delete`; the gateway patches it
+forward on each query and caps it at creation plus 8 hours. Enforced by: the
+gateway's claim manager (#1989) and the Portal's page-open call
+(OpenLakeForge/openlakeforge-portal#58).
+
+**D4. The pods run in their own namespace, `olf-<stage>-query`, not in the
+stage namespace.** The namespace has default deny, ingress only from the
+stage's gateway, and egress only to Polaris, the object store and DNS. The
+stage namespace is not used because its policies would add the stage's egress
+and ingress to the pod. Enforced by: `release/network-flows.yaml` and the
+namespace templates (#1992).
+
+**D5. The gateway talks to the pod with DuckDB's Quack protocol.** Quack is
+bound to `127.0.0.1` behind a TLS sidecar, and the gateway sends each
+statement with `quack_query()`, never a Quack `ATTACH`. Each pod gets a random
+Quack token, passed in the claim's `spec.env`, because agent-sandbox v1.0.15
+accepts only literal values there. The token is readable wherever claims,
+sandboxes or pods in `olf-<stage>-query` are readable, so the namespace grants
+that to the gateway alone, cluster administrators aside. The gateway checks
+the sidecar's certificate against the stage's query CA. Enforced by: the
+gateway's execution layer (#1993) and the Role and RoleBindings of the
+namespace (#1992, #1995).
+
+**D6. The containment is DuckDB's own lock.** The pod's entrypoint starts
+`quack_serve`, then sets `allowed_directories` (the stage's buckets and the
+Polaris catalog URL), `enable_external_access = false`, extension autoinstall,
+autoload and community extensions off, and `lock_configuration = true`.
+Quack's authorization callback is not containment. Enforced by: the pod
+image's entrypoint (#1988), and the probe test of #1998.
+
+**D7. The person's identity reaches Polaris on every query.** The gateway runs
+`DETACH`, `CREATE OR REPLACE SECRET` with the person's current Dex token, then
+`ATTACH` with `ACCESS_DELEGATION_MODE 'vended_credentials'`. Polaris authorizes
+the person. The pod never holds the stage key or a workload token. Enforced
+by: the gateway's execution layer (#1993).
+
+**D8. The gateway is the only holder of Kubernetes rights.** Its Role, in
+`olf-<stage>-query`, covers `sandboxclaims` only: no Secrets, no rights on
+pods, no exec. The Platform API gets no new Kubernetes rights. The gateway
+accepts calls only from the Platform API and runs one statement at a time per
+person. Enforced by: the gateway's Role and NetworkPolicy (#1995), and
+`release/network-flows.yaml`.
+
+## Consequences
+
+- The engine is experimental: its profile value, pods and gateway may change
+  without notice until this ADR is `Binding`.
+- A stage without STS cannot select DuckDB (#1630 tracks lifting it).
+- A person's first query after the pod expired waits for it to start. The
+  Portal opening the pod on page open hides most of it.
+- The Quack token is a literal in the claim, so a cluster administrator can
+  read every person's token. Their rights already include the pods.
+- One statement at a time per person: a second statement waits in the
+  gateway's queue.
+- The memory settings and TLS on the sidecar rest on open tests (#888).
+
+## Boundaries
+
+| Not decided here | Where |
+| --- | --- |
+| Which engines exist and how Trino stays the default | ADR 0001 D6 |
+| The Platform API's query routes | #889 |
+| How Polaris grants and vends credentials | ADR 0003, ADR 0019 |
+| Gold compute engines, which are a different DuckDB use | ADR 0025 |
+
+## Alternatives rejected
+
+| Option | Why not |
+| --- | --- |
+| A shared DuckDB per stage | One process would hold one person's settings, secret and cursors for all (decided 2026-12-12, #888) |
+| DuckDB without STS | It would need the stage's key in the pod, which every person's SQL could reach (decided 2026-12-06, #888) |
+| A pre-warmed pool of pods | Pods would run while no one queries, which is what Trino already costs (#1977) |
+| Start at Dex sign-in | Most sign-ins are not for querying, the stage is not known yet, and `olf query` skips it |
+| Quack `ATTACH` | It binds every remote table on the client and fails on the lazily listed Iceberg tables (#1977) |
+| Quack's authorization callback as containment | The default allows every query, and a regex is not a sandbox |
+| Trino scaled to zero | It still starts too slowly for a person waiting on a query (#1977) |
+| DataFusion, Presto, Dremio | Compared in #1977; DuckDB fits one pod per person best |
+
+## History
+
+- 2026-12-21 (#1986): D1 to D8 added; proposed, not built.
