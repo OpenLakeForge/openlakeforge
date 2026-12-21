@@ -14,7 +14,17 @@ from fastapi import Depends, FastAPI, Header, Query, Request
 from fastapi.responses import JSONResponse, Response
 
 from .claims import ClaimError, ClaimManager, Pod
-from .execution import BusyError, KilledError, NotFoundError, Page, QueryError, Sessions, UnavailableError, literal
+from .execution import (
+    BusyError,
+    CatalogDeniedError,
+    KilledError,
+    NotFoundError,
+    Page,
+    QueryError,
+    Sessions,
+    UnavailableError,
+    literal,
+)
 from .tls import TlsConnector
 from .tokens import InvalidToken, IssuerUnavailable, TokenValidator
 
@@ -74,6 +84,8 @@ def _query_error(exc: QueryError) -> GatewayError:
         return GatewayError(409, "busy", str(exc))
     if isinstance(exc, NotFoundError):
         return GatewayError(404, "not_found", str(exc))
+    if isinstance(exc, CatalogDeniedError):
+        return GatewayError(403, "catalog_denied", str(exc))
     if isinstance(exc, KilledError):
         return GatewayError(410, "killed", str(exc))
     if isinstance(exc, UnavailableError):

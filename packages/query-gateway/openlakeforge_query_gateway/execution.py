@@ -39,6 +39,10 @@ class UnavailableError(QueryError):
     """The person's pod could not be had."""
 
 
+class CatalogDeniedError(QueryError):
+    """The pod could not sign the person in to the catalog; not a fault in their SQL."""
+
+
 class BusyError(QueryError):
     """The person's previous statement is still running."""
 
@@ -465,7 +469,7 @@ class Sessions:
             return KilledError(CANCELLED)
         if not statement.conn.alive():
             return KilledError(POD_GONE)
-        return QueryError(fallback or message)
+        return CatalogDeniedError(fallback) if fallback else QueryError(message)
 
     def _arm(self, subject: str, entry: _Subject, statement: _Statement) -> None:
         if statement.timer is not None:

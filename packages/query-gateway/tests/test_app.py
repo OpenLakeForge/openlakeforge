@@ -246,3 +246,21 @@ def test_settings_come_from_the_environment_and_refuse_to_start_without_required
     assert settings.max_age.total_seconds() == 8 * 3600
     with pytest.raises(RuntimeError):
         Settings.from_env({k: v for k, v in env.items() if not k.endswith("ISSUER_URL")})
+
+
+def test_a_failed_catalog_sign_in_is_denied_not_a_sql_error(claims: FakeClaims) -> None:
+    import duckdb
+
+    class Denied(FakeConnection):
+        def identify(self, token: str) -> None:
+            raise duckdb.Error("401 Unauthorized secret-detail")
+
+    sessions = Sessions(claims, Denied, first_page_wait=0.5)
+    client = TestClient(create_app(KEY, FakeValidator(), claims, sessions))  # type: ignore[arg-type]
+
+    response = client.post("/v1/statements", json={"sql": "SELECT 1"}, headers=auth())
+
+    assert response.status_code == 403
+    assert response.json() == {
+        "error": {"code": "catalog_denied", "message": "could not sign you in to the catalog on your query pod"}
+    }
