@@ -200,6 +200,38 @@ jobs:
       - name: Test the query gateway
         run: uv run --locked pytest tests
 
+      - name: Build the image
+        run: docker build -t query-gateway -f images/query-gateway/Dockerfile .
+        working-directory: .
+
+      - name: Start the image read-only and check /healthz
+        working-directory: .
+        run: |
+          key_file="$(mktemp)"
+          head -c 32 /dev/zero | tr '\0' k > "$key_file"
+          chmod 644 "$key_file"
+          docker run -d --name query-gateway --read-only -p 8080:8080 \
+            -v "$key_file:/run/key:ro" \
+            -e OPENLAKEFORGE_QUERY_GATEWAY_NAMESPACE=smoke \
+            -e OPENLAKEFORGE_QUERY_GATEWAY_CATALOG_URL=https://polaris.invalid/api/catalog \
+            -e OPENLAKEFORGE_QUERY_GATEWAY_CATALOG_NAME=smoke \
+            -e OPENLAKEFORGE_QUERY_GATEWAY_CA_FILE=/etc/ssl/certs/ca-certificates.crt \
+            -e OPENLAKEFORGE_QUERY_GATEWAY_ISSUER_URL=https://dex.invalid \
+            -e OPENLAKEFORGE_QUERY_GATEWAY_AUDIENCES=smoke \
+            -e OPENLAKEFORGE_QUERY_GATEWAY_KEY_FILE=/run/key \
+            query-gateway
+          for _ in $(seq 30); do
+            curl -fsS http://127.0.0.1:8080/healthz && exit 0
+            sleep 1
+          done
+          docker logs query-gateway
+          exit 1
+
+      - name: Remove the container
+        if: always()
+        working-directory: .
+        run: docker rm -f query-gateway
+
   runtime-dagster:
     name: Test runtime with Dagster
     runs-on: ubuntu-latest
