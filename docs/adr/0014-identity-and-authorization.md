@@ -325,4 +325,4 @@ Enforced by: the four documents, and the e2e checks each one names.
   session only.
 - 2026-12-08 (#1673): D5 changed: an unpublished `*.localhost` `spec.access` on `scaleway` and `ovhcloud` needs no
   `spec.identity`.
-- 2026-12-21 (#1949): D10 changed: the signed-out page is served by a static server when the portal is off.
+- 2026-12-21 (#1949): D10 changed (local and s3-cloud roots): the signed-out page is served by a static server when the portal is off.

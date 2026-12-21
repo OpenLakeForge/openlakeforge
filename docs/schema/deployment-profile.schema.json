@@ -206,7 +206,7 @@
           "additionalProperties": false,
           "description": "The default Trino size for every stage; stages.<stage>.query.size overrides it. Every size is one coordinator; sizes are in release/query-sizes.yaml. AWS and Azure accept only `small` until their roots size Trino from the profile.",
           "properties": {
-            "engine": { "enum": ["trino"], "default": "trino", "description": "What answers SQL from people, Superset and OpenMetadata." },
+            "engine": { "enum": ["trino", "duckdb"], "default": "trino", "description": "What answers SQL from people, Superset and OpenMetadata. `duckdb` is experimental (#888): only on the `slim` preset, on providers `local` and `onprem`, and when every enabled stage's storage vends credentials (has an `sts_endpoint`); `olf infra deploy` refuses it until it ships." },
             "size": { "enum": ["small", "medium", "large"], "default": "small" }
           }
         },
@@ -413,7 +413,7 @@
             "portal": {
               "type": "object",
               "additionalProperties": false,
-              "description": "The portal at the base domain. With enabled false a bare signed-out page and a bare base-domain root take its place, and the access-denied page and alert notifications drop their portal link. Built for local, kind and onprem; scaleway and ovhcloud refuse false (#1949).",
+              "description": "The portal at the base domain. With enabled false a bare signed-out page and a bare base-domain root take its place, and the access-denied page and alert notifications drop their portal link.",
               "properties": {
                 "enabled": {"type": "boolean", "default": true}
               }

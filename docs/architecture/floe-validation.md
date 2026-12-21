@@ -167,24 +167,32 @@ list with Floe's per-table result. Expiring a snapshot ends time travel to it.
 
 ### Gold table maintenance
 
-Gold tables are written by dbt-trino, outside Floe, so the `gold_maintenance`
-job (`ops.maintain_gold.config`) runs Trino's Iceberg procedures instead:
-`ALTER TABLE ... EXECUTE expire_snapshots` then `remove_orphan_files`, for every
-base table in each product's `<product>_gold` schema. It connects as the
-stage's dbt Trino identity (the `OPENLAKEFORGE_DBT_TRINO_*` and
-`OPENLAKEFORGE_QUERY_TRINO_*` variables the dbt profile reads), which owns its
-stage's catalog. Its `gold_maintenance_weekly` schedule (Sundays 05:00 UTC)
-follows Silver's rule: `prod` only, `STOPPED`. Unlike the Silver job it needs
-Trino, so run it only on stacks that have one.
+Gold tables are written by dbt, outside Floe, so the `gold_maintenance` job
+(`ops.maintain_gold.config`) maintains them itself, for every table in each
+product's `<product>_gold` schema.
+
+- Where Polaris catalogs Gold (local, onprem, Scaleway, OVHcloud), the run pod
+  lists the tables through Polaris and calls Floe's `maintain_table` through
+  PyIceberg. It runs as the dbt writer, with the stage's storage key, and needs
+  no query engine.
+- On AWS (Glue) and Azure, it runs Trino's Iceberg procedures instead:
+  `ALTER TABLE ... EXECUTE expire_snapshots` then `remove_orphan_files`. It
+  connects as the stage's dbt Trino identity (the `OPENLAKEFORGE_DBT_TRINO_*`
+  and `OPENLAKEFORGE_QUERY_TRINO_*` variables the dbt profile reads), which
+  owns its stage's catalog.
+
+Its `gold_maintenance_weekly` schedule (Sundays 05:00 UTC)
+follows Silver's rule: `prod` only, `STOPPED`. Only the Trino path needs
+a Trino, so the job also runs on stacks without one where Polaris catalogs Gold.
 
 | Run config key | Default | Meaning |
 | --- | --- | --- |
-| `dry_run` | `false` | Delete nothing; count per table the snapshots older than `older_than_days` that no branch or tag head holds (`$snapshots`, `$refs`). It is an upper bound: `retain_last`, a table's `history.expire.min-snapshots-to-keep` and branch retention can keep some of them. Trino cannot list orphan files, so a dry run does not report them. |
+| `dry_run` | `false` | Delete nothing; count per table the snapshots older than `older_than_days` that no branch or tag head holds (`$snapshots`, `$refs`). It is an upper bound: `retain_last`, a table's `history.expire.min-snapshots-to-keep` and branch retention can keep some of them. Trino cannot list orphan files, so its dry run does not report them; the PyIceberg path counts `orphan_files` and `orphan_bytes`, and its `snapshots_past_window` is what Floe would expire. |
 | `older_than_days` | `7` | `expire_snapshots(retention_threshold)`. A snapshot expires only when older than this and outside `retain_last`. |
 | `retain_last` | `10` | `expire_snapshots(retain_last)`, as for Silver: the newest snapshots are always kept. Trino also keeps the current snapshot and every branch or tag head. |
 | `orphan_delay_days` | `7` | `remove_orphan_files(retention_threshold)`. Keep it longer than the longest dbt run. |
 
-Trino refuses either value below `iceberg.expire-snapshots.min-retention` /
+Both paths refuse either value below 7 days. Trino refuses it below `iceberg.expire-snapshots.min-retention` /
 `iceberg.remove-orphan-files.min-retention` (7 days; the Trino chart sets
 neither), and the run fails before touching a table. A table that fails does
 not stop the others; the run then fails and reports every table's result in

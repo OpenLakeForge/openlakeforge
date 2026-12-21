@@ -257,6 +257,12 @@ variable "access_base_domain" {
   default     = null
 }
 
+variable "access_portal_enabled" {
+  description = "Deployment Profile spec.access.portal.enabled: deploy the portal at the base domain. false serves bare signed-out and root pages from a static server instead, and the access-denied page and alert notifications drop their portal link. Ignored without spec.access."
+  type        = bool
+  default     = true
+}
+
 variable "access_tls" {
   description = "Deployment Profile spec.access.tls (ADR 0013): `none` (plain HTTP) for a *.localhost domain, `acme` (Let's Encrypt HTTP-01) for a public one. `local-ca` and `external` are not wired here."
   type        = string

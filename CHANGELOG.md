@@ -53,13 +53,17 @@ for how a release is cut and verified.
   experimental, and `olf profile validate` no longer prints a notice for them.
   Each builds Gold, and Trino maintains it, on `local`, `onprem` (SeaweedFS or
   your own S3 store), `scaleway` and `ovhcloud` (ADR 0025).
-- The project-code image and `olf` use floe-python 1.6.0 and dagster-floe
-  0.13.0 (from 1.3.0 and 0.10.0). dagster-floe 0.13 can size a Floe Job by the
+- The project-code image and `olf` use floe-python 1.7.0 and dagster-floe
+  0.14.0 (from 1.3.0 and 0.10.0). dagster-floe 0.13 can size a Floe Job by the
   Dagster job that launches it (`job_resources`), which per-job sizing needs.
 - The portal is 0.7.8. Its sidebar lists Queries, Files and Monitoring only when the
   Platform API says the deployment provides them, so Slim shows Services, Queries
   and Files, and Monitoring appears once a metrics backend is configured
   (openlakeforge-portal#59).
+- Where Polaris catalogs Gold (`local`, `onprem`, `scaleway`, `ovhcloud`), the
+  `gold_maintenance` job runs Floe's `maintain_table` through PyIceberg in the
+  run pod and needs no Trino. On `aws` and `azure` Trino still maintains Gold
+  (ADR 0025, ADR 0001 D6). The dry run now reports orphan files and bytes.
 
 ### Fixed
 

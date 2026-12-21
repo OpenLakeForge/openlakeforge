@@ -264,6 +264,7 @@ class QueryEngine(StrEnum):
     """What answers SQL from people, Superset and OpenMetadata (`spec.query.engine`)."""
 
     TRINO = "trino"
+    DUCKDB = "duckdb"  # experimental (#888)
 
 
 class ComputeEngine(StrEnum):
@@ -972,6 +973,19 @@ def _engine[E: (QueryEngine, ComputeEngine)](
         ) from exc
 
 
+def _query_engine(spec: Mapping[str, Any], provider: Provider, preset: Preset, *, source: str) -> QueryEngine:
+    engine = _engine(spec, "query", QueryEngine, source=source)
+    if engine is QueryEngine.DUCKDB and (preset is not Preset.SLIM or provider not in _LOCAL_LIKE):
+        # Trino stays deployed beside it for Superset and OpenMetadata, so DuckDB only fits the Slim stack on a
+        # local-like root. That every enabled stage's store vends credentials is known only from the stage contracts,
+        # so activation checks it (require_vended_storage).
+        raise DeploymentProfileError(
+            f"{source}: spec.query.engine 'duckdb' is experimental and runs only on the 'slim' preset on providers "
+            f"{', '.join(repr(p.value) for p in _LOCAL_LIKE)} (#888); use 'trino'"
+        )
+    return engine
+
+
 def _compute_engine(spec: Mapping[str, Any], provider: Provider, *, source: str) -> ComputeEngine:
     if "compute" in spec and isinstance(spec["compute"], Mapping):
         _forbid_unexpected(spec["compute"], {"engine"}, where=f"{source}: spec.compute")
@@ -1067,25 +1081,18 @@ def _validate_access(document: object, *, source: str, provider: Provider) -> Ac
         trusted_proxies=proxies,
         acme_email=acme_email,
         acme_dns01=acme_dns01,
-        portal_enabled=_validate_portal(document.get("portal"), provider=provider, source=source),
+        portal_enabled=_validate_portal(document.get("portal"), source=source),
     )
 
 
-def _validate_portal(value: object, *, provider: Provider, source: str) -> bool:
+def _validate_portal(value: object, *, source: str) -> bool:
     where = f"{source}: spec.access.portal"
     if value is None:
         return True
     if not isinstance(value, Mapping):
         raise DeploymentProfileError(f"{where} must be an object")
     _forbid_unexpected(value, _PORTAL_FIELDS, where=where)
-    enabled = _bool(value.get("enabled", True), field="spec.access.portal.enabled", source=source)
-    # No accepted no-op field: the s3-cloud root still deploys the portal whenever spec.access is set.
-    if not enabled and provider in _FORWARDED_CLOUDS:
-        raise DeploymentProfileError(
-            f"{where}.enabled: false is not built for provider '{provider}' yet (#1949); "
-            "it is built for local, kind and onprem"
-        )
-    return enabled
+    return _bool(value.get("enabled", True), field="spec.access.portal.enabled", source=source)
 
 
 def _validate_acme_dns01(value: object, *, tls: str, source: str) -> AcmeDns01Spec | None:
@@ -1653,7 +1660,7 @@ def validate_deployment_profile(
         access=access,
         identity=identity,
         project=project,
-        query_engine=_engine(spec, "query", QueryEngine, source=source),
+        query_engine=_query_engine(spec, provider.type, preset, source=source),
         compute_engine=_compute_engine(spec, provider.type, source=source),
         query_size=query_size,
         storage_size=_validate_size(spec, "storage", source=source),

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
 import json
 import zlib
 from dataclasses import replace
@@ -214,6 +216,30 @@ def test_an_id_with_a_changed_schema_is_404(api: TestClient, trino: FakeTrino, t
     base = f"/api/v1/stages/dev/queries/{forged}"
     assert api.get(base, headers=bearer(token)).status_code == 404
     assert api.get(base + "/export", params={"format": "csv"}, headers=bearer(token)).status_code == 404
+
+
+def _resigned(query_id: str, **changes: Any) -> str:
+    """The id with its payload changed and signed again with the real key, as a handle another build could make."""
+    body_text, _, _ = query_id.partition(".")
+    payload = json.loads(zlib.decompress(base64.urlsafe_b64decode(body_text + "=" * (-len(body_text) % 4))))
+    payload = {k: v for k, v in payload.items() if k not in changes} | {k: v for k, v in changes.items() if v}
+    body = zlib.compress(json.dumps(payload, separators=(",", ":")).encode())
+    mac = hmac.new(KEY.encode(), body, hashlib.sha256).digest()
+    return (
+        base64.urlsafe_b64encode(body).decode().rstrip("=") + "." + base64.urlsafe_b64encode(mac).decode().rstrip("=")
+    )
+
+
+def test_a_handle_signed_for_another_engine_is_404_and_one_signed_before_engines_were_named_opens(
+    api: TestClient, trino: FakeTrino, token: str
+) -> None:
+    trino.pages = [{"columns": COLUMNS, "data": [[1, "a"]]}, {"columns": COLUMNS, "data": [[2, "b"]]}]
+    query_id = _submit(api, token).json()["id"]
+    foreign = _resigned(query_id, e="duckdb")
+    assert api.get(f"/api/v1/stages/dev/queries/{foreign}", headers=bearer(token)).status_code == 404
+    legacy = _resigned(query_id, e=None)
+    reopened = api.get(f"/api/v1/stages/dev/queries/{legacy}", headers=bearer(token))
+    assert (reopened.status_code, reopened.json()["rows"]) == (200, [[2, "b"]])
 
 
 def test_a_body_naming_a_catalog_or_endpoint_is_refused(api: TestClient, trino: FakeTrino, token: str) -> None:

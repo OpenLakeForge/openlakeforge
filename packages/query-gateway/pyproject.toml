@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openlakeforge-query-gateway"
+version = "0.8.0"
+description = "OpenLakeForge query gateway: per-person DuckDB pods through agent-sandbox claims"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "requests>=2.32,<3",
+]
+
+[dependency-groups]
+dev = [
+  "mypy>=1.13,<2",
+  "pytest>=9.0.3,<10",
+  "types-requests>=2.32",
+]
+
+[tool.setuptools.packages.find]
+include = ["openlakeforge_query_gateway*"]
+
+[tool.setuptools.package-data]
+openlakeforge_query_gateway = ["py.typed"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["openlakeforge_query_gateway", "tests"]
+warn_unused_ignores = true
+warn_redundant_casts = true
+warn_unreachable = true
