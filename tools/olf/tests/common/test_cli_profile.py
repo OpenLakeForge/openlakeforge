@@ -7,6 +7,7 @@ import pytest
 from typer.testing import CliRunner
 
 from olf.cli import app
+from olf.common.developer_overrides import OVERRIDES
 from olf.common.tooling.process import ProcessRunner
 
 runner = CliRunner()
@@ -290,8 +291,8 @@ def test_profile_resolve_reports_developer_overrides_set_in_the_shell(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (tmp_path / "openlakeforge.yaml").write_text(_VALID_PROFILE, encoding="utf-8")
-    for name in ("PROJECT_CODE_IMAGE_TAG", "LOCAL_FOUNDATION_RESET"):
-        monkeypatch.delenv(name, raising=False)
+    for entry in OVERRIDES:
+        monkeypatch.delenv(entry.name.replace("{SCOPE}", "LOCAL"), raising=False)
 
     clean = runner.invoke(app, ["profile", "resolve", "--project", str(tmp_path)])
     clean_json = runner.invoke(app, ["profile", "resolve", "--project", str(tmp_path), "--json"])

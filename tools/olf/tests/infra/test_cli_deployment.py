@@ -9,6 +9,7 @@ import typer
 from typer.testing import CliRunner
 
 from olf.cli import app
+from olf.common.developer_overrides import OVERRIDES
 from olf.common.profile import Provider, StageName
 
 runner = CliRunner()
@@ -214,7 +215,8 @@ def test_deploy_routes_phase_flag(fake_engine: _FakeEngine) -> None:
 def test_deploy_and_plan_warn_about_developer_overrides_only_when_set(
     fake_engine: _FakeEngine, monkeypatch: pytest.MonkeyPatch, command: str
 ) -> None:
-    monkeypatch.delenv("PROJECT_CODE_IMAGE_TAG", raising=False)
+    for entry in OVERRIDES:
+        monkeypatch.delenv(entry.name.replace("{SCOPE}", "LOCAL"), raising=False)
     quiet = runner.invoke(app, ["infra", command])
     monkeypatch.setenv("PROJECT_CODE_IMAGE_TAG", "dev-1")
     loud = runner.invoke(app, ["infra", command])

@@ -42,10 +42,12 @@ OVERRIDES: tuple[Override, ...] = (
 
 def set_overrides(environ: Mapping[str, str], scope: str) -> list[tuple[str, str, str]]:
     """(variable, value, replaces) of every registered override set in `environ` for provider `scope`."""
-    found = []
+    found: list[tuple[str, str, str]] = []
+    seen: set[str] = set()
     for entry in OVERRIDES:
         name = entry.name.replace("{SCOPE}", scope.upper())
-        if environ.get(name):
+        if name not in seen and environ.get(name):
+            seen.add(name)
             found.append((name, environ[name], entry.replaces))
     return found
 

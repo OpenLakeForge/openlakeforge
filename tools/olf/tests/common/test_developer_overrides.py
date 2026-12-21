@@ -74,3 +74,9 @@ def test_set_overrides_expands_the_scope_and_skips_empty_values() -> None:
         ("SCALEWAY_IMAGE_PLATFORM", "linux/arm64")
     ]
     assert set_overrides({}, "local") == []
+
+
+def test_a_name_the_scope_and_an_explicit_entry_both_expand_to_is_reported_once() -> None:
+    found = set_overrides({"LOCAL_FOUNDATION_FORCE_DOWN": "true"}, "local")
+
+    assert [name for name, _, _ in found] == ["LOCAL_FOUNDATION_FORCE_DOWN"]
