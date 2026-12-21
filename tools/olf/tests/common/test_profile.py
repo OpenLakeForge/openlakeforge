@@ -2172,7 +2172,9 @@ def test_platform_version_accepts_a_line_or_a_release(version: str) -> None:
     assert json.loads(resolve_topology(profile).render_json())["platform_version"] == version
 
 
-@pytest.mark.parametrize("platform", [{"version": "0"}, {"version": "v0.9"}, {"version": 0.9}, {}, {"line": "0.9"}, "0.9"])
+@pytest.mark.parametrize(
+    "platform", [{"version": "0"}, {"version": "v0.9"}, {"version": 0.9}, {}, {"line": "0.9"}, "0.9"]
+)
 def test_platform_version_rejects_anything_else(platform: object) -> None:
     document = _load_fixture("valid_slim_onprem.yaml")
     document["spec"]["platform"] = platform

@@ -48,7 +48,9 @@ def check_platform_version(pinned: str | None, running: str, mode: str) -> None:
     if pinned is None:
         return
     if running == "unknown":
-        raise typer.Exit(code=fail(f"cannot tell which olf release this is, so spec.platform.version {pinned!r} cannot be checked."))
+        raise typer.Exit(
+            code=fail(f"cannot tell which olf release this is, so spec.platform.version {pinned!r} cannot be checked.")
+        )
     if pinned not in (running, ".".join(running.split(".")[:2])):
         raise typer.Exit(
             code=fail(
