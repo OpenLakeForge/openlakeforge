@@ -2175,9 +2175,10 @@ def test_platform_version_accepts_a_line_or_a_release(version: str) -> None:
 @pytest.mark.parametrize(
     "platform", [{"version": "0"}, {"version": "v0.9"}, {"version": 0.9}, {}, {"line": "0.9"}, "0.9"]
 )
-def test_platform_version_rejects_anything_else(platform: object) -> None:
+def test_platform_version_rejects_anything_else(platform: object, tmp_path: Path) -> None:
     document = _load_fixture("valid_slim_onprem.yaml")
     document["spec"]["platform"] = platform
 
     with pytest.raises(DeploymentProfileError, match="spec.platform"):
         validate_deployment_profile(document)
+    assert _schema_errors(document, tmp_path)
