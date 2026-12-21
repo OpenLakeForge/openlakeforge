@@ -44,6 +44,7 @@ class NotFoundError(QueryError):
 class Claims(Protocol):
     def ensure(self, subject: str) -> Pod: ...
     def wait_ready(self, pod: Pod, timeout: float) -> Pod: ...
+    def expire(self, pod: Pod) -> None: ...
 
 
 class Connection(Protocol):
@@ -289,7 +290,7 @@ class _Statement:
 class _Subject:
     lock: threading.Lock = field(default_factory=threading.Lock)  # held while a statement is starting
     conn: Connection | None = None
-    pod: str | None = None
+    pod: Pod | None = None
     statement: _Statement | None = None
 
 
@@ -373,9 +374,14 @@ class Sessions:
         self._close_statement(entry, statement)
 
     def _abandon(self, entry: _Subject) -> None:
-        """A call stuck inside DuckDB ends once its link closes; the person gets a fresh lock and link meanwhile."""
+        """A call stuck inside DuckDB ends once its link closes; the person gets a fresh lock, link and pod."""
         entry.lock = threading.Lock()
-        conn, entry.conn, entry.pod = entry.conn, None, None
+        conn, pod, entry.conn, entry.pod = entry.conn, entry.pod, None, None
+        if pod is not None:  # the pod is still computing the abandoned statement and would be shared with the next
+            try:
+                self._claims.expire(pod)
+            except ClaimError:
+                pass  # best effort: the idle TTL ends it
         if conn is not None:
             conn.close()
 
@@ -407,10 +413,10 @@ class Sessions:
                 pod = self._claims.wait_ready(pod, self._ready_timeout)
         except ClaimError as exc:
             raise QueryError(f"your query pod is not available: {exc}") from None
-        if entry.conn is None or entry.pod != pod.name:
+        if entry.conn is None or entry.pod is None or entry.pod.name != pod.name:
             if entry.conn is not None:
                 entry.conn.close()
-            entry.conn, entry.pod = self._connect(pod), pod.name
+            entry.conn, entry.pod = self._connect(pod), pod
         return entry.conn
 
     def _run(self, lock: threading.Lock, statement: _Statement, token: str, sql: str) -> None:

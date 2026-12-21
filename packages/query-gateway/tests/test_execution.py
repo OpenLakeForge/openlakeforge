@@ -81,21 +81,28 @@ class FakeConnection:
 
 
 class FakeClaims:
+    def __init__(self) -> None:
+        self.expired: list[str] = []
+
     def ensure(self, subject: str) -> Pod:
-        return Pod(f"claim-{subject}", "quack-token", f"{subject}.pods")
+        name = f"claim-{subject}" + "".join(f"-{n}" for n in range(1, 1 + len(self.expired)))
+        return Pod(name, "quack-token", f"{subject}.pods")
+
+    def expire(self, pod: Pod) -> None:
+        self.expired.append(pod.name)
 
     def wait_ready(self, pod: Pod, timeout: float) -> Pod:
         return pod
 
 
-def sessions(**options: Any) -> tuple[Sessions, dict[str, FakeConnection]]:
+def sessions(claims: FakeClaims | None = None, **options: Any) -> tuple[Sessions, dict[str, FakeConnection]]:
     connections: dict[str, FakeConnection] = {}
 
     def connect(pod: Pod) -> FakeConnection:
         connections[pod.name] = FakeConnection(pod)
         return connections[pod.name]
 
-    return Sessions(FakeClaims(), connect, **options), connections
+    return Sessions(claims or FakeClaims(), connect, **options), connections
 
 
 def test_paging_reports_more_until_the_last_row() -> None:
@@ -155,8 +162,9 @@ def test_cancel_drops_the_link_when_the_pod_ignores_the_interrupt() -> None:
     assert s.page("ann", s.submit("ann", "tok", "select"), 10).rows
 
 
-def test_a_wedged_call_is_abandoned_with_a_fresh_lock_and_connection() -> None:
-    s, connections = sessions(first_page_wait=0.05, cancel_wait=0.1)
+def test_a_wedged_call_is_abandoned_and_its_pod_expired_so_the_next_statement_gets_a_new_one() -> None:
+    claims = FakeClaims()
+    s, connections = sessions(claims, first_page_wait=0.05, cancel_wait=0.1)
     s.submit("ann", "tok", "select")
     wedged = connections["claim-ann"]
     wedged.hold = wedged.deaf = wedged.stuck = True
@@ -164,7 +172,8 @@ def test_a_wedged_call_is_abandoned_with_a_fresh_lock_and_connection() -> None:
     s.cancel("ann", running)
     assert wedged.closed
     assert s.page("ann", s.submit("ann", "tok", "select"), 10).rows
-    assert connections["claim-ann"] is not wedged
+    assert claims.expired == ["claim-ann"]
+    assert connections["claim-ann-1"] is not wedged
     wedged.block.set()  # let the stuck thread end
 
 
