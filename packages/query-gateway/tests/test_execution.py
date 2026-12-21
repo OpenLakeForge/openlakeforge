@@ -153,7 +153,9 @@ class FakeTimers:
         self.timers[-1].fire()
 
 
-def sessions(claims: FakeClaims | None = None, delay: float = 0.0, **options: Any) -> tuple[Sessions, dict[str, FakeConnection]]:
+def sessions(
+    claims: FakeClaims | None = None, delay: float = 0.0, **options: Any
+) -> tuple[Sessions, dict[str, FakeConnection]]:
     connections: dict[str, FakeConnection] = {}
 
     def connect(pod: Pod) -> FakeConnection:
