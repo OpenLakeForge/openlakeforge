@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Status | Binding: D1 to D5 describe how Polars, DuckDB and Spark in local mode run today (#1941, #1945); D6 is proposed, not built |
-| Built | local ✔ · Scaleway, OVHcloud and onprem with the customer's S3 store ✔ (Polars, DuckDB, Spark; keyed) · onprem with SeaweedFS ✘ (not run) · AWS ✘ (Glue, D5) · Azure ✘ (not run) |
+| Built | local ✔ · Scaleway, OVHcloud and onprem with the customer's S3 store ✔ (Polars, DuckDB, Spark; keyed) · onprem with SeaweedFS ✘ (not run) · AWS ✘ (Glue, D5) · Azure ✘ (not run) · Gold maintenance on tables they built ✔ (onprem, keyed) |
 
 ## Context
 
@@ -80,6 +80,12 @@ gate exist, and this decision is rewritten to say how it binds.
   D4 accepts. Remote signing would remove it for every engine at once.
 - AWS has no in-pod engine until Gold is catalogued where the in-pod engines
   can commit with the pod's identity.
+- An in-pod engine maintains nothing. Gold maintenance stays on the query
+  engine (ADR 0001 D6): `gold_maintenance` expires snapshots and removes
+  orphan files through Trino, whichever engine wrote the table. It ran
+  without errors on tables Polars, DuckDB and Spark built, and Trino's
+  procedures removed their expired snapshots, those snapshots' data files
+  and an orphan file.
 
 ## Boundaries
 
