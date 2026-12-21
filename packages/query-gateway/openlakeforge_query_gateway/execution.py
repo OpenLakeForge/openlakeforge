@@ -336,7 +336,11 @@ class Sessions:
         if entry is not None:
             with entry.guard:
                 statement = entry.statement
-        if entry is None or statement is None or not secrets.compare_digest(statement.id, statement_id):
+        if (
+            entry is None
+            or statement is None
+            or not secrets.compare_digest(statement.id.encode(), statement_id.encode(errors="replace"))
+        ):
             raise NotFoundError("statement not found")
         return entry, statement
 
@@ -373,6 +377,16 @@ class Sessions:
         with entry.guard:
             return entry.statement is target and not entry.starting
 
+    def _signal(self, entry: _Subject, target: _Statement | None, signal: Callable[[Connection], None]) -> bool:
+        """Send `signal` to the connection only while `target` is still its holder: the check and the call are one
+        step under the guard, so a successor's statement is never interrupted. Both signals are non-blocking."""
+        with entry.guard:
+            if entry.statement is not target or entry.starting:
+                return False
+            if entry.conn is not None:
+                signal(entry.conn)
+            return True
+
     def _take(self, entry: _Subject, target: _Statement | None) -> threading.Lock | None:
         """Get the connection lock from the holder `target` that may be blocked: interrupt it, abort its link, then
         abandon it. If another statement has started meanwhile, stop escalating and wait for it like any submit."""
@@ -380,14 +394,11 @@ class Sessions:
             for _ in range(8):  # repeated: an interrupt between two remote statements is lost
                 if lock := self._lock(entry, self._cancel_wait / 8):
                     return lock
-                if not self._owned(entry, target):
+                # Quack only notices an interrupt while rows stream
+                if not self._signal(entry, target, lambda conn: conn.interrupt()):
                     return self._lock(entry, self._busy_wait)
-                if entry.conn is not None:
-                    entry.conn.interrupt()  # Quack only notices this while rows stream
-            if not self._owned(entry, target):
+            if not self._signal(entry, target, lambda conn: conn.abort()):
                 return self._lock(entry, self._busy_wait)
-            if entry.conn is not None:
-                entry.conn.abort()
             if lock := self._lock(entry, self._cancel_wait):
                 return lock
             if not self._owned(entry, target):

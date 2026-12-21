@@ -4,6 +4,8 @@
 
 import hmac
 import os
+import secrets
+import threading
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import timedelta
@@ -23,7 +25,6 @@ from .execution import (
     QueryError,
     Sessions,
     UnavailableError,
-    literal,
 )
 from .tls import TlsConnector
 from .tokens import InvalidToken, IssuerUnavailable, TokenValidator
@@ -93,14 +94,76 @@ def _query_error(exc: QueryError) -> GatewayError:
     return GatewayError(400, "sql", str(exc))
 
 
-def _body(statement_id: str, page: Page, size: int) -> dict[str, Any]:
-    more = page.more or page.pending
+@dataclass
+class _Delivered:
+    """The statement a person has open, and the last page the gateway handed back for it (number -1: none yet)."""
+
+    id: str
+    number: int = -1
+    body: dict[str, Any] | None = None
+
+
+class Pager:
+    """Numbers the pages of each person's one live statement. A page whose response was lost can be asked for again
+    and is answered with the same rows; skipping a page is refused, so rows are never silently dropped."""
+
+    def __init__(self, sessions: Sessions) -> None:
+        self._sessions = sessions
+        self._delivered: dict[str, _Delivered] = {}  # one entry per person, replaced by their next statement
+        self._locks: dict[str, threading.Lock] = {}
+        self._guard = threading.Lock()
+
+    def start(self, subject: str, token: str, sql: str, size: int) -> dict[str, Any]:
+        statement_id = self._sessions.submit(subject, token, sql)  # not under the lock: it may wait for a cancel
+        delivered = _Delivered(statement_id)
+        with self._lock(subject):
+            self._delivered[subject] = delivered
+            return self._serve(subject, delivered, 0, size)
+
+    def fetch(self, subject: str, statement_id: str, number: int, size: int) -> dict[str, Any]:
+        with self._lock(subject):
+            delivered = self._delivered.get(subject)
+            if delivered is None or not secrets.compare_digest(
+                delivered.id.encode(), statement_id.encode(errors="replace")
+            ):
+                raise NotFoundError("statement not found")
+            if delivered.body is not None and number == delivered.number:
+                return delivered.body
+            if number != delivered.number + 1:
+                raise GatewayError(
+                    409, "page_out_of_order", f"ask for page {delivered.number + 1} or repeat page {delivered.number}"
+                )
+            return self._serve(subject, delivered, number, size)
+
+    def cancel(self, subject: str, statement_id: str) -> None:
+        self._sessions.cancel(subject, statement_id)  # not under the lock: it waits for the statement to stop
+        with self._lock(subject):
+            delivered = self._delivered.get(subject)
+            if delivered is not None and delivered.id == statement_id:
+                del self._delivered[subject]
+
+    def _serve(self, subject: str, delivered: _Delivered, number: int, size: int) -> dict[str, Any]:
+        page = self._sessions.page(subject, delivered.id, size)
+        body = _body(delivered.id, page, number, size)
+        if not page.pending:  # a pending answer carries no rows, so the same page is asked for again
+            delivered.number, delivered.body = number, body
+        return body
+
+    def _lock(self, subject: str) -> threading.Lock:
+        with self._guard:
+            return self._locks.setdefault(subject, threading.Lock())
+
+
+def _body(statement_id: str, page: Page, number: int, size: int) -> dict[str, Any]:
+    following = number if page.pending else number + 1
     return {
         "id": statement_id,
         "state": "running" if page.pending else ("more" if page.more else "finished"),
         "columns": [{"name": name, "type": kind} for name, kind in page.columns],
         "rows": page.rows,
-        "next": f"/v1/statements/{statement_id}?page_size={size}" if more else None,
+        "next": f"/v1/statements/{statement_id}?page={following}&page_size={size}"
+        if page.more or page.pending
+        else None,
     }
 
 
@@ -110,6 +173,7 @@ def create_app(
     if len(key) < MIN_KEY_LENGTH:
         raise RuntimeError(f"the gateway key must be at least {MIN_KEY_LENGTH} characters")
     app = FastAPI(title="OpenLakeForge query gateway", docs_url=None, redoc_url=None, openapi_url=None)
+    pager = Pager(sessions)
 
     @app.exception_handler(GatewayError)
     async def _gateway_error(_: Request, exc: GatewayError) -> JSONResponse:
@@ -139,13 +203,6 @@ def create_app(
     Token = Annotated[str, Depends(bearer)]
     PageSize = Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)]
 
-    def start(subject: str, token: str, sql: str, size: int) -> dict[str, Any]:
-        try:
-            statement_id = sessions.submit(subject, token, sql)
-            return _body(statement_id, sessions.page(subject, statement_id, size), size)
-        except QueryError as exc:
-            raise _query_error(exc) from None
-
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
         return {"status": "ok"}
@@ -165,35 +222,27 @@ def create_app(
             raise GatewayError(400, "sql", "sql is required")
         if not isinstance(size, int) or isinstance(size, bool) or not 1 <= size <= MAX_PAGE_SIZE:
             raise GatewayError(400, "sql", f"page_size must be between 1 and {MAX_PAGE_SIZE}")
-        return start(subject, token, sql, size)
+        try:
+            return pager.start(subject, token, sql, size)
+        except QueryError as exc:
+            raise _query_error(exc) from None
 
     @app.get("/v1/statements/{statement_id}")
-    def fetch(statement_id: str, subject: Subject, page_size: PageSize = DEFAULT_PAGE_SIZE) -> dict[str, Any]:
+    def fetch(
+        statement_id: str, subject: Subject, page: Annotated[int, Query(ge=0)], page_size: PageSize = DEFAULT_PAGE_SIZE
+    ) -> dict[str, Any]:
         try:
-            return _body(statement_id, sessions.page(subject, statement_id, page_size), page_size)
+            return pager.fetch(subject, statement_id, page, page_size)
         except QueryError as exc:
             raise _query_error(exc) from None
 
     @app.delete("/v1/statements/{statement_id}", status_code=204)
     def cancel(statement_id: str, subject: Subject) -> Response:
         try:
-            sessions.cancel(subject, statement_id)
+            pager.cancel(subject, statement_id)
         except QueryError as exc:
             raise _query_error(exc) from None
         return Response(status_code=204)
-
-    @app.get("/v1/schemas")
-    def schemas(subject: Subject, token: Token, page_size: PageSize = DEFAULT_PAGE_SIZE) -> dict[str, Any]:
-        sql = "SELECT schema_name FROM information_schema.schemata WHERE catalog_name = 'lake' ORDER BY 1"
-        return start(subject, token, sql, page_size)
-
-    @app.get("/v1/schemas/{schema}/tables")
-    def tables(schema: str, subject: Subject, token: Token, page_size: PageSize = DEFAULT_PAGE_SIZE) -> dict[str, Any]:
-        sql = (
-            "SELECT table_name FROM information_schema.tables "
-            f"WHERE table_catalog = 'lake' AND table_schema = {literal(schema)} ORDER BY 1"
-        )
-        return start(subject, token, sql, page_size)
 
     if close_sessions:
         app.router.on_shutdown.append(sessions.close)

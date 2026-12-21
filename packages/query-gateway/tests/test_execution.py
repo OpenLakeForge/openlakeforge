@@ -499,3 +499,11 @@ def test_two_submits_over_a_stale_fetch_do_not_interrupt_the_one_that_started() 
         thread.join(10)
     assert conn.interrupted_while_active == 0
     assert conn.peak == 1
+
+
+def test_a_statement_id_with_non_ascii_characters_is_simply_not_found() -> None:
+    s, _ = sessions()
+    s.submit("ann", "tok", "select")
+
+    with pytest.raises(NotFoundError):
+        s.page("ann", "caf\u00e9", 10)

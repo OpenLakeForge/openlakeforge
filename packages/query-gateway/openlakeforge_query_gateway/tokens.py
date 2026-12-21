@@ -53,7 +53,8 @@ class TokenValidator:
             except (OSError, ValueError) as exc:
                 raise IssuerUnavailable(f"cannot read {url}: {exc}") from exc
             # OIDC Discovery 1.0 section 4.3: a document naming another issuer carries that issuer's keys.
-            if document.get("issuer") != self._issuer_url or not document.get("jwks_uri"):
+            described = isinstance(document, dict) and document.get("issuer") == self._issuer_url
+            if not described or not document.get("jwks_uri"):
                 raise IssuerUnavailable(f"{url} does not describe issuer {self._issuer_url}")
             # Only the key set is cached, and it expires: PyJWT's per-key cache never does, so a withdrawn key
             # would keep validating tokens until a restart.
@@ -76,6 +77,8 @@ class TokenValidator:
             key = self._discover().get_signing_key_from_jwt(token)
         except jwt.PyJWKClientConnectionError as exc:
             raise IssuerUnavailable(str(exc)) from exc
+        except ValueError as exc:  # PyJWT lets a JSON decode error escape for a key set that is not JSON
+            raise IssuerUnavailable("the issuer key set is not valid JSON") from exc
         except jwt.PyJWTError as exc:
             raise InvalidToken("no issuer key matches the token") from exc
         try:
