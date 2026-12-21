@@ -9,8 +9,8 @@
 
 Trino answers every SQL query today (ADR 0001 D6). It is heavy and slow to
 start, and a small team pays for it while no one is querying. DuckDB is a
-lighter second engine for people's own SQL. It runs in one process with no
-shared state, so a single instance for the whole stage would let one person's
+lighter second engine for people's own SQL. DuckDB has no users or
+permissions of its own: one instance shared by a stage would let one person's
 session, settings and credentials reach another's. The engine therefore runs
 one process per person, only while that person queries. Polaris must still
 decide what each person can read (ADR 0003, ADR 0019), so DuckDB reaches
