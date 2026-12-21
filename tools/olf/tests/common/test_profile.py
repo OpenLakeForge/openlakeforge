@@ -2227,6 +2227,54 @@ def test_platform_version_rejects_anything_else(platform: object, tmp_path: Path
     assert _schema_errors(document, tmp_path)
 
 
+def _with_cluster(fixture: str, **cluster: object) -> dict:
+    document = _load_fixture(fixture)
+    document["spec"]["cluster"] = cluster
+    return document
+
+
+@pytest.mark.parametrize(("value", "expected"), [(None, "latest"), ("latest", "latest"), ("1.32", "1.32")])
+def test_the_kubernetes_version_is_latest_or_a_minor_and_defaults_to_latest(value, expected, tmp_path: Path) -> None:
+    document = _load_fixture(_AWS)
+    if value is not None:
+        document["spec"]["cluster"] = {"adapter": "eks", "kubernetes_version": value}
+
+    topology = resolve_topology(validate_deployment_profile(document))
+
+    assert topology.kubernetes_version == expected
+    assert json.loads(topology.render_json())["cluster"] == {"kubernetes_version": expected}
+    assert not _schema_errors(document, tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        ("1.32.1", "minor version like '1.32', not a patch"),
+        ("newest", "must be 'latest' or a minor"),
+        (1.32, "must be"),
+    ],
+)
+def test_a_patch_or_malformed_kubernetes_version_is_refused(value, message, tmp_path: Path) -> None:
+    document = _with_cluster(_AWS, kubernetes_version=value)
+
+    with pytest.raises(DeploymentProfileError, match=message):
+        validate_deployment_profile(document)
+    assert _schema_errors(document, tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("fixture", "message"),
+    [("valid_slim_local.yaml", "kind pins its node image"), ("valid_slim_onprem.yaml", "not olf's")],
+)
+def test_local_and_onprem_refuse_a_kubernetes_version(fixture, message, tmp_path: Path) -> None:
+    document = _load_fixture(fixture)
+    document["spec"]["cluster"] = {"kubernetes_version": "1.32"}
+
+    with pytest.raises(DeploymentProfileError, match=message):
+        validate_deployment_profile(document)
+    assert _schema_errors(document, tmp_path)
+
+
 def _tags_document(provider: str, tags: object) -> dict:
     document = _load_fixture("valid_slim_local.yaml")
     document["spec"]["provider"] = {"type": provider, "tags": tags}

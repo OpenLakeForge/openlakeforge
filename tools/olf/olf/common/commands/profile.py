@@ -101,6 +101,8 @@ def resolve(
     typer.echo(f"platform: {topology.platform_version or 'unpinned'}")
     typer.echo(f"engines: query={topology.query_engine.value} compute={topology.compute_engine.value}")
     typer.echo(f"sizes: storage={topology.storage_size.value} jobs={topology.jobs_size.value}")
+    if topology.provider not in (Provider.LOCAL, Provider.ONPREM):
+        typer.echo(f"kubernetes: {topology.kubernetes_version}")
     if topology.provider in (Provider.SCALEWAY, Provider.OVHCLOUD):
         from olf.common.distribution import runtime_layout
 

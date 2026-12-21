@@ -93,3 +93,16 @@ run "a_node_count_below_one_is_rejected" {
 
   expect_failures = [var.node_count]
 }
+
+run "the_running_minor_version_is_an_output" {
+  command = apply
+
+  variables {
+    kubernetes_version = "1.32"
+  }
+
+  assert {
+    condition     = output.kubernetes_version == "1.32"
+    error_message = "the output must hold the minor of the cluster's version, so olf can refuse a downgrade"
+  }
+}

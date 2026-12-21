@@ -96,6 +96,57 @@ run "the_pool_zone_follows_the_region" {
   }
 }
 
+run "latest_resolves_the_version_and_sets_no_auto_upgrade" {
+  command = apply
+
+  assert {
+    condition     = length(data.scaleway_k8s_version.this) == 1
+    error_message = "latest must resolve the full version through the data source"
+  }
+
+  assert {
+    condition     = length(scaleway_k8s_cluster.this.auto_upgrade) == 0 || !scaleway_k8s_cluster.this.auto_upgrade[0].enable
+    error_message = "latest must not enable auto upgrade"
+  }
+}
+
+run "a_pinned_minor_goes_to_the_cluster_with_auto_upgrade" {
+  command = apply
+
+  variables {
+    kubernetes_version = "1.32"
+  }
+
+  assert {
+    condition     = length(data.scaleway_k8s_version.this) == 0
+    error_message = "a minor must not go through the data source, which takes a full version"
+  }
+
+  assert {
+    condition     = scaleway_k8s_cluster.this.version == "1.32" && output.kubernetes_version == "1.32"
+    error_message = "the cluster must get the minor itself"
+  }
+
+  assert {
+    condition     = scaleway_k8s_cluster.this.auto_upgrade[0].enable && scaleway_k8s_cluster.this.auto_upgrade[0].maintenance_window_start_hour == 3
+    error_message = "Kapsule takes a minor only with auto upgrade, in the 03:00 window"
+  }
+}
+
+run "the_running_minor_version_is_an_output" {
+  command = apply
+
+  variables {
+    kubernetes_version = "1.32"
+  }
+
+  assert {
+    condition     = output.kubernetes_version == "1.32"
+    error_message = "the output must hold the minor of the cluster's version (1.32.3), so olf can refuse a downgrade"
+  }
+}
+
+
 run "tags_reach_the_network_the_cluster_and_the_pool" {
   command = apply
 

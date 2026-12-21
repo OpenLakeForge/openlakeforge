@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Protocol
 
 from olf.common.deployment.errors import CommandExecutionError
+from olf.common.profile import KUBERNETES_LATEST
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.portforward import ForwardTarget
@@ -38,6 +39,13 @@ def output_raw_or_empty(tools: Toolkit, terraform_dir: Path, name: str, *, env: 
         return tools.terraform.output_raw(terraform_dir, name, env=env)
     except CommandExecutionError:
         return ""
+
+
+def pinned_kubernetes_version(config: CloudDeploymentConfig) -> dict[str, str]:
+    """The foundation's `kubernetes_version` variable, only when the profile pins a minor: `latest` leaves every
+    foundation on its own default, so a profile without the field renders as before."""
+    version = config.context.topology.kubernetes_version
+    return {} if version == KUBERNETES_LATEST else {"kubernetes_version": version}
 
 
 @dataclass(frozen=True)

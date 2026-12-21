@@ -61,3 +61,16 @@ run "an_empty_cidr_list_is_refused" {
 
   expect_failures = [var.public_access_cidrs]
 }
+
+run "the_workers_follow_the_control_plane_version" {
+  command = plan
+
+  variables {
+    kubernetes_version = "1.32"
+  }
+
+  assert {
+    condition     = aws_eks_node_group.system.version == "1.32"
+    error_message = "the node group must carry the cluster's version, or an upgrade leaves the workers behind"
+  }
+}

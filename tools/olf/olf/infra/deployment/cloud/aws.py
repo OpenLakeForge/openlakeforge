@@ -15,7 +15,7 @@ from olf.common.deployment.context import observability_variables, topology_vari
 from olf.common.deployment.env_settings import env as _env
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.tooling.toolkit import Toolkit
-from olf.infra.deployment.cloud.backend import FoundationFacts, output_raw_or_empty
+from olf.infra.deployment.cloud.backend import FoundationFacts, output_raw_or_empty, pinned_kubernetes_version
 from olf.infra.deployment.cloud.cluster_name import aws_cluster_name
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.portforward import ForwardTarget
@@ -51,6 +51,7 @@ class AwsBackend:
             "node_min_size": _env(environ, "AWS_NODE_MIN_SIZE", "1"),
             "node_max_size": _env(environ, "AWS_NODE_MAX_SIZE", "4"),
             "node_instance_types": instance_types,
+            **pinned_kubernetes_version(config),
         } | _tag_variables(config)
 
     def foundation_apply_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:

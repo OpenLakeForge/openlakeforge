@@ -210,6 +210,9 @@ class Provider(StrEnum):
 
 
 # Both run the local platform root on a cluster the operator can reach over loopback or their own network.
+KUBERNETES_LATEST = "latest"
+_KUBERNETES_MINOR_PATTERN = re.compile(r"1\.[0-9]{1,2}")
+_KUBERNETES_PATCH_PATTERN = re.compile(r"1\.[0-9]{1,2}\.[0-9]+")
 _LOCAL_LIKE = (Provider.LOCAL, Provider.ONPREM)
 # Reach their stack through one forward of Traefik on *.localhost, plain HTTP; nothing is published (#1673).
 _FORWARDED_CLOUDS = (Provider.SCALEWAY, Provider.OVHCLOUD)
@@ -552,6 +555,8 @@ class DeploymentProfile:
     state_store: StateStore | None = None
     # `spec.platform.version`: the olf release line (`0.9`) or exact release (`0.9.2`) this profile deploys with.
     platform_version: str | None = None
+    # `spec.cluster.kubernetes_version` (cloud providers): `latest` or a minor such as `1.32`.
+    kubernetes_version: str = KUBERNETES_LATEST
 
     def stage(self, name: StageName) -> StageSpec | None:
         return next((stage for stage in self.stages if stage.name == name), None)
@@ -616,6 +621,7 @@ class DeploymentTopology:
     # The customer-owned bucket of onprem `state.backend: s3`.
     state_store: StateStore | None = None
     platform_version: str | None = None
+    kubernetes_version: str = KUBERNETES_LATEST
 
     @property
     def remote_state(self) -> bool:
@@ -647,6 +653,9 @@ class DeploymentTopology:
                 **({"account": self.account} if self.account else {}),
                 **({"tags": dict(self.tags)} if self.tags else {}),
                 "platform_version": self.platform_version,
+                **(
+                    {} if self.provider in _LOCAL_LIKE else {"cluster": {"kubernetes_version": self.kubernetes_version}}
+                ),
                 **({"state_namespace": self.state_namespace} if self.state_namespace else {}),
                 **({"state_store": vars(self.state_store)} if self.state_store else {}),
                 "preset": self.preset.value,
@@ -878,6 +887,26 @@ def _validate_size(spec: Mapping[str, Any], block: str, *, source: str) -> Size:
     return _size_block(document, where=f"{source}: spec.{block}") or Size.SMALL
 
 
+def _kubernetes_version(spec: Mapping[str, Any], provider: Provider, *, source: str) -> str:
+    """`spec.cluster.kubernetes_version`: `latest` (the default) or a minor version; cloud providers only."""
+    cluster = spec.get("cluster")
+    if not isinstance(cluster, Mapping) or "kubernetes_version" not in cluster:
+        return KUBERNETES_LATEST
+    where = f"{source}: spec.cluster.kubernetes_version"
+    if provider is Provider.LOCAL:
+        raise DeploymentProfileError(f"{where} is not accepted on provider 'local': kind pins its node image")
+    if provider is Provider.ONPREM:
+        raise DeploymentProfileError(f"{where} is not accepted on provider 'onprem': the cluster is not olf's")
+    version = cluster["kubernetes_version"]
+    if isinstance(version, str) and _KUBERNETES_PATCH_PATTERN.fullmatch(version):
+        raise DeploymentProfileError(f"{where} takes a minor version like '1.32', not a patch version ({version!r})")
+    if not isinstance(version, str) or not (
+        version == KUBERNETES_LATEST or _KUBERNETES_MINOR_PATTERN.fullmatch(version)
+    ):
+        raise DeploymentProfileError(f"{where} must be 'latest' or a minor version like '1.32'")
+    return version
+
+
 def _validate_adapters(spec: Mapping[str, Any], provider: Provider, *, source: str) -> None:
     for capability, default in vars(_DEFAULT_ADAPTERS[provider]).items():
         if capability not in spec:
@@ -891,6 +920,8 @@ def _validate_adapters(spec: Mapping[str, Any], provider: Provider, *, source: s
         external = capability == "storage" and provider is Provider.ONPREM
         if external:
             allowed |= {"endpoint", "region", "storage_class"}
+        if capability == "cluster":
+            allowed |= {"kubernetes_version"}
         kubernetes_state = capability == "state" and provider == Provider.ONPREM
         if kubernetes_state:
             allowed |= {"namespace", *_STATE_STORE_FIELDS}
@@ -1715,6 +1746,7 @@ def validate_deployment_profile(
         state_namespace=_state_namespace(spec, source=source),
         state_store=_state_store(spec, source=source) if provider.type is Provider.ONPREM else None,
         platform_version=_validate_platform(spec["platform"], source=source) if "platform" in spec else None,
+        kubernetes_version=_kubernetes_version(spec, provider.type, source=source),
     )
 
 
@@ -1801,6 +1833,7 @@ def resolve_topology(profile: DeploymentProfile) -> DeploymentTopology:
         state_namespace=profile.state_namespace,
         state_store=profile.state_store,
         platform_version=profile.platform_version,
+        kubernetes_version=profile.kubernetes_version,
     )
 
 

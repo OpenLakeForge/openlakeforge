@@ -16,8 +16,11 @@ provider "scaleway" {
   project_id = var.project_id
 }
 
+# Only "latest" is resolved here: the data source takes "latest" or a full x.y.z,
+# and a minor goes to the cluster, which resolves it itself.
 data "scaleway_k8s_version" "this" {
-  name = var.kubernetes_version
+  count = var.kubernetes_version == "latest" ? 1 : 0
+  name  = var.kubernetes_version
 }
 
 resource "scaleway_vpc_private_network" "this" {
@@ -29,11 +32,21 @@ resource "scaleway_vpc_private_network" "this" {
 # NetworkPolicies. The private network is fixed at creation, so it is set here.
 resource "scaleway_k8s_cluster" "this" {
   name                        = var.cluster_name
-  version                     = data.scaleway_k8s_version.this.name
+  version                     = var.kubernetes_version == "latest" ? data.scaleway_k8s_version.this[0].name : var.kubernetes_version
   cni                         = "cilium"
   private_network_id          = scaleway_vpc_private_network.this.id
   delete_additional_resources = true
   tags                        = var.tags
+
+  # Kapsule takes a minor version only with auto upgrade, which then applies its patch releases.
+  dynamic "auto_upgrade" {
+    for_each = var.kubernetes_version == "latest" ? [] : [1]
+    content {
+      enable                        = true
+      maintenance_window_day        = "any"
+      maintenance_window_start_hour = 3
+    }
+  }
 }
 
 resource "scaleway_k8s_pool" "this" {

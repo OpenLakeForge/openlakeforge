@@ -57,3 +57,8 @@ output "foundation_contract" {
     workload_identity_enabled = true
   }
 }
+
+output "kubernetes_version" {
+  description = "Kubernetes minor version the cluster runs, such as \"1.32\". olf reads it to refuse a downgrade."
+  value       = try(regex("^[0-9]+\\.[0-9]+", azurerm_kubernetes_cluster.this.current_kubernetes_version), azurerm_kubernetes_cluster.this.current_kubernetes_version)
+}
