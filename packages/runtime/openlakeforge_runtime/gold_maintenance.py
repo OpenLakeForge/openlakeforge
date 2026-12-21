@@ -226,3 +226,28 @@ def maintain_gold_iceberg(
             log("Maintained Gold table", result)
             results.append(result)
     return results
+
+
+def table_states(namespaces: Iterable[str]) -> dict[str, dict[str, tuple[int, int]]]:
+    """Each namespace's tables as `(snapshots, rows)`, read from the catalog; the e2e execs this in the run pod.
+
+    `rows` is the current snapshot's `total-records` (0 with no snapshot), so no data file is read. A namespace
+    that does not exist has no tables.
+    """
+    from pyiceberg.exceptions import NoSuchNamespaceError
+
+    catalog = open_catalog()
+    states: dict[str, dict[str, tuple[int, int]]] = {}
+    for namespace in namespaces:
+        try:
+            identifiers = sorted(catalog.list_tables(namespace))
+        except NoSuchNamespaceError:
+            identifiers = []
+        tables: dict[str, tuple[int, int]] = {}
+        for identifier in identifiers:
+            table = catalog.load_table(identifier)
+            snapshot = table.current_snapshot()
+            summary = snapshot.summary.additional_properties if snapshot and snapshot.summary else {}
+            tables[identifier[-1]] = (len(table.metadata.snapshots), int(summary.get("total-records", 0)))
+        states[namespace] = tables
+    return states

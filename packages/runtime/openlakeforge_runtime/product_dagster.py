@@ -561,6 +561,7 @@ def maintain_gold(context) -> None:
         "tables": len(results),
         "failed_tables": len(failed),
         "snapshots_past_window": sum(result.get("snapshots_past_window", 0) for result in results),
+        "tool": tool,
     }
     if tool == "pyiceberg":
         summary["orphan_files"] = sum(result.get("orphan_files", 0) for result in results)
