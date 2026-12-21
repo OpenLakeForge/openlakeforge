@@ -5,7 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 import secrets
+import threading
 import time
+from collections import OrderedDict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -23,6 +25,8 @@ _SERVICE_ACCOUNT = Path("/var/run/secrets/kubernetes.io/serviceaccount")
 _API_SERVER = "https://kubernetes.default.svc"
 _GROUP_PATH = "/apis/extensions.agents.x-k8s.io/v1beta1"
 _TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+_EXPIRED_REMEMBERED = 1024
+_KEY_LENGTH = 10  # the digest prefix in a claim name
 
 # (method, path, query, body, content type) -> (HTTP status, parsed JSON body)
 Transport = Callable[[str, str, Mapping[str, str], Mapping[str, Any] | None, str], tuple[int, Mapping[str, Any]]]
@@ -106,22 +110,39 @@ class ClaimManager:
         self._transport = transport or in_cluster_transport()
         self._clock = clock
         self._sleep = sleep
+        self._locks: dict[str, threading.Lock] = {}
+        self._locks_guard = threading.Lock()
+        self._expired: OrderedDict[str, None] = OrderedDict()
 
     def ensure(self, subject: str) -> Pod:
         """The person's live claim, extended; a new one when none is live."""
-        live = self._live_claim(subject)
-        if live is None:
-            return self._pod(self._create(subject))
-        return self._pod(self._extend(live))
+        with self._lock(subject_hash(subject)[:_KEY_LENGTH]):
+            live = self._live_claim(subject)
+            if live is None:
+                return self._pod(self._create(subject))
+            return self._pod(self._extend(live))
 
     def extend(self, pod: Pod) -> None:
         """Push the claim's shutdown time out by the idle TTL, never past its maximum age."""
-        self._extend(self._request("GET", f"{self._base}/{pod.name}"))
+        with self._lock(_pod_key(pod)):
+            if pod.name in self._expired:
+                return
+            self._extend(self._request("GET", f"{self._base}/{pod.name}"))
 
     def expire(self, pod: Pod) -> None:
         """End the pod now: its shutdown time becomes the present, so the claim is gone and a new one is made next."""
-        patch = {"spec": {"lifecycle": {"shutdownTime": _format(self._clock())}}}
-        self._request("PATCH", f"{self._base}/{pod.name}", body=patch, content_type="application/merge-patch+json")
+        with self._lock(_pod_key(pod)):
+            patch = {"spec": {"lifecycle": {"shutdownTime": _format(self._clock())}}}
+            self._request("PATCH", f"{self._base}/{pod.name}", body=patch, content_type="application/merge-patch+json")
+            # Remembered because the API's one-second timestamps leave the claim "live" until the next second.
+            self._expired[pod.name] = None
+            while len(self._expired) > _EXPIRED_REMEMBERED:
+                self._expired.popitem(last=False)
+
+    def _lock(self, key: str) -> threading.Lock:
+        """One lock per person: no second claim from a concurrent ensure, no revived claim from a late extend."""
+        with self._locks_guard:
+            return self._locks.setdefault(key, threading.Lock())
 
     def wait_ready(self, pod: Pod, timeout: float) -> Pod:
         """Poll the claim until it is Ready with a service name; ClaimError on timeout."""
@@ -142,6 +163,8 @@ class ClaimManager:
             meta = claim.get("metadata", {})
             annotations = meta.get("annotations") or {}
             if meta.get("deletionTimestamp") or annotations.get(SUBJECT_ANNOTATION) != subject:
+                continue
+            if meta.get("name") in self._expired:
                 continue
             try:
                 created = _parse(annotations[CREATED_ANNOTATION])
@@ -208,3 +231,9 @@ def _token(claim: Mapping[str, Any]) -> str:
         if item.get("name") == TOKEN_ENV and item.get("value"):
             return str(item["value"])
     raise KeyError(TOKEN_ENV)
+
+
+def _pod_key(pod: Pod) -> str:
+    """The person's lock key, read from the claim name `duckdb-<digest prefix>-<random>` that ensure() gave it."""
+    parts = pod.name.split("-")
+    return parts[1] if len(parts) == 3 else pod.name

@@ -25,6 +25,7 @@ AUDIENCE = "openlakeforge"
 class Issuer:
     def __init__(self) -> None:
         self.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        self.raw: dict[str, bytes] = {}  # path suffix -> body served instead of the real one
         self.server = HTTPServer(("127.0.0.1", 0), self._handler())
         self.url = f"http://127.0.0.1:{self.server.server_port}"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -39,7 +40,7 @@ class Issuer:
                 else:
                     jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(issuer.key.public_key()))
                     body = {"keys": [{**jwk, "kid": "k1", "use": "sig", "alg": "RS256"}]}
-                payload = json.dumps(body).encode()
+                payload = next((v for k, v in issuer.raw.items() if self.path.endswith(k)), json.dumps(body).encode())
                 self.send_response(200)
                 self.send_header("Content-Length", str(len(payload)))
                 self.end_headers()
@@ -127,3 +128,31 @@ def test_an_unreachable_issuer_is_unavailable_not_accepted(issuer: Issuer) -> No
 
     with pytest.raises(IssuerUnavailable):
         TokenValidator(issuer.url, (AUDIENCE,), timeout=1).subject(token)
+
+
+@pytest.mark.parametrize("document", [b"[]", b"null", b"not json"])
+def test_a_discovery_document_that_is_not_an_object_means_the_issuer_is_unavailable(
+    issuer: Issuer, validator: TokenValidator, document: bytes
+) -> None:
+    issuer.raw["openid-configuration"] = document
+
+    with pytest.raises(IssuerUnavailable):
+        validator.subject(issuer.mint())
+
+
+def test_a_key_set_that_is_not_json_means_the_issuer_is_unavailable(issuer: Issuer, validator: TokenValidator) -> None:
+    issuer.raw["keys"] = b"<html>oops</html>"
+
+    with pytest.raises(IssuerUnavailable):
+        validator.subject(issuer.mint())
+
+
+def test_a_token_signed_by_a_key_the_issuer_does_not_publish_is_invalid(
+    issuer: Issuer, validator: TokenValidator
+) -> None:
+    now = int(time.time())
+    claims = {"iss": issuer.url, "aud": AUDIENCE, "sub": "x", "iat": now, "exp": now + 60}
+    other = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+    with pytest.raises(InvalidToken):
+        validator.subject(jwt.encode(claims, other, algorithm="RS256", headers={"kid": "unknown"}))

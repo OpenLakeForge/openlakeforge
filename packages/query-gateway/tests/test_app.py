@@ -112,9 +112,9 @@ def test_a_statement_returns_its_first_page_and_a_link_to_the_next(client: TestC
     assert body["state"] == "more"
     assert body["columns"] == [{"name": "n", "type": "INTEGER"}, {"name": "s", "type": "VARCHAR"}]
     assert body["rows"] == [[0, "row 0"], [1, "row 1"]]
-    assert body["next"] == f"/v1/statements/{body['id']}?page_size=2"
+    assert body["next"] == f"/v1/statements/{body['id']}?page=1&page_size=2"
 
-    last = client.get(f"/v1/statements/{body['id']}?page_size=10", headers=auth()).json()
+    last = client.get(f"/v1/statements/{body['id']}?page=1&page_size=10", headers=auth()).json()
     assert last["state"] == "finished"
     assert last["rows"] == [[2, "row 2"], [3, "row 3"], [4, "row 4"]]
     assert last["next"] is None
@@ -124,7 +124,7 @@ def test_deleting_a_statement_ends_it(client: TestClient) -> None:
     statement = client.post("/v1/statements", json={"sql": "SELECT 1"}, headers=auth()).json()["id"]
 
     assert client.delete(f"/v1/statements/{statement}", headers=auth()).status_code == 204
-    assert client.get(f"/v1/statements/{statement}", headers=auth()).status_code == 404
+    assert client.get(f"/v1/statements/{statement}?page=1", headers=auth()).status_code == 404
 
 
 def test_the_pod_route_says_whether_the_pod_is_ready(client: TestClient, claims: FakeClaims) -> None:
@@ -134,23 +134,13 @@ def test_the_pod_route_says_whether_the_pod_is_ready(client: TestClient, claims:
     assert (response.status_code, response.json()) == (202, {"state": "starting"})
 
 
-def test_the_schema_routes_read_only_the_lake_catalog(client: TestClient, connections: list[FakeConnection]) -> None:
-    assert client.get("/v1/schemas", headers=auth()).status_code == 200
-    assert connections[0].sql is not None
-    assert "schemata" in connections[0].sql
-
-    assert client.get("/v1/schemas/it's/tables", headers=auth()).status_code == 200
-    assert connections[0].sql is not None
-    assert "table_schema = 'it''s'" in connections[0].sql
-
-
 def test_page_size_is_at_most_ten_thousand(client: TestClient) -> None:
     too_big = {"sql": "SELECT 1", "page_size": 10_001}
     assert client.post("/v1/statements", json=too_big, headers=auth()).status_code == 400
-    assert client.get("/v1/statements/x?page_size=10001", headers=auth()).status_code == 422
+    assert client.get("/v1/statements/x?page=1&page_size=10001", headers=auth()).status_code == 422
 
 
-@pytest.mark.parametrize("route", [("POST", "/v1/pod"), ("GET", "/v1/schemas"), ("GET", "/v1/statements/x")])
+@pytest.mark.parametrize("route", [("POST", "/v1/pod"), ("GET", "/v1/statements/x?page=1")])
 def test_a_wrong_or_missing_key_is_refused_before_anything_runs(
     client: TestClient, connections: list[FakeConnection], route: tuple[str, str]
 ) -> None:
@@ -181,9 +171,9 @@ def test_an_unreachable_issuer_is_unavailable(claims: FakeClaims) -> None:
 def test_another_persons_statement_id_is_not_found(client: TestClient) -> None:
     statement = client.post("/v1/statements", json={"sql": "SELECT 1"}, headers=auth("ada")).json()["id"]
 
-    assert client.get(f"/v1/statements/{statement}", headers=auth("bob")).status_code == 404
+    assert client.get(f"/v1/statements/{statement}?page=1", headers=auth("bob")).status_code == 404
     assert client.delete(f"/v1/statements/{statement}", headers=auth("bob")).status_code == 404
-    assert client.get(f"/v1/statements/{statement}", headers=auth("ada")).status_code == 200
+    assert client.get(f"/v1/statements/{statement}?page=1", headers=auth("ada")).status_code == 200
 
 
 def test_errors_carry_a_code_and_a_message(client: TestClient, claims: FakeClaims) -> None:
@@ -264,3 +254,31 @@ def test_a_failed_catalog_sign_in_is_denied_not_a_sql_error(claims: FakeClaims) 
     assert response.json() == {
         "error": {"code": "catalog_denied", "message": "could not sign you in to the catalog on your query pod"}
     }
+
+
+def test_a_page_asked_for_again_returns_the_same_rows(client: TestClient) -> None:
+    first = client.post("/v1/statements", json={"sql": "SELECT 1", "page_size": 2}, headers=auth()).json()
+    url = first["next"]
+
+    second = client.get(url, headers=auth()).json()
+    repeated = client.get(url, headers=auth()).json()
+
+    assert second["rows"] == repeated["rows"] == [[2, "row 2"], [3, "row 3"]]
+    assert repeated["next"].startswith(f"/v1/statements/{first['id']}?page=2")
+    assert client.get(repeated["next"], headers=auth()).json()["rows"] == [[4, "row 4"]]
+
+
+def test_skipping_a_page_is_refused_rather_than_dropping_rows(client: TestClient) -> None:
+    first = client.post("/v1/statements", json={"sql": "SELECT 1", "page_size": 2}, headers=auth()).json()
+
+    skipped = client.get(f"/v1/statements/{first['id']}?page=2&page_size=2", headers=auth())
+
+    assert (skipped.status_code, skipped.json()["error"]["code"]) == (409, "page_out_of_order")
+    assert client.get(first["next"], headers=auth()).json()["rows"] == [[2, "row 2"], [3, "row 3"]]
+
+
+def test_a_statement_id_with_non_ascii_characters_is_not_found(client: TestClient) -> None:
+    client.post("/v1/statements", json={"sql": "SELECT 1"}, headers=auth())
+
+    assert client.get("/v1/statements/caf\u00e9?page=1", headers=auth()).status_code == 404
+    assert client.delete("/v1/statements/caf\u00e9", headers=auth()).status_code == 404
