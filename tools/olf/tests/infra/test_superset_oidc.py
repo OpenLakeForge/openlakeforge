@@ -347,4 +347,4 @@ def test_the_data_scope_role_exists_before_a_report_import_grants_into_it() -> N
     main = (MODULE / "main.tf").read_text()
 
     assert '"olf_data_access"' in main
-    assert "var.oidc == null ? \"\" : <<-SH" in main
+    assert 'var.oidc == null ? "" : <<-SH' in main
