@@ -2080,3 +2080,15 @@ def test_an_exported_platform_api_image_reaches_the_apply_as_it_reaches_the_plan
     apply = next(c for c in runner.calls if c.argv[0] == "terraform" and "apply" in c.argv)
     assert prepared == ["registry.lab/api:dev"]
     assert "-var=platform_api_image=registry.lab/api:dev" in apply.argv
+
+
+def test_the_portal_input_is_sent_only_when_the_profile_turns_it_off(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from olf.common.profile import AccessSpec
+
+    def variables(access: AccessSpec) -> dict[str, str]:
+        return platform.access_variables(_config(tmp_path, topology=replace(_topology(), access=access)), {})
+
+    assert "access_portal_enabled" not in variables(AccessSpec())
+    assert variables(AccessSpec(portal_enabled=False))["access_portal_enabled"] == "false"

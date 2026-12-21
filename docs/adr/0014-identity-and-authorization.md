@@ -187,8 +187,8 @@ every login and refresh. The 10-hour bound ends the OpenLakeForge refresh
 chain, but a new chain starts without a prompt while the GitHub session is
 valid, so re-authentication and 2FA are governed by GitHub and the
 organisation. Sign-out is the perimeter's `/oauth2/sign_out`, which clears
-the perimeter cookie and lands on the portal's unprotected
-`/signed-out.html`; the portal's Sign out link uses it, and Superset's Logout
+the perimeter cookie and lands on the unprotected `/signed-out.html` (the portal's, or the static page that
+stands in for it when the portal is off); the portal's Sign out link uses it, and Superset's Logout
 ends Superset's own session first and then uses it. It guarantees only that
 the next request to a protected route needs a new sign-in. It does not revoke
 Dex's refresh token, which lapses after 30 minutes unused; it does not end an
@@ -328,3 +328,4 @@ Enforced by: the four documents, and the e2e checks each one names.
 - 2026-12-21: D10: Superset's sign-out is its own `LOGOUT_REDIRECT_URL`, set in
   the ConfigMap file that replaces the image's sign-in modules; no decision
   changed.
+- 2026-12-21 (#1949): D10 changed: the signed-out page is served by a static server when the portal is off.

@@ -34,6 +34,7 @@ workloads:
   traefik: {app.kubernetes.io/name: traefik, app.kubernetes.io/instance: traefik-olf-system}
   oauth2-proxy: {openlakeforge.io/workload: oauth2-proxy} # a pod label the perimeter module sets; the floors differ in name
   portal: {app.kubernetes.io/name: portal}
+  static-pages: {app.kubernetes.io/name: static-pages} # the portal-off signed-out and root pages
   platform-api: {app.kubernetes.io/name: platform-api}
   dex: {app.kubernetes.io/name: dex, app.kubernetes.io/instance: dex}
   cert-manager-controller: {app.kubernetes.io/name: cert-manager, app.kubernetes.io/instance: cert-manager, app.kubernetes.io/component: controller}
@@ -174,6 +175,11 @@ flows:
   - id: F3
     from: {scope: shared, pods: {app.kubernetes.io/name: traefik, app.kubernetes.io/instance: traefik-olf-system}}
     to: {scope: shared, pods: {app.kubernetes.io/name: portal}}
+    ports: [8080]
+    tag: V
+  - id: F3
+    from: {scope: shared, pods: {app.kubernetes.io/name: traefik, app.kubernetes.io/instance: traefik-olf-system}}
+    to: {scope: shared, pods: {app.kubernetes.io/name: static-pages}}
     ports: [8080]
     tag: V
   - id: F3

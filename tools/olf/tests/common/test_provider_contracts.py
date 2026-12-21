@@ -2341,3 +2341,19 @@ def test_a_role_arn_must_be_a_string_for_every_storage(fixture: str) -> None:
 
     with pytest.raises(ProviderContractError, match=r"stages\.dev\.storage\.sts_role_arn"):
         parse_provider_contracts(contract, _topology(contract))
+
+
+def test_a_contract_without_the_portal_parses_when_the_perimeter_lists_the_same_routes() -> None:
+    contract = _fixture("local-provider-contracts-v3.json")
+    topology = _topology(contract)
+    del contract["shared"]["portal"]
+    access = contract["shared"]["access"]
+    del access["routes"]["shared/portal"]
+    access["perimeter"]["protected_routes"].remove("shared/portal")
+
+    parse_provider_contracts(contract, topology)
+
+    # An ingress-only route in protected_routes is not a contract route, so the reader rejects it.
+    access["perimeter"]["protected_routes"].append("shared/root")
+    with pytest.raises(ProviderContractError, match="must be exactly"):
+        parse_provider_contracts(contract, topology)

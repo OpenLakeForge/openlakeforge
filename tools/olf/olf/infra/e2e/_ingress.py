@@ -73,6 +73,29 @@ def check_portal_lists_routes(cfg: E2EConfig) -> None:
     assert_portal_lists_routes(response.text, routes)
 
 
+def check_signed_out_page(cfg: E2EConfig) -> None:
+    """Without the portal, the static pages server answers the signed-out page sign-out lands on."""
+    if _no_ingress(cfg):
+        return
+    log.step("Checking the signed-out page without the portal...")
+    page = kubectl(
+        cfg,
+        [
+            "exec",
+            "deploy/static-pages",
+            "-n",
+            cfg.platform_namespace,
+            "--",
+            "wget",
+            "-qO-",
+            "http://127.0.0.1:8080/signed-out.html",
+        ],
+        capture=True,
+    )
+    if "Signed out" not in page:
+        raise E2EError(f"The static signed-out page answered {page!r}, expected 'Signed out'.")
+
+
 def assert_portal_lists_routes(page: str, routes: dict[str, Any]) -> None:
     # The page omits itself and the identity login surface, and may end with the
     # issuer's account link (GitHub's /orgs/<org>/teams) and the Sign out

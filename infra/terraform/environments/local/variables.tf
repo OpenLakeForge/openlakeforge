@@ -336,6 +336,12 @@ variable "access_base_domain" {
   default     = null
 }
 
+variable "access_portal_enabled" {
+  description = "Deployment Profile spec.access.portal.enabled: deploy the portal at the base domain. false serves bare signed-out and root pages from a static server instead, and the access-denied page and alert notifications drop their portal link. Ignored without spec.access."
+  type        = bool
+  default     = true
+}
+
 variable "access_tls" {
   description = "Deployment Profile spec.access.tls (ADR 0013). `none` (the local default) serves every route over plain HTTP: no route certificates and no browser-facing CA. `local-ca` terminates TLS at Traefik with the local CA. Trino's own certificate (ADR 0016) needs cert-manager either way."
   type        = string

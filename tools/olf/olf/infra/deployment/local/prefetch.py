@@ -130,6 +130,7 @@ def prefetch_images(
     work_dir: Path | None = None,
 ) -> None:
     server_arch = tools.docker.server_arch(env=env) or _platform.machine()
+    access = config.context.topology.access
     identity = config.context.topology.identity
     catalog_images = load_catalog_images(config)
     images = selected_images(
@@ -137,7 +138,7 @@ def prefetch_images(
         server_arch=server_arch,
         catalog_images=catalog_images,
         perimeter=identity is not None,
-        portal=config.context.topology.access is not None,
+        portal=access is not None and access.portal_enabled,
         dex=identity is not None and identity.issuer == "github",
         metrics=config.context.topology.observability.metrics_enabled,
         build_superset=config.images.builds_superset(server_arch),
