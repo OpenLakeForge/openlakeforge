@@ -13,6 +13,29 @@ from .claims import Pod
 from .execution import Connection, PodConnection, QueryError, iceberg_identity
 
 QUACK_TLS_PORT = 9495
+_BUFFER = 1 << 20  # bytes held for a slow peer before its sender is no longer read
+
+
+def _flush(sock: socket.socket, buffer: bytearray) -> None:
+    try:
+        sent = sock.send(buffer)
+    except (ssl.SSLWantReadError, ssl.SSLWantWriteError, BlockingIOError):
+        return
+    del buffer[:sent]
+
+
+def _fill(sock: socket.socket, buffer: bytearray) -> bool:
+    """Read what `sock` has into `buffer`; False once it has ended. Drains data an SSL socket already holds."""
+    while True:
+        try:
+            data = sock.recv(65536)
+        except (ssl.SSLWantReadError, ssl.SSLWantWriteError, BlockingIOError):
+            return True
+        if not data:
+            return False
+        buffer += data
+        if not (isinstance(sock, ssl.SSLSocket) and sock.pending()):
+            return True
 
 
 class TlsForwarder:
@@ -26,6 +49,7 @@ class TlsForwarder:
         self.port: int = self._listener.getsockname()[1]
         self._sockets: set[socket.socket] = set()
         self._guard = threading.Lock()
+        self._generation = 0  # bumped by reset(): a connection that began earlier must not start relaying
         self.thread = threading.Thread(target=self._accept, name=f"tls-forwarder-{self.port}", daemon=True)
         self.thread.start()
 
@@ -37,39 +61,59 @@ class TlsForwarder:
                 return
             threading.Thread(target=self._serve, args=(client,), name="tls-forwarder-conn", daemon=True).start()
 
-    def _serve(self, client: socket.socket) -> None:
-        try:
-            upstream = self._context.wrap_socket(
-                socket.create_connection((self._host, self._port), timeout=10), server_hostname=self._host
-            )
-            upstream.settimeout(None)
-        except OSError:  # includes ssl.SSLError: an unverified pod gets no bytes at all
-            client.close()
-            return
+    def _track(self, generation: int, *sockets: socket.socket) -> bool:
         with self._guard:
-            self._sockets |= {client, upstream}
+            if generation != self._generation:
+                return False
+            self._sockets.update(sockets)
+            return True
+
+    def _serve(self, client: socket.socket) -> None:
+        with self._guard:
+            generation = self._generation
+            self._sockets.add(client)
+        upstream: ssl.SSLSocket | None = None
+        try:
+            raw = socket.create_connection((self._host, self._port), timeout=10)
+            # Registered before the handshake, so a reset or close during it cuts it.
+            upstream = self._context.wrap_socket(raw, server_hostname=self._host, do_handshake_on_connect=False)
+            if not self._track(generation, upstream):
+                raise OSError("the forwarder was reset")
+            upstream.do_handshake()  # includes the certificate check; an unverified pod gets no bytes at all
+            if not self._track(generation):
+                raise OSError("the forwarder was reset")
+        except OSError:  # includes ssl.SSLError
+            self._release(client, upstream)
+            return
         self._relay(client, upstream)
 
-    def _relay(self, client: socket.socket, upstream: ssl.SSLSocket) -> None:
-        """Both directions on one thread: an SSL object is not safe to read and write from two threads."""
-        peer: dict[socket.socket, socket.socket] = {client: upstream, upstream: client}
-        try:
-            while True:
-                for source in select.select([client, upstream], [], [])[0]:
-                    while True:
-                        data = source.recv(65536)
-                        if not data:
-                            return
-                        peer[source].sendall(data)
-                        if source is not upstream or not upstream.pending():
-                            break
-        except (OSError, ValueError):  # ValueError: a socket closed by reset() under select
-            pass
-        finally:
-            for sock in (client, upstream):
+    def _release(self, *sockets: socket.socket | None) -> None:
+        for sock in sockets:
+            if sock is not None:
                 sock.close()
                 with self._guard:
                     self._sockets.discard(sock)
+
+    def _relay(self, client: socket.socket, upstream: ssl.SSLSocket) -> None:
+        """Both directions on one thread (an SSL object is not safe to read and write from two threads), both
+        sockets nonblocking: a readable SSL socket may hold only session tickets, so recv must never wait."""
+        client.setblocking(False)
+        upstream.setblocking(False)
+        waiting = {client: bytearray(), upstream: bytearray()}  # bytes to write to that socket
+        peer: dict[socket.socket, socket.socket] = {client: upstream, upstream: client}
+        try:
+            while True:
+                reading = [s for s in peer if len(waiting[peer[s]]) < _BUFFER]
+                readable, writable, _ = select.select(reading, [s for s in peer if waiting[s]], [])
+                for sock in writable:
+                    _flush(sock, waiting[sock])
+                for sock in readable:
+                    if not _fill(sock, waiting[peer[sock]]):
+                        return
+        except (OSError, ValueError):  # ValueError: a socket closed by reset() under select
+            pass
+        finally:
+            self._release(client, upstream)
 
     def close(self) -> None:
         try:
@@ -82,6 +126,7 @@ class TlsForwarder:
     def reset(self) -> None:
         """Cut every open stream; new ones are still accepted."""
         with self._guard:
+            self._generation += 1
             sockets, self._sockets = self._sockets, set()
         for sock in sockets:
             try:
@@ -103,7 +148,14 @@ class TlsConnector:
             raise QueryError("the query pod is not ready")
         forwarder = TlsForwarder(pod.fqdn, QUACK_TLS_PORT, self._ca_file)
         # The gateway image must ship the `quack` extension: nothing is installed at run time.
-        db = duckdb.connect(config={"autoinstall_known_extensions": False, "autoload_known_extensions": False})
-        db.execute("LOAD quack")
+        db = None
+        try:
+            db = duckdb.connect(config={"autoinstall_known_extensions": False, "autoload_known_extensions": False})
+            db.execute("LOAD quack")
+        except BaseException:
+            if db is not None:
+                db.close()
+            forwarder.close()
+            raise
         address = f"quack:127.0.0.1:{forwarder.port}"
         return PodConnection(db, address, pod.token, self._identity, forwarder.reset, forwarder.close)

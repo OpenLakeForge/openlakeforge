@@ -7,11 +7,15 @@ import socket
 import ssl
 import subprocess
 import threading
+import time
 from pathlib import Path
 
+import duckdb
 import pytest
 
-from openlakeforge_query_gateway.tls import TlsForwarder
+from openlakeforge_query_gateway import tls
+from openlakeforge_query_gateway.claims import Pod
+from openlakeforge_query_gateway.tls import TlsConnector, TlsForwarder
 
 pytestmark = pytest.mark.skipif(
     shutil.which("openssl") is None, reason="the openssl command is needed to make certificates"
@@ -71,3 +75,77 @@ def test_closing_the_forwarder_ends_its_accept_thread(tmp_path: Path) -> None:
     forwarder.close()
     forwarder.thread.join(1.0)
     assert not forwarder.thread.is_alive()
+
+
+def _connection_threads() -> list[threading.Thread]:
+    return [t for t in threading.enumerate() if t.name == "tls-forwarder-conn"]
+
+
+def test_a_request_sent_after_the_pod_sent_session_tickets_is_still_forwarded(tmp_path: Path) -> None:
+    cert, key = _certificate(tmp_path, "pod")
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_3  # sends session tickets right after the handshake
+    context.load_cert_chain(cert, key)
+    server = socket.create_server(("127.0.0.1", 0))
+
+    def echo() -> None:
+        raw, _ = server.accept()
+        with context.wrap_socket(raw, server_side=True) as tls_socket:
+            tls_socket.sendall(tls_socket.recv(100))
+
+    threading.Thread(target=echo, daemon=True).start()
+    forwarder = TlsForwarder("localhost", server.getsockname()[1], str(cert))
+    try:
+        with socket.create_connection(("127.0.0.1", forwarder.port), timeout=5) as client:
+            time.sleep(0.5)  # the tickets reach the forwarder while the client says nothing
+            client.sendall(b"ping")
+            assert client.recv(100) == b"ping"
+    finally:
+        forwarder.close()
+        server.close()
+
+
+def test_a_reset_during_a_slow_handshake_leaves_no_relay_running(tmp_path: Path) -> None:
+    cert, _ = _certificate(tmp_path, "pod")
+    silent = socket.create_server(("127.0.0.1", 0))  # accepts the TCP connection, never answers the handshake
+    forwarder = TlsForwarder("localhost", silent.getsockname()[1], str(cert))
+    try:
+        client = socket.create_connection(("127.0.0.1", forwarder.port), timeout=5)
+        deadline = time.monotonic() + 2
+        while not _connection_threads() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        forwarder.reset()
+        deadline = time.monotonic() + 1
+        while _connection_threads() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert _connection_threads() == []
+        client.close()
+    finally:
+        forwarder.close()
+        silent.close()
+
+
+def test_a_connector_that_cannot_load_quack_closes_its_forwarder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cert, _ = _certificate(tmp_path, "pod")
+    made: list[TlsForwarder] = []
+    closed: list[bool] = []
+
+    class Recorded(TlsForwarder):
+        def __init__(self, host: str, port: int, ca_file: str) -> None:
+            super().__init__(host, port, ca_file)
+            made.append(self)
+
+    class Broken:
+        def execute(self, sql: str) -> None:
+            raise duckdb.IOException("no quack")
+
+        def close(self) -> None:
+            closed.append(True)
+
+    monkeypatch.setattr(tls, "TlsForwarder", Recorded)
+    monkeypatch.setattr(tls.duckdb, "connect", lambda **kwargs: Broken())
+    with pytest.raises(duckdb.Error):
+        TlsConnector(str(cert), "warehouse", "http://polaris/api/catalog")(Pod("claim", "token", "localhost"))
+    made[0].thread.join(1.0)
+    assert not made[0].thread.is_alive()
+    assert closed == [True]
