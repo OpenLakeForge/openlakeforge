@@ -580,7 +580,7 @@ def _gold_pyiceberg(monkeypatch: pytest.MonkeyPatch, tables: dict[str, list[str]
             raise RuntimeError("orphan scan missed the current metadata")
         return {"expired_snapshots": 3, "orphan_files": ["a", "b"], "orphan_bytes": 20}
 
-    monkeypatch.setattr(product_dagster.floe, "maintain_table", maintain_table, raising=False)
+    monkeypatch.setattr(product_dagster.floe, "maintain_table", maintain_table)
     monkeypatch.setattr(product_dagster.gold_maintenance, "open_catalog", lambda: _FakeCatalog(tables))
     monkeypatch.setattr(product_dagster.gold_maintenance, "storage_definition", lambda: "gold-store")
     monkeypatch.setattr(

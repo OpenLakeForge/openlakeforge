@@ -28,7 +28,7 @@ These run your pipelines from the `project-code` image built from
 | Component | Role | Version |
 | --- | --- | --- |
 | [dlt](https://dlthub.com/) | Extracts a source into Bronze | 1.29.0 |
-| [Floe](https://github.com/malon64/floe) | Validates Bronze against a domain contract and writes Silver Iceberg tables; rejected rows are quarantined | `floe-python` 1.3.0, `dagster-floe` 0.10.0 (in the project-code image) |
+| [Floe](https://github.com/malon64/floe) | Validates Bronze against a domain contract and writes Silver Iceberg tables; rejected rows are quarantined | `floe-python` 1.7.0, `dagster-floe` 0.14.0 (in the project-code image) |
 | [dbt](https://www.getdbt.com/) with dbt-trino | Builds Gold models on Trino | dbt-core 1.11.17, dbt-trino 1.10.2 |
 | [dbt-polars](https://github.com/datamindedbe/dbt-polars) | Builds Gold models with Polars when `spec.compute.engine` is `polars` | 0.6.2+olf.2, built from [a fork](https://github.com/malon64/dbt-polars/releases/tag/v0.6.2%2Bolf.2) until a release includes `ignored_model_configs` (in the project-code image) |
 | [Apache Iceberg](https://iceberg.apache.org/) | Table format of Silver and Gold | |

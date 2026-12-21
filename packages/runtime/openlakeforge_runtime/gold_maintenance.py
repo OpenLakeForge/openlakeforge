@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable, Iterable
-from typing import Any
-
-import floe
-from floe.config.storage import StorageDefinition
+from typing import TYPE_CHECKING, Any
 
 from openlakeforge_runtime.dbt.render_profiles import product_names
 from openlakeforge_runtime.polaris_token import mint_token
+
+if TYPE_CHECKING:
+    from floe.config.storage import StorageDefinition
 
 # Where Polaris catalogs Gold (local, onprem, scaleway, ovhcloud) the run pod maintains it with Floe through
 # PyIceberg; Glue (aws) and Azure's `polaris_on_aks` keep Trino. The contract's catalog implementation tells
@@ -163,6 +163,8 @@ def open_catalog() -> Any:
 def storage_definition() -> StorageDefinition:
     """The Gold store as Floe lists it. Floe takes the bucket from each table's own location, so none is named."""
     env = os.environ
+    from floe.config.storage import StorageDefinition
+
     return StorageDefinition(
         name="lakehouse_gold",
         type="s3",
@@ -193,12 +195,10 @@ def maintain_gold_iceberg(
     the others; the caller fails the run on any `error`. The dry run counts the snapshots Floe would expire and
     the orphan files and bytes it would delete.
     """
+    import floe
     from pyiceberg.exceptions import NoSuchNamespaceError
 
     check_retention(older_than_days, orphan_delay_days)
-    maintain_table = getattr(floe, "maintain_table", None)
-    if maintain_table is None:
-        raise RuntimeError("the installed floe-python has no maintain_table; Gold maintenance needs a newer Floe")
     results: list[dict] = []
     for schema in schemas:
         try:
@@ -208,7 +208,7 @@ def maintain_gold_iceberg(
         for identifier in identifiers:
             result: dict = {"schema": schema, "table": identifier[-1], "dry_run": dry_run}
             try:
-                maintained = maintain_table(
+                maintained = floe.maintain_table(
                     catalog.load_table(identifier),
                     storage=storage,
                     older_than_days=older_than_days,
