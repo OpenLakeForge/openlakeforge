@@ -28,7 +28,7 @@ from dagster import (
     multi_asset,
 )
 from openlakeforge_core import FULL_REFRESH_TAG, full_refresh_tags
-from openlakeforge_core.job_profiles import JobResources, JobSize
+from openlakeforge_core.job_profiles import JobResources, JobSize, SizeCatalog
 from openlakeforge_core.quality import PipelineOutcome, QualityManifest, QualityOutcome, QualityResult
 from openlakeforge_runtime import product_dagster
 from openlakeforge_runtime.bronze_csv import BronzeLoadResult
@@ -1674,6 +1674,29 @@ def test_on_an_in_pod_engine_the_dbt_step_alone_takes_the_dbt_part(
     assert config["per_step_k8s_config"][gold.op.name]["container_config"] == {"resources": _SIZE.dbt.kubernetes()}
 
 
+def test_on_an_in_pod_engine_a_job_jobs_yml_leaves_out_sizes_its_dbt_step_from_the_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    catalog = SizeCatalog("small", {"small": _SIZE})
+    monkeypatch.setattr(product_dagster, "_size_catalog", lambda: catalog)
+    definitions = _sales_product(monkeypatch, tmp_path, {}, engine="polars")
+    (job,), (gold,) = definitions.jobs, definitions.assets
+
+    config = job.executor_def.config_schema.resolve_config({}).value["config"]
+
+    assert config["step_k8s_config"]["container_config"] == {"env": _BINDING_ENV}
+    assert config["per_step_k8s_config"][gold.op.name]["container_config"] == {"resources": _SIZE.dbt.kubernetes()}
+
+
+def test_without_the_catalog_an_unlisted_job_gets_no_step_sizes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(product_dagster, "_size_catalog", lambda: None)
+    (job,) = _sales_product(monkeypatch, tmp_path, {}, engine="polars").jobs
+
+    assert not job.executor_def.config_schema.resolve_config({}).value["config"]["per_step_k8s_config"]
+
+
 def test_an_in_pod_engines_steps_and_the_floe_jobs_carry_the_out_of_memory_hint(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1720,11 +1743,14 @@ def test_a_job_is_sized_from_the_images_jobs_yml_and_the_catalog_activation_hand
     monkeypatch.setattr(product_dagster, "_LAKEHOUSE_CODE_ROOT", code)
     monkeypatch.setenv("OPENLAKEFORGE_STAGE", "prod")
 
+    product_dagster._size_catalog.cache_clear()
     product_dagster._job_sizes.cache_clear()
     unsized = product_dagster._job_sizes()  # no catalog: activation did not hand the pod one
     monkeypatch.setenv("OPENLAKEFORGE_JOB_SIZES", catalog.to_json())
+    product_dagster._size_catalog.cache_clear()
     product_dagster._job_sizes.cache_clear()
     sized = product_dagster._job_sizes()
+    product_dagster._size_catalog.cache_clear()
     product_dagster._job_sizes.cache_clear()
 
     assert unsized == {}

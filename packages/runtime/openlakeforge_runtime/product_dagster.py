@@ -379,18 +379,23 @@ def _stage() -> str:
 
 
 @cache
+def _size_catalog() -> SizeCatalog | None:
+    catalog = os.environ.get(JOB_SIZES_ENV)
+    return SizeCatalog.from_json(catalog) if catalog else None
+
+
+@cache
 def _job_sizes() -> dict[str, JobSize]:
     """The size of each job `jobs.yml` sizes on this pod's stage; a job left out keeps the platform's.
 
     Without the catalog activation hands the pods, nothing is sized: the run would otherwise fail on a value only
     activation knows.
     """
-    catalog = os.environ.get(JOB_SIZES_ENV)
-    if not catalog:
+    sizes = _size_catalog()
+    if sizes is None:
         return {}
     stage = _stage()
     profiles = load_job_profiles(_LAKEHOUSE_CODE_ROOT, inventory_for(_LAKEHOUSE_CODE_ROOT))
-    sizes = SizeCatalog.from_json(catalog)
     return {job: size for job in profiles.jobs(stage) if (size := profiles.size(job, stage, sizes)) is not None}
 
 
@@ -436,10 +441,14 @@ def _executor(spec: ProductDefinitionSpec, inputs: ResolvedProductInputs) -> Exe
             "pod_template_spec_metadata": {"labels": {"app.kubernetes.io/component": "run_worker"}},
         },
     }
-    if size is not None:
+    catalog = _size_catalog()
+    # A job `jobs.yml` leaves out still sizes its dbt step from the stage's `spec.jobs.size`, as its run pod keeps the
+    # platform's.
+    dbt_size = size or (catalog.sizes[catalog.default] if catalog else None)
+    if dbt_size is not None:
         # Merged over step_k8s_config by op name, so the dbt step keeps the label and the bindings.
         executor["per_step_k8s_config"] = {
-            _dbt_op_name(spec.product): {"container_config": {"resources": size.dbt.kubernetes()}}
+            _dbt_op_name(spec.product): {"container_config": {"resources": dbt_size.dbt.kubernetes()}}
         }
     return with_oom_hint(k8s_job_executor.configured(executor), stage=_stage(), dbt_op_name=_dbt_op_name(spec.product))
 

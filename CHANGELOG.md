@@ -53,6 +53,11 @@ for how a release is cut and verified.
   0.13.0 (from 1.3.0 and 0.10.0). dagster-floe 0.13 can size a Floe Job by the
   Dagster job that launches it (`job_resources`), which per-job sizing needs.
 
+### Fixed
+
+- On Polars, DuckDB and Spark, the dbt step of a job `jobs.yml` does not list now
+  takes the `dbt` part of `spec.jobs.size`, not the run pod's resources (#1944).
+
 ## [0.8.0] - 2026-12-17
 
 The first 0.8 release that is not a pre-release: PyPI and GitHub publish it as
