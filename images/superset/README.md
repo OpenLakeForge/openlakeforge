@@ -28,15 +28,12 @@ recorded fingerprint differs from this directory, so an edit that ships
 without a republish and repin cannot reach a release unnoticed (#1018).
 
 It extends the official Superset image with the Trino Python driver so Superset
-can query product Gold Iceberg marts through Trino.
-The base image is configurable with `SUPERSET_BASE_IMAGE`; build scripts pull it
-with retries before running `docker build`.
+can query product Gold Iceberg marts through Trino, and nothing else: it holds no
+OpenLakeForge code. The base image is configurable with `SUPERSET_BASE_IMAGE`;
+build scripts pull it with retries before running `docker build`.
 
-`olf_trino.py` sends a signed-in user's Dex token to Trino (ADR 0019 section 9):
-a `DB_CONNECTION_MUTATOR` that sets the `token` extra credential and the email
-user, and a patch of Superset's refresh so a refreshed token counts as expired a
-minute before Dex ends it. `openlakeforge_oidc` wires both, with per-user result caching, when
-people's access is on. A database acts on it only when it is imported with
-`impersonate_user` and a Trino URI, so a stack without one behaves as before.
-The `trino` client is pinned exactly because the mutator relies on how it
-handles `http_session` and `extra_credential`.
+The sign-in and per-user Trino settings (ADR 0014, ADR 0019 section 9) are
+`infra/terraform/modules/analytics/superset/olf_superset.py`, which the module
+mounts as a ConfigMap in every Superset pod. The `trino` client is pinned exactly
+because the connection mutator there relies on how it handles `http_session` and
+`extra_credential`.
