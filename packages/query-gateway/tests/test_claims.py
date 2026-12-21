@@ -160,3 +160,10 @@ def test_only_sandboxclaims_in_the_one_namespace_are_touched(api: FakeApi, manag
 
     assert api.paths
     assert all(p == BASE or p.startswith(f"{BASE}/") for p in api.paths)
+
+
+def test_a_claim_past_its_shutdown_time_is_replaced(api: FakeApi, manager: ClaimManager) -> None:
+    old = manager.ensure("alice@example.com")
+    api.now = START + timedelta(minutes=15)
+
+    assert manager.ensure("alice@example.com").name != old.name

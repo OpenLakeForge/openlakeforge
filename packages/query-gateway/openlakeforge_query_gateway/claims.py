@@ -141,9 +141,10 @@ class ClaimManager:
             try:
                 created = _parse(annotations[CREATED_ANNOTATION])
                 _token(claim)
+                due = _parse(claim["spec"]["lifecycle"]["shutdownTime"])
             except (KeyError, ValueError):
                 continue
-            if now < created + self._max_age:
+            if now < created + self._max_age and now < due:
                 live.append((created, claim))
         return max(live, key=lambda item: item[0])[1] if live else None
 
