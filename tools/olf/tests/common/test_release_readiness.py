@@ -765,3 +765,30 @@ def test_runtime_contract_check_requires_the_current_version_to_be_accepted() ->
     catalog["distribution"]["runtime_contract"].update(version=2, accepts=[1])
 
     assert not _readiness._check_runtime_contract(catalog).ok
+
+
+def test_check_catalog_manifests_passes_on_real_repo_catalog() -> None:
+    assert _readiness._check_catalog_manifests(load_catalog(ROOT / "release/component-catalog.yaml")).ok
+
+
+def test_check_catalog_manifests_flags_a_bad_sha_and_a_controller_image_off_the_manifest_version() -> None:
+    catalog = load_catalog(ROOT / "release/component-catalog.yaml")
+    manifest = catalog["components"]["manifests"]["agent-sandbox"]
+    manifest["sha256"] = "not-a-digest"
+    catalog["components"]["images"]["agent_sandbox_controller"] = "registry.k8s.io/x:v0.0.1@sha256:" + "a" * 64
+
+    result = _readiness._check_catalog_manifests(catalog)
+
+    assert not result.ok
+    assert "sha256 is not a SHA-256" in result.detail
+    assert f"not tagged {manifest['version']!r}" in result.detail
+
+
+def test_check_catalog_manifests_fails_on_a_manifest_entry_that_is_not_a_mapping() -> None:
+    catalog = load_catalog(ROOT / "release/component-catalog.yaml")
+    catalog["components"]["manifests"]["agent-sandbox"] = "v1.0.15"
+
+    result = _readiness._check_catalog_manifests(catalog)
+
+    assert not result.ok
+    assert "agent-sandbox must be a mapping" in result.detail
