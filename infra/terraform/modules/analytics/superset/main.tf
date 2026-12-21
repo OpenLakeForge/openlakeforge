@@ -48,8 +48,8 @@ locals {
   # FAB creates the empty olf_no_access itself (it is AUTH_ROLE_PUBLIC);
   # nothing creates the data scope role, whose schema grants come later from
   # `olf infra report import`.
-  oidc_roles_json = jsonencode([{ name = "olf_data_access", permissions = [] }])
-  oidc_roles_init = var.oidc == null ? "" : <<-SH
+  oidc_roles_json   = jsonencode([{ name = "olf_data_access", permissions = [] }])
+  oidc_roles_init   = var.oidc == null ? "" : <<-SH
     cat > /tmp/olf-oidc-roles.json <<'JSON'
     ${local.oidc_roles_json}
     JSON
