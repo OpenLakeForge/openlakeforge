@@ -73,6 +73,19 @@ def test_without_access_the_image_still_reaches_the_alert_evaluator(tmp_path: Pa
     assert variables == {"platform_api_image": "ghcr.io/acme/api:2"}
 
 
+@pytest.mark.parametrize("provider", [Provider.SCALEWAY, Provider.OVHCLOUD])
+def test_the_portal_input_is_sent_only_when_the_profile_turns_it_off(tmp_path: Path, provider: Provider) -> None:
+    config = unpublished_access_config(tmp_path, provider)
+
+    def variables(portal_enabled: bool) -> dict[str, str]:
+        access = replace(config.context.topology.access, portal_enabled=portal_enabled)
+        context = replace(config.context, topology=replace(config.context.topology, access=access))
+        return access_variables(CloudDeploymentConfig.from_environment({}, context=context), {})
+
+    assert "access_portal_enabled" not in variables(True)
+    assert variables(False)["access_portal_enabled"] == "false"
+
+
 def _with_dns01(config: CloudDeploymentConfig) -> CloudDeploymentConfig:
     access = replace(config.context.topology.access, acme_dns01=AcmeDns01Spec("cloudflare-api-token", "api-token"))
     context = replace(config.context, topology=replace(config.context.topology, access=access))

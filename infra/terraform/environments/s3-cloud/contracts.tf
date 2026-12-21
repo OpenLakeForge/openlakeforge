@@ -333,7 +333,7 @@ module "provider_contract" {
     extra          = local.access_extra
   }
 
-  portal_implementation = local.access_enabled ? "portal.static_page" : null
+  portal_implementation = local.portal_enabled ? "portal.static_page" : null
 
   # OpenMetadata is one shared instance across every governed stage, so its
   # binding is shared rather than duplicated per stage.

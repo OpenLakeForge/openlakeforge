@@ -8,6 +8,7 @@ version = "0.8.0"
 description = "OpenLakeForge query gateway: per-person DuckDB pods through agent-sandbox claims"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+  "duckdb==2.0.1",
   "requests>=2.32,<3",
 ]
 

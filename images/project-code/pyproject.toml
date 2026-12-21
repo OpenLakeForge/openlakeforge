@@ -17,7 +17,7 @@ dependencies = [
   "dagster==1.13.31",
   "dagster-aws==0.29.31",
   "dagster-dbt==0.29.31",
-  "dagster-floe[floe]==0.13.0",
+  "dagster-floe[floe]==0.14.0",
   "dagster-k8s==0.29.31",
   "dagster-postgres==0.29.31",
   "dagster-webserver==1.13.31",
@@ -33,7 +33,7 @@ dependencies = [
   "dbt-polars[iceberg] @ https://github.com/malon64/dbt-polars/releases/download/v0.6.2%2Bolf.2/dbt_polars-0.6.2%2Bolf.2-py3-none-any.whl",
   "dbt-trino==1.10.2",
   "dlt[s3]>=1.17,<2",
-  "floe-python==1.6.0",
+  "floe-python==1.7.0",
   # Keep grpc health-check protobuf gencode compatible with Dagster's protobuf<7
   # runtime constraint.
   "grpcio-health-checking<1.77",
