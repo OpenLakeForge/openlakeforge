@@ -94,7 +94,7 @@ spec:
 | `query` | object | no | `engine: trino`, `size: small` | What answers SQL, and its default size for every stage. |
 | `compute` | object | no | `engine: trino` | What builds the Gold dbt models, chosen apart from `query`. |
 | `storage` | object | no | provider adapter; `size: small` | Object storage adapter and self-hosted size. `size` is rejected on `aws`, `scaleway` and `ovhcloud`. `onprem` can name [your own S3 store](#your-own-s3-store-onprem) and a `storage_class` for its volumes. |
-| `cluster` | object | no | provider default | Cluster adapter selector, and on a cloud provider the [Kubernetes version](#specclusterkubernetes_version). |
+| `cluster` | object | no | provider default | Cluster adapter selector, and on a cloud provider the [Kubernetes version](#specclusterkubernetes_version) and the [API access list](#specclusterapi_access_cidrs). |
 | `catalog` | object | no | provider default | Catalog adapter selector. |
 | `metadata_database` | object | no | provider default | Metadata database adapter selector. |
 | `state` | object | no | `backend: local` | Terraform state backend selector. |
@@ -360,6 +360,35 @@ yet know the running version and checks nothing.
 `olf profile resolve` prints `kubernetes: <value>` and, with `--json`, a
 `cluster.kubernetes_version` key. It shows the profile's value, not the version
 the cluster runs.
+
+### `spec.cluster.api_access_cidrs`
+
+```yaml
+spec:
+  cluster:
+    api_access_cidrs: [203.0.113.0/24]
+```
+
+The CIDR blocks allowed to reach the cluster's Kubernetes API. The list is not
+empty, and every entry is an IPv4 CIDR block. `0.0.0.0/0`, `::/0`, an IPv6
+block, an empty list and anything that is not a CIDR are refused. `local` and
+`onprem` refuse the field: the cluster is not olf's.
+
+Without the field olf passes nothing and the foundation behaves as before.
+
+| Provider | Terraform setting | Without the list |
+| --- | --- | --- |
+| `aws` | `public_access_cidrs` on the EKS cluster. The EKS endpoint list is IPv4 only. | The AWS foundation's own `public_access_cidrs` (a required tfvars value). |
+| `azure` | `api_server_authorized_ip_ranges` on the AKS cluster. | The Azure foundation's own value (a required tfvars value). |
+| `scaleway` | `scaleway_k8s_acl`, created only when the list is set. | Kapsule's default rule allows every address. |
+| `ovhcloud` | `ovh_cloud_project_kube_iprestrictions`, created only when the list is set. | The API is not restricted. |
+
+Include the address olf deploys from. Once the list is applied, a runner
+outside it loses access to the cluster and the deploy cannot finish. olf does
+not detect this.
+
+When the profile sets the field it wins over the same variable in a tfvars
+file.
 
 ### `spec.preset`
 

@@ -60,3 +60,14 @@ variable "tags" {
   type        = list(string)
   default     = []
 }
+
+variable "api_access_cidrs" {
+  description = "IPv4 CIDR blocks allowed to reach the Kubernetes API, such as the address olf deploys from. Empty creates no ACL, so Kapsule keeps its default rule that allows every address."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for cidr in var.api_access_cidrs : can(cidrnetmask(cidr)) && cidr != "0.0.0.0/0"])
+    error_message = "api_access_cidrs must list IPv4 CIDRs other than 0.0.0.0/0, such as \"203.0.113.10/32\"."
+  }
+}

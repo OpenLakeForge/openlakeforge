@@ -163,3 +163,35 @@ run "tags_reach_the_network_the_cluster_and_the_pool" {
     error_message = "the private network, the cluster and the pool all carry the profile's tags"
   }
 }
+
+run "no_api_access_cidrs_creates_no_acl" {
+  command = apply
+
+  assert {
+    condition     = length(scaleway_k8s_acl.this) == 0
+    error_message = "without api_access_cidrs the cluster keeps Kapsule's default rule, so no ACL is created"
+  }
+}
+
+run "api_access_cidrs_become_acl_rules" {
+  command = apply
+
+  variables {
+    api_access_cidrs = ["203.0.113.0/24", "198.51.100.7/32"]
+  }
+
+  assert {
+    condition     = toset([for rule in scaleway_k8s_acl.this[0].acl_rules : rule.ip]) == toset(["203.0.113.0/24", "198.51.100.7/32"])
+    error_message = "the ACL must allow exactly the listed ranges"
+  }
+}
+
+run "an_open_range_is_refused" {
+  command = plan
+
+  variables {
+    api_access_cidrs = ["0.0.0.0/0"]
+  }
+
+  expect_failures = [var.api_access_cidrs]
+}

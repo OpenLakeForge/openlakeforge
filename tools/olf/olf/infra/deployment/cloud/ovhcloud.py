@@ -37,7 +37,7 @@ from olf.common.node_sizes import load_node_pool
 from olf.common.profile import BUCKET_LAYERS, bucket_name
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.access import access_variables, require_platform_api_image
-from olf.infra.deployment.cloud.backend import FoundationFacts, pinned_kubernetes_version
+from olf.infra.deployment.cloud.backend import FoundationFacts, api_access_variables, pinned_kubernetes_version
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.cloud.state import deployment_state_backend
 from olf.infra.deployment.kube_ops import state_has_resource
@@ -113,6 +113,7 @@ class OvhcloudBackend:
             "flavor_name": pool.node_type,
             "node_count": str(pool.node_count),
             **pinned_kubernetes_version(config),
+            **api_access_variables(config),
         }
 
     def foundation_apply_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
