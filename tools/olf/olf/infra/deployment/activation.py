@@ -30,7 +30,7 @@ from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import DeploymentPreconditionError, ToolingError
 from olf.common.distribution import distribution_version_at
 from olf.common.job_sizing import load_size_catalog
-from olf.common.profile import ComputeEngine, Provider, Size, StageName
+from olf.common.profile import ComputeEngine, Provider, QueryEngine, Size, StageName
 from olf.common.provider_contracts import CodeLocation, ProviderContractError, StageContract, parse_provider_contracts
 from olf.common.provider_contracts._validation import GENERIC_S3_STORAGE
 from olf.common.runtime_contract import RUNTIME_ALIASES as _RUNTIME_ALIASES
@@ -253,6 +253,15 @@ def require_keyed_profile(
             f"{compute_engine.value} profile for a store without STS (contract {_KEYED_PROFILE_CONTRACT}). "
             "Rebuild the revision (olf infra project build) and promote it, or set spec.compute.engine to 'trino' "
             "for this stage."
+        )
+
+
+def require_vended_storage(query_engine: QueryEngine, *, stage: str, contract_environ: Mapping[str, str]) -> None:
+    """DuckDB reads Iceberg with credentials Polaris vends; a stage whose store has no `sts_endpoint` cannot (#888)."""
+    if query_engine is QueryEngine.DUCKDB and storage_credentials_mode(contract_environ) == "keyed":
+        raise ActivationError(
+            f"spec.query.engine 'duckdb' needs every enabled stage's storage to vend credentials (sts_endpoint), and "
+            f"stage '{stage}' has none (#1630). Use an object store with STS, or set spec.query.engine to 'trino'."
         )
 
 
@@ -1201,6 +1210,9 @@ def deploy_revision(
                 revision=manifest.revision,
                 compute_engine=context.topology.compute_engine,
                 contract_environ=contract_environ,
+            )
+            require_vended_storage(
+                context.topology.query_engine, stage=context.stage, contract_environ=contract_environ
             )
             sync_catalog_namespaces(contract_environ)
             activation = ProjectActivation(

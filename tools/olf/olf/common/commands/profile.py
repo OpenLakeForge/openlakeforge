@@ -57,6 +57,11 @@ def validate(
             "Notice: the cloud project comes from the environment. "
             "Set spec.provider.account to pin it, so a shell left on another project cannot deploy or destroy there."
         )
+    if profile.platform_version is None:
+        typer.echo(
+            "Notice: nothing ties this profile to an olf release. "
+            "Set spec.platform.version (for example '0.9') to pin it, so a newer olf cannot upgrade the platform."
+        )
     if profile.compute_engine is ComputeEngine.SPARK:
         typer.echo("Notice: olf builds the project-code image with Spark; the published image does not install it.")
 
@@ -93,6 +98,7 @@ def resolve(
     typer.echo(f"provider={topology.provider.value} {where} preset={topology.preset.value}")
     if topology.account:
         typer.echo(f"account={topology.account}")
+    typer.echo(f"platform: {topology.platform_version or 'unpinned'}")
     typer.echo(f"engines: query={topology.query_engine.value} compute={topology.compute_engine.value}")
     typer.echo(f"sizes: storage={topology.storage_size.value} jobs={topology.jobs_size.value}")
     if topology.provider in (Provider.SCALEWAY, Provider.OVHCLOUD):

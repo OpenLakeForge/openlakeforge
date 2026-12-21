@@ -160,6 +160,13 @@
             }
           }
         },
+        "platform": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["version"],
+          "description": "The olf release this profile deploys with.",
+          "properties": {"version": {"type": "string", "pattern": "^\\d+\\.\\d+(\\.\\d+(-(alpha|beta)\\.\\d+)?)?$", "description": "A release line (`0.9`, any release of it) or one release (`0.9.2`, `0.9.0-beta.1`). `olf infra deploy`, `plan` and `destroy` refuse another olf."}}
+        },
         "preset": {"enum": ["slim", "full"]},
         "cluster": {
           "type": "object",
@@ -199,7 +206,7 @@
           "additionalProperties": false,
           "description": "The default Trino size for every stage; stages.<stage>.query.size overrides it. Every size is one coordinator; sizes are in release/query-sizes.yaml. AWS and Azure accept only `small` until their roots size Trino from the profile.",
           "properties": {
-            "engine": { "enum": ["trino"], "default": "trino", "description": "What answers SQL from people, Superset and OpenMetadata." },
+            "engine": { "enum": ["trino", "duckdb"], "default": "trino", "description": "What answers SQL from people, Superset and OpenMetadata. `duckdb` is experimental (#888): only on the `slim` preset, on providers `local` and `onprem`, and when every enabled stage's storage vends credentials (has an `sts_endpoint`); `olf infra deploy` refuses it until it ships." },
             "size": { "enum": ["small", "medium", "large"], "default": "small" }
           }
         },

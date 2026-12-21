@@ -22,6 +22,7 @@ from olf.common.distribution import distribution_version_at
 from olf.common.profile import (
     ComputeEngine,
     Provider,
+    QueryEngine,
     Size,
     StageName,
     resolve_topology,
@@ -2314,3 +2315,15 @@ def test_an_unreadable_node_list_stops_the_activation(harness) -> None:
 
     with pytest.raises(activation_module.ActivationError, match="the cluster has no node"):
         harness.deploy("dev", provider_kind=Provider.OVHCLOUD)
+
+
+def test_duckdb_refuses_a_stage_whose_store_vends_no_credentials() -> None:
+    keyed = {"OPENLAKEFORGE_STORAGE_IMPLEMENTATION": _GENERIC}
+    vended = {**keyed, "OPENLAKEFORGE_STORAGE_STS_ENDPOINT": "https://sts.example"}
+    check = activation_module.require_vended_storage
+
+    with pytest.raises(activation_module.ActivationError, match="stage 'uat' has none"):
+        check(QueryEngine.DUCKDB, stage="uat", contract_environ=keyed)
+    # A store that vends, or Trino on any store, is untouched.
+    check(QueryEngine.DUCKDB, stage="uat", contract_environ=vended)
+    check(QueryEngine.TRINO, stage="uat", contract_environ=keyed)

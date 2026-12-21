@@ -77,7 +77,7 @@ def default_profile_name(project_root: Path) -> str:
     return name or "openlakeforge"
 
 
-def render_profile(*, name: str, stages: Sequence[StageName], preset: Preset) -> str:
+def render_profile(*, name: str, stages: Sequence[StageName], preset: Preset, release: str = "") -> str:
     """A local Deployment Profile enabling `stages`, validated by the same
     parser `olf profile validate` uses before anything is written."""
     document = {
@@ -85,6 +85,7 @@ def render_profile(*, name: str, stages: Sequence[StageName], preset: Preset) ->
         "kind": PROFILE_KIND,
         "metadata": {"name": name},
         "spec": {
+            **({"platform": {"version": ".".join(release.split(".")[:2])}} if release[:1].isdigit() else {}),
             "provider": {"type": "local"},
             "preset": preset.value,
             "stages": {stage.value: {"enabled": True} for stage in StageName if stage in stages},
@@ -142,7 +143,12 @@ class ProjectInitializer:
 
         target = layout.project_root / "lakehouse_code"
         profile_target = layout.project_root / "openlakeforge.yaml"
-        profile = render_profile(name=name or default_profile_name(layout.project_root), stages=stages, preset=preset)
+        profile = render_profile(
+            name=name or default_profile_name(layout.project_root),
+            stages=stages,
+            preset=preset,
+            release=layout.distribution_version,
+        )
         for path in (profile_target,) if profile_only else (profile_target, target):
             if path.exists():
                 raise InitializationError(f"refusing to overwrite existing project path: {path}")

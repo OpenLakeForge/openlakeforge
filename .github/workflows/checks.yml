@@ -181,6 +181,25 @@ jobs:
       - name: Test the platform API
         run: uv run --locked pytest tests
 
+  query-gateway:
+    name: Validate query gateway
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/query-gateway
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@e58605a9b6da7c637471fab8847a5e5a6b8df081
+
+      - name: Type-check the query gateway
+        run: uv run --locked mypy
+
+      - name: Test the query gateway
+        run: uv run --locked pytest tests
+
   runtime-dagster:
     name: Test runtime with Dagster
     runs-on: ubuntu-latest
@@ -349,3 +368,41 @@ jobs:
           path: .tmp/kind-smoke-diagnostics
           if-no-files-found: error
           retention-days: 14
+
+  duckdb-query:
+    name: Test the DuckDB query image
+    runs-on: ubuntu-latest
+    # Builds the image and runs SQL the lock must refuse, from inside the
+    # container. Needs no network beyond the base image and the wheels.
+    env:
+      QUACK_TOKEN: probe-token-0123456789
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+
+      - name: Build the image
+        run: docker build -t duckdb-query images/duckdb-query
+
+      - name: Start it read-only
+        run: |
+          docker run -d --name duckdb-query --read-only --tmpfs /tmp \
+            -e QUACK_TOKEN -e ALLOWED_DIRECTORIES=s3://probe-bucket \
+            -v "$PWD/images/duckdb-query/probe.py:/probe.py:ro" duckdb-query
+          for _ in $(seq 60); do
+            docker logs duckdb-query 2>&1 | grep -qx ready && exit 0
+            sleep 1
+          done
+          docker logs duckdb-query
+          exit 1
+
+      - name: Check the readiness probe command
+        run: docker exec duckdb-query python -c "import socket; socket.create_connection(('127.0.0.1', 9494), 1).close()"
+
+      - name: Run the probes
+        run: docker exec -e QUACK_TOKEN duckdb-query python /probe.py
+
+      - name: Stop on SIGTERM in under 5 seconds
+        run: |
+          start=$(date +%s)
+          docker stop duckdb-query
+          [ $(( $(date +%s) - start )) -lt 5 ]

@@ -84,6 +84,7 @@ spec:
 
 | Field | Type | Required | Default | Meaning |
 | --- | --- | --- | --- | --- |
+| `platform` | object | no | absent: any olf release | The olf release the profile deploys with. |
 | `provider` | object | yes | | Where the platform runs. |
 | `preset` | `slim` or `full` | yes | | Default optional capabilities for every stage. |
 | `stages` | object | yes | | Which lifecycle stages exist. |
@@ -127,6 +128,24 @@ issues that move them in.
   ([#1937](https://github.com/OpenLakeForge/openlakeforge/issues/1937)).
 - The project-code image tag is not a profile field: it changes with every
   build and belongs to the ProjectRevision.
+
+### `spec.platform`
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `version` | string | yes | A release line such as `"0.9"`, or one release such as `"0.9.2"` or `"0.9.0-beta.1"`. |
+
+A line matches every release with that major and minor version, pre-releases
+included. A full version matches only itself. `olf infra deploy`, `plan` and
+`destroy` refuse to run on another olf, and name both versions. To upgrade,
+install the new olf and change the field; see
+[Upgrade](../guides/operate-your-cluster.md#upgrade). A source checkout is
+compared by its base version (`distribution.version` in
+`release/component-catalog.yaml`) and prints a notice.
+
+Without the field nothing is checked and `olf profile validate` prints a
+notice. `validate` and `resolve` never refuse on a mismatch. `olf init` writes
+the current release line.
 
 ### `spec.provider`
 
@@ -303,7 +322,7 @@ Superset and OpenMetadata. The compute engine builds the Gold dbt models.
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `spec.query.engine` | `trino` | `trino` | The only query engine today. Every deployment runs it, whatever the compute engine: the OpenMetadata profiler uses it too, and so does Gold maintenance on AWS and Azure. Where Polaris catalogs Gold, the run pod maintains it without Trino. |
+| `spec.query.engine` | `trino`, `duckdb` (experimental) | `trino` | `duckdb` is accepted only on the `slim` preset, on `local` and `onprem`, and when every enabled stage's storage vends credentials (has an `sts_endpoint`); anywhere else the profile is refused. `olf infra deploy` and `plan` refuse it until it can be deployed (#888). Trino stays deployed whatever the choice: Superset and OpenMetadata use it, and so does Gold maintenance on AWS and Azure. Where Polaris catalogs Gold, the run pod maintains it without Trino. |
 | `spec.compute.engine` | `trino`, `polars`, `duckdb`, `spark` | `trino` | `trino` sends the models' SQL to the query engine. `polars`, `duckdb` and `spark` run them in a Kubernetes Job per product. |
 
 Both hold for every stage, so a revision promoted from DEV to PROD is built by
@@ -997,6 +1016,7 @@ public client and has no Secret.
 
 | Rule | Rejected when |
 | --- | --- |
+| Platform version is a release or a line | `spec.platform.version` is not a string like `0.9`, `0.9.2` or `0.9.0-beta.1`, or `spec.platform` holds another key. |
 | At least one stage runs | Every stage is disabled. |
 | DEV gates the others | `uat` or `prod` is enabled while `dev` is disabled or absent: every promotion sources from DEV. |
 | Storage size is not for managed storage | `spec.storage.size` is set with `type: aws`, `scaleway` or `ovhcloud`: the object store is managed, so there is no volume to size. `storage.adapter: s3` (`aws`) and `s3_compatible` (`scaleway`, `ovhcloud`) are accepted. |

@@ -40,6 +40,35 @@ def _warn_overrides(context) -> None:
         warn("developer overrides set in this shell:\n  " + "\n  ".join(format_overrides(found)))
 
 
+def check_platform_version(pinned: str | None, running: str, mode: str) -> None:
+    """Refuse a deploy, plan or destroy whose olf release is not the one the profile pins.
+
+    A release line (`0.9`) matches every release with that major.minor, pre-releases included; a full
+    version matches only itself. A source checkout is compared by its catalog (base) version."""
+    if pinned is None:
+        return
+    if running == "unknown":
+        raise typer.Exit(
+            code=fail(f"cannot tell which olf release this is, so spec.platform.version {pinned!r} cannot be checked.")
+        )
+    if pinned not in (running, ".".join(running.split(".")[:2])):
+        raise typer.Exit(
+            code=fail(
+                f"the profile pins spec.platform.version {pinned!r}, but this is olf {running}. Install the matching "
+                "olf, or change the field to upgrade: docs/guides/operate-your-cluster.md#upgrade"
+            )
+        )
+    if mode == "source":
+        warn(f"a source checkout matches spec.platform.version {pinned!r} by its base version {running}.")
+
+
+def _require_platform_version(context) -> None:
+    from olf.common.distribution import runtime_layout
+
+    layout = runtime_layout()
+    check_platform_version(context.topology.platform_version, layout.distribution_version, layout.mode)
+
+
 def _build_engine(context, *, var_file: str):
     from olf.common.deployment.errors import DeploymentError
     from olf.common.tooling.toolkit import Toolkit
@@ -115,6 +144,7 @@ def deploy(
         allow_platform_reset=allow_platform_reset,
         github_connect=not no_github_connect,
     )
+    _require_platform_version(context)
     _warn_overrides(context)
     engine = _build_engine(context, var_file=var_file)
     resolved_phase = _resolve_phase(phase, valid=("all", "foundation", "prefetch", "platform", "artifacts"))
@@ -161,6 +191,7 @@ def plan(
             project_root=project_root,
             allow_stage_removal=allow_stage_removal,
         )
+        _require_platform_version(context)
         _warn_overrides(context)
         engine = _build_engine(context, var_file=var_file)
         resolved_phase = _resolve_phase(phase, valid=("all", "foundation", "platform"))
@@ -258,6 +289,7 @@ def destroy(
         kubeconfig_path=kubeconfig_path,
         project_root=project_root,
     )
+    _require_platform_version(context)
     engine = _build_engine(context, var_file=var_file)
     resolved_phase = _resolve_phase(phase, valid=("all", "platform", "foundation"))
     if not context.has_foundation and resolved_phase != DeploymentPhase.FOUNDATION and not yes:

@@ -13,6 +13,7 @@ from olf.common.developer_overrides import OVERRIDES
 from olf.common.profile import Provider, StageName
 
 runner = CliRunner()
+_UNPINNED = SimpleNamespace(platform_version=None)
 
 
 class _FakeEngine:
@@ -71,7 +72,7 @@ def fake_engine(monkeypatch: pytest.MonkeyPatch) -> _FakeEngine:
     engine = _FakeEngine()
     monkeypatch.setattr(
         "olf.infra.commands.deployment._build_context",
-        lambda *a, **k: SimpleNamespace(has_foundation=True, provider=Provider.LOCAL),
+        lambda *a, **k: SimpleNamespace(has_foundation=True, provider=Provider.LOCAL, topology=_UNPINNED),
     )
     monkeypatch.setattr("olf.infra.commands.deployment._build_engine", lambda *a, **k: engine)
     return engine
@@ -82,7 +83,7 @@ def test_deploy_forwards_kubeconfig_path_to_build_context(monkeypatch: pytest.Mo
 
     def _capture_build_context(*args, **kwargs):
         calls.append(kwargs)
-        return SimpleNamespace(provider=Provider.LOCAL)
+        return SimpleNamespace(provider=Provider.LOCAL, topology=_UNPINNED)
 
     engine = _FakeEngine()
     monkeypatch.setattr("olf.infra.commands.deployment._build_context", _capture_build_context)
@@ -170,7 +171,7 @@ def test_deploy_opts_into_a_platform_reset_only_when_asked(
     calls: list[dict] = []
     monkeypatch.setattr(
         "olf.infra.commands.deployment._build_context",
-        lambda *a, **k: calls.append(k) or SimpleNamespace(provider=Provider.LOCAL),
+        lambda *a, **k: calls.append(k) or SimpleNamespace(provider=Provider.LOCAL, topology=_UNPINNED),
     )
     monkeypatch.setattr("olf.infra.commands.deployment._build_engine", lambda *a, **k: _FakeEngine())
 
@@ -582,3 +583,64 @@ def test_profile_context_keeps_an_external_checkout_separate_from_the_distributi
     assert context.paths.repo_root == external_project
     assert context.paths.distribution_root == checkout
     assert distribution_version_at(context.paths.distribution_root) is not None
+
+
+@pytest.mark.parametrize(
+    ("pinned", "running", "mode", "refused"),
+    [
+        (None, "0.8.0", "installed", False),
+        ("0.8", "0.8.3", "installed", False),
+        ("0.8", "0.8.0-beta.1", "installed", False),
+        ("0.8.0", "0.8.0", "installed", False),
+        ("0.8.0", "0.8.1", "installed", True),
+        ("0.8.0", "0.8.0-beta.1", "installed", True),
+        ("0.9", "0.8.0", "installed", True),
+        ("0.8", "unknown", "source", True),
+        ("0.8", "0.8.0", "source", False),
+    ],
+)
+def test_check_platform_version_matches_a_line_or_an_exact_release(
+    pinned: str | None, running: str, mode: str, refused: bool
+) -> None:
+    from olf.infra.commands.deployment import check_platform_version
+
+    if refused:
+        with pytest.raises(typer.Exit):
+            check_platform_version(pinned, running, mode)
+    else:
+        check_platform_version(pinned, running, mode)
+
+
+@pytest.mark.parametrize("command", ["deploy", "plan", "destroy"])
+def test_a_platform_version_mismatch_stops_before_the_engine(
+    command: str, monkeypatch: pytest.MonkeyPatch, fake_engine: _FakeEngine
+) -> None:
+    from olf.common.distribution import RuntimeLayout
+
+    topology = SimpleNamespace(platform_version="0.9")
+    monkeypatch.setattr(
+        "olf.infra.commands.deployment._build_context",
+        lambda *a, **k: SimpleNamespace(has_foundation=True, provider=Provider.LOCAL, topology=topology),
+    )
+    layout = RuntimeLayout(
+        mode="installed",
+        distribution_root=Path("."),
+        project_root=Path("."),
+        state_root=Path("."),
+        work_root=Path("."),
+        cache_root=Path("."),
+        catalog_path=Path("."),
+        distribution_version="0.8.2",
+        payload_sha256=None,
+    )
+    monkeypatch.setattr("olf.common.distribution.runtime_layout", lambda *a, **k: layout)
+    built: list = []
+    monkeypatch.setattr("olf.infra.commands.deployment._build_engine", lambda *a, **k: built.append(1))
+
+    result = runner.invoke(app, ["infra", command])
+
+    assert result.exit_code != 0
+    assert "'0.9'" in result.output
+    assert "0.8.2" in result.output
+    assert "operate-your-cluster.md#upgrade" in result.output
+    assert built == []
