@@ -44,6 +44,8 @@ class CloudProvider:
     backend: CloudBackend
     tools: Toolkit
     _environ: Mapping[str, str] = field(default_factory=lambda: os.environ)
+    # `<running> -> <pinned>` when the last `plan` found a higher `spec.cluster.kubernetes_version` than the cluster runs.
+    kubernetes_upgrade: str | None = field(default=None, init=False)
 
     @classmethod
     def create(
@@ -228,6 +230,9 @@ class CloudProvider:
                 self.config, self.backend, self._environ, foundation_dir
             )
             init_terraform(self.config, self.tools, foundation_dir, env=self._base_env)
+            self.kubernetes_upgrade = foundation.kubernetes_upgrade(
+                self.config, self.tools, self.backend, env=self._base_env
+            )
             result = self.tools.terraform.plan(
                 foundation_dir,
                 var_files=(str(tfvars),) if tfvars is not None else (),

@@ -95,3 +95,12 @@ run "the_pool_zone_follows_the_region" {
     error_message = "the pool must default to the region's first zone, not the provider's fr-par-1"
   }
 }
+
+run "the_running_minor_version_is_an_output" {
+  command = apply
+
+  assert {
+    condition     = output.kubernetes_version == "1.32"
+    error_message = "the output must hold the minor of the cluster's version (1.32.3), so olf can refuse a downgrade"
+  }
+}

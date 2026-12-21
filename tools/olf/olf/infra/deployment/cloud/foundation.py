@@ -11,15 +11,20 @@ from __future__ import annotations
 from collections.abc import Mapping
 from pathlib import Path
 
+import re
+
 from olf.common import log
 from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
+from olf.common.profile import KUBERNETES_LATEST
 from olf.common.tooling.kubectl import KubeContextUnreachableError
 from olf.common.tooling.terraform import declares_remote_backend
 from olf.common.tooling.toolkit import Toolkit
-from olf.infra.deployment.cloud.backend import CloudBackend, FoundationFacts
+from olf.infra.deployment.cloud.backend import CloudBackend, FoundationFacts, output_raw_or_empty
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.cloud.state import init_terraform, local_foundation_state_missing
 from olf.infra.deployment.kube_ops import state_has_resource
+
+_MINOR = re.compile(r"[0-9]+\.[0-9]+")
 
 
 def _resolve_foundation_tfvars_file(
@@ -47,6 +52,33 @@ def _resolve_foundation_tfvars_file(
     )
 
 
+def kubernetes_upgrade(
+    config: CloudDeploymentConfig, tools: Toolkit, backend: CloudBackend, *, env: Mapping[str, str]
+) -> str | None:
+    """Refuse a pinned minor below the running one; return `<running> -> <pinned>` for a higher one, else None.
+
+    The running minor is the foundation's `kubernetes_version` output. It is unknown on a first deploy and for a
+    foundation applied before the output existed, and then nothing is checked. The Terraform root is initialized.
+    """
+    pinned = config.context.topology.kubernetes_version
+    if pinned == KUBERNETES_LATEST:
+        return None
+    running = output_raw_or_empty(tools, config.paths.foundation_terraform_dir, "kubernetes_version", env=env)
+    if not _MINOR.fullmatch(running):
+        return None
+    if _minor_key(pinned) < _minor_key(running):
+        raise DeploymentPreconditionError(
+            f"spec.cluster.kubernetes_version {pinned!r} is below the running Kubernetes version {running!r}; "
+            "a cluster cannot be downgraded. Pin the running version or a higher one"
+        )
+    return f"{running} -> {pinned}" if _minor_key(pinned) > _minor_key(running) else None
+
+
+def _minor_key(version: str) -> tuple[int, int]:
+    major, minor = version.split(".")
+    return int(major), int(minor)
+
+
 def foundation_up(
     config: CloudDeploymentConfig,
     tools: Toolkit,
@@ -66,6 +98,9 @@ def foundation_up(
 
     log.step(f"Initializing Terraform {backend.scope} foundation...")
     init_terraform(config, tools, foundation_dir, env=env, create_bucket=True)
+
+    if upgrade := kubernetes_upgrade(config, tools, backend, env=env):
+        log.step(f"Kubernetes upgrade: {upgrade}")
 
     backend.adopt_untracked_foundation(config, tools, env=env)
 

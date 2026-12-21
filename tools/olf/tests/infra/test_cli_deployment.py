@@ -25,6 +25,7 @@ class _FakeEngine:
         self.raise_on_deploy: Exception | None = None
         self.raise_on_plan: Exception | None = None
         self.plan_changes = False
+        self.kubernetes_upgrade: str | None = None
         self.doctor_items: tuple = ()
 
     def deploy(self, phase):
@@ -365,6 +366,17 @@ def test_plan_json_reports_pending_changes_with_unchanged_exit_codes(
     assert check["status"] == ("changes" if changes else "pass")
     assert check["remedy"] == remedy
     assert "Terraform will perform" in result.stderr
+
+
+def test_plan_names_a_kubernetes_upgrade_in_text_and_as_a_json_check(fake_engine: _FakeEngine) -> None:
+    fake_engine.kubernetes_upgrade = "1.31 -> 1.32"
+
+    text = runner.invoke(app, ["infra", "plan"])
+    document = json.loads(runner.invoke(app, ["infra", "plan", "--json"]).stdout)
+
+    assert "Kubernetes upgrade: 1.31 -> 1.32" in text.stdout
+    upgrade = next(check for check in document["checks"] if check["id"] == "kubernetes-upgrade")
+    assert upgrade["message"] == "Kubernetes upgrade: 1.31 -> 1.32"
 
 
 def test_plan_json_failure_exits_1_with_nothing_on_stdout(fake_engine: _FakeEngine) -> None:

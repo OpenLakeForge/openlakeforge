@@ -94,7 +94,7 @@ spec:
 | `query` | object | no | `engine: trino`, `size: small` | What answers SQL, and its default size for every stage. |
 | `compute` | object | no | `engine: trino` | What builds the Gold dbt models, chosen apart from `query`. |
 | `storage` | object | no | provider adapter; `size: small` | Object storage adapter and self-hosted size. `size` is rejected on `aws`, `scaleway` and `ovhcloud`. `onprem` can name [your own S3 store](#your-own-s3-store-onprem) and a `storage_class` for its volumes. |
-| `cluster` | object | no | provider default | Cluster adapter selector. |
+| `cluster` | object | no | provider default | Cluster adapter selector, and on a cloud provider the [Kubernetes version](#kubernetes-version). |
 | `catalog` | object | no | provider default | Catalog adapter selector. |
 | `metadata_database` | object | no | provider default | Metadata database adapter selector. |
 | `state` | object | no | `backend: local` | Terraform state backend selector. |
@@ -304,6 +304,32 @@ all five resolved choices. Omitting the selectors has the same effect as
 writing the provider defaults. These selectors add no support for external
 services yet; their connection settings arrive with the corresponding
 implementation.
+
+### `spec.cluster.kubernetes_version`
+
+```yaml
+spec:
+  cluster:
+    kubernetes_version: latest   # the default; or a minor version such as "1.32"
+```
+
+`latest` is the default: olf passes nothing, and the cloud gives you the
+Kubernetes version its foundation uses by default. A minor version (`"1.32"`)
+pins it. A patch version such as `"1.32.1"` is refused: the cloud picks the
+patch.
+
+The field is for `aws`, `azure`, `scaleway` and `ovhcloud`. `local` and `onprem`
+refuse it: kind pins its node image, and an onprem cluster is not olf's.
+
+Moving to a higher minor version is an upgrade: `olf infra plan` prints
+`Kubernetes upgrade: 1.31 -> 1.32`. A lower minor than the cluster runs is
+refused before Terraform runs, because a cluster cannot be downgraded. On a
+first deploy, or on a cluster created before this field existed, olf does not
+yet know the running version and checks nothing.
+
+`olf profile resolve` prints `kubernetes: <value>` and, with `--json`, a
+`cluster.kubernetes_version` key. It shows the profile's value, not the version
+the cluster runs.
 
 ### `spec.preset`
 

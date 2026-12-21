@@ -208,6 +208,11 @@ class DeploymentEngine:
     def doctor(self, phase: DeploymentPhase = DeploymentPhase.ALL) -> DoctorReport:
         return self.provider.doctor(phase)
 
+    @property
+    def kubernetes_upgrade(self) -> str | None:
+        """`<running> -> <pinned>` when the last cloud `plan` found a higher pinned Kubernetes minor."""
+        return getattr(self.provider, "kubernetes_upgrade", None)
+
     def _deploy_step(self, phase: DeploymentPhase) -> None:
         if phase == DeploymentPhase.FOUNDATION:
             self.provider.foundation_up()
