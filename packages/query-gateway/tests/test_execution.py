@@ -32,6 +32,8 @@ class FakeConnection:
         self.block = threading.Event()  # set: execute returns
         self.hold = False
         self.hold_fetch = False
+        self.delay = 0.0  # how long a statement takes to start
+        self.active = self.peak = 0  # statements executing now, and at most at once
         self.pause_fetch = False  # fetchmany waits for `proceed` before returning
         self.fetched = threading.Event()
         self.proceed = threading.Event()
@@ -49,6 +51,14 @@ class FakeConnection:
         self.identified.append(token)
 
     def execute(self, sql: str) -> list[Column]:
+        self.active += 1
+        self.peak = max(self.peak, self.active)
+        try:
+            return self._execute(sql)
+        finally:
+            self.active -= 1
+
+    def _execute(self, sql: str) -> list[Column]:
         if self.hold:
             self._interrupted.clear()
             while not self.block.wait(0.01):
@@ -56,6 +66,7 @@ class FakeConnection:
                     raise duckdb.InterruptException("INTERRUPT Error: Interrupted!")
         if self.fail:
             raise duckdb.Error(self.fail)
+        time.sleep(self.delay)
         self._left = [(i, f"row {i}") for i in range(self.rows)]
         return [("n", "BIGINT"), ("s", "VARCHAR")]
 
@@ -142,11 +153,14 @@ class FakeTimers:
         self.timers[-1].fire()
 
 
-def sessions(claims: FakeClaims | None = None, **options: Any) -> tuple[Sessions, dict[str, FakeConnection]]:
+def sessions(
+    claims: FakeClaims | None = None, delay: float = 0.0, **options: Any
+) -> tuple[Sessions, dict[str, FakeConnection]]:
     connections: dict[str, FakeConnection] = {}
 
     def connect(pod: Pod) -> FakeConnection:
         connections[pod.name] = FakeConnection(pod)
+        connections[pod.name].delay = delay
         return connections[pod.name]
 
     return Sessions(claims or FakeClaims(), connect, **options), connections
@@ -412,3 +426,25 @@ def test_an_expiry_during_a_long_fetch_leaves_the_statement_usable() -> None:
     conn.proceed.set()
     paging.join(5)
     assert len(s.page("ann", statement, 10).rows) == 4
+
+
+def test_a_submit_waiting_while_the_connection_is_abandoned_never_runs_beside_its_successor() -> None:
+    s, connections = sessions(delay=0.1, first_page_wait=0.05, cancel_wait=0.1, busy_wait=5)
+    s.submit("ann", "tok", "select")
+    wedged = connections["claim-ann"]
+    wedged.hold = wedged.deaf = wedged.stuck = True
+    stuck = s.submit("ann", "tok", "select")
+
+    def waiting_submit() -> None:
+        with contextlib.suppress(QueryError):
+            s.submit("ann", "tok", "select")
+
+    waiting = threading.Thread(target=waiting_submit, daemon=True)
+    waiting.start()
+    time.sleep(0.05)
+    s.cancel("ann", stuck)  # abandons the wedged connection, with a submit waiting for its lock
+    s.submit("ann", "tok", "select")  # runs on the replacement connection
+    wedged.block.set()  # the wedged call returns and releases the old lock
+    waiting.join(5)
+    assert not waiting.is_alive()
+    assert connections["claim-ann-1"].peak == 1
