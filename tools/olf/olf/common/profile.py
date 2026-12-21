@@ -285,6 +285,8 @@ _TAG_PROVIDERS = (Provider.AWS, Provider.AZURE, Provider.SCALEWAY, Provider.OVHC
 _TAG_KEY_FORBIDDEN = re.compile(r"[=,<>%&\\?/]")
 _TAG_KEY_MAX = 128
 _TAG_VALUE_MAX = 256
+# Terraform reads `${` and `%{` in a `-var` map as a template, so neither may appear in a key or value.
+_TAG_TEMPLATE = re.compile(r"[$%]\{")
 # Their roots pass no `query_sizing` to modules/query/trino, so a larger size would be a silent no-op (ADR 0011).
 _UNSIZED_QUERY_PROVIDERS = (Provider.AWS, Provider.AZURE)
 # The providers whose root passes `job_sizing` on; anywhere else a larger jobs size would be a silent no-op.
@@ -788,6 +790,10 @@ def _validate_tags(document: Mapping[str, Any], provider: Provider, *, source: s
     for key, value in tags.items():
         if not isinstance(key, str) or not isinstance(value, str):
             raise DeploymentProfileError(f"{where}: {key!r} must have a string key and a string value (quote numbers)")
+        if _TAG_TEMPLATE.search(key) or _TAG_TEMPLATE.search(value):
+            raise DeploymentProfileError(
+                f"{where}: {key!r} must not contain `${{` or `%{{`: Terraform would read it as a template"
+            )
         if not key or len(key) > _TAG_KEY_MAX or key != key.strip() or _TAG_KEY_FORBIDDEN.search(key):
             raise DeploymentProfileError(
                 f"{where}: key {key!r} must be 1-{_TAG_KEY_MAX} characters, with no edge spaces "

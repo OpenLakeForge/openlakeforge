@@ -318,7 +318,7 @@ spec:
 
 Quote a number: a tag value is a string. A key is 1 to 128 characters, with no
 space at either end and none of `=` `,` `<` `>` `%` `&` `\` `?` `/`. A value is 1 to
-256 characters. One rule serves all four clouds, so it follows the strictest:
+256 characters. Neither may contain `${` or `%{`, which Terraform reads as a template. One rule serves all four clouds, so it follows the strictest:
 Scaleway writes a tag as `key=value`, and Azure refuses those characters in a name.
 
 | Provider | Tagged | Not tagged |

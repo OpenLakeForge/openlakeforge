@@ -2271,6 +2271,9 @@ def test_a_profile_without_tags_resolves_without_a_tags_key() -> None:
         ("scaleway", {" owner": "x"}),
         ("aws", {"k" * 129: "x"}),
         ("aws", {"owner": "v" * 257}),
+        ("aws", {"owner": "${var.x}"}),
+        ("aws", {"owner": "%{if true}x%{endif}"}),
+        ("aws", {"${x}": "y"}),
     ],
 )
 def test_provider_tags_reject_a_refused_provider_shape_key_or_value(
