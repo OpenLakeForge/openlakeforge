@@ -1694,7 +1694,7 @@ def test_without_the_catalog_an_unlisted_job_gets_no_step_sizes(
     monkeypatch.setattr(product_dagster, "_size_catalog", lambda: None)
     (job,) = _sales_product(monkeypatch, tmp_path, {}, engine="polars").jobs
 
-    assert not 
+    assert not job.executor_def.config_schema.resolve_config({}).value["config"]["per_step_k8s_config"]
 
 
 def test_an_in_pod_engines_steps_and_the_floe_jobs_carry_the_out_of_memory_hint(
