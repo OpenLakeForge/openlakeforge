@@ -218,16 +218,28 @@ The main running costs are the MKS nodes (set by `query.size`, see the
 LoadBalancer when published, and Object Storage. The MKS control plane is free.
 They accrue until `olf infra destroy` finishes. See
 [OVHcloud's pricing](https://www.ovhcloud.com/en/public-cloud/prices/).
-The figures below are EUR excluding VAT, from OVHcloud's public catalog on
-2026-12-10; a month is 730 hours.
 
-| Item | Default size | Per hour | Per month |
+Monthly cost of the nodes, 730 hours, EUR excluding VAT, in `GRA11`. The
+instance price is from OVHcloud's public catalog on 2026-12-09. OVHcloud also
+bills each node's local disk, €0.000146 per GiB an hour, which the catalog
+price leaves out; both rates were read back from the project's December 2026
+bill.
+
+| `query.size` | Nodes | Per node per hour, with its disk | Per month |
 | --- | --- | --- | --- |
-| Nodes | 2 x `b3-16` | 0.205 | about 149 |
-| LoadBalancer | size S | 0.008 | about 6 |
-| Object Storage | per GB | | about 0.007 |
-| MKS control plane | free plan | 0 | 0 |
-| A test run (deploy, validate, destroy) | slim, DEV | about 0.25 for one hour | |
+| `small` | 2 × `b3-16` (100 GiB disk) | €0.1023 + €0.0146 | about €171 |
+| `medium` | 3 × `b3-16` | €0.1023 + €0.0146 | about €256 |
+| `large` | 3 × `b3-32` (200 GiB disk) | €0.2046 + €0.0292 | about €512 |
+
+On top of the nodes:
+
+- The MKS control plane (free plan) costs nothing.
+- A published deployment adds a size S LoadBalancer, about €6 a month, plus
+  its Floating IP.
+- Object Storage (Standard, 1-AZ) costs about €0.007 per GB a month.
+
+A test run (deploy, validate, destroy) of slim DEV for one hour cost about
+€0.25.
 
 ## Troubleshooting
 
