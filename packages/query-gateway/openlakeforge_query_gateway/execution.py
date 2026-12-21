@@ -299,7 +299,8 @@ class Sessions:
         entry, statement = self._find(subject, statement_id)
         with entry.guard:
             statement.cancelled = statement.closed = True
-        lock = self._take(entry)
+        if (lock := self._take(entry, statement)) is None:
+            return  # a successor started meanwhile; this statement is already gone
         try:
             self._drop(entry, statement)
         finally:
@@ -332,7 +333,7 @@ class Sessions:
         with entry.guard:
             current = entry.statement
             running = entry.starting or (current is not None and not current.future.done())
-        lock = self._lock(entry, self._busy_wait) if running else self._take(entry)
+        lock = self._lock(entry, self._busy_wait) if running else self._take(entry, current)
         if lock is None:
             raise BusyError("your previous statement is still running; try again shortly")
         with entry.guard:
@@ -355,18 +356,30 @@ class Sessions:
             if time.monotonic() >= deadline:
                 return None
 
-    def _take(self, entry: _Subject) -> threading.Lock:
-        """Get the connection lock from a holder that may be blocked: interrupt it, abort its link, then abandon it."""
+    def _owned(self, entry: _Subject, target: _Statement | None) -> bool:
+        """Still the same holder this caller set out to stop (no other submit has started since)."""
+        with entry.guard:
+            return entry.statement is target and not entry.starting
+
+    def _take(self, entry: _Subject, target: _Statement | None) -> threading.Lock | None:
+        """Get the connection lock from the holder `target` that may be blocked: interrupt it, abort its link, then
+        abandon it. If another statement has started meanwhile, stop escalating and wait for it like any submit."""
         while True:
             for _ in range(8):  # repeated: an interrupt between two remote statements is lost
                 if lock := self._lock(entry, self._cancel_wait / 8):
                     return lock
+                if not self._owned(entry, target):
+                    return self._lock(entry, self._busy_wait)
                 if entry.conn is not None:
                     entry.conn.interrupt()  # Quack only notices this while rows stream
+            if not self._owned(entry, target):
+                return self._lock(entry, self._busy_wait)
             if entry.conn is not None:
                 entry.conn.abort()
             if lock := self._lock(entry, self._cancel_wait):
                 return lock
+            if not self._owned(entry, target):
+                return self._lock(entry, self._busy_wait)
             with entry.guard:
                 stuck = entry.conn_lock
             self._abandon(entry, stuck)
@@ -376,13 +389,17 @@ class Sessions:
         with entry.guard:
             if entry.conn_lock is not lock:
                 return  # someone else already did
-            entry.conn_lock = threading.Lock()
+            entry.conn_lock = fresh = threading.Lock()
+            fresh.acquire()  # held until the old pod is expired: a submit must not ensure() it meanwhile
             conn, pod, entry.conn, entry.pod = entry.conn, entry.pod, None, None
-        if pod is not None:  # the pod is still computing the abandoned statement and would be shared with the next
-            with contextlib.suppress(ClaimError):  # best effort: the idle TTL ends it
-                self._claims.expire(pod)
-        if conn is not None:
-            conn.close()
+        try:
+            if pod is not None:  # the pod is still computing the abandoned statement
+                with contextlib.suppress(ClaimError):  # best effort: the idle TTL ends it
+                    self._claims.expire(pod)
+            if conn is not None:
+                conn.close()
+        finally:
+            fresh.release()
 
     def _drop(self, entry: _Subject, statement: _Statement) -> None:
         """With the connection lock held: forget `statement` and close its result, unless a successor replaced it."""
