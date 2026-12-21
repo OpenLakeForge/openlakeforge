@@ -33,6 +33,7 @@ class FakeConnection:
         self.hold = False
         self.hold_fetch = False
         self.delay = 0.0  # how long a statement takes to start
+        self.interrupted_while_active = 0  # interrupts that hit an executing statement
         self.active = self.peak = 0  # statements executing now, and at most at once
         self.pause_fetch = False  # fetchmany waits for `proceed` before returning
         self.fetched = threading.Event()
@@ -88,6 +89,7 @@ class FakeConnection:
 
     def interrupt(self) -> None:
         self.interrupts += 1
+        self.interrupted_while_active += self.active
         if not self.deaf:
             self._interrupted.set()
 
@@ -105,6 +107,9 @@ class FakeConnection:
 class FakeClaims:
     def __init__(self) -> None:
         self.expired: list[str] = []
+        self.expire_entered = threading.Event()
+        self.expire_gate = threading.Event()
+        self.expire_gate.set()
         self._generation: dict[str, int] = {}
         self._owner: dict[str, str] = {}
         self.extended: list[str] = []
@@ -116,6 +121,8 @@ class FakeClaims:
         return Pod(name, "quack-token", f"{subject}.pods")
 
     def expire(self, pod: Pod) -> None:
+        self.expire_entered.set()
+        self.expire_gate.wait(5)  # a slow API call, when a test clears the gate
         self.expired.append(pod.name)
         subject = self._owner[pod.name]
         self._generation[subject] = self._generation.get(subject, 0) + 1
@@ -448,3 +455,47 @@ def test_a_submit_waiting_while_the_connection_is_abandoned_never_runs_beside_it
     waiting.join(5)
     assert not waiting.is_alive()
     assert connections["claim-ann-1"].peak == 1
+
+
+def test_a_submit_during_an_abandon_never_gets_the_pod_being_expired() -> None:
+    claims = FakeClaims()
+    s, connections = sessions(claims, first_page_wait=0.05, cancel_wait=0.1)
+    s.submit("ann", "tok", "select")
+    wedged = connections["claim-ann"]
+    wedged.hold = wedged.deaf = wedged.stuck = True
+    stuck = s.submit("ann", "tok", "select")
+    claims.expire_gate.clear()
+    cancelling = threading.Thread(target=lambda: s.cancel("ann", stuck), daemon=True)
+    cancelling.start()
+    assert claims.expire_entered.wait(3)  # the old pod's expiry is in flight
+    new: list[str] = []
+    submitting = threading.Thread(target=lambda: new.append(s.submit("ann", "tok", "select")), daemon=True)
+    submitting.start()
+    time.sleep(0.2)
+    claims.expire_gate.set()
+    cancelling.join(5)
+    submitting.join(5)
+    wedged.block.set()
+    assert claims.expired == ["claim-ann"]
+    assert connections["claim-ann"] is wedged  # no new connection was made on the expired claim
+    assert len(s.page("ann", new[0], 10).rows) == 5
+    assert "claim-ann-1" in connections
+
+
+def test_two_submits_over_a_stale_fetch_do_not_interrupt_the_one_that_started() -> None:
+    s, connections = sessions(delay=0.3)
+    first = s.submit("ann", "tok", "select")
+    conn = connections["claim-ann"]
+    conn.pause_fetch = True
+    paging = threading.Thread(target=lambda: s.page("ann", first, 1), daemon=True)
+    paging.start()
+    assert conn.fetched.wait(2)
+    submits = [threading.Thread(target=lambda: s.submit("ann", "tok", "select"), daemon=True) for _ in range(2)]
+    for thread in submits:
+        thread.start()
+    time.sleep(0.1)
+    conn.proceed.set()  # the stale fetch ends: one submit takes the connection and starts
+    for thread in [paging, *submits]:
+        thread.join(10)
+    assert conn.interrupted_while_active == 0
+    assert conn.peak == 1
