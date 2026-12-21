@@ -1,10 +1,12 @@
-# OpenMetadata 1.13.6 governance probe findings
+# OpenMetadata governance probe findings
 
-What the pinned OpenMetadata 1.13.6 accepts, ignores and keeps for the
+What the pinned OpenMetadata 2.1.2 accepts, ignores and keeps for the
 governance work of v0.7.5 (#918, #920, #1464, #1465), measured on a real DEV
 stage by [`openmetadata_governance_probe.py`](openmetadata_governance_probe.py).
 Payloads below are the ones that were accepted; they come from the probe's
-JSON artifact, not from the schema.
+JSON artifact, not from the schema. The probe first ran on 1.13.6; the
+details below were measured there, and [the 2.1.2 re-run](#re-run-on-212)
+says what changed.
 
 ## How it was measured
 
@@ -39,9 +41,25 @@ JSON artifact, not from the schema.
 | 3a | Provision an extension property on `Metric` | Accepted |
 | 3b | Lineage edge table → metric | Accepted |
 | 4 | `Table.tableConstraints` survive the crawl | Survive two crawls |
-| 5 | Iceberg comments reach OpenMetadata | First crawl only; `overrideMetadata` refreshes them |
+| 5 | Iceberg comments reach OpenMetadata | Every crawl on 2.1.2 (first crawl only on 1.13.6) |
 | 6 | Glossary tag on a column survives the crawl | Survives |
 | 7 | `metadata profile` | Accepted: table and column statistics stored, no sample data |
+
+## Re-run on 2.1.2
+
+The same probe on 2.1.2, with the Polaris crawl of #1913 (runs 50294661891
+and 50317256115). Every verdict is unchanged except one:
+
+- **5. A plain re-crawl now refreshes descriptions.** After the Iceberg
+  comments changed to v2, crawl B set the table and column descriptions to
+  v2 without `overrideMetadata`, and replaced the column description a human
+  had edited. Glossary tags and table constraints still survive (rows 4 and 6).
+- **7. The profiler needs the Trino connection.** The crawl now reads Polaris
+  through a custom connector, which `metadata profile` cannot load. Profiling
+  through Trino, as the product's profiler does, stored the same table and
+  column statistics, and no sample data.
+
+The enum values and model options listed below were not re-read on 2.1.2.
 
 ## 1. `lifecycleStage` is not writable
 

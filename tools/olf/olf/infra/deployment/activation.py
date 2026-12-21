@@ -19,6 +19,7 @@ import yaml
 from openlakeforge_core import load_lakehouse_inventory
 from openlakeforge_core.alert_policy import parse_alert_policy
 from openlakeforge_core.descriptors import LakehouseDescriptorError
+from openlakeforge_core.job_profiles import JOB_SIZES_ENV, job_parts, load_job_profiles
 from openlakeforge_core.log_archive import V1_LOOKBACK_SECONDS
 from openlakeforge_services.base import ServiceClientError
 from openlakeforge_services.dagster import DagsterClient
@@ -28,11 +29,14 @@ from olf.common.deployment.charts import prepare_chart
 from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import DeploymentPreconditionError, ToolingError
 from olf.common.distribution import distribution_version_at
-from olf.common.profile import ComputeEngine, Provider, StageName
+from olf.common.job_sizing import load_size_catalog
+from olf.common.profile import ComputeEngine, Provider, Size, StageName
 from olf.common.provider_contracts import CodeLocation, ProviderContractError, StageContract, parse_provider_contracts
+from olf.common.provider_contracts._validation import GENERIC_S3_STORAGE
 from olf.common.runtime_contract import RUNTIME_ALIASES as _RUNTIME_ALIASES
 from olf.common.runtime_contract import RUNTIME_ENV as _RUNTIME_ENV
 from olf.common.runtime_contract import RuntimeContractError, runtime_contract_at
+from olf.common.storage_sizes import quantity_bytes
 from olf.common.tooling import docker as docker_tooling
 from olf.common.tooling.helm import DEFAULT_ATOMIC_TIMEOUT
 from olf.infra import k8s
@@ -149,11 +153,16 @@ def _selected_stage(
     return parsed.deployment, parsed.for_stage(stage)
 
 
-def _binding_digest(deployment: Mapping[str, Any], selected: StageContract, compute_engine: ComputeEngine) -> str:
+def _binding_digest(
+    deployment: Mapping[str, Any], selected: StageContract, compute_engine: ComputeEngine, jobs_size: Size
+) -> str:
     payload = {
         "deployment": dict(deployment),
         # Not a contract binding, but the pods read it: without it, changing only the engine would roll out nothing.
         "compute_engine": compute_engine.value,
+        # The size a job of `jobs.yml` starts from (OPENLAKEFORGE_JOB_SIZES); the catalog changes only with the
+        # distribution, which already rolls a stage out again.
+        "jobs_size": jobs_size.value,
         "shared": {
             "ops_storage": dict(selected.shared.values["ops_storage"]),
             "identity": dict(selected.shared.values["identity"]),
@@ -191,7 +200,8 @@ def stage_code_locations(
 
 def provider_binding_digest(raw_contract: Mapping[str, Any], *, topology, stage: StageName) -> str:
     """Hash the selected non-secret provider contract binding deterministically."""
-    return _binding_digest(*_selected_stage(raw_contract, topology=topology, stage=stage), topology.compute_engine)
+    selected = _selected_stage(raw_contract, topology=topology, stage=stage)
+    return _binding_digest(*selected, topology.compute_engine, topology.jobs_size)
 
 
 def _contract_dir(context: DeploymentContext, environ: Mapping[str, str]) -> Path:
@@ -206,6 +216,44 @@ def _pull_policy(image: str) -> str:
 def _image_parts(image: str) -> tuple[str, str]:
     repository, digest = image.split("@", 1)
     return repository, digest
+
+
+def storage_credentials_mode(contract_environ: Mapping[str, str]) -> str:
+    """`vended` where Polaris issues each table's storage credentials, `keyed` where its store has no STS and engines
+    use the stage's key (ADR 0019 D4). The rule is Trino's: a Polaris catalog without `sts_endpoint`, which the
+    contract allows only on the generic adapter. The in-pod engines' profiles read it to choose their output."""
+    keyed = (
+        contract_environ.get("OPENLAKEFORGE_CATALOG_TYPE", "rest") != "glue"
+        and contract_environ.get("OPENLAKEFORGE_STORAGE_IMPLEMENTATION") == GENERIC_S3_STORAGE
+        and not contract_environ.get("OPENLAKEFORGE_STORAGE_STS_ENDPOINT")
+    )
+    return "keyed" if keyed else "vended"
+
+
+# The runtime contract whose project-code image first carries the keyed profiles of the in-pod Gold engines (#1945).
+# An older image's profile asks Polaris to vend credentials, which a store without STS refuses: its Gold build would
+# fail after the activation looked healthy.
+_KEYED_PROFILE_CONTRACT = 2
+
+
+def require_keyed_profile(
+    runtime_contract_version: int | None,
+    *,
+    revision: str,
+    compute_engine: ComputeEngine,
+    contract_environ: Mapping[str, str],
+) -> None:
+    if (
+        compute_engine is not ComputeEngine.TRINO
+        and storage_credentials_mode(contract_environ) == "keyed"
+        and (runtime_contract_version or 1) < _KEYED_PROFILE_CONTRACT
+    ):
+        raise ActivationError(
+            f"revision {revision} was built for runtime contract {runtime_contract_version or 1}, whose image has no "
+            f"{compute_engine.value} profile for a store without STS (contract {_KEYED_PROFILE_CONTRACT}). "
+            "Rebuild the revision (olf infra project build) and promote it, or set spec.compute.engine to 'trino' "
+            "for this stage."
+        )
 
 
 def _archive_env(contract_environ: Mapping[str, str], *, namespace: str) -> list[dict[str, str]]:
@@ -282,6 +330,7 @@ def _user_values(
     platform_globals: Mapping[str, Any],
     code_locations: Sequence[CodeLocation],
     compute_engine: ComputeEngine = ComputeEngine.TRINO,
+    job_sizes: str = "",
     image: str | None = None,
     pull_secret: str | None = None,
     node_collector: bool = False,
@@ -310,6 +359,9 @@ def _user_values(
         "OPENLAKEFORGE_PROJECT_CODE_IMAGE": f"{repository}@{digest}",
         "OPENLAKEFORGE_STAGE": activation.stage.value,
         "OPENLAKEFORGE_COMPUTE_ENGINE": compute_engine.value,
+        # The sizes `jobs.yml` picks from: the image holds the project's jobs.yml but not the platform's catalog.
+        **({JOB_SIZES_ENV: job_sizes} if job_sizes else {}),
+        "OPENLAKEFORGE_STORAGE_CREDENTIALS_MODE": storage_credentials_mode(contract_environ),
     }
     env.extend({"name": name, "value": contract_environ[name]} for name in _RUNTIME_ENV if name in contract_environ)
     env.extend({"name": name, "value": value} for name, value in stage_env.items())
@@ -424,6 +476,81 @@ def _require_source_bindings(
             + "\nRun these commands with --set KEY=VALUE and --secret-from-env KEY=VAR as declared by each source:\n  "
             + "\n  ".join(commands)
         )
+
+
+_NODE_FIT_PROVIDERS = (Provider.SCALEWAY, Provider.OVHCLOUD)
+
+
+def _require_job_sizes_fit_a_node(provider: DeploymentProvider, *, root: Path, env: Mapping[str, str]) -> None:
+    """Refuse a job part whose request no node of the pool can hold: its pod would stay Pending with no error (#1944).
+
+    Capacity is read from the live nodes (`status.allocatable`), so there is no table of node types to keep. The
+    scheduler places by request, so the limit is not compared. A node is taken empty: a part that fits can still wait
+    while other pods fill the nodes.
+    """
+    context = provider.context
+    if context.provider not in _NODE_FIT_PROVIDERS:
+        return
+    stage = context.stage.value
+    inventory = load_lakehouse_inventory(root / "lakehouse_code")
+    catalog = load_size_catalog(context.paths.distribution_root, context.topology.jobs_size)
+    try:
+        profiles = load_job_profiles(root / "lakehouse_code", inventory)
+    except LakehouseDescriptorError as exc:
+        raise ActivationError(f"the revision's jobs.yml cannot be read, so its sizes cannot be checked: {exc}") from exc
+    result = provider.tools.kubectl.get(
+        "nodes",
+        context=_kube_context(provider),
+        kubeconfig=context.paths.kubeconfig_path,
+        output="json",
+        env=env,
+        check=False,
+    )
+    try:
+        if not result.ok:
+            raise ValueError(result.stderr.strip() or "kubectl get nodes failed")
+        nodes = [
+            (_millicores(node["status"]["allocatable"]["cpu"]), quantity_bytes(node["status"]["allocatable"]["memory"]))
+            for node in json.loads(result.stdout)["items"]
+        ]
+        if not nodes:
+            raise ValueError("the cluster has no node")
+    except (ValueError, KeyError, TypeError) as exc:
+        raise ActivationError(f"the node capacity cannot be read, so the job sizes cannot be checked: {exc}") from exc
+    biggest_cpu, biggest_memory = max(nodes, key=lambda node: (node[1], node[0]))
+    problems = []
+    for job, parts in job_parts(inventory).items():
+        size = profiles.size(job, stage, catalog)
+        entry_sets_it = size is not None
+        size = size or catalog.sizes[catalog.default]
+        for part in parts:
+            if part == "dbt" and context.topology.compute_engine == ComputeEngine.TRINO:
+                continue
+            resources = getattr(size, part)
+            cpu, memory = _millicores(resources.cpu), resources.memory_mb * 2**20
+            if any(cpu <= node_cpu and memory <= node_memory for node_cpu, node_memory in nodes):
+                continue
+            fix = (
+                f"pipelines.{job}.stages.{stage}.{part} in lakehouse_code/jobs.yml"
+                if entry_sets_it
+                else "spec.jobs.size in openlakeforge.yaml"
+            )
+            problems.append(
+                f"{job} on {stage}, {part}: requests {resources.cpu} CPU and {resources.memory_mb} MiB; the largest "
+                f"node allows {biggest_cpu / 1000:g} CPU and {biggest_memory // 2**20} MiB (lower {fix})"
+            )
+    if problems:
+        raise ActivationError(
+            "a job size does not fit on one node of the pool, so its pod would stay Pending:\n  "
+            + "\n  ".join(problems)
+            + "\nLower the size as shown, or use a larger node pool (it follows spec.query.size)."
+        )
+
+
+def _millicores(quantity: str) -> float:
+    """A Kubernetes CPU quantity ("4", "3920m", "0.5") in millicores."""
+    text = quantity.strip()
+    return float(text[:-1]) if text.endswith("m") else float(text) * 1000
 
 
 def _require_alert_receivers(provider: DeploymentProvider, *, store: RevisionStore, revision: str) -> None:
@@ -765,6 +892,8 @@ class _RollbackTarget:
     pull_secret: str | None = None
     # The engine the image ran with: it may not install the newly requested one's adapter.
     compute_engine: ComputeEngine = ComputeEngine.TRINO
+    # The size catalog it ran with: a jobs.yml entry without a size starts from that release's spec.jobs.size.
+    job_sizes: str = ""
 
 
 def _rollback_target(provider: DeploymentProvider, *, namespace: str, env: Mapping[str, str]) -> _RollbackTarget | None:
@@ -869,12 +998,25 @@ def _rollback_target(provider: DeploymentProvider, *, namespace: str, env: Mappi
             f"({sorted(map(str, engines))}), so a failed activation could not be rolled back onto it. "
             "Refusing to upgrade."
         ) from exc
+    # A release from before jobs.yml sized jobs got no catalog and ran every job at the platform's size.
+    catalogs = {
+        str(entry.get("value") or "")
+        for deployment in (values or {}).get("deployments") or []
+        for entry in deployment.get("env") or []
+        if entry.get("name") == JOB_SIZES_ENV
+    } or {""}
+    if len(catalogs) != 1:
+        raise _RollbackUncapturable(
+            f"the current {_RELEASE!r} release in {namespace} gives its code locations different job sizes, so a "
+            "failed activation could not be rolled back onto it. Refusing to upgrade."
+        )
     return _RollbackTarget(
         image=images.pop(),
         locations=tuple(locations),
         revision=revision,
         pull_secret=(pull_secrets or [None])[0],
         compute_engine=engine,
+        job_sizes=catalogs.pop(),
     )
 
 
@@ -974,7 +1116,8 @@ def deploy_revision(
             stage=context.stage,
             distribution_root=context.paths.distribution_root,
         )
-        binding = _binding_digest(deployment, selected, context.topology.compute_engine)
+        binding = _binding_digest(deployment, selected, context.topology.compute_engine, context.topology.jobs_size)
+        job_sizes = load_size_catalog(context.paths.distribution_root, context.topology.jobs_size).to_json()
         code_locations = selected.code_locations
         running_version = distribution_version_at(context.paths.distribution_root)
         manifest = verify(
@@ -1053,6 +1196,12 @@ def deploy_revision(
             topology=context.topology,
             stage=context.stage,
         ) as contract_environ:
+            require_keyed_profile(
+                manifest.runtime_contract_version,
+                revision=manifest.revision,
+                compute_engine=context.topology.compute_engine,
+                contract_environ=contract_environ,
+            )
             sync_catalog_namespaces(contract_environ)
             activation = ProjectActivation(
                 deployment_profile=profile_name,
@@ -1078,6 +1227,7 @@ def deploy_revision(
             # binds per stage but this stage has not bound would only fail
             # later, as a run pod that cannot start.
             _require_source_bindings(provider, root=root, namespace=context.namespace, env=env)
+            _require_job_sizes_fit_a_node(provider, root=root, env=env)
             # Report import must run inside this stage-scoped contract
             # environment: it is what makes `deploy_optional_layer_artifacts`
             # below read the revision `materialize()`d above, under `root`,
@@ -1116,6 +1266,7 @@ def deploy_revision(
                         code_locations=code_locations,
                         pull_secret=pull_secret,
                         compute_engine=context.topology.compute_engine,
+                        job_sizes=job_sizes,
                         node_collector=runs_node_collector(provider),
                     ),
                     sort_keys=False,
@@ -1224,6 +1375,7 @@ def deploy_revision(
                                 image=rollback.image,
                                 pull_secret=rollback.pull_secret,
                                 compute_engine=rollback.compute_engine,
+                                job_sizes=rollback.job_sizes,
                                 node_collector=runs_node_collector(provider),
                             ),
                             sort_keys=False,

@@ -774,6 +774,10 @@ class DeploymentContext:
         returns a fresh dict a caller can pass to `ProcessRunner`/tool
         adapters as `env`.
         """
+        if base is not None:
+            from olf.common.terraform_state import with_account
+
+            base = with_account(self.provider.value, self.topology.account, base)
         env: dict[str, str] = dict(base) if base is not None else {}
         # A remote-state root is read with the provider's keys under the names its S3 backend reads, wherever the
         # environment comes from (the contract reader passes `os.environ`).
@@ -784,6 +788,10 @@ class DeploymentContext:
                 env.update(backend_credentials(self.provider.value, base))
         # Onprem's S3 state backend has keys of its own, apart from the data store's; Terraform reads them as AWS_*.
         # The overlay a provider keeps is built without a base, and the child process inherits os.environ anyway.
+        if self.topology.account:
+            from olf.common.terraform_state import with_account
+
+            env.update(with_account(self.provider.value, self.topology.account, {}))
         if self.topology.state_store:
             from olf.common.terraform_state import onprem_state_credentials
 

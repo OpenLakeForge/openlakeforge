@@ -19,7 +19,14 @@ from openlakeforge_services.dagster import DagsterClient
 from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import CommandExecutionError
 from olf.common.distribution import distribution_version_at
-from olf.common.profile import ComputeEngine, Provider, StageName, resolve_topology, validate_deployment_profile
+from olf.common.profile import (
+    ComputeEngine,
+    Provider,
+    Size,
+    StageName,
+    resolve_topology,
+    validate_deployment_profile,
+)
 from olf.common.project import ProjectSpec
 from olf.common.provider_contracts import CodeLocation
 from olf.common.runtime_contract import runtime_contract_at
@@ -127,8 +134,14 @@ class _Kubectl:
     def __init__(self) -> None:
         self.secrets: dict[str, dict] = {}
         self.account_secrets: list[str] = []
+        self.nodes: list[dict[str, str]] = []  # each node's status.allocatable
+        self.node_reads = 0
 
-    def get(self, kind, *, name, namespace, output, **kwargs):
+    def get(self, kind, *, name=None, namespace=None, output=None, **kwargs):
+        if kind == "nodes":
+            self.node_reads += 1
+            items = [{"status": {"allocatable": allocatable}} for allocatable in self.nodes]
+            return SimpleNamespace(ok=True, stdout=json.dumps({"items": items}))
         if kind == "serviceaccount":
             return SimpleNamespace(ok=True, stdout=" ".join(self.account_secrets))
         if kind == "secret" and name in self.secrets:
@@ -585,6 +598,65 @@ def test_changing_only_the_compute_engine_rolls_the_stage_out_again(harness, mon
     assert len(harness.helm.rollouts) == 2 and engine() == "polars"
 
 
+def test_the_pods_get_the_size_catalog_and_a_new_stage_size_rolls_them_out_again(
+    harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def catalog() -> dict:
+        env = harness.helm.rollouts[-1][1]["deployments"][0]["env"]
+        return json.loads(next(entry["value"] for entry in env if entry["name"] == "OPENLAKEFORGE_JOB_SIZES"))
+
+    harness.deploy("dev")
+    assert catalog()["default"] == "small" and set(catalog()["sizes"]) == {"small", "medium", "large"}
+    local = DeploymentContext.local
+
+    def with_medium(**kwargs) -> DeploymentContext:
+        return local(**{**kwargs, "topology": replace(kwargs["topology"], jobs_size=Size.MEDIUM)})
+
+    monkeypatch.setattr(DeploymentContext, "local", with_medium)
+    harness.deploy("dev")
+
+    assert len(harness.helm.rollouts) == 2 and catalog()["default"] == "medium"
+
+
+_SEAWEEDFS, _GENERIC = "storage.s3_compatible.seaweedfs", "storage.s3_compatible.generic"
+
+
+@pytest.mark.parametrize(
+    ("contract", "mode"),
+    [
+        # In-cluster SeaweedFS: Polaris vends each table's credentials.
+        ({"OPENLAKEFORGE_STORAGE_STS_ENDPOINT": "http://seaweedfs-s3.olf-system:8333", "IMPL": _SEAWEEDFS}, "vended"),
+        # A store with STS behind the generic adapter (Ceph, say) is vended too.
+        ({"OPENLAKEFORGE_STORAGE_STS_ENDPOINT": "https://sts.example", "IMPL": _GENERIC}, "vended"),
+        # A store without STS (Scaleway, OVHcloud, your own): engines use the stage's key (ADR 0019 D4).
+        ({"IMPL": _GENERIC}, "keyed"),
+        # No contract names a store: the in-cluster SeaweedFS defaults.
+        ({"IMPL": _SEAWEEDFS}, "vended"),
+        # Glue issues nothing either way; nothing reads the mode there.
+        ({"OPENLAKEFORGE_CATALOG_TYPE": "glue", "IMPL": _GENERIC}, "vended"),
+    ],
+)
+def test_the_storage_credentials_mode_follows_the_contracts_sts_endpoint(contract: dict, mode: str) -> None:
+    environ = {
+        "OPENLAKEFORGE_STORAGE_IMPLEMENTATION" if key == "IMPL" else key: value for key, value in contract.items()
+    }
+    assert activation_module.storage_credentials_mode(environ) == mode
+
+
+@pytest.mark.parametrize("engine", [ComputeEngine.POLARS, ComputeEngine.DUCKDB, ComputeEngine.SPARK])
+def test_a_keyed_in_pod_stage_refuses_a_revision_built_before_the_keyed_profile(engine: ComputeEngine) -> None:
+    keyed = {"OPENLAKEFORGE_STORAGE_IMPLEMENTATION": _GENERIC}
+    vended = {**keyed, "OPENLAKEFORGE_STORAGE_STS_ENDPOINT": "https://sts.example"}
+    check = activation_module.require_keyed_profile
+    for version in (None, 1):
+        with pytest.raises(activation_module.ActivationError, match=f"no {engine.value} profile .* Rebuild"):
+            check(version, revision="r1", compute_engine=engine, contract_environ=keyed)
+        # Trino, or a store that vends, runs the older revision as before.
+        check(version, revision="r1", compute_engine=ComputeEngine.TRINO, contract_environ=keyed)
+        check(version, revision="r1", compute_engine=engine, contract_environ=vended)
+    check(2, revision="r2", compute_engine=engine, contract_environ=keyed)
+
+
 def test_a_rollback_restores_the_engine_the_previous_release_ran(harness, monkeypatch: pytest.MonkeyPatch) -> None:
     """The previous image may not install the new engine's adapter, so its code location would not load."""
     harness.deploy("dev")
@@ -607,6 +679,32 @@ def test_a_rollback_restores_the_engine_the_previous_release_ran(harness, monkey
 
     env = harness.helm.installed["olf-dev"]["deployments"][0]["env"]
     assert {"name": "OPENLAKEFORGE_COMPUTE_ENGINE", "value": "trino"} in env
+
+
+def test_a_rollback_restores_the_job_sizes_the_previous_release_ran(harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A jobs.yml entry without a size starts from the stage's size, which the rollback must put back."""
+
+    def catalog() -> dict:
+        env = harness.helm.installed["olf-dev"]["deployments"][0]["env"]
+        return json.loads(next(entry["value"] for entry in env if entry["name"] == "OPENLAKEFORGE_JOB_SIZES"))
+
+    harness.deploy("dev")
+    local = DeploymentContext.local
+    monkeypatch.setattr(
+        DeploymentContext,
+        "local",
+        lambda **kwargs: local(**{**kwargs, "topology": replace(kwargs["topology"], jobs_size=Size.MEDIUM)}),
+    )
+    monkeypatch.setattr(
+        activation_module,
+        "commit_active",
+        lambda *a, **k: (_ for _ in ()).throw(project_activation.ProjectActivationError("pointer write failed")),
+    )
+
+    with pytest.raises(project_activation.ProjectActivationError):
+        harness.deploy("dev")
+
+    assert catalog()["default"] == "small"
 
 
 def test_the_same_revision_on_a_newer_distribution_is_rolled_out_again(
@@ -1002,6 +1100,8 @@ _RUNTIME_NAMES_SET_ELSEWHERE = {
     "OPENLAKEFORGE_PROJECT_CODE_IMAGE": "activation",
     "OPENLAKEFORGE_STAGE": "activation",
     "OPENLAKEFORGE_COMPUTE_ENGINE": "activation",
+    "OPENLAKEFORGE_JOB_SIZES": "activation",
+    "OPENLAKEFORGE_STORAGE_CREDENTIALS_MODE": "activation",
     # openlakeforge_runtime.k8s_log_archive runs in its own CronJob (`_archive_env`).
     "OPENLAKEFORGE_LOG_BASE_URI": "log archiver",
     "OPENLAKEFORGE_LOG_ARCHIVE_SINCE_SECONDS": "log archiver",
@@ -2130,3 +2230,87 @@ def test_the_code_server_readiness_probe_runs_the_grpc_only_health_check() -> No
 
     assert deployment["readinessProbe"]["exec"]["command"] == ["python", "-c", CODE_SERVER_HEALTH_CHECK]
     assert deployment["resources"]["requests"] == {"cpu": "500m", "memory": "384Mi"}
+
+
+def _publish_with_jobs(harness, jobs: str | None) -> str:
+    """A new revision of the project with `jobs.yml` as given; returns its id."""
+    path = harness.spec.root / "lakehouse_code" / "jobs.yml"
+    path.write_text(jobs, encoding="utf-8") if jobs else path.unlink(missing_ok=True)
+    manifest = project_revision.build_project_revision(
+        harness.spec,
+        image=_IMAGE,
+        distribution_version=distribution_version_at(ROOT),
+        runtime_contract_version=runtime_contract_at(ROOT).version,
+    )
+    project_revision.publish(harness.store, manifest, harness.spec)
+    return manifest.revision
+
+
+_PROD_MEDIUM = """\
+apiVersion: openlakeforge.io/v1beta1
+kind: JobProfiles
+pipelines:
+  order_revenue_pipeline:
+    stages:
+      prod: {size: medium}
+"""
+# `medium` floe Job requests 2 CPU and 8192 MiB; `small` requests 500m and 1024 MiB.
+_SMALL_NODE = {"cpu": "1930m", "memory": "3500000Ki"}
+_BIG_NODE = {"cpu": "7910m", "memory": "30000000Ki"}
+
+
+@pytest.mark.parametrize("provider", [Provider.SCALEWAY, Provider.OVHCLOUD])
+def test_a_job_size_no_node_can_hold_is_refused_with_the_setting_to_lower(harness, provider: Provider) -> None:
+    revision = _publish_with_jobs(harness, _PROD_MEDIUM)
+    harness.kubectl.nodes = [_SMALL_NODE, _SMALL_NODE]
+
+    with pytest.raises(activation_module.ActivationError) as refused:
+        harness.deploy("prod", revision=revision, provider_kind=provider)
+
+    message = str(refused.value)
+    assert "order_revenue_pipeline on prod, floe: requests 2 CPU and 8192 MiB" in message
+    assert "the largest node allows 1.93 CPU and 3417 MiB" in message
+    assert "pipelines.order_revenue_pipeline.stages.prod.floe in lakehouse_code/jobs.yml" in message
+    assert message.count(" on prod, ") == 1  # the other jobs keep a size that fits
+    assert harness.helm.rollouts == []
+
+
+def test_a_size_that_comes_from_the_profile_default_names_spec_jobs_size(harness) -> None:
+    harness.kubectl.nodes = [{"cpu": "200m", "memory": "3500000Ki"}]
+
+    with pytest.raises(activation_module.ActivationError, match=r"gold_maintenance on dev, run: .*spec\.jobs\.size"):
+        harness.deploy("dev", provider_kind=Provider.SCALEWAY)
+
+
+def test_a_job_size_one_of_several_nodes_can_hold_is_accepted(harness) -> None:
+    revision = _publish_with_jobs(harness, _PROD_MEDIUM)
+    harness.kubectl.nodes = [_SMALL_NODE, _BIG_NODE, _SMALL_NODE]
+
+    harness.deploy("prod", revision=revision, provider_kind=Provider.SCALEWAY)
+
+    assert len(harness.helm.rollouts) == 1
+
+
+def test_a_stage_entry_is_checked_on_that_stage_only(harness) -> None:
+    revision = _publish_with_jobs(harness, _PROD_MEDIUM)
+    harness.kubectl.nodes = [_SMALL_NODE]
+
+    harness.deploy("dev", revision=revision, provider_kind=Provider.SCALEWAY)
+
+    assert len(harness.helm.rollouts) == 1
+
+
+def test_the_same_sizes_are_not_checked_on_the_local_provider(harness) -> None:
+    revision = _publish_with_jobs(harness, _PROD_MEDIUM)
+    harness.kubectl.nodes = [_SMALL_NODE]
+
+    harness.deploy("prod", revision=revision)
+
+    assert len(harness.helm.rollouts) == 1 and harness.kubectl.node_reads == 0
+
+
+def test_an_unreadable_node_list_stops_the_activation(harness) -> None:
+    harness.kubectl.nodes = []
+
+    with pytest.raises(activation_module.ActivationError, match="the cluster has no node"):
+        harness.deploy("dev", provider_kind=Provider.OVHCLOUD)

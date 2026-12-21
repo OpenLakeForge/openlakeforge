@@ -123,6 +123,12 @@ stages = ["*"]
 role = "data-engineer"
 stages = []
 
+# One run's peak memory and CPU per part against its request and limit (ADR 0024, decision 4): the one read outside the
+# catalog, fixed and answering peaks only, no series. The metrics reads' floor. Read-only and not audited.
+[operations.get_run_usage]
+role = "data-engineer"
+stages = ["*"]
+
 # OpenMetadata decides these by the person's own roles on the forwarded token;
 # the floor is the OpenMetadata route's (`viewer`: every recognised role reads
 # it), so the API refuses no one OpenMetadata would answer.

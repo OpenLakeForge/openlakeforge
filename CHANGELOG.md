@@ -17,6 +17,51 @@ for how a release is cut and verified.
 
 ## [Unreleased]
 
+### Added
+
+- `olf jobs usage <job>` shows the peak memory and CPU per part of a job's latest
+  successful run (or of `--run`), and suggests the smallest `jobs.yml` size that
+  holds its memory with 20% headroom. It changes nothing (#1944).
+- `GET /api/v1/stages/{stage}/runs/{run_id}/usage` answers, for one run, each
+  part's peak memory and CPU beside its request and limit, from the metrics
+  backend, so a job can be sized from what it used (`olf jobs usage` reads it).
+  Peaks come from samples every 30 s, so a short spike can be missed. This
+  changes ADR 0024, D4.
+- kube-state-metrics keeps the `dagster/run-id` and `dagster/op` pod labels on
+  `kube_pod_labels`, and the pod resource requests and limits, so a job can be
+  sized from what it used (#1944). This changes
+  ADR 0024, D3 and D14. Apply the platform to take effect.
+- The optional `lakehouse_code/jobs.yml` sizes each Dagster job, per stage if
+  need be: a product's `<product>_pipeline`, `silver_maintenance` and
+  `gold_maintenance`. A job takes `small`, `medium` or `large`, and can then set
+  the CPU and memory of its run pod, its Floe Jobs and, with an engine that
+  computes in the dbt step, that step's pod. A job it does not list keeps
+  `spec.jobs.size`, which still sets every job's time limits (#1944).
+- A run that fails because a pod was OOMKilled says which pod, on which stage,
+  and the `jobs.yml` setting to raise. The failed step says it for a Floe Job
+  or a step with its own pod, and the platform API's run failure for the run
+  pod (#1944).
+- On `scaleway` and `ovhcloud`, activation refuses a job size that no node of
+  the pool can hold, and names the job, stage, part and the setting to lower.
+  Such a pod would stay Pending with no error. The check compares each part's
+  request with the allocatable CPU and memory of the live nodes, as if the
+  node were empty (#1944).
+
+### Changed
+
+- `spec.compute.engine: polars`, `duckdb` and `spark` are no longer
+  experimental, and `olf profile validate` no longer prints a notice for them.
+  Each builds Gold, and Trino maintains it, on `local`, `onprem` (SeaweedFS or
+  your own S3 store), `scaleway` and `ovhcloud` (ADR 0025).
+- The project-code image and `olf` use floe-python 1.6.0 and dagster-floe
+  0.13.0 (from 1.3.0 and 0.10.0). dagster-floe 0.13 can size a Floe Job by the
+  Dagster job that launches it (`job_resources`), which per-job sizing needs.
+
+### Fixed
+
+- On Polars, DuckDB and Spark, the dbt step of a job `jobs.yml` does not list now
+  takes the `dbt` part of `spec.jobs.size`, not the run pod's resources (#1944).
+
 ## [0.8.0] - 2026-12-17
 
 The first 0.8 release that is not a pre-release: PyPI and GitHub publish it as

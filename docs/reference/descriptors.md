@@ -606,57 +606,105 @@ has the profile.
 
 ## `jobs.yml`
 
-Optional. It sets the Kubernetes CPU and memory of each job that loads or
-builds data, because a job grows with its own tables and not with the
-platform. The schema is
+Optional. It sets the Kubernetes CPU and memory of each Dagster job, per stage
+if need be, because a job grows with the data it moves and a stage holds its
+own share of it. The schema is
 [`job-profiles.schema.json`](../schema/job-profiles.schema.json), and
-`olf check contracts` refuses a name the project does not declare.
+`olf check contracts` refuses a job the project does not run.
 
 ```yaml
 apiVersion: openlakeforge.io/v1beta1
 kind: JobProfiles
-sources: # by source name: its dlt load
-  crm:
-    resources: {cpu: 500m, memory_mb: 1024, memory_limit_mb: 4096}
-domains: # by domain name: its Floe Job
-  sales:
-    resources: {cpu: 500m, memory_mb: 1024, memory_limit_mb: 6144}
+pipelines: # by Dagster job name
+  order_revenue_pipeline:
+    size: medium # every stage
     stages:
       prod:
-        resources: {cpu: "4", memory_mb: 16384, memory_limit_mb: 24576}
-products: # by product id: its dbt build
-  order_revenue:
+        size: large
+        floe: {memory_limit_mb: 32768}
+  silver_maintenance:
     stages:
-      prod:
-        resources: {cpu: "2", memory_mb: 4096, memory_limit_mb: 8192}
+      prod: {size: medium}
+  customer_health_pipeline:
+    stages:
+      prod: # no size: it starts from spec.jobs.size
+        run: {cpu: "1", memory_mb: 3072, memory_limit_mb: 6144}
 ```
 
-`resources` is the job's size on every stage, and `stages.<stage>.resources`
-replaces it on `dev`, `uat` or `prod`. A job needs at least one of the two. In
-the example, `order_revenue` has a size of its own in PROD only. The keys are
-those of a Floe runner's `resources`, and each size sets all three.
+The keys of `pipelines` are the names the Dagster UI shows: `<product>_pipeline`
+for each product of [`governance.yml`](#governanceyml), `silver_maintenance` and
+`gold_maintenance`. An entry, and each `stages.<stage>` (`dev`, `uat` or
+`prod`), takes:
 
-| Field | Type | Meaning |
+| Field | Meaning |
+| --- | --- |
+| `size` | `small`, `medium` or `large`: a row of the platform's sizes, the same ones as [`spec.jobs.size`](deployment-profile.md#specjobs). |
+| `run` | The run pod. The dlt extract, the dbt CLI and both maintenance ops run in it. |
+| `floe` | Each Floe Job the job launches. Product pipelines only. |
+| `dbt` | The dbt step's own pod. Product pipelines only, and used only with a [`spec.compute.engine`](deployment-profile.md#specqueryengine-and-speccomputeengine) that computes there (`polars`, `duckdb`, `spark`). |
+
+`run`, `floe` and `dbt` take any of these keys. A key left out keeps the value
+of the size, so start from the nearest size and change what you measured.
+
+| Key | Type | Meaning |
 | --- | --- | --- |
 | `cpu` | string | CPU request, in cores (`"2"`) or millicores (`500m`). There is no CPU limit. |
-| `memory_mb` | integer | Memory request, in MiB. The scheduler reserves it while the job runs. |
-| `memory_limit_mb` | integer | Memory limit, in MiB. A job that exceeds it is OOMKilled and its step fails. |
+| `memory_mb` | integer | Memory request, in MiB. The scheduler reserves it while the pod runs. |
+| `memory_limit_mb` | integer | Memory limit, in MiB. A pod that exceeds it is OOMKilled and its step fails. |
 
-A job with no size on a stage keeps the one of
-[`spec.jobs.size`](deployment-profile.md#specjobs). That setting still decides
-the run time limit, the Floe Job deadline and the Polaris token lifetime.
+A job's size on a stage starts from `stages.<stage>.size`, else `size`, else
+`spec.jobs.size`. Then the entry's `run`, `floe` and `dbt` keys replace its
+values, and those of `stages.<stage>` after them. Every part must still request
+no more memory than its limit, with each `spec.jobs.size` a stage could have;
+`olf check contracts` names the job, stage and part that does not.
 
-A pipeline normally runs its dlt and dbt steps in one pod. On a stage where one
-of its sources or its product has a size here, each of its steps runs in a Kubernetes
-Job of its own, so the size is reserved only while that step runs. Each step
-then takes a few seconds longer to start. A listed domain changes nothing else:
-Floe already runs one Job per domain. With
-[`spec.compute.engine: polars` or `spark`](deployment-profile.md#specqueryengine-and-speccomputeengine)
-the steps always run in their own Jobs, because Polars and Spark compute inside
-the dbt step.
+| Size | `run` (request / limit) | `floe` and `dbt` (request / limit) |
+| --- | --- | --- |
+| `small` | 250m, 512 MiB / 2 GiB | 500m, 1 GiB / 6 GiB |
+| `medium` | 500m, 1 GiB / 4 GiB | 2 CPU, 8 GiB / 12 GiB |
+| `large` | 1 CPU, 2 GiB / 8 GiB | 4 CPU, 16 GiB / 24 GiB |
+
+A job `jobs.yml` says nothing of on a stage keeps the size of `spec.jobs.size`.
+Its run pod takes the `run` part of that size, and on an engine that computes in
+the dbt step, the dbt step takes the `dbt` part.
+That setting also decides the run time limit, the Floe Job deadline and the
+Polaris token lifetime of every job, because the platform sets them before any
+project code is deployed. The `dbt` part is the Floe Job's size until it is
+measured.
+
+Sizing a job never changes how it runs. On `trino` its steps run in the run
+pod, one after another, and the Floe Job and Trino do the heavy work. An engine
+that computes in the dbt step gives each step a Kubernetes Job of its own, so
+the dbt step's memory is reserved only while it runs. A Floe Job takes the
+size of the job that launched it, whichever of its domain's jobs that is.
+
+When a pod of the run is OOMKilled, the run's failure says which one, on which
+stage, and the setting to raise, such as
+`pipelines.order_revenue_pipeline.stages.prod.floe.memory_limit_mb`. For a Floe
+Job or a step with its own pod, the failed step in the Dagster UI says it. For
+the run pod, Dagster reports only `OOMKilled`, and the platform API's run
+failure adds the setting.
+
+To size a job from a test run, run it on `dev`, then `olf jobs usage <job>`. It prints the
+peak memory and CPU of each part of the latest successful run (`--run <run-id>` picks
+another) and the `jobs.yml` lines for the smallest size whose memory limits hold every
+peak with 20% headroom, or `large` with the limit of each part that still does not fit.
+Peaks come from samples every 30 s, so they are a lower bound. `medium` and `large` are
+not measured yet. It never edits `jobs.yml`.
 
 The sizes are part of the project, so the revision promoted from DEV already
 holds those of PROD. Changing one needs a new revision.
+
+On `scaleway` and `ovhcloud`, activation reads the allocatable CPU and memory
+of the cluster's nodes and refuses a revision with a part whose request (`cpu`
+and `memory_mb`) no single node can hold, because that pod would stay Pending
+with no error. The error lists every such part with the largest node's
+capacity, and says to lower the setting (`pipelines.<job>.stages.<stage>.<part>`
+when `jobs.yml` sizes the job, else `spec.jobs.size`) or to use a larger node
+pool, which follows `spec.query.size`. The `dbt` part is skipped on `trino`. The
+check compares with an empty node, so a part that fits can still wait while
+other pods fill the nodes. A revision built before `jobs.yml` was part of the
+revision is checked with `spec.jobs.size` only.
 
 ## Implementation files
 

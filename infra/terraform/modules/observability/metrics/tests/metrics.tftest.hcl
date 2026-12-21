@@ -211,7 +211,7 @@ run "kube_state_metrics_reads_four_resources_in_the_olf_namespaces_only" {
       for arg in [
         "--namespaces=olf-dev,olf-prod,olf-system",
         "--resources=pods,deployments,statefulsets,daemonsets",
-        "--metric-labels-allowlist=pods=[app.kubernetes.io/name,app.kubernetes.io/component]",
+        "--metric-labels-allowlist=pods=[app.kubernetes.io/name,app.kubernetes.io/component,dagster/run-id,dagster/op]",
       ] : contains(kubernetes_deployment_v1.kube_state_metrics.spec[0].template[0].spec[0].container[0].args, arg)
     ])
     error_message = "the namespaces, resources and pod labels are bounded on the command line, without which a ClusterRole would be needed"

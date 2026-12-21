@@ -17,6 +17,7 @@ from olf.common.terraform_state import (
     s3_client,
     s3_state_backend,
     state_status,
+    with_account,
 )
 from olf.common.tooling.terraform import declares_remote_backend
 
@@ -333,3 +334,17 @@ def test_ovhcloud_status_of_a_missing_bucket_reports_no_policy_applies() -> None
         status = state_status(backend, client)
 
     assert not status.bucket_exists and status.policy is None
+
+
+def test_the_profile_project_fills_an_unset_variable_and_may_repeat_a_set_one() -> None:
+    assert with_account("scaleway", PROJECT, {})["SCW_DEFAULT_PROJECT_ID"] == PROJECT
+    assert with_account("scaleway", PROJECT, ENVIRON)["SCW_DEFAULT_PROJECT_ID"] == PROJECT
+    assert with_account("scaleway", None, {}) == {}
+
+
+def test_a_shell_project_that_differs_from_the_profile_is_refused_naming_both() -> None:
+    with pytest.raises(DeploymentPreconditionError) as excinfo:
+        with_account("scaleway", "other-project", ENVIRON)
+
+    assert PROJECT in str(excinfo.value)
+    assert "other-project" in str(excinfo.value)

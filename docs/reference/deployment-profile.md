@@ -91,12 +91,43 @@ spec:
 | `state` | object | no | `backend: local` | Terraform state backend selector. |
 | `observability` | object | no | log archive on; metrics by preset; search and Grafana off | Which observability capabilities the platform offers. |
 
+### What the profile owns
+
+The profile describes what makes the platform what it is: the cluster (node
+pool, API access), the cloud account, resource tags and image sources. The
+environment keeps only credentials, operator-machine paths such as the
+kubeconfig, retries and timeouts, and CI flags
+([ADR 0011 D13](../adr/0011-deployment-profile-and-stages.md)). Not every field
+exists yet: on `aws` and `azure` the node pool is read from environment variables
+and tfvars files, as are the account, tags and API access on every cloud. On
+`scaleway` and `ovhcloud` the node pool follows `query.size` (see
+[Sizes and the node pool](#sizes-and-the-node-pool)), except the `scaleway` root
+volume, which is `SCW_ROOT_VOLUME_GB`. The project-code image repository falls
+back to `PROJECT_CODE_IMAGE_REPOSITORY` when `spec.project.image.repository` is
+unset. [#1929](https://github.com/OpenLakeForge/openlakeforge/issues/1929) tracks the
+issues that move them in.
+
+- Quantities: workload sizing (`query`, `jobs`, `storage`) is `small`, `medium`
+  or `large` and nothing else. Only `spec.cluster.nodes` may carry a node type,
+  a count and a disk size, because they are cloud products you buy
+  ([#1932](https://github.com/OpenLakeForge/openlakeforge/issues/1932)).
+- No generic override: there is no `helm_values` or `tfvars` field. A need that
+  recurs gets a typed field.
+- Developer-only variables (`PLATFORM_API_IMAGE`, `BUILD_*_IMAGE`,
+  `*_IMAGE_PLATFORM`) are not profile fields. `olf profile resolve` is to report
+  any that are set
+  ([#1937](https://github.com/OpenLakeForge/openlakeforge/issues/1937)).
+- The project-code image tag is not a profile field: it changes with every
+  build and belongs to the ProjectRevision.
+
 ### `spec.provider`
 
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `type` | `local`, `aws`, `azure`, `onprem`, `scaleway` or `ovhcloud` | yes | The deployment target. `local` is a kind cluster on this machine. `aws` and `azure` are preview: the schema accepts them, but the beta compatibility promise covers `local`, `onprem`, `scaleway` and `ovhcloud` only (see [releasing.md](../release/releasing.md#lifecycle-stages)). `olf profile validate` prints a notice for them. |
 | `region` | string, non-empty | yes for `aws`, `azure`, `scaleway` and `ovhcloud` | Cloud region, with no default: a profile without one is rejected, whatever `AWS_REGION` says. Rejected when `type` is `local` or `onprem`. For `aws` it is the region of the cluster, buckets and Glue catalog, such as `eu-west-1`. For `azure`, such as `westeurope`, it is the AKS location; a foundation tfvars `location` that differs is rejected, and with an existing resource group that group must be in this region. For `scaleway` it is the Kapsule and Object Storage region, such as `fr-par`. For `ovhcloud` it is the Managed Kubernetes region, such as `GRA11`. |
+| `account.project_id` | string, non-empty | no, `scaleway` only | The Scaleway project the deployment lives in. Without it the project comes from `SCW_DEFAULT_PROJECT_ID`, and a shell still set for another project deploys there. With it, `olf` uses this value wherever it read the variable, so the variable is no longer needed; if it is set to a different value, `deploy`, `plan` and `destroy` refuse before any cloud call and name both values. `olf profile validate` prints a notice while it is absent. |
+| `account.service` | string, non-empty | no, `ovhcloud` only | The OVHcloud Public Cloud project (service name), with the same rules against `OVH_CLOUD_PROJECT_SERVICE`. |
 | `cluster.context` | string, non-empty | `onprem` only | The kubeconfig context of your own cluster. Every kubectl, Helm and Terraform call uses it; the kubeconfig's current context is never read. Rejected on every other type. The kubeconfig is `--kubeconfig-path`, else `ONPREM_KUBECONFIG_PATH`, else the first path of `KUBECONFIG`, else `~/.kube/config`. |
 
 `onprem` runs the local platform on a cluster you operate. There is no
@@ -292,22 +323,28 @@ spec:
     engine: polars
 ```
 
-`polars` is experimental, and `olf profile validate` says so:
+With `polars`:
 
-- It is accepted on `local`, and on `onprem` with the in-cluster SeaweedFS.
-  On AWS, Azure, Scaleway, OVHcloud and your own S3 store it is refused,
-  because it relies on Polaris issuing storage credentials.
+- It is accepted on `local`, `onprem`, `scaleway` and `ovhcloud`, with the
+  in-cluster SeaweedFS or your own S3 store. Where the store has STS, Polaris
+  issues each table's storage credentials. Where it has none, the build uses
+  the stage's own key, as Trino does
+  ([ADR 0019](../adr/0019-data-plane-authorization-deferral.md) D4). On AWS
+  and Azure it is refused: AWS catalogs Gold in Glue, and Azure has not run it.
 - The project-code image installs `dbt-polars` 0.6.2+olf.2: 0.6.2 plus
   `ignored_model_configs`, which the Polars profile sets, built from a fork
   until a dbt-polars release includes it.
 - Each product's dbt build runs in its own Kubernetes Job. Give it the memory
-  its models need in [`jobs.yml`](descriptors.md#jobsyml).
+  its models need with the `dbt` part of its job in
+  [`jobs.yml`](descriptors.md#jobsyml).
 - An amount of exactly half a cent can round to the other cent, because Trino
   and Polars round floating-point values to `decimal` differently.
 
-`duckdb` is experimental too, and `olf profile validate` says so:
+With `duckdb`:
 
-- It is accepted where `polars` is, for the same reason.
+- It is accepted where `polars` is, and gets its storage credentials the
+  same way: vended where the store has STS, the stage's own key where it has
+  none. Its profile uses the Polars profile's catalog settings.
 - The published project-code image installs `dbt-duckdb`.
 - The Gold project needs `macros/materialization_table_duckdb.sql`, which
   `olf product new` writes when it creates the Gold project. Add it by hand to a
@@ -315,10 +352,11 @@ spec:
 - DuckDB takes its Job's memory limit (`jobs.yml`) less 1 GiB, and spills what does not
   fit to the pod's disk, so a model can be larger than the pod's memory.
 
-`spark` is experimental too. It runs Spark in local mode inside each product's
-dbt Job, with no Spark cluster:
+With `spark`, Spark runs in local mode inside each product's dbt Job, with no
+Spark cluster:
 
-- It is accepted where `polars` is, for the same reason.
+- It is accepted where `polars` is, and gets its storage credentials the
+  same way. Its catalog uses the Polars profile's keyed settings.
 - olf builds the project-code image with Spark when the profile picks it:
   Java, PySpark and the Iceberg jars add about 785 MB. The published image
   does not install Spark, and its code servers refuse to start with this
@@ -417,8 +455,8 @@ spec:
 `scaleway` and `ovhcloud`. On `aws` and `azure` a size above `small` fails
 validation, because those roots do not size Trino from the profile yet, so a
 profile never asks for capacity the deployment does not provide. Any other
-value, and any CPU, memory, worker or volume field, is rejected as an unknown
-value or field.
+value, and any CPU, memory, worker or volume field on these blocks, is rejected as an
+unknown value or field.
 A profile that omits both fields deploys exactly as it did before they existed,
 and `olf profile resolve` prints `sizes: storage=small jobs=small` and each enabled
 stage's `query=` size (`query`, `jobs` and `storage` in `--json`, `query` per stage).
@@ -534,20 +572,25 @@ cannot be rebuilt from their sources, do not change the size.
 
 ### `spec.jobs`
 
-One optional field, `size` (`small`, `medium` or `large`, default `small`),
-is the size of every job that the project's
-[`jobs.yml`](descriptors.md#jobsyml) does not size itself: Dagster's run time limit, the run pods that
-run the dlt Bronze extracts and dbt, and each domain's Floe Job. It picks one
-row of `release/job-sizes.yaml`, which a Terraform root receives as its
-`job_sizing` variable. The local root (providers `local` and `onprem`) and the
-s3-cloud root (`scaleway`, `ovhcloud`) pass it on; on `aws` and `azure` a size
-above `small` fails validation, because their roots do not yet.
+One optional field, `size` (`small`, `medium` or `large`, default `small`).
+It sets Dagster's run time limit, the Floe Job deadline and the Polaris token
+lifetime for every job. It also sizes the run pods (the dlt Bronze extracts and
+dbt) and the Floe Jobs of every job that the project's
+[`jobs.yml`](descriptors.md#jobsyml) does not size, and it is the size a
+`jobs.yml` entry without one starts from. It picks one row of
+`release/job-sizes.yaml`, which a Terraform root receives as its `job_sizing`
+variable. The local root (providers `local` and `onprem`) and the s3-cloud root
+(`scaleway`, `ovhcloud`) pass it on; on `aws` and `azure` a size above `small`
+fails validation, because their roots do not yet.
 
 | Size | Run limit | Run pod (request / limit) | Floe Job (request / limit, deadline) | Polaris token lifetime |
 | --- | --- | --- | --- | --- |
 | `small` | 4 h | 512Mi / 2Gi | 1 GiB / 6 GiB, 1 h | 1 h |
 | `medium` | 12 h | 1Gi / 4Gi | 8 GiB / 12 GiB, 6 h | 6 h |
 | `large` | 24 h | 2Gi / 8Gi | 16 GiB / 24 GiB, 18 h | 18 h |
+
+On `scaleway` and `ovhcloud`, activation refuses a job part that no node of the
+pool can hold (see [`jobs.yml`](descriptors.md#jobsyml)).
 
 `small` is the laptop sizing, and a root passes nothing for it, so a profile
 without `spec.jobs` deploys exactly as before. `medium` and `large` are not
@@ -949,6 +992,7 @@ public client and has no Secret.
 | DEV gates the others | `uat` or `prod` is enabled while `dev` is disabled or absent: every promotion sources from DEV. |
 | Storage size is not for managed storage | `spec.storage.size` is set with `type: aws`, `scaleway` or `ovhcloud`: the object store is managed, so there is no volume to size. `storage.adapter: s3` (`aws`) and `s3_compatible` (`scaleway`, `ovhcloud`) are accepted. |
 | Region is cloud-only | `spec.provider.region` is set with `type: local`. |
+| Account is for two clouds | `spec.provider.account` is set with any `type` but `scaleway` or `ovhcloud`, or holds a key other than `project_id` (`scaleway`) or `service` (`ovhcloud`). |
 | Region is missing | `type` is `aws`, `azure`, `scaleway` or `ovhcloud` and `spec.provider.region` is not set. |
 | Identity needs access on local | `type: local` has `spec.identity` but no `spec.access`: sign-in needs the route hostnames. |
 | Onprem access needs identity and a real domain | `type: onprem` declares `spec.access` without `spec.identity`, or with a `base_domain` ending in `.localhost`. |

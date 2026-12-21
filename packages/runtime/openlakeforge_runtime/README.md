@@ -45,7 +45,7 @@ applied when `product_dagster` is imported); `olf check dbt`,
 
 ## Gold on Polars
 
-Experimental (#1415). `spec.compute.engine: polars` in the Deployment Profile
+`spec.compute.engine: polars` in the Deployment Profile
 makes project activation set `OPENLAKEFORGE_COMPUTE_ENGINE=polars` on the code
 servers and run pods. Each product's `dbt build` then runs its Gold models with
 Polars in a Kubernetes Job of its own and commits the tables to Polaris, instead
@@ -55,17 +55,22 @@ until a release includes `ignored_model_configs`, which the Polars profile sets.
 The field and its limits are in the
 [Deployment Profile reference](../../../docs/reference/deployment-profile.md#specqueryengine-and-speccomputeengine).
 
+dbt-polars refuses `file_format` on an Iceberg catalog. If `dbt_project.yml` sets
+`+file_format` to a value for Polars, replace that line with
+`+file_format: "{{ none if target.type == 'polars' else 'iceberg' if target.type == 'spark' else 'parquet' }}"`,
+as the reference project and new scaffolds do.
+
 | Topic | Behaviour |
 | --- | --- |
 | Catalog | Polaris with vended storage credentials only; AWS Glue is refused |
 | Project | The same Gold project as on Trino; `on_table_exists` and `view_security` are ignored |
-| Memory | Models compute in the dbt step's Job, one at a time; `lakehouse_code/jobs.yml` sizes it per product |
+| Memory | Models compute in the dbt step's Job, one at a time; the `dbt` part of the product's job in `lakehouse_code/jobs.yml` sizes it |
 | Money | An amount that is exactly half a cent can round to the other cent, because Trino and Polars round floating-point values to `decimal` differently |
 | Still on Trino | Queries, Gold maintenance and the OpenMetadata profiler |
 
 ## Gold on DuckDB
 
-Experimental. With `OPENLAKEFORGE_COMPUTE_ENGINE=duckdb`, each product's
+With `OPENLAKEFORGE_COMPUTE_ENGINE=duckdb`, each product's
 `dbt build` runs its Gold models in DuckDB, in the dbt step's own Kubernetes Job
 as on Polars, reading Silver through DuckDB's
 Iceberg catalog attached to Polaris. DuckDB does not write the table: its
@@ -86,7 +91,7 @@ column docs, the table comment and the rows go into one Iceberg transaction.
 
 ## Gold on Spark
 
-Experimental. `spec.compute.engine: spark` sets `OPENLAKEFORGE_COMPUTE_ENGINE=spark`
+`spec.compute.engine: spark` sets `OPENLAKEFORGE_COMPUTE_ENGINE=spark`
 the same way, and `dbt build` runs dbt-spark in `session` mode: Spark runs
 inside the dbt process, on the CPUs of the product's dbt Job, with no cluster and no Thrift
 Server. Its `stage` catalog is the stage's Polaris catalog, reached with the
@@ -105,7 +110,7 @@ database (`Cannot set database in spark!`), so before switching, make each of
 those `database` values
 `"{{ env_var('OPENLAKEFORGE_CATALOG_NAME') if target.type != 'spark' else '' }}"`
 and add
-`+file_format: "{{ 'iceberg' if target.type == 'spark' else 'parquet' }}"`
+`+file_format: "{{ none if target.type == 'polars' else 'iceberg' if target.type == 'spark' else 'parquet' }}"`
 under `models:` in `dbt_project.yml`, as the reference project and new
 scaffolds do. Other engines build the same as before.
 
@@ -113,7 +118,7 @@ scaffolds do. Other engines build the same as before.
 | --- | --- |
 | Catalog | Polaris with vended storage credentials only; AWS Glue is refused |
 | Project | The same Gold project as on Trino. dbt-spark names relations `schema.table`, so the project sets no `database` on Spark, and `file_format: iceberg` makes each build an Iceberg `CREATE OR REPLACE TABLE` |
-| Memory | Models compute in the dbt step's Job, sized per product by `lakehouse_code/jobs.yml`; `render_profiles.spark_driver_memory()` gives Spark's heap 60% of its memory limit, since a larger heap gets the pod OOM-killed |
+| Memory | Models compute in the dbt step's Job, sized by the `dbt` part of the product's job in `lakehouse_code/jobs.yml`; `render_profiles.spark_driver_memory()` gives Spark's heap 60% of its memory limit, since a larger heap gets the pod OOM-killed |
 | Results | The same rows, types and column checksums as Trino in the evaluation, at up to 41 million Silver rows |
 | Lineage | None for Gold: `dbt-ol` (openlineage-dbt 1.56.0) refuses dbt-spark's `session` connection and would fail the build, so `render_profiles.dbt_executable()` runs plain `dbt` |
 | Still on Trino | Queries, Gold maintenance and the OpenMetadata profiler |

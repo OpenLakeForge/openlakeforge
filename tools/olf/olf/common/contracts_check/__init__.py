@@ -72,7 +72,7 @@ def run_contracts_check(
     report.results.append(_check_glossary_conformance(root, schema_root=dist_root / "docs" / "schema"))
     report.results.append(_check_semantic_models(root, schema_root=dist_root / "docs" / "schema"))
     report.results.append(_check_alert_policy_conformance(root, schema_root=dist_root / "docs" / "schema"))
-    report.results.append(_check_job_profiles(root, schema_root=dist_root / "docs" / "schema"))
+    report.results.append(_check_job_profiles(root, distribution_root=dist_root))
     report.results.append(
         _check_deployment_profile_schema_conformance(
             root, schema_root=dist_root / "docs" / "schema", distribution_root=dist_root

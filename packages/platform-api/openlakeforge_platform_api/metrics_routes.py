@@ -27,6 +27,7 @@ from openlakeforge_core.metrics import (
     catalog_for,
     find_series,
 )
+from openlakeforge_core.run_usage import quoted as _quoted
 from openlakeforge_services.base import ServiceClientError
 from openlakeforge_services.dagster import DagsterClient
 from openlakeforge_services.prometheus import PrometheusClient, PrometheusSeries
@@ -119,10 +120,6 @@ def metrics_integration(request: Request) -> IntegrationStatus:
         log.warning("the metrics backend could not be read: %s", exc)
         return IntegrationStatus(name="metrics", status="unavailable", reason=unavailable_reason(exc))
     return IntegrationStatus(name="metrics", status="available", reason="the metrics backend answered a query")
-
-
-def _quoted(value: str) -> str:
-    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
 def _expression(series: MetricSeries, stage: str, metric_range: MetricRange) -> str:

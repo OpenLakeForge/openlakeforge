@@ -3,6 +3,7 @@ from http.client import RemoteDisconnected
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 import requests
@@ -408,17 +409,21 @@ def test_dagster_poll_failure_names_the_failed_steps_error() -> None:
         client.poll("sales_order_revenue_pipeline", "run-1", attempts=1, delay=0)
 
 
+_STEP_HINT = "out of memory: the Floe Job of order_revenue_pipeline on dev was OOMKilled. Raise the Floe setting."
+
+
 @pytest.mark.parametrize(
-    "event",
+    ("event", "expected"),
     [
-        {
-            "stepKey": "crm_floe",
-            "error": {"message": "Floe job failed: OOMKilled (exit_code=137)", "cause": None},
-        },
-        {"message": "Terminated with exit code 137: OOMKilled"},
+        (
+            {"message": "Marking run run-1 as failed.\nTerminated with exit code 137: OOMKilled"},
+            "Raise pipelines.order_revenue_pipeline.stages.dev.run.memory_limit_mb in lakehouse_code/jobs.yml.",
+        ),
+        # The step already names its own pod, so the run pod is not blamed as well.
+        ({"stepKey": "crm_floe", "error": {"message": _STEP_HINT, "cause": None}}, _STEP_HINT),
     ],
 )
-def test_dagster_poll_failure_diagnoses_out_of_memory(event: dict[str, Any]) -> None:
+def test_dagster_poll_failure_says_once_which_pod_ran_out_of_memory(event: dict[str, Any], expected: str) -> None:
     def request_json(query: str, _variables: dict[str, Any] | None = None) -> dict[str, Any]:
         if "logsForRun" in query:
             return {"data": {"logsForRun": {"events": [event]}}}
@@ -426,8 +431,11 @@ def test_dagster_poll_failure_diagnoses_out_of_memory(event: dict[str, Any]) -> 
 
     client = DagsterClient("http://dagster/graphql", request_json=request_json)
 
-    with pytest.raises(ServiceClientError, match=r"(?s)out of memory.*Floe profile.*run_pod_resources"):
-        client.poll("sales_order_revenue_pipeline", "run-1", attempts=1, delay=0)
+    with pytest.raises(ServiceClientError) as error:
+        client.poll("order_revenue_pipeline", "run-1", attempts=1, delay=0, stage="dev")
+
+    assert str(error.value).endswith(expected)
+    assert str(error.value).count("out of memory") == 1
 
 
 @pytest.mark.parametrize("message", ["Terminated with exit code 137: Error", "K8s job failed"])
@@ -536,7 +544,9 @@ def test_launch_and_poll_dagster_jobs_defaults_to_previous_shell_timeout(
         def launch(self, _job: str, *, tags=None, run_config=None) -> str:
             return "run-1"
 
-        def poll(self, _job: str, _run_id: str, *, timeout_seconds: int, on_status=None, failure_details=None) -> None:
+        def poll(
+            self, _job: str, _run_id: str, *, timeout_seconds: int, on_status=None, stage=None, failure_details=None
+        ) -> None:
             timeouts.append(timeout_seconds)
 
     monkeypatch.delenv("DAGSTER_JOB_TIMEOUT_SECONDS", raising=False)
@@ -627,7 +637,7 @@ def test_dagster_poll_reports_kubernetes_oom_when_worker_event_is_generic(
         return {"data": {"runOrError": {"__typename": "Run", "status": "FAILURE"}}}
 
     client = DagsterClient("http://dagster/graphql", request_json=request_json)
-    with pytest.raises(ServiceClientError, match=r"(?s)run-pod.*OOMKilled.*out of memory.*run_pod_resources"):
+    with pytest.raises(ServiceClientError, match=r"(?s)run-pod.*OOMKilled.*out of memory.*the run pod of job was"):
         client.poll("job", "run-1", attempts=1, failure_details=lambda run: _dagster.run_pod_failure_details(cfg, run))
 
 
@@ -861,3 +871,81 @@ def test_graphql_transport_without_a_forward_does_not_retry_a_timeout() -> None:
     with pytest.raises(DagsterTransientError):
         _dagster._graphql_over(route)("query Runs { runs }", None)
     assert session.calls == 1
+
+
+class _FlakyForward:
+    """A Dagster route over a real `PortForwardHandle`, whose forward has just died.
+
+    `relaunches` says how each relaunch goes: "up", "exits" (kubectl gives up before it binds the port) or "hangs"
+    (kubectl never binds it). `first_error` is how the first request fails; later ones are refused while down.
+    """
+
+    def __init__(self, tmp_path: Path, relaunches: list[str], first_error: Exception | None = None) -> None:
+        from olf.infra import access, k8s
+
+        self.sent: list[str] = []
+        self._first_error = first_error
+        self._log = tmp_path / "pf.log"
+        self._outcomes = iter(["up", *relaunches])
+        self.launches = 0
+        handle = k8s.PortForwardHandle(self._launch, k8s._free_local_port(), str(self._log), label="olf-dev/dagster")
+        self._port = handle.port
+        self._up = False
+        self.route = access.Route(f"http://127.0.0.1:{handle.port}", revive=lambda: handle.revive(force=True))
+        object.__setattr__(self.route, "session", lambda: self)
+
+    def _launch(self) -> Any:
+        outcome = next(self._outcomes)
+        self.launches += 1
+        self._up = outcome == "up"
+        bound = f"Forwarding from 127.0.0.1:{getattr(self, '_port', 0)} -> 80\n"
+        self._log.write_text(bound if self._up else "error: dial tcp: connect: network is unreachable\n")
+        process = Mock()
+        process.poll.return_value = 1 if outcome == "exits" else None
+        return process
+
+    def post(self, _url: str, *, json: dict[str, Any], **_kwargs: object) -> Any:
+        self.sent.append(json["query"])
+        if self._first_error is not None:
+            error, self._first_error = self._first_error, None
+            raise error
+        if not self._up:
+            raise requests.ConnectionError(ConnectionRefusedError(111, "Connection refused"))
+        answer = {"data": {"runOrError": {"__typename": "Run", "status": "SUCCESS"}}}
+        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: answer)
+
+    def client(self) -> DagsterClient:
+        return DagsterClient("http://dagster/graphql", request_json=_dagster._graphql_over(self.route))
+
+
+@pytest.mark.parametrize("failure", ["exits", "hangs"])
+def test_a_poll_carries_on_after_relaunches_of_the_forward_that_failed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failure: str
+) -> None:
+    monkeypatch.setattr("olf.infra.k8s.PORT_FORWARD_READY_TIMEOUT_SECONDS", 0)
+    forward = _FlakyForward(tmp_path, [failure, failure, "up"])
+
+    forward.client().poll("sales_order_revenue_pipeline", "run-1", attempts=3, delay=0)
+
+    assert forward.launches == 1 + 3
+
+
+def test_a_poll_gives_up_with_the_clear_error_after_three_failed_relaunches_in_a_row(tmp_path: Path) -> None:
+    from olf.infra import k8s
+
+    forward = _FlakyForward(tmp_path, ["exits"] * 4)
+
+    with pytest.raises(k8s.KubectlError, match=r"(?s)died again after 3.*network is unreachable"):
+        forward.client().poll("sales_order_revenue_pipeline", "run-1", attempts=10, delay=0)
+
+    assert forward.launches == 1 + k8s.PORT_FORWARD_MAX_REVIVALS
+
+
+@pytest.mark.parametrize("error", [None, _RESET, _TIMEOUT], ids=["refused", "reset", "timeout"])
+def test_a_mutation_is_not_sent_again_when_the_relaunch_fails(tmp_path: Path, error: Exception | None) -> None:
+    forward = _FlakyForward(tmp_path, ["exits"], first_error=error)
+
+    with pytest.raises(DagsterTransientError):
+        _dagster._graphql_over(forward.route)("mutation { launchPipelineExecution }", None)
+
+    assert len(forward.sent) == 1

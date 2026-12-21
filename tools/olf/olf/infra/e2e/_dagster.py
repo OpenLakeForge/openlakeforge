@@ -111,7 +111,7 @@ def _graphql_over(route: access.Route) -> Callable[[str, Mapping[str, Any] | Non
             if status is not None and 500 <= status < 600:
                 raise DagsterTransientError(f"Dagster GraphQL HTTP {status}: {exc}") from exc
             raise DagsterHTTPError(f"Dagster GraphQL HTTP {status}: {exc}") from exc
-        except (requests.ConnectionError, requests.Timeout) as exc:
+        except (requests.ConnectionError, requests.Timeout, k8s.PortForwardRelaunchError) as exc:
             raise DagsterTransientError(f"Dagster GraphQL request failed: {exc}") from exc
         return response.json()
 
@@ -186,6 +186,7 @@ def launch_and_poll(
             timeout_seconds=timeout_seconds,
             on_status=log.info,
             failure_details=lambda failed_run: run_pod_failure_details(cfg, failed_run),
+            stage=cfg_environ(cfg).get(CONTRACT_STAGE_ENV),
         )
     except ServiceClientError as exc:
         raise E2EError(str(exc)) from exc

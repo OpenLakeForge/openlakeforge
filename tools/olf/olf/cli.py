@@ -67,6 +67,7 @@ from olf.platform import context as platform_context
 from olf.platform import health as platform_health
 from olf.platform import query as platform_query
 from olf.platform import reads as platform_reads
+from olf.platform import usage as platform_usage
 from olf.platform import writes as platform_writes
 
 app = typer.Typer(
@@ -210,6 +211,7 @@ app.command("login")(platform_commands.login)
 app.command("whoami")(platform_commands.whoami)
 app.command("logout")(platform_commands.logout)
 # Platform reads, each a client of the platform API (ADR 0021).
+platform_reads.jobs_app.command("usage")(platform_usage.jobs_usage)
 app.add_typer(platform_reads.jobs_app, name="jobs")
 app.command("health")(platform_health.health)
 app.add_typer(platform_health.pipelines_app, name="pipelines")

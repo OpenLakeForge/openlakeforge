@@ -51,8 +51,11 @@ def validate(
             f"Notice: provider '{profile.provider.type.value}' is preview. "
             "The beta compatibility promise covers 'local', 'onprem', 'scaleway' and 'ovhcloud' only."
         )
-    if profile.compute_engine is not ComputeEngine.TRINO:
-        typer.echo(f"Notice: compute engine '{profile.compute_engine.value}' is experimental.")
+    if profile.provider.type in (Provider.SCALEWAY, Provider.OVHCLOUD) and profile.provider.account is None:
+        typer.echo(
+            "Notice: the cloud project comes from the environment. "
+            "Set spec.provider.account to pin it, so a shell left on another project cannot deploy or destroy there."
+        )
     if profile.compute_engine is ComputeEngine.SPARK:
         typer.echo("Notice: olf builds the project-code image with Spark; the published image does not install it.")
 
@@ -82,6 +85,8 @@ def resolve(
         else f"region={topology.region}"
     )
     typer.echo(f"provider={topology.provider.value} {where} preset={topology.preset.value}")
+    if topology.account:
+        typer.echo(f"account={topology.account}")
     typer.echo(f"engines: query={topology.query_engine.value} compute={topology.compute_engine.value}")
     typer.echo(f"sizes: storage={topology.storage_size.value} jobs={topology.jobs_size.value}")
     if topology.provider in (Provider.SCALEWAY, Provider.OVHCLOUD):

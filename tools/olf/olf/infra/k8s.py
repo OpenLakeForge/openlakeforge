@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import json
+import math
 import os
 import re
 import socket
@@ -36,6 +37,10 @@ _JWT = re.compile(r"eyJ[\w-]+\.[\w-]+\.[\w-]+")
 
 class KubectlError(RuntimeError):
     pass
+
+
+class PortForwardRelaunchError(KubectlError):
+    """One relaunch of a port-forward failed; the next `revive` tries again until the cap."""
 
 
 REPLICAS_ANNOTATION = "openlakeforge.io/restore-replicas"
@@ -602,6 +607,9 @@ def _wait_for_port_forward(process: Popen[bytes], port: int, log_path: str) -> N
 
 # A re-established forward that dies again each time is a cluster problem, not a blip.
 PORT_FORWARD_MAX_REVIVALS = 3
+# A relaunch that lasted this long worked, so the next drop is unrelated. It must exceed the time a Dagster poll takes
+# to find that a relaunched forward carries nothing: its readiness wait, two request timeouts and the poll delay.
+PORT_FORWARD_SETTLED_SECONDS = 300.0
 
 
 class PortForwardHandle:
@@ -611,7 +619,9 @@ class PortForwardHandle:
     breaks (an idle timeout, a kubelet/apiserver hiccup) while the pod stays
     Ready, so a long e2e step that reuses one forward fails with "connection
     refused" against a healthy service. `revive` replaces the dead process on
-    the same local port, at most `PORT_FORWARD_MAX_REVIVALS` times.
+    the same local port, at most `PORT_FORWARD_MAX_REVIVALS` times in a row: a
+    relaunch that lasted `PORT_FORWARD_SETTLED_SECONDS` starts the count again.
+    A relaunch that does not come up counts too, and raises `PortForwardRelaunchError`.
     """
 
     def __init__(self, launch: Callable[[], Popen[bytes]], port: int, log_path: str, *, label: str) -> None:
@@ -620,6 +630,7 @@ class PortForwardHandle:
         self._log_path = log_path
         self._label = label
         self._revivals = 0
+        self._relaunched_at = 0.0
         self._process = launch()
 
     def alive(self) -> bool:
@@ -641,6 +652,8 @@ class PortForwardHandle:
         """
         if not force and self.alive():
             return
+        if time.monotonic() - self._relaunched_at >= PORT_FORWARD_SETTLED_SECONDS:
+            self._revivals = 0
         if self._revivals >= PORT_FORWARD_MAX_REVIVALS:
             raise _port_forward_failure(
                 self._log_path,
@@ -648,9 +661,18 @@ class PortForwardHandle:
                 f"{PORT_FORWARD_MAX_REVIVALS} re-establishments.",
             )
         self._revivals += 1
+        self._relaunched_at = time.monotonic()
         self._stop()
         self._process = self._launch()
-        self.wait_ready()
+        try:
+            self.wait_ready()
+        except KubectlError as exc:
+            # Never came up, so a long pause before the next relaunch must not start the count again.
+            self._relaunched_at = math.inf
+            # The caller's next request goes to this port, so nothing else may answer on it.
+            self._stop()
+            _require_free_port(self.port)
+            raise PortForwardRelaunchError(str(exc)) from exc
 
     def close(self) -> None:
         self._stop()

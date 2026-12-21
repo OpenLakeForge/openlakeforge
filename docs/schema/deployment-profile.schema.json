@@ -47,6 +47,18 @@
           }}
         },
         {
+          "if": {"properties": {"provider": {"properties": {"type": {"const": "scaleway"}}}}},
+          "then": {"properties": {"provider": {"properties": {"account": {"required": ["project_id"], "properties": {"project_id": {}, "service": false}}}}}}
+        },
+        {
+          "if": {"properties": {"provider": {"properties": {"type": {"const": "ovhcloud"}}}}},
+          "then": {"properties": {"provider": {"properties": {"account": {"required": ["service"], "properties": {"service": {}, "project_id": false}}}}}}
+        },
+        {
+          "if": {"properties": {"provider": {"properties": {"type": {"enum": ["local", "onprem", "aws", "azure"]}}}}},
+          "then": {"properties": {"provider": {"properties": {"account": false}}}}
+        },
+        {
           "if": {"properties": {"provider": {"properties": {"type": {"const": "local"}}}}},
           "then": {"properties": {
             "cluster": {"properties": {"adapter": {"const": "kind"}}},
@@ -130,6 +142,15 @@
               "description": "The deployment target, and the default adapter for each capability (storage, metadata database, catalog). The beta compatibility promise covers `local`, `onprem`, `scaleway` and `ovhcloud`; `aws` and `azure` are accepted as preview."
             },
             "region": {"type": "string", "minLength": 1},
+            "account": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Provider `scaleway` (`project_id`) or `ovhcloud` (`service`): the cloud project the deployment lives in. When the matching environment variable is also set it must equal this value.",
+              "properties": {
+                "project_id": {"type": "string", "minLength": 1},
+                "service": {"type": "string", "minLength": 1}
+              }
+            },
             "cluster": {
               "type": "object",
               "additionalProperties": false,
@@ -185,7 +206,7 @@
         "compute": {
           "type": "object",
           "additionalProperties": false,
-          "description": "What builds the Gold dbt models, on every stage and independently of query.engine. `polars`, `duckdb` and `spark` are experimental: they run in a Kubernetes Job per product, sized by the project's jobs.yml, and only with the in-cluster SeaweedFS of providers `local` and `onprem`. `spark` makes olf build the project-code image with Spark (about 785 MB more).",
+          "description": "What builds the Gold dbt models, on every stage and independently of query.engine. `polars`, `duckdb` and `spark` run in a Kubernetes Job per product, sized by the project's jobs.yml, and only on providers `local`, `onprem`, `scaleway` and `ovhcloud`.",
           "properties": {
             "engine": { "enum": ["trino", "polars", "duckdb", "spark"], "default": "trino" }
           }

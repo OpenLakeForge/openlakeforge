@@ -7,12 +7,14 @@ s3-cloud roots as the `job_sizing` Terraform variable.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
 import yaml
+from openlakeforge_core.job_profiles import JobResources, JobSize, SizeCatalog
 
 from olf.common.profile import Size
 
@@ -86,6 +88,36 @@ def load_job_sizing(distribution_root: Path, size: Size) -> JobSizing:
     if sizing.floe_job.timeout_seconds >= sizing.max_run_seconds:
         raise JobSizingError(f"{where}.max_run_seconds must exceed floe_job.timeout_seconds")
     return sizing
+
+
+def load_size_catalog(distribution_root: Path, default: Size) -> SizeCatalog:
+    """Every size as the parts a `jobs.yml` entry sets, with `default` as the stage's.
+
+    The dbt step takes the Floe Job's resources: an engine that computes in that pod holds the same tables in memory
+    as Floe does. Not measured yet.
+    """
+    sizes = {}
+    for size in Size:
+        sizing = load_job_sizing(distribution_root, size)
+        floe = JobResources(
+            cpu=sizing.floe_job.cpu_request,
+            memory_mb=sizing.floe_job.memory_request_mb,
+            memory_limit_mb=sizing.floe_job.memory_limit_mb,
+        )
+        run = JobResources(
+            cpu=sizing.run_pod.cpu_request,
+            memory_mb=_mib(sizing.run_pod.memory_request, f"sizes.{size.value}.run_pod.memory_request"),
+            memory_limit_mb=_mib(sizing.run_pod.memory_limit, f"sizes.{size.value}.run_pod.memory_limit"),
+        )
+        sizes[size.value] = JobSize(run=run, floe=floe, dbt=floe)
+    return SizeCatalog(default.value, sizes)
+
+
+def _mib(quantity: str, where: str) -> int:
+    match = re.fullmatch(r"([1-9][0-9]*)(Mi|Gi)", quantity)
+    if match is None:
+        raise JobSizingError(f"{JOB_SIZES_PATH}: {where} must be a whole number of Mi or Gi, not {quantity!r}")
+    return int(match[1]) * (1024 if match[2] == "Gi" else 1)
 
 
 def _fields(document: object, fields: tuple[str, ...], where: str) -> Mapping[str, Any]:

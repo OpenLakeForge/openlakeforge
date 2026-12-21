@@ -2,45 +2,47 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://openlakeforge.io/schemas/job-profiles/v1beta1",
   "title": "OpenLakeForge job profiles",
-  "description": "The optional descriptor at lakehouse_code/jobs.yml: the Kubernetes size of each dlt, Floe and dbt job.",
+  "description": "The optional descriptor at lakehouse_code/jobs.yml: the Kubernetes size of each Dagster job, per stage.",
   "type": "object",
   "additionalProperties": false,
   "required": ["apiVersion", "kind"],
   "properties": {
     "apiVersion": { "const": "openlakeforge.io/v1beta1" },
     "kind": { "const": "JobProfiles" },
-    "sources": { "$ref": "#/$defs/jobs", "description": "By source name: the dlt load of that source." },
-    "domains": { "$ref": "#/$defs/jobs", "description": "By domain name: the domain's Floe Job." },
-    "products": { "$ref": "#/$defs/jobs", "description": "By product id: the product's dbt build." }
-  },
-  "$defs": {
-    "jobs": {
+    "pipelines": {
       "type": "object",
+      "description": "By Dagster job name: <product>_pipeline, silver_maintenance or gold_maintenance.",
       "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$" },
       "additionalProperties": {
-        "type": "object",
-        "additionalProperties": false,
-        "anyOf": [{ "required": ["resources"] }, { "required": ["stages"] }],
+        "allOf": [{ "$ref": "#/$defs/setting" }],
         "properties": {
-          "resources": { "$ref": "#/$defs/resources", "description": "On every stage that stages does not name." },
           "stages": {
             "type": "object",
             "minProperties": 1,
             "propertyNames": { "enum": ["dev", "uat", "prod"] },
-            "additionalProperties": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": ["resources"],
-              "properties": { "resources": { "$ref": "#/$defs/resources" } }
-            }
+            "additionalProperties": { "$ref": "#/$defs/setting", "minProperties": 1, "unevaluatedProperties": false }
           }
-        }
+        },
+        "minProperties": 1,
+        "unevaluatedProperties": false
+      }
+    }
+  },
+  "$defs": {
+    "setting": {
+      "type": "object",
+      "properties": {
+        "size": { "enum": ["small", "medium", "large"], "description": "A row of the platform's size catalog." },
+        "run": { "$ref": "#/$defs/resources", "description": "The run pod: dlt, the dbt CLI, the maintenance ops." },
+        "floe": { "$ref": "#/$defs/resources", "description": "Each Floe Job the job launches." },
+        "dbt": { "$ref": "#/$defs/resources", "description": "The dbt step's pod, with an engine that computes in it." }
       }
     },
     "resources": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["cpu", "memory_mb", "memory_limit_mb"],
+      "minProperties": 1,
+      "description": "Replaces these keys of the size's part; a key left out keeps the size's value.",
       "properties": {
         "cpu": { "type": "string", "pattern": "^[1-9][0-9]*m?$", "description": "CPU request, in cores or millicores. There is no CPU limit." },
         "memory_mb": { "type": "integer", "minimum": 1, "description": "Memory request, in MiB." },
