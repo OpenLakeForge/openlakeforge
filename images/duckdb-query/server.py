@@ -21,12 +21,18 @@ DEFAULT_MEMORY_BYTES = 1 << 30
 
 
 def memory_limit_mib() -> int:
-    """60% of the cgroup's memory.max (1 GiB when unlimited): Quack buffers results."""
-    try:
-        with open("/sys/fs/cgroup/memory.max") as handle:
-            limit = int(handle.read().strip())
-    except (OSError, ValueError):
-        limit = DEFAULT_MEMORY_BYTES
+    """60% of the cgroup's memory limit (1 GiB when unlimited): Quack buffers results."""
+    limit = DEFAULT_MEMORY_BYTES
+    for path in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
+        try:
+            with open(path) as handle:
+                value = handle.read().strip()
+        except OSError:
+            continue
+        # cgroup v1 reports "no limit" as a number near 2**63; v2 as "max".
+        if value.isdigit() and int(value) < 2**60:
+            limit = int(value)
+        break
     return max(64, limit * 6 // 10 >> 20)
 
 
