@@ -571,9 +571,7 @@ class _FakeCatalog:
         return identifier
 
 
-def _gold_pyiceberg(
-    monkeypatch: pytest.MonkeyPatch, tables: dict[str, list[str]], *, fail_on: str = ""
-) -> list[dict]:
+def _gold_pyiceberg(monkeypatch: pytest.MonkeyPatch, tables: dict[str, list[str]], *, fail_on: str = "") -> list[dict]:
     calls: list[dict] = []
 
     def maintain_table(table: tuple[str, ...], **kwargs: Any) -> dict:

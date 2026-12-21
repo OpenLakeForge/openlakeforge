@@ -30,9 +30,7 @@ class RetentionBelowMinimum(ValueError):
 def check_retention(older_than_days: int, orphan_delay_days: int) -> None:
     for name, days in (("older_than_days", older_than_days), ("orphan_delay_days", orphan_delay_days)):
         if days < MIN_RETENTION_DAYS:
-            raise RetentionBelowMinimum(
-                f"{name}={days} is below the minimum retention of {MIN_RETENTION_DAYS} days"
-            )
+            raise RetentionBelowMinimum(f"{name}={days} is below the minimum retention of {MIN_RETENTION_DAYS} days")
 
 
 def connect() -> Any:

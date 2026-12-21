@@ -574,7 +574,7 @@ def maintain_gold(context) -> None:
 def _gold_maintenance_job() -> JobDefinition:
     @job(name="gold_maintenance", tags=_run_sized({}, _job_sizes().get("gold_maintenance")))
     def gold_maintenance():
-        """Expire old snapshots and remove orphan files of the Gold tables: Floe through PyIceberg on Polaris, else Trino."""
+        """Expire old snapshots and remove orphan files of the Gold tables: with Floe on Polaris, else through Trino."""
         maintain_gold()
 
     return gold_maintenance
