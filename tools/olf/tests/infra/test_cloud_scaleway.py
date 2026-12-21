@@ -582,7 +582,10 @@ def test_a_shell_project_other_than_the_profile_is_refused_before_any_cloud_call
     assert api.calls == []
 
 
-def test_the_state_bucket_follows_the_profile_project_when_the_variable_is_unset(tmp_path: Path) -> None:
+def test_the_state_bucket_follows_the_profile_project_when_the_variable_is_unset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(scaleway, "scaleway_key_principal", lambda environ: "user_id:abc")
     config = CloudDeploymentConfig.from_environment(
         {"PROJECT_CODE_IMAGE_REPOSITORY": "ghcr.io/acme/code"}, context=_pinned_context(tmp_path, "1a2b3c4d-1111")
     )
