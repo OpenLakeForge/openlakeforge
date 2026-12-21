@@ -557,7 +557,7 @@ class DeploymentProfile:
     platform_version: str | None = None
     # `spec.cluster.kubernetes_version` (cloud providers): `latest` or a minor such as `1.32`.
     kubernetes_version: str = KUBERNETES_LATEST
-    # `spec.cluster.api_access_cidrs` (cloud providers): who may reach the Kubernetes API; empty leaves it to the foundation.
+    # `spec.cluster.api_access_cidrs` (cloud providers): who may reach the Kubernetes API; empty passes nothing.
     api_access_cidrs: tuple[str, ...] = ()
 
     def stage(self, name: StageName) -> StageSpec | None:
@@ -921,7 +921,9 @@ def _api_access_cidrs(spec: Mapping[str, Any], provider: Provider, *, source: st
         return ()
     where = f"{source}: spec.cluster.api_access_cidrs"
     if provider in _LOCAL_LIKE:
-        raise DeploymentProfileError(f"{where} is not accepted on provider {provider.value!r}: the cluster is not olf's")
+        raise DeploymentProfileError(
+            f"{where} is not accepted on provider {provider.value!r}: the cluster is not olf's"
+        )
     value = cluster["api_access_cidrs"]
     if not isinstance(value, list) or not value:
         raise DeploymentProfileError(f"{where} must be a non-empty list of CIDR blocks such as 203.0.113.0/24")

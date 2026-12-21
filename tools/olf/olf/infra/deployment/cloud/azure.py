@@ -21,7 +21,12 @@ from olf.common.deployment.context import (
 from olf.common.deployment.env_settings import env as _env
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.tooling.toolkit import Toolkit
-from olf.infra.deployment.cloud.backend import FoundationFacts, api_access_variables, output_raw_or_empty, pinned_kubernetes_version
+from olf.infra.deployment.cloud.backend import (
+    FoundationFacts,
+    api_access_variables,
+    output_raw_or_empty,
+    pinned_kubernetes_version,
+)
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.portforward import ForwardTarget
 from olf.infra.tooling.azure import ACR_USERNAME, AzureSdk

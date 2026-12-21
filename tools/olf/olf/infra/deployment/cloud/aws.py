@@ -15,7 +15,12 @@ from olf.common.deployment.context import observability_variables, topology_vari
 from olf.common.deployment.env_settings import env as _env
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.tooling.toolkit import Toolkit
-from olf.infra.deployment.cloud.backend import FoundationFacts, api_access_variables, output_raw_or_empty, pinned_kubernetes_version
+from olf.infra.deployment.cloud.backend import (
+    FoundationFacts,
+    api_access_variables,
+    output_raw_or_empty,
+    pinned_kubernetes_version,
+)
 from olf.infra.deployment.cloud.cluster_name import aws_cluster_name
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.portforward import ForwardTarget
