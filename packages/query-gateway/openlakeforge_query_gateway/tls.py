@@ -85,7 +85,7 @@ class TlsForwarder:
         except OSError:  # includes ssl.SSLError
             self._release(client, upstream)
             return
-        self._relay(client, upstream)
+        self._relay(client, upstream, generation)
 
     def _release(self, *sockets: socket.socket | None) -> None:
         for sock in sockets:
@@ -94,7 +94,7 @@ class TlsForwarder:
                 with self._guard:
                     self._sockets.discard(sock)
 
-    def _relay(self, client: socket.socket, upstream: ssl.SSLSocket) -> None:
+    def _relay(self, client: socket.socket, upstream: ssl.SSLSocket, generation: int) -> None:
         """Both directions on one thread (an SSL object is not safe to read and write from two threads), both
         sockets nonblocking: a readable SSL socket may hold only session tickets, so recv must never wait."""
         client.setblocking(False)
@@ -124,7 +124,11 @@ class TlsForwarder:
                         registered[sock] = mask
                 if not any(registered.values()):
                     return
-                for key, mask in selector.select():
+                events = selector.select(timeout=0.5)  # bounded: a reset that closed the sockets cannot wake us
+                with self._guard:
+                    if generation != self._generation:
+                        return
+                for key, mask in events:
                     sock = key.data
                     if mask & selectors.EVENT_WRITE:
                         _flush(sock, waiting[sock])

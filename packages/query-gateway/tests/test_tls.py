@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import resource
+import selectors
 import shutil
 import socket
 import ssl
@@ -215,4 +216,41 @@ def test_the_relay_works_with_descriptors_beyond_the_select_limit(tmp_path: Path
         for fd in held:
             os.close(fd)
         resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+        server.close()
+
+
+def test_a_reset_just_before_the_relay_waits_still_ends_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cert, key = _certificate(tmp_path, "pod")
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    server = socket.create_server(("127.0.0.1", 0))
+    entered, resume = threading.Event(), threading.Event()
+
+    class PausedBeforeWaiting(selectors.DefaultSelector):
+        def select(self, timeout: float | None = None) -> list[tuple[selectors.SelectorKey, int]]:
+            if not entered.is_set():
+                entered.set()
+                resume.wait(5)
+            return super().select(timeout)
+
+    def accept() -> None:
+        raw, _ = server.accept()
+        with context.wrap_socket(raw, server_side=True) as tls_socket:
+            tls_socket.recv(100)
+
+    threading.Thread(target=accept, daemon=True).start()
+    monkeypatch.setattr(tls.selectors, "DefaultSelector", PausedBeforeWaiting)
+    forwarder = TlsForwarder("localhost", server.getsockname()[1], str(cert))
+    try:
+        client = socket.create_connection(("127.0.0.1", forwarder.port), timeout=5)
+        assert entered.wait(3)  # the relay has registered its sockets and is about to wait
+        forwarder.reset()  # closes them now, so nothing will ever wake the wait
+        resume.set()
+        deadline = time.monotonic() + 2
+        while _connection_threads() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert _connection_threads() == []
+        client.close()
+    finally:
+        forwarder.close()
         server.close()
