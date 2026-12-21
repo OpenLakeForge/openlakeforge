@@ -37,11 +37,18 @@ locals {
   scope_labels = {
     shared        = { "openlakeforge.io/scope" = "shared" }
     log-collector = { "openlakeforge.io/scope" = "log-collector" }
+    agent-sandbox = { "openlakeforge.io/scope" = "agent-sandbox" }
     "kube-system" = { "kubernetes.io/metadata.name" = "kube-system" }
   }
 
-  # The collector's pods run in a namespace of their own, so its rows name the log-collector scope rather than shared.
-  workload_scope = { for name in keys(var.workloads) : name => name == "log-collector" ? "log-collector" : "shared" }
+  # The collector's and the agent-sandbox controller's pods run in namespaces of their own, so their rows name those
+  # scopes rather than shared.
+  workload_scope = { for name in keys(var.workloads) : name => lookup({ "log-collector" = "log-collector", "agent-sandbox-controller" = "agent-sandbox" }, name, "shared") }
+  workload_namespace = {
+    shared        = var.shared_namespace
+    log-collector = var.log_collector_namespace
+    agent-sandbox = var.agent_sandbox_namespace
+  }
 
   # A row gives a workload a rule when its pods include every label of the
   # workload, so a Job that shares only the name label never matches.
@@ -61,6 +68,20 @@ resource "kubernetes_network_policy_v1" "default_deny" {
   metadata {
     name      = "olf-default-deny"
     namespace = each.value
+  }
+  spec {
+    pod_selector {}
+    policy_types = ["Ingress", "Egress"]
+  }
+}
+
+# The agent-sandbox namespace is no stage, so it gets only this deny; the controller's allow rows are its workload policy.
+resource "kubernetes_network_policy_v1" "agent_sandbox_default_deny" {
+  count = var.agent_sandbox_namespace == null ? 0 : 1
+
+  metadata {
+    name      = "olf-default-deny"
+    namespace = var.agent_sandbox_namespace
   }
   spec {
     pod_selector {}
@@ -218,7 +239,7 @@ resource "kubernetes_network_policy_v1" "workload" {
 
   metadata {
     name      = "olf-flows-${each.key}"
-    namespace = local.workload_scope[each.key] == "shared" ? var.shared_namespace : var.log_collector_namespace
+    namespace = local.workload_namespace[local.workload_scope[each.key]]
   }
   spec {
     pod_selector {

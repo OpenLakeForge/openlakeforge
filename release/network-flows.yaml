@@ -51,6 +51,7 @@ workloads:
   log-collector: {app.kubernetes.io/name: log-collector}
   alert-evaluator: {openlakeforge.io/job: alert-evaluator}
   quality-reconciler: {openlakeforge.io/job: quality-reconciler} # ADR 0007: one CronJob per governed stage; dropped with the governance layer
+  agent-sandbox-controller: {app: agent-sandbox-controller} # #1991: only with spec.query.engine duckdb, in its own namespace; its rows are dropped with it
   prometheus: {app.kubernetes.io/name: prometheus} # ADR 0024: only with metrics enabled; its rows are dropped with it
   kube-state-metrics: {app.kubernetes.io/name: kube-state-metrics} # ADR 0024: only with metrics enabled; its rows are dropped with it
   postgresql-credentials: {openlakeforge.io/job: postgresql-credentials}
@@ -365,3 +366,9 @@ flows:
     to: {scope: shared, pods: {app.kubernetes.io/name: seaweedfs, app.kubernetes.io/instance: seaweedfs, app.kubernetes.io/component: s3}}
     ports: [8333] # the stage's manifests and its `quality-sync/` state, with the stage's own key openlakeforge-quality-sync-<stage>
     tag: T # needs a reconciler pass on a running cluster
+  # agent-sandbox (#1991): the controller's egress is the API server and DNS.
+  - id: F56
+    from: {scope: agent-sandbox, pods: {app: agent-sandbox-controller}}
+    to: {scope: apiserver}
+    ports: [443, 6443]
+    tag: T # Service port and endpoint port; needs the controller Ready on a running cluster

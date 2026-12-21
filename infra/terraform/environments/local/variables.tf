@@ -449,3 +449,25 @@ variable "job_sizing" {
   })
   default = null
 }
+
+variable "query_engine" {
+  description = "Deployment Profile spec.query.engine as resolved by olf. duckdb installs agent-sandbox (module agent_sandbox), whose SandboxClaims host each person's DuckDB pod; trino installs none of it."
+  type        = string
+  default     = "trino"
+
+  validation {
+    condition     = contains(["trino", "duckdb"], var.query_engine)
+    error_message = "query_engine must be trino or duckdb."
+  }
+}
+
+variable "agent_sandbox_manifest_path" {
+  description = "Local path of agent-sandbox's release manifest, which olf downloads and checks against release/component-catalog.yaml (components.manifests.agent-sandbox). Required with query_engine = duckdb."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.query_engine != "duckdb" || var.agent_sandbox_manifest_path != null
+    error_message = "query_engine = duckdb needs agent_sandbox_manifest_path."
+  }
+}
