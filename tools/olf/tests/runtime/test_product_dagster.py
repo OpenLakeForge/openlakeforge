@@ -1688,7 +1688,9 @@ def test_on_an_in_pod_engine_a_job_jobs_yml_leaves_out_sizes_its_dbt_step_from_t
     assert config["per_step_k8s_config"][gold.op.name]["container_config"] == {"resources": _SIZE.dbt.kubernetes()}
 
 
-def test_without_the_catalog_an_unlisted_job_gets_no_step_sizes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_without_the_catalog_an_unlisted_job_gets_no_step_sizes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(product_dagster, "_size_catalog", lambda: None)
     (job,) = _sales_product(monkeypatch, tmp_path, {}, engine="polars").jobs
 
