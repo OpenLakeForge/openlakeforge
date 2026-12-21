@@ -290,14 +290,24 @@ class Sessions:
         for _ in range(8):  # repeated: an interrupt between two remote statements is lost
             if not self._signal(entry, statement, statement.conn.interrupt):
                 return
-            if wait([statement.future], timeout=self._cancel_wait / 8).done:
+            if self._quiet(statement, self._cancel_wait / 8):
                 break
         else:  # Quack only notices an interrupt while rows stream; otherwise drop the link to the pod
             if not self._signal(entry, statement, statement.conn.abort):
                 return
-            if not wait([statement.future], timeout=self._cancel_wait).done:
+            if not self._quiet(statement, self._cancel_wait):
                 self._signal(entry, statement, lambda: self._abandon(entry))
         self._close_statement(entry, statement)
+
+    def _quiet(self, statement: _Statement, timeout: float) -> bool:
+        """Nothing of the statement is still running or being fetched: execution done and no result I/O out."""
+        deadline = time.monotonic() + timeout
+        if not wait([statement.future], timeout=timeout).done:
+            return False
+        if not statement.io.acquire(timeout=max(0.0, deadline - time.monotonic())):
+            return False
+        statement.io.release()
+        return True
 
     def _signal(self, entry: _Subject, statement: _Statement, action: Callable[[], None]) -> bool:
         """Act on the shared connection for `statement` only while it is still the live one."""
@@ -401,8 +411,13 @@ class Sessions:
                 return
             entry.statement = None
             statement.conn.interrupt()  # a result being paged must not hold up its successor
-            with statement.io:
-                statement.conn.close_result()
+            # Never wait on `io` here: a fetch still blocked holds it, and it ends the interrupted result itself
+            # (the next statement closes any leftover result before it starts).
+            if statement.io.acquire(blocking=False):
+                try:
+                    statement.conn.close_result()
+                finally:
+                    statement.io.release()
 
     def _arm(self, subject: str, entry: _Subject, statement: _Statement) -> None:
         if statement.timer is not None:
