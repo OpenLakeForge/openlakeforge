@@ -80,7 +80,16 @@ def check_signed_out_page(cfg: E2EConfig) -> None:
     log.step("Checking the signed-out page without the portal...")
     page = kubectl(
         cfg,
-        ["exec", "deploy/static-pages", "-n", cfg.platform_namespace, "--", "wget", "-qO-", "http://127.0.0.1:8080/signed-out.html"],
+        [
+            "exec",
+            "deploy/static-pages",
+            "-n",
+            cfg.platform_namespace,
+            "--",
+            "wget",
+            "-qO-",
+            "http://127.0.0.1:8080/signed-out.html",
+        ],
         capture=True,
     )
     if "Signed out" not in page:
