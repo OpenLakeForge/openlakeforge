@@ -97,6 +97,8 @@ spec:
 | --- | --- | --- | --- |
 | `type` | `local`, `aws`, `azure`, `onprem`, `scaleway` or `ovhcloud` | yes | The deployment target. `local` is a kind cluster on this machine. `aws` and `azure` are preview: the schema accepts them, but the beta compatibility promise covers `local`, `onprem`, `scaleway` and `ovhcloud` only (see [releasing.md](../release/releasing.md#lifecycle-stages)). `olf profile validate` prints a notice for them. |
 | `region` | string, non-empty | yes for `aws`, `azure`, `scaleway` and `ovhcloud` | Cloud region, with no default: a profile without one is rejected, whatever `AWS_REGION` says. Rejected when `type` is `local` or `onprem`. For `aws` it is the region of the cluster, buckets and Glue catalog, such as `eu-west-1`. For `azure`, such as `westeurope`, it is the AKS location; a foundation tfvars `location` that differs is rejected, and with an existing resource group that group must be in this region. For `scaleway` it is the Kapsule and Object Storage region, such as `fr-par`. For `ovhcloud` it is the Managed Kubernetes region, such as `GRA11`. |
+| `account.project_id` | string, non-empty | no, `scaleway` only | The Scaleway project the deployment lives in. Without it the project comes from `SCW_DEFAULT_PROJECT_ID`, and a shell still set for another project deploys there. With it, `olf` uses this value wherever it read the variable, so the variable is no longer needed; if it is set to a different value, `deploy`, `plan` and `destroy` refuse before any cloud call and name both values. `olf profile validate` prints a notice while it is absent. |
+| `account.service` | string, non-empty | no, `ovhcloud` only | The OVHcloud Public Cloud project (service name), with the same rules against `OVH_CLOUD_PROJECT_SERVICE`. |
 | `cluster.context` | string, non-empty | `onprem` only | The kubeconfig context of your own cluster. Every kubectl, Helm and Terraform call uses it; the kubeconfig's current context is never read. Rejected on every other type. The kubeconfig is `--kubeconfig-path`, else `ONPREM_KUBECONFIG_PATH`, else the first path of `KUBECONFIG`, else `~/.kube/config`. |
 
 `onprem` runs the local platform on a cluster you operate. There is no
@@ -961,6 +963,7 @@ public client and has no Secret.
 | DEV gates the others | `uat` or `prod` is enabled while `dev` is disabled or absent: every promotion sources from DEV. |
 | Storage size is not for managed storage | `spec.storage.size` is set with `type: aws`, `scaleway` or `ovhcloud`: the object store is managed, so there is no volume to size. `storage.adapter: s3` (`aws`) and `s3_compatible` (`scaleway`, `ovhcloud`) are accepted. |
 | Region is cloud-only | `spec.provider.region` is set with `type: local`. |
+| Account is for two clouds | `spec.provider.account` is set with any `type` but `scaleway` or `ovhcloud`, or holds a key other than `project_id` (`scaleway`) or `service` (`ovhcloud`). |
 | Region is missing | `type` is `aws`, `azure`, `scaleway` or `ovhcloud` and `spec.provider.region` is not set. |
 | Identity needs access on local | `type: local` has `spec.identity` but no `spec.access`: sign-in needs the route hostnames. |
 | Onprem access needs identity and a real domain | `type: onprem` declares `spec.access` without `spec.identity`, or with a `base_domain` ending in `.localhost`. |

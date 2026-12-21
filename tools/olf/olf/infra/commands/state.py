@@ -32,6 +32,7 @@ def _run(project_root: str, *, create: bool) -> None:
         onprem_state_credentials,
         s3_client,
         state_status,
+        with_account,
     )
     from olf.infra.deployment.cloud.state import deployment_state_backend, ensure_versioned_bucket
 
@@ -58,10 +59,11 @@ def _run(project_root: str, *, create: bool) -> None:
         if provider not in STATE_PROVIDERS:
             typer.echo(f"Provider '{provider}' keeps its Terraform state locally: there is no remote state.")
             return
-        backend = deployment_state_backend(provider, profile.name, profile.provider.region, os.environ)
-        credentials = backend_credentials(provider, os.environ)
+        environ = with_account(provider, profile.provider.account, os.environ)
+        backend = deployment_state_backend(provider, profile.name, profile.provider.region, environ)
+        credentials = backend_credentials(provider, environ)
         if create:
-            status = ensure_versioned_bucket(backend, credentials, os.environ)
+            status = ensure_versioned_bucket(backend, credentials, environ)
         else:
             status = state_status(backend, s3_client(backend, credentials))
     except (DeploymentProfileError, DeploymentError, OSError, ClientError, BotoCoreError) as exc:

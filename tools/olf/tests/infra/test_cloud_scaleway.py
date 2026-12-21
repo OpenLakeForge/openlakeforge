@@ -534,3 +534,49 @@ def test_a_scaleway_foundation_with_empty_outputs_is_refreshed_before_a_destroy(
     (refresh,) = [c for c in runner.calls if "-refresh-only" in c.argv]
     # The destroy variables: the apply ones need a project image, which a destroy does not have.
     assert any(arg.startswith("-var=cluster_name=") for arg in refresh.argv)
+
+
+def _pinned_context(tmp_path: Path, project: str) -> DeploymentContext:
+    topology = resolve_topology(
+        validate_deployment_profile(
+            {
+                "apiVersion": "openlakeforge.io/v1beta1",
+                "kind": "DeploymentProfile",
+                "metadata": {"name": "legacy"},
+                "spec": {
+                    "provider": {"type": "scaleway", "region": "fr-par", "account": {"project_id": project}},
+                    "preset": "slim",
+                    "stages": {"dev": {"enabled": True}},
+                },
+            }
+        )
+    )
+    return DeploymentContext.scaleway(repo_root=tmp_path, topology=topology)
+
+
+def test_the_profile_project_replaces_the_environment_variable_everywhere(tmp_path: Path) -> None:
+    context = _pinned_context(tmp_path, "profile-project")
+    shell = {k: v for k, v in _ENV.items() if k != "SCW_DEFAULT_PROJECT_ID"}
+
+    env = context.command_env(base=shell)
+    config = CloudDeploymentConfig.from_environment(
+        {"PROJECT_CODE_IMAGE_REPOSITORY": "ghcr.io/acme/code"}, context=context
+    )
+
+    assert env["SCW_DEFAULT_PROJECT_ID"] == "profile-project"
+    assert ScalewayBackend().foundation_apply_variables(config, env)["project_id"] == "profile-project"
+    assert context.command_env(base=_ENV | {"SCW_DEFAULT_PROJECT_ID": "profile-project"})  # same value is fine
+
+
+def test_a_shell_project_other_than_the_profile_is_refused_before_any_cloud_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api = _Api({})
+    monkeypatch.setattr(requests, "get", api)
+
+    with pytest.raises(DeploymentPreconditionError) as excinfo:
+        _pinned_context(tmp_path, "profile-project").command_env(base=_ENV)
+
+    assert _ENV["SCW_DEFAULT_PROJECT_ID"] in str(excinfo.value)
+    assert "profile-project" in str(excinfo.value)
+    assert api.calls == []
