@@ -591,3 +591,16 @@ def test_the_state_bucket_follows_the_profile_project_when_the_variable_is_unset
     variables = ScalewayBackend(shell)._platform_variables(config, _FACTS)
 
     assert variables["foundation_state_bucket"] == "legacy-tfstate-1a2b3c4d"
+
+
+def test_the_legacy_profile_shorthand_keeps_the_pinned_project_and_its_mismatch_check(tmp_path: Path) -> None:
+    from olf.common.profile import Preset, legacy_single_stage_topology
+
+    topology = legacy_single_stage_topology(
+        provider=Provider.SCALEWAY, preset=Preset.SLIM, region="fr-par", account="profile-project"
+    )
+    context = DeploymentContext.scaleway(repo_root=tmp_path, topology=topology)
+
+    assert context.command_env(base={})["SCW_DEFAULT_PROJECT_ID"] == "profile-project"
+    with pytest.raises(DeploymentPreconditionError, match="profile-project"):
+        context.command_env(base=_ENV)

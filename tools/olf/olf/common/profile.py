@@ -1730,7 +1730,12 @@ def resolve_declared_project(
 
 
 def legacy_single_stage_topology(
-    *, provider: Provider, preset: Preset, cluster_context: str | None = None, region: str | None = None
+    *,
+    provider: Provider,
+    preset: Preset,
+    cluster_context: str | None = None,
+    region: str | None = None,
+    account: str | None = None,
 ) -> DeploymentTopology:
     """The v0.2 compatibility path: `olf infra deploy --provider <provider>
     --profile <preset>` resolves to one enabled DEV stage using the preset's
@@ -1739,7 +1744,7 @@ def legacy_single_stage_topology(
     rather than a second code path."""
     profile = DeploymentProfile(
         name="legacy",
-        provider=ProviderSpec(type=provider, cluster_context=cluster_context, region=region),
+        provider=ProviderSpec(type=provider, cluster_context=cluster_context, region=region, account=account),
         preset=preset,
         stages=(StageSpec(name=StageName.DEV),),
     )

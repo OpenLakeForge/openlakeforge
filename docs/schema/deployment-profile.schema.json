@@ -48,11 +48,11 @@
         },
         {
           "if": {"properties": {"provider": {"properties": {"type": {"const": "scaleway"}}}}},
-          "then": {"properties": {"provider": {"properties": {"account": {"required": ["project_id"], "properties": {"project_id": {}}}}}}}
+          "then": {"properties": {"provider": {"properties": {"account": {"required": ["project_id"], "properties": {"project_id": {}, "service": false}}}}}}
         },
         {
           "if": {"properties": {"provider": {"properties": {"type": {"const": "ovhcloud"}}}}},
-          "then": {"properties": {"provider": {"properties": {"account": {"required": ["service"], "properties": {"service": {}}}}}}}
+          "then": {"properties": {"provider": {"properties": {"account": {"required": ["service"], "properties": {"service": {}, "project_id": false}}}}}}
         },
         {
           "if": {"properties": {"provider": {"properties": {"type": {"enum": ["local", "onprem", "aws", "azure"]}}}}},

@@ -2145,6 +2145,8 @@ def test_provider_account_is_parsed_resolved_and_in_the_schema(provider: str, ac
         ("scaleway", {"service": "s-1"}),
         ("ovhcloud", {"project_id": "p-1"}),
         ("scaleway", {"project_id": "p-1", "extra": "x"}),
+        ("scaleway", {"project_id": "p-1", "service": "s-1"}),
+        ("ovhcloud", {"project_id": "p-1", "service": "s-1"}),
         ("scaleway", {"project_id": ""}),
         ("scaleway", "p-1"),
         ("local", {"project_id": "p-1"}),

@@ -69,6 +69,7 @@ def resolve_topology(project_root: Path, *, provider, preset: str = ""):
             preset=Preset(preset) if preset else Preset.FULL,
             cluster_context=profile.provider.cluster_context if profile else None,
             region=profile.provider.region if profile else None,
+            account=profile.provider.account if profile else None,
         )
     return resolve(profile)
 
