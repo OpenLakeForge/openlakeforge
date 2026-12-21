@@ -34,8 +34,8 @@ from fastapi import Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from openlakeforge_platform_api.query_backend import QueryBackend, QueryCancelled, QueryPage, query_backend
 from openlakeforge_platform_api.models import QueryColumn, QueryResult
+from openlakeforge_platform_api.query_backend import QueryBackend, QueryCancelled, QueryPage, query_backend
 from openlakeforge_platform_api.query_identity import TrinoIdentity, trino_identity
 from openlakeforge_platform_api.settings import Settings
 
@@ -186,7 +186,6 @@ def _answer(ctx: _Ctx, query_id: str, engine_id: str, started: float, drained: _
     cursor = _sign(ctx, "cursor", q=engine_id, p=drained.next_path)
     status: Literal["queued", "running"] = "queued" if drained.state == "QUEUED" and not drained.rows else "running"
     return _response(ctx, query_id, started, status=status, page=drained, cursor=cursor)
-
 
 
 def submit_query(

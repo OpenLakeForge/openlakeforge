@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 
 from fastapi import Depends, HTTPException, Query, Request
+
 from openlakeforge_platform_api.models import (
     QueryCapabilities,
     QueryStage,

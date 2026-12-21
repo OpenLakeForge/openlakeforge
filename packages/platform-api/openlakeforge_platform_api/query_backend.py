@@ -214,7 +214,9 @@ class TrinoBackend:
             log.warning("Trino for stage %s failed: %s", stage, type(exc).__name__)
             raise HTTPException(status_code=502, detail=f"Trino for stage {stage!r} is unreachable") from exc
 
-    def _discover(self, column: str, source: str, where: list[str], q: str, after: str | None, limit: int) -> list[list[Any]]:
+    def _discover(
+        self, column: str, source: str, where: list[str], q: str, after: str | None, limit: int
+    ) -> list[list[Any]]:
         stage = self.stage
         conditions = list(where)
         if q:

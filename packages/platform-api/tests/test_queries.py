@@ -225,7 +225,9 @@ def _resigned(query_id: str, **changes: Any) -> str:
     payload = {k: v for k, v in payload.items() if k not in changes} | {k: v for k, v in changes.items() if v}
     body = zlib.compress(json.dumps(payload, separators=(",", ":")).encode())
     mac = hmac.new(KEY.encode(), body, hashlib.sha256).digest()
-    return base64.urlsafe_b64encode(body).decode().rstrip("=") + "." + base64.urlsafe_b64encode(mac).decode().rstrip("=")
+    return (
+        base64.urlsafe_b64encode(body).decode().rstrip("=") + "." + base64.urlsafe_b64encode(mac).decode().rstrip("=")
+    )
 
 
 def test_a_handle_signed_for_another_engine_is_404_and_one_signed_before_engines_were_named_opens(
