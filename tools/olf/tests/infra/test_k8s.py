@@ -672,6 +672,42 @@ def test_revive_gives_up_with_a_clear_error_after_the_bounded_number_of_attempts
     assert len(forwarder.processes) == 1 + k8s.PORT_FORWARD_MAX_REVIVALS
 
 
+def _revive_every(
+    monkeypatch: pytest.MonkeyPatch,
+    forwarder: _FakeForwarder,
+    handle: k8s.PortForwardHandle,
+    *,
+    seconds: float,
+    times: int,
+) -> None:
+    """Kill the forward and revive it `times` times, `seconds` after each other."""
+    now = k8s.time.monotonic()
+    for drop in range(1, times + 1):
+        monkeypatch.setattr(k8s.time, "monotonic", lambda at=now + drop * seconds: at)
+        forwarder.die()
+        handle.revive(force=True)
+
+
+def test_unrelated_drops_hours_apart_never_use_up_the_revivals(
+    forwarder: _FakeForwarder, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    drops = 3 * k8s.PORT_FORWARD_MAX_REVIVALS
+    with _forward(tmp_path) as handle:
+        _revive_every(monkeypatch, forwarder, handle, seconds=3600, times=drops)
+        assert handle.alive()
+    assert len(forwarder.processes) == 1 + drops
+
+
+def test_a_forward_that_dies_after_each_relaunch_gives_up_even_at_the_pace_of_a_slow_poll(
+    forwarder: _FakeForwarder, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    with _forward(tmp_path) as handle:
+        # A 30 s readiness wait, two 30 s request timeouts and the 10 s poll delay between one failure and the next.
+        with pytest.raises(k8s.KubectlError, match=r"died again after 3"):
+            _revive_every(monkeypatch, forwarder, handle, seconds=100, times=k8s.PORT_FORWARD_MAX_REVIVALS + 1)
+    assert len(forwarder.processes) == 1 + k8s.PORT_FORWARD_MAX_REVIVALS
+
+
 def test_a_relaunch_keeps_the_dead_forwards_log_for_the_give_up_error(
     forwarder: _FakeForwarder, tmp_path: Path
 ) -> None:
@@ -792,3 +828,31 @@ def test_forced_revivals_count_against_the_cap(forwarder: _FakeForwarder, tmp_pa
         with pytest.raises(k8s.KubectlError, match=r"died again after 3"):
             handle.revive(force=True)
     assert len(forwarder.processes) == 1 + k8s.PORT_FORWARD_MAX_REVIVALS
+
+
+def test_a_failed_relaunch_is_not_retryable_once_another_process_holds_the_port(tmp_path: Path) -> None:
+    """The next request would reach that process, which may be a forward to another cluster."""
+    log = tmp_path / "pf.log"
+    with socket.create_server(("127.0.0.1", 0)) as other:
+        port = other.getsockname()[1]
+        exited = Mock()
+        exited.poll.return_value = 1
+        handle = k8s.PortForwardHandle(lambda: exited, port, str(log), label="olf-dev/dagster")
+        with pytest.raises(k8s.KubectlError, match="already in use") as raised:
+            handle.revive(force=True)
+    assert not isinstance(raised.value, k8s.PortForwardRelaunchError)
+
+
+def test_failed_relaunches_stay_in_a_row_however_long_apart(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    exited = Mock()
+    exited.poll.return_value = 1
+    handle = k8s.PortForwardHandle(lambda: exited, k8s._free_local_port(), str(tmp_path / "pf.log"), label="olf-dev/x")
+    now = k8s.time.monotonic()
+    for attempt in range(1, k8s.PORT_FORWARD_MAX_REVIVALS + 2):
+        monkeypatch.setattr(k8s.time, "monotonic", lambda at=now + attempt * 3600: at)
+        if attempt > k8s.PORT_FORWARD_MAX_REVIVALS:
+            with pytest.raises(k8s.KubectlError, match=r"died again after 3"):
+                handle.revive(force=True)
+        else:
+            with pytest.raises(k8s.PortForwardRelaunchError):
+                handle.revive(force=True)
