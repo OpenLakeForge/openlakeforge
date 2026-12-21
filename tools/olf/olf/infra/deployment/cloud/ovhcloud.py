@@ -35,6 +35,7 @@ from olf.common.deployment.env_settings import env as _env
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.node_sizes import load_node_pool
 from olf.common.profile import BUCKET_LAYERS, bucket_name
+from olf.common.terraform_state import with_account
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.access import access_variables, require_platform_api_image
 from olf.infra.deployment.cloud.backend import FoundationFacts
@@ -452,7 +453,8 @@ class OvhcloudBackend:
 
         images = resolve_effective_images(config.images, facts)
         topology = config.context.topology
-        state = deployment_state_backend(self.scope, topology.profile_name, topology.region, self._environ)
+        environ = with_account(self.scope, topology.account, self._environ)
+        state = deployment_state_backend(self.scope, topology.profile_name, topology.region, environ)
         return (
             topology_variables(config.context)
             | bucket_variables(config.context)

@@ -580,3 +580,14 @@ def test_a_shell_project_other_than_the_profile_is_refused_before_any_cloud_call
     assert _ENV["SCW_DEFAULT_PROJECT_ID"] in str(excinfo.value)
     assert "profile-project" in str(excinfo.value)
     assert api.calls == []
+
+
+def test_the_state_bucket_follows_the_profile_project_when_the_variable_is_unset(tmp_path: Path) -> None:
+    config = CloudDeploymentConfig.from_environment(
+        {"PROJECT_CODE_IMAGE_REPOSITORY": "ghcr.io/acme/code"}, context=_pinned_context(tmp_path, "1a2b3c4d-1111")
+    )
+    shell = {k: v for k, v in _ENV.items() if k != "SCW_DEFAULT_PROJECT_ID"}
+
+    variables = ScalewayBackend(shell)._platform_variables(config, _FACTS)
+
+    assert variables["foundation_state_bucket"] == "legacy-tfstate-1a2b3c4d"
