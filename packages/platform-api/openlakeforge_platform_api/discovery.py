@@ -9,19 +9,8 @@ UI's, and its SQL names `schema.table` itself.
 from __future__ import annotations
 
 import base64
-import logging
-from typing import Any
 
 from fastapi import Depends, HTTPException, Query, Request
-from openlakeforge_services.trino import (
-    TrinoAuthError,
-    TrinoError,
-    TrinoForbiddenError,
-    TrinoQueryError,
-    TrinoResult,
-    TrinoStatementClient,
-)
-
 from openlakeforge_platform_api.models import (
     QueryCapabilities,
     QueryStage,
@@ -30,29 +19,12 @@ from openlakeforge_platform_api.models import (
     Table,
     Tables,
 )
-from openlakeforge_platform_api.query_identity import TrinoIdentity, polaris_credentials, trino_identity
-
-log = logging.getLogger(__name__)
+from openlakeforge_platform_api.query_backend import query_backend
+from openlakeforge_platform_api.query_identity import TrinoIdentity, trino_identity
 
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 200
 EXPORT_FORMATS = ["csv", "json"]
-SOURCE = "olf-platform-api"
-_TIMEOUT_SECONDS = 30.0
-
-
-def literal(value: str) -> str:
-    return "'" + value.replace("'", "''") + "'"
-
-
-def identifier(value: str) -> str:
-    return '"' + value.replace('"', '""') + '"'
-
-
-def _contains(column: str, q: str) -> str:
-    """A case-insensitive substring match; `\\`, `%` and `_` in `q` match themselves."""
-    escaped = q.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    return f"lower({column}) LIKE {literal('%' + escaped + '%')} ESCAPE '\\'"
 
 
 def _decode(cursor: str) -> str:
@@ -76,70 +48,11 @@ def query_capabilities(request: Request) -> QueryCapabilities:
         stages=[
             QueryStage(
                 stage=stage,
-                query=QueryStageCapability(engine="trino", available=True, export_formats=EXPORT_FORMATS),
+                query=QueryStageCapability(engine=settings.query_engine, available=True, export_formats=EXPORT_FORMATS),
             )
             for stage in stages
         ],
     )
-
-
-def _page(
-    request: Request,
-    identity: TrinoIdentity,
-    stage: str,
-    column: str,
-    source: str,
-    where: list[str],
-    q: str,
-    cursor: str | None,
-    limit: int,
-) -> tuple[list[list[Any]], str | None]:
-    endpoint = request.app.state.settings.query_endpoints.get(stage)
-    if endpoint is None:
-        raise HTTPException(status_code=404, detail=f"stage {stage!r} offers no query")
-    conditions = list(where)
-    if q:
-        conditions.append(_contains(column, q))
-    if cursor:
-        conditions.append(f"{column} > {literal(_decode(cursor))}")
-    sql = (
-        f"SELECT {column}{', table_type' if column == 'table_name' else ''} "
-        f"FROM {identifier(endpoint.catalog)}.information_schema.{source}"
-        + (f" WHERE {' AND '.join(conditions)}" if conditions else "")
-        + f" ORDER BY {column} LIMIT {limit + 1}"
-    )
-    client = TrinoStatementClient(
-        endpoint.statement_url,
-        endpoint.catalog,
-        identity.user,
-        SOURCE,
-        _TIMEOUT_SECONDS,
-        send=request.app.state.trino_send,
-    )
-    try:
-        result: TrinoResult = client.run(
-            sql, bearer=lambda: identity.token, extra_credentials=polaris_credentials, max_rows=limit + 1
-        )
-    except TrinoAuthError as exc:
-        raise HTTPException(
-            status_code=401,
-            detail="Trino refused the token",
-            headers={"WWW-Authenticate": 'Bearer error="invalid_token"'},
-        ) from exc
-    except TrinoForbiddenError as exc:
-        raise HTTPException(status_code=403, detail="access to this stage's data was refused") from exc
-    except TrinoQueryError as exc:
-        if exc.denied:
-            raise HTTPException(status_code=403, detail="access to this stage's data was refused") from exc
-        log.warning("Trino discovery failed in stage %s: %s", stage, exc)
-        raise HTTPException(status_code=502, detail=f"Trino for stage {stage!r} answered with an error") from exc
-    except TrinoError as exc:
-        # The message names a host and no token, but a caller has no use for it.
-        log.warning("Trino for stage %s is unreachable: %s", stage, exc)
-        raise HTTPException(status_code=502, detail=f"Trino for stage {stage!r} is unreachable") from exc
-    rows = result.rows[:limit]
-    more = len(result.rows) > limit
-    return rows, _encode(str(rows[-1][0])) if more else None
 
 
 def list_schemas(
@@ -150,8 +63,9 @@ def list_schemas(
     limit: int = Query(default=DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
     identity: TrinoIdentity = Depends(trino_identity),  # noqa: B008
 ) -> Schemas:
-    rows, next_cursor = _page(request, identity, stage, "schema_name", "schemata", [], q, cursor, limit)
-    return Schemas(schemas=[row[0] for row in rows], next_cursor=next_cursor)
+    backend = query_backend(request, stage, identity)
+    names = backend.list_schemas(q, _decode(cursor) if cursor else None, limit)
+    return Schemas(schemas=names[:limit], next_cursor=_encode(names[limit - 1]) if len(names) > limit else None)
 
 
 def list_tables(
@@ -163,7 +77,7 @@ def list_tables(
     limit: int = Query(default=DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
     identity: TrinoIdentity = Depends(trino_identity),  # noqa: B008
 ) -> Tables:
-    where = [f"table_schema = {literal(schema)}"]
-    rows, next_cursor = _page(request, identity, stage, "table_name", "tables", where, q, cursor, limit)
-    tables = [Table(name=name, type="view" if kind == "VIEW" else "table") for name, kind in rows]
-    return Tables(tables=tables, next_cursor=next_cursor)
+    backend = query_backend(request, stage, identity)
+    rows = backend.list_tables(schema, q, _decode(cursor) if cursor else None, limit)
+    tables = [Table(name=name, type="view" if kind == "VIEW" else "table") for name, kind in rows[:limit]]
+    return Tables(tables=tables, next_cursor=_encode(rows[limit - 1][0]) if len(rows) > limit else None)
