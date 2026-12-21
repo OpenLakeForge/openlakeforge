@@ -390,10 +390,10 @@ locals {
 
   # Block presence in the profile is the switch (ADR 0013/0014): no spec.access,
   # no ingress; no spec.identity, no issuer and no perimeter.
-  access_enabled   = var.access_base_domain != null
-  portal_enabled   = local.access_enabled && var.access_portal_enabled
+  access_enabled       = var.access_base_domain != null
+  portal_enabled       = local.access_enabled && var.access_portal_enabled
   static_pages_enabled = local.access_enabled && !local.portal_enabled
-  identity_enabled = var.identity_issuer != null
+  identity_enabled     = var.identity_issuer != null
   # `tls: none` is plain HTTP on *.localhost; `local-ca` terminates HTTPS at
   # Traefik with a route certificate; `external` has the customer's edge
   # terminate it, so Traefik serves HTTP but every URL, callback and cookie is

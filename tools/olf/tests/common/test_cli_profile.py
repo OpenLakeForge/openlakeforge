@@ -286,7 +286,10 @@ def test_onprem_destroy_without_yes_on_a_non_tty_exits_before_any_call(
     assert ran == []
 
 
-@pytest.mark.parametrize(("portal", "line"), [("", "portal: on"), ("\n    portal:\n      enabled: false", "portal: off")])
+_PORTAL_CASES = [("", "portal: on"), ("\n    portal:\n      enabled: false", "portal: off")]
+
+
+@pytest.mark.parametrize(("portal", "line"), _PORTAL_CASES)
 def test_profile_resolve_reports_whether_the_portal_is_deployed(tmp_path: Path, portal: str, line: str) -> None:
     (tmp_path / "openlakeforge.yaml").write_text(
         _VALID_PROFILE + f"  access:\n    base_domain: olf.localhost{portal}\n", encoding="utf-8"
