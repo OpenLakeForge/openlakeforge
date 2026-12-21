@@ -42,7 +42,12 @@ from olf.infra.e2e._exit_chain import (
 )
 from olf.infra.e2e._glossary import check_glossary_publication
 from olf.infra.e2e._health import check_pods_ready
-from olf.infra.e2e._ingress import check_certificate_renewal, check_portal_lists_routes, check_traefik_restart_recovery
+from olf.infra.e2e._ingress import (
+    check_certificate_renewal,
+    check_portal_lists_routes,
+    check_signed_out_page,
+    check_traefik_restart_recovery,
+)
 from olf.infra.e2e._isolation import check_stage_isolation
 from olf.infra.e2e._issuer_outage import check_issuer_outage
 from olf.infra.e2e._layers import Layer, configured_layers
@@ -455,13 +460,15 @@ def _scan_after_failure(cfg: E2EConfig) -> None:
         log.error(f"Exposure scan after the failed assertion: {exc}")
 
 
-def _publishes(cfg: E2EConfig, what: Literal["routes", "perimeter"]) -> bool:
-    """Whether the contract publishes routes or an enabled perimeter; with no contract read, the table's expectation."""
+def _publishes(cfg: E2EConfig, what: Literal["routes", "perimeter", "portal"]) -> bool:
+    """Whether the contract publishes routes, an enabled perimeter or the portal route; with no contract read, the table's expectation."""
     if cfg.provider_contracts is None:
         return cfg.spec.ingress
     access = cfg.provider_contracts["shared"]["access"]
     if what == "routes":
         return "routes" in access
+    if what == "portal":
+        return "shared/portal" in access.get("routes", {})
     return bool((access.get("perimeter") or {}).get("enabled"))
 
 
@@ -477,15 +484,19 @@ def full_assertions(cfg: E2EConfig) -> tuple[FullAssertion, ...]:
     ]
     drills = cfg.spec.kind_drills
     routes = _publishes(cfg, "routes")
-    perimeter = _publishes(cfg, "perimeter")
+    portal = _publishes(cfg, "portal")
+    # Sign-in, the issuer-outage drill and rotation land on the portal route, which a portal-off profile does not have.
+    perimeter = _publishes(cfg, "perimeter") and portal
     if drills:
         assertions.append(FullAssertion("Polaris restart recovery", check_polaris_restart_recovery, tier="drill"))
         assertions.append(FullAssertion("Traefik restart recovery", check_traefik_restart_recovery, tier="drill"))
         assertions.append(FullAssertion("route certificate renewal", check_certificate_renewal, tier="drill"))
     if cfg.spec.network_policy:
         assertions.append(FullAssertion("network flows and service-account RBAC", check_network_and_rbac, tier="drill"))
-    if routes:
+    if routes and portal:
         assertions.append(FullAssertion("landing page routes", check_portal_lists_routes))
+    elif routes:
+        assertions.append(FullAssertion("signed-out page", check_signed_out_page))
     if perimeter:
         assertions.append(FullAssertion("identity sign-in and perimeter role decisions", check_perimeter))
     if drills:
@@ -586,5 +597,6 @@ def full_assertions(cfg: E2EConfig) -> tuple[FullAssertion, ...]:
         assertions.append(
             FullAssertion("credential preservation across a redeploy", check_credential_preservation, tier="drill")
         )
+    if drills and (portal or not _publishes(cfg, "perimeter")):
         assertions.append(FullAssertion("workload secret rotation", check_secret_rotation, tier="drill"))
     return tuple(assertions)

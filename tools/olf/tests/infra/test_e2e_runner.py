@@ -1069,3 +1069,21 @@ def test_cloud_contract_read_carries_the_state_credentials(
     _shell.load_provider_contracts_or_raise(cfg)
 
     assert seen[0]["AWS_ACCESS_KEY_ID"] == f"mapped-{env}"
+
+
+@pytest.mark.parametrize(
+    ("routes", "landing", "signed_out", "sign_in"),
+    [({"shared/portal": {}}, True, False, True), ({"shared/dagster": {}}, False, True, False)],
+)
+def test_the_portal_checks_follow_the_contracts_portal_route(
+    tmp_path: Path, routes: dict, landing: bool, signed_out: bool, sign_in: bool
+) -> None:
+    cfg = dataclasses.replace(
+        e2e_cfg(tmp_path), provider_contracts={"shared": {"access": {"routes": routes, "perimeter": {"enabled": True}}}}
+    )
+
+    labels = [a.label for a in _runner.full_assertions(cfg)]
+
+    assert ("landing page routes" in labels) is landing
+    assert ("signed-out page" in labels) is signed_out
+    assert ("identity sign-in and perimeter role decisions" in labels) is sign_in

@@ -695,7 +695,11 @@ module "perimeter" {
   client_secret_ref    = local.identity_oidc.clients.perimeter.secret_ref
   cli_client_id        = local.identity_oidc.clients["olf-cli"].client_id
   protected_refs       = local.perimeter_protected_refs
-  path_refs            = local.query_api_enabled ? [for name in keys(local.enabled_stages) : "stage/${name}/query_api"] : []
+  # The bare root page is ingress-only too: out of the contract, so out of protected_routes.
+  path_refs = concat(
+    local.query_api_enabled ? [for name in keys(local.enabled_stages) : "stage/${name}/query_api"] : [],
+    keys(local.static_root_routes),
+  )
   scope                = local.identity_scope
   login_audience       = local.identity_dex ? local.identity_oidc.clients["olf-cli"].client_id : null
 
