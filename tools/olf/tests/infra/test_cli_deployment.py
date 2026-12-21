@@ -9,7 +9,8 @@ import typer
 from typer.testing import CliRunner
 
 from olf.cli import app
-from olf.common.profile import StageName
+from olf.common.developer_overrides import OVERRIDES
+from olf.common.profile import Provider, StageName
 
 runner = CliRunner()
 
@@ -69,7 +70,8 @@ _EXTERNAL_IDENTITY_YAML = (
 def fake_engine(monkeypatch: pytest.MonkeyPatch) -> _FakeEngine:
     engine = _FakeEngine()
     monkeypatch.setattr(
-        "olf.infra.commands.deployment._build_context", lambda *a, **k: SimpleNamespace(has_foundation=True)
+        "olf.infra.commands.deployment._build_context",
+        lambda *a, **k: SimpleNamespace(has_foundation=True, provider=Provider.LOCAL),
     )
     monkeypatch.setattr("olf.infra.commands.deployment._build_engine", lambda *a, **k: engine)
     return engine
@@ -80,7 +82,7 @@ def test_deploy_forwards_kubeconfig_path_to_build_context(monkeypatch: pytest.Mo
 
     def _capture_build_context(*args, **kwargs):
         calls.append(kwargs)
-        return object()
+        return SimpleNamespace(provider=Provider.LOCAL)
 
     engine = _FakeEngine()
     monkeypatch.setattr("olf.infra.commands.deployment._build_context", _capture_build_context)
@@ -166,7 +168,10 @@ def test_deploy_opts_into_a_platform_reset_only_when_asked(
     monkeypatch: pytest.MonkeyPatch, flag: list[str], allowed: bool
 ) -> None:
     calls: list[dict] = []
-    monkeypatch.setattr("olf.infra.commands.deployment._build_context", lambda *a, **k: calls.append(k) or object())
+    monkeypatch.setattr(
+        "olf.infra.commands.deployment._build_context",
+        lambda *a, **k: calls.append(k) or SimpleNamespace(provider=Provider.LOCAL),
+    )
     monkeypatch.setattr("olf.infra.commands.deployment._build_engine", lambda *a, **k: _FakeEngine())
 
     result = runner.invoke(app, ["infra", "deploy", *flag])
@@ -204,6 +209,21 @@ def test_deploy_routes_phase_flag(fake_engine: _FakeEngine) -> None:
 
     assert result.exit_code == 0
     assert fake_engine.deploy_calls == [DeploymentPhase.PLATFORM]
+
+
+@pytest.mark.parametrize("command", ["deploy", "plan"])
+def test_deploy_and_plan_warn_about_developer_overrides_only_when_set(
+    fake_engine: _FakeEngine, monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    for entry in OVERRIDES:
+        monkeypatch.delenv(entry.name.replace("{SCOPE}", "LOCAL"), raising=False)
+    quiet = runner.invoke(app, ["infra", command])
+    monkeypatch.setenv("PROJECT_CODE_IMAGE_TAG", "dev-1")
+    loud = runner.invoke(app, ["infra", command])
+
+    assert "developer overrides" not in quiet.stderr
+    assert "WARN: developer overrides set in this shell" in loud.stderr
+    assert "PROJECT_CODE_IMAGE_TAG=dev-1" in loud.stderr
 
 
 def test_deploy_rejects_unknown_phase(fake_engine: _FakeEngine) -> None:

@@ -7,6 +7,7 @@ import pytest
 from typer.testing import CliRunner
 
 from olf.cli import app
+from olf.common.developer_overrides import OVERRIDES
 from olf.common.tooling.process import ProcessRunner
 
 runner = CliRunner()
@@ -299,6 +300,27 @@ def test_profile_resolve_reports_whether_the_portal_is_deployed(tmp_path: Path, 
 
     assert result.exit_code == 0
     assert line in result.output.splitlines()
+
+
+def test_profile_resolve_reports_developer_overrides_set_in_the_shell(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "openlakeforge.yaml").write_text(_VALID_PROFILE, encoding="utf-8")
+    for entry in OVERRIDES:
+        monkeypatch.delenv(entry.name.replace("{SCOPE}", "LOCAL"), raising=False)
+
+    clean = runner.invoke(app, ["profile", "resolve", "--project", str(tmp_path)])
+    clean_json = runner.invoke(app, ["profile", "resolve", "--project", str(tmp_path), "--json"])
+    monkeypatch.setenv("PROJECT_CODE_IMAGE_TAG", "dev-1")
+    text = runner.invoke(app, ["profile", "resolve", "--project", str(tmp_path)])
+    as_json = runner.invoke(app, ["profile", "resolve", "--project", str(tmp_path), "--json"])
+
+    assert "overrides: none" in clean.output
+    assert json.loads(clean_json.output)["overrides"] == []
+    assert "PROJECT_CODE_IMAGE_TAG=dev-1" in text.output
+    assert "overrides: none" not in text.output
+    (override,) = json.loads(as_json.output)["overrides"]
+    assert (override["name"], override["value"]) == ("PROJECT_CODE_IMAGE_TAG", "dev-1")
 
 
 def test_profile_validate_notes_a_cloud_project_taken_from_the_environment(tmp_path: Path) -> None:

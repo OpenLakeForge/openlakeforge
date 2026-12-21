@@ -8,6 +8,7 @@ from pathlib import Path
 
 import typer
 
+from olf.common.developer_overrides import format_overrides, set_overrides
 from olf.common.node_sizes import load_node_pool
 from olf.common.profile import (
     ComputeEngine,
@@ -56,8 +57,6 @@ def validate(
             "Notice: the cloud project comes from the environment. "
             "Set spec.provider.account to pin it, so a shell left on another project cannot deploy or destroy there."
         )
-    if profile.compute_engine is not ComputeEngine.TRINO:
-        typer.echo(f"Notice: compute engine '{profile.compute_engine.value}' is experimental.")
     if profile.compute_engine is ComputeEngine.SPARK:
         typer.echo("Notice: olf builds the project-code image with Spark; the published image does not install it.")
 
@@ -76,8 +75,13 @@ def resolve(
         raise typer.Exit(code=1) from exc
 
     topology = resolve_topology(profile)
+    overrides = set_overrides(os.environ, topology.provider.value)
     if json_output:
-        typer.echo(json.dumps(json.loads(topology.render_json()) | {"project": vars(resolved_project)}, sort_keys=True))
+        report = {
+            "project": vars(resolved_project),
+            "overrides": [{"name": n, "value": v, "replaces": r} for n, v, r in overrides],
+        }
+        typer.echo(json.dumps(json.loads(topology.render_json()) | report, sort_keys=True))
         return
 
     # An onprem cluster is the operator's own, so only the platform and artifacts phases are olf's to run.
@@ -115,3 +119,6 @@ def resolve(
         f"project: source={resolved_project.source} image={resolved_project.image_repository or 'provider registry'} "
         f"pull_secret={resolved_project.pull_secret_name}"
     )
+    typer.echo("overrides: none" if not overrides else "overrides (developer variables set in this shell):")
+    for line in format_overrides(overrides):
+        typer.echo(f"  {line}")
