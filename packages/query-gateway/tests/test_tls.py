@@ -125,7 +125,9 @@ def test_a_reset_during_a_slow_handshake_leaves_no_relay_running(tmp_path: Path)
         silent.close()
 
 
-def test_a_connector_that_cannot_load_quack_closes_its_forwarder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_connector_that_cannot_load_quack_closes_its_forwarder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     cert, _ = _certificate(tmp_path, "pod")
     made: list[TlsForwarder] = []
     closed: list[bool] = []
