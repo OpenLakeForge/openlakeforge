@@ -44,7 +44,7 @@ class CloudProvider:
     backend: CloudBackend
     tools: Toolkit
     _environ: Mapping[str, str] = field(default_factory=lambda: os.environ)
-    # `<running> -> <pinned>` when the last `plan` found a higher `spec.cluster.kubernetes_version` than the cluster runs.
+    # `<running> -> <pinned>`, set when the last `plan` found a higher pinned `spec.cluster.kubernetes_version`.
     kubernetes_upgrade: str | None = field(default=None, init=False)
 
     @classmethod
