@@ -107,4 +107,3 @@ class TlsConnector:
         db.execute("LOAD quack")
         address = f"quack:127.0.0.1:{forwarder.port}"
         return PodConnection(db, address, pod.token, self._identity, forwarder.reset, forwarder.close)
-

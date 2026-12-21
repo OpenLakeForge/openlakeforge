@@ -13,7 +13,9 @@ import pytest
 
 from openlakeforge_query_gateway.tls import TlsForwarder
 
-pytestmark = pytest.mark.skipif(shutil.which("openssl") is None, reason="the openssl command is needed to make certificates")
+pytestmark = pytest.mark.skipif(
+    shutil.which("openssl") is None, reason="the openssl command is needed to make certificates"
+)
 
 
 def _certificate(directory: Path, name: str) -> tuple[Path, Path]:
