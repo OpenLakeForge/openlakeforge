@@ -119,9 +119,9 @@ olf query --stage dev "SELECT count(*) FROM order_revenue_gold.mart_order_revenu
 
 Make the failed run of the
 [monitoring walkthrough](../guides/operations/monitoring-walkthrough.md): in
-Dagster, open the `order_revenue` job, select its Silver and Gold assets only,
-and launch it with the run tags `openlakeforge/full_refresh: not-a-scope` and
-`floe/full_refresh: true`. Then follow its steps 1 to 5 in the Portal: the
+Dagster, open the `order_revenue_pipeline` job, select its Silver and Gold
+assets only, and launch it with the run tags
+`openlakeforge/full_refresh: not-a-scope` and `floe/full_refresh: true`. Then follow its steps 1 to 5 in the Portal: the
 DEV overview needs attention, the failed run, its logs and its quality
 report.
 
@@ -149,19 +149,21 @@ olf infra e2e durability verify --baseline baseline.json --stage dev -f openlake
 ```
 
 `verify` exits non-zero for any lost table, run, dashboard, entity or object,
-for fewer rows, and for a changed snapshot id or activation pointer. On K3s,
-where it refuses `onprem`, run the `olf query` of scene 2 before and after
-the upgrade instead, and compare the counts.
+for fewer rows, and for a changed snapshot id or a missing activation
+pointer. On K3s, where it refuses `onprem`, run the `olf query` of scene 2
+before and after the upgrade instead, and compare the counts.
 
-**Restore.** Back up the stage, run the product again so that the stage
-holds new data, then restore the backup onto the running cluster:
+**Restore.** Record what the stage holds and back it up, run the product
+again so that the stage holds new data, then restore the backup onto the
+running cluster and check it against the record:
 
 ```bash
 export OLF_BACKUP_PASSPHRASE=<passphrase>
+olf infra e2e durability capture --output restore-baseline.json --stage dev -f openlakeforge.yaml
 olf infra backup --output ./backup -f openlakeforge.yaml
 olf infra product run order_revenue --stage dev
 olf infra restore --from ./backup
-olf infra e2e durability verify --baseline baseline.json --stage dev -f openlakeforge.yaml
+olf infra e2e durability verify --baseline restore-baseline.json --stage dev -f openlakeforge.yaml
 ```
 
 The restore stops the stage's workloads, reloads the databases and the
