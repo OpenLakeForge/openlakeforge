@@ -95,7 +95,8 @@ jobs:
           mkdir -p evidence
           report="evidence/repository-${GITHUB_SHA}.json"
           trivy fs --scanners vuln,secret,misconfig --file-patterns 'pip:requirements\.lock' \
-            --skip-dirs tools/olf/tests/fixtures --format json --output "${report}" .
+            --skip-dirs tools/olf/tests/fixtures \
+            --skip-files infra/terraform/modules/query/agent-sandbox/tests/agent-sandbox-fixture.yaml --format json --output "${report}" .
           trivy convert --format table --exit-code 1 "${report}"
 
       - name: Upload scan evidence
