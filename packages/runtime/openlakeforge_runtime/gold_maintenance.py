@@ -161,12 +161,12 @@ def open_catalog() -> Any:
 
 
 def storage_definition() -> StorageDefinition:
-    """The Gold store as Floe lists it. The bucket is a name only: Floe lists each table's own location."""
+    """The Gold store as Floe lists it. Floe takes the bucket from each table's own location, so none is named."""
     env = os.environ
     return StorageDefinition(
         name="lakehouse_gold",
         type="s3",
-        bucket=env.get("OPENLAKEFORGE_STORAGE_GOLD_BUCKET") or None,
+        bucket=None,
         region=env.get("OPENLAKEFORGE_STORAGE_REGION") or None,
         account=None,
         container=None,
