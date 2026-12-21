@@ -445,15 +445,15 @@ class Sessions:
         with entry.guard:
             if entry.statement is not statement or statement.closed:
                 return  # stale: replaced or cancelled since this timer was set
-            statement.closed, entry.statement = True, None
             lock = entry.conn_lock
         if not lock.acquire(blocking=False):
+            self._arm(subject, entry, statement)  # a fetch is running: the statement is in use, try again later
             return
         try:
             with entry.guard:
-                if entry.statement is not None or entry.starting or entry.conn_lock is not lock:
+                if entry.statement is not statement or statement.closed or entry.conn_lock is not lock:
                     return
-                entry.evicted = True
+                statement.closed, entry.statement, entry.evicted = True, None, True
                 conn, entry.conn, entry.pod = entry.conn, None, None
             with self._guard:
                 if self._subjects.get(subject) is entry:
