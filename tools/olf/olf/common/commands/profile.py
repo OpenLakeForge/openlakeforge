@@ -60,7 +60,7 @@ def validate(
     if profile.platform_version is None:
         typer.echo(
             "Notice: nothing ties this profile to an olf release. "
-            "Set spec.platform.version (for example '0.9') to pin it, so a newer olf cannot upgrade the platform for you."
+            "Set spec.platform.version (for example '0.9') to pin it, so a newer olf cannot upgrade the platform."
         )
     if profile.compute_engine is ComputeEngine.SPARK:
         typer.echo("Notice: olf builds the project-code image with Spark; the published image does not install it.")
