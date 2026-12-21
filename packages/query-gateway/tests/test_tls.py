@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import resource
 import shutil
 import socket
 import ssl
@@ -178,4 +180,39 @@ def test_every_byte_the_pod_sent_before_closing_reaches_a_slow_client(tmp_path: 
             assert received == size
     finally:
         forwarder.close()
+        server.close()
+
+
+def test_the_relay_works_with_descriptors_beyond_the_select_limit(tmp_path: Path) -> None:
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if hard != resource.RLIM_INFINITY and hard < 1300:
+        pytest.skip("the descriptor limit cannot be raised past 1024")
+    cert, key = _certificate(tmp_path, "pod")
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    server = socket.create_server(("127.0.0.1", 0))
+
+    def echo() -> None:
+        raw, _ = server.accept()
+        with context.wrap_socket(raw, server_side=True) as tls_socket:
+            tls_socket.sendall(tls_socket.recv(100))
+
+    threading.Thread(target=echo, daemon=True).start()
+    held: list[int] = []
+    resource.setrlimit(resource.RLIMIT_NOFILE, (max(soft, 1300), hard))
+    try:
+        while (fd := os.dup(0)) <= 1030:
+            held.append(fd)
+        held.append(fd)
+        forwarder = TlsForwarder("localhost", server.getsockname()[1], str(cert))
+        try:
+            with socket.create_connection(("127.0.0.1", forwarder.port), timeout=5) as client:
+                client.sendall(b"ping")
+                assert client.recv(100) == b"ping"
+        finally:
+            forwarder.close()
+    finally:
+        for fd in held:
+            os.close(fd)
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
         server.close()

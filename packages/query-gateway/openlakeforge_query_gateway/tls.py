@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import select
+import selectors
 import socket
 import ssl
 import threading
@@ -103,17 +103,32 @@ class TlsForwarder:
         peer: dict[socket.socket, socket.socket] = {client: upstream, upstream: client}
         ended: set[socket.socket] = set()  # sides that reached EOF: no longer read, their buffered bytes still flushed
         half_closed = False
+        selector = selectors.DefaultSelector()  # not select(): that fails for descriptors above FD_SETSIZE
+        registered: dict[socket.socket, int] = {}
         try:
             while True:
-                reading = [s for s in peer if s not in ended and len(waiting[peer[s]]) < _BUFFER]
-                writing = [s for s in peer if waiting[s]]
-                if not reading and not writing:
+                for sock in peer:
+                    mask = 0
+                    if sock not in ended and len(waiting[peer[sock]]) < _BUFFER:
+                        mask |= selectors.EVENT_READ
+                    if waiting[sock]:
+                        mask |= selectors.EVENT_WRITE
+                    current = registered.get(sock, 0)
+                    if mask != current:
+                        if not mask:
+                            selector.unregister(sock)
+                        elif current:
+                            selector.modify(sock, mask, sock)
+                        else:
+                            selector.register(sock, mask, sock)
+                        registered[sock] = mask
+                if not any(registered.values()):
                     return
-                readable, writable, _ = select.select(reading, writing, [])
-                for sock in writable:
-                    _flush(sock, waiting[sock])
-                for sock in readable:
-                    if not _fill(sock, waiting[peer[sock]]):
+                for key, mask in selector.select():
+                    sock = key.data
+                    if mask & selectors.EVENT_WRITE:
+                        _flush(sock, waiting[sock])
+                    if mask & selectors.EVENT_READ and not _fill(sock, waiting[peer[sock]]):
                         ended.add(sock)
                 if client in ended and not waiting[upstream]:
                     return  # an SSL socket cannot be half-closed: the request is out, end the relay
@@ -123,9 +138,10 @@ class TlsForwarder:
                     if not half_closed:
                         client.shutdown(socket.SHUT_WR)  # the reply is complete; the client sees EOF
                         half_closed = True
-        except (OSError, ValueError):  # ValueError: a socket closed by reset() under select
+        except (OSError, ValueError, KeyError):  # a socket closed by reset() under the selector
             pass
         finally:
+            selector.close()
             self._release(client, upstream)
 
     def close(self) -> None:
