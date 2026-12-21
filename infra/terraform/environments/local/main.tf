@@ -700,8 +700,8 @@ module "perimeter" {
     local.query_api_enabled ? [for name in keys(local.enabled_stages) : "stage/${name}/query_api"] : [],
     keys(local.static_root_routes),
   )
-  scope                = local.identity_scope
-  login_audience       = local.identity_dex ? local.identity_oidc.clients["olf-cli"].client_id : null
+  scope          = local.identity_scope
+  login_audience = local.identity_dex ? local.identity_oidc.clients["olf-cli"].client_id : null
 
   github_organization = try(var.identity_github.organization, null)
 }

@@ -461,7 +461,9 @@ def _scan_after_failure(cfg: E2EConfig) -> None:
 
 
 def _publishes(cfg: E2EConfig, what: Literal["routes", "perimeter", "portal"]) -> bool:
-    """Whether the contract publishes routes, an enabled perimeter or the portal route; with no contract read, the table's expectation."""
+    """Whether the contract publishes routes, an enabled perimeter or the portal route.
+
+    With no contract read, the table's expectation."""
     if cfg.provider_contracts is None:
         return cfg.spec.ingress
     access = cfg.provider_contracts["shared"]["access"]
