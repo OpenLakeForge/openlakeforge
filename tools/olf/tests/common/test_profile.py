@@ -2250,7 +2250,11 @@ def test_the_kubernetes_version_is_latest_or_a_minor_and_defaults_to_latest(
 
 @pytest.mark.parametrize(
     ("value", "message"),
-    [("1.32.1", "minor version like '1.32', not a patch"), ("newest", "must be 'latest' or a minor"), (1.32, "must be")],
+    [
+        ("1.32.1", "minor version like '1.32', not a patch"),
+        ("newest", "must be 'latest' or a minor"),
+        (1.32, "must be"),
+    ],
 )
 def test_a_patch_or_malformed_kubernetes_version_is_refused(value, message, tmp_path: Path) -> None:
     document = _with_cluster(_AWS, kubernetes_version=value)

@@ -211,7 +211,8 @@ def plan(
         }
         checks = [check]
         if upgrade:
-            checks.append({"id": "kubernetes-upgrade", "status": "changes", "message": f"Kubernetes upgrade: {upgrade}"})
+            message = f"Kubernetes upgrade: {upgrade}"
+            checks.append({"id": "kubernetes-upgrade", "status": "changes", "message": message})
         typer.echo(json.dumps({"command": "infra plan", "ok": True, "changes": changes, "checks": checks}, indent=2))
     else:
         typer.echo(message)

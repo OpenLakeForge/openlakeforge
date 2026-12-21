@@ -8,10 +8,9 @@ Terraform/kubectl/aws-or-az calls through `CloudBackend`, mirroring
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from pathlib import Path
-
-import re
 
 from olf.common import log
 from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
