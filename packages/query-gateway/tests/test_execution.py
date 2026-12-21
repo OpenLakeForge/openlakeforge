@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -29,6 +30,7 @@ class FakeConnection:
         self.identified: list[str] = []
         self.block = threading.Event()  # set: execute returns
         self.hold = False
+        self.hold_fetch = False
         self.deaf = False  # ignores interrupt(), like a pod computing before its first row
         self.stuck = False  # ignores abort() too, like a call wedged inside DuckDB
         self.fail: str | None = None
@@ -54,6 +56,11 @@ class FakeConnection:
         return [("n", "BIGINT"), ("s", "VARCHAR")]
 
     def fetchmany(self, size: int) -> list[Sequence[Any]]:
+        if self.hold_fetch:
+            self._interrupted.clear()
+            while not self.block.wait(0.01):
+                if self._interrupted.is_set():
+                    raise duckdb.InterruptException("INTERRUPT Error: Interrupted!")
         taken, self._left = self._left[:size], self._left[size:]
         return taken
 
@@ -314,3 +321,30 @@ def test_abandoned_calls_do_not_exhaust_other_subjects() -> None:
     assert s.page("bob", s.submit("bob", "tok", "select"), 10).rows
     for conn in wedged:
         conn.block.set()
+
+
+def test_cancel_ends_a_fetch_the_pod_never_answers_and_the_next_statement_runs() -> None:
+    s, connections = sessions(first_page_wait=0.05, cancel_wait=0.1)
+    statement = s.submit("ann", "tok", "select")
+    conn = connections["claim-ann"]
+    conn.hold_fetch = conn.deaf = True
+    errors: list[Exception] = []
+
+    def fetch() -> None:
+        try:
+            s.page("ann", statement, 1)
+        except QueryError as exc:
+            errors.append(exc)
+
+    paging = threading.Thread(target=fetch, daemon=True)
+    paging.start()
+    time.sleep(0.2)  # the fetch is now blocked on the pod
+
+    started = time.monotonic()
+    s.cancel("ann", statement)
+    assert time.monotonic() - started < 2.0
+    paging.join(2.0)
+    assert not paging.is_alive() and errors
+
+    conn.hold_fetch = conn.deaf = False
+    assert s.page("ann", s.submit("ann", "tok", "select"), 10).rows
