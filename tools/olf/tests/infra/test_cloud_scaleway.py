@@ -582,18 +582,20 @@ def test_a_shell_project_other_than_the_profile_is_refused_before_any_cloud_call
     assert api.calls == []
 
 
-def test_the_state_bucket_follows_the_profile_project_when_the_variable_is_unset(
+def test_the_provider_resolves_the_profile_project_once_for_every_backend_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from olf.infra.deployment.engine import build_provider
+
     monkeypatch.setattr(scaleway, "scaleway_key_principal", lambda environ: "user_id:abc")
-    config = CloudDeploymentConfig.from_environment(
-        {"PROJECT_CODE_IMAGE_REPOSITORY": "ghcr.io/acme/code"}, context=_pinned_context(tmp_path, "1a2b3c4d-1111")
-    )
     shell = {k: v for k, v in _ENV.items() if k != "SCW_DEFAULT_PROJECT_ID"}
+    provider = build_provider(_pinned_context(tmp_path, "1a2b3c4d-1111"), environ=shell)
 
-    variables = ScalewayBackend(shell)._platform_variables(config, _FACTS)
+    destroy = provider.backend.foundation_destroy_variables(provider.config, provider._environ)
+    platform = provider.backend._platform_variables(provider.config, _FACTS)
 
-    assert variables["foundation_state_bucket"] == "legacy-tfstate-1a2b3c4d"
+    assert destroy["project_id"] == "1a2b3c4d-1111"
+    assert platform["foundation_state_bucket"] == "legacy-tfstate-1a2b3c4d"
 
 
 def test_the_legacy_profile_shorthand_keeps_the_pinned_project_and_its_mismatch_check(tmp_path: Path) -> None:

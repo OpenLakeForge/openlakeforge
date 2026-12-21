@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from olf.common.deployment.inspection import DoctorItem, DoctorReport, base_report, docker_health
-from olf.common.terraform_state import STATE_PROVIDERS, backend_credentials, with_account
+from olf.common.terraform_state import STATE_PROVIDERS, backend_credentials
 from olf.common.tooling import docker as docker_tooling
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.backend import CloudBackend, FoundationFacts
@@ -88,11 +88,7 @@ class CloudProvider:
         }
         # Every Terraform command on a remote-state root reads the state, not only init.
         scope = self.backend.scope
-        state_keys = (
-            backend_credentials(scope, with_account(scope, self.config.context.topology.account, self._environ))
-            if scope in STATE_PROVIDERS
-            else {}
-        )
+        state_keys = backend_credentials(scope, self._environ) if scope in STATE_PROVIDERS else {}
         return {
             **command_environment,
             **state_keys,

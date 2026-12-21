@@ -9,6 +9,7 @@ belongs in this module.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -238,31 +239,31 @@ class DeploymentEngine:
             raise DeploymentPreconditionError(f"project is not runnable: {reason}")
 
 
-def _aws_backend() -> CloudBackend:
+def _aws_backend(environ: Mapping[str, str]) -> CloudBackend:
     from olf.infra.deployment.cloud.aws import AwsBackend
 
     return AwsBackend()
 
 
-def _azure_backend() -> CloudBackend:
+def _azure_backend(environ: Mapping[str, str]) -> CloudBackend:
     from olf.infra.deployment.cloud.azure import AzureBackend
 
     return AzureBackend()
 
 
-def _scaleway_backend() -> CloudBackend:
+def _scaleway_backend(environ: Mapping[str, str]) -> CloudBackend:
     from olf.infra.deployment.cloud.scaleway import ScalewayBackend
 
-    return ScalewayBackend()
+    return ScalewayBackend(environ)
 
 
-def _ovhcloud_backend() -> CloudBackend:
+def _ovhcloud_backend(environ: Mapping[str, str]) -> CloudBackend:
     from olf.infra.deployment.cloud.ovhcloud import OvhcloudBackend
 
-    return OvhcloudBackend()
+    return OvhcloudBackend(environ)
 
 
-_CLOUD_BACKENDS: dict[Provider, Callable[[], CloudBackend]] = {
+_CLOUD_BACKENDS: dict[Provider, Callable[[Mapping[str, str]], CloudBackend]] = {
     Provider.OVHCLOUD: _ovhcloud_backend,
     Provider.AWS: _aws_backend,
     Provider.AZURE: _azure_backend,
@@ -290,8 +291,13 @@ def build_provider(
         from olf.infra.deployment.cloud.config import CloudDeploymentConfig
         from olf.infra.deployment.cloud.provider import CloudProvider
 
+        from olf.common.terraform_state import with_account
+
+        # The one place the profile's cloud project meets the environment: the provider and its backend both
+        # read this mapping, so no call site resolves the project again.
+        resolved = with_account(context.provider.value, context.topology.account, environ or os.environ)
         cloud_config = CloudDeploymentConfig.from_environment(environ or {}, context=context, var_file=var_file)
-        backend = _CLOUD_BACKENDS[context.provider]()
-        return CloudProvider.create(cloud_config, backend, toolkit=toolkit, environ=environ)
+        backend = _CLOUD_BACKENDS[context.provider](resolved)
+        return CloudProvider.create(cloud_config, backend, toolkit=toolkit, environ=resolved)
 
     raise UnsupportedProviderError(f"provider {context.provider!r} is not supported")
