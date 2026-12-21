@@ -299,3 +299,17 @@ def test_profile_resolve_reports_whether_the_portal_is_deployed(tmp_path: Path, 
 
     assert result.exit_code == 0
     assert line in result.output.splitlines()
+
+
+def test_profile_validate_notes_a_cloud_project_taken_from_the_environment(tmp_path: Path) -> None:
+    profile = _VALID_PROFILE.replace("type: local", "type: scaleway\n    region: nl-ams")
+    (tmp_path / "openlakeforge.yaml").write_text(profile, encoding="utf-8")
+    without = runner.invoke(app, ["profile", "validate", "--project", str(tmp_path)])
+    pinned = profile.replace("region: nl-ams", "region: nl-ams\n    account:\n      project_id: 1b2c")
+    (tmp_path / "openlakeforge.yaml").write_text(pinned, encoding="utf-8")
+
+    with_account = runner.invoke(app, ["profile", "validate", "--project", str(tmp_path)])
+
+    assert "the cloud project comes from the environment" in without.output
+    assert with_account.exit_code == 0, with_account.output
+    assert "comes from the environment" not in with_account.output

@@ -61,7 +61,7 @@ _SPEC_FIELDS = {
     "observability",
 }
 _SIZE_BLOCK_FIELDS = {"size"}
-_PROVIDER_FIELDS = {"type", "region", "cluster"}
+_PROVIDER_FIELDS = {"type", "region", "cluster", "account"}
 _ACCESS_FIELDS = {"base_domain", "tls", "trusted_proxies", "acme_email", "acme_dns01", "portal"}
 _PORTAL_FIELDS = {"enabled"}
 _ACME_DNS01_FIELDS = {"provider", "api_token_secret_ref"}
@@ -271,6 +271,8 @@ class ComputeEngine(StrEnum):
     SPARK = "spark"
 
 
+# The one key `spec.provider.account` takes per provider: the cloud project a deployment lives in.
+_ACCOUNT_FIELDS = {Provider.SCALEWAY: "project_id", Provider.OVHCLOUD: "service"}
 # Their roots pass no `query_sizing` to modules/query/trino, so a larger size would be a silent no-op (ADR 0011).
 _UNSIZED_QUERY_PROVIDERS = (Provider.AWS, Provider.AZURE)
 # The providers whose root passes `job_sizing` on; anywhere else a larger jobs size would be a silent no-op.
@@ -282,6 +284,8 @@ class ProviderSpec:
     type: Provider
     region: str | None = None
     cluster_context: str | None = None
+    # The cloud project (Scaleway project ID, OVHcloud Public Cloud project), set only when the profile names it.
+    account: str | None = None
 
 
 @dataclass(frozen=True)
@@ -581,6 +585,8 @@ class DeploymentTopology:
     observability: ResolvedObservability = ResolvedObservability()
     # The kubeconfig context of the operator's own cluster; set only for provider 'onprem'.
     cluster_context: str | None = None
+    # The cloud project the profile pins (scaleway, ovhcloud); None leaves it to the environment.
+    account: str | None = None
     # The customer's S3-compatible store (onprem only); None means the in-cluster SeaweedFS.
     storage_endpoint: str | None = None
     storage_region: str = DEFAULT_STORAGE_REGION
@@ -617,6 +623,7 @@ class DeploymentTopology:
                 "provider": self.provider.value,
                 "region": self.region,
                 **({"cluster_context": self.cluster_context} if self.cluster_context else {}),
+                **({"account": self.account} if self.account else {}),
                 **({"state_namespace": self.state_namespace} if self.state_namespace else {}),
                 **({"state_store": vars(self.state_store)} if self.state_store else {}),
                 "preset": self.preset.value,
@@ -728,6 +735,24 @@ def _validate_stage(name: str, document: object, *, source: str) -> StageSpec:
     )
 
 
+def _validate_account(document: Mapping[str, Any], provider: Provider, *, source: str) -> str | None:
+    if "account" not in document:
+        return None
+    key = _ACCOUNT_FIELDS.get(provider)
+    if key is None:
+        raise DeploymentProfileError(
+            f"{source}: spec.provider.account is only valid when spec.provider.type is 'scaleway' or 'ovhcloud'"
+        )
+    account = document["account"]
+    if not isinstance(account, Mapping):
+        raise DeploymentProfileError(f"{source}: spec.provider.account must be an object with '{key}'")
+    _forbid_unexpected(account, {key}, where=f"{source}: spec.provider.account")
+    value = account.get(key)
+    if not isinstance(value, str) or not value:
+        raise DeploymentProfileError(f"{source}: spec.provider.account.{key} must be a non-empty string")
+    return value
+
+
 def _validate_provider(document: object, *, source: str) -> ProviderSpec:
     if not isinstance(document, Mapping):
         raise DeploymentProfileError(f"{source}: spec.provider must be an object")
@@ -751,13 +776,14 @@ def _validate_provider(document: object, *, source: str) -> ProviderSpec:
         raise DeploymentProfileError(
             f"{source}: spec.provider.region is required for {provider.value} (e.g. {_EXAMPLE_REGIONS[provider]})"
         )
+    account = _validate_account(document, provider, source=source)
     cluster = document.get("cluster")
     if provider != Provider.ONPREM:
         if "cluster" in document:
             raise DeploymentProfileError(
                 f"{source}: spec.provider.cluster is only valid when spec.provider.type is 'onprem'"
             )
-        return ProviderSpec(type=provider, region=region)
+        return ProviderSpec(type=provider, region=region, account=account)
     if not isinstance(cluster, Mapping):
         raise DeploymentProfileError(f"{source}: spec.provider.cluster must be an object with a 'context'")
     _forbid_unexpected(cluster, {"context"}, where=f"{source}: spec.provider.cluster")
@@ -1693,6 +1719,7 @@ def resolve_topology(profile: DeploymentProfile) -> DeploymentTopology:
         jobs_size=profile.jobs_size,
         observability=_resolve_observability(profile),
         cluster_context=profile.provider.cluster_context,
+        account=profile.provider.account,
         storage_endpoint=profile.storage_endpoint,
         storage_region=profile.storage_region,
         storage_class=profile.storage_class,
@@ -1728,7 +1755,12 @@ def resolve_declared_project(
 
 
 def legacy_single_stage_topology(
-    *, provider: Provider, preset: Preset, cluster_context: str | None = None, region: str | None = None
+    *,
+    provider: Provider,
+    preset: Preset,
+    cluster_context: str | None = None,
+    region: str | None = None,
+    account: str | None = None,
 ) -> DeploymentTopology:
     """The v0.2 compatibility path: `olf infra deploy --provider <provider>
     --profile <preset>` resolves to one enabled DEV stage using the preset's
@@ -1737,7 +1769,7 @@ def legacy_single_stage_topology(
     rather than a second code path."""
     profile = DeploymentProfile(
         name="legacy",
-        provider=ProviderSpec(type=provider, cluster_context=cluster_context, region=region),
+        provider=ProviderSpec(type=provider, cluster_context=cluster_context, region=region, account=account),
         preset=preset,
         stages=(StageSpec(name=StageName.DEV),),
     )
