@@ -2,14 +2,9 @@
 
 from __future__ import annotations
 
-import shutil
-import socket
-import ssl
-import subprocess
 import threading
 import time
 from collections.abc import Sequence
-from pathlib import Path
 from typing import Any
 
 import duckdb
@@ -23,7 +18,6 @@ from openlakeforge_query_gateway.execution import (
     NotFoundError,
     QueryError,
     Sessions,
-    TlsForwarder,
     iceberg_identity,
     jsonable,
 )
@@ -41,6 +35,8 @@ class FakeConnection:
         self.fail: str | None = None
         self.is_alive = True
         self.closed = False
+        self.interrupts = 0
+        self.results_closed = 0
         self._left: list[Sequence[Any]] = []
         self._interrupted = threading.Event()
 
@@ -63,9 +59,11 @@ class FakeConnection:
         return taken
 
     def close_result(self) -> None:
+        self.results_closed += 1
         self._left = []
 
     def interrupt(self) -> None:
+        self.interrupts += 1
         if not self.deaf:
             self._interrupted.set()
 
@@ -83,13 +81,23 @@ class FakeConnection:
 class FakeClaims:
     def __init__(self) -> None:
         self.expired: list[str] = []
+        self._generation: dict[str, int] = {}
+        self._owner: dict[str, str] = {}
+        self.extended: list[str] = []
 
     def ensure(self, subject: str) -> Pod:
-        name = f"claim-{subject}" + "".join(f"-{n}" for n in range(1, 1 + len(self.expired)))
+        generation = self._generation.get(subject, 0)
+        name = f"claim-{subject}" + (f"-{generation}" if generation else "")
+        self._owner[name] = subject
         return Pod(name, "quack-token", f"{subject}.pods")
 
     def expire(self, pod: Pod) -> None:
         self.expired.append(pod.name)
+        subject = self._owner[pod.name]
+        self._generation[subject] = self._generation.get(subject, 0) + 1
+
+    def extend(self, pod: Pod) -> None:
+        self.extended.append(pod.name)
 
     def wait_ready(self, pod: Pod, timeout: float) -> Pod:
         return pod
@@ -227,48 +235,47 @@ def test_the_token_is_quoted_as_a_sql_literal() -> None:
     assert "ACCESS_DELEGATION_MODE 'vended_credentials'" in attach
 
 
-def _certificate(directory: Path, name: str) -> tuple[Path, Path]:
-    cert, key = directory / f"{name}.pem", directory / f"{name}.key"
-    subprocess.run(
-        ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=pod.test",
-         "-addext", "subjectAltName=DNS:localhost", "-keyout", str(key), "-out", str(cert)],
-        check=True, capture_output=True,
-    )  # fmt: skip
-    return cert, key
+def test_an_expiry_for_a_replaced_statement_leaves_the_new_one_alone() -> None:
+    s, connections = sessions()
+    entry = s._entry("ann")
+    old_id = s.submit("ann", "tok", "select")
+    old = entry.statement
+    assert old is not None
+    new_id = s.submit("ann", "tok", "select")
+    conn = connections["claim-ann"]
+    interrupts, closed = conn.interrupts, conn.results_closed
+
+    s._expire(entry, old)  # a timer that was already running when the statement was replaced
+
+    assert (conn.interrupts, conn.results_closed) == (interrupts, closed)
+    assert old_id != new_id and s.page("ann", new_id, 10).rows
 
 
-@pytest.mark.skipif(shutil.which("openssl") is None, reason="the openssl command is needed to make certificates")
-def test_the_forwarder_trusts_only_the_stage_ca(tmp_path: Path) -> None:
-    cert, key = _certificate(tmp_path, "pod")
-    other, _ = _certificate(tmp_path, "other")
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(cert, key)
-    server = socket.create_server(("127.0.0.1", 0))
+def test_a_long_statement_extends_its_claim_at_most_once_a_minute() -> None:
+    now = [0.0]
+    claims = FakeClaims()
+    s, _ = sessions(claims, clock=lambda: now[0])
+    statement = s.submit("ann", "tok", "select")
+    for moment in (10.0, 59.0):
+        now[0] = moment
+        s.page("ann", statement, 1)
+    assert claims.extended == []
+    for moment in (61.0, 90.0, 121.0):
+        now[0] = moment
+        s.page("ann", statement, 1)
+    assert claims.extended == ["claim-ann", "claim-ann"]
 
-    def echo() -> None:
-        while True:
-            try:
-                raw, _ = server.accept()
-                with context.wrap_socket(raw, server_side=True) as tls:
-                    tls.sendall(tls.recv(100))
-            except OSError:
-                continue
 
-    threading.Thread(target=echo, daemon=True).start()
-    port = server.getsockname()[1]
-
-    def roundtrip(ca: Path) -> bytes:
-        forwarder = TlsForwarder("localhost", port, str(ca))
-        try:
-            with socket.create_connection(("127.0.0.1", forwarder.port), timeout=5) as client:
-                client.sendall(b"ping")
-                try:
-                    return client.recv(100)
-                except ConnectionResetError:
-                    return b""
-        finally:
-            forwarder.close()
-
-    assert roundtrip(cert) == b"ping"
-    assert roundtrip(other) == b""
-    server.close()
+def test_abandoned_calls_do_not_exhaust_other_subjects() -> None:
+    s, connections = sessions(first_page_wait=0.02, cancel_wait=0.05)
+    wedged = []
+    for n in range(10):  # more than any small shared pool
+        subject = f"wedged-{n}"
+        s.submit(subject, "tok", "select")
+        conn = connections[f"claim-{subject}"]
+        conn.hold = conn.deaf = conn.stuck = True
+        wedged.append(conn)
+        s.cancel(subject, s.submit(subject, "tok", "select"))
+    assert s.page("bob", s.submit("bob", "tok", "select"), 10).rows
+    for conn in wedged:
+        conn.block.set()

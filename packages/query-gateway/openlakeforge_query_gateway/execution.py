@@ -7,21 +7,18 @@ import datetime as dt
 import decimal
 import math
 import secrets
-import select
-import socket
-import ssl
 import threading
+import time
 import uuid
 from collections.abc import Callable, Sequence
-from concurrent.futures import Future, ThreadPoolExecutor, wait
+from concurrent.futures import Future, wait
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 import duckdb
 
-from .claims import ClaimError, Pod
+from .claims import ClaimError, Pod, subject_hash
 
-QUACK_TLS_PORT = 9495
 POD_GONE = "the query was too large or was stopped; run it again"
 CANCELLED = "the statement was cancelled"
 SIGN_IN_FAILED = "could not sign you in to the catalog on your query pod"
@@ -44,6 +41,7 @@ class NotFoundError(QueryError):
 class Claims(Protocol):
     def ensure(self, subject: str) -> Pod: ...
     def wait_ready(self, pod: Pod, timeout: float) -> Pod: ...
+    def extend(self, pod: Pod) -> None: ...
     def expire(self, pod: Pod) -> None: ...
 
 
@@ -185,95 +183,6 @@ class PodConnection:
         self._on_close()
 
 
-class TlsForwarder:
-    """A 127.0.0.1 port that carries plain bytes to the pod's TLS port, checking its certificate in Python."""
-
-    def __init__(self, host: str, port: int, ca_file: str) -> None:
-        self._host = host
-        self._port = port
-        self._context = ssl.create_default_context(cafile=ca_file)
-        self._listener = socket.create_server(("127.0.0.1", 0))
-        self.port: int = self._listener.getsockname()[1]
-        self._sockets: set[socket.socket] = set()
-        self._guard = threading.Lock()
-        threading.Thread(target=self._accept, name=f"tls-forwarder-{self.port}", daemon=True).start()
-
-    def _accept(self) -> None:
-        while True:
-            try:
-                client, _ = self._listener.accept()
-            except OSError:
-                return
-            threading.Thread(target=self._serve, args=(client,), name="tls-forwarder-conn", daemon=True).start()
-
-    def _serve(self, client: socket.socket) -> None:
-        try:
-            upstream = self._context.wrap_socket(
-                socket.create_connection((self._host, self._port), timeout=10), server_hostname=self._host
-            )
-            upstream.settimeout(None)
-        except OSError:  # includes ssl.SSLError: an unverified pod gets no bytes at all
-            client.close()
-            return
-        with self._guard:
-            self._sockets |= {client, upstream}
-        self._relay(client, upstream)
-
-    def _relay(self, client: socket.socket, upstream: ssl.SSLSocket) -> None:
-        """Both directions on one thread: an SSL object is not safe to read and write from two threads."""
-        peer: dict[socket.socket, socket.socket] = {client: upstream, upstream: client}
-        try:
-            while True:
-                for source in select.select([client, upstream], [], [])[0]:
-                    while True:
-                        data = source.recv(65536)
-                        if not data:
-                            return
-                        peer[source].sendall(data)
-                        if source is not upstream or not upstream.pending():
-                            break
-        except (OSError, ValueError):  # ValueError: a socket closed by reset() under select
-            pass
-        finally:
-            for sock in (client, upstream):
-                sock.close()
-                with self._guard:
-                    self._sockets.discard(sock)
-
-    def close(self) -> None:
-        self._listener.close()
-        self.reset()
-
-    def reset(self) -> None:
-        """Cut every open stream; new ones are still accepted."""
-        with self._guard:
-            sockets, self._sockets = self._sockets, set()
-        for sock in sockets:
-            try:
-                sock.shutdown(socket.SHUT_RDWR)  # wakes a pump blocked in recv
-            except OSError:
-                pass
-            sock.close()
-
-
-class TlsConnector:
-    """Opens a `PodConnection` through a certificate-checking forwarder to the pod's Quack TLS port."""
-
-    def __init__(self, ca_file: str, warehouse: str, rest_uri: str) -> None:
-        self._ca_file = ca_file
-        self._identity = iceberg_identity(warehouse, rest_uri)
-
-    def __call__(self, pod: Pod) -> Connection:
-        if not pod.fqdn:
-            raise QueryError("the query pod is not ready")
-        forwarder = TlsForwarder(pod.fqdn, QUACK_TLS_PORT, self._ca_file)
-        # The gateway image must ship the `quack` extension: nothing is installed at run time.
-        db = duckdb.connect(config={"autoinstall_known_extensions": False, "autoload_known_extensions": False})
-        db.execute("LOAD quack")
-        address = f"quack:127.0.0.1:{forwarder.port}"
-        return PodConnection(db, address, pod.token, self._identity, forwarder.reset, forwarder.close)
-
-
 @dataclass
 class _Statement:
     conn: Connection
@@ -292,6 +201,8 @@ class _Subject:
     conn: Connection | None = None
     pod: Pod | None = None
     statement: _Statement | None = None
+    guard: threading.Lock = field(default_factory=threading.Lock)  # bookkeeping: who is the live statement
+    extended: float = float("-inf")  # when the pod's claim was last extended
 
 
 class Sessions:
@@ -306,7 +217,8 @@ class Sessions:
         abandon_after: float = 120.0,
         ready_timeout: float = 60.0,
         cancel_wait: float = 1.6,
-        workers: int = 8,
+        extend_every: float = 60.0,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._claims = claims
         self._connect = connect
@@ -315,7 +227,8 @@ class Sessions:
         self._abandon_after = abandon_after
         self._ready_timeout = ready_timeout
         self._cancel_wait = cancel_wait
-        self._pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="query-gateway")
+        self._extend_every = extend_every
+        self._clock = clock
         self._subjects: dict[str, _Subject] = {}
         self._guard = threading.Lock()
 
@@ -328,9 +241,12 @@ class Sessions:
         try:
             self._close_statement(entry)
             statement = _Statement(self._connection(entry, subject))
-            entry.statement = statement
-            # From here the worker owns the lock and releases it as soon as the statement has started.
-            self._pool.submit(self._run, lock, statement, token, sql)
+            with entry.guard:
+                entry.statement = statement
+            # From here the worker owns the lock and releases it as soon as the statement has started. It gets
+            # its own thread: an abandoned call may never return and must not take a shared worker with it.
+            name = f"query-gateway-{subject_hash(subject)[:8]}"
+            threading.Thread(target=self._run, args=(lock, statement, token, sql), name=name, daemon=True).start()
         except BaseException:
             lock.release()
             raise
@@ -346,6 +262,7 @@ class Sessions:
         if not wait([statement.future], timeout=self._first_page_wait).done:
             return Page([], [], more=True, pending=True)
         columns = statement.future.result()
+        self._keep_alive(entry)
         with statement.io:
             if statement.closed:
                 raise NotFoundError("statement not found")
@@ -392,7 +309,6 @@ class Sessions:
             self._close_statement(entry)
             if entry.conn is not None:
                 entry.conn.close()
-        self._pool.shutdown(wait=False, cancel_futures=True)
 
     def _entry(self, subject: str) -> _Subject:
         with self._guard:
@@ -417,7 +333,19 @@ class Sessions:
             if entry.conn is not None:
                 entry.conn.close()
             entry.conn, entry.pod = self._connect(pod), pod
+        entry.extended = self._clock()  # ensure() extended the claim
         return entry.conn
+
+    def _keep_alive(self, entry: _Subject) -> None:
+        """A statement longer than the claim's idle TTL must not lose its pod: extend, at most once a minute."""
+        pod = entry.pod
+        if pod is None or self._clock() - entry.extended < self._extend_every:
+            return
+        entry.extended = self._clock()
+        try:
+            self._claims.extend(pod)
+        except ClaimError:
+            pass
 
     def _run(self, lock: threading.Lock, statement: _Statement, token: str, sql: str) -> None:
         conn = statement.conn
@@ -443,17 +371,21 @@ class Sessions:
         return QueryError(fallback or message)
 
     def _close_statement(self, entry: _Subject, statement: _Statement | None = None) -> None:
-        statement = statement or entry.statement
-        if statement is None:
-            return
-        statement.conn.interrupt()  # a result being paged must not hold up its successor
-        with statement.io:
+        """Close the live statement's result. A stale caller (an expiry timer for a replaced statement) does nothing:
+        the connection is shared, so only the statement still in `entry.statement` may touch it."""
+        with entry.guard:
+            statement = statement or entry.statement
+            if statement is None or statement.closed:
+                return
             statement.closed = True
             if statement.timer is not None:
                 statement.timer.cancel()
-            statement.conn.close_result()
-        if entry.statement is statement:
+            if entry.statement is not statement:
+                return
             entry.statement = None
+            statement.conn.interrupt()  # a result being paged must not hold up its successor
+            with statement.io:
+                statement.conn.close_result()
 
     def _arm(self, entry: _Subject, statement: _Statement) -> None:
         if statement.timer is not None:

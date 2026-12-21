@@ -102,6 +102,9 @@ class OnePod:
     def expire(self, pod: Pod) -> None:
         pass
 
+    def extend(self, pod: Pod) -> None:
+        pass
+
 
 def test_submit_page_cancel_and_busy_on_a_real_quack_server(port: int) -> None:
     identified: list[str] = []
