@@ -161,7 +161,9 @@ def test_gold_dry_run_returns_its_candidates_and_must_remove_nothing() -> None:
     before = {_GOLD: (12, 5)}
     metadata = _gold(dry_run=True, snapshots_past_window=3)
 
-    assert _maintenance.check_gold_result(metadata, before, before, dry_run=True, past_window={}, tool="trino") == {_GOLD: 3}
+    assert _maintenance.check_gold_result(metadata, before, before, dry_run=True, past_window={}, tool="trino") == {
+        _GOLD: 3
+    }
     with pytest.raises(E2EError, match="went from 12 to 11 snapshots"):
         _maintenance.check_gold_result(metadata, before, {_GOLD: (11, 5)}, dry_run=True, past_window={}, tool="trino")
 
@@ -170,7 +172,9 @@ def test_gold_dry_run_returns_its_candidates_and_must_remove_nothing() -> None:
 def test_gold_real_run_removes_at_most_the_dry_run_candidates(remaining: int, ok: bool) -> None:
     before, after = {_GOLD: (12, 5)}, {_GOLD: (remaining, 5)}
     with contextlib.nullcontext() if ok else pytest.raises(E2EError, match=f"went from 12 to {remaining}"):
-        _maintenance.check_gold_result(_gold(dry_run=False), before, after, dry_run=False, past_window={_GOLD: 3}, tool="trino")
+        _maintenance.check_gold_result(
+            _gold(dry_run=False), before, after, dry_run=False, past_window={_GOLD: 3}, tool="trino"
+        )
 
 
 @pytest.mark.parametrize(
@@ -289,7 +293,9 @@ def test_maintenance_needs_materialised_tables(monkeypatch: pytest.MonkeyPatch, 
 def test_gold_result_names_the_tool_that_maintained_it() -> None:
     before = {_GOLD: (12, 5)}
     good = _gold(dry_run=False)
-    _maintenance.check_gold_result(good | {"tool": "pyiceberg"}, before, before, dry_run=False, past_window={}, tool="pyiceberg")
+    _maintenance.check_gold_result(
+        good | {"tool": "pyiceberg"}, before, before, dry_run=False, past_window={}, tool="pyiceberg"
+    )
     with pytest.raises(E2EError, match="with 'trino', expected 'pyiceberg'"):
         _maintenance.check_gold_result(good, before, before, dry_run=False, past_window={}, tool="pyiceberg")
     with pytest.raises(E2EError, match="with 'no tool', expected 'trino'"):
@@ -300,7 +306,11 @@ def test_gold_result_names_the_tool_that_maintained_it() -> None:
 
 @pytest.mark.parametrize(
     ("implementation", "catalog"),
-    [("catalog.iceberg_rest.polaris", True), ("catalog.iceberg_rest.polaris_on_aks", False), ("catalog.aws_glue", False)],
+    [
+        ("catalog.iceberg_rest.polaris", True),
+        ("catalog.iceberg_rest.polaris_on_aks", False),
+        ("catalog.aws_glue", False),
+    ],
 )
 def test_the_catalog_is_read_only_on_polaris(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, implementation: str, catalog: bool
