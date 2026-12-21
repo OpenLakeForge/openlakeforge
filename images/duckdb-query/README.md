@@ -13,8 +13,12 @@ Two containers of the same image make the pod:
 - `tls_proxy.py` (`command: [python, /app/tls_proxy.py]`): listens on
   `0.0.0.0:9495` with TLS from `TLS_CERT_FILE` and `TLS_KEY_FILE`, once
   `127.0.0.1:9494` answers, and forwards to it. Quack bound to anything but
-  loopback switches to HTTPS on its own, hence the sidecar; a TCP readiness probe
-  on 9495 means "Quack is up". Exits on SIGTERM.
+  loopback switches to HTTPS on its own, hence the sidecar. It waits for Quack
+  only at start: 9495 stays open if the server container later restarts, so it
+  is not a readiness signal. Exits on SIGTERM.
+
+Readiness belongs on the server container, as an exec probe that connects to
+Quack: `python -c "import socket; socket.create_connection(('127.0.0.1', 9494), 1).close()"`.
 
 ## Environment
 

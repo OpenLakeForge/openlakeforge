@@ -1,8 +1,9 @@
 """TLS in front of Quack: 0.0.0.0:9495 with TLS to 127.0.0.1:9494 (#888).
 
 Quack bound to anything but loopback switches to HTTPS on its own, so it stays
-on 127.0.0.1 and this sidecar serves the pod port. It listens only once Quack
-answers, so a TCP readiness probe on 9495 means "Quack is up".
+on 127.0.0.1 and this sidecar serves the pod port. It waits for Quack only at
+start: 9495 stays open if the server container restarts later, so readiness is an
+exec probe on the server container (see README.md), not a probe on 9495.
 """
 
 from __future__ import annotations

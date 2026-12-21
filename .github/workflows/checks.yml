@@ -376,6 +376,9 @@ jobs:
           docker logs duckdb-query
           exit 1
 
+      - name: Check the readiness probe command
+        run: docker exec duckdb-query python -c "import socket; socket.create_connection(('127.0.0.1', 9494), 1).close()"
+
       - name: Run the probes
         run: docker exec -e QUACK_TOKEN duckdb-query python /probe.py
 
