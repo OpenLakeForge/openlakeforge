@@ -1694,7 +1694,7 @@ def test_without_the_catalog_an_unlisted_job_gets_no_step_sizes(
     monkeypatch.setattr(product_dagster, "_size_catalog", lambda: None)
     (job,) = _sales_product(monkeypatch, tmp_path, {}, engine="polars").jobs
 
-    assert "per_step_k8s_config" not in job.executor_def.config_schema.resolve_config({}).value["config"]
+    assert not 
 
 
 def test_an_in_pod_engines_steps_and_the_floe_jobs_carry_the_out_of_memory_hint(
@@ -1743,11 +1743,14 @@ def test_a_job_is_sized_from_the_images_jobs_yml_and_the_catalog_activation_hand
     monkeypatch.setattr(product_dagster, "_LAKEHOUSE_CODE_ROOT", code)
     monkeypatch.setenv("OPENLAKEFORGE_STAGE", "prod")
 
+    product_dagster._size_catalog.cache_clear()
     product_dagster._job_sizes.cache_clear()
     unsized = product_dagster._job_sizes()  # no catalog: activation did not hand the pod one
     monkeypatch.setenv("OPENLAKEFORGE_JOB_SIZES", catalog.to_json())
+    product_dagster._size_catalog.cache_clear()
     product_dagster._job_sizes.cache_clear()
     sized = product_dagster._job_sizes()
+    product_dagster._size_catalog.cache_clear()
     product_dagster._job_sizes.cache_clear()
 
     assert unsized == {}
