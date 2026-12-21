@@ -782,3 +782,13 @@ def test_check_catalog_manifests_flags_a_bad_sha_and_a_controller_image_off_the_
     assert not result.ok
     assert "sha256 is not a SHA-256" in result.detail
     assert f"not tagged {manifest['version']!r}" in result.detail
+
+
+def test_check_catalog_manifests_fails_on_a_manifest_entry_that_is_not_a_mapping() -> None:
+    catalog = load_catalog(ROOT / "release/component-catalog.yaml")
+    catalog["components"]["manifests"]["agent-sandbox"] = "v1.0.15"
+
+    result = _readiness._check_catalog_manifests(catalog)
+
+    assert not result.ok
+    assert "agent-sandbox must be a mapping" in result.detail
