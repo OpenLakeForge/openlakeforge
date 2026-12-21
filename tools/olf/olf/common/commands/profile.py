@@ -56,8 +56,6 @@ def validate(
             "Notice: the cloud project comes from the environment. "
             "Set spec.provider.account to pin it, so a shell left on another project cannot deploy or destroy there."
         )
-    if profile.compute_engine is not ComputeEngine.TRINO:
-        typer.echo(f"Notice: compute engine '{profile.compute_engine.value}' is experimental.")
     if profile.compute_engine is ComputeEngine.SPARK:
         typer.echo("Notice: olf builds the project-code image with Spark; the published image does not install it.")
 

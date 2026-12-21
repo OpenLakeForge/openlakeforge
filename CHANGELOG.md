@@ -49,6 +49,10 @@ for how a release is cut and verified.
 
 ### Changed
 
+- `spec.compute.engine: polars`, `duckdb` and `spark` are no longer
+  experimental, and `olf profile validate` no longer prints a notice for them.
+  Each builds Gold, and Trino maintains it, on `local`, `onprem` (SeaweedFS or
+  your own S3 store), `scaleway` and `ovhcloud` (ADR 0025).
 - The project-code image and `olf` use floe-python 1.6.0 and dagster-floe
   0.13.0 (from 1.3.0 and 0.10.0). dagster-floe 0.13 can size a Floe Job by the
   Dagster job that launches it (`job_resources`), which per-job sizing needs.

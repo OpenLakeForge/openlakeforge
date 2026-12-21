@@ -323,7 +323,7 @@ spec:
     engine: polars
 ```
 
-`polars` is experimental, and `olf profile validate` says so:
+With `polars`:
 
 - It is accepted on `local`, `onprem`, `scaleway` and `ovhcloud`, with the
   in-cluster SeaweedFS or your own S3 store. Where the store has STS, Polaris
@@ -340,7 +340,7 @@ spec:
 - An amount of exactly half a cent can round to the other cent, because Trino
   and Polars round floating-point values to `decimal` differently.
 
-`duckdb` is experimental too, and `olf profile validate` says so:
+With `duckdb`:
 
 - It is accepted where `polars` is, and gets its storage credentials the
   same way: vended where the store has STS, the stage's own key where it has
@@ -352,8 +352,8 @@ spec:
 - DuckDB takes its Job's memory limit (`jobs.yml`) less 1 GiB, and spills what does not
   fit to the pod's disk, so a model can be larger than the pod's memory.
 
-`spark` is experimental too. It runs Spark in local mode inside each product's
-dbt Job, with no Spark cluster:
+With `spark`, Spark runs in local mode inside each product's dbt Job, with no
+Spark cluster:
 
 - It is accepted where `polars` is, and gets its storage credentials the
   same way. Its catalog uses the Polars profile's keyed settings.

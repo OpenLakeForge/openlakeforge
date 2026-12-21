@@ -38,7 +38,7 @@ runs on one shared cluster. A preset is a default/override set for optional
 per-stage capabilities, not a second architecture. What answers queries and
 what builds Gold are two choices: `spec.query.engine` accepts only `trino`, and
 `spec.compute.engine` accepts `trino` (the default), or `polars`, `duckdb` or
-`spark` (experimental). Each is one platform-wide value, never per stage, so a
+`spark`. Each is one platform-wide value, never per stage, so a
 promoted revision is built by the engine that built it in DEV. `polars`,
 `duckdb` and `spark` run on `local`, `onprem`, `scaleway` and `ovhcloud`,
 with vended credentials or, without STS, the stage's key (ADR 0019 D4); they
@@ -338,3 +338,5 @@ nothing yet. The fields are decided here and implemented by #1931
   reference (`local`, `onprem`, `scaleway`, `ovhcloud`). D6 narrowed: quantities
   only in `spec.cluster.nodes`. D13 added: the profile owns the platform's shape;
   no generic override.
+- 2026-12-21: D1: `polars`, `duckdb` and `spark` are no longer experimental, and
+  `olf profile validate` no longer prints a notice for them.
