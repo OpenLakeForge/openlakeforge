@@ -334,7 +334,7 @@ def test_profile_validate_and_resolve_report_the_platform_pin_and_never_refuse(t
     pinned_text = runner.invoke(app, ["profile", "resolve", "--project", str(tmp_path)])
     pinned_json = runner.invoke(app, ["profile", "resolve", "--project", str(tmp_path), "--json"])
 
-    assert "set spec.platform.version" in unpinned.output
+    assert "Set spec.platform.version" in unpinned.output
     assert "platform: unpinned" in unpinned_text.output
     assert json.loads(unpinned_json.output)["platform_version"] is None
     assert pinned.exit_code == 0, pinned.output

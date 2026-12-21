@@ -13,6 +13,7 @@ from olf.common.developer_overrides import OVERRIDES
 from olf.common.profile import Provider, StageName
 
 runner = CliRunner()
+_UNPINNED = SimpleNamespace(platform_version=None)
 
 
 class _FakeEngine:
@@ -71,7 +72,7 @@ def fake_engine(monkeypatch: pytest.MonkeyPatch) -> _FakeEngine:
     engine = _FakeEngine()
     monkeypatch.setattr(
         "olf.infra.commands.deployment._build_context",
-        lambda *a, **k: SimpleNamespace(has_foundation=True, provider=Provider.LOCAL),
+        lambda *a, **k: SimpleNamespace(has_foundation=True, provider=Provider.LOCAL, topology=_UNPINNED),
     )
     monkeypatch.setattr("olf.infra.commands.deployment._build_engine", lambda *a, **k: engine)
     return engine
@@ -82,7 +83,7 @@ def test_deploy_forwards_kubeconfig_path_to_build_context(monkeypatch: pytest.Mo
 
     def _capture_build_context(*args, **kwargs):
         calls.append(kwargs)
-        return SimpleNamespace(provider=Provider.LOCAL)
+        return SimpleNamespace(provider=Provider.LOCAL, topology=_UNPINNED)
 
     engine = _FakeEngine()
     monkeypatch.setattr("olf.infra.commands.deployment._build_context", _capture_build_context)
@@ -170,7 +171,7 @@ def test_deploy_opts_into_a_platform_reset_only_when_asked(
     calls: list[dict] = []
     monkeypatch.setattr(
         "olf.infra.commands.deployment._build_context",
-        lambda *a, **k: calls.append(k) or SimpleNamespace(provider=Provider.LOCAL),
+        lambda *a, **k: calls.append(k) or SimpleNamespace(provider=Provider.LOCAL, topology=_UNPINNED),
     )
     monkeypatch.setattr("olf.infra.commands.deployment._build_engine", lambda *a, **k: _FakeEngine())
 
