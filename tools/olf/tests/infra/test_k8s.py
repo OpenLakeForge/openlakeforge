@@ -841,3 +841,18 @@ def test_a_failed_relaunch_is_not_retryable_once_another_process_holds_the_port(
         with pytest.raises(k8s.KubectlError, match="already in use") as raised:
             handle.revive(force=True)
     assert not isinstance(raised.value, k8s.PortForwardRelaunchError)
+
+
+def test_failed_relaunches_stay_in_a_row_however_long_apart(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    exited = Mock()
+    exited.poll.return_value = 1
+    handle = k8s.PortForwardHandle(lambda: exited, k8s._free_local_port(), str(tmp_path / "pf.log"), label="olf-dev/x")
+    now = k8s.time.monotonic()
+    for attempt in range(1, k8s.PORT_FORWARD_MAX_REVIVALS + 2):
+        monkeypatch.setattr(k8s.time, "monotonic", lambda at=now + attempt * 3600: at)
+        if attempt > k8s.PORT_FORWARD_MAX_REVIVALS:
+            with pytest.raises(k8s.KubectlError, match=r"died again after 3"):
+                handle.revive(force=True)
+        else:
+            with pytest.raises(k8s.PortForwardRelaunchError):
+                handle.revive(force=True)

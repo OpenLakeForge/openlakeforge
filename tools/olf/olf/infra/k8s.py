@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import json
+import math
 import os
 import re
 import socket
@@ -666,6 +667,8 @@ class PortForwardHandle:
         try:
             self.wait_ready()
         except KubectlError as exc:
+            # Never came up, so a long pause before the next relaunch must not start the count again.
+            self._relaunched_at = math.inf
             # The caller's next request goes to this port, so nothing else may answer on it.
             self._stop()
             _require_free_port(self.port)
