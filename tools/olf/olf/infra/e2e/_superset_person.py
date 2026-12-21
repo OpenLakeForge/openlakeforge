@@ -52,7 +52,7 @@ def _chart_data(
     sign_in: Callable[[str, str], tuple[requests.Session, requests.Response]],
 ) -> tuple[requests.Response, Mapping[str, Any]]:
     """Sign `role` in to the stage's Superset and ask for the first dashboard's first dataset's row count."""
-    browser, _ = sign_in(f"{base}/login/", login)
+    browser, _ = sign_in(f"{base}/login/olf", login)
     headers = {"Accept": "application/json"}
     dashboards = browser.get(f"{base}/api/v1/dashboard/", headers=headers, timeout=REQUEST_TIMEOUT)
     if dashboards.status_code != 200 or not dashboards.json().get("result"):

@@ -7,8 +7,8 @@ locals {
     try(var.oidc.ca_configmap_name, null) == null ? [] : [{ name = "oidc-ca", path = "/etc/olf/oidc-ca", configmap = var.oidc.ca_configmap_name }],
   )
 
-  # Non-secret contract fields; olf_oidc.settings turns them into Superset
-  # config in the image. The client secret arrives through the environment.
+  # Non-secret contract fields; olf_superset.settings turns them into Superset
+  # config. The client secret arrives through the environment.
   oidc_config = var.oidc == null ? null : {
     issuer_url   = var.oidc.issuer_url
     client_id    = var.oidc.client_id
@@ -45,6 +45,16 @@ locals {
       ["can_read", "SecurityRestApi"],
     ] : { permission = { name = pair[0] }, view_menu = { name = pair[1] } }]
   }])
+  # FAB creates the empty olf_no_access itself (it is AUTH_ROLE_PUBLIC);
+  # nothing creates the data scope role, whose schema grants come later from
+  # `olf infra report import`.
+  oidc_roles_json   = jsonencode([{ name = "olf_data_access", permissions = [] }])
+  oidc_roles_init   = var.oidc == null ? "" : <<-SH
+    cat > /tmp/olf-oidc-roles.json <<'JSON'
+    ${local.oidc_roles_json}
+    JSON
+    superset fab import-roles --path /tmp/olf-oidc-roles.json
+  SH
   platform_api_init = var.platform_api_user == null ? "" : <<-SH
     cat > /tmp/olf-platform-api-role.json <<'JSON'
     ${local.platform_api_roles_json}
@@ -139,6 +149,7 @@ resource "helm_release" "superset" {
           superset fab create-admin --username "${var.admin_username}" --firstname OpenLakeForge --lastname Admin \
             --email "${var.admin_email}" --password "$ADMIN_PASSWORD" || true
           superset fab reset-password --username "${var.admin_username}" --password "$ADMIN_PASSWORD"
+          ${local.oidc_roles_init}
           ${local.platform_api_init}
         SH
       }
@@ -239,7 +250,10 @@ resource "helm_release" "superset" {
       }
     })
     ], var.oidc == null ? [] : [
+    # The sign-in code is a ConfigMap file in every Superset pod (extraConfigs
+    # mounts it at /app/configs), not part of the image.
     yamlencode({
+      extraConfigs = { "olf_superset.py" = file("${path.module}/olf_superset.py") }
       configOverrides = {
         openlakeforge_oidc = <<-EOT
           import json, os, sys
@@ -254,19 +268,13 @@ resource "helm_release" "superset" {
               with open("/tmp/olf-ca-bundle.pem", "w") as bundle:
                   bundle.write(open(certifi.where()).read() + "\n" + open("/etc/olf/oidc-ca/ca.crt").read())
               os.environ["REQUESTS_CA_BUNDLE"] = "/tmp/olf-ca-bundle.pem"
-          sys.path.insert(0, "/app/olf")
-          from olf_oidc import settings, trino_settings
-          from olf_trino import db_connection_mutator, install
-          from olf_security import OlfSecurityManager, enforce_session_bound
+          sys.path.insert(0, "/app/configs")
+          import olf_superset
           _cfg = json.loads(r'''${jsonencode(local.oidc_config)}''')
-          globals().update(settings(_cfg, os.environ["OIDC_CLIENT_SECRET"]))
-          globals().update(trino_settings(_cfg, os.environ["OIDC_CLIENT_SECRET"]))
-          CUSTOM_SECURITY_MANAGER = OlfSecurityManager
-          DB_CONNECTION_MUTATOR = db_connection_mutator
-
-          def FLASK_APP_MUTATOR(app):
-              enforce_session_bound(app)
-              install(app)
+          globals().update(olf_superset.settings(_cfg, os.environ["OIDC_CLIENT_SECRET"]))
+          globals().update(olf_superset.trino_settings(_cfg, os.environ["OIDC_CLIENT_SECRET"]))
+          DB_CONNECTION_MUTATOR = olf_superset.db_connection_mutator
+          FLASK_APP_MUTATOR = olf_superset.install
         EOT
       }
     }),

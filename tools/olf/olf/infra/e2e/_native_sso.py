@@ -112,7 +112,7 @@ def check_native_sso(
         browser, _ = sign_in(portal, logins[role])
         if superset and role in grants.get("reporting", {}):
             log.step(f"Checking {role} reaches Superset on {stage} without a second login, with its mapped role...")
-            reply = browser.get(f"{superset}/login/", timeout=REQUEST_TIMEOUT)
+            reply = browser.get(f"{superset}/login/olf", timeout=REQUEST_TIMEOUT)
             require_single_sign_on("Superset", reply, tool_host=urlsplit(superset).hostname or "", through=(dex, stub))
             check_superset_role(role, grants["reporting"][role], browser, superset)
         if openmetadata and role in grants.get("governance_service", {}):

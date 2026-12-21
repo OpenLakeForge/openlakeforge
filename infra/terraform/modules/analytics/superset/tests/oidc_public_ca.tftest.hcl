@@ -49,6 +49,22 @@ run "no_ca_configmap_mounts_no_ca_and_appends_none" {
     ])
     error_message = "the OIDC override is flush Python (it starts at column 0) and skips the CA bundle"
   }
+
+  # The chart renders extraConfigs and configOverrides through Helm's `tpl`, which would read a double brace as a template.
+  assert {
+    condition = anytrue([
+      for doc in helm_release.superset.values : try(strcontains(yamldecode(doc).extraConfigs["olf_superset.py"], "def install(app)"), false)
+      && !strcontains(try(yamldecode(doc).extraConfigs["olf_superset.py"], ""), "{{")
+    ])
+    error_message = "the sign-in module ships as a ConfigMap file and holds no Helm template syntax"
+  }
+
+  assert {
+    condition = anytrue([
+      for doc in helm_release.superset.values : strcontains(try(yamldecode(doc).init.initscript, ""), "olf_data_access")
+    ])
+    error_message = "the init script creates the data scope role"
+  }
 }
 
 run "a_ca_configmap_is_mounted_and_appended" {

@@ -82,12 +82,13 @@ S3-compatibility workarounds. Enforced by: the `seaweedfs` chart pin in
 `release/component-catalog.yaml`.
 
 **D8. Superset runs a custom image and reads Trino read-only.** The image
-extends `apache/superset` with the `trino` driver and the OpenLakeForge sign-in
-modules (the base already carries `psycopg2`), so startup never depends on a
-package index. Superset connects to Trino with `allow_dml: false`, holds no
+extends `apache/superset` with the `trino` driver and nothing else (the base
+already carries `psycopg2`), so startup never depends on a package index. The
+sign-in and per-user Trino settings are deployment configuration, a ConfigMap
+file the Superset module mounts. Superset connects to Trino with `allow_dml: false`, holds no
 copy of the data, and uses the platform PostgreSQL for metadata and a
 chart-managed Redis for cache and workers. Enforced by:
-`images/superset/Dockerfile` and the database template in
+`images/superset/Dockerfile`, `infra/terraform/modules/analytics/superset/olf_superset.py` and the database template in
 `tools/olf/olf/common/scaffold/_templates.py`.
 
 **D9. Slim and Full are the two supported footprints from one codebase.** Slim
@@ -143,6 +144,9 @@ Enforced by: `olf check components`.
   experiment.
 - 2026-12-19: D8: the Superset image no longer patches Trino partition discovery,
   which Superset 7 does itself.
+- 2026-12-21: D8: the Superset image holds no OpenLakeForge code; the sign-in
+  and Trino settings moved to a ConfigMap, using Superset 7's own logout
+  redirect and `Public` role.
 - 2026-12-21: D6: Polars, DuckDB and Spark in local mode are no longer
   experiments, after building Gold on every provider that accepts them
   (ADR 0025).
