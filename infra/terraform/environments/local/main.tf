@@ -1035,6 +1035,7 @@ locals {
     { "alert-evaluator" = local.alerts_enabled },
     { "quality-reconciler" = local.governance_enabled },
     { for name in ["prometheus", "kube-state-metrics"] : name => local.metrics_enabled },
+    { "agent-sandbox-controller" = local.agent_sandbox_enabled },
     { for name in ["dex", "dex-credentials"] : name => local.identity_dex },
     { for name in ["openmetadata", "opensearch"] : name => local.governance_enabled },
   )
@@ -1147,6 +1148,7 @@ module "network_policy" {
   stage_namespaces        = { for name, namespace in kubernetes_namespace_v1.stage : name => namespace.metadata[0].name }
   shared_namespace        = kubernetes_namespace_v1.shared.metadata[0].name
   log_collector_namespace = kubernetes_namespace_v1.log_collector.metadata[0].name
+  agent_sandbox_namespace = one(module.agent_sandbox[*].namespace)
   flows                   = local.policy_flows
   workloads               = { for name, labels in local.network_flows.workloads : name => labels if lookup(local.workload_deployed, name, true) }
   node_cidrs              = local.node_cidrs

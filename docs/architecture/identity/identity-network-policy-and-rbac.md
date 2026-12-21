@@ -32,6 +32,7 @@ namespace.
 | `olf-system` | PostgreSQL, SeaweedFS (master, volume, filer, S3), Polaris, Dex, oauth2-proxy (one per role floor), the portal, the platform API, Traefik, cert-manager (controller, webhook, cainjector), OpenMetadata, OpenSearch, Prometheus and kube-state-metrics when metrics are on, and the bootstrap Jobs and CronJobs | the listed workloads are denied both ways, with DNS | Per-workload allow rows; unlisted pods are unisolated |
 | `olf-<stage>` | Dagster webserver, daemon, code server, run pods and Floe Jobs; Superset (web, worker, Redis, init Job); the stage's Trino coordinator; the stage Secrets | default-deny both ways, DNS, intra-namespace | The whole namespace is one trust domain |
 | `olf-log-collector` | the log collector (DaemonSet, hostPath, root); a flow row names it by the `log-collector` scope | the collector is denied both ways, with DNS | Per-workload allow rows (F37, F42) |
+| `agent-sandbox-system` | the agent-sandbox controller, only with `spec.query.engine: duckdb`; a flow row names it by the `agent-sandbox` scope | default-deny both ways, and the controller is denied both ways, with DNS | Per-workload allow row (F56) |
 | `kube-system` | CoreDNS (with the in-cluster-resolution Corefile), kube-proxy, kindnet | unmanaged | Exception |
 
 Every policy selects pods by the labels the charts and modules already set.
@@ -48,7 +49,7 @@ differ. A chart pod is matched with its `instance` label as well, so a Job that
 shares its workload's `name` label is selected by its own
 `openlakeforge.io/job` label instead. The stage namespaces are matched by their
 `openlakeforge.io/stage` label and the shared one by
-`openlakeforge.io/scope=shared` (the log collector's, `olf-log-collector`, by `openlakeforge.io/scope=log-collector`), not by name.
+`openlakeforge.io/scope=shared` (the log collector's, `olf-log-collector`, by `openlakeforge.io/scope=log-collector`; agent-sandbox's, `agent-sandbox-system`, by `openlakeforge.io/scope=agent-sandbox`), not by name.
 
 ## Flow table
 
@@ -114,6 +115,7 @@ are not reused.
 
 | F54 | the cert-manager controller; Traefik | any address 443 and 80; Traefik 8000; the HTTP-01 solver pod (`acme.cert-manager.io/http01-solver=true`) | 80, 443, 8000, 8089 | rendered by the `s3-cloud` root when cert-manager is deployed: the ACME server, the challenge's self-check through the public address (or Traefik, if the CNI translates it first), and Traefik's call to the solver. With `spec.access.acme_dns01` the 8000 and 8089 rows are not rendered, and the controller instead reaches any address on 53 (UDP and TCP), the public resolvers its propagation self-check queries; Cloudflare's API rides the 443 row |
 | F55 | OpenMetadata; on-prem also Superset's web pods (`app=superset`) | any address outside the pod and Service ranges | 443; on-prem 80 with `tls: none` | rendered by the `local` root for `onprem` with an issuer: a customer cluster has no CoreDNS rewrite, so the issuer's public URL leads to a node's address, or whatever the customer's DNS names, not to F4's Traefik pod (#1918). Also rendered by the `s3-cloud` root for a published domain: on Scaleway, with no CoreDNS rewrite, the issuer's public URL leaves through the LoadBalancer address, not through F4's Traefik rows (on OVHcloud `coredns-custom` resolves it to Traefik's Service, #1790) |
+| F56 | the agent-sandbox controller | kube-apiserver | 443, 6443 | its watches and writes of Sandbox, SandboxClaim, SandboxTemplate and SandboxWarmPool objects and the pods they own; rendered only with `spec.query.engine: duckdb` (#1991) |
 
 On the managed clouds (Scaleway Kapsule, OVHcloud MKS; the `s3-cloud` root) the
 same file is rendered with three rewrites, because the store and Trino differ.
