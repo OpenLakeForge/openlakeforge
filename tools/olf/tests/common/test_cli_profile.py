@@ -320,3 +320,24 @@ def test_profile_validate_notes_a_cloud_project_taken_from_the_environment(tmp_p
     assert "the cloud project comes from the environment" in without.output
     assert with_account.exit_code == 0, with_account.output
     assert "comes from the environment" not in with_account.output
+
+
+def test_profile_validate_and_resolve_report_the_platform_pin_and_never_refuse(tmp_path: Path) -> None:
+    path = tmp_path / "openlakeforge.yaml"
+    path.write_text(_VALID_PROFILE, encoding="utf-8")
+    unpinned = runner.invoke(app, ["profile", "validate", "--project", str(tmp_path)])
+    unpinned_text = runner.invoke(app, ["profile", "resolve", "--project", str(tmp_path)])
+    unpinned_json = runner.invoke(app, ["profile", "resolve", "--project", str(tmp_path), "--json"])
+    path.write_text(_VALID_PROFILE.replace("spec:\n", 'spec:\n  platform:\n    version: "0.1"\n'), encoding="utf-8")
+
+    pinned = runner.invoke(app, ["profile", "validate", "--project", str(tmp_path)])
+    pinned_text = runner.invoke(app, ["profile", "resolve", "--project", str(tmp_path)])
+    pinned_json = runner.invoke(app, ["profile", "resolve", "--project", str(tmp_path), "--json"])
+
+    assert "set spec.platform.version" in unpinned.output
+    assert "platform: unpinned" in unpinned_text.output
+    assert json.loads(unpinned_json.output)["platform_version"] is None
+    assert pinned.exit_code == 0, pinned.output
+    assert "spec.platform.version" not in pinned.output
+    assert "platform: 0.1" in pinned_text.output
+    assert json.loads(pinned_json.output)["platform_version"] == "0.1"

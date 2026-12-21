@@ -27,6 +27,7 @@ from openlakeforge_core.stages import StageName
 
 from olf.common import config
 from olf.common.contract_validation import ProviderContractError, _oidc_issuer_url
+from olf.common.distribution import RELEASE_VERSION_PATTERN
 
 PROFILE_API_VERSION = "openlakeforge.io/v1beta1"
 # The previous alpha version. It is not read: `olf project migrate` rewrites it (descriptor_migration.py).
@@ -44,6 +45,7 @@ _IDENTIFIER_PATTERN = re.compile(_IDENTIFIER_PATTERN_SOURCE)
 _ENVELOPE_FIELDS = {"apiVersion", "kind", "metadata", "spec"}
 _METADATA_FIELDS = {"name"}
 _SPEC_FIELDS = {
+    "platform",
     "provider",
     "preset",
     "stages",
@@ -61,6 +63,8 @@ _SPEC_FIELDS = {
     "observability",
 }
 _SIZE_BLOCK_FIELDS = {"size"}
+_PLATFORM_FIELDS = {"version"}
+_RELEASE_LINE_PATTERN = re.compile(r"^\d+\.\d+$")
 _PROVIDER_FIELDS = {"type", "region", "cluster", "account"}
 _ACCESS_FIELDS = {"base_domain", "tls", "trusted_proxies", "acme_email", "acme_dns01"}
 _ACME_DNS01_FIELDS = {"provider", "api_token_secret_ref"}
@@ -531,6 +535,8 @@ class DeploymentProfile:
     state_namespace: str | None = None
     # `spec.state: {backend: s3, endpoint, bucket}`, onprem only.
     state_store: StateStore | None = None
+    # `spec.platform.version`: the olf release line (`0.9`) or exact release (`0.9.2`) this profile deploys with.
+    platform_version: str | None = None
 
     def stage(self, name: StageName) -> StageSpec | None:
         return next((stage for stage in self.stages if stage.name == name), None)
@@ -592,6 +598,7 @@ class DeploymentTopology:
     state_namespace: str | None = None
     # The customer-owned bucket of onprem `state.backend: s3`.
     state_store: StateStore | None = None
+    platform_version: str | None = None
 
     @property
     def remote_state(self) -> bool:
@@ -621,6 +628,7 @@ class DeploymentTopology:
                 "region": self.region,
                 **({"cluster_context": self.cluster_context} if self.cluster_context else {}),
                 **({"account": self.account} if self.account else {}),
+                "platform_version": self.platform_version,
                 **({"state_namespace": self.state_namespace} if self.state_namespace else {}),
                 **({"state_store": vars(self.state_store)} if self.state_store else {}),
                 "preset": self.preset.value,
@@ -748,6 +756,21 @@ def _validate_account(document: Mapping[str, Any], provider: Provider, *, source
     if not isinstance(value, str) or not value:
         raise DeploymentProfileError(f"{source}: spec.provider.account.{key} must be a non-empty string")
     return value
+
+
+def _validate_platform(document: object, *, source: str) -> str:
+    if not isinstance(document, Mapping):
+        raise DeploymentProfileError(f"{source}: spec.platform must be an object with 'version'")
+    _forbid_unexpected(document, _PLATFORM_FIELDS, where=f"{source}: spec.platform")
+    version = document.get("version")
+    if not isinstance(version, str) or not (
+        _RELEASE_LINE_PATTERN.fullmatch(version) or RELEASE_VERSION_PATTERN.fullmatch(version)
+    ):
+        raise DeploymentProfileError(
+            f"{source}: spec.platform.version must be a release line like '0.9' or a release like '0.9.2' "
+            "(a pre-release reads '0.9.0-beta.1')"
+        )
+    return version
 
 
 def _validate_provider(document: object, *, source: str) -> ProviderSpec:
@@ -1616,6 +1639,7 @@ def validate_deployment_profile(
         storage_class=_storage_class(spec, source=source),
         state_namespace=_state_namespace(spec, source=source),
         state_store=_state_store(spec, source=source) if provider.type is Provider.ONPREM else None,
+        platform_version=_validate_platform(spec["platform"], source=source) if "platform" in spec else None,
     )
 
 
@@ -1700,6 +1724,7 @@ def resolve_topology(profile: DeploymentProfile) -> DeploymentTopology:
         storage_class=profile.storage_class,
         state_namespace=profile.state_namespace,
         state_store=profile.state_store,
+        platform_version=profile.platform_version,
     )
 
 
