@@ -640,9 +640,7 @@ class DeploymentTopology:
                 **({"account": self.account} if self.account else {}),
                 "platform_version": self.platform_version,
                 **(
-                    {}
-                    if self.provider in _LOCAL_LIKE
-                    else {"cluster": {"kubernetes_version": self.kubernetes_version}}
+                    {} if self.provider in _LOCAL_LIKE else {"cluster": {"kubernetes_version": self.kubernetes_version}}
                 ),
                 **({"state_namespace": self.state_namespace} if self.state_namespace else {}),
                 **({"state_store": vars(self.state_store)} if self.state_store else {}),

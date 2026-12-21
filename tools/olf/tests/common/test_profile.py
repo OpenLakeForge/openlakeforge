@@ -2234,9 +2234,7 @@ def _with_cluster(fixture: str, **cluster: object) -> dict:
 
 
 @pytest.mark.parametrize(("value", "expected"), [(None, "latest"), ("latest", "latest"), ("1.32", "1.32")])
-def test_the_kubernetes_version_is_latest_or_a_minor_and_defaults_to_latest(
-    value, expected, tmp_path: Path
-) -> None:
+def test_the_kubernetes_version_is_latest_or_a_minor_and_defaults_to_latest(value, expected, tmp_path: Path) -> None:
     document = _load_fixture(_AWS)
     if value is not None:
         document["spec"]["cluster"] = {"adapter": "eks", "kubernetes_version": value}
