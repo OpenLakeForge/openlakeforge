@@ -59,6 +59,10 @@
           "then": {"properties": {"provider": {"properties": {"account": false}}}}
         },
         {
+          "if": {"properties": {"provider": {"properties": {"type": {"enum": ["local", "onprem"]}}}}},
+          "then": {"properties": {"provider": {"properties": {"tags": false}}}}
+        },
+        {
           "if": {"properties": {"provider": {"properties": {"type": {"const": "local"}}}}},
           "then": {"properties": {
             "cluster": {"properties": {"adapter": {"const": "kind"}}},
@@ -150,6 +154,13 @@
                 "project_id": {"type": "string", "minLength": 1},
                 "service": {"type": "string", "minLength": 1}
               }
+            },
+            "tags": {
+              "type": "object",
+              "minProperties": 1,
+              "description": "Provider `aws`, `azure`, `scaleway` or `ovhcloud`: cloud tags for every resource that takes them. Keys are 1-128 characters with no edge spaces and none of `= , < > % & \\ ? /`; values are 1-256 characters.",
+              "propertyNames": {"minLength": 1, "maxLength": 128, "pattern": "^[^=,<>%&\\\\?/\\s]([^=,<>%&\\\\?/]*[^=,<>%&\\\\?/\\s])?$"},
+              "additionalProperties": {"type": "string", "minLength": 1, "maxLength": 256}
             },
             "cluster": {
               "type": "object",

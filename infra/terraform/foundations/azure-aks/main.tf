@@ -38,6 +38,7 @@ resource "azurerm_resource_group" "this" {
 
   name     = var.resource_group_name
   location = var.location
+  tags     = var.tags
 }
 
 data "azurerm_resource_group" "this" {
@@ -52,6 +53,7 @@ resource "azurerm_container_registry" "this" {
   location            = local.resource_group_location
   sku                 = var.acr_sku
   admin_enabled       = false
+  tags                = var.tags
 }
 
 resource "azurerm_kubernetes_cluster" "this" {
@@ -59,6 +61,7 @@ resource "azurerm_kubernetes_cluster" "this" {
   location            = local.resource_group_location
   resource_group_name = local.resource_group_name
   dns_prefix          = var.dns_prefix != null ? var.dns_prefix : var.cluster_name
+  tags                = var.tags
 
   kubernetes_version                = var.kubernetes_version
   oidc_issuer_enabled               = true

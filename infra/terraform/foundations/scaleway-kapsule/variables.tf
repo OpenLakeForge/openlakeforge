@@ -54,3 +54,9 @@ variable "root_volume_size_gb" {
     error_message = "root_volume_size_gb must be at least 20."
   }
 }
+
+variable "tags" {
+  description = "Tags for the private network, the cluster and the pool, each written key=value, from spec.provider.tags."
+  type        = list(string)
+  default     = []
+}

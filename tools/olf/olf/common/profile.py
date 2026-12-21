@@ -16,6 +16,7 @@ import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, is_dataclass, replace
+from dataclasses import field as dataclass_field
 from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
@@ -65,7 +66,7 @@ _SPEC_FIELDS = {
 _SIZE_BLOCK_FIELDS = {"size"}
 _PLATFORM_FIELDS = {"version"}
 _RELEASE_LINE_PATTERN = re.compile(r"^\d+\.\d+$")
-_PROVIDER_FIELDS = {"type", "region", "cluster", "account"}
+_PROVIDER_FIELDS = {"type", "region", "cluster", "account", "tags"}
 _ACCESS_FIELDS = {"base_domain", "tls", "trusted_proxies", "acme_email", "acme_dns01", "portal"}
 _PORTAL_FIELDS = {"enabled"}
 _ACME_DNS01_FIELDS = {"provider", "api_token_secret_ref"}
@@ -278,6 +279,12 @@ class ComputeEngine(StrEnum):
 
 # The one key `spec.provider.account` takes per provider: the cloud project a deployment lives in.
 _ACCOUNT_FIELDS = {Provider.SCALEWAY: "project_id", Provider.OVHCLOUD: "service"}
+# `spec.provider.tags` follows the strictest of the four clouds. Scaleway writes a tag as `key=value`, so a key holds
+# no `=` or `,`; Azure refuses `< > % & \ ? /` in a name; AWS caps a key at 128 characters and a value at 256.
+_TAG_PROVIDERS = (Provider.AWS, Provider.AZURE, Provider.SCALEWAY, Provider.OVHCLOUD)
+_TAG_KEY_FORBIDDEN = re.compile(r"[=,<>%&\\?/]")
+_TAG_KEY_MAX = 128
+_TAG_VALUE_MAX = 256
 # Their roots pass no `query_sizing` to modules/query/trino, so a larger size would be a silent no-op (ADR 0011).
 _UNSIZED_QUERY_PROVIDERS = (Provider.AWS, Provider.AZURE)
 # The providers whose root passes `job_sizing` on; anywhere else a larger jobs size would be a silent no-op.
@@ -291,6 +298,8 @@ class ProviderSpec:
     cluster_context: str | None = None
     # The cloud project (Scaleway project ID, OVHcloud Public Cloud project), set only when the profile names it.
     account: str | None = None
+    # Cloud tags for every resource that takes them (aws, azure, scaleway, ovhcloud); empty renders as before.
+    tags: Mapping[str, str] = dataclass_field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -594,6 +603,8 @@ class DeploymentTopology:
     cluster_context: str | None = None
     # The cloud project the profile pins (scaleway, ovhcloud); None leaves it to the environment.
     account: str | None = None
+    # The cloud tags the profile sets; empty leaves every resource untagged by olf.
+    tags: Mapping[str, str] = dataclass_field(default_factory=dict)
     # The customer's S3-compatible store (onprem only); None means the in-cluster SeaweedFS.
     storage_endpoint: str | None = None
     storage_region: str = DEFAULT_STORAGE_REGION
@@ -632,6 +643,7 @@ class DeploymentTopology:
                 "region": self.region,
                 **({"cluster_context": self.cluster_context} if self.cluster_context else {}),
                 **({"account": self.account} if self.account else {}),
+                **({"tags": dict(self.tags)} if self.tags else {}),
                 "platform_version": self.platform_version,
                 **({"state_namespace": self.state_namespace} if self.state_namespace else {}),
                 **({"state_store": vars(self.state_store)} if self.state_store else {}),
@@ -762,6 +774,30 @@ def _validate_account(document: Mapping[str, Any], provider: Provider, *, source
     return value
 
 
+def _validate_tags(document: Mapping[str, Any], provider: Provider, *, source: str) -> Mapping[str, str]:
+    if "tags" not in document:
+        return {}
+    where = f"{source}: spec.provider.tags"
+    if provider not in _TAG_PROVIDERS:
+        raise DeploymentProfileError(
+            f"{where} is only valid when spec.provider.type is 'aws', 'azure', 'scaleway' or 'ovhcloud'"
+        )
+    tags = document["tags"]
+    if not isinstance(tags, Mapping) or not tags:
+        raise DeploymentProfileError(f"{where} must be a non-empty map of string keys to string values")
+    for key, value in tags.items():
+        if not isinstance(key, str) or not isinstance(value, str):
+            raise DeploymentProfileError(f"{where}: {key!r} must have a string key and a string value (quote numbers)")
+        if not key or len(key) > _TAG_KEY_MAX or key != key.strip() or _TAG_KEY_FORBIDDEN.search(key):
+            raise DeploymentProfileError(
+                f"{where}: key {key!r} must be 1-{_TAG_KEY_MAX} characters, with no edge spaces "
+                "and none of = , < > % & \\ ? /"
+            )
+        if not value or len(value) > _TAG_VALUE_MAX:
+            raise DeploymentProfileError(f"{where}: the value of {key!r} must be 1-{_TAG_VALUE_MAX} characters")
+    return dict(tags)
+
+
 def _validate_platform(document: object, *, source: str) -> str:
     if not isinstance(document, Mapping):
         raise DeploymentProfileError(f"{source}: spec.platform must be an object with 'version'")
@@ -801,13 +837,14 @@ def _validate_provider(document: object, *, source: str) -> ProviderSpec:
             f"{source}: spec.provider.region is required for {provider.value} (e.g. {_EXAMPLE_REGIONS[provider]})"
         )
     account = _validate_account(document, provider, source=source)
+    tags = _validate_tags(document, provider, source=source)
     cluster = document.get("cluster")
     if provider != Provider.ONPREM:
         if "cluster" in document:
             raise DeploymentProfileError(
                 f"{source}: spec.provider.cluster is only valid when spec.provider.type is 'onprem'"
             )
-        return ProviderSpec(type=provider, region=region, account=account)
+        return ProviderSpec(type=provider, region=region, account=account, tags=tags)
     if not isinstance(cluster, Mapping):
         raise DeploymentProfileError(f"{source}: spec.provider.cluster must be an object with a 'context'")
     _forbid_unexpected(cluster, {"context"}, where=f"{source}: spec.provider.cluster")
@@ -1751,6 +1788,7 @@ def resolve_topology(profile: DeploymentProfile) -> DeploymentTopology:
         observability=_resolve_observability(profile),
         cluster_context=profile.provider.cluster_context,
         account=profile.provider.account,
+        tags=profile.provider.tags,
         storage_endpoint=profile.storage_endpoint,
         storage_region=profile.storage_region,
         storage_class=profile.storage_class,

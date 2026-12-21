@@ -95,3 +95,20 @@ run "the_pool_zone_follows_the_region" {
     error_message = "the pool must default to the region's first zone, not the provider's fr-par-1"
   }
 }
+
+run "tags_reach_the_network_the_cluster_and_the_pool" {
+  command = apply
+
+  variables {
+    tags = ["owner=data-platform"]
+  }
+
+  assert {
+    condition = (
+      contains(scaleway_vpc_private_network.this.tags, "owner=data-platform") &&
+      contains(scaleway_k8s_cluster.this.tags, "owner=data-platform") &&
+      contains(scaleway_k8s_pool.this.tags, "owner=data-platform")
+    )
+    error_message = "the private network, the cluster and the pool all carry the profile's tags"
+  }
+}

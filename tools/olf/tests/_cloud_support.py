@@ -7,7 +7,7 @@ isn't: this only serves the cloud deployment tests.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import yaml
@@ -348,3 +348,9 @@ class FoundationStateRunner(RecordingRunner):
         return CommandResult(
             argv=tuple(argv), returncode=returncode, stdout=stdout, stderr=stderr, duration_seconds=0.0
         )
+
+
+def with_tags(config: CloudDeploymentConfig, tags: Mapping[str, str]) -> CloudDeploymentConfig:
+    """`config` for a profile whose `spec.provider.tags` is `tags`."""
+    topology = replace(config.context.topology, tags=tags)
+    return replace(config, context=replace(config.context, topology=topology))
