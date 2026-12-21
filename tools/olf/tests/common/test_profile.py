@@ -2116,3 +2116,46 @@ def test_an_in_pod_engine_runs_on_the_customers_own_store(engine: str) -> None:
     document["spec"]["compute"] = {"engine": engine}
 
     assert resolve_topology(validate_deployment_profile(document)).compute_engine == engine
+
+
+def _account_document(provider: str, account: object) -> dict:
+    document = _load_fixture("valid_slim_local.yaml")
+    document["spec"]["provider"] = {"type": provider, "account": account}
+    if provider != "local":
+        document["spec"]["provider"]["region"] = "fr-par"
+    return document
+
+
+@pytest.mark.parametrize(
+    ("provider", "account"), [("scaleway", {"project_id": "p-1"}), ("ovhcloud", {"service": "s-1"})]
+)
+def test_provider_account_is_parsed_resolved_and_in_the_schema(provider: str, account: dict, tmp_path: Path) -> None:
+    document = _account_document(provider, account)
+
+    profile = validate_deployment_profile(document)
+
+    assert profile.provider.account == next(iter(account.values()))
+    assert json.loads(resolve_topology(profile).render_json())["account"] == profile.provider.account
+    assert not _schema_errors(document, tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("provider", "account"),
+    [
+        ("scaleway", {"service": "s-1"}),
+        ("ovhcloud", {"project_id": "p-1"}),
+        ("scaleway", {"project_id": "p-1", "extra": "x"}),
+        ("scaleway", {"project_id": "p-1", "service": "s-1"}),
+        ("ovhcloud", {"project_id": "p-1", "service": "s-1"}),
+        ("scaleway", {"project_id": ""}),
+        ("scaleway", "p-1"),
+        ("local", {"project_id": "p-1"}),
+        ("azure", {"resource_group": "rg"}),
+    ],
+)
+def test_provider_account_rejects_a_wrong_key_provider_or_shape(provider: str, account: object, tmp_path: Path) -> None:
+    document = _account_document(provider, account)
+
+    with pytest.raises(DeploymentProfileError, match="spec.provider.account"):
+        validate_deployment_profile(document)
+    assert _schema_errors(document, tmp_path)

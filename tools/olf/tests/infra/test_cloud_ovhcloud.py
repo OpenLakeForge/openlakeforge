@@ -832,3 +832,20 @@ def test_no_gateway_is_deleted_when_the_cluster_was_already_gone(
     _destroy_foundation(monkeypatch, tmp_path, fake)
 
     assert fake.deleted == []
+
+
+def test_the_provider_resolves_the_profile_project_once_for_every_backend_read(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from olf.infra.deployment.engine import build_provider
+
+    context = _config(tmp_path).context
+    context = replace(context, topology=replace(context.topology, account="abcdef0123456789"))
+    shell = {k: v for k, v in _ENV.items() if k != "OVH_CLOUD_PROJECT_SERVICE"}
+    provider = build_provider(context, environ=shell)
+
+    destroy = provider.backend.foundation_destroy_variables(provider.config, provider._environ)
+    platform = provider.backend._platform_variables(provider.config, _FACTS)
+
+    assert destroy["service_name"] == "abcdef0123456789"
+    assert platform["foundation_state_bucket"] == "legacy-tfstate-abcdef01"

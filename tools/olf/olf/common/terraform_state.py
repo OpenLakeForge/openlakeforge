@@ -203,6 +203,21 @@ def onprem_state_credentials(environ: Mapping[str, str], *, require: bool = True
     return {} if missing else {target: environ[source] for target, source in ONPREM_STATE_KEYS.items()}
 
 
+def with_account(provider: str, account: str | None, environ: Mapping[str, str]) -> Mapping[str, str]:
+    """`environ` with the project the profile pins (`spec.provider.account`) under the variable every read uses.
+    A shell naming another project is refused, so a stale variable cannot send a deploy or destroy elsewhere."""
+    if account is None:
+        return environ
+    name = state_provider(provider).project_env
+    current = environ.get(name)
+    if current and current != account:
+        raise DeploymentPreconditionError(
+            f"{name} is {current!r} but spec.provider.account in the profile names {account!r}: "
+            f"unset {name} or make them the same"
+        )
+    return {**environ, name: account}
+
+
 def backend_credentials(provider: str, environ: Mapping[str, str]) -> dict[str, str]:
     """The AWS-named variables Terraform's S3 backend and boto3 read, filled from the provider's own variables."""
     row = state_provider(provider)

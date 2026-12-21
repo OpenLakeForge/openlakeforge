@@ -99,12 +99,43 @@ spec:
 | `state` | object | no | `backend: local` | Terraform state backend selector. |
 | `observability` | object | no | log archive on; metrics by preset; search and Grafana off | Which observability capabilities the platform offers. |
 
+### What the profile owns
+
+The profile describes what makes the platform what it is: the cluster (node
+pool, API access), the cloud account, resource tags and image sources. The
+environment keeps only credentials, operator-machine paths such as the
+kubeconfig, retries and timeouts, and CI flags
+([ADR 0011 D13](../adr/0011-deployment-profile-and-stages.md)). Not every field
+exists yet: on `aws` and `azure` the node pool is read from environment variables
+and tfvars files, as are the account, tags and API access on every cloud. On
+`scaleway` and `ovhcloud` the node pool follows `query.size` (see
+[Sizes and the node pool](#sizes-and-the-node-pool)), except the `scaleway` root
+volume, which is `SCW_ROOT_VOLUME_GB`. The project-code image repository falls
+back to `PROJECT_CODE_IMAGE_REPOSITORY` when `spec.project.image.repository` is
+unset. [#1929](https://github.com/OpenLakeForge/openlakeforge/issues/1929) tracks the
+issues that move them in.
+
+- Quantities: workload sizing (`query`, `jobs`, `storage`) is `small`, `medium`
+  or `large` and nothing else. Only `spec.cluster.nodes` may carry a node type,
+  a count and a disk size, because they are cloud products you buy
+  ([#1932](https://github.com/OpenLakeForge/openlakeforge/issues/1932)).
+- No generic override: there is no `helm_values` or `tfvars` field. A need that
+  recurs gets a typed field.
+- Developer-only variables (`PLATFORM_API_IMAGE`, `BUILD_*_IMAGE`,
+  `*_IMAGE_PLATFORM`) are not profile fields. `olf profile resolve` is to report
+  any that are set
+  ([#1937](https://github.com/OpenLakeForge/openlakeforge/issues/1937)).
+- The project-code image tag is not a profile field: it changes with every
+  build and belongs to the ProjectRevision.
+
 ### `spec.provider`
 
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `type` | `local`, `aws`, `azure`, `onprem`, `scaleway` or `ovhcloud` | yes | The deployment target. `local` is a kind cluster on this machine. `aws` and `azure` are preview: the schema accepts them, but the beta compatibility promise covers `local`, `onprem`, `scaleway` and `ovhcloud` only (see [releasing.md](../release/releasing.md#lifecycle-stages)). `olf profile validate` prints a notice for them. |
 | `region` | string, non-empty | yes for `aws`, `azure`, `scaleway` and `ovhcloud` | Cloud region, with no default: a profile without one is rejected, whatever `AWS_REGION` says. Rejected when `type` is `local` or `onprem`. For `aws` it is the region of the cluster, buckets and Glue catalog, such as `eu-west-1`. For `azure`, such as `westeurope`, it is the AKS location; a foundation tfvars `location` that differs is rejected, and with an existing resource group that group must be in this region. For `scaleway` it is the Kapsule and Object Storage region, such as `fr-par`. For `ovhcloud` it is the Managed Kubernetes region, such as `GRA11`. |
+| `account.project_id` | string, non-empty | no, `scaleway` only | The Scaleway project the deployment lives in. Without it the project comes from `SCW_DEFAULT_PROJECT_ID`, and a shell still set for another project deploys there. With it, `olf` uses this value wherever it read the variable, so the variable is no longer needed; if it is set to a different value, `deploy`, `plan` and `destroy` refuse before any cloud call and name both values. `olf profile validate` prints a notice while it is absent. |
+| `account.service` | string, non-empty | no, `ovhcloud` only | The OVHcloud Public Cloud project (service name), with the same rules against `OVH_CLOUD_PROJECT_SERVICE`. |
 | `cluster.context` | string, non-empty | `onprem` only | The kubeconfig context of your own cluster. Every kubectl, Helm and Terraform call uses it; the kubeconfig's current context is never read. Rejected on every other type. The kubeconfig is `--kubeconfig-path`, else `ONPREM_KUBECONFIG_PATH`, else the first path of `KUBECONFIG`, else `~/.kube/config`. |
 
 `onprem` runs the local platform on a cluster you operate. There is no
@@ -432,8 +463,8 @@ spec:
 `scaleway` and `ovhcloud`. On `aws` and `azure` a size above `small` fails
 validation, because those roots do not size Trino from the profile yet, so a
 profile never asks for capacity the deployment does not provide. Any other
-value, and any CPU, memory, worker or volume field, is rejected as an unknown
-value or field.
+value, and any CPU, memory, worker or volume field on these blocks, is rejected as an
+unknown value or field.
 A profile that omits both fields deploys exactly as it did before they existed,
 and `olf profile resolve` prints `sizes: storage=small jobs=small` and each enabled
 stage's `query=` size (`query`, `jobs` and `storage` in `--json`, `query` per stage).
@@ -969,6 +1000,7 @@ public client and has no Secret.
 | DEV gates the others | `uat` or `prod` is enabled while `dev` is disabled or absent: every promotion sources from DEV. |
 | Storage size is not for managed storage | `spec.storage.size` is set with `type: aws`, `scaleway` or `ovhcloud`: the object store is managed, so there is no volume to size. `storage.adapter: s3` (`aws`) and `s3_compatible` (`scaleway`, `ovhcloud`) are accepted. |
 | Region is cloud-only | `spec.provider.region` is set with `type: local`. |
+| Account is for two clouds | `spec.provider.account` is set with any `type` but `scaleway` or `ovhcloud`, or holds a key other than `project_id` (`scaleway`) or `service` (`ovhcloud`). |
 | Region is missing | `type` is `aws`, `azure`, `scaleway` or `ovhcloud` and `spec.provider.region` is not set. |
 | Identity needs access on local | `type: local` has `spec.identity` but no `spec.access`: sign-in needs the route hostnames. |
 | Onprem access needs identity and a real domain | `type: onprem` declares `spec.access` without `spec.identity`, or with a `base_domain` ending in `.localhost`. |
