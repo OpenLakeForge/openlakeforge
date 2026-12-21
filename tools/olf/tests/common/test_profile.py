@@ -2120,16 +2120,16 @@ def test_an_in_pod_engine_runs_on_the_customers_own_store(engine: str) -> None:
 
 def test_the_portal_is_on_unless_the_profile_turns_it_off() -> None:
     for portal in (None, {}, {"enabled": True}):
-        document = _access(**({} if portal is None else {"portal": portal}))
+        document = _access(tls="local-ca", **({} if portal is None else {"portal": portal}))
         assert validate_deployment_profile(document).access.portal_enabled is True
-    assert validate_deployment_profile(_access(portal={"enabled": False})).access.portal_enabled is False
+    assert validate_deployment_profile(_access(tls="local-ca", portal={"enabled": False})).access.portal_enabled is False
 
 
 @pytest.mark.parametrize("portal", ["off", {"enabled": "no"}, {"theme": "dark"}])
 def test_a_malformed_portal_block_is_rejected(portal: object, tmp_path: Path) -> None:
     with pytest.raises(DeploymentProfileError, match="spec.access.portal"):
-        validate_deployment_profile(_access(portal=portal))
-    assert _schema_errors(_access(portal=portal), tmp_path)
+        validate_deployment_profile(_access(tls="local-ca", portal=portal))
+    assert _schema_errors(_access(tls="local-ca", portal=portal), tmp_path)
 
 
 @pytest.mark.parametrize("provider", ["scaleway", "ovhcloud"])
