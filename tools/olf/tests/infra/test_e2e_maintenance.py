@@ -179,7 +179,10 @@ def test_gold_real_run_removes_at_most_the_dry_run_candidates(remaining: int, ok
 
 @pytest.mark.parametrize(
     ("metadata", "message"),
-    [(_gold(dry_run=False, error="Access Denied"), "failed: Access Denied"), ({"tool": "trino", "results": []}, "no result")],
+    [
+        (_gold(dry_run=False, error="Access Denied"), "failed: Access Denied"),
+        ({"tool": "trino", "results": []}, "no result"),
+    ],
 )
 def test_gold_result_fails_on_a_table_error_or_a_missing_table(metadata: dict[str, Any], message: str) -> None:
     before = {_GOLD: (12, 5)}
