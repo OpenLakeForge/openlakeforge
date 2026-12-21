@@ -172,7 +172,8 @@ def _check_catalog_manifests(catalog: dict[str, Any]) -> CheckResult:
         if not _CHART_SHA256_PATTERN.fullmatch(str(entry.get("sha256", ""))):
             problems.append(f"{manifest_name}.sha256 is not a SHA-256")
     controller = str((components.get("images") or {}).get("agent_sandbox_controller", ""))
-    expected = str((manifests.get("agent-sandbox") or {}).get("version", ""))
+    sandbox = manifests.get("agent-sandbox")
+    expected = str(sandbox.get("version", "")) if isinstance(sandbox, dict) else ""
     if not re.search(rf":{re.escape(expected)}@sha256:", controller):
         problems.append(f"images.agent_sandbox_controller is not tagged {expected!r}, the manifest's version")
     if problems:

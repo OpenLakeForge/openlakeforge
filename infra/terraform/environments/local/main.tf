@@ -162,8 +162,6 @@ locals {
   shared_pod_security     = var.provider_name == "onprem" ? merge(local.pod_security_observe, { "pod-security.kubernetes.io/enforce" = local.access_enabled ? "privileged" : "restricted" }) : {}
   stage_pod_security      = var.provider_name == "onprem" ? merge(local.pod_security_observe, { "pod-security.kubernetes.io/enforce" = "restricted" }) : {}
   collector_pod_security  = var.provider_name == "onprem" ? merge(local.pod_security_observe, { "pod-security.kubernetes.io/enforce" = "privileged" }) : {}
-  # The manifest's pod sets no securityContext, which restricted refuses and baseline admits.
-  agent_sandbox_pod_security = var.provider_name == "onprem" ? merge(local.pod_security_observe, { "pod-security.kubernetes.io/enforce" = "baseline" }) : {}
   # ADR 0001 D6: the controller and its CRDs exist only where a stage answers SQL with DuckDB.
   agent_sandbox_enabled = var.query_engine == "duckdb"
 
@@ -502,7 +500,7 @@ module "agent_sandbox" {
   count  = local.agent_sandbox_enabled ? 1 : 0
 
   manifest_path = var.agent_sandbox_manifest_path
-  namespace_labels = merge(local.agent_sandbox_pod_security, {
+  namespace_labels = merge(local.stage_pod_security, {
     "openlakeforge.io/managed-by" = "openlakeforge"
     "openlakeforge.io/profile"    = var.profile_name
     "openlakeforge.io/scope"      = "agent-sandbox"

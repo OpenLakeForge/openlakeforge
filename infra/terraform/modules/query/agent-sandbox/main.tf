@@ -24,7 +24,15 @@ locals {
       spec = merge(document.spec, {
         template = merge(document.spec.template, {
           spec = merge(document.spec.template.spec, {
-            containers = [for container in document.spec.template.spec.containers : merge(container, { image = var.image })]
+            securityContext = { runAsNonRoot = true, seccompProfile = { type = "RuntimeDefault" } }
+            containers = [for container in document.spec.template.spec.containers : merge(container, {
+              image = var.image
+              securityContext = {
+                allowPrivilegeEscalation = false
+                readOnlyRootFilesystem   = true
+                capabilities             = { drop = ["ALL"] }
+              }
+            })]
           })
         })
       })
