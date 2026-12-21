@@ -30,6 +30,8 @@ def access_variables(config: CloudDeploymentConfig, environ: Mapping[str, str]) 
     if access is None:
         return variables
     variables |= {"access_base_domain": access.base_domain, "access_tls": access.tls}
+    if not access.portal_enabled:
+        variables["access_portal_enabled"] = "false"
     if access.acme_email:
         variables["access_acme_email"] = access.acme_email
     if access.acme_dns01:

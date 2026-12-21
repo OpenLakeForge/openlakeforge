@@ -2156,12 +2156,9 @@ def test_a_malformed_portal_block_is_rejected(portal: object, tmp_path: Path) ->
 
 
 @pytest.mark.parametrize("provider", ["scaleway", "ovhcloud"])
-def test_turning_the_portal_off_is_refused_where_the_root_cannot_honour_it_yet(provider: str) -> None:
+def test_turning_the_portal_off_is_accepted_on_the_cloud_roots(provider: str) -> None:
     document = _unpublished_cloud(provider, {"portal": {"enabled": False}})
-    with pytest.raises(DeploymentProfileError, match=r"#1949"):
-        validate_deployment_profile(document)
-    document["spec"]["access"]["portal"] = {"enabled": True}
-    assert validate_deployment_profile(document).access.portal_enabled is True
+    assert validate_deployment_profile(document).access.portal_enabled is False
 
 
 def _account_document(provider: str, account: object) -> dict:

@@ -598,7 +598,7 @@ module "alerts" {
   ]
   dagster_scheme        = local.route_scheme
   dagster_host_template = local.access_enabled ? "dagster-{stage}.${local.base_domain}" : null
-  portal_url            = local.access_enabled ? "${local.route_scheme}://${local.base_domain}" : null
+  portal_url            = local.portal_enabled ? "${local.route_scheme}://${local.base_domain}" : null
   # Built from the module's defaults, never from module.platform_api, so the evaluator does not order after the API.
   platform_api_url = local.platform_api_enabled && local.alerts_enabled ? "http://platform-api.${kubernetes_namespace_v1.shared.metadata[0].name}:8080" : null
   runbook_base_url = local.runbook_base_url

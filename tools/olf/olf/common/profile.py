@@ -1081,25 +1081,18 @@ def _validate_access(document: object, *, source: str, provider: Provider) -> Ac
         trusted_proxies=proxies,
         acme_email=acme_email,
         acme_dns01=acme_dns01,
-        portal_enabled=_validate_portal(document.get("portal"), provider=provider, source=source),
+        portal_enabled=_validate_portal(document.get("portal"), source=source),
     )
 
 
-def _validate_portal(value: object, *, provider: Provider, source: str) -> bool:
+def _validate_portal(value: object, *, source: str) -> bool:
     where = f"{source}: spec.access.portal"
     if value is None:
         return True
     if not isinstance(value, Mapping):
         raise DeploymentProfileError(f"{where} must be an object")
     _forbid_unexpected(value, _PORTAL_FIELDS, where=where)
-    enabled = _bool(value.get("enabled", True), field="spec.access.portal.enabled", source=source)
-    # No accepted no-op field: the s3-cloud root still deploys the portal whenever spec.access is set.
-    if not enabled and provider in _FORWARDED_CLOUDS:
-        raise DeploymentProfileError(
-            f"{where}.enabled: false is not built for provider '{provider}' yet (#1949); "
-            "it is built for local, kind and onprem"
-        )
-    return enabled
+    return _bool(value.get("enabled", True), field="spec.access.portal.enabled", source=source)
 
 
 def _validate_acme_dns01(value: object, *, tls: str, source: str) -> AcmeDns01Spec | None:
