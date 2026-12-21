@@ -452,7 +452,7 @@ run "a_portal_off_plan_serves_static_pages_and_keeps_the_perimeter_contract_exac
     condition = (
       length(module.portal) == 0 && length(module.static_pages) == 1
       && !contains(keys(output.provider_contracts.shared.access.routes), "shared/portal")
-      && output.provider_contracts.shared.portal == null
+      && !contains(keys(output.provider_contracts.shared), "portal")
       && local.ingress_routes["shared/root"].service_name == "static-pages"
       && local.ingress_routes["portal/signed-out"].service_name == "static-pages"
       && local.ingress_routes["shared/root"].group != ""
@@ -462,7 +462,7 @@ run "a_portal_off_plan_serves_static_pages_and_keeps_the_perimeter_contract_exac
   }
 
   assert {
-    condition     = toset(output.provider_contracts.shared.access.perimeter.protected_routes) == toset(keys(output.provider_contracts.shared.access.routes)) && !contains(output.provider_contracts.shared.access.perimeter.protected_routes, "shared/identity")
+    condition     = toset(output.provider_contracts.shared.access.perimeter.protected_routes) == setsubtract(toset(keys(output.provider_contracts.shared.access.routes)), ["shared/identity"])
     error_message = "protected_routes must equal the contract routes (less the login surface): the root page is ingress-only"
   }
 }

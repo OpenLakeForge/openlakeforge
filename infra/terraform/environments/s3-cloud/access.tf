@@ -313,9 +313,9 @@ module "perimeter" {
   cli_client_id     = local.identity_oidc.clients["olf-cli"].client_id
   protected_refs    = local.perimeter_protected_refs
   # The bare root page is ingress-only too: out of the contract, so out of protected_routes.
-  path_refs         = keys(local.static_root_routes)
-  scope             = local.identity_scope
-  login_audience    = local.identity_dex ? local.identity_oidc.clients["olf-cli"].client_id : null
+  path_refs      = keys(local.static_root_routes)
+  scope          = local.identity_scope
+  login_audience = local.identity_dex ? local.identity_oidc.clients["olf-cli"].client_id : null
 
   github_organization = try(var.identity_github.organization, null)
 }
