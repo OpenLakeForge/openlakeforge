@@ -151,3 +151,31 @@ def test_a_connector_that_cannot_load_quack_closes_its_forwarder(
     made[0].thread.join(1.0)
     assert not made[0].thread.is_alive()
     assert closed == [True]
+
+
+def test_every_byte_the_pod_sent_before_closing_reaches_a_slow_client(tmp_path: Path) -> None:
+    cert, key = _certificate(tmp_path, "pod")
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    server = socket.create_server(("127.0.0.1", 0))
+    size = 4 * 1024 * 1024
+
+    def send_and_close() -> None:
+        raw, _ = server.accept()
+        with context.wrap_socket(raw, server_side=True) as tls_socket:
+            tls_socket.recv(100)
+            tls_socket.sendall(b"x" * size)
+
+    threading.Thread(target=send_and_close, daemon=True).start()
+    forwarder = TlsForwarder("localhost", server.getsockname()[1], str(cert))
+    try:
+        with socket.create_connection(("127.0.0.1", forwarder.port), timeout=10) as client:
+            client.sendall(b"go")
+            received = 0
+            while chunk := client.recv(256 * 1024):
+                received += len(chunk)
+                time.sleep(0.01)  # a reader slower than the sender, so the forwarder must buffer
+            assert received == size
+    finally:
+        forwarder.close()
+        server.close()
