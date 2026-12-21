@@ -349,3 +349,15 @@ jobs:
           path: .tmp/kind-smoke-diagnostics
           if-no-files-found: error
           retention-days: 14
+
+  duckdb-query:
+    name: Test the DuckDB query image
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+
+      # Builds the image and runs SQL the lock must refuse, from inside the
+      # container; the job needs no network beyond the base image and the wheels.
+      - name: Build the image and run the probes
+        run: bash images/duckdb-query/probe.sh
