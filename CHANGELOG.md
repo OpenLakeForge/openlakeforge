@@ -56,6 +56,10 @@ for how a release is cut and verified.
 - The project-code image and `olf` use floe-python 1.6.0 and dagster-floe
   0.13.0 (from 1.3.0 and 0.10.0). dagster-floe 0.13 can size a Floe Job by the
   Dagster job that launches it (`job_resources`), which per-job sizing needs.
+- The portal is 0.7.8. Its sidebar lists Queries, Files and Monitoring only when the
+  Platform API says the deployment provides them, so Slim shows Services, Queries
+  and Files, and Monitoring appears once a metrics backend is configured
+  (openlakeforge-portal#59).
 
 ### Fixed
 
