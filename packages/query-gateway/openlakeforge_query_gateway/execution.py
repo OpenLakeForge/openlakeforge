@@ -276,9 +276,7 @@ class Sessions:
             return pending
         columns = statement.future.result()
         self._keep_alive(entry)
-        with entry.guard:
-            lock = entry.conn_lock
-        if not lock.acquire(timeout=self._first_page_wait):
+        if (lock := self._lock(entry, self._first_page_wait)) is None:
             return pending  # another use of the connection is finishing
         try:
             with entry.guard:  # re-checked now that nothing else can use the connection
@@ -334,30 +332,44 @@ class Sessions:
         with entry.guard:
             current = entry.statement
             running = entry.starting or (current is not None and not current.future.done())
-            lock = entry.conn_lock
-        if not running:
-            lock = self._take(entry)
-        elif not lock.acquire(timeout=self._busy_wait):
+        lock = self._lock(entry, self._busy_wait) if running else self._take(entry)
+        if lock is None:
             raise BusyError("your previous statement is still running; try again shortly")
         with entry.guard:
             entry.starting = True
         return lock
 
+    def _lock(self, entry: _Subject, timeout: float) -> threading.Lock | None:
+        """The subject's current connection lock, or None after `timeout`. Every acquisition goes through here: a
+        lock replaced by an abandon while we waited is released and the new one tried, so no waiter ever runs on
+        the replacement connection holding the old lock."""
+        deadline = time.monotonic() + timeout
+        while True:
+            with entry.guard:
+                lock = entry.conn_lock
+            if lock.acquire(timeout=max(0.0, min(0.1, deadline - time.monotonic()))):
+                with entry.guard:
+                    if entry.conn_lock is lock:
+                        return lock
+                lock.release()
+            if time.monotonic() >= deadline:
+                return None
+
     def _take(self, entry: _Subject) -> threading.Lock:
         """Get the connection lock from a holder that may be blocked: interrupt it, abort its link, then abandon it."""
         while True:
-            with entry.guard:
-                lock, conn = entry.conn_lock, entry.conn
             for _ in range(8):  # repeated: an interrupt between two remote statements is lost
-                if lock.acquire(timeout=self._cancel_wait / 8):
+                if lock := self._lock(entry, self._cancel_wait / 8):
                     return lock
-                if conn is not None:
-                    conn.interrupt()  # Quack only notices this while rows stream
-            if conn is not None:
-                conn.abort()
-            if lock.acquire(timeout=self._cancel_wait):
+                if entry.conn is not None:
+                    entry.conn.interrupt()  # Quack only notices this while rows stream
+            if entry.conn is not None:
+                entry.conn.abort()
+            if lock := self._lock(entry, self._cancel_wait):
                 return lock
-            self._abandon(entry, lock)
+            with entry.guard:
+                stuck = entry.conn_lock
+            self._abandon(entry, stuck)
 
     def _abandon(self, entry: _Subject, lock: threading.Lock) -> None:
         """A call stuck inside DuckDB ends once its link closes; the person gets a fresh lock, link and pod."""
@@ -445,8 +457,7 @@ class Sessions:
         with entry.guard:
             if entry.statement is not statement or statement.closed:
                 return  # stale: replaced or cancelled since this timer was set
-            lock = entry.conn_lock
-        if not lock.acquire(blocking=False):
+        if (lock := self._lock(entry, 0)) is None:
             self._arm(subject, entry, statement)  # a fetch is running: the statement is in use, try again later
             return
         try:
