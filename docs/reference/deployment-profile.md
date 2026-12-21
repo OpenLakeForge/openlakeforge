@@ -98,9 +98,13 @@ pool, API access), the cloud account, resource tags and image sources. The
 environment keeps only credentials, operator-machine paths such as the
 kubeconfig, retries and timeouts, and CI flags
 ([ADR 0011 D13](../adr/0011-deployment-profile-and-stages.md)). Not every field
-exists yet: the node pool, account, tags and API access are still read from
-environment variables and tfvars files, and
-[#1929](https://github.com/OpenLakeForge/openlakeforge/issues/1929) tracks the
+exists yet: on `aws` and `azure` the node pool is read from environment variables
+and tfvars files, as are the account, tags and API access on every cloud. On
+`scaleway` and `ovhcloud` the node pool follows `query.size` (see
+[Sizes and the node pool](#sizes-and-the-node-pool)), except the `scaleway` root
+volume, which is `SCW_ROOT_VOLUME_GB`. The project-code image repository falls
+back to `PROJECT_CODE_IMAGE_REPOSITORY` when `spec.project.image.repository` is
+unset. [#1929](https://github.com/OpenLakeForge/openlakeforge/issues/1929) tracks the
 issues that move them in.
 
 - Quantities: workload sizing (`query`, `jobs`, `storage`) is `small`, `medium`

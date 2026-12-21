@@ -218,8 +218,8 @@ retries and timeouts, and CI flags, so two people with the same
 (`helm_values`, `tfvars`): olf could no longer say what it deployed, and the
 rule against accepted no-op fields would stop holding. A need that recurs gets
 a typed field. Developer-only variables (`PLATFORM_API_IMAGE`, `BUILD_*_IMAGE`,
-`*_IMAGE_PLATFORM`) stay out of the profile, and `olf profile resolve` reports
-any that are set. The project-code image tag is not a profile field: it changes
+`*_IMAGE_PLATFORM`) stay out of the profile, and `olf profile resolve` will report
+any that are set (implemented by #1937). The project-code image tag is not a profile field: it changes
 with every build and belongs to the ProjectRevision (ADR 0012). Enforced by:
 nothing yet. The fields are decided here and implemented by #1931
 (`spec.provider.account`), #1932 (`spec.cluster.nodes`), #1933
