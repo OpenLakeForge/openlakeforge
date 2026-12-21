@@ -561,13 +561,13 @@ def maintain_gold(context) -> None:
         "tables": len(results),
         "failed_tables": len(failed),
         "snapshots_past_window": sum(result.get("snapshots_past_window", 0) for result in results),
-        "tool": tool,
     }
     if tool == "pyiceberg":
         summary["orphan_files"] = sum(result.get("orphan_files", 0) for result in results)
         summary["orphan_bytes"] = sum(result.get("orphan_bytes", 0) for result in results)
     log_event(context.log, message="Maintained Gold tables", service="dagster", tool=tool, **summary)
-    context.add_output_metadata({**summary, "results": MetadataValue.json(results)})
+    # The tool goes in the metadata only: the log line above already carries it as a field of its own.
+    context.add_output_metadata({**summary, "tool": tool, "results": MetadataValue.json(results)})
     if failed:
         raise Failure(f"Gold maintenance failed for {len(failed)} of {len(results)} tables; rerun is safe")
 
