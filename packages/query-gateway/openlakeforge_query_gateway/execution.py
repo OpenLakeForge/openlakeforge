@@ -201,6 +201,7 @@ class _Subject:
     conn: Connection | None = None
     pod: Pod | None = None
     statement: _Statement | None = None
+    evicted: bool = False  # dropped from `_subjects`; a submit that still holds it must look the subject up again
     guard: threading.Lock = field(default_factory=threading.Lock)  # bookkeeping: who is the live statement
     extended: float = float("-inf")  # when the pod's claim was last extended
 
@@ -219,6 +220,7 @@ class Sessions:
         cancel_wait: float = 1.6,
         extend_every: float = 60.0,
         clock: Callable[[], float] = time.monotonic,
+        timer: Callable[..., Any] = threading.Timer,
     ) -> None:
         self._claims = claims
         self._connect = connect
@@ -229,15 +231,20 @@ class Sessions:
         self._cancel_wait = cancel_wait
         self._extend_every = extend_every
         self._clock = clock
+        self._timer = timer
         self._subjects: dict[str, _Subject] = {}
         self._guard = threading.Lock()
 
     def submit(self, subject: str, token: str, sql: str) -> str:
         """Start `sql` as `subject`; the statement id, once the first page is ready or `first_page_wait` passed."""
-        entry = self._entry(subject)
-        lock = entry.lock
-        if not lock.acquire(timeout=self._busy_wait):
-            raise BusyError("your previous statement is still running; try again shortly")
+        while True:
+            entry = self._entry(subject)
+            lock = entry.lock
+            if not lock.acquire(timeout=self._busy_wait):
+                raise BusyError("your previous statement is still running; try again shortly")
+            if not entry.evicted:
+                break
+            lock.release()  # the idle entry was evicted while we waited; start again with a fresh one
         try:
             self._close_statement(entry)
             statement = _Statement(self._connection(entry, subject))
@@ -250,7 +257,7 @@ class Sessions:
         except BaseException:
             lock.release()
             raise
-        self._arm(entry, statement)
+        self._arm(subject, entry, statement)
         wait([statement.future], timeout=self._first_page_wait)
         if statement.future.done():
             statement.future.result()
@@ -266,7 +273,7 @@ class Sessions:
         with statement.io:
             if statement.closed:
                 raise NotFoundError("statement not found")
-            self._arm(entry, statement)
+            self._arm(subject, entry, statement)
             try:
                 rows = statement.carry + statement.conn.fetchmany(size + 1 - len(statement.carry))
             except (duckdb.Error, OSError) as exc:
@@ -281,14 +288,24 @@ class Sessions:
         entry, statement = self._find(subject, statement_id)
         statement.cancelled = True
         for _ in range(8):  # repeated: an interrupt between two remote statements is lost
-            statement.conn.interrupt()
+            if not self._signal(entry, statement, statement.conn.interrupt):
+                return
             if wait([statement.future], timeout=self._cancel_wait / 8).done:
                 break
         else:  # Quack only notices an interrupt while rows stream; otherwise drop the link to the pod
-            statement.conn.abort()
+            if not self._signal(entry, statement, statement.conn.abort):
+                return
             if not wait([statement.future], timeout=self._cancel_wait).done:
-                self._abandon(entry)
+                self._signal(entry, statement, lambda: self._abandon(entry))
         self._close_statement(entry, statement)
+
+    def _signal(self, entry: _Subject, statement: _Statement, action: Callable[[], None]) -> bool:
+        """Act on the shared connection for `statement` only while it is still the live one."""
+        with entry.guard:
+            if statement.closed or entry.statement is not statement:
+                return False
+            action()
+            return True
 
     def _abandon(self, entry: _Subject) -> None:
         """A call stuck inside DuckDB ends once its link closes; the person gets a fresh lock, link and pod."""
@@ -387,15 +404,35 @@ class Sessions:
             with statement.io:
                 statement.conn.close_result()
 
-    def _arm(self, entry: _Subject, statement: _Statement) -> None:
+    def _arm(self, subject: str, entry: _Subject, statement: _Statement) -> None:
         if statement.timer is not None:
             statement.timer.cancel()
-        statement.timer = threading.Timer(self._abandon_after, self._expire, (entry, statement))
+        statement.timer = self._timer(self._abandon_after, self._expire, (subject, entry, statement))
         statement.timer.daemon = True
         statement.timer.start()
 
-    def _expire(self, entry: _Subject, statement: _Statement) -> None:
-        if statement.future.done():
-            self._close_statement(entry, statement)
-        else:
-            self._arm(entry, statement)
+    def _expire(self, subject: str, entry: _Subject, statement: _Statement) -> None:
+        if not statement.future.done():
+            self._arm(subject, entry, statement)
+            return
+        self._close_statement(entry, statement)
+        self._evict(subject, entry)
+
+    def _evict(self, subject: str, entry: _Subject) -> None:
+        """Release an idle subject's local connection so memory does not grow with everyone who ever queried."""
+        lock = entry.lock
+        if not lock.acquire(blocking=False):
+            return  # a statement is starting
+        try:
+            with entry.guard:
+                if entry.statement is not None:
+                    return
+                entry.evicted = True
+            with self._guard:
+                if self._subjects.get(subject) is entry:
+                    del self._subjects[subject]
+            conn, entry.conn, entry.pod = entry.conn, None, None
+            if conn is not None:
+                conn.close()
+        finally:
+            lock.release()
