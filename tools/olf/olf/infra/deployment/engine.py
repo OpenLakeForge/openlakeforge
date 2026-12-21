@@ -288,10 +288,9 @@ def build_provider(
 
     traits = PROVIDER_TRAITS.get(context.provider)
     if traits is not None and traits.cloud:
+        from olf.common.terraform_state import with_account
         from olf.infra.deployment.cloud.config import CloudDeploymentConfig
         from olf.infra.deployment.cloud.provider import CloudProvider
-
-        from olf.common.terraform_state import with_account
 
         # The one place the profile's cloud project meets the environment: the provider and its backend both
         # read this mapping, so no call site resolves the project again.
