@@ -103,6 +103,7 @@ exclude:
   - docs/architecture/project-revisions.md
   - docs/architecture/provider-contracts.md
   - docs/reference/component-catalog.md
+  - docs/release/beta-exit-demo.md
   - docs/release/releasing.md
   - docs/setup/github-oauth-app.md
   - docs/technical-debt.md
