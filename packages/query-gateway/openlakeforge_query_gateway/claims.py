@@ -118,6 +118,11 @@ class ClaimManager:
         """Push the claim's shutdown time out by the idle TTL, never past its maximum age."""
         self._extend(self._request("GET", f"{self._base}/{pod.name}"))
 
+    def expire(self, pod: Pod) -> None:
+        """End the pod now: its shutdown time becomes the present, so the claim is gone and a new one is made next."""
+        patch = {"spec": {"lifecycle": {"shutdownTime": _format(self._clock())}}}
+        self._request("PATCH", f"{self._base}/{pod.name}", body=patch, content_type="application/merge-patch+json")
+
     def wait_ready(self, pod: Pod, timeout: float) -> Pod:
         """Poll the claim until it is Ready with a service name; ClaimError on timeout."""
         deadline = self._clock() + timedelta(seconds=timeout)
