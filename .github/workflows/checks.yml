@@ -353,11 +353,34 @@ jobs:
   duckdb-query:
     name: Test the DuckDB query image
     runs-on: ubuntu-latest
+    # Builds the image and runs SQL the lock must refuse, from inside the
+    # container. Needs no network beyond the base image and the wheels.
+    env:
+      QUACK_TOKEN: probe-token-0123456789
     steps:
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
 
-      # Builds the image and runs SQL the lock must refuse, from inside the
-      # container; the job needs no network beyond the base image and the wheels.
-      - name: Build the image and run the probes
-        run: bash images/duckdb-query/probe.sh
+      - name: Build the image
+        run: docker build -t duckdb-query images/duckdb-query
+
+      - name: Start it read-only
+        run: |
+          docker run -d --name duckdb-query --read-only --tmpfs /tmp \
+            -e QUACK_TOKEN -e ALLOWED_DIRECTORIES=s3://probe-bucket \
+            -v "$PWD/images/duckdb-query/probe.py:/probe.py:ro" duckdb-query
+          for _ in $(seq 60); do
+            docker logs duckdb-query 2>&1 | grep -qx ready && exit 0
+            sleep 1
+          done
+          docker logs duckdb-query
+          exit 1
+
+      - name: Run the probes
+        run: docker exec -e QUACK_TOKEN duckdb-query python /probe.py
+
+      - name: Stop on SIGTERM in under 5 seconds
+        run: |
+          start=$(date +%s)
+          docker stop duckdb-query
+          [ $(( $(date +%s) - start )) -lt 5 ]

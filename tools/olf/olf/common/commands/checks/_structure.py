@@ -192,7 +192,6 @@ REQUIRED_PATHS: tuple[str, ...] = (
     "images/duckdb-query/server.py",
     "images/duckdb-query/tls_proxy.py",
     "images/duckdb-query/probe.py",
-    "images/duckdb-query/probe.sh",
     "packages/runtime/openlakeforge_runtime/README.md",
     "packages/runtime/openlakeforge_runtime/__init__.py",
     "packages/runtime/openlakeforge_runtime/bronze_csv.py",

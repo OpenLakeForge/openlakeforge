@@ -47,12 +47,12 @@ No variable turns the lock off.
 
 ## Tests
 
-`probe.sh` builds the image, starts it read-only with a test token, runs
-`probe.py` (mounted, not baked in) inside it through Quack, and times
-`docker stop`. `probe.py` expects `select 42` to answer and every escape it
+The `duckdb-query` job in `checks.yml` builds the image, starts it read-only with a
+test token, runs `probe.py` (mounted, not baked in) inside it through Quack, then
+times `docker stop`. `probe.py` expects `select 42` to answer, and every escape it
 tries (file reads, `INSTALL`/`LOAD`, `SET lock_configuration = false`, `ATTACH`,
-`COPY`) and a wrong token to be refused. CI runs it as the `duckdb-query` job in
-`checks.yml`; locally, `bash images/duckdb-query/probe.sh` needs only docker.
+`COPY`) and a wrong token to be refused. To run it locally, follow the job's steps
+with docker.
 
 ## Lock file
 
