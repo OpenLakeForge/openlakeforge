@@ -1046,3 +1046,36 @@ run "local_renders_no_pod_security_labels" {
     error_message = "kind namespaces keep exactly their ownership labels"
   }
 }
+
+run "trino_installs_no_agent_sandbox" {
+  command = plan
+
+  assert {
+    condition     = length(module.agent_sandbox) == 0
+    error_message = "agent-sandbox exists only with spec.query.engine duckdb"
+  }
+}
+
+run "duckdb_installs_agent_sandbox_from_the_manifest_olf_downloaded" {
+  command = plan
+
+  variables {
+    query_engine                = "duckdb"
+    agent_sandbox_manifest_path = "../../modules/query/agent-sandbox/tests/agent-sandbox-fixture.yaml"
+  }
+
+  assert {
+    condition     = length(module.agent_sandbox) == 1
+    error_message = "spec.query.engine duckdb installs agent-sandbox"
+  }
+}
+
+run "duckdb_without_a_manifest_is_refused" {
+  command = plan
+
+  variables {
+    query_engine = "duckdb"
+  }
+
+  expect_failures = [var.agent_sandbox_manifest_path]
+}

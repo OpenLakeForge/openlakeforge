@@ -145,3 +145,21 @@ run "the_running_minor_version_is_an_output" {
     error_message = "the output must hold the minor of the cluster's version (1.32.3), so olf can refuse a downgrade"
   }
 }
+
+
+run "tags_reach_the_network_the_cluster_and_the_pool" {
+  command = apply
+
+  variables {
+    tags = ["owner=data-platform"]
+  }
+
+  assert {
+    condition = (
+      contains(scaleway_vpc_private_network.this.tags, "owner=data-platform") &&
+      contains(scaleway_k8s_cluster.this.tags, "owner=data-platform") &&
+      contains(scaleway_k8s_pool.this.tags, "owner=data-platform")
+    )
+    error_message = "the private network, the cluster and the pool all carry the profile's tags"
+  }
+}

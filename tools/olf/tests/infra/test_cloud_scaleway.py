@@ -15,6 +15,7 @@ from _cloud_support import (
     scaleway_context,
     sized_cloud_config,
     unpublished_access_config,
+    with_tags,
 )
 from _tooling_support import RecordingRunner
 from botocore.exceptions import ClientError
@@ -609,3 +610,12 @@ def test_the_legacy_profile_shorthand_keeps_the_pinned_project_and_its_mismatch_
     assert context.command_env(base={})["SCW_DEFAULT_PROJECT_ID"] == "profile-project"
     with pytest.raises(DeploymentPreconditionError, match="profile-project"):
         context.command_env(base=_ENV)
+
+
+def test_profile_tags_reach_the_foundation_as_key_value_strings_and_the_buckets_as_a_map(tmp_path: Path) -> None:
+    plain = _config(tmp_path)
+    tagged = with_tags(plain, {"owner": "data-platform", "cost-center": "4410"})
+
+    assert "tags" not in ScalewayBackend().foundation_apply_variables(plain, _ENV)
+    foundation = ScalewayBackend().foundation_apply_variables(tagged, _ENV)
+    assert json.loads(foundation["tags"]) == ["owner=data-platform", "cost-center=4410"]

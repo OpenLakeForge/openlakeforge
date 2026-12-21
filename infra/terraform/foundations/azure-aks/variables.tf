@@ -77,3 +77,9 @@ variable "kubeconfig_path" {
   type        = string
   default     = null
 }
+
+variable "tags" {
+  description = "Tags for the resource group (when created), the container registry and the AKS cluster, from spec.provider.tags."
+  type        = map(string)
+  default     = {}
+}

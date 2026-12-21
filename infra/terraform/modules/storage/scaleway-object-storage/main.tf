@@ -158,6 +158,7 @@ resource "scaleway_object_bucket" "this" {
   region        = var.region
   project_id    = var.project_id
   force_destroy = var.force_destroy
+  tags          = var.tags
 }
 
 # Application names are unique in the organization, so the deployment name leads.
@@ -166,6 +167,7 @@ resource "scaleway_iam_application" "this" {
 
   name        = "${var.deployment_name}-${each.key}"
   description = "OpenLakeForge S3 identity ${each.key}; its key is minted in the cluster"
+  tags        = [for key, value in var.tags : "${key}=${value}"]
 }
 
 resource "scaleway_iam_policy" "this" {

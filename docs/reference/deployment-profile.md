@@ -155,6 +155,7 @@ the current release line.
 | `region` | string, non-empty | yes for `aws`, `azure`, `scaleway` and `ovhcloud` | Cloud region, with no default: a profile without one is rejected, whatever `AWS_REGION` says. Rejected when `type` is `local` or `onprem`. For `aws` it is the region of the cluster, buckets and Glue catalog, such as `eu-west-1`. For `azure`, such as `westeurope`, it is the AKS location; a foundation tfvars `location` that differs is rejected, and with an existing resource group that group must be in this region. For `scaleway` it is the Kapsule and Object Storage region, such as `fr-par`. For `ovhcloud` it is the Managed Kubernetes region, such as `GRA11`. |
 | `account.project_id` | string, non-empty | no, `scaleway` only | The Scaleway project the deployment lives in. Without it the project comes from `SCW_DEFAULT_PROJECT_ID`, and a shell still set for another project deploys there. With it, `olf` uses this value wherever it read the variable, so the variable is no longer needed; if it is set to a different value, `deploy`, `plan` and `destroy` refuse before any cloud call and name both values. `olf profile validate` prints a notice while it is absent. |
 | `account.service` | string, non-empty | no, `ovhcloud` only | The OVHcloud Public Cloud project (service name), with the same rules against `OVH_CLOUD_PROJECT_SERVICE`. |
+| `tags` | map of string to string | no, `aws`, `azure`, `scaleway` and `ovhcloud` | Cloud tags, such as an owner or a cost center, put on the resources that take them (see [Cloud tags](#cloud-tags)). Absent: olf sets none. Rejected on `local` and `onprem`. |
 | `cluster.context` | string, non-empty | `onprem` only | The kubeconfig context of your own cluster. Every kubectl, Helm and Terraform call uses it; the kubeconfig's current context is never read. Rejected on every other type. The kubeconfig is `--kubeconfig-path`, else `ONPREM_KUBECONFIG_PATH`, else the first path of `KUBECONFIG`, else `~/.kube/config`. |
 
 `onprem` runs the local platform on a cluster you operate. There is no
@@ -304,6 +305,30 @@ all five resolved choices. Omitting the selectors has the same effect as
 writing the provider defaults. These selectors add no support for external
 services yet; their connection settings arrive with the corresponding
 implementation.
+
+#### Cloud tags
+
+```yaml
+spec:
+  provider:
+    tags:
+      owner: data-platform
+      cost-center: "4410"
+```
+
+Quote a number: a tag value is a string. A key is 1 to 128 characters, with no
+space at either end and none of `=` `,` `<` `>` `%` `&` `\` `?` `/`. A value is 1 to
+256 characters. Neither may contain `${` or `%{`, which Terraform reads as a template. One rule serves all four clouds, so it follows the strictest:
+Scaleway writes a tag as `key=value`, and Azure refuses those characters in a name.
+
+| Provider | Tagged | Not tagged |
+| --- | --- | --- |
+| `aws` | Every taggable resource, through the provider's `default_tags`, in the foundation and the platform. | |
+| `azure` | The resource group (when olf creates it), the container registry and the AKS cluster. | The role assignment takes no tags. |
+| `scaleway` | The private network, the Kapsule cluster and its pool, the Object Storage buckets, and the IAM applications. Each is written `key=value`; the buckets take a map. | The IAM policies and bucket policies take no tags. |
+| `ovhcloud` | Nothing yet. | The Managed Kubernetes cluster and its node pool take no tags in the pinned provider (they only label Kubernetes nodes), and the bucket module has none. |
+
+On `aws`, the profile's tags replace any `default_tags` set in a tfvars file.
 
 ### `spec.cluster.kubernetes_version`
 
@@ -1053,6 +1078,7 @@ public client and has no Secret.
 | Storage size is not for managed storage | `spec.storage.size` is set with `type: aws`, `scaleway` or `ovhcloud`: the object store is managed, so there is no volume to size. `storage.adapter: s3` (`aws`) and `s3_compatible` (`scaleway`, `ovhcloud`) are accepted. |
 | Region is cloud-only | `spec.provider.region` is set with `type: local`. |
 | Account is for two clouds | `spec.provider.account` is set with any `type` but `scaleway` or `ovhcloud`, or holds a key other than `project_id` (`scaleway`) or `service` (`ovhcloud`). |
+| Tags are for four clouds | `spec.provider.tags` is set with `type: local` or `onprem`, is empty, or holds a key or value outside the [rule above](#cloud-tags), or a value that is not a string. |
 | Region is missing | `type` is `aws`, `azure`, `scaleway` or `ovhcloud` and `spec.provider.region` is not set. |
 | Identity needs access on local | `type: local` has `spec.identity` but no `spec.access`: sign-in needs the route hostnames. |
 | Onprem access needs identity and a real domain | `type: onprem` declares `spec.access` without `spec.identity`, or with a `base_domain` ending in `.localhost`. |

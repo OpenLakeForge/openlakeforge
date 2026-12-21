@@ -173,3 +173,13 @@ def test_the_first_shutdown_time_is_capped_at_the_max_age(api: FakeApi) -> None:
     short = ClaimManager(NAMESPACE, max_age=timedelta(minutes=5), transport=api, clock=lambda: api.now)
 
     assert shutdown(api, short.ensure("alice@example.com")) == "2026-12-21T09:05:00Z"
+
+
+def test_expire_sets_the_shutdown_time_to_now_so_the_next_ensure_makes_a_new_claim(
+    api: FakeApi, manager: ClaimManager
+) -> None:
+    pod = manager.ensure("alice@example.com")
+    manager.expire(pod)
+
+    assert shutdown(api, pod) == "2026-12-21T09:00:00Z"
+    assert manager.ensure("alice@example.com").name != pod.name

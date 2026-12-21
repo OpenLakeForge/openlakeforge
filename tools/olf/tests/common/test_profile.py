@@ -2273,3 +2273,62 @@ def test_local_and_onprem_refuse_a_kubernetes_version(fixture, message, tmp_path
     with pytest.raises(DeploymentProfileError, match=message):
         validate_deployment_profile(document)
     assert _schema_errors(document, tmp_path)
+
+
+def _tags_document(provider: str, tags: object) -> dict:
+    document = _load_fixture("valid_slim_local.yaml")
+    document["spec"]["provider"] = {"type": provider, "tags": tags}
+    if provider == "onprem":
+        document["spec"]["provider"]["cluster"] = {"context": "kind-x"}
+    elif provider != "local":
+        document["spec"]["provider"]["region"] = "fr-par"
+    return document
+
+
+@pytest.mark.parametrize("provider", ["aws", "azure", "scaleway", "ovhcloud"])
+def test_provider_tags_are_parsed_resolved_and_in_the_schema(provider: str, tmp_path: Path) -> None:
+    tags = {"owner": "data-platform", "cost-center": "4410"}
+    document = _tags_document(provider, tags)
+
+    profile = validate_deployment_profile(document)
+
+    assert dict(profile.provider.tags) == tags
+    assert json.loads(resolve_topology(profile).render_json())["tags"] == tags
+    assert not _schema_errors(document, tmp_path)
+
+
+def test_a_profile_without_tags_resolves_without_a_tags_key() -> None:
+    profile = validate_deployment_profile(_load_fixture("valid_slim_local.yaml"))
+
+    assert "tags" not in json.loads(resolve_topology(profile).render_json())
+
+
+@pytest.mark.parametrize(
+    ("provider", "tags"),
+    [
+        ("local", {"owner": "x"}),
+        ("onprem", {"owner": "x"}),
+        ("scaleway", {}),
+        ("scaleway", ["owner=x"]),
+        ("scaleway", {"cost-center": 4410}),
+        ("scaleway", {"owner": ""}),
+        ("scaleway", {"": "x"}),
+        ("scaleway", {"a=b": "x"}),
+        ("scaleway", {"a,b": "x"}),
+        ("azure", {"a/b": "x"}),
+        ("scaleway", {" owner": "x"}),
+        ("aws", {"k" * 129: "x"}),
+        ("aws", {"owner": "v" * 257}),
+        ("aws", {"owner": "${var.x}"}),
+        ("aws", {"owner": "%{if true}x%{endif}"}),
+        ("aws", {"${x}": "y"}),
+    ],
+)
+def test_provider_tags_reject_a_refused_provider_shape_key_or_value(
+    provider: str, tags: object, tmp_path: Path
+) -> None:
+    document = _tags_document(provider, tags)
+
+    with pytest.raises(DeploymentProfileError, match="spec.provider.tags"):
+        validate_deployment_profile(document)
+    assert _schema_errors(document, tmp_path)

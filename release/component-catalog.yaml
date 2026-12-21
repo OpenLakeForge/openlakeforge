@@ -104,6 +104,13 @@ components:
         reference: jetstack/cert-manager
         version: v1.21.3
         sha256: 9ec67938b2981d8b333af61b3fcf53e26b4f6f5deb7ccda3de4ea116bb373a17
+  # Release manifests olf downloads and checks against `sha256` before Terraform applies them (the way pinned charts are);
+  # the images they run are pinned under `images`. A manifest's `version` is the tag of its images.
+  manifests:
+    agent-sandbox:
+      url: https://github.com/kubernetes-sigs/agent-sandbox/releases/download/v1.0.15/sandbox-with-extensions.yaml
+      version: v1.0.15
+      sha256: 96f2fdcbb84597aebf74dfeff190cb14e1c73ac249f52f01e13d64e99c7ca360
   python:
     project_code_lock: images/project-code/requirements.lock
     tooling_lock: tools/olf/uv.lock
@@ -140,6 +147,7 @@ components:
     cert_manager_cainjector: quay.io/jetstack/cert-manager-cainjector:v1.21.3@sha256:083d0e906f8eb44e255fe4ff817ae54e49f9ed82e22f1011bb4e9e4f4b8a641f
     cert_manager_acmesolver: quay.io/jetstack/cert-manager-acmesolver:v1.21.3@sha256:c8c1225bb2fe8ab37a330b77f0d8c2ee6a41210fcb54fc07ca606ab9a022b8b7
     cert_manager_startupapicheck: quay.io/jetstack/cert-manager-startupapicheck:v1.21.3@sha256:1c519d4afca1413d1e4ccd78bdc756184418ab55a34569a3b3de39d32f9974e1
+    agent_sandbox_controller: registry.k8s.io/agent-sandbox/agent-sandbox-controller:v1.0.15@sha256:31481ec7aaa0f41dfa051be08dd1229c33b2e81eb2c5cc6229ede91bd1f3a6f0
   # A sha256 fingerprint of the source directory (and catalog build-input
   # pins) each image above was built from. `olf release check` fails when the
   # directory changes without the image being republished and its digest

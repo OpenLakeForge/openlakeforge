@@ -25,6 +25,7 @@ data "scaleway_k8s_version" "this" {
 
 resource "scaleway_vpc_private_network" "this" {
   name = var.private_network_name
+  tags = var.tags
 }
 
 # Cilium is the CNI Scaleway documents for new clusters, and it enforces
@@ -35,6 +36,7 @@ resource "scaleway_k8s_cluster" "this" {
   cni                         = "cilium"
   private_network_id          = scaleway_vpc_private_network.this.id
   delete_additional_resources = true
+  tags                        = var.tags
 
   # Kapsule takes a minor version only with auto upgrade, which then applies its patch releases.
   dynamic "auto_upgrade" {
@@ -53,6 +55,7 @@ resource "scaleway_k8s_pool" "this" {
   zone       = coalesce(var.zone, "${var.region}-1")
   node_type  = var.node_type
   size       = var.node_count
+  tags       = var.tags
 
   # null keeps Kapsule's default. Changing it replaces the pool (ForceNew).
   root_volume_size_in_gb = var.root_volume_size_gb

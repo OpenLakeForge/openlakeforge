@@ -37,8 +37,9 @@ from olf.common.deployment.context import (
 from olf.common.deployment.context import topology_variables as _topology_variables
 from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
 from olf.common.deployment.local.config import LocalDeploymentConfig
+from olf.common.deployment.manifests import AGENT_SANDBOX, manifest_path, prepare_manifest
 from olf.common.deployment.staged_terraform import write_backend_config
-from olf.common.profile import AlertReceiver
+from olf.common.profile import AlertReceiver, QueryEngine
 from olf.common.release._manifest import load_catalog
 from olf.common.terraform_state import (
     S3StateBackend,
@@ -302,6 +303,8 @@ def prepare_charts(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mappin
             env=env,
             retry_policy=config.terraform.apply_retry,
         )
+    if config.context.topology.query_engine is QueryEngine.DUCKDB:
+        prepare_manifest(_catalog_path(config), AGENT_SANDBOX, cache_root=config.paths.cache_root)
 
 
 def topology_variables(config: LocalDeploymentConfig) -> dict[str, str]:
@@ -539,11 +542,25 @@ def store_egress_variables(config: LocalDeploymentConfig) -> dict[str, str]:
     return {"storage_egress_cidrs": json.dumps(external_store.egress_cidrs(endpoint))}
 
 
+def _catalog_path(config: LocalDeploymentConfig) -> Path:
+    return config.paths.distribution_root / "release" / "component-catalog.yaml"
+
+
+def query_engine_variables(config: LocalDeploymentConfig) -> dict[str, str]:
+    """`spec.query.engine duckdb` installs agent-sandbox, so only then does the root get its manifest (which
+    `prepare_charts` has downloaded and checked). trino sends nothing and the root installs none of it."""
+    if config.context.topology.query_engine is not QueryEngine.DUCKDB:
+        return {}
+    path = manifest_path(_catalog_path(config), AGENT_SANDBOX, cache_root=config.paths.cache_root)
+    return {"query_engine": QueryEngine.DUCKDB.value, "agent_sandbox_manifest_path": str(path)}
+
+
 def platform_apply_variables(config: LocalDeploymentConfig) -> dict[str, str]:
     images = config.images
     return (
         topology_variables(config)
         | query_variables(config.context)
+        | query_engine_variables(config)
         | job_variables(config.context)
         | observability_variables(config.context)
         | alert_receiver_secrets_variables(config.context)
