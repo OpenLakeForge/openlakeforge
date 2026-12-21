@@ -164,6 +164,8 @@ locals {
   collector_pod_security  = var.provider_name == "onprem" ? merge(local.pod_security_observe, { "pod-security.kubernetes.io/enforce" = "privileged" }) : {}
   # ADR 0001 D6: the controller and its CRDs exist only where a stage answers SQL with DuckDB.
   agent_sandbox_enabled = var.query_engine == "duckdb"
+  # Per enabled stage, so the namespace of a stage that is off does not exist (ADR 0026 D4).
+  query_namespaces = local.agent_sandbox_enabled ? { for name in keys(local.enabled_stages) : name => "olf-${name}-query" } : {}
 
   stage_labels = { for name in keys(local.enabled_stages) : name => {
     "openlakeforge.io/stage"      = name
@@ -505,6 +507,19 @@ module "agent_sandbox" {
     "openlakeforge.io/profile"    = var.profile_name
     "openlakeforge.io/scope"      = "agent-sandbox"
   })
+}
+
+# ADR 0026 D4: a stage's DuckDB pods run in a namespace of their own, with the gateway's Role on claims.
+module "duckdb_stage" {
+  source   = "../../modules/query/duckdb-stage"
+  for_each = local.query_namespaces
+
+  stage                   = each.key
+  namespace               = each.value
+  profile_name            = var.profile_name
+  pod_security_labels     = local.stage_pod_security
+  gateway_service_account = var.query_gateway_service_account
+  gateway_namespace       = kubernetes_namespace_v1.shared.metadata[0].name
 }
 
 module "portal" {
@@ -1033,7 +1048,7 @@ locals {
     { "alert-evaluator" = local.alerts_enabled },
     { "quality-reconciler" = local.governance_enabled },
     { for name in ["prometheus", "kube-state-metrics"] : name => local.metrics_enabled },
-    { "agent-sandbox-controller" = local.agent_sandbox_enabled },
+    { for name in ["agent-sandbox-controller", "duckdb-query"] : name => local.agent_sandbox_enabled },
     { for name in ["dex", "dex-credentials"] : name => local.identity_dex },
     { for name in ["openmetadata", "opensearch"] : name => local.governance_enabled },
   )
@@ -1126,9 +1141,10 @@ locals {
     [for i, f in local.network_flows.flows : f if !local.external_store || !(local.flow_to_store[i] || local.flow_from_store[i])],
     [for i, f in local.network_flows.flows : merge(f, { to = { scope = "object_store" }, ports = [local.storage_port] }) if local.external_store && local.flow_to_store[i] && !local.flow_from_store[i]],
   )
+  # The query rows (F57, F58) render only with the DuckDB engine, the only thing that creates the query scope.
   policy_flows = [
     for f in concat(local.base_flows, local.profile_flows) : f
-    if local.metrics_enabled || !anytrue(flatten([for end in concat(flatten([f.from]), [f.to]) : [for pods in local.metrics_pods : try(end.pods, {}) == pods]]))
+    if(local.metrics_enabled || !anytrue(flatten([for end in concat(flatten([f.from]), [f.to]) : [for pods in local.metrics_pods : try(end.pods, {}) == pods]]))) && (local.agent_sandbox_enabled || !anytrue([for end in concat(flatten([f.from]), [f.to]) : end.scope == "query"]))
   ]
 }
 
@@ -1147,6 +1163,7 @@ module "network_policy" {
   shared_namespace        = kubernetes_namespace_v1.shared.metadata[0].name
   log_collector_namespace = kubernetes_namespace_v1.log_collector.metadata[0].name
   agent_sandbox_namespace = one(module.agent_sandbox[*].namespace)
+  query_namespaces        = { for name, query in module.duckdb_stage : name => query.namespace }
   flows                   = local.policy_flows
   workloads               = { for name, labels in local.network_flows.workloads : name => labels if lookup(local.workload_deployed, name, true) }
   node_cidrs              = local.node_cidrs
