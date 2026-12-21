@@ -257,7 +257,7 @@ def require_keyed_profile(
 
 
 def require_vended_storage(query_engine: QueryEngine, *, stage: str, contract_environ: Mapping[str, str]) -> None:
-    """DuckDB reads Iceberg with the credentials Polaris vends; a stage whose store has no `sts_endpoint` cannot (#888)."""
+    """DuckDB reads Iceberg with credentials Polaris vends; a stage whose store has no `sts_endpoint` cannot (#888)."""
     if query_engine is QueryEngine.DUCKDB and storage_credentials_mode(contract_environ) == "keyed":
         raise ActivationError(
             f"spec.query.engine 'duckdb' needs every enabled stage's storage to vend credentials (sts_endpoint), and "
