@@ -284,3 +284,24 @@ def test_onprem_destroy_without_yes_on_a_non_tty_exits_before_any_call(
     assert result.exit_code == 1
     assert "--yes" in result.output
     assert ran == []
+
+
+def test_profile_resolve_reports_developer_overrides_set_in_the_shell(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "openlakeforge.yaml").write_text(_VALID_PROFILE, encoding="utf-8")
+    for name in ("PROJECT_CODE_IMAGE_TAG", "LOCAL_FOUNDATION_RESET"):
+        monkeypatch.delenv(name, raising=False)
+
+    clean = runner.invoke(app, ["profile", "resolve", "--project", str(tmp_path)])
+    clean_json = runner.invoke(app, ["profile", "resolve", "--project", str(tmp_path), "--json"])
+    monkeypatch.setenv("PROJECT_CODE_IMAGE_TAG", "dev-1")
+    text = runner.invoke(app, ["profile", "resolve", "--project", str(tmp_path)])
+    as_json = runner.invoke(app, ["profile", "resolve", "--project", str(tmp_path), "--json"])
+
+    assert "overrides: none" in clean.output
+    assert json.loads(clean_json.output)["overrides"] == []
+    assert "PROJECT_CODE_IMAGE_TAG=dev-1" in text.output
+    assert "overrides: none" not in text.output
+    (override,) = json.loads(as_json.output)["overrides"]
+    assert (override["name"], override["value"]) == ("PROJECT_CODE_IMAGE_TAG", "dev-1")

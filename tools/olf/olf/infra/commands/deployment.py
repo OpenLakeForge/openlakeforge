@@ -17,7 +17,8 @@ from pathlib import Path
 
 import typer
 
-from olf.common.log import fail
+from olf.common.developer_overrides import format_overrides, set_overrides
+from olf.common.log import fail, warn
 from olf.infra.commands._shared import PROVIDER_HELP
 from olf.infra.commands._shared import deployment_context as _build_context
 
@@ -30,6 +31,13 @@ _JSON_HELP = "Print a JSON report on stdout; progress and Terraform output go to
 def _progress_to_stderr(json_output: bool) -> contextlib.AbstractContextManager[object]:
     # Toolchain provisioning and Terraform stream on stdout; --json keeps stdout to the report.
     return contextlib.redirect_stdout(sys.stderr) if json_output else contextlib.nullcontext()
+
+
+def _warn_overrides(context) -> None:
+    """Name the developer-only variables set in this shell before they change a deploy or a plan."""
+    found = set_overrides(os.environ, context.provider.value)
+    if found:
+        warn("developer overrides set in this shell:\n  " + "\n  ".join(format_overrides(found)))
 
 
 def _build_engine(context, *, var_file: str):
@@ -107,6 +115,7 @@ def deploy(
         allow_platform_reset=allow_platform_reset,
         github_connect=not no_github_connect,
     )
+    _warn_overrides(context)
     engine = _build_engine(context, var_file=var_file)
     resolved_phase = _resolve_phase(phase, valid=("all", "foundation", "prefetch", "platform", "artifacts"))
     try:
@@ -152,6 +161,7 @@ def plan(
             project_root=project_root,
             allow_stage_removal=allow_stage_removal,
         )
+        _warn_overrides(context)
         engine = _build_engine(context, var_file=var_file)
         resolved_phase = _resolve_phase(phase, valid=("all", "foundation", "platform"))
         try:

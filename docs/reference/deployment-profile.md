@@ -14,6 +14,14 @@ olf profile validate --project .
 olf profile resolve --project . --json
 ```
 
+`resolve` also reports the developer-only environment variables set in your
+shell that change what a deploy builds or does, such as
+`PROJECT_CODE_IMAGE_TAG` or `LOCAL_FOUNDATION_RESET`: an `overrides:` line in
+the text output (`overrides: none` when empty) and an `overrides` list in
+`--json`. `olf infra deploy` and `olf infra plan` print the same list as a
+warning. The profile has no field for them; the registry is
+`tools/olf/olf/common/developer_overrides.py`.
+
 Every object rejects fields it does not list. The decisions behind the model are
 in [ADR 0011](../adr/0011-deployment-profile-and-stages.md) (profile and stages),
 [ADR 0013](../adr/0013-service-access-and-ingress.md) (access) and
