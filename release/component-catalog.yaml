@@ -15,7 +15,7 @@ distribution:
     # 2 (#1945): the image carries the keyed in-pod profiles (Polars, DuckDB, Spark). A version 1 revision still runs
     # everywhere except an in-pod stage on a store without STS, which activation refuses (require_keyed_profile).
     accepts: [1, 2]
-    binding_fingerprint: sha256:7ed0740d199674e888a4bdba743f68190cc32e9b6674ba54c18ad442c5ae5995
+    binding_fingerprint: sha256:535c0d229052050a4071be98c8dcc7cc81c65a7d2d0052d4f9c0144c025d3250
 components:
   terraform:
     required_version: ">= 1.11.0"
