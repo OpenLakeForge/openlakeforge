@@ -665,6 +665,8 @@ no more memory than its limit, with each `spec.jobs.size` a stage could have;
 | `large` | 1 CPU, 2 GiB / 8 GiB | 4 CPU, 16 GiB / 24 GiB |
 
 A job `jobs.yml` says nothing of on a stage keeps the size of `spec.jobs.size`.
+Its run pod takes the `run` part of that size, and on an engine that computes in
+the dbt step, the dbt step takes the `dbt` part.
 That setting also decides the run time limit, the Floe Job deadline and the
 Polaris token lifetime of every job, because the platform sets them before any
 project code is deployed. The `dbt` part is the Floe Job's size until it is
