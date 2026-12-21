@@ -264,6 +264,7 @@ class QueryEngine(StrEnum):
     """What answers SQL from people, Superset and OpenMetadata (`spec.query.engine`)."""
 
     TRINO = "trino"
+    DUCKDB = "duckdb"  # experimental (#888)
 
 
 class ComputeEngine(StrEnum):
@@ -972,6 +973,19 @@ def _engine[E: (QueryEngine, ComputeEngine)](
         ) from exc
 
 
+def _query_engine(spec: Mapping[str, Any], provider: Provider, preset: Preset, *, source: str) -> QueryEngine:
+    engine = _engine(spec, "query", QueryEngine, source=source)
+    if engine is QueryEngine.DUCKDB and (preset is not Preset.SLIM or provider not in _LOCAL_LIKE):
+        # Trino stays deployed beside it for Superset and OpenMetadata, so DuckDB only fits the Slim stack on a
+        # local-like root. That every enabled stage's store vends credentials is known only from the stage contracts,
+        # so activation checks it (require_vended_storage).
+        raise DeploymentProfileError(
+            f"{source}: spec.query.engine 'duckdb' is experimental and runs only on the 'slim' preset on providers "
+            f"{', '.join(repr(p.value) for p in _LOCAL_LIKE)} (#888); use 'trino'"
+        )
+    return engine
+
+
 def _compute_engine(spec: Mapping[str, Any], provider: Provider, *, source: str) -> ComputeEngine:
     if "compute" in spec and isinstance(spec["compute"], Mapping):
         _forbid_unexpected(spec["compute"], {"engine"}, where=f"{source}: spec.compute")
@@ -1653,7 +1667,7 @@ def validate_deployment_profile(
         access=access,
         identity=identity,
         project=project,
-        query_engine=_engine(spec, "query", QueryEngine, source=source),
+        query_engine=_query_engine(spec, provider.type, preset, source=source),
         compute_engine=_compute_engine(spec, provider.type, source=source),
         query_size=query_size,
         storage_size=_validate_size(spec, "storage", source=source),
