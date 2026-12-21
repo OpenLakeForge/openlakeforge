@@ -450,3 +450,23 @@ def test_smoke_deadline_interrupts_a_blocked_node_pull(tmp_path: Path) -> None:
             _config(tmp_path, profile=Profile.SLIM), _toolkit(_BlockedPull()), env={}, work_dir=tmp_path
         )
     assert time.monotonic() - started < 3
+
+
+@pytest.mark.parametrize(("portal_enabled", "pulled"), [(True, True), (False, False)])
+def test_the_portal_image_is_prefetched_only_when_the_portal_is_deployed(
+    tmp_path: Path, portal_enabled: bool, pulled: bool
+) -> None:
+    import dataclasses
+
+    from olf.common.profile import AccessSpec
+
+    config = _config(tmp_path, profile=Profile.SLIM)
+    topology = dataclasses.replace(config.context.topology, access=AccessSpec(portal_enabled=portal_enabled))
+    config = dataclasses.replace(config, context=dataclasses.replace(config.context, topology=topology))
+    runner = _ScriptedRunner(image_already_present=set())
+
+    prefetch.prefetch_images(config, _toolkit(runner), env={}, work_dir=tmp_path / "scratch")
+
+    portal = prefetch.archive_reference(_CATALOG["portal"])
+    assert any(portal in " ".join(c.argv) for c in runner.calls) is pulled
+    assert any(prefetch.archive_reference(_CATALOG["dagster_busybox"]) in " ".join(c.argv) for c in runner.calls)
