@@ -193,10 +193,10 @@ def table_state(cfg: E2EConfig, tables: list[tuple[str, str]]) -> TableState:
     if uses_catalog(cfg):
         read = catalog_states(cfg, sorted({schema for schema, _table in tables}))
         found = {(schema, table): count for schema, by_table in read.items() for table, count in by_table.items()}
-        state = {key: found[key] for key in tables if key in found}
-        if set(state) != set(tables):
+        counts = {key: found[key] for key in tables if key in found}
+        if set(counts) != set(tables):
             raise E2EError(f"the catalog returned counts for {sorted(found)}, expected {sorted(tables)}.")
-        return state
+        return counts
     catalog = stage_catalog_name(cfg)
     selects = [
         f"SELECT '{schema}', '{table}', "
