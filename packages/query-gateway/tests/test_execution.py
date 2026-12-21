@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import threading
-import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import duckdb
@@ -101,6 +100,32 @@ class FakeClaims:
 
     def wait_ready(self, pod: Pod, timeout: float) -> Pod:
         return pod
+
+
+class FakeTimer:
+    def __init__(self, function: Callable[..., None], args: tuple[Any, ...]) -> None:
+        self.function, self.args, self.daemon, self.cancelled = function, args, False, False
+
+    def start(self) -> None:
+        pass
+
+    def cancel(self) -> None:
+        self.cancelled = True
+
+    def fire(self) -> None:
+        self.function(*self.args)
+
+
+class FakeTimers:
+    def __init__(self) -> None:
+        self.timers: list[FakeTimer] = []
+
+    def __call__(self, interval: float, function: Callable[..., None], args: tuple[Any, ...]) -> FakeTimer:
+        self.timers.append(FakeTimer(function, args))
+        return self.timers[-1]
+
+    def fire_last(self) -> None:
+        self.timers[-1].fire()
 
 
 def sessions(claims: FakeClaims | None = None, **options: Any) -> tuple[Sessions, dict[str, FakeConnection]]:
@@ -204,12 +229,17 @@ def test_a_vanished_pod_gives_the_run_it_again_error() -> None:
         s.submit("ann", "tok", "select")
 
 
-def test_an_unfetched_result_is_closed_after_the_abandon_time() -> None:
-    s, _ = sessions(abandon_after=0.05)
+def test_an_unfetched_result_is_closed_and_its_idle_connection_released_after_the_abandon_time() -> None:
+    timers = FakeTimers()
+    s, connections = sessions(timer=timers)
     statement = s.submit("ann", "tok", "select")
-    time.sleep(0.3)
+    first = connections["claim-ann"]
+    timers.fire_last()
+    assert first.closed
     with pytest.raises(NotFoundError):
         s.page("ann", statement, 10)
+    assert s.page("ann", s.submit("ann", "tok", "select"), 10).rows
+    assert connections["claim-ann"] is not first
 
 
 def test_values_become_json_ready() -> None:
@@ -236,19 +266,24 @@ def test_the_token_is_quoted_as_a_sql_literal() -> None:
 
 
 def test_an_expiry_for_a_replaced_statement_leaves_the_new_one_alone() -> None:
+    timers = FakeTimers()
+    s, _ = sessions(timer=timers)
+    old = s.submit("ann", "tok", "select")
+    stale = timers.timers[-1]
+    new = s.submit("ann", "tok", "select")
+    stale.fire()  # a timer that was already running when the statement was replaced
+    assert old != new
+    assert len(s.page("ann", new, 10).rows) == 5
+
+
+def test_cancelling_a_replaced_statement_leaves_the_new_one_alone() -> None:
     s, connections = sessions()
-    entry = s._entry("ann")
-    old_id = s.submit("ann", "tok", "select")
-    old = entry.statement
-    assert old is not None
-    new_id = s.submit("ann", "tok", "select")
-    conn = connections["claim-ann"]
-    interrupts, closed = conn.interrupts, conn.results_closed
-
-    s._expire(entry, old)  # a timer that was already running when the statement was replaced
-
-    assert (conn.interrupts, conn.results_closed) == (interrupts, closed)
-    assert old_id != new_id and s.page("ann", new_id, 10).rows
+    old = s.submit("ann", "tok", "select")
+    new = s.submit("ann", "tok", "select")
+    with pytest.raises(NotFoundError):
+        s.cancel("ann", old)
+    assert connections["claim-ann"].interrupts == 1  # only the replacement closing the old result
+    assert len(s.page("ann", new, 10).rows) == 5
 
 
 def test_a_long_statement_extends_its_claim_at_most_once_a_minute() -> None:

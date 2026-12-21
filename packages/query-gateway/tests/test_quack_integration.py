@@ -37,6 +37,7 @@ def _client() -> duckdb.DuckDBPyConnection:
 
 @pytest.fixture
 def port() -> Iterator[int]:
+    _client().close()  # skips the test, before any server starts, when quack cannot be installed
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         free: int = probe.getsockname()[1]
