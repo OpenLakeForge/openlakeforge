@@ -328,4 +328,4 @@ Enforced by: the four documents, and the e2e checks each one names.
 - 2026-12-21: D10: Superset's sign-out is its own `LOGOUT_REDIRECT_URL`, set in
   the ConfigMap file that replaces the image's sign-in modules; no decision
   changed.
-- 2026-12-21 (#1949): D10 changed: the signed-out page is served by a static server when the portal is off.
+- 2026-12-21 (#1949): D10 changed (local and s3-cloud roots): the signed-out page is served by a static server when the portal is off.

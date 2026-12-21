@@ -2066,7 +2066,7 @@ def test_a_profile_without_engines_uses_trino_for_both() -> None:
 @pytest.mark.parametrize(
     ("blocks", "message"),
     [
-        ({"query": {"engine": "polars"}}, r"spec.query.engine must be one of \['trino'\]"),
+        ({"query": {"engine": "polars"}}, r"spec.query.engine must be one of \['trino', 'duckdb'\]"),
         (
             {"compute": {"engine": "flink"}},
             r"spec.compute.engine must be one of \['trino', 'polars', 'duckdb', 'spark'\]",
@@ -2082,6 +2082,28 @@ def test_an_unknown_engine_is_refused(blocks: dict, message: str, tmp_path) -> N
     with pytest.raises(DeploymentProfileError, match=message):
         validate_deployment_profile(document)
     assert _schema_errors(document, tmp_path)
+
+
+def test_the_duckdb_query_engine_is_accepted_on_slim_local_and_onprem(tmp_path) -> None:
+    for fixture in ("valid_slim_local.yaml", "valid_slim_onprem.yaml"):
+        document = _with_sizes(fixture, query={"engine": "duckdb"})
+
+        assert resolve_topology(validate_deployment_profile(document)).query_engine == "duckdb"
+        assert not _schema_errors(document, tmp_path)
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        _with_sizes(_AWS, query={"engine": "duckdb"}),
+        _scaleway(query={"engine": "duckdb"}, project={"image": {"repository": "registry.example/acme/x"}}),
+        _with_sizes(preset="full", query={"engine": "duckdb"}),
+    ],
+    ids=["aws", "scaleway", "full-preset"],
+)
+def test_the_duckdb_query_engine_is_refused_off_slim_local_and_onprem(document: dict) -> None:
+    with pytest.raises(DeploymentProfileError, match="spec.query.engine 'duckdb' is experimental and runs only on"):
+        validate_deployment_profile(document)
 
 
 def test_a_stage_has_no_engine_of_its_own() -> None:
@@ -2134,12 +2156,9 @@ def test_a_malformed_portal_block_is_rejected(portal: object, tmp_path: Path) ->
 
 
 @pytest.mark.parametrize("provider", ["scaleway", "ovhcloud"])
-def test_turning_the_portal_off_is_refused_where_the_root_cannot_honour_it_yet(provider: str) -> None:
+def test_turning_the_portal_off_is_accepted_on_the_cloud_roots(provider: str) -> None:
     document = _unpublished_cloud(provider, {"portal": {"enabled": False}})
-    with pytest.raises(DeploymentProfileError, match=r"#1949"):
-        validate_deployment_profile(document)
-    document["spec"]["access"]["portal"] = {"enabled": True}
-    assert validate_deployment_profile(document).access.portal_enabled is True
+    assert validate_deployment_profile(document).access.portal_enabled is False
 
 
 def _account_document(provider: str, account: object) -> dict:
@@ -2181,5 +2200,28 @@ def test_provider_account_rejects_a_wrong_key_provider_or_shape(provider: str, a
     document = _account_document(provider, account)
 
     with pytest.raises(DeploymentProfileError, match="spec.provider.account"):
+        validate_deployment_profile(document)
+    assert _schema_errors(document, tmp_path)
+
+
+@pytest.mark.parametrize("version", ["0.9", "0.9.2", "0.9.0-beta.1"])
+def test_platform_version_accepts_a_line_or_a_release(version: str) -> None:
+    document = _load_fixture("valid_slim_onprem.yaml")
+    document["spec"]["platform"] = {"version": version}
+
+    profile = validate_deployment_profile(document)
+
+    assert profile.platform_version == version
+    assert json.loads(resolve_topology(profile).render_json())["platform_version"] == version
+
+
+@pytest.mark.parametrize(
+    "platform", [{"version": "0"}, {"version": "v0.9"}, {"version": 0.9}, {}, {"line": "0.9"}, "0.9"]
+)
+def test_platform_version_rejects_anything_else(platform: object, tmp_path: Path) -> None:
+    document = _load_fixture("valid_slim_onprem.yaml")
+    document["spec"]["platform"] = platform
+
+    with pytest.raises(DeploymentProfileError, match="spec.platform"):
         validate_deployment_profile(document)
     assert _schema_errors(document, tmp_path)

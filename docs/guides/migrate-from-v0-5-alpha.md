@@ -75,8 +75,9 @@ scheme.
 ### Fields that are not in v1beta1
 
 `spec.expose` (public gateway, DNS) does not exist and fails validation as an
-unknown field. `spec.query.engine` accepts only `trino`: a DuckDB engine is not
-part of this beta.
+unknown field. `spec.query.engine` accepts `trino`, and `duckdb` experimentally on the Slim
+preset on `local` and `onprem`; `olf infra deploy` refuses `duckdb` until it
+can be deployed (#888).
 
 ### Query size per stage
 

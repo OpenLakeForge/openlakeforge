@@ -9,7 +9,9 @@ Longhorn (#804). It is not a promise for other clusters.
 ## Upgrade
 
 Back up first ([below](#back-up-and-restore)). Then install the new release of
-`olf` and deploy with the same profile:
+`olf`. If the profile sets `spec.platform.version`, change it to the new release
+line: `deploy`, `plan` and `destroy` refuse a different `olf` until you do. Then
+deploy with the same profile:
 
 ```bash
 olf infra deploy

@@ -27,29 +27,16 @@ import logging
 import time
 import zlib
 from collections.abc import Iterator
-from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any, Literal
-from urllib.parse import urlsplit
 
 from fastapi import Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
-from openlakeforge_services.trino import (
-    TrinoAuthError,
-    TrinoCancelledError,
-    TrinoError,
-    TrinoForbiddenError,
-    TrinoNotFoundError,
-    TrinoPage,
-    TrinoQueryError,
-    TrinoStatementClient,
-    TrinoTimeoutError,
-)
 from pydantic import BaseModel, ConfigDict, Field
 
-from openlakeforge_platform_api.discovery import SOURCE
 from openlakeforge_platform_api.models import QueryColumn, QueryResult
-from openlakeforge_platform_api.query_identity import TrinoIdentity, polaris_credentials, trino_identity
+from openlakeforge_platform_api.query_backend import QueryBackend, QueryCancelled, QueryPage, query_backend
+from openlakeforge_platform_api.query_identity import TrinoIdentity, trino_identity
 from openlakeforge_platform_api.settings import Settings
 
 log = logging.getLogger(__name__)
@@ -59,9 +46,6 @@ _FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")
 # The id travels in a URL path; past this a proxy may refuse it.
 MAX_ID_CHARS = 7000
 MAX_SCHEMA_CHARS = 128
-_READ_ONLY_REFUSAL = (
-    "only read queries (SELECT, WITH, VALUES, TABLE) are offered in the portal yet; writes and other statements are not"
-)
 
 
 class QuerySubmit(BaseModel):
@@ -91,37 +75,16 @@ class _Ctx:
     stage: str
     subject: str
     key: bytes
-    base: str
-    client: TrinoStatementClient
-    identity: TrinoIdentity
-
-    def credentials(self, token: str) -> dict[str, str]:
-        return polaris_credentials(token)
-
-    def url(self, path: str) -> str:
-        return self.base + path
+    backend: QueryBackend
 
 
 def _context(request: Request, stage: str, identity: TrinoIdentity) -> _Ctx:
     settings: Settings = request.app.state.settings
-    endpoint = settings.query_endpoints.get(stage)
-    if endpoint is None:
-        raise HTTPException(status_code=404, detail=f"stage {stage!r} offers no query")
+    backend = query_backend(request, stage, identity)
     key: bytes | None = request.app.state.query_signing_key
     if key is None:
         raise HTTPException(status_code=503, detail="query execution is unavailable: no signing key is configured")
-    parts = urlsplit(endpoint.statement_url)
-    client = TrinoStatementClient(
-        endpoint.statement_url,
-        endpoint.catalog,
-        identity.user,
-        SOURCE,
-        settings.query_timeout_seconds,
-        send=request.app.state.trino_send,
-    )
-    return _Ctx(
-        settings, stage, request.state.principal.subject, key, f"{parts.scheme}://{parts.netloc}", client, identity
-    )
+    return _Ctx(settings, stage, request.state.principal.subject, key, backend)
 
 
 def _b64(data: bytes) -> str:
@@ -133,7 +96,7 @@ def _unb64(text: str) -> bytes:
 
 
 def _sign(ctx: _Ctx, kind: str, **fields: Any) -> str:
-    payload = {"k": kind, "s": ctx.stage, "u": ctx.subject, **fields}
+    payload = {"k": kind, "s": ctx.stage, "u": ctx.subject, "e": ctx.backend.engine, **fields}
     body = zlib.compress(json.dumps(payload, separators=(",", ":")).encode())
     return f"{_b64(body)}.{_b64(hmac.new(ctx.key, body, hashlib.sha256).digest())}"
 
@@ -149,71 +112,15 @@ def _open(ctx: _Ctx, kind: str, token: str) -> dict[str, Any]:
         payload = json.loads(zlib.decompress(body))
     except (ValueError, zlib.error, binascii.Error) as exc:
         raise gone from exc
-    if not isinstance(payload, dict) or (payload.get("k"), payload.get("s"), payload.get("u")) != (
-        kind,
-        ctx.stage,
-        ctx.subject,
-    ):
+    # A handle signed before the engine was named is a Trino one.
+    if not isinstance(payload, dict) or (
+        payload.get("k"),
+        payload.get("s"),
+        payload.get("u"),
+        payload.get("e", "trino"),
+    ) != (kind, ctx.stage, ctx.subject, ctx.backend.engine):
         raise gone
     return payload
-
-
-def _path(uri: str) -> str:
-    parts = urlsplit(uri)
-    return parts.path + (f"?{parts.query}" if parts.query else "")
-
-
-@contextmanager
-def _trino_errors(stage: str, *, gone: bool = False) -> Iterator[None]:
-    """Answer Trino's failures as the contract's statuses. Logs name the failure, never the SQL or a token."""
-    try:
-        yield
-    except TrinoAuthError as exc:
-        raise HTTPException(
-            status_code=401,
-            detail="Trino refused the token",
-            headers={"WWW-Authenticate": 'Bearer error="invalid_token"'},
-        ) from exc
-    except TrinoForbiddenError as exc:
-        raise HTTPException(status_code=403, detail="access to this stage's data was refused") from exc
-    except TrinoNotFoundError as exc:
-        if not gone:
-            raise HTTPException(status_code=502, detail=f"Trino for stage {stage!r} is unreachable") from exc
-        raise HTTPException(status_code=404, detail="no such query") from exc
-    except TrinoQueryError as exc:
-        # The message is about the person's own SQL or grants, which is the feedback they ran the query for.
-        if exc.denied:
-            raise HTTPException(status_code=403, detail=str(exc)) from exc
-        if exc.error.get("errorType") == "USER_ERROR":
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        log.warning("Trino failed a query in stage %s: %s", stage, exc.error.get("errorName"))
-        raise HTTPException(status_code=502, detail=f"Trino for stage {stage!r} answered with an error") from exc
-    except TrinoTimeoutError as exc:
-        raise HTTPException(status_code=504, detail=f"Trino for stage {stage!r} timed out") from exc
-    except TrinoError as exc:
-        log.warning("Trino for stage %s failed: %s", stage, type(exc).__name__)
-        raise HTTPException(status_code=502, detail=f"Trino for stage {stage!r} is unreachable") from exc
-
-
-def _require_read_only(ctx: _Ctx, sql: str) -> None:
-    token = ctx.identity.token
-
-    def validate(statement: str) -> None:
-        ctx.client.run(
-            f"EXPLAIN (TYPE VALIDATE) {statement}", bearer=lambda: token, extra_credentials=ctx.credentials, max_rows=1
-        )
-
-    try:
-        # The newline ends a trailing `--` comment, which would otherwise swallow the closing parenthesis.
-        validate(f"SELECT * FROM (\n{sql}\n)")
-        return
-    except TrinoQueryError as exc:
-        if exc.denied:
-            raise
-    # Not a query. Valid as a statement, it is a write or another statement kind; invalid, it is the person's typo,
-    # and this raises Trino's own message about the text they sent.
-    validate(sql)
-    raise HTTPException(status_code=403, detail=_READ_ONLY_REFUSAL)
 
 
 def _response(
@@ -244,40 +151,39 @@ class _Drained:
     types: list[str]
     rows: list[list[Any]]
     truncated: bool
-    next_uri: str | None = None
+    next_path: str | None = None
     state: str | None = None
 
 
-def _drain(ctx: _Ctx, page: TrinoPage) -> _Drained:
+def _drain(ctx: _Ctx, page: QueryPage, *, resume: bool = False) -> _Drained:
     """Follow `page` onward until the row cap, the end of the result, or the wait budget; never past the cap."""
     cap = ctx.settings.query_page_rows
-    token = ctx.identity.token
     deadline = time.monotonic() + ctx.settings.query_wait_seconds
     columns, types = page.columns, page.types
     rows: list[list[Any]] = []
     while True:
         room = cap - len(rows)
         if len(page.rows) > room:
-            # shortcut: one Trino page larger than the cap is cut and the rest abandoned, since resuming mid-page
+            # shortcut: one engine page larger than the cap is cut and the rest abandoned, since resuming mid-page
             # needs server state; the export route reads whole results. Upgrade with a store of its own.
             rows.extend(page.rows[:room])
-            if page.next_uri:
+            if page.next_path:
                 try:
-                    ctx.client.cancel(page.next_uri, token)
-                except TrinoError:
+                    ctx.backend.cancel(page.next_path)
+                except HTTPException:
                     pass
             return _Drained(columns, types, rows, True)
         rows.extend(page.rows)
-        if page.next_uri is None or len(rows) >= cap or time.monotonic() >= deadline:
-            return _Drained(columns, types, rows, False, page.next_uri, page.state)
-        page = ctx.client.follow(page.next_uri, token)
+        if page.next_path is None or len(rows) >= cap or time.monotonic() >= deadline:
+            return _Drained(columns, types, rows, False, page.next_path, page.state)
+        page = ctx.backend.fetch(page.next_path, resume=resume)
         columns, types = columns or page.columns, types or page.types
 
 
-def _answer(ctx: _Ctx, query_id: str, trino_id: str, started: float, drained: _Drained) -> QueryResult:
-    if drained.next_uri is None:
+def _answer(ctx: _Ctx, query_id: str, engine_id: str, started: float, drained: _Drained) -> QueryResult:
+    if drained.next_path is None:
         return _response(ctx, query_id, started, status="succeeded", page=drained)
-    cursor = _sign(ctx, "cursor", q=trino_id, p=_path(drained.next_uri))
+    cursor = _sign(ctx, "cursor", q=engine_id, p=drained.next_path)
     status: Literal["queued", "running"] = "queued" if drained.state == "QUEUED" and not drained.rows else "running"
     return _response(ctx, query_id, started, status=status, page=drained, cursor=cursor)
 
@@ -295,18 +201,14 @@ def submit_query(
     if not sql:
         raise HTTPException(status_code=400, detail="the statement is empty")
     schema = _schema(body.default_schema)
-    ctx = replace(ctx, client=replace(ctx.client, schema=schema))
-    with _trino_errors(stage):
-        _require_read_only(ctx, sql)
-        page = ctx.client.submit(sql, identity.token, ctx.credentials(identity.token))
-        extra = {"sc": schema} if schema else {}
-        next_path = _path(page.next_uri) if page.next_uri else None
-        query_id = _sign(ctx, "id", q=page.query_id or "", p=next_path, sql=sql, **extra)
-        if len(query_id) > MAX_ID_CHARS:
-            if page.next_uri:
-                ctx.client.cancel(page.next_uri, identity.token)
-            raise HTTPException(status_code=400, detail="the statement is too long for the portal")
-        return _answer(ctx, query_id, page.query_id or "", started, _drain(ctx, page))
+    page = ctx.backend.submit(sql, schema)
+    extra = {"sc": schema} if schema else {}
+    query_id = _sign(ctx, "id", q=page.query_id or "", p=page.next_path, sql=sql, **extra)
+    if len(query_id) > MAX_ID_CHARS:
+        if page.next_path:
+            ctx.backend.cancel(page.next_path)
+        raise HTTPException(status_code=400, detail="the statement is too long for the portal")
+    return _answer(ctx, query_id, page.query_id or "", started, _drain(ctx, page))
 
 
 def get_query(
@@ -328,11 +230,10 @@ def get_query(
     if not isinstance(path, str):
         # Delivered whole by the submit response, which is all Trino keeps of a result it has finished sending.
         return _response(ctx, query_id, started, status="succeeded")
-    with _trino_errors(stage, gone=True):
-        try:
-            drained = _drain(ctx, ctx.client.follow(ctx.url(path), identity.token))
-        except TrinoCancelledError:
-            return _response(ctx, query_id, started, status="cancelled")
+    try:
+        drained = _drain(ctx, ctx.backend.fetch(path, resume=True), resume=True)
+    except QueryCancelled:
+        return _response(ctx, query_id, started, status="cancelled")
     return _answer(ctx, query_id, str(record.get("q")), started, drained)
 
 
@@ -347,8 +248,7 @@ def cancel_query(
     record = _open(ctx, "id", query_id)
     # Trino cancels by the query's id and slug, which every continuation URI of it carries, so the first one serves.
     if isinstance(record.get("p"), str):
-        with _trino_errors(stage):
-            ctx.client.cancel(ctx.url(record["p"]), identity.token)
+        ctx.backend.cancel(record["p"])
     return _response(ctx, query_id, started, status="cancelled")
 
 
@@ -403,11 +303,9 @@ def export_query(
     schema = record.get("sc")
     if schema is not None and not isinstance(schema, str):
         raise HTTPException(status_code=404, detail="no such query")
-    ctx = replace(ctx, client=replace(ctx.client, schema=schema))
     # Trino gives a result out once, so an export runs the statement again, as the person. The statement needs no
     # read-only probe: it is the text this API signed after the probe passed.
-    with _trino_errors(stage):
-        result = ctx.client.run(sql, bearer=lambda: identity.token, extra_credentials=ctx.credentials, max_rows=limit)
+    result = ctx.backend.run(sql, schema, limit)
     if result.truncated:
         raise HTTPException(status_code=413, detail=f"the result has more than {limit} rows; narrow the query")
     # shortcut: up to the export cap is held in memory before the first byte so an oversize result can still be a

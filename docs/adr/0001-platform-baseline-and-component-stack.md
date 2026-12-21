@@ -43,7 +43,7 @@ Iceberg) -> dbt-trino (Gold Iceberg) -> Trino -> Superset`. Enforced by:
 | Extraction | dlt, writing Bronze from source systems |
 | Validation and Silver | Floe; owns Bronze to Silver and runs as one Kubernetes Job per domain on the project-code image |
 | Gold transformation | dbt-trino, executing through Trino by default (D6) |
-| Query engine | Trino: the analytics query path and the default Gold compute engine (D6) |
+| Query engine | Trino: the analytics query path and the default Gold compute engine; DuckDB can answer people's SQL as an experiment (D6, ADR 0026) |
 | Orchestration | Dagster (ADR 0006) |
 | Catalog | Apache Polaris (local, Azure) · AWS Glue (AWS) (ADR 0003, ADR 0010) |
 | Object storage | SeaweedFS (local, D7) · Amazon S3 (AWS); per-layer buckets (ADR 0004) |
@@ -61,7 +61,9 @@ Iceberg) -> dbt-trino (Gold Iceberg) -> Trino -> Superset`. Enforced by:
 `spec.compute.engine: polars`, `duckdb` or `spark` (ADR 0011 D1) builds Gold
 instead, in a Kubernetes Job per product (ADR 0025): with dbt-polars, with
 DuckDB, or with dbt-spark running Spark in local mode. Trino still answers
-queries and runs Gold maintenance. DuckDB computes each model and does not write it.
+queries and runs Gold maintenance. `spec.query.engine: duckdb` can answer people's SQL
+in the Portal and `olf query` instead, as an experiment (ADR 0026). DuckDB
+computes each model and does not write it.
 DuckDB's Iceberg writer has no `CREATE OR REPLACE`, so openlakeforge_dbt's
 `table` materialization hands the result to a dbt-duckdb plugin that commits
 it with PyIceberg, through Polaris's per-build token and vended credentials,
@@ -150,3 +152,5 @@ Enforced by: `olf check components`.
 - 2026-12-21: D6: Polars, DuckDB and Spark in local mode are no longer
   experiments, after building Gold on every provider that accepts them
   (ADR 0025).
+- 2026-12-21 (#1986): D6: DuckDB can answer people's SQL in the Portal and
+  `olf query`, as an experiment, in one pod per person (ADR 0026).

@@ -27,6 +27,7 @@ from openlakeforge_core.stages import StageName
 
 from olf.common import config
 from olf.common.contract_validation import ProviderContractError, _oidc_issuer_url
+from olf.common.distribution import RELEASE_VERSION_PATTERN
 
 PROFILE_API_VERSION = "openlakeforge.io/v1beta1"
 # The previous alpha version. It is not read: `olf project migrate` rewrites it (descriptor_migration.py).
@@ -44,6 +45,7 @@ _IDENTIFIER_PATTERN = re.compile(_IDENTIFIER_PATTERN_SOURCE)
 _ENVELOPE_FIELDS = {"apiVersion", "kind", "metadata", "spec"}
 _METADATA_FIELDS = {"name"}
 _SPEC_FIELDS = {
+    "platform",
     "provider",
     "preset",
     "stages",
@@ -61,6 +63,8 @@ _SPEC_FIELDS = {
     "observability",
 }
 _SIZE_BLOCK_FIELDS = {"size"}
+_PLATFORM_FIELDS = {"version"}
+_RELEASE_LINE_PATTERN = re.compile(r"^\d+\.\d+$")
 _PROVIDER_FIELDS = {"type", "region", "cluster", "account"}
 _ACCESS_FIELDS = {"base_domain", "tls", "trusted_proxies", "acme_email", "acme_dns01", "portal"}
 _PORTAL_FIELDS = {"enabled"}
@@ -260,6 +264,7 @@ class QueryEngine(StrEnum):
     """What answers SQL from people, Superset and OpenMetadata (`spec.query.engine`)."""
 
     TRINO = "trino"
+    DUCKDB = "duckdb"  # experimental (#888)
 
 
 class ComputeEngine(StrEnum):
@@ -534,6 +539,8 @@ class DeploymentProfile:
     state_namespace: str | None = None
     # `spec.state: {backend: s3, endpoint, bucket}`, onprem only.
     state_store: StateStore | None = None
+    # `spec.platform.version`: the olf release line (`0.9`) or exact release (`0.9.2`) this profile deploys with.
+    platform_version: str | None = None
 
     def stage(self, name: StageName) -> StageSpec | None:
         return next((stage for stage in self.stages if stage.name == name), None)
@@ -595,6 +602,7 @@ class DeploymentTopology:
     state_namespace: str | None = None
     # The customer-owned bucket of onprem `state.backend: s3`.
     state_store: StateStore | None = None
+    platform_version: str | None = None
 
     @property
     def remote_state(self) -> bool:
@@ -624,6 +632,7 @@ class DeploymentTopology:
                 "region": self.region,
                 **({"cluster_context": self.cluster_context} if self.cluster_context else {}),
                 **({"account": self.account} if self.account else {}),
+                "platform_version": self.platform_version,
                 **({"state_namespace": self.state_namespace} if self.state_namespace else {}),
                 **({"state_store": vars(self.state_store)} if self.state_store else {}),
                 "preset": self.preset.value,
@@ -751,6 +760,21 @@ def _validate_account(document: Mapping[str, Any], provider: Provider, *, source
     if not isinstance(value, str) or not value:
         raise DeploymentProfileError(f"{source}: spec.provider.account.{key} must be a non-empty string")
     return value
+
+
+def _validate_platform(document: object, *, source: str) -> str:
+    if not isinstance(document, Mapping):
+        raise DeploymentProfileError(f"{source}: spec.platform must be an object with 'version'")
+    _forbid_unexpected(document, _PLATFORM_FIELDS, where=f"{source}: spec.platform")
+    version = document.get("version")
+    if not isinstance(version, str) or not (
+        _RELEASE_LINE_PATTERN.fullmatch(version) or RELEASE_VERSION_PATTERN.fullmatch(version)
+    ):
+        raise DeploymentProfileError(
+            f"{source}: spec.platform.version must be a release line like '0.9' or a release like '0.9.2' "
+            "(a pre-release reads '0.9.0-beta.1')"
+        )
+    return version
 
 
 def _validate_provider(document: object, *, source: str) -> ProviderSpec:
@@ -949,6 +973,19 @@ def _engine[E: (QueryEngine, ComputeEngine)](
         ) from exc
 
 
+def _query_engine(spec: Mapping[str, Any], provider: Provider, preset: Preset, *, source: str) -> QueryEngine:
+    engine = _engine(spec, "query", QueryEngine, source=source)
+    if engine is QueryEngine.DUCKDB and (preset is not Preset.SLIM or provider not in _LOCAL_LIKE):
+        # Trino stays deployed beside it for Superset and OpenMetadata, so DuckDB only fits the Slim stack on a
+        # local-like root. That every enabled stage's store vends credentials is known only from the stage contracts,
+        # so activation checks it (require_vended_storage).
+        raise DeploymentProfileError(
+            f"{source}: spec.query.engine 'duckdb' is experimental and runs only on the 'slim' preset on providers "
+            f"{', '.join(repr(p.value) for p in _LOCAL_LIKE)} (#888); use 'trino'"
+        )
+    return engine
+
+
 def _compute_engine(spec: Mapping[str, Any], provider: Provider, *, source: str) -> ComputeEngine:
     if "compute" in spec and isinstance(spec["compute"], Mapping):
         _forbid_unexpected(spec["compute"], {"engine"}, where=f"{source}: spec.compute")
@@ -1044,25 +1081,18 @@ def _validate_access(document: object, *, source: str, provider: Provider) -> Ac
         trusted_proxies=proxies,
         acme_email=acme_email,
         acme_dns01=acme_dns01,
-        portal_enabled=_validate_portal(document.get("portal"), provider=provider, source=source),
+        portal_enabled=_validate_portal(document.get("portal"), source=source),
     )
 
 
-def _validate_portal(value: object, *, provider: Provider, source: str) -> bool:
+def _validate_portal(value: object, *, source: str) -> bool:
     where = f"{source}: spec.access.portal"
     if value is None:
         return True
     if not isinstance(value, Mapping):
         raise DeploymentProfileError(f"{where} must be an object")
     _forbid_unexpected(value, _PORTAL_FIELDS, where=where)
-    enabled = _bool(value.get("enabled", True), field="spec.access.portal.enabled", source=source)
-    # No accepted no-op field: the s3-cloud root still deploys the portal whenever spec.access is set.
-    if not enabled and provider in _FORWARDED_CLOUDS:
-        raise DeploymentProfileError(
-            f"{where}.enabled: false is not built for provider '{provider}' yet (#1949); "
-            "it is built for local, kind and onprem"
-        )
-    return enabled
+    return _bool(value.get("enabled", True), field="spec.access.portal.enabled", source=source)
 
 
 def _validate_acme_dns01(value: object, *, tls: str, source: str) -> AcmeDns01Spec | None:
@@ -1630,7 +1660,7 @@ def validate_deployment_profile(
         access=access,
         identity=identity,
         project=project,
-        query_engine=_engine(spec, "query", QueryEngine, source=source),
+        query_engine=_query_engine(spec, provider.type, preset, source=source),
         compute_engine=_compute_engine(spec, provider.type, source=source),
         query_size=query_size,
         storage_size=_validate_size(spec, "storage", source=source),
@@ -1641,6 +1671,7 @@ def validate_deployment_profile(
         storage_class=_storage_class(spec, source=source),
         state_namespace=_state_namespace(spec, source=source),
         state_store=_state_store(spec, source=source) if provider.type is Provider.ONPREM else None,
+        platform_version=_validate_platform(spec["platform"], source=source) if "platform" in spec else None,
     )
 
 
@@ -1725,6 +1756,7 @@ def resolve_topology(profile: DeploymentProfile) -> DeploymentTopology:
         storage_class=profile.storage_class,
         state_namespace=profile.state_namespace,
         state_store=profile.state_store,
+        platform_version=profile.platform_version,
     )
 
 

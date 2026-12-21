@@ -391,3 +391,12 @@ def test_cli_init_reports_a_failure_as_a_nonzero_exit(monkeypatch: pytest.Monkey
 
     assert invocation.exit_code != 0
     assert "refusing to overwrite" in invocation.output
+
+
+def test_init_pins_the_current_release_line(tmp_path: Path) -> None:
+    layout = _layout(tmp_path)
+
+    _initializer(layout).initialize()
+
+    profile = validate_deployment_profile(yaml.safe_load((layout.project_root / "openlakeforge.yaml").read_text()))
+    assert profile.platform_version == "0.1"
