@@ -142,10 +142,10 @@ Move them back.
 nothing was lost:
 
 ```bash
-olf infra e2e durability capture --output baseline.json --stage dev
+olf infra e2e durability capture --output baseline.json --stage dev -f openlakeforge.yaml
 uv tool install --force "openlakeforge==<candidate>" --python 3.12
 olf infra deploy
-olf infra e2e durability verify --baseline baseline.json --stage dev
+olf infra e2e durability verify --baseline baseline.json --stage dev -f openlakeforge.yaml
 ```
 
 `verify` exits non-zero for any lost table, run, dashboard, entity or object,
@@ -161,7 +161,7 @@ export OLF_BACKUP_PASSPHRASE=<passphrase>
 olf infra backup --output ./backup -f openlakeforge.yaml
 olf infra product run order_revenue --stage dev
 olf infra restore --from ./backup
-olf infra e2e durability verify --baseline baseline.json --stage dev
+olf infra e2e durability verify --baseline baseline.json --stage dev -f openlakeforge.yaml
 ```
 
 The restore stops the stage's workloads, reloads the databases and the
