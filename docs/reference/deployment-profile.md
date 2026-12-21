@@ -303,7 +303,7 @@ Superset and OpenMetadata. The compute engine builds the Gold dbt models.
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `spec.query.engine` | `trino` | `trino` | The only query engine today. Every deployment runs it, whatever the compute engine: Gold maintenance and the OpenMetadata profiler use it too. |
+| `spec.query.engine` | `trino` | `trino` | The only query engine today. Every deployment runs it, whatever the compute engine: the OpenMetadata profiler uses it too, and so does Gold maintenance on AWS and Azure. Where Polaris catalogs Gold, the run pod maintains it without Trino. |
 | `spec.compute.engine` | `trino`, `polars`, `duckdb`, `spark` | `trino` | `trino` sends the models' SQL to the query engine. `polars`, `duckdb` and `spark` run them in a Kubernetes Job per product. |
 
 Both hold for every stage, so a revision promoted from DEV to PROD is built by

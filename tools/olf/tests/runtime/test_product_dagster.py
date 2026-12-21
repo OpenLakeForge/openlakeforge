@@ -554,6 +554,129 @@ def test_the_gold_job_is_scheduled_only_in_prod_and_stopped() -> None:
     assert schedule.default_status == DefaultScheduleStatus.STOPPED
 
 
+class _FakeCatalog:
+    """Lists `tables` per namespace (a missing namespace raises); loading a table returns its identifier."""
+
+    def __init__(self, tables: dict[str, list[str]]) -> None:
+        self.tables = tables
+
+    def list_tables(self, namespace: str) -> list[tuple[str, ...]]:
+        from pyiceberg.exceptions import NoSuchNamespaceError
+
+        if namespace not in self.tables:
+            raise NoSuchNamespaceError(namespace)
+        return [(namespace, name) for name in self.tables[namespace]]
+
+    def load_table(self, identifier: tuple[str, ...]) -> tuple[str, ...]:
+        return identifier
+
+
+def _gold_pyiceberg(
+    monkeypatch: pytest.MonkeyPatch, tables: dict[str, list[str]], *, fail_on: str = ""
+) -> list[dict]:
+    calls: list[dict] = []
+
+    def maintain_table(table: tuple[str, ...], **kwargs: Any) -> dict:
+        calls.append({"table": ".".join(table), **kwargs})
+        if fail_on in table:
+            raise RuntimeError("orphan scan missed the current metadata")
+        return {"expired_snapshots": 3, "orphan_files": ["a", "b"], "orphan_bytes": 20}
+
+    monkeypatch.setattr(product_dagster.floe, "maintain_table", maintain_table, raising=False)
+    monkeypatch.setattr(product_dagster.gold_maintenance, "open_catalog", lambda: _FakeCatalog(tables))
+    monkeypatch.setattr(product_dagster.gold_maintenance, "storage_definition", lambda: "gold-store")
+    monkeypatch.setattr(
+        product_dagster.gold_maintenance, "connect", lambda: pytest.fail("a Polaris stage must not reach Trino")
+    )
+    monkeypatch.setattr(product_dagster.gold_maintenance, "gold_schemas", lambda root: ["sales_gold"])
+    monkeypatch.setenv("OPENLAKEFORGE_CATALOG_IMPLEMENTATION", "catalog.iceberg_rest.polaris")
+    return calls
+
+
+@pytest.mark.parametrize(
+    ("implementation", "expected"),
+    [
+        ("catalog.iceberg_rest.polaris", True),  # local, onprem, scaleway, ovhcloud
+        ("catalog.iceberg_rest.polaris_on_aks", False),  # azure reports a Polaris provider too
+        ("catalog.aws_glue", False),  # aws
+        ("", False),
+    ],
+)
+def test_pyiceberg_maintains_gold_only_on_the_polaris_catalog(
+    monkeypatch: pytest.MonkeyPatch, implementation: str, expected: bool
+) -> None:
+    monkeypatch.setenv("OPENLAKEFORGE_CATALOG_IMPLEMENTATION", implementation)
+
+    assert product_dagster.gold_maintenance.uses_pyiceberg() is expected
+
+
+def test_gold_on_polaris_is_maintained_with_floe_for_each_table_of_the_catalog(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = _gold_pyiceberg(monkeypatch, {"sales_gold": ["weekly", "daily"]})
+
+    result = product_dagster._gold_maintenance_job().execute_in_process()
+
+    assert result.success
+    assert [call["table"] for call in calls] == ["sales_gold.daily", "sales_gold.weekly"]
+    assert calls[0] | {"table": None} == {
+        "table": None,
+        "storage": "gold-store",
+        "older_than_days": 7,
+        "retain_last": 10,
+        "orphan_delay_days": 7,
+        "dry_run": False,
+    }
+    assert _gold_metadata(result)["tables"] == 2
+
+
+def test_gold_dry_run_on_polaris_reports_snapshots_orphan_files_and_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _gold_pyiceberg(monkeypatch, {"sales_gold": ["daily"]})
+
+    result = product_dagster._gold_maintenance_job().execute_in_process(
+        run_config={"ops": {"maintain_gold": {"config": {"dry_run": True}}}}
+    )
+
+    assert result.success
+    assert calls[0]["dry_run"] is True
+    metadata = _gold_metadata(result)
+    assert (metadata["snapshots_past_window"], metadata["orphan_files"], metadata["orphan_bytes"]) == (3, 2, 20)
+    assert metadata["results"][0]["orphan_files"] == 2
+
+
+def test_a_gold_namespace_not_created_yet_has_no_tables_to_maintain(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _gold_pyiceberg(monkeypatch, {})
+
+    result = product_dagster._gold_maintenance_job().execute_in_process()
+
+    assert result.success
+    assert calls == []
+    assert _gold_metadata(result)["tables"] == 0
+
+
+def test_a_failed_gold_table_on_polaris_fails_the_run_after_the_others_are_maintained(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = _gold_pyiceberg(monkeypatch, {"sales_gold": ["daily", "weekly"]}, fail_on="daily")
+
+    result = product_dagster._gold_maintenance_job().execute_in_process(raise_on_error=False)
+
+    assert not result.success
+    assert [call["table"] for call in calls] == ["sales_gold.daily", "sales_gold.weekly"]
+
+
+def test_gold_on_aws_still_goes_through_trino(monkeypatch: pytest.MonkeyPatch) -> None:
+    trino = _FakeTrino(["daily"])
+    _gold(monkeypatch, trino)
+    monkeypatch.setenv("OPENLAKEFORGE_CATALOG_IMPLEMENTATION", "catalog.aws_glue")
+    monkeypatch.setattr(
+        product_dagster.gold_maintenance, "open_catalog", lambda: pytest.fail("Glue stages have no Polaris")
+    )
+
+    assert product_dagster._gold_maintenance_job().execute_in_process().success
+    assert any("EXECUTE expire_snapshots" in statement for statement in trino.statements)
+
+
 def test_gold_connects_with_the_dbt_identity(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: dict = {}
     trino = SimpleNamespace(

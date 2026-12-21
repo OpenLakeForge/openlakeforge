@@ -533,15 +533,28 @@ def maintain_gold(context) -> None:
     config = context.op_config
     gold_maintenance.check_retention(config["older_than_days"], config["orphan_delay_days"])
     schemas = gold_maintenance.gold_schemas(_LAKEHOUSE_CODE_ROOT / "gold")
-    results = gold_maintenance.maintain_gold(
-        gold_maintenance.connect(),
-        schemas,
-        older_than_days=config["older_than_days"],
-        retain_last=config["retain_last"],
-        orphan_delay_days=config["orphan_delay_days"],
-        dry_run=config["dry_run"],
-        log=lambda message, fields: log_event(context.log, message=message, service="dagster", tool="trino", **fields),
-    )
+    settings = {
+        "older_than_days": config["older_than_days"],
+        "retain_last": config["retain_last"],
+        "orphan_delay_days": config["orphan_delay_days"],
+        "dry_run": config["dry_run"],
+    }
+    # Where Polaris catalogs Gold the run pod maintains it with Floe; Glue and Azure keep Trino.
+    tool = "pyiceberg" if gold_maintenance.uses_pyiceberg() else "trino"
+
+    def log(message: str, fields: dict) -> None:
+        log_event(context.log, message=message, service="dagster", tool=tool, **fields)
+
+    if tool == "pyiceberg":
+        results = gold_maintenance.maintain_gold_iceberg(
+            gold_maintenance.open_catalog(),
+            schemas,
+            storage=gold_maintenance.storage_definition(),
+            log=log,
+            **settings,
+        )
+    else:
+        results = gold_maintenance.maintain_gold(gold_maintenance.connect(), schemas, log=log, **settings)
     failed = [result for result in results if "error" in result]
     summary = {
         "dry_run": config["dry_run"],
@@ -549,7 +562,10 @@ def maintain_gold(context) -> None:
         "failed_tables": len(failed),
         "snapshots_past_window": sum(result.get("snapshots_past_window", 0) for result in results),
     }
-    log_event(context.log, message="Maintained Gold tables", service="dagster", tool="trino", **summary)
+    if tool == "pyiceberg":
+        summary["orphan_files"] = sum(result.get("orphan_files", 0) for result in results)
+        summary["orphan_bytes"] = sum(result.get("orphan_bytes", 0) for result in results)
+    log_event(context.log, message="Maintained Gold tables", service="dagster", tool=tool, **summary)
     context.add_output_metadata({**summary, "results": MetadataValue.json(results)})
     if failed:
         raise Failure(f"Gold maintenance failed for {len(failed)} of {len(results)} tables; rerun is safe")
@@ -558,7 +574,7 @@ def maintain_gold(context) -> None:
 def _gold_maintenance_job() -> JobDefinition:
     @job(name="gold_maintenance", tags=_run_sized({}, _job_sizes().get("gold_maintenance")))
     def gold_maintenance():
-        """Expire old snapshots and remove orphan files of the Gold tables dbt-trino writes, through Trino."""
+        """Expire old snapshots and remove orphan files of the Gold tables: Floe through PyIceberg on Polaris, else Trino."""
         maintain_gold()
 
     return gold_maintenance
