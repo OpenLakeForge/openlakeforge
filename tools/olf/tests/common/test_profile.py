@@ -2120,7 +2120,9 @@ def test_an_in_pod_engine_runs_on_the_customers_own_store(engine: str) -> None:
 
 def _account_document(provider: str, account: object) -> dict:
     document = _load_fixture("valid_slim_local.yaml")
-    document["spec"]["provider"] = {"type": provider, "region": "fr-par", "account": account}
+    document["spec"]["provider"] = {"type": provider, "account": account}
+    if provider != "local":
+        document["spec"]["provider"]["region"] = "fr-par"
     return document
 
 
