@@ -30,13 +30,15 @@ distinct typed concepts.** They stay separate types throughout the resolver:
 | Stage | `dev`, `uat` (optional), `prod` | `spec.stages.<name>` |
 | Preset | `slim`, `full` | `spec.preset` |
 | Sizing | `small`, `medium`, `large` (D6) | `spec.query.size`, `spec.stages.<stage>.query.size`, `spec.storage.size` |
-| Query engine | `trino` | `spec.query.engine` |
+| Query engine | `trino`, `duckdb` (experimental) | `spec.query.engine` |
 | Compute engine | `trino`, `polars`, `duckdb`, `spark` | `spec.compute.engine` |
 
 A provider is not a stage. A stage is not a Kubernetes cluster: every stage
 runs on one shared cluster. A preset is a default/override set for optional
 per-stage capabilities, not a second architecture. What answers queries and
-what builds Gold are two choices: `spec.query.engine` accepts only `trino`, and
+what builds Gold are two choices: `spec.query.engine` accepts `trino`, and
+experimentally `duckdb` on the Slim preset on `local` and `onprem` where every
+enabled stage's storage vends credentials (#888), and
 `spec.compute.engine` accepts `trino` (the default), or `polars`, `duckdb` or
 `spark`. Each is one platform-wide value, never per stage, so a
 promoted revision is built by the engine that built it in DEV. `polars`,
@@ -174,8 +176,7 @@ Enforced by: `tools/olf/olf/common/profile.py` and
 **D11. The v1 exclusions are frozen, and the topology carries only logical
 service identities.** A field with no implemented, testable provider mapping
 becomes a no-op promise, so these are not profile fields: `runtime`,
-`query.engine` (DuckDB stays out until its Slim conformance gates pass,
-#547), `spec.expose` (public exposure waits for the cloud beta), personal
+`spec.expose` (public exposure waits for the cloud beta), personal
 workspace policy, raw CPU, memory, worker or volume sizing, availability, raw
 namespaces, replicas, resources, Helm values, Terraform modules or backends,
 IAM policies, credentials, images, PVCs, buckets, catalogs and generated
@@ -340,3 +341,7 @@ nothing yet. The fields are decided here and implemented by #1931
   no generic override.
 - 2026-12-21: D1: `polars`, `duckdb` and `spark` are no longer experimental, and
   `olf profile validate` no longer prints a notice for them.
+- 2026-12-21 (#1990): D1, D11: `spec.query.engine` accepts `duckdb`
+  (experimental) on the Slim preset on `local` and `onprem` where every enabled
+  stage's storage vends credentials (#888), replacing the #547 gate;
+  `olf infra deploy` refuses it until it is deployable.
