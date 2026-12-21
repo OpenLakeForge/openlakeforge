@@ -31,6 +31,14 @@ class QueryError(Exception):
     """A failure whose message is safe to show to the person who ran the statement."""
 
 
+class KilledError(QueryError):
+    """The statement was cancelled or its pod went away."""
+
+
+class UnavailableError(QueryError):
+    """The person's pod could not be had."""
+
+
 class BusyError(QueryError):
     """The person's previous statement is still running."""
 
@@ -419,7 +427,7 @@ class Sessions:
             if not pod.fqdn:
                 pod = self._claims.wait_ready(pod, self._ready_timeout)
         except ClaimError as exc:
-            raise QueryError(f"your query pod is not available: {exc}") from None
+            raise UnavailableError(f"your query pod is not available: {exc}") from None
         if entry.conn is None or entry.pod is None or entry.pod.name != pod.name:
             if entry.conn is not None:
                 entry.conn.close()
@@ -454,9 +462,9 @@ class Sessions:
 
     def _failure(self, statement: _Statement, message: str, fallback: str) -> QueryError:
         if statement.cancelled:
-            return QueryError(CANCELLED)
+            return KilledError(CANCELLED)
         if not statement.conn.alive():
-            return QueryError(POD_GONE)
+            return KilledError(POD_GONE)
         return QueryError(fallback or message)
 
     def _arm(self, subject: str, entry: _Subject, statement: _Statement) -> None:
