@@ -391,6 +391,8 @@ locals {
   # Block presence in the profile is the switch (ADR 0013/0014): no spec.access,
   # no ingress; no spec.identity, no issuer and no perimeter.
   access_enabled   = var.access_base_domain != null
+  portal_enabled   = local.access_enabled && var.access_portal_enabled
+  static_pages_enabled = local.access_enabled && !local.portal_enabled
   identity_enabled = var.identity_issuer != null
   # `tls: none` is plain HTTP on *.localhost; `local-ca` terminates HTTPS at
   # Traefik with a route certificate; `external` has the customer's edge
@@ -537,7 +539,7 @@ locals {
     } if ref != "shared/identity"
   }
 
-  access_routes = !local.access_enabled ? {} : merge(local.service_routes, {
+  access_routes = !local.access_enabled ? {} : merge(local.service_routes, !local.portal_enabled ? {} : {
     "shared/portal" = {
       host         = local.base_domain
       tls_host     = local.base_domain
@@ -547,9 +549,21 @@ locals {
     }
   })
 
+  # Without the portal the base domain root answers a bare page. Not a contract route: nothing
+  # links to it, so it stays out of access_routes and the access contract.
+  static_root_routes = !local.static_pages_enabled ? {} : {
+    "shared/root" = {
+      host         = local.base_domain
+      tls_host     = local.base_domain
+      namespace    = kubernetes_namespace_v1.shared.metadata[0].name
+      service_name = module.static_pages[0].service_name
+      service_port = module.static_pages[0].service_port
+    }
+  }
+
   # ADR 0014 D3: everything user-facing except the login surface sits
   # behind the perimeter, so a new route is protected without being listed.
-  perimeter_protected_refs = [for ref in keys(local.access_routes) : ref if ref != "shared/identity"]
+  perimeter_protected_refs = [for ref in concat(keys(local.access_routes), keys(local.static_root_routes)) : ref if ref != "shared/identity"]
 
   # Trino's /v1 for a person's own queries (ADR 0019): each stage's query host
   # with its own floor, every role, where the Web UI keeps the data-engineer one.
@@ -560,16 +574,16 @@ locals {
   # What Traefik routes: the contract's routes, each tagged with the access
   # group that gates it, plus the perimeter's own login callback.
   ingress_routes = merge(
-    { for ref, route in local.access_routes : ref => merge(route, { group = local.identity_enabled ? lookup(module.perimeter[0].route_group, ref, "") : "" }) },
+    { for ref, route in merge(local.access_routes, local.static_root_routes) : ref => merge(route, { group = local.identity_enabled ? lookup(module.perimeter[0].route_group, ref, "") : "" }) },
     !local.identity_enabled ? {} : {
-      # The page Logout lands on: an unprotected route to the portal service,
-      # so it loads with no perimeter session.
+      # The page Logout lands on: an unprotected route to the portal service
+      # (or the static pages without one), so it loads with no perimeter session.
       "portal/signed-out" = {
         host         = local.base_domain
         tls_host     = local.base_domain
         namespace    = kubernetes_namespace_v1.shared.metadata[0].name
-        service_name = module.portal[0].service_name
-        service_port = module.portal[0].service_port
+        service_name = local.portal_enabled ? module.portal[0].service_name : module.static_pages[0].service_name
+        service_port = local.portal_enabled ? module.portal[0].service_port : module.static_pages[0].service_port
         path         = "/signed-out.html"
         group        = ""
       }
@@ -719,7 +733,7 @@ module "provider_contract" {
     )
   }
 
-  portal_implementation = local.access_enabled ? "portal.static_page" : null
+  portal_implementation = local.portal_enabled ? "portal.static_page" : null
 
   # OpenMetadata is one shared instance across every governed stage, so its
   # binding is shared rather than duplicated per stage - a stage merely

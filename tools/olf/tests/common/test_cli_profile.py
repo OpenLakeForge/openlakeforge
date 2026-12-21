@@ -284,3 +284,15 @@ def test_onprem_destroy_without_yes_on_a_non_tty_exits_before_any_call(
     assert result.exit_code == 1
     assert "--yes" in result.output
     assert ran == []
+
+
+@pytest.mark.parametrize(("portal", "line"), [("", "portal: on"), ("\n    portal:\n      enabled: false", "portal: off")])
+def test_profile_resolve_reports_whether_the_portal_is_deployed(tmp_path: Path, portal: str, line: str) -> None:
+    (tmp_path / "openlakeforge.yaml").write_text(
+        _VALID_PROFILE + f"  access:\n    base_domain: olf.localhost{portal}\n", encoding="utf-8"
+    )
+
+    result = runner.invoke(app, ["profile", "resolve", "--project", str(tmp_path)])
+
+    assert result.exit_code == 0
+    assert line in result.output.splitlines()

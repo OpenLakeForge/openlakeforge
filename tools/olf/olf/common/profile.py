@@ -62,7 +62,8 @@ _SPEC_FIELDS = {
 }
 _SIZE_BLOCK_FIELDS = {"size"}
 _PROVIDER_FIELDS = {"type", "region", "cluster"}
-_ACCESS_FIELDS = {"base_domain", "tls", "trusted_proxies", "acme_email", "acme_dns01"}
+_ACCESS_FIELDS = {"base_domain", "tls", "trusted_proxies", "acme_email", "acme_dns01", "portal"}
+_PORTAL_FIELDS = {"enabled"}
 _ACME_DNS01_FIELDS = {"provider", "api_token_secret_ref"}
 _ACME_DNS01_REF_FIELDS = {"name", "key"}
 _TLS_MODES = ("none", "local-ca", "external", "acme")
@@ -308,6 +309,8 @@ class AccessSpec:
     acme_email: str | None = None
     # `tls: acme` only: solve with DNS-01 instead of HTTP-01.
     acme_dns01: AcmeDns01Spec | None = None
+    # spec.access.portal.enabled: false serves bare signed-out and root pages in the portal's place.
+    portal_enabled: bool = True
 
 
 def is_secret_name(value: object) -> bool:
@@ -1010,8 +1013,30 @@ def _validate_access(document: object, *, source: str, provider: Provider) -> Ac
         )
     proxies = _validate_trusted_proxies(document.get("trusted_proxies"), tls=tls, source=source)
     return AccessSpec(
-        base_domain=base_domain, tls=tls, trusted_proxies=proxies, acme_email=acme_email, acme_dns01=acme_dns01
+        base_domain=base_domain,
+        tls=tls,
+        trusted_proxies=proxies,
+        acme_email=acme_email,
+        acme_dns01=acme_dns01,
+        portal_enabled=_validate_portal(document.get("portal"), provider=provider, source=source),
     )
+
+
+def _validate_portal(value: object, *, provider: Provider, source: str) -> bool:
+    where = f"{source}: spec.access.portal"
+    if value is None:
+        return True
+    if not isinstance(value, Mapping):
+        raise DeploymentProfileError(f"{where} must be an object")
+    _forbid_unexpected(value, _PORTAL_FIELDS, where=where)
+    enabled = _bool(value.get("enabled", True), field="spec.access.portal.enabled", source=source)
+    # No accepted no-op field: the s3-cloud root still deploys the portal whenever spec.access is set.
+    if not enabled and provider in _FORWARDED_CLOUDS:
+        raise DeploymentProfileError(
+            f"{where}.enabled: false is not built for provider '{provider}' yet (#1949); "
+            "it is built for local, kind and onprem"
+        )
+    return enabled
 
 
 def _validate_acme_dns01(value: object, *, tls: str, source: str) -> AcmeDns01Spec | None:

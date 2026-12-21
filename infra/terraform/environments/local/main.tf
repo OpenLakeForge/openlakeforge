@@ -423,7 +423,7 @@ module "alerts" {
   ca_configmap_name     = local.route_tls ? module.in_cluster_resolution[0].ca_configmap_name : null
   dagster_scheme        = local.route_scheme
   dagster_host_template = local.access_enabled ? "dagster-{stage}.${local.base_domain}" : null
-  portal_url            = local.access_enabled ? "${local.route_scheme}://${local.base_domain}" : null
+  portal_url            = local.portal_enabled ? "${local.route_scheme}://${local.base_domain}" : null
   # Flow F44. Built from the module's defaults, never from module.platform_api, so the evaluator does not order after
   # the API and the API's service caller below needs only this module's ServiceAccount name.
   platform_api_url = local.platform_api_enabled && local.alerts_enabled ? "http://platform-api.${kubernetes_namespace_v1.shared.metadata[0].name}:8080" : null
@@ -494,7 +494,7 @@ module "cert_manager" {
 
 module "portal" {
   source = "../../modules/access/portal"
-  count  = local.access_enabled ? 1 : 0
+  count  = local.portal_enabled ? 1 : 0
 
   namespace = kubernetes_namespace_v1.shared.metadata[0].name
   links     = local.portal_links
@@ -502,6 +502,14 @@ module "portal" {
   # GitHub owns accounts and teams; Dex has no account page, so the identity route is not listed.
   account_url  = var.identity_issuer == "github" ? "https://${coalesce(try(var.identity_github.host, null), "github.com")}/orgs/${var.identity_github.organization}/teams" : null
   sign_out_url = local.sign_out_url
+}
+
+# spec.access.portal.enabled false: the signed-out and root pages as bare HTML.
+module "static_pages" {
+  source = "../../modules/access/static-pages"
+  count  = local.static_pages_enabled ? 1 : 0
+
+  namespace = kubernetes_namespace_v1.shared.metadata[0].name
 }
 
 # ADR 0021: the platform API, at /api on the portal's host. It validates every
@@ -674,7 +682,7 @@ module "perimeter" {
   namespace     = kubernetes_namespace_v1.shared.metadata[0].name
   base_domain   = local.base_domain
   callback_host = local.perimeter_callback_host
-  portal_url    = "${local.route_scheme}://${local.base_domain}"
+  portal_url    = local.portal_enabled ? "${local.route_scheme}://${local.base_domain}" : null
   route_scheme  = local.route_scheme
   # Behind the customer's edge the original scheme and host arrive in forwarded headers.
   trust_forward_header = var.access_tls == "external"
@@ -998,7 +1006,8 @@ locals {
   # profile without Dex or governance plans no policy for them. Names
   # not listed are always deployed.
   workload_deployed = merge(
-    { for name in ["traefik", "portal", "publish-local-ca"] : name => local.access_enabled },
+    { for name in ["traefik", "publish-local-ca"] : name => local.access_enabled },
+    { portal = local.portal_enabled, static-pages = local.static_pages_enabled },
     { for name in ["cert-manager-controller", "cert-manager-cainjector", "cert-manager-webhook", "cert-manager-startupapicheck"] : name => length(module.cert_manager) > 0 },
     { for name in ["oauth2-proxy", "perimeter-cookie-secret"] : name => local.identity_enabled },
     { "platform-api" = length(module.platform_api) > 0 },

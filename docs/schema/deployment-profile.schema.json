@@ -381,6 +381,14 @@
               "minItems": 1,
               "items": {"type": "string"},
               "description": "CIDR blocks of the customer's proxy as Traefik sees it. Required with tls external and refused with any other tls: only these peers' X-Forwarded-Proto and X-Forwarded-Host are trusted. 0.0.0.0/0 and ::/0 are refused."
+            },
+            "portal": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "The portal at the base domain. With enabled false a bare signed-out page and a bare base-domain root take its place, and the access-denied page and alert notifications drop their portal link. Built for local, kind and onprem; scaleway and ovhcloud refuse false (#1949).",
+              "properties": {
+                "enabled": {"type": "boolean", "default": true}
+              }
             }
           },
           "if": {"required": ["tls"], "properties": {"tls": {"const": "external"}}},

@@ -89,6 +89,8 @@ def resolve(
 
         pool = load_node_pool(runtime_layout().distribution_root, topology.provider.value, topology.query_size)
         typer.echo(f"nodes: {pool.node_count} x {pool.node_type} (follows query={topology.query_size.value})")
+    if topology.access is not None:
+        typer.echo(f"portal: {'on' if topology.access.portal_enabled else 'off'}")
     observability = topology.observability
     typer.echo(
         f"observability: archive_retention_days={observability.archive_retention_days} "

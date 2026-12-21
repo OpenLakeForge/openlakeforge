@@ -47,12 +47,12 @@ locals {
   # Route grants live in release/identity-roles.yaml and nowhere else. Grants
   # are monotonic (olf rejects anything else), so what a service admits is a
   # prefix of `precedence`, fully described by its lowest role: the "floor".
-  # The portal carries no grant row; any recognised role may open it.
+  # The portal, or the bare root page that stands in for it, carries no grant row; any recognised role may open it.
   precedence = var.identity_roles.precedence
   last_role  = local.precedence[length(local.precedence) - 1]
   held       = { for service, by_role in var.identity_roles.grants : service => [for role in local.precedence : role if contains(keys(by_role), role)] }
   service_floor = merge(
-    { portal = local.last_role },
+    { portal = local.last_role, root = local.last_role },
     { for service, roles in local.held : service => roles[length(roles) - 1] if length(roles) > 0 },
   )
   route_floor = { for ref in concat(var.protected_refs, var.path_refs) : ref => try(local.service_floor[reverse(split("/", ref))[0]], null) }
@@ -147,7 +147,9 @@ locals {
     <h1>{{.Title}}</h1>
     <p>{{.Message}}</p>
     {{end}}
+    %{~if var.portal_url != null~}
     <p><a href="${var.portal_url}">Return to the portal</a></p>
+    %{~endif~}
     </body>
     </html>
     {{end}}

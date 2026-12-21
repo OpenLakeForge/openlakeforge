@@ -323,6 +323,8 @@ def access_variables(config: LocalDeploymentConfig, environ: Mapping[str, str] |
     if access is None:
         return {}
     variables = {"access_base_domain": access.base_domain, "access_tls": access.tls}
+    if not access.portal_enabled:
+        variables["access_portal_enabled"] = "false"
     if access.tls == "external":
         env = os.environ if environ is None else environ
         variables["access_trusted_proxies"] = json.dumps(list(access.trusted_proxies))
