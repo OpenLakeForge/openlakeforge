@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import threading
 import time
 from collections.abc import Callable, Sequence
@@ -295,7 +296,7 @@ def test_cancelling_a_replaced_statement_leaves_the_new_one_alone() -> None:
     new = s.submit("ann", "tok", "select")
     with pytest.raises(NotFoundError):
         s.cancel("ann", old)
-    assert connections["claim-ann"].interrupts == 1  # only the replacement closing the old result
+    assert connections["claim-ann"].interrupts == 0  # the idle connection was free: nothing to interrupt
     assert len(s.page("ann", new, 10).rows) == 5
 
 
@@ -370,5 +371,29 @@ def test_a_page_finishing_after_its_statement_was_replaced_does_not_close_the_su
     time.sleep(0.05)
     conn.proceed.set()  # the old page now finishes while the replacement waits for it to be quiet
     submitting.join(5)
+    paging.join(5)
+    assert len(s.page("ann", new[0], 10).rows) == 5
+
+
+def test_a_cancel_during_a_blocked_fetch_then_a_new_statement_never_shares_the_connection() -> None:
+    s, connections = sessions(first_page_wait=0.05, cancel_wait=0.1)
+    old = s.submit("ann", "tok", "select")
+    conn = connections["claim-ann"]
+    conn.hold_fetch = conn.deaf = True
+
+    def fetch_old() -> None:
+        with contextlib.suppress(QueryError):
+            s.page("ann", old, 1)
+
+    paging = threading.Thread(target=fetch_old, daemon=True)
+    paging.start()
+    time.sleep(0.2)  # the old page is blocked in its fetch
+    new: list[str] = []
+    cancelling = threading.Thread(target=lambda: s.cancel("ann", old), daemon=True)
+    cancelling.start()
+    time.sleep(0.02)
+    conn.hold_fetch = conn.deaf = False  # the next statement's fetch must not be eaten by the old one
+    new.append(s.submit("ann", "tok", "select"))
+    cancelling.join(5)
     paging.join(5)
     assert len(s.page("ann", new[0], 10).rows) == 5
