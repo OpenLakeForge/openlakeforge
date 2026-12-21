@@ -397,3 +397,18 @@ def test_a_cancel_during_a_blocked_fetch_then_a_new_statement_never_shares_the_c
     cancelling.join(5)
     paging.join(5)
     assert len(s.page("ann", new[0], 10).rows) == 5
+
+
+def test_an_expiry_during_a_long_fetch_leaves_the_statement_usable() -> None:
+    timers = FakeTimers()
+    s, connections = sessions(timer=timers)
+    statement = s.submit("ann", "tok", "select")
+    conn = connections["claim-ann"]
+    conn.pause_fetch = True
+    paging = threading.Thread(target=lambda: s.page("ann", statement, 1), daemon=True)
+    paging.start()
+    assert conn.fetched.wait(2)  # the page is inside fetchmany, holding the connection
+    timers.fire_last()  # the abandon time passes while it is still fetching
+    conn.proceed.set()
+    paging.join(5)
+    assert len(s.page("ann", statement, 10).rows) == 4
