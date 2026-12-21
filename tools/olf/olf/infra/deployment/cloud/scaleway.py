@@ -90,6 +90,8 @@ class ScalewayBackend:
                     f"SCW_ROOT_VOLUME_GB must be a whole number of at least {MIN_ROOT_VOLUME_GB}, got {root_volume!r}"
                 )
             variables["root_volume_size_gb"] = root_volume
+        if tags := topology.tags:
+            variables["tags"] = json.dumps([f"{key}={value}" for key, value in tags.items()])
         return variables
 
     def foundation_apply_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
@@ -276,6 +278,7 @@ class ScalewayBackend:
             # Sizes the metrics volume: a managed store has none to size.
             | {"storage_size": topology.storage_size.value}
             | access_variables(config, self._environ)
+            | ({"tags": json.dumps(dict(topology.tags))} if topology.tags else {})
             | source_egress_variables(config.context)
             | {
                 "cloud_provider": self.scope,

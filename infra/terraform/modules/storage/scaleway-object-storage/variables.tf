@@ -263,3 +263,9 @@ variable "bootstrap_job_image" {
   type        = string
   default     = "alpine/k8s:1.31.13@sha256:7a319b15cfc99c9aaa27ec9891d6b4ca24632b795908591c7b0ba89b03549e0a"
 }
+
+variable "tags" {
+  description = "Tags for the buckets (a map) and the IAM applications (written key=value). Empty leaves both untagged."
+  type        = map(string)
+  default     = {}
+}

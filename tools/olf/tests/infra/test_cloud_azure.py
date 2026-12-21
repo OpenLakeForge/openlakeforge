@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from _cloud_support import with_tags
 from _tooling_support import RecordedCall, RecordingRunner
 
 from olf.common.deployment.context import DeploymentContext, Profile
@@ -419,3 +421,12 @@ def test_preflight_wraps_account_show_failure() -> None:
 
     with pytest.raises(DeploymentPreconditionError, match="olf infra auth login"):
         backend.preflight(tools, env={})
+
+
+def test_profile_tags_reach_the_foundation_as_a_map_and_absent_tags_pass_none(tmp_path: Path) -> None:
+    plain = _config(tmp_path)
+    tagged = with_tags(plain, {"owner": "data-platform", "cost-center": "4410"})
+
+    assert "tags" not in AzureBackend().foundation_apply_variables(plain, {})
+    variables = AzureBackend().foundation_apply_variables(tagged, {})
+    assert json.loads(variables["tags"]) == {"owner": "data-platform", "cost-center": "4410"}

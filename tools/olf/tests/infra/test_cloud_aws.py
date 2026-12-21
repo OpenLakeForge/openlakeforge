@@ -5,6 +5,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from _cloud_support import with_tags
 from _tooling_support import RecordedCall, RecordingRunner
 
 from olf.common.deployment.context import DeploymentContext, Profile
@@ -380,3 +381,16 @@ def test_foundation_variables_keep_the_cluster_an_existing_foundation_recorded(t
     apply_vars = AwsBackend().foundation_apply_variables(config, {})
 
     assert apply_vars["cluster_name"] == "limited-eks-openlakeforge-poc"
+
+
+def test_profile_tags_reach_the_foundation_and_platform_as_default_tags_and_absent_tags_pass_none(
+    tmp_path: Path,
+) -> None:
+    plain = _config(tmp_path)
+    tagged = with_tags(plain, {"owner": "data-platform", "cost-center": "4410"})
+    expected = {"owner": "data-platform", "cost-center": "4410"}
+
+    assert "default_tags" not in AwsBackend().foundation_apply_variables(plain, {})
+    assert "default_tags" not in AwsBackend().platform_apply_variables(plain, _FACTS)
+    assert json.loads(AwsBackend().foundation_apply_variables(tagged, {})["default_tags"]) == expected
+    assert json.loads(AwsBackend().platform_apply_variables(tagged, _FACTS)["default_tags"]) == expected

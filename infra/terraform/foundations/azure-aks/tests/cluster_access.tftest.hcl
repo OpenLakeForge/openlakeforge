@@ -80,3 +80,24 @@ run "an_existing_resource_group_in_another_region_is_refused" {
 
   expect_failures = [azurerm_kubernetes_cluster.this]
 }
+
+run "tags_reach_the_group_the_registry_and_the_cluster" {
+  command = plan
+
+  variables {
+    tags = { owner = "data-platform" }
+  }
+
+  plan_options {
+    target = [azurerm_resource_group.this, azurerm_container_registry.this, azurerm_kubernetes_cluster.this]
+  }
+
+  assert {
+    condition = (
+      azurerm_resource_group.this[0].tags == tomap({ owner = "data-platform" }) &&
+      azurerm_container_registry.this.tags == tomap({ owner = "data-platform" }) &&
+      azurerm_kubernetes_cluster.this.tags == tomap({ owner = "data-platform" })
+    )
+    error_message = "the resource group, the registry and the cluster all carry the profile's tags"
+  }
+}

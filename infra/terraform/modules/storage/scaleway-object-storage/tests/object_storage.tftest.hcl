@@ -477,3 +477,21 @@ run "the_operator_principal_is_validated" {
 
   expect_failures = [var.admin_principal]
 }
+
+run "tags_reach_the_buckets_as_a_map_and_the_applications_as_key_value_strings" {
+  command = plan
+
+  variables {
+    tags = { owner = "data-platform" }
+  }
+
+  assert {
+    condition     = scaleway_object_bucket.this["dev-bronze"].tags == tomap({ owner = "data-platform" })
+    error_message = "a bucket takes the tags as a map"
+  }
+
+  assert {
+    condition     = contains(scaleway_iam_application.this["openlakeforge-platform"].tags, "owner=data-platform")
+    error_message = "an IAM application takes each tag as key=value"
+  }
+}

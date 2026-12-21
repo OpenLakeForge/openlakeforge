@@ -6,6 +6,7 @@ kubeconfig`, and ECR login.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -50,7 +51,7 @@ class AwsBackend:
             "node_min_size": _env(environ, "AWS_NODE_MIN_SIZE", "1"),
             "node_max_size": _env(environ, "AWS_NODE_MAX_SIZE", "4"),
             "node_instance_types": instance_types,
-        }
+        } | _tag_variables(config)
 
     def foundation_apply_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
         return self._foundation_variables(config, environ)
@@ -193,6 +194,7 @@ class AwsBackend:
                 "project_code_image_pull_policy": images.project_code_pull_policy,
                 "project_code_image_revision": images.project_code_revision,
             }
+            | _tag_variables(config)
             | {TERRAFORM_VARIABLE_KEY[setting.name]: str(setting.package_path) for setting in config.charts.values()}
         )
 
@@ -214,6 +216,12 @@ class AwsBackend:
 
     def artifact_transport(self) -> str:
         return "direct"
+
+
+def _tag_variables(config: CloudDeploymentConfig) -> dict[str, str]:
+    """The profile's tags as the provider's `default_tags`. Passed with `-var`, they win over a tfvars file's own."""
+    tags = config.context.topology.tags
+    return {"default_tags": json.dumps(dict(tags))} if tags else {}
 
 
 def _region(facts: FoundationFacts) -> str:

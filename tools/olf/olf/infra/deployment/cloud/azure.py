@@ -6,6 +6,7 @@ Subscription-login preflight, AKS Terraform variables,
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -53,13 +54,16 @@ class AzureBackend:
     def _foundation_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
         region = config.context.topology.region or ""
         self._require_tfvars_location_matches(config, environ, region)
-        return {
+        variables = {
             "location": region,
             "cluster_name": _env(environ, "AZURE_CLUSTER_NAME", _DEFAULT_CLUSTER_NAME),
             "node_count": _env(environ, "AZURE_NODE_COUNT", "3"),
             "acr_name_prefix": _env(environ, "AZURE_ACR_NAME_PREFIX", "openlakeforgepoc"),
             "kubeconfig_path": str(config.paths.kubeconfig_path),
         }
+        if tags := config.context.topology.tags:
+            variables["tags"] = json.dumps(dict(tags))
+        return variables
 
     def _require_tfvars_location_matches(
         self, config: CloudDeploymentConfig, environ: Mapping[str, str], region: str
