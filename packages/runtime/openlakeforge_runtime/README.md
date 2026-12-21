@@ -45,7 +45,7 @@ applied when `product_dagster` is imported); `olf check dbt`,
 
 ## Gold on Polars
 
-Experimental (#1415). `spec.compute.engine: polars` in the Deployment Profile
+`spec.compute.engine: polars` in the Deployment Profile
 makes project activation set `OPENLAKEFORGE_COMPUTE_ENGINE=polars` on the code
 servers and run pods. Each product's `dbt build` then runs its Gold models with
 Polars in a Kubernetes Job of its own and commits the tables to Polaris, instead
@@ -70,7 +70,7 @@ as the reference project and new scaffolds do.
 
 ## Gold on DuckDB
 
-Experimental. With `OPENLAKEFORGE_COMPUTE_ENGINE=duckdb`, each product's
+With `OPENLAKEFORGE_COMPUTE_ENGINE=duckdb`, each product's
 `dbt build` runs its Gold models in DuckDB, in the dbt step's own Kubernetes Job
 as on Polars, reading Silver through DuckDB's
 Iceberg catalog attached to Polaris. DuckDB does not write the table: its
@@ -91,7 +91,7 @@ column docs, the table comment and the rows go into one Iceberg transaction.
 
 ## Gold on Spark
 
-Experimental. `spec.compute.engine: spark` sets `OPENLAKEFORGE_COMPUTE_ENGINE=spark`
+`spec.compute.engine: spark` sets `OPENLAKEFORGE_COMPUTE_ENGINE=spark`
 the same way, and `dbt build` runs dbt-spark in `session` mode: Spark runs
 inside the dbt process, on the CPUs of the product's dbt Job, with no cluster and no Thrift
 Server. Its `stage` catalog is the stage's Polaris catalog, reached with the
