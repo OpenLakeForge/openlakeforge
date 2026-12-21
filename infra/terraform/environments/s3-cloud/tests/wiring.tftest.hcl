@@ -435,6 +435,38 @@ run "a_published_domain_signs_in_through_dex_behind_the_perimeter" {
   }
 }
 
+# spec.access.portal.enabled false: static pages stand in for the portal; the perimeter contract must still list
+# exactly the contract's routes, so the ingress-only root page goes through path_refs.
+run "a_portal_off_plan_serves_static_pages_and_keeps_the_perimeter_contract_exact" {
+  command = plan
+
+  variables {
+    access_base_domain    = "data.example.com"
+    access_tls            = "acme"
+    access_acme_email     = "ops@example.com"
+    identity_issuer       = "github"
+    access_portal_enabled = false
+  }
+
+  assert {
+    condition = (
+      length(module.portal) == 0 && length(module.static_pages) == 1
+      && !contains(keys(output.provider_contracts.shared.access.routes), "shared/portal")
+      && output.provider_contracts.shared.portal == null
+      && local.ingress_routes["shared/root"].service_name == "static-pages"
+      && local.ingress_routes["portal/signed-out"].service_name == "static-pages"
+      && local.ingress_routes["shared/root"].group != ""
+      && local.ingress_routes["portal/signed-out"].group == ""
+    )
+    error_message = "the static pages serve the root and signed-out routes, the root stays behind the perimeter and there is no portal route"
+  }
+
+  assert {
+    condition     = toset(output.provider_contracts.shared.access.perimeter.protected_routes) == toset(keys(output.provider_contracts.shared.access.routes)) && !contains(output.provider_contracts.shared.access.perimeter.protected_routes, "shared/identity")
+    error_message = "protected_routes must equal the contract routes (less the login surface): the root page is ingress-only"
+  }
+}
+
 run "a_published_domain_without_identity_is_refused" {
   command = plan
 

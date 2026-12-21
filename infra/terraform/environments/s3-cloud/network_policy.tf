@@ -24,8 +24,8 @@ locals {
 
   # A workload's policy is rendered only if the workload is deployed. Names not listed are always deployed.
   workload_deployed = merge(
-    { for name in ["seaweedfs", "bucket-bootstrap", "publish-local-ca", "static-pages"] : name => false },
-    { for name in ["traefik", "portal"] : name => local.access_enabled },
+    { for name in ["seaweedfs", "bucket-bootstrap", "publish-local-ca"] : name => false },
+    { traefik = local.access_enabled, portal = local.portal_enabled, static-pages = local.static_pages_enabled },
     { for name in ["cert-manager-controller", "cert-manager-cainjector", "cert-manager-webhook", "cert-manager-startupapicheck"] : name => length(module.cert_manager) > 0 },
     { for name in ["oauth2-proxy", "perimeter-cookie-secret"] : name => local.identity_enabled },
     { "platform-api" = local.platform_api_enabled },

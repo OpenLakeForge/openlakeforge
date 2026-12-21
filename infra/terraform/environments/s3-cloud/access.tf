@@ -2,7 +2,9 @@
 # port-forward` of it. Published (#1626, any other domain): Traefik behind a LoadBalancer with ACME HTTP-01
 # certificates. The same modules and routes as the local root. Inert unless access_base_domain is set.
 locals {
-  access_enabled = var.access_base_domain != null
+  access_enabled       = var.access_base_domain != null
+  portal_enabled       = local.access_enabled && var.access_portal_enabled
+  static_pages_enabled = local.access_enabled && !local.portal_enabled
   # coalesce() skips "" too, so it fails on a null domain.
   base_domain  = var.access_base_domain == null ? "" : var.access_base_domain
   published    = local.access_enabled && !endswith(local.base_domain, ".localhost")
@@ -75,7 +77,7 @@ locals {
     } if ref != "shared/identity" # Dex has no account page.
   }
 
-  access_routes = !local.access_enabled ? {} : merge(local.service_routes, {
+  access_routes = !local.access_enabled ? {} : merge(local.service_routes, !local.portal_enabled ? {} : {
     "shared/portal" = {
       host         = local.base_domain
       tls_host     = local.base_domain
@@ -85,6 +87,18 @@ locals {
     }
   })
 
+  # Without the portal the base domain root answers a bare page. Not a contract route: nothing links to it, so it stays
+  # out of access_routes and the access contract.
+  static_root_routes = !local.static_pages_enabled ? {} : {
+    "shared/root" = {
+      host         = local.base_domain
+      tls_host     = local.base_domain
+      namespace    = kubernetes_namespace_v1.shared.metadata[0].name
+      service_name = module.static_pages[0].service_name
+      service_port = module.static_pages[0].service_port
+    }
+  }
+
   # ADR 0014 D3: everything user-facing except the login surface sits behind the perimeter, so a new route is protected
   # without being listed.
   perimeter_protected_refs = [for ref in keys(local.access_routes) : ref if ref != "shared/identity"]
@@ -92,15 +106,16 @@ locals {
   # What Traefik routes: the contract's routes, each tagged with the access group that gates it, plus the perimeter's own
   # login callback and the API, a path on the portal's host rather than a contract route.
   ingress_routes = merge(
-    { for ref, route in local.access_routes : ref => merge(route, { group = local.identity_enabled ? lookup(module.perimeter[0].route_group, ref, "") : "" }) },
+    { for ref, route in merge(local.access_routes, local.static_root_routes) : ref => merge(route, { group = local.identity_enabled ? lookup(module.perimeter[0].route_group, ref, "") : "" }) },
     !local.identity_enabled ? {} : {
-      # The page Logout lands on: an unprotected route to the portal service, so it loads with no perimeter session.
+      # The page Logout lands on: an unprotected route to the portal service (or the static pages without one), so it
+      # loads with no perimeter session.
       "portal/signed-out" = {
         host         = local.base_domain
         tls_host     = local.base_domain
         namespace    = kubernetes_namespace_v1.shared.metadata[0].name
-        service_name = module.portal[0].service_name
-        service_port = module.portal[0].service_port
+        service_name = local.portal_enabled ? module.portal[0].service_name : module.static_pages[0].service_name
+        service_port = local.portal_enabled ? module.portal[0].service_port : module.static_pages[0].service_port
         path         = "/signed-out.html"
         group        = ""
       }
@@ -173,13 +188,21 @@ module "cert_manager" {
 
 module "portal" {
   source = "../../modules/access/portal"
-  count  = local.access_enabled ? 1 : 0
+  count  = local.portal_enabled ? 1 : 0
 
   namespace = kubernetes_namespace_v1.shared.metadata[0].name
   links     = local.portal_links
   # GitHub owns accounts and teams; Dex has no account page, so the identity route is not listed.
   account_url  = var.identity_issuer == "github" ? "https://${coalesce(try(var.identity_github.host, null), "github.com")}/orgs/${var.identity_github.organization}/teams" : null
   sign_out_url = local.sign_out_url
+}
+
+# spec.access.portal.enabled false: the signed-out and root pages as bare HTML.
+module "static_pages" {
+  source = "../../modules/access/static-pages"
+  count  = local.static_pages_enabled ? 1 : 0
+
+  namespace = kubernetes_namespace_v1.shared.metadata[0].name
 }
 
 # ADR 0021, decision 8: with no issuer the API serves every caller as the highest role. Nothing is published, so
@@ -278,7 +301,7 @@ module "perimeter" {
   namespace         = kubernetes_namespace_v1.shared.metadata[0].name
   base_domain       = local.base_domain
   callback_host     = local.perimeter_callback_host
-  portal_url        = "${local.route_scheme}://${local.base_domain}"
+  portal_url        = local.portal_enabled ? "${local.route_scheme}://${local.base_domain}" : null
   route_scheme      = local.route_scheme
   internal_url      = local.identity_oidc.internal_url
   identity_roles    = local.identity_roles
@@ -289,6 +312,8 @@ module "perimeter" {
   client_secret_ref = local.identity_oidc.clients.perimeter.secret_ref
   cli_client_id     = local.identity_oidc.clients["olf-cli"].client_id
   protected_refs    = local.perimeter_protected_refs
+  # The bare root page is ingress-only too: out of the contract, so out of protected_routes.
+  path_refs         = keys(local.static_root_routes)
   scope             = local.identity_scope
   login_audience    = local.identity_dex ? local.identity_oidc.clients["olf-cli"].client_id : null
 

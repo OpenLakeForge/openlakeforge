@@ -406,7 +406,7 @@
             "portal": {
               "type": "object",
               "additionalProperties": false,
-              "description": "The portal at the base domain. With enabled false a bare signed-out page and a bare base-domain root take its place, and the access-denied page and alert notifications drop their portal link. Built for local, kind and onprem; scaleway and ovhcloud refuse false (#1949).",
+              "description": "The portal at the base domain. With enabled false a bare signed-out page and a bare base-domain root take its place, and the access-denied page and alert notifications drop their portal link.",
               "properties": {
                 "enabled": {"type": "boolean", "default": true}
               }
