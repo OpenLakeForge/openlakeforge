@@ -91,6 +91,35 @@ spec:
 | `state` | object | no | `backend: local` | Terraform state backend selector. |
 | `observability` | object | no | log archive on; metrics by preset; search and Grafana off | Which observability capabilities the platform offers. |
 
+### What the profile owns
+
+The profile describes what makes the platform what it is: the cluster (node
+pool, API access), the cloud account, resource tags and image sources. The
+environment keeps only credentials, operator-machine paths such as the
+kubeconfig, retries and timeouts, and CI flags
+([ADR 0011 D13](../adr/0011-deployment-profile-and-stages.md)). Not every field
+exists yet: on `aws` and `azure` the node pool is read from environment variables
+and tfvars files, as are the account, tags and API access on every cloud. On
+`scaleway` and `ovhcloud` the node pool follows `query.size` (see
+[Sizes and the node pool](#sizes-and-the-node-pool)), except the `scaleway` root
+volume, which is `SCW_ROOT_VOLUME_GB`. The project-code image repository falls
+back to `PROJECT_CODE_IMAGE_REPOSITORY` when `spec.project.image.repository` is
+unset. [#1929](https://github.com/OpenLakeForge/openlakeforge/issues/1929) tracks the
+issues that move them in.
+
+- Quantities: workload sizing (`query`, `jobs`, `storage`) is `small`, `medium`
+  or `large` and nothing else. Only `spec.cluster.nodes` may carry a node type,
+  a count and a disk size, because they are cloud products you buy
+  ([#1932](https://github.com/OpenLakeForge/openlakeforge/issues/1932)).
+- No generic override: there is no `helm_values` or `tfvars` field. A need that
+  recurs gets a typed field.
+- Developer-only variables (`PLATFORM_API_IMAGE`, `BUILD_*_IMAGE`,
+  `*_IMAGE_PLATFORM`) are not profile fields. `olf profile resolve` is to report
+  any that are set
+  ([#1937](https://github.com/OpenLakeForge/openlakeforge/issues/1937)).
+- The project-code image tag is not a profile field: it changes with every
+  build and belongs to the ProjectRevision.
+
 ### `spec.provider`
 
 | Field | Type | Required | Meaning |
@@ -424,8 +453,8 @@ spec:
 `scaleway` and `ovhcloud`. On `aws` and `azure` a size above `small` fails
 validation, because those roots do not size Trino from the profile yet, so a
 profile never asks for capacity the deployment does not provide. Any other
-value, and any CPU, memory, worker or volume field, is rejected as an unknown
-value or field.
+value, and any CPU, memory, worker or volume field on these blocks, is rejected as an
+unknown value or field.
 A profile that omits both fields deploys exactly as it did before they existed,
 and `olf profile resolve` prints `sizes: storage=small jobs=small` and each enabled
 stage's `query=` size (`query`, `jobs` and `storage` in `--json`, `query` per stage).
