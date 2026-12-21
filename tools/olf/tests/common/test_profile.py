@@ -2183,3 +2183,26 @@ def test_provider_account_rejects_a_wrong_key_provider_or_shape(provider: str, a
     with pytest.raises(DeploymentProfileError, match="spec.provider.account"):
         validate_deployment_profile(document)
     assert _schema_errors(document, tmp_path)
+
+
+@pytest.mark.parametrize("version", ["0.9", "0.9.2", "0.9.0-beta.1"])
+def test_platform_version_accepts_a_line_or_a_release(version: str) -> None:
+    document = _load_fixture("valid_slim_onprem.yaml")
+    document["spec"]["platform"] = {"version": version}
+
+    profile = validate_deployment_profile(document)
+
+    assert profile.platform_version == version
+    assert json.loads(resolve_topology(profile).render_json())["platform_version"] == version
+
+
+@pytest.mark.parametrize(
+    "platform", [{"version": "0"}, {"version": "v0.9"}, {"version": 0.9}, {}, {"line": "0.9"}, "0.9"]
+)
+def test_platform_version_rejects_anything_else(platform: object, tmp_path: Path) -> None:
+    document = _load_fixture("valid_slim_onprem.yaml")
+    document["spec"]["platform"] = platform
+
+    with pytest.raises(DeploymentProfileError, match="spec.platform"):
+        validate_deployment_profile(document)
+    assert _schema_errors(document, tmp_path)

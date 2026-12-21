@@ -84,6 +84,7 @@ spec:
 
 | Field | Type | Required | Default | Meaning |
 | --- | --- | --- | --- | --- |
+| `platform` | object | no | absent: any olf release | The olf release the profile deploys with. |
 | `provider` | object | yes | | Where the platform runs. |
 | `preset` | `slim` or `full` | yes | | Default optional capabilities for every stage. |
 | `stages` | object | yes | | Which lifecycle stages exist. |
@@ -127,6 +128,24 @@ issues that move them in.
   ([#1937](https://github.com/OpenLakeForge/openlakeforge/issues/1937)).
 - The project-code image tag is not a profile field: it changes with every
   build and belongs to the ProjectRevision.
+
+### `spec.platform`
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `version` | string | yes | A release line such as `"0.9"`, or one release such as `"0.9.2"` or `"0.9.0-beta.1"`. |
+
+A line matches every release with that major and minor version, pre-releases
+included. A full version matches only itself. `olf infra deploy`, `plan` and
+`destroy` refuse to run on another olf, and name both versions. To upgrade,
+install the new olf and change the field; see
+[Upgrade](../guides/operate-your-cluster.md#upgrade). A source checkout is
+compared by its base version (`distribution.version` in
+`release/component-catalog.yaml`) and prints a notice.
+
+Without the field nothing is checked and `olf profile validate` prints a
+notice. `validate` and `resolve` never refuse on a mismatch. `olf init` writes
+the current release line.
 
 ### `spec.provider`
 
@@ -997,6 +1016,7 @@ public client and has no Secret.
 
 | Rule | Rejected when |
 | --- | --- |
+| Platform version is a release or a line | `spec.platform.version` is not a string like `0.9`, `0.9.2` or `0.9.0-beta.1`, or `spec.platform` holds another key. |
 | At least one stage runs | Every stage is disabled. |
 | DEV gates the others | `uat` or `prod` is enabled while `dev` is disabled or absent: every promotion sources from DEV. |
 | Storage size is not for managed storage | `spec.storage.size` is set with `type: aws`, `scaleway` or `ovhcloud`: the object store is managed, so there is no volume to size. `storage.adapter: s3` (`aws`) and `s3_compatible` (`scaleway`, `ovhcloud`) are accepted. |
