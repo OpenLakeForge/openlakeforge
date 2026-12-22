@@ -212,7 +212,7 @@ locals {
     : "${var.query_contract.service_name}.${var.query_contract.service_namespace}"
   )
 
-  query_env = [
+  query_env = !var.trino_enabled ? [] : [
     {
       name  = "OPENLAKEFORGE_QUERY_TRINO_HOST"
       value = local.query_host
@@ -235,14 +235,15 @@ locals {
       value = local.governance_enabled ? "dbt-ol" : "dbt"
     },
     {
-      name  = "OPENLAKEFORGE_DBT_TRINO_USER"
-      value = coalesce(try(var.query_contract.runtime_identity_principal, null), "openlakeforge-dbt")
-    },
-    {
       name  = "OPENLAKEFORGE_POSTGRES_SSL_MODE"
       value = var.postgresql_ssl_mode
     },
-    ], local.governance_enabled ? [
+    ], var.trino_enabled ? [
+    {
+      name  = "OPENLAKEFORGE_DBT_TRINO_USER"
+      value = coalesce(try(var.query_contract.runtime_identity_principal, null), "openlakeforge-dbt")
+    },
+    ] : [], local.governance_enabled ? [
     {
       name = "OPENLINEAGE_URL"
       # The contract's endpoint, not a bare service name: governance is a

@@ -639,6 +639,22 @@ class DeploymentTopology:
         """Onprem keeps the platform state outside the work directory: in the cluster or in the customer's bucket."""
         return self.state_namespace is not None or self.state_store is not None
 
+    @property
+    def trino_required(self) -> bool:
+        """False when a stage deploys no Trino (#890): a Slim stack with analytics and governance off whose query and
+        compute engines are not Trino. Superset and OpenMetadata read through Trino, so either one keeps it. Only
+        local-like providers can leave it out: DuckDB query is refused elsewhere (`_query_engine`), so that is the
+        whole set today."""
+        return not (
+            self.preset is Preset.SLIM
+            and self.provider in _LOCAL_LIKE
+            and self.query_engine is not QueryEngine.TRINO
+            and self.compute_engine is not ComputeEngine.TRINO
+            and not any(
+                stage.capabilities.analytics or stage.capabilities.governance for stage in self.stages if stage.enabled
+            )
+        )
+
     def stage(self, name: StageName) -> ResolvedStage | None:
         return next((stage for stage in self.stages if stage.name == name), None)
 
