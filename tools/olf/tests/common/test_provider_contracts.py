@@ -235,6 +235,10 @@ def test_each_governed_stage_emits_lineage_under_its_own_pipeline_service() -> N
             "does not resolve",
         ),
         (
+            lambda contract: contract["stages"]["dev"]["query"].__setitem__("coordinator", "trino"),
+            "coordinator must be 'none'",
+        ),
+        (
             lambda contract: contract["stages"]["dev"]["query"].__setitem__("catalog_ref", "stage/prod/catalog"),
             "cannot reference another stage",
         ),
@@ -254,6 +258,16 @@ def test_v3_contracts_fail_closed_for_cross_stage_and_unknown_shapes(mutate, mat
 
     with pytest.raises(ProviderContractError, match=match):
         parse_provider_contracts(contract, topology)
+
+
+def test_a_stage_may_say_it_deploys_no_trino() -> None:
+    contract = _fixture("local-provider-contracts-v3.json")
+    contract["stages"]["dev"]["query"]["coordinator"] = "none"
+
+    jsonschema.validate(contract, SCHEMA)
+    parsed = parse_provider_contracts(contract, _topology(contract))
+
+    assert parsed.stages[StageName.DEV].query["coordinator"] == "none"
 
 
 def test_observability_capabilities_are_optional_for_a_contract_already_in_state() -> None:
