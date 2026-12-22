@@ -437,8 +437,8 @@ def check_duckdb_idle_ttl(cfg: E2EConfig) -> None:
                 f"claims {strangers} belong to nobody who queried; the viewer or a person with no team has one"
             )
         previous = _gateway_ttl_now(cfg, client.stage)
-        _gateway_ttl(cfg, client.stage, str(IDLE_TTL_SECONDS))
         try:
+            _gateway_ttl(cfg, client.stage, str(IDLE_TTL_SECONDS))
             client.read_all(ANALYST, client.submit(ANALYST, "select 1"))
             claim = _only_claim(cfg, client.stage, analyst, "the analyst")
             remaining = (claim.shutdown - datetime.now(UTC)).total_seconds()
