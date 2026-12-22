@@ -224,77 +224,13 @@ def test_chart_settings_pins_digests_in_source_mode_too(tmp_path: Path) -> None:
     assert settings["dagster"].sha256 == "b" * 64
 
 
-def test_aws_terraform_settings_uses_default_tfvars_only_if_it_exists(tmp_path: Path) -> None:
-    platform_dir = tmp_path / "infra/terraform/environments/aws-poc"
-    platform_dir.mkdir(parents=True)
-
-    absent = CloudTerraformSettings.from_environment(
-        {}, repo_root=tmp_path, platform_terraform_dir=platform_dir, scope="aws"
-    )
-    assert absent.var_file is None
-
-    (platform_dir / "sandbox.tfvars").write_text('region = "eu-west-1"\n')
-    present = CloudTerraformSettings.from_environment(
-        {}, repo_root=tmp_path, platform_terraform_dir=platform_dir, scope="aws"
-    )
-    assert present.var_file == platform_dir / "sandbox.tfvars"
-
-
-def test_azure_terraform_settings_has_no_default_var_file(tmp_path: Path) -> None:
-    platform_dir = tmp_path / "infra/terraform/environments/azure-poc"
-    platform_dir.mkdir(parents=True)
-    (platform_dir / "sandbox.tfvars").write_text('resource_group = "rg"\n')
-
-    settings = CloudTerraformSettings.from_environment(
-        {}, repo_root=tmp_path, platform_terraform_dir=platform_dir, scope="azure"
-    )
-
-    assert settings.var_file is None
-
-
-def test_terraform_settings_explicit_aws_tfvars_file_override_wins(tmp_path: Path) -> None:
-    explicit = tmp_path / "explicit.tfvars"
-    explicit.write_text("x = 1\n")
-
-    aws_settings = CloudTerraformSettings.from_environment(
-        {"AWS_TFVARS_FILE": str(explicit)}, repo_root=tmp_path, platform_terraform_dir=tmp_path, scope="aws"
-    )
-
-    assert aws_settings.var_file == explicit
-
-
-def test_terraform_settings_ignores_azure_tfvars_file_for_the_platform_apply(tmp_path: Path) -> None:
-    """AZURE_TFVARS_FILE is a foundation-only concept (handled by AzureBackend.
-    foundation_tfvars_file) - Azure's platform Terraform root declares none of the
-    foundation-only variables (resource_group_name, location, node_vm_size, ...) a
-    foundation tfvars file sets, so passing it through here would fail `-var-file`
-    validation on every azure-up/azure-platform-up/platform teardown.
-    """
-    foundation_tfvars = tmp_path / "sandbox.tfvars"
-    foundation_tfvars.write_text('resource_group_name = "rg"\n')
-
-    azure_settings = CloudTerraformSettings.from_environment(
-        {"AZURE_TFVARS_FILE": str(foundation_tfvars)},
-        repo_root=tmp_path,
-        platform_terraform_dir=tmp_path,
-        scope="azure",
-    )
-
-    assert azure_settings.var_file is None
-
-
 def test_terraform_settings_apply_retry_defaults_and_scope_prefixed_overrides(tmp_path: Path) -> None:
-    default_settings = CloudTerraformSettings.from_environment(
-        {}, repo_root=tmp_path, platform_terraform_dir=tmp_path, scope="aws"
-    )
+    default_settings = CloudTerraformSettings.from_environment({}, scope="aws")
     assert default_settings.apply_retry.max_attempts == 4
     assert default_settings.apply_retry.delay_seconds == 20.0
 
     overridden = CloudTerraformSettings.from_environment(
-        {"AWS_UP_RETRY_ATTEMPTS": "7", "AWS_UP_RETRY_DELAY_SECONDS": "5"},
-        repo_root=tmp_path,
-        platform_terraform_dir=tmp_path,
-        scope="aws",
+        {"AWS_UP_RETRY_ATTEMPTS": "7", "AWS_UP_RETRY_DELAY_SECONDS": "5"}, scope="aws"
     )
     assert overridden.apply_retry.max_attempts == 7
     assert overridden.apply_retry.delay_seconds == 5.0
@@ -358,84 +294,6 @@ def test_cloud_deployment_config_from_environment_builds_full_config(tmp_path: P
     assert config.namespace == context.namespace
     assert config.kube_context == context.kube_context
     assert config.force_foundation_down is False
-
-
-def test_cloud_deployment_config_var_file_argument_overrides_resolved_default_for_aws(tmp_path: Path) -> None:
-    context = DeploymentContext.aws(repo_root=tmp_path)
-    explicit = tmp_path / "explicit.tfvars"
-
-    config = CloudDeploymentConfig.from_environment({}, context=context, var_file=explicit)
-
-    assert config.terraform.var_file == explicit
-    assert config.terraform.foundation_var_file == explicit
-
-
-def test_relative_var_file_resolves_against_the_writable_project_not_the_payload(tmp_path: Path) -> None:
-    """A relative `--var-file` is the user's own account/tag tfvars - for an
-    installed deployment with `--project-root`, that file lives in the
-    user's writable project, never inside the read-only distribution
-    payload. Regression test: this used to resolve against
-    distribution_root, pointing at a file that can't exist there.
-    """
-    project = tmp_path / "project"
-    distribution = tmp_path / "distribution"
-    project.mkdir()
-    distribution.mkdir()
-    context = DeploymentContext.aws(repo_root=project, distribution_root=distribution)
-
-    config = CloudDeploymentConfig.from_environment({}, context=context, var_file=Path("sandbox.tfvars"))
-
-    assert config.terraform.var_file == project / "sandbox.tfvars"
-    assert config.terraform.foundation_var_file == project / "sandbox.tfvars"
-
-
-def test_relative_aws_tfvars_file_env_var_resolves_against_the_writable_project(tmp_path: Path) -> None:
-    project = tmp_path / "project"
-    distribution = tmp_path / "distribution"
-    project.mkdir()
-    distribution.mkdir()
-    context = DeploymentContext.aws(repo_root=project, distribution_root=distribution)
-
-    config = CloudDeploymentConfig.from_environment({"AWS_TFVARS_FILE": "sandbox.tfvars"}, context=context)
-
-    assert config.terraform.var_file == project / "sandbox.tfvars"
-
-
-def test_cloud_deployment_config_var_file_argument_resolves_relative_paths_against_repo_root(
-    tmp_path: Path,
-) -> None:
-    """P2 regression: Terraform runs with `-chdir=<foundation-or-platform-
-    root>`, so a relative `--var-file` (as the CLI hands it through
-    unresolved) must be normalized against the repo root before storage -
-    otherwise Terraform resolves it beneath whichever Terraform root
-    happens to run, not beneath the repo (and AWS reuses the override
-    across two different roots in the same `deploy` run).
-    """
-    context = DeploymentContext.aws(repo_root=tmp_path)
-    relative = Path("configs/cloud.tfvars")
-
-    config = CloudDeploymentConfig.from_environment({}, context=context, var_file=relative)
-
-    assert config.terraform.var_file == tmp_path / relative
-    assert config.terraform.foundation_var_file == tmp_path / relative
-
-
-def test_cloud_deployment_config_var_file_argument_never_reaches_azure_platform_apply(tmp_path: Path) -> None:
-    """An explicit `--var-file` on Azure must route only through
-    `foundation_var_file`, never `var_file` - `var_file` also feeds the
-    platform apply (`cloud/platform.py`), and Azure's platform Terraform
-    root rejects a tfvars file entirely (docs/guides/cloud/deploy-to-azure.md).
-    A combined `olf infra deploy --provider azure --var-file <foundation.tfvars>`
-    run must not fail Terraform `-var-file` validation at the platform
-    phase.
-    """
-    context = DeploymentContext.azure(repo_root=tmp_path)
-    explicit = tmp_path / "explicit.tfvars"
-
-    config = CloudDeploymentConfig.from_environment({}, context=context, var_file=explicit)
-
-    assert config.terraform.var_file is None
-    assert config.terraform.foundation_var_file == explicit
 
 
 _PIN = "ghcr.io/openlakeforge/openlakeforge/project-code:0.5.0-alpha.1@sha256:" + "a" * 64

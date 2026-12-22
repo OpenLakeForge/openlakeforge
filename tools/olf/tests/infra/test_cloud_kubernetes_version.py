@@ -18,6 +18,7 @@ from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.cloud.ovhcloud import OvhcloudBackend
 from olf.infra.deployment.cloud.scaleway import ScalewayBackend
 
+_CIDRS = ["203.0.113.0/24"]
 _ENV = {"SCW_DEFAULT_PROJECT_ID": "p", "OVH_CLOUD_PROJECT_SERVICE": "s", "AZURE_NODE_VM_SIZE": "Standard_D4s_v5"}
 _REGIONS = {"aws": "eu-west-1", "azure": "northeurope", "scaleway": "fr-par", "ovhcloud": "GRA11"}
 _BACKENDS = {"aws": AwsBackend, "azure": AzureBackend, "scaleway": ScalewayBackend, "ovhcloud": OvhcloudBackend}
@@ -54,14 +55,14 @@ def _config(
 @pytest.mark.parametrize("provider", list(_BACKENDS))
 @pytest.mark.parametrize("version", [None, "latest"])
 def test_latest_or_absent_passes_no_kubernetes_version(tmp_path: Path, provider: str, version: str | None) -> None:
-    variables = _BACKENDS[provider]().foundation_apply_variables(_config(tmp_path, provider, version), _ENV)
+    variables = _BACKENDS[provider]().foundation_apply_variables(_config(tmp_path, provider, version, _CIDRS), _ENV)
 
     assert "kubernetes_version" not in variables
 
 
 @pytest.mark.parametrize("provider", list(_BACKENDS))
 def test_a_pinned_minor_reaches_the_foundation(tmp_path: Path, provider: str) -> None:
-    variables = _BACKENDS[provider]().foundation_apply_variables(_config(tmp_path, provider, "1.32"), _ENV)
+    variables = _BACKENDS[provider]().foundation_apply_variables(_config(tmp_path, provider, "1.32", _CIDRS), _ENV)
 
     assert variables["kubernetes_version"] == "1.32"
 
@@ -105,7 +106,7 @@ _CIDR_VARIABLE = {
 }
 
 
-@pytest.mark.parametrize("provider", list(_BACKENDS))
+@pytest.mark.parametrize("provider", ["scaleway", "ovhcloud"])
 def test_without_api_access_cidrs_no_variable_is_passed(tmp_path: Path, provider: str) -> None:
     variables = _BACKENDS[provider]().foundation_apply_variables(_config(tmp_path, provider, None), _ENV)
 

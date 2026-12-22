@@ -93,32 +93,35 @@ environment variables in the shell that runs `olf`:
 | `AWS_CLUSTER_NAME` | `eks-openlakeforge`, or the name an existing deployment already uses | EKS cluster name, also the prefix of the IAM roles |
 | `AWS_NODE_INSTANCE_TYPES` | `m7i.large` | Node instance type(s) |
 | `AWS_NODE_DESIRED_SIZE`, `AWS_NODE_MIN_SIZE`, `AWS_NODE_MAX_SIZE` | `3`, `1`, `4` | Node group size |
-| `AWS_TFVARS_FILE` | none | A Terraform variables file, for the API allow-list and resource tags |
 
 Set the same values for every later command, including `olf infra e2e run` and
 `olf infra destroy`: they find the cluster by its name.
 
 The EKS API's public endpoint accepts connections only from the addresses you
-list in `public_access_cidrs`: the machine or CI runner that runs `olf`. The
-nodes reach the API through its private endpoint inside the VPC. There is no
-default, and the foundation refuses to apply without it. To tag every
-resource as well, for cost tracking or because your organization requires it,
-add `default_tags`. Put both in a variables file and export its path:
+list in `spec.cluster.api_access_cidrs`: the machine or CI runner that runs
+`olf`. The nodes reach the API through its private endpoint inside the VPC.
+There is no default: `olf` refuses to deploy without it. To tag every resource
+as well, for cost tracking or because your organization requires it, add
+`spec.provider.tags`. To pin the Kubernetes version, set
+`spec.cluster.kubernetes_version`.
 
-```bash
-cat > aws.tfvars <<'HCL'
-public_access_cidrs = ["203.0.113.10/32"]
-default_tags = {
-  Project = "openlakeforge"
-  Owner   = "you@example.com"
-}
-HCL
-export AWS_TFVARS_FILE="$(pwd)/aws.tfvars"
+```yaml
+spec:
+  provider:
+    type: aws
+    region: eu-west-1
+    tags:
+      Project: openlakeforge
+      Owner: you@example.com
+  cluster:
+    api_access_cidrs: [203.0.113.10/32]
 ```
 
-Replace `203.0.113.10/32` with your own public address. Keep the file out of
-git. The same file applies to the cluster and the platform; the platform
-ignores `public_access_cidrs` with a warning.
+Replace `203.0.113.10/32` with your own public address. The fields are defined
+in the [profile reference](../../reference/deployment-profile.md#specprovider).
+`olf` refuses a Terraform variables file (`AWS_TFVARS_FILE`, a
+`sandbox.tfvars` or `--var-file`) and names the profile field for each
+variable in it.
 
 ## 4. Deploy
 
@@ -199,7 +202,7 @@ foundation state.
 | --- | --- |
 | `AWS is not authenticated` | Run `olf infra auth login --provider aws`, then `olf infra auth status --provider aws`. |
 | `x509: certificate signed by unknown authority` from the SDK | A proxy intercepts TLS: `export AWS_CA_BUNDLE=/path/to/your-ca-bundle.pem`. |
-| An `AccessDenied` or `UnauthorizedOperation` error | Your identity lacks a permission from the prerequisites. Organization policies (SCPs) can also require tags or names; set them with `AWS_TFVARS_FILE` and `AWS_CLUSTER_NAME`. |
+| An `AccessDenied` or `UnauthorizedOperation` error | Your identity lacks a permission from the prerequisites. Organization policies (SCPs) can also require tags or names; set the tags with `spec.provider.tags` and the name with `AWS_CLUSTER_NAME`. |
 | `olf infra e2e run` cannot find the cluster | Export the same `AWS_CLUSTER_NAME` as for the deploy. |
 
 To promote revisions from CI, see

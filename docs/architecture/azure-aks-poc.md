@@ -29,35 +29,19 @@ The shell running the Azure workflow needs:
 
 Foundation configuration:
 
-- Resource group name, ownership, region, permitted node VM size, and the
-  ranges allowed to reach the API server: local `sandbox.tfvars`
-- Default Terraform-owned resource group: `rg-openlakeforge-azure-poc`
+- Resource group, region and the ranges allowed to reach the API server: the
+  profile (`spec.provider.account`, `spec.provider.region`,
+  `spec.cluster.api_access_cidrs`), see the
+  [profile reference](../reference/deployment-profile.md#specprovider).
+- Node VM size: `AZURE_NODE_VM_SIZE`.
 - AKS cluster: `aks-openlakeforge-poc`
 - Node pool size: 3 nodes
 - ACR name: `openlakeforgepoc<random_suffix>`
 
-Copy the tracked template before the first deployment. The resulting file is
-gitignored so a temporary company sandbox resource-group name stays local:
-
-```bash
-cd infra/terraform/foundations/azure-aks
-cp sandbox.tfvars.example sandbox.tfvars
-# Edit resource_group_name, create_resource_group, location, node_vm_size,
-# and api_server_authorized_ip_ranges.
-cd ../../../..
-olf infra deploy --provider azure --var-file infra/terraform/foundations/azure-aks/sandbox.tfvars
-```
-
-Some corporate sandboxes only allow resource creation inside a pre-created
-resource group. In that restricted case, keep the resource group outside the
-foundation state and set `create_resource_group = false` in `sandbox.tfvars`.
-Terraform will read the existing resource group and still create the POC-owned
-resources inside it: AKS, ACR, and the AKS-to-ACR pull role assignment.
-
-The same tfvars file is used by `olf infra deploy`, `olf infra destroy`, and
-`olf infra destroy --phase foundation`. With `create_resource_group = false`, foundation
-destroy removes the AKS and ACR resources owned by this stack but leaves the
-external resource group in place.
+The [Azure guide](../guides/cloud/deploy-to-azure.md#3-configure-the-resource-group-and-nodes)
+shows the settings. With `create_resource_group: false`, foundation destroy
+removes the AKS and ACR resources owned by this stack but leaves the external
+resource group in place.
 
 ## Workflow
 

@@ -11,7 +11,7 @@ import json
 import os
 import re
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -104,11 +104,6 @@ class ScalewayBackend:
 
     def foundation_destroy_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
         return self._foundation_variables(config, environ)
-
-    def foundation_tfvars_file(
-        self, environ: Mapping[str, str], *, repo_root: Path, foundation_terraform_dir: Path
-    ) -> Path | None:
-        return None
 
     def resolve_foundation_facts(
         self, tools: Toolkit, *, foundation_terraform_dir: Path, env: Mapping[str, str]
@@ -209,11 +204,9 @@ class ScalewayBackend:
         # The provider reads `force_destroy` from state, so the buckets get it by a targeted apply before the destroy.
         emptying = {"empty_buckets_on_destroy": "true"}
         platform_dir = config.paths.platform_terraform_dir
-        var_files = (str(config.terraform.var_file),) if config.terraform.var_file is not None else ()
         init_terraform(config, tools, platform_dir, env=env)
         tools.terraform.apply(
             platform_dir,
-            var_files=var_files,
             variables=self.platform_destroy_variables(config, facts) | emptying,
             extra_args=(f"-target={_BUCKETS_ADDRESS}",),
             env=env,
@@ -241,7 +234,6 @@ class ScalewayBackend:
         facts: FoundationFacts,
         *,
         platform_dir: Path,
-        var_files: Sequence[Path | str],
         variables: Mapping[str, str],
         env: Mapping[str, str],
     ) -> Mapping[str, str] | None:
