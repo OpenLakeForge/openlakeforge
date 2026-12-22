@@ -265,6 +265,11 @@ _STATEMENTS = "/v1/statements/"
 # What may stand at the head of a person's SQL once comments and quoted text are gone; DuckDB also writes FROM first.
 _QUERY_STARTS = frozenset({"select", "with", "values", "table", "from"})
 _QUOTED_OR_COMMENT = re.compile(r"--[^\n]*|/\*.*?\*/|'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"", re.DOTALL)
+_WRITE_WORDS = re.compile(
+    r"\b(insert|update|delete|merge|copy|create|drop|alter|attach|detach|install|load|pragma|set|call|export|import"
+    r"|truncate|checkpoint|vacuum|use)\b",
+    re.IGNORECASE,
+)
 _EXPORT_WAIT_SECONDS = 300.0
 _MAX_CATALOG_PAGES = 100
 
@@ -277,8 +282,9 @@ def _require_read_query(sql: str) -> None:
     if ";" in code:
         raise HTTPException(status_code=400, detail="one statement at a time")
     head = re.match(r"[\s(]*(\w+)", code)
-    if head is None or head.group(1).lower() not in _QUERY_STARTS:
-        raise HTTPException(status_code=403, detail=_READ_ONLY_REFUSAL)
+    # DuckDB takes a CTE before a write, so a write word anywhere refuses the statement.
+    if head is None or head.group(1).lower() not in _QUERY_STARTS or _WRITE_WORDS.search(code):
+        raise HTTPException(status_code=403, detail=_READ_ONLY_REFUSAL + "; quote identifiers that are SQL keywords")
 
 
 class DuckDBBackend:

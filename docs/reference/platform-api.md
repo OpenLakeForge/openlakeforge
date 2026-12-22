@@ -534,7 +534,8 @@ the person's DuckDB pod through the stage's query gateway (`query_gateways`:
 stage answers 503) and the person's token. The gateway runs one statement per
 person, so a second submit while one is open is 409. DuckDB has no validate
 step, so the API refuses a statement unless it starts with SELECT, WITH,
-VALUES, TABLE or FROM and holds a single statement; a gateway `killed` is 400.
+VALUES, TABLE or FROM, holds a single statement and uses none of the write
+words (INSERT, UPDATE, DELETE, SET, ...) outside quotes; a gateway `killed` is 400.
 The gateway has no listing, so `list_schemas` and `list_tables` read Polaris's
 Iceberg REST API as the person (nested namespaces show joined with `.`).
 `open_query_pod` (`POST /stages/{stage}/queries/pod`) starts the person's pod:

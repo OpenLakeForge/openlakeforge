@@ -181,7 +181,17 @@ def test_a_cursor_pages_through_a_result_and_cancel_deletes_the_statement(
     assert fake.statements()[-1]["url"] == GATEWAY + "/v1/statements/s1"
 
 
-@pytest.mark.parametrize("sql", ["DROP TABLE t", "INSERT INTO t VALUES (1)", "COPY t TO 'x'", "SELECT 1; DROP TABLE t"])
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "DROP TABLE t",
+        "INSERT INTO t VALUES (1)",
+        "COPY t TO 'x'",
+        "SELECT 1; DROP TABLE t",
+        "WITH x AS (SELECT 1) INSERT INTO t SELECT * FROM x",
+        "with x as (select 1) delete from t",
+    ],
+)
 def test_only_one_query_is_accepted_and_the_gateway_never_sees_the_rest(
     api: TestClient, fake: FakeGateway, token: str, sql: str
 ) -> None:
@@ -190,7 +200,15 @@ def test_only_one_query_is_accepted_and_the_gateway_never_sees_the_rest(
 
 
 @pytest.mark.parametrize(
-    "sql", ["WITH x AS (SELECT 1) SELECT * FROM x", "-- note\nSELECT 'a;b'", "FROM t", "(SELECT 1)"]
+    "sql",
+    [
+        "WITH x AS (SELECT 1) SELECT * FROM x",
+        "-- note\nSELECT 'a;b'",
+        "FROM t",
+        "(SELECT 1)",
+        'SELECT "update" FROM t',
+        "SELECT 'delete'",
+    ],
 )
 def test_ordinary_queries_pass_the_read_check(api: TestClient, fake: FakeGateway, token: str, sql: str) -> None:
     assert _submit(api, token, sql).status_code == 200
@@ -367,3 +385,21 @@ def test_settings_accept_duckdb_and_refuse_a_gateway_for_a_stage_that_is_not_ena
     )
     with pytest.raises(SettingsError, match="query_gateways names stages that are not enabled"):
         Settings.from_mapping({**base, "query_gateways": {"uat": gateway}})
+
+
+def test_export_ends_the_open_statement_first_so_the_gateway_is_not_busy(
+    settings: Settings, fake: FakeGateway, token: str
+) -> None:
+    fake.pages = [[[1, "a"]], [[2, "b"]]]
+    api = _api(settings, fake, query_page_rows=1)
+    first = _submit(api, token).json()
+    assert first["status"] == "running"
+    fake.sent.clear()
+    export = api.get(
+        f"/api/v1/stages/dev/queries/{first['id']}/export", params={"format": "csv"}, headers=bearer(token)
+    )
+    assert export.status_code == 200
+    assert [(c["method"], c["url"].split("?")[0]) for c in fake.statements()][0] == (
+        "DELETE",
+        GATEWAY + "/v1/statements/s1",
+    )

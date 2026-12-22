@@ -326,6 +326,14 @@ def export_query(
         raise HTTPException(status_code=404, detail="no such query")
     # Trino gives a result out once, so an export runs the statement again, as the person. The statement needs no
     # read-only probe: it is the text this API signed after the probe passed.
+    path = record.get("p")
+    if ctx.backend.engine == "duckdb" and isinstance(path, str):
+        # The gateway runs one statement per person: end the one this handle names, still open after its first page.
+        try:
+            ctx.backend.cancel(path)
+        except HTTPException as exc:
+            if exc.status_code != 404:
+                raise
     result = ctx.backend.run(sql, schema, limit)
     if result.truncated:
         raise HTTPException(status_code=413, detail=f"the result has more than {limit} rows; narrow the query")
