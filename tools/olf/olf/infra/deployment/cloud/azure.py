@@ -21,7 +21,12 @@ from olf.common.deployment.context import (
 from olf.common.deployment.env_settings import env as _env
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.tooling.toolkit import Toolkit
-from olf.infra.deployment.cloud.backend import FoundationFacts, output_raw_or_empty
+from olf.infra.deployment.cloud.backend import (
+    FoundationFacts,
+    api_access_variables,
+    output_raw_or_empty,
+    pinned_kubernetes_version,
+)
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.portforward import ForwardTarget
 from olf.infra.tooling.azure import ACR_USERNAME, AzureSdk
@@ -60,6 +65,8 @@ class AzureBackend:
             "node_count": _env(environ, "AZURE_NODE_COUNT", "3"),
             "acr_name_prefix": _env(environ, "AZURE_ACR_NAME_PREFIX", "openlakeforgepoc"),
             "kubeconfig_path": str(config.paths.kubeconfig_path),
+            **pinned_kubernetes_version(config),
+            **api_access_variables(config, "api_server_authorized_ip_ranges"),
         }
         if tags := config.context.topology.tags:
             variables["tags"] = json.dumps(dict(tags))

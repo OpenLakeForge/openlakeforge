@@ -28,3 +28,8 @@ output "foundation_contract" {
     private_network_id = scaleway_vpc_private_network.this.id
   }
 }
+
+output "kubernetes_version" {
+  description = "Kubernetes minor version the cluster runs, such as \"1.32\". olf reads it to refuse a downgrade."
+  value       = try(regex("^[0-9]+\\.[0-9]+", scaleway_k8s_cluster.this.version), scaleway_k8s_cluster.this.version)
+}
