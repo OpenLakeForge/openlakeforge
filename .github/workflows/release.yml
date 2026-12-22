@@ -241,6 +241,24 @@ jobs:
           sed -i "s|^    platform_api:.*|    platform_api: ${pinned}|" release/component-catalog.yaml
           grep -q "^    platform_api: ${pinned}$" release/component-catalog.yaml
 
+      - name: Download the duckdb-query release assets
+        if: needs.prepare.outputs.dry_run == 'false'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: release-assets-duckdb-query
+          path: artifacts
+
+      - name: Pin the published DuckDB query image in the payload catalog
+        # No release has published it yet, so the repository catalog carries no pin to bump (as for project_code); the
+        # payload deploys exactly this release's image.
+        if: needs.prepare.outputs.dry_run == 'false'
+        run: |
+          set -euo pipefail
+          reference="$(cat artifacts/duckdb-query.digest.txt)"
+          pinned="${reference%@*}:${{ needs.prepare.outputs.version }}@${reference#*@}"
+          sed -i "s|^    platform_api:.*|&\n    duckdb_query: ${pinned}|" release/component-catalog.yaml
+          grep -q "^    duckdb_query: ${pinned}$" release/component-catalog.yaml
+
       - name: Setup Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
@@ -471,6 +489,9 @@ jobs:
           - image: platform-api
             context: .
             dockerfile: images/platform-api/Dockerfile
+          - image: duckdb-query
+            context: images/duckdb-query
+            dockerfile: images/duckdb-query/Dockerfile
     steps:
       - name: Resolve the image namespace
         # Registry repository names must be lowercase, and the owner is not
@@ -663,9 +684,11 @@ jobs:
           project_code_reference="$(cat artifacts/project-code.digest.txt)"
           superset_reference="$(cat artifacts/superset.digest.txt)"
           platform_api_reference="$(cat artifacts/platform-api.digest.txt)"
+          duckdb_query_reference="$(cat artifacts/duckdb-query.digest.txt)"
           cp artifacts/project-code.spdx.json "${bundle_dir}/project-code.spdx.json"
           cp artifacts/superset.spdx.json "${bundle_dir}/superset.spdx.json"
           cp artifacts/platform-api.spdx.json "${bundle_dir}/platform-api.spdx.json"
+          cp artifacts/duckdb-query.spdx.json "${bundle_dir}/duckdb-query.spdx.json"
           cp artifacts/*.trivy.json "${bundle_dir}/"
           cp python-artifacts/* "${bundle_dir}/"
 
@@ -677,6 +700,7 @@ jobs:
             --image "project-code=${project_code_reference}" \
             --image "superset=${superset_reference}" \
             --image "platform-api=${platform_api_reference}" \
+            --image "duckdb-query=${duckdb_query_reference}" \
             --output "${bundle_dir}/component-manifest.json"
 
           uv run --project tools/olf --locked olf release compatibility-matrix \
@@ -752,6 +776,7 @@ jobs:
             ${{ steps.assemble.outputs.bundle_dir }}/project-code.spdx.json
             ${{ steps.assemble.outputs.bundle_dir }}/superset.spdx.json
             ${{ steps.assemble.outputs.bundle_dir }}/platform-api.spdx.json
+            ${{ steps.assemble.outputs.bundle_dir }}/duckdb-query.spdx.json
             ${{ steps.assemble.outputs.bundle_dir }}/*.trivy.json
             ${{ steps.assemble.outputs.bundle_dir }}/*.whl
             ${{ steps.assemble.outputs.bundle_dir }}/*.tar.gz
