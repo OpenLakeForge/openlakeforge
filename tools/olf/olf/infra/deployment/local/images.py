@@ -148,8 +148,8 @@ def prepare_platform_api_image(
 
 
 def duckdb_query_image(config: LocalDeploymentConfig) -> str:
-    """The reference a kind deploy gives the DuckDB query image built from `images/duckdb-query`, named after its sources
-    so a plan and the apply after it agree and a changed source rolls the pods."""
+    """The reference a kind deploy gives the DuckDB query image built from `images/duckdb-query`, named after its
+    sources so a plan and the apply after it agree and a changed source rolls the pods."""
     root = config.paths.distribution_root
     digest = hashlib.sha256(config.images.project_code_python_base_image.encode())
     for path in sorted((root / "images/duckdb-query").rglob("*")):
@@ -161,7 +161,7 @@ def duckdb_query_image(config: LocalDeploymentConfig) -> str:
 def prepare_duckdb_query_image(
     config: LocalDeploymentConfig, tools: Toolkit, image: str, *, env: Mapping[str, str]
 ) -> None:
-    """Make the `image` that `duckdb_query_variables` chose available to kind: build the source-named one, load any other."""
+    """Make the `image` that `duckdb_query_variables` chose available to kind: build the source-named one, else load it."""
     if image != duckdb_query_image(config):
         from olf.infra.deployment.local import prefetch
 

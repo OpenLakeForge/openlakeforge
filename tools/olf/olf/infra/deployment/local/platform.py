@@ -36,9 +36,9 @@ from olf.common.deployment.context import (
 )
 from olf.common.deployment.context import topology_variables as _topology_variables
 from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
-from olf.common.deployment.project_code import release_stamped_image
 from olf.common.deployment.local.config import LocalDeploymentConfig
 from olf.common.deployment.manifests import AGENT_SANDBOX, manifest_path, prepare_manifest
+from olf.common.deployment.project_code import release_stamped_image
 from olf.common.deployment.staged_terraform import write_backend_config
 from olf.common.profile import AlertReceiver, QueryEngine
 from olf.common.release._manifest import load_catalog
