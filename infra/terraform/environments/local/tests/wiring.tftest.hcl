@@ -1079,3 +1079,29 @@ run "duckdb_without_a_manifest_is_refused" {
 
   expect_failures = [var.agent_sandbox_manifest_path]
 }
+
+run "trino_creates_no_query_namespace" {
+  command = plan
+
+  assert {
+    condition     = length(module.duckdb_stage) == 0
+    error_message = "a query namespace exists only with spec.query.engine duckdb"
+  }
+}
+
+run "duckdb_gives_each_enabled_stage_a_query_namespace" {
+  command = plan
+
+  variables {
+    query_engine                = "duckdb"
+    agent_sandbox_manifest_path = "../../modules/query/agent-sandbox/tests/agent-sandbox-fixture.yaml"
+  }
+
+  assert {
+    condition = (
+      toset(keys(module.duckdb_stage)) == toset(keys(kubernetes_namespace_v1.stage))
+      && alltrue([for stage, query in module.duckdb_stage : query.namespace == "olf-${stage}-query"])
+    )
+    error_message = "each enabled stage gets olf-<stage>-query"
+  }
+}

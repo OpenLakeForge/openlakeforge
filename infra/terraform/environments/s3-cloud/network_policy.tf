@@ -24,7 +24,7 @@ locals {
 
   # A workload's policy is rendered only if the workload is deployed. Names not listed are always deployed.
   workload_deployed = merge(
-    { for name in ["seaweedfs", "bucket-bootstrap", "publish-local-ca", "agent-sandbox-controller"] : name => false },
+    { for name in ["seaweedfs", "bucket-bootstrap", "publish-local-ca", "agent-sandbox-controller", "duckdb-query"] : name => false },
     { traefik = local.access_enabled, portal = local.portal_enabled, static-pages = local.static_pages_enabled },
     { for name in ["cert-manager-controller", "cert-manager-cainjector", "cert-manager-webhook", "cert-manager-startupapicheck"] : name => length(module.cert_manager) > 0 },
     { for name in ["oauth2-proxy", "perimeter-cookie-secret"] : name => local.identity_enabled },
@@ -116,7 +116,7 @@ locals {
   metrics_pods = [for name in ["prometheus", "kube-state-metrics"] : local.network_flows.workloads[name]]
   policy_flows = [
     for f in concat(local.base_flows, local.profile_flows) : f
-    if local.metrics_enabled || !anytrue(flatten([for end in concat(flatten([f.from]), [f.to]) : [for pods in local.metrics_pods : try(end.pods, {}) == pods]]))
+    if(local.metrics_enabled || !anytrue(flatten([for end in concat(flatten([f.from]), [f.to]) : [for pods in local.metrics_pods : try(end.pods, {}) == pods]]))) && !anytrue([for end in concat(flatten([f.from]), [f.to]) : end.scope == "query"]) # this root installs no DuckDB engine, so no query scope
   ]
 }
 
