@@ -30,7 +30,7 @@ from olf.common import config, log
 from olf.infra import access
 from olf.infra.e2e import _log_delivery as delivery
 from olf.infra.e2e._identity_github import dex_points_at_stub, github_stub, log_skip
-from olf.infra.e2e._perimeter_bearer import API_READ_TIMEOUT, CLI_CLIENT, PLATFORM_API_HOST_REF, issue_id_token
+from olf.infra.e2e._perimeter_bearer import API_READ_TIMEOUT, CLI_CLIENT, PLATFORM_API_HOST_REF, SCOPE, issue_id_token
 from olf.infra.e2e._shell import E2EConfig, E2EError, cfg_environ, kubectl, load_provider_contracts_or_raise
 
 # ADR 0024, decision 3: the labels a served series may carry, and the head-series operating target.
@@ -217,6 +217,7 @@ def api_session(
     admits: Callable[[Sequence[str]], Callable[[str], bool]] | None = None,
     what: str = "the metrics API reads",
     logins: Mapping[str, str] | None = None,
+    scope: str = SCOPE,
 ) -> Iterator[ApiSession | None]:
     """Sign in through Dex against the GitHub stub as a role at `floor` and one below it.
 
@@ -276,7 +277,7 @@ def api_session(
             if role not in issued or time.monotonic() - issued[role][0] > TOKEN_REUSE_SECONDS:
                 issued[role] = (
                     time.monotonic(),
-                    issue_id_token(route, cfg, identity, signed_in[role], client_id, loopback),
+                    issue_id_token(route, cfg, identity, signed_in[role], client_id, loopback, scope=scope),
                 )
             return issued[role][1]
 

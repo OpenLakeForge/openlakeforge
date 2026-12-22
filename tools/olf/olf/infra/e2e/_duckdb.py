@@ -27,6 +27,7 @@ from olf.common import log
 from olf.common.profile import QueryEngine
 from olf.infra.contracts import CONTRACT_STAGE_ENV
 from olf.infra.e2e._metrics import ApiSession, api_session
+from olf.infra.e2e._person_access import SCOPE as PERSON_SCOPE
 from olf.infra.e2e._person_access import layer_tables
 from olf.infra.e2e._shell import E2EConfig, E2EError, cfg_environ, kubectl
 from olf.platform import session
@@ -156,7 +157,7 @@ class Client:
 @contextlib.contextmanager
 def _people(cfg: E2EConfig) -> Iterator[Client]:
     """Fails rather than skips where the stack has no way to sign people in: a skip would hide the coverage."""
-    with api_session(cfg, logins=LOGINS, what="the DuckDB checks") as api:
+    with api_session(cfg, logins=LOGINS, what="the DuckDB checks", scope=PERSON_SCOPE) as api:
         if api is None:
             raise E2EError("the DuckDB checks need the e2e GitHub stub and the platform API route; see the skip above")
         yield Client(api, _stage(cfg))
