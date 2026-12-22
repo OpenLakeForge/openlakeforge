@@ -351,7 +351,7 @@ def test_build_query_gateway_image_builds_from_the_repository_root_on_the_pinned
 
     image = image_build.build_query_gateway_image(config, _toolkit(runner), env={})
 
-    assert image == "query-gateway:local"
+    assert image == "ghcr.io/openlakeforge/openlakeforge/query-gateway:local"
     build_call = next(c for c in runner.calls if c.argv[1] == "build")
     assert build_call.argv[2] == str(config.paths.repo_root)
     assert str(config.paths.repo_root / "images/query-gateway/Dockerfile") in build_call.argv
@@ -400,3 +400,32 @@ def test_the_duckdb_query_reference_follows_its_sources(tmp_path: Path) -> None:
     source.write_text("second\n")
 
     assert images.duckdb_query_image(config) != before
+
+
+def test_prepare_query_gateway_image_builds_the_source_named_reference_into_kind(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    runner = _ScriptedRunner()
+    reference = images.query_gateway_image(config)
+
+    images.prepare_query_gateway_image(config, _toolkit(runner), reference, env={})
+
+    argvs = [c.argv for c in runner.calls]
+    assert ["docker", "tag", "ghcr.io/openlakeforge/openlakeforge/query-gateway:local", reference] in argvs
+    assert ["kind", "load", "docker-image", reference, "--name", "openlakeforge-local"] in argvs
+
+
+def test_the_query_gateway_reference_follows_the_package_the_image_copies(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    source = tmp_path / "packages/query-gateway/openlakeforge_query_gateway/app.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("first\n")
+
+    before = images.query_gateway_image(config)
+    source.write_text("second\n")
+
+    after = images.query_gateway_image(config)
+    assert after != before
+    venv = tmp_path / "packages/query-gateway/.venv/lib/site.py"
+    venv.parent.mkdir(parents=True)
+    venv.write_text("installed\n")
+    assert images.query_gateway_image(config) == after
