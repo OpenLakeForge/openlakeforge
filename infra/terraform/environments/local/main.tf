@@ -989,7 +989,7 @@ module "dagster" {
 
   namespace                      = kubernetes_namespace_v1.stage[each.key].metadata[0].name
   base_values_file               = "${path.root}/../../../helm/values/local/dagster.yaml"
-  max_concurrent_runs            = try(var.query_sizing[each.key].max_concurrent_runs, null)
+  max_concurrent_runs            = var.trino_enabled ? try(var.query_sizing[each.key].max_concurrent_runs, null) : try(var.job_sizing.max_concurrent_runs, null)
   trino_enabled                  = var.trino_enabled
   project_code_image_repository  = var.project_code_image_repository
   project_code_image_tag         = var.project_code_image_tag

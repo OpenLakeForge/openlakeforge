@@ -580,7 +580,8 @@ stage's `query=` size (`query`, `jobs` and `storage` in `--json`, `query` per st
 
 `query.size` picks one row of `release/query-sizes.yaml`, which sets Trino's
 workers, heap, memory, per-query limits and `query.max-stage-count`, and the
-stage's Dagster run-queue limit (`max_concurrent_runs`). It changes only the
+stage's Dagster run-queue limit (`max_concurrent_runs`) wherever Trino is deployed;
+without Trino, `jobs.size` sets that limit. It changes only the
 Trino and Dagster Helm values, never the project image or a ProjectRevision. The local root
 receives each stage's row as its `query_sizing` Terraform variable. The
 s3-cloud root that Scaleway and OVHcloud share runs one Trino for every stage,
@@ -699,6 +700,8 @@ dbt) and the Floe Jobs of every job that the project's
 variable. The local root (providers `local` and `onprem`) and the s3-cloud root
 (`scaleway`, `ovhcloud`) pass it on; on `aws` and `azure` a size above `small`
 fails validation, because their roots do not yet.
+On a stack that deploys no Trino, the size also sets each stage's Dagster run-queue
+limit (`max_concurrent_runs`: 2, 4 or 6); where Trino is deployed, `query.size` sets it.
 
 | Size | Run limit | Run pod (request / limit) | Floe Job (request / limit, deadline) | Polaris token lifetime |
 | --- | --- | --- | --- | --- |

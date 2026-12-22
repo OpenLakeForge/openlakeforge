@@ -20,7 +20,7 @@ from olf.common.profile import Size
 
 JOB_SIZES_PATH = "release/job-sizes.yaml"
 
-_SIZE_FIELDS = {"max_run_seconds", "run_pod", "floe_job"}
+_SIZE_FIELDS = {"max_concurrent_runs", "max_run_seconds", "run_pod", "floe_job"}
 _RUN_POD_FIELDS = ("cpu_request", "memory_request", "memory_limit")
 _FLOE_JOB_FIELDS = ("cpu_request", "memory_request_mb", "memory_limit_mb", "timeout_seconds")
 
@@ -47,6 +47,7 @@ class FloeJob:
 @dataclass(frozen=True)
 class JobSizing:
     size: str
+    max_concurrent_runs: int
     max_run_seconds: int
     run_pod: RunPod
     floe_job: FloeJob
@@ -73,6 +74,7 @@ def load_job_sizing(distribution_root: Path, size: Size) -> JobSizing:
     floe_job = _fields(entry["floe_job"], _FLOE_JOB_FIELDS, f"{where}.floe_job")
     sizing = JobSizing(
         size=size.value,
+        max_concurrent_runs=_positive(entry["max_concurrent_runs"], f"{where}.max_concurrent_runs"),
         max_run_seconds=_positive(entry["max_run_seconds"], f"{where}.max_run_seconds"),
         run_pod=RunPod(**{field: _text(run_pod[field], f"{where}.run_pod.{field}") for field in _RUN_POD_FIELDS}),
         floe_job=FloeJob(

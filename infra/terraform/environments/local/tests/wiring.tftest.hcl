@@ -1136,3 +1136,69 @@ run "no_trino_deploys_no_coordinator_route_or_endpoint" {
     error_message = "the platform API is given no Trino endpoint"
   }
 }
+
+# The Dagster run queue limit: the query size where Trino is deployed, the jobs size where it is not.
+run "the_query_size_sets_the_run_limit_where_trino_is_deployed" {
+  command = plan
+
+  variables {
+    access_tls = "local-ca"
+    query_sizing = {
+      for stage in ["dev", "prod"] : stage => {
+        size                    = "medium"
+        workers                 = 0
+        max_concurrent_runs     = 4
+        schedule_on_coordinator = true
+        max_memory              = "8GB"
+        max_memory_per_node     = "4GB"
+        max_stage_count         = 300
+        coordinator             = { heap = "8G", cpu_request = "2", memory_request = "10Gi", memory_limit = "12Gi" }
+      }
+    }
+    job_sizing = {
+      size                = "large"
+      max_concurrent_runs = 6
+      max_run_seconds     = 86400
+      run_pod             = { cpu_request = "1", memory_request = "2Gi", memory_limit = "8Gi" }
+      floe_job            = { cpu_request = "4", memory_request_mb = 16384, memory_limit_mb = 24576, timeout_seconds = 64800 }
+    }
+  }
+
+  assert {
+    condition     = alltrue([for stage in module.dagster : stage.max_concurrent_runs == 4])
+    error_message = "with Trino the query size sets the run limit"
+  }
+}
+
+run "the_jobs_size_sets_the_run_limit_without_trino" {
+  command = plan
+
+  variables {
+    access_tls    = "local-ca"
+    trino_enabled = false
+    query_sizing = {
+      for stage in ["dev", "prod"] : stage => {
+        size                    = "medium"
+        workers                 = 0
+        max_concurrent_runs     = 4
+        schedule_on_coordinator = true
+        max_memory              = "8GB"
+        max_memory_per_node     = "4GB"
+        max_stage_count         = 300
+        coordinator             = { heap = "8G", cpu_request = "2", memory_request = "10Gi", memory_limit = "12Gi" }
+      }
+    }
+    job_sizing = {
+      size                = "large"
+      max_concurrent_runs = 6
+      max_run_seconds     = 86400
+      run_pod             = { cpu_request = "1", memory_request = "2Gi", memory_limit = "8Gi" }
+      floe_job            = { cpu_request = "4", memory_request_mb = 16384, memory_limit_mb = 24576, timeout_seconds = 64800 }
+    }
+  }
+
+  assert {
+    condition     = alltrue([for stage in module.dagster : stage.max_concurrent_runs == 6])
+    error_message = "without Trino the jobs size sets the run limit"
+  }
+}

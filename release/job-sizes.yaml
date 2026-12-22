@@ -24,6 +24,8 @@
 # for 4 entities of 10 GB files, and still growing), and no Job requests that
 # disk yet. Scaleway sets it with SCW_ROOT_VOLUME_GB.
 #
+# max_concurrent_runs: Dagster's run queue limit, used when a stage deploys no Trino (the query size sets it
+#   otherwise). Not measured: the query sizes' values.
 # max_run_seconds: Dagster run monitoring's maxRuntimeSeconds. A Floe Job runs
 #   inside a run, so it stays above floe_job.timeout_seconds.
 # run_pod: requests and limits of every Dagster run pod, which runs the dlt
@@ -32,6 +34,7 @@
 #   Floe's 4 GB DuckDB cap. timeout_seconds is the Job's activeDeadlineSeconds.
 sizes:
   small:
+    max_concurrent_runs: 2
     max_run_seconds: 14400
     run_pod:
       cpu_request: 250m
@@ -43,6 +46,7 @@ sizes:
       memory_limit_mb: 6144
       timeout_seconds: 3600
   medium:
+    max_concurrent_runs: 4
     max_run_seconds: 43200
     run_pod:
       cpu_request: 500m
@@ -54,6 +58,7 @@ sizes:
       memory_limit_mb: 12288
       timeout_seconds: 21600
   large:
+    max_concurrent_runs: 6
     max_run_seconds: 86400
     run_pod:
       cpu_request: "1"
