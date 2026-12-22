@@ -576,6 +576,24 @@ def duckdb_query_variables(config: LocalDeploymentConfig, environ: Mapping[str, 
     return {"duckdb_query_image": image} if image else {}
 
 
+QUERY_GATEWAY_IMAGE_ENV = "QUERY_GATEWAY_IMAGE"
+
+
+def query_gateway_variables(config: LocalDeploymentConfig, environ: Mapping[str, str] | None = None) -> dict[str, str]:
+    """The query gateway image of `spec.query.engine duckdb`, chosen as `duckdb_query_variables` chooses its image."""
+    if config.context.topology.query_engine is not QueryEngine.DUCKDB:
+        return {}
+    env = os.environ if environ is None else environ
+    if env.get(QUERY_GATEWAY_IMAGE_ENV):
+        return {"query_gateway_image": env[QUERY_GATEWAY_IMAGE_ENV]}
+    if config.context.has_foundation:
+        from olf.infra.deployment.local import images
+
+        return {"query_gateway_image": images.query_gateway_image(config)}
+    image = release_stamped_image(config.context.paths.distribution_root, "query_gateway")
+    return {"query_gateway_image": image} if image else {}
+
+
 def platform_apply_variables(config: LocalDeploymentConfig) -> dict[str, str]:
     images = config.images
     return (
@@ -583,6 +601,7 @@ def platform_apply_variables(config: LocalDeploymentConfig) -> dict[str, str]:
         | query_variables(config.context)
         | query_engine_variables(config)
         | duckdb_query_variables(config)
+        | query_gateway_variables(config)
         | job_variables(config.context)
         | observability_variables(config.context)
         | alert_receiver_secrets_variables(config.context)
@@ -1270,13 +1289,17 @@ def platform_up(
 
     platform_api = platform_api_variables(config)  # os.environ, as plan reads it: `env` is only the subprocess overlay
     duckdb_query = duckdb_query_variables(config)
+    query_gateway = query_gateway_variables(config)
     if not config.context.has_foundation:
         require_published_platform_images(config)
-        if config.context.topology.query_engine is QueryEngine.DUCKDB and not duckdb_query:
-            raise DeploymentPreconditionError(
-                f"No DuckDB query image is published for this release yet; set {DUCKDB_QUERY_IMAGE_ENV} to one your "
-                "cluster can pull."
-            )
+        for name, chosen, env_name in (
+            ("DuckDB query", duckdb_query, DUCKDB_QUERY_IMAGE_ENV),
+            ("query gateway", query_gateway, QUERY_GATEWAY_IMAGE_ENV),
+        ):
+            if config.context.topology.query_engine is QueryEngine.DUCKDB and not chosen:
+                raise DeploymentPreconditionError(
+                    f"No {name} image is published for this release yet; set {env_name} to one your cluster can pull."
+                )
     else:
         from olf.infra.deployment.local import images
 
@@ -1284,6 +1307,8 @@ def platform_up(
             images.prepare_platform_api_image(config, tools, platform_api["platform_api_image"], env=env)
         if duckdb_query:
             images.prepare_duckdb_query_image(config, tools, duckdb_query["duckdb_query_image"], env=env)
+        if query_gateway:
+            images.prepare_query_gateway_image(config, tools, query_gateway["query_gateway_image"], env=env)
 
     prepare_charts(config, tools, env=env)
 

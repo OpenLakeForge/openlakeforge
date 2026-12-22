@@ -66,6 +66,7 @@ class ImageSettings:
     platform_api_repository: str
     platform_api_build: bool
     duckdb_query_repository: str
+    query_gateway_repository: str
     pull_retry: RetryPolicy
     build_retry: RetryPolicy
     push_retry: RetryPolicy
@@ -90,6 +91,10 @@ class ImageSettings:
     @property
     def duckdb_query_build_image(self) -> str:
         return f"{self.duckdb_query_repository}:local"
+
+    @property
+    def query_gateway_build_image(self) -> str:
+        return f"{self.query_gateway_repository}:local"
 
     def builds_superset(self, server_arch: str) -> bool:
         """The release publishes Superset for amd64 only, so any other Docker engine builds it, as does a maintainer."""
@@ -148,6 +153,9 @@ class ImageSettings:
             platform_api_build=_truthy(_env(environ, "BUILD_PLATFORM_API_IMAGE", "false")),
             duckdb_query_repository=_env(
                 environ, "DUCKDB_QUERY_IMAGE_REPOSITORY", "ghcr.io/openlakeforge/openlakeforge/duckdb-query"
+            ),
+            query_gateway_repository=_env(
+                environ, "QUERY_GATEWAY_IMAGE_REPOSITORY", "ghcr.io/openlakeforge/openlakeforge/query-gateway"
             ),
             pull_retry=_retry_policy(
                 environ, specific_attempts="DOCKER_PULL_ATTEMPTS", specific_delay="DOCKER_PULL_RETRY_DELAY_SECONDS"
