@@ -356,7 +356,8 @@ def test_platform_doctor_does_not_require_docker(tmp_path: Path, monkeypatch: py
 def test_azure_foundation_doctor_reports_missing_required_tfvars(tmp_path: Path) -> None:
     context = DeploymentContext.azure(repo_root=tmp_path)
     config = CloudDeploymentConfig.from_environment({}, context=context)
-    provider = CloudProvider.create(config, AzureBackend(), toolkit=_toolkit(), environ={})
+    environ = {"AZURE_TFVARS_FILE": "missing.tfvars"}
+    provider = CloudProvider.create(config, AzureBackend(), toolkit=_toolkit(), environ=environ)
 
     report = provider.doctor(DeploymentPhase.FOUNDATION)
 

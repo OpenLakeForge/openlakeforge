@@ -93,6 +93,12 @@ class CloudBackend(Protocol):
         self, config: CloudDeploymentConfig, environ: Mapping[str, str]
     ) -> dict[str, str]: ...
 
+    def check_foundation_state(
+        self, config: CloudDeploymentConfig, tools: Toolkit, *, environ: Mapping[str, str], env: Mapping[str, str]
+    ) -> None:
+        """Refuse a profile that disagrees with the foundation state (Azure's `create_resource_group`). Runs after
+        `terraform init`, before the plan or apply."""
+
     def adopt_untracked_foundation(
         self, config: CloudDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]
     ) -> bool:

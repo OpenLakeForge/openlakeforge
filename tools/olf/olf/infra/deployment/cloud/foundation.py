@@ -94,9 +94,12 @@ def foundation_up(
 
     tfvars_file = _resolve_foundation_tfvars_file(config, backend, environ, foundation_dir)
     var_files = (str(tfvars_file),) if tfvars_file is not None else ()
+    # Before Terraform runs: a profile that cannot be applied is refused without touching any state.
+    variables = backend.foundation_apply_variables(config, environ)
 
     log.step(f"Initializing Terraform {backend.scope} foundation...")
     init_terraform(config, tools, foundation_dir, env=env, create_bucket=True)
+    backend.check_foundation_state(config, tools, environ=environ, env=env)
 
     if upgrade := kubernetes_upgrade(config, tools, backend, env=env):
         log.step(f"Kubernetes upgrade: {upgrade}")
@@ -104,7 +107,6 @@ def foundation_up(
     backend.adopt_untracked_foundation(config, tools, env=env)
 
     log.step(f"Applying Terraform {backend.scope} foundation...")
-    variables = backend.foundation_apply_variables(config, environ)
     try:
         tools.terraform.apply(foundation_dir, var_files=var_files, variables=variables, env=env)
     except CommandExecutionError:
@@ -202,6 +204,8 @@ def foundation_down(
 
     tfvars_file = _resolve_foundation_tfvars_file(config, backend, environ, foundation_dir)
     var_files = (str(tfvars_file),) if tfvars_file is not None else ()
+    # Destroy removes whatever the state owns, a resource group included, whatever the profile says.
+    backend.check_foundation_state(config, tools, environ=environ, env=env)
 
     if cluster_in_state and restore_foundation_outputs(config, tools, backend, environ=environ, env=env):
         _require_platform_gone(config, tools, backend, env=env, force=force)

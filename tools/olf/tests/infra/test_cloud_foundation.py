@@ -91,6 +91,7 @@ def test_foundation_up_calls_preflight_apply_kubeconfig_and_reachability_in_orde
         "preflight",
         "foundation_tfvars_file",
         "foundation_apply_variables",
+        "check_foundation_state",
         "resolve_foundation_facts",
         "update_kubeconfig",
     ]

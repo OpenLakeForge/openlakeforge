@@ -2193,7 +2193,11 @@ def test_provider_account_is_parsed_resolved_and_in_the_schema(provider: str, ac
         ("scaleway", {"project_id": ""}),
         ("scaleway", "p-1"),
         ("local", {"project_id": "p-1"}),
-        ("azure", {"resource_group": "rg"}),
+        ("azure", {"project_id": "p-1"}),
+        ("azure", {"resource_group": ""}),
+        ("azure", {"create_resource_group": True}),
+        ("azure", {"resource_group": "rg", "create_resource_group": "yes"}),
+        ("scaleway", {"project_id": "p-1", "resource_group": "rg"}),
     ],
 )
 def test_provider_account_rejects_a_wrong_key_provider_or_shape(provider: str, account: object, tmp_path: Path) -> None:
@@ -2202,6 +2206,24 @@ def test_provider_account_rejects_a_wrong_key_provider_or_shape(provider: str, a
     with pytest.raises(DeploymentProfileError, match="spec.provider.account"):
         validate_deployment_profile(document)
     assert _schema_errors(document, tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("account", "create"),
+    [({"resource_group": "rg-olf"}, False), ({"resource_group": "rg-olf", "create_resource_group": True}, True)],
+)
+def test_azure_account_names_the_resource_group_and_defaults_create_to_false(
+    account: dict, create: bool, tmp_path: Path
+) -> None:
+    document = _account_document("azure", account)
+    document["spec"]["provider"]["region"] = "northeurope"
+
+    profile = validate_deployment_profile(document)
+
+    assert (profile.provider.resource_group, profile.provider.create_resource_group) == ("rg-olf", create)
+    rendered = json.loads(resolve_topology(profile).render_json())
+    assert (rendered["resource_group"], rendered["create_resource_group"]) == ("rg-olf", create)
+    assert not _schema_errors(document, tmp_path)
 
 
 @pytest.mark.parametrize("version", ["0.9", "0.9.2", "0.9.0-beta.1"])
@@ -2390,3 +2412,15 @@ def test_provider_tags_reject_a_refused_provider_shape_key_or_value(
     with pytest.raises(DeploymentProfileError, match="spec.provider.tags"):
         validate_deployment_profile(document)
     assert _schema_errors(document, tmp_path)
+
+
+def test_legacy_single_stage_topology_carries_the_azure_resource_group() -> None:
+    topology = legacy_single_stage_topology(
+        provider=Provider.AZURE,
+        preset=Preset.SLIM,
+        region="northeurope",
+        resource_group="rg-olf",
+        create_resource_group=True,
+    )
+
+    assert (topology.resource_group, topology.create_resource_group) == ("rg-olf", True)

@@ -87,10 +87,10 @@ export AZURE_TFVARS_FILE="$(pwd)/azure.tfvars"
 
 | Variable | Required | Meaning |
 | --- | --- | --- |
-| `node_vm_size` | yes | A VM size your subscription and region offer |
+| `node_vm_size` | yes, or `AZURE_NODE_VM_SIZE` | A VM size your subscription and region offer |
 | `api_server_authorized_ip_ranges` | yes | The addresses allowed to reach the AKS API server: the machine or CI runner that runs `olf`. Replace `203.0.113.10/32` with your own public address |
 | `create_resource_group` | no, default `true` | `true` lets Terraform create and later delete the group; `false` deploys into an existing group you manage |
-| `resource_group_name` | no, default `rg-openlakeforge-azure-poc` | The group to create, or the existing one to use |
+| `resource_group_name` | yes, or `spec.provider.account.resource_group` | The group to create, or the existing one to use |
 
 Keep `AZURE_TFVARS_FILE` exported for every later command, including
 `olf infra destroy`: the foundation cannot be read without it.
@@ -107,6 +107,22 @@ Other settings are environment variables:
 | `AZURE_CLUSTER_NAME` | `aks-openlakeforge-poc` | AKS cluster name |
 | `AZURE_NODE_COUNT` | `3` | Node count |
 | `AZURE_ACR_NAME_PREFIX` | `openlakeforgepoc` | ACR name prefix; a random suffix makes it globally unique |
+| `AZURE_NODE_VM_SIZE` | none | Node VM size, such as `Standard_D4s_v5`. Required unless the tfvars file sets `node_vm_size`; there is no default |
+
+Name the resource group in the profile instead of the tfvars file:
+
+```yaml
+spec:
+  provider:
+    type: azure
+    region: northeurope
+    account:
+      resource_group: rg-openlakeforge
+      create_resource_group: false   # default; true lets Terraform create the group
+```
+
+The tfvars file may then hold only `api_server_authorized_ip_ranges`. If it
+also sets `resource_group_name`, the two must match.
 
 ## 4. Deploy
 

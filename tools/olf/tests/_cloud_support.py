@@ -168,6 +168,11 @@ class FakeCloudBackend:
     ) -> None:
         self.calls.append("before_platform_apply")
 
+    def check_foundation_state(
+        self, config: CloudDeploymentConfig, tools: Toolkit, *, environ: Mapping[str, str], env: Mapping[str, str]
+    ) -> None:
+        self.calls.append("check_foundation_state")
+
     def adopt_untracked_foundation(
         self, config: CloudDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]
     ) -> bool:
