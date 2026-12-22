@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from _backup_support import full_contracts
 
+from olf.common.profile import StageName
 from olf.common.provider_contracts import ProviderContracts
 from olf.infra.backup import BackupError
 from olf.infra.backup._plan import SUPERSET_USER_SOURCE_PREFIX, SUPERSET_USER_STAGE_SECRET, plan_from_contract
@@ -79,6 +80,18 @@ def test_the_superset_service_user_secret_names_are_the_ones_terraform_creates()
 
     assert f'superset_stage_secret = "{SUPERSET_USER_STAGE_SECRET}"' in tf
     assert f'"{SUPERSET_USER_SOURCE_PREFIX}${{stage}}"' in tf
+
+
+def test_a_stage_without_a_coordinator_has_no_trino_secret_to_back_up() -> None:
+    contracts = full_contracts()
+    dev = contracts.stages[StageName.DEV]
+    stages = {**contracts.stages, StageName.DEV: replace(dev, query={**dev.query, "coordinator": "none"})}
+
+    plan = plan_from_contract(replace(contracts, stages=stages), shared_namespace="olf-system")
+
+    names = {ref.name for ref in plan.secrets}
+    assert "polaris-dev-trino-catalog-creds" not in names
+    assert {"polaris-dev-processing-creds", "polaris-prod-trino-catalog-creds"} <= names
 
 
 def test_a_stage_without_analytics_or_governance_or_dex_is_not_planned() -> None:

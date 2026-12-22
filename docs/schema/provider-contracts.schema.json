@@ -429,7 +429,8 @@
         "catalog_ref": {"$ref": "#/definitions/nonEmptyString"},
         "catalog_name": {"$ref": "#/definitions/nonEmptyString"},
         "endpoint": {"$ref": "#/definitions/nonEmptyString"},
-        "runtime_identity_ref": {"$ref": "#/definitions/nonEmptyString"}
+        "runtime_identity_ref": {"$ref": "#/definitions/nonEmptyString"},
+        "coordinator": {"const": "none"}
       }
     },
     "serviceBinding": {
