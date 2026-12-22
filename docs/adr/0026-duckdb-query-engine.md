@@ -80,8 +80,9 @@ image's entrypoint (#1988), and the probe test of #1998.
 the person. The pod never holds the stage key or a workload token. Enforced
 by: the gateway's execution layer (#1993).
 
-**D8. The gateway is the only holder of Kubernetes rights.** Its Role, in
-`olf-<stage>-query`, covers `sandboxclaims` only: no Secrets, no rights on
+**D8. The gateway is the only holder of Kubernetes rights.** Each stage has its own
+gateway, one replica in `olf-<stage>-query`, and its ServiceAccount there is bound to a Role
+that covers `sandboxclaims` only: no Secrets, no rights on
 pods, no exec. The Platform API gets no new Kubernetes rights. The gateway
 accepts calls only from the Platform API and runs one statement at a time per
 person. Enforced by: the gateway's Role and NetworkPolicy (#1995), and
@@ -126,3 +127,4 @@ person. Enforced by: the gateway's Role and NetworkPolicy (#1995), and
 
 - 2026-12-21 (#1986): D1 to D8 added; proposed, not built.
 - 2026-12-22 (#1992): D5 now uses the cluster CA and a per-namespace wildcard certificate instead of a per-stage query CA.
+- 2026-12-22 (#1995): D8 now places one gateway in each stage's query namespace instead of one shared gateway in `olf-system`; the Platform API reaches it with a key minted in-cluster.

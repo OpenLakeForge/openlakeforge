@@ -479,12 +479,6 @@ variable "agent_sandbox_manifest_path" {
   }
 }
 
-variable "query_gateway_service_account" {
-  description = "Name of the query gateway's ServiceAccount in the shared namespace: the one subject that may manage SandboxClaims in each stage's query namespace (ADR 0026 D8). Used only with query_engine = duckdb."
-  type        = string
-  default     = "query-gateway"
-}
-
 variable "duckdb_query_image" {
   description = "The DuckDB query image of each stage's pods (images/duckdb-query). Required with query_engine = duckdb."
   type        = string

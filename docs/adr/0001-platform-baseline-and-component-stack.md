@@ -98,7 +98,14 @@ chart-managed Redis for cache and workers. Enforced by:
 is the core path; Full adds OpenMetadata and Superset. The optional layers
 change nothing about ingestion to Gold, and e2e assertions for a disabled
 layer are skipped, not failed. Enforced by: the `slim` and `full` presets in
-`tools/olf/olf/common/profile.py`.
+`tools/olf/olf/common/profile.py`. A Slim stack deploys no Trino when
+nothing reads through it: analytics and governance off on every enabled stage,
+neither `spec.query.engine` nor `spec.compute.engine` is `trino`, and the
+provider is `local` or `onprem` (#890). The local root then omits each stage's
+coordinator and its routes. No stack reaches this yet: `olf infra deploy`
+refuses `spec.query.engine: duckdb` until it can be deployed (#888). Enforced by:
+`DeploymentTopology.trino_required` in `tools/olf/olf/common/profile.py` and the
+`trino_enabled` variable of `infra/terraform/environments/local`.
 
 **D10. Every component version and chart digest is pinned in
 `release/component-catalog.yaml`** and verified before Terraform applies it.
@@ -153,3 +160,5 @@ Enforced by: `olf check components`.
   (`packages/runtime/openlakeforge_runtime/gold_maintenance.py`).
 - 2026-12-21 (#1986): D6: DuckDB can answer people's SQL in the Portal and
   `olf query`, as an experiment, in one pod per person (ADR 0026).
+- 2026-12-22 (#890): D9: a Slim stack whose engines need no Trino deploys none,
+  on `local` and `onprem`; not deployable until #888.
