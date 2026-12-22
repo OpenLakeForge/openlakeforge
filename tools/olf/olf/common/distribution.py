@@ -36,6 +36,7 @@ _PAYLOAD_ROOTS = (
     "packages/core",
     "packages/lakehouse-services",
     "packages/platform-api",
+    "packages/query-gateway",
     "packages/runtime",
     "docs/schema",
     "lakehouse_code",

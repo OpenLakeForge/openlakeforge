@@ -345,6 +345,19 @@ def test_a_built_image_is_loaded_into_kind_under_a_reference_that_names_its_imag
     assert not any("pull" in argv or "push" in argv for argv in argvs)
 
 
+def test_build_query_gateway_image_builds_from_the_repository_root_on_the_pinned_base(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    runner = RecordingRunner(_ok())
+
+    image = image_build.build_query_gateway_image(config, _toolkit(runner), env={})
+
+    assert image == "query-gateway:local"
+    build_call = next(c for c in runner.calls if c.argv[1] == "build")
+    assert build_call.argv[2] == str(config.paths.repo_root)
+    assert str(config.paths.repo_root / "images/query-gateway/Dockerfile") in build_call.argv
+    assert f"PYTHON_BASE_IMAGE={config.images.project_code_python_base_image}" in build_call.argv
+
+
 def test_build_duckdb_query_image_builds_its_directory_on_the_pinned_base(tmp_path: Path) -> None:
     config = _config(tmp_path)
     runner = RecordingRunner(_ok())

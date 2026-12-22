@@ -70,6 +70,27 @@ def build_duckdb_query_image(config: LocalDeploymentConfig, tools: Toolkit, *, e
     return images.duckdb_query_build_image
 
 
+QUERY_GATEWAY_IMAGE = "query-gateway:local"
+
+
+def build_query_gateway_image(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> str:
+    """Build the gateway image; nothing deploys it yet, so it is not recorded or loaded into kind."""
+    images = config.images
+    log.step(f"Pulling query gateway Python base image: {images.project_code_python_base_image}")
+    tools.docker.pull(images.project_code_python_base_image, env=env, retry_policy=images.pull_retry)
+
+    log.step(f"Building query gateway image: {QUERY_GATEWAY_IMAGE}")
+    tools.docker.build(
+        config.paths.distribution_root,
+        tag=QUERY_GATEWAY_IMAGE,
+        file=config.paths.distribution_root / "images/query-gateway/Dockerfile",
+        build_args={"PYTHON_BASE_IMAGE": images.project_code_python_base_image},
+        env=env,
+        retry_policy=images.build_retry,
+    )
+    return QUERY_GATEWAY_IMAGE
+
+
 def build_project_code_image(
     config: LocalDeploymentConfig,
     tools: Toolkit,
