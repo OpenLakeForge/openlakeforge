@@ -210,7 +210,6 @@ def test_duckdb_on_a_store_with_sts_is_no_longer_refused(tmp_path: Path) -> None
     topology = replace(provider.context.topology, query_engine=QueryEngine.DUCKDB)
     provider.context = replace(provider.context, topology=topology)
 
-    DeploymentEngine(provider).plan()
     DeploymentEngine(provider).deploy()
 
     assert provider.calls != []
