@@ -1061,6 +1061,7 @@ run "duckdb_installs_agent_sandbox_from_the_manifest_olf_downloaded" {
 
   variables {
     query_engine                = "duckdb"
+    duckdb_query_image          = "duckdb-query:test"
     agent_sandbox_manifest_path = "../../modules/query/agent-sandbox/tests/agent-sandbox-fixture.yaml"
   }
 
@@ -1074,7 +1075,8 @@ run "duckdb_without_a_manifest_is_refused" {
   command = plan
 
   variables {
-    query_engine = "duckdb"
+    query_engine       = "duckdb"
+    duckdb_query_image = "duckdb-query:test"
   }
 
   expect_failures = [var.agent_sandbox_manifest_path]
@@ -1094,6 +1096,7 @@ run "duckdb_gives_each_enabled_stage_a_query_namespace" {
 
   variables {
     query_engine                = "duckdb"
+    duckdb_query_image          = "duckdb-query:test"
     agent_sandbox_manifest_path = "../../modules/query/agent-sandbox/tests/agent-sandbox-fixture.yaml"
   }
 
