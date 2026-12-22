@@ -195,13 +195,17 @@ _GITHUB = IdentitySpec(issuer="github")
 
 
 @pytest.mark.parametrize("action", ["deploy", "plan"])
-def test_duckdb_without_identity_is_refused_before_any_provider_step(action: str, tmp_path: Path) -> None:
+@pytest.mark.parametrize("identity", [None, IdentitySpec(issuer="external", issuer_url="https://idp.example.com")])
+def test_duckdb_without_dex_sign_in_is_refused_before_any_provider_step(
+    action: str, identity: IdentitySpec | None, tmp_path: Path
+) -> None:
     provider = _FakeProvider(_runnable_project(tmp_path))
     provider.context = replace(
-        provider.context, topology=replace(provider.context.topology, query_engine=QueryEngine.DUCKDB, identity=None)
+        provider.context,
+        topology=replace(provider.context.topology, query_engine=QueryEngine.DUCKDB, identity=identity),
     )
 
-    with pytest.raises(DeploymentPreconditionError, match=r"needs spec.identity"):
+    with pytest.raises(DeploymentPreconditionError, match=r"needs spec.identity.issuer 'github'"):
         getattr(DeploymentEngine(provider), action)()
 
     assert provider.calls == []

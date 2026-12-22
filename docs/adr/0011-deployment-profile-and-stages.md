@@ -38,7 +38,8 @@ runs on one shared cluster. A preset is a default/override set for optional
 per-stage capabilities, not a second architecture. What answers queries and
 what builds Gold are two choices: `spec.query.engine` accepts `trino`, and
 experimentally `duckdb` on the Slim preset on `local` and `onprem` where every
-enabled stage's storage vends credentials (#888), and
+enabled stage's storage vends credentials and people sign in through Dex
+(`spec.identity.issuer: github`, #888), and
 `spec.compute.engine` accepts `trino` (the default), or `polars`, `duckdb` or
 `spark`. Each is one platform-wide value, never per stage, so a
 promoted revision is built by the engine that built it in DEV. `polars`,
@@ -346,4 +347,5 @@ nothing yet. The fields are decided here and implemented by #1931
   stage's storage vends credentials (#888), replacing the #547 gate;
   `olf infra deploy` refuses it until it is deployable.
 - 2026-12-22 (#1996): D1: `olf infra deploy` and `plan` no longer refuse `spec.query.engine: duckdb`;
-  the Platform API sends its queries to each stage's gateway.
+  the Platform API sends its queries to each stage's gateway. They refuse it without
+  `spec.identity.issuer: github`.
