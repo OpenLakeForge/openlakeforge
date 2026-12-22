@@ -30,12 +30,18 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from fastapi import Depends, HTTPException, Query, Request
+from fastapi import Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from openlakeforge_platform_api.models import QueryColumn, QueryResult
-from openlakeforge_platform_api.query_backend import QueryBackend, QueryCancelled, QueryPage, query_backend
+from openlakeforge_platform_api.models import QueryColumn, QueryPod, QueryResult
+from openlakeforge_platform_api.query_backend import (
+    DuckDBBackend,
+    QueryBackend,
+    QueryCancelled,
+    QueryPage,
+    query_backend,
+)
 from openlakeforge_platform_api.query_identity import TrinoIdentity, trino_identity
 from openlakeforge_platform_api.settings import Settings
 
@@ -209,6 +215,21 @@ def submit_query(
             ctx.backend.cancel(page.next_path)
         raise HTTPException(status_code=400, detail="the statement is too long for the portal")
     return _answer(ctx, query_id, page.query_id or "", started, _drain(ctx, page))
+
+
+def open_query_pod(
+    request: Request,
+    stage: str,
+    response: Response,
+    identity: TrinoIdentity = Depends(trino_identity),  # noqa: B008 - FastAPI's dependency API
+) -> QueryPod:
+    """Start the person's DuckDB pod ahead of their first query: 200 once ready, 202 while it starts."""
+    backend = query_backend(request, stage, identity)
+    if not isinstance(backend, DuckDBBackend):
+        raise HTTPException(status_code=404, detail=f"stage {stage!r} has no query pod")
+    ready = backend.open_pod()
+    response.status_code = 200 if ready else 202
+    return QueryPod(state="ready" if ready else "starting")
 
 
 def get_query(

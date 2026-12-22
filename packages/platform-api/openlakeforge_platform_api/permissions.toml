@@ -296,3 +296,8 @@ role = "data-engineer"
 stages = ["*"]
 role_stages = { data-engineer = ["dev"] }
 changes_state = true
+
+# Opens the caller's own DuckDB pod, which a first query would start anyway, so like submit_query it is not audited.
+[operations.open_query_pod]
+role = "viewer"
+stages = ["*"]

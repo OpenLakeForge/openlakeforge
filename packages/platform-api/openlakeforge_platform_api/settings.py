@@ -42,6 +42,19 @@ class QueryEndpointSetting:
 
 
 @dataclass(frozen=True)
+class QueryGatewaySetting:
+    """One stage's DuckDB query gateway, and the Polaris catalog the API lists schemas and tables from.
+
+    The gateway has no listing routes, so the API asks Polaris's Iceberg REST API itself, as the person. Both URLs
+    and the warehouse are fixed here, never taken from a request, like `QueryEndpointSetting.catalog`.
+    """
+
+    url: str
+    catalog_url: str
+    catalog: str
+
+
+@dataclass(frozen=True)
 class ServiceCallerSetting:
     """The one ServiceAccount a service principal may authenticate as (ADR 0021, decision 3)."""
 
@@ -106,10 +119,13 @@ class Settings:
     public_origin: str | None = None
     # True only where Dex-backed identity runs (ADR 0019). False refuses every per-person query.
     person_query: bool = False
-    # The engine behind a person's SQL. Only `trino` exists; the signed query ids name it.
+    # The engine behind a person's SQL, `trino` or the experimental `duckdb` (ADR 0026); the signed query ids name it.
     query_engine: str = "trino"
     # Each stage's Trino. A stage with no entry offers no query, and with none at all capabilities list no stage.
     query_endpoints: Mapping[str, QueryEndpointSetting] = field(default_factory=dict)
+    # The same for `duckdb`: each stage's query gateway. The stage's key comes from the environment
+    # (query_gateway_key_env); without it that stage's query routes answer 503.
+    query_gateways: Mapping[str, QueryGatewaySetting] = field(default_factory=dict)
     # Bounds on a person's SQL. A response never carries more than `query_page_rows` rows; an export stops, and is
     # refused with 413, past `query_export_max_rows`.
     # `query_timeout_seconds` bounds each call to Trino, and `query_wait_seconds` how long one request keeps
@@ -213,6 +229,12 @@ class Settings:
                     str(stage): QueryEndpointSetting(str(endpoint["statement_url"]), str(endpoint["catalog"]))
                     for stage, endpoint in (data.get("query_endpoints") or {}).items()
                 },
+                query_gateways={
+                    str(stage): QueryGatewaySetting(
+                        str(gateway["url"]), str(gateway["catalog_url"]), str(gateway["catalog"])
+                    )
+                    for stage, gateway in (data.get("query_gateways") or {}).items()
+                },
                 query_page_rows=int(data.get("query_page_rows", 1000)),
                 query_export_max_rows=int(data.get("query_export_max_rows", 100_000)),
                 query_timeout_seconds=float(data.get("query_timeout_seconds", 30.0)),
@@ -294,10 +316,21 @@ class Settings:
         for stage, endpoint in self.query_endpoints.items():
             if urlsplit(endpoint.statement_url).scheme not in ("http", "https") or not endpoint.catalog:
                 raise SettingsError(f"query_endpoints[{stage!r}] needs an http(s) statement_url and a catalog")
+        stray = sorted(set(self.query_gateways) - set(self.stages))
+        if stray:
+            raise SettingsError(f"query_gateways names stages that are not enabled: {', '.join(stray)}")
+        for stage, gateway in self.query_gateways.items():
+            if (
+                any(urlsplit(url).scheme not in ("http", "https") for url in (gateway.url, gateway.catalog_url))
+                or not gateway.catalog
+            ):
+                raise SettingsError(f"query_gateways[{stage!r}] needs an http(s) url and catalog_url, and a catalog")
         if min(self.query_page_rows, self.query_export_max_rows) < 1 or self.query_timeout_seconds <= 0:
             raise SettingsError("query_page_rows, query_export_max_rows and query_timeout_seconds must be positive")
-        if self.query_engine not in ("trino",):
-            raise SettingsError(f"query_engine must be trino, not {self.query_engine!r}")
+        if self.query_engine not in ("trino", "duckdb"):
+            raise SettingsError(f"query_engine must be trino or duckdb, not {self.query_engine!r}")
+        if self.query_engine == "duckdb" and self.query_page_rows > 10_000:
+            raise SettingsError("query_page_rows cannot exceed 10000 with duckdb: the gateway pages at most that many")
         if self.query_wait_seconds < 0:
             raise SettingsError("query_wait_seconds cannot be negative")
         stray = sorted(set(self.file_buckets) - set(self.stages))
@@ -399,6 +432,11 @@ QUERY_SIGNING_KEY_ENV = "OPENLAKEFORGE_QUERY_SIGNING_KEY"
 def superset_password_env(stage: str) -> str:
     """The variable holding `stage`'s Superset service-user password; Terraform names it the same way."""
     return "OPENLAKEFORGE_SUPERSET_PASSWORD_" + re.sub(r"[^A-Za-z0-9]", "_", stage).upper()
+
+
+def query_gateway_key_env(stage: str) -> str:
+    """The variable holding the key `stage`'s query gateway expects from the API; Terraform names it the same way."""
+    return "OPENLAKEFORGE_QUERY_GATEWAY_KEY_" + re.sub(r"[^A-Za-z0-9]", "_", stage).upper()
 
 
 def quality_key_envs(stage: str) -> tuple[str, str]:
