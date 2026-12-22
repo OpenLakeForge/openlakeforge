@@ -37,11 +37,27 @@ locals {
   scope_labels = {
     shared        = { "openlakeforge.io/scope" = "shared" }
     log-collector = { "openlakeforge.io/scope" = "log-collector" }
+    agent-sandbox = { "openlakeforge.io/scope" = "agent-sandbox" }
+    query         = { "openlakeforge.io/scope" = "query" }
     "kube-system" = { "kubernetes.io/metadata.name" = "kube-system" }
   }
 
-  # The collector's pods run in a namespace of their own, so its rows name the log-collector scope rather than shared.
-  workload_scope = { for name in keys(var.workloads) : name => name == "log-collector" ? "log-collector" : "shared" }
+  # The collector's and the agent-sandbox controller's pods run in namespaces of their own, so their rows name those
+  # scopes rather than shared. A DuckDB pod runs in its stage's query namespace.
+  workload_scope = { for name in keys(var.workloads) : name => lookup({ "log-collector" = "log-collector", "agent-sandbox-controller" = "agent-sandbox", "duckdb-query" = "query" }, name, "shared") }
+  workload_namespace = {
+    shared        = var.shared_namespace
+    log-collector = var.log_collector_namespace
+    agent-sandbox = var.agent_sandbox_namespace
+  }
+
+  # One policy per workload, except that a query workload gets one in each stage's query namespace. The key stays the
+  # workload's name otherwise, so an existing policy keeps its address.
+  query_workloads = [for name in keys(var.workloads) : name if local.workload_scope[name] == "query"]
+  workload_policies = merge(
+    { for name in keys(var.workloads) : name => { workload = name, namespace = local.workload_namespace[local.workload_scope[name]] } if local.workload_scope[name] != "query" },
+    { for pair in setproduct(local.query_workloads, keys(var.query_namespaces)) : "${pair[0]}/${pair[1]}" => { workload = pair[0], namespace = var.query_namespaces[pair[1]] } },
+  )
 
   # A row gives a workload a rule when its pods include every label of the
   # workload, so a Job that shares only the name label never matches.
@@ -57,6 +73,35 @@ locals {
 # every pod and the allow policy below adds back only what the table lists.
 resource "kubernetes_network_policy_v1" "default_deny" {
   for_each = var.stage_namespaces
+
+  metadata {
+    name      = "olf-default-deny"
+    namespace = each.value
+  }
+  spec {
+    pod_selector {}
+    policy_types = ["Ingress", "Egress"]
+  }
+}
+
+# The agent-sandbox namespace is no stage, so it gets only this deny; the controller's allow rows are its workload policy.
+resource "kubernetes_network_policy_v1" "agent_sandbox_default_deny" {
+  count = var.agent_sandbox_namespace == null ? 0 : 1
+
+  metadata {
+    name      = "olf-default-deny"
+    namespace = var.agent_sandbox_namespace
+  }
+  spec {
+    pod_selector {}
+    policy_types = ["Ingress", "Egress"]
+  }
+}
+
+# A stage's query namespace runs a person's SQL, so it is denied both ways and the DuckDB pods' workload policy adds
+# back the gateway, Polaris, the object store and DNS.
+resource "kubernetes_network_policy_v1" "query_default_deny" {
+  for_each = var.query_namespaces
 
   metadata {
     name      = "olf-default-deny"
@@ -214,20 +259,20 @@ resource "kubernetes_network_policy_v1" "stage_pods" {
 # does not list, so there is no separate deny object. DNS is the baseline of
 # ADR 0017 decision 2, so every workload gets it here rather than as a row.
 resource "kubernetes_network_policy_v1" "workload" {
-  for_each = var.workloads
+  for_each = local.workload_policies
 
   metadata {
-    name      = "olf-flows-${each.key}"
-    namespace = local.workload_scope[each.key] == "shared" ? var.shared_namespace : var.log_collector_namespace
+    name      = "olf-flows-${each.value.workload}"
+    namespace = each.value.namespace
   }
   spec {
     pod_selector {
-      match_labels = each.value
+      match_labels = var.workloads[each.value.workload]
     }
     policy_types = ["Ingress", "Egress"]
 
     dynamic "ingress" {
-      for_each = local.workload_ingress[each.key]
+      for_each = local.workload_ingress[each.value.workload]
       iterator = flow
       content {
         dynamic "from" {
@@ -290,7 +335,7 @@ resource "kubernetes_network_policy_v1" "workload" {
     }
 
     dynamic "egress" {
-      for_each = local.workload_egress[each.key]
+      for_each = local.workload_egress[each.value.workload]
       iterator = flow
       content {
         dynamic "to" {

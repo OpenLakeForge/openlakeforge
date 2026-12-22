@@ -227,6 +227,7 @@ resource "aws_eks_node_group" "system" {
   node_role_arn   = aws_iam_role.node.arn
   subnet_ids      = values(aws_subnet.public)[*].id
   instance_types  = var.node_instance_types
+  version         = aws_eks_cluster.this.version # set, so a minor upgrade moves the workers too
 
   scaling_config {
     desired_size = var.node_desired_size

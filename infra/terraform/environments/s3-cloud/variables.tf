@@ -427,3 +427,9 @@ variable "job_sizing" {
   })
   default = null
 }
+
+variable "tags" {
+  description = "Cloud tags from spec.provider.tags. Applied to the Scaleway buckets and IAM applications; OVHcloud's object storage takes none."
+  type        = map(string)
+  default     = {}
+}

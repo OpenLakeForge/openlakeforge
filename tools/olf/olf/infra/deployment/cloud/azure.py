@@ -6,6 +6,7 @@ Subscription-login preflight, AKS Terraform variables,
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -20,7 +21,12 @@ from olf.common.deployment.context import (
 from olf.common.deployment.env_settings import env as _env
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.tooling.toolkit import Toolkit
-from olf.infra.deployment.cloud.backend import FoundationFacts, output_raw_or_empty
+from olf.infra.deployment.cloud.backend import (
+    FoundationFacts,
+    api_access_variables,
+    output_raw_or_empty,
+    pinned_kubernetes_version,
+)
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.portforward import ForwardTarget
 from olf.infra.tooling.azure import ACR_USERNAME, AzureSdk
@@ -53,13 +59,18 @@ class AzureBackend:
     def _foundation_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
         region = config.context.topology.region or ""
         self._require_tfvars_location_matches(config, environ, region)
-        return {
+        variables = {
             "location": region,
             "cluster_name": _env(environ, "AZURE_CLUSTER_NAME", _DEFAULT_CLUSTER_NAME),
             "node_count": _env(environ, "AZURE_NODE_COUNT", "3"),
             "acr_name_prefix": _env(environ, "AZURE_ACR_NAME_PREFIX", "openlakeforgepoc"),
             "kubeconfig_path": str(config.paths.kubeconfig_path),
+            **pinned_kubernetes_version(config),
+            **api_access_variables(config, "api_server_authorized_ip_ranges"),
         }
+        if tags := config.context.topology.tags:
+            variables["tags"] = json.dumps(dict(tags))
+        return variables
 
     def _require_tfvars_location_matches(
         self, config: CloudDeploymentConfig, environ: Mapping[str, str], region: str

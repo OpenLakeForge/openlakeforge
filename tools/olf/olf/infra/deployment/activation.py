@@ -30,7 +30,7 @@ from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import DeploymentPreconditionError, ToolingError
 from olf.common.distribution import distribution_version_at
 from olf.common.job_sizing import load_size_catalog
-from olf.common.profile import ComputeEngine, Provider, QueryEngine, Size, StageName
+from olf.common.profile import ComputeEngine, DeploymentTopology, Provider, QueryEngine, Size, StageName
 from olf.common.provider_contracts import CodeLocation, ProviderContractError, StageContract, parse_provider_contracts
 from olf.common.provider_contracts._validation import GENERIC_S3_STORAGE
 from olf.common.runtime_contract import RUNTIME_ALIASES as _RUNTIME_ALIASES
@@ -263,6 +263,16 @@ def require_vended_storage(query_engine: QueryEngine, *, stage: str, contract_en
             f"spec.query.engine 'duckdb' needs every enabled stage's storage to vend credentials (sts_endpoint), and "
             f"stage '{stage}' has none (#1630). Use an object store with STS, or set spec.query.engine to 'trino'."
         )
+
+
+def require_vended_storage_in_profile(topology: DeploymentTopology) -> None:
+    """`require_vended_storage` from the profile, before any provider step: a customer's own S3 store
+    (`spec.storage.endpoint`) is deployed keyed, with no STS (ADR 0019 D4), and every other store the local roots
+    deploy names one. Activation repeats the check against the applied contract."""
+    contract_environ = {"OPENLAKEFORGE_STORAGE_IMPLEMENTATION": GENERIC_S3_STORAGE} if topology.storage_endpoint else {}
+    for stage in topology.stages:
+        if stage.enabled:
+            require_vended_storage(topology.query_engine, stage=stage.name.value, contract_environ=contract_environ)
 
 
 def _archive_env(contract_environ: Mapping[str, str], *, namespace: str) -> list[dict[str, str]]:

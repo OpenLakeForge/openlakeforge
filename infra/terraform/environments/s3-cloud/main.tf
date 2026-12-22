@@ -340,6 +340,7 @@ module "scaleway_object_storage" {
   bootstrap_job_image     = yamldecode(file("${path.root}/../../../../release/component-catalog.yaml")).components.images.k8s_bootstrap
   bucket_names            = local.store_bucket_names
   force_destroy           = var.empty_buckets_on_destroy
+  tags                    = var.tags
   stage_credentials       = local.store_stage_credentials
 
   log_reader_credentials         = local.store_service_credentials.log_reader_credentials

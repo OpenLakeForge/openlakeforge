@@ -208,6 +208,11 @@ class DeploymentEngine:
     def doctor(self, phase: DeploymentPhase = DeploymentPhase.ALL) -> DoctorReport:
         return self.provider.doctor(phase)
 
+    @property
+    def kubernetes_upgrade(self) -> str | None:
+        """`<running> -> <pinned>` when the last cloud `plan` found a higher pinned Kubernetes minor."""
+        return getattr(self.provider, "kubernetes_upgrade", None)
+
     def _deploy_step(self, phase: DeploymentPhase) -> None:
         if phase == DeploymentPhase.FOUNDATION:
             self.provider.foundation_up()
@@ -228,8 +233,13 @@ class DeploymentEngine:
             raise ValueError(f"deploy does not support phase {phase!r}")
 
     def _require_deployable_query_engine(self) -> None:
-        """Refuse before anything changes; the deploy sub-issue of #888 removes this."""
-        if self.provider.context.topology.query_engine is QueryEngine.DUCKDB:
+        """Refuse before anything changes. A store without STS gets its own error first; DuckDB then stays refused
+        until the Platform API queries it (#1996), since a deploy would send queries to Trino."""
+        from olf.infra.deployment.activation import require_vended_storage_in_profile
+
+        topology = self.provider.context.topology
+        require_vended_storage_in_profile(topology)
+        if topology.query_engine is QueryEngine.DUCKDB:
             raise DeploymentPreconditionError("spec.query.engine 'duckdb' is not deployable yet (#888)")
 
     def _require_runnable_project(self) -> None:
