@@ -307,7 +307,10 @@ def check_duckdb_queries(cfg: E2EConfig) -> None:
         client.read_all(ANALYST, first)
         for fmt, counted in (("csv", _csv_rows), ("json", _json_rows)):
             reply = client.call(ANALYST, "GET", client.queries(f"/{first['id']}/export"), params={"format": fmt})
-if reply.status_code != 200: raise E2EError(f"export as {fmt}: HTTP {reply.status_code}: {reply.text[:200]}") if (exported := counted(reply.text)) != PAGED_ROWS: raise E2EError(f"export as {fmt} has {exported} rows, the paged result {PAGED_ROWS}")
+            if reply.status_code != 200:
+                raise E2EError(f"export as {fmt}: HTTP {reply.status_code}: {reply.text[:200]}")
+            if (exported := counted(reply.text)) != PAGED_ROWS:
+                raise E2EError(f"export as {fmt} has {exported} rows, the paged result {PAGED_ROWS}")
             log.info(f"  export as {fmt}: {PAGED_ROWS} rows, as paged")
 
         slow = client.submit(ANALYST, SLOW_SQL)
