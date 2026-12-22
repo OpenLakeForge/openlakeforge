@@ -416,11 +416,16 @@ def test_prepare_query_gateway_image_builds_the_source_named_reference_into_kind
 
 def test_the_query_gateway_reference_follows_the_package_the_image_copies(tmp_path: Path) -> None:
     config = _config(tmp_path)
-    source = tmp_path / "packages/query-gateway/app.py"
+    source = tmp_path / "packages/query-gateway/openlakeforge_query_gateway/app.py"
     source.parent.mkdir(parents=True)
     source.write_text("first\n")
 
     before = images.query_gateway_image(config)
     source.write_text("second\n")
 
-    assert images.query_gateway_image(config) != before
+    after = images.query_gateway_image(config)
+    assert after != before
+    venv = tmp_path / "packages/query-gateway/.venv/lib/site.py"
+    venv.parent.mkdir(parents=True)
+    venv.write_text("installed\n")
+    assert images.query_gateway_image(config) == after

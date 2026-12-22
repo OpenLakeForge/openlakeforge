@@ -181,10 +181,11 @@ def prepare_duckdb_query_image(
 
 def query_gateway_image(config: LocalDeploymentConfig) -> str:
     """The reference a kind deploy gives the query gateway image, named after its sources like `duckdb_query_image`.
-    The image copies `packages/query-gateway` as well as `images/query-gateway`, so both feed the name."""
+    The image copies `packages/query-gateway/openlakeforge_query_gateway` and `images/query-gateway`, so only those feed
+    the name (not the package's `.venv` or test caches)."""
     root = config.paths.distribution_root
     digest = hashlib.sha256(config.images.project_code_python_base_image.encode())
-    for source in ("images/query-gateway", "packages/query-gateway"):
+    for source in ("images/query-gateway", "packages/query-gateway/openlakeforge_query_gateway"):
         for path in sorted((root / source).rglob("*")):
             if path.is_file() and "__pycache__" not in path.parts:
                 digest.update(path.relative_to(root).as_posix().encode() + b"\0" + path.read_bytes())
