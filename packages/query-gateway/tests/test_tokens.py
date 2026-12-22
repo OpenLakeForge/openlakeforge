@@ -156,3 +156,13 @@ def test_a_token_signed_by_a_key_the_issuer_does_not_publish_is_invalid(
 
     with pytest.raises(InvalidToken):
         validator.subject(jwt.encode(claims, other, algorithm="RS256", headers={"kid": "unknown"}))
+
+
+def test_a_configured_key_url_replaces_discovery_and_the_public_issuer_is_still_checked(issuer: Issuer) -> None:
+    # The public name is unreachable from a pod, so discovery would fail; the keys come from the in-cluster URL.
+    public = "https://auth.example.test"
+    validator = TokenValidator(public, (AUDIENCE,), jwks_url=f"{issuer.url}/keys")
+
+    assert validator.subject(issuer.mint(iss=public)) == "user-1"
+    with pytest.raises(InvalidToken):
+        validator.subject(issuer.mint(iss=issuer.url))
