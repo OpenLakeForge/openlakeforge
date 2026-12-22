@@ -337,7 +337,7 @@ def test_profile_validate_notes_a_cloud_project_taken_from_the_environment(tmp_p
     assert "comes from the environment" not in with_account.output
 
 
-def test_profile_validate_notes_an_azure_resource_group_taken_from_tfvars(tmp_path: Path) -> None:
+def test_profile_validate_notes_an_azure_resource_group_that_is_not_named(tmp_path: Path) -> None:
     profile = _VALID_PROFILE.replace("type: local", "type: azure\n    region: northeurope")
     (tmp_path / "openlakeforge.yaml").write_text(profile, encoding="utf-8")
     without = runner.invoke(app, ["profile", "validate", "--project", str(tmp_path)])
@@ -346,9 +346,9 @@ def test_profile_validate_notes_an_azure_resource_group_taken_from_tfvars(tmp_pa
 
     with_group = runner.invoke(app, ["profile", "validate", "--project", str(tmp_path)])
 
-    assert "the resource group comes from a tfvars file" in without.output
+    assert "no resource group is named" in without.output
     assert with_group.exit_code == 0, with_group.output
-    assert "comes from a tfvars file" not in with_group.output
+    assert "no resource group is named" not in with_group.output
 
 
 def test_profile_validate_and_resolve_report_the_platform_pin_and_never_refuse(tmp_path: Path) -> None:

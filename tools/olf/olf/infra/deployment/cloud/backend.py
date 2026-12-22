@@ -13,12 +13,12 @@ concrete implementations.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
-from olf.common.deployment.errors import CommandExecutionError
+from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
 from olf.common.profile import KUBERNETES_LATEST
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
@@ -47,6 +47,15 @@ def pinned_kubernetes_version(config: CloudDeploymentConfig) -> dict[str, str]:
     foundation on its own default, so a profile without the field renders as before."""
     version = config.context.topology.kubernetes_version
     return {} if version == KUBERNETES_LATEST else {"kubernetes_version": version}
+
+
+def require_api_access(config: CloudDeploymentConfig) -> None:
+    """AWS and Azure take the Kubernetes API allowlist with no default, so the profile must set it."""
+    if not config.context.topology.api_access_cidrs:
+        raise DeploymentPreconditionError(
+            "The Kubernetes API allowlist is required: set spec.cluster.api_access_cidrs in the profile to the "
+            "addresses olf and kubectl run from."
+        )
 
 
 def api_access_variables(config: CloudDeploymentConfig, name: str = "api_access_cidrs") -> dict[str, str]:
@@ -105,11 +114,6 @@ class CloudBackend(Protocol):
         """Import a cluster an earlier apply created but never recorded (OVHcloud's provider gives up while it
         installs); True when one was adopted. Runs before the apply and once after a failed one."""
 
-    def foundation_tfvars_file(
-        self, environ: Mapping[str, str], *, repo_root: Path, foundation_terraform_dir: Path
-    ) -> Path | None:
-        """Resolve the foundation tfvars file, or raise if the provider requires one."""
-
     def resolve_foundation_facts(
         self, tools: Toolkit, *, foundation_terraform_dir: Path, env: Mapping[str, str]
     ) -> FoundationFacts: ...
@@ -147,7 +151,6 @@ class CloudBackend(Protocol):
         facts: FoundationFacts,
         *,
         platform_dir: Path,
-        var_files: Sequence[Path | str],
         variables: Mapping[str, str],
         env: Mapping[str, str],
     ) -> Mapping[str, str] | None:

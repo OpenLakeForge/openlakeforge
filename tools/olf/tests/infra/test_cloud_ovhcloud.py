@@ -343,7 +343,6 @@ def test_ovhcloud_pulls_from_ghcr_and_forwards_trino_only(tmp_path: Path) -> Non
     assert backend.artifact_transport() == "direct"
     assert backend.cleanup_polaris_jobs_before_apply() is False
     assert [target.label for target in backend.forward_base_targets()] == ["trino"]
-    assert backend.foundation_tfvars_file({}, repo_root=tmp_path, foundation_terraform_dir=tmp_path) is None
 
 
 class _Installing(_Kube):

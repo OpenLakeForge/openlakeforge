@@ -164,7 +164,6 @@ def platform_up(
     plan_storage_resize(config, tools, kube_context=facts.kube_context, env=env)
 
     variables = backend.platform_apply_variables(config, facts)
-    var_files = (str(config.terraform.var_file),) if config.terraform.var_file is not None else ()
 
     backend.before_platform_apply(config, tools, facts, env=env)
     if config.context.provider in _GITHUB_IDENTITY_PROVIDERS:
@@ -187,7 +186,6 @@ def platform_up(
             terraform_dir=platform_dir,
             resource_addr=_NAMESPACE_RESOURCE_ADDR,
             namespace=config.context.shared_namespace,
-            var_files=var_files,
             variables=variables,
             context=facts.kube_context,
             kubeconfig=config.paths.kubeconfig_path,
@@ -196,7 +194,7 @@ def platform_up(
 
     def _apply_once() -> None:
         adopt = backend.before_platform_apply_attempt(
-            config, tools, facts, platform_dir=platform_dir, var_files=var_files, variables=variables, env=env
+            config, tools, facts, platform_dir=platform_dir, variables=variables, env=env
         )
         if backend.cleanup_polaris_jobs_before_apply():
             for prefix in _POLARIS_JOB_PREFIXES:
@@ -208,7 +206,7 @@ def platform_up(
                     kubeconfig=config.paths.kubeconfig_path,
                     env=env,
                 )
-        tools.terraform.apply(platform_dir, var_files=var_files, variables={**variables, **(adopt or {})}, env=env)
+        tools.terraform.apply(platform_dir, variables={**variables, **(adopt or {})}, env=env)
 
     grow_seaweedfs_volumes(config, tools, kube_context=facts.kube_context, env=env)
     log.step(f"Applying Terraform {backend.scope} platform...")

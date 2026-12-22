@@ -92,7 +92,6 @@ class FakeObjectStore:
 class FakeCloudBackend:
     scope: str = "fake"
     calls: list[str] = field(default_factory=list)
-    tfvars_file: Path | None = None
     cluster_reachable_result: bool = True
     cleanup_polaris: bool = False
     transport: str = "port-forward"
@@ -114,16 +113,6 @@ class FakeCloudBackend:
     def foundation_destroy_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
         self.calls.append("foundation_destroy_variables")
         return {"cluster_name": "fake-cluster"}
-
-    def foundation_tfvars_file(
-        self,
-        environ: Mapping[str, str],
-        *,
-        repo_root: Path,
-        foundation_terraform_dir: Path,
-    ) -> Path | None:
-        self.calls.append("foundation_tfvars_file")
-        return self.tfvars_file
 
     def resolve_foundation_facts(
         self,
@@ -216,7 +205,6 @@ class FakeCloudBackend:
         facts: FoundationFacts,
         *,
         platform_dir: Path,
-        var_files: Sequence[Path | str],
         variables: Mapping[str, str],
         env: Mapping[str, str],
     ) -> None:

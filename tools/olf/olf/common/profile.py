@@ -305,7 +305,7 @@ class ProviderSpec:
     cluster_context: str | None = None
     # The cloud project (Scaleway project ID, OVHcloud Public Cloud project), set only when the profile names it.
     account: str | None = None
-    # The Azure resource group (`account.resource_group`) and whether Terraform creates it; None leaves it to tfvars.
+    # The Azure resource group (`account.resource_group`) and whether Terraform creates it; None: none named.
     resource_group: str | None = None
     create_resource_group: bool = False
     # Cloud tags for every resource that takes them (aws, azure, scaleway, ovhcloud); empty renders as before.
@@ -617,7 +617,7 @@ class DeploymentTopology:
     cluster_context: str | None = None
     # The cloud project the profile pins (scaleway, ovhcloud); None leaves it to the environment.
     account: str | None = None
-    # The Azure resource group the profile names, and whether Terraform creates it; None leaves it to tfvars.
+    # The Azure resource group the profile names, and whether Terraform creates it; None means the profile names none.
     resource_group: str | None = None
     create_resource_group: bool = False
     # The cloud tags the profile sets; empty leaves every resource untagged by olf.
