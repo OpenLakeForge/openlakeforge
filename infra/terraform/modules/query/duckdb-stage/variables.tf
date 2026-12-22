@@ -19,14 +19,61 @@ variable "pod_security_labels" {
   default     = {}
 }
 
-variable "gateway_service_account" {
-  description = "Name of the query gateway's ServiceAccount, the one subject allowed to manage SandboxClaims in the namespace."
+variable "shared_namespace" {
+  description = "Namespace of the Platform API: it holds the copy of the gateway key the API mounts, and runs the Job that mints it."
   type        = string
 }
 
-variable "gateway_namespace" {
-  description = "Namespace of the query gateway's ServiceAccount."
+variable "bootstrap_job_image" {
+  description = "Image with kubectl, for the Job that mints the gateway key."
   type        = string
+}
+
+variable "gateway_image" {
+  description = "The query gateway image (images/query-gateway), by digest where it is published."
+  type        = string
+}
+
+variable "image_pull_policy" {
+  description = "Pull policy of the gateway; Never where kind loads it."
+  type        = string
+  default     = "IfNotPresent"
+}
+
+variable "catalog_url" {
+  description = "The stage's Polaris catalog URL, which the gateway has each DuckDB pod attach."
+  type        = string
+}
+
+variable "catalog_name" {
+  description = "The stage's Polaris warehouse, lakehouse_<stage>."
+  type        = string
+}
+
+variable "ca_configmap_name" {
+  description = "ConfigMap whose ca.crt the gateway trusts for the pods' certificate, Polaris and the issuer: olf-local-ca, which olf publishes into this namespace."
+  type        = string
+}
+
+variable "issuer_url" {
+  description = "The issuer whose tokens the gateway accepts: the public URL the token's iss carries."
+  type        = string
+
+  validation {
+    condition     = var.issuer_url != null
+    error_message = "the gateway runs a person's SQL with their own token, so it needs spec.identity: query.engine duckdb needs it."
+  }
+}
+
+variable "jwks_url" {
+  description = "In-cluster URL of the issuer's key set, for where the public issuer URL is not reachable from a pod; null reads the issuer's discovery document."
+  type        = string
+  default     = null
+}
+
+variable "audiences" {
+  description = "Token audiences the gateway accepts: the olf-cli client id."
+  type        = list(string)
 }
 
 variable "image" {

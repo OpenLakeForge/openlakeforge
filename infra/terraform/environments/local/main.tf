@@ -514,13 +514,24 @@ module "duckdb_stage" {
   source   = "../../modules/query/duckdb-stage"
   for_each = local.query_namespaces
 
-  stage                   = each.key
-  namespace               = each.value
-  profile_name            = var.profile_name
-  pod_security_labels     = local.stage_pod_security
-  gateway_service_account = var.query_gateway_service_account
-  gateway_namespace       = kubernetes_namespace_v1.shared.metadata[0].name
-  image                   = var.duckdb_query_image
+  stage               = each.key
+  namespace           = each.value
+  profile_name        = var.profile_name
+  pod_security_labels = local.stage_pod_security
+  shared_namespace    = kubernetes_namespace_v1.shared.metadata[0].name
+  image               = var.duckdb_query_image
+  gateway_image       = var.query_gateway_image
+  image_pull_policy   = local.platform_image_pull_policy
+  bootstrap_job_image = local.bootstrap_job_image
+  catalog_url         = module.polaris.contract.rest_uri
+  catalog_name        = local.stage_catalog_contracts[each.key].catalog_name
+  # The fixed name in_cluster_resolution publishes into every namespace it trusts, these included (count-gated, so not
+  # referenced); without spec.access cert-manager is missing too, and the module refuses.
+  ca_configmap_name = "olf-local-ca"
+  # As the platform API validates people's tokens: the public issuer in `iss`, the keys over the in-cluster Service.
+  issuer_url = try(local.identity_oidc.issuer_url, null)
+  jwks_url   = try(local.identity_oidc.internal_url, null) == null ? null : "${trimsuffix(local.identity_oidc.internal_url, "/")}/keys"
+  audiences  = local.identity_enabled ? [local.identity_oidc.clients["olf-cli"].client_id] : []
   # The local CA's root is what olf-local-ca carries, in olf-system for the gateway. Null without spec.access, where no
   # cert-manager exists, and the module refuses it.
   cluster_issuer_name = one(module.cert_manager[*].cluster_issuer_name)
@@ -754,9 +765,10 @@ module "in_cluster_resolution" {
   source = "../../modules/access/in-cluster-resolution"
   count  = local.access_enabled ? 1 : 0
 
-  namespace        = kubernetes_namespace_v1.shared.metadata[0].name
-  base_domain      = local.base_domain
-  trust_namespaces = values(local.stage_namespaces)
+  namespace   = kubernetes_namespace_v1.shared.metadata[0].name
+  base_domain = local.base_domain
+  # The gateway of each stage mounts the root, in the query namespace it runs in.
+  trust_namespaces = concat(values(local.stage_namespaces), [for query in module.duckdb_stage : query.namespace])
   # `external`: the public name belongs to the customer's edge (and, under the
   # e2e fixture, to test_edge), not to Traefik, which serves no TLS. Never without a
   # foundation: on a customer cluster the CoreDNS Corefile is theirs.
@@ -765,6 +777,7 @@ module "in_cluster_resolution" {
   trust_namespace_uids = concat(
     [kubernetes_namespace_v1.shared.metadata[0].uid],
     [for ns in kubernetes_namespace_v1.stage : ns.metadata[0].uid],
+    [for query in module.duckdb_stage : query.namespace_uid],
   )
 
   # Not on Traefik: the CoreDNS rewrite only names its Service, and Superset
