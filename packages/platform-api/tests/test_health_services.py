@@ -187,7 +187,7 @@ def test_the_probes_are_aimed_at_the_stages_own_namespace_and_endpoints(
     ]
 
 
-def test_a_stage_with_no_trino_url_reports_no_trino_component_or_service(
+def test_a_stage_with_no_trino_url_reports_trino_as_disabled_never_as_a_fault(
     settings: Settings, dagster: ScheduledDagster, mint: Mint
 ) -> None:
     configured = _settings(
@@ -197,8 +197,11 @@ def test_a_stage_with_no_trino_url_reports_no_trino_component_or_service(
 
     rows = api.get(STAGE, headers=_as(mint, "data-engineer")).json()["services"]
 
-    assert "dagster.workloads" in {row["component"] for row in rows}
-    assert not [row for row in rows if row["component"].startswith("trino.") or row["service"] == "trino"]
+    # Listed as disabled, not dropped: a disabled signal is what closes an alert opened while Trino was deployed.
+    assert {row["component"]: row["state"] for row in rows if row["service"] == "trino"} == {
+        "trino.workloads": "disabled",
+        "trino.readiness": "disabled",
+    }
 
 
 def test_the_stages_archive_and_the_collector_probe_reach_the_probes(
