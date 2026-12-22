@@ -76,30 +76,39 @@ resource "kubernetes_service_account_v1" "collector" {
   }
 }
 
-# The kubernetes filter's documented minimum: pods and namespaces, read-only.
-# Cluster-wide, because the collector enriches records of every collected
-# namespace; no nodes/proxy (Use_Kubelet is off), no Secrets, no write verb.
-resource "kubernetes_cluster_role_v1" "collector" {
+# The kubernetes filter reads pod metadata only (Namespace_Labels and
+# Namespace_Annotations are off), so the collector holds a Role per collected
+# namespace and no cluster-wide rule. A namespace outside var.routes, such as a
+# person's DuckDB pod namespace, stays unreadable: its pods carry the Quack
+# token in their env (ADR 0026, D5). No nodes/proxy (Use_Kubelet is off), no
+# Secrets, no write verb.
+resource "kubernetes_role_v1" "collector" {
+  for_each = var.routes
+
   metadata {
-    name   = "${var.namespace}-${var.release_name}"
-    labels = local.labels
+    name      = var.release_name
+    namespace = each.value.namespace
+    labels    = local.labels
   }
   rule {
     api_groups = [""]
-    resources  = ["pods", "namespaces"]
+    resources  = ["pods"]
     verbs      = ["get", "list", "watch"]
   }
 }
 
-resource "kubernetes_cluster_role_binding_v1" "collector" {
+resource "kubernetes_role_binding_v1" "collector" {
+  for_each = var.routes
+
   metadata {
-    name   = kubernetes_cluster_role_v1.collector.metadata[0].name
-    labels = local.labels
+    name      = var.release_name
+    namespace = each.value.namespace
+    labels    = local.labels
   }
   role_ref {
     api_group = "rbac.authorization.k8s.io"
-    kind      = "ClusterRole"
-    name      = kubernetes_cluster_role_v1.collector.metadata[0].name
+    kind      = "Role"
+    name      = kubernetes_role_v1.collector[each.key].metadata[0].name
   }
   subject {
     kind      = "ServiceAccount"
