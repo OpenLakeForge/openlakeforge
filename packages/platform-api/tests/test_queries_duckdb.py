@@ -162,6 +162,7 @@ def test_submit_runs_on_the_gateway_as_the_person_and_returns_the_rows(
     )
     assert call["headers"]["X-OpenLakeForge-Gateway-Key"] == GATEWAY_KEY
     assert call["headers"]["Authorization"] == f"Bearer {token}"
+    assert call["timeout"] == 100.0  # the gateway may wait for a running statement, then for a cold pod
     assert token not in response.text and GATEWAY_KEY not in response.text
 
 

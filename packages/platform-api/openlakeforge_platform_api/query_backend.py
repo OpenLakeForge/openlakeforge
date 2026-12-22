@@ -39,6 +39,8 @@ log = logging.getLogger(__name__)
 
 SOURCE = "olf-platform-api"
 _DISCOVERY_TIMEOUT_SECONDS = 30.0
+# A gateway submit may wait 30 s for the person's running statement and then 60 s for a cold pod (execution.py).
+_GATEWAY_SUBMIT_TIMEOUT_SECONDS = 100.0
 _READ_ONLY_REFUSAL = (
     "only read queries (SELECT, WITH, VALUES, TABLE) are offered in the portal yet; writes and other statements are not"
 )
@@ -316,13 +318,13 @@ class DuckDBBackend:
                 status_code=502, detail=f"the query gateway for stage {self.stage!r} is unreachable"
             ) from exc
 
-    def _gateway_call(self, method: str, path: str, **kwargs: Any) -> Any:
+    def _gateway_call(self, method: str, path: str, *, timeout: float | None = None, **kwargs: Any) -> Any:
         headers = {_GATEWAY_KEY_HEADER: self._key, "Authorization": f"Bearer {self.identity.token}"}
         response = self._call(
             method,
             self._gateway.url.rstrip("/") + path,
             headers=headers,
-            timeout=self._settings.query_timeout_seconds,
+            timeout=timeout or self._settings.query_timeout_seconds,
             **kwargs,
         )
         if response.status_code < 300:
@@ -378,7 +380,8 @@ class DuckDBBackend:
         # The gateway has no default schema: a name the person left unqualified is theirs to qualify.
         _require_read_query(sql)
         body = {"sql": sql, "page_size": self._settings.query_page_rows}
-        return self._page(self._gateway_call("POST", "/v1/statements", json=body))
+        response = self._gateway_call("POST", "/v1/statements", json=body, timeout=_GATEWAY_SUBMIT_TIMEOUT_SECONDS)
+        return self._page(response)
 
     def fetch(self, path: str, *, resume: bool = False) -> QueryPage:
         if not path.startswith(_STATEMENTS):
