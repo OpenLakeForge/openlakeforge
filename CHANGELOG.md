@@ -72,6 +72,9 @@ for how a release is cut and verified.
 
 - On Polars, DuckDB and Spark, the dbt step of a job `jobs.yml` does not list now
   takes the `dbt` part of `spec.jobs.size`, not the run pod's resources (#1944).
+- The run pod of a job `jobs.yml` does not list now requests the `run` part of
+  `spec.jobs.size`. It used to take the code server's 500m and 384Mi request,
+  whatever the size (#1944).
 
 ## [0.8.0] - 2026-12-17
 
