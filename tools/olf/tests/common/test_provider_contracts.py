@@ -235,6 +235,10 @@ def test_each_governed_stage_emits_lineage_under_its_own_pipeline_service() -> N
             "does not resolve",
         ),
         (
+            lambda contract: contract["stages"]["dev"]["query"].__setitem__("coordinator", "trino"),
+            "coordinator must be 'none'",
+        ),
+        (
             lambda contract: contract["stages"]["dev"]["query"].__setitem__("catalog_ref", "stage/prod/catalog"),
             "cannot reference another stage",
         ),

@@ -1159,6 +1159,11 @@ run "no_trino_deploys_no_coordinator_route_or_endpoint" {
   }
 
   assert {
+    condition     = alltrue([for stage in local.provider_contracts.stages : stage.query.coordinator == "none"])
+    error_message = "the contract tells the Polaris bootstrap that no stage has a coordinator"
+  }
+
+  assert {
     condition     = [for ref in keys(output.route_groups) : ref if endswith(ref, "/query") || endswith(ref, "/query_api")] == []
     error_message = "no Trino, no stage/<name>/query route and no /v1 path"
   }

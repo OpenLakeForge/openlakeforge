@@ -780,7 +780,11 @@ def _parse_stage(
         document["query"],
         where=f"stages.{name.value}.query",
         required={"service_ref", "catalog_ref", "catalog_name", "endpoint", "runtime_identity_ref"},
+        optional={"coordinator"},
     )
+    # Set, to its only value, on a stage that deploys no Trino.
+    if "coordinator" in query and query["coordinator"] != "none":
+        raise ProviderContractError(f"stages.{name.value}.query.coordinator must be 'none' when set")
     _http_host_port_uri(query["endpoint"], where=f"stages.{name.value}.query.endpoint")
     # Both shapes are accepted while AWS and Azure keep one shared Trino and the
     # local root moves to one Trino per stage.

@@ -803,6 +803,25 @@ def test_every_deploy_waits_for_trino_which_helm_no_longer_waits_for(
     assert sorted(waited) == ["olf-dev", "olf-prod"]
 
 
+def test_a_stage_without_a_coordinator_gets_no_trino_credential_and_no_trino_is_rolled_or_waited_for(
+    polaris: tuple[FakePolaris, PolarisClient], cluster: Cluster, forwarded: list[tuple[str, ...]]
+) -> None:
+    fake, _ = polaris
+    base = _contracts()
+
+    def none(stage: str) -> dict[str, Any]:
+        return {"query": {**base.stages[StageName(stage)].query, "coordinator": "none"}}
+
+    contracts = _contracts(dev=none("dev"), prod=none("prod"))
+
+    bootstrap_from_contract(contracts, environ=_ENVIRON)
+
+    assert "secret/olf-dev/polaris-dev-processing-creds" in cluster.load()
+    assert not any("trino-catalog" in key for key in cluster.load())
+    assert not any(name.startswith("trino-") for name in fake.state()["principals"])
+    assert [argv for argv in cluster.argv if argv[0] in ("patch", "rollout")] == []
+
+
 def test_nothing_is_reached_without_a_polaris_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(k8s, "port_forward", Mock(side_effect=AssertionError("no Polaris to reach")))
 

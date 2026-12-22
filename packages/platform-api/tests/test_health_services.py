@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from openlakeforge_core import HealthState, Scope, Signal, service_signal
 from test_health import STAGE, ScheduledDagster, _run, _schedule
 from test_reads import UNREACHABLE, _as, _settings
+from test_service_probes import probes as real_probes
 
 from openlakeforge_platform_api.app import create_app
 from openlakeforge_platform_api.service_probes import StageTargets
@@ -184,6 +185,20 @@ def test_the_probes_are_aimed_at_the_stages_own_namespace_and_endpoints(
             bucket="dev-bronze",
         )
     ]
+
+
+def test_a_stage_with_no_trino_url_reports_no_trino_component_or_service(
+    settings: Settings, dagster: ScheduledDagster, mint: Mint
+) -> None:
+    configured = _settings(
+        settings, dagster_graphql_urls={"dev": f"{dagster.url}/graphql"}, stage_namespaces={"dev": "olf-dev"}
+    )
+    api = TestClient(create_app(configured, service_probes=real_probes()))
+
+    rows = api.get(STAGE, headers=_as(mint, "data-engineer")).json()["services"]
+
+    assert "dagster.workloads" in {row["component"] for row in rows}
+    assert not [row for row in rows if row["component"].startswith("trino.") or row["service"] == "trino"]
 
 
 def test_the_stages_archive_and_the_collector_probe_reach_the_probes(
