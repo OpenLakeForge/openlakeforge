@@ -51,7 +51,7 @@ needs an `olf login` session.
 | `--project-root` | current directory | The project holding `openlakeforge.yaml` |
 | `--cluster-name` | `openlakeforge-local` | Local kind cluster name; its kubeconfig context is `kind-<cluster-name>` |
 | `--kubeconfig-path` | `OLF_HOME/state/<provider>/kubeconfig.yaml`; from a source checkout, `<project>/.tmp/kubeconfigs/<provider>.yaml` | Where `olf` keeps the cluster's kubeconfig |
-| `--var-file` | none | A Terraform variables file for the platform apply |
+| `--var-file` | none | A Terraform variables file for the platform apply. `local` only: a cloud provider refuses it |
 
 `--profile slim|full` is a deprecated shorthand for a single-DEV profile; use
 `spec.preset` in `openlakeforge.yaml` instead. A stack deployed with it is

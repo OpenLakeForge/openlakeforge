@@ -90,5 +90,13 @@ def require_no_legacy_tfvars(found: LegacyTfvars) -> None:
         parts.append("No longer supported: " + ", ".join(gone) + ".")
     if other := [name for name in names if name not in _MOVED and name not in _UNSUPPORTED]:
         parts.append("Not read: " + ", ".join(other) + ".")
-    parts.append("Remove the file or unset the variable, then rerun.")
+    fixes = [
+        "drop --var-file"
+        if label == "--var-file"
+        else f"delete {path}"
+        if label == "sandbox.tfvars"
+        else f"unset {label}"
+        for label, path in found
+    ]
+    parts.append(f"To continue, {', '.join(fixes)}, then rerun.")
     raise DeploymentPreconditionError(" ".join(parts))

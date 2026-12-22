@@ -91,6 +91,13 @@ def test_the_message_maps_known_variables_and_lists_the_unsupported_ones(tmp_pat
     assert "node_vm_size -> AZURE_NODE_VM_SIZE" in message
     assert "No longer supported: acr_sku, vpc_cidr, rds_instance_class." in message
     assert "Not read: something_else." in message
+    assert "To continue, drop --var-file, unset AWS_TFVARS_FILE, then rerun." in message
+
+
+def test_a_default_file_is_fixed_by_deleting_it_and_a_flag_by_dropping_it(tmp_path: Path) -> None:
+    default = _write(tmp_path / "infra/terraform/foundations/azure-aks/sandbox.tfvars", "")
+
+    assert f"To continue, delete {default}, then rerun." in _refusal("azure", tmp_path, {})
 
 
 def _recording_toolkit(runner: RecordingRunner) -> Toolkit:

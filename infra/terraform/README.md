@@ -111,23 +111,13 @@ uv run --project tools/olf --locked olf infra destroy --provider azure --phase f
 AKS-to-ACR `AcrPull` role assignment, and AKS OIDC / Workload Identity
 readiness. The wrapper then runs `az aks get-credentials`.
 
-Resource-group settings are required in a local, gitignored tfvars file. Copy
-the template and configure the group supplied by your sandbox:
-
-```bash
-cd infra/terraform/foundations/azure-aks
-cp sandbox.tfvars.example sandbox.tfvars
-# Edit resource_group_name, create_resource_group, and node_vm_size. The region is the profile's spec.provider.region.
-cd ../../../..
-uv run --project tools/olf --locked olf infra deploy --provider azure --phase foundation
-```
-
-With `create_resource_group = false`, Terraform reads the resource group as
+The resource group, region and API allow-list come from the profile, and the
+node VM size from `AZURE_NODE_VM_SIZE`; see the
+[Azure guide](../../docs/guides/cloud/deploy-to-azure.md#3-configure-the-resource-group-and-nodes).
+`olf` passes them to Terraform as variables and does not read a tfvars file.
+With `create_resource_group: false`, Terraform reads the resource group as
 data, creates AKS and ACR inside it, and leaves the group untouched during
-foundation destroy. Set `AZURE_TFVARS_FILE` to use a file outside the default
-foundation directory. With `create_resource_group = true`, Terraform creates
-the group and uses `rg-openlakeforge-azure-poc` when `resource_group_name` is
-omitted.
+foundation destroy.
 
 `olf infra deploy --provider azure` runs:
 

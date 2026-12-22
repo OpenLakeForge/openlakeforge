@@ -75,8 +75,10 @@ Athena is deferred because it would change query cost, Superset
 connectivity, validation and runtime contracts.
 
 **D7. The cloud roots stay at proof-of-concept scope.** Account-specific
-tags, ownership, region and cluster naming stay in ignored `sandbox.tfvars`
-files or environment variables. The AWS and Azure roots keep local Terraform
+tags, ownership, region and cluster naming stay in the profile or environment
+variables. *Amended 2026-12-22 (#1933): they used to stay in ignored
+`sandbox.tfvars` files. `olf` no longer reads those files for the foundation or
+the platform and refuses them; the profile carries the settings.* The AWS and Azure roots keep local Terraform
 state, Kubernetes Secrets, port-forward access, no ingress/TLS, no external
 secret manager and no Lake Formation. Secure state, private networking, least
 privilege and external secrets belong to the secure beta profile.
