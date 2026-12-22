@@ -2120,6 +2120,20 @@ def test_a_stack_that_needs_no_trino_tells_the_root_to_deploy_none(
     assert platform.query_engine_variables(config)["trino_enabled"] == "false"
 
 
+def test_the_deploy_waits_for_each_query_gateway_only_with_duckdb(tmp_path: Path) -> None:
+    config = _config(tmp_path, profile=Profile.SLIM)
+    runner = _PlatformScriptedRunner(namespace_exists=True, seaweedfs_in_state=True)
+
+    platform.wait_for_query_gateways(config, _toolkit(runner), env={})
+    assert runner.calls == []
+
+    platform.wait_for_query_gateways(_with_duckdb(config), _toolkit(runner), env={})
+    waits = [c.argv for c in runner.calls]
+    assert len(waits) == len(config.context.enabled_stages) > 0
+    assert all("rollout" in argv and "deployment/query-gateway" in argv for argv in waits)
+    assert "olf-dev-query" in waits[0]
+
+
 def test_trino_deploys_no_duckdb_query_image(tmp_path: Path) -> None:
     assert platform.duckdb_query_variables(_config(tmp_path, profile=Profile.SLIM), {}) == {}
 

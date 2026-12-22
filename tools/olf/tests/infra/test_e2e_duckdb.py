@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import dataclasses
 import json
 from pathlib import Path
@@ -24,6 +26,17 @@ def test_the_duckdb_checks_run_only_for_a_duckdb_stack(tmp_path: Path) -> None:
     assert not {label for label, _ in _duckdb.DUCKDB_CHECKS} & {
         a.label for a in _runner.full_assertions(e2e_cfg(tmp_path))
     }
+
+
+def test_the_checks_are_skipped_where_dex_uses_the_real_github(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    ran: list[bool] = []
+    check = _duckdb.diagnosed(lambda _cfg: ran.append(True))
+    monkeypatch.setattr(_duckdb, "dex_points_at_stub", lambda _cfg: False)
+    check(e2e_cfg(tmp_path))
+    assert ran == []
+    monkeypatch.setattr(_duckdb, "dex_points_at_stub", lambda _cfg: True)
+    check(e2e_cfg(tmp_path))
+    assert ran == [True]
 
 
 def test_claims_keep_the_subject_and_never_the_quack_token(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

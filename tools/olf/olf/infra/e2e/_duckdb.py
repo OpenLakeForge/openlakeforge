@@ -26,6 +26,7 @@ import requests
 from olf.common import log
 from olf.common.profile import QueryEngine
 from olf.infra.contracts import CONTRACT_STAGE_ENV
+from olf.infra.e2e._identity_github import dex_points_at_stub
 from olf.infra.e2e._metrics import ApiSession, api_session
 from olf.infra.e2e._person_access import SCOPE as PERSON_SCOPE
 from olf.infra.e2e._person_access import layer_tables
@@ -156,7 +157,7 @@ class Client:
 
 @contextlib.contextmanager
 def _people(cfg: E2EConfig) -> Iterator[Client]:
-    """Fails rather than skips where the stack has no way to sign people in: a skip would hide the coverage."""
+    """Where Dex uses the stub (`diagnosed` skips the others), a missing route fails: a skip would hide it."""
     with api_session(cfg, logins=LOGINS, what="the DuckDB checks", scope=PERSON_SCOPE) as api:
         if api is None:
             raise E2EError("the DuckDB checks need the e2e GitHub stub and the platform API route; see the skip above")
@@ -222,6 +223,9 @@ def dump_query_pod_state(cfg: E2EConfig, stage: str) -> None:
 def diagnosed(check: Callable[[E2EConfig], None]) -> Callable[[E2EConfig], None]:
     @functools.wraps(check)
     def run(cfg: E2EConfig) -> None:
+        if not dex_points_at_stub(cfg):
+            log.info("Skipping a DuckDB check: Dex signs people in through GitHub itself, not the e2e stub.")
+            return
         try:
             check(cfg)
         except Exception:
