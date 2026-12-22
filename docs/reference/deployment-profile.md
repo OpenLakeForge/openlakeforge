@@ -374,7 +374,7 @@ empty, and every entry is an IPv4 CIDR block. `0.0.0.0/0`, `::/0`, an IPv6
 block, an empty list and anything that is not a CIDR are refused. `local` and
 `onprem` refuse the field: the cluster is not olf's.
 
-Without the field, a foundation deploy or plan on `aws` and `azure` refuses before Terraform runs, and a destroy refuses after `terraform init`, before it destroys anything (Terraform needs the value to destroy too). The other two behave as before.
+Without the field, a foundation deploy or plan on `aws` and `azure` refuses before Terraform runs, and a foundation destroy refuses after `terraform init`, before it destroys the foundation (Terraform needs the value to destroy too). A foundation with no state is a no-op, and `olf infra destroy` removes the platform before it reaches this check. The other two behave as before.
 
 | Provider | Terraform setting | Without the list |
 | --- | --- | --- |
