@@ -43,8 +43,8 @@ locals {
   }
 
   # The collector's and the agent-sandbox controller's pods run in namespaces of their own, so their rows name those
-  # scopes rather than shared. A DuckDB pod runs in its stage's query namespace.
-  workload_scope = { for name in keys(var.workloads) : name => lookup({ "log-collector" = "log-collector", "agent-sandbox-controller" = "agent-sandbox", "duckdb-query" = "query" }, name, "shared") }
+  # scopes rather than shared. A DuckDB pod and its stage's gateway run in the stage's query namespace.
+  workload_scope = { for name in keys(var.workloads) : name => lookup({ "log-collector" = "log-collector", "agent-sandbox-controller" = "agent-sandbox", "duckdb-query" = "query", "query-gateway" = "query" }, name, "shared") }
   workload_namespace = {
     shared        = var.shared_namespace
     log-collector = var.log_collector_namespace

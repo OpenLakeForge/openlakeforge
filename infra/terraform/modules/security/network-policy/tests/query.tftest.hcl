@@ -12,15 +12,31 @@ variables {
   apiserver_cidrs         = ["10.96.0.1/32"]
   node_cidrs              = ["172.18.0.2/32"]
   workloads = {
-    duckdb-query = { app = "duckdb-query" }
-    polaris      = { "app.kubernetes.io/name" = "polaris", "app.kubernetes.io/instance" = "polaris" }
+    duckdb-query  = { app = "duckdb-query" }
+    query-gateway = { "app.kubernetes.io/name" = "query-gateway" }
+    platform-api  = { "app.kubernetes.io/name" = "platform-api" }
+    polaris       = { "app.kubernetes.io/name" = "polaris", "app.kubernetes.io/instance" = "polaris" }
   }
   flows = [
     {
       id    = "F57"
-      from  = { scope = "shared", pods = { "app.kubernetes.io/name" = "query-gateway" } }
+      from  = { scope = "query", pods = { "app.kubernetes.io/name" = "query-gateway" } }
       to    = { scope = "query", pods = { app = "duckdb-query" } }
       ports = [9495]
+      tag   = "T"
+    },
+    {
+      id    = "F59"
+      from  = { scope = "shared", pods = { "app.kubernetes.io/name" = "platform-api" } }
+      to    = { scope = "query", pods = { "app.kubernetes.io/name" = "query-gateway" } }
+      ports = [8080]
+      tag   = "T"
+    },
+    {
+      id    = "F20"
+      from  = { scope = "query", pods = { "app.kubernetes.io/name" = "query-gateway" } }
+      to    = { scope = "apiserver" }
+      ports = [443, 6443]
       tag   = "T"
     },
     {
@@ -49,7 +65,7 @@ run "each_query_namespace_is_denied_and_its_pods_reach_only_polaris_and_dns" {
 
   assert {
     condition = (
-      toset(keys(kubernetes_network_policy_v1.workload)) == toset(["duckdb-query/dev", "duckdb-query/prod", "polaris"])
+      toset(keys(kubernetes_network_policy_v1.workload)) == toset(["duckdb-query/dev", "duckdb-query/prod", "query-gateway/dev", "query-gateway/prod", "platform-api", "polaris"])
       && kubernetes_network_policy_v1.workload["duckdb-query/prod"].metadata[0].namespace == "olf-prod-query"
     )
     error_message = "the DuckDB pods get a policy in each query namespace, and the other workloads keep theirs"
@@ -60,7 +76,7 @@ run "each_query_namespace_is_denied_and_its_pods_reach_only_polaris_and_dns" {
       length(kubernetes_network_policy_v1.workload["duckdb-query/dev"].spec[0].ingress) == 1
       && kubernetes_network_policy_v1.workload["duckdb-query/dev"].spec[0].ingress[0].ports[0].port == "9495"
       && kubernetes_network_policy_v1.workload["duckdb-query/dev"].spec[0].ingress[0].from[0].pod_selector[0].match_labels == tomap({ "app.kubernetes.io/name" = "query-gateway" })
-      && kubernetes_network_policy_v1.workload["duckdb-query/dev"].spec[0].ingress[0].from[0].namespace_selector[0].match_labels == tomap({ "openlakeforge.io/scope" = "shared" })
+      && kubernetes_network_policy_v1.workload["duckdb-query/dev"].spec[0].ingress[0].from[0].namespace_selector[0].match_labels == tomap({ "openlakeforge.io/scope" = "query" })
     )
     error_message = "the DuckDB pods accept only the gateway, on the sidecar's port"
   }
@@ -83,6 +99,30 @@ run "each_query_namespace_is_denied_and_its_pods_reach_only_polaris_and_dns" {
   }
 }
 
+run "each_stage_gateway_accepts_only_the_platform_api_and_reaches_the_api_server_and_the_pods" {
+  command = plan
+
+  assert {
+    condition = (
+      length(kubernetes_network_policy_v1.workload["query-gateway/dev"].spec[0].ingress) == 1
+      && kubernetes_network_policy_v1.workload["query-gateway/dev"].metadata[0].namespace == "olf-dev-query"
+      && kubernetes_network_policy_v1.workload["query-gateway/dev"].spec[0].ingress[0].ports[0].port == "8080"
+      && kubernetes_network_policy_v1.workload["query-gateway/dev"].spec[0].ingress[0].from[0].pod_selector[0].match_labels == tomap({ "app.kubernetes.io/name" = "platform-api" })
+      && kubernetes_network_policy_v1.workload["query-gateway/dev"].spec[0].ingress[0].from[0].namespace_selector[0].match_labels == tomap({ "openlakeforge.io/scope" = "shared" })
+    )
+    error_message = "the gateway accepts the platform API on 8080 and no one else"
+  }
+
+  assert {
+    condition = (
+      length(kubernetes_network_policy_v1.workload["query-gateway/dev"].spec[0].egress) == 3
+      && kubernetes_network_policy_v1.workload["query-gateway/dev"].spec[0].egress[1].ports[0].port == "9495"
+      && kubernetes_network_policy_v1.workload["query-gateway/dev"].spec[0].egress[2].ports[0].port == "443"
+    )
+    error_message = "the gateway reaches DNS, the DuckDB pods and the API server"
+  }
+}
+
 run "stage_rows_do_not_reach_the_query_namespace" {
   command = plan
 
@@ -100,7 +140,7 @@ run "no_query_namespace_renders_nothing" {
   }
 
   assert {
-    condition     = length(kubernetes_network_policy_v1.query_default_deny) == 0 && toset(keys(kubernetes_network_policy_v1.workload)) == toset(["polaris"])
+    condition     = length(kubernetes_network_policy_v1.query_default_deny) == 0 && toset(keys(kubernetes_network_policy_v1.workload)) == toset(["platform-api", "polaris"])
     error_message = "a stack without the DuckDB engine renders no query policy"
   }
 }
