@@ -96,3 +96,22 @@ run "the_issuer_is_required" {
 
   expect_failures = [var.issuer_url]
 }
+
+run "a_recreated_query_namespace_gets_a_new_key_job" {
+  command = apply
+
+  override_resource {
+    target = kubernetes_namespace_v1.query
+    values = {
+      metadata = { uid = "uid-two" }
+    }
+  }
+
+  assert {
+    condition = (
+      kubernetes_job_v1.gateway_key.metadata[0].name == "${local.gateway_key_name}-${substr(sha256("${local.gateway_key_script}${var.bootstrap_job_image}uid-two"), 0, 10)}"
+      && kubernetes_job_v1.gateway_key.metadata[0].name != "${local.gateway_key_name}-${substr(sha256("${local.gateway_key_script}${var.bootstrap_job_image}uid-one"), 0, 10)}"
+    )
+    error_message = "the Job name follows the query namespace's UID, so a recreated namespace gets its key published again"
+  }
+}

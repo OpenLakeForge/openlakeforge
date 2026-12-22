@@ -99,9 +99,11 @@ resource "kubernetes_role_binding_v1" "gateway_key" {
   }
 }
 
+# The namespace UID is in the name: when the query namespace is deleted and recreated its Secret is gone but this Job
+# survives in the shared namespace, so a new UID makes a new Job that publishes the key again.
 resource "kubernetes_job_v1" "gateway_key" {
   metadata {
-    name      = "${local.gateway_key_name}-${substr(sha256("${local.gateway_key_script}${var.bootstrap_job_image}"), 0, 10)}"
+    name      = "${local.gateway_key_name}-${substr(sha256("${local.gateway_key_script}${var.bootstrap_job_image}${kubernetes_namespace_v1.query.metadata[0].uid}"), 0, 10)}"
     namespace = var.shared_namespace
     labels    = local.gateway_key_labels
   }
