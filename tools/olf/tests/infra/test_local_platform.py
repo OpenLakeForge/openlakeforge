@@ -2103,11 +2103,14 @@ def _with_duckdb(config: LocalDeploymentConfig) -> LocalDeploymentConfig:
     return LocalDeploymentConfig.from_environment({}, context=replace(config.context, topology=topology))
 
 
-def test_a_stack_that_needs_no_trino_tells_the_root_to_deploy_none(tmp_path: Path) -> None:
+def test_a_stack_that_needs_no_trino_tells_the_root_to_deploy_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from dataclasses import replace
 
     from olf.common.profile import ComputeEngine
 
+    monkeypatch.setattr(platform, "manifest_path", lambda *_a, **_k: tmp_path / "agent-sandbox.yaml")
     config = _with_duckdb(_config(tmp_path, profile=Profile.SLIM))
     assert "trino_enabled" not in platform.query_engine_variables(config)
 

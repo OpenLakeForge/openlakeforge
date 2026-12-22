@@ -2139,9 +2139,10 @@ def test_each_condition_of_the_no_trino_rule_keeps_trino_when_it_fails(change: d
 @pytest.mark.parametrize("capability", ["analytics", "governance"])
 def test_an_enabled_capability_keeps_trino_because_it_reads_through_it(capability: str) -> None:
     topology = _without_trino()
-    (stage,) = topology.stages
-    capabilities = dataclasses.replace(stage.capabilities, **{capability: True})
-    stages = (dataclasses.replace(stage, capabilities=capabilities),)
+    stages = tuple(
+        dataclasses.replace(stage, capabilities=dataclasses.replace(stage.capabilities, **{capability: True}))
+        for stage in topology.stages
+    )
 
     assert dataclasses.replace(topology, stages=stages).trino_required
 
