@@ -626,6 +626,7 @@ def test_gold_on_polaris_is_maintained_with_floe_for_each_table_of_the_catalog(
         "dry_run": False,
     }
     assert _gold_metadata(result)["tables"] == 2
+    assert _gold_metadata(result)["tool"] == "pyiceberg"
 
 
 def test_gold_dry_run_on_polaris_reports_snapshots_orphan_files_and_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -671,8 +672,10 @@ def test_gold_on_aws_still_goes_through_trino(monkeypatch: pytest.MonkeyPatch) -
         product_dagster.gold_maintenance, "open_catalog", lambda: pytest.fail("Glue stages have no Polaris")
     )
 
-    assert product_dagster._gold_maintenance_job().execute_in_process().success
+    result = product_dagster._gold_maintenance_job().execute_in_process()
+    assert result.success
     assert any("EXECUTE expire_snapshots" in statement for statement in trino.statements)
+    assert _gold_metadata(result)["tool"] == "trino"
 
 
 def test_gold_connects_with_the_dbt_identity(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1905,3 +1908,23 @@ def test_a_sized_job_runs_its_floe_jobs_at_its_own_size(tmp_path: Path) -> None:
     # The sales Floe Job takes the size of the job that launches it, whichever of the domain's jobs that is.
     assert sized_for(runner, "order_revenue_pipeline", "sales").resources == asdict(_LARGE)
     assert sized_for(runner, "sales_core_pipeline", "sales").resources["memory_limit_mb"] == 6144
+
+
+def test_table_states_reads_snapshots_and_total_records_from_the_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
+    def table(snapshots: int, total_records: str | None) -> SimpleNamespace:
+        current = None
+        if total_records is not None:
+            current = SimpleNamespace(summary=SimpleNamespace(additional_properties={"total-records": total_records}))
+        return SimpleNamespace(
+            metadata=SimpleNamespace(snapshots=[object()] * snapshots), current_snapshot=lambda: current
+        )
+
+    loaded = {("sales_gold", "daily"): table(3, "120"), ("sales_gold", "empty"): table(0, None)}
+    catalog = _FakeCatalog({"sales_gold": ["daily", "empty"]})
+    monkeypatch.setattr(catalog, "load_table", loaded.__getitem__)
+    monkeypatch.setattr(product_dagster.gold_maintenance, "open_catalog", lambda: catalog)
+
+    assert product_dagster.gold_maintenance.table_states(["sales_gold", "missing"]) == {
+        "sales_gold": {"daily": (3, 120), "empty": (0, 0)},
+        "missing": {},
+    }
