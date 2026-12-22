@@ -118,7 +118,8 @@ class StageCatalog:
     # With authentication off it serves every request and holds the catalog's content (BootstrapPlan.anonymous).
     # None on a stage that deploys no Trino.
     catalog: Credential | None
-    # The Trino and Floe credentials of earlier deployments, removed once the stage has `processing`.
+    # The credentials an earlier deployment left, removed once the stage has `processing`: the old Trino and Floe
+    # ones, and `trino-catalog-<stage>` on a stage that no longer deploys a Trino.
     legacy: tuple[Credential, ...] = ()
     # None is keyed mode: the stage's store has no STS, so its catalog vends nothing (ADR 0019 D4). Per stage,
     # because each stage's storage binding is its own.
@@ -563,6 +564,17 @@ def bootstrap_plan(contracts: ProviderContracts) -> BootstrapPlan | None:
         )
         for stage in stages
     }
+    trino_catalog = {
+        name: _credential(
+            f"trino-catalog-{name}",
+            f"polaris-{name}-trino-catalog-creds",
+            "POLARIS",
+            namespace,
+            recreatable=namespace != shared,
+        )
+        for name, namespace in trino_namespaces.items()
+    }
+    without_trino = {stage.name.value for stage in stages if stage.query.get("coordinator") == "none"}
     return BootstrapPlan(
         shared_namespace=shared,
         stages=tuple(
@@ -577,16 +589,10 @@ def bootstrap_plan(contracts: ProviderContracts) -> BootstrapPlan | None:
                 # namespace both run in.
                 processing=_stage_credential(stage, "floe", f"olf-{stage.name.value}-processing"),
                 deployer=_stage_credential(stage, "deployer"),
-                catalog=_credential(
-                    f"trino-catalog-{stage.name.value}",
-                    f"polaris-{stage.name.value}-trino-catalog-creds",
-                    "POLARIS",
-                    trino_namespaces[stage.name.value],
-                    recreatable=trino_namespaces[stage.name.value] != shared,
-                )
-                if stage.query.get("coordinator") != "none"
-                else None,
+                catalog=None if stage.name.value in without_trino else trino_catalog[stage.name.value],
                 legacy=(
+                    # Left by a deployment that had a Trino; a later one with Trino mints it again.
+                    *((trino_catalog[stage.name.value],) if stage.name.value in without_trino else ()),
                     _credential(
                         f"trino-{stage.name.value}",
                         f"polaris-{stage.name.value}-trino-creds",

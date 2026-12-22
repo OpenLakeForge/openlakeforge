@@ -98,10 +98,10 @@ or `shared/query` and the shared endpoint (AWS and Azure, until the cloud
 milestone). A reference to another stage's query service is rejected, and
 stage-scoped endpoints must differ between stages. A stage that deploys no
 Trino adds `coordinator: none` to its query binding: the endpoint stays, and
-the Polaris bootstrap creates no Trino credential and waits for no Trino. The
-local root emits the stage-scoped shape (#976); `shared.query` stays in the document until AWS and
-Azure leave the shared one, and the local root points it at the selected
-stage's coordinator.
+the Polaris bootstrap removes the Trino credential an earlier deploy left and
+waits for no Trino. The local root emits the stage-scoped shape (#976);
+`shared.query` stays in the document until AWS and Azure leave the shared one,
+and the local root points it at the selected stage's coordinator.
 
 `stages.<name>.orchestration.code_locations` carries the stage's Dagster
 user-code deployments as `{name, definitions_module}` entries — the same list

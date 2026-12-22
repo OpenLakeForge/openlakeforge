@@ -813,6 +813,10 @@ def test_a_stage_without_a_coordinator_gets_no_trino_credential_and_no_trino_is_
         return {"query": {**base.stages[StageName(stage)].query, "coordinator": "none"}}
 
     contracts = _contracts(dev=none("dev"), prod=none("prod"))
+    # A stack that had a Trino: switching it off removes what the earlier deploy created.
+    bootstrap_from_contract(base, environ=_ENVIRON)
+    assert "secret/olf-dev/polaris-dev-trino-catalog-creds" in cluster.load()
+    cluster.argv.clear()
 
     bootstrap_from_contract(contracts, environ=_ENVIRON)
 
@@ -820,6 +824,11 @@ def test_a_stage_without_a_coordinator_gets_no_trino_credential_and_no_trino_is_
     assert not any("trino-catalog" in key for key in cluster.load())
     assert not any(name.startswith("trino-") for name in fake.state()["principals"])
     assert [argv for argv in cluster.argv if argv[0] in ("patch", "rollout")] == []
+
+    bootstrap_from_contract(base, environ=_ENVIRON)
+
+    assert "secret/olf-dev/polaris-dev-trino-catalog-creds" in cluster.load()
+    assert "trino-catalog-dev" in fake.state()["principals"]
 
 
 def test_nothing_is_reached_without_a_polaris_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
