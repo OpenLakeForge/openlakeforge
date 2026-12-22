@@ -101,7 +101,7 @@ are not reused.
 | F40 | the alert evaluator | any address outside the pod and Service ranges | 443 | the webhook receivers, HTTPS only |
 | F41 | the alert evaluator | the alert e2e's stub receiver (label `openlakeforge.io/e2e=alert-receiver`, #1173) | 8443 | F40 excludes the pod and Service ranges. The e2e also puts a temporary policy beside the stub that admits only the evaluator |
 | F42 | the platform API | the log collector's spool probe (`log-collector-probe`) | 2021 | the oldest spooled file's age and the spool's size per stage (ADR 0022); no log text |
-| F43 | the platform API | Polaris's management port (`polaris-mgmt`) | 8182 | `GET /q/health/ready` with no credential; the REST API on 8181 stays closed to the platform API |
+| F43 | the platform API | Polaris's management port (`polaris-mgmt`) | 8182 | `GET /q/health/ready` with no credential; the REST API on 8181 is F60 |
 | F44 | the alert evaluator | the platform API (`platform-api.olf-system:8080`) | 8080 | each stage's services route (ADR 0023), with a projected ServiceAccount token the API checks by TokenReview over its F20 egress |
 | F45 | the platform API | Prometheus | 9090 | `query` and `query_range` for the named series of ADR 0024; Prometheus has no authentication, so this is its one way in. F45 to F51 render only when the profile enables metrics |
 | F46 | Prometheus | kube-apiserver | 443, 6443 | node discovery with its ServiceAccount token |
@@ -119,6 +119,7 @@ are not reused.
 | F57 | the stage's query gateway (`app.kubernetes.io/name=query-gateway`, in `olf-<stage>-query`) | the DuckDB pods (`app=duckdb-query`) in each stage's query namespace `olf-<stage>-query` | 9495 | the TLS sidecar in front of Quack; the gateway's ServiceAccount alone may manage the claims behind those pods (ADR 0026 D5, D8). Rendered only with `spec.query.engine: duckdb` |
 | F58 | the DuckDB pods | Polaris 8181; SeaweedFS S3 8333 | 8181, 8333 | the catalog with the person's own token, and the table files with the credentials Polaris vends. The pods reach nothing else but DNS: not the API server, PostgreSQL, OpenMetadata, another stage or an address outside the cluster, and no stage pod reaches them |
 | F59 | the platform API | each stage's query gateway (`app.kubernetes.io/name=query-gateway`) in `olf-<stage>-query` | 8080 | a person's pod and statements, with their token and the key in the Secret `olf-query-gateway-key-<stage>`; the gateway accepts no other caller (ADR 0026 D8). Rendered only with `spec.query.engine: duckdb` |
+| F60 | the platform API | Polaris's REST API (`name=polaris`) | 8181 | the namespace and table listing of a `duckdb` stage's explorer, over Iceberg REST with the person's own token (the gateway has no listing routes, ADR 0026). The row is rendered whatever the engine, whenever the platform API runs; only `spec.query.engine: duckdb` makes the API use it |
 
 On the managed clouds (Scaleway Kapsule, OVHcloud MKS; the `s3-cloud` root) the
 same file is rendered with three rewrites, because the store and Trino differ.
