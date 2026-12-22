@@ -399,6 +399,16 @@ def _job_sizes() -> dict[str, JobSize]:
     return {job: size for job in profiles.jobs(stage) if (size := profiles.size(job, stage, sizes)) is not None}
 
 
+def _job_size(job: str) -> JobSize | None:
+    """The job's size from `jobs.yml`, else the stage's `spec.jobs.size`.
+
+    A job `jobs.yml` leaves out is still sized explicitly: with no resources of its own, its run pod would take the code
+    server's request, which `includeConfigInLaunchedRuns` puts over the run launcher's.
+    """
+    catalog = _size_catalog()
+    return _job_sizes().get(job) or (catalog.sizes[catalog.default] if catalog else None)
+
+
 def _run_sized(tags: dict[str, str], size: JobSize | None) -> dict[str, str]:
     """`tags` with the run pod's resources in its `dagster-k8s/config`, beside what that tag already carries."""
     if size is None:
@@ -428,7 +438,7 @@ def _executor(spec: ProductDefinitionSpec, inputs: ResolvedProductInputs) -> Exe
         return in_process_executor
     from dagster_k8s import k8s_job_executor
 
-    size = _job_sizes().get(spec.job_name)
+    size = _job_size(spec.job_name)
     # Dagster gives step pods the run launcher's config but not the job's tags, so the job's own is repeated.
     config = json.loads(_run_sized(_bronze_source_binding_tags(inputs), size).get(K8S_CONFIG_TAG, "{}"))
     executor: dict[str, Any] = {
@@ -441,14 +451,10 @@ def _executor(spec: ProductDefinitionSpec, inputs: ResolvedProductInputs) -> Exe
             "pod_template_spec_metadata": {"labels": {"app.kubernetes.io/component": "run_worker"}},
         },
     }
-    catalog = _size_catalog()
-    # A job `jobs.yml` leaves out still sizes its dbt step from the stage's `spec.jobs.size`, as its run pod keeps the
-    # platform's.
-    dbt_size = size or (catalog.sizes[catalog.default] if catalog else None)
-    if dbt_size is not None:
+    if size is not None:
         # Merged over step_k8s_config by op name, so the dbt step keeps the label and the bindings.
         executor["per_step_k8s_config"] = {
-            _dbt_op_name(spec.product): {"container_config": {"resources": dbt_size.dbt.kubernetes()}}
+            _dbt_op_name(spec.product): {"container_config": {"resources": size.dbt.kubernetes()}}
         }
     return with_oom_hint(k8s_job_executor.configured(executor), stage=_stage(), dbt_op_name=_dbt_op_name(spec.product))
 
@@ -573,7 +579,7 @@ def maintain_gold(context) -> None:
 
 
 def _gold_maintenance_job() -> JobDefinition:
-    @job(name="gold_maintenance", tags=_run_sized({}, _job_sizes().get("gold_maintenance")))
+    @job(name="gold_maintenance", tags=_run_sized({}, _job_size("gold_maintenance")))
     def gold_maintenance():
         """Expire old snapshots and remove orphan files of the Gold tables: with Floe on Polaris, else through Trino."""
         maintain_gold()
@@ -582,7 +588,7 @@ def _gold_maintenance_job() -> JobDefinition:
 
 
 def _silver_maintenance_job() -> JobDefinition:
-    @job(name="silver_maintenance", tags=_run_sized({}, _job_sizes().get("silver_maintenance")))
+    @job(name="silver_maintenance", tags=_run_sized({}, _job_size("silver_maintenance")))
     def silver_maintenance():
         """Expire old snapshots and remove orphan files of the Silver tables Floe writes; Gold's are dbt's."""
         maintain_silver()
@@ -754,7 +760,7 @@ def build_product_definitions(spec: ProductDefinitionSpec) -> Definitions:
         ),
         executor_def=_executor(spec, inputs),
         tags={
-            **_run_sized(_bronze_source_binding_tags(inputs), _job_sizes().get(spec.job_name)),
+            **_run_sized(_bronze_source_binding_tags(inputs), _job_size(spec.job_name)),
             SILVER_DOMAIN_TAG: spec.domain,
             PRODUCT_TAG: spec.product,
         },

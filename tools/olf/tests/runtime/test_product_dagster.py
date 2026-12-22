@@ -1808,8 +1808,20 @@ def test_on_an_in_pod_engine_a_job_jobs_yml_leaves_out_sizes_its_dbt_step_from_t
 
     config = job.executor_def.config_schema.resolve_config({}).value["config"]
 
-    assert config["step_k8s_config"]["container_config"] == {"env": _BINDING_ENV}
+    assert config["step_k8s_config"]["container_config"] == {"env": _BINDING_ENV, "resources": _SIZE.run.kubernetes()}
     assert config["per_step_k8s_config"][gold.op.name]["container_config"] == {"resources": _SIZE.dbt.kubernetes()}
+
+
+def test_a_job_jobs_yml_leaves_out_sizes_its_run_pod_from_the_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Without resources of its own, the run pod would take the code server's request (includeConfigInLaunchedRuns).
+    monkeypatch.setattr(product_dagster, "_size_catalog", lambda: SizeCatalog("small", {"small": _SIZE}))
+    (job,) = _sales_product(monkeypatch, tmp_path, {}).jobs
+    (silver,) = product_dagster.build_maintenance_definitions(stage="dev").jobs
+
+    assert _k8s_config(job.tags)["container_config"] == {"env": _BINDING_ENV, "resources": _SIZE.run.kubernetes()}
+    assert _k8s_config(silver.tags)["container_config"]["resources"] == _SIZE.run.kubernetes()
 
 
 def test_without_the_catalog_an_unlisted_job_gets_no_step_sizes(
