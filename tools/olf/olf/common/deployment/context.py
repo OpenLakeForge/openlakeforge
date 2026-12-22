@@ -289,15 +289,18 @@ class DeploymentPaths:
 class DeploymentFeatures:
     governance_enabled: bool
     analytics_enabled: bool
+    # Topology-wide, never per stage: the local root's `trino_enabled` is one switch for every stage.
+    trino_enabled: bool = True
 
     @classmethod
     def for_stage(cls, topology: DeploymentTopology, stage: StageName) -> DeploymentFeatures:
         resolved = topology.stage(stage)
         if resolved is None or not resolved.enabled:
-            return cls(governance_enabled=False, analytics_enabled=False)
+            return cls(governance_enabled=False, analytics_enabled=False, trino_enabled=topology.trino_required)
         return cls(
             governance_enabled=resolved.capabilities.governance,
             analytics_enabled=resolved.capabilities.analytics,
+            trino_enabled=topology.trino_required,
         )
 
     @classmethod
@@ -312,6 +315,7 @@ class DeploymentFeatures:
         return cls(
             governance_enabled=any(stage.capabilities.governance for stage in enabled),
             analytics_enabled=any(stage.capabilities.analytics for stage in enabled),
+            trino_enabled=topology.trino_required,
         )
 
 

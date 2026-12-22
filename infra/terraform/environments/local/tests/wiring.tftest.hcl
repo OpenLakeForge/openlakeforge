@@ -1143,3 +1143,28 @@ run "trino_renders_no_gateway" {
     error_message = "the default engine renders no gateways"
   }
 }
+
+# #890: olf sends trino_enabled = false for a Slim stack whose engines need no Trino.
+run "no_trino_deploys_no_coordinator_route_or_endpoint" {
+  command = plan
+
+  variables {
+    access_tls    = "local-ca"
+    trino_enabled = false
+  }
+
+  assert {
+    condition     = length(module.trino) == 0
+    error_message = "trino_enabled = false deploys no coordinator"
+  }
+
+  assert {
+    condition     = [for ref in keys(output.route_groups) : ref if endswith(ref, "/query") || endswith(ref, "/query_api")] == []
+    error_message = "no Trino, no stage/<name>/query route and no /v1 path"
+  }
+
+  assert {
+    condition     = jsondecode(module.platform_api[0].settings_json).query_endpoints == {}
+    error_message = "the platform API is given no Trino endpoint"
+  }
+}
