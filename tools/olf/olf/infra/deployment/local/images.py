@@ -161,7 +161,7 @@ def duckdb_query_image(config: LocalDeploymentConfig) -> str:
 def prepare_duckdb_query_image(
     config: LocalDeploymentConfig, tools: Toolkit, image: str, *, env: Mapping[str, str]
 ) -> None:
-    """Make the `image` that `duckdb_query_variables` chose available to kind: build the source-named one, else load it."""
+    """Make the `image` that `duckdb_query_variables` chose available to kind: build or load it."""
     if image != duckdb_query_image(config):
         from olf.infra.deployment.local import prefetch
 
