@@ -530,3 +530,31 @@ def test_state_guard_refuses_a_create_resource_group_that_disagrees_with_the_sta
             AzureBackend().check_foundation_state(config, tools, environ=_VM, env={})
     else:
         AzureBackend().check_foundation_state(config, tools, environ=_VM, env={})
+
+
+def test_indented_tfvars_assignments_are_read(tmp_path: Path) -> None:
+    indented = '  resource_group_name = "RG-OLF"\n\tnode_vm_size = "Standard_B2s"\n'
+    _write_tfvars(tmp_path, indented + '  location = "westeurope"\n')
+
+    with pytest.raises(DeploymentPreconditionError, match="westeurope"):
+        AzureBackend().foundation_apply_variables(_config(tmp_path), {})
+    _write_tfvars(tmp_path, indented)
+    variables = AzureBackend().foundation_apply_variables(_config(tmp_path), {})
+    assert "node_vm_size" not in variables
+
+
+def test_destroy_is_refused_when_the_state_owns_the_group_and_the_profile_says_it_does_not(tmp_path: Path) -> None:
+    from olf.infra.deployment.cloud import foundation
+
+    runner = _StateRunner({_GROUP, _CLUSTER})
+
+    with pytest.raises(DeploymentPreconditionError, match=r"spec\.provider\.account\.create_resource_group"):
+        foundation.foundation_down(
+            _config(tmp_path, create=False),
+            _toolkit(runner),
+            AzureBackend(_Azure()),
+            environ=_VM,
+            env={},
+        )
+
+    assert not any("destroy" in call.argv for call in runner.calls)

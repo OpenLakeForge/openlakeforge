@@ -1951,6 +1951,8 @@ def legacy_single_stage_topology(
     cluster_context: str | None = None,
     region: str | None = None,
     account: str | None = None,
+    resource_group: str | None = None,
+    create_resource_group: bool = False,
 ) -> DeploymentTopology:
     """The v0.2 compatibility path: `olf infra deploy --provider <provider>
     --profile <preset>` resolves to one enabled DEV stage using the preset's
@@ -1959,7 +1961,14 @@ def legacy_single_stage_topology(
     rather than a second code path."""
     profile = DeploymentProfile(
         name="legacy",
-        provider=ProviderSpec(type=provider, cluster_context=cluster_context, region=region, account=account),
+        provider=ProviderSpec(
+            type=provider,
+            cluster_context=cluster_context,
+            region=region,
+            account=account,
+            resource_group=resource_group,
+            create_resource_group=create_resource_group,
+        ),
         preset=preset,
         stages=(StageSpec(name=StageName.DEV),),
     )

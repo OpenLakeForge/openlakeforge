@@ -204,6 +204,8 @@ def foundation_down(
 
     tfvars_file = _resolve_foundation_tfvars_file(config, backend, environ, foundation_dir)
     var_files = (str(tfvars_file),) if tfvars_file is not None else ()
+    # Destroy removes whatever the state owns, a resource group included, whatever the profile says.
+    backend.check_foundation_state(config, tools, environ=environ, env=env)
 
     if cluster_in_state and restore_foundation_outputs(config, tools, backend, environ=environ, env=env):
         _require_platform_gone(config, tools, backend, env=env, force=force)

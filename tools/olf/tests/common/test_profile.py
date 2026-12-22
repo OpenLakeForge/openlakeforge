@@ -2412,3 +2412,15 @@ def test_provider_tags_reject_a_refused_provider_shape_key_or_value(
     with pytest.raises(DeploymentProfileError, match="spec.provider.tags"):
         validate_deployment_profile(document)
     assert _schema_errors(document, tmp_path)
+
+
+def test_legacy_single_stage_topology_carries_the_azure_resource_group() -> None:
+    topology = legacy_single_stage_topology(
+        provider=Provider.AZURE,
+        preset=Preset.SLIM,
+        region="northeurope",
+        resource_group="rg-olf",
+        create_resource_group=True,
+    )
+
+    assert (topology.resource_group, topology.create_resource_group) == ("rg-olf", True)

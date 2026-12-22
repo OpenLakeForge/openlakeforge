@@ -34,10 +34,10 @@ from olf.infra.deployment.portforward import ForwardTarget
 from olf.infra.tooling.azure import ACR_USERNAME, AzureSdk
 
 _DEFAULT_CLUSTER_NAME = "aks-openlakeforge-poc"
-_TFVARS_LOCATION = re.compile(r'^location\s*=\s*"([^"]*)"', re.MULTILINE)
-_TFVARS_GROUP = re.compile(r'^resource_group_name\s*=\s*"([^"]+)"', re.MULTILINE)
-_TFVARS_CREATE_GROUP = re.compile(r"^create_resource_group\s*=\s*(true|false)", re.MULTILINE)
-_TFVARS_VM_SIZE = re.compile(r'^node_vm_size\s*=\s*"([^"]+)"', re.MULTILINE)
+_TFVARS_LOCATION = re.compile(r'^[ \t]*location\s*=\s*"([^"]*)"', re.MULTILINE)
+_TFVARS_GROUP = re.compile(r'^[ \t]*resource_group_name\s*=\s*"([^"]+)"', re.MULTILINE)
+_TFVARS_CREATE_GROUP = re.compile(r"^[ \t]*create_resource_group\s*=\s*(true|false)", re.MULTILINE)
+_TFVARS_VM_SIZE = re.compile(r'^[ \t]*node_vm_size\s*=\s*"([^"]+)"', re.MULTILINE)
 _GROUP_ADDR = "azurerm_resource_group.this[0]"
 
 
