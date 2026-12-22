@@ -2275,6 +2275,64 @@ def test_local_and_onprem_refuse_a_kubernetes_version(fixture, message, tmp_path
     assert _schema_errors(document, tmp_path)
 
 
+_CIDR_PROVIDERS = ["aws", "azure", "scaleway", "ovhcloud"]
+
+
+def _cidr_document(provider: str, cidrs: object) -> dict:
+    document = _load_fixture("valid_slim_local.yaml")
+    document["spec"]["provider"] = {"type": provider, "region": "fr-par"}
+    document["spec"]["cluster"] = {"api_access_cidrs": cidrs}
+    return document
+
+
+@pytest.mark.parametrize("provider", _CIDR_PROVIDERS)
+def test_api_access_cidrs_are_parsed_resolved_and_in_the_schema(provider: str, tmp_path: Path) -> None:
+    document = _cidr_document(provider, ["203.0.113.0/24", "198.51.100.7/32"])
+
+    topology = resolve_topology(validate_deployment_profile(document))
+
+    assert topology.api_access_cidrs == ("203.0.113.0/24", "198.51.100.7/32")
+    assert json.loads(topology.render_json())["cluster"]["api_access_cidrs"] == ["203.0.113.0/24", "198.51.100.7/32"]
+    assert not _schema_errors(document, tmp_path)
+
+
+def test_without_api_access_cidrs_the_resolved_json_has_no_key() -> None:
+    topology = resolve_topology(validate_deployment_profile(_load_fixture(_AWS)))
+
+    assert topology.api_access_cidrs == ()
+    assert "api_access_cidrs" not in json.loads(topology.render_json())["cluster"]
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        (["not-a-cidr"], "must be CIDR blocks"),
+        (["203.0.113.5/24"], "must be CIDR blocks"),
+        ([7], "must be CIDR blocks"),
+        (["0.0.0.0/0"], "may not allow every address"),
+        (["::/0"], "may not allow every address"),
+        (["2001:db8::/32"], "IPv4"),
+        ([], "non-empty list"),
+        ("203.0.113.0/24", "non-empty list"),
+    ],
+)
+def test_a_bad_api_access_cidrs_entry_is_refused(value, message: str, tmp_path: Path) -> None:
+    document = _cidr_document("aws", value)
+
+    with pytest.raises(DeploymentProfileError, match=message):
+        validate_deployment_profile(document)
+
+
+@pytest.mark.parametrize("fixture", ["valid_slim_local.yaml", "valid_slim_onprem.yaml"])
+def test_local_and_onprem_refuse_api_access_cidrs(fixture: str, tmp_path: Path) -> None:
+    document = _load_fixture(fixture)
+    document["spec"]["cluster"] = {"api_access_cidrs": ["203.0.113.0/24"]}
+
+    with pytest.raises(DeploymentProfileError, match="not accepted on provider"):
+        validate_deployment_profile(document)
+    assert _schema_errors(document, tmp_path)
+
+
 def _tags_document(provider: str, tags: object) -> dict:
     document = _load_fixture("valid_slim_local.yaml")
     document["spec"]["provider"] = {"type": provider, "tags": tags}

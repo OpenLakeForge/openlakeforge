@@ -28,6 +28,15 @@ resource "ovh_cloud_project_kube" "this" {
   plan         = "free"
 }
 
+# Once created, only these addresses reach the Kubernetes API, so the list must
+# include the address olf deploys from.
+resource "ovh_cloud_project_kube_iprestrictions" "this" {
+  count        = length(var.api_access_cidrs) > 0 ? 1 : 0
+  service_name = ovh_cloud_project_kube.this.service_name
+  kube_id      = ovh_cloud_project_kube.this.id
+  ips          = var.api_access_cidrs
+}
+
 # Hourly billing: a monthly-billed node is charged for the whole month even
 # when the cluster is destroyed after one session.
 resource "ovh_cloud_project_kube_nodepool" "this" {
