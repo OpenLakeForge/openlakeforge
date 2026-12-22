@@ -183,3 +183,41 @@ def test_expire_sets_the_shutdown_time_to_now_so_the_next_ensure_makes_a_new_cla
 
     assert shutdown(api, pod) == "2026-12-21T09:00:00Z"
     assert manager.ensure("alice@example.com").name != pod.name
+
+
+def test_concurrent_ensures_for_one_person_create_one_claim(api: FakeApi) -> None:
+    import threading
+    import time
+
+    real = api.__call__
+
+    def slow(
+        method: str, path: str, query: Mapping[str, str], body: Mapping[str, Any] | None, content_type: str
+    ) -> tuple[int, Mapping[str, Any]]:
+        result = real(method, path, query, body, content_type)
+        if method == "GET" and path == BASE:
+            time.sleep(0.2)  # both callers have listed before either has created
+        return result
+
+    manager = ClaimManager(NAMESPACE, transport=slow, clock=lambda: api.now)
+    pods: list[Pod] = []
+    threads = [threading.Thread(target=lambda: pods.append(manager.ensure("alice@example.com"))) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert len(api.claims) == 1
+    assert pods[0].name == pods[1].name
+
+
+def test_a_late_extend_does_not_revive_an_expired_claim(api: FakeApi, manager: ClaimManager) -> None:
+    pod = manager.ensure("alice@example.com")
+    manager.expire(pod)
+    expired = shutdown(api, pod)
+
+    manager.extend(pod)
+    replacement = manager.ensure("alice@example.com")
+
+    assert shutdown(api, pod) == expired
+    assert replacement.name != pod.name

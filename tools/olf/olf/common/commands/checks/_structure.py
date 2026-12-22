@@ -293,6 +293,7 @@ REQUIRED_PATHS: tuple[str, ...] = (
     "packages/query-gateway/uv.lock",
     "packages/query-gateway/openlakeforge_query_gateway/__init__.py",
     "packages/query-gateway/openlakeforge_query_gateway/claims.py",
+    "packages/query-gateway/openlakeforge_query_gateway/app.py",
     "packages/platform-api/openlakeforge_platform_api/__init__.py",
     "packages/platform-api/openlakeforge_platform_api/permissions.toml",
     "tools/olf/olf/infra/k8s.py",
