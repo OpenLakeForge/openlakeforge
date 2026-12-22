@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Protocol, TypeGuard
 from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import DeploymentPreconditionError, UnsupportedProviderError
 from olf.common.deployment.inspection import DoctorReport, project_not_runnable_reason
-from olf.common.profile import Provider, QueryEngine
+from olf.common.profile import Provider
 from olf.common.provider_traits import PROVIDER_TRAITS, provider_traits
 from olf.common.tooling.toolkit import Toolkit
 
@@ -161,7 +161,7 @@ class DeploymentEngine:
     )
 
     def deploy(self, phase: DeploymentPhase = DeploymentPhase.ALL) -> None:
-        self._require_deployable_query_engine()
+        self._require_vended_storage()
         if phase in (DeploymentPhase.ALL, DeploymentPhase.ARTIFACTS):
             self._require_runnable_project()
         phases = self._phase_deploy_order if phase == DeploymentPhase.ALL else (phase,)
@@ -202,7 +202,7 @@ class DeploymentEngine:
 
     def plan(self, phase: DeploymentPhase = DeploymentPhase.ALL) -> bool:
         """Plan supported static phases and return whether Terraform found changes."""
-        self._require_deployable_query_engine()
+        self._require_vended_storage()
         return self.provider.plan(phase)
 
     def doctor(self, phase: DeploymentPhase = DeploymentPhase.ALL) -> DoctorReport:
@@ -232,15 +232,11 @@ class DeploymentEngine:
         else:
             raise ValueError(f"deploy does not support phase {phase!r}")
 
-    def _require_deployable_query_engine(self) -> None:
-        """Refuse before anything changes. A store without STS gets its own error first; DuckDB then stays refused
-        until the Platform API queries it (#1996), since a deploy would send queries to Trino."""
+    def _require_vended_storage(self) -> None:
+        """Refuse before anything changes: DuckDB on a store that cannot vend credentials."""
         from olf.infra.deployment.activation import require_vended_storage_in_profile
 
-        topology = self.provider.context.topology
-        require_vended_storage_in_profile(topology)
-        if topology.query_engine is QueryEngine.DUCKDB:
-            raise DeploymentPreconditionError("spec.query.engine 'duckdb' is not deployable yet (#888)")
+        require_vended_storage_in_profile(self.provider.context.topology)
 
     def _require_runnable_project(self) -> None:
         """Fail before a dynamic-artifact deploy mutates infrastructure.

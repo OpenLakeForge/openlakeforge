@@ -345,3 +345,5 @@ nothing yet. The fields are decided here and implemented by #1931
   (experimental) on the Slim preset on `local` and `onprem` where every enabled
   stage's storage vends credentials (#888), replacing the #547 gate;
   `olf infra deploy` refuses it until it is deployable.
+- 2026-12-22 (#1996): D1: `olf infra deploy` and `plan` no longer refuse `spec.query.engine: duckdb`;
+  the Platform API sends its queries to each stage's gateway.

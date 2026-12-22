@@ -1111,3 +1111,35 @@ run "duckdb_gives_each_enabled_stage_a_query_namespace" {
     error_message = "each enabled stage gets olf-<stage>-query"
   }
 }
+
+run "duckdb_points_the_platform_api_at_each_stage_gateway_and_its_key" {
+  command = plan
+
+  variables {
+    query_engine                = "duckdb"
+    duckdb_query_image          = "duckdb-query:test"
+    query_gateway_image         = "query-gateway:test"
+    agent_sandbox_manifest_path = "../../modules/query/agent-sandbox/tests/agent-sandbox-fixture.yaml"
+  }
+
+  assert {
+    condition = (
+      jsondecode(module.platform_api[0].settings_json).query_engine == "duckdb"
+      && alltrue([
+        for stage, gateway in jsondecode(module.platform_api[0].settings_json).query_gateways :
+        startswith(gateway.url, "http://") && strcontains(gateway.url, "olf-${stage}-query") && endswith(gateway.catalog_url, ":8181/api/catalog") && gateway.catalog == "lakehouse_${stage}"
+      ])
+      && toset(keys(jsondecode(module.platform_api[0].settings_json).query_gateways)) == toset(keys(module.duckdb_stage))
+    )
+    error_message = "a duckdb profile renders each stage's gateway URL, Polaris REST base and catalog into the platform API"
+  }
+}
+
+run "trino_renders_no_gateway" {
+  command = plan
+
+  assert {
+    condition     = jsondecode(module.platform_api[0].settings_json).query_engine == "trino" && jsondecode(module.platform_api[0].settings_json).query_gateways == {}
+    error_message = "the default engine renders no gateways"
+  }
+}

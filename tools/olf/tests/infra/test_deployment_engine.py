@@ -205,12 +205,12 @@ def test_duckdb_on_a_store_without_sts_is_refused_before_any_provider_step(actio
     assert provider.calls == []
 
 
-def test_duckdb_on_a_store_with_sts_is_still_refused_until_the_platform_api_queries_it(tmp_path: Path) -> None:
+@pytest.mark.parametrize("action", ["deploy", "plan"])
+def test_duckdb_on_a_store_with_sts_is_no_longer_refused(action: str, tmp_path: Path) -> None:
     provider = _FakeProvider(_runnable_project(tmp_path))
     topology = replace(provider.context.topology, query_engine=QueryEngine.DUCKDB)
     provider.context = replace(provider.context, topology=topology)
 
-    with pytest.raises(DeploymentPreconditionError, match=r"not deployable yet \(#888\)"):
-        DeploymentEngine(provider).deploy()
+    getattr(DeploymentEngine(provider), action)()
 
-    assert provider.calls == []
+    assert provider.calls != []

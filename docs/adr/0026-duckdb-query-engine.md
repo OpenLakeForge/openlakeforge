@@ -128,3 +128,4 @@ person. Enforced by: the gateway's Role and NetworkPolicy (#1995), and
 - 2026-12-21 (#1986): D1 to D8 added; proposed, not built.
 - 2026-12-22 (#1992): D5 now uses the cluster CA and a per-namespace wildcard certificate instead of a per-stage query CA.
 - 2026-12-22 (#1995): D8 now places one gateway in each stage's query namespace instead of one shared gateway in `olf-system`; the Platform API reaches it with a key minted in-cluster.
+- 2026-12-22 (#1996): the Platform API queries each stage's gateway, lists schemas and tables from Polaris's REST API (F60), and `olf infra deploy` no longer refuses `duckdb`.

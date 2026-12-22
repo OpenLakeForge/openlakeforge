@@ -364,3 +364,43 @@ run "another_stages_database_is_refused" {
 
   expect_failures = [var.openmetadata_databases]
 }
+
+run "duckdb_gateways_reach_the_settings_and_their_keys_the_environment" {
+  command = plan
+
+  variables {
+    public_origin = "http://olf.localhost"
+    person_query  = true
+    query_engine  = "duckdb"
+    query_gateways = {
+      dev = {
+        url             = "http://gateway.olf-dev-query.svc.cluster.local:8080"
+        catalog_url     = "http://polaris.olf-system:8181/api/catalog"
+        catalog         = "lakehouse_dev"
+        key_secret_name = "olf-query-gateway-key-dev"
+      }
+    }
+  }
+
+  assert {
+    condition = (
+      jsondecode(kubernetes_config_map_v1.settings.data["settings.json"]).query_engine == "duckdb"
+      && jsondecode(kubernetes_config_map_v1.settings.data["settings.json"]).query_gateways.dev.url == "http://gateway.olf-dev-query.svc.cluster.local:8080"
+      && jsondecode(kubernetes_config_map_v1.settings.data["settings.json"]).query_gateways.dev.catalog == "lakehouse_dev"
+    )
+    error_message = "the engine and each gateway's URL, catalog URL and catalog must reach settings.json"
+  }
+
+  assert {
+    condition = [
+      for env in kubernetes_deployment_v1.platform_api.spec[0].template[0].spec[0].container[0].env :
+      env.value_from[0].secret_key_ref[0].name if env.name == "OPENLAKEFORGE_QUERY_GATEWAY_KEY_DEV"
+    ] == ["olf-query-gateway-key-dev"]
+    error_message = "the gateway key must be mounted from its Secret"
+  }
+
+  assert {
+    condition     = !strcontains(kubernetes_config_map_v1.settings.data["settings.json"], "olf-query-gateway-key")
+    error_message = "the settings file must not name the key Secret"
+  }
+}
