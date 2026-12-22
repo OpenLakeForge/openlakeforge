@@ -12,6 +12,7 @@ concrete implementations.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -46,6 +47,13 @@ def pinned_kubernetes_version(config: CloudDeploymentConfig) -> dict[str, str]:
     foundation on its own default, so a profile without the field renders as before."""
     version = config.context.topology.kubernetes_version
     return {} if version == KUBERNETES_LATEST else {"kubernetes_version": version}
+
+
+def api_access_variables(config: CloudDeploymentConfig, name: str = "api_access_cidrs") -> dict[str, str]:
+    """The profile's `api_access_cidrs` as the foundation's list variable `name`; absent passes nothing, so a profile
+    without the field renders as before."""
+    cidrs = config.context.topology.api_access_cidrs
+    return {name: json.dumps(list(cidrs))} if cidrs else {}
 
 
 @dataclass(frozen=True)

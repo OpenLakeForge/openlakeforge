@@ -49,6 +49,21 @@ resource "scaleway_k8s_cluster" "this" {
   }
 }
 
+# Creating the ACL replaces the cluster's default rule that allows every
+# address, so the list must include the address olf deploys from. Deleting the
+# ACL restores the default rule.
+resource "scaleway_k8s_acl" "this" {
+  count      = length(var.api_access_cidrs) > 0 ? 1 : 0
+  cluster_id = scaleway_k8s_cluster.this.id
+
+  dynamic "acl_rules" {
+    for_each = var.api_access_cidrs
+    content {
+      ip = acl_rules.value
+    }
+  }
+}
+
 resource "scaleway_k8s_pool" "this" {
   cluster_id = scaleway_k8s_cluster.this.id
   name       = "default"
