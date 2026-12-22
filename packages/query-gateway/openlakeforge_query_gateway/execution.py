@@ -237,6 +237,7 @@ class Sessions:
         extend_every: float = 60.0,
         clock: Callable[[], float] = time.monotonic,
         timer: Callable[..., Any] = threading.Timer,
+        release: Callable[[str, str], None] = lambda subject, statement_id: None,
     ) -> None:
         self._claims = claims
         self._connect = connect
@@ -248,6 +249,7 @@ class Sessions:
         self._extend_every = extend_every
         self._clock = clock
         self._timer = timer
+        self._release = release  # told (subject, statement id) whenever a statement is dropped; must not block
         self._subjects: dict[str, _Subject] = {}
         self._guard = threading.Lock()
 
@@ -261,7 +263,7 @@ class Sessions:
             lock.release()  # the idle entry was evicted while we waited; start again with a fresh one
         try:
             if entry.statement is not None:
-                self._drop(entry, entry.statement)
+                self._drop(entry, subject, entry.statement)
             statement = _Statement(self._connection(entry, subject))
             with entry.guard:
                 entry.statement, entry.starting = statement, False
@@ -314,16 +316,29 @@ class Sessions:
         if (lock := self._take(entry, statement)) is None:
             return  # a successor started meanwhile; this statement is already gone
         try:
-            self._drop(entry, statement)
+            self._drop(entry, subject, statement)
         finally:
             lock.release()
 
+    def current(self, subject: str) -> str | None:
+        """The id of the subject's live statement, if any."""
+        with self._guard:
+            entry = self._subjects.get(subject)
+        if entry is None:
+            return None
+        with entry.guard:
+            statement = entry.statement
+            return None if statement is None or statement.closed else statement.id
+
     def close(self) -> None:
         with self._guard:
-            entries = list(self._subjects.values())
-        for entry in entries:
+            entries = list(self._subjects.items())
+        for subject, entry in entries:
             if entry.conn is not None:
                 entry.conn.close()
+            statement = entry.statement
+            if statement is not None:
+                self._release(subject, statement.id)
 
     def _entry(self, subject: str) -> _Subject:
         with self._guard:
@@ -424,7 +439,7 @@ class Sessions:
         finally:
             fresh.release()
 
-    def _drop(self, entry: _Subject, statement: _Statement) -> None:
+    def _drop(self, entry: _Subject, subject: str, statement: _Statement) -> None:
         """With the connection lock held: forget `statement` and close its result, unless a successor replaced it."""
         with entry.guard:
             statement.closed = True
@@ -433,6 +448,8 @@ class Sessions:
             current = entry.statement is statement
             if current:
                 entry.statement = None
+        if current:
+            self._release(subject, statement.id)
         if current and entry.conn is statement.conn:  # and the connection was not abandoned
             statement.conn.close_result()
 
@@ -511,5 +528,6 @@ class Sessions:
                     del self._subjects[subject]
             if conn is not None:
                 conn.close()  # also drops the result
+            self._release(subject, statement.id)
         finally:
             lock.release()

@@ -6,7 +6,7 @@ import hmac
 import os
 import secrets
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
@@ -107,22 +107,34 @@ class Pager:
     """Numbers the pages of each person's one live statement. A page whose response was lost can be asked for again
     and is answered with the same rows; skipping a page is refused, so rows are never silently dropped."""
 
-    def __init__(self, sessions: Sessions) -> None:
-        self._sessions = sessions
+    def __init__(self, new_sessions: Callable[[Callable[[str, str], None]], Sessions]) -> None:
         self._delivered: dict[str, _Delivered] = {}  # one entry per person, replaced by their next statement
         self._locks: dict[str, threading.Lock] = {}
-        self._guard = threading.Lock()
+        self._guard = threading.Lock()  # for the two dicts only; never held across a call into Sessions
+        self.sessions = new_sessions(self.release)
+
+    def release(self, subject: str, statement_id: str) -> None:
+        """Sessions dropped a statement (idle, cancelled, replaced, closed): forget its cached page."""
+        with self._guard:
+            delivered = self._delivered.get(subject)
+            if delivered is not None and delivered.id == statement_id:
+                del self._delivered[subject]
 
     def start(self, subject: str, token: str, sql: str, size: int) -> dict[str, Any]:
-        statement_id = self._sessions.submit(subject, token, sql)  # not under the lock: it may wait for a cancel
+        statement_id = self.sessions.submit(subject, token, sql)  # not under the lock: it may wait for a cancel
         delivered = _Delivered(statement_id)
         with self._lock(subject):
-            self._delivered[subject] = delivered
+            # A newer statement may have replaced this one while it waited for the lock; it keeps its entry.
+            if self.sessions.current(subject) != statement_id:
+                raise NotFoundError("statement not found")
+            with self._guard:
+                self._delivered[subject] = delivered
             return self._serve(subject, delivered, 0, size)
 
     def fetch(self, subject: str, statement_id: str, number: int, size: int) -> dict[str, Any]:
         with self._lock(subject):
-            delivered = self._delivered.get(subject)
+            with self._guard:
+                delivered = self._delivered.get(subject)
             if delivered is None or not secrets.compare_digest(
                 delivered.id.encode(), statement_id.encode(errors="replace")
             ):
@@ -136,14 +148,10 @@ class Pager:
             return self._serve(subject, delivered, number, size)
 
     def cancel(self, subject: str, statement_id: str) -> None:
-        self._sessions.cancel(subject, statement_id)  # not under the lock: it waits for the statement to stop
-        with self._lock(subject):
-            delivered = self._delivered.get(subject)
-            if delivered is not None and delivered.id == statement_id:
-                del self._delivered[subject]
+        self.sessions.cancel(subject, statement_id)  # not under the lock: it waits for the statement to stop
 
     def _serve(self, subject: str, delivered: _Delivered, number: int, size: int) -> dict[str, Any]:
-        page = self._sessions.page(subject, delivered.id, size)
+        page = self.sessions.page(subject, delivered.id, size)
         body = _body(delivered.id, page, number, size)
         if not page.pending:  # a pending answer carries no rows, so the same page is asked for again
             delivered.number, delivered.body = number, body
@@ -168,12 +176,16 @@ def _body(statement_id: str, page: Page, number: int, size: int) -> dict[str, An
 
 
 def create_app(
-    key: str, validator: TokenValidator, claims: Claims, sessions: Sessions, close_sessions: bool = False
+    key: str,
+    validator: TokenValidator,
+    claims: Claims,
+    new_sessions: Callable[[Callable[[str, str], None]], Sessions],
+    close_sessions: bool = False,
 ) -> FastAPI:
     if len(key) < MIN_KEY_LENGTH:
         raise RuntimeError(f"the gateway key must be at least {MIN_KEY_LENGTH} characters")
     app = FastAPI(title="OpenLakeForge query gateway", docs_url=None, redoc_url=None, openapi_url=None)
-    pager = Pager(sessions)
+    pager = Pager(new_sessions)  # the sessions report each statement they drop, so the pager forgets its page
 
     @app.exception_handler(GatewayError)
     async def _gateway_error(_: Request, exc: GatewayError) -> JSONResponse:
@@ -245,7 +257,7 @@ def create_app(
         return Response(status_code=204)
 
     if close_sessions:
-        app.router.on_shutdown.append(sessions.close)
+        app.router.on_shutdown.append(pager.sessions.close)
     return app
 
 
@@ -256,4 +268,8 @@ def main() -> FastAPI:
     claims = ClaimManager(settings.namespace, settings.pool, settings.idle_ttl, settings.max_age)
     connector = TlsConnector(settings.ca_file, settings.catalog_name, settings.catalog_url)
     validator = TokenValidator(settings.issuer_url, settings.audiences, settings.ca_file)
-    return create_app(key, validator, claims, Sessions(claims, connector), close_sessions=True)
+
+    def new_sessions(release: Callable[[str, str], None]) -> Sessions:
+        return Sessions(claims, connector, release=release)
+
+    return create_app(key, validator, claims, new_sessions, close_sessions=True)

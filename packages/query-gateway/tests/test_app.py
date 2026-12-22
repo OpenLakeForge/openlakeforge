@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import pytest
@@ -96,8 +96,14 @@ def client(claims: FakeClaims, connections: list[FakeConnection]) -> TestClient:
         connections.append(FakeConnection(pod))
         return connections[-1]
 
-    sessions = Sessions(claims, connect, first_page_wait=0.5)
+    sessions = factory(claims, connect, first_page_wait=0.5)
     return TestClient(create_app(KEY, FakeValidator(), claims, sessions))  # type: ignore[arg-type]
+
+
+def factory(
+    claims: FakeClaims, connect: Callable[[Pod], FakeConnection], **settings: Any
+) -> Callable[[Callable[[str, str], None]], Sessions]:
+    return lambda release: Sessions(claims, connect, release=release, **settings)
 
 
 def auth(subject: str = "ada", key: str = KEY) -> dict[str, str]:
@@ -161,7 +167,7 @@ def test_a_missing_or_bad_token_is_refused(client: TestClient, authorization: st
 def test_an_unreachable_issuer_is_unavailable(claims: FakeClaims) -> None:
     validator = FakeValidator()
     validator.unavailable = True
-    app = create_app(KEY, validator, claims, Sessions(claims, FakeConnection))  # type: ignore[arg-type]
+    app = create_app(KEY, validator, claims, factory(claims, FakeConnection))  # type: ignore[arg-type]
 
     response = TestClient(app).post("/v1/pod", headers=auth())
 
@@ -197,7 +203,7 @@ def test_a_second_statement_while_one_runs_is_busy(claims: FakeClaims) -> None:
             gate.wait(5)
             return super().execute(sql)
 
-    sessions = Sessions(claims, Slow, busy_wait=0.2, first_page_wait=0.1)
+    sessions = factory(claims, Slow, busy_wait=0.2, first_page_wait=0.1)
     client = TestClient(create_app(KEY, FakeValidator(), claims, sessions))  # type: ignore[arg-type]
     try:
         first = client.post("/v1/statements", json={"sql": "SELECT 1"}, headers=auth())
@@ -210,8 +216,8 @@ def test_a_second_statement_while_one_runs_is_busy(claims: FakeClaims) -> None:
 
 def test_the_key_must_be_long_enough_and_healthz_needs_no_credentials(claims: FakeClaims) -> None:
     with pytest.raises(RuntimeError):
-        create_app("short", FakeValidator(), claims, Sessions(claims, FakeConnection))  # type: ignore[arg-type]
-    app = create_app(KEY, FakeValidator(), claims, Sessions(claims, FakeConnection))  # type: ignore[arg-type]
+        create_app("short", FakeValidator(), claims, factory(claims, FakeConnection))  # type: ignore[arg-type]
+    app = create_app(KEY, FakeValidator(), claims, factory(claims, FakeConnection))  # type: ignore[arg-type]
     assert TestClient(app).get("/healthz").status_code == 200
 
 
@@ -245,7 +251,7 @@ def test_a_failed_catalog_sign_in_is_denied_not_a_sql_error(claims: FakeClaims) 
         def identify(self, token: str) -> None:
             raise duckdb.Error("401 Unauthorized secret-detail")
 
-    sessions = Sessions(claims, Denied, first_page_wait=0.5)
+    sessions = factory(claims, Denied, first_page_wait=0.5)
     client = TestClient(create_app(KEY, FakeValidator(), claims, sessions))  # type: ignore[arg-type]
 
     response = client.post("/v1/statements", json={"sql": "SELECT 1"}, headers=auth())
@@ -282,3 +288,75 @@ def test_a_statement_id_with_non_ascii_characters_is_not_found(client: TestClien
 
     assert client.get("/v1/statements/caf\u00e9?page=1", headers=auth()).status_code == 404
     assert client.delete("/v1/statements/caf\u00e9", headers=auth()).status_code == 404
+
+
+def test_a_late_post_for_a_replaced_statement_does_not_displace_the_newer_one(claims: FakeClaims) -> None:
+    import threading
+
+    pod_ready = threading.Event()
+    first_submitted = threading.Event()
+    proceed = threading.Event()
+
+    class Gated(FakeConnection):
+        def execute(self, sql: str) -> list[Column]:
+            if sql == "older":
+                first_submitted.set()
+            return super().execute(sql)
+
+    class Slow(Sessions):
+        """Holds the older POST between `submit` returning and the pager publishing it."""
+
+        def submit(self, subject: str, token: str, sql: str) -> str:
+            statement_id = super().submit(subject, token, sql)
+            if sql == "older":
+                pod_ready.set()
+                proceed.wait(5)
+            return statement_id
+
+    app = create_app(
+        KEY,
+        FakeValidator(),  # type: ignore[arg-type]
+        claims,
+        lambda release: Slow(claims, Gated, release=release, busy_wait=2, first_page_wait=0.5),
+    )
+    client = TestClient(app)
+    older: list[Any] = []
+    thread = threading.Thread(
+        target=lambda: older.append(client.post("/v1/statements", json={"sql": "older"}, headers=auth()))
+    )
+    thread.start()
+    pod_ready.wait(5)
+
+    newer = client.post("/v1/statements", json={"sql": "newer"}, headers=auth()).json()
+    proceed.set()
+    thread.join()
+
+    assert older[0].status_code == 404
+    assert client.get(newer["next"] or f"/v1/statements/{newer['id']}?page=1", headers=auth()).status_code == 200
+
+
+def test_the_pager_forgets_a_statement_the_sessions_dropped(claims: FakeClaims) -> None:
+    timers: list[Any] = []
+
+    class Timer:
+        def __init__(self, interval: float, function: Callable[..., None], args: tuple[Any, ...]) -> None:
+            self.function, self.args, self.daemon = function, args, False
+            timers.append(self)
+
+        def start(self) -> None: ...
+
+        def cancel(self) -> None: ...
+
+    app = create_app(
+        KEY,
+        FakeValidator(),  # type: ignore[arg-type]
+        claims,
+        factory(claims, FakeConnection, first_page_wait=0.5, timer=Timer),
+    )
+    client = TestClient(app)
+    first = client.post("/v1/statements", json={"sql": "SELECT 1", "page_size": 2}, headers=auth()).json()
+
+    timers[-1].function(*timers[-1].args)  # the idle timer fires
+
+    assert client.get(first["next"], headers=auth()).status_code == 404
+    assert client.get(f"/v1/statements/{first['id']}?page=0", headers=auth()).status_code == 404

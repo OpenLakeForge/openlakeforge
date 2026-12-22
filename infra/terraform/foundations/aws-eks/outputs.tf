@@ -75,3 +75,8 @@ output "foundation_contract" {
     ecr_project_code_repository_url = aws_ecr_repository.project_code.repository_url
   }
 }
+
+output "kubernetes_version" {
+  description = "Kubernetes minor version the cluster runs, such as \"1.32\". olf reads it to refuse a downgrade."
+  value       = try(regex("^[0-9]+\\.[0-9]+", aws_eks_cluster.this.version), aws_eks_cluster.this.version)
+}
