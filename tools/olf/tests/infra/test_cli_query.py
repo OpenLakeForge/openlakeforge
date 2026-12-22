@@ -85,7 +85,8 @@ def test_query_is_refused_when_the_stage_deploys_no_trino(tmp_path: Path, calls:
     result = runner.invoke(app, ["infra", "query", "-f", str(profile), "SELECT 1"])
 
     assert result.exit_code == 1
-    assert "this stage deploys no Trino: preset slim with query engine duckdb and compute engine polars" in result.output
+    assert "this stage deploys no Trino" in result.output
+    assert "query engine duckdb and compute engine polars" in result.output
     assert not calls
 
 

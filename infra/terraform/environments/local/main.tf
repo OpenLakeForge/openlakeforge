@@ -125,8 +125,8 @@ locals {
   enabled_stages   = { for name, stage in var.stages : name => stage if stage.enabled }
   analytics_stages = { for name, stage in local.enabled_stages : name => stage if stage.analytics }
   # Stages with a coordinator: none when olf deploys no Trino (a Slim stack whose engines need none, #890).
-  trino_stages = var.trino_enabled ? local.enabled_stages : {}
-  governed_stages  = { for name, stage in local.enabled_stages : name => stage if stage.governance }
+  trino_stages    = var.trino_enabled ? local.enabled_stages : {}
+  governed_stages = { for name, stage in local.enabled_stages : name => stage if stage.governance }
   # Shared services are provisioned once for the whole deployment, so
   # governance follows any enabled stage asking for it.
   governance_enabled = length([for stage in values(local.enabled_stages) : true if stage.governance]) > 0
