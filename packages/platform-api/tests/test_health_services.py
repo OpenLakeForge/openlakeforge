@@ -197,7 +197,7 @@ def test_a_stage_with_no_trino_url_reports_trino_as_disabled_never_as_a_fault(
 
     rows = api.get(STAGE, headers=_as(mint, "data-engineer")).json()["services"]
 
-    # Listed as disabled, not dropped: a disabled signal is what closes an alert opened while Trino was deployed.
+    # Listed as disabled, which opens no alert and closes none (ADR 0023, decision 11).
     assert {row["component"]: row["state"] for row in rows if row["service"] == "trino"} == {
         "trino.workloads": "disabled",
         "trino.readiness": "disabled",
