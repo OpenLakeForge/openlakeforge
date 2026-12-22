@@ -43,8 +43,8 @@ locals {
   }
 
   # The collector's and the agent-sandbox controller's pods run in namespaces of their own, so their rows name those
-  # scopes rather than shared. A DuckDB pod runs in its stage's query namespace.
-  workload_scope = { for name in keys(var.workloads) : name => lookup({ "log-collector" = "log-collector", "agent-sandbox-controller" = "agent-sandbox", "duckdb-query" = "query" }, name, "shared") }
+  # scopes rather than shared. A DuckDB pod and its stage's gateway run in the stage's query namespace.
+  workload_scope = { for name in keys(var.workloads) : name => lookup({ "log-collector" = "log-collector", "agent-sandbox-controller" = "agent-sandbox", "duckdb-query" = "query", "query-gateway" = "query" }, name, "shared") }
   workload_namespace = {
     shared        = var.shared_namespace
     log-collector = var.log_collector_namespace
@@ -287,13 +287,18 @@ resource "kubernetes_network_policy_v1" "workload" {
         dynamic "from" {
           for_each = contains(keys(local.cidrs), flow.value.from.scope) ? [] : [flow.value.from]
           content {
-            namespace_selector {
-              match_labels = from.value.scope == "stage" ? null : local.scope_labels[from.value.scope]
-              dynamic "match_expressions" {
-                for_each = from.value.scope == "stage" ? [1] : []
-                content {
-                  key      = "openlakeforge.io/stage"
-                  operator = "Exists"
+            # A query workload's query peer is in its own namespace (ADR 0026 D4: a stage's pods accept only that stage's
+            # gateway), so there is no namespace selector and the policy's namespace applies.
+            dynamic "namespace_selector" {
+              for_each = from.value.scope == "query" && local.workload_scope[each.value.workload] == "query" ? [] : [1]
+              content {
+                match_labels = from.value.scope == "stage" ? null : local.scope_labels[from.value.scope]
+                dynamic "match_expressions" {
+                  for_each = from.value.scope == "stage" ? [1] : []
+                  content {
+                    key      = "openlakeforge.io/stage"
+                    operator = "Exists"
+                  }
                 }
               }
             }
@@ -350,13 +355,17 @@ resource "kubernetes_network_policy_v1" "workload" {
         dynamic "to" {
           for_each = contains(keys(local.cidrs), flow.value.to.scope) ? [] : [flow.value.to]
           content {
-            namespace_selector {
-              match_labels = to.value.scope == "stage" ? null : local.scope_labels[to.value.scope]
-              dynamic "match_expressions" {
-                for_each = to.value.scope == "stage" ? [1] : []
-                content {
-                  key      = "openlakeforge.io/stage"
-                  operator = "Exists"
+            # As the ingress peer: a query peer of a query workload is the policy's own namespace.
+            dynamic "namespace_selector" {
+              for_each = to.value.scope == "query" && local.workload_scope[each.value.workload] == "query" ? [] : [1]
+              content {
+                match_labels = to.value.scope == "stage" ? null : local.scope_labels[to.value.scope]
+                dynamic "match_expressions" {
+                  for_each = to.value.scope == "stage" ? [1] : []
+                  content {
+                    key      = "openlakeforge.io/stage"
+                    operator = "Exists"
+                  }
                 }
               }
             }
