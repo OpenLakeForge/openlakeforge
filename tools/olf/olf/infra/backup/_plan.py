@@ -68,7 +68,7 @@ def plan_from_contract(
         secrets.append((shared_namespace, ROOT_CREDENTIALS_SECRET))
         credentials = [polaris.openmetadata]
         for stage in polaris.stages:
-            credentials += [stage.processing, stage.deployer, stage.catalog]
+            credentials += [c for c in (stage.processing, stage.deployer, stage.catalog) if c]
         secrets += [(credential.namespace, credential.secret) for credential in credentials]
     secrets += [(stage.namespace, "superset-credentials") for stage in contracts.analytics_stages.values()]
     if provider in ("local", "onprem"):  # the s3-cloud root creates no such user
