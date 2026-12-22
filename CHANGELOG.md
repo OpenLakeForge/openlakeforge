@@ -17,6 +17,18 @@ for how a release is cut and verified.
 
 ## [Unreleased]
 
+### Removed
+
+- olf no longer reads Terraform variables files for `aws` and `azure`: `AWS_TFVARS_FILE`,
+  `AZURE_TFVARS_FILE`, `sandbox.tfvars` at the old default paths and `--var-file` on a cloud
+  provider are refused, naming the profile field that now carries each variable
+  (`spec.provider.tags`, `spec.cluster.api_access_cidrs`, `spec.cluster.kubernetes_version`,
+  `spec.provider.account`, `AZURE_NODE_VM_SIZE`). `vpc_cidr`, `project_code_ecr_repository_name`,
+  `bucket_name_prefix`, the four bucket names, `rds_instance_class`, `node_os_disk_size_gb`,
+  `acr_sku` and `dns_prefix` have no replacement and keep their Terraform defaults. `aws` and
+  `azure` also refuse a profile without `spec.cluster.api_access_cidrs`, and `azure` one without
+  `spec.provider.account.resource_group` (#1933).
+
 ### Added
 
 - `spec.provider.account` names the Azure resource group (`resource_group`, and
@@ -63,6 +75,12 @@ for how a release is cut and verified.
 - The project-code image and `olf` use floe-python 1.7.0 and dagster-floe
   0.14.0 (from 1.3.0 and 0.10.0). dagster-floe 0.13 can size a Floe Job by the
   Dagster job that launches it (`job_resources`), which per-job sizing needs.
+- The portal is 0.7.9. Its sidebar lists Queries, Files and Monitoring only when the
+  Platform API says the deployment provides them, so Slim shows Services, Queries
+  and Files, and Monitoring appears once a metrics backend is configured
+  (openlakeforge-portal#59). Its image no longer ships npm and upgrades its Alpine
+  packages, which clears the 51 HIGH and CRITICAL findings an image scan reported on
+  0.7.8 (openlakeforge-portal#61).
 - Where Polaris catalogs Gold (`local`, `onprem`, `scaleway`, `ovhcloud`), the
   `gold_maintenance` job runs Floe's `maintain_table` through PyIceberg in the
   run pod and needs no Trino. On `aws` and `azure` Trino still maintains Gold

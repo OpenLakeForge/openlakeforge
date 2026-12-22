@@ -17,7 +17,7 @@ variable "kubeconfig_path" {
 }
 
 variable "default_tags" {
-  description = "Tags applied to every taggable resource via the provider default_tags block. Account-mandated tags (Project/Owner/Requester/Env/IaC) are supplied via a .tfvars file. Casing is significant."
+  description = "Tags applied to every taggable resource via the provider default_tags block. olf passes the profile's spec.provider.tags. Casing is significant."
   type        = map(string)
   default     = {}
 }

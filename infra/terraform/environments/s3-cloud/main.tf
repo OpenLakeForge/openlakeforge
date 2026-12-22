@@ -569,6 +569,9 @@ module "log_collector" {
   s3_region               = local.object_store.contract.region
   credentials_secret_name = local.object_store.log_collector_secret_name
   probe_image             = var.platform_api_image
+
+  # The routes name namespaces by string, so the per-namespace Roles wait for them here.
+  depends_on = [kubernetes_namespace_v1.shared, kubernetes_namespace_v1.stage]
 }
 
 # ADR 0023: the alert evaluator, only with a receiver to notify.

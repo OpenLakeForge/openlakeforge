@@ -4,7 +4,7 @@ variable "namespace" {
 }
 
 variable "release_name" {
-  description = "Name of the DaemonSet, ServiceAccount, ClusterRole and ConfigMap."
+  description = "Name of the DaemonSet, ServiceAccount, per-namespace Roles and ConfigMap."
   type        = string
   default     = "log-collector"
 }

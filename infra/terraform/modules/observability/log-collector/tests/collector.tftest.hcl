@@ -133,15 +133,20 @@ run "objects_are_partitioned_by_the_hour_of_their_records" {
   }
 }
 
-run "rbac_is_read_only_on_pods_and_namespaces" {
+run "rbac_is_a_read_only_pod_role_per_collected_namespace" {
   command = plan
 
   assert {
     condition = (
-      toset(flatten([for r in kubernetes_cluster_role_v1.collector.rule : r.resources])) == toset(["pods", "namespaces"])
-      && toset(flatten([for r in kubernetes_cluster_role_v1.collector.rule : r.verbs])) == toset(["get", "list", "watch"])
+      toset([for r in kubernetes_role_v1.collector : r.metadata[0].namespace]) == toset([for r in var.routes : r.namespace])
+      && alltrue([for r in kubernetes_role_v1.collector : (
+        length(r.rule) == 1
+        && toset(r.rule[0].resources) == toset(["pods"])
+        && toset(r.rule[0].verbs) == toset(["get", "list", "watch"])
+      )])
+      && alltrue([for b in kubernetes_role_binding_v1.collector : b.role_ref[0].kind == "Role" && b.subject[0].name == kubernetes_service_account_v1.collector.metadata[0].name])
     )
-    error_message = "the ClusterRole must be get, list and watch on pods and namespaces only"
+    error_message = "one Role per route namespace, get/list/watch on pods only, bound to the collector; no cluster-wide rule"
   }
 }
 

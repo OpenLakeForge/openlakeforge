@@ -125,11 +125,6 @@ class OvhcloudBackend:
     def foundation_destroy_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
         return self._foundation_variables(config, environ)
 
-    def foundation_tfvars_file(
-        self, environ: Mapping[str, str], *, repo_root: Path, foundation_terraform_dir: Path
-    ) -> Path | None:
-        return None
-
     def resolve_foundation_facts(
         self, tools: Toolkit, *, foundation_terraform_dir: Path, env: Mapping[str, str]
     ) -> FoundationFacts:
@@ -236,12 +231,10 @@ class OvhcloudBackend:
     def _import(
         self, config: CloudDeploymentConfig, tools: Toolkit, address: str, resource_id: str, *, env: Mapping[str, str]
     ) -> None:
-        var_file = config.terraform.foundation_var_file
         tools.terraform.import_resource(
             config.paths.foundation_terraform_dir,
             address,
             resource_id,
-            var_files=(str(var_file),) if var_file is not None else (),
             variables=self.foundation_apply_variables(config, env),
             env=env,
         )
@@ -442,7 +435,6 @@ class OvhcloudBackend:
         facts: FoundationFacts,
         *,
         platform_dir: Path,
-        var_files: Sequence[Path | str],
         variables: Mapping[str, str],
         env: Mapping[str, str],
     ) -> None:

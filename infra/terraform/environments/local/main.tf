@@ -393,6 +393,9 @@ module "log_collector" {
   # The spool probe runs the platform API image, which olf loads into kind on every node.
   probe_image             = var.platform_api_image
   probe_image_pull_policy = local.platform_image_pull_policy
+
+  # The routes name namespaces by string, so the per-namespace Roles wait for them here.
+  depends_on = [kubernetes_namespace_v1.shared, kubernetes_namespace_v1.stage]
 }
 
 # ADR 0023: the alert evaluator, only with a receiver to notify. It runs the
