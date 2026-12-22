@@ -276,7 +276,7 @@ def test_spark_keyed_output_uses_the_polars_keyed_catalog_settings(tmp_path: Pat
     ("engine", "expected"), [("trino", "parquet"), ("duckdb", "parquet"), ("spark", "iceberg"), ("polars", None)]
 )
 def test_the_gold_project_gives_each_engine_the_file_format_it_accepts(engine: str, expected: str | None) -> None:
-    """dbt-polars fails every model that sets file_format on an Iceberg catalog; ignored_model_configs does not help."""
+    """dbt-polars fails every model that sets file_format on an Iceberg catalog; other unknown configs only warn."""
     native = pytest.importorskip("jinja2.nativetypes")  # comes with Dagster and dbt
     bundled = (Path(__file__).resolve().parents[4] / "lakehouse_code/gold/dbt_project.yml").read_text(encoding="utf-8")
 
