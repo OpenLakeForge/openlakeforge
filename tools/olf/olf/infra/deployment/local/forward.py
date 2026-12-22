@@ -52,7 +52,11 @@ def local_forward_spec(config: LocalDeploymentConfig, tools: Toolkit, *, env: Ma
             else []
         ),
         ForwardTarget("polaris", "svc/polaris", 8181, 8181, namespace=shared),
-        ForwardTarget("trino", f"svc/{trino_service}", 8080, 8080, namespace=trino_namespace),
+        *(
+            [ForwardTarget("trino", f"svc/{trino_service}", 8080, 8080, namespace=trino_namespace)]
+            if config.features.trino_enabled
+            else []
+        ),
     ]
 
     dagster_pod = resolve_dagster_webserver_pod(
@@ -88,10 +92,9 @@ def local_forward_spec(config: LocalDeploymentConfig, tools: Toolkit, *, env: Ma
             "  OpenMetadata UI:  http://localhost:8585  "
             "(admin@open-metadata.org; password in Secret openmetadata-admin)"
         )
-    banner += [
-        "  Trino UI:         http://localhost:8080",
-        "  Polaris API:      http://localhost:8181",
-    ]
+    if config.features.trino_enabled:
+        banner.append("  Trino UI:         http://localhost:8080")
+    banner.append("  Polaris API:      http://localhost:8181")
     if in_cluster_store:
         banner += [
             "  SeaweedFS S3:     http://localhost:9000",

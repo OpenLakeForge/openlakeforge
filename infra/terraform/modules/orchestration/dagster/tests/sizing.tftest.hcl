@@ -71,3 +71,27 @@ run "a_size_reaches_the_floe_job_and_the_run_limit" {
     error_message = "max_run_seconds must set the daemon's maxRuntimeSeconds"
   }
 }
+
+run "without_trino_the_run_pods_get_no_trino_environment" {
+  command = plan
+
+  variables {
+    trino_enabled = false
+  }
+
+  assert {
+    condition     = length([for item in local.runtime_env : item if strcontains(item.name, "TRINO")]) == 0
+    error_message = "a stage without Trino must not carry a Trino host, port, catalog or dbt user"
+  }
+}
+
+run "with_trino_the_run_pods_get_its_environment" {
+  command = plan
+
+  assert {
+    condition = toset([for item in local.runtime_env : item.name if strcontains(item.name, "TRINO")]) == toset([
+      "OPENLAKEFORGE_QUERY_TRINO_HOST", "OPENLAKEFORGE_QUERY_TRINO_PORT", "OPENLAKEFORGE_QUERY_TRINO_CATALOG", "OPENLAKEFORGE_DBT_TRINO_USER",
+    ])
+    error_message = "a stage with Trino keeps its host, port, catalog and dbt user"
+  }
+}

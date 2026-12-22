@@ -461,6 +461,12 @@ variable "query_engine" {
   }
 }
 
+variable "trino_enabled" {
+  description = "Whether each enabled stage deploys its own Trino. olf sends false when the profile needs none: preset slim, no analytics or governance, and neither spec.query.engine nor spec.compute.engine is trino (#890)."
+  type        = bool
+  default     = true
+}
+
 variable "agent_sandbox_manifest_path" {
   description = "Local path of agent-sandbox's release manifest, which olf downloads and checks against release/component-catalog.yaml (components.manifests.agent-sandbox). Required with query_engine = duckdb."
   type        = string
