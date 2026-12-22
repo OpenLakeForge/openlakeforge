@@ -10,8 +10,9 @@ Settings are `OPENLAKEFORGE_QUERY_GATEWAY_*` environment variables (see
 `Settings.from_env` in `packages/query-gateway/openlakeforge_query_gateway/app.py`);
 `..._KEY_FILE` names the mounted file holding the per-stage shared key.
 
-The image is not published or deployed yet: the release workflow and the
-component catalog do not list it. Build it from the repository root:
+`release.yml` publishes it, and a release stamps its digest into the payload catalog
+(`components.images.query_gateway`); the repository catalog pins none. Build it from the
+repository root:
 
 ```bash
 uv run --project tools/olf --locked olf images build query-gateway

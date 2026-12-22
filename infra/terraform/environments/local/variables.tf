@@ -488,3 +488,14 @@ variable "duckdb_query_image" {
     error_message = "query_engine = duckdb needs duckdb_query_image."
   }
 }
+
+variable "query_gateway_image" {
+  description = "The query gateway image of each stage (images/query-gateway). Required with query_engine = duckdb."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.query_engine != "duckdb" || var.query_gateway_image != null
+    error_message = "query_engine = duckdb needs query_gateway_image."
+  }
+}
