@@ -2103,6 +2103,20 @@ def _with_duckdb(config: LocalDeploymentConfig) -> LocalDeploymentConfig:
     return LocalDeploymentConfig.from_environment({}, context=replace(config.context, topology=topology))
 
 
+def test_a_stack_that_needs_no_trino_tells_the_root_to_deploy_none(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from olf.common.profile import ComputeEngine
+
+    config = _with_duckdb(_config(tmp_path, profile=Profile.SLIM))
+    assert "trino_enabled" not in platform.query_engine_variables(config)
+
+    topology = replace(config.context.topology, compute_engine=ComputeEngine.POLARS)
+    config = LocalDeploymentConfig.from_environment({}, context=replace(config.context, topology=topology))
+
+    assert platform.query_engine_variables(config)["trino_enabled"] == "false"
+
+
 def test_trino_deploys_no_duckdb_query_image(tmp_path: Path) -> None:
     assert platform.duckdb_query_variables(_config(tmp_path, profile=Profile.SLIM), {}) == {}
 

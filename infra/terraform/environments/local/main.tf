@@ -124,6 +124,8 @@ locals {
   # capability gate below. Nothing here re-reads the Deployment Profile.
   enabled_stages   = { for name, stage in var.stages : name => stage if stage.enabled }
   analytics_stages = { for name, stage in local.enabled_stages : name => stage if stage.analytics }
+  # Stages with a coordinator: none when olf deploys no Trino (a Slim stack whose engines need none, #890).
+  trino_stages = var.trino_enabled ? local.enabled_stages : {}
   governed_stages  = { for name, stage in local.enabled_stages : name => stage if stage.governance }
   # Shared services are provisioned once for the whole deployment, so
   # governance follows any enabled stage asking for it.
@@ -472,7 +474,7 @@ module "metrics" {
   # From the namespace resources, so kube-state-metrics' Roles are created after their namespaces.
   stage_namespaces    = { for name, namespace in kubernetes_namespace_v1.stage : name => namespace.metadata[0].name }
   platform_namespaces = [kubernetes_namespace_v1.log_collector.metadata[0].name]
-  trino_targets       = { for name, namespace in local.stage_namespaces : name => "${local.trino_service.name}.${namespace}.svc:${local.trino_service.port}" }
+  trino_targets       = { for name, namespace in local.stage_namespaces : name => "${local.trino_service.name}.${namespace}.svc:${local.trino_service.port}" if var.trino_enabled }
   # The SeaweedFS chart (4.54.0) starts every process with -metricsPort=9327 and names that port on its Services.
   object_store_targets = {
     for service in ["master", "volume", "filer", "s3"] : service => "seaweedfs-${service}.${kubernetes_namespace_v1.shared.metadata[0].name}.svc:9327" if !local.external_store
@@ -590,7 +592,7 @@ module "platform_api" {
   # person's token rides each request for Polaris (ADR 0019 D9).
   # Read server-side only.
   query_endpoints = {
-    for stage in keys(local.enabled_stages) : stage => {
+    for stage in keys(local.trino_stages) : stage => {
       statement_url = "http://${module.trino[stage].service_name}.${local.stage_namespaces[stage]}.svc.cluster.local:${module.trino[stage].http_port}/v1/statement"
       catalog       = local.stage_catalog_contracts[stage].catalog_name
     }
@@ -666,7 +668,7 @@ module "platform_api" {
   # names, so a fresh apply creates each Role after its namespace.
   probe_namespaces = { for name, ns in kubernetes_namespace_v1.stage : name => ns.metadata[0].name }
   trino_urls = {
-    for stage in keys(local.enabled_stages) :
+    for stage in keys(local.trino_stages) :
     stage => "http://${module.trino[stage].service_name}.${local.stage_namespaces[stage]}.svc.cluster.local:${module.trino[stage].http_port}"
   }
   bootstrap_job_image = local.bootstrap_job_image
@@ -741,7 +743,7 @@ module "perimeter" {
   protected_refs       = local.perimeter_protected_refs
   # The bare root page is ingress-only too: out of the contract, so out of protected_routes.
   path_refs = concat(
-    local.query_api_enabled ? [for name in keys(local.enabled_stages) : "stage/${name}/query_api"] : [],
+    local.query_api_enabled ? [for name in keys(local.trino_stages) : "stage/${name}/query_api"] : [],
     keys(local.static_root_routes),
   )
   scope          = local.identity_scope
@@ -868,7 +870,7 @@ module "polaris" {
 # stage's catalogs and its own object-store identity (ADR 0019 D8).
 module "trino" {
   source   = "../../modules/query/trino"
-  for_each = local.enabled_stages
+  for_each = local.trino_stages
 
   namespace          = kubernetes_namespace_v1.stage[each.key].metadata[0].name
   base_values_file   = "${path.root}/../../../helm/values/local/trino.yaml"
@@ -988,6 +990,7 @@ module "dagster" {
   namespace                      = kubernetes_namespace_v1.stage[each.key].metadata[0].name
   base_values_file               = "${path.root}/../../../helm/values/local/dagster.yaml"
   max_concurrent_runs            = try(var.query_sizing[each.key].max_concurrent_runs, null)
+  trino_enabled                  = var.trino_enabled
   project_code_image_repository  = var.project_code_image_repository
   project_code_image_tag         = var.project_code_image_tag
   project_code_image_pull_policy = var.project_code_image_pull_policy
