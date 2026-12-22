@@ -289,6 +289,18 @@ def test_a_deployment_without_the_platform_api_says_so(fake: FakeAPI) -> None:
     assert "serves no platform API" in result.stderr
 
 
+def test_a_published_cloud_stack_without_the_api_says_so_yet(fake: FakeAPI, monkeypatch: pytest.MonkeyPatch) -> None:
+    published = sessions.Instance("olf.example.com", "https://auth.olf.example.com", "olf-cli", dex=True)
+    monkeypatch.setattr(sessions, "resolve_instance", lambda profile_file: published)
+    sessions.save(published, sessions.Session(published.issuer, fake.token, "", "refresh"))
+    fake.refuse(404, None)
+
+    result = _olf("runs", "list", "--stage", "dev")
+
+    assert result.exit_code == 1
+    assert "the published cloud stack olf.example.com serves no platform API yet" in result.stderr
+
+
 def test_a_service_failure_passes_on_the_apis_explanation(fake: FakeAPI) -> None:
     fake.refuse(502, "Dagster for stage 'dev' is unreachable")
 

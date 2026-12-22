@@ -177,6 +177,12 @@ def query(
         raise typer.Exit(code=fail("the SQL is empty."))
     try:
         instance = sessions.resolve_instance(profile_file)
+        if instance.published:
+            # The published origin routes only trino.<domain>, under a certificate for that name alone (#2008).
+            raise sessions.PlatformError(
+                f"the published cloud stack {instance.base_domain} does not serve `olf query` yet: it routes no "
+                "per-stage Trino host. Operators can use `olf infra query`"
+            )
         if not instance.dex:
             raise sessions.PlatformError(
                 "per-person queries need sign-in with GitHub (spec.identity.issuer: github); "
