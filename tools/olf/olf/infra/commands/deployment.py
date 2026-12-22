@@ -200,6 +200,7 @@ def plan(
         except DeploymentError as exc:
             raise typer.Exit(code=fail(str(exc))) from exc
     message = "Terraform changes are pending." if changes else "Terraform reports no changes."
+    upgrade = engine.kubernetes_upgrade
     if json_output:
         deploy_command = "olf infra deploy" + ("" if phase == "all" else f" --phase {phase}")
         check = {
@@ -208,9 +209,15 @@ def plan(
             "message": message,
             "remedy": f"Apply with `{deploy_command}` and the same options." if changes else None,
         }
-        typer.echo(json.dumps({"command": "infra plan", "ok": True, "changes": changes, "checks": [check]}, indent=2))
+        checks = [check]
+        if upgrade:
+            message = f"Kubernetes upgrade: {upgrade}"
+            checks.append({"id": "kubernetes-upgrade", "status": "changes", "message": message})
+        typer.echo(json.dumps({"command": "infra plan", "ok": True, "changes": changes, "checks": checks}, indent=2))
     else:
         typer.echo(message)
+        if upgrade:
+            typer.echo(f"Kubernetes upgrade: {upgrade}")
     if changes and detailed_exitcode:
         raise typer.Exit(code=2)
 

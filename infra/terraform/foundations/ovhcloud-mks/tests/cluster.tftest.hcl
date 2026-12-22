@@ -93,3 +93,48 @@ run "a_node_count_below_one_is_rejected" {
 
   expect_failures = [var.node_count]
 }
+
+run "the_running_minor_version_is_an_output" {
+  command = apply
+
+  variables {
+    kubernetes_version = "1.32"
+  }
+
+  assert {
+    condition     = output.kubernetes_version == "1.32"
+    error_message = "the output must hold the minor of the cluster's version, so olf can refuse a downgrade"
+  }
+}
+
+run "no_api_access_cidrs_creates_no_restriction" {
+  command = plan
+
+  assert {
+    condition     = length(ovh_cloud_project_kube_iprestrictions.this) == 0
+    error_message = "without api_access_cidrs the API is left as OVHcloud has it, so no restriction is created"
+  }
+}
+
+run "api_access_cidrs_become_the_restriction" {
+  command = plan
+
+  variables {
+    api_access_cidrs = ["203.0.113.0/24", "198.51.100.7/32"]
+  }
+
+  assert {
+    condition     = ovh_cloud_project_kube_iprestrictions.this[0].ips == toset(["203.0.113.0/24", "198.51.100.7/32"])
+    error_message = "the restriction must allow exactly the listed ranges"
+  }
+}
+
+run "an_open_range_is_refused" {
+  command = plan
+
+  variables {
+    api_access_cidrs = ["0.0.0.0/0"]
+  }
+
+  expect_failures = [var.api_access_cidrs]
+}
