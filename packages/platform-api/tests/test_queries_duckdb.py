@@ -285,6 +285,7 @@ def test_export_streams_csv_and_a_result_past_the_cap_is_413_and_cancelled(
     export = api.get(f"/api/v1/stages/dev/queries/{query_id}/export", params={"format": "csv"}, headers=bearer(token))
     assert export.status_code == 200
     assert export.text.splitlines() == ["n,label", "1,a", "2,'=b", "3,c"]
+    fake.pages = [[[1, "a"], [2, "b"]], [[3, "c"]], [[4, "d"]]]
     small = _api(settings, fake, query_page_rows=2, query_export_max_rows=2)
     fake.sent.clear()
     over = small.get(f"/api/v1/stages/dev/queries/{query_id}/export", params={"format": "csv"}, headers=bearer(token))
