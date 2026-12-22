@@ -19,6 +19,13 @@ for how a release is cut and verified.
 
 ### Added
 
+- `spec.provider.account` names the Azure resource group (`resource_group`, and
+  `create_resource_group`, default `false`), and `AZURE_NODE_VM_SIZE` sets the node
+  VM size, so neither needs a tfvars file. `olf infra deploy`, `plan` and `destroy`
+  refuse when no group is named, when the profile and tfvars name different ones, or
+  when no VM size is set; a `create_resource_group` that disagrees with the
+  foundation state is refused too. A missing default `sandbox.tfvars` is no longer
+  an error (#1933).
 - `olf jobs usage <job>` shows the peak memory and CPU per part of a job's latest
   successful run (or of `--run`), and suggests the smallest `jobs.yml` size that
   holds its memory with 20% headroom. It changes nothing (#1944).

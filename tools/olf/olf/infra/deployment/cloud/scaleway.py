@@ -173,6 +173,11 @@ class ScalewayBackend:
             json.dumps(manifest), context=facts.kube_context, kubeconfig=config.paths.kubeconfig_path, env=env
         )
 
+    def check_foundation_state(
+        self, config: CloudDeploymentConfig, tools: Toolkit, *, environ: Mapping[str, str], env: Mapping[str, str]
+    ) -> None:
+        return None
+
     def adopt_untracked_foundation(
         self, config: CloudDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]
     ) -> bool:

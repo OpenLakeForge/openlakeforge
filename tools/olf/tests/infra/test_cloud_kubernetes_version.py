@@ -18,7 +18,7 @@ from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.cloud.ovhcloud import OvhcloudBackend
 from olf.infra.deployment.cloud.scaleway import ScalewayBackend
 
-_ENV = {"SCW_DEFAULT_PROJECT_ID": "p", "OVH_CLOUD_PROJECT_SERVICE": "s"}
+_ENV = {"SCW_DEFAULT_PROJECT_ID": "p", "OVH_CLOUD_PROJECT_SERVICE": "s", "AZURE_NODE_VM_SIZE": "Standard_D4s_v5"}
 _REGIONS = {"aws": "eu-west-1", "azure": "northeurope", "scaleway": "fr-par", "ovhcloud": "GRA11"}
 _BACKENDS = {"aws": AwsBackend, "azure": AzureBackend, "scaleway": ScalewayBackend, "ovhcloud": OvhcloudBackend}
 
@@ -32,6 +32,8 @@ def _config(
         "stages": {"dev": {"enabled": True}},
         "project": {"image": {"repository": "ghcr.io/acme/code"}},
     }
+    if provider == "azure":
+        spec["provider"]["account"] = {"resource_group": "rg-olf"}
     if version is not None:
         spec["cluster"] = {"kubernetes_version": version}
     if cidrs is not None:

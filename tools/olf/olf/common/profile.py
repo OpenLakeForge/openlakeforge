@@ -282,6 +282,8 @@ class ComputeEngine(StrEnum):
 
 # The one key `spec.provider.account` takes per provider: the cloud project a deployment lives in.
 _ACCOUNT_FIELDS = {Provider.SCALEWAY: "project_id", Provider.OVHCLOUD: "service"}
+# Azure's account is the resource group the cluster lives in, and whether Terraform creates it.
+_AZURE_ACCOUNT_KEYS = {"resource_group", "create_resource_group"}
 # `spec.provider.tags` follows the strictest of the four clouds. Scaleway writes a tag as `key=value`, so a key holds
 # no `=` or `,`; Azure refuses `< > % & \ ? /` in a name; AWS caps a key at 128 characters and a value at 256.
 _TAG_PROVIDERS = (Provider.AWS, Provider.AZURE, Provider.SCALEWAY, Provider.OVHCLOUD)
@@ -303,6 +305,9 @@ class ProviderSpec:
     cluster_context: str | None = None
     # The cloud project (Scaleway project ID, OVHcloud Public Cloud project), set only when the profile names it.
     account: str | None = None
+    # The Azure resource group (`account.resource_group`) and whether Terraform creates it; None leaves it to tfvars.
+    resource_group: str | None = None
+    create_resource_group: bool = False
     # Cloud tags for every resource that takes them (aws, azure, scaleway, ovhcloud); empty renders as before.
     tags: Mapping[str, str] = dataclass_field(default_factory=dict)
 
@@ -612,6 +617,9 @@ class DeploymentTopology:
     cluster_context: str | None = None
     # The cloud project the profile pins (scaleway, ovhcloud); None leaves it to the environment.
     account: str | None = None
+    # The Azure resource group the profile names, and whether Terraform creates it; None leaves it to tfvars.
+    resource_group: str | None = None
+    create_resource_group: bool = False
     # The cloud tags the profile sets; empty leaves every resource untagged by olf.
     tags: Mapping[str, str] = dataclass_field(default_factory=dict)
     # The customer's S3-compatible store (onprem only); None means the in-cluster SeaweedFS.
@@ -660,6 +668,11 @@ class DeploymentTopology:
                 "region": self.region,
                 **({"cluster_context": self.cluster_context} if self.cluster_context else {}),
                 **({"account": self.account} if self.account else {}),
+                **(
+                    {"resource_group": self.resource_group, "create_resource_group": self.create_resource_group}
+                    if self.resource_group
+                    else {}
+                ),
                 **({"tags": dict(self.tags)} if self.tags else {}),
                 "platform_version": self.platform_version,
                 **({} if self.provider in _LOCAL_LIKE else {"cluster": self._cluster_json()}),
@@ -792,6 +805,24 @@ def _validate_account(document: Mapping[str, Any], provider: Provider, *, source
     return value
 
 
+def _validate_azure_account(document: Mapping[str, Any], provider: Provider, *, source: str) -> tuple[str | None, bool]:
+    """`spec.provider.account` on azure: the resource group, and whether Terraform creates it (default false)."""
+    if provider is not Provider.AZURE or "account" not in document:
+        return None, False
+    where = f"{source}: spec.provider.account"
+    account = document["account"]
+    if not isinstance(account, Mapping):
+        raise DeploymentProfileError(f"{where} must be an object with 'resource_group'")
+    _forbid_unexpected(account, _AZURE_ACCOUNT_KEYS, where=where)
+    group = account.get("resource_group")
+    if not isinstance(group, str) or not group:
+        raise DeploymentProfileError(f"{where}.resource_group must be a non-empty string")
+    create = account.get("create_resource_group", False)
+    if not isinstance(create, bool):
+        raise DeploymentProfileError(f"{where}.create_resource_group must be true or false")
+    return group, create
+
+
 def _validate_tags(document: Mapping[str, Any], provider: Provider, *, source: str) -> Mapping[str, str]:
     if "tags" not in document:
         return {}
@@ -858,7 +889,8 @@ def _validate_provider(document: object, *, source: str) -> ProviderSpec:
         raise DeploymentProfileError(
             f"{source}: spec.provider.region is required for {provider.value} (e.g. {_EXAMPLE_REGIONS[provider]})"
         )
-    account = _validate_account(document, provider, source=source)
+    resource_group, create_resource_group = _validate_azure_account(document, provider, source=source)
+    account = None if provider is Provider.AZURE else _validate_account(document, provider, source=source)
     tags = _validate_tags(document, provider, source=source)
     cluster = document.get("cluster")
     if provider != Provider.ONPREM:
@@ -866,7 +898,14 @@ def _validate_provider(document: object, *, source: str) -> ProviderSpec:
             raise DeploymentProfileError(
                 f"{source}: spec.provider.cluster is only valid when spec.provider.type is 'onprem'"
             )
-        return ProviderSpec(type=provider, region=region, account=account, tags=tags)
+        return ProviderSpec(
+            type=provider,
+            region=region,
+            account=account,
+            resource_group=resource_group,
+            create_resource_group=create_resource_group,
+            tags=tags,
+        )
     if not isinstance(cluster, Mapping):
         raise DeploymentProfileError(f"{source}: spec.provider.cluster must be an object with a 'context'")
     _forbid_unexpected(cluster, {"context"}, where=f"{source}: spec.provider.cluster")
@@ -1865,6 +1904,8 @@ def resolve_topology(profile: DeploymentProfile) -> DeploymentTopology:
         observability=_resolve_observability(profile),
         cluster_context=profile.provider.cluster_context,
         account=profile.provider.account,
+        resource_group=profile.provider.resource_group,
+        create_resource_group=profile.provider.create_resource_group,
         tags=profile.provider.tags,
         storage_endpoint=profile.storage_endpoint,
         storage_region=profile.storage_region,

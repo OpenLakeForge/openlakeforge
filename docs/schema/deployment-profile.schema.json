@@ -48,15 +48,19 @@
         },
         {
           "if": {"properties": {"provider": {"properties": {"type": {"const": "scaleway"}}}}},
-          "then": {"properties": {"provider": {"properties": {"account": {"required": ["project_id"], "properties": {"project_id": {}, "service": false}}}}}}
+          "then": {"properties": {"provider": {"properties": {"account": {"required": ["project_id"], "properties": {"project_id": {}, "service": false, "resource_group": false, "create_resource_group": false}}}}}}
         },
         {
           "if": {"properties": {"provider": {"properties": {"type": {"const": "ovhcloud"}}}}},
-          "then": {"properties": {"provider": {"properties": {"account": {"required": ["service"], "properties": {"service": {}, "project_id": false}}}}}}
+          "then": {"properties": {"provider": {"properties": {"account": {"required": ["service"], "properties": {"service": {}, "project_id": false, "resource_group": false, "create_resource_group": false}}}}}}
         },
         {
-          "if": {"properties": {"provider": {"properties": {"type": {"enum": ["local", "onprem", "aws", "azure"]}}}}},
+          "if": {"properties": {"provider": {"properties": {"type": {"enum": ["local", "onprem", "aws"]}}}}},
           "then": {"properties": {"provider": {"properties": {"account": false}}}}
+        },
+        {
+          "if": {"properties": {"provider": {"properties": {"type": {"const": "azure"}}}}},
+          "then": {"properties": {"provider": {"properties": {"account": {"required": ["resource_group"], "properties": {"project_id": false, "service": false}}}}}}
         },
         {
           "if": {"properties": {"provider": {"properties": {"type": {"enum": ["local", "onprem"]}}}}},
@@ -149,10 +153,12 @@
             "account": {
               "type": "object",
               "additionalProperties": false,
-              "description": "Provider `scaleway` (`project_id`) or `ovhcloud` (`service`): the cloud project the deployment lives in. When the matching environment variable is also set it must equal this value.",
+              "description": "Provider `scaleway` (`project_id`), `ovhcloud` (`service`) or `azure` (`resource_group`, `create_resource_group`): the cloud project or resource group the deployment lives in. When the matching environment variable is also set it must equal this value.",
               "properties": {
                 "project_id": {"type": "string", "minLength": 1},
-                "service": {"type": "string", "minLength": 1}
+                "service": {"type": "string", "minLength": 1},
+                "resource_group": {"type": "string", "minLength": 1},
+                "create_resource_group": {"type": "boolean", "default": false, "description": "Azure only: whether Terraform creates and later deletes the resource group. False deploys into an existing group."}
               }
             },
             "tags": {

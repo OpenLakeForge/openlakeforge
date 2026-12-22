@@ -229,14 +229,16 @@ class CloudProvider:
             tfvars = foundation._resolve_foundation_tfvars_file(
                 self.config, self.backend, self._environ, foundation_dir
             )
+            variables = self.backend.foundation_apply_variables(self.config, self._environ)
             init_terraform(self.config, self.tools, foundation_dir, env=self._base_env)
+            self.backend.check_foundation_state(self.config, self.tools, environ=self._environ, env=self._base_env)
             self.kubernetes_upgrade = foundation.kubernetes_upgrade(
                 self.config, self.tools, self.backend, env=self._base_env
             )
             result = self.tools.terraform.plan(
                 foundation_dir,
                 var_files=(str(tfvars),) if tfvars is not None else (),
-                variables=self.backend.foundation_apply_variables(self.config, self._environ),
+                variables=variables,
                 detailed_exitcode=True,
                 env=self._base_env,
             )
