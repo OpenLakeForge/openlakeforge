@@ -1,0 +1,17 @@
+# One wildcard for the pods' Services: agent-sandbox names each `<sandbox>.<namespace>.svc.cluster.local`, so no claim
+# is known when this is issued. The gateway checks the name it dials against it.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: duckdb-query-tls
+spec:
+  secretName: duckdb-query-tls
+  dnsNames:
+    - "*.{{ .Release.Namespace }}.svc.cluster.local"
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    name: {{ .Values.clusterIssuer }}
+    kind: ClusterIssuer
+    group: cert-manager.io
