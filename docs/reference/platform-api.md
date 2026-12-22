@@ -92,7 +92,7 @@ Each row in `permissions.toml` has:
 | `stages` | The stages the route applies to; `*` is every enabled stage. Empty: the route names no stage, and a stage in its path is refused |
 | `role_stages` | Optional. Limits a named role to some of `stages`, for example `{ data-engineer = ["dev"] }`; a role it does not name keeps `stages` |
 | `services` | Optional. Service principals that may call the route as well. Only a read may name one |
-| `changes_state` | Optional. The route is audited (below). Every route that is not a GET has it, except `submit_query` and `cancel_query` |
+| `changes_state` | Optional. The route is audited (below). Every route that is not a GET has it, except `submit_query`, `cancel_query` and `open_query_pod` |
 
 The matrix is checked when it loads: a role outside `precedence`, an unknown
 key or a malformed `role_stages` stops the API from starting.
@@ -141,6 +141,7 @@ the stages given.
 | `GET` | `/stages/{stage}/schemas` | `list_schemas` | `viewer` | every | |
 | `GET` | `/stages/{stage}/schemas/{schema}/tables` | `list_tables` | `viewer` | every | |
 | `POST` | `/stages/{stage}/queries` | `submit_query` | `viewer` | every | |
+| `POST` | `/stages/{stage}/queries/pod` | `open_query_pod` | `viewer` | every | |
 | `GET` | `/stages/{stage}/queries/{query_id}` | `get_query` | `viewer` | every | |
 | `DELETE` | `/stages/{stage}/queries/{query_id}` | `cancel_query` | `viewer` | every | |
 | `GET` | `/stages/{stage}/queries/{query_id}/export` | `export_query` | `viewer` | every | |
@@ -525,6 +526,22 @@ person's SQL on the stage's Trino, as the person:
   spreadsheet would read as formulas are prefixed with a quote.
 - There is no per-person limit on queries in flight: it would need state shared
   between replicas.
+
+With `query_engine: duckdb` (experimental, ADR 0026) the same routes run on
+the person's DuckDB pod through the stage's query gateway (`query_gateways`:
+`url`, `catalog_url`, `catalog`), sending the stage's key from
+`OPENLAKEFORGE_QUERY_GATEWAY_KEY_<STAGE>` (at least 32 characters, else that
+stage answers 503) and the person's token. The gateway runs one statement per
+person: a submit while one is still executing waits up to 30 s and then
+answers 409, and a submit after it finished replaces it, dropping its unread
+pages. DuckDB has no validate
+step, so the API refuses a statement unless it starts with SELECT, WITH,
+VALUES, TABLE or FROM, holds a single statement and uses none of the write
+words (INSERT, UPDATE, DELETE, SET, ...) outside quotes; a gateway `killed` is 400.
+The gateway has no listing, so `list_schemas` and `list_tables` read Polaris's
+Iceberg REST API as the person (nested namespaces show joined with `.`).
+`open_query_pod` (`POST /stages/{stage}/queries/pod`) starts the person's pod:
+200 when ready, 202 while it starts, 404 on a Trino stage.
 
 ## Files explorer
 
