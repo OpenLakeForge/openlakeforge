@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from olf.common import log
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.deployment.local.config import LocalDeploymentConfig
-from olf.common.image_build import build_platform_api_image, build_superset_image
+from olf.common.image_build import build_duckdb_query_image, build_platform_api_image, build_superset_image
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.project_revision import LOCAL_IMAGE_REPOSITORY, is_local_image
 
@@ -145,3 +145,30 @@ def prepare_platform_api_image(
     tools.docker.tag(built, reference, env=env)
     log.step("Ensuring the platform API image is available to kind...")
     load_image_into_kind(reference, config, tools, env=env)
+
+
+def duckdb_query_image(config: LocalDeploymentConfig) -> str:
+    """The reference a kind deploy gives the DuckDB query image built from `images/duckdb-query`, named after its
+    sources so a plan and the apply after it agree and a changed source rolls the pods."""
+    root = config.paths.distribution_root
+    digest = hashlib.sha256(config.images.project_code_python_base_image.encode())
+    for path in sorted((root / "images/duckdb-query").rglob("*")):
+        if path.is_file() and "__pycache__" not in path.parts:
+            digest.update(path.relative_to(root).as_posix().encode() + b"\0" + path.read_bytes())
+    return f"{config.images.duckdb_query_repository}:local-{digest.hexdigest()[:12]}"
+
+
+def prepare_duckdb_query_image(
+    config: LocalDeploymentConfig, tools: Toolkit, image: str, *, env: Mapping[str, str]
+) -> None:
+    """Make the `image` that `duckdb_query_variables` chose available to kind: build or load it."""
+    if image != duckdb_query_image(config):
+        from olf.infra.deployment.local import prefetch
+
+        prefetch.load_image_into_nodes(config, tools, image, env=env)
+        return
+    log.step("Building the DuckDB query image...")
+    built = build_duckdb_query_image(config, tools, env=env)
+    tools.docker.tag(built, image, env=env)
+    log.step("Ensuring the DuckDB query image is available to kind...")
+    load_image_into_kind(image, config, tools, env=env)

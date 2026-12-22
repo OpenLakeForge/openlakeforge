@@ -2092,3 +2092,43 @@ def test_the_portal_input_is_sent_only_when_the_profile_turns_it_off(tmp_path: P
 
     assert "access_portal_enabled" not in variables(AccessSpec())
     assert variables(AccessSpec(portal_enabled=False))["access_portal_enabled"] == "false"
+
+
+def _with_duckdb(config: LocalDeploymentConfig) -> LocalDeploymentConfig:
+    from dataclasses import replace
+
+    from olf.common.profile import QueryEngine
+
+    topology = replace(config.context.topology, query_engine=QueryEngine.DUCKDB)
+    return LocalDeploymentConfig.from_environment({}, context=replace(config.context, topology=topology))
+
+
+def test_trino_deploys_no_duckdb_query_image(tmp_path: Path) -> None:
+    assert platform.duckdb_query_variables(_config(tmp_path, profile=Profile.SLIM), {}) == {}
+
+
+def test_kind_builds_the_duckdb_query_image_from_source(tmp_path: Path) -> None:
+    config = _with_duckdb(_config(tmp_path, profile=Profile.SLIM))
+
+    variables = platform.duckdb_query_variables(config, {})
+
+    assert variables["duckdb_query_image"].startswith("ghcr.io/openlakeforge/openlakeforge/duckdb-query:local-")
+
+
+def test_the_duckdb_query_image_variable_wins_over_the_build(tmp_path: Path) -> None:
+    config = _with_duckdb(_config(tmp_path, profile=Profile.SLIM))
+
+    variables = platform.duckdb_query_variables(config, {"DUCKDB_QUERY_IMAGE": "registry.lab/duckdb:dev"})
+
+    assert variables == {"duckdb_query_image": "registry.lab/duckdb:dev"}
+
+
+def test_onprem_deploys_the_image_a_release_stamped_and_nothing_before_one(tmp_path: Path) -> None:
+    config = _with_duckdb(_onprem_config(tmp_path))
+    assert platform.duckdb_query_variables(config, {}) == {}
+
+    catalog = tmp_path / "release/component-catalog.yaml"
+    catalog.parent.mkdir(parents=True, exist_ok=True)
+    catalog.write_text(f"components:\n  images:\n    duckdb_query: {_PINNED_API}\n")
+
+    assert platform.duckdb_query_variables(config, {}) == {"duckdb_query_image": _PINNED_API}
