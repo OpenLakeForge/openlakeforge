@@ -1,5 +1,8 @@
 terraform {
   required_providers {
+    helm = {
+      source = "hashicorp/helm"
+    }
     kubernetes = {
       source = "hashicorp/kubernetes"
     }
@@ -51,4 +54,25 @@ resource "kubernetes_role_binding_v1" "gateway" {
     name      = var.gateway_service_account
     namespace = var.gateway_namespace
   }
+}
+
+# SandboxTemplate, SandboxWarmPool and Certificate are CRD kinds that exist only once agent-sandbox and cert-manager are
+# installed, which the apply that creates this namespace does too, so they are a release (as the local CA's issuers are):
+# Terraform cannot plan a kubernetes_manifest of a kind the cluster does not know yet.
+resource "helm_release" "pod" {
+  name      = "duckdb-stage"
+  chart     = "${path.module}/chart"
+  namespace = kubernetes_namespace_v1.query.metadata[0].name
+
+  values = [yamlencode({
+    image              = var.image
+    clusterIssuer      = var.cluster_issuer_name
+    allowedDirectories = var.allowed_directories
+    cpuRequest         = var.cpu_request
+    memoryRequest      = var.memory_request
+    memoryLimit        = var.memory_limit
+    tmpSize            = var.tmp_size
+  })]
+
+  depends_on = [kubernetes_role_binding_v1.gateway]
 }

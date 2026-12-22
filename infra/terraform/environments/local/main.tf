@@ -520,6 +520,17 @@ module "duckdb_stage" {
   pod_security_labels     = local.stage_pod_security
   gateway_service_account = var.query_gateway_service_account
   gateway_namespace       = kubernetes_namespace_v1.shared.metadata[0].name
+  image                   = var.duckdb_query_image
+  # The local CA's root is what olf-local-ca carries, in olf-system for the gateway. Null without spec.access, where no
+  # cert-manager exists, and the module refuses it.
+  cluster_issuer_name = one(module.cert_manager[*].cluster_issuer_name)
+  allowed_directories = concat(
+    [for bucket in [local.stage_storage[each.key].bronze_bucket_name, local.stage_storage[each.key].silver_bucket_name, local.stage_storage[each.key].gold_bucket_name] : "s3://${bucket}/"],
+    [module.polaris.contract.rest_uri],
+  )
+
+  # The CRDs of the pod template and the certificate, and the issuer, exist before the release installs.
+  depends_on = [module.agent_sandbox, module.cert_manager]
 }
 
 module "portal" {
