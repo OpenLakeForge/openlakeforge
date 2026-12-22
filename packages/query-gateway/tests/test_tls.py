@@ -128,6 +128,37 @@ def test_a_reset_during_a_slow_handshake_leaves_no_relay_running(tmp_path: Path)
         silent.close()
 
 
+def test_a_connection_accepted_before_a_reset_is_cut_even_if_its_thread_starts_after(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cert, _ = _certificate(tmp_path, "pod")
+    silent = socket.create_server(("127.0.0.1", 0))  # never answers the handshake
+    forwarder = TlsForwarder("localhost", silent.getsockname()[1], str(cert))
+    real_thread = threading.Thread
+
+    class ResetBeforeStarting(real_thread):
+        def start(self) -> None:
+            forwarder.reset()  # the connection was accepted; its relay thread has not started yet
+            super().start()
+
+    monkeypatch.setattr(tls.threading, "Thread", ResetBeforeStarting)
+    client = None
+    try:
+        client = socket.create_connection(("127.0.0.1", forwarder.port), timeout=5)
+        deadline = time.monotonic() + 2
+        while not _connection_threads() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        deadline = time.monotonic() + 1
+        while _connection_threads() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert not _connection_threads(), "a relay outlived the reset"
+    finally:
+        if client is not None:
+            client.close()
+        forwarder.close()
+        silent.close()
+
+
 def test_a_connector_that_cannot_load_quack_closes_its_forwarder(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
