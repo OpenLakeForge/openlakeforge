@@ -41,7 +41,7 @@ from openlakeforge_platform_api import (
 )
 from openlakeforge_platform_api.audit import AuditLog, ObjectWriter
 from openlakeforge_platform_api.audit import record as audit_record
-from openlakeforge_platform_api.models import Health, WhoAmI
+from openlakeforge_platform_api.models import Health, QueryPod, WhoAmI
 from openlakeforge_platform_api.permissions import ANONYMOUS, EVERY_STAGE, Permission, PermissionMatrix
 from openlakeforge_platform_api.quality_health import QualityReader, s3_quality_reader
 from openlakeforge_platform_api.service_probes import (
@@ -53,7 +53,12 @@ from openlakeforge_platform_api.service_probes import (
     bounded_s3_config,
 )
 from openlakeforge_platform_api.service_tokens import ReviewUnavailable, ServiceTokenValidator
-from openlakeforge_platform_api.settings import QUERY_SIGNING_KEY_ENV, Settings, quality_key_envs
+from openlakeforge_platform_api.settings import (
+    QUERY_SIGNING_KEY_ENV,
+    Settings,
+    quality_key_envs,
+    query_gateway_key_env,
+)
 from openlakeforge_platform_api.tokens import InvalidToken, IssuerUnavailable, Principal, TokenValidator
 
 SETTINGS_ENV = "OPENLAKEFORGE_PLATFORM_API_SETTINGS"
@@ -425,6 +430,12 @@ def create_app(
     # Mounted from a Secret; unset or short, query execution answers 503 rather than sign ids with a guessable key.
     signing_key = os.environ.get(QUERY_SIGNING_KEY_ENV, "")
     app.state.query_signing_key = signing_key.encode() if len(signing_key) >= 32 else None
+    # Each duckdb stage's gateway key, mounted from a Secret; a stage whose key is unset or short answers 503.
+    app.state.query_gateway_keys = {
+        stage: key
+        for stage in settings.query_gateways
+        if len(key := os.environ.get(query_gateway_key_env(stage), "")) >= 32
+    }
     app.add_api_route("/api/healthz", healthz, methods=["GET"], name="healthz")
     app.add_api_route("/api/v1/whoami", whoami, methods=["GET"], name="whoami")
     app.add_api_route("/api/v1/stages/{stage}/jobs", reads.list_jobs, methods=["GET"], name="list_jobs")
@@ -583,6 +594,13 @@ def create_app(
     )
     queries_path = "/api/v1/stages/{stage}/queries"
     app.add_api_route(queries_path, queries.submit_query, methods=["POST"], name="submit_query")
+    app.add_api_route(
+        queries_path + "/pod",
+        queries.open_query_pod,
+        methods=["POST"],
+        name="open_query_pod",
+        responses={202: {"description": "The pod is starting.", "model": QueryPod}},
+    )
     app.add_api_route(queries_path + "/{query_id}", queries.get_query, methods=["GET"], name="get_query")
     app.add_api_route(queries_path + "/{query_id}", queries.cancel_query, methods=["DELETE"], name="cancel_query")
     app.add_api_route(

@@ -4154,6 +4154,23 @@
         "title": "QueryColumn",
         "type": "object"
       },
+      "QueryPod": {
+        "properties": {
+          "state": {
+            "enum": [
+              "ready",
+              "starting"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "QueryPod",
+        "type": "object"
+      },
       "QueryResult": {
         "properties": {
           "columns": {
@@ -7286,6 +7303,56 @@
           }
         },
         "summary": "Submit Query"
+      }
+    },
+    "/api/v1/stages/{stage}/queries/pod": {
+      "post": {
+        "description": "Start the person's DuckDB pod ahead of their first query: 200 once ready, 202 while it starts.",
+        "operationId": "open_query_pod_api_v1_stages__stage__queries_pod_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "stage",
+            "required": true,
+            "schema": {
+              "title": "Stage",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryPod"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryPod"
+                }
+              }
+            },
+            "description": "The pod is starting."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Open Query Pod"
       }
     },
     "/api/v1/stages/{stage}/queries/{query_id}": {
