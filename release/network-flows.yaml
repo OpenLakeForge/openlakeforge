@@ -399,6 +399,11 @@ flows:
     to: {scope: query, pods: {app.kubernetes.io/name: query-gateway}}
     ports: [8080] # a person's pod and statements, with their token and the gateway's key
     tag: T # needs a query through the platform API on a running cluster
+  - id: F60
+    from: {scope: shared, pods: {app.kubernetes.io/name: platform-api}}
+    to: {scope: shared, pods: {app.kubernetes.io/name: polaris, app.kubernetes.io/instance: polaris}}
+    ports: [8181] # a duckdb stage's schemas and tables, over Iceberg REST with the person's own token (ADR 0026); the gateway has no listing routes
+    tag: T # needs a schema listing on a duckdb stack on a running cluster
   - id: F20
     from: {scope: query, pods: {app.kubernetes.io/name: query-gateway}}
     to: {scope: apiserver}
