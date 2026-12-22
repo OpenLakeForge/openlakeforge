@@ -154,6 +154,10 @@ resource "kubernetes_deployment_v1" "gateway" {
     }
   }
 
+  # The pod mounts olf-local-ca, which the root publishes only once this module's namespace exists and its apply has
+  # moved on: waiting for the rollout here deadlocks a fresh apply (as Dex does not). The kubelet retries the mount.
+  wait_for_rollout = false
+
   # The pod mounts the key at start, and the Job below creates it.
   depends_on = [kubernetes_job_v1.gateway_key, kubernetes_role_binding_v1.gateway]
 }
