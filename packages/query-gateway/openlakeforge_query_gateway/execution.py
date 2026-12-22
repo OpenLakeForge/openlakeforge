@@ -6,6 +6,7 @@ import base64
 import contextlib
 import datetime as dt
 import decimal
+import logging
 import math
 import secrets
 import threading
@@ -25,6 +26,8 @@ CANCELLED = "the statement was cancelled"
 SIGN_IN_FAILED = "could not sign you in to the catalog on your query pod"
 
 Column = tuple[str, str]  # (name, DuckDB type)
+
+log = logging.getLogger(__name__)
 
 
 class QueryError(Exception):
@@ -117,6 +120,11 @@ def jsonable(value: Any) -> Any:
     return str(value)
 
 
+def _reason(exc: Exception, secret: str) -> str:
+    """What went wrong, for the log: the first line only, as DuckDB quotes the statement below it."""
+    return str(exc).replace(secret, "***").partition("\n")[0]
+
+
 class PodConnection:
     """A local DuckDB with `quack` loaded; every statement goes through `quack_query`, never ATTACH."""
 
@@ -182,7 +190,8 @@ class PodConnection:
                 f"SELECT * FROM quack_query({literal(self._address)}, 'SELECT 1', disable_ssl => true, "
                 f"token => {literal(self._quack_token)})"
             ).fetchall()
-        except duckdb.Error:
+        except duckdb.Error as exc:
+            log.warning("the query pod does not answer: %s", _reason(exc, self._quack_token))
             return False
         return True
 
@@ -482,7 +491,10 @@ class Sessions:
             try:
                 conn.identify(token)
             except (duckdb.Error, OSError) as exc:
-                raise self._failure(statement, str(exc), SIGN_IN_FAILED) from None
+                failure = self._failure(statement, "", SIGN_IN_FAILED)
+                if isinstance(failure, CatalogDeniedError):
+                    log.warning("the catalog sign-in on a query pod failed: %s", _reason(exc, token))
+                raise failure from None
             try:
                 statement.future.set_result(conn.execute(sql))
             except (duckdb.Error, OSError) as exc:
