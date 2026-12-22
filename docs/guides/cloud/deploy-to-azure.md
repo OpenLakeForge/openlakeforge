@@ -72,44 +72,7 @@ olf profile validate --project .
 
 ## 3. Configure the resource group and nodes
 
-Azure needs a Terraform variables file. Create one outside git and export its
-path:
-
-```bash
-cat > azure.tfvars <<'HCL'
-create_resource_group           = true
-resource_group_name             = "rg-openlakeforge"
-node_vm_size                    = "Standard_D4s_v5"
-api_server_authorized_ip_ranges = ["203.0.113.10/32"]
-HCL
-export AZURE_TFVARS_FILE="$(pwd)/azure.tfvars"
-```
-
-| Variable | Required | Meaning |
-| --- | --- | --- |
-| `node_vm_size` | yes, or `AZURE_NODE_VM_SIZE` | A VM size your subscription and region offer |
-| `api_server_authorized_ip_ranges` | yes | The addresses allowed to reach the AKS API server: the machine or CI runner that runs `olf`. Replace `203.0.113.10/32` with your own public address |
-| `create_resource_group` | no, default `true` | `true` lets Terraform create and later delete the group; `false` deploys into an existing group you manage |
-| `resource_group_name` | yes, or `spec.provider.account.resource_group` | The group to create, or the existing one to use |
-
-Keep `AZURE_TFVARS_FILE` exported for every later command, including
-`olf infra destroy`: the foundation cannot be read without it.
-
-The file configures the foundation only. Azure's platform apply never takes a
-tfvars file, because the platform root declares none of the foundation's
-variables; a `--var-file` given to `olf infra deploy` reaches the foundation
-and never the platform phase.
-
-Other settings are environment variables:
-
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `AZURE_CLUSTER_NAME` | `aks-openlakeforge-poc` | AKS cluster name |
-| `AZURE_NODE_COUNT` | `3` | Node count |
-| `AZURE_ACR_NAME_PREFIX` | `openlakeforgepoc` | ACR name prefix; a random suffix makes it globally unique |
-| `AZURE_NODE_VM_SIZE` | none | Node VM size, such as `Standard_D4s_v5`. Required unless the tfvars file sets `node_vm_size`; there is no default |
-
-Name the resource group in the profile instead of the tfvars file:
+Name the resource group and the API allow-list in the profile:
 
 ```yaml
 spec:
@@ -119,10 +82,34 @@ spec:
     account:
       resource_group: rg-openlakeforge
       create_resource_group: false   # default; true lets Terraform create the group
+  cluster:
+    api_access_cidrs: [203.0.113.10/32]
 ```
 
-The tfvars file may then hold only `api_server_authorized_ip_ranges`. If it
-also sets `resource_group_name`, the two must match.
+- `account.resource_group` is the group to use, or to create. `olf` refuses to
+  deploy without it.
+- `create_resource_group: true` lets Terraform create the group and delete it
+  on destroy. `false` deploys into an existing group you manage. `olf` refuses
+  a value that disagrees with the foundation state.
+- `cluster.api_access_cidrs` lists the addresses allowed to reach the AKS API
+  server: the machine or CI runner that runs `olf`. There is no default.
+  Replace `203.0.113.10/32` with your own public address.
+
+The fields are defined in the [profile reference](../../reference/deployment-profile.md#specprovider). `olf`
+refuses a Terraform variables file (`AZURE_TFVARS_FILE`, a `sandbox.tfvars` or
+`--var-file`) and names the profile field for each variable in it.
+
+Set the node VM size and the other settings in the environment:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `AZURE_NODE_VM_SIZE` | none | Node VM size your subscription and region offer, such as `Standard_D4s_v5`. Required |
+| `AZURE_CLUSTER_NAME` | `aks-openlakeforge-poc` | AKS cluster name |
+| `AZURE_NODE_COUNT` | `3` | Node count |
+| `AZURE_ACR_NAME_PREFIX` | `openlakeforgepoc` | ACR name prefix; a random suffix makes it globally unique |
+
+Keep the same values exported for every later command, including
+`olf infra destroy`.
 
 ## 4. Deploy
 
@@ -171,9 +158,9 @@ olf infra destroy
 ```
 
 It removes the platform, then AKS and ACR. With
-`create_resource_group = true` the resource group goes too; with `false` it is
+`create_resource_group: true` the resource group goes too; with `false` it is
 left in place. Run it from the same machine and project as the deploy, with the
-same `AZURE_TFVARS_FILE`. With `--phase`, destroy `platform` before
+same environment. With `--phase`, destroy `platform` before
 `foundation`.
 
 ## Limitations and costs
@@ -187,7 +174,7 @@ same `AZURE_TFVARS_FILE`. With `--phase`, destroy `platform` before
 | Secrets | Generated service passwords live in Kubernetes Secrets and in the local Terraform state. |
 | Network | The AKS API accepts only `api_server_authorized_ip_ranges`. The cluster enforces NetworkPolicy through Calico, but the Azure root renders none yet ([ADR 0017](../../adr/0017-local-network-policy-and-rbac.md)), so pods can reach each other across stages. |
 
-The main running costs are the AKS nodes (three of `node_vm_size`), their
+The main running costs are the AKS nodes (three of `AZURE_NODE_VM_SIZE`), their
 disks and ACR, plus data transfer. They accrue until `olf infra destroy` finishes.
 
 ## Troubleshooting
@@ -195,7 +182,7 @@ disks and ACR, plus data transfer. They accrue until `olf infra destroy` finishe
 | Symptom | Fix |
 | --- | --- |
 | `Azure is not authenticated` | Run `olf infra auth login --provider azure`, then `olf infra auth status --provider azure`. |
-| `Azure foundation configuration not found` | Export `AZURE_TFVARS_FILE` pointing at your variables file. |
-| A VM size or quota error | Pick a `node_vm_size` your region offers and your subscription has quota for. |
-| A policy forbids creating resource groups | Ask for a group, then set `create_resource_group = false` and its `resource_group_name` and `location`. |
+| `Terraform variables files are no longer read` | Remove the file or variable the message names, and move its settings into the profile as it says. |
+| A VM size or quota error | Pick an `AZURE_NODE_VM_SIZE` your region offers and your subscription has quota for. |
+| A policy forbids creating resource groups | Ask for a group, then set `account.resource_group` to it and `create_resource_group: false`. |
 | `certificate verify failed` from the SDK | A proxy intercepts TLS: `export REQUESTS_CA_BUNDLE=/path/to/your-ca-bundle.pem`. |

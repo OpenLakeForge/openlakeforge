@@ -8,9 +8,9 @@ _DIGEST = "sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa
 
 
 @pytest.mark.parametrize(
-    ("provider", "cloud", "object_store", "catalog", "base_image", "prefixes", "tfvars"),
+    ("provider", "cloud", "object_store", "catalog", "base_image", "prefixes"),
     [
-        ("aws", True, False, False, f"public.ecr.aws/docker/library/python:3.12.16-slim@{_DIGEST}", ("AWS_",), True),
+        ("aws", True, False, False, f"public.ecr.aws/docker/library/python:3.12.16-slim@{_DIGEST}", ("AWS_",)),
         (
             "azure",
             True,
@@ -18,7 +18,6 @@ _DIGEST = "sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa
             True,
             f"python:3.12.16-slim@{_DIGEST}",
             ("ARM_", "AZURE_", "IDENTITY_", "MSI_"),
-            False,
         ),
         (
             "scaleway",
@@ -27,7 +26,6 @@ _DIGEST = "sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa
             True,
             f"public.ecr.aws/docker/library/python:3.12.16-slim@{_DIGEST}",
             ("SCW_",),
-            False,
         ),
         (
             "ovhcloud",
@@ -36,11 +34,10 @@ _DIGEST = "sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa
             True,
             f"public.ecr.aws/docker/library/python:3.12.16-slim@{_DIGEST}",
             ("OVH_",),
-            False,
         ),
     ],
 )
-def test_cloud_provider_traits(provider, cloud, object_store, catalog, base_image, prefixes, tfvars) -> None:
+def test_cloud_provider_traits(provider, cloud, object_store, catalog, base_image, prefixes) -> None:
     traits = provider_traits(provider)
     assert (
         traits.cloud,
@@ -48,8 +45,7 @@ def test_cloud_provider_traits(provider, cloud, object_store, catalog, base_imag
         traits.in_cluster_catalog,
         traits.default_python_base_image,
         traits.credential_env_prefixes,
-        traits.platform_reuses_tfvars,
-    ) == (cloud, object_store, catalog, base_image, prefixes, tfvars)
+    ) == (cloud, object_store, catalog, base_image, prefixes)
 
 
 def test_cloud_provider_names_exclude_local() -> None:

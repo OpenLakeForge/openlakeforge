@@ -59,8 +59,8 @@ def validate(
         )
     if profile.provider.type is Provider.AZURE and profile.provider.resource_group is None:
         typer.echo(
-            "Notice: the resource group comes from a tfvars file. "
-            "Set spec.provider.account.resource_group to name it in the profile."
+            "Notice: no resource group is named. "
+            "Set spec.provider.account.resource_group: 'olf infra deploy' on azure refuses without it."
         )
     if profile.platform_version is None:
         typer.echo(

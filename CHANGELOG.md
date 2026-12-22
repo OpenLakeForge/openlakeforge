@@ -17,6 +17,18 @@ for how a release is cut and verified.
 
 ## [Unreleased]
 
+### Removed
+
+- olf no longer reads Terraform variables files for `aws` and `azure`: `AWS_TFVARS_FILE`,
+  `AZURE_TFVARS_FILE`, `sandbox.tfvars` at the old default paths and `--var-file` on a cloud
+  provider are refused, naming the profile field that now carries each variable
+  (`spec.provider.tags`, `spec.cluster.api_access_cidrs`, `spec.cluster.kubernetes_version`,
+  `spec.provider.account`, `AZURE_NODE_VM_SIZE`). `vpc_cidr`, `project_code_ecr_repository_name`,
+  `bucket_name_prefix`, the four bucket names, `rds_instance_class`, `node_os_disk_size_gb`,
+  `acr_sku` and `dns_prefix` have no replacement and keep their Terraform defaults. `aws` and
+  `azure` also refuse a profile without `spec.cluster.api_access_cidrs`, and `azure` one without
+  `spec.provider.account.resource_group` (#1933).
+
 ### Added
 
 - `spec.provider.account` names the Azure resource group (`resource_group`, and

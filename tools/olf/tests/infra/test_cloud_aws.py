@@ -53,6 +53,7 @@ def _config(tmp_path: Path, *, profile: Profile = Profile.FULL) -> CloudDeployme
             stages=(StageSpec(name=StageName.DEV),),
         )
     )
+    topology = replace(topology, api_access_cidrs=("203.0.113.0/24",))
     context = DeploymentContext.aws(repo_root=tmp_path, profile=profile, topology=topology)
     return CloudDeploymentConfig.from_environment({}, context=context)
 
@@ -139,31 +140,13 @@ def test_foundation_variables_use_the_profile_region(tmp_path: Path) -> None:
             stages=(StageSpec(name=StageName.DEV),),
         )
     )
+    topology = replace(topology, api_access_cidrs=("203.0.113.0/24",))
     context = DeploymentContext.aws(repo_root=tmp_path, topology=topology)
     config = CloudDeploymentConfig.from_environment({}, context=context)
 
     variables = AwsBackend().foundation_apply_variables(config, {"AWS_REGION": "eu-west-1"})
 
     assert variables["aws_region"] == "eu-west-3"
-
-
-def test_foundation_tfvars_file_is_none_when_absent(tmp_path: Path) -> None:
-    backend = AwsBackend()
-    foundation_dir = tmp_path / "infra/terraform/foundations/aws-eks"
-    foundation_dir.mkdir(parents=True)
-
-    assert backend.foundation_tfvars_file({}, repo_root=tmp_path, foundation_terraform_dir=foundation_dir) is None
-
-
-def test_foundation_tfvars_file_defaults_to_sandbox_tfvars_when_present(tmp_path: Path) -> None:
-    backend = AwsBackend()
-    foundation_dir = tmp_path / "infra/terraform/foundations/aws-eks"
-    foundation_dir.mkdir(parents=True)
-    (foundation_dir / "sandbox.tfvars").write_text('region = "eu-west-1"\n')
-
-    resolved = backend.foundation_tfvars_file({}, repo_root=tmp_path, foundation_terraform_dir=foundation_dir)
-
-    assert resolved == foundation_dir / "sandbox.tfvars"
 
 
 def test_resolve_foundation_facts_reads_all_four_outputs(tmp_path: Path) -> None:
@@ -394,3 +377,12 @@ def test_profile_tags_reach_the_foundation_and_platform_as_default_tags_and_abse
     assert "default_tags" not in AwsBackend().platform_apply_variables(plain, _FACTS)
     assert json.loads(AwsBackend().foundation_apply_variables(tagged, {})["default_tags"]) == expected
     assert json.loads(AwsBackend().platform_apply_variables(tagged, _FACTS)["default_tags"]) == expected
+
+
+def test_the_api_allowlist_is_required(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    topology = replace(config.context.topology, api_access_cidrs=())
+    config = replace(config, context=replace(config.context, topology=topology))
+
+    with pytest.raises(DeploymentPreconditionError, match=r"spec\.cluster\.api_access_cidrs"):
+        AwsBackend().foundation_apply_variables(config, {})
