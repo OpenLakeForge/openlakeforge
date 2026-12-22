@@ -134,9 +134,8 @@ def test_a_connection_accepted_before_a_reset_is_cut_even_if_its_thread_starts_a
     cert, _ = _certificate(tmp_path, "pod")
     silent = socket.create_server(("127.0.0.1", 0))  # never answers the handshake
     forwarder = TlsForwarder("localhost", silent.getsockname()[1], str(cert))
-    real_thread = threading.Thread
 
-    class ResetBeforeStarting(real_thread):
+    class ResetBeforeStarting(threading.Thread):
         def start(self) -> None:
             forwarder.reset()  # the connection was accepted; its relay thread has not started yet
             super().start()
