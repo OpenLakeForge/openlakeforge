@@ -1,4 +1,5 @@
 mock_provider "kubernetes" {}
+mock_provider "helm" {}
 
 variables {
   stage                   = "dev"
@@ -6,6 +7,9 @@ variables {
   profile_name            = "test"
   gateway_service_account = "query-gateway"
   gateway_namespace       = "olf-system"
+  image                   = "duckdb-query:test"
+  cluster_issuer_name     = "local-ca"
+  allowed_directories     = ["s3://olf-dev-silver/", "http://polaris.olf-system:8181/api/catalog"]
 }
 
 run "only_the_gateway_manages_claims" {

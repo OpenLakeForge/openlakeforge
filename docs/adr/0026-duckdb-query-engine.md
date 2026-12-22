@@ -58,10 +58,14 @@ statement with `quack_query()`, never a Quack `ATTACH`. Each pod gets a random
 Quack token, passed in the claim's `spec.env`, because agent-sandbox v1.0.15
 accepts only literal values there. The token is readable wherever claims,
 sandboxes or pods in `olf-<stage>-query` are readable, so the namespace grants
-that to the gateway alone, cluster administrators aside. The gateway checks
-the sidecar's certificate against the stage's query CA. Enforced by: the
-gateway's execution layer (#1993) and the Role and RoleBindings of the
-namespace (#1992, #1995).
+that to the gateway alone, cluster administrators aside. Each stage's pods
+share one wildcard certificate for `*.olf-<stage>-query.svc.cluster.local`,
+issued by the cluster's one ClusterIssuer `local-ca`; the gateway verifies the
+sidecar against that CA, whose root is the ConfigMap `olf-local-ca`, and checks
+the hostname. A per-stage CA was dropped because the root is already published
+and a second one would need its own publishing step. Enforced by: the
+gateway's execution layer (#1993), the Role and RoleBindings of the
+namespace (#1992, #1995) and the certificate (#1992).
 
 **D6. The containment is DuckDB's own lock.** The pod's entrypoint starts
 `quack_serve`, then sets `allowed_directories` (the stage's buckets and the
@@ -121,3 +125,4 @@ person. Enforced by: the gateway's Role and NetworkPolicy (#1995), and
 ## History
 
 - 2026-12-21 (#1986): D1 to D8 added; proposed, not built.
+- 2026-12-22 (#1992): D5 now uses the cluster CA and a per-namespace wildcard certificate instead of a per-stage query CA.

@@ -477,3 +477,14 @@ variable "query_gateway_service_account" {
   type        = string
   default     = "query-gateway"
 }
+
+variable "duckdb_query_image" {
+  description = "The DuckDB query image of each stage's pods (images/duckdb-query). Required with query_engine = duckdb."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.query_engine != "duckdb" || var.duckdb_query_image != null
+    error_message = "query_engine = duckdb needs duckdb_query_image."
+  }
+}
