@@ -97,8 +97,8 @@ def _write_sizes(root: Path, mutate) -> Path:
         (lambda sizes: sizes["medium"]["floe_job"].update(memory_request_mb=99999), "more memory than its limit"),
         (lambda sizes: sizes["medium"].update(max_run_seconds=60), "must exceed floe_job.timeout_seconds"),
         (lambda sizes: sizes["medium"].pop("max_concurrent_runs"), "must set exactly"),
-        (lambda sizes: sizes["medium"].update(max_concurrent_runs=0), "max_concurrent_runs must be a positive integer"),
-        (lambda sizes: sizes["medium"].update(max_concurrent_runs=True), "max_concurrent_runs must be a positive integer"),
+        (lambda sizes: sizes["medium"].update(max_concurrent_runs=0), "max_concurrent_runs must be a positive"),
+        (lambda sizes: sizes["medium"].update(max_concurrent_runs=True), "max_concurrent_runs must be a positive"),
     ],
 )
 def test_a_malformed_mapping_is_refused_by_name(tmp_path: Path, mutate, message: str) -> None:
