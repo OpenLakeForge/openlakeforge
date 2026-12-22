@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Protocol, TypeGuard
 from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import DeploymentPreconditionError, UnsupportedProviderError
 from olf.common.deployment.inspection import DoctorReport, project_not_runnable_reason
-from olf.common.profile import Provider
+from olf.common.profile import Provider, QueryEngine
 from olf.common.provider_traits import PROVIDER_TRAITS, provider_traits
 from olf.common.tooling.toolkit import Toolkit
 
@@ -233,10 +233,14 @@ class DeploymentEngine:
             raise ValueError(f"deploy does not support phase {phase!r}")
 
     def _require_vended_storage(self) -> None:
-        """Refuse before anything changes: DuckDB on a store that cannot vend credentials."""
+        """Refuse before anything changes: DuckDB without sign-in, or on a store that cannot vend credentials."""
         from olf.infra.deployment.activation import require_vended_storage_in_profile
 
-        require_vended_storage_in_profile(self.provider.context.topology)
+        topology = self.provider.context.topology
+        if topology.query_engine is QueryEngine.DUCKDB and topology.identity is None:
+            # The stage gateway checks each person's sign-in token (ADR 0026 D8); without an issuer it cannot start.
+            raise DeploymentPreconditionError("spec.query.engine 'duckdb' needs spec.identity: people sign in to query")
+        require_vended_storage_in_profile(topology)
 
     def _require_runnable_project(self) -> None:
         """Fail before a dynamic-artifact deploy mutates infrastructure.
