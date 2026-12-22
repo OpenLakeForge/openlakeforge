@@ -69,9 +69,7 @@ class TokenValidator:
             return self._jwks
 
     def _client(self, url: str) -> jwt.PyJWKClient:
-        return jwt.PyJWKClient(
-            url, lifespan=self._jwks_lifespan, timeout=self._timeout, ssl_context=self._ssl_context
-        )
+        return jwt.PyJWKClient(url, lifespan=self._jwks_lifespan, timeout=self._timeout, ssl_context=self._ssl_context)
 
     def subject(self, token: str) -> str:
         try:
