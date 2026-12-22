@@ -52,6 +52,8 @@ class Settings:
     key_file: str
     idle_ttl: timedelta = timedelta(minutes=15)
     max_age: timedelta = timedelta(hours=8)
+    # Where to read the issuer keys when the public issuer_url is not reachable from the pod; discovery is skipped.
+    jwks_url: str | None = None
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str]) -> "Settings":
@@ -72,6 +74,7 @@ class Settings:
             key_file=get("KEY_FILE"),
             idle_ttl=timedelta(seconds=int(get("IDLE_TTL_SECONDS", "900"))),
             max_age=timedelta(seconds=int(get("MAX_AGE_SECONDS", "28800"))),
+            jwks_url=environ.get(ENV + "JWKS_URL") or None,
         )
 
 
@@ -267,7 +270,7 @@ def main() -> FastAPI:
     key = Path(settings.key_file).read_text().strip()
     claims = ClaimManager(settings.namespace, settings.pool, settings.idle_ttl, settings.max_age)
     connector = TlsConnector(settings.ca_file, settings.catalog_name, settings.catalog_url)
-    validator = TokenValidator(settings.issuer_url, settings.audiences, settings.ca_file)
+    validator = TokenValidator(settings.issuer_url, settings.audiences, settings.ca_file, settings.jwks_url)
 
     def new_sessions(release: Callable[[str, str], None]) -> Sessions:
         return Sessions(claims, connector, release=release)

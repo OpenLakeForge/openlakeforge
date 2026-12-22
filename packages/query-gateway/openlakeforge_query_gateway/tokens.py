@@ -29,10 +29,12 @@ class TokenValidator:
         issuer_url: str,
         audiences: tuple[str, ...],
         ca_file: str | None = None,
+        jwks_url: str | None = None,
         timeout: float = 10.0,
         jwks_lifespan: float = 300.0,
     ) -> None:
         self._issuer_url = issuer_url
+        self._jwks_url = jwks_url
         self._audiences = list(audiences)
         self._timeout = timeout
         self._jwks_lifespan = jwks_lifespan
@@ -46,6 +48,11 @@ class TokenValidator:
         with self._lock:
             if self._jwks is not None:
                 return self._jwks
+            if self._jwks_url:
+                # An in-cluster URL for issuers whose public name pods cannot reach; `iss` is still checked against
+                # the public issuer_url when the token is decoded.
+                self._jwks = self._client(self._jwks_url)
+                return self._jwks
             url = f"{self._issuer_url.rstrip('/')}/.well-known/openid-configuration"
             try:
                 with urllib.request.urlopen(url, timeout=self._timeout, context=self._ssl_context) as response:
@@ -58,13 +65,13 @@ class TokenValidator:
                 raise IssuerUnavailable(f"{url} does not describe issuer {self._issuer_url}")
             # Only the key set is cached, and it expires: PyJWT's per-key cache never does, so a withdrawn key
             # would keep validating tokens until a restart.
-            self._jwks = jwt.PyJWKClient(
-                document["jwks_uri"],
-                lifespan=self._jwks_lifespan,
-                timeout=self._timeout,
-                ssl_context=self._ssl_context,
-            )
+            self._jwks = self._client(document["jwks_uri"])
             return self._jwks
+
+    def _client(self, url: str) -> jwt.PyJWKClient:
+        return jwt.PyJWKClient(
+            url, lifespan=self._jwks_lifespan, timeout=self._timeout, ssl_context=self._ssl_context
+        )
 
     def subject(self, token: str) -> str:
         try:
