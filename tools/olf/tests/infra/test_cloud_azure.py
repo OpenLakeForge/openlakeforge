@@ -52,6 +52,7 @@ class _Azure:
 
 
 _VM = {"AZURE_NODE_VM_SIZE": "Standard_D4s_v5"}
+_CIDRS = ("203.0.113.0/24",)
 
 
 def _config(
@@ -61,6 +62,7 @@ def _config(
     region: str = "northeurope",
     group: str | None = "rg-olf",
     create: bool = False,
+    cidrs: tuple[str, ...] = _CIDRS,
 ) -> CloudDeploymentConfig:
     topology = resolve_topology(
         DeploymentProfile(
@@ -72,6 +74,7 @@ def _config(
             stages=(StageSpec(name=StageName.DEV),),
         )
     )
+    topology = replace(topology, api_access_cidrs=cidrs)
     context = DeploymentContext.azure(repo_root=tmp_path, profile=profile, topology=topology)
     return CloudDeploymentConfig.from_environment({}, context=context)
 
@@ -132,70 +135,11 @@ def test_foundation_apply_and_destroy_variables_are_identical(tmp_path: Path) ->
         "node_count": "3",
         "acr_name_prefix": "openlakeforgepoc",
         "kubeconfig_path": str(config.paths.kubeconfig_path),
+        "api_server_authorized_ip_ranges": '["203.0.113.0/24"]',
         "node_vm_size": "Standard_D4s_v5",
         "resource_group_name": "rg-olf",
         "create_resource_group": "false",
     }
-
-
-def _write_tfvars(tmp_path: Path, content: str) -> None:
-    foundation_dir = tmp_path / "infra/terraform/foundations/azure-aks"
-    foundation_dir.mkdir(parents=True, exist_ok=True)
-    (foundation_dir / "sandbox.tfvars").write_text(content)
-
-
-def test_tfvars_location_that_differs_from_the_profile_region_fails_closed(tmp_path: Path) -> None:
-    _write_tfvars(tmp_path, 'location = "westeurope"\n')
-
-    with pytest.raises(DeploymentPreconditionError, match=r"sandbox\.tfvars.*westeurope.*northeurope"):
-        AzureBackend().foundation_apply_variables(_config(tmp_path), _VM)
-
-
-@pytest.mark.parametrize("content", ['location = "North Europe"\n', 'resource_group_name = "RG-OLF"\n'])
-def test_tfvars_location_matching_or_absent_passes(tmp_path: Path, content: str) -> None:
-    _write_tfvars(tmp_path, content)
-
-    variables = AzureBackend().foundation_apply_variables(_config(tmp_path), _VM)
-
-    assert variables["location"] == "northeurope"
-
-
-def test_foundation_tfvars_file_is_optional_but_a_named_file_must_exist(tmp_path: Path) -> None:
-    backend = AzureBackend()
-    foundation_dir = tmp_path / "infra/terraform/foundations/azure-aks"
-    foundation_dir.mkdir(parents=True)
-
-    assert backend.foundation_tfvars_file({}, repo_root=tmp_path, foundation_terraform_dir=foundation_dir) is None
-    with pytest.raises(DeploymentPreconditionError, match="configuration not found"):
-        backend.foundation_tfvars_file(
-            {"AZURE_TFVARS_FILE": "missing.tfvars"}, repo_root=tmp_path, foundation_terraform_dir=foundation_dir
-        )
-
-
-def test_foundation_tfvars_file_resolves_default_path_when_present(tmp_path: Path) -> None:
-    backend = AzureBackend()
-    foundation_dir = tmp_path / "infra/terraform/foundations/azure-aks"
-    foundation_dir.mkdir(parents=True)
-    (foundation_dir / "sandbox.tfvars").write_text('resource_group = "rg"\n')
-
-    resolved = backend.foundation_tfvars_file({}, repo_root=tmp_path, foundation_terraform_dir=foundation_dir)
-
-    assert resolved == foundation_dir / "sandbox.tfvars"
-
-
-def test_foundation_tfvars_file_honors_relative_override_against_repo_root(tmp_path: Path) -> None:
-    backend = AzureBackend()
-    foundation_dir = tmp_path / "infra/terraform/foundations/azure-aks"
-    foundation_dir.mkdir(parents=True)
-    override = tmp_path / "custom/azure.tfvars"
-    override.parent.mkdir(parents=True)
-    override.write_text('resource_group = "rg"\n')
-
-    resolved = backend.foundation_tfvars_file(
-        {"AZURE_TFVARS_FILE": "custom/azure.tfvars"}, repo_root=tmp_path, foundation_terraform_dir=foundation_dir
-    )
-
-    assert resolved == override
 
 
 def test_resolve_foundation_facts_falls_back_to_acr_login_server_prefix_when_acr_name_output_missing(
@@ -455,36 +399,10 @@ def test_resource_group_is_refused_when_neither_the_profile_nor_tfvars_names_one
         AzureBackend().foundation_apply_variables(_config(tmp_path, group=None), _VM)
 
 
-def test_resource_group_from_tfvars_alone_keeps_todays_variables(tmp_path: Path) -> None:
-    _write_tfvars(tmp_path, 'resource_group_name = "rg-tfvars"\ncreate_resource_group = true\n')
-
-    variables = AzureBackend().foundation_apply_variables(_config(tmp_path, group=None), _VM)
-
-    assert "resource_group_name" not in variables
-    assert "create_resource_group" not in variables
-
-
-def test_resource_group_that_differs_from_tfvars_is_refused_naming_both(tmp_path: Path) -> None:
-    _write_tfvars(tmp_path, 'resource_group_name = "rg-tfvars"\n')
-
-    with pytest.raises(DeploymentPreconditionError, match=r"'rg-olf'.*'rg-tfvars'"):
-        AzureBackend().foundation_apply_variables(_config(tmp_path), _VM)
-
-
 def test_create_resource_group_true_reaches_the_foundation(tmp_path: Path) -> None:
     variables = AzureBackend().foundation_apply_variables(_config(tmp_path, create=True), _VM)
 
     assert variables["create_resource_group"] == "true"
-
-
-def test_node_vm_size_comes_from_the_environment_and_is_refused_when_nothing_sets_it(tmp_path: Path) -> None:
-    config = _config(tmp_path)
-
-    assert AzureBackend().foundation_apply_variables(config, _VM)["node_vm_size"] == "Standard_D4s_v5"
-    with pytest.raises(DeploymentPreconditionError, match="AZURE_NODE_VM_SIZE"):
-        AzureBackend().foundation_apply_variables(config, {})
-    _write_tfvars(tmp_path, 'node_vm_size = "Standard_B2s"\n')
-    assert "node_vm_size" not in AzureBackend().foundation_apply_variables(config, {})
 
 
 class _StateRunner(RecordingRunner):
@@ -532,17 +450,6 @@ def test_state_guard_refuses_a_create_resource_group_that_disagrees_with_the_sta
         AzureBackend().check_foundation_state(config, tools, environ=_VM, env={})
 
 
-def test_indented_tfvars_assignments_are_read(tmp_path: Path) -> None:
-    indented = '  resource_group_name = "RG-OLF"\n\tnode_vm_size = "Standard_B2s"\n'
-    _write_tfvars(tmp_path, indented + '  location = "westeurope"\n')
-
-    with pytest.raises(DeploymentPreconditionError, match="westeurope"):
-        AzureBackend().foundation_apply_variables(_config(tmp_path), {})
-    _write_tfvars(tmp_path, indented)
-    variables = AzureBackend().foundation_apply_variables(_config(tmp_path), {})
-    assert "node_vm_size" not in variables
-
-
 def test_destroy_is_refused_when_the_state_owns_the_group_and_the_profile_says_it_does_not(tmp_path: Path) -> None:
     from olf.infra.deployment.cloud import foundation
 
@@ -558,3 +465,13 @@ def test_destroy_is_refused_when_the_state_owns_the_group_and_the_profile_says_i
         )
 
     assert not any("destroy" in call.argv for call in runner.calls)
+
+
+def test_node_vm_size_is_required_from_the_environment(tmp_path: Path) -> None:
+    with pytest.raises(DeploymentPreconditionError, match="AZURE_NODE_VM_SIZE"):
+        AzureBackend().foundation_apply_variables(_config(tmp_path), {})
+
+
+def test_the_api_allowlist_is_required(tmp_path: Path) -> None:
+    with pytest.raises(DeploymentPreconditionError, match=r"spec\.cluster\.api_access_cidrs"):
+        AzureBackend().foundation_apply_variables(_config(tmp_path, cidrs=()), _VM)

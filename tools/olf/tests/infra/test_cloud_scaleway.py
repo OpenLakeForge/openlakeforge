@@ -343,7 +343,6 @@ def test_scaleway_pulls_from_ghcr_and_forwards_trino_only(tmp_path: Path) -> Non
     assert backend.artifact_transport() == "direct"
     assert backend.cleanup_polaris_jobs_before_apply() is False
     assert [target.label for target in backend.forward_base_targets()] == ["trino"]
-    assert backend.foundation_tfvars_file({}, repo_root=tmp_path, foundation_terraform_dir=tmp_path) is None
 
 
 def test_a_bucket_missing_from_state_but_present_in_scaleway_is_adopted_by_the_apply(
@@ -362,7 +361,6 @@ def test_a_bucket_missing_from_state_but_present_in_scaleway_is_adopted_by_the_a
         _toolkit(runner),
         _FACTS,
         platform_dir=tmp_path,
-        var_files=(),
         variables={
             "bucket_names": json.dumps({"dev": {"bronze": "tracked", "silver": "orphaned"}}),
             "ops_bucket_name": "ops",
@@ -412,7 +410,6 @@ def _prepare_buckets(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, client: _S
         _toolkit(RecordingRunner()),
         _FACTS,
         platform_dir=tmp_path,
-        var_files=(),
         variables={"bucket_names": json.dumps({"dev": {"bronze": "fresh"}}), "ops_bucket_name": "ops"},
         env=_ENV,
     )

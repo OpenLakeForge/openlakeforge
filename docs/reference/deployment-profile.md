@@ -107,8 +107,7 @@ pool, API access), the cloud account, resource tags and image sources. The
 environment keeps only credentials, operator-machine paths such as the
 kubeconfig, retries and timeouts, and CI flags
 ([ADR 0011 D13](../adr/0011-deployment-profile-and-stages.md)). Not every field
-exists yet: on `aws` and `azure` the node pool is read from environment variables
-and tfvars files, as are the account, tags and API access on every cloud. On
+exists yet: on `aws` and `azure` the node pool is read from environment variables. On
 `scaleway` and `ovhcloud` the node pool follows `query.size` (see
 [Sizes and the node pool](#sizes-and-the-node-pool)), except the `scaleway` root
 volume, which is `SCW_ROOT_VOLUME_GB`. The project-code image repository falls
@@ -152,10 +151,10 @@ the current release line.
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `type` | `local`, `aws`, `azure`, `onprem`, `scaleway` or `ovhcloud` | yes | The deployment target. `local` is a kind cluster on this machine. `aws` and `azure` are preview: the schema accepts them, but the beta compatibility promise covers `local`, `onprem`, `scaleway` and `ovhcloud` only (see [releasing.md](../release/releasing.md#lifecycle-stages)). `olf profile validate` prints a notice for them. |
-| `region` | string, non-empty | yes for `aws`, `azure`, `scaleway` and `ovhcloud` | Cloud region, with no default: a profile without one is rejected, whatever `AWS_REGION` says. Rejected when `type` is `local` or `onprem`. For `aws` it is the region of the cluster, buckets and Glue catalog, such as `eu-west-1`. For `azure`, such as `westeurope`, it is the AKS location; a foundation tfvars `location` that differs is rejected, and with an existing resource group that group must be in this region. For `scaleway` it is the Kapsule and Object Storage region, such as `fr-par`. For `ovhcloud` it is the Managed Kubernetes region, such as `GRA11`. |
+| `region` | string, non-empty | yes for `aws`, `azure`, `scaleway` and `ovhcloud` | Cloud region, with no default: a profile without one is rejected, whatever `AWS_REGION` says. Rejected when `type` is `local` or `onprem`. For `aws` it is the region of the cluster, buckets and Glue catalog, such as `eu-west-1`. For `azure`, such as `westeurope`, it is the AKS location; with an existing resource group that group must be in this region. For `scaleway` it is the Kapsule and Object Storage region, such as `fr-par`. For `ovhcloud` it is the Managed Kubernetes region, such as `GRA11`. |
 | `account.project_id` | string, non-empty | no, `scaleway` only | The Scaleway project the deployment lives in. Without it the project comes from `SCW_DEFAULT_PROJECT_ID`, and a shell still set for another project deploys there. With it, `olf` uses this value wherever it read the variable, so the variable is no longer needed; if it is set to a different value, `deploy`, `plan` and `destroy` refuse before any cloud call and name both values. `olf profile validate` prints a notice while it is absent. |
 | `account.service` | string, non-empty | no, `ovhcloud` only | The OVHcloud Public Cloud project (service name), with the same rules against `OVH_CLOUD_PROJECT_SERVICE`. |
-| `account.resource_group` | string, non-empty | no, `azure` only | The Azure resource group the cluster lives in. Without it the group comes from `resource_group_name` in the foundation tfvars file. `deploy`, `plan` and `destroy` refuse when neither names a group, and when both name different ones. `olf profile validate` prints a notice while it is absent. |
+| `account.resource_group` | string, non-empty | no, `azure` only | The Azure resource group the cluster lives in. `deploy`, `plan` and `destroy` refuse without it, naming this field; `olf profile validate` prints a notice while it is absent. olf refuses a Terraform variables file on a cloud: `AWS_TFVARS_FILE`, `AZURE_TFVARS_FILE`, a `sandbox.tfvars` at the old default paths and `--var-file`. The message maps each variable to its profile field. |
 | `account.create_resource_group` | boolean | no, `azure` only, default `false` | `true` lets Terraform create the group and delete it on destroy. `false` deploys into an existing group you manage. Only valid with `account.resource_group`. olf refuses a value that disagrees with the foundation state on `plan`, `deploy` and `destroy`: changing it would destroy the group or try to create one that exists, and `destroy` removes a group the state owns whatever the profile says. |
 | `tags` | map of string to string | no, `aws`, `azure`, `scaleway` and `ovhcloud` | Cloud tags, such as an owner or a cost center, put on the resources that take them (see [Cloud tags](#cloud-tags)). Absent: olf sets none. Rejected on `local` and `onprem`. |
 | `cluster.context` | string, non-empty | `onprem` only | The kubeconfig context of your own cluster. Every kubectl, Helm and Terraform call uses it; the kubeconfig's current context is never read. Rejected on every other type. The kubeconfig is `--kubeconfig-path`, else `ONPREM_KUBECONFIG_PATH`, else the first path of `KUBECONFIG`, else `~/.kube/config`. |
@@ -330,7 +329,6 @@ Scaleway writes a tag as `key=value`, and Azure refuses those characters in a na
 | `scaleway` | The private network, the Kapsule cluster and its pool, the Object Storage buckets, and the IAM applications. Each is written `key=value`; the buckets take a map. | The IAM policies and bucket policies take no tags. |
 | `ovhcloud` | Nothing yet. | The Managed Kubernetes cluster and its node pool take no tags in the pinned provider (they only label Kubernetes nodes), and the bucket module has none. |
 
-On `aws`, the profile's tags replace any `default_tags` set in a tfvars file.
 
 ### `spec.cluster.kubernetes_version`
 
@@ -376,12 +374,12 @@ empty, and every entry is an IPv4 CIDR block. `0.0.0.0/0`, `::/0`, an IPv6
 block, an empty list and anything that is not a CIDR are refused. `local` and
 `onprem` refuse the field: the cluster is not olf's.
 
-Without the field olf passes nothing and the foundation behaves as before.
+Without the field `aws` and `azure` refuse before Terraform runs; the other two behave as before.
 
 | Provider | Terraform setting | Without the list |
 | --- | --- | --- |
-| `aws` | `public_access_cidrs` on the EKS cluster. The EKS endpoint list is IPv4 only. | The AWS foundation's own `public_access_cidrs` (a required tfvars value). |
-| `azure` | `api_server_authorized_ip_ranges` on the AKS cluster. | The Azure foundation's own value (a required tfvars value). |
+| `aws` | `public_access_cidrs` on the EKS cluster. The EKS endpoint list is IPv4 only. | Refused: the setting has no default. |
+| `azure` | `api_server_authorized_ip_ranges` on the AKS cluster. | Refused: the setting has no default. |
 | `scaleway` | `scaleway_k8s_acl`, created only when the list is set. | Kapsule's default rule allows every address. |
 | `ovhcloud` | `ovh_cloud_project_kube_iprestrictions`, created only when the list is set. | The API is not restricted. |
 
@@ -389,8 +387,6 @@ Include the address olf deploys from. Once the list is applied, a runner
 outside it loses access to the cluster and the deploy cannot finish. olf does
 not detect this.
 
-When the profile sets the field it wins over the same variable in a tfvars
-file.
 
 ### `spec.preset`
 
