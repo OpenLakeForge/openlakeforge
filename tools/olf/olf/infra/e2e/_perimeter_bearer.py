@@ -23,6 +23,7 @@ import requests
 from olf.common import log
 from olf.infra import access, k8s
 from olf.infra.e2e._identity_github import REQUEST_TIMEOUT, StubAuthorize, stub_host
+from olf.infra.e2e._layers import configured_layers
 from olf.infra.e2e._shell import E2EConfig, E2EError
 from olf.platform.writes import zip_report
 
@@ -234,6 +235,7 @@ def check_bearer_tokens(
             cli_token,
             other_token,
             stage=cfg.namespace.removeprefix("olf-"),
+            governance=configured_layers(cfg)["governance"],
             precedence=identity["roles"]["precedence"],
         )
         if cfg.inventory.dashboards:
@@ -261,6 +263,7 @@ def check_platform_api(
     *,
     stage: str,
     precedence: Sequence[str],
+    governance: bool = True,
 ) -> None:
     """Through the perimeter, /api/healthz answers, /api/v1/whoami names each mapped role the token carries, and
     the tokens the perimeter refuses are refused there too. Every canonical role clears the perimeter's lowest
@@ -286,7 +289,9 @@ def check_platform_api(
     check_bearer_decisions(
         route, logs, roles, logs_admits(precedence, stage), cli_token, other_token, timeout=API_READ_TIMEOUT
     )
-    check_platform_reads(route, base_url, roles, cli_token, other_token, stage=stage, precedence=precedence)
+    check_platform_reads(
+        route, base_url, roles, cli_token, other_token, stage=stage, precedence=precedence, governance=governance
+    )
     check_launch_audit(route, base_url, roles, cli_token, stage=stage, precedence=precedence)
 
 
@@ -299,6 +304,7 @@ def check_platform_reads(
     *,
     stage: str,
     precedence: Sequence[str],
+    governance: bool = True,
 ) -> None:
     """The read routes `olf jobs`, `olf runs list|show`, `olf domain list` and `olf product list` call, each
     decided per role as its permissions.toml row says. The suite has run the stage's pipelines by now,
@@ -330,7 +336,8 @@ def check_platform_reads(
         )
     run = f"{base_url}/api/v1/stages/{stage}/runs/{listed[0]['run_id']}"
     check_bearer_decisions(route, run, roles, reads_dagster, cli_token, other_token)
-    for path in ("/api/v1/domains", "/api/v1/data-products"):
+    # With no OpenMetadata deployed (Slim, governance off) the API answers 404 to both.
+    for path in ("/api/v1/domains", "/api/v1/data-products") if governance else ():
         check_bearer_decisions(route, f"{base_url}{path}", roles, reads_openmetadata, cli_token, other_token)
 
 
