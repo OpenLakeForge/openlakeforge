@@ -50,3 +50,9 @@ variable "agent_sandbox_namespace" {
   type        = string
   default     = null
 }
+
+variable "query_namespaces" {
+  description = "Stage name to its query namespace (the query scope of the flow table), set only where a stage uses spec.query.engine duckdb. Each gets a default-deny and the DuckDB pods' workload policy. Empty renders neither."
+  type        = map(string)
+  default     = {}
+}
