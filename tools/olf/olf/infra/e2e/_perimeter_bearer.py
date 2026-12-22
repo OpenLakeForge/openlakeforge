@@ -228,6 +228,8 @@ def check_bearer_tokens(
         route, f"{routes[ref]}{API_PATH}", roles, lambda role: admits(ref, role), cli_token, other_token
     )
     if PLATFORM_API_HOST_REF in routes:
+        # Slim has no Superset or OpenMetadata, and the API answers 404 to the routes that read them.
+        layers = configured_layers(cfg)
         check_platform_api(
             route,
             routes[PLATFORM_API_HOST_REF].rstrip("/"),
@@ -235,10 +237,10 @@ def check_bearer_tokens(
             cli_token,
             other_token,
             stage=cfg.namespace.removeprefix("olf-"),
-            governance=configured_layers(cfg)["governance"],
+            governance=layers["governance"],
             precedence=identity["roles"]["precedence"],
         )
-        if cfg.inventory.dashboards:
+        if cfg.inventory.dashboards and layers["analytics"]:
             report_dir = (
                 cfg.repo_root / min(cfg.inventory.dashboards, key=lambda d: d.report_source_dir).report_source_dir
             )
