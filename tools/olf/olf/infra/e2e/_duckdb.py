@@ -85,7 +85,12 @@ def claims(cfg: E2EConfig, stage: str) -> list[Claim]:
         shutdown = datetime.strptime(item["spec"]["lifecycle"]["shutdownTime"], "%Y-%m-%dT%H:%M:%SZ")
         sandbox = ((item.get("status") or {}).get("sandbox") or {}).get("name") or meta["name"]
         found.append(
-            Claim(meta["name"], (meta.get("annotations") or {}).get(SUBJECT_ANNOTATION, ""), shutdown.replace(tzinfo=UTC), sandbox)
+            Claim(
+                meta["name"],
+                (meta.get("annotations") or {}).get(SUBJECT_ANNOTATION, ""),
+                shutdown.replace(tzinfo=UTC),
+                sandbox,
+            )
         )
     return found
 
@@ -116,7 +121,9 @@ class Client:
     def expect(self, role: str, method: str, path: str, *, expect: int = 200, **kwargs: Any) -> dict[str, Any]:
         reply = self.call(role, method, path, **kwargs)
         if reply.status_code != expect:
-            raise E2EError(f"{method} {path} as {role}: HTTP {reply.status_code}, expected {expect}: {reply.text[:300]}")
+            raise E2EError(
+                f"{method} {path} as {role}: HTTP {reply.status_code}, expected {expect}: {reply.text[:300]}"
+            )
         return dict(reply.json()) if reply.content else {}
 
     def queries(self, suffix: str = "") -> str:
@@ -155,16 +162,30 @@ def _people(cfg: E2EConfig) -> Iterator[Client]:
         yield Client(api, _stage(cfg))
 
 
-
 def dump_query_pod_state(cfg: E2EConfig, stage: str) -> None:
     """A DuckDB check failed: print what each hop saw. Best effort. A claim's `spec.env` holds a token, so claims
     are listed by their columns, never described or dumped."""
     namespace = _namespace(stage)
     probes = {
-        "claims, sandboxes and pods": ["get", f"{CLAIMS},sandboxes.agents.x-k8s.io,pods", "-n", namespace, "-o", "wide"],
+        "claims, sandboxes and pods": [
+            "get",
+            f"{CLAIMS},sandboxes.agents.x-k8s.io,pods",
+            "-n",
+            namespace,
+            "-o",
+            "wide",
+        ],
         "warm pool": ["get", "sandboxwarmpools.extensions.agents.x-k8s.io", "-n", namespace, "-o", "wide"],
         "events": ["get", "events", "-n", namespace, "--sort-by=.lastTimestamp"],
-        "gateway log, last 15 minutes": ["logs", "-n", namespace, "-l", f"app.kubernetes.io/name={GATEWAY}", "--since=15m", "--tail=120"],
+        "gateway log, last 15 minutes": [
+            "logs",
+            "-n",
+            namespace,
+            "-l",
+            f"app.kubernetes.io/name={GATEWAY}",
+            "--since=15m",
+            "--tail=120",
+        ],
         "platform API log, query lines, last 15 minutes": [
             "logs",
             "-n",
@@ -174,7 +195,15 @@ def dump_query_pod_state(cfg: E2EConfig, stage: str) -> None:
             "--since=15m",
             "--tail=500",
         ],
-        "agent-sandbox controller log": ["logs", "-n", "agent-sandbox-system", "--all-containers", "-l", "app=agent-sandbox-controller", "--tail=60"],
+        "agent-sandbox controller log": [
+            "logs",
+            "-n",
+            "agent-sandbox-system",
+            "--all-containers",
+            "-l",
+            "app=agent-sandbox-controller",
+            "--tail=60",
+        ],
     }
     log.error(f"The DuckDB path failed on {stage}. State of each hop:")
     for label, args in probes.items():
@@ -269,15 +298,16 @@ def check_duckdb_queries(cfg: E2EConfig) -> None:
         paged = f"select r.range as olf_n, t.* from {name} t, range({-(-PAGED_ROWS // count)}) r limit {PAGED_ROWS}"
         rows, pages = client.read_all(ANALYST, client.submit(ANALYST, paged))
         if len(rows) != PAGED_ROWS or pages < MIN_PAGES:
-            raise E2EError(f"the Gold query came back as {len(rows)} rows in {pages} pages, expected {PAGED_ROWS} in {MIN_PAGES}+")
+            raise E2EError(
+                f"the Gold query came back as {len(rows)} rows in {pages} pages, expected {PAGED_ROWS} in {MIN_PAGES}+"
+            )
         log.info(f"  {schema}.{table}: {count} rows; the paged query returned {len(rows)} rows in {pages} pages")
 
         first = client.submit(ANALYST, paged)
         client.read_all(ANALYST, first)
         for fmt, counted in (("csv", _csv_rows), ("json", _json_rows)):
             reply = client.call(ANALYST, "GET", client.queries(f"/{first['id']}/export"), params={"format": fmt})
-            if reply.status_code != 200 or counted(reply.text) != PAGED_ROWS:
-                raise E2EError(f"export as {fmt}: HTTP {reply.status_code}, {reply.text[:200] if reply.status_code != 200 else 'row count differs from the paged result'}")
+if reply.status_code != 200: raise E2EError(f"export as {fmt}: HTTP {reply.status_code}: {reply.text[:200]}") if (exported := counted(reply.text)) != PAGED_ROWS: raise E2EError(f"export as {fmt} has {exported} rows, the paged result {PAGED_ROWS}")
             log.info(f"  export as {fmt}: {PAGED_ROWS} rows, as paged")
 
         slow = client.submit(ANALYST, SLOW_SQL)
@@ -310,7 +340,9 @@ def check_duckdb_listing(cfg: E2EConfig) -> None:
         schemas = client.expect(ANALYST, "GET", base, params={"q": schema})["schemas"]
         if schema not in schemas:
             raise E2EError(f"schemas lists {schemas}, not {schema}")
-        tables = [t["name"] for t in client.expect(ANALYST, "GET", f"{base}/{schema}/tables", params={"q": table})["tables"]]
+        tables = [
+            t["name"] for t in client.expect(ANALYST, "GET", f"{base}/{schema}/tables", params={"q": table})["tables"]
+        ]
         if table not in tables:
             raise E2EError(f"{schema} lists {tables}, not {table}")
 
@@ -357,7 +389,9 @@ def check_duckdb_statement_privacy(cfg: E2EConfig) -> None:
         ):
             reply = client.call(ENGINEER, method, url, params=params)
             if reply.status_code != 404:
-                raise E2EError(f"{method} {url.rsplit('/', 1)[-1]} as the data engineer: HTTP {reply.status_code}, expected 404")
+                raise E2EError(
+                    f"{method} {url.rsplit('/', 1)[-1]} as the data engineer: HTTP {reply.status_code}, expected 404"
+                )
         client.expect(ANALYST, "GET", path)
 
 
@@ -372,7 +406,14 @@ def _gateway_ttl(cfg: E2EConfig, stage: str, value: str | None) -> None:
 def _gateway_ttl_now(cfg: E2EConfig, stage: str) -> str | None:
     out = kubectl(
         cfg,
-        ["get", f"deployment/{GATEWAY}", "-n", _namespace(stage), "-o", "jsonpath={.spec.template.spec.containers[0].env}"],
+        [
+            "get",
+            f"deployment/{GATEWAY}",
+            "-n",
+            _namespace(stage),
+            "-o",
+            "jsonpath={.spec.template.spec.containers[0].env}",
+        ],
         capture=True,
     )
     env = (json.loads(out) if out.strip() else None) or []
@@ -388,7 +429,9 @@ def check_duckdb_idle_ttl(cfg: E2EConfig) -> None:
         analyst, engineer = client.subject(ANALYST), client.subject(ENGINEER)
         strangers = [c.name for c in claims(cfg, client.stage) if c.subject not in (analyst, engineer)]
         if strangers:
-            raise E2EError(f"claims {strangers} belong to nobody who queried; the viewer or a person with no team has one")
+            raise E2EError(
+                f"claims {strangers} belong to nobody who queried; the viewer or a person with no team has one"
+            )
         previous = _gateway_ttl_now(cfg, client.stage)
         _gateway_ttl(cfg, client.stage, str(IDLE_TTL_SECONDS))
         try:
@@ -399,9 +442,13 @@ def check_duckdb_idle_ttl(cfg: E2EConfig) -> None:
                 raise E2EError(f"{claim.name} shuts down in {remaining:.0f} s, expected about {IDLE_TTL_SECONDS}")
             log.info(f"  {claim.name} shuts down in {remaining:.0f} s")
             deadline = time.monotonic() + POD_END_SECONDS
-            while any(c.subject == analyst for c in claims(cfg, client.stage)) or _pod_exists(cfg, client.stage, claim.sandbox):
+            while any(c.subject == analyst for c in claims(cfg, client.stage)) or _pod_exists(
+                cfg, client.stage, claim.sandbox
+            ):
                 if time.monotonic() > deadline:
-                    raise E2EError(f"claim {claim.name} or pod {claim.sandbox} still exists {POD_END_SECONDS} s after the query")
+                    raise E2EError(
+                        f"claim {claim.name} or pod {claim.sandbox} still exists {POD_END_SECONDS} s after the query"
+                    )
                 time.sleep(5)
             log.info(f"  claim {claim.name} and its pod are gone")
         finally:

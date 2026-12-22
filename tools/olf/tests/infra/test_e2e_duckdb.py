@@ -21,7 +21,9 @@ def test_the_duckdb_checks_run_only_for_a_duckdb_stack(tmp_path: Path) -> None:
     assert not {label for label, _ in _duckdb.DUCKDB_CHECKS} & {
         a.label for a in _runner.full_assertions(_cfg(tmp_path, QueryEngine.TRINO))
     }
-    assert not {label for label, _ in _duckdb.DUCKDB_CHECKS} & {a.label for a in _runner.full_assertions(e2e_cfg(tmp_path))}
+    assert not {label for label, _ in _duckdb.DUCKDB_CHECKS} & {
+        a.label for a in _runner.full_assertions(e2e_cfg(tmp_path))
+    }
 
 
 def test_claims_keep_the_subject_and_never_the_quack_token(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
