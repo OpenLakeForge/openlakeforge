@@ -38,3 +38,8 @@ output "foundation_contract" {
     plan           = ovh_cloud_project_kube.this.plan
   }
 }
+
+output "kubernetes_version" {
+  description = "Kubernetes minor version the cluster runs, such as \"1.32\". olf reads it to refuse a downgrade."
+  value       = try(regex("^[0-9]+\\.[0-9]+", ovh_cloud_project_kube.this.version), ovh_cloud_project_kube.this.version)
+}

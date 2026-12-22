@@ -96,6 +96,57 @@ run "the_pool_zone_follows_the_region" {
   }
 }
 
+run "latest_resolves_the_version_and_sets_no_auto_upgrade" {
+  command = apply
+
+  assert {
+    condition     = length(data.scaleway_k8s_version.this) == 1
+    error_message = "latest must resolve the full version through the data source"
+  }
+
+  assert {
+    condition     = length(scaleway_k8s_cluster.this.auto_upgrade) == 0 || !scaleway_k8s_cluster.this.auto_upgrade[0].enable
+    error_message = "latest must not enable auto upgrade"
+  }
+}
+
+run "a_pinned_minor_goes_to_the_cluster_with_auto_upgrade" {
+  command = apply
+
+  variables {
+    kubernetes_version = "1.32"
+  }
+
+  assert {
+    condition     = length(data.scaleway_k8s_version.this) == 0
+    error_message = "a minor must not go through the data source, which takes a full version"
+  }
+
+  assert {
+    condition     = scaleway_k8s_cluster.this.version == "1.32" && output.kubernetes_version == "1.32"
+    error_message = "the cluster must get the minor itself"
+  }
+
+  assert {
+    condition     = scaleway_k8s_cluster.this.auto_upgrade[0].enable && scaleway_k8s_cluster.this.auto_upgrade[0].maintenance_window_start_hour == 3
+    error_message = "Kapsule takes a minor only with auto upgrade, in the 03:00 window"
+  }
+}
+
+run "the_running_minor_version_is_an_output" {
+  command = apply
+
+  variables {
+    kubernetes_version = "1.32"
+  }
+
+  assert {
+    condition     = output.kubernetes_version == "1.32"
+    error_message = "the output must hold the minor of the cluster's version (1.32.3), so olf can refuse a downgrade"
+  }
+}
+
+
 run "tags_reach_the_network_the_cluster_and_the_pool" {
   command = apply
 
@@ -111,4 +162,36 @@ run "tags_reach_the_network_the_cluster_and_the_pool" {
     )
     error_message = "the private network, the cluster and the pool all carry the profile's tags"
   }
+}
+
+run "no_api_access_cidrs_creates_no_acl" {
+  command = apply
+
+  assert {
+    condition     = length(scaleway_k8s_acl.this) == 0
+    error_message = "without api_access_cidrs the cluster keeps Kapsule's default rule, so no ACL is created"
+  }
+}
+
+run "api_access_cidrs_become_acl_rules" {
+  command = apply
+
+  variables {
+    api_access_cidrs = ["203.0.113.0/24", "198.51.100.7/32"]
+  }
+
+  assert {
+    condition     = toset([for rule in scaleway_k8s_acl.this[0].acl_rules : rule.ip]) == toset(["203.0.113.0/24", "198.51.100.7/32"])
+    error_message = "the ACL must allow exactly the listed ranges"
+  }
+}
+
+run "an_open_range_is_refused" {
+  command = plan
+
+  variables {
+    api_access_cidrs = ["0.0.0.0/0"]
+  }
+
+  expect_failures = [var.api_access_cidrs]
 }
