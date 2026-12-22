@@ -607,7 +607,7 @@ module "platform_api" {
     }
     if local.api_query_enabled
   }
-  query_engine    = var.query_engine
+  query_engine = var.query_engine
   # With duckdb a person's SQL goes to the stage's gateway, which keeps its key in a Secret of this namespace; the
   # Iceberg REST base is Polaris's, which the API lists schemas and tables from as the person. Trino still deploys for
   # Superset and OpenMetadata (ADR 0026 D1).

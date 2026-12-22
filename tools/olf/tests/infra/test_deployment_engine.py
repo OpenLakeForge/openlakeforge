@@ -205,12 +205,12 @@ def test_duckdb_on_a_store_without_sts_is_refused_before_any_provider_step(actio
     assert provider.calls == []
 
 
-@pytest.mark.parametrize("action", ["deploy", "plan"])
-def test_duckdb_on_a_store_with_sts_is_no_longer_refused(action: str, tmp_path: Path) -> None:
+def test_duckdb_on_a_store_with_sts_is_no_longer_refused(tmp_path: Path) -> None:
     provider = _FakeProvider(_runnable_project(tmp_path))
     topology = replace(provider.context.topology, query_engine=QueryEngine.DUCKDB)
     provider.context = replace(provider.context, topology=topology)
 
-    getattr(DeploymentEngine(provider), action)()
+    DeploymentEngine(provider).plan()
+    DeploymentEngine(provider).deploy()
 
     assert provider.calls != []
