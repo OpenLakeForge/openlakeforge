@@ -343,3 +343,47 @@ def test_a_built_image_is_loaded_into_kind_under_a_reference_that_names_its_imag
     ctr_target = f"{reference}"
     assert any(argv[1] == "exec" and argv[-1] == ctr_target for argv in argvs)
     assert not any("pull" in argv or "push" in argv for argv in argvs)
+
+
+def test_build_duckdb_query_image_builds_its_directory_on_the_pinned_base(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    runner = RecordingRunner(_ok())
+
+    image = image_build.build_duckdb_query_image(config, _toolkit(runner), env={})
+
+    assert image == "ghcr.io/openlakeforge/openlakeforge/duckdb-query:local"
+    build_call = next(c for c in runner.calls if c.argv[1] == "build")
+    assert build_call.argv[2] == str(config.paths.repo_root / "images/duckdb-query")
+    assert f"PYTHON_BASE_IMAGE={config.images.project_code_python_base_image}" in build_call.argv
+
+
+def test_prepare_duckdb_query_image_builds_the_source_named_reference_into_kind(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    runner = _ScriptedRunner()
+    reference = images.duckdb_query_image(config)
+
+    images.prepare_duckdb_query_image(config, _toolkit(runner), reference, env={})
+
+    argvs = [c.argv for c in runner.calls]
+    assert ["docker", "tag", "ghcr.io/openlakeforge/openlakeforge/duckdb-query:local", reference] in argvs
+    assert ["kind", "load", "docker-image", reference, "--name", "openlakeforge-local"] in argvs
+
+
+def test_prepare_duckdb_query_image_loads_another_reference_without_building(tmp_path: Path) -> None:
+    runner = _ScriptedRunner()
+
+    images.prepare_duckdb_query_image(_config(tmp_path), _toolkit(runner), _PIN, env={})
+
+    assert not any(c.argv[1] == "build" for c in runner.calls)
+
+
+def test_the_duckdb_query_reference_follows_its_sources(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    source = tmp_path / "images/duckdb-query/server.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("first\n")
+
+    before = images.duckdb_query_image(config)
+    source.write_text("second\n")
+
+    assert images.duckdb_query_image(config) != before
