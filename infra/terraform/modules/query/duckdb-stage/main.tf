@@ -24,9 +24,9 @@ resource "kubernetes_namespace_v1" "query" {
   }
 }
 
-# ADR 0026 D5 and D8: claims, sandboxes and pods carry each pod's Quack token in their env, so the gateway's
-# ServiceAccount is the only subject this module grants anything on them, and only on claims. The agent-sandbox
-# controller has its own ClusterRole from the release manifest.
+# ADR 0026 D5 and D8: claims, sandboxes and pods carry each pod's Quack token in their env, so the stage's gateway
+# ServiceAccount, in this namespace, is the only subject this module grants anything on them, and only on claims. The
+# agent-sandbox controller has its own ClusterRole from the release manifest.
 resource "kubernetes_role_v1" "gateway" {
   metadata {
     name      = "olf-query-gateway"
@@ -51,8 +51,8 @@ resource "kubernetes_role_binding_v1" "gateway" {
   }
   subject {
     kind      = "ServiceAccount"
-    name      = var.gateway_service_account
-    namespace = var.gateway_namespace
+    name      = kubernetes_service_account_v1.gateway.metadata[0].name
+    namespace = kubernetes_service_account_v1.gateway.metadata[0].namespace
   }
 }
 
