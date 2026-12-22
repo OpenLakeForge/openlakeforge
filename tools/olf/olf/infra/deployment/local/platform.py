@@ -549,11 +549,14 @@ def _catalog_path(config: LocalDeploymentConfig) -> Path:
 
 def query_engine_variables(config: LocalDeploymentConfig) -> dict[str, str]:
     """`spec.query.engine duckdb` installs agent-sandbox, so only then does the root get its manifest (which
-    `prepare_charts` has downloaded and checked). trino sends nothing and the root installs none of it."""
-    if config.context.topology.query_engine is not QueryEngine.DUCKDB:
-        return {}
+    `prepare_charts` has downloaded and checked). trino sends nothing and the root installs none of it.
+    `trino_enabled` is false whenever the profile needs no Trino, which `trino_required` decides."""
+    topology = config.context.topology
+    variables = {} if topology.trino_required else {"trino_enabled": "false"}
+    if topology.query_engine is not QueryEngine.DUCKDB:
+        return variables
     path = manifest_path(_catalog_path(config), AGENT_SANDBOX, cache_root=config.paths.cache_root)
-    return {"query_engine": QueryEngine.DUCKDB.value, "agent_sandbox_manifest_path": str(path)}
+    return variables | {"query_engine": QueryEngine.DUCKDB.value, "agent_sandbox_manifest_path": str(path)}
 
 
 DUCKDB_QUERY_IMAGE_ENV = "DUCKDB_QUERY_IMAGE"

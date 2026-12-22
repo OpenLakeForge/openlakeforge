@@ -169,10 +169,10 @@ class ImageSettings:
         )
 
 
-_ALWAYS_CHARTS = ("trino", "dagster", "seaweedfs", "polaris", "traefik", "cert-manager")
+_ALWAYS_CHARTS = ("dagster", "seaweedfs", "polaris", "traefik", "cert-manager")
 _GOVERNANCE_CHARTS = ("openmetadata", "openmetadata-dependencies")
 _ANALYTICS_CHARTS = ("superset",)
-_ALL_CHARTS = _ALWAYS_CHARTS + _GOVERNANCE_CHARTS + _ANALYTICS_CHARTS
+_ALL_CHARTS = ("trino", *_ALWAYS_CHARTS) + _GOVERNANCE_CHARTS + _ANALYTICS_CHARTS
 
 
 def _local_chart_names(features: DeploymentFeatures) -> tuple[str, ...]:
@@ -181,6 +181,8 @@ def _local_chart_names(features: DeploymentFeatures) -> tuple[str, ...]:
     downloading and verifying charts it cannot use.
     """
     names = list(_ALWAYS_CHARTS)
+    if features.trino_enabled:
+        names.append("trino")
     if features.governance_enabled:
         names.extend(_GOVERNANCE_CHARTS)
     if features.analytics_enabled:

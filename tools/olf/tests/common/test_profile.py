@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import json
 from pathlib import Path
 
@@ -14,9 +15,11 @@ from olf.common.profile import (
     BUCKET_PREFIX_MAX_LENGTH,
     AccessSpec,
     AcmeDns01Spec,
+    ComputeEngine,
     DeploymentProfileError,
     Preset,
     Provider,
+    QueryEngine,
     ResolvedProject,
     Size,
     StageName,
@@ -2104,6 +2107,49 @@ def test_the_duckdb_query_engine_is_accepted_on_slim_local_and_onprem(tmp_path) 
 def test_the_duckdb_query_engine_is_refused_off_slim_local_and_onprem(document: dict) -> None:
     with pytest.raises(DeploymentProfileError, match="spec.query.engine 'duckdb' is experimental and runs only on"):
         validate_deployment_profile(document)
+
+
+def _without_trino():
+    document = _with_sizes(query={"engine": "duckdb"}, compute={"engine": "polars"})
+    return resolve_topology(validate_deployment_profile(document))
+
+
+def test_a_slim_local_stack_with_no_trino_engine_needs_no_trino() -> None:
+    assert not _without_trino().trino_required
+
+
+def test_a_profile_with_default_engines_needs_trino() -> None:
+    assert resolve_topology(validate_deployment_profile(_with_sizes())).trino_required
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"preset": Preset.FULL},
+        {"provider": Provider.AWS},
+        {"query_engine": QueryEngine.TRINO},
+        {"compute_engine": ComputeEngine.TRINO},
+    ],
+    ids=["full-preset", "cloud-provider", "trino-query", "trino-compute"],
+)
+def test_each_condition_of_the_no_trino_rule_keeps_trino_when_it_fails(change: dict) -> None:
+    assert dataclasses.replace(_without_trino(), **change).trino_required
+
+
+@pytest.mark.parametrize("capability", ["analytics", "governance"])
+def test_an_enabled_capability_keeps_trino_because_it_reads_through_it(capability: str) -> None:
+    topology = _without_trino()
+    stages = tuple(
+        dataclasses.replace(stage, capabilities=dataclasses.replace(stage.capabilities, **{capability: True}))
+        for stage in topology.stages
+    )
+
+    assert dataclasses.replace(topology, stages=stages).trino_required
+
+
+def test_full_with_duckdb_query_is_still_refused() -> None:
+    with pytest.raises(DeploymentProfileError, match="spec.query.engine 'duckdb' is experimental"):
+        validate_deployment_profile(_with_sizes(preset="full", query={"engine": "duckdb"}))
 
 
 def test_a_stage_has_no_engine_of_its_own() -> None:

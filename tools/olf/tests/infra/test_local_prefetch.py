@@ -76,6 +76,17 @@ def test_selected_images_slim_profile_excludes_governance_and_analytics() -> Non
     assert any(image.startswith("postgres:18.7-alpine@sha256:0115267a") for image in images)
 
 
+def test_the_trino_image_is_prefetched_only_when_the_stack_deploys_a_trino() -> None:
+    with_trino = DeploymentFeatures(governance_enabled=False, analytics_enabled=False)
+    without = DeploymentFeatures(governance_enabled=False, analytics_enabled=False, trino_enabled=False)
+
+    images = prefetch.selected_images(with_trino, server_arch="amd64", catalog_images=_CATALOG)
+    no_trino = prefetch.selected_images(without, server_arch="amd64", catalog_images=_CATALOG)
+
+    assert _CATALOG["trino"] in images
+    assert _CATALOG["trino"] not in no_trino
+
+
 def test_dex_is_prefetched_only_for_the_github_issuer() -> None:
     features = DeploymentFeatures(governance_enabled=False, analytics_enabled=False)
 
