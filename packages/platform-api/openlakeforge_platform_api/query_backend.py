@@ -301,7 +301,9 @@ class DuckDBBackend:
         try:
             return self._send(method, url, headers=headers, timeout=timeout, allow_redirects=False, **kwargs)
         except requests.Timeout as exc:
-            raise HTTPException(status_code=504, detail=f"the query gateway for stage {self.stage!r} timed out") from exc
+            raise HTTPException(
+                status_code=504, detail=f"the query gateway for stage {self.stage!r} timed out"
+            ) from exc
         except requests.RequestException as exc:
             log.warning("the query gateway for stage %s failed: %s", self.stage, type(exc).__name__)
             raise HTTPException(
@@ -355,7 +357,11 @@ class DuckDBBackend:
         body = response.json()
         columns = body.get("columns") or []
         return QueryPage(
-            [c["name"] for c in columns], [c["type"] for c in columns], body.get("rows") or [], body.get("next"), body["id"]
+            [c["name"] for c in columns],
+            [c["type"] for c in columns],
+            body.get("rows") or [],
+            body.get("next"),
+            body["id"],
         )
 
     def open_pod(self) -> bool:
@@ -418,9 +424,7 @@ class DuckDBBackend:
         try:
             return response.json()
         except ValueError as exc:
-            raise HTTPException(
-                status_code=502, detail=f"the catalog for stage {self.stage!r} is unreachable"
-            ) from exc
+            raise HTTPException(status_code=502, detail=f"the catalog for stage {self.stage!r} is unreachable") from exc
 
     def _catalog_list(self, path: str, key: str) -> list[Any]:
         """Every item of an Iceberg REST list, following `next-page-token`."""

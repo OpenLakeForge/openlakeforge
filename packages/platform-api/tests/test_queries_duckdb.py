@@ -61,7 +61,14 @@ class FakeGateway:
         following = f"/v1/statements/s1?page={number + 1}&page_size=1000" if number + 1 < len(self.pages) else None
         rows = self.pages[number]
         return _response(
-            200, {"id": "s1", "state": "more" if following else "finished", "columns": COLUMNS, "rows": rows, "next": following}
+            200,
+            {
+                "id": "s1",
+                "state": "more" if following else "finished",
+                "columns": COLUMNS,
+                "rows": rows,
+                "next": following,
+            },
         )
 
     def catalog(self, url: str, kwargs: dict[str, Any]) -> requests.Response:
@@ -71,6 +78,7 @@ class FakeGateway:
         if path == "/v1/config":
             return _response(200, {"overrides": {"prefix": "pfx"}})
         # Two items a page, so listing has to follow `next-page-token`.
+        items: list[Any]
         if path == "/v1/pfx/namespaces":
             key, items = "namespaces", self.namespaces
         else:
@@ -181,7 +189,9 @@ def test_only_one_query_is_accepted_and_the_gateway_never_sees_the_rest(
     assert fake.sent == []
 
 
-@pytest.mark.parametrize("sql", ["WITH x AS (SELECT 1) SELECT * FROM x", "-- note\nSELECT 'a;b'", "FROM t", "(SELECT 1)"])
+@pytest.mark.parametrize(
+    "sql", ["WITH x AS (SELECT 1) SELECT * FROM x", "-- note\nSELECT 'a;b'", "FROM t", "(SELECT 1)"]
+)
 def test_ordinary_queries_pass_the_read_check(api: TestClient, fake: FakeGateway, token: str, sql: str) -> None:
     assert _submit(api, token, sql).status_code == 200
 
@@ -248,9 +258,7 @@ def test_a_person_cannot_read_cancel_or_export_another_persons_statement(
     assert fake.sent == []
 
 
-def test_a_handle_of_one_engine_is_refused_by_the_other(
-    settings: Settings, fake: FakeGateway, token: str
-) -> None:
+def test_a_handle_of_one_engine_is_refused_by_the_other(settings: Settings, fake: FakeGateway, token: str) -> None:
     trino = FakeTrino()
     trino_api = _api(
         settings,
@@ -334,9 +342,7 @@ def test_tables_of_a_nested_schema_are_base_tables(api: TestClient, fake: FakeGa
     assert fake.sent[-1]["url"] == CATALOG + "/v1/pfx/namespaces/gold%1Fsales/tables"
 
 
-@pytest.mark.parametrize(
-    ("catalog_status", "status"), [(401, 401), (403, 403), (404, 404), (500, 502)]
-)
+@pytest.mark.parametrize(("catalog_status", "status"), [(401, 401), (403, 403), (404, 404), (500, 502)])
 def test_a_catalog_refusal_or_failure_is_the_contracts_status(
     api: TestClient, fake: FakeGateway, token: str, catalog_status: int, status: int
 ) -> None:
