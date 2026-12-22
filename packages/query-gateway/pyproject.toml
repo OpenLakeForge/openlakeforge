@@ -9,6 +9,7 @@ description = "OpenLakeForge query gateway: per-person DuckDB pods through agent
 requires-python = ">=3.12,<3.13"
 dependencies = [
   "duckdb==2.0.1",
+  "pyjwt[crypto]==2.15.1",
   "requests>=2.32,<3",
 ]
 
