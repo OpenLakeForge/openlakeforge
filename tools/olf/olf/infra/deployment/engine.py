@@ -237,9 +237,13 @@ class DeploymentEngine:
         from olf.infra.deployment.activation import require_vended_storage_in_profile
 
         topology = self.provider.context.topology
-        if topology.query_engine is QueryEngine.DUCKDB and topology.identity is None:
-            # The stage gateway checks each person's sign-in token (ADR 0026 D8); without an issuer it cannot start.
-            raise DeploymentPreconditionError("spec.query.engine 'duckdb' needs spec.identity: people sign in to query")
+        if topology.query_engine is QueryEngine.DUCKDB and (
+            topology.identity is None or topology.identity.issuer != "github"
+        ):
+            # The stage gateway checks each person's Dex token (ADR 0026 D8), and person queries need the Dex issuer.
+            raise DeploymentPreconditionError(
+                "spec.query.engine 'duckdb' needs spec.identity.issuer 'github': people sign in through Dex to query"
+            )
         require_vended_storage_in_profile(topology)
 
     def _require_runnable_project(self) -> None:

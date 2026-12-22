@@ -405,15 +405,13 @@ Superset and OpenMetadata. The compute engine builds the Gold dbt models.
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `spec.query.engine` | `trino`, `duckdb` (experimental) | `trino` | `duckdb` is accepted only on the `slim` preset, on `local` and `onprem`, and when every enabled stage's storage vends credentials (has an `sts_endpoint`); anywhere else the profile is refused. With it the Platform API sends a person's SQL to each stage's query gateway (ADR 0026). Trino stays deployed whatever the choice: Superset and OpenMetadata use it, and so does Gold maintenance on AWS and Azure. Where Polaris catalogs Gold, the run pod maintains it without Trino. |
+| `spec.query.engine` | `trino`, `duckdb` (experimental) | `trino` | `duckdb` is accepted only on the `slim` preset, on `local` and `onprem`, and when every enabled stage's storage vends credentials (has an `sts_endpoint`); anywhere else the profile is refused. `olf infra deploy` and `plan` also refuse it without `spec.identity.issuer: github`, as people sign in through Dex to query. With it the Platform API sends a person's SQL to each stage's query gateway (ADR 0026). Trino stays deployed unless the stage needs none (below): Superset and OpenMetadata use it, and so does Gold maintenance on AWS and Azure. Where Polaris catalogs Gold, the run pod maintains it without Trino. |
 | `spec.compute.engine` | `trino`, `polars`, `duckdb`, `spark` | `trino` | `trino` sends the models' SQL to the query engine. `polars`, `duckdb` and `spark` run them in a Kubernetes Job per product. |
 
 A stage deploys no Trino only when all of these hold: the preset is `slim`
 with `analytics` and `governance` off on every enabled stage, neither engine is
 `trino`, and the provider is `local` or `onprem`. Every other profile deploys
-Trino as before, and `olf infra query` refuses a stack without one. Since
-`duckdb` as the query engine is not deployable until #888, no stack takes this
-path yet.
+Trino as before, and `olf infra query` refuses a stack without one.
 
 Both hold for every stage, so a revision promoted from DEV to PROD is built by
 the same engine. After changing `compute.engine`, run `olf project deploy` for
@@ -448,9 +446,10 @@ With `polars`:
   the stage's own key, as Trino does
   ([ADR 0019](../adr/0019-data-plane-authorization-deferral.md) D4). On AWS
   and Azure it is refused: AWS catalogs Gold in Glue, and Azure has not run it.
-- The project-code image installs `dbt-polars` 0.6.2+olf.2: 0.6.2 plus
-  `ignored_model_configs`, which the Polars profile sets, built from a fork
-  until a dbt-polars release includes it.
+- The project-code image installs `dbt-polars` 0.6.2+olf.3, built from a fork
+  of dbt-polars' main until a release includes it. The Gold project's dbt-trino
+  configs, `on_table_exists` and `view_security`, mean nothing to Polars: the
+  build ignores them and logs one warning for each model.
 - Each product's dbt build runs in its own Kubernetes Job. Give it the memory
   its models need with the `dbt` part of its job in
   [`jobs.yml`](descriptors.md#jobsyml).
@@ -580,7 +579,8 @@ stage's `query=` size (`query`, `jobs` and `storage` in `--json`, `query` per st
 
 `query.size` picks one row of `release/query-sizes.yaml`, which sets Trino's
 workers, heap, memory, per-query limits and `query.max-stage-count`, and the
-stage's Dagster run-queue limit (`max_concurrent_runs`). It changes only the
+stage's Dagster run-queue limit (`max_concurrent_runs`) wherever Trino is deployed;
+without Trino, `jobs.size` sets that limit. It changes only the
 Trino and Dagster Helm values, never the project image or a ProjectRevision. The local root
 receives each stage's row as its `query_sizing` Terraform variable. The
 s3-cloud root that Scaleway and OVHcloud share runs one Trino for every stage,
@@ -699,6 +699,8 @@ dbt) and the Floe Jobs of every job that the project's
 variable. The local root (providers `local` and `onprem`) and the s3-cloud root
 (`scaleway`, `ovhcloud`) pass it on; on `aws` and `azure` a size above `small`
 fails validation, because their roots do not yet.
+On a stack that deploys no Trino, the size also sets each stage's Dagster run-queue
+limit (`max_concurrent_runs`: 2, 4 or 6); where Trino is deployed, `query.size` sets it.
 
 | Size | Run limit | Run pod (request / limit) | Floe Job (request / limit, deadline) | Polaris token lifetime |
 | --- | --- | --- | --- | --- |

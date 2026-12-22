@@ -85,8 +85,9 @@ gateway, one replica in `olf-<stage>-query`, and its ServiceAccount there is bou
 that covers `sandboxclaims` only: no Secrets, no rights on
 pods, no exec. The Platform API gets no new Kubernetes rights. The gateway
 accepts calls only from the Platform API and runs one statement at a time per
-person. Enforced by: the gateway's Role and NetworkPolicy (#1995), and
-`release/network-flows.yaml`.
+person. It has no listing routes: the Platform API lists a stage's schemas and
+tables from Polaris's REST API with the person's own token (F60). Enforced by:
+the gateway's Role and NetworkPolicy (#1995), and `release/network-flows.yaml`.
 
 ## Consequences
 
@@ -128,4 +129,4 @@ person. Enforced by: the gateway's Role and NetworkPolicy (#1995), and
 - 2026-12-21 (#1986): D1 to D8 added; proposed, not built.
 - 2026-12-22 (#1992): D5 now uses the cluster CA and a per-namespace wildcard certificate instead of a per-stage query CA.
 - 2026-12-22 (#1995): D8 now places one gateway in each stage's query namespace instead of one shared gateway in `olf-system`; the Platform API reaches it with a key minted in-cluster.
-- 2026-12-22 (#1996): the Platform API queries each stage's gateway, lists schemas and tables from Polaris's REST API (F60), and `olf infra deploy` no longer refuses `duckdb`.
+- 2026-12-22 (#1996): D8 now lists schemas and tables from Polaris's REST API (F60) instead of through the gateway.
