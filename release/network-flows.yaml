@@ -380,7 +380,7 @@ flows:
   - id: F57
     from: {scope: query, pods: {app.kubernetes.io/name: query-gateway}}
     to: {scope: query, pods: {app: duckdb-query}}
-    ports: [9495] # the TLS sidecar; Quack itself listens on 127.0.0.1:9494
+    ports: [9495] # the TLS sidecar; Quack itself listens on 127.0.0.1:9494. Both ends are the stage's own query namespace: rendered without a namespace selector, so one stage's gateway never reaches another's pods
     tag: T # needs the gateway and a claimed pod on a running cluster
   - id: F58
     from: {scope: query, pods: {app: duckdb-query}}

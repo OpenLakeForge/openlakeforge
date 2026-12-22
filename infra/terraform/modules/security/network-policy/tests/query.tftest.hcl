@@ -76,9 +76,9 @@ run "each_query_namespace_is_denied_and_its_pods_reach_only_polaris_and_dns" {
       length(kubernetes_network_policy_v1.workload["duckdb-query/dev"].spec[0].ingress) == 1
       && kubernetes_network_policy_v1.workload["duckdb-query/dev"].spec[0].ingress[0].ports[0].port == "9495"
       && kubernetes_network_policy_v1.workload["duckdb-query/dev"].spec[0].ingress[0].from[0].pod_selector[0].match_labels == tomap({ "app.kubernetes.io/name" = "query-gateway" })
-      && kubernetes_network_policy_v1.workload["duckdb-query/dev"].spec[0].ingress[0].from[0].namespace_selector[0].match_labels == tomap({ "openlakeforge.io/scope" = "query" })
+      && length(kubernetes_network_policy_v1.workload["duckdb-query/dev"].spec[0].ingress[0].from[0].namespace_selector) == 0
     )
-    error_message = "the DuckDB pods accept only the gateway, on the sidecar's port"
+    error_message = "the DuckDB pods accept only the gateway of their own namespace (no namespace selector), on the sidecar's port"
   }
 
   assert {
@@ -117,9 +117,11 @@ run "each_stage_gateway_accepts_only_the_platform_api_and_reaches_the_api_server
     condition = (
       length(kubernetes_network_policy_v1.workload["query-gateway/dev"].spec[0].egress) == 3
       && kubernetes_network_policy_v1.workload["query-gateway/dev"].spec[0].egress[1].ports[0].port == "9495"
+      && length(kubernetes_network_policy_v1.workload["query-gateway/dev"].spec[0].egress[1].to[0].namespace_selector) == 0
+      && kubernetes_network_policy_v1.workload["query-gateway/dev"].spec[0].egress[1].to[0].pod_selector[0].match_labels == tomap({ app = "duckdb-query" })
       && kubernetes_network_policy_v1.workload["query-gateway/dev"].spec[0].egress[2].ports[0].port == "443"
     )
-    error_message = "the gateway reaches DNS, the DuckDB pods and the API server"
+    error_message = "the gateway reaches DNS, the DuckDB pods of its own namespace and the API server"
   }
 }
 
