@@ -2,14 +2,21 @@ mock_provider "kubernetes" {}
 mock_provider "helm" {}
 
 variables {
-  stage                   = "dev"
-  namespace               = "olf-dev-query"
-  profile_name            = "test"
-  gateway_service_account = "query-gateway"
-  gateway_namespace       = "olf-system"
-  image                   = "duckdb-query:test"
-  cluster_issuer_name     = "local-ca"
-  allowed_directories     = ["s3://olf-dev-silver/", "http://polaris.olf-system:8181/api/catalog"]
+  stage               = "dev"
+  namespace           = "olf-dev-query"
+  profile_name        = "test"
+  shared_namespace    = "olf-system"
+  gateway_image       = "query-gateway:test"
+  bootstrap_job_image = "alpine/k8s:test"
+  catalog_url         = "http://polaris.olf-system:8181/api/catalog"
+  catalog_name        = "lakehouse_dev"
+  ca_configmap_name   = "olf-local-ca"
+  issuer_url          = "https://auth.example.test"
+  jwks_url            = "http://dex.olf-system:5556/keys"
+  audiences           = ["olf-cli"]
+  image               = "duckdb-query:test"
+  cluster_issuer_name = "local-ca"
+  allowed_directories = ["s3://olf-dev-silver/", "http://polaris.olf-system:8181/api/catalog"]
 }
 
 run "the_pod_template_is_released_into_the_query_namespace_with_the_stage_locations" {
