@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 from openlakeforge_core.log_archive import V1_LOOKBACK_SECONDS
-from openlakeforge_services.logs import UPLOAD_CLOCK_SLACK, ArchiveDeadline, LogArchive, level_of
+from openlakeforge_services.logs import UPLOAD_CLOCK_SLACK, ArchiveDeadline, LogArchive, LogQuery, level_of
 
 BASE = "s3://ops/activations/dev/logs"
 DAY = date(2026, 11, 16)
@@ -102,7 +102,7 @@ def store() -> _Store:
 
 
 def _read(store: _Store, **filters: Any) -> list[str]:
-    return [line.line or "" for line in LogArchive(store, BASE).read("olf-dev", DAY, **filters)]
+    return [line.line or "" for line in LogArchive(store, BASE).read("olf-dev", DAY, LogQuery(**filters))]
 
 
 def test_v2_lines_come_back_in_time_order_across_objects_with_their_fields(store: _Store) -> None:
@@ -189,7 +189,7 @@ def test_a_namespace_that_is_not_a_kubernetes_name_never_reaches_a_key(store: _S
 
 def test_a_severity_outside_the_set_is_refused(store: _Store) -> None:
     with pytest.raises(ValueError, match="severity"):
-        LogArchive(store, BASE).read("olf-dev", DAY, severity="error/..")
+        LogArchive(store, BASE).read("olf-dev", DAY, LogQuery(severity="error/.."))
 
 
 def test_a_v1_line_is_dropped_only_when_v2_holds_the_same_line_and_otherwise_kept(store: _Store) -> None:
@@ -273,7 +273,7 @@ def test_several_days_read_as_one_ordering_with_one_dedup(store: _Store) -> None
         "2026-11-17T00:00:00.05Z",
         "2026-11-17T00:00:00.1Z",
     ]
-    assert [line.line for line in archive.read_days("olf-dev", [DAY, date(2026, 11, 17)], limit=1).lines] == [
+    assert [line.line for line in archive.read_days("olf-dev", [DAY, date(2026, 11, 17)], LogQuery(limit=1)).lines] == [
         "before midnight"
     ]
 
@@ -355,8 +355,10 @@ def test_v1_is_listed_past_the_window_by_the_archivers_lookback_and_still_filter
     archive = LogArchive(store, BASE)
     until = datetime(2026, 11, 16, 23, 59, 30, tzinfo=UTC)
 
-    assert archive.read_days("olf-dev", [DAY], until=until).lines == []
-    found = archive.read_days("olf-dev", [DAY], until=until, v1_lookback=timedelta(seconds=V1_LOOKBACK_SECONDS))
+    assert archive.read_days("olf-dev", [DAY], LogQuery(until=until)).lines == []
+    found = archive.read_days(
+        "olf-dev", [DAY], LogQuery(until=until), v1_lookback=timedelta(seconds=V1_LOOKBACK_SECONDS)
+    )
 
     assert [line.line for line in found.lines] == ["2026-11-16T23:59:10Z ERROR last"]
 
@@ -387,8 +389,8 @@ def test_a_line_in_both_layouts_is_answered_once_when_a_page_ends_on_its_v2_reco
     store.put(_v1_key(), [_v1("2026-11-16T09:00:01Z seen twice")])
     archive = LogArchive(store, BASE)
 
-    first = archive.read_days("olf-dev", [DAY], limit=1)
-    second = archive.read_days("olf-dev", [DAY], limit=1, after=first.last)
+    first = archive.read_days("olf-dev", [DAY], LogQuery(limit=1))
+    second = archive.read_days("olf-dev", [DAY], LogQuery(limit=1), after=first.last)
 
     assert [line.source for line in first.lines] == ["v2"]
     assert second.lines == []
@@ -418,7 +420,7 @@ def test_an_object_uploaded_before_the_window_is_not_opened_and_the_edges_and_la
     archive = LogArchive(store, BASE)
 
     with caplog.at_level(logging.INFO, logger="openlakeforge_services.logs"):
-        found = archive.read_days("olf-dev", [DAY], since=since, until=_at("2026-11-16T11:00:00"))
+        found = archive.read_days("olf-dev", [DAY], LogQuery(since=since, until=_at("2026-11-16T11:00:00")))
 
     assert [line.line for line in found.lines] == [
         "at the start",
@@ -451,7 +453,9 @@ def test_a_window_across_midnight_reads_the_run_on_both_days_and_skips_the_day_b
     archive = LogArchive(store, BASE)
 
     found = archive.read_days(
-        "olf-dev", [DAY, date(2026, 11, 17)], since=_at("2026-11-16T23:58:00"), until=_at("2026-11-17T00:03:00")
+        "olf-dev",
+        [DAY, date(2026, 11, 17)],
+        LogQuery(since=_at("2026-11-16T23:58:00"), until=_at("2026-11-17T00:03:00")),
     )
 
     assert [line.line for line in found.lines] == ["before midnight", "after midnight"]
@@ -487,7 +491,7 @@ def test_paging_with_a_start_that_follows_the_cursor_returns_every_line_once(sto
             if after is None
             else max(start, datetime(1970, 1, 1, tzinfo=UTC) + timedelta(microseconds=after[0] // 1000))
         )
-        page = archive.read_days("olf-dev", [DAY], since=since, until=until, limit=1, after=after)
+        page = archive.read_days("olf-dev", [DAY], LogQuery(since=since, until=until, limit=1), after=after)
         seen += [line.line or "" for line in page.lines]
         if not page.lines:
             break
@@ -513,7 +517,7 @@ def test_the_deadline_still_stops_a_long_scan_of_objects_inside_the_window(store
     archive = LogArchive(store, BASE, clock=lambda: float(next(ticks)))
 
     with pytest.raises(ArchiveDeadline):
-        archive.read_days("olf-dev", [DAY], since=_at("2026-11-16T10:00:00"), deadline=5.0)
+        archive.read_days("olf-dev", [DAY], LogQuery(since=_at("2026-11-16T10:00:00")), deadline=5.0)
 
     assert len(store.opened) <= 3
 
@@ -561,7 +565,7 @@ def test_a_window_lists_only_the_hours_it_touches_however_much_the_others_hold(s
     store.put(_hour_key("dev-run", 10), [_v2("2026-11-16T10:02:00Z", "the run", run_id="r1")], flushed)
 
     found = LogArchive(store, BASE).read_days(
-        "olf-dev", [DAY], run_id="r1", since=_at("2026-11-16T10:00:00"), until=_at("2026-11-16T11:00:00")
+        "olf-dev", [DAY], LogQuery(run_id="r1", since=_at("2026-11-16T10:00:00"), until=_at("2026-11-16T11:00:00"))
     )
 
     assert [line.line for line in found.lines] == ["the run"]
@@ -576,8 +580,12 @@ def test_old_lines_uploaded_late_are_read_from_their_own_hour(store: _Store) -> 
     )
     archive = LogArchive(store, BASE)
 
-    early = archive.read_days("olf-dev", [DAY], since=_at("2026-11-16T03:10:00"), until=_at("2026-11-16T03:20:00"))
-    late = archive.read_days("olf-dev", [DAY], since=_at("2026-11-16T10:00:00"), until=_at("2026-11-16T10:05:00"))
+    early = archive.read_days(
+        "olf-dev", [DAY], LogQuery(since=_at("2026-11-16T03:10:00"), until=_at("2026-11-16T03:20:00"))
+    )
+    late = archive.read_days(
+        "olf-dev", [DAY], LogQuery(since=_at("2026-11-16T10:00:00"), until=_at("2026-11-16T10:05:00"))
+    )
 
     assert [line.line for line in early.lines] == ["written at three"]
     assert late.lines == []
@@ -591,7 +599,9 @@ def test_a_window_across_midnight_lists_the_last_hour_of_one_day_and_the_first_o
     store.put(_hour_key("dev-d", 1, day="2026-11-17"), [_v2("2026-11-17T01:00:00Z", "too late")])
 
     found = LogArchive(store, BASE).read_days(
-        "olf-dev", [DAY, date(2026, 11, 17)], since=_at("2026-11-16T23:30:00"), until=_at("2026-11-17T00:30:00")
+        "olf-dev",
+        [DAY, date(2026, 11, 17)],
+        LogQuery(since=_at("2026-11-16T23:30:00"), until=_at("2026-11-17T00:30:00")),
     )
 
     assert [line.line for line in found.lines] == ["before midnight", "after midnight"]
@@ -601,7 +611,9 @@ def test_a_window_across_midnight_lists_the_last_hour_of_one_day_and_the_first_o
 
 def test_a_window_that_misses_a_day_lists_nothing_of_it(store: _Store) -> None:
     LogArchive(store, BASE).read_days(
-        "olf-dev", [DAY, date(2026, 11, 17)], since=_at("2026-11-16T09:00:00"), until=_at("2026-11-16T10:00:00")
+        "olf-dev",
+        [DAY, date(2026, 11, 17)],
+        LogQuery(since=_at("2026-11-16T09:00:00"), until=_at("2026-11-16T10:00:00")),
     )
 
     assert _v2_listed(store) == [DAY_PREFIX]
@@ -614,7 +626,7 @@ def test_a_day_written_before_hours_and_after_reads_both_with_the_upload_skip(st
     store.put(_hour_key("dev-hourly", 10), [_v2("2026-11-16T10:30:00Z", "hourly")], _at("2026-11-16T10:35:00"))
     store.put(_hour_key("dev-other", 12), [_v2("2026-11-16T12:00:00Z", "another hour")], _at("2026-11-16T12:05:00"))
 
-    found = LogArchive(store, BASE).read_days("olf-dev", [DAY], since=since, until=_at("2026-11-16T11:00:00"))
+    found = LogArchive(store, BASE).read_days("olf-dev", [DAY], LogQuery(since=since, until=_at("2026-11-16T11:00:00")))
 
     assert [line.line for line in found.lines] == ["flat, in the window", "hourly"]
     assert sorted(store.opened) == sorted([_v2_key("dev-flat"), _hour_key("dev-hourly", 10)])
@@ -652,7 +664,10 @@ def test_paging_across_hour_partitions_dedups_replays_and_overlap_and_misses_no_
     after = None
     for _ in range(10):
         page = archive.read_days(
-            "olf-dev", [DAY], since=_at("2026-11-16T09:30:00"), until=_at("2026-11-16T10:30:00"), limit=1, after=after
+            "olf-dev",
+            [DAY],
+            LogQuery(since=_at("2026-11-16T09:30:00"), until=_at("2026-11-16T10:30:00"), limit=1),
+            after=after,
         )
         if not page.lines:
             break
@@ -693,7 +708,7 @@ def test_text_reads_a_v1_message_without_its_kubelet_time_and_still_answers_a_sh
         ],
     )
 
-    lines = LogArchive(store, BASE).read("olf-dev", DAY, text="seen")
+    lines = LogArchive(store, BASE).read("olf-dev", DAY, LogQuery(text="seen"))
 
     assert [(line.source, line.line) for line in lines] == [
         ("v2", "seen twice"),
@@ -720,7 +735,7 @@ def test_paging_a_sparse_search_returns_every_match_once_and_only_matches(store:
     seen: list[str] = []
     after = None
     for _ in range(10):
-        page = archive.read_days("olf-dev", [DAY], text="needle", limit=1, after=after)
+        page = archive.read_days("olf-dev", [DAY], LogQuery(text="needle", limit=1), after=after)
         if not page.lines:
             break
         seen += [line.line or "" for line in page.lines]
@@ -739,7 +754,7 @@ def test_the_deadline_still_stops_a_search_that_matches_nothing(store: _Store) -
     archive = LogArchive(store, BASE, clock=lambda: float(next(ticks)))
 
     with pytest.raises(ArchiveDeadline):
-        archive.read("olf-dev", DAY, text="absent", deadline=5.0)
+        archive.read("olf-dev", DAY, LogQuery(text="absent"), deadline=5.0)
 
     assert len(store.opened) <= 3
 

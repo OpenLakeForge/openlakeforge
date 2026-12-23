@@ -327,6 +327,23 @@ class ArchiveCancelled(Exception):
 
 
 @dataclass(frozen=True)
+class LogQuery:
+    """The filters of one archive read; `LogArchive.read` says what each selects."""
+
+    hour: int | None = None
+    pod: str = ""
+    container: str = ""
+    component: str = ""
+    product: str = ""
+    run_id: str = ""
+    severity: str = ""
+    text: str = ""
+    since: datetime | None = None
+    until: datetime | None = None
+    limit: int = 1000
+
+
+@dataclass(frozen=True)
 class ArchiveRead:
     lines: list[ArchivedLogLine]
     # The position of the last line, to continue past it with `after`; None when no line was found.
@@ -349,18 +366,8 @@ class LogArchive:
         self,
         namespace: str,
         day: date,
+        query: LogQuery = LogQuery(),  # noqa: B008 - frozen, so one shared default is safe
         *,
-        hour: int | None = None,
-        pod: str = "",
-        container: str = "",
-        component: str = "",
-        product: str = "",
-        run_id: str = "",
-        severity: str = "",
-        text: str = "",
-        since: datetime | None = None,
-        until: datetime | None = None,
-        limit: int = 1000,
         deadline: float | None = None,
         cancelled: Callable[[], bool] | None = None,
         v1: bool = True,
@@ -381,17 +388,7 @@ class LogArchive:
         return self.read_days(
             namespace,
             (day,),
-            hour=hour,
-            pod=pod,
-            container=container,
-            component=component,
-            product=product,
-            run_id=run_id,
-            severity=severity,
-            text=text,
-            since=since,
-            until=until,
-            limit=limit,
+            query,
             deadline=deadline,
             cancelled=cancelled,
             v1=v1,
@@ -401,18 +398,8 @@ class LogArchive:
         self,
         namespace: str,
         days: Sequence[date],
+        query: LogQuery = LogQuery(),  # noqa: B008 - frozen, so one shared default is safe
         *,
-        hour: int | None = None,
-        pod: str = "",
-        container: str = "",
-        component: str = "",
-        product: str = "",
-        run_id: str = "",
-        severity: str = "",
-        text: str = "",
-        since: datetime | None = None,
-        until: datetime | None = None,
-        limit: int = 1000,
         after: Position | None = None,
         v1_lookback: timedelta | None = None,
         deadline: float | None = None,
@@ -439,14 +426,16 @@ class LogArchive:
         # A slash would move the listing to another partition, such as another stage's namespace.
         if not _NAMESPACE.fullmatch(namespace):
             raise ValueError(f"not a namespace: {namespace!r}")
+        hour, severity = query.hour, query.severity
         if hour is not None and not 0 <= hour <= 23:
             raise ValueError(f"not an hour of the day: {hour}")
         if severity and severity not in SEVERITIES:
             raise ValueError(f"not a severity: {severity!r}")
         floor = SEVERITIES.index(severity) if severity else -1
-        needle = text.casefold()
+        needle = query.text.casefold()
         since, until = (
-            None if bound is None else bound if bound.tzinfo else bound.replace(tzinfo=UTC) for bound in (since, until)
+            None if bound is None else bound if bound.tzinfo else bound.replace(tzinfo=UTC)
+            for bound in (query.since, query.until)
         )
 
         # The filters a record's own fields decide, applied before its level is read from its text: in an hour that a
@@ -454,11 +443,11 @@ class LogArchive:
         # each was most of the time a run window's read took.
         def placed(record: _Placement) -> bool:
             return (
-                (not pod or record.pod == pod)
-                and (not container or record.container == container)
-                and (not component or record.component == component)
-                and (not product or record.product == product)
-                and (not run_id or record.run_id == run_id)
+                (not query.pod or record.pod == query.pod)
+                and (not query.container or record.container == query.container)
+                and (not query.component or record.component == query.component)
+                and (not query.product or record.product == query.product)
+                and (not query.run_id or record.run_id == query.run_id)
                 and (since is None or (record.at is not None and record.at >= since))
                 and (until is None or (record.at is not None and record.at < until))
             )
@@ -483,7 +472,7 @@ class LogArchive:
         # dedup and a cursor's page are those of a read of every object.
         scan = _Scan(None if since is None else since - UPLOAD_CLOCK_SLACK)
         try:
-            v2 = _Best(limit, after)
+            v2 = _Best(query.limit, after)
             for day in event_days:
                 hours = _v2_hours(day, hour, since, until)
                 if hours is None or hours:
@@ -494,8 +483,8 @@ class LogArchive:
                 (line.pod, line.container, line.archived_at, line.line)
                 for line in chain((line for _, line in retained), v2.at_cursor)
             }
-            older = _Best(limit, after)
-            if v1 and not (component or product or run_id):
+            older = _Best(query.limit, after)
+            if v1 and not (query.component or query.product or query.run_id):
                 for day in v1_days:
                     self._v1(namespace, day, hour, selects, overlap, older, scan)
         finally:
@@ -506,7 +495,7 @@ class LogArchive:
                 scan.listed,
                 scan.opened,
             )
-        merged = heapq.nsmallest(limit, chain(retained, older.sorted()), key=lambda item: item[0])
+        merged = heapq.nsmallest(query.limit, chain(retained, older.sorted()), key=lambda item: item[0])
         return ArchiveRead(lines=[line for _, line in merged], last=merged[-1][0] if merged else None)
 
     def _check(self) -> None:
