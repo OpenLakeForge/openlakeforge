@@ -1744,6 +1744,23 @@ def test_a_failed_restore_of_a_release_without_a_pointer_reports_both_failures(
     assert project_activation.active(harness.store, stage=StageName.DEV) is None
 
 
+def test_a_failed_restore_is_raised_from_helms_error(harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    harness.deploy("dev")
+    (tmp_path / "store" / project_activation.active_key(StageName.DEV)).unlink()
+    monkeypatch.setattr(
+        activation_module,
+        "commit_active",
+        lambda *a, **k: (_ for _ in ()).throw(project_activation.ProjectActivationError("pointer write failed")),
+    )
+    helm_error = CommandExecutionError(["helm", "rollback"], 1, stderr="timed out waiting")
+    monkeypatch.setattr(harness.helm, "rollback", lambda *a, **k: (_ for _ in ()).throw(helm_error))
+
+    with pytest.raises(activation_module.ActivationError) as failure:
+        harness.deploy("dev")
+
+    assert failure.value.__cause__ is helm_error
+
+
 def test_a_failed_restore_reports_a_pointer_whose_write_landed_despite_its_error(
     harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
