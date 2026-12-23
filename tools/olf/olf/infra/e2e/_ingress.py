@@ -22,7 +22,7 @@ import requests
 from olf.common import config, log
 from olf.infra import access
 from olf.infra.contracts import CONTRACT_STAGE_ENV
-from olf.infra.e2e._dagster import DAGSTER_WEBSERVER_SERVICE_NAME
+from olf.infra.dagster import DAGSTER_WEBSERVER_SERVICE_NAME
 from olf.infra.e2e._shell import E2EConfig, E2EError, cfg_environ, kubectl, load_provider_contracts_or_raise
 
 TRAEFIK_DEPLOYMENT = "deploy/traefik"

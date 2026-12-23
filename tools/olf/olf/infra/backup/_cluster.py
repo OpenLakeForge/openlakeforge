@@ -18,7 +18,7 @@ from olf.common.provider_contracts import ProviderContracts
 from olf.infra import access, k8s, s3
 from olf.infra.backup import BackupError
 from olf.infra.backup._backup import DAEMON_DEPLOYMENT, Operations
-from olf.infra.e2e._dagster import DAGSTER_WEBSERVER_SERVICE_NAME, _graphql_over
+from olf.infra.dagster import DAGSTER_WEBSERVER_SERVICE_NAME, graphql_over
 
 # modules/storage/postgresql: the StatefulSet `postgresql` runs one container of that name as the `postgres`
 # superuser, and the image trusts that user over its own socket, so no password is read or passed.
@@ -97,7 +97,7 @@ def dagster_runs_in_flight(namespace: str, *, log_path: str, environ: Mapping[st
     with k8s.port_forward(DAGSTER_WEBSERVER_SERVICE_NAME, 80, namespace, log_path=log_path, environ=environ) as port:
         try:
             route = access.Route(f"http://127.0.0.1:{port}", {"no_proxy": "127.0.0.1"})
-            result = DagsterClient(f"{route.url}/graphql", request_json=_graphql_over(route)).graphql(
+            result = DagsterClient(f"{route.url}/graphql", request_json=graphql_over(route)).graphql(
                 _IN_FLIGHT_QUERY, {"filter": {"statuses": list(_IN_FLIGHT)}}
             )["runsOrError"]
         except ServiceClientError as exc:
