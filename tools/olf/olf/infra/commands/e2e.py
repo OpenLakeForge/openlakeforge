@@ -126,7 +126,7 @@ def e2e_run(
                 env,
                 suite=suite or None,  # type: ignore[arg-type]
                 checks=checks,  # type: ignore[arg-type]
-                groups=tuple(group),  # type: ignore[arg-type]
+                groups=tuple(group),  # type: ignore[arg-type]  # each name was checked against Group above
                 namespace=context.namespace,
                 shared_namespace=context.shared_namespace,
                 kube_context=contract.kube_context,

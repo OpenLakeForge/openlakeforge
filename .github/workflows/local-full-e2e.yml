@@ -113,7 +113,7 @@ on:
       groups:
         description: >
           'full' suite only. Space-separated check groups the DEV suite runs after the product pipelines, e.g.
-          'access recovery' (`olf infra e2e run --help` lists them). Empty runs every group. Combines with
+          'access governance' (`olf infra e2e run --help` lists them). Empty runs every group. Combines with
           'checks': 'logs', 'recovery' and 'measurements' hold only drills, so they need 'all'. PROD always runs every
           group.
         type: string

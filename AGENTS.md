@@ -322,7 +322,7 @@ gh workflow run local-full-e2e.yml --ref "$(git branch --show-current)" \
 ```
 
 Other inputs: `checks` (`none`, `core`, `all`), `groups` (the parts of the DEV suite
-to run, such as `access recovery`; empty runs all), `stage_scope`,
+to run, such as `access governance`; empty runs all), `stage_scope`,
 `restore_drill`, `stage_drill`, `registry_pull_check`, `profile_path` (a profile
 committed to the branch). With `profile` or `profile_path`, the profile decides the stages.
 
