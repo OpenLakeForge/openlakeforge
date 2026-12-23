@@ -324,14 +324,6 @@ def test_metrics_query_endpoint_is_optional_for_a_contract_already_in_state() ->
     parse_provider_contracts(contract, _topology(contract))
 
 
-def test_metrics_query_endpoint_requires_a_supported_capability() -> None:
-    contract = _fixture("local-provider-contracts-v3.json")
-    contract["shared"]["observability"]["metrics"].update({**_METRICS_ENDPOINT, "supported": False})
-
-    with pytest.raises(ProviderContractError, match="only when supported"):
-        parse_provider_contracts(contract, _topology(contract))
-
-
 @pytest.mark.parametrize(
     ("mutate", "match"),
     [
@@ -458,50 +450,6 @@ def test_alert_receiver_stages_must_be_a_list_of_non_empty_strings(stages) -> No
         parse_provider_contracts(contract, _topology(contract))
 
 
-def test_v3_contract_rejects_a_missing_capability_binding() -> None:
-    contract = _fixture("aws-provider-contracts-v3.json")
-    topology = _topology(contract)
-    del contract["stages"]["dev"]["reporting"]
-
-    with pytest.raises(ProviderContractError, match="reporting must match"):
-        parse_provider_contracts(contract, topology)
-
-
-def test_duplicate_bucket_name_across_stages_is_rejected() -> None:
-    """A wiring mistake could give two stages distinct physical_id values but
-    the same bucket_name; as_v2_environment_contract() exports bucket_name,
-    so this must fail closed even though physical_id is already unique. The
-    derived-name check rejects it first; the shared-name check stays as the
-    second line."""
-    contract = _fixture("local-provider-contracts-v3.json")
-    topology = _topology(contract)
-    contract["stages"]["prod"]["storage"]["bronze"]["bucket_name"] = "acme-data-dev-bronze"
-    contract["stages"]["prod"]["storage"]["bronze"]["uri"] = "s3://acme-data-dev-bronze"
-
-    with pytest.raises(ProviderContractError, match="must be 'acme-data-prod-bronze'"):
-        parse_provider_contracts(contract, topology)
-
-
-def test_a_bucket_name_that_is_not_the_derived_one_is_rejected() -> None:
-    contract = _fixture("local-provider-contracts-v3.json")
-    topology = _topology(contract)
-    contract["stages"]["dev"]["storage"]["silver"]["bucket_name"] = "lakehouse-dev-silver"
-    contract["stages"]["dev"]["storage"]["silver"]["uri"] = "s3://lakehouse-dev-silver"
-
-    with pytest.raises(ProviderContractError, match=r"must be 'acme-data-dev-silver'"):
-        parse_provider_contracts(contract, topology)
-
-
-def test_an_ops_bucket_that_is_not_the_derived_one_is_rejected() -> None:
-    contract = _fixture("local-provider-contracts-v3.json")
-    topology = _topology(contract)
-    contract["shared"]["ops_storage"]["bucket_name"] = "openlakeforge-ops"
-    contract["shared"]["ops_storage"]["artifact_base_uri"] = "s3://openlakeforge-ops"
-
-    with pytest.raises(ProviderContractError, match=r"must be 'acme-data-ops'"):
-        parse_provider_contracts(contract, topology)
-
-
 def test_aws_bucket_names_are_not_held_to_the_derived_rule() -> None:
     """AWS keeps its generated, suffixed names and DEV's v0.2 names."""
     contract = _fixture("aws-provider-contracts-v3.json")
@@ -514,36 +462,6 @@ def test_aws_bucket_names_are_not_held_to_the_derived_rule() -> None:
             )
 
     parse_provider_contracts(contract, topology)
-
-
-def test_dev_reporting_cannot_reference_prod() -> None:
-    contract = _fixture("aws-provider-contracts-v3.json")
-    topology = _topology(contract)
-    contract["stages"]["dev"]["reporting"]["service_ref"] = "stage/prod/reporting"
-
-    with pytest.raises(ProviderContractError, match="reporting.service_ref must be 'stage/dev/reporting'"):
-        parse_provider_contracts(contract, topology)
-
-
-def test_dev_orchestration_endpoint_cannot_reference_prod() -> None:
-    contract = _fixture("aws-provider-contracts-v3.json")
-    topology = _topology(contract)
-    contract["stages"]["dev"]["orchestration"]["endpoint_ref"] = "stage/prod/endpoints/orchestration"
-    contract["stages"]["dev"]["endpoints"]["orchestration"] = "stage/prod/endpoints/orchestration"
-
-    with pytest.raises(
-        ProviderContractError, match="orchestration.endpoint_ref must be 'stage/dev/endpoints/orchestration'"
-    ):
-        parse_provider_contracts(contract, topology)
-
-
-def test_dev_endpoints_catalog_cannot_reference_prod() -> None:
-    contract = _fixture("aws-provider-contracts-v3.json")
-    topology = _topology(contract)
-    contract["stages"]["dev"]["endpoints"]["catalog"] = "stage/prod/catalog"
-
-    with pytest.raises(ProviderContractError, match="must resolve the stage catalog"):
-        parse_provider_contracts(contract, topology)
 
 
 @pytest.mark.parametrize(
@@ -567,28 +485,6 @@ def test_catalog_type_and_provider_must_be_a_known_matching_pair(
         parse_provider_contracts(contract, topology)
 
 
-def test_stage_storage_region_must_match_deployment_region() -> None:
-    contract = _fixture("aws-provider-contracts-v3.json")
-    topology = _topology(contract)
-    contract["stages"]["dev"]["storage"]["region"] = "us-east-1"
-
-    with pytest.raises(ProviderContractError, match="storage.region must match"):
-        parse_provider_contracts(contract, topology)
-
-
-def test_polaris_warehouse_must_match_its_own_physical_identity() -> None:
-    """A Polaris catalog's warehouse is exported to the runtime by
-    as_v2_environment_contract(); a stage could keep a distinct physical_id
-    while pointing warehouse at another stage's catalog and reach the wrong
-    Polaris warehouse despite passing the duplicate-catalog-identity check."""
-    contract = _fixture("local-provider-contracts-v3.json")
-    topology = _topology(contract)
-    contract["stages"]["prod"]["catalog"]["warehouse"] = "lakehouse_dev"
-
-    with pytest.raises(ProviderContractError, match="warehouse must match its own physical identity"):
-        parse_provider_contracts(contract, topology)
-
-
 @pytest.mark.parametrize("capability_key", ["reporting", "governance"])
 def test_endpoint_leak_is_rejected_when_the_capability_is_disabled(capability_key: str) -> None:
     """endpoints.<capability> must not survive when the capability binding
@@ -600,27 +496,6 @@ def test_endpoint_leak_is_rejected_when_the_capability_is_disabled(capability_ke
     topology = _topology(contract)
 
     with pytest.raises(ProviderContractError, match=f"endpoints.{capability_key} must be absent"):
-        parse_provider_contracts(contract, topology)
-
-
-def test_query_endpoint_must_be_a_non_empty_string() -> None:
-    """A schema-invalid non-string endpoint must fail closed with
-    ProviderContractError at the parser boundary, not crash later in
-    build_contract_env's endpoint.startswith("http://") with AttributeError."""
-    contract = _fixture("local-provider-contracts-v3.json")
-    topology = _topology(contract)
-    contract["stages"]["dev"]["query"]["endpoint"] = 1
-
-    with pytest.raises(ProviderContractError, match="query.endpoint must be a non-empty string"):
-        parse_provider_contracts(contract, topology)
-
-
-def test_glue_region_must_match_deployment_region() -> None:
-    contract = _fixture("aws-provider-contracts-v3.json")
-    topology = _topology(contract)
-    contract["stages"]["dev"]["catalog"]["glue_region"] = "ap-south-1"
-
-    with pytest.raises(ProviderContractError, match="glue_region must match"):
         parse_provider_contracts(contract, topology)
 
 
@@ -693,19 +568,6 @@ def test_storage_layer_fields_must_be_the_declared_type(field: str, value, match
         parse_provider_contracts(contract, topology)
 
 
-def test_query_service_ref_must_be_the_shared_query_service_specifically() -> None:
-    """query.service_ref resolving to *any* shared/* binding (e.g. shared/ops_storage)
-    would let a stage's query service masquerade as something else entirely; the
-    documented shared-query exception is specifically shared.query."""
-    contract = _fixture("local-provider-contracts-v3.json")
-    topology = _topology(contract)
-    contract["stages"]["dev"]["query"]["service_ref"] = "shared/ops_storage"
-    contract["stages"]["dev"]["endpoints"]["query"] = "shared/ops_storage"
-
-    with pytest.raises(ProviderContractError, match="must reference the shared query service"):
-        parse_provider_contracts(contract, topology)
-
-
 def _stage_scoped_query(contract: dict) -> None:
     for name, stage in contract["stages"].items():
         stage["query"]["service_ref"] = f"stage/{name}/query"
@@ -758,89 +620,231 @@ def test_stage_may_keep_the_shared_query_while_another_is_stage_scoped() -> None
     parse_provider_contracts(contract, topology)
 
 
-def test_query_binding_cannot_reference_another_stages_query_service() -> None:
-    contract = _fixture("local-provider-contracts-v3.json")
+_LOCAL = "local-provider-contracts-v3.json"
+_AWS = "aws-provider-contracts-v3.json"
+_DEV = ("stages", "dev")
+_PROD = ("stages", "prod")
+_OPS = ("shared", "ops_storage")
+_REJECTIONS = {
+    # Storage and buckets.
+    # physical_id stays distinct, but bucket_name is what gets exported.
+    "bucket-name-shared-between-stages": (
+        _LOCAL,
+        lambda c: c["stages"]["prod"]["storage"]["bronze"].update(
+            bucket_name="acme-data-dev-bronze", uri="s3://acme-data-dev-bronze"
+        ),
+        "must be 'acme-data-prod-bronze'",
+    ),
+    "bucket-name-not-derived": (
+        _LOCAL,
+        lambda c: c["stages"]["dev"]["storage"]["silver"].update(
+            bucket_name="lakehouse-dev-silver", uri="s3://lakehouse-dev-silver"
+        ),
+        r"must be 'acme-data-dev-silver'",
+    ),
+    "ops-bucket-name-not-derived": (
+        _LOCAL,
+        lambda c: c["shared"]["ops_storage"].update(
+            bucket_name="openlakeforge-ops", artifact_base_uri="s3://openlakeforge-ops"
+        ),
+        r"must be 'acme-data-ops'",
+    ),
+    # A consumer following the uri would reach another stage's bucket.
+    "storage-uri-addresses-another-bucket": (
+        _LOCAL,
+        _set((*_DEV, "storage", "bronze", "uri"), "s3://acme-data-prod-bronze"),
+        "storage.bronze.uri must address its own bucket_name",
+    ),
+    "artifact-base-uri-addresses-another-bucket": (
+        _LOCAL,
+        _set((*_OPS, "artifact_base_uri"), "s3://another-bucket"),
+        "artifact_base_uri must address its own bucket_name",
+    ),
+    "storage-region-differs-from-deployment": (
+        _AWS,
+        _set((*_DEV, "storage", "region"), "us-east-1"),
+        "storage.region must match",
+    ),
+    # Catalog.
+    # Unhashable, so the cross-stage dedupe set would raise TypeError.
+    "catalog-physical-id-not-a-string": (
+        _LOCAL,
+        _set((*_DEV, "catalog", "physical_id"), ["not-hashable"]),
+        "catalog.physical_id must be a non-empty string",
+    ),
+    # The runtime gets rest_uri, so a valid service_ref alone is not enough.
+    "rest-uri-not-the-shared-catalog-endpoint": (
+        _LOCAL,
+        _set((*_DEV, "catalog", "rest_uri"), "http://other-polaris:8181/api/catalog"),
+        "rest_uri must match the shared catalog service's endpoint",
+    ),
+    # Floe would post the client credentials to the token_uri host.
+    "token-uri-on-another-origin": (
+        _LOCAL,
+        _set((*_DEV, "catalog", "token_uri"), "http://other-idp:9000/oauth/tokens"),
+        "token_uri must share its own rest_uri's scheme and host:port",
+    ),
+    "token-uri-not-a-string": (_LOCAL, _set((*_DEV, "catalog", "token_uri"), 12345), "must be a non-empty string"),
+    # Embedded credentials would be written into the generated EnvironmentProfile.
+    "rest-uri-embeds-credentials": (
+        _LOCAL,
+        lambda c: (
+            c["shared"]["catalog_service"].update(endpoint="http://user:password@polaris:8181"),
+            c["stages"]["dev"]["catalog"].update(rest_uri="http://user:password@polaris:8181"),
+        ),
+        "rest_uri must not embed credentials in its authority",
+    ),
+    "token-uri-embeds-credentials": (
+        _LOCAL,
+        _set((*_DEV, "catalog", "token_uri"), "http://user:password@polaris:8181/v1/oauth/tokens"),
+        "token_uri must not embed credentials in its authority",
+    ),
+    # Floe would otherwise render the local Polaris default left in the environment.
+    "token-uri-missing-with-rest-uri": (
+        _LOCAL,
+        _drop((*_DEV, "catalog", "token_uri")),
+        "token_uri is required when rest_uri is supplied",
+    ),
+    # A catalog name with no account ID fails only at the AWS API.
+    "glue-catalog-id-without-account-id": (
+        _AWS,
+        lambda c: c["stages"]["dev"]["catalog"].update(
+            glue_catalog_id="olf_acme_data_dev",
+            physical_id="olf_acme_data_dev",
+            glue_rest_warehouse="olf_acme_data_dev",
+        ),
+        r"glue_catalog_id must be '<12-digit-account-id>\[:<catalog-name>\]'",
+    ),
+    "glue-rest-warehouse-not-its-catalog-id": (
+        _AWS,
+        _set((*_PROD, "catalog", "glue_rest_warehouse"), "999999999999"),
+        "glue_rest_warehouse must match its own Glue catalog ID",
+    ),
+    # A distinct physical_id does not stop warehouse reaching another stage's catalog.
+    "polaris-warehouse-of-another-stage": (
+        _LOCAL,
+        _set((*_PROD, "catalog", "warehouse"), "lakehouse_dev"),
+        "warehouse must match its own physical identity",
+    ),
+    "glue-region-differs-from-deployment": (
+        _AWS,
+        _set((*_DEV, "catalog", "glue_region"), "ap-south-1"),
+        "glue_region must match",
+    ),
+    "catalog-service-ref-not-the-shared-catalog": (
+        _LOCAL,
+        lambda c: (
+            c["stages"]["dev"]["catalog"].update(service_ref="shared/ops_storage"),
+            c["stages"]["dev"]["endpoints"].update(catalog="shared/ops_storage"),
+        ),
+        "must reference the shared catalog service",
+    ),
+    "catalog-endpoint-of-another-stage": (
+        _AWS,
+        _set((*_DEV, "endpoints", "catalog"), "stage/prod/catalog"),
+        "must resolve the stage catalog",
+    ),
+    # Query.
+    # build_contract_env calls endpoint.startswith(), so a non-string would raise AttributeError.
+    "query-endpoint-not-a-string": (
+        _LOCAL,
+        _set((*_DEV, "query", "endpoint"), 1),
+        "query.endpoint must be a non-empty string",
+    ),
+    "query-service-ref-not-the-shared-query": (
+        _LOCAL,
+        lambda c: (
+            c["stages"]["dev"]["query"].update(service_ref="shared/ops_storage"),
+            c["stages"]["dev"]["endpoints"].update(query="shared/ops_storage"),
+        ),
+        "must reference the shared query service",
+    ),
+    "query-service-of-another-stage": (
+        _LOCAL,
+        lambda c: (
+            _stage_scoped_query(c),
+            c["stages"]["dev"]["query"].update(service_ref="stage/prod/query"),
+            c["stages"]["dev"]["endpoints"].update(query="stage/prod/query"),
+        ),
+        "cannot reference another stage's query service",
+    ),
+    "stage-scoped-query-endpoint-shared": (
+        _LOCAL,
+        lambda c: (
+            _stage_scoped_query(c),
+            c["stages"]["prod"]["query"].update(endpoint=c["stages"]["dev"]["query"]["endpoint"]),
+        ),
+        "shared with another stage's query service",
+    ),
+    "shared-query-endpoint-differs-in-one-stage": (
+        _LOCAL,
+        _set((*_PROD, "query", "endpoint"), "http://other-trino:8080"),
+        "query.endpoint must match the shared query service",
+    ),
+    # Stages agreeing with each other is not enough: shared.query declares the endpoint.
+    "shared-query-endpoint-differs-in-every-stage": (
+        _LOCAL,
+        lambda c: [stage["query"].update(endpoint="http://other-trino:8080") for stage in c["stages"].values()],
+        "query.endpoint must match the shared query service",
+    ),
+    # All digits, but outside the TCP range.
+    "query-endpoint-port-out-of-range": (
+        _LOCAL,
+        lambda c: [stage["query"].update(endpoint="http://trino:65536") for stage in c["stages"].values()],
+        "must be http://<host>:<port> with a valid TCP port",
+    ),
+    # Capabilities, bindings and namespaces.
+    "reporting-binding-missing": (_AWS, _drop((*_DEV, "reporting")), "reporting must match"),
+    "reporting-service-ref-of-another-stage": (
+        _AWS,
+        _set((*_DEV, "reporting", "service_ref"), "stage/prod/reporting"),
+        "reporting.service_ref must be 'stage/dev/reporting'",
+    ),
+    "orchestration-endpoint-of-another-stage": (
+        _AWS,
+        lambda c: (
+            c["stages"]["dev"]["orchestration"].update(endpoint_ref="stage/prod/endpoints/orchestration"),
+            c["stages"]["dev"]["endpoints"].update(orchestration="stage/prod/endpoints/orchestration"),
+        ),
+        "orchestration.endpoint_ref must be 'stage/dev/endpoints/orchestration'",
+    ),
+    # A stage/dev/ prefix alone is not enough: this is the stage's catalog.
+    "orchestration-service-ref-is-another-binding": (
+        _LOCAL,
+        _set((*_DEV, "orchestration", "service_ref"), "stage/dev/catalog"),
+        "orchestration.service_ref must be 'stage/dev/orchestration'",
+    ),
+    "governance-service-ref-not-the-shared-governance": (
+        _AWS,
+        _set((*_DEV, "governance", "service_ref"), "shared/ops_storage"),
+        "must reference the shared governance service",
+    ),
+    # Environment adaptation indexes the ops_storage key, which would mask a wrong ref.
+    "shared-binding-ref-not-its-own-name": (
+        _LOCAL,
+        _set((*_OPS, "ref"), "shared/foundation"),
+        "shared.ops_storage.ref must be 'shared/ops_storage'",
+    ),
+    "namespace-shared-between-stages": (
+        _LOCAL,
+        lambda c: c["stages"]["prod"].update(namespace=c["stages"]["dev"]["namespace"]),
+        "namespace .* is shared between stages",
+    ),
+    "metrics-query-endpoint-unsupported": (
+        _LOCAL,
+        lambda c: c["shared"]["observability"]["metrics"].update({**_METRICS_ENDPOINT, "supported": False}),
+        "only when supported",
+    ),
+}
+
+
+@pytest.mark.parametrize(("fixture_name", "mutate", "match"), _REJECTIONS.values(), ids=_REJECTIONS.keys())
+def test_a_contract_with_one_broken_binding_is_rejected(fixture_name: str, mutate, match: str) -> None:
+    contract = _fixture(fixture_name)
     topology = _topology(contract)
-    _stage_scoped_query(contract)
-    dev = contract["stages"]["dev"]
-    dev["query"]["service_ref"] = "stage/prod/query"
-    dev["endpoints"]["query"] = "stage/prod/query"
+    mutate(contract)
 
-    with pytest.raises(ProviderContractError, match="cannot reference another stage's query service"):
-        parse_provider_contracts(contract, topology)
-
-
-def test_stage_scoped_query_endpoints_must_differ_between_stages() -> None:
-    contract = _fixture("local-provider-contracts-v3.json")
-    topology = _topology(contract)
-    _stage_scoped_query(contract)
-    contract["stages"]["prod"]["query"]["endpoint"] = contract["stages"]["dev"]["query"]["endpoint"]
-
-    with pytest.raises(ProviderContractError, match="shared with another stage's query service"):
-        parse_provider_contracts(contract, topology)
-
-
-def test_catalog_service_ref_must_be_the_shared_catalog_service_specifically() -> None:
-    """Same failure mode as query.service_ref: a Polaris stage could point its
-    catalog service_ref at any resolvable shared/* binding and the StageContract
-    would advertise that unrelated service as its catalog."""
-    contract = _fixture("local-provider-contracts-v3.json")
-    topology = _topology(contract)
-    contract["stages"]["dev"]["catalog"]["service_ref"] = "shared/ops_storage"
-    contract["stages"]["dev"]["endpoints"]["catalog"] = "shared/ops_storage"
-
-    with pytest.raises(ProviderContractError, match="must reference the shared catalog service"):
-        parse_provider_contracts(contract, topology)
-
-
-def test_query_endpoint_must_agree_across_stages() -> None:
-    """shared.query is one Trino service used by every stage, isolated by
-    catalog rather than by endpoint; a stage that keeps service_ref: shared/query
-    but declares a different endpoint would silently be routed to a different
-    Trino host despite passing the shared-service-reference check."""
-    contract = _fixture("local-provider-contracts-v3.json")
-    topology = _topology(contract)
-    contract["stages"]["prod"]["query"]["endpoint"] = "http://other-trino:8080"
-
-    with pytest.raises(ProviderContractError, match="query.endpoint must match the shared query service"):
-        parse_provider_contracts(contract, topology)
-
-
-def test_query_endpoint_must_match_the_shared_binding_even_if_every_stage_agrees() -> None:
-    """The prior cross-stage-equality check only compared stages to each
-    other; every stage agreeing on a value that still diverges from
-    shared.query's own declared endpoint must still fail closed."""
-    contract = _fixture("local-provider-contracts-v3.json")
-    topology = _topology(contract)
-    for stage in contract["stages"].values():
-        stage["query"]["endpoint"] = "http://other-trino:8080"
-
-    with pytest.raises(ProviderContractError, match="query.endpoint must match the shared query service"):
-        parse_provider_contracts(contract, topology)
-
-
-def test_catalog_rest_uri_must_match_the_shared_catalog_services_endpoint() -> None:
-    """as_v2_environment_contract() exports catalog.rest_uri to runtime
-    consumers; a stage could keep a valid service_ref while pointing rest_uri
-    at a different Polaris deployment entirely."""
-    contract = _fixture("local-provider-contracts-v3.json")
-    topology = _topology(contract)
-    contract["stages"]["dev"]["catalog"]["rest_uri"] = "http://other-polaris:8181/api/catalog"
-
-    with pytest.raises(ProviderContractError, match="rest_uri must match the shared catalog service's endpoint"):
-        parse_provider_contracts(contract, topology)
-
-
-def test_catalog_token_uri_must_be_derived_from_its_own_rest_uri() -> None:
-    """floe.py renders catalog.token_uri as oauth2_server_uri alongside the
-    client-credential Secret references; a stage could keep the correct,
-    anchored rest_uri while pointing token_uri at an unrelated service and
-    post credentials there instead."""
-    contract = _fixture("local-provider-contracts-v3.json")
-    topology = _topology(contract)
-    contract["stages"]["dev"]["catalog"]["token_uri"] = "http://other-idp:9000/oauth/tokens"
-
-    with pytest.raises(ProviderContractError, match="token_uri must share its own rest_uri's scheme and host:port"):
+    with pytest.raises(ProviderContractError, match=match):
         parse_provider_contracts(contract, topology)
 
 
@@ -874,42 +878,6 @@ def test_relative_catalog_uris_do_not_bypass_same_origin_as_trivially_equal() ->
         parse_provider_contracts(contract, topology)
 
 
-def test_non_string_token_uri_fails_closed_instead_of_crashing() -> None:
-    contract = _fixture("local-provider-contracts-v3.json")
-    topology = _topology(contract)
-    contract["stages"]["dev"]["catalog"]["token_uri"] = 12345
-
-    with pytest.raises(ProviderContractError, match="must be a non-empty string"):
-        parse_provider_contracts(contract, topology)
-
-
-def test_catalog_rest_uri_must_not_embed_credentials() -> None:
-    """A credential-bearing authority (user:password@host) would still
-    same-origin-match a matching anchor without embedded credentials, and
-    build_contract_env()/floe.render_profile() would export and write those
-    credentials into the generated EnvironmentProfile instead of keeping
-    them as Kubernetes Secret references."""
-    contract = _fixture("local-provider-contracts-v3.json")
-    topology = _topology(contract)
-    contract["shared"]["catalog_service"]["endpoint"] = "http://user:password@polaris:8181"
-    contract["stages"]["dev"]["catalog"]["rest_uri"] = "http://user:password@polaris:8181"
-
-    with pytest.raises(ProviderContractError, match="rest_uri must not embed credentials in its authority"):
-        parse_provider_contracts(contract, topology)
-
-
-def test_catalog_token_uri_must_not_embed_credentials() -> None:
-    """Same as rest_uri: token_uri's own credential check must fire even
-    when rest_uri itself is clean, since token_uri is validated
-    independently after the same-origin comparison passes."""
-    contract = _fixture("local-provider-contracts-v3.json")
-    topology = _topology(contract)
-    contract["stages"]["dev"]["catalog"]["token_uri"] = "http://user:password@polaris:8181/v1/oauth/tokens"
-
-    with pytest.raises(ProviderContractError, match="token_uri must not embed credentials in its authority"):
-        parse_provider_contracts(contract, topology)
-
-
 @pytest.mark.parametrize(
     ("endpoint", "match"),
     [
@@ -930,45 +898,6 @@ def test_storage_endpoint_must_be_a_valid_absolute_uri(endpoint, match: str) -> 
         parse_provider_contracts(contract, topology)
 
 
-def test_storage_layer_uri_must_address_its_own_bucket_name() -> None:
-    """The published contract lists storage URI as a consumer-facing
-    locator; a stage could keep a unique, correctly-deduped bucket_name
-    while its uri names a different bucket entirely (even another stage's),
-    routing a native consumer's reads/writes to the wrong bucket."""
-    contract = _fixture("local-provider-contracts-v3.json")
-    topology = _topology(contract)
-    contract["stages"]["dev"]["storage"]["bronze"]["uri"] = "s3://acme-data-prod-bronze"
-
-    with pytest.raises(ProviderContractError, match="storage.bronze.uri must address its own bucket_name"):
-        parse_provider_contracts(contract, topology)
-
-
-def test_ops_storage_artifact_base_uri_must_address_its_own_bucket_name() -> None:
-    """Artifact commands publish through the bucket-name environment
-    variable while Dagster reads OPENLAKEFORGE_ARTIFACT_BASE_URI directly;
-    a mismatch between the two would make the same deployment write and
-    read different buckets."""
-    contract = _fixture("local-provider-contracts-v3.json")
-    topology = _topology(contract)
-    contract["shared"]["ops_storage"]["artifact_base_uri"] = "s3://another-bucket"
-
-    with pytest.raises(ProviderContractError, match="artifact_base_uri must address its own bucket_name"):
-        parse_provider_contracts(contract, topology)
-
-
-def test_catalog_token_uri_is_required_whenever_rest_uri_is_supplied() -> None:
-    """token_uri was only validated when present; the first environment-
-    default pass leaves OPENLAKEFORGE_CATALOG_TOKEN_URI at the local
-    Polaris default when omitted, and Floe renders that stale address as
-    oauth2_server_uri regardless of the anchored, non-default rest_uri."""
-    contract = _fixture("local-provider-contracts-v3.json")
-    topology = _topology(contract)
-    del contract["stages"]["dev"]["catalog"]["token_uri"]
-
-    with pytest.raises(ProviderContractError, match="token_uri is required when rest_uri is supplied"):
-        parse_provider_contracts(contract, topology)
-
-
 @pytest.mark.parametrize(
     "port_suffix",
     [":invalid", ":99999"],
@@ -984,26 +913,6 @@ def test_catalog_uri_port_must_be_valid(port_suffix: str) -> None:
     contract["stages"]["dev"]["catalog"]["rest_uri"] = f"http://polaris{port_suffix}/api/catalog"
 
     with pytest.raises(ProviderContractError, match="rest_uri must have a valid TCP port"):
-        parse_provider_contracts(contract, topology)
-
-
-def test_glue_catalog_id_must_include_the_account_id_prefix() -> None:
-    """A bare catalog *name* with no account-id at all (and no colon) is
-    still rejected: GlueClient would otherwise receive it as an unusable
-    CatalogId and only fail at the AWS API. A bare 12-digit account ID
-    (no colon) is valid, though - see the next test - it names the
-    account's own shared default catalog, the only kind this account's
-    Glue service allows creating."""
-    contract = _fixture("aws-provider-contracts-v3.json")
-    topology = _topology(contract)
-    bare_id = "olf_acme_data_dev"
-    contract["stages"]["dev"]["catalog"]["glue_catalog_id"] = bare_id
-    contract["stages"]["dev"]["catalog"]["physical_id"] = bare_id
-    contract["stages"]["dev"]["catalog"]["glue_rest_warehouse"] = bare_id
-
-    with pytest.raises(
-        ProviderContractError, match=r"glue_catalog_id must be '<12-digit-account-id>\[:<catalog-name>\]'"
-    ):
         parse_provider_contracts(contract, topology)
 
 
@@ -1029,20 +938,6 @@ def test_storage_region_is_validated_even_when_topology_has_no_region() -> None:
     contract["stages"]["dev"]["storage"]["region"] = []
 
     with pytest.raises(ProviderContractError, match="storage.region must be a non-empty string"):
-        parse_provider_contracts(contract, topology)
-
-
-def test_query_endpoint_port_must_be_within_the_valid_tcp_range() -> None:
-    """The prior fix only checked the port was all-decimal-digits, so
-    http://trino:65536 (out of the 1-65535 TCP range) still passed and was
-    exported into the dbt profile and SQLAlchemy URI, failing every query
-    client downstream instead of at the contract boundary."""
-    contract = _fixture("local-provider-contracts-v3.json")
-    topology = _topology(contract)
-    for stage in contract["stages"].values():
-        stage["query"]["endpoint"] = "http://trino:65536"
-
-    with pytest.raises(ProviderContractError, match="must be http://<host>:<port> with a valid TCP port"):
         parse_provider_contracts(contract, topology)
 
 
@@ -1082,35 +977,6 @@ def test_query_endpoint_must_be_a_shape_the_runtime_adapter_can_parse(endpoint: 
         stage["query"]["endpoint"] = endpoint
 
     with pytest.raises(ProviderContractError, match=match):
-        parse_provider_contracts(contract, topology)
-
-
-def test_shared_binding_ref_must_be_its_own_canonical_name() -> None:
-    """_parse_shared only checked that each binding's ref started with
-    'shared/', not that it named the binding itself; a mistakenly wrong
-    shared.ops_storage.ref would not resolve through the hardcoded
-    activation.ops_storage_ref == 'shared/ops_storage' check, but
-    environment adaptation indexes the ops_storage key directly and would
-    mask the mismatch instead of failing closed."""
-    contract = _fixture("local-provider-contracts-v3.json")
-    topology = _topology(contract)
-    contract["shared"]["ops_storage"]["ref"] = "shared/foundation"
-
-    with pytest.raises(ProviderContractError, match="shared.ops_storage.ref must be 'shared/ops_storage'"):
-        parse_provider_contracts(contract, topology)
-
-
-def test_orchestration_service_ref_cannot_be_another_same_stage_binding() -> None:
-    """The prior stage/<name>/* prefix check accepted ANY same-stage binding,
-    so orchestration.service_ref could point at the stage's own catalog and
-    the StageContract would advertise that catalog as its orchestration
-    service - ADR 0011 classifies orchestration as a per-stage service with
-    one canonical name, not a free-form same-stage path."""
-    contract = _fixture("local-provider-contracts-v3.json")
-    topology = _topology(contract)
-    contract["stages"]["dev"]["orchestration"]["service_ref"] = "stage/dev/catalog"
-
-    with pytest.raises(ProviderContractError, match="orchestration.service_ref must be 'stage/dev/orchestration'"):
         parse_provider_contracts(contract, topology)
 
 
@@ -1252,57 +1118,6 @@ def test_the_generic_s3_adapter_is_not_yet_offered_on_cloud_roots(fixture_name: 
 
     with pytest.raises(ProviderContractError, match="storage.implementation must match DeploymentTopology.provider"):
         parse_provider_contracts(contract, _topology(contract))
-
-
-def test_catalog_physical_id_must_be_a_non_empty_string() -> None:
-    """catalog.physical_id feeds the cross-stage catalog_ids dedupe set in
-    _parse_v3 without prior type validation, unlike storage physical_id, which
-    already used _string(); an unhashable value there would crash with
-    TypeError instead of failing closed."""
-    contract = _fixture("local-provider-contracts-v3.json")
-    topology = _topology(contract)
-    contract["stages"]["dev"]["catalog"]["physical_id"] = ["not-hashable"]
-
-    with pytest.raises(ProviderContractError, match="catalog.physical_id must be a non-empty string"):
-        parse_provider_contracts(contract, topology)
-
-
-def test_glue_rest_warehouse_must_match_its_own_glue_catalog_id() -> None:
-    """as_v2_environment_contract() exports glue_rest_warehouse to the runtime;
-    a stage could point glue_rest_warehouse at a different Glue catalog ID
-    than its own glue_catalog_id (both stages now legitimately share the
-    same glue_catalog_id - the account's one default catalog - so this can
-    no longer be tested by cross-wiring another stage's value)."""
-    contract = _fixture("aws-provider-contracts-v3.json")
-    topology = _topology(contract)
-    contract["stages"]["prod"]["catalog"]["glue_rest_warehouse"] = "999999999999"
-
-    with pytest.raises(ProviderContractError, match="glue_rest_warehouse must match its own Glue catalog ID"):
-        parse_provider_contracts(contract, topology)
-
-
-def test_duplicate_namespace_across_stages_is_rejected() -> None:
-    """Each stage is documented as owning its Kubernetes namespace; two stages
-    sharing one namespace would let stage-specific orchestration and artifact
-    operations target the same resource scope."""
-    contract = _fixture("local-provider-contracts-v3.json")
-    topology = _topology(contract)
-    contract["stages"]["prod"]["namespace"] = contract["stages"]["dev"]["namespace"]
-
-    with pytest.raises(ProviderContractError, match="namespace .* is shared between stages"):
-        parse_provider_contracts(contract, topology)
-
-
-def test_governance_service_ref_must_be_the_shared_governance_service_specifically() -> None:
-    """Same failure mode as query.service_ref and catalog.service_ref: a
-    governance-enabled stage could point governance.service_ref at any
-    resolvable shared/* binding instead of shared.governance_service."""
-    contract = _fixture("aws-provider-contracts-v3.json")
-    topology = _topology(contract)
-    contract["stages"]["dev"]["governance"]["service_ref"] = "shared/ops_storage"
-
-    with pytest.raises(ProviderContractError, match="must reference the shared governance service"):
-        parse_provider_contracts(contract, topology)
 
 
 def test_two_governed_stages_each_expose_their_own_deterministic_service_roots() -> None:
