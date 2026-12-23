@@ -7,11 +7,11 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from openlakeforge_core.oidc import InvalidToken, IssuerUnavailable
 
 from openlakeforge_query_gateway.app import KEY_HEADER, Settings, create_app
 from openlakeforge_query_gateway.claims import ClaimError, Pod
 from openlakeforge_query_gateway.execution import Column, Sessions
-from openlakeforge_query_gateway.tokens import InvalidToken, IssuerUnavailable
 
 KEY = "k" * 32
 
@@ -21,12 +21,12 @@ class FakeValidator:
 
     unavailable = False
 
-    def subject(self, token: str) -> str:
+    def claims(self, token: str) -> dict[str, Any]:
         if self.unavailable:
             raise IssuerUnavailable("down")
         if not token.startswith("token-for-"):
             raise InvalidToken("bad")
-        return token.removeprefix("token-for-")
+        return {"sub": token.removeprefix("token-for-")}
 
 
 class FakeClaims:

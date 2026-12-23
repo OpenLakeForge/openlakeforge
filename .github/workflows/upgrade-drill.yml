@@ -1,6 +1,6 @@
 name: Upgrade drill (weekly and manual)
 
-# In-place upgrade drill (#912, part of #531): does a stack deployed by the
+# In-place upgrade drill: does a stack deployed by the
 # previous release keep its data when the current checkout's `olf infra deploy`
 # upgrades it in place?
 #
@@ -26,10 +26,7 @@ name: Upgrade drill (weekly and manual)
 # rarely, and a weekly run still dates a regression to one week of merges.
 # Run it by hand before tagging a release (docs/release/releasing.md).
 #
-# The project is the one `olf init` scaffolds, with its three demo products;
-# the larger customer project (#110) has not landed.
-#
-# This workflow has not run yet. Treat the first runs as a shakedown.
+# The project is the one `olf init` scaffolds, with its three demo products.
 
 on:
   workflow_dispatch:

@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = "==3.12.*"
 
 [[package]]
@@ -393,8 +393,17 @@ dependencies = [
     { name = "pyyaml" },
 ]
 
+[package.optional-dependencies]
+oidc = [
+    { name = "pyjwt", extra = ["crypto"] },
+]
+
 [package.metadata]
-requires-dist = [{ name = "pyyaml", specifier = ">=6.0,<7" }]
+requires-dist = [
+    { name = "pyjwt", extras = ["crypto"], marker = "extra == 'oidc'", specifier = ">=2.10,<3" },
+    { name = "pyyaml", specifier = ">=6.0,<7" },
+]
+provides-extras = ["oidc"]
 
 [[package]]
 name = "openlakeforge-lakehouse-services"
@@ -422,7 +431,7 @@ dependencies = [
     { name = "certifi" },
     { name = "croniter" },
     { name = "fastapi" },
-    { name = "openlakeforge-core" },
+    { name = "openlakeforge-core", extra = ["oidc"] },
     { name = "openlakeforge-lakehouse-services" },
     { name = "pyjwt", extra = ["crypto"] },
     { name = "uvicorn" },
@@ -445,7 +454,7 @@ requires-dist = [
     { name = "certifi", specifier = ">=2024.2.2" },
     { name = "croniter", specifier = ">=6,<7" },
     { name = "fastapi", specifier = ">=0.115,<1" },
-    { name = "openlakeforge-core", directory = "../core" },
+    { name = "openlakeforge-core", extras = ["oidc"], directory = "../core" },
     { name = "openlakeforge-lakehouse-services", directory = "../lakehouse-services" },
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.10,<3" },
     { name = "uvicorn", specifier = ">=0.30,<1" },

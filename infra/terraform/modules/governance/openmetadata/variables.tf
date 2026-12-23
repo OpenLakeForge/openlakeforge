@@ -96,25 +96,6 @@ variable "ingestion_bot_jwt_key" {
   default     = "OPENMETADATA_INGESTION_BOT_JWT"
 }
 
-variable "storage_contract" {
-  description = "S3-compatible storage contract consumed by OpenMetadata."
-  type = object({
-    virtual_host_endpoint   = optional(string)
-    region                  = string
-    bucket_name             = string
-    credentials_secret_name = optional(string)
-    access_key_id_key       = optional(string)
-    secret_access_key_key   = optional(string)
-    endpoint                = optional(string)
-    path_style_access       = optional(bool)
-    provider                = optional(string)
-    implementation          = optional(string)
-    auth_mode               = optional(string)
-    ssl_mode                = optional(string)
-    ingress_mode            = optional(string)
-  })
-}
-
 variable "service_account_annotations" {
   description = "Optional annotations for OpenMetadata-related service accounts, used by AWS workload identity integrations."
   type        = map(string)

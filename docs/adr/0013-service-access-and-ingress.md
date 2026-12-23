@@ -184,9 +184,9 @@ profile does, so the nightly keeps exercising the TLS routes. Enforced by:
 - kind maps host ports 80 and 443 for every local profile, so both must be
   free; `olf infra deploy` checks them and the TLS mode before it creates the
   cluster. A cluster created before the mapping must be recreated.
-- OpenMetadata 1.13.6 has no token-URL override, and Superset's move to
-  `internal_url` waits for a republished image (#1092), so the CoreDNS rewrite
-  and `olf-local-ca` stay until both move (D8).
+- OpenMetadata has no token-URL override (seen on 1.13.6), and Superset's move
+  to `internal_url` waits for a republished image (#1092), so the CoreDNS
+  rewrite and `olf-local-ca` stay until both move (D8).
 - Whether cert-manager is still needed with `tls: none` is open (#391).
 - AWS and Azure reach services by port-forward until their mapping (#274).
 

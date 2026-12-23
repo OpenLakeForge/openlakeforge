@@ -360,7 +360,7 @@ def workloads_reading(
     """The running Deployments and StatefulSets that mount one of the ConfigMaps (by name) or Secrets (by namespace
     and name), as (kind, name, namespace). They read what they mount at start, so a change needs a restart.
 
-    ponytail: volumes only; a Secret read through `env` or `envFrom` is not found. Every consumer of the CA mounts it.
+    Volumes only; a Secret read through `env` or `envFrom` is not found. Every consumer of the CA mounts it.
     """
     found = []
     for namespace in dict.fromkeys(namespaces):

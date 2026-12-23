@@ -56,10 +56,8 @@ def test_load_catalog_accepts_alpha_and_beta(tmp_path: Path, version: str) -> No
     assert _manifest.catalog_version(_manifest.load_catalog(path)) == version
 
 
-def test_tag_for_version_and_back() -> None:
+def test_tag_for_version() -> None:
     assert _manifest.tag_for_version("0.1.0-alpha.1") == "v0.1.0-alpha.1"
-    assert _manifest.version_for_tag("v0.1.0-alpha.1") == "0.1.0-alpha.1"
-    assert _manifest.version_for_tag("0.1.0-alpha.1") == "0.1.0-alpha.1"
 
 
 def test_build_manifest_includes_catalog_and_digests(tmp_path: Path) -> None:

@@ -55,9 +55,7 @@ locals {
     ovhcloud = { s3_endpoint = "https://s3.%s.io.cloud.ovh.net", internal_cidrs = ["10.2.0.0/16", "10.3.0.0/16"] }
   }
 
-  artifact_base_uri     = "s3://${var.ops_bucket_name}"
-  log_base_uri          = "${local.artifact_base_uri}/logs"
-  run_artifact_base_uri = "${local.artifact_base_uri}/run-artifacts"
+  artifact_base_uri = "s3://${var.ops_bucket_name}"
   # Catalog namespaces themselves are not declared here. `olf infra catalog
   # sync-namespaces` reconciles them from the lakehouse inventory during
   # artifacts-deploy (ADR 0002); this root only records which naming model
@@ -81,12 +79,7 @@ locals {
   selected_stage           = contains(keys(local.enabled_stages), "dev") ? "dev" : sort(keys(local.enabled_stages))[0]
   selected_stage_namespace = local.stage_namespaces[local.selected_stage]
 
-  # The canonical governance stage, whose buckets fill the single-stage storage
-  # contract the OpenMetadata module takes; olf registers every governed stage.
-  # The selected stage need not have enabled governance, so prefer it when it
-  # qualifies, else the first stage that does.
-  governance_dagster_stage = contains(keys(local.governed_stages), local.selected_stage) ? local.selected_stage : try(sort(keys(local.governed_stages))[0], local.selected_stage)
-  stage_service_accounts   = { for name in keys(local.enabled_stages) : name => "olf-${name}-runtime" }
+  stage_service_accounts = { for name in keys(local.enabled_stages) : name => "olf-${name}-runtime" }
   stage_storage = {
     for name in keys(local.enabled_stages) : name => {
       bronze_bucket_name      = var.bucket_names[name].bronze,
@@ -447,14 +440,8 @@ module "openmetadata" {
   chart_package_path      = var.openmetadata_chart_package_path
   chart_version           = var.openmetadata_chart_version
   deps_chart_package_path = var.openmetadata_deps_chart_package_path
-  storage_contract = merge(local.storage_contract, {
-    bucket_name        = local.stage_storage[local.governance_dagster_stage].bronze_bucket_name
-    bronze_bucket_name = local.stage_storage[local.governance_dagster_stage].bronze_bucket_name
-    silver_bucket_name = local.stage_storage[local.governance_dagster_stage].silver_bucket_name
-    gold_bucket_name   = local.stage_storage[local.governance_dagster_stage].gold_bucket_name
-  })
-  postgresql_contract = local.metadata_database_contract
-  oidc                = local.openmetadata_oidc
+  postgresql_contract     = local.metadata_database_contract
+  oidc                    = local.openmetadata_oidc
 
   depends_on = [
     module.polaris,

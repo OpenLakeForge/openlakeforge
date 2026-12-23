@@ -82,7 +82,6 @@ locals {
   selected_stage           = contains(keys(local.enabled_stages), "dev") ? "dev" : sort(keys(local.enabled_stages))[0]
   selected_stage_namespace = local.stage_namespaces[local.selected_stage]
 
-  governance_dagster_stage = contains(keys(local.governed_stages), local.selected_stage) ? local.selected_stage : try(sort(keys(local.governed_stages))[0], local.selected_stage)
   # The logical Trino/dbt identity for this stage's Dagster runtime
   # (OPENLAKEFORGE_DBT_TRINO_USER, query_contract.runtime_identity_principal
   # below) - not a Kubernetes identity. Must match the Trino catalog access
@@ -263,40 +262,6 @@ module "rds_postgresql" {
   depends_on = [
     kubernetes_namespace_v1.stage,
   ]
-}
-
-# Preserve the v0.2 passwords while moving their Secrets into the stage/shared
-# namespaces. The bootstrap job then adopts the existing RDS databases and
-# roles instead of resetting credentials or starting DEV services from empty
-# metadata stores.
-moved {
-  from = module.rds_postgresql.random_password.dagster
-  to   = module.rds_postgresql.random_password.database["dagster_dev"]
-}
-
-moved {
-  from = module.rds_postgresql.random_password.superset[0]
-  to   = module.rds_postgresql.random_password.database["superset_dev"]
-}
-
-moved {
-  from = module.rds_postgresql.random_password.openmetadata[0]
-  to   = module.rds_postgresql.random_password.database["openmetadata"]
-}
-
-moved {
-  from = module.rds_postgresql.kubernetes_secret_v1.dagster
-  to   = module.rds_postgresql.kubernetes_secret_v1.database_credentials["dagster_dev/olf-dev"]
-}
-
-moved {
-  from = module.rds_postgresql.kubernetes_secret_v1.superset[0]
-  to   = module.rds_postgresql.kubernetes_secret_v1.database_credentials["superset_dev/olf-dev"]
-}
-
-moved {
-  from = module.rds_postgresql.kubernetes_secret_v1.openmetadata[0]
-  to   = module.rds_postgresql.kubernetes_secret_v1.database_credentials["openmetadata/olf-system"]
 }
 
 # The shared Trino role: every stage's buckets and prefixed Glue databases,
@@ -652,12 +617,8 @@ module "openmetadata" {
   chart_package_path      = var.openmetadata_chart_package_path
   chart_version           = var.openmetadata_chart_version
   deps_chart_package_path = var.openmetadata_deps_chart_package_path
-  storage_contract = merge(
-    local.storage_contract,
-    local.stage_storage_contracts[local.governance_dagster_stage],
-  )
-  postgresql_contract = local.metadata_database_contract
-  postgresql_ssl_mode = "require"
+  postgresql_contract     = local.metadata_database_contract
+  postgresql_ssl_mode     = "require"
 
   depends_on = [
     module.glue,

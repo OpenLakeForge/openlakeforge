@@ -18,6 +18,7 @@ from urllib.parse import quote, urlsplit
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
+from openlakeforge_services.logs import is_missing_key
 
 from openlakeforge_platform_api.models import (
     Bucket,
@@ -192,7 +193,7 @@ def s3_errors() -> Iterator[None]:
     except ClientError as exc:
         code = str(exc.response.get("Error", {}).get("Code", ""))
         log.warning("the files store answered %s: %s", code or "an error", exc)
-        if code in ("NoSuchKey", "404", "NotFound"):
+        if is_missing_key(exc):
             raise HTTPException(status_code=404, detail="the object does not exist") from exc
         if code == "NoSuchBucket":
             raise HTTPException(status_code=404, detail="the bucket does not exist") from exc
