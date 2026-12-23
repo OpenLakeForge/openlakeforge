@@ -228,8 +228,9 @@ fields the reconciler owns (D4). Enforced by: `run_trino_ingestion` in
 - The AWS and Azure roots still register one governed stage until their
   adapters follow (#131), and deploy no quality reconciler, so there `olf infra
   openmetadata quality-sync` is the only way to publish.
-- The OpenMetadata 1.13.6 limits the publisher works around, and the routes it
-  calls, are in [health signals](../reference/health-signals.md#openmetadata-1136-limits-and-routes).
+- The OpenMetadata limits the publisher works around (seen on 1.13.6), and the
+  routes it calls, are in
+  [health signals](../reference/health-signals.md#openmetadata-limits-and-routes).
 
 ## Boundaries
 

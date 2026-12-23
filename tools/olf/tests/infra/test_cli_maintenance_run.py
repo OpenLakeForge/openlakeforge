@@ -119,6 +119,27 @@ def test_json_stdout_holds_only_the_report_and_has_a_stable_shape(project: Path,
     assert report["tables"][1]["error"] == "Access Denied"
 
 
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_gold_maintained_through_pyiceberg_reports_expired_snapshots_and_orphans(dry_run: bool) -> None:
+    row = {"schema": "sales_gold", "table": "daily", "dry_run": dry_run}
+    row |= {"expired_snapshots": 3, "orphan_files": 2, "orphan_bytes": 2048}
+    if dry_run:
+        row["snapshots_past_window"] = 3
+
+    (table,) = maintenance.table_results("gold", {"results": [row]}, dry_run=dry_run)
+
+    assert (table.snapshots_expired, table.orphan_files, table.orphan_bytes) == (3, 2, 2048)
+    assert (table.snapshots_before, table.snapshots_after, table.error) == (None, None, None)
+
+
+def test_a_real_gold_run_through_trino_reports_no_figure_rather_than_zero() -> None:
+    row = {"schema": "sales_gold", "table": "daily", "dry_run": False}
+
+    (table,) = maintenance.table_results("gold", {"results": [row]}, dry_run=False)
+
+    assert (table.snapshots_expired, table.orphan_files, table.orphan_bytes) == (None, None, None)
+
+
 def test_a_failed_run_exits_non_zero_with_the_reason(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     def failing(*_args: object) -> tuple[str, dict[str, Any]]:
         raise E2EError("gold_maintenance run run-1 failed: Gold maintenance failed for 1 of 2 tables")

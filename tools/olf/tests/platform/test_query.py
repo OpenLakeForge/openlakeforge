@@ -1,4 +1,4 @@
-"""`olf query`: a person's own SQL through Trino's query_api route, against a fake Trino (ADR 0019)."""
+"""`olf query`: a person's own SQL through Trino's query_api route or, on DuckDB, the platform API (ADR 0019, 0026)."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ import pytest
 from typer.testing import CliRunner
 
 from olf.cli import app
+from olf.platform import api as platform_api
 from olf.platform import query as person_query
 from olf.platform import session as sessions
 
@@ -262,3 +263,196 @@ def test_each_stage_is_queried_on_its_own_host(tmp_path: Path, monkeypatch: pyte
         "dev": f"trino-dev.{instance.base_domain}",
         "prod": f"trino-prod.{instance.base_domain}",
     }
+
+
+QUERY_ID = "signed-id"
+QUERIES = "/api/v1/stages/dev/queries"
+COLUMNS = [{"name": "id", "type": "INTEGER"}, {"name": "name", "type": "VARCHAR"}]
+
+
+def _page(rows: list[list[Any]], cursor: str | None = None, **changes: Any) -> dict[str, Any]:
+    page = {
+        "id": QUERY_ID,
+        "status": "running" if cursor else "succeeded",
+        "columns": COLUMNS if rows else [],
+        "rows": rows,
+        "truncated": False,
+        "next_cursor": cursor,
+    }
+    return page | changes
+
+
+class FakeQueryAPI:
+    """The query routes: a pod that starts on the second ask, then `pages` in turn (the submit, then each GET)."""
+
+    def __init__(self) -> None:
+        self.requests: list[dict[str, Any]] = []
+        self.profile = ""
+        self.pod = [(202, {"state": "starting"}), (200, {"state": "ready"})]
+        self.pages = [_page([], "c1"), _page([[1, "a"]], "c2"), _page([], "c3"), _page([[2, None]])]
+        self.refusal: tuple[int, str] | None = None
+        self.token = _token()
+        api_ = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                self.answer()
+
+            def do_GET(self) -> None:
+                self.answer()
+
+            def do_DELETE(self) -> None:
+                self.answer()
+
+            def answer(self) -> None:
+                length = int(self.headers.get("Content-Length") or 0)
+                api_.requests.append(
+                    {
+                        "method": self.command,
+                        "path": self.path,
+                        "authorization": self.headers.get("Authorization"),
+                        "body": json.loads(self.rfile.read(length)) if length else None,
+                    }
+                )
+                if api_.refusal is not None:
+                    status, body = api_.refusal[0], {"detail": api_.refusal[1]}
+                elif self.path == f"{QUERIES}/pod":
+                    status, body = api_.pod.pop(0)
+                elif self.command == "DELETE":
+                    status, body = 200, _page([], status="cancelled")
+                else:
+                    status, body = 200, api_.pages.pop(0)
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps(body).encode())
+
+            def log_message(self, *args: object) -> None:
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_port}/api"
+
+    def calls(self) -> list[str]:
+        return [f"{request['method']} {request['path'].removeprefix(QUERIES)}" for request in self.requests]
+
+
+@pytest.fixture
+def duckdb_api(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[FakeQueryAPI]:
+    monkeypatch.setenv("OLF_HOME", str(tmp_path / "home"))
+    profile = tmp_path / "openlakeforge.yaml"
+    profile.write_text(Path(GITHUB_PROFILE).read_text() + "  query:\n    engine: duckdb\n")
+    fake = FakeQueryAPI()
+    fake.profile = str(profile)
+    threading.Thread(target=fake.server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(platform_api, "base_url", lambda instance: fake.url)
+    monkeypatch.setattr(person_query, "statement_url", lambda instance, stage: pytest.fail("Trino was called"))
+    monkeypatch.setattr(person_query.time, "sleep", lambda seconds: None)
+    _sign_in(fake.token)
+    yield fake
+    fake.server.shutdown()
+
+
+def _duckdb_query(api: FakeQueryAPI, *args: str) -> Any:
+    return _query("-f", api.profile, *args)
+
+
+@pytest.mark.parametrize(
+    ("output_format", "expected"),
+    [
+        ("table", "id | name\n---+-----\n1  | a   \n2  | NULL\n(2 rows)\n"),
+        ("csv", "id,name\n1,a\n2,\n"),
+        ("json", '{"id": 1, "name": "a"}\n{"id": 2, "name": null}\n'),
+    ],
+)
+def test_a_duckdb_query_opens_the_pod_then_reads_every_page_through_the_api(
+    duckdb_api: FakeQueryAPI, output_format: str, expected: str
+) -> None:
+    result = _duckdb_query(duckdb_api, "--format", output_format, "SELECT * FROM lake.sales_gold.orders")
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout == expected
+    assert "waiting for your query pod" in result.stderr
+    assert duckdb_api.calls() == ["POST /pod", "POST /pod", "POST ", "GET /signed-id?cursor=c1",
+                                  "GET /signed-id?cursor=c2", "GET /signed-id?cursor=c3"]  # fmt: skip
+    assert duckdb_api.requests[2]["body"] == {"sql": "SELECT * FROM lake.sales_gold.orders"}
+    assert {request["authorization"] for request in duckdb_api.requests} == {f"Bearer {duckdb_api.token}"}
+
+
+def test_a_pod_that_never_becomes_ready_fails_without_submitting(
+    duckdb_api: FakeQueryAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(person_query, "_POD_WAIT_SECONDS", 0)
+
+    result = _duckdb_query(duckdb_api, "SELECT 1")
+
+    assert result.exit_code == 1
+    assert "not ready" in result.stderr
+    assert duckdb_api.calls() == ["POST /pod"]
+
+
+def test_the_api_refusal_reaches_the_person(duckdb_api: FakeQueryAPI) -> None:
+    duckdb_api.refusal = (403, "only read-only statements run here")
+
+    result = _duckdb_query(duckdb_api, "DELETE FROM lake.sales_gold.orders")
+
+    assert result.exit_code == 1
+    assert "only read-only statements run here" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("last_page", "expected"),
+    [
+        (_page([[2, None]], truncated=True), "cut the result short"),
+        (_page([], status="cancelled"), "was cancelled"),
+    ],
+)
+def test_a_partial_duckdb_result_is_an_error(
+    duckdb_api: FakeQueryAPI, last_page: dict[str, Any], expected: str
+) -> None:
+    duckdb_api.pages = [_page([[1, "a"]], "c1"), last_page]
+
+    result = _duckdb_query(duckdb_api, "SELECT 1")
+
+    assert result.exit_code == 1
+    assert expected in result.stderr
+    assert result.stdout == ""
+
+
+def _interrupt(*args: object, **kwargs: object) -> None:
+    raise KeyboardInterrupt
+
+
+@pytest.mark.parametrize(("delete_refused", "expected"), [(False, "query cancelled"), (True, "could not be cancelled")])
+def test_ctrl_c_while_paging_cancels_the_query_on_the_server(
+    duckdb_api: FakeQueryAPI, monkeypatch: pytest.MonkeyPatch, delete_refused: bool, expected: str
+) -> None:
+    def get(*args: object, **kwargs: object) -> None:
+        if delete_refused:
+            duckdb_api.refusal = (503, "the query engine is unavailable")
+        _interrupt()
+
+    monkeypatch.setattr(platform_api, "get", get)
+
+    result = _duckdb_query(duckdb_api, "SELECT 1")
+
+    assert result.exit_code == 130
+    assert expected in result.stderr
+    assert duckdb_api.calls()[-1] == "DELETE /signed-id"
+
+
+def test_ctrl_c_during_the_submit_has_nothing_to_cancel(
+    duckdb_api: FakeQueryAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    post = platform_api.post
+
+    def interrupted_submit(instance: sessions.Instance, path: str, body: dict[str, Any]) -> Any:
+        return post(instance, path, body) if path.endswith("/pod") else _interrupt()
+
+    monkeypatch.setattr(platform_api, "post", interrupted_submit)
+
+    result = _duckdb_query(duckdb_api, "SELECT 1")
+
+    assert result.exit_code == 130
+    assert "until its time limit" in result.stderr
+    assert not any(call.startswith("DELETE") for call in duckdb_api.calls())

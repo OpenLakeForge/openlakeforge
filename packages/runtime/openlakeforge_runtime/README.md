@@ -50,8 +50,7 @@ makes project activation set `OPENLAKEFORGE_COMPUTE_ENGINE=polars` on the code
 servers and run pods. Each product's `dbt build` then runs its Gold models with
 Polars in a Kubernetes Job of its own and commits the tables to Polaris, instead
 of sending SQL to Trino.
-The project-code image installs `dbt-polars` 0.6.2+olf.3, built from a fork
-of dbt-polars' main until a release includes it.
+The project-code image installs `dbt-polars` 0.7.0.
 The field and its limits are in the
 [Deployment Profile reference](../../../docs/reference/deployment-profile.md#specqueryengine-and-speccomputeengine).
 

@@ -29,7 +29,7 @@ WRITE_ALLOWLIST = {
 
 # (module, key expression) -> why the value is the operator's, not the contract's. A ratchet: a new read fails
 # until it is listed here, and an entry nothing reads any more fails until it is removed.
-# ponytail: only keyed reads are listed. Whole-mapping fallbacks (`os.environ if environ is None else environ`,
+# Only keyed reads are listed. Whole-mapping fallbacks (`os.environ if environ is None else environ`,
 # `command_env(base=os.environ)`) at CLI roots are not; listing them needs a per-call-site table.
 READ_ALLOWLIST = {
     ("common/commands/checks/_dbt.py", "PATH"): "check subprocess: extends the operator's search path",

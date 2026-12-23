@@ -28,9 +28,25 @@ for how a release is cut and verified.
   `acr_sku` and `dns_prefix` have no replacement and keep their Terraform defaults. `aws` and
   `azure` also refuse a profile without `spec.cluster.api_access_cidrs`, and `azure` one without
   `spec.provider.account.resource_group` (#1933).
+- `olf infra contracts env` and its old path `olf contracts env`. It failed with an
+  uncaught error on any applied platform, and nothing used it.
+- `--namespace` on `olf infra deploy`, `plan`, `doctor`, `destroy`, `status`, `forward`,
+  `report import`, `report export`, `dbt parse`, `catalog sync-namespaces` and
+  `openmetadata deploy-metadata`, `drift`, `quality-sync`, `bootstrap`, `list-domains`. Each always
+  refused it; namespaces come from the Deployment Profile. Use `--stage` to select a stage where
+  the command has it.
 
 ### Added
 
+- With `spec.query.engine: duckdb` (experimental), `olf query` runs through the Platform API: it
+  only reads, names tables `lake.<schema>.<table>`, and Ctrl-C cancels the query (#1997).
+- `olf infra e2e run --group <name>` (repeatable) runs one part of the full suite after the product
+  pipelines: `data`, `access`, `recovery`, `governance`, `analytics`, `observability`, `logs`,
+  `query`, `isolation` or `measurements`. The `groups` input of `local-full-e2e.yml` passes it to
+  the DEV suite.
+- A nightly and on-demand workflow, `e2e-scenarios.yml`, deploys each scenario of
+  `.github/e2e-scenarios.yaml` on its own kind cluster and runs only its part of the e2e suite. The
+  first three build Gold with Polars, DuckDB and Spark, which no scheduled run covered.
 - `spec.provider.account` names the Azure resource group (`resource_group`, and
   `create_resource_group`, default `false`), and `AZURE_NODE_VM_SIZE` sets the node
   VM size, so neither needs a tfvars file. `olf infra deploy`, `plan` and `destroy`
@@ -88,11 +104,21 @@ for how a release is cut and verified.
 
 ### Fixed
 
+- A failed read or write of the artifact store names the S3 error code and the
+  endpoint. On `ovhcloud`, olf retries a refusal of the platform key
+  (`InvalidAccessKeyId`, `SignatureDoesNotMatch`) for about two minutes before
+  failing. On `ovhcloud`, `scaleway` and `onprem`, an empty S3 endpoint is now
+  an error instead of a request to AWS (#1983).
 - On Polars, DuckDB and Spark, the dbt step of a job `jobs.yml` does not list now
   takes the `dbt` part of `spec.jobs.size`, not the run pod's resources (#1944).
 - The run pod of a job `jobs.yml` does not list now requests the `run` part of
   `spec.jobs.size`. It used to take the code server's 500m and 384Mi request,
   whatever the size (#1944).
+- The platform API answers 503, not 500, when the issuer's key set is not JSON or
+  its discovery document is not an object.
+- `olf infra maintenance run --layer gold` reports the expired snapshots and
+  orphan files where Polaris catalogs Gold, and the orphan bytes with `--json`. It
+  dropped them.
 
 ## [0.8.0] - 2026-12-17
 

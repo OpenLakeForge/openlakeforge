@@ -19,6 +19,9 @@ RUN pip install --no-cache-dir --require-hashes --no-deps -r /tmp/requirements.l
 RUN mkdir -p /opt/gateway && python -c "import duckdb; c = duckdb.connect(); c.execute('INSTALL httpfs'); c.execute('INSTALL quack')" \
     && chmod -R a+rX /opt/gateway
 
+# Core is a path dependency in uv.lock, so the exported lock leaves it out
+# (--no-emit-package) and its source is copied beside the gateway.
+COPY packages/core/openlakeforge_core ./openlakeforge_core
 COPY packages/query-gateway/openlakeforge_query_gateway ./openlakeforge_query_gateway
 
 # nobody, as the pod's securityContext also requires; the service writes

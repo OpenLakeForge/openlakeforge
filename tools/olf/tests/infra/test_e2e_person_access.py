@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import e2e_cfg
 
 from olf.infra.e2e import _person_access as person
 from olf.infra.e2e._shell import E2EError
@@ -249,3 +251,19 @@ def test_the_failed_querys_id_is_read_from_the_error_and_searched_in_the_coordin
     assert "other" not in printed[-1]
     # A label selector shows only 10 lines per pod unless the tail is lifted.
     assert "--tail=-1" in asked[-1]
+
+
+def test_a_stage_with_no_trino_skips_person_access_and_says_why(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # The grant and the CLI client stay; only the contract's query routes are gone.
+    identity = {"roles": {"grants": {"query_api": ["viewer"]}}, "clients": {person.CLI_CLIENT: {"client_id": "x"}}}
+    printed: list[str] = []
+    monkeypatch.setattr(person.log, "info", printed.append)
+    for name in ("kubectl", "list_tables", "load_provider_contracts_or_raise"):
+        monkeypatch.setattr(person, name, lambda *_a, **_kw: pytest.fail("nothing to check, nothing to read"))
+
+    person.check_person_access(None, e2e_cfg(tmp_path), identity, ["dev"], {"shared/portal": "https://p"}, {})  # type: ignore[arg-type]
+
+    assert "no query route for people" in printed[0]
+    assert "DuckDB" in printed[0]

@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Status | Proposed |
-| Built | local ✘ (#888) · onprem ✘ (#888) · AWS and Azure not planned |
+| Built | local ✔ (kind, one stage; #2042) · onprem ✘ (not run) · AWS and Azure not planned |
 
 ## Context
 
@@ -57,15 +57,22 @@ bound to `127.0.0.1` behind a TLS sidecar, and the gateway sends each
 statement with `quack_query()`, never a Quack `ATTACH`. Each pod gets a random
 Quack token, passed in the claim's `spec.env`, because agent-sandbox v1.0.15
 accepts only literal values there. The token is readable wherever claims,
-sandboxes or pods in `olf-<stage>-query` are readable, so the namespace grants
-that to the gateway alone, cluster administrators aside. Each stage's pods
-share one wildcard certificate for `*.olf-<stage>-query.svc.cluster.local`,
-issued by the cluster's one ClusterIssuer `local-ca`; the gateway verifies the
-sidecar against that CA, whose root is the ConfigMap `olf-local-ca`, and checks
-the hostname. A per-stage CA was dropped because the root is already published
-and a second one would need its own publishing step. Enforced by: the
-gateway's execution layer (#1993), the Role and RoleBindings of the
-namespace (#1992, #1995) and the certificate (#1992).
+sandboxes or pods in `olf-<stage>-query` are readable. The namespace grants
+reading claims to the gateway alone, and the agent-sandbox controller has its
+own cluster-wide role. Three components with a cluster-wide right to read pods
+are accepted: cert-manager and Traefik, which already read every Secret (ADR
+0017 E4, E5), and kind's storage provisioner. cert-manager's chart can also
+create and delete pods, so it could start a pod with the gateway's label, which
+the NetworkPolicy would let through; this is by reading the rules, not tested.
+Any other reader fails the e2e. Each stage's pods share one wildcard
+certificate for `*.olf-<stage>-query.svc.cluster.local`, issued by the
+cluster's one ClusterIssuer `local-ca`; the gateway verifies the sidecar against
+that CA, whose root is the ConfigMap `olf-local-ca`, and checks the hostname. A
+per-stage CA was dropped because the root is already published and a second one
+would need its own publishing step. Enforced by: the gateway's execution layer
+(#1993), the Role and RoleBindings of the namespace (#1992, #1995), the
+certificate (#1992) and the e2e check of who can read the token
+(`tools/olf/olf/infra/e2e/_duckdb_security.py`, #1998).
 
 **D6. The containment is DuckDB's own lock.** The pod's entrypoint starts
 `quack_serve`, then sets `allowed_directories` (the stage's buckets and the
@@ -132,3 +139,5 @@ the gateway's Role and NetworkPolicy (#1995), and `release/network-flows.yaml`.
 - 2026-12-22 (#1995): D8: one gateway in each stage's query namespace, reached
   with a key minted in the cluster.
 - 2026-12-22 (#1996): D8: schemas and tables are listed from Polaris's REST API.
+- 2026-12-23 (#1998): D5: names who besides the gateway and the controller can
+  read a pod's Quack token, and why that is accepted.

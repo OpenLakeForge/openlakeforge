@@ -22,7 +22,6 @@ def parse(
     project_dir: str = typer.Option("", "--project-dir", help="The dbt project; defaults to lakehouse_code/gold."),
     provider: str = typer.Option("", "--provider", help=PROVIDER_HELP),
     profile: str = typer.Option("", "--profile", help="Deprecated single-DEV preset shorthand: 'full' or 'slim'."),
-    namespace: str = typer.Option("", "--namespace", help="Kubernetes namespace override."),
     cluster_name: str = typer.Option("", "--cluster-name", help="Local kind cluster name override."),
     kubeconfig_path: str = typer.Option("", "--kubeconfig-path", help="Kubeconfig file path override."),
     project_root: str = typer.Option(
@@ -36,7 +35,6 @@ def parse(
         with provider_contract_environment(
             provider=provider,
             profile=profile,
-            namespace=namespace,
             cluster_name=cluster_name,
             kubeconfig_path=kubeconfig_path,
             project_root=project_root,

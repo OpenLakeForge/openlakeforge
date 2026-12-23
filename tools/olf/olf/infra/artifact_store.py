@@ -15,7 +15,12 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Protocol
 
-from olf.common import config
+from olf.common import config, log
+
+# About two minutes: OVHcloud has refused a valid key for a short while (#1983).
+_KEY_REFUSALS = frozenset({"InvalidAccessKeyId", "SignatureDoesNotMatch"})
+_KEY_REFUSAL_RETRIES = 24
+_KEY_REFUSAL_DELAY_SECONDS = 5
 
 
 class ArtifactStoreError(RuntimeError):
@@ -42,6 +47,9 @@ def artifact_storage_client(via: str, bucket: str, *, environ: Mapping[str, str]
         region = config.env("OPENLAKEFORGE_STORAGE_REGION", environ=environ) or None
         options = client_options(source, region=region, endpoint_variable="AWS_ENDPOINT_URL_S3")
         provider = config.env("OPENLAKEFORGE_STORAGE_PROVIDER", environ=environ)
+        # Without an endpoint boto3 goes to AWS, and would send it another provider's key.
+        if provider in ("scaleway", "ovhcloud", "onprem") and not options["endpoint_url"]:
+            raise ArtifactStoreError(f"no S3 endpoint for the {provider} store: AWS_ENDPOINT_URL_S3 is empty.")
         if provider in ("scaleway", "ovhcloud"):
             # Their keys live in SCW_* or OVH_S3_* in this process; botocore reads only AWS_* from it, so name them.
             import boto3
@@ -50,11 +58,14 @@ def artifact_storage_client(via: str, bucket: str, *, environ: Mapping[str, str]
 
             # OVHcloud buckets are private to their creator, the platform identity: use its key, not the operator's.
             keys = _platform_keys_or_raise(environ) if provider == "ovhcloud" else backend_credentials(provider, source)
-            yield boto3.Session(
+            client = boto3.Session(
                 aws_access_key_id=keys["AWS_ACCESS_KEY_ID"],
                 aws_secret_access_key=keys["AWS_SECRET_ACCESS_KEY"],
                 region_name=region,
             ).client("s3", **options | {"config": options["config"].merge(s3.WHEN_REQUIRED_CHECKSUMS)})
+            if provider == "ovhcloud":
+                _retry_key_refusals(client)
+            yield client
             return
         if provider == "onprem":
             # The customer's own store: its key is the operator's, not an AWS credential chain.
@@ -99,6 +110,23 @@ def artifact_storage_client(via: str, bucket: str, *, environ: Mapping[str, str]
         environ=environ,
     ) as client:
         yield client
+
+
+def _retry_key_refusals(client: Any) -> None:
+    """Have botocore re-send, and re-sign, a request refused for its key, for a bounded time."""
+
+    def delay(response: Any, attempts: int, **_: Any) -> int | None:
+        code = response[1].get("Error", {}).get("Code") if response else None
+        if code not in _KEY_REFUSALS or attempts > _KEY_REFUSAL_RETRIES:
+            return None
+        if attempts == 1:
+            log.warn(
+                f"{client.meta.endpoint_url} refused the platform key ({code}); retrying for up to "
+                f"{_KEY_REFUSAL_RETRIES * _KEY_REFUSAL_DELAY_SECONDS}s..."
+            )
+        return _KEY_REFUSAL_DELAY_SECONDS
+
+    client.meta.events.register("needs-retry.s3", delay)
 
 
 def _ops_storage_keys(environ: Mapping[str, str] | None) -> dict[str, str]:
@@ -156,9 +184,9 @@ class S3RevisionStore:
             code = str((exc.response.get("Error") or {}).get("Code", ""))
             if code in {"404", "NoSuchKey", "NotFound"}:
                 return None
-            raise ArtifactStoreError(f"failed to read s3://{self._bucket}/{key}") from exc
+            raise self._failure("read", key, exc) from exc
         except BotoCoreError as exc:
-            raise ArtifactStoreError(f"failed to read s3://{self._bucket}/{key}") from exc
+            raise self._failure("read", key, exc) from exc
         return content if isinstance(content, bytes) else content.encode("utf-8")
 
     def write(self, key: str, content: bytes, *, content_type: str) -> None:
@@ -167,7 +195,15 @@ class S3RevisionStore:
         try:
             self._client.put_object(Bucket=self._bucket, Key=key, Body=content, ContentType=content_type)
         except (BotoCoreError, ClientError) as exc:
-            raise ArtifactStoreError(f"failed to publish s3://{self._bucket}/{key}") from exc
+            raise self._failure("publish", key, exc) from exc
+
+    def _failure(self, action: str, key: str, exc: Exception) -> ArtifactStoreError:
+        # The S3 code and endpoint tell a refused key from a wrong endpoint; neither is secret.
+        response = getattr(exc, "response", None) or {}
+        code = (response.get("Error") or {}).get("Code") or type(exc).__name__
+        return ArtifactStoreError(
+            f"failed to {action} s3://{self._bucket}/{key}: {code} from {self._client.meta.endpoint_url}"
+        )
 
 
 class FilesystemRevisionStore:

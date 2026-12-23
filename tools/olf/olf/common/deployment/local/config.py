@@ -194,10 +194,6 @@ def _local_chart_names(features: DeploymentFeatures) -> tuple[str, ...]:
 class ChartSettings:
     """A resolved `ChartSetting` per chart the local provider knows about.
 
-    Generalizes what used to be five Trino-only fields on this class - see
-    `olf.common.deployment.charts.resolve_chart_settings`, which both this and
-    `cloud.config.CloudChartSettings` now share.
-
     `required` names the subset this topology actually deploys, and is what
     `values()` walks: the deploy path must not fetch a chart no enabled stage
     asked for. Settings are resolved for every chart regardless, because

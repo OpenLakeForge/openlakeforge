@@ -87,6 +87,10 @@ def post_bytes(instance: sessions.Instance, path: str, content: bytes, content_t
     return _send(instance, "POST", path, data=content, content_type=content_type)
 
 
+def delete(instance: sessions.Instance, path: str) -> Any:
+    return _send(instance, "DELETE", path)
+
+
 def get_bytes(instance: sessions.Instance, path: str) -> bytes:
     """A read whose answer is a file, such as an exported report."""
     content: bytes = _send(instance, "GET", path, raw=True)

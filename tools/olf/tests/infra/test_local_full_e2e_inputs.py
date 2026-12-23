@@ -6,6 +6,7 @@ default off, and that a custom profile reaches the job through the environment a
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +47,14 @@ def test_the_registry_pull_proof_runs_on_the_nightly_or_when_asked() -> None:
 
     assert "schedule" in condition
     assert "inputs.registry_pull_check" in condition
+
+
+def test_no_step_compares_a_boolean_input_with_a_string() -> None:
+    """GitHub casts both sides to numbers, so `inputs.<boolean> == 'true'` is never true."""
+    booleans = "|".join(name for name, spec in INPUTS.items() if spec["type"] == "boolean")
+    compared = re.compile(rf"inputs\.({booleans})\s*[!=]=\s*'")
+
+    assert [step["name"] for step in STEPS if compared.search(str(step.get("if", "")))] == []
 
 
 def test_a_custom_profile_arrives_as_text_or_as_a_path_and_is_kept_out_of_the_script() -> None:
@@ -112,3 +121,8 @@ def test_checks_none_deploys_without_the_e2e_suite_and_the_other_choices_run_it(
 
     assert environments == {"none": "", "core": "local", "all": "local", None: "local"}
     assert levels == {"core": "core", "all": "all", None: "all"}
+
+
+def test_a_manual_run_runs_every_group_unless_it_names_some_for_the_dev_suite() -> None:
+    assert INPUTS["groups"]["default"] == ""
+    assert _step("Activate the revision in DEV")["with"]["e2e-groups"] == "${{ inputs.groups }}"

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://openlakeforge.io/schemas/glossary/v1alpha1",
   "title": "OpenLakeForge Glossary",
-  "description": "A business glossary: terms with definitions, synonyms and related terms, versioned in Git at lakehouse_code/glossaries/<name>.yml. A term is referenced as <glossary>.<Term>. Statuses are the OpenMetadata 1.13.6 EntityStatus values.",
+  "description": "A business glossary: terms with definitions, synonyms and related terms, versioned in Git at lakehouse_code/glossaries/<name>.yml. A term is referenced as <glossary>.<Term>. Statuses are OpenMetadata's EntityStatus values, as read on 1.13.6.",
   "type": "object",
   "additionalProperties": false,
   "required": [

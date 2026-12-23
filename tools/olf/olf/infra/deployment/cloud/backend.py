@@ -107,12 +107,14 @@ class CloudBackend(Protocol):
     ) -> None:
         """Refuse a profile that disagrees with the foundation state (Azure's `create_resource_group`). Runs after
         `terraform init`, before the plan or apply."""
+        return None
 
     def adopt_untracked_foundation(
         self, config: CloudDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]
     ) -> bool:
         """Import a cluster an earlier apply created but never recorded (OVHcloud's provider gives up while it
         installs); True when one was adopted. Runs before the apply and once after a failed one."""
+        return False
 
     def resolve_foundation_facts(
         self, tools: Toolkit, *, foundation_terraform_dir: Path, env: Mapping[str, str]
@@ -137,12 +139,14 @@ class CloudBackend(Protocol):
         credentials for that registry, matching the removed shell scripts
         (`registry="${PROJECT_CODE_IMAGE_REPOSITORY%%/*}"`).
         """
+        return None
 
     def before_platform_apply(
         self, config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
     ) -> None:
         """Create what the platform root consumes but does not create (Scaleway's operator Secret); runs before
         the namespace is imported, so it may create the namespace Terraform then adopts."""
+        return None
 
     def before_platform_apply_attempt(
         self,
@@ -156,12 +160,14 @@ class CloudBackend(Protocol):
     ) -> Mapping[str, str] | None:
         """Runs before every apply attempt, retries included: adopt what an earlier attempt created but Terraform
         lost track of (Scaleway's buckets). Returns variables to add to this attempt's apply, if any."""
+        return None
 
     def bucket_object_counts(
         self, config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
     ) -> dict[str, int]:
         """Object versions and delete markers in each of this deployment's data and ops buckets that exist (never
         the remote state bucket); empty where the provider keeps no such buckets."""
+        return {}
 
     def before_platform_destroy(
         self,
@@ -175,6 +181,7 @@ class CloudBackend(Protocol):
         """Runs before the platform Terraform destroy, while the platform Secrets still exist: remove what a Job made
         outside Terraform (OVHcloud's buckets and users), or raise to stop before anything is destroyed.
         `empty_buckets` is set once the operator confirmed emptying them. Returns variables to add to the destroy."""
+        return None
 
     def after_platform_destroy(
         self,
@@ -187,10 +194,12 @@ class CloudBackend(Protocol):
     ) -> None:
         """Runs after the platform Terraform destroy has removed the bucket writers: empty and delete what a Job made
         outside Terraform (OVHcloud's buckets and users)."""
+        return None
 
     def after_foundation_destroy(self, config: CloudDeploymentConfig, *, env: Mapping[str, str]) -> None:
         """Runs after the foundation Terraform destroy: delete what the cloud made for the cluster and keeps once the
         cluster is gone (OVHcloud's `k8s-cluster-<id>` gateway)."""
+        return None
 
     def platform_apply_variables(self, config: CloudDeploymentConfig, facts: FoundationFacts) -> dict[str, str]: ...
 
@@ -205,6 +214,7 @@ class CloudBackend(Protocol):
 
         Azure does this; AWS does not.
         """
+        return False
 
     def forward_base_targets(self) -> tuple[ForwardTarget, ...]:
         """Infra port-forward targets present unconditionally (trino, plus Azure's seaweedfs/polaris)."""

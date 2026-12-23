@@ -49,7 +49,7 @@ def _api(settings: Settings, trino: FakeTrino, **overrides: Any) -> TestClient:
         "person_query": True,
         "query_endpoints": {"dev": QueryEndpointSetting(TRINO, "lakehouse_dev")},
     }
-    return TestClient(create_app(replace(settings, **{**values, **overrides}), trino_send=trino))
+    return TestClient(create_app(replace(settings, **{**values, **overrides}), query_send=trino))
 
 
 @pytest.fixture(autouse=True)

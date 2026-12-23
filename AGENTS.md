@@ -267,7 +267,8 @@ almost always the wrong answer to a new type error.
 not lower. Raise the floor when it rises; never lower it to go green.
 
 `olf check all` runs the check targets above plus the release-readiness
-gate. It runs on every pull request via `.github/workflows/checks.yml`.
+gate. `.github/workflows/checks.yml` runs each of its targets on every pull
+request, split over its jobs.
 
 `main` is protected by the `main_protection` repository ruleset, so some of
 those checks are merge-blocking. Six contexts are required, and pull requests
@@ -306,7 +307,8 @@ uv run --project tools/olf olf infra e2e run --env local
 ```
 
 `olf infra e2e run --env local` launches every product pipeline, verifies Silver and Gold
-tables through Trino, checks Superset dashboards and OpenMetadata assets, and
+tables through Trino (the Polaris catalog on a stage without Trino), checks
+Superset dashboards and OpenMetadata assets, and
 confirms ops-bucket artifacts exist.
 
 To run it on GitHub instead (a cloud agent has no cluster), dispatch
@@ -320,9 +322,20 @@ gh workflow run local-full-e2e.yml --ref "$(git branch --show-current)" \
   -f "profile=$(cat openlakeforge.yaml)" -f checks=core -f stage_scope=dev-only
 ```
 
-Other inputs: `checks` (`none`, `core`, `all`), `stage_scope`, `restore_drill`,
-`stage_drill`, `registry_pull_check`, `profile_path` (a profile committed to the
-branch). With `profile` or `profile_path`, the profile decides the stages.
+Other inputs: `checks` (`none`, `core`, `all`), `groups` (the parts of the DEV suite
+to run, such as `access governance`; empty runs all), `stage_scope`,
+`restore_drill`, `stage_drill`, `registry_pull_check`, `profile_path` (a profile
+committed to the branch). With `profile` or `profile_path`, the profile decides the stages.
+
+To check one kind of deployment, dispatch `e2e-scenarios.yml` instead. Each
+scenario of `.github/e2e-scenarios.yaml` deploys its own profile on its own
+runner and runs only its check groups there. All of them run nightly; name some
+to run only those:
+
+```bash
+gh workflow run e2e-scenarios.yml --ref "$(git branch --show-current)" \
+  -f "scenarios=compute-polars compute-spark"
+```
 
 ## Guardrails
 

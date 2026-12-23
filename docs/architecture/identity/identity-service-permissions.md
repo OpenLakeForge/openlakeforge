@@ -80,12 +80,13 @@ and a dedicated automation user (OpenMetadata's `olf-automation` bot is built).
 
 | Mark | Meaning |
 | --- | --- |
-| **V** | Read in the source or docs of the pinned version (source named) |
+| **V** | Read in the source or docs of the version listed below (source named) |
 | **T** | To verify on the running stack; the test plan names the check |
 | **D** | Design decision proposed here; maintainer to confirm |
 
-Pinned versions (`release/component-catalog.yaml`): Superset image 6.1.0 and
-chart 0.15.5; OpenMetadata chart and server 1.13.6. Read: Superset 6.1.0
+The current pins are in
+[`release/component-catalog.yaml`](../../../release/component-catalog.yaml).
+Read for the **V** marks: Superset 6.1.0
 `superset/security/manager.py`, `config.py`, `dashboards/filters.py`,
 `requirements/base.txt` (Flask-AppBuilder 5.0.2, Flask 2.3.3); Flask-AppBuilder
 5.0.2 `security/{manager,views,api}.py`; Flask 2.3.3 `sessions.py`; chart

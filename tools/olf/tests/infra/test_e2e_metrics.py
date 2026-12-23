@@ -166,3 +166,27 @@ def test_metrics_off_fails_on_a_leftover_and_does_nothing_when_metrics_are_on(
 
     monkeypatch.setattr(_metrics, "load_provider_contracts_or_raise", lambda _cfg: _contract(enabled=True))
     _metrics.check_metrics_off(cfg)
+
+
+@pytest.mark.parametrize("with_trino", [True, False])
+def test_trino_series_are_expected_only_from_a_deployment_that_has_a_trino(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, with_trino: bool
+) -> None:
+    rules = [
+        {"__name__": s.rule}
+        for s in (*catalog_for(MetricScope.STAGE), *catalog_for(MetricScope.PLATFORM))
+        if s.rule and not s.name.startswith("trino_")
+    ]
+    monkeypatch.setattr(_metrics, "has_trino", lambda _cfg: with_trino)
+    monkeypatch.setattr(_metrics, "metrics_contract", lambda _cfg: {"query_url": "http://p"})
+    monkeypatch.setattr(_metrics, "metrics_on", lambda _contract: True)
+    monkeypatch.setattr(_metrics, "head_series", lambda *_a: 1.0)
+    monkeypatch.setattr(_metrics, "_prometheus_get", lambda *_a: "")
+    monkeypatch.setattr(_metrics, "parse_series", lambda _text: rules)
+
+    assert ("trino" in _metrics._stage_sources(e2e_cfg(tmp_path))) is with_trino
+    if with_trino:
+        with pytest.raises(E2EError, match="olf:trino_"):
+            _metrics.check_metrics_cardinality(e2e_cfg(tmp_path))
+    else:
+        _metrics.check_metrics_cardinality(e2e_cfg(tmp_path))

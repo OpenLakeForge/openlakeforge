@@ -1,9 +1,7 @@
 """Provider-contract runtime environment resolution.
 
 Fallback defaults, provider branching and normalization of the Terraform
-`provider_contracts` output. The `export`/`unset` lines this module prints
-are evaluated by a shell, so exported variable names and values must stay
-byte-identical for every provider.
+`provider_contracts` output into the environment `olf` runs its steps with.
 
 Semantics:
 - Defaults apply where a variable is unset OR empty (bash ``${VAR:-default}``).
@@ -20,14 +18,12 @@ Semantics:
 from __future__ import annotations
 
 import json
-import shlex
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from openlakeforge_core import inventory_for
 
-from olf.common.contract_validation import V2_SCHEMA_VERSION
 from olf.common.profile import DeploymentTopology, StageName
 from olf.common.provider_contracts import parse_provider_contracts
 from olf.infra.access import ACCESS_ENV, contract_access
@@ -35,7 +31,6 @@ from olf.infra.access import ACCESS_ENV, contract_access
 if TYPE_CHECKING:
     pass
 
-PROVIDER_CONTRACT_SCHEMA_VERSION = V2_SCHEMA_VERSION
 CONTRACT_STAGE_ENV = "OPENLAKEFORGE_CONTRACT_STAGE"
 
 
@@ -605,9 +600,3 @@ def build_contract_env(
         )
 
     return env.exports, env.unsets
-
-
-def render_shell_exports(exports: Mapping[str, str], unsets: list[str]) -> str:
-    lines = [f"export {name}={shlex.quote(value)}" for name, value in exports.items()]
-    lines.extend(f"unset {name}" for name in unsets)
-    return "\n".join(lines)

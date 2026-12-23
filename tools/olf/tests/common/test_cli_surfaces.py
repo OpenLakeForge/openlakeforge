@@ -14,7 +14,8 @@ from typer.testing import CliRunner
 
 from olf.cli import app
 
-# Every leaf path of the tree before `olf infra` existed (79 commands: `k8s set-project-code-image` is gone).
+# Every leaf path of the tree before `olf infra` existed (78 commands: `k8s set-project-code-image` and
+# `contracts env` are gone).
 _PATHS_FILE = Path(__file__).parents[1] / "fixtures/cli_paths_pre_2b.txt"
 PRE_2B_PATHS = [tuple(line.split()) for line in _PATHS_FILE.read_text().splitlines()]
 
@@ -135,6 +136,11 @@ def test_old_path_warns_on_stderr_and_behaves_like_the_new_one(old: str, new: st
 def test_olf_query_is_the_platform_command_and_olf_infra_query_the_workload_one() -> None:
     assert BY_PATH[("query",)].__module__ == "olf.platform.query"
     assert inspect.unwrap(BY_PATH[("infra", "query")]).__module__ == "olf.infra.commands.query"
+
+
+def test_the_contract_environment_is_never_printed_without_a_deployment_context() -> None:
+    """`contracts env` resolved a v3 contract with no topology, so it failed on every applied platform."""
+    assert [path for path in BY_PATH if path[-2:] == ("contracts", "env")] == []
 
 
 @pytest.mark.parametrize("name", ["import", "export"])

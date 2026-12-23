@@ -52,7 +52,7 @@ def plan_source_new(
     label = {"csv": "Raw CSV", "api": "API", "sql": "Table"}[kind]
     resource_entries = tuple((name, f"{label} {name.replace('_', ' ')}.") for name in resources)
     connector = (
-        _templates.render_dlt_loader(source=source, resources=resources)
+        _templates.render_dlt_loader(source=source)
         if load is None
         else _templates.render_incremental_connector(
             source=source, display_name=resolved_display_name, resources=resources, load=load

@@ -44,7 +44,8 @@ With GitHub sign-in, `olf query` runs SQL as you
 ([CLI reference](cli.md#query-as-yourself)). Your role then decides, per stage
 and medallion layer, which tables you read and write. Polaris enforces it, and
 the storage credentials your query reads with are issued for those tables
-only.
+only. With the DuckDB query engine, `olf query` only reads, whatever your role
+may write ([CLI reference](cli.md#query-as-yourself)).
 
 | Role | DEV | UAT | PROD |
 | --- | --- | --- | --- |
