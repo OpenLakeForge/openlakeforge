@@ -189,7 +189,8 @@ no kind drills; it needs no `--env`.
 On `onprem` the project-code image is always a registry reference and is never
 loaded into a node: the public example by digest, or a build that `olf` pushes to
 `spec.project.image.repository`. A local build that is not pushed (`--no-push`,
-or edited code with no repository) is refused. `olf` pushes through the host
+or edited code with no repository) is refused; `olf infra deploy` refuses a
+missing repository before it changes anything. `olf` pushes through the host
 named in the repository and the cluster pulls the digest from that same host,
 so it must be reachable from both. Where it is not (the k3d lab pushes through
 `localhost:5101` but its pods pull `olf-registry.localhost:5101`), push the

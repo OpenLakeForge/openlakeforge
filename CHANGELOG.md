@@ -17,6 +17,12 @@ for how a release is cut and verified.
 
 ## [Unreleased]
 
+### Fixed
+
+- On `onprem`, a project that needs its image built but names no `spec.project.image.repository`
+  is refused by `olf infra deploy` before anything changes, and fails `olf infra doctor`, instead
+  of failing after the platform is applied (#2059).
+
 ### Removed
 
 - olf no longer reads Terraform variables files for `aws` and `azure`: `AWS_TFVARS_FILE`,
