@@ -38,6 +38,10 @@ for how a release is cut and verified.
 
 ### Added
 
+- A published `scaleway` or `ovhcloud` stack deploys the platform API at `/api`, validating every
+  token against its issuer, so `olf runs list` and the Portal's run views work for a signed-in
+  person. `olf query` there is still not served. Apply the platform to take effect; a published
+  deploy now needs the platform API image, like a forwarded one (#2008).
 - With `spec.query.engine: duckdb` (experimental), `olf query` runs through the Platform API: it
   only reads, names tables `lake.<schema>.<table>`, and Ctrl-C cancels the query (#1997).
 - `olf infra e2e run --group <name>` (repeatable) runs one part of the full suite after the product
