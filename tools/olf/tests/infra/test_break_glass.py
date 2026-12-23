@@ -8,7 +8,10 @@ from typing import Any
 
 import pytest
 from _tooling_support import RecordingRunner
+from typer.testing import CliRunner
 
+from olf.cli import app
+from olf.common import contract_state
 from olf.common.tooling.kubectl import Kubectl
 from olf.common.tooling.process import CommandResult
 from olf.common.tooling.resolver import PathExecutableResolver
@@ -142,3 +145,22 @@ def test_trino_opens_the_stages_own_service_and_namespace() -> None:
 
     assert "svc/trino-prod" in argvs[0]
     assert argvs[0][argvs[0].index("-n") + 1] == "olf-prod"
+
+
+@pytest.mark.parametrize(("query", "opened"), [({"coordinator": "none"}, False), ({}, True)])
+def test_break_glass_trino_is_refused_before_a_session_when_the_stage_has_no_trino(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, query: dict[str, str], opened: bool
+) -> None:
+    sessions: list[str] = []
+    contracts = {"stages": {"dev": {"query": query}}}
+    monkeypatch.setattr(contract_state, "load_provider_contracts", lambda *_a, **_kw: contracts)
+    monkeypatch.setattr(trino, "contract_service", lambda *_a, **_kw: ("trino", "olf-dev"))
+    monkeypatch.setattr(break_glass, "open_session", lambda _c, service, *_a, **_kw: sessions.append(service) or "r1")
+
+    result = CliRunner().invoke(
+        app, ["infra", "break-glass", "trino", "--reason", "idp down", "--project-root", str(tmp_path)]
+    )
+
+    assert sessions == (["trino"] if opened else [])
+    assert result.exit_code == (0 if opened else 1), result.output
+    assert ("this stage deploys no Trino" in result.output) is not opened

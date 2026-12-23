@@ -14,6 +14,8 @@ if TYPE_CHECKING:
 # PyIceberg; Glue (aws) and Azure's `polaris_on_aks` keep Trino. The contract's catalog implementation tells
 # them apart: `catalog_provider` is `polaris` on Azure too.
 POLARIS_CATALOG_IMPLEMENTATION = "catalog.iceberg_rest.polaris"
+# Sent by the e2e's isolation probe: a bearer token Polaris never issued.
+INVALID_TOKEN = "zz-olf-e2e-invalid-token"
 
 # Trino refuses `expire_snapshots` / `remove_orphan_files` below
 # `iceberg.expire-snapshots.min-retention` / `iceberg.remove-orphan-files.min-retention`,
@@ -132,8 +134,12 @@ def uses_pyiceberg() -> bool:
     return os.environ.get("OPENLAKEFORGE_CATALOG_IMPLEMENTATION") == POLARIS_CATALOG_IMPLEMENTATION
 
 
-def open_catalog() -> Any:
-    """The Polaris REST catalog as the dbt writer, with the stage's storage key (nothing is vended to this pod)."""
+def open_catalog(warehouse: str = "", token: str | None = None) -> Any:
+    """The Polaris REST catalog as the dbt writer, with the stage's storage key (nothing is vended to this pod).
+
+    `warehouse` names another stage's catalog, and `token` replaces the minted one ("" sends none): only the e2e's
+    isolation probes pass them.
+    """
     from pyiceberg.catalog import load_catalog  # deferred like trino: the module loads without a catalog client
 
     env = os.environ
@@ -146,8 +152,8 @@ def open_catalog() -> Any:
     properties: dict[str, Any] = {
         "type": "rest",
         "uri": env["OPENLAKEFORGE_CATALOG_REST_URI"],
-        "warehouse": env.get("OPENLAKEFORGE_CATALOG_WAREHOUSE") or env["OPENLAKEFORGE_CATALOG_NAME"],
-        "token": mint_token(),
+        "warehouse": warehouse or env.get("OPENLAKEFORGE_CATALOG_WAREHOUSE") or env["OPENLAKEFORGE_CATALOG_NAME"],
+        "token": mint_token() if token is None else token,
         # Left out of every request: Polaris refuses delegation it cannot vend, as in the DuckDB profile.
         "header.X-Iceberg-Access-Delegation": None,
         "s3.region": env.get("OPENLAKEFORGE_STORAGE_REGION", ""),
@@ -157,6 +163,8 @@ def open_catalog() -> Any:
     }
     if env.get("OPENLAKEFORGE_STORAGE_ENDPOINT"):
         properties["s3.endpoint"] = env["OPENLAKEFORGE_STORAGE_ENDPOINT"]
+    if token == "":
+        del properties["token"]
     return load_catalog("openlakeforge", **properties)
 
 
@@ -274,3 +282,70 @@ def probe_write(namespace: str) -> None:
     catalog.create_namespace_if_not_exists(namespace)
     table = catalog.create_table_if_not_exists(f"{namespace}.probe", schema=pa.schema([("probe", pa.int32())]))
     table.append(pa.table({"probe": pa.array([1], pa.int32())}))
+
+
+def data_files(namespaces: Iterable[str]) -> dict[str, dict[str, list[str]]]:
+    """The files each table of each namespace reads in its current snapshot, delete files included."""
+    catalog = open_catalog()
+    return {
+        namespace: {
+            identifier[-1]: sorted(
+                {
+                    file.file_path
+                    for task in catalog.load_table(identifier).scan().plan_files()
+                    for file in (task.file, *task.delete_files)
+                }
+            )
+            for identifier in sorted(catalog.list_tables(namespace))
+        }
+        for namespace in namespaces
+    }
+
+
+def _answer(call: Callable[[], object]) -> dict[str, str] | None:
+    """None where `call` succeeded, else the exception's type and message."""
+    try:
+        call()
+    except Exception as error:
+        return {"type": type(error).__name__, "message": str(error)[:500]}
+    return None
+
+
+def probe_isolation(sibling_warehouse: str, namespace: str, elsewhere: str) -> dict[str, dict[str, str] | None]:
+    """What Polaris answers this stage's identity for each call it must refuse, and for the control it must not.
+
+    `elsewhere` is a location in the sibling's storage, `namespace` this stage's scratch namespace. The e2e judges
+    the answers (`_answer`); a probe table that was made after all is removed here, and a failed removal is
+    answered under `<probe>_cleanup`.
+    """
+    import pyarrow as pa
+
+    answers = {
+        "own_catalog": _answer(lambda: open_catalog().list_namespaces()),
+        "sibling_catalog": _answer(lambda: open_catalog(warehouse=sibling_warehouse).list_namespaces()),
+        "no_token": _answer(lambda: open_catalog(token="").list_namespaces()),
+        "invalid_token": _answer(lambda: open_catalog(token=INVALID_TOKEN).list_namespaces()),
+    }
+    created, registered = f"{namespace}.location_probe", f"{namespace}.register_probe"
+
+    def create() -> None:
+        catalog = open_catalog()
+        catalog.create_namespace_if_not_exists(namespace)
+        schema = pa.schema([("probe", pa.int32())])
+        catalog.create_table(created, schema=schema, location=f"{elsewhere}/location_probe")
+
+    def register() -> None:
+        catalog = open_catalog()
+        catalog.create_namespace_if_not_exists(namespace)
+        catalog.register_table(registered, f"{elsewhere}/register_probe/metadata/v1.metadata.json")
+
+    # A registered table is only dropped: purging it would delete the files it names.
+    for name, call, remove in (
+        ("create_table", create, lambda: open_catalog().purge_table(created)),
+        ("register_table", register, lambda: open_catalog().drop_table(registered)),
+    ):
+        answers[name] = _answer(call)
+        left = _answer(remove)
+        if left and left["type"] != "NoSuchTableError":
+            answers[f"{name}_cleanup"] = left
+    return answers
