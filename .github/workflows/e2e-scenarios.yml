@@ -52,7 +52,7 @@ jobs:
     name: ${{ matrix.scenario }}
     needs: select
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -61,8 +61,9 @@ jobs:
       SCENARIO: ${{ matrix.scenario }}
       # Outside the checkout, the way a consumer's project is.
       PROJECT_DIR: ${{ github.workspace }}/../lakehouse-project
-      # The catalog pins the last published platform API; deploy this checkout's API code instead.
+      # The catalog pins the last published images; deploy this checkout's platform API and Superset instead.
       BUILD_PLATFORM_API_IMAGE: "true"
+      BUILD_SUPERSET_IMAGE: "true"
     steps:
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -104,20 +105,37 @@ jobs:
           echo "KUBECONFIG=${HOME}/.openlakeforge/state/local/kubeconfig.yaml" >> "${GITHUB_ENV}"
           "${{ steps.olf.outputs.bin-dir }}/olf" toolchain install
 
+      - name: Install Chromium for the operator journey screenshots
+        # Playwright is not a dependency of olf, so it is added to this install only.
+        if: matrix.scenario == 'observability'
+        env:
+          PLAYWRIGHT_VERSION: "1.64.1"
+        run: |
+          set -euo pipefail
+          python="$(dirname "$(realpath "$(command -v olf)")")/python"
+          uv pip install --python "${python}" "playwright==${PLAYWRIGHT_VERSION}"
+          "${python}" -m playwright install --with-deps chromium
+
       - name: Create the project with the scenario's profile
         run: |
           set -euo pipefail
           mkdir -p "${PROJECT_DIR}"
           cd "${PROJECT_DIR}"
           olf init
-          yq '.base * {"spec": .scenarios[strenv(SCENARIO)].spec}' \
-            "${GITHUB_WORKSPACE}/.github/e2e-scenarios.yaml" > openlakeforge.yaml
+          scenarios="${GITHUB_WORKSPACE}/.github/e2e-scenarios.yaml"
+          profile="$(yq '.scenarios[strenv(SCENARIO)].profile // ""' "${scenarios}")"
+          if [ -n "${profile}" ]; then
+            cp "${GITHUB_WORKSPACE}/${profile}" openlakeforge.yaml
+          else
+            yq '.base * {"spec": .scenarios[strenv(SCENARIO)].spec}' "${scenarios}" > openlakeforge.yaml
+          fi
           cat openlakeforge.yaml
           olf profile validate --project .
 
       - name: Deploy the platform
         # Dex reads a GitHub OAuth Secret that olf does not create. The first apply makes the cluster and the
-        # namespace, then stops at the missing Secret; the stub never checks the dummy one made here.
+        # namespace, then stops at the missing Secret; the stub never checks the dummy one made here. The second
+        # Secret is the alert receiver's, for the scenarios that declare one.
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
           set -euo pipefail
@@ -125,7 +143,27 @@ jobs:
             || echo "::notice::the first apply stopped at the missing GitHub OAuth Secret, as expected"
           kubectl -n olf-system create secret generic github-oauth-app \
             --from-literal=client-id=olf-e2e --from-literal=client-secret=olf-e2e
+          kubectl -n olf-system create secret generic olf-e2e-alert-receiver \
+            --from-literal=webhook-url=https://olf-e2e-alert-receiver.olf-system.svc/hook
           olf infra platform apply -f openlakeforge.yaml
+
+      - name: Render the provider contract
+        # In the project: inside a checkout, olf reads that checkout's own Terraform root instead of the deployed one.
+        if: matrix.scenario == 'promotion'
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          mkdir -p "${GITHUB_WORKSPACE}/.tmp/contract"
+          olf infra platform contract -f openlakeforge.yaml > "${GITHUB_WORKSPACE}/.tmp/contract/provider-contracts.json"
+
+      - name: Upload the provider contract
+        if: matrix.scenario == 'promotion'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rendered-provider-contract-${{ github.run_id }}
+          path: .tmp/contract
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Build the project image and activate it in DEV
         working-directory: ${{ env.PROJECT_DIR }}
@@ -135,14 +173,59 @@ jobs:
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
           set -euo pipefail
-          mapfile -t groups < <(yq '.scenarios[strenv(SCENARIO)].groups[] | "--group=" + .' \
+          scenarios="${GITHUB_WORKSPACE}/.github/e2e-scenarios.yaml"
+          checks="$(yq '.scenarios[strenv(SCENARIO)].checks // "core"' "${scenarios}")"
+          mapfile -t groups < <(yq '.scenarios[strenv(SCENARIO)].groups[] | "--group=" + .' "${scenarios}")
+          olf infra e2e run -f openlakeforge.yaml --stage dev --suite full --checks "${checks}" "${groups[@]}"
+
+      - name: Promote the revision to PROD and run its checks there
+        # Promotion activates the revision DEV runs, builds nothing and copies no data: PROD's lakehouse buckets must
+        # list the same objects before and after it.
+        if: matrix.scenario == 'promotion'
+        working-directory: ${{ env.PROJECT_DIR }}
+        env:
+          # `stage-buckets` takes no profile; it reads the cluster from the environment.
+          KUBE_CONTEXT: kind-openlakeforge-local
+        run: |
+          set -euo pipefail
+          recorded() {
+            olf infra project status -f openlakeforge.yaml --stage "$1" --json \
+              | jq -er '.stages[0].recorded.project_revision'
+          }
+          revision="$(recorded dev)"
+          olf infra e2e stage-buckets --stage prod > "${RUNNER_TEMP}/before.json"
+          olf infra project deploy -f openlakeforge.yaml --stage prod --revision "${revision}"
+          olf infra e2e stage-buckets --stage prod > "${RUNNER_TEMP}/after.json"
+          [ "$(recorded prod)" = "${revision}" ] || { echo "::error::PROD does not record ${revision}"; exit 1; }
+          diff -u "${RUNNER_TEMP}/before.json" "${RUNNER_TEMP}/after.json" \
+            || { echo "::error::promotion wrote to PROD's lakehouse buckets"; exit 1; }
+          mapfile -t groups < <(yq '.scenarios[strenv(SCENARIO)].promote[] | "--group=" + .' \
             "${GITHUB_WORKSPACE}/.github/e2e-scenarios.yaml")
-          olf infra e2e run -f openlakeforge.yaml --stage dev --suite full --checks core "${groups[@]}"
+          olf infra e2e run -f openlakeforge.yaml --stage prod --suite full --checks core "${groups[@]}"
+
+      - name: Collect the evidence
+        # upload-artifact rejects a path with '..', so what the checks saved is copied into the workspace.
+        if: always()
+        run: |
+          mkdir -p .tmp/evidence
+          for directory in e2e-evidence walkthrough-screenshots; do
+            cp -R "${PROJECT_DIR}/.tmp/${directory}" .tmp/evidence/ 2>/dev/null || true
+          done
+
+      - name: Upload the evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: e2e-${{ matrix.scenario }}-evidence-${{ github.run_id }}
+          path: .tmp/evidence
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Collect diagnostics
         if: failure()
         run: |
-          for namespace in olf-dev olf-system; do
+          for namespace in olf-dev olf-prod olf-system; do
             olf infra diagnostics collect ".tmp/diagnostics/${namespace}" --namespace "${namespace}" \
               --kube-context kind-openlakeforge-local || true
           done
@@ -156,3 +239,25 @@ jobs:
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 14
+
+  contract:
+    name: Compare the provider contract
+    # A job of its own: a fixture that needs a refresh must not stop the promotion checks, nor hide their result.
+    needs: [select, scenario]
+    if: ${{ !cancelled() && contains(needs.select.outputs.scenarios, 'promotion') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+
+      - name: Download the rendered contract
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: rendered-provider-contract-${{ github.run_id }}
+          path: .tmp/contract
+
+      - name: Compare it with the fixture the unit tests read
+        run: |
+          fixture=tools/olf/tests/fixtures/conformance-provider-contracts.json
+          diff -u <(jq -S . "${fixture}") <(jq -S . .tmp/contract/provider-contracts.json) \
+            || { echo "::error::the rendered contract differs from ${fixture}; refresh it from this run's rendered-provider-contract artifact"; exit 1; }

@@ -455,7 +455,7 @@ def _parse_shared(
                 # identity olf's own revision-publish/manifest-upload
                 # tooling uses. Every stage's own OPENLAKEFORGE_STORAGE_*
                 # (parsed separately, per stage) is deliberately narrower -
-                # see StageContract.as_v2_environment_contract.
+                # see olf.infra.contracts._apply_provider_contracts.
                 "credentials_secret_name",
                 "access_key_id_key",
                 "secret_access_key_key",
@@ -568,32 +568,9 @@ def _check_observability(binding: Mapping[str, Any]) -> None:
         raise ProviderContractError(f"{where}.logs.archive is always enabled (ADR 0011)")
 
 
-def _parse_stage(
-    name: StageName,
-    value: object,
-    *,
-    shared: SharedPlatformContract,
-    topology: DeploymentTopology,
-) -> StageContract:
-    shared_refs = {binding["ref"] for binding in shared.values.values()}
-    document = _fields(
-        value,
-        where=f"stages.{name.value}",
-        required={
-            "namespace",
-            "storage",
-            "catalog",
-            "query",
-            "orchestration",
-            "activation",
-            "endpoints",
-            "runtime_identity",
-        },
-        optional={"reporting", "governance"},
-    )
-    namespace = _string(document["namespace"], where=f"stages.{name.value}.namespace")
+def _parse_stage_storage(value: object, *, name: StageName, topology: DeploymentTopology) -> Mapping[str, Any]:
     storage = _fields(
-        document["storage"],
+        value,
         where=f"stages.{name.value}.storage",
         required={"provider", "implementation", "protocol", "region", "identity_ref", "bronze", "silver", "gold"},
         optional={
@@ -649,8 +626,54 @@ def _parse_stage(
         uri_bucket = _s3_uri_bucket(binding["uri"], where=f"stages.{name.value}.storage.{layer}.uri")
         if uri_bucket != binding["bucket_name"]:
             raise ProviderContractError(f"stages.{name.value}.storage.{layer}.uri must address its own bucket_name")
+    return storage
+
+
+def _check_catalog_service_ref(
+    catalog: Mapping[str, Any], *, name: StageName, shared: SharedPlatformContract, shared_refs: set[str]
+) -> None:
+    _reference(catalog["service_ref"], where=f"stages.{name.value}.catalog.service_ref", allowed=("shared/",))
+    if catalog["service_ref"] not in shared_refs:
+        raise ProviderContractError(f"stages.{name.value}.catalog.service_ref does not resolve")
+    catalog_service_ref = shared.values.get("catalog_service", {}).get("ref")
+    if catalog["service_ref"] != catalog_service_ref:
+        raise ProviderContractError(
+            f"stages.{name.value}.catalog.service_ref must reference the shared catalog service"
+        )
+    rest_uri = catalog.get("rest_uri")
+    if rest_uri is not None:
+        rest_uri = _absolute_http_uri(rest_uri, where=f"stages.{name.value}.catalog.rest_uri")
+    catalog_service_endpoint = shared.values.get("catalog_service", {}).get("endpoint")
+    if catalog_service_endpoint is not None:
+        catalog_service_endpoint = _absolute_http_uri(catalog_service_endpoint, where="shared.catalog_service.endpoint")
+        if rest_uri != catalog_service_endpoint:
+            raise ProviderContractError(
+                f"stages.{name.value}.catalog.rest_uri must match the shared catalog service's endpoint"
+            )
+    if rest_uri is not None and "token_uri" not in catalog:
+        raise ProviderContractError(f"stages.{name.value}.catalog.token_uri is required when rest_uri is supplied")
+    if "token_uri" in catalog:
+        if rest_uri is None:
+            raise ProviderContractError(f"stages.{name.value}.catalog.token_uri requires rest_uri")
+        token_uri = _absolute_http_uri(catalog["token_uri"], where=f"stages.{name.value}.catalog.token_uri")
+        if not _same_origin(token_uri, rest_uri):
+            raise ProviderContractError(
+                f"stages.{name.value}.catalog.token_uri must share its own rest_uri's scheme and host:port"
+            )
+
+
+def _parse_stage_catalog(
+    value: object,
+    *,
+    name: StageName,
+    shared: SharedPlatformContract,
+    shared_refs: set[str],
+    topology: DeploymentTopology,
+    storage: Mapping[str, Any],
+    expected_catalog: str,
+) -> Mapping[str, Any]:
     catalog = _fields(
-        document["catalog"],
+        value,
         where=f"stages.{name.value}.catalog",
         required={
             "logical_name",
@@ -721,7 +744,6 @@ def _parse_stage(
             f"stages.{name.value}.storage declares sts_endpoint, so it must also declare endpoint: the Polaris "
             "catalog is created with both"
         )
-    expected_catalog = f"lakehouse_{name.value}"
     if catalog["catalog_name"] != expected_catalog:
         raise ProviderContractError(f"stages.{name.value}.catalog.catalog_name must be canonical {expected_catalog!r}")
     if catalog["catalog_provider"] == "aws-glue":
@@ -744,40 +766,17 @@ def _parse_stage(
     elif "service_ref" not in catalog:
         raise ProviderContractError(f"stages.{name.value}.catalog.service_ref is required for a Polaris catalog")
     if "service_ref" in catalog:
-        _reference(catalog["service_ref"], where=f"stages.{name.value}.catalog.service_ref", allowed=("shared/",))
-        if catalog["service_ref"] not in shared_refs:
-            raise ProviderContractError(f"stages.{name.value}.catalog.service_ref does not resolve")
-        catalog_service_ref = shared.values.get("catalog_service", {}).get("ref")
-        if catalog["service_ref"] != catalog_service_ref:
-            raise ProviderContractError(
-                f"stages.{name.value}.catalog.service_ref must reference the shared catalog service"
-            )
-        rest_uri = catalog.get("rest_uri")
-        if rest_uri is not None:
-            rest_uri = _absolute_http_uri(rest_uri, where=f"stages.{name.value}.catalog.rest_uri")
-        catalog_service_endpoint = shared.values.get("catalog_service", {}).get("endpoint")
-        if catalog_service_endpoint is not None:
-            catalog_service_endpoint = _absolute_http_uri(
-                catalog_service_endpoint, where="shared.catalog_service.endpoint"
-            )
-            if rest_uri != catalog_service_endpoint:
-                raise ProviderContractError(
-                    f"stages.{name.value}.catalog.rest_uri must match the shared catalog service's endpoint"
-                )
-        if rest_uri is not None and "token_uri" not in catalog:
-            raise ProviderContractError(f"stages.{name.value}.catalog.token_uri is required when rest_uri is supplied")
-        if "token_uri" in catalog:
-            if rest_uri is None:
-                raise ProviderContractError(f"stages.{name.value}.catalog.token_uri requires rest_uri")
-            token_uri = _absolute_http_uri(catalog["token_uri"], where=f"stages.{name.value}.catalog.token_uri")
-            if not _same_origin(token_uri, rest_uri):
-                raise ProviderContractError(
-                    f"stages.{name.value}.catalog.token_uri must share its own rest_uri's scheme and host:port"
-                )
+        _check_catalog_service_ref(catalog, name=name, shared=shared, shared_refs=shared_refs)
     if "warehouse" in catalog and catalog["warehouse"] != catalog["physical_id"]:
         raise ProviderContractError(f"stages.{name.value}.catalog.warehouse must match its own physical identity")
+    return catalog
+
+
+def _parse_stage_query(
+    value: object, *, name: StageName, shared: SharedPlatformContract, shared_refs: set[str], expected_catalog: str
+) -> Mapping[str, Any]:
     query = _fields(
-        document["query"],
+        value,
         where=f"stages.{name.value}.query",
         required={"service_ref", "catalog_ref", "catalog_name", "endpoint", "runtime_identity_ref"},
         optional={"coordinator"},
@@ -809,8 +808,12 @@ def _parse_stage(
         raise ProviderContractError(f"stages.{name.value}.query.catalog_ref cannot reference another stage")
     if query["catalog_name"] != expected_catalog:
         raise ProviderContractError(f"stages.{name.value}.query.catalog_name must be {expected_catalog!r}")
+    return query
+
+
+def _parse_stage_orchestration(value: object, *, name: StageName) -> Mapping[str, Any]:
     orchestration = _fields(
-        document["orchestration"],
+        value,
         where=f"stages.{name.value}.orchestration",
         required={"service_ref", "endpoint_ref"},
         optional={"code_locations", "pipeline_service_name"},
@@ -843,17 +846,19 @@ def _parse_stage(
                 f"stages.{name.value}.orchestration.pipeline_service_name must be canonical "
                 f"{expected_pipeline_service!r}"
             )
-    activation = _fields(
-        document["activation"],
-        where=f"stages.{name.value}.activation",
-        required={"ops_storage_ref", "prefix"},
-    )
-    if activation["ops_storage_ref"] != "shared/ops_storage":
-        raise ProviderContractError(f"stages.{name.value}.activation must use shared ops storage")
-    if activation["prefix"] != f"activations/{name.value}":
-        raise ProviderContractError(f"stages.{name.value}.activation.prefix must be activations/{name.value!s}")
+    return orchestration
+
+
+def _parse_stage_endpoints(
+    value: object,
+    *,
+    name: StageName,
+    catalog: Mapping[str, Any],
+    query: Mapping[str, Any],
+    orchestration: Mapping[str, Any],
+) -> Mapping[str, Any]:
     endpoints = _fields(
-        document["endpoints"],
+        value,
         where=f"stages.{name.value}.endpoints",
         required={"catalog", "query", "orchestration"},
         optional={"reporting", "governance"},
@@ -865,8 +870,14 @@ def _parse_stage(
     expected_catalog_endpoint = catalog["service_ref"] if "service_ref" in catalog else f"stage/{name.value}/catalog"
     if endpoints["catalog"] != expected_catalog_endpoint:
         raise ProviderContractError(f"stages.{name.value}.endpoints.catalog must resolve the stage catalog")
+    return endpoints
+
+
+def _parse_stage_runtime_identity(
+    value: object, *, name: StageName, storage: Mapping[str, Any], query: Mapping[str, Any]
+) -> Mapping[str, Any]:
     runtime_identity = _fields(
-        document["runtime_identity"],
+        value,
         where=f"stages.{name.value}.runtime_identity",
         required={"ref", "principal"},
     )
@@ -876,6 +887,128 @@ def _parse_stage(
     _string(runtime_identity["principal"], where=f"stages.{name.value}.runtime_identity.principal")
     if storage["identity_ref"] != identity_ref or query["runtime_identity_ref"] != identity_ref:
         raise ProviderContractError(f"stages.{name.value} runtime bindings must use their own runtime identity")
+    return runtime_identity
+
+
+def _parse_stage_reporting(value: object, *, name: StageName, endpoints: Mapping[str, Any]) -> Mapping[str, Any]:
+    reporting = _fields(
+        value,
+        where=f"stages.{name.value}.reporting",
+        required={"service_ref", "endpoint_ref"},
+        optional={"dashboard_service_name"},
+    )
+    _canonical_stage_reference(
+        reporting["service_ref"],
+        where=f"stages.{name.value}.reporting.service_ref",
+        stage=name,
+        path="reporting",
+    )
+    _canonical_stage_reference(
+        reporting["endpoint_ref"],
+        where=f"stages.{name.value}.reporting.endpoint_ref",
+        stage=name,
+        path="endpoints/reporting",
+    )
+    # Deterministic OpenMetadata dashboard-service root, same
+    # backward-compat optionality as orchestration.pipeline_service_name
+    # above - only present on an analytics stage, since that is the only
+    # case Terraform has a Superset instance to name.
+    if "dashboard_service_name" in reporting:
+        expected_dashboard_service = f"superset_{name.value}"
+        if reporting["dashboard_service_name"] != expected_dashboard_service:
+            raise ProviderContractError(
+                f"stages.{name.value}.reporting.dashboard_service_name must be canonical {expected_dashboard_service!r}"
+            )
+    if endpoints.get("reporting") != reporting["endpoint_ref"]:
+        raise ProviderContractError(f"stages.{name.value}.endpoints.reporting must resolve reporting")
+    return reporting
+
+
+def _parse_stage_governance(
+    value: object,
+    *,
+    name: StageName,
+    shared: SharedPlatformContract,
+    shared_refs: set[str],
+    endpoints: Mapping[str, Any],
+) -> Mapping[str, Any]:
+    governance = _fields(
+        value,
+        where=f"stages.{name.value}.governance",
+        required={"service_ref", "endpoint_ref"},
+    )
+    if governance["service_ref"] not in shared_refs:
+        raise ProviderContractError(f"stages.{name.value}.governance.service_ref does not resolve")
+    governance_service_ref = shared.values.get("governance_service", {}).get("ref")
+    if governance["service_ref"] != governance_service_ref:
+        raise ProviderContractError(
+            f"stages.{name.value}.governance.service_ref must reference the shared governance service"
+        )
+    _canonical_stage_reference(
+        governance["endpoint_ref"],
+        where=f"stages.{name.value}.governance.endpoint_ref",
+        stage=name,
+        path="endpoints/governance",
+    )
+    if endpoints.get("governance") != governance["endpoint_ref"]:
+        raise ProviderContractError(f"stages.{name.value}.endpoints.governance must resolve governance")
+    return governance
+
+
+def _parse_stage(
+    name: StageName,
+    value: object,
+    *,
+    shared: SharedPlatformContract,
+    topology: DeploymentTopology,
+) -> StageContract:
+    shared_refs = {binding["ref"] for binding in shared.values.values()}
+    document = _fields(
+        value,
+        where=f"stages.{name.value}",
+        required={
+            "namespace",
+            "storage",
+            "catalog",
+            "query",
+            "orchestration",
+            "activation",
+            "endpoints",
+            "runtime_identity",
+        },
+        optional={"reporting", "governance"},
+    )
+    namespace = _string(document["namespace"], where=f"stages.{name.value}.namespace")
+    storage = _parse_stage_storage(document["storage"], name=name, topology=topology)
+    expected_catalog = f"lakehouse_{name.value}"
+    catalog = _parse_stage_catalog(
+        document["catalog"],
+        name=name,
+        shared=shared,
+        shared_refs=shared_refs,
+        topology=topology,
+        storage=storage,
+        expected_catalog=expected_catalog,
+    )
+    query = _parse_stage_query(
+        document["query"], name=name, shared=shared, shared_refs=shared_refs, expected_catalog=expected_catalog
+    )
+    orchestration = _parse_stage_orchestration(document["orchestration"], name=name)
+    activation = _fields(
+        document["activation"],
+        where=f"stages.{name.value}.activation",
+        required={"ops_storage_ref", "prefix"},
+    )
+    if activation["ops_storage_ref"] != "shared/ops_storage":
+        raise ProviderContractError(f"stages.{name.value}.activation must use shared ops storage")
+    if activation["prefix"] != f"activations/{name.value}":
+        raise ProviderContractError(f"stages.{name.value}.activation.prefix must be activations/{name.value!s}")
+    endpoints = _parse_stage_endpoints(
+        document["endpoints"], name=name, catalog=catalog, query=query, orchestration=orchestration
+    )
+    runtime_identity = _parse_stage_runtime_identity(
+        document["runtime_identity"], name=name, storage=storage, query=query
+    )
 
     resolved_stage = topology.stage(name)
     if resolved_stage is None:
@@ -887,60 +1020,13 @@ def _parse_stage(
     if resolved_stage.capabilities.governance != (governance is not None):
         raise ProviderContractError(f"stages.{name.value}.governance must match the governance capability")
     if reporting is not None:
-        reporting = _fields(
-            reporting,
-            where=f"stages.{name.value}.reporting",
-            required={"service_ref", "endpoint_ref"},
-            optional={"dashboard_service_name"},
-        )
-        _canonical_stage_reference(
-            reporting["service_ref"],
-            where=f"stages.{name.value}.reporting.service_ref",
-            stage=name,
-            path="reporting",
-        )
-        _canonical_stage_reference(
-            reporting["endpoint_ref"],
-            where=f"stages.{name.value}.reporting.endpoint_ref",
-            stage=name,
-            path="endpoints/reporting",
-        )
-        # Deterministic OpenMetadata dashboard-service root, same
-        # backward-compat optionality as orchestration.pipeline_service_name
-        # above - only present on an analytics stage, since that is the only
-        # case Terraform has a Superset instance to name.
-        if "dashboard_service_name" in reporting:
-            expected_dashboard_service = f"superset_{name.value}"
-            if reporting["dashboard_service_name"] != expected_dashboard_service:
-                raise ProviderContractError(
-                    f"stages.{name.value}.reporting.dashboard_service_name must be canonical "
-                    f"{expected_dashboard_service!r}"
-                )
-        if endpoints.get("reporting") != reporting["endpoint_ref"]:
-            raise ProviderContractError(f"stages.{name.value}.endpoints.reporting must resolve reporting")
+        reporting = _parse_stage_reporting(reporting, name=name, endpoints=endpoints)
     elif "reporting" in endpoints:
         raise ProviderContractError(f"stages.{name.value}.endpoints.reporting must be absent without reporting")
     if governance is not None:
-        governance = _fields(
-            governance,
-            where=f"stages.{name.value}.governance",
-            required={"service_ref", "endpoint_ref"},
+        governance = _parse_stage_governance(
+            governance, name=name, shared=shared, shared_refs=shared_refs, endpoints=endpoints
         )
-        if governance["service_ref"] not in shared_refs:
-            raise ProviderContractError(f"stages.{name.value}.governance.service_ref does not resolve")
-        governance_service_ref = shared.values.get("governance_service", {}).get("ref")
-        if governance["service_ref"] != governance_service_ref:
-            raise ProviderContractError(
-                f"stages.{name.value}.governance.service_ref must reference the shared governance service"
-            )
-        _canonical_stage_reference(
-            governance["endpoint_ref"],
-            where=f"stages.{name.value}.governance.endpoint_ref",
-            stage=name,
-            path="endpoints/governance",
-        )
-        if endpoints.get("governance") != governance["endpoint_ref"]:
-            raise ProviderContractError(f"stages.{name.value}.endpoints.governance must resolve governance")
     elif "governance" in endpoints:
         raise ProviderContractError(f"stages.{name.value}.endpoints.governance must be absent without governance")
     return StageContract(

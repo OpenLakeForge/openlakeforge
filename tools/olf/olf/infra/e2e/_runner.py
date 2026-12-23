@@ -18,6 +18,7 @@ from typing import Any, Literal
 from openlakeforge_core import inventory_for
 
 from olf.common import log
+from olf.common.contract_state import contract_terraform_dir
 from olf.common.project import ProjectSpec
 from olf.infra.e2e._alerts import check_alert_delivery
 from olf.infra.e2e._artifacts import check_ops_artifacts
@@ -249,7 +250,7 @@ def prepare_config(
         repo_root=root,
         distribution_root=dist_root,
         foundation_terraform_dir=dist_root / spec.foundation,
-        contract_terraform_dir=_contract_dir(dist_root, spec.contract, source),
+        contract_terraform_dir=contract_terraform_dir(source, dist_root / spec.contract),
         inventory=inventory,
         environ=environ,
         aws_region=source.get("AWS_REGION") if spec.aws_region else None,
@@ -258,10 +259,6 @@ def prepare_config(
         openmetadata_local_port=int(source.get("OPENMETADATA_LOCAL_PORT", "18585")),
         seaweedfs_local_port=int(source.get("SEAWEEDFS_LOCAL_PORT", "19000")) if spec.seaweedfs else None,
     )
-
-
-def _contract_dir(distribution_root: Path, default: str, source: Mapping[str, str]) -> Path:
-    return Path(source.get("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", distribution_root / default)).resolve()
 
 
 def check_commands(cfg: E2EConfig) -> None:

@@ -24,7 +24,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import HTTPException, Query, Request
 from openlakeforge_services.base import ServiceClientError, TransientServiceError
 from openlakeforge_services.dagster import DagsterClient, DagsterJob
-from openlakeforge_services.logs import ArchiveDeadline, ArchivedLogLine, LogArchive
+from openlakeforge_services.logs import ArchiveDeadline, ArchivedLogLine, LogArchive, LogQuery
 from openlakeforge_services.openmetadata import OpenMetadataClient
 
 from openlakeforge_platform_api import log_reads
@@ -154,10 +154,7 @@ async def list_logs(
     """
     text = search_text(q)
     reader, namespace = _log_archive(request, stage)
-    read = partial(
-        reader.read,
-        namespace,
-        day,
+    query = LogQuery(
         hour=hour,
         pod=pod,
         container=container,
@@ -170,6 +167,7 @@ async def list_logs(
         until=until,
         limit=limit,
     )
+    read = partial(reader.read, namespace, day, query)
     return await _day_logs(request, f"stage {stage!r}'s log archive", read, limit)
 
 
@@ -195,10 +193,7 @@ async def list_platform_logs(
     archive = request.app.state.settings.platform_log_archive
     if archive is None:
         raise HTTPException(status_code=404, detail="no platform log archive is configured")
-    read = partial(
-        _reader(request, archive).read,
-        archive.namespace,
-        day,
+    query = LogQuery(
         hour=hour,
         pod=pod,
         container=container,
@@ -208,9 +203,9 @@ async def list_platform_logs(
         since=since,
         until=until,
         limit=limit,
-        # Only the collector writes this archive, and the key's grant on it is `v2/` alone.
-        v1=False,
     )
+    # Only the collector writes this archive, and the key's grant on it is `v2/` alone.
+    read = partial(_reader(request, archive).read, archive.namespace, day, query, v1=False)
     return await _day_logs(request, "the platform log archive", read, limit)
 
 

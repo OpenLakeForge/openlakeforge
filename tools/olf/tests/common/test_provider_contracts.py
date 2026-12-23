@@ -557,7 +557,7 @@ def test_non_default_s3_endpoint_does_not_leak_the_generic_local_default() -> No
 )
 def test_storage_layer_fields_must_be_the_declared_type(field: str, value, match: str) -> None:
     """A malformed physical_id was already caught by _string(); bucket_name and
-    uri were not, so a non-string value silently reached as_v2_environment_contract()
+    uri were not, so a non-string value silently reached _apply_provider_contracts()
     (an empty/wrong-typed bucket) or crashed the cross-stage dedupe set with
     TypeError on an unhashable value."""
     contract = _fixture("local-provider-contracts-v3.json")

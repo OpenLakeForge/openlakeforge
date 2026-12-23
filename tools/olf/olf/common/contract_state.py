@@ -20,6 +20,12 @@ if TYPE_CHECKING:
     from olf.common.tooling.resolver import ExecutableResolver
 
 PROVIDER_CONTRACTS_FILE_ENV = "OPENLAKEFORGE_PROVIDER_CONTRACTS_FILE"
+CONTRACT_TERRAFORM_DIR_ENV = "OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR"
+
+
+def contract_terraform_dir(environ: Mapping[str, str], default: Path) -> Path:
+    """The contract Terraform root: the override in `environ` when not empty, else `default`, resolved."""
+    return Path(environ.get(CONTRACT_TERRAFORM_DIR_ENV) or default).resolve()
 
 
 def load_provider_contracts(
@@ -32,11 +38,9 @@ def load_provider_contracts(
 ) -> dict[str, Any] | None:
     """Read the Terraform provider_contracts output, or None before apply.
 
-    Returns the raw v2 or v3 payload; version dispatch belongs to
-    `parse_provider_contracts`, and a v3 payload only resolves once its
-    caller supplies a `DeploymentTopology` and selects a stage
-    (`build_contract_env`). The local platform root still exports v2 until it
-    switches to v3 once every stage owns its storage and catalog.
+    Returns the raw payload; validating its version belongs to
+    `parse_provider_contracts`, and it only resolves once its caller supplies
+    a `DeploymentTopology` and selects a stage (`build_contract_env`).
 
     Only a missing executable (`ExecutableNotFoundError`) is treated as
     "not applied yet" - matching its behaviour before the managed toolchain, where

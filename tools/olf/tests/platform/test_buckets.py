@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 import requests
-from test_reads import GITHUB_PROFILE, _token
+from _reads_support import GITHUB_PROFILE, _token
 from typer.testing import CliRunner
 
 from olf.cli import app

@@ -26,7 +26,7 @@ _TOOLS = ("terraform", "docker", "kind", "kubectl", "helm")
 
 
 def _topology():
-    from test_local_platform import _topology as topology
+    from _local_support import _topology as topology
 
     return topology()
 
@@ -477,3 +477,42 @@ def test_doctor_names_the_lifecycle_rules_a_customer_store_needs_without_failing
     assert "platform/logs/v2/ after 30 days" in note.detail
     assert "alerts/history/ after 30 days" in note.detail
     assert "never alerts/state/" in note.detail
+
+
+@pytest.mark.parametrize(
+    ("environ", "published", "refused"),
+    [({}, False, True), ({"PROJECT_CODE_IMAGE_REPOSITORY": "reg.example/acme/code"}, False, False), ({}, True, False)],
+)
+def test_onprem_refuses_a_project_without_a_pullable_image_before_deploying(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, environ: dict[str, str], published: bool, refused: bool
+) -> None:
+    from dataclasses import replace
+
+    from olf.common.deployment.errors import DeploymentPreconditionError
+    from olf.infra.deployment.engine import DeploymentEngine
+
+    context = DeploymentContext.onprem(repo_root=tmp_path, kube_context="k3d-olf-onprem")
+    config = LocalDeploymentConfig.from_environment(environ, context=context)
+    config = replace(config, images=replace(config.images, project_code_published=published))
+    provider = LocalProvider.create(config, toolkit=_toolkit(), environ={})
+    applied: list[str] = []
+    monkeypatch.setattr("olf.infra.deployment.engine.project_not_runnable_reason", lambda _root: None)
+    monkeypatch.setattr(DeploymentEngine, "_deploy_step", lambda self, step: applied.append(step.value))
+    monkeypatch.setattr(provider, "before_deploy", lambda: None)
+    monkeypatch.setattr("olf.infra.deployment.local.provider.base_report", lambda **kwargs: [])
+    monkeypatch.setattr(provider.tools.kubectl, "require_context_reachable", lambda *a, **k: None)
+    engine = DeploymentEngine(provider)
+
+    for phase in (DeploymentPhase.ALL, DeploymentPhase.ARTIFACTS):
+        if refused:
+            with pytest.raises(DeploymentPreconditionError, match=r"spec\.project\.image\.repository"):
+                engine.deploy(phase)
+        else:
+            engine.deploy(phase)
+    assert bool(applied) is not refused
+    item = next(i for i in engine.doctor(DeploymentPhase.ALL).items if i is not None and i.name == "project image")
+    assert item.ok is not refused
+
+    applied.clear()
+    engine.deploy(DeploymentPhase.PLATFORM)
+    assert applied == ["platform"]

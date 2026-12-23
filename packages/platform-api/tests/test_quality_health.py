@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 from _alerting_fakes import FakeBucket, declare_everything, everything, publish
+from _dagster_fakes import _as
+from _dagster_fakes import _settings as _api_settings
 from conftest import Mint
 from fastapi.testclient import TestClient
 from openlakeforge_core import parse_alert_policy, resolve_policy
@@ -23,8 +25,6 @@ from openlakeforge_core.quality import (
 from openlakeforge_services.dagster import DagsterClient, DagsterJob, DagsterRun, DagsterSchedule
 from test_alerting import NOW, A, FakeNotifier, _settings
 from test_health import PIPELINES, STAGE, ScheduledDagster
-from test_reads import _as
-from test_reads import _settings as _api_settings
 
 from openlakeforge_platform_api.alerting.run import run_once
 from openlakeforge_platform_api.alerting.store import AlertStore
@@ -52,8 +52,8 @@ class FakeDagster(DagsterClient):
     def list_schedules(self) -> list[DagsterSchedule]:
         return []
 
-    def list_runs(self, *, job_name: str = "", limit: int = 20) -> list[DagsterRun]:
-        return self.runs
+    def list_runs_by_job(self, job_names: Sequence[str], *, limit: int) -> dict[str, list[DagsterRun]]:
+        return {name: self.runs for name in job_names}
 
 
 def _run(run_id: str = "run-1", status: str = "SUCCESS") -> DagsterRun:

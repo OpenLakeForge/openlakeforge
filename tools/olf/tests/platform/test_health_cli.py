@@ -6,13 +6,13 @@ from __future__ import annotations
 import json
 from typing import Any
 
+import _reads_support
 import pytest
-import test_reads
-from test_reads import ANSWERS, FakeAPI, _olf
+from _reads_support import ANSWERS, FakeAPI, _olf
 
 from olf.platform import api
 
-fake = test_reads.fake  # the fake platform API fixture
+fake = _reads_support.fake  # the fake platform API fixture
 
 NOW = "2026-11-16T09:00:00Z"
 EXPIRES = "2026-11-16T09:01:00Z"

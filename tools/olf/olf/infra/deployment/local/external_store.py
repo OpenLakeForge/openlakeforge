@@ -23,7 +23,7 @@ from olf.common.deployment.local.config import LocalDeploymentConfig
 from olf.common.tooling.retry import RetryPolicy, run_with_retry
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.activation import _RELEASE as PROJECT_RELEASE
-from olf.infra.s3 import s3_client
+from olf.infra.s3 import log_prefixes, s3_client
 
 ACCESS_KEY_VARIABLE = "ONPREM_S3_ACCESS_KEY_ID"
 SECRET_KEY_VARIABLE = "ONPREM_S3_SECRET_ACCESS_KEY"
@@ -80,8 +80,8 @@ def retention_rules(config: LocalDeploymentConfig) -> str:
     and days as `object_retention` in environments/local/main.tf)."""
     topology = config.context.topology
     days = topology.observability.archive_retention_days
-    prefixes = [f"activations/{stage.value}/logs/v2/" for stage in config.context.enabled_stages]
-    rules = [f"{prefix} after {days} days" for prefix in (*prefixes, "platform/logs/v2/")]
+    prefixes = log_prefixes(stage.value for stage in config.context.enabled_stages)
+    rules = [f"{prefix} after {days} days" for prefix in prefixes]
     return (
         f"olf sets no lifecycle rules on your own store. On bucket {topology.ops_bucket_name()} expire "
         f"{', '.join(rules)}, alerts/history/ after 30 days; never alerts/state/."

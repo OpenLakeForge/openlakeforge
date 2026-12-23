@@ -252,7 +252,22 @@ run "a_prefix_that_could_widen_a_grant_is_refused" {
       namespace               = "olf-system"
       credentials_secret_name = "audit-s3-creds"
       ops_bucket_name         = "ops"
-      prefix                  = "audit/*"
+      prefix                  = "audit/platform-api"
+    }
+  }
+
+  expect_failures = [var.audit_writer_credentials]
+}
+
+run "a_wildcard_in_a_grant_prefix_is_refused" {
+  command = plan
+
+  variables {
+    audit_writer_credentials = {
+      namespace               = "olf-system"
+      credentials_secret_name = "audit-s3-creds"
+      ops_bucket_name         = "ops"
+      prefix                  = "audit/*/"
     }
   }
 

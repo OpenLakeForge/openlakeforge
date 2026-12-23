@@ -56,14 +56,12 @@ def test_deployment_input_validation_rejects_new_product_without_contract() -> N
     )
     deployer = om.OpenMetadataDeployer(cfg, om.OpenMetadataClient(cfg.base_url))
     deployer = om.OpenMetadataDeployer(cfg, om.OpenMetadataClient(cfg.base_url))
-    product = governance.ProductSpec(
-        id="new_product", display_name="New Product", description="", domain="sales", gold_tables=()
-    )
+    product = governance.ProductSpec(id="new_product", display_name="New Product", domain_name="sales", gold_tables=())
     domains = [
         governance.DomainSpec(
+            descriptor_path=Path("governance.yml"),
             name="sales",
             display_name="Sales",
-            description="",
             silver_tables=(),
             bronze=(),
             products=(product,),

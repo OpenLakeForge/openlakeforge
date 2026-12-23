@@ -77,11 +77,19 @@ spec:
   stages:
     dev:
       enabled: true
+  project:
+    image:
+      repository: ghcr.io/my-org/lakehouse-code
 ```
 
 - `olf init` wrote a `spec.access` block (`tls: none`) and comments about it.
   Delete them: `.localhost` access is refused on on-prem. Step 3 adds the
   on-prem block back.
+- `project.image.repository` is where `olf` pushes your project's image and the
+  cluster pulls it from. Leave `project` out only to run the released example
+  image (an unmodified project, a released package, an amd64 machine, no
+  Spark); otherwise the deploy is refused
+  ([`spec.project`](../reference/deployment-profile.md#specproject)).
 - `cluster.context` is required. `olf` never reads the kubeconfig's current
   context. The kubeconfig is `--kubeconfig-path`, else `ONPREM_KUBECONFIG_PATH`,
   else the first path of `KUBECONFIG`, else `~/.kube/config`
@@ -98,8 +106,9 @@ olf profile validate --project .
 olf infra doctor
 ```
 
-`olf infra doctor` checks Terraform, kubectl, Helm and the kube context. `olf`
-downloads its own pinned tools, so install none of them.
+`olf infra doctor` checks Terraform, kubectl, Helm, the kube context and that
+the cluster can be given a project image. `olf` downloads its own pinned tools,
+so install none of them.
 
 ## 2. Deploy and check
 
@@ -111,7 +120,9 @@ There is no foundation phase: the deploy runs the platform, then the artifacts.
 A Slim deploy with access and sign-in took about 5½ minutes in the lab. Before
 it changes anything, `olf` checks that:
 
-- a customer S3 endpoint, if you set one, is usable (this is the first check);
+- the cluster can be given a project image: a repository is named, or the
+  released example is deployed;
+- a customer S3 endpoint, if you set one, is usable;
 - the context is reachable, or it stops and says "nothing was changed";
 - no namespace with an `olf` name exists without `olf`'s labels, because a
   later destroy would delete it;

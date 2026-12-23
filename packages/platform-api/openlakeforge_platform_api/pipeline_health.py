@@ -450,7 +450,7 @@ def _read_dagster(
 ) -> tuple[list[DagsterJob], list[DagsterSchedule], dict[str, list[DagsterRun]]]:
     listed = client.list_jobs()
     schedules = client.list_schedules()
-    return listed, schedules, {job.name: client.list_runs(job_name=job.name, limit=RUN_WINDOW) for job in listed}
+    return listed, schedules, client.list_runs_by_job([job.name for job in listed], limit=RUN_WINDOW)
 
 
 def read_stage_pipelines(
@@ -474,7 +474,7 @@ def read_stage_pipelines(
     stage-wide read leaves the pipelines and their signals as read, with no count where it was needed.
 
     With `read_seconds` the jobs, schedules and runs must all be read within that many seconds, or Dagster counts as
-    unreadable: each call has its own timeout, but a job list of any length makes their sum unbounded.
+    unreadable: each call has its own timeout, but that does not bound their sum.
     """
     if client is None:
         absent = IntegrationStatus(name="dagster", status="disabled", reason="no Dagster is configured for this stage")

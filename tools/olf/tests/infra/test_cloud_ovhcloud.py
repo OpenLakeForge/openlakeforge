@@ -15,22 +15,19 @@ from _cloud_support import (
     unpublished_access_config,
     with_tags,
 )
-from _tooling_support import RecordingRunner
+from _tooling_support import RecordingRunner, _toolkit
 from botocore.exceptions import ClientError
 
 from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.profile import Provider
 from olf.common.tooling.process import CommandResult
-from olf.common.tooling.resolver import PathExecutableResolver
-from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud import ovhcloud
 from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.cloud.ovhcloud import OPERATOR_SECRET_NAME, OvhcloudBackend
 from olf.infra.deployment.cloud.s3_cloud import OPERATOR_NAMESPACE
 
-_TOOLS = ("terraform", "docker", "kind", "kubectl", "helm", "aws", "az")
 _ENV = OVHCLOUD_ENV
 _SECRET = _ENV["OVH_CLIENT_SECRET"]
 _KUBECONFIG = "apiVersion: v1\nkind: Config\nusers:\n- name: admin\n  user: {token: cluster-token}\n"
@@ -67,25 +64,6 @@ def _config(tmp_path: Path, region: str | None = "GRA11") -> CloudDeploymentConf
     )
     context = DeploymentContext.ovhcloud(repo_root=tmp_path, topology=resolve_topology(profile))
     return CloudDeploymentConfig.from_environment({}, context=context)
-
-
-def _toolkit(runner: RecordingRunner) -> Toolkit:
-    from olf.common.tooling.docker import Docker
-    from olf.common.tooling.helm import Helm
-    from olf.common.tooling.kind import Kind
-    from olf.common.tooling.kubectl import Kubectl
-    from olf.common.tooling.terraform import Terraform
-
-    resolver = PathExecutableResolver(overrides={t: Path(t) for t in _TOOLS})
-    return Toolkit(
-        runner=runner,
-        resolver=resolver,
-        terraform=Terraform(runner, resolver),
-        helm=Helm(runner, resolver),
-        kubectl=Kubectl(runner, resolver),
-        docker=Docker(runner, resolver),
-        kind=Kind(runner, resolver),
-    )
 
 
 def test_preflight_names_every_missing_variable_and_no_value() -> None:

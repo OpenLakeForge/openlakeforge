@@ -14,7 +14,7 @@ import time
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from openlakeforge_core import LakehouseInventory
 
@@ -256,6 +256,8 @@ def terraform_output_json(terraform_dir: Path, name: str, *, environ: Mapping[st
 
 
 def load_provider_contracts_or_raise(cfg: E2EConfig) -> dict[str, Any]:
+    if cfg.provider_contracts is not None:
+        return cast("dict[str, Any]", cfg.provider_contracts)
     environ = cfg.environ
     if cfg.spec.kube_cloud in ("scaleway", "ovhcloud"):
         # The contract root keeps its state in Object Storage: the backend reads the mapped S3 keys.

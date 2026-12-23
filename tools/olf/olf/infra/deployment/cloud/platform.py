@@ -12,10 +12,10 @@ from collections.abc import Mapping
 
 from olf.common import log
 from olf.common.deployment.charts import prepare_chart
-from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
+from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.profile import Provider
 from olf.common.provider_traits import provider_traits
-from olf.common.tooling.retry import RetryPolicy, run_with_retry
+from olf.common.tooling.retry import retry_if_logging, run_with_retry
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment import kube_ops
 from olf.infra.deployment.cloud.backend import CloudBackend, FoundationFacts
@@ -30,24 +30,6 @@ from olf.infra.deployment.storage_resize import grow_seaweedfs_volumes, plan_sto
 
 _NAMESPACE_RESOURCE_ADDR = "kubernetes_namespace_v1.shared"
 _POLARIS_JOB_PREFIXES = ("polaris-metastore-bootstrap-", "postgresql-credentials-")
-
-
-def _retry_if_logging(description: str, policy: RetryPolicy):
-    def _predicate(exc: CommandExecutionError, attempt: int) -> bool:
-        if "Error acquiring the state lock" in exc.stderr:
-            log.error(
-                f"{description} failed: another operator holds the Terraform state lock; "
-                "`olf infra state status` shows who."
-            )
-            return False
-        if attempt < policy.max_attempts:
-            delay = policy.delay_for_attempt(attempt)
-            log.warn(f"{description} failed on attempt {attempt}/{policy.max_attempts}; retrying in {delay:g}s...")
-        else:
-            log.error(f"{description} failed after {attempt} attempt(s).")
-        return True
-
-    return _predicate
 
 
 # Only the shared s3-cloud root runs Dex from this Secret; AWS and Azure take no GitHub sign-in.
@@ -213,7 +195,7 @@ def platform_up(
     run_with_retry(
         _apply_once,
         policy=config.terraform.apply_retry,
-        retry_if=_retry_if_logging("Terraform apply", config.terraform.apply_retry),
+        retry_if=retry_if_logging("Terraform apply", config.terraform.apply_retry),
     )
 
     log.step(f"Static OpenLakeForge {backend.scope} platform is applied.")

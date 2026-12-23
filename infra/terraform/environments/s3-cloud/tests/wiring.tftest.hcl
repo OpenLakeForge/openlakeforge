@@ -310,6 +310,14 @@ run "an_unpublished_localhost_domain_plans_traefik_without_a_load_balancer" {
   }
 
   assert {
+    condition = (
+      jsondecode(module.platform_api[0].settings_json).issuer_url == null
+      && jsondecode(module.platform_api[0].settings_json).anonymous_role != null
+    )
+    error_message = "with no issuer, on *.localhost only, the API serves the anonymous role"
+  }
+
+  assert {
     condition     = length(kubernetes_config_map_v1_data.coredns_published_names) == 0
     error_message = "an unpublished domain plans no CoreDNS rewrite"
   }
@@ -362,7 +370,7 @@ run "a_public_domain_plans_a_load_balancer_and_acme_certificates_for_concrete_ho
 
   assert {
     condition     = !local.public_admin && length(module.platform_api) == 0
-    error_message = "a published plan neither signs visitors in as admin nor deploys the anonymous API"
+    error_message = "a published plan never signs visitors in as admin, and without an image deploys no API"
   }
 
   assert {
@@ -464,6 +472,72 @@ run "a_portal_off_plan_serves_static_pages_and_keeps_the_perimeter_contract_exac
   assert {
     condition     = toset(output.provider_contracts.shared.access.perimeter.protected_routes) == setsubtract(toset(keys(output.provider_contracts.shared.access.routes)), ["shared/identity"])
     error_message = "protected_routes must equal the contract routes (less the login surface): the root page is ingress-only"
+  }
+}
+
+# #2008: a published origin deploys the API with token validation and never anonymously. The plan also runs the
+# store module's Scaleway statement limit with every API key (#1947).
+run "a_published_domain_deploys_the_api_validating_every_token" {
+  command = plan
+
+  variables {
+    access_base_domain = "data.example.com"
+    access_tls         = "acme"
+    access_acme_email  = "ops@example.com"
+    identity_issuer    = "github"
+    platform_api_image = "platform-api:test"
+    stages = {
+      dev = { enabled = true, analytics = true, governance = true }
+    }
+  }
+
+  assert {
+    condition = (
+      jsondecode(module.platform_api[0].settings_json).issuer_url == local.identity_oidc.issuer_url
+      && startswith(jsondecode(module.platform_api[0].settings_json).issuer_url, "https://auth.data.example.com")
+      && startswith(jsondecode(module.platform_api[0].settings_json).jwks_url, "http://")
+      && join(",", jsondecode(module.platform_api[0].settings_json).audiences) == "olf-cli"
+      && jsondecode(module.platform_api[0].settings_json).anonymous_role == null
+      && jsondecode(module.platform_api[0].settings_json).person_query == false
+    )
+    error_message = "a published API validates olf-cli tokens of the issuer, reads its keys in-cluster, is never anonymous and runs no queries"
+  }
+
+  assert {
+    condition = (
+      local.ingress_routes["platform-api"].host == "data.example.com"
+      && local.ingress_routes["platform-api"].path == "/api"
+      && local.ingress_routes["platform-api"].group == module.perimeter[0].api_group
+    )
+    error_message = "the API is /api on the portal's host, behind the perimeter's API group"
+  }
+}
+
+run "a_published_domain_with_an_external_issuer_has_the_api_discover_it" {
+  command = plan
+
+  variables {
+    access_base_domain = "data.example.com"
+    access_tls         = "acme"
+    access_acme_email  = "ops@example.com"
+    identity_issuer    = "external"
+    identity_external = {
+      issuer_url   = "https://login.example.org"
+      role_claim   = "groups"
+      role_mapping = { "platform-admin" = ["admins"] }
+      client_ids   = { "olf-cli" = "cli-123" }
+    }
+    platform_api_image = "platform-api:test"
+  }
+
+  assert {
+    condition = (
+      jsondecode(module.platform_api[0].settings_json).issuer_url == "https://login.example.org"
+      && jsondecode(module.platform_api[0].settings_json).jwks_url == null
+      && join(",", jsondecode(module.platform_api[0].settings_json).audiences) == "cli-123"
+      && jsondecode(module.platform_api[0].settings_json).anonymous_role == null
+    )
+    error_message = "an external issuer is discovered at its public URL, with its own olf-cli client id and no anonymous role"
   }
 }
 
@@ -579,8 +653,8 @@ run "each_ops_service_reads_its_own_secret_on_scaleway" {
       && local.object_store.log_reader_secret_name == "platform-api-log-reader-s3-creds"
       && local.object_store.audit_writer_secret_name == "platform-api-audit-writer-s3-creds"
       && local.object_store.files_secret_name == "platform-api-files-s3-creds"
-      && local.object_store.quality_reader_secret_names == { dev = "platform-api-quality-reader-dev-s3-creds", prod = "platform-api-quality-reader-prod-s3-creds" }
-      && local.object_store.quality_sync_secret_names == { dev = "quality-reconciler-dev-s3-creds" }
+      && local.object_store.quality_reader_secret_names == tomap({ dev = "platform-api-quality-reader-dev-s3-creds", prod = "platform-api-quality-reader-prod-s3-creds" })
+      && local.object_store.quality_sync_secret_names == tomap({ dev = "quality-reconciler-dev-s3-creds" })
     )
     error_message = "each service names its own Secret, and only a governed stage gets a reconciler key"
   }
@@ -902,7 +976,7 @@ run "two_governed_stages_share_one_openmetadata" {
     condition = (
       length(module.openmetadata) == 1
       && alltrue([for stage in values(local.provider_contracts.stages) : can(stage.governance.service_ref)])
-      && local.object_store.quality_sync_secret_names == { dev = "quality-reconciler-dev-s3-creds", prod = "quality-reconciler-prod-s3-creds" }
+      && local.object_store.quality_sync_secret_names == tomap({ dev = "quality-reconciler-dev-s3-creds", prod = "quality-reconciler-prod-s3-creds" })
     )
     error_message = "one OpenMetadata serves both stages, and each stage gets the governance service and its own reconciler key"
   }
@@ -1000,7 +1074,6 @@ run "ovhcloud_published_access_plans_the_same_load_balancer_acme_and_dex" {
     condition = (
       length(module.cert_manager) == 1 && length(module.traefik) == 1
       && endswith(local.traefik_values_file, "/values/cloud/traefik-published.yaml")
-      && length(module.platform_api) == 0
     )
     error_message = "a public domain on OVHcloud plans cert-manager and Traefik on the LoadBalancer values"
   }
