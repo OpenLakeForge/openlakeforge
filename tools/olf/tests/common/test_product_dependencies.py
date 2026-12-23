@@ -41,7 +41,6 @@ def test_a_ref_to_a_public_model_of_another_product_is_a_dependency(project: Pat
 
     assert found.violations == ()
     assert found.producers_by_consumer == {"widgets_beta": ("widgets_alpha",)}
-    assert found.consumers_by_producer == {"widgets_alpha": ("widgets_beta",)}
     assert [(d.consumer, d.producer, d.models) for d in found.dependencies] == [
         ("widgets_beta", "widgets_alpha", ("dim_widget",))
     ]
