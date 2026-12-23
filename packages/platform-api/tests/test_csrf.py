@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from openlakeforge_platform_api.app import create_app
 from openlakeforge_platform_api.permissions import PermissionMatrix
-from openlakeforge_platform_api.query_identity import TrinoIdentity, trino_identity
+from openlakeforge_platform_api.query_identity import QueryIdentity, query_identity
 from openlakeforge_platform_api.settings import Settings, SettingsError
 
 ORIGIN = "https://portal.example.com"
@@ -81,7 +81,7 @@ def test_a_public_origin_with_a_path_or_no_scheme_is_refused_at_startup(settings
 
 
 def _identity_api(settings: Settings, **overrides: Any) -> TestClient:
-    def probe(identity: TrinoIdentity = Depends(trino_identity)) -> dict[str, str]:  # noqa: B008
+    def probe(identity: QueryIdentity = Depends(query_identity)) -> dict[str, str]:  # noqa: B008
         return {"user": identity.user, "credential": identity.extra_credential}
 
     matrix = PermissionMatrix.from_mapping(
@@ -123,4 +123,4 @@ def test_where_query_is_off_the_route_refuses_without_looking_at_the_token(setti
 
 
 def test_the_identity_does_not_print_the_token() -> None:
-    assert "secret-token" not in repr(TrinoIdentity("ada@example.com", "secret-token"))
+    assert "secret-token" not in repr(QueryIdentity("ada@example.com", "secret-token"))

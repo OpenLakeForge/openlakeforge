@@ -121,7 +121,7 @@ def _api(settings: Settings, send: Any, **overrides: Any) -> TestClient:
         "public_origin": "https://portal.example.com",
         **overrides,
     }
-    return TestClient(create_app(replace(settings, **values), trino_send=send))
+    return TestClient(create_app(replace(settings, **values), query_send=send))
 
 
 def _token(mint: Mint, sub: str = "user-1") -> str:
@@ -404,3 +404,18 @@ def test_export_ends_the_open_statement_first_so_the_gateway_is_not_busy(
         "DELETE",
         GATEWAY + "/v1/statements/s1",
     )
+
+
+def test_export_runs_when_the_statement_it_would_end_is_already_gone(
+    settings: Settings, fake: FakeGateway, token: str
+) -> None:
+    def send(method: str, url: str, **kwargs: Any) -> requests.Response:
+        if method == "DELETE":
+            return _response(404, {"error": {"code": "not_found", "message": "no such statement"}})
+        return fake(method, url, **kwargs)
+
+    fake.pages = [[[1, "a"]], [[2, "b"]]]
+    api = _api(settings, send, query_page_rows=1)
+    query_id = _submit(api, token).json()["id"]
+    export = api.get(f"/api/v1/stages/dev/queries/{query_id}/export", params={"format": "csv"}, headers=bearer(token))
+    assert export.status_code == 200

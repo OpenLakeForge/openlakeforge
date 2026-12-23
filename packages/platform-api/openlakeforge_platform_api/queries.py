@@ -1,17 +1,18 @@
-"""Run, page, cancel and export a person's SQL through Trino, as that person (ADR 0019, ADR 0021).
+"""Run, page, cancel and export a person's SQL through the stage's query engine, as that person (ADR 0019, ADR 0021).
 
-Nothing is stored. The `id` and `cursor` a client holds are HMAC-signed records of where the query is in Trino
+Nothing is stored. The `id` and `cursor` a client holds are HMAC-signed records of where the query is in the engine
 (its id and continuation path), the stage, the default schema if one was named and the person's token `sub`, so
 any replica can resume a query and none can be made to resume another person's or another stage's: a value that
 does not verify for this person on this stage is a 404, as if it did not exist. They are signed, not encrypted. The
 continuation URI is kept as a path and re-attached to the stage's configured origin, so a request can never steer
 where the person's token is sent.
 
-Read-only for now, enforced by Trino. Trino reports a statement's kind only after running it, and the grammar is its
+Read-only for now, enforced by the backend. With Trino it is Trino that decides: it reports a statement's kind only after running it, and the grammar is its
 own, so the API asks Trino whether the text is a query: only a query (SELECT, WITH, VALUES, TABLE) can stand as a
 table expression in `SELECT * FROM (<sql>)`, and `EXPLAIN (TYPE VALIDATE)` checks that without running anything.
 Anything Trino accepts as a statement but not as that is refused as a write. No audit record is written for the
 same reason decision 3 exempts reads: the API acts on nothing it could not undo.
+DuckDB has no such probe, so its backend reads the text itself (`query_backend_duckdb.py`).
 """
 
 from __future__ import annotations
@@ -36,13 +37,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from openlakeforge_platform_api.models import QueryColumn, QueryPod, QueryResult
 from openlakeforge_platform_api.query_backend import (
-    DuckDBBackend,
     QueryBackend,
     QueryCancelled,
     QueryPage,
-    query_backend,
 )
-from openlakeforge_platform_api.query_identity import TrinoIdentity, trino_identity
+from openlakeforge_platform_api.query_engine import query_backend
+from openlakeforge_platform_api.query_identity import QueryIdentity, query_identity
 from openlakeforge_platform_api.settings import Settings
 
 log = logging.getLogger(__name__)
@@ -84,7 +84,7 @@ class _Ctx:
     backend: QueryBackend
 
 
-def _context(request: Request, stage: str, identity: TrinoIdentity) -> _Ctx:
+def _context(request: Request, stage: str, identity: QueryIdentity) -> _Ctx:
     settings: Settings = request.app.state.settings
     backend = query_backend(request, stage, identity)
     key: bytes | None = request.app.state.query_signing_key
@@ -198,7 +198,7 @@ def submit_query(
     request: Request,
     stage: str,
     body: QuerySubmit,
-    identity: TrinoIdentity = Depends(trino_identity),  # noqa: B008 - FastAPI's dependency API
+    identity: QueryIdentity = Depends(query_identity),  # noqa: B008 - FastAPI's dependency API
 ) -> QueryResult:
     ctx = _context(request, stage, identity)
     started = time.monotonic()
@@ -221,13 +221,10 @@ def open_query_pod(
     request: Request,
     stage: str,
     response: Response,
-    identity: TrinoIdentity = Depends(trino_identity),  # noqa: B008 - FastAPI's dependency API
+    identity: QueryIdentity = Depends(query_identity),  # noqa: B008 - FastAPI's dependency API
 ) -> QueryPod:
     """Start the person's DuckDB pod ahead of their first query: 200 once ready, 202 while it starts."""
-    backend = query_backend(request, stage, identity)
-    if not isinstance(backend, DuckDBBackend):
-        raise HTTPException(status_code=404, detail=f"stage {stage!r} has no query pod")
-    ready = backend.open_pod()
+    ready = query_backend(request, stage, identity).open_pod()
     response.status_code = 200 if ready else 202
     return QueryPod(state="ready" if ready else "starting")
 
@@ -237,7 +234,7 @@ def get_query(
     stage: str,
     query_id: str,
     cursor: str | None = None,
-    identity: TrinoIdentity = Depends(trino_identity),  # noqa: B008
+    identity: QueryIdentity = Depends(query_identity),  # noqa: B008
 ) -> QueryResult:
     ctx = _context(request, stage, identity)
     started = time.monotonic()
@@ -262,7 +259,7 @@ def cancel_query(
     request: Request,
     stage: str,
     query_id: str,
-    identity: TrinoIdentity = Depends(trino_identity),  # noqa: B008 - FastAPI's dependency API
+    identity: QueryIdentity = Depends(query_identity),  # noqa: B008 - FastAPI's dependency API
 ) -> QueryResult:
     ctx = _context(request, stage, identity)
     started = time.monotonic()
@@ -312,7 +309,7 @@ def export_query(
     stage: str,
     query_id: str,
     format: str = Query(pattern="^(csv|json)$"),
-    identity: TrinoIdentity = Depends(trino_identity),  # noqa: B008 - FastAPI's dependency API
+    identity: QueryIdentity = Depends(query_identity),  # noqa: B008 - FastAPI's dependency API
 ) -> StreamingResponse:
     ctx = _context(request, stage, identity)
     record = _open(ctx, "id", query_id)
@@ -327,13 +324,8 @@ def export_query(
     # Trino gives a result out once, so an export runs the statement again, as the person. The statement needs no
     # read-only probe: it is the text this API signed after the probe passed.
     path = record.get("p")
-    if ctx.backend.engine == "duckdb" and isinstance(path, str):
-        # The gateway runs one statement per person: end the one this handle names, still open after its first page.
-        try:
-            ctx.backend.cancel(path)
-        except HTTPException as exc:
-            if exc.status_code != 404:
-                raise
+    if isinstance(path, str):
+        ctx.backend.release_statement(path)
     result = ctx.backend.run(sql, schema, limit)
     if result.truncated:
         raise HTTPException(status_code=413, detail=f"the result has more than {limit} rows; narrow the query")
