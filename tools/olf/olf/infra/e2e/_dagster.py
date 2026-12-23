@@ -3,119 +3,22 @@
 from __future__ import annotations
 
 import json
-import re
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Any
 
-import requests
 from openlakeforge_core import Product
 from openlakeforge_services.base import ServiceClientError
-from openlakeforge_services.dagster import (  # re-exported
-    DagsterClient,
-    DagsterHTTPError,
-    DagsterTransientError,
-)
-from urllib3.exceptions import NewConnectionError
+from openlakeforge_services.dagster import DagsterClient
 
 from olf.common import log
 from olf.infra import access, k8s
 from olf.infra.contracts import CONTRACT_STAGE_ENV
+from olf.infra.dagster import DAGSTER_RELEASE_NAME, DAGSTER_WEBSERVER_SERVICE_NAME, graphql_over
 from olf.infra.e2e._health import _bounded_pod_diagnostics
 from olf.infra.e2e._shell import E2EConfig, E2EError, cfg_environ, kubectl, load_provider_contracts_or_raise
 
 DAGSTER_JOB_TIMEOUT_SECONDS = 1800
-# No root overrides modules/orchestration/dagster's `release_name`: each stage
-# runs its own "dagster" release, and its namespace is what tells them apart.
-# The contract carries no service name, and reading one from Terraform output
-# would tie e2e to platform state a contract-file run does not have.
-DAGSTER_RELEASE_NAME = "dagster"
-DAGSTER_WEBSERVER_SERVICE_NAME = f"{DAGSTER_RELEASE_NAME}-dagster-webserver"
-
-
-def _never_reached_server(exc: BaseException) -> bool:
-    """Whether `exc` is a connection-establishment failure, found anywhere in its cause/args chain."""
-    pending: list[Any] = [exc]
-    seen: set[int] = set()
-    while pending:
-        current = pending.pop()
-        if id(current) in seen:
-            continue
-        seen.add(id(current))
-        if isinstance(current, NewConnectionError | ConnectionRefusedError):
-            return True
-        if isinstance(current, BaseException):
-            pending += [current.__cause__, current.__context__, *current.args]
-            pending.append(getattr(current, "reason", None))
-    return False
-
-
-_READ_DOCUMENT = re.compile(r"\s*(?:#[^\n]*\n\s*)*(?:query\b|\{)")
-
-
-def _is_query(document: str) -> bool:
-    """Whether the GraphQL document only reads: a `query`, or the anonymous `{ ... }` shorthand for one.
-
-    Anything else, a `mutation` or a form this does not recognise, is not replayed.
-    """
-    return _READ_DOCUMENT.match(document) is not None
-
-
-def _graphql_over(route: access.Route) -> Callable[[str, Mapping[str, Any] | None], Mapping[str, Any]]:
-    """DagsterClient's GraphQL transport, sent through the route's proxy exemption and CA."""
-    session = route.session()
-
-    def post(query: str, variables: Mapping[str, Any] | None) -> requests.Response:
-        return session.post(
-            f"{route.url}/graphql",
-            json={"query": query, "variables": variables or {}},
-            headers={"Accept": "application/json"},
-            timeout=30,
-        )
-
-    def send(query: str, variables: Mapping[str, Any] | None) -> requests.Response:
-        try:
-            return post(query, variables)
-        except (requests.ConnectionError, requests.Timeout) as exc:
-            # The webserver pod is Ready but the kubectl forward in front of it can die mid-suite, or keep listening
-            # while carrying nothing ("error creating error stream ... Timeout occurred"). A refusal, a reset and a
-            # timeout all make the forward suspect, so it is relaunched even if its port still accepts TCP. Then
-            # only a request that never reached the server, or a read, is sent again: after a reset or a timeout
-            # Dagster may already have acted on a mutation, and replaying `launchPipelineExecution` would start
-            # the run twice.
-            refused = _never_reached_server(exc)
-            read = _is_query(query)
-            # The webserver closes an idle keep-alive connection after 5 s and the forward does not say so, so
-            # the first request on a pooled connection that sat through a slow check fails with
-            # RemoteDisconnected before it reaches Dagster. A read is safe to send again, once, on a new one,
-            # before the forward is blamed.
-            plain = isinstance(exc, requests.ConnectionError) and read and (not refused or route.revive is None)
-            if plain:
-                try:
-                    return post(query, variables)
-                except (requests.ConnectionError, requests.Timeout):
-                    pass
-            if route.revive is None:
-                raise
-            route.revive()
-            if refused or (read and not plain):
-                return post(query, variables)
-            raise
-
-    def request_json(query: str, variables: Mapping[str, Any] | None) -> Mapping[str, Any]:
-        try:
-            response = send(query, variables)
-            response.raise_for_status()
-        except requests.HTTPError as exc:
-            status = exc.response.status_code if exc.response is not None else None
-            if status is not None and 500 <= status < 600:
-                raise DagsterTransientError(f"Dagster GraphQL HTTP {status}: {exc}") from exc
-            raise DagsterHTTPError(f"Dagster GraphQL HTTP {status}: {exc}") from exc
-        except (requests.ConnectionError, requests.Timeout, k8s.PortForwardRelaunchError) as exc:
-            raise DagsterTransientError(f"Dagster GraphQL request failed: {exc}") from exc
-        return response.json()
-
-    return request_json
 
 
 def launch_and_poll_dagster_jobs(
@@ -152,7 +55,7 @@ def dagster_client(cfg: E2EConfig) -> Iterator[DagsterClient]:
         yield DagsterClient(
             f"{route.url}/graphql",
             expected_location_names=expected_repository_location_names(cfg),
-            request_json=_graphql_over(route),
+            request_json=graphql_over(route),
         )
 
 

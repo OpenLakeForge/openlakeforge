@@ -31,7 +31,7 @@ from olf.infra.backup._backup import DAEMON_DEPLOYMENT, refuse_runs_in_flight
 from olf.infra.backup._manifest import DatabaseDump, Manifest, SecretRef
 from olf.infra.backup._plan import LOCAL_CA_SECRET
 from olf.infra.backup._preflight import is_workload, preflight
-from olf.infra.e2e._dagster import DAGSTER_WEBSERVER_SERVICE_NAME
+from olf.infra.dagster import DAGSTER_WEBSERVER_SERVICE_NAME
 
 POSTGRES_POD = "postgresql-0"
 POSTGRES_CONTAINER = "postgresql"
