@@ -150,12 +150,9 @@ depend on the store. A store module supplies these names:
 | `alerts_secret_name` | The alert evaluator's Secret |
 | `alert_state_reader_secret_name` | The platform API's alert-state Secret |
 
-SeaweedFS calls `modules/storage/identities` itself and has one output per name.
-For the Scaleway and OVHcloud stores the `s3-cloud` root calls it and passes the
-result to the store, which has two outputs: `contract` and `identities`, an
-object holding every other name. The root reads the names from `identities`, not
-from the identities module, so that its consumers wait for the Job that mints
-the keys.
+A store module has two outputs: `contract` and `identities`, which holds every
+other name. Its root computes them with `modules/storage/identities` and reads
+them back from the store, so consumers wait for the Job that mints the keys.
 
 Each Secret name is that row's Secret in the table above. A name or map entry
 for an identity the deployment does not need is `null` or absent. How the keys
