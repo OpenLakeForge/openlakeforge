@@ -268,19 +268,28 @@ def _upload_objects(
     """Make each bucket hold exactly the backup's objects: upload them, delete the rest, then list and compare.
 
     Objects written after the backup are deleted, because the pipelines read whatever a prefix holds (Silver globs
-    every `*.csv` in Bronze), so a stray file would be ingested as data the backup never held.
+    every `*.csv` in Bronze), so a stray file would be ingested as data the backup never held. The exception is a log
+    in the ops bucket that the backup does not hold: the collector keeps shipping during a restore, so it is neither
+    deleted nor compared.
     """
     if not manifest.buckets:
         return
+    ops_bucket = config.env("OPENLAKEFORGE_OPS_BUCKET_NAME", environ=environ)
     with open_store(manifest.buckets[0].name, shared_namespace, environ) as client:
         for bucket in manifest.buckets:
             inventory: dict[str, int] = json.loads(_inside(directory, bucket.inventory_file).read_text())
             for key in sorted(inventory):
                 client.upload_file(str(_inside(directory, f"objects/{bucket.name}/{key}")), bucket.name, key)
+            shipped = tuple(s3.log_prefixes(manifest.stages)) if bucket.name == ops_bucket else ()
+
+            def compared() -> dict[str, int]:
+                listed = _listing(client, bucket.name)
+                return {key: size for key, size in listed.items() if key in inventory or not key.startswith(shipped)}
+
             # ponytail: one request per key; a bucket with thousands of post-backup objects would want delete_objects.
-            for key in sorted(set(_listing(client, bucket.name)) - set(inventory)):
+            for key in sorted(set(compared()) - set(inventory)):
                 client.delete_object(Bucket=bucket.name, Key=key)
-            present = _listing(client, bucket.name)
+            present = compared()
             if present != inventory:
                 wrong = sorted(
                     key for key in inventory.keys() | present.keys() if present.get(key) != inventory.get(key)

@@ -26,6 +26,7 @@ from typing import Any
 from olf.common import log
 from olf.infra.e2e import _log_collector as collector
 from olf.infra.e2e._shell import E2EConfig, E2EError, kubectl
+from olf.infra.s3 import log_prefixes
 
 FILER_POD = "seaweedfs-filer-0"
 FILER_URL = "http://127.0.0.1:8888"
@@ -114,7 +115,7 @@ def _archive_contract(cfg: E2EConfig) -> tuple[str, int, bool]:
 
 def _stage_prefixes(cfg: E2EConfig) -> list[str]:
     stage = cfg.namespace.removeprefix("olf-")
-    return [f"activations/{stage}/logs/v2/", collector.PLATFORM_V2_PREFIX]
+    return log_prefixes([stage])
 
 
 def _newest_v2_key(client: Any, bucket: str, cfg: E2EConfig) -> str:

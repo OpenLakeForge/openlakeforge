@@ -99,6 +99,9 @@ for how a release is cut and verified.
 
 ### Fixed
 
+- `olf infra restore` no longer fails when the log collector ships a file into the ops bucket
+  while it runs. Logs under `activations/<stage>/logs/v2/` and `platform/logs/v2/` that the
+  backup does not hold are now kept (#2007).
 - On Polars, DuckDB and Spark, the dbt step of a job `jobs.yml` does not list now
   takes the `dbt` part of `spec.jobs.size`, not the run pod's resources (#1944).
 - The run pod of a job `jobs.yml` does not list now requests the `run` part of

@@ -17,7 +17,7 @@ from olf.common.tooling.kubectl import Kubectl
 from olf.infra import k8s
 from olf.infra.backup import BackupError
 from olf.infra.backup._bundle import decrypt_secrets
-from olf.infra.backup._manifest import DatabaseDump, Manifest, SecretRef, load_manifest
+from olf.infra.backup._manifest import BucketCopy, DatabaseDump, Manifest, SecretRef, load_manifest
 from olf.infra.backup._restore import _replace_secrets, _restore_database, _upload_objects
 from olf.infra.polaris import PolarisClient, PolarisConfig
 from olf.infra.polaris_bootstrap import Credential, ensure_credential
@@ -128,6 +128,37 @@ def test_each_bucket_ends_up_equal_to_the_backup_so_objects_written_after_it_are
     _upload_objects(backup.directory, _manifest(backup), SHARED, _STORE)
 
     assert plane.s3.objects == {_SILVER: {"t/a.parquet": 4, "b.json": 3}}
+
+
+def test_a_log_shipped_during_the_restore_is_kept_and_any_other_extra_object_is_still_deleted(
+    plane: DataPlane, backup: Backup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ops = "openlakeforge-ops"
+    saved = "activations/dev/logs/v2/saved.gz"
+    (backup.directory / "objects" / ops / "activations/dev/logs/v2").mkdir(parents=True)
+    (backup.directory / "objects" / ops / saved).write_bytes(b"log")
+    (backup.directory / "objects" / f"{ops}.inventory.json").write_text(json.dumps({saved: 3}))
+    silver = _manifest(backup).buckets[0]
+    backup.write(buckets=(silver, BucketCopy(ops, 1, 3, f"objects/{ops}.inventory.json")))
+    before = {"platform/logs/v2/earlier.gz": 1, "activations/dev/logs/v1/stray": 1}
+    plane.s3.objects = {ops: dict(before), _SILVER: {"platform/logs/v2/not-ops.csv": 1}}
+    delete = plane.s3.delete_object
+
+    def flush_after_delete(*, Bucket: str, Key: str) -> None:
+        delete(Bucket=Bucket, Key=Key)
+        if Bucket == ops:
+            plane.s3.objects[ops]["activations/prod/logs/v2/flushed.gz"] = 2
+
+    monkeypatch.setattr(plane.s3, "delete_object", flush_after_delete)
+
+    _upload_objects(
+        backup.directory, _manifest(backup), SHARED, {**_STORE, "OPENLAKEFORGE_OPS_BUCKET_NAME": ops}
+    )
+
+    assert plane.s3.objects == {
+        ops: {saved: 3, "platform/logs/v2/earlier.gz": 1, "activations/prod/logs/v2/flushed.gz": 2},
+        _SILVER: {"t/a.parquet": 4, "b.json": 3},
+    }
 
 
 def test_an_object_that_cannot_be_deleted_fails_the_restore_naming_it(plane: DataPlane, backup: Backup) -> None:
