@@ -131,12 +131,11 @@ key and revokes the old ones.
 
 ## What a store module outputs
 
-The local root reads its store module only through `local.object_store`
-(`infra/terraform/environments/local/contracts.tf`), an object that keeps the
-module's output names. Any store module, SeaweedFS today and a cloud store
-later, must output the same interface, so the services' wiring does not change:
+The `local` and `s3-cloud` roots read their store only through
+`local.object_store` (their `contracts.tf`), so the services' wiring does not
+depend on the store. A store module supplies these names:
 
-| Output | Holds |
+| Name | Holds |
 | --- | --- |
 | `contract` | The S3-compatible storage contract: endpoint, region, bucket names, path-style flag and, when the store has STS, `sts_endpoint` and `sts_role_arn` |
 | `stage_credentials` | Per stage: `credentials_secret_name`, `access_key_id_key`, `secret_access_key_key` (the stage identity) |
@@ -149,10 +148,17 @@ later, must output the same interface, so the services' wiring does not change:
 | `alerts_secret_name` | The alert evaluator's Secret |
 | `alert_state_reader_secret_name` | The platform API's alert-state Secret |
 
+SeaweedFS calls `modules/storage/identities` itself and has one output per name.
+For the Scaleway and OVHcloud stores the `s3-cloud` root calls it and passes the
+result to the store, which has two outputs: `contract` and `identities`, an
+object holding every other name. The root reads the names from `identities`, not
+from the identities module, so that its consumers wait for the Job that mints
+the keys.
+
 Each Secret name is that row's Secret in the table above. A name or map entry
-for an identity the deployment does not need is `null` or absent, as the
-SeaweedFS module does today. How the keys are created stays with the store
-module: SeaweedFS mints them in the cluster, never in Terraform state
+for an identity the deployment does not need is `null` or absent. How the keys
+are created stays with the store module: its Job mints them in the cluster,
+never in Terraform state
 ([ADR 0014](../adr/0014-identity-and-authorization.md)).
 
 ## OVHcloud Object Storage
