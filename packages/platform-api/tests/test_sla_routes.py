@@ -6,65 +6,37 @@ loopback one of the health tests, and the answer must carry a state and numbers,
 
 from __future__ import annotations
 
-import time
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from typing import Any
 
 import pytest
-import yaml
 from _alerting_fakes import FakeBucket
+from _dagster_fakes import (
+    HOUR,
+    NOW,
+    UNREACHABLE,
+    ScheduledDagster,
+    _age_only,
+    _as,
+    _settings,
+    _tags,
+    product_run,
+    product_schedule,
+)
 from _declared_fakes import publish_project
 from conftest import Mint
 from fastapi.testclient import TestClient
 from openlakeforge_core.sla_compliance import SlaCompliance, SlaState
-from test_health import ScheduledDagster
-from test_reads import UNREACHABLE, _as, _settings
 
 from openlakeforge_platform_api.app import create_app
 from openlakeforge_platform_api.models import IntegrationStatus
-from openlakeforge_platform_api.pipeline_health import DOMAIN_TAG, PRODUCT_TAG
 from openlakeforge_platform_api.settings import Settings
 from openlakeforge_platform_api.sla_compliance import StageCompliance
 from openlakeforge_platform_api.sla_routes import observed_sla
 
 OPS = "olf-ops"
 SLA = "/api/v1/stages/dev/sla"
-NOW = time.time()
-HOUR = 3600
-
-
-def _tags(product: str) -> list[dict[str, str]]:
-    return [{"key": DOMAIN_TAG, "value": "sales"}, {"key": PRODUCT_TAG, "value": product}]
-
-
-def _run(product: str, hours_ago: float) -> dict[str, Any]:
-    ended = NOW - hours_ago * HOUR
-    return {
-        "runId": f"{product}-{hours_ago}-run-id",
-        "jobName": f"{product}_pipeline",
-        "status": "SUCCESS",
-        "creationTime": ended - 120,
-        "startTime": ended - 119,
-        "endTime": ended,
-        "tags": [],
-    }
-
-
-def _schedule(product: str, *, status: str = "RUNNING") -> dict[str, Any]:
-    return {
-        "name": f"{product}_daily",
-        "pipelineName": f"{product}_pipeline",
-        "cronSchedule": "30 1 * * *",
-        "executionTimezone": "UTC",
-        "defaultStatus": "RUNNING",
-        "scheduleState": {
-            "status": status,
-            "typeSpecificData": {"__typename": "ScheduleData", "startTimestamp": NOW - 400 * 24 * HOUR},
-            "ticks": [{"timestamp": NOW - HOUR}],
-        },
-    }
 
 
 @pytest.fixture
@@ -74,25 +46,13 @@ def dagster() -> Iterator[ScheduledDagster]:
         {"name": f"{product}_pipeline", "description": "", "tags": _tags(product)}
         for product in ("sales_core", "order_revenue")
     ]
-    fake.schedules = [_schedule("sales_core"), _schedule("order_revenue")]
+    fake.schedules = [product_schedule("sales_core"), product_schedule("order_revenue")]
     yield fake
     fake.close()
 
 
 def _ran(dagster: ScheduledDagster, *, sales_core: float, order_revenue: float) -> None:
-    dagster.runs = [_run("sales_core", sales_core), _run("order_revenue", order_revenue)]
-
-
-def _age_only(files: dict[str, dict[str, bytes]]) -> None:
-    """The sample project with each SLA cut to its tier and maximumAge: the other bounds depend on the time of day."""
-    path = next(key for key in files["descriptors"] if key.endswith("governance.yml"))
-    document = yaml.safe_load(files["descriptors"][path])
-    for domain in document["domains"]:
-        for product in domain["products"]:
-            if "sla" in product:
-                sla = product["sla"]
-                product["sla"] = {"tier": sla["tier"], "freshness": {"maximumAge": sla["freshness"]["maximumAge"]}}
-    files["descriptors"][path] = yaml.safe_dump(document).encode()
+    dagster.runs = [product_run("sales_core", sales_core), product_run("order_revenue", order_revenue)]
 
 
 def _api(
@@ -155,8 +115,8 @@ def test_a_missed_upstream_run_breaches_the_product_that_reads_it(
 def test_a_stopped_schedule_is_not_applicable_instead_of_a_breach(
     settings: Settings, dagster: ScheduledDagster, mint: Mint
 ) -> None:
-    dagster.schedules = [_schedule("sales_core", status="STOPPED"), _schedule("order_revenue")]
-    dagster.runs = [_run("sales_core", 200), _run("order_revenue", 1)]
+    dagster.schedules = [product_schedule("sales_core", status="STOPPED"), product_schedule("order_revenue")]
+    dagster.runs = [product_run("sales_core", 200), product_run("order_revenue", 1)]
 
     states = _states(_api(settings, f"{dagster.url}/graphql"), mint)
 
