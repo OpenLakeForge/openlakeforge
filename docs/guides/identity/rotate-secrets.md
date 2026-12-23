@@ -35,6 +35,8 @@ Before it deletes anything, it stops and names the cause when:
 
 - the provider is not `local`, or `identity.issuer` is not `github`;
 - the platform state has drifted: run `olf infra deploy` first;
+- Terraform refuses the targeted plan, for example after an upgrade that has not
+  been deployed yet: run `olf infra deploy` first;
 - the Secret lacks the `client-secret` key;
 - another `dex-client-*` Secret is missing, because the shared Job would
   regenerate that one too, without restarting its consumers: run `olf infra deploy`

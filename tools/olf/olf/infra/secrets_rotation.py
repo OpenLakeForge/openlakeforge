@@ -134,6 +134,20 @@ def check_platform_state(context: Any) -> None:
         raise RotationError(str(exc)) from exc
 
 
+def check_rotation(context: Any) -> None:
+    """`check_platform_state`, then the targeted plan: Terraform refuses it while an upgrade's `moved` blocks are not
+    applied yet, and the Secret must still exist then."""
+    from olf.common.deployment.errors import DeploymentError
+    from olf.infra.deployment.local import platform
+
+    check_platform_state(context)
+    provider = _local_provider(context)
+    try:
+        platform.plan_targets(provider.config, provider.tools, env=provider.env, extra_args=APPLY_ARGS)
+    except DeploymentError as exc:
+        raise RotationError(f"{exc}\nNothing was deleted; run olf infra deploy first") from exc
+
+
 def builds_superset_image(context: Any) -> bool:
     """Whether this stack runs a locally built Superset image, which only `platform_up` sets and an apply drops."""
     import platform
@@ -205,7 +219,7 @@ def rotate_client(
     *,
     kubectl: Any,
     platform_apply: Callable[[Any, list[str]], None] = apply_platform,
-    platform_check: Callable[[Any], None] = check_platform_state,
+    platform_check: Callable[[Any], None] = check_rotation,
 ) -> Rotation:
     if target not in CLIENT_RESTARTS:
         raise RotationError(unknown_target_message(target))

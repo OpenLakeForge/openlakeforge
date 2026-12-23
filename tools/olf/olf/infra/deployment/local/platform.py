@@ -966,6 +966,19 @@ def prepare_targets(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mappi
     require_no_bucket_rename(config, tools, env=env)
 
 
+def plan_targets(
+    config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str], extra_args: list[str]
+) -> None:
+    """Plan what `apply_targets` would apply, so a plan Terraform refuses stops a rotation before it deletes."""
+    tools.terraform.plan(
+        config.paths.platform_terraform_dir,
+        var_files=platform_var_files(config),
+        variables=platform_apply_variables(config),
+        extra_args=extra_args,
+        env=env,
+    )
+
+
 def apply_targets(
     config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str], extra_args: list[str]
 ) -> None:
