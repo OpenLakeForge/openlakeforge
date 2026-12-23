@@ -471,3 +471,17 @@ DUCKDB_SECURITY_CHECKS: tuple[tuple[str, Callable[[E2EConfig], None]], ...] = (
     ("DuckDB network: the pod and its callers", check_duckdb_network),
     ("DuckDB Quack tokens are not readable by others", check_duckdb_token_access),
 )
+
+
+# TEMPORARY, reverted before the PR: one run reports every security check instead of stopping at the first.
+def _explore(check: Callable[[E2EConfig], None]) -> Callable[[E2EConfig], None]:
+    def run(cfg: E2EConfig) -> None:
+        try:
+            check(cfg)
+        except Exception as exc:
+            log.error(f"EXPLORE {check.__name__}: {exc}")
+
+    return run
+
+
+DUCKDB_SECURITY_CHECKS = tuple((label, _explore(check)) for label, check in DUCKDB_SECURITY_CHECKS)
