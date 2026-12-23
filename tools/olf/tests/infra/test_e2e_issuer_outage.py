@@ -234,6 +234,7 @@ def _wired(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, coordinator: str 
         reads.append("trino service")
         return "trino", "olf-dev"
 
+    monkeypatch.setattr(drill, "run_drill", run_drill)
     monkeypatch.setattr(drill, "load_provider_contracts_or_raise", lambda _cfg: contracts)
     monkeypatch.setattr(drill, "dex_points_at_stub", lambda _cfg: True)
     monkeypatch.setattr(drill, "kubectl", lambda *_a, **_kw: "1")
