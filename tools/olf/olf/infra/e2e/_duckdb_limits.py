@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -305,17 +306,13 @@ def check_duckdb_memory_use(cfg: E2EConfig) -> None:
         pod = _analyst_pod(cfg, client)
         time.sleep(10)
         idle = {name: _memory(cfg, client.stage, pod, name) for name in ("duckdb", "proxy")}
-        started = time.monotonic()
-        page = client.submit(ANALYST, HEAVY_SQL)
-        rows, during = list(page["rows"]), []
-        while page["next_cursor"]:
-            if time.monotonic() - started > 180:
-                raise E2EError("the heavy aggregation did not answer within 180 s")
-            during.append(_memory(cfg, client.stage, pod, "duckdb")["current"])
-            page = client.expect(
-                ANALYST, "GET", client.queries(f"/{page['id']}"), params={"cursor": page["next_cursor"]}
-            )
-            rows += page["rows"]
+        started, during = time.monotonic(), []
+        # The submit is held while the statement computes, so the query runs aside and the memory is read meanwhile.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            answer = pool.submit(lambda: client.read_all(ANALYST, client.submit(ANALYST, HEAVY_SQL)))
+            while not answer.done():
+                during.append(_memory(cfg, client.stage, pod, "duckdb")["current"])
+            rows, _ = answer.result()
         seconds = time.monotonic() - started
         if len(rows) != 1 or int(rows[0][0]) != HEAVY_GROUPS:
             raise E2EError(f"the heavy aggregation returned {rows}, expected {HEAVY_GROUPS} groups")
