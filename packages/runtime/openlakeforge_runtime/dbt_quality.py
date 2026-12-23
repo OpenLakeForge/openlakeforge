@@ -2,9 +2,9 @@
 
 A run's `run_results.json` names each test only by `unique_id`; the table, column and severity live in the
 `manifest.json` of the same run, so the two are joined here and never against another run's.
-The product job writes the quality manifest to the ops bucket (`product_dagster._publish_quality_manifest`).
+The product job writes the quality manifest to the ops bucket (`run_evidence._publish_quality_manifest`).
 
-The artifacts are the ones `product_dagster` uploads to `run-artifacts/dbt/<domain>/<product>/<run>/`, built for
+The artifacts are the ones `run_evidence` uploads to `run-artifacts/dbt/<domain>/<product>/<run>/`, built for
 dbt-core 1.11.17 (run-results schema v6, manifest schema v12) with dagster-dbt 0.29.31. `merge_run_results` has
 folded every generation's results into the one file, while `manifest.json` is the last invocation's, which holds
 the whole project. Data tests (generic and singular) are mapped; unit tests are not.

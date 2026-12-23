@@ -30,7 +30,7 @@ from dagster import (
 from openlakeforge_core import FULL_REFRESH_TAG, full_refresh_tags
 from openlakeforge_core.job_profiles import JobResources, JobSize, SizeCatalog
 from openlakeforge_core.quality import PipelineOutcome, QualityManifest, QualityOutcome, QualityResult
-from openlakeforge_runtime import product_dagster
+from openlakeforge_runtime import product_dagster, run_evidence
 from openlakeforge_runtime.bronze_csv import BronzeLoadResult
 from openlakeforge_runtime.dbt_quality import DbtRunEvidence
 from openlakeforge_runtime.floe_quality import FloeCheckEvidence, FloeEntityEvidence
@@ -205,9 +205,9 @@ def test_dbt_artifacts_upload_only_the_files_the_run_produced(tmp_path: Path, mo
         return f"{base_uri}/{relative_key}"
 
     monkeypatch.setenv("OPENLAKEFORGE_RUN_ARTIFACT_BASE_URI", "s3://ops/runs")
-    monkeypatch.setattr(product_dagster, "upload_file_to_base_uri", upload)
+    monkeypatch.setattr(run_evidence, "upload_file_to_base_uri", upload)
 
-    product_dagster._upload_dbt_artifacts(SimpleNamespace(run_id="r1", log=_Log()), _SPEC, tmp_path)
+    run_evidence._upload_dbt_artifacts(SimpleNamespace(run_id="r1", log=_Log()), _SPEC, tmp_path)
 
     assert sorted(uploaded) == [
         ("dbt.log", "s3://ops/runs", "dbt/sales/revenue/r1/logs/dbt.log"),
@@ -219,10 +219,10 @@ def test_dbt_artifacts_are_skipped_with_a_warning_when_no_destination_is_set(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("OPENLAKEFORGE_RUN_ARTIFACT_BASE_URI", raising=False)
-    monkeypatch.setattr(product_dagster, "upload_file_to_base_uri", lambda *a, **k: pytest.fail("uploaded"))
+    monkeypatch.setattr(run_evidence, "upload_file_to_base_uri", lambda *a, **k: pytest.fail("uploaded"))
     context = SimpleNamespace(run_id="r1", log=_Log())
 
-    product_dagster._upload_dbt_artifacts(context, _SPEC, tmp_path)
+    run_evidence._upload_dbt_artifacts(context, _SPEC, tmp_path)
 
     assert "OPENLAKEFORGE_RUN_ARTIFACT_BASE_URI is not set" in context.log.warnings[0]
 
@@ -246,12 +246,12 @@ def _ops_store(monkeypatch: pytest.MonkeyPatch, *, fail: bool = False) -> dict[s
         return f"{base_uri}/{relative_key}"
 
     monkeypatch.setenv("OPENLAKEFORGE_RUN_ARTIFACT_BASE_URI", "s3://ops/runs")
-    monkeypatch.setattr(product_dagster, "upload_file_to_base_uri", upload)
+    monkeypatch.setattr(run_evidence, "upload_file_to_base_uri", upload)
     return store
 
 
 def _drain(target_paths: list[Path], context: SimpleNamespace) -> None:
-    for _ in product_dagster._retaining_artifacts_on_failure(context, _SPEC, target_paths, _failing_build()):
+    for _ in run_evidence._retaining_artifacts_on_failure(context, _SPEC, target_paths, _failing_build()):
         pass
 
 
@@ -320,7 +320,7 @@ def test_a_build_that_failed_before_any_dbt_invocation_leaves_the_baked_manifest
     store = _ops_store(monkeypatch)
 
     with pytest.raises(_DbtBuildFailed):
-        for _ in product_dagster._retaining_artifacts_on_failure(
+        for _ in run_evidence._retaining_artifacts_on_failure(
             SimpleNamespace(run_id="r1", log=_Log()), _SPEC, [], _failing_build(), baked_manifest=baked
         ):
             pass
@@ -332,9 +332,7 @@ def test_a_build_that_failed_before_any_dbt_invocation_leaves_the_baked_manifest
 def test_the_selected_tests_are_recorded_beside_the_dbt_artifacts(monkeypatch: pytest.MonkeyPatch) -> None:
     store = _ops_store(monkeypatch)
 
-    product_dagster._upload_selected_tests(
-        SimpleNamespace(run_id="r1", log=_Log()), _SPEC, ["test.shop.a", "test.shop.b"]
-    )
+    run_evidence._upload_selected_tests(SimpleNamespace(run_id="r1", log=_Log()), _SPEC, ["test.shop.a", "test.shop.b"])
 
     assert json.loads(store["dbt/sales/revenue/r1/selected_tests.json"]) == {
         "selected_tests": ["test.shop.a", "test.shop.b"]
@@ -347,7 +345,7 @@ def test_a_failing_selected_tests_upload_is_logged_and_does_not_stop_the_build(
     _ops_store(monkeypatch, fail=True)
     context = SimpleNamespace(run_id="r1", log=_Log())
 
-    product_dagster._upload_selected_tests(context, _SPEC, ["test.shop.a"])
+    run_evidence._upload_selected_tests(context, _SPEC, ["test.shop.a"])
 
     assert "ops store unreachable" in context.log.errors[0]
 
@@ -368,7 +366,7 @@ def test_the_dbt_error_survives_a_failing_upload_and_the_upload_failure_is_logge
 def test_a_successful_build_uploads_nothing_by_itself(monkeypatch: pytest.MonkeyPatch) -> None:
     store = _ops_store(monkeypatch)
 
-    events = list(product_dagster._retaining_artifacts_on_failure(None, _SPEC, [], iter(["a", "b"])))
+    events = list(run_evidence._retaining_artifacts_on_failure(None, _SPEC, [], iter(["a", "b"])))
 
     assert events == ["a", "b"]
     assert store == {}
@@ -1102,10 +1100,10 @@ def _quality_store(monkeypatch: pytest.MonkeyPatch, *, fail: bool = False) -> di
         bucket, _, key = uri.removeprefix("s3://").partition("/")
         return json.loads(store[(bucket, key)])
 
-    monkeypatch.setattr(product_dagster, "upload_file", upload)
-    monkeypatch.setattr(product_dagster, "read_json_uri", read)
-    monkeypatch.setattr(product_dagster, "read_dbt_evidence", lambda *a, **k: None)
-    monkeypatch.setattr(product_dagster, "read_entity_report", lambda *a, **k: None)
+    monkeypatch.setattr(run_evidence, "upload_file", upload)
+    monkeypatch.setattr(run_evidence, "read_json_uri", read)
+    monkeypatch.setattr(run_evidence, "read_dbt_evidence", lambda *a, **k: None)
+    monkeypatch.setattr(run_evidence, "read_entity_report", lambda *a, **k: None)
     return store
 
 
@@ -1141,7 +1139,7 @@ def test_a_floe_abort_leaves_a_valid_quality_manifest(monkeypatch: pytest.Monkey
     store = _quality_store(monkeypatch)
     context = _quality_context("r1", _floe_events(("floe_cast_error", False), ("floe_not_null", True)))
 
-    product_dagster._publish_quality_manifest(context, _SPEC, ("orders",))
+    run_evidence._publish_quality_manifest(context, _SPEC, ("orders",))
 
     manifest = _manifest_of(store, "r1")
     assert (manifest.stage, manifest.dagster_run_id) == ("dev", "r1")
@@ -1172,9 +1170,9 @@ def test_a_failed_dbt_build_leaves_a_quality_manifest(monkeypatch: pytest.Monkey
         read.append(prefix)
         return evidence
 
-    monkeypatch.setattr(product_dagster, "read_dbt_evidence", read_evidence)
+    monkeypatch.setattr(run_evidence, "read_dbt_evidence", read_evidence)
 
-    product_dagster._publish_quality_manifest(_quality_context("r1", []), _SPEC, ("orders",))
+    run_evidence._publish_quality_manifest(_quality_context("r1", []), _SPEC, ("orders",))
 
     (record,) = _manifest_of(store, "r1").results
     assert (record.engine, record.outcome, record.pipeline_outcome) == (
@@ -1189,21 +1187,21 @@ def test_a_manifest_is_complete_only_once_the_dbt_evidence_has_been_read(monkeyp
     store = _quality_store(monkeypatch)
     context = _quality_context("r1", _floe_events(("floe_not_null", True)))
 
-    product_dagster._publish_quality_manifest(context, _SPEC, ("orders",))
+    run_evidence._publish_quality_manifest(context, _SPEC, ("orders",))
     assert _manifest_of(store, "r1").complete is False
 
     monkeypatch.setattr(
-        product_dagster,
+        run_evidence,
         "read_dbt_evidence",
         lambda *a, **k: DbtRunEvidence(
             manifest={"metadata": {"project_name": "shop"}, "nodes": {}, "sources": {}}, run_results={"results": []}
         ),
     )
-    product_dagster._publish_quality_manifest(context, _SPEC, ("orders",))
+    run_evidence._publish_quality_manifest(context, _SPEC, ("orders",))
     assert _manifest_of(store, "r1").complete is True
 
-    monkeypatch.setattr(product_dagster, "read_dbt_evidence", lambda *a, **k: None)
-    product_dagster._publish_quality_manifest(context, _SPEC, ("orders",))
+    monkeypatch.setattr(run_evidence, "read_dbt_evidence", lambda *a, **k: None)
+    run_evidence._publish_quality_manifest(context, _SPEC, ("orders",))
     assert _manifest_of(store, "r1").complete is True
 
 
@@ -1212,7 +1210,7 @@ def test_two_runs_of_one_product_write_two_objects(monkeypatch: pytest.MonkeyPat
     events = _floe_events(("floe_not_null", True))
 
     for run_id in ("r1", "r2"):
-        product_dagster._publish_quality_manifest(_quality_context(run_id, events), _SPEC, ("orders",))
+        run_evidence._publish_quality_manifest(_quality_context(run_id, events), _SPEC, ("orders",))
 
     assert {key for _, key in store} == {
         f"activations/dev/run-artifacts/quality/sales/revenue/{run}/manifest.json" for run in ("r1", "r2")
@@ -1223,7 +1221,7 @@ def test_a_failing_quality_upload_is_logged_and_never_raised(monkeypatch: pytest
     _quality_store(monkeypatch, fail=True)
     context = _quality_context("r1", _floe_events(("floe_not_null", True)))
 
-    product_dagster._publish_quality_manifest(context, _SPEC, ("orders",))
+    run_evidence._publish_quality_manifest(context, _SPEC, ("orders",))
 
     assert "ops store unreachable" in context.log.errors[0]
 
@@ -1231,7 +1229,7 @@ def test_a_failing_quality_upload_is_logged_and_never_raised(monkeypatch: pytest
 def test_a_step_with_no_quality_evidence_uploads_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     store = _quality_store(monkeypatch)
 
-    product_dagster._publish_quality_manifest(_quality_context("r1", []), _SPEC, ("orders",))
+    run_evidence._publish_quality_manifest(_quality_context("r1", []), _SPEC, ("orders",))
 
     assert store == {}
 
@@ -1239,7 +1237,7 @@ def test_a_step_with_no_quality_evidence_uploads_nothing(monkeypatch: pytest.Mon
 def test_a_failing_quality_upload_changes_no_steps_outcome(monkeypatch: pytest.MonkeyPatch) -> None:
     _quality_store(monkeypatch, fail=True)
     entities = [FloeEntityEvidence("orders", checks=(FloeCheckEvidence("floe_not_null", True, "ERROR", {}),))]
-    monkeypatch.setattr(product_dagster, "_floe_entities", lambda *a: entities)
+    monkeypatch.setattr(run_evidence, "_floe_entities", lambda *a: entities)
 
     @asset
     def passing() -> None: ...
@@ -1248,7 +1246,7 @@ def test_a_failing_quality_upload_changes_no_steps_outcome(monkeypatch: pytest.M
     def failing() -> None:
         raise Failure("floe aborted")
 
-    job = define_asset_job("quality", hooks=product_dagster._quality_manifest_hooks(_SPEC, ("orders",)))
+    job = define_asset_job("quality", hooks=run_evidence._quality_manifest_hooks(_SPEC, ("orders",)))
     defs = Definitions(assets=[passing, failing], jobs=[job])
     result = defs.get_job_def("quality").execute_in_process(raise_on_error=False)
 
@@ -1281,9 +1279,9 @@ def test_the_quality_manifest_of_a_run_reads_the_selected_tests_the_build_record
         f"{prefix}/target/run_results.json": {"results": [{"unique_id": "test.shop.gen1_test", "status": "fail"}]},
         f"{prefix}/selected_tests.json": {"selected_tests": sorted(nodes)},
     }
-    monkeypatch.setattr(product_dagster, "read_dbt_evidence", lambda p, **k: _read_with(files, p, **k))
+    monkeypatch.setattr(run_evidence, "read_dbt_evidence", lambda p, **k: _read_with(files, p, **k))
 
-    product_dagster._publish_quality_manifest(_quality_context("r1", []), _SPEC, ("orders",))
+    run_evidence._publish_quality_manifest(_quality_context("r1", []), _SPEC, ("orders",))
 
     results = {r.check_id: r for r in _manifest_of(store, "r1").results}
     assert results["gen1_test"].pipeline_outcome is PipelineOutcome.BLOCKED
@@ -1307,9 +1305,9 @@ def test_a_build_that_failed_before_run_results_leaves_every_selected_test_unkno
         f"{prefix}/artifacts_incomplete.json": {"status": "artifacts_incomplete"},
         f"{prefix}/selected_tests.json": {"selected_tests": sorted(nodes)},
     }
-    monkeypatch.setattr(product_dagster, "read_dbt_evidence", lambda p, **k: _read_with(files, p, **k))
+    monkeypatch.setattr(run_evidence, "read_dbt_evidence", lambda p, **k: _read_with(files, p, **k))
 
-    product_dagster._publish_quality_manifest(_quality_context("r1", []), _SPEC, ("orders",))
+    run_evidence._publish_quality_manifest(_quality_context("r1", []), _SPEC, ("orders",))
 
     results = _manifest_of(store, "r1").results
     assert {r.check_id for r in results} == {"gen1_test", "gen2_test"}
@@ -1331,7 +1329,7 @@ def test_the_baked_fallback_manifest_names_the_selected_tests_but_not_their_tabl
     baked.write_text(json.dumps(manifest))
     ops = _ops_store(monkeypatch)
     with pytest.raises(_DbtBuildFailed):
-        for _ in product_dagster._retaining_artifacts_on_failure(
+        for _ in run_evidence._retaining_artifacts_on_failure(
             SimpleNamespace(run_id="r1", log=_Log()), _SPEC, [], _failing_build(), baked_manifest=baked
         ):
             pass
@@ -1341,9 +1339,9 @@ def test_the_baked_fallback_manifest_names_the_selected_tests_but_not_their_tabl
         f"{prefix}/artifacts_incomplete.json": json.loads(ops["dbt/sales/revenue/r1/artifacts_incomplete.json"]),
         f"{prefix}/selected_tests.json": {"selected_tests": [node["unique_id"]]},
     }
-    monkeypatch.setattr(product_dagster, "read_dbt_evidence", lambda p, **k: _read_with(files, p, **k))
+    monkeypatch.setattr(run_evidence, "read_dbt_evidence", lambda p, **k: _read_with(files, p, **k))
 
-    product_dagster._publish_quality_manifest(_quality_context("r1", []), _SPEC, ("orders",))
+    run_evidence._publish_quality_manifest(_quality_context("r1", []), _SPEC, ("orders",))
 
     (record,) = _manifest_of(store, "r1").results
     assert (record.check_id, record.table, record.column) == ("gen1_test", None, None)
@@ -1368,7 +1366,7 @@ def test_a_dbt_process_that_died_before_writing_a_manifest_still_gets_the_baked_
     empty_target.mkdir()
     ops = _ops_store(monkeypatch)
     with pytest.raises(_DbtBuildFailed):
-        for _ in product_dagster._retaining_artifacts_on_failure(
+        for _ in run_evidence._retaining_artifacts_on_failure(
             SimpleNamespace(run_id="r1", log=_Log()), _SPEC, [empty_target], _failing_build(), baked_manifest=baked
         ):
             pass
@@ -1381,9 +1379,9 @@ def test_a_dbt_process_that_died_before_writing_a_manifest_still_gets_the_baked_
         f"{prefix}/artifacts_incomplete.json": marker,
         f"{prefix}/selected_tests.json": {"selected_tests": [node["unique_id"]]},
     }
-    monkeypatch.setattr(product_dagster, "read_dbt_evidence", lambda p, **k: _read_with(files, p, **k))
+    monkeypatch.setattr(run_evidence, "read_dbt_evidence", lambda p, **k: _read_with(files, p, **k))
 
-    product_dagster._publish_quality_manifest(_quality_context("r1", []), _SPEC, ("orders",))
+    run_evidence._publish_quality_manifest(_quality_context("r1", []), _SPEC, ("orders",))
 
     (record,) = _manifest_of(store, "r1").results
     assert (record.check_id, record.table, record.column) == ("gen1_test", None, None)
@@ -1393,14 +1391,14 @@ def test_a_dbt_process_that_died_before_writing_a_manifest_still_gets_the_baked_
 def test_a_later_publish_never_turns_a_known_floe_outcome_into_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
     store = _quality_store(monkeypatch)
     passed = _floe_entities_with_report(checks_passed=True)
-    monkeypatch.setattr(product_dagster, "_floe_entities", lambda *a: passed)
-    product_dagster._publish_quality_manifest(_quality_context("r1", []), _SPEC, ("orders",))
+    monkeypatch.setattr(run_evidence, "_floe_entities", lambda *a: passed)
+    run_evidence._publish_quality_manifest(_quality_context("r1", []), _SPEC, ("orders",))
     first = {r.check_id: r.outcome for r in _manifest_of(store, "r1").results}
     assert QualityOutcome.PASSED in first.values()
 
     # The next step's report read fails: the same checks now come back without evidence.
-    monkeypatch.setattr(product_dagster, "_floe_entities", lambda *a: [FloeEntityEvidence("orders", checks=())])
-    product_dagster._publish_quality_manifest(_quality_context("r1", []), _SPEC, ("orders",))
+    monkeypatch.setattr(run_evidence, "_floe_entities", lambda *a: [FloeEntityEvidence("orders", checks=())])
+    run_evidence._publish_quality_manifest(_quality_context("r1", []), _SPEC, ("orders",))
 
     assert {r.check_id: r.outcome for r in _manifest_of(store, "r1").results} == first
 
@@ -1432,7 +1430,7 @@ def test_a_later_publish_replaces_an_unknown_outcome_and_keeps_a_record_it_lacks
     published = manifest(record("a", QualityOutcome.UNKNOWN), record("b", QualityOutcome.PASSED))
     fresh = manifest(record("a", QualityOutcome.PASSED), record("c", QualityOutcome.UNKNOWN))
 
-    merged = product_dagster._without_regressions(fresh, published)
+    merged = run_evidence._without_regressions(fresh, published)
 
     assert {r.check_id: r.outcome for r in merged.results} == {
         "a": QualityOutcome.PASSED,
@@ -1458,7 +1456,7 @@ def test_a_rewritten_manifest_keeps_the_first_observation_time_of_an_execution()
         return QualityManifest(stage="dev", domain="sales", product="revenue", dagster_run_id="r1", results=(result,))
 
     first = datetime(2026, 11, 16, 10, tzinfo=UTC)
-    merged = product_dagster._without_regressions(manifest(datetime(2026, 11, 16, 10, 9, tzinfo=UTC)), manifest(first))
+    merged = run_evidence._without_regressions(manifest(datetime(2026, 11, 16, 10, 9, tzinfo=UTC)), manifest(first))
 
     assert [r.observed_at for r in merged.results] == [first]
 
@@ -1476,7 +1474,7 @@ def test_the_hooks_publish_a_valid_manifest_when_a_silver_step_yields_checks_and
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     store = _quality_store(monkeypatch)
-    monkeypatch.setattr(product_dagster, "read_entity_report", lambda uri: {"files": [{"name": "orders.csv"}]})
+    monkeypatch.setattr(run_evidence, "read_entity_report", lambda uri: {"files": [{"name": "orders.csv"}]})
     key = AssetKey(["sales", "orders"])
 
     @multi_asset(
@@ -1494,7 +1492,7 @@ def test_the_hooks_publish_a_valid_manifest_when_a_silver_step_yields_checks_and
             )
         raise Failure("floe aborted")
 
-    job = define_asset_job("quality_e2e", hooks=product_dagster._quality_manifest_hooks(_SPEC, ("orders",)))
+    job = define_asset_job("quality_e2e", hooks=run_evidence._quality_manifest_hooks(_SPEC, ("orders",)))
     result = (
         Definitions(assets=[silver], jobs=[job]).get_job_def("quality_e2e").execute_in_process(raise_on_error=False)
     )
@@ -1716,7 +1714,7 @@ def test_a_run_refused_by_the_readiness_guard_leaves_its_incomplete_artifacts_ma
         keys.append(relative_key)
         return f"{base_uri}/{relative_key}"
 
-    monkeypatch.setattr(product_dagster, "upload_file_to_base_uri", upload)
+    monkeypatch.setattr(run_evidence, "upload_file_to_base_uri", upload)
 
     result = materialize([dbt_assets], instance=DagsterInstance.ephemeral(), raise_on_error=False)
 
