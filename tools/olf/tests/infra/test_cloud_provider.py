@@ -428,11 +428,12 @@ def test_doctor_reads_contracts_through_the_toolkit_resolver(tmp_path: Path, mon
 def test_the_image_command_returns_the_published_example_without_building(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from test_cloud_config import _PIN, _published_config
+    from _cloud_support import _published_cloud_config
+    from _local_config_support import _PIN
 
     from olf.infra.deployment.cloud import images
 
-    provider = CloudProvider.create(_published_config(tmp_path), AwsBackend(), toolkit=_toolkit(), environ={})
+    provider = CloudProvider.create(_published_cloud_config(tmp_path), AwsBackend(), toolkit=_toolkit(), environ={})
     monkeypatch.setattr(images, "build_and_push_project_code_image", lambda *a, **k: pytest.fail("built"))
 
     assert provider.build_project_image() == _PIN

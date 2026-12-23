@@ -17,7 +17,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from test_cli_project_status import _contract, _topology
+from _local_support import _contract, _contract_topology
 from typer.testing import CliRunner
 
 from olf.cli import app
@@ -33,7 +33,7 @@ _PROFILE = SimpleNamespace(name="test", project=None, provider=SimpleNamespace(t
 
 def test_prod_activation_sees_prods_openmetadata_catalog(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     contract = _contract()
-    topology = _topology(contract)
+    topology = _contract_topology(contract)
     profile = tmp_path / "openlakeforge.yaml"
     profile.write_text("placeholder: resolved by the stubbed context\n")
     # The contract environment is derived from the project's own descriptors.
@@ -90,7 +90,7 @@ def test_an_unreadable_contract_file_fails_cleanly(
 ) -> None:
     """A named contract file that is missing or malformed fails closed, but as
     a CLI error naming the variable rather than a ProviderContractError traceback."""
-    topology = _topology(_contract())
+    topology = _contract_topology(_contract())
     profile = tmp_path / "openlakeforge.yaml"
     profile.write_text("placeholder: resolved by the stubbed context\n")
     contract_file = tmp_path / "contract.json"
