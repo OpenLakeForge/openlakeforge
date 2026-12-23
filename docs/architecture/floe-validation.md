@@ -14,9 +14,10 @@ uses those Silver tables to build Gold marts.
 
 ## The Floe project
 
-All Silver contracts form one Floe 0.8 project under `lakehouse_code/silver/`.
+All Silver contracts form one Floe project under `lakehouse_code/silver/`.
 It describes the technical boundary between Bronze inputs and Silver outputs;
-it is not a dbt model or a Dagster job.
+it is not a dbt model or a Dagster job. The Floe and dagster-floe versions are
+pinned in [`release/component-catalog.yaml`](../../release/component-catalog.yaml).
 
 | File | What it declares |
 | --- | --- |
@@ -63,7 +64,7 @@ are the asset `<domain>/rejected/<table>`. The manifest is named
 | Concurrency | The profile's `parallel` orchestration runs up to four of a Job's entities at once (`max_concurrent_entities: 4`). The product job around it runs its Bronze, Silver and Gold steps one after another in the run pod's own process, on Dagster's in-process executor. Floe never runs two entities that write the same table together, and runs merge entities one at a time, so at most one DuckDB merge shares the Job's memory. |
 | Credentials | Each Job receives only Secret references (`secretKeyRef`): on a REST catalog the Polaris Floe client id and secret, the storage access keys where the stage uses static keys, and, when governance is on, the OpenMetadata ingestion-bot JWT as `OPENLINEAGE_API_KEY`. No credential value enters the profile, the manifest or the Job spec. |
 | Isolation | A domain's Job has its own pod and memory; it does not share the Dagster run pod's memory or its mounted credentials. A run creates one pod per domain it touches. Each Job requests 500m CPU and 1 GiB and is limited to 6 GiB of memory: Floe caps DuckDB (merges, compaction) at 4 GB and needs about 2 GiB above it. The Job and its pod carry the `dagster/run-id` label of the run that started them. |
-| Run reports | Floe writes them to `floe/reports/<domain>/run_<id>/` under the stage's artifact prefix (`<id>` is `<Dagster run id>_<16 hex>`, which dagster-floe 0.9 sets per entity step), and dagster-floe reads them back with `boto3` to attach each entity's row, accepted and rejected counts and asset-check detail. |
+| Run reports | Floe writes them to `floe/reports/<domain>/run_<id>/` under the stage's artifact prefix (`<id>` is `<Dagster run id>_<16 hex>`, which dagster-floe sets per entity step), and dagster-floe reads them back with `boto3` to attach each entity's row, accepted and rejected counts and asset-check detail. |
 
 ## Quality outcomes and Silver to Gold
 

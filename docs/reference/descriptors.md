@@ -278,10 +278,10 @@ read, so it is a deliberate edit of the directory layout as well as the file.
 A reference is `{type: user, ref: <name>}` or `{type: team, ref: <name>}`. It
 names an existing user or team; OpenLakeForge never creates one.
 
-The enums are the OpenMetadata 1.13.6 ones (`Domain.domainType`,
-`DataProduct.dataProductType` and `lifecycleStage`, the `Tier` tags), so a value
-that validates here is a value OpenMetadata accepts. Every field above is
-optional.
+The enums are OpenMetadata's (`Domain.domainType`,
+`DataProduct.dataProductType` and `lifecycleStage`, the `Tier` tags), read on
+1.13.6, where a value that validates here is a value OpenMetadata accepts.
+Every field above is optional.
 
 `owner`, `experts` and `classification` are inherited: a product that does not
 set one uses its domain's. `tier`, `lifecycle`, `type`, `reviewers` and
@@ -337,8 +337,8 @@ What is read and stored:
   no row sampling is configured, so every metric covers the whole table.
 
 A profile that fails for some tables is still reported as complete when most
-tables profile (OpenMetadata 1.13.6 fixes the threshold at 80%), so a table whose
-statistics stop refreshing is found by its age, not by a failed Job.
+tables profile (OpenMetadata fixes the threshold at 80%, seen on 1.13.6), so a
+table whose statistics stop refreshing is found by its age, not by a failed Job.
 
 A failed profile is a warning, not a failed deploy: the Job's status stays
 visible with `kubectl get jobs -n <stage namespace>` for an hour, and the
@@ -413,8 +413,9 @@ illustrations that fit their daily cadences, not commitments.
 
 #### What appears in OpenMetadata
 
-`olf infra deploy` publishes the resolved fields to OpenMetadata 1.13.6 when
-the stage runs it. A field you do not declare is not written, so a value a
+`olf infra deploy` publishes the resolved fields to OpenMetadata, at the version
+pinned in [`release/component-catalog.yaml`](../../release/component-catalog.yaml),
+when the stage runs it. A field you do not declare is not written, so a value a
 person set in OpenMetadata stays.
 
 | Field | OpenMetadata | Where |
@@ -452,14 +453,14 @@ person set in OpenMetadata stays.
   a table is replaced; tags from any other classification stay. OpenLakeForge
   creates the `DataSensitivity` classification with `Public`, `Internal`,
   `Confidential` and `Restricted` as needed. `Tier` ships with OpenMetadata.
-- OpenMetadata 1.13.6 ignores a write to a data product's `lifecycleStage`
-  (it answers 200 and keeps `DEVELOPMENT`), so `lifecycle` is stored in
+- OpenMetadata ignores a write to a data product's `lifecycleStage` (seen on
+  1.13.6: it answers 200 and keeps `DEVELOPMENT`), so `lifecycle` is stored in
   `olfLifecycle` and the native field stays at `DEVELOPMENT`.
 - After a write the deploy reads the entity back and fails if OpenMetadata
   did not keep a field, instead of trusting the 200.
 - A second deploy of the same descriptor writes nothing.
-- OpenMetadata 1.13.6 records no change for a data product's `sla`, so a
-  patch that only changed it can answer 200 and store nothing.
+- OpenMetadata records no change for a data product's `sla` (seen on 1.13.6), so
+  a patch that only changed it can answer 200 and store nothing.
   `olfFreshnessPolicy` therefore moves with every SLA edit, which keeps a first
   deploy, an edit to `governance.yml` and a new revision persisted. The
   deploy reads both back and fails if `olfFreshnessPolicy` is not kept. If only
