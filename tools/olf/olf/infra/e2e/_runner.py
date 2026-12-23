@@ -44,6 +44,7 @@ from olf.infra.e2e._exit_chain import (
     check_stopped_schedule_is_not_applicable,
 )
 from olf.infra.e2e._glossary import check_glossary_publication
+from olf.infra.e2e._gold_conformance import check_gold_conformance
 from olf.infra.e2e._health import check_pods_ready
 from olf.infra.e2e._ingress import (
     check_certificate_renewal,
@@ -501,6 +502,7 @@ def full_assertions(cfg: E2EConfig) -> tuple[FullAssertion, ...]:
         FullAssertion("shared Silver tables written serially", check_silver_writes_serialized, "data"),
         FullAssertion("Silver and Gold maintenance", check_iceberg_maintenance, "data"),
         FullAssertion("Gold build past the Polaris token lifetime", check_gold_outlasts_polaris_token, "data"),
+        FullAssertion("Gold engine types and schema evolution", check_gold_conformance, "data"),
     ]
     drills = cfg.spec.kind_drills
     routes = _publishes(cfg, "routes")
