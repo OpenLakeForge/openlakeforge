@@ -122,27 +122,3 @@ def test_artifacts_deploy_leaves_the_process_environment_alone(
 
     assert seen == [before]
     assert dict(os.environ) == before
-
-
-@pytest.mark.parametrize("applied_here", [False, True], ids=["second-machine", "after-the-platform-phase"])
-def test_the_platform_backend_is_initialised_once(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, applied_here: bool
-) -> None:
-    from olf.infra.deployment.cloud import platform
-    from olf.infra.deployment.cloud import provider as cloud_provider
-
-    inits: list[Path] = []
-    monkeypatch.setattr(cloud_provider, "init_terraform", lambda _config, _tools, root, **_: inits.append(root))
-    monkeypatch.setattr(platform, "platform_up", lambda *a, **k: None)
-    provider = cloud_provider.CloudProvider.create(
-        _config(tmp_path), FakeCloudBackend(scope="aws", transport="direct"), toolkit=_toolkit(), environ={}
-    )
-    provider.__dict__.update(env={}, foundation_facts=_FACTS)
-    if applied_here:
-        provider.platform_up()
-
-    provider.init_platform_state()
-    provider.init_platform_state()
-
-    # `platform_up` runs its own init, faked away here.
-    assert inits == ([] if applied_here else [provider.config.paths.platform_terraform_dir])

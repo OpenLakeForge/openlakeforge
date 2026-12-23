@@ -62,17 +62,15 @@ def _platform_contract(
 ) -> Iterator[ContractEnvironment]:
     """The applied platform's contract environment for `context`'s stage, from an initialised state backend.
     Never the built-in defaults: a bucket of that name could exist and be written to."""
-    from olf.infra.deployment.cloud.provider import CloudProvider
     from olf.infra.deployment.contract_env import applied_contract_environment
     from olf.infra.deployment.local.platform import ensure_staged_platform
     from olf.infra.deployment.local.provider import LocalProvider
 
+    # A cloud provider initialises its state when `env` resolves the foundation.
     if isinstance(provider, LocalProvider):
         ensure_staged_platform(
             provider.config, provider.tools, env=provider.env, environ={**os.environ, **provider.env}
         )
-    elif isinstance(provider, CloudProvider):
-        provider.init_platform_state()
     contract_dir = Path(
         provider.env.get("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", context.paths.platform_terraform_dir)
     ).resolve()
