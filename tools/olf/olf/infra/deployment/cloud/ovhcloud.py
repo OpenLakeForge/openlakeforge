@@ -21,7 +21,7 @@ from botocore.exceptions import ClientError
 from openlakeforge_core.stages import StageName
 
 from olf.common import log
-from olf.common.deployment.charts import TERRAFORM_VARIABLE_KEY
+from olf.common.deployment.charts import TERRAFORM_VARIABLE_KEY, chart_version_variables
 from olf.common.deployment.context import (
     alert_receiver_secrets_variables,
     bucket_variables,
@@ -479,6 +479,7 @@ class OvhcloudBackend:
                 "project_code_image_revision": images.project_code_revision,
             }
             | {TERRAFORM_VARIABLE_KEY[setting.name]: str(setting.package_path) for setting in config.charts.values()}
+            | chart_version_variables(config.charts.values())
         )
 
     def platform_destroy_variables(self, config: CloudDeploymentConfig, facts: FoundationFacts) -> dict[str, str]:

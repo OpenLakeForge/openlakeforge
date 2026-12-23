@@ -16,8 +16,9 @@ variable "chart_repository" {
 }
 
 variable "chart_version" {
-  description = "OpenMetadata Helm chart version."
+  description = "OpenMetadata Helm chart version; with chart_package_path, the version of that archive."
   type        = string
+  nullable    = false
   default     = "2.1.2"
 }
 

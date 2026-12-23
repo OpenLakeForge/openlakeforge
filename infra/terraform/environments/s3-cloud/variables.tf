@@ -233,8 +233,20 @@ variable "polaris_chart_package_path" {
   default     = null
 }
 
+variable "openmetadata_chart_version" {
+  description = "Version of the OpenMetadata chart archive olf passes; null keeps the module's pin."
+  type        = string
+  default     = null
+}
+
 variable "openmetadata_chart_package_path" {
   description = "Optional local openmetadata Helm chart package olf verifies and caches before the apply; null installs the upstream chart."
+  type        = string
+  default     = null
+}
+
+variable "superset_chart_version" {
+  description = "Version of the Superset chart archive olf passes; null keeps the module's pin."
   type        = string
   default     = null
 }
