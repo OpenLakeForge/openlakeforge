@@ -14,7 +14,7 @@ from olf.common.log import fail
 # Empty today; add an entry only with a reason a reviewer can accept.
 EXEMPT: dict[str, str] = {}
 
-# ponytail: a line scan, not a parser. python-hcl2 rejects several modules' files (a comment after a
+# A line scan, not a parser. python-hcl2 rejects several modules' files (a comment after a
 # ternary, `:` in a string key), and `terraform fmt -check` (olf check infra) guarantees the
 # indentation this relies on. A `dynamic "container"` block is not seen; none exist today.
 _OPEN = re.compile(r"^(\s*)(container|init_container) \{$")
