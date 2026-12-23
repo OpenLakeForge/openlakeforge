@@ -11,7 +11,6 @@ from __future__ import annotations
 import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 from olf.common import log
@@ -170,14 +169,14 @@ def bootstrap_openmetadata(context: Any) -> None:
 
 def portal_url(context: Any) -> str | None:
     """The portal's URL from the access contract, when it can be read."""
-    from olf.common.contract_state import load_provider_contracts
+    from olf.common.contract_state import contract_terraform_dir, load_provider_contracts
     from olf.common.tooling.toolkit import Toolkit
 
     env = context.command_env(base=os.environ)
     try:
-        directory = Path(env.get("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", context.paths.platform_terraform_dir))
+        directory = contract_terraform_dir(env, context.paths.platform_terraform_dir)
         tools = Toolkit.default(environ=env)
-        contracts = load_provider_contracts(str(directory.resolve()), environ=env, resolver=tools.resolver)
+        contracts = load_provider_contracts(str(directory), environ=env, resolver=tools.resolver)
         return str((contracts or {})["shared"]["access"]["routes"][PORTAL_ROUTE]["url"])
     except Exception:  # the URL only improves the closing line; the rotation is already done
         return None

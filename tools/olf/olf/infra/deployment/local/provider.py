@@ -12,7 +12,6 @@ import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from functools import cached_property, wraps
-from pathlib import Path
 from typing import TYPE_CHECKING, Concatenate
 
 from olf.common import log
@@ -277,13 +276,8 @@ class LocalProvider:
             notes=() if self.context.topology.identity else _auth_off_notes(self.config.features.governance_enabled),
         )
 
-    def _contract_dir(self) -> Path:
-        return Path(
-            self._environ.get("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", self.config.paths.platform_terraform_dir)
-        ).resolve()
-
     def _contracts(self) -> dict | None:
-        from olf.common.contract_state import load_provider_contracts
+        from olf.common.contract_state import contract_terraform_dir, load_provider_contracts
         from olf.infra.deployment.local.platform import ensure_staged_platform
 
         ensure_staged_platform(self.config, self.tools, env=self.env, environ=self._environ)
@@ -293,7 +287,8 @@ class LocalProvider:
         # the contract dir - without the scoped environ here, `terraform
         # output` reads the read-only payload's absent default state and
         # this always reports "unavailable".
-        return load_provider_contracts(str(self._contract_dir()), environ=self._environ, resolver=self.tools.resolver)
+        contract_dir = contract_terraform_dir(self._environ, self.config.paths.platform_terraform_dir)
+        return load_provider_contracts(str(contract_dir), environ=self._environ, resolver=self.tools.resolver)
 
     def forward(self) -> None:
         from olf.infra.deployment.local import forward as forward_module
@@ -404,9 +399,10 @@ class LocalProvider:
             items.append(DoctorItem("project image", reason is None, reason or self.config.images.project_code_image))
         # Onprem has no foundation to apply first, so the platform phase of `all` creates what this reads.
         if phase == DeploymentPhase.ARTIFACTS or (phase == DeploymentPhase.ALL and has_foundation):
+            from olf.common.contract_state import contract_terraform_dir
             from olf.common.provider_contracts import ProviderContractError
 
-            contract_dir = self._contract_dir()
+            contract_dir = contract_terraform_dir(self._environ, self.config.paths.platform_terraform_dir)
             try:
                 provider_contracts = self._contracts()
             except (ProviderContractError, DeploymentError) as exc:  # incl. a failed backend preparation
