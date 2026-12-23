@@ -223,7 +223,9 @@ olf infra maintenance run --layer silver --stage prod
 olf infra maintenance run --layer gold --dry-run --stage prod --json
 ```
 
-`--dry-run` deletes nothing. `--json` prints the report on stdout and the
+`--dry-run` deletes nothing. It counts only the files nothing references yet, not
+those that expiring snapshots would free, so the real run can delete more.
+`--json` prints the report on stdout and the
 launch progress on stderr. The command exits non-zero when the Dagster run
 fails, which for Gold includes any table that failed. Its JSON report has the
 top-level keys `layer`, `stage`, `job`, `run_id`, `dry_run` and `tables`; each
