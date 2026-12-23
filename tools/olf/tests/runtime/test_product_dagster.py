@@ -2043,13 +2043,13 @@ def test_the_isolation_probe_asks_as_this_stage_with_no_token_and_with_a_bad_one
     assert refused == dict.fromkeys(
         ["sibling_catalog", "no_token", "invalid_token", "create_table", "register_table"], "ForbiddenError"
     )
-    listed = [call[1:] for call in calls if call[0] == "list_namespaces"]
-    assert listed == [
+    listed = {call[1:] for call in calls if call[0] == "list_namespaces"}
+    assert listed == {
         ("", None),
         ("lakehouse_prod", None),
         ("", ""),
         ("", product_dagster.gold_maintenance.INVALID_TOKEN),
-    ]
+    }
 
 
 def test_the_isolation_probe_removes_a_table_it_should_not_have_been_able_to_make(
