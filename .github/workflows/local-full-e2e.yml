@@ -299,7 +299,7 @@ jobs:
         run: uv run --project tools/olf --locked olf infra deploy --provider local --cluster-name ${{ env.CLUSTER_NAME }} --kubeconfig-path ${{ env.LOCAL_KUBECONFIG_PATH }}
 
       - name: Negative-test failure injection (smoke)
-        if: (inputs.suite || 'full') == 'smoke' && inputs.debug_fail_after_deploy == 'true'
+        if: (inputs.suite || 'full') == 'smoke' && inputs.debug_fail_after_deploy
         run: |
           echo "::error::debug_fail_after_deploy was set -- failing after deploy" \
             "to prove diagnostics retention on a broken deployment."
@@ -496,7 +496,7 @@ jobs:
           retention-days: 14
 
       - name: Negative-test failure injection (full)
-        if: (inputs.suite || 'full') != 'smoke' && inputs.debug_fail_after_deploy == 'true'
+        if: (inputs.suite || 'full') != 'smoke' && inputs.debug_fail_after_deploy
         run: |
           echo "::error::debug_fail_after_deploy was set -- failing after platform apply" \
             "to prove diagnostics retention on a broken deployment."

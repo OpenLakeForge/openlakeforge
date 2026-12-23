@@ -18,7 +18,6 @@ check security
 check skills
 check structure
 contracts check
-contracts env
 dbt parse
 deploy
 destroy

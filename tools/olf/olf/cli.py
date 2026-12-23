@@ -53,7 +53,6 @@ from olf.infra.commands import (
     superset,
 )
 from olf.infra.commands import alerts as infra_alerts
-from olf.infra.commands import contracts as infra_contracts
 from olf.infra.commands import diagnostics as infra_diagnostics
 from olf.infra.commands import images as infra_images
 from olf.infra.commands import maintenance as infra_maintenance
@@ -168,7 +167,7 @@ app.add_typer(toolchain.app, name="toolchain")
 _infra_group(access.app, "access")
 _infra_group(github.app, "github")
 _infra_group(secrets.app, "secrets")
-_infra_group(infra_contracts.app, "contracts", common=contracts.app)
+app.add_typer(contracts.app, name="contracts")
 _infra_group(dbt.app, "dbt")
 _infra_group(infra_diagnostics.app, "diagnostics", common=diagnostics.app)
 _infra_group(infra_images.app, "images", common=images.app)
