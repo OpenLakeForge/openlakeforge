@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -52,8 +52,8 @@ class FakeDagster(DagsterClient):
     def list_schedules(self) -> list[DagsterSchedule]:
         return []
 
-    def list_runs(self, *, job_name: str = "", limit: int = 20) -> list[DagsterRun]:
-        return self.runs
+    def list_runs_by_job(self, job_names: Sequence[str], *, limit: int) -> dict[str, list[DagsterRun]]:
+        return {name: self.runs for name in job_names}
 
 
 def _run(run_id: str = "run-1", status: str = "SUCCESS") -> DagsterRun:
