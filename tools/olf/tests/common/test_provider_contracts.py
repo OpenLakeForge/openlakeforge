@@ -1308,10 +1308,8 @@ def test_governance_service_ref_must_be_the_shared_governance_service_specifical
 def test_two_governed_stages_each_expose_their_own_deterministic_service_roots() -> None:
     """A contract declaring more than one governed stage must parse as
     that many entries, each with its own lakehouse_<stage>/dagster_<stage>/
-    superset_<stage> service roots - not collapse to Terraform's single
-    selected stage the way main.tf's governance_dagster_stage/
-    governance_superset_stage still do for the shared instance's live
-    connections. See _synthetic_multi_capability_contract for why this input
+    superset_<stage> service roots - not collapse to a single selected
+    stage. See _synthetic_multi_capability_contract for why this input
     is built rather than read from a captured fixture."""
     contract = _synthetic_multi_capability_contract()
     topology = _topology(contract)
