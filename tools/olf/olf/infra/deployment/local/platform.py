@@ -735,7 +735,10 @@ def deployed_stages_the_topology_dropped(
     caller's message reads the same whichever signal found it.
     """
     enabled = {stage.value for stage in config.context.enabled_stages}
-    owned = set(config.context.owned_namespaces)
+    # The DuckDB engine's own namespaces (ADR 0026 D4) carry the same labels and are no stage. A stage that is dropped
+    # still shows through its own namespace.
+    engine = {f"{stage_namespace(stage.name)}-query" for stage in config.context.topology.stages}
+    known = {*config.context.owned_namespaces, *engine, "agent-sandbox-system"}
     dropped = {stage for stage in applied_stage_names(config, tools, env=env) if stage not in enabled}
     for namespace in kube_ops.managed_namespaces(
         tools.kubectl,
@@ -744,7 +747,7 @@ def deployed_stages_the_topology_dropped(
         kubeconfig=config.paths.kubeconfig_path,
         env=env,
     ):
-        if namespace in owned:
+        if namespace in known:
             continue
         dropped.add(_stage_for_namespace(config, namespace) or namespace)
     return tuple(sorted(dropped))

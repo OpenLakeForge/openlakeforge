@@ -1093,6 +1093,22 @@ def test_the_cluster_namespaces_of_enabled_stages_are_not_removals(tmp_path: Pat
     platform.require_no_stage_removal(config, tools, kube_context=config.kube_context, env={})
 
 
+def test_the_duckdb_engines_namespaces_are_not_removals(tmp_path: Path) -> None:
+    engine = "olf-dev-query\nolf-prod-query\nagent-sandbox-system\n"
+    both = _toolkit(
+        _stage_names_runner('["dev", "prod"]', labelled_namespaces=f"olf-system\nolf-dev\nolf-prod\n{engine}")
+    )
+    config = _config(tmp_path, topology=_topology(dev=True, prod=True))
+    platform.require_no_stage_removal(config, both, kube_context=config.kube_context, env={})
+
+    # State lost and PROD disabled: PROD is still reported, through its own namespace.
+    lost = _toolkit(_stage_names_runner(None, labelled_namespaces=f"olf-system\nolf-dev\nolf-prod\n{engine}"))
+    config = _config(tmp_path, topology=_topology(dev=True))
+    assert platform.deployed_stages_the_topology_dropped(config, lost, kube_context=config.kube_context, env={}) == (
+        "prod",
+    )
+
+
 def test_a_stage_named_by_both_signals_is_reported_once(tmp_path: Path) -> None:
     config = _config(tmp_path, topology=_topology(dev=True))
     tools = _toolkit(_stage_names_runner('["dev", "prod"]', labelled_namespaces="olf-system\nolf-dev\nolf-prod\n"))
