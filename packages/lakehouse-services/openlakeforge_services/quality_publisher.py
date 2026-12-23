@@ -33,7 +33,7 @@ from openlakeforge_core.quality_sync import (
     summarize,
 )
 
-from .logs import ObjectStore
+from .logs import ObjectStore, is_missing_key
 from .openmetadata import OpenMetadataClient, OpenMetadataError, OpenMetadataTransientError
 
 log = logging.getLogger(__name__)
@@ -48,8 +48,6 @@ IDENTITY_VALUE = "olf_identity"
 IDENTITY_WINDOW_MS = 24 * 60 * 60 * 1000
 # Manifests older than this are not scanned: it bounds the listing, and an older run is replayed by naming it.
 DEFAULT_MAX_AGE = timedelta(days=30)
-
-_MISSING = frozenset({"NoSuchKey", "404"})
 
 
 class SyncStore(ObjectStore, Protocol):
@@ -466,8 +464,7 @@ class QualityPublisher:
         try:
             return self._store.get_object(Bucket=self._bucket, Key=key)["Body"].read().decode()
         except Exception as exc:
-            code = getattr(exc, "response", {}).get("Error", {}).get("Code")
-            if code in _MISSING:
+            if is_missing_key(exc):
                 return None
             raise StoreUnavailableError(f"{key} could not be read: {type(exc).__name__}") from exc
 
