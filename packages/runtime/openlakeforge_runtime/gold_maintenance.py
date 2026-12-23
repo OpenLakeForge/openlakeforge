@@ -228,26 +228,49 @@ def maintain_gold_iceberg(
     return results
 
 
-def table_states(namespaces: Iterable[str]) -> dict[str, dict[str, tuple[int, int]]]:
-    """Each namespace's tables as `(snapshots, rows)`, read from the catalog; the e2e execs this in the run pod.
+def table_states(namespaces: Iterable[str]) -> dict[str, dict[str, dict[str, Any]] | None]:
+    """Each namespace's tables as the catalog describes them, None for a namespace that does not exist.
 
-    `rows` is the current snapshot's `total-records` (0 with no snapshot), so no data file is read. A namespace
-    that does not exist has no tables.
+    The e2e execs this in the user-code pod, so the machine running it holds no catalog or storage credential.
     """
     from pyiceberg.exceptions import NoSuchNamespaceError
 
     catalog = open_catalog()
-    states: dict[str, dict[str, tuple[int, int]]] = {}
+    states: dict[str, dict[str, dict[str, Any]] | None] = {}
     for namespace in namespaces:
         try:
             identifiers = sorted(catalog.list_tables(namespace))
         except NoSuchNamespaceError:
-            identifiers = []
-        tables: dict[str, tuple[int, int]] = {}
-        for identifier in identifiers:
-            table = catalog.load_table(identifier)
-            snapshot = table.current_snapshot()
-            summary = snapshot.summary.additional_properties if snapshot and snapshot.summary else {}
-            tables[identifier[-1]] = (len(table.metadata.snapshots), int(summary.get("total-records", 0)))
-        states[namespace] = tables
+            states[namespace] = None
+            continue
+        states[namespace] = {identifier[-1]: _table_state(catalog.load_table(identifier)) for identifier in identifiers}
     return states
+
+
+def _table_state(table: Any) -> dict[str, Any]:
+    snapshot = table.current_snapshot()
+    summary = snapshot.summary.additional_properties if snapshot and snapshot.summary else {}
+    rows = int(summary.get("total-records", 0))
+    # `total-records` still counts the rows that merge-on-read delete files removed; only a scan applies them.
+    if int(summary.get("total-delete-files", 0)) > 0:
+        rows = table.scan().count()
+    fields = table.schema().fields
+    return {
+        "snapshots": len(table.metadata.snapshots),
+        "rows": rows,
+        "snapshot_id": str(snapshot.snapshot_id) if snapshot else "",
+        "committed_at": snapshot.timestamp_ms / 1000 if snapshot else None,
+        "comment": table.properties.get("comment", ""),
+        "columns": len(fields),
+        "undocumented": [field.name for field in fields if not field.doc],
+    }
+
+
+def probe_write(namespace: str) -> None:
+    """Append one row to `<namespace>.probe`: the e2e's proof that Polaris accepts a commit, with no query engine."""
+    import pyarrow as pa
+
+    catalog = open_catalog()
+    catalog.create_namespace_if_not_exists(namespace)
+    table = catalog.create_table_if_not_exists(f"{namespace}.probe", schema=pa.schema([("probe", pa.int32())]))
+    table.append(pa.table({"probe": pa.array([1], pa.int32())}))

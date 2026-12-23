@@ -1,5 +1,6 @@
 import pytest
 
+from olf.infra.e2e import _token_lifetime, _trino
 from olf.infra.e2e._token_lifetime import MIN_LIFETIME_SECONDS, generation_count, shortened_lifetime_seconds
 
 
@@ -95,3 +96,16 @@ def test_the_measured_run_must_fit_the_job_timeout_with_its_pauses() -> None:
     assert fits_job_timeout(60, 28, 2, 1800)
     # Ten 100 s generations: nine 151 s pauses on a 1000 s build exceed 80% of 1800 s.
     assert not fits_job_timeout(1000, 151, 10, 1800)
+
+
+def test_without_trino_the_last_gold_commit_is_the_catalog_snapshot_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    def table(committed_at: float) -> _trino.CatalogTable:
+        return _trino.CatalogTable(1, 5, "1", committed_at, "", 0, [])
+
+    monkeypatch.setattr(_token_lifetime, "has_trino", lambda _cfg: False)
+    monkeypatch.setattr(_token_lifetime, "_glue_namespace_prefix", lambda _cfg: "")
+    monkeypatch.setattr(
+        _token_lifetime, "catalog_tables", lambda _cfg, _schemas: {"sales_gold": {"a": table(10.5), "b": table(20.5)}}
+    )
+
+    assert _token_lifetime._last_gold_commit(None, [("sales_gold", "a"), ("sales_gold", "b")]) == 20.5

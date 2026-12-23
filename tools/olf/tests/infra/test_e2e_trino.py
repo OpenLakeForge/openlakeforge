@@ -1,10 +1,19 @@
+import dataclasses
+import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 from conftest import E2E_INVENTORY, e2e_cfg
 
 from olf.infra.e2e import _trino
-from olf.infra.e2e._shell import E2EError
+from olf.infra.e2e._shell import E2EConfig, E2EError
+
+
+@pytest.fixture(autouse=True)
+def _stack_with_trino(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A contract with no `query.coordinator`, as every stack with a Trino has; no Terraform is run."""
+    monkeypatch.setattr(_trino, "load_provider_contracts_or_raise", lambda _cfg: {"stages": {"dev": {"query": {}}}})
 
 
 def test_check_catalog_namespaces_reports_missing_descriptor_namespace(
@@ -324,3 +333,126 @@ def test_a_fact_with_uncommented_columns_fails(monkeypatch: pytest.MonkeyPatch, 
 
     with pytest.raises(E2EError, match="3 column"):
         _trino._check_gold_comments(e2e_cfg(tmp_path), E2E_INVENTORY.products[0])
+
+
+def _table(rows: int = 5, *, comment: str = "Documented.", undocumented: tuple[str, ...] = ()) -> dict[str, Any]:
+    return {
+        "snapshots": 1,
+        "rows": rows,
+        "snapshot_id": "42",
+        "committed_at": 1000.0,
+        "comment": comment,
+        "columns": 2,
+        "undocumented": list(undocumented),
+    }
+
+
+def _lake() -> dict[str, dict[str, dict[str, Any]]]:
+    """Every descriptor namespace, one declared Silver table per domain and one documented fact per product."""
+    silver = {
+        domain.silver_namespace: {entity.name: _table() for entity in E2E_INVENTORY.floe_entities(domain)}
+        for domain in E2E_INVENTORY.domains
+    }
+    gold = {product.gold_namespace: {"fct_orders": _table()} for product in E2E_INVENTORY.products}
+    return silver | gold
+
+
+def _without_trino(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, lake: dict[str, dict[str, dict[str, Any]]]
+) -> tuple[E2EConfig, list[list[str]]]:
+    calls: list[list[str]] = []
+
+    def kubectl(_cfg: object, args: list[str], **_kwargs: Any) -> str:
+        calls.append(args)
+        if args[7] == _trino._PROBE_WRITE:
+            return ""
+        return "noise\n" + json.dumps({schema: lake.get(schema) for schema in args[8:]}) + "\n"
+
+    monkeypatch.setattr(_trino, "kubectl", kubectl)
+    monkeypatch.setattr(_trino, "expected_repository_location_names", lambda _cfg: ["sales"])
+    monkeypatch.setattr(_trino, "expected_user_code_pods", lambda _cfg, names: [f"{names[0]}-pod"])
+    cfg = dataclasses.replace(
+        e2e_cfg(tmp_path),
+        environ={"OPENLAKEFORGE_QUERY_TRINO_CATALOG": "lakehouse_dev"},
+        provider_contracts={"stages": {"dev": {"query": {"coordinator": "none"}}}},
+    )
+    return cfg, calls
+
+
+def test_without_trino_every_read_goes_to_the_user_code_pod(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    cfg, calls = _without_trino(monkeypatch, tmp_path, _lake())
+
+    _trino.check_catalog_namespaces(cfg)
+    _trino.check_trino_product_tables_and_marts(cfg, E2E_INVENTORY.default_product)
+    _trino.check_trino_tables_and_marts(cfg)
+    _trino.check_trino_write(cfg)
+
+    assert calls
+    assert all(args[:7] == ["exec", "-n", "lakehouse", "sales-pod", "--", "python", "-c"] for args in calls)
+    assert calls[-1][7:] == [_trino._PROBE_WRITE, "zz_olf_e2e_probe"]
+
+
+@pytest.mark.parametrize(
+    ("namespace", "tables", "message"),
+    [
+        ("gold", {"fct_orders": _table(rows=0)}, "to contain rows, got 0"),
+        ("gold", {}, "Polaris lists no tables"),
+        ("gold", None, "Polaris has no namespace"),
+        ("gold", {"fct_orders": _table(comment="")}, "to carry a table comment"),
+        ("gold", {"fct_orders": _table(undocumented=("id",))}, "1 column\\(s\\) of .* have no comment"),
+        ("silver", {}, "Polaris lists no tables"),
+        ("silver", {"stray": _table()}, "no Floe entity declares: stray"),
+    ],
+)
+def test_without_trino_a_bad_table_still_fails(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, namespace: str, tables: dict | None, message: str
+) -> None:
+    lake: dict = _lake()
+    product = E2E_INVENTORY.default_product
+    lake[product.gold_namespace if namespace == "gold" else product.silver_namespace] = tables
+    cfg, _calls = _without_trino(monkeypatch, tmp_path, lake)
+
+    with pytest.raises(E2EError, match=message):
+        _trino.check_trino_tables_and_marts(cfg)
+
+
+def test_without_trino_a_missing_namespace_is_not_read_as_an_empty_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    lake = _lake()
+    del lake["order_revenue_gold"]
+    cfg, _calls = _without_trino(monkeypatch, tmp_path, lake)
+
+    with pytest.raises(E2EError, match="missing descriptor-derived namespaces: order_revenue_gold"):
+        _trino.check_catalog_namespaces(cfg)
+
+
+def test_without_trino_a_refused_commit_fails_the_write_probe(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    cfg, _calls = _without_trino(monkeypatch, tmp_path, _lake())
+
+    def refuse(_cfg: object, _args: list[str], **_kwargs: Any) -> str:
+        raise E2EError("ForbiddenError: not authorized")
+
+    monkeypatch.setattr(_trino, "kubectl", refuse)
+
+    with pytest.raises(E2EError, match="not authorized"):
+        _trino.check_trino_write(cfg)
+
+
+def test_the_contract_of_a_run_that_carries_none_is_read_once(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    reads: list[object] = []
+
+    def load(_cfg: object) -> dict:
+        reads.append(_cfg)
+        return {"stages": {"dev": {"query": {"coordinator": "none"}}}}
+
+    monkeypatch.setattr(_trino, "load_provider_contracts_or_raise", load)
+    cfg = dataclasses.replace(e2e_cfg(tmp_path), environ={"OPENLAKEFORGE_QUERY_TRINO_CATALOG": "lakehouse_dev"})
+
+    assert (_trino.has_trino(cfg), _trino.has_trino(cfg), len(reads)) == (False, False, 1)
+
+
+def test_an_aws_contract_has_a_trino(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    cfg = dataclasses.replace(e2e_cfg(tmp_path, env="aws"), environ={}, provider_contracts={"stages": {"dev": {}}})
+
+    assert _trino.has_trino(cfg)

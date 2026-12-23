@@ -8,7 +8,7 @@ import pytest
 from conftest import E2E_INVENTORY, e2e_cfg
 from openlakeforge_services.dagster import DagsterClient
 
-from olf.infra.e2e import _maintenance
+from olf.infra.e2e import _maintenance, _trino
 from olf.infra.e2e._shell import E2EError
 
 _TABLE = re.compile(r'"([^"]+)"\."([^"$]+)\$snapshots"')
@@ -319,27 +319,9 @@ def test_the_catalog_is_read_only_on_polaris(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, implementation: str, catalog: bool
 ) -> None:
     monkeypatch.setenv("OPENLAKEFORGE_CATALOG_IMPLEMENTATION", implementation)
-    monkeypatch.setattr(_maintenance, "catalog_states", lambda _cfg, _schemas: {"sales_gold": {"daily": (2, 7)}})
+    daily = _trino.CatalogTable(2, 7, "1", None, "", 0, [])
+    monkeypatch.setattr(_maintenance, "catalog_states", lambda _cfg, _schemas: {"sales_gold": {"daily": daily}})
     monkeypatch.setattr(_maintenance, "trino_query", lambda _cfg, _sql: "sales_gold,daily,1,5\n")
     monkeypatch.setattr(_maintenance, "stage_catalog_name", lambda _cfg: "olf")
 
     assert _maintenance.table_state(e2e_cfg(tmp_path), [_GOLD]) == {_GOLD: (2, 7) if catalog else (1, 5)}
-
-
-def test_catalog_state_is_read_by_the_user_code_pod_and_parsed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    calls: list[list[str]] = []
-
-    def kubectl(_cfg: object, args: list[str], **_kwargs: Any) -> str:
-        calls.append(args)
-        return 'noise\n{"sales_gold": {"daily": [2, 7]}, "empty": {}}\n'
-
-    monkeypatch.setattr(_maintenance, "kubectl", kubectl)
-    monkeypatch.setattr(_maintenance, "expected_repository_location_names", lambda _cfg: ["sales"])
-    monkeypatch.setattr(_maintenance, "expected_user_code_pods", lambda _cfg, names: [f"{names[0]}-pod"])
-
-    assert _maintenance.catalog_states(e2e_cfg(tmp_path), ["sales_gold", "empty"]) == {
-        "sales_gold": {"daily": (2, 7)},
-        "empty": {},
-    }
-    (args,) = calls
-    assert args[:6] == ["exec", "-n", "lakehouse", "sales-pod", "--", "python"] and args[-2:] == ["sales_gold", "empty"]
