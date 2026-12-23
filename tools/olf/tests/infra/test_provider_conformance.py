@@ -459,7 +459,7 @@ def _platform_apply(provider: Provider, adapter: Any) -> None:
         from olf.infra.deployment.local import platform as local_platform
 
         # spec.access deploys the platform API (ADR 0021, decision 8); building it needs kind, which no guard does.
-        with mock.patch.object(images, "prepare_platform_api_image"):
+        with mock.patch.object(images, "prepare_source_image"):
             local_platform.platform_up(adapter.config, adapter.tools, env={})
         return
     if provider in (Provider.AWS, Provider.AZURE, Provider.SCALEWAY, Provider.OVHCLOUD):

@@ -294,7 +294,7 @@ def test_build_platform_api_image_builds_from_the_repository_root_on_the_pinned_
 def test_prepare_platform_api_image_loads_the_pin_into_kind_without_building(tmp_path: Path) -> None:
     runner = _ScriptedRunner()
 
-    images.prepare_platform_api_image(_config(tmp_path), _toolkit(runner), _PIN, env={})
+    images.prepare_source_image("platform_api", _config(tmp_path), _toolkit(runner), _PIN, env={})
 
     assert not any(c.argv[1] == "build" for c in runner.calls)
     assert any("crictl" in c.argv and _PIN in c.argv for c in runner.calls)
@@ -303,9 +303,9 @@ def test_prepare_platform_api_image_loads_the_pin_into_kind_without_building(tmp
 def test_prepare_platform_api_image_builds_the_source_named_reference_into_kind(tmp_path: Path) -> None:
     config = _config(tmp_path)
     runner = _ScriptedRunner()
-    reference = images.platform_api_image(config)
+    reference = images.source_image("platform_api", config)
 
-    images.prepare_platform_api_image(config, _toolkit(runner), reference, env={})
+    images.prepare_source_image("platform_api", config, _toolkit(runner), reference, env={})
 
     repo = "ghcr.io/openlakeforge/openlakeforge/platform-api"
     assert reference.startswith(f"{repo}:local-")
@@ -320,11 +320,11 @@ def test_the_platform_api_reference_names_its_sources_without_building(tmp_path:
     package.mkdir(parents=True)
     (package / "app.py").write_text("first\n")
 
-    before = images.platform_api_image(config)
-    assert images.platform_api_image(config) == before
+    before = images.source_image("platform_api", config)
+    assert images.source_image("platform_api", config) == before
     (package / "app.py").write_text("second\n")
 
-    assert images.platform_api_image(config) != before
+    assert images.source_image("platform_api", config) != before
 
 
 def test_a_built_image_is_loaded_into_kind_under_a_reference_that_names_its_image_id(tmp_path: Path) -> None:
@@ -373,9 +373,9 @@ def test_build_duckdb_query_image_builds_its_directory_on_the_pinned_base(tmp_pa
 def test_prepare_duckdb_query_image_builds_the_source_named_reference_into_kind(tmp_path: Path) -> None:
     config = _config(tmp_path)
     runner = _ScriptedRunner()
-    reference = images.duckdb_query_image(config)
+    reference = images.source_image("duckdb_query", config)
 
-    images.prepare_duckdb_query_image(config, _toolkit(runner), reference, env={})
+    images.prepare_source_image("duckdb_query", config, _toolkit(runner), reference, env={})
 
     argvs = [c.argv for c in runner.calls]
     assert ["docker", "tag", "ghcr.io/openlakeforge/openlakeforge/duckdb-query:local", reference] in argvs
@@ -385,7 +385,7 @@ def test_prepare_duckdb_query_image_builds_the_source_named_reference_into_kind(
 def test_prepare_duckdb_query_image_loads_another_reference_without_building(tmp_path: Path) -> None:
     runner = _ScriptedRunner()
 
-    images.prepare_duckdb_query_image(_config(tmp_path), _toolkit(runner), _PIN, env={})
+    images.prepare_source_image("duckdb_query", _config(tmp_path), _toolkit(runner), _PIN, env={})
 
     assert not any(c.argv[1] == "build" for c in runner.calls)
 
@@ -396,18 +396,18 @@ def test_the_duckdb_query_reference_follows_its_sources(tmp_path: Path) -> None:
     source.parent.mkdir(parents=True)
     source.write_text("first\n")
 
-    before = images.duckdb_query_image(config)
+    before = images.source_image("duckdb_query", config)
     source.write_text("second\n")
 
-    assert images.duckdb_query_image(config) != before
+    assert images.source_image("duckdb_query", config) != before
 
 
 def test_prepare_query_gateway_image_builds_the_source_named_reference_into_kind(tmp_path: Path) -> None:
     config = _config(tmp_path)
     runner = _ScriptedRunner()
-    reference = images.query_gateway_image(config)
+    reference = images.source_image("query_gateway", config)
 
-    images.prepare_query_gateway_image(config, _toolkit(runner), reference, env={})
+    images.prepare_source_image("query_gateway", config, _toolkit(runner), reference, env={})
 
     argvs = [c.argv for c in runner.calls]
     assert ["docker", "tag", "ghcr.io/openlakeforge/openlakeforge/query-gateway:local", reference] in argvs
@@ -420,12 +420,12 @@ def test_the_query_gateway_reference_follows_the_package_the_image_copies(tmp_pa
     source.parent.mkdir(parents=True)
     source.write_text("first\n")
 
-    before = images.query_gateway_image(config)
+    before = images.source_image("query_gateway", config)
     source.write_text("second\n")
 
-    after = images.query_gateway_image(config)
+    after = images.source_image("query_gateway", config)
     assert after != before
     venv = tmp_path / "packages/query-gateway/.venv/lib/site.py"
     venv.parent.mkdir(parents=True)
     venv.write_text("installed\n")
-    assert images.query_gateway_image(config) == after
+    assert images.source_image("query_gateway", config) == after
