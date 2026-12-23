@@ -74,18 +74,6 @@ variable "catalog_service" {
   default = null
 }
 
-variable "catalog" {
-  description = "Active catalog's declared consumer support, which the catalog_contract_consumer_support check compares against its catalog_type."
-  type = object({
-    catalog_type         = string
-    trino_support        = list(string)
-    dagster_support      = list(string)
-    floe_support         = list(string)
-    dbt_support          = list(string)
-    openmetadata_support = list(string)
-  })
-}
-
 variable "ops_storage" {
   description = "Shared operations bucket binding. The credential fields are null where the provider authenticates by workload identity."
   type = object({

@@ -38,13 +38,6 @@ check "local_contract_adapters_are_explicit" {
   }
 }
 
-check "catalog_contract_consumer_support" {
-  assert {
-    condition     = true
-    error_message = "n/a"
-  }
-}
-
 check "openmetadata_catalog_fqn_uses_lakehouse_database" {
   assert {
     condition     = true

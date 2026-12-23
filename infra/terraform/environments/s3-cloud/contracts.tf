@@ -52,8 +52,6 @@ locals {
       logical_name            = "stage/${name}/storage"
       protocol                = "s3"
       auth_mode               = "static-access-key-secret"
-      secret_delivery_mode    = "kubernetes-secret-env"
-      workload_identity       = false
       ssl_mode                = "required"
       bronze_bucket_name      = binding.bronze_bucket_name
       silver_bucket_name      = binding.silver_bucket_name
@@ -67,18 +65,16 @@ locals {
   # Shared platform services keep their own administrative S3 binding. Runtime
   # workloads receive only the corresponding stage_storage_contract.
   storage_contract = merge(local.object_store.contract, {
-    provider             = var.cloud_provider
-    implementation       = local.storage_implementation
-    adapter              = local.storage_implementation
-    logical_name         = "lakehouse_storage"
-    protocol             = "s3"
-    auth_mode            = "static-access-key-secret"
-    secret_delivery_mode = "kubernetes-secret-env"
-    workload_identity    = false
-    ssl_mode             = "required"
-    bronze_bucket_name   = local.stage_storage[local.selected_stage].bronze_bucket_name
-    silver_bucket_name   = local.stage_storage[local.selected_stage].silver_bucket_name
-    gold_bucket_name     = local.stage_storage[local.selected_stage].gold_bucket_name
+    provider           = var.cloud_provider
+    implementation     = local.storage_implementation
+    adapter            = local.storage_implementation
+    logical_name       = "lakehouse_storage"
+    protocol           = "s3"
+    auth_mode          = "static-access-key-secret"
+    ssl_mode           = "required"
+    bronze_bucket_name = local.stage_storage[local.selected_stage].bronze_bucket_name
+    silver_bucket_name = local.stage_storage[local.selected_stage].silver_bucket_name
+    gold_bucket_name   = local.stage_storage[local.selected_stage].gold_bucket_name
   })
 
   # One contract per stage-scoped service instance: the shared PostgreSQL
@@ -95,34 +91,26 @@ locals {
     openmetadata_db_user                 = try(local.governance_database.db_user, null)
     openmetadata_credentials_secret_name = try(local.governance_database.credentials_secret_name, null)
 
-    provider             = var.cloud_provider
-    implementation       = "metadata_database.postgresql.in_cluster"
-    adapter              = "metadata_database.postgresql.in_cluster"
-    engine               = "postgresql"
-    logical_name         = "platform_metadata"
-    auth_mode            = "static-password-secret"
-    secret_delivery_mode = "kubernetes-secret-env"
-    ssl_mode             = "disabled"
-    endpoint             = "${module.postgresql.contract.host}:${module.postgresql.contract.port}"
+    provider       = var.cloud_provider
+    implementation = "metadata_database.postgresql.in_cluster"
+    adapter        = "metadata_database.postgresql.in_cluster"
+    engine         = "postgresql"
+    logical_name   = "platform_metadata"
+    auth_mode      = "static-password-secret"
+    ssl_mode       = "disabled"
+    endpoint       = "${module.postgresql.contract.host}:${module.postgresql.contract.port}"
   })
 
   catalog_contract = merge(module.polaris.contract, {
-    provider                  = var.cloud_provider
-    implementation            = "catalog.iceberg_rest.polaris"
-    adapter                   = "catalog.iceberg_rest.polaris"
-    logical_name              = "iceberg_catalog"
-    catalog_namespace_model   = local.catalog_namespace_model
-    auth_mode                 = "oauth-client-secret"
-    secret_delivery_mode      = "kubernetes-secret-env"
-    ssl_mode                  = "disabled"
-    endpoint                  = module.polaris.contract.rest_uri
-    implemented_catalog_types = ["rest"]
-    trino_support             = ["rest"]
-    dagster_support           = ["rest"]
-    floe_support              = ["rest"]
-    dbt_support               = ["rest"]
-    openmetadata_support      = ["rest"]
-    catalog_database_fqn      = "polaris.${module.polaris.contract.catalog_name}"
+    provider                = var.cloud_provider
+    implementation          = "catalog.iceberg_rest.polaris"
+    adapter                 = "catalog.iceberg_rest.polaris"
+    logical_name            = "iceberg_catalog"
+    catalog_namespace_model = local.catalog_namespace_model
+    auth_mode               = "oauth-client-secret"
+    ssl_mode                = "disabled"
+    endpoint                = module.polaris.contract.rest_uri
+    catalog_database_fqn    = "polaris.${module.polaris.contract.catalog_name}"
     # Per-product namespaces and schema FQNs are deliberately absent: Phase 2
     # reconciles them from the descriptors (ADR 0002), and olf/infra/contracts.py
     # derives both from the same inventory when the contract omits them.
@@ -139,7 +127,6 @@ locals {
       runtime_profile         = "polaris-rest"
       catalog_namespace_model = local.catalog_namespace_model
       auth_mode               = "oauth-client-secret"
-      secret_delivery_mode    = "kubernetes-secret-env"
       ssl_mode                = "disabled"
       endpoint                = module.polaris.contract.rest_uri
       catalog_database_fqn    = "polaris.${binding.catalog_name}"
@@ -183,12 +170,9 @@ locals {
     http_port         = 8080
     # Namespace-qualified: stage-scoped Dagster and Superset resolve this
     # from their own namespace, where a bare service name would not resolve.
-    endpoint            = "http://trino.${var.shared_namespace}:8080"
-    catalog_name        = local.catalog_contract.trino_catalog_name
-    supported_catalogs  = ["rest"]
-    active_catalog_type = local.catalog_contract.catalog_type
-    storage_ref         = local.storage_contract.logical_name
-    catalog_ref         = local.catalog_contract.logical_name
+    endpoint     = "http://trino.${var.shared_namespace}:8080"
+    catalog_name = local.catalog_contract.trino_catalog_name
+    catalog_ref  = local.catalog_contract.logical_name
   }
 
   orchestration_contract = {
@@ -304,7 +288,6 @@ module "provider_contract" {
 
   query           = local.query_contract
   catalog_service = local.catalog_contract
-  catalog         = local.catalog_contract
 
   # The shared admin identity: olf publishes immutable project revisions
   # outside any stage's activations/<stage> prefix (project/revisions/...), so
