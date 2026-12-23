@@ -92,7 +92,9 @@ How `olf query` reaches data
 ([ADR 0019](../../adr/0019-data-plane-authorization-deferral.md) D6, D7, D9).
 The perimeter checks the token and the role floor; Trino checks nothing and
 forwards the token; Polaris decides from it and vends credentials for the table
-only.
+only. This path and the `olf query` row above are Trino's; with the DuckDB query
+engine, `olf query` goes through the platform API instead
+([CLI reference](../../reference/cli.md#query-as-yourself)).
 
 ```mermaid
 sequenceDiagram
