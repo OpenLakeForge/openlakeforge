@@ -22,7 +22,6 @@ import yaml
 from olf.common.distribution import RELEASE_VERSION_PATTERN
 
 DEFAULT_CATALOG_PATH = "release/component-catalog.yaml"
-SHA256_DIGEST_PATTERN = re.compile(r"^sha256:[0-9a-f]{64}$")
 ACTION_SHA_PATTERN = re.compile(r"^[0-9a-f]{40}$")
 IMAGE_DIGEST_SUFFIX_PATTERN = re.compile(r"@sha256:[0-9a-f]{64}$")
 
@@ -85,10 +84,6 @@ def catalog_version(catalog: dict[str, Any]) -> str:
 
 def tag_for_version(version: str) -> str:
     return f"v{version}"
-
-
-def version_for_tag(tag: str) -> str:
-    return tag[1:] if tag.startswith("v") else tag
 
 
 def build_manifest(

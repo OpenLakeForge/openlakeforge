@@ -83,10 +83,6 @@ class AzureSdk:
             "state": str(selected.state) if selected.state else "Enabled",
         }
 
-    def account_set(self, subscription: str, *, env: Mapping[str, str] | None = None) -> CommandResult:
-        self._subscription_id = subscription
-        return CommandResult(argv=(), returncode=0, stdout="", stderr="", duration_seconds=0.0)
-
     def _aks_client(self, env: Mapping[str, str] | None = None) -> Any:
         from azure.mgmt.containerservice import ContainerServiceClient
 
