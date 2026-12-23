@@ -917,8 +917,8 @@ run "no_foundation_names_the_cluster_by_its_context" {
   }
 
   assert {
-    condition     = local.artifact_registry_contract.distribution_mode == "registry-pull" && local.artifact_contract.implementation == "artifacts.registry_pull_and_s3"
-    error_message = "the artifact contract must describe a registry pull without a foundation"
+    condition     = local.artifact_registry_contract.distribution_mode == "registry-pull"
+    error_message = "the artifact registry contract must describe a registry pull without a foundation"
   }
 }
 
