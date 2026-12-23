@@ -5,6 +5,8 @@ must answer through recorded break-glass sessions, a person's query is refused
 while the workload path still answers (ADR 0019), and after Dex is restored a
 fresh sign-in must work again and a person's query must run as that person
 (Trino keeps running through the outage). Dex is always restored, even when a step fails.
+On a stage with no Trino, break-glass is proven on Dagster alone, the workload path
+is a catalog read from the user-code pod, and there is no person query route.
 The two timings it logs are the ones recorded in
 docs/architecture/identity/identity-sessions-and-recovery.md.
 """
@@ -35,7 +37,7 @@ from olf.infra.e2e._identity_github import (
 from olf.infra.e2e._perimeter import check_unauthenticated_requests
 from olf.infra.e2e._person_access import person_runner
 from olf.infra.e2e._shell import E2EConfig, E2EError, cfg_environ, kubectl, load_provider_contracts_or_raise
-from olf.infra.e2e._trino import stage_catalog_name, trino_scalar
+from olf.infra.e2e._trino import catalog_tables, has_trino, stage_catalog_name, trino_scalar
 
 REASON = "e2e issuer-outage drill"  # plus a per-run suffix: records are never deleted
 PORTS = {"trino": 15558, "dagster": 15557}
@@ -62,6 +64,7 @@ def run_drill(
     person_path_closed: Callable[[], None],
     person_query: Callable[[], None],
     replicas: int,
+    services: Sequence[str],
     reason: str = REASON,
     clock: Callable[[], float] = time.monotonic,
     pause: Callable[[float], None] = time.sleep,
@@ -75,13 +78,13 @@ def run_drill(
         down = clock()
         if not refused():
             raise E2EError("A fresh sign-in was not refused by the issuer's own error page with Dex scaled to zero.")
-        for service in PORTS:
+        for service in services:
             status = reach(service)
             if status != 200:
                 raise E2EError(f"{service} did not answer 200 through break-glass during the outage (got {status}).")
             first_answer = first_answer or clock() - down
         done = records()
-        for service in PORTS:
+        for service in services:
             mine = [r for r in done if r.get("reason") == reason and r.get("service") == service]
             if not any(r.get("user") and r.get("ended") and "duration_seconds" in r for r in mine):
                 raise E2EError(f"No complete break-glass record for {service}: {done}")
@@ -129,8 +132,10 @@ def check_issuer_outage(cfg: E2EConfig) -> None:
     reason = f"{REASON} {secrets.token_hex(3)}"
     issuer_host = urlsplit(identity["issuer_url"]).hostname
     stage = next(iter(contracts["stages"]))
+    queried_by_trino = has_trino(cfg)
+    services = [service for service in PORTS if queried_by_trino or service != "trino"]
     # The stage's own coordinator, as `olf infra break-glass trino` opens it.
-    trino_service = trino.contract_service(contracts, stage, namespace=namespace)
+    trino_service = trino.contract_service(contracts, stage, namespace=namespace) if queried_by_trino else None
     cluster = break_glass.Cluster(
         Toolkit.default(environ=cfg.environ).kubectl, cfg.kube_context, None, namespace, cfg.namespace, cfg.environ
     )
@@ -175,7 +180,10 @@ def check_issuer_outage(cfg: E2EConfig) -> None:
             )
             if reply.status_code != 401:
                 raise E2EError(f"A query without a token got HTTP {reply.status_code} with Dex down, expected 401.")
-        if trino_scalar(cfg, "SELECT 1") != "1":
+        if not queried_by_trino:
+            # Polaris mints the pod's token from the stage's client credentials, so this needs no issuer.
+            catalog_tables(cfg, sorted(cfg.inventory.gold_namespace_names)[:1])
+        elif trino_scalar(cfg, "SELECT 1") != "1":
             raise E2EError("The workload path did not answer SELECT 1 with Dex down.")
 
     def person_query() -> None:
@@ -256,6 +264,7 @@ def check_issuer_outage(cfg: E2EConfig) -> None:
                 reach=reach,
                 records=records,
                 replicas=replicas,
+                services=services,
                 reason=reason,
             )
         except E2EError:

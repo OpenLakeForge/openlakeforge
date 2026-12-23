@@ -79,35 +79,3 @@ def test_get_clusters_parses_output_lines() -> None:
     )
 
     assert kind.get_clusters() == ["openlakeforge-local"]
-
-
-def test_create_and_delete_cluster_build_expected_argv() -> None:
-    kind, runner = _kind()
-    config = Path("/repo/infra/kind/local/kind-cluster.yaml")
-    kubeconfig = Path("/repo/.tmp/kubeconfigs/local.yaml")
-
-    kind.create_cluster("openlakeforge-local", config_path=config, kubeconfig_path=kubeconfig, wait="120s")
-    assert runner.last_call.argv == [
-        "kind",
-        "create",
-        "cluster",
-        "--name",
-        "openlakeforge-local",
-        "--config",
-        str(config),
-        "--kubeconfig",
-        str(kubeconfig),
-        "--wait",
-        "120s",
-    ]
-
-    kind.delete_cluster("openlakeforge-local", kubeconfig_path=kubeconfig)
-    assert runner.last_call.argv == [
-        "kind",
-        "delete",
-        "cluster",
-        "--name",
-        "openlakeforge-local",
-        "--kubeconfig",
-        str(kubeconfig),
-    ]

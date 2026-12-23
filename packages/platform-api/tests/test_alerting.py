@@ -16,6 +16,7 @@ from typing import Any
 import certifi
 import pytest
 from _alerting_fakes import POLICY, FakeBucket, declare_everything, publish, settings_mapping
+from botocore.exceptions import ClientError
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -23,9 +24,10 @@ from cryptography.x509.oid import NameOID
 from openlakeforge_core.alerts_state import MAX_OUTBOX_RUNS
 from openlakeforge_services.base import ServiceClientError
 from openlakeforge_services.dagster import DagsterClient, DagsterJob, DagsterRun, DagsterSchedule
+from openlakeforge_services.logs import is_missing_key
 from openlakeforge_services.notify import DeliveryResult
 
-from openlakeforge_platform_api import quality_health
+from openlakeforge_platform_api import s3
 from openlakeforge_platform_api.alerting import __main__ as entrypoint
 from openlakeforge_platform_api.alerting.run import run_once
 from openlakeforge_platform_api.alerting.settings import EvaluatorSettings, ReceiverSetting
@@ -1000,7 +1002,7 @@ def test_the_entrypoint_reads_quality_with_its_own_key_for_each_stage_with_a_pre
         clients.append(kwargs)
         return object()
 
-    monkeypatch.setattr(quality_health.boto3, "client", fake_client)
+    monkeypatch.setattr(s3.boto3, "client", fake_client)
     mapping = _with_quality(dev="s3://ops/activations/dev/")
     mapping["stages"] = ["dev", "prod"]
     mapping["dagster_graphql_urls"]["prod"] = "http://dagster-prod/graphql"
@@ -1263,3 +1265,29 @@ def test_an_empty_test_receiver_is_refused_not_run_as_an_evaluation(
     )
 
     assert code == 2 and notifier.sent == [] and out == ""
+
+
+def test_the_client_uses_path_style_and_the_given_bounds() -> None:
+    client = s3.s3_client(
+        "http://store:8333",
+        "us-east-1",
+        "key",
+        "secret",
+        connect_timeout=3,
+        read_timeout=7,
+        max_attempts=2,
+    )
+    config = vars(client.meta.config)
+    assert config["s3"] == {"addressing_style": "path"}
+    assert (config["connect_timeout"], config["read_timeout"]) == (3, 7)
+    # botocore rewrites max_attempts, a count of retries, as a total that includes the first call.
+    assert config["retries"]["total_max_attempts"] == 3
+
+
+def test_only_an_absent_object_is_a_missing_key() -> None:
+    def error(code: str) -> ClientError:
+        return ClientError({"Error": {"Code": code}}, "HeadObject")
+
+    assert all(is_missing_key(error(code)) for code in ("NoSuchKey", "404", "NotFound"))
+    assert not any(is_missing_key(error(code)) for code in ("AccessDenied", "403", "NoSuchBucket"))
+    assert not is_missing_key(ConnectionError("unreachable"))

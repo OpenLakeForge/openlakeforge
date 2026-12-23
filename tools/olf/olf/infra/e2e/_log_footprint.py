@@ -207,10 +207,6 @@ def archive_scan(
     return ArchiveStats(count, compressed, uncompressed, records, seen)
 
 
-def delivery_ratio(stats: ArchiveStats, token: str, expected: int) -> float:
-    return len(stats.seen[token]) / expected if expected else 1.0
-
-
 def render_table(phases: Sequence[PhaseStats], delivered: Mapping[str, tuple[int, int]], memory_limit: int) -> str:
     """The measured phases as a Markdown table, one row per size."""
     mib = 1024**2

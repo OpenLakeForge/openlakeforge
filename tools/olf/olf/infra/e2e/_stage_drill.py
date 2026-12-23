@@ -63,13 +63,17 @@ def namespace_problems(namespaces: Collection[str], present: Sequence[str], abse
     ]
 
 
-def principal_problems(principals: Collection[str], present: Sequence[str], absent: Sequence[str]) -> list[str]:
-    problems = [
-        f"Polaris principal {name} is missing"
-        for stage in present
-        for name in stage_principals(stage)
-        if name not in principals
-    ]
+def principal_problems(
+    principals: Collection[str], present: Sequence[str], absent: Sequence[str], *, with_trino: bool = True
+) -> list[str]:
+    problems = []
+    for stage in present:
+        for name in stage_principals(stage):
+            if not with_trino and name == f"trino-catalog-{stage}":
+                if name in principals:
+                    problems.append(f"Polaris principal {name} still exists, but the stack has no Trino")
+            elif name not in principals:
+                problems.append(f"Polaris principal {name} is missing")
     for stage in absent:
         problems.extend(
             f"Polaris principal {name} still exists" for name in sorted(principals) if principal_stage(name) == stage
@@ -137,4 +141,8 @@ def check_namespaces(cfg: E2EConfig, present: Sequence[str], absent: Sequence[st
 
 
 def check_principals(cfg: E2EConfig, present: Sequence[str], absent: Sequence[str]) -> None:
-    _conclude("Stage Polaris principals", principal_problems(polaris_principals(cfg), present, absent))
+    # Whether there is a Trino holds for every stage, so the run's own stage need not be one the drill kept.
+    stages = load_provider_contracts_or_raise(cfg)["stages"].values()
+    with_trino = all((stage.get("query") or {}).get("coordinator") != "none" for stage in stages)
+    problems = principal_problems(polaris_principals(cfg), present, absent, with_trino=with_trino)
+    _conclude("Stage Polaris principals", problems)

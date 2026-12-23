@@ -400,6 +400,7 @@ _STAGE_BUCKETS = {
 
 @pytest.fixture(autouse=True)
 def _listed_tables(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_isolation, "has_trino", lambda _cfg: True)
     monkeypatch.setattr(_isolation, "list_tables", lambda _cfg, _schema, catalog=None: ["alpha", "beta"])
 
 
@@ -596,3 +597,153 @@ def test_dagster_isolation_defers_to_a_sibling_that_has_not_run_yet(
     _stub_runs(monkeypatch, {"dev": {"d1"}, "prod": set()})
 
     _isolation.check_dagster_state_isolation(e2e_cfg(tmp_path), "dev", "prod")
+
+
+def _answer(kind: str, message: str) -> dict[str, str]:
+    return {"type": kind, "message": message}
+
+
+# What Polaris 1.9.0 answers DEV's own identity: the control succeeds, every other call is refused.
+_REFUSED = {
+    "own_catalog": None,
+    "sibling_catalog": _answer("ForbiddenError", "ForbiddenException: Principal 'p' is not authorized for op X"),
+    "no_token": _answer("UnauthorizedError", "UnauthorizedError: RestError: Unauthorized"),
+    "invalid_token": _answer("UnauthorizedError", "NotAuthorizedException: Not authorized"),
+    "create_table": _answer("ForbiddenError", "ForbiddenException: Invalid locations '[s3://x]' for identifier"),
+    "register_table": _answer("ForbiddenError", "ForbiddenException: Invalid locations '[s3://x]' for identifier"),
+}
+_SLIM_CONTRACTS = {
+    "stages": {
+        stage: {
+            "storage": {"silver": {"bucket_name": f"lakehouse-{stage}-silver"}},
+            "catalog": {"catalog_name": f"lakehouse_{stage}", "warehouse": f"lakehouse_{stage}"},
+            "query": {"coordinator": "none"},
+        }
+        for stage in ("dev", "prod")
+    }
+}
+
+
+def _polaris(monkeypatch: pytest.MonkeyPatch, answers: dict) -> list[tuple[str, str]]:
+    asked: list[tuple[str, str]] = []
+
+    def probe(_cfg, warehouse: str, elsewhere: str) -> dict:
+        asked.append((warehouse, elsewhere))
+        return answers
+
+    monkeypatch.setattr(_isolation, "catalog_isolation_answers", probe)
+    return asked
+
+
+def test_without_trino_polaris_must_refuse_the_sibling_no_token_and_a_foreign_location(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    asked = _polaris(monkeypatch, _REFUSED)
+
+    _isolation.check_keyless_catalog(e2e_cfg(tmp_path), _SLIM_CONTRACTS, "dev", "prod")
+
+    assert asked == [("lakehouse_prod", "s3://lakehouse-prod-silver/zz-olf-e2e-location-probe")]
+
+
+@pytest.mark.parametrize("probe", [name for name in _REFUSED if name != "own_catalog"])
+def test_without_trino_a_forbidden_call_that_succeeds_is_a_breach(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, probe: str
+) -> None:
+    _polaris(monkeypatch, {**_REFUSED, probe: None})
+
+    with pytest.raises(E2EError, match="isolation breach: .* succeeded"):
+        _isolation.check_keyless_catalog(e2e_cfg(tmp_path), _SLIM_CONTRACTS, "dev", "prod")
+
+
+@pytest.mark.parametrize("probe", [name for name in _REFUSED if name != "own_catalog"])
+@pytest.mark.parametrize(
+    "answer",
+    [
+        _answer("ConnectionError", "Failed to establish a new connection"),
+        _answer("NoSuchNamespaceError", "NoSuchNamespaceException: Unable to find warehouse lakehouse_prod"),
+        _answer("BadRequestError", "BadRequestException: Malformed request"),
+    ],
+)
+def test_without_trino_an_unrelated_failure_is_not_a_refusal(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, probe: str, answer: dict[str, str]
+) -> None:
+    _polaris(monkeypatch, {**_REFUSED, probe: answer})
+
+    with pytest.raises(E2EError, match="not as a Polaris refusal"):
+        _isolation.check_keyless_catalog(e2e_cfg(tmp_path), _SLIM_CONTRACTS, "dev", "prod")
+
+
+@pytest.mark.parametrize("probe", ["sibling_catalog", "create_table", "register_table"])
+def test_without_trino_a_403_for_another_reason_is_not_a_refusal(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, probe: str
+) -> None:
+    _polaris(monkeypatch, {**_REFUSED, probe: _answer("ForbiddenError", "ForbiddenException: purge is disabled")})
+
+    with pytest.raises(E2EError, match="not as a Polaris refusal"):
+        _isolation.check_keyless_catalog(e2e_cfg(tmp_path), _SLIM_CONTRACTS, "dev", "prod")
+
+
+@pytest.mark.parametrize(
+    ("answers", "message"),
+    [
+        ({**_REFUSED, "own_catalog": _answer("UnauthorizedError", "no")}, "positive control failed"),
+        ({name: answer for name, answer in _REFUSED.items() if name != "own_catalog"}, "positive control failed"),
+        ({name: answer for name, answer in _REFUSED.items() if name != "no_token"}, "not as a Polaris refusal"),
+    ],
+)
+def test_without_trino_a_failed_control_or_a_missing_answer_is_not_isolation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, answers: dict, message: str
+) -> None:
+    _polaris(monkeypatch, answers)
+
+    with pytest.raises(E2EError, match=message):
+        _isolation.check_keyless_catalog(e2e_cfg(tmp_path), _SLIM_CONTRACTS, "dev", "prod")
+
+
+def test_without_trino_the_suite_records_a_skip_for_trino_and_never_queries_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _cluster(monkeypatch, ("dev", "prod"))
+    monkeypatch.setattr(_isolation, "has_trino", lambda _cfg: False)
+    for name in ("trino_query", "processing_credential", "check_keyless_trino"):
+        monkeypatch.setattr(_isolation, name, lambda *_a, **_kw: pytest.fail("the stage has no Trino"))
+    monkeypatch.setattr(_isolation, "load_provider_contracts_or_raise", lambda _cfg: _slim_with_buckets())
+    _polaris(monkeypatch, _REFUSED)
+
+    _isolation.check_stage_isolation(_stage_cfg(tmp_path, "dev"))
+
+    results = {r["probe"]: r for r in _report(tmp_path, "dev")["results"]}
+    assert (results["trino-catalog"]["status"], results["trino-catalog"]["detail"]) == (
+        "skipped",
+        "the stage deploys no Trino",
+    )
+    assert results["polaris-catalog"]["status"] == "passed"
+    assert results["object-storage"]["status"] == "passed"
+
+
+def _slim_with_buckets() -> dict:
+    contracts = _contracts(("dev", "prod"))
+    for stage, contract in contracts["stages"].items():
+        contract["catalog"] = {"catalog_name": f"lakehouse_{stage}"}
+    return contracts
+
+
+@pytest.mark.parametrize(
+    ("bucket", "message"),
+    [("prod", None), ("dev", "reads data files from .*dev-"), (None, "no data files")],
+)
+def test_without_trino_table_locations_come_from_the_catalog(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, bucket: str | None, message: str | None
+) -> None:
+    cfg = replace(e2e_cfg(tmp_path), namespace="olf-prod")
+    gold = cfg.inventory.products[0].gold_namespace
+    monkeypatch.setattr(_isolation, "has_trino", lambda _cfg: False)
+    monkeypatch.setattr(_isolation, "trino_query", lambda *_a, **_kw: pytest.fail("the stage has no Trino"))
+    paths = [] if bucket is None else [f"s3://{bucket}-gold/fct/data/a.parquet"]
+    monkeypatch.setattr(_isolation, "catalog_data_files", lambda _cfg, schemas: {gold: {"fct_orders": paths}})
+
+    if message is None:
+        _isolation._check_table_locations(cfg, _STAGE_BUCKETS, "prod")
+        return
+    with pytest.raises(E2EError, match=message):
+        _isolation._check_table_locations(cfg, _STAGE_BUCKETS, "prod")

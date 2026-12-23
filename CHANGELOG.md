@@ -30,6 +30,11 @@ for how a release is cut and verified.
   `spec.provider.account.resource_group` (#1933).
 - `olf infra contracts env` and its old path `olf contracts env`. It failed with an
   uncaught error on any applied platform, and nothing used it.
+- `--namespace` on `olf infra deploy`, `plan`, `doctor`, `destroy`, `status`, `forward`,
+  `report import`, `report export`, `dbt parse`, `catalog sync-namespaces` and
+  `openmetadata deploy-metadata`, `drift`, `quality-sync`, `bootstrap`, `list-domains`. Each always
+  refused it; namespaces come from the Deployment Profile. Use `--stage` to select a stage where
+  the command has it.
 
 ### Added
 
@@ -103,6 +108,11 @@ for how a release is cut and verified.
   deployment's CA is no longer confused with the one trusted before. A deployed CA keeps its name,
   `olf infra restore` brings the backed-up name back with it, and `olf infra access trust` uses the
   name as the NSS nickname (#2058).
+- A failed read or write of the artifact store names the S3 error code and the
+  endpoint. On `ovhcloud`, olf retries a refusal of the platform key
+  (`InvalidAccessKeyId`, `SignatureDoesNotMatch`) for about two minutes before
+  failing. On `ovhcloud`, `scaleway` and `onprem`, an empty S3 endpoint is now
+  an error instead of a request to AWS (#1983).
 - On Polars, DuckDB and Spark, the dbt step of a job `jobs.yml` does not list now
   takes the `dbt` part of `spec.jobs.size`, not the run pod's resources (#1944).
 - The run pod of a job `jobs.yml` does not list now requests the `run` part of

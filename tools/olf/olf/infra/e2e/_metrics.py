@@ -32,6 +32,7 @@ from olf.infra.e2e import _log_delivery as delivery
 from olf.infra.e2e._identity_github import dex_points_at_stub, github_stub, log_skip
 from olf.infra.e2e._perimeter_bearer import API_READ_TIMEOUT, CLI_CLIENT, PLATFORM_API_HOST_REF, SCOPE, issue_id_token
 from olf.infra.e2e._shell import E2EConfig, E2EError, cfg_environ, kubectl, load_provider_contracts_or_raise
+from olf.infra.e2e._trino import has_trino
 
 # ADR 0024, decision 3: the labels a served series may carry, and the head-series operating target.
 ALLOWED_LABELS = frozenset({"stage", "component", "service", "domain"})
@@ -61,6 +62,12 @@ PLATFORM_SOURCES: dict[str, tuple[str, ...]] = {
     "kubelet nodes": ("node_cpu_usage_cores", "node_memory_working_set_bytes"),
     "seaweedfs volumes": ("object_store_disk_used_bytes", "object_store_disk_free_bytes"),
 }
+
+
+def _stage_sources(cfg: E2EConfig) -> dict[str, tuple[str, ...]]:
+    """`STAGE_SOURCES` this deployment has: a stage with no Trino has no coordinator to scrape."""
+    queried_by_trino = has_trino(cfg)
+    return {source: names for source, names in STAGE_SOURCES.items() if queried_by_trino or source != "trino"}
 
 
 def has_points(envelope: Mapping[str, Any]) -> bool:
@@ -339,7 +346,7 @@ def check_metrics_reads(cfg: E2EConfig) -> None:
         stage_envelopes = {name: api.read(path) for name, path in stage_series_paths(stage).items()}
         platform_envelopes = {name: api.read(path) for name, path in platform_series_paths().items()}
         missing = {
-            **missing_sources(stage_envelopes, STAGE_SOURCES),
+            **missing_sources(stage_envelopes, _stage_sources(cfg)),
             **missing_sources(platform_envelopes, PLATFORM_SOURCES),
         }
         for name, envelope in {**stage_envelopes, **platform_envelopes}.items():
@@ -376,7 +383,12 @@ def check_metrics_cardinality(cfg: E2EConfig) -> None:
         _prometheus_get(cfg, query_url, "/api/v1/series", {"match[]": '{__name__=~"olf:.+"}', "start": start})
     )
     log.info(f"Prometheus holds {heads:.0f} head series; {len(rules)} olf: series in the last day.")
-    served = {s.rule for s in catalog_for(MetricScope.STAGE) + catalog_for(MetricScope.PLATFORM) if s.rule}
+    queried_by_trino = has_trino(cfg)
+    served = {
+        s.rule
+        for s in catalog_for(MetricScope.STAGE) + catalog_for(MetricScope.PLATFORM)
+        if s.rule and (queried_by_trino or s.jobs != ("trino",))
+    }
     if absent := served - {labels.get("__name__") for labels in rules}:
         raise E2EError(f"recording rules with no series in the last day: {sorted(absent)}")
     if violations := label_violations(rules):

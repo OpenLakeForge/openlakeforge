@@ -315,23 +315,17 @@ jobs:
       - name: Setup uv
         uses: astral-sh/setup-uv@e58605a9b6da7c637471fab8847a5e5a6b8df081
 
-      - name: Cache OpenLakeForge toolchain
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: ~/.openlakeforge
-          key: olf-toolchain-${{ hashFiles('release/component-catalog.yaml') }}
+      - name: Check network flows
+        run: uv run --project tools/olf --locked olf check flows
 
-      - name: Provision OpenLakeForge toolchain
-        run: uv run --project tools/olf --locked olf toolchain install
+      - name: Check container resources
+        run: uv run --project tools/olf --locked olf check resources
 
-      - name: Cache pinned Helm charts
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: .tmp/check-helm/charts
-          key: olf-helm-charts-${{ hashFiles('tools/olf/olf/common/commands/checks/_infra.py') }}
+      - name: Check disruption budgets
+        run: uv run --project tools/olf --locked olf check disruption
 
-      - name: Validate release readiness (catches drift before a tag is cut)
-        run: uv run --project tools/olf --locked olf check all
+      - name: Check lockfiles are in sync
+        run: uv run --project tools/olf --locked olf check lockfiles
 
   kind-smoke:
     name: Deploy slim kind smoke

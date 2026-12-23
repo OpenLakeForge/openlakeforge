@@ -12,6 +12,7 @@ from typing import Any, get_args
 
 import pytest
 import requests
+from botocore.config import Config
 from botocore.exceptions import ClientError, EndpointConnectionError
 from openlakeforge_core import HealthState, Signal, SignalKind, SpoolObservation
 from openlakeforge_core.quality_sync import PublicationThresholds, SyncSummary
@@ -23,7 +24,6 @@ from openlakeforge_platform_api.service_probes import (
     ProbeError,
     ServiceProbes,
     StageTargets,
-    bounded_s3_config,
     in_cluster_kube_list,
 )
 
@@ -572,17 +572,10 @@ def test_hung_probes_hold_a_bounded_number_of_threads_across_many_calls() -> Non
         release.set()
 
 
-def test_the_s3_config_and_in_cluster_refuse_an_unbounded_store() -> None:
-    config = bounded_s3_config(timedelta(seconds=5))
-    assert (vars(config)["connect_timeout"], vars(config)["read_timeout"], vars(config)["retries"]) == (
-        5.0,
-        5.0,
-        {"max_attempts": 1},
-    )
-
+def test_in_cluster_refuses_an_unbounded_store() -> None:
     class Meta:
         def __init__(self, seconds: float) -> None:
-            self.config = bounded_s3_config(timedelta(seconds=seconds))
+            self.config = Config(connect_timeout=seconds, read_timeout=seconds)
 
     class Client(Store):
         def __init__(self, seconds: float) -> None:

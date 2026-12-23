@@ -20,6 +20,7 @@ from typing import Any
 
 from botocore.exceptions import ClientError
 from fastapi import HTTPException, Query, Request
+from openlakeforge_services.logs import is_missing_key
 from starlette.concurrency import run_in_threadpool
 
 from openlakeforge_platform_api.audit import AuditLog, Outcome, audited, record
@@ -49,7 +50,6 @@ log = logging.getLogger(__name__)
 PART_BYTES = 8 * 1024 * 1024
 MAX_KEYS = 1000
 AUDIT_READ_ONLY = "the audit records are read-only"
-_NOT_FOUND = ("NoSuchKey", "404", "NotFound")
 _PRECONDITION_FAILED = ("PreconditionFailed", "412", "ConditionalRequestConflict")
 _SHOWN_KEYS = 3
 _MAX_TARGET_CHARS = 512
@@ -81,7 +81,7 @@ def _exists(store: FileStore, bucket: str, key: str) -> bool:
     try:
         store.head_object(Bucket=bucket, Key=key)
     except ClientError as exc:
-        if _error_code(exc) in _NOT_FOUND:
+        if is_missing_key(exc):
             return False
         raise
     return True
@@ -398,7 +398,7 @@ def _move_file(store: FileStore, bucket: str, source: str, destination: str) -> 
     try:
         etag = str(store.head_object(Bucket=bucket, Key=source)["ETag"])
     except ClientError as exc:
-        if _error_code(exc) in _NOT_FOUND:
+        if is_missing_key(exc):
             raise HTTPException(status_code=404, detail=f"{source!r} does not exist") from exc
         raise
     if _exists(store, bucket, destination):
