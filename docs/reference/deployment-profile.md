@@ -446,10 +446,9 @@ With `polars`:
   the stage's own key, as Trino does
   ([ADR 0019](../adr/0019-data-plane-authorization-deferral.md) D4). On AWS
   and Azure it is refused: AWS catalogs Gold in Glue, and Azure has not run it.
-- The project-code image installs `dbt-polars` 0.6.2+olf.3, built from a fork
-  of dbt-polars' main until a release includes it. The Gold project's dbt-trino
-  configs, `on_table_exists` and `view_security`, mean nothing to Polars: the
-  build ignores them and logs one warning for each model.
+- The project-code image installs `dbt-polars` 0.7.0. The Gold project's
+  dbt-trino configs, `on_table_exists` and `view_security`, mean nothing to
+  Polars: the build ignores them and logs one warning for each model.
 - Each product's dbt build runs in its own Kubernetes Job. Give it the memory
   its models need with the `dbt` part of its job in
   [`jobs.yml`](descriptors.md#jobsyml).

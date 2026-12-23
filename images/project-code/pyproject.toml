@@ -25,12 +25,9 @@ dependencies = [
   # dbt engine the runtime is built and tested against.
   "dbt-core==1.11.17",
   "dbt-duckdb==1.12.0",
-  # Builds Gold when spec.compute.engine is polars. dbt-polars' main at a794447: 0.6.2 plus
-  # datamindedbe/dbt-polars#108, which warns on the Gold project's dbt-trino configs instead of
-  # failing, and #107. Built from the openlakeforge/upstream-main branch of the fork, commit
-  # 174da92322ece322dc2029491250f95e39bd7f63, until a release includes them. Its hash is in
-  # requirements.lock. Its Iceberg extra's pins are already the image's (pyiceberg 0.12.0).
-  "dbt-polars[iceberg] @ https://github.com/malon64/dbt-polars/releases/download/v0.6.2%2Bolf.3/dbt_polars-0.6.2%2Bolf.3-py3-none-any.whl",
+  # Builds Gold when spec.compute.engine is polars. Its Iceberg extra's pins are already
+  # the image's (pyiceberg 0.12.0).
+  "dbt-polars[iceberg]==0.7.0",
   "dbt-trino==1.10.2",
   "dlt[s3]>=1.17,<2",
   "floe-python==1.7.0",
