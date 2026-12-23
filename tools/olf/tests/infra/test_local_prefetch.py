@@ -312,7 +312,7 @@ def test_canary_image_is_loaded_into_nodes_before_its_pods_are_created() -> None
         network_canary.require_policy_enforcement(_config(_REPO_ROOT), _toolkit(runner), env={})
 
     argvs = [c.argv for c in runner.calls]
-    loaded = next(i for i, a in enumerate(argvs) if "import" in a and "ctr" in a)
+    loaded = next(i for i, a in enumerate(argvs) if a[3:5] == ["crictl", "pull"])
     assert loaded < argvs.index(["kubectl", "create"])
 
 
