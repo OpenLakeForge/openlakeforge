@@ -177,6 +177,14 @@ def test_the_superset_users_job_may_read_only_the_platform_api_superset_secrets(
     assert _grants([_rule(["secrets"], ["get"], ["superset-credentials"])], sa)
 
 
+def test_the_gateway_key_job_may_read_only_its_own_stages_key() -> None:
+    sa = ("olf-system", "query-gateway-key-dev")
+    for name in ("olf-query-gateway-key-dev", "query-gateway-key"):
+        assert not _grants([_rule(["secrets"], ["create"]), _rule(["secrets"], ["get"], [name])], sa)
+    assert _grants([_rule(["secrets"], ["get"], ["olf-query-gateway-key-prod"])], sa)
+    assert _grants([_rule(["secrets"], ["get"])], sa)
+
+
 def test_service_accounts_cover_every_deployed_stage(monkeypatch: pytest.MonkeyPatch) -> None:
     def fake(_cfg: object, argv: list[str], **_k: object) -> str:
         if argv[:2] == ["get", "namespace"]:
