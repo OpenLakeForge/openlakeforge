@@ -16,11 +16,10 @@ from openlakeforge_core import gold_role_tag
 from openlakeforge_core.inventory import LakehouseInventory
 
 from .glossary_publish import om_fqns
-from .governance import (
+from .governance import MetadataConfig, MetadataReconciler
+from .governance_payloads import (
     FRESHNESS_POLICY_PROPERTY,
     DomainSpec,
-    MetadataConfig,
-    MetadataReconciler,
     domain_payload,
     freshness_policy,
     olf_tag_differences,
