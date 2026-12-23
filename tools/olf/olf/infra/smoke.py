@@ -13,6 +13,7 @@ from pathlib import Path
 from olf.common import config, log
 from olf.common.deployment.context import DeploymentContext, Profile
 from olf.common.deployment.errors import DeploymentError
+from olf.common.profile import Provider
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra import e2e
 from olf.infra.deployment import contract_env
@@ -39,7 +40,8 @@ def run(
     kubeconfig_path = Path(env.get("LOCAL_KUBECONFIG_PATH", root / ".tmp/kubeconfigs/local.yaml"))
     # No namespace override: the local root derives its namespaces from the
     # resolved topology, and the smoke suite must target what it deployed.
-    context = DeploymentContext.local(
+    context = DeploymentContext.for_provider(
+        Provider.LOCAL,
         repo_root=root,
         profile=Profile.SLIM,
         cluster_name=cluster_name,
