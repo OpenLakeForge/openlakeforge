@@ -212,6 +212,7 @@ REQUIRED_PATHS: tuple[str, ...] = (
     "packages/runtime/openlakeforge_runtime/dbt/profiles/trino.yml",
     "packages/runtime/openlakeforge_runtime/dbt/render_profiles.py",
     "packages/runtime/openlakeforge_runtime/product_dagster.py",
+    "packages/runtime/openlakeforge_runtime/run_evidence.py",
     "packages/runtime/openlakeforge_runtime/s3_artifacts.py",
     "lakehouse_code/__init__.py",
     "lakehouse_code/governance.yml",
