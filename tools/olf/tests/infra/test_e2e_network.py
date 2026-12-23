@@ -177,6 +177,14 @@ def test_the_superset_users_job_may_read_only_the_platform_api_superset_secrets(
     assert _grants([_rule(["secrets"], ["get"], ["superset-credentials"])], sa)
 
 
+def test_the_gateway_key_job_may_read_only_its_own_stages_key() -> None:
+    sa = ("olf-system", "query-gateway-key-dev")
+    for name in ("olf-query-gateway-key-dev", "query-gateway-key"):
+        assert not _grants([_rule(["secrets"], ["create"]), _rule(["secrets"], ["get"], [name])], sa)
+    assert _grants([_rule(["secrets"], ["get"], ["olf-query-gateway-key-prod"])], sa)
+    assert _grants([_rule(["secrets"], ["get"])], sa)
+
+
 def test_service_accounts_cover_every_deployed_stage(monkeypatch: pytest.MonkeyPatch) -> None:
     def fake(_cfg: object, argv: list[str], **_k: object) -> str:
         if argv[:2] == ["get", "namespace"]:
@@ -290,15 +298,6 @@ def test_cert_manager_documented_grants_pass() -> None:
     pods = [_rule(["pods", "services"], ["create"])]
     assert not _grants(pods, cm, "ClusterRole", "cert-manager-controller-challenges")
     assert not _grants([_rule(["secrets"], ["create"])], wh, "Role", "cert-manager-webhook:dynamic-serving")
-
-
-def test_the_query_gateway_key_job_grants_pass() -> None:
-    # The two Roles of modules/query/duckdb-stage/gateway_key.tf.
-    job = ("olf-system", "query-gateway-key-dev")
-    for name in ("olf-query-gateway-key-dev", "query-gateway-key"):
-        rules = [_rule(["secrets"], ["create"]), _rule(["secrets"], ["get"], [name])]
-        assert not _grants(rules, job, "Role", "query-gateway-key-dev")
-    assert _grants([_rule(["secrets"], ["get"], ["other"])], job, "Role", "query-gateway-key-dev")
 
 
 def test_no_flow_row_names_the_stage_coordinators_as_a_shared_workload() -> None:

@@ -131,3 +131,14 @@ def test_a_named_grant_is_reported_except_the_key_jobs_read_of_its_key() -> None
         _review(job, "list", "secrets"),
     ]
     assert len(_duckdb_security.access_problems([control, *others], NAMESPACE, "olf-system")) == len(others)
+
+
+def test_only_the_exact_secret_readers_of_the_platform_namespace_may_read_secrets() -> None:
+    def reads(account: str) -> dict:
+        return _review(f"system:serviceaccount:{account}", "get", "secrets", name="query-gateway-key")
+
+    control = _review(GATEWAY, "get", "sandboxclaims", name="c")
+    exact = [reads(f"olf-system:{name}") for name in ("cert-manager", "cert-manager-cainjector", "traefik")]
+    assert _duckdb_security.access_problems([control, *exact], NAMESPACE, "olf-system") == []
+    others = [reads("olf-system:cert-manager-untrusted"), reads("olf-dev:traefik")]
+    assert len(_duckdb_security.access_problems([control, *others], NAMESPACE, "olf-system")) == len(others)

@@ -29,7 +29,6 @@ from olf.infra.e2e._duckdb import (
 )
 from olf.infra.e2e._isolation import stage_bucket_objects
 from olf.infra.e2e._network import (
-    CLUSTER_SECRET_READERS,
     DENIED,
     SERVICE_ACCOUNT_GROUP,
     TRINO_LABELS,
@@ -240,10 +239,19 @@ def pod_readers(platform_namespace: str) -> dict[str, frozenset[str]]:
     }
 
 
+def secret_readers(platform_namespace: str) -> frozenset[str]:
+    """The accounts that read every Secret by design: Traefik (ADR 0017 E4), and cert-manager's controller and
+    cainjector (E5). Exact, so a name that only starts like one of them, or lives elsewhere, is reported."""
+    return frozenset(
+        f"system:serviceaccount:{platform_namespace}:{name}"
+        for name in ("cert-manager", "cert-manager-cainjector", "traefik")
+    )
+
+
 def access_problems(reviews: Sequence[Mapping[str, Any]], namespace: str, platform_namespace: str) -> list[str]:
     """Every allowed review nothing documents. The gateway reads claims (ADR 0026 D8), the agent-sandbox controller
-    runs them, the documented cluster-wide Secret readers read Secrets (ADR 0017 E4, E5), `pod_readers` pods, and the
-    Job that keeps the gateway's key reads that Secret."""
+    runs them, `secret_readers` read Secrets, `pod_readers` pods, and the Job that keeps the gateway's key reads that
+    Secret."""
     gateway = f"system:serviceaccount:{namespace}:{GATEWAY}"
     accepted = pod_readers(platform_namespace)
     stage = namespace.removeprefix("olf-").removesuffix("-query")
@@ -263,7 +271,7 @@ def access_problems(reviews: Sequence[Mapping[str, Any]], namespace: str, platfo
             continue
         if user == CONTROLLER and resource in ("pods", "sandboxes", CLAIM_RESOURCE):
             continue
-        if resource == "secrets" and user.rsplit(":", 1)[-1].startswith(CLUSTER_SECRET_READERS):
+        if resource == "secrets" and user in secret_readers(platform_namespace):
             continue
         if resource == "pods" and asked["verb"] in accepted.get(user, ()):
             continue
