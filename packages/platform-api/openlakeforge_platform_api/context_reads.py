@@ -257,8 +257,11 @@ def get_glossary_term(request: Request, stage: str, fqn: str) -> GlossaryTermCon
 
 
 def _table(request: Request, stage: str, schema: str, table: str) -> str | None:
-    """`<catalog>.<schema>.<table>` in `stage`, or None when the stage names no Trino catalog."""
+    """The name a person's query uses for the table in `stage`, or None when the stage offers no query."""
     settings = request.app.state.settings
+    if settings.query_engine == "duckdb":
+        # The query gateway attaches the stage's catalog as `lake` on every person's pod, whatever its Polaris name.
+        return f"lake.{schema}.{table}" if stage in settings.query_gateways else None
     endpoint = settings.query_endpoints.get(stage)
     if endpoint is None:
         return None
