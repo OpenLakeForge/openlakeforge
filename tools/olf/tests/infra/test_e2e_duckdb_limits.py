@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 from conftest import e2e_cfg
 
 from olf.common.profile import QueryEngine
@@ -69,6 +71,29 @@ def test_an_interrupted_query_exits_130_and_says_it_was_cancelled() -> None:
     assert _duckdb_limits.interrupt_problems(130, "query cancelled\n") == []
     assert _duckdb_limits.interrupt_problems(1, "query cancelled\n")
     assert _duckdb_limits.interrupt_problems(130, "interrupted before the query had an id to cancel")
+
+
+def test_olf_query_gets_the_profile_file_the_run_was_given(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    commands: list[list[str]] = []
+    monkeypatch.setattr(_duckdb_limits, "load_provider_contracts_or_raise", lambda _cfg: {"shared": {"identity": {}}})
+    monkeypatch.setattr(_duckdb_limits, "user_trust_environment", lambda _route: contextlib.nullcontext())
+    monkeypatch.setattr(_duckdb_limits, "cli_instance", lambda _identity: None)
+    monkeypatch.setattr(_duckdb_limits, "_sign_in", lambda *_args: None)
+    monkeypatch.setattr(_duckdb_limits.subprocess, "Popen", lambda argv, **_kwargs: commands.append(argv))
+    client = SimpleNamespace(api=SimpleNamespace(route=None), stage="uat")
+    project = SimpleNamespace(paths=SimpleNamespace(project=SimpleNamespace(root=tmp_path)))
+    custom = tmp_path / "custom.yaml"
+
+    for profile_file in (custom, None):
+        cfg = dataclasses.replace(e2e_cfg(tmp_path), deployment=project, profile_file=profile_file)
+        with _duckdb_limits._olf_query(cfg, client) as start:
+            start("select 1", "csv")
+
+    assert [argv[argv.index("--profile-file") + 1] for argv in commands] == [
+        str(custom),
+        str(tmp_path / "openlakeforge.yaml"),
+    ]
+    assert [argv[argv.index("--stage") + 1] for argv in commands] == ["uat", "uat"]
 
 
 def test_cpu_and_memory_are_read_from_the_cgroup_files() -> None:

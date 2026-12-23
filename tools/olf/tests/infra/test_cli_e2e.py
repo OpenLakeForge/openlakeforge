@@ -360,11 +360,13 @@ def test_e2e_run_file_selects_the_topology_that_reaches_contract_parsing(
     _write_profile(tmp_path / "openlakeforge.yaml", name="project-default", preset="slim")
 
     monkeypatch.setenv("OPENLAKEFORGE_REPO_ROOT", str(tmp_path))
-    monkeypatch.setattr("olf.infra.e2e.run", lambda *a, **k: None)
+    ran: dict = {}
+    monkeypatch.setattr("olf.infra.e2e.run", lambda *a, **k: ran.update(k))
 
     result = runner.invoke(app, ["infra", "e2e", "run", "--env", "local", "-f", str(deployed / "openlakeforge.yaml")])
 
     assert result.exit_code == 0, result.output
+    assert ran["profile_file"] == (deployed / "openlakeforge.yaml").resolve()
     topology = contract_env_calls[0]["topology"]
     assert (topology.profile_name, topology.preset.value) == ("nightly-full", "full")
     assert contract_env_calls[0]["repo_root"] == deployed

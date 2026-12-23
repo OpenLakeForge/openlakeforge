@@ -169,7 +169,7 @@ def _olf_query(cfg: E2EConfig, client: Client) -> Iterator[Callable[[str, str], 
     route = client.api.route
     identity = load_provider_contracts_or_raise(cfg)["shared"]["identity"]
     command = str(Path(sys.executable).with_name("olf"))
-    profile = str(cfg.deployment.paths.project.root / "openlakeforge.yaml")
+    profile = str(cfg.profile_file or cfg.deployment.paths.project.root / "openlakeforge.yaml")
     with tempfile.TemporaryDirectory(prefix="olf-e2e-home-") as home, user_trust_environment(route):
         _sign_in(route, cfg, cli_instance(identity), LOGINS[ANALYST], Path(home))
 

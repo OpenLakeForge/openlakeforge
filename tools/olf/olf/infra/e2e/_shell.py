@@ -83,6 +83,8 @@ class E2EConfig:
     seaweedfs_local_port: int | None = None
     # The DeploymentContext `olf infra e2e run` resolved; the rotation drill re-applies the platform from it.
     deployment: Any = None
+    # The Deployment Profile `-f` named; None where the project root's openlakeforge.yaml is the one.
+    profile_file: Path | None = None
     # "core" skips the slow drills (FullAssertion.tier == "drill"); "all" runs them.
     checks: Checks = "all"
     # The groups of the full suite to run; empty runs every one.

@@ -165,6 +165,7 @@ def run(
     repo_root: Path | None = None,
     distribution_root: Path | None = None,
     deployment: Any = None,
+    profile_file: Path | None = None,
     environ: Mapping[str, str],
 ) -> None:
     cfg = connect(
@@ -180,6 +181,7 @@ def run(
         deployment=deployment,
         environ=environ,
     )
+    cfg = dataclasses.replace(cfg, profile_file=profile_file)
     check_pods_ready(cfg)
     if cfg.suite == "smoke":
         run_smoke(cfg)
