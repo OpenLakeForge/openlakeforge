@@ -8,13 +8,13 @@
 # than minting credentials only in Kubernetes, makes a stage Secret incapable of
 # authenticating as a different stage.
 #
-# Who exists and what each may do is the shared identities module's rows, the
+# Who exists and what each may do is the rows of modules/storage/identities, the
 # same ones the cloud stores read; this file translates a row into SeaweedFS's
 # action strings.
 locals {
   auth_secret_name = "${var.release_name}-s3-auth"
 
-  platform_row     = one([for row in module.identities.rows : row if row.admin])
+  platform_row     = one([for row in var.identities.rows : row if row.admin])
   admin_namespaces = local.platform_row.namespaces
 
   # A prefix grant ends in `*`. SeaweedFS 4.54 matches an action with
@@ -22,7 +22,7 @@ locals {
   # end in `/` and `activations/dev/` never reaches a stage named `dev2`. A
   # whole-bucket grant names the bucket alone.
   auth_identities = [
-    for row in module.identities.rows : {
+    for row in var.identities.rows : {
       name       = row.name
       secret     = row.secret
       namespaces = row.namespaces
@@ -36,8 +36,8 @@ locals {
 
   # Every namespace that receives a Secret, with the names it may read.
   credential_secret_names = {
-    for namespace in distinct(flatten([for row in module.identities.rows : row.namespaces])) : namespace => concat(
-      [for row in module.identities.rows : row.secret if contains(row.namespaces, namespace)],
+    for namespace in distinct(flatten([for row in var.identities.rows : row.namespaces])) : namespace => concat(
+      [for row in var.identities.rows : row.secret if contains(row.namespaces, namespace)],
       namespace == var.namespace ? [local.auth_secret_name] : [],
     )
   }
@@ -47,8 +47,11 @@ locals {
   # identity lives in SeaweedFS's one default account, so the trust policy names
   # the platform identity Polaris signs its storage calls with.
   sts_role_arn = "arn:aws:iam::000000000000:role/polaris-vending"
-  vending_buckets = length(var.stage_credentials) > 0 ? distinct(flatten([
-    for stage in values(var.stage_credentials) : [stage.bronze_bucket_name, stage.silver_bucket_name, stage.gold_bucket_name]
+  # A stage row's whole-bucket grants are its layer buckets.
+  stage_row_names = [for stage in keys(var.identities.stage_credentials) : "openlakeforge-${stage}"]
+  vending_buckets = length(local.stage_row_names) > 0 ? distinct(flatten([
+    for row in var.identities.rows : [for grant in row.grants : grant.bucket if grant.prefix == ""]
+    if contains(local.stage_row_names, row.name)
   ])) : var.bucket_names
 
   # The gateway's advanced IAM file, less the STS signing key the Job adds. A
@@ -98,27 +101,9 @@ locals {
     auth_secret      = local.auth_secret_name
     s3_deployment    = local.s3_service_name
     identities       = jsonencode(local.auth_identities)
-    scoped_pairs     = join(" ", [for row in module.identities.rows : "${row.secret}=${join(",", row.namespaces)}" if !row.admin])
+    scoped_pairs     = join(" ", [for row in var.identities.rows : "${row.secret}=${join(",", row.namespaces)}" if !row.admin])
     iam_config       = jsonencode(local.iam_config)
   })
-}
-
-module "identities" {
-  source = "../identities"
-
-  namespace                      = var.namespace
-  workload_namespaces            = var.workload_namespaces
-  credentials_secret_name        = var.credentials_secret_name
-  bucket_names                   = var.bucket_names
-  stage_credentials              = var.stage_credentials
-  log_reader_credentials         = var.log_reader_credentials
-  quality_reader_credentials     = var.quality_reader_credentials
-  quality_sync_credentials       = var.quality_sync_credentials
-  audit_writer_credentials       = var.audit_writer_credentials
-  log_collector_credentials      = var.log_collector_credentials
-  alerts_credentials             = var.alerts_credentials
-  alert_state_reader_credentials = var.alert_state_reader_credentials
-  files_credentials              = var.files_credentials
 }
 
 # Earlier releases generated the keys in Terraform. The Secrets stay in the

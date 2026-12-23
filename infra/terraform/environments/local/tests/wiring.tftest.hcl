@@ -366,7 +366,7 @@ run "slim_renders_no_quality_reconciler" {
   }
 
   assert {
-    condition     = length(module.seaweedfs[0].quality_sync_secret_names) == 0
+    condition     = length(module.seaweedfs[0].identities.quality_sync_secret_names) == 0
     error_message = "a deployment without governance must mint no quality sync key"
   }
 
@@ -394,7 +394,7 @@ run "a_governed_stage_gets_a_reconciler_pinned_to_it" {
   }
 
   assert {
-    condition     = module.seaweedfs[0].quality_sync_secret_names == { dev = "quality-reconciler-dev-s3-creds" }
+    condition     = module.seaweedfs[0].identities.quality_sync_secret_names == tomap({ dev = "quality-reconciler-dev-s3-creds" })
     error_message = "the reconciler's key is the stage's own"
   }
 
@@ -860,18 +860,21 @@ run "services_read_the_object_store_through_one_seam" {
         sts_role_arn            = "arn:test"
         sts_endpoint            = "http://store.test"
       }
-      stage_credentials = {
-        dev  = { credentials_secret_name = "dev-creds", access_key_id_key = "AK", secret_access_key_key = "SK" }
-        prod = { credentials_secret_name = "prod-creds", access_key_id_key = "AK", secret_access_key_key = "SK" }
+      identities = {
+        rows = []
+        stage_credentials = {
+          dev  = { credentials_secret_name = "dev-creds", access_key_id_key = "AK", secret_access_key_key = "SK" }
+          prod = { credentials_secret_name = "prod-creds", access_key_id_key = "AK", secret_access_key_key = "SK" }
+        }
+        log_reader_secret_name         = "log-reader"
+        quality_reader_secret_names    = {}
+        quality_sync_secret_names      = {}
+        audit_writer_secret_name       = "audit-writer"
+        log_collector_secret_name      = "log-collector"
+        files_secret_name              = "files"
+        alert_state_reader_secret_name = "alert-state"
+        alerts_secret_name             = "alerts"
       }
-      log_reader_secret_name         = "log-reader"
-      quality_reader_secret_names    = {}
-      quality_sync_secret_names      = {}
-      audit_writer_secret_name       = "audit-writer"
-      log_collector_secret_name      = "log-collector"
-      files_secret_name              = "files"
-      alert_state_reader_secret_name = "alert-state"
-      alerts_secret_name             = "alerts"
     }
   }
 
