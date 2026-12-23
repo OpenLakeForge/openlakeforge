@@ -211,7 +211,8 @@ profile does, so the nightly keeps exercising the TLS routes. Enforced by:
 
 ## History
 
-- 2026-10-03 (#264): New record: D1 to D5; D6 added two days later.
+- 2026-10-03 (#264): New record: D1 to D5.
+- 2026-10-05 (#265): D6 added; D5's clients move onto the routes.
 - 2026-10-14 (#24): D8 added: the `shared/identity` route, never behind the
   perimeter.
 - 2026-10-18 (#389): D2, D6: hosts are `<service>-<stage>.<base_domain>` under
@@ -220,12 +221,19 @@ profile does, so the nightly keeps exercising the TLS routes. Enforced by:
 - 2026-10-18 (#403): D9 added: plain HTTP on `*.localhost` is the local default.
 - 2026-10-21 (#384): D8: Dex replaces Keycloak.
 - 2026-10-22 (#330): D7 added: the portal at the apex.
+- Undated: D7: the portal links to the GitHub teams for administration, not to
+  the identity service.
 - 2026-10-23 (#176): D5, D6: every route but identity is behind the perimeter.
+- 2026-11-07 (#989): D1: `spec.access.issuer` is renamed `tls` and gains
+  `external`; contracts in state keep the `issuer` key.
 - 2026-11-08 (#960): D2: Trino is a stage service.
-- 2026-11-09 (#990): D1: `issuer` is renamed `tls` and gains `external`;
-  contracts in state keep the `issuer` key.
+- 2026-11-09 (#983): D9: Trino has no certificate.
+- 2026-11-09 (#990): D1, D6, D8: the local adapter for `external`.
 - 2026-11-11 (#991): D8: in-cluster callers reach Dex at `internal_url`.
-- 2026-12-08 (#1626): D5, D9: Scaleway and OVHcloud publish a public
-  `base_domain` with `tls: acme`, or stay on `*.localhost`.
+- Undated: D9: the local CA is backed up only with `local-ca`.
+- 2026-12-08 (#1673): D5, D9: Scaleway and OVHcloud accept `tls: none` on
+  `*.localhost`.
+- 2026-12-08 (#1626): D9: Scaleway and OVHcloud publish a public `base_domain`
+  with `tls: acme`.
 - 2026-12-21 (#1949): D7: the portal is optional; a static server serves its two
   pages when it is off.

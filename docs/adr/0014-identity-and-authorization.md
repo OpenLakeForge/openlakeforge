@@ -295,15 +295,18 @@ Enforced by: the four documents, and the e2e checks each one names.
 
 ## History
 
-- 2026-10-13 (#175): New record. D12's credentials gate added the same week.
+- 2026-10-13 (#175): New record. D12's credentials gate added (#181).
+- 2026-10-14 (#24): D2: the `identity.oidc` fields and `spec.identity`, with a
+  Keycloak adapter.
 - 2026-10-16 (#383): D4: administration is GitHub's; `olf users` and the admin
   contract are removed (ADR 0018).
 - 2026-10-16 (#397): D9: the organisation's case is kept.
 - 2026-10-18 (#403): D2: an http issuer is allowed with `tls: none`. D5 added.
-- 2026-10-21 (#384): D2, D9, D10: Dex with the GitHub connector replaces
-  Keycloak; the issuer is `github` or `external`.
-- 2026-10-22 (#25): D11 added: OpenMetadata signs in through the issuer. D5
-  extends to `aws` and `azure` with no `spec.access`.
+- 2026-10-19 (#419): D2: Keycloak is removed; the issuer is `github` or
+  `external`.
+- 2026-10-21 (#384): D9, D10: Dex with the GitHub connector is the local issuer.
+- 2026-10-22 (#515): D5 extends to `aws` and `azure` with no `spec.access`.
+- 2026-10-22 (#25): D11 added: OpenMetadata signs in through the issuer.
 - 2026-10-23 (#176): D3 built for local; D12 gains the sessions and callers
   gates.
 - 2026-11-01 (#536): D7 added; `olf-cli` joins D2's clients.

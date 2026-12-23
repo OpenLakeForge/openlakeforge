@@ -140,8 +140,11 @@ Enforced by: `olf check components`.
 - Undated: New record. Merges the former 0001, 0002, 0007 and 0018.
 - 2026-10-28 (#533): D5: Floe runs as one Kubernetes Job per domain on the
   project-code image; the separate runner image is removed.
-- 2026-12-21: D6: Polars, DuckDB and local-mode Spark can build Gold beside
-  Trino, the default (ADR 0025).
+- 2026-11-23: D5 lists the access, identity and observability components.
+- 2026-12-16: D6: Polars can build Gold instead of Trino, as an experiment.
+- 2026-12-18: D6: DuckDB and Spark can too, as experiments.
+- 2026-12-21: D6: Polars, DuckDB and local-mode Spark are no longer experiments
+  (ADR 0025).
 - 2026-12-21 (#1975): D6: Trino maintains Gold only on AWS and Azure; elsewhere
   Floe does, through PyIceberg.
 - 2026-12-21 (#1986): D6: DuckDB can answer people's SQL, as an experiment (ADR

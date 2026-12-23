@@ -249,21 +249,26 @@ and `packages/platform-api/tests/test_log_reads.py`.
 - Undated: New record. Rewrote ADR 0020's platform row.
 - Undated (#665): D2: the identity follows the service; D3 covers
   service-credential calls only.
+- Undated (#666): D1: the code lives in `packages/platform-api` and
+  `images/platform-api`.
 - Undated (#670): D3: audit before act, under a write-only key.
 - Undated (#799): D1: a browser session reaches the API through Dex cross-client
   trust; D3 gains the cross-site write guard.
+- Undated: D1: the portal is a React Router app.
 - 2026-11-16 (#1126): D7 added; D6 gains its exception.
 - 2026-11-16 (#1114): D3 gains the files key, the explorer's guards and
   `role_stages`.
-- 2026-11-17 (#1167): D1: the image also hosts the alert evaluator; D3 admits it
-  as a service principal.
+- 2026-11-16 (#1167): D1: the image also hosts the alert evaluator.
+- 2026-11-17: D3 admits the alert evaluator as a service principal; D7 gains the
+  `tokenreviews` ClusterRole.
 - 2026-11-18 (#1258): D3 gains the read-only alert state key.
 - 2026-11-18 (#1262): D7: service row names are part of the contract.
 - 2026-11-18 (#1270): D8 added.
 - 2026-11-20 (#1325): D2: the files key also reads a run's retained quality
   reports.
-- 2026-11-21 (#1365): D9 added: log reads are bounded.
+- 2026-11-21 (#1365): D9: log reads are bounded.
 - 2026-12-09 (#1404): D1: a release publishes and signs the image, and
-  deployments use the pin instead of building it.
+  deployments use that pin; on kind, `BUILD_PLATFORM_API_IMAGE` or a non-amd64
+  host still builds it from source.
 - 2026-12-18 (#1947): D3: on Scaleway the API's keys are scoped by IAM verbs,
   not by prefix.

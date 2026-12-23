@@ -349,9 +349,12 @@ query` needs `issuer: github`, which AWS has no adapter for. Enforced by:
   stops on a catalog in the other storage mode.
 - 2026-12-06 (#1630): D4: the engine key without STS is an interim until Polaris
   remote signing.
-- 2026-12-08: D4: each stage's catalog reads only with its own mounted Secret
-  (`stage_storage_secrets`).
+- 2026-12-07 (#1621): Consequences: a store module mints the keys in the
+  cluster, not the foundation's Terraform.
+- 2026-12-08: D4: a stage named in `stage_storage_secrets` reads with its own
+  Secret; one without an entry keeps the storage contract's key.
 - 2026-12-16: D12: the crawler sends its token to Polaris; the profiler still
   sends it to Trino.
-- 2026-12-18: D4 covers the Polars, DuckDB and Spark compute engines; activation
-  refuses a revision older than runtime contract 2 on a store without STS.
+- 2026-12-18: D4 covers the Polars, DuckDB and Spark compute engines; with one
+  of them on a store without STS, activation refuses a revision older than
+  runtime contract 2.

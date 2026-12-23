@@ -105,8 +105,11 @@ the platform API (ADR 0021, decision 4).
 ## History
 
 - 2026-10-30 (#536): New record: D1 to D6.
-- 2026-10-30 (#665): D1: platform commands reach the platform API, or a
-  service's public route when the service authorizes the person's token.
+- 2026-10-30 (#652): D1: platform commands reach the platform API, not each
+  service's public route.
+- 2026-10-30 (#665): D1: a command may call a service's public route when the
+  service authorizes the person's token.
 - 2026-10-30 (#656): D5: aliases print a warning.
-- 2026-10-31 (#670): D5: two exceptions, `olf query` and `olf report
-  import|export`.
+- 2026-10-30 (#694): D5: first exception, `olf query`.
+- 2026-10-30 (#664): D5 covers a command that moved from infra to common.
+- 2026-10-31 (#670): D5: second exception, `olf report import|export`.

@@ -65,5 +65,5 @@ namespace, Traefik, OpenMetadata and the platform API only. Enforced by:
 ## History
 
 - 2026-10-23 (#26): New record: password-file authentication over HTTPS.
-- 2026-11-09 (#983): D1 to D4 replace the password mechanism: Trino
-  authenticates no one and Polaris decides (ADR 0019 D3).
+- 2026-11-09 (#983): D1 to D4 replace the password mechanism on the local root:
+  Trino authenticates no one and Polaris decides (ADR 0019 D3).

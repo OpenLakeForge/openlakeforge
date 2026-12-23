@@ -142,29 +142,29 @@ cannot show, in at most three lines, with no issue number and no history.
 | ID | Debt | Where | Fix | Size |
 | --- | --- | --- | --- | --- |
 | D1 | The records contradict the DuckDB query engine now in the tree: ADR 0026 is "Proposed" and "local ✘"; the profile schema and the v0.5 migration guide say `olf infra deploy` refuses it; ADR 0011 still rejects a `query.engine` field | `docs/adr/`, `docs/schema/deployment-profile.schema.json`, `docs/guides/migrate-from-v0-5-alpha.md` | #2047 | S |
-| D2 | The records hold about 43,000 words; most of the excess is mechanism, tables and evidence that the ADR rules send elsewhere | `docs/adr/` | Compact to about 24,000 words with the table below. Never renumber a decision | L |
+| D2 | The records hold about 44,000 words; most of the excess is mechanism, tables and evidence that the ADR rules send elsewhere | `docs/adr/` | Compact to about 24,000 words with the table below. Never renumber a decision | L |
 | D3 | ADR 0015 is a stub that only points at ADR 0019 | `docs/adr/`, `olf/common/commands/checks/_structure.py` | Delete it with its entries in the index and the structure check | S |
 | D4 | Pages written before Scaleway, OVHcloud and on-prem: "Local remains the only runnable environment" (`local-stack-contracts.md`), "No adapter consumes it yet" (`provider-contracts.md`), the "Built" rows of ADRs 0014, 0021, 0022, 0023 and 0024, the Terraform README | `docs/`, `infra/terraform/README.md` | Correct. `local-stack-contracts.md` may be deleted instead | S |
 | D5 | Stale versions: OpenMetadata 1.13.6 in ADRs 0007, 0013 and 0021 (the pin is 2.1.2), PostgreSQL 16 in `docs/reference/components.md` (the pin is 18.7) | `docs/` | Link to `release/component-catalog.yaml` instead of writing the version | S |
 | D6 | The same subject explained on several pages: the three phases, STS and keyed storage, the ops bucket layout, alert delivery, the perimeter and Dex, the medallion tree † | `docs/` | One canonical page each; the others link to it | M |
 
-Word targets for D2, best return first. The first six records hold 40% of the
+Word targets for D2, best return first. The first six records hold 41% of the
 words.
 
 | ADR | Now | Target | ADR | Now | Target |
 | --- | --- | --- | --- | --- | --- |
-| 0019 | 3,535 | 1,700 | 0012 | 1,374 | 850 |
-| 0023 | 3,172 | 1,500 | 0001 | 1,326 | 800 |
-| 0014 | 2,935 | 1,400 | 0026 | 1,254 | 850 |
-| 0011 | 2,644 | 1,400 | 0005 | 1,163 | 750 |
-| 0007 | 2,623 | 1,300 | 0002 | 1,150 | 750 |
-| 0021 | 2,599 | 1,300 | 0025 | 1,110 | 850 |
-| 0024 | 2,489 | 1,300 | 0020 | 1,010 | 650 |
-| 0013 | 2,170 | 1,100 | 0009 | 899 | 600 |
+| 0019 | 3,564 | 1,700 | 0012 | 1,394 | 850 |
+| 0023 | 3,219 | 1,500 | 0001 | 1,339 | 800 |
+| 0014 | 2,957 | 1,400 | 0026 | 1,254 | 850 |
+| 0011 | 2,764 | 1,400 | 0005 | 1,184 | 750 |
+| 0007 | 2,664 | 1,300 | 0002 | 1,162 | 750 |
+| 0021 | 2,636 | 1,300 | 0025 | 1,110 | 850 |
+| 0024 | 2,532 | 1,300 | 0020 | 1,040 | 650 |
+| 0013 | 2,232 | 1,100 | 0009 | 899 | 600 |
 | 0022 | 2,064 | 1,100 | 0003 | 879 | 650 |
-| 0006 | 1,789 | 950 | 0018 | 869 | 500 |
-| 0004 | 1,642 | 950 | 0008 | 793 | 550 |
-| 0010 | 1,602 | 850 | 0016 | 590 | 350 |
+| 0006 | 1,837 | 950 | 0018 | 869 | 500 |
+| 0004 | 1,645 | 950 | 0008 | 793 | 550 |
+| 0010 | 1,632 | 850 | 0016 | 594 | 350 |
 | 0017 | 1,407 | 900 | 0015 | 167 | delete |
 
 ## Upstream-Related Debt
@@ -187,15 +187,16 @@ Work that this repository owns, mostly on operational maturity.
 | AWS serves every stage from one Trino on Glue, which separates stages by a user name the caller claims | A workload that reaches that Trino can claim another stage's user. IAM keeps Trino inside OpenLakeForge's databases, not inside one stage's. Azure's shared Trino holds no key, so Polaris decides there | Move AWS to Polaris (#681) with one coordinator per stage |
 | AWS and Azure have no ingress, TLS or sign-in | Access is `kubectl port-forward` only | Extend `spec.access` and the identity issuer to both roots (#180) |
 | AWS and Azure do not size their shared Trino or their jobs from the profile | The profile check refuses a `query.size` or `jobs.size` above `small` there | Pass `shared_query_variables` and `job_variables` to both roots, as `s3-cloud` does, then update `_UNSIZED_QUERY_PROVIDERS` and `_JOB_SIZED_PROVIDERS` |
-| AWS and Azure lack the node log collector | A `*/15` CronJob archives logs there, so a pod deleted between two runs is lost and a line can be written twice | Add the collector to both roots, then remove `openlakeforge_runtime.k8s_log_archive` and the reader's v1 format |
+| AWS and Azure lack the node log collector | A `*/15` CronJob archives logs there, so a pod deleted between two runs is lost and a line can be written twice | Add the collector to both roots, then remove `openlakeforge_runtime.k8s_log_archive`. The reader keeps its v1 format while any v1 object can exist (ADR 0022 D5) |
 | AWS and Azure expire no archived log, and neither does any store for v1 objects (`k8s/`) | The ops bucket grows without limit there. On SeaweedFS `retention_days` is a path TTL and reaches new objects only | A lifecycle rule on the ops bucket in each adapter; one cleanup of the v1 objects |
 | The AWS writer path is not fully proven | Gold through dbt-trino on Glue, a query of both layers, Gold replacement and the OpenMetadata crawl have no recorded green run. This file and ADR 0010 disagreed on Silver, so its state needs the maintainer's word | One recorded run of the full AWS suite |
 | Secrets are Kubernetes Secrets with generated values, with no external backend or rotation. AWS and Azure keep Terraform state on the operator's disk | A leaked key stays valid until someone replaces it; a lost disk loses the state | An external secret backend and rotation; the remote state Scaleway and OVHcloud already use (ADR 0010 D9) |
 | No log search tool and no tracing | Logs are in the archive and readable through the platform API. Metrics and alerts exist on `local`, `onprem` and `s3-cloud`, not on AWS or Azure | A log query service behind the observability contract; metrics and alerts on AWS and Azure |
 | An idle stage looks like a stalled log collector | The newest-object signal ages when nothing is logged, so a stage with no activity warns | Compare it with the collector's own spool signal before warning |
-| The metrics footprint is measured on `small` only | Requests and limits for `medium` and `large` are estimates, and the Slim baseline was taken at rest ([measurements](reference/metrics.md#measured-over-24-hours)) | A 24-hour run of each on hardware that holds them, then the resize in ADR 0024 D9 |
+| The metrics footprint is measured on `small` only | Requests and limits for `medium` and `large` are estimates, and the Slim baseline was taken at rest ([measurements](reference/metrics.md#measured-over-24-hours)) | A 24-hour run of `medium` and `large` on hardware that holds them and a 24-hour Slim baseline, then the resize in ADR 0024 D9 |
 | OpenMetadata assets are seeded by REST calls | An asset removed from Git can stay in OpenMetadata, and nothing checks the result of a crawl. Table registration itself is a decision (ADR 0007 D5) | Remove stale managed assets; check the catalog after a crawl |
-| The deprecated single-DEV artifacts path remains † | A legacy deployment can differ from its recorded activation. `olf infra project status` compares staged ones | Remove the path when no supported upgrade needs it |
+| `olf infra project status` compares Helm values, not the running workload | A direct Kubernetes edit of the user deployment's image leaves the values unchanged, so the stage still reads as active | Compare the image and labels of the Deployment too |
+| The deprecated single-DEV artifacts path remains † | A legacy deployment can differ from its recorded activation. | Remove the path when no supported upgrade needs it |
 | Launch retries and old failed run pods in the e2e suite † | #61 is closed and the suite waits for a loadable repository; nobody confirmed the other two parts of that issue | Confirm in `olf/infra/e2e/_dagster.py` and `_health.py`, then delete this row |
 | SeaweedFS's Filer and Master UIs have no sign-in | Reachable by port-forward on `local` only | Keep them local, or put them behind the perimeter |
 

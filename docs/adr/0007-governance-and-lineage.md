@@ -258,6 +258,8 @@ fields the reconciler owns (D4). Enforced by: `run_trino_ingestion` in
 - 2026-09-23 (#131): D2: one OpenMetadata with stage-qualified service roots.
 - 2026-09-29 (#131): D3, D5: every governed stage is crawled and emits under its
   own namespace.
+- 2026-10-01 (#257): D3, D5: registered tables survive the crawl; lineage
+  pipeline entities are not relied on.
 - 2026-10-28 (#533): D6: Floe emits from one Kubernetes Job per domain.
 - 2026-10-29 (#545): D4: domains are set on schemas, not tables; products attach
   their Gold tables only.
@@ -265,14 +267,15 @@ fields the reconciler owns (D4). Enforced by: `run_trino_ingestion` in
 - 2026-11-17 (#797): D8 to D12 added: quality results are published after the
   run.
 - 2026-11-19 (#346): D10: a result that never finds its table ends `failed`
-  after 10 attempts. D13 added: a quality writer bot per stage.
-- 2026-11-23 (#983): D7 maps Trino's HTTP listener only. D15 added: the
-  OLF-owned crawl Job.
+  after 10 attempts. D13: a quality writer bot per stage publishes them.
+- 2026-11-23 (#983): D7 maps Trino's HTTP listener only.
+- 2026-11-23: D15 added: the OLF-owned crawl Job.
 - 2026-11-27 (#55): D4: the ownership marker and patch-only writes.
-- 2026-11-28 (#1465): D15: dbt owns table and column descriptions; the profiler
-  Job is added.
+- 2026-11-28: D15: dbt owns table and column descriptions.
+- 2026-11-28 (#1465): D15: the optional profiler Job is added.
 - 2026-12-16: D3: the crawl reads Polaris instead of Trino, except on AWS Glue.
-- 2026-12-18: D7 also maps dbt-polars's and dbt-duckdb's dataset namespaces.
+- 2026-12-17: D7 also maps the catalog's REST address, dbt-polars's namespace.
+- 2026-12-18: D7 also maps `duckdb://:memory:`, dbt-duckdb's namespace.
 - 2026-12-18 (#1554): D5 stays on OpenMetadata 2.1.2: a live run without table
   registration lost the Gold tables on no lineage edge, and every Gold role tag
   and asset link, until a later deploy.

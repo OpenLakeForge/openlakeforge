@@ -130,6 +130,8 @@ by: `destroy` in `tools/olf/olf/infra/commands/deployment.py`.
   removal needs an opt-in.
 - 2026-09-03 (#115): D5: the dynamic lifecycle splits into immutable build and
   stage activation.
+- 2026-09-28 (#155): D4: `olf infra platform apply -f` takes
+  `--allow-stage-removal` too.
 - 2026-11-05 (#89): D6: catalog namespaces move from Terraform to the start of
   artifacts.
 - 2026-11-06 (#562): D2: the Polaris and OpenMetadata bootstraps move from

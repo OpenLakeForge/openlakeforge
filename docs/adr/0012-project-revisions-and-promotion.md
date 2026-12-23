@@ -150,12 +150,14 @@ target. Enforced by: `packages/core/openlakeforge_core/project_activation.py`.
   `ACTIVE.json` pointer.
 - 2026-10-28 (#533): D1, D7: the Floe runtime-artifact revision is removed;
   activations move to schema 2.
-- 2026-10-29 (#546): D1: `profiles.yml` leaves the `dbt` component. D6 added:
-  dbt, dlt and the code location bind on the pod.
+- 2026-10-28 (#546): D1: `profiles.yml` leaves the `dbt` component.
+- 2026-10-29 (#545): D1: `descriptors` freezes `governance.yml` in place of
+  `lakehouse.yaml`.
+- 2026-10-29 (#546): D6 added: dbt, dlt and the code location bind on the pod.
 - 2026-11-07 (#992): D4: compatibility follows the runtime contract version.
 - 2026-11-12 (#1099): D1: `dbt` is the single Gold project and `floe` follows
   the Floe project layout.
-- 2026-11-28 (#922): D1: `descriptors` freezes `governance.yml`, `alerts.yml`
-  and the Ossie semantic files.
+- 2026-11-17 (#1208): D1: `descriptors` also freezes `alerts.yml`.
+- 2026-11-28 (#922): D1: `descriptors` also freezes the Ossie semantic files.
 - 2026-12-07 (#1598): Consequences: a failed rollback of a release with no
   `ACTIVE.json` reports both failures.

@@ -325,12 +325,17 @@ Enforced by: `packages/core/openlakeforge_core/alerts.py`,
 - 2026-11-16 (#1167): New record: D1 to D7.
 - 2026-11-17 (#1203): D2: conditions come from the alert policy; D4: rule
   routing with the receiver's `stages` as a ceiling; D8 to D11 added.
+- 2026-11-17: D8: the quality option `on` is renamed `level`.
 - 2026-11-17: D3: a fall in severity is `severity_changed`. D10: a stage's
-  incidents are held while no policy was read cleanly. D11: platform service
-  conditions added.
+  incidents are held while no policy was read cleanly. D11:
+  `platform_receivers`, when present, is not empty.
+- 2026-11-17: D11 adds platform service conditions. D10: the pointer grant is
+  `ACTIVE.json*`.
+- 2026-11-18 (#1280): D8: `olf alert explain` takes `--job`.
 - 2026-11-18 (#1258): D3: incidents are readable through the platform API.
 - 2026-11-20 (#794): D5: a runbook link per condition.
-- 2026-11-23: D3: history is kept 30 days.
+- 2026-11-21 (#1344): D5: the default runbook is the guide at `main`.
+- 2026-11-23: D3: the 30-day history retention is applied.
 - 2026-11-25 (#1430): D4: the GitHub Discussions adapter.
 - 2026-11-26: D3 names each receiver's latest result; D4 shares a discussion
   between incidents of one run; D5 adds `links.portal`.

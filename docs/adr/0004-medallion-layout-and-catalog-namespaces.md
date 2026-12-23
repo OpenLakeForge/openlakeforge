@@ -197,8 +197,8 @@ Enforced by: `artifact_prefixes` and `dbt_artifact_prefix` in
 - 2026-10-29 (#545): D2: `governance.yml` names domains and products only; the
   schema decides a table's owner.
 - 2026-11-01 (#741): D12 added: stage catalogs allow drop with purge.
-- 2026-11-07 (#993): D9: stage buckets are `<prefix>-<stage>-<layer>`; D10, D11
-  added.
+- 2026-11-07 (#993): D9: local and Azure stage buckets are
+  `<prefix>-<stage>-<layer>`; D10, D11 added.
 - 2026-11-12 (#1099): D3 to D7 added: Gold is one dbt project with a folder per
   product.
 - 2026-11-20 (#1339): D1: `pipelines/products.py` replaces the per-product

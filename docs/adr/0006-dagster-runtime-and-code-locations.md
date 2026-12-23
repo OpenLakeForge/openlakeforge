@@ -185,13 +185,18 @@ and `packages/core/openlakeforge_core/job_profiles.py`.
   domain.
 - 2026-10-28 (#546): D6: one `env_var()` profile replaces the per-provider
   profiles.
+- 2026-10-30 (#342): D9 added: a run tag asks one run for a full refresh.
 - 2026-11-01 (#740): D3 added: activation reloads every code location.
-- 2026-11-02 (#342): D9 added: a run tag asks one run for a full refresh; a
-  `bronze` refresh does not re-extract.
+- 2026-11-01 (#627): D6: the dbt package is found through
+  `OPENLAKEFORGE_DBT_PACKAGES_DIR`.
+- 2026-11-02 (#342): D9: a `bronze` refresh no longer re-extracts.
+- 2026-11-02 (#325): D10: run pods get default requests and limits.
 - 2026-11-04 (#558): D2: the artifacts phase activates a revision too, so
   nothing renders `job_image`.
 - 2026-11-20 (#1339): D7: the entry point is
   `lakehouse_code.pipelines.definitions`.
-- 2026-12-19 (#1944): D10: `jobs.yml` sizes each Dagster job; only the compute
-  engine gives a step its own Job; activation refuses a size that fits no node
-  on `scaleway` and `ovhcloud`.
+- 2026-12-16: D10: `jobs.yml` sizes dlt, Floe and dbt jobs.
+- 2026-12-18 (#1944): D10: `jobs.yml` sizes each Dagster job; only the compute
+  engine gives a step its own Job.
+- 2026-12-19 (#1944): D10: an OOMKilled pod names the setting to raise;
+  activation refuses a size that fits no node on `scaleway` and `ovhcloud`.

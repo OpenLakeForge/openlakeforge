@@ -260,12 +260,17 @@ limits. The ten questions of the 2026-11-17 proposal were closed on 2026-11-23:
 
 ## History
 
-- 2026-11-17 (#21): New record.
+- 2026-11-17 (#21): New record, as a proposal.
 - 2026-11-18 (#21): D3 keeps the `status` label on `pipeline_runs`; D4: every
   series carries `reason`, `complete` and `covered_from`.
-- 2026-11-23: D1 to D17 accepted. D3: the 30-minute over-budget warning is
+- 2026-11-19 (#1260): D4: the stage health routes take the same ranges as the
+  metrics routes.
+- 2026-11-22: D1 to D6 accepted.
+- 2026-11-23: D7 to D17 accepted. D3: the 30-minute over-budget warning is
   dropped.
 - 2026-12-13 (#1409): D12: Prometheus verifies kind's kubelet certificates; the
   exception is narrowed to `onprem`.
-- 2026-12-19 (#1944): D3, D4, D14: one exception to "no raw series", the
-  run-usage read.
+- 2026-12-19 (#1944): D3, D14: the run ID is a label of `kube_pod_labels`, for
+  the run-usage read.
+- 2026-12-19 (#1944): D3, D4, D14: that read is the one exception to "no raw
+  series".

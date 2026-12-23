@@ -275,11 +275,13 @@ nothing yet. The fields are decided here and implemented by #1931
 ## History
 
 - 2026-08 (#113): New record: D1, D4, D9 to D12.
-- 2026-10-02 (#264): D5: optional `spec.access` (ADR 0013), then `spec.identity`
-  (2026-10-09), `spec.observability` (2026-11-16) and
-  `alerts.platform_receivers` (2026-11-17).
+- 2026-08-28: D11: the contract resolver derives the physical bindings.
+- 2026-08-29 (#133): D11: namespaces are derived outside the topology.
+- 2026-10-02 (#264): D5: optional `spec.access` (ADR 0013).
+- 2026-10-09: D5, D11: optional `spec.identity`.
 - 2026-10 (#538): D8 added.
-- 2026-10-31 (#326): D6, D7 added: sizing by name; volumes grow in place.
+- 2026-10-30 (#323): D6 added: sizing by name.
+- 2026-10-31 (#326): D7: volumes grow in place.
 - 2026-11-06: D12: `--provider` defaults to the profile's, and an invalid
   profile fails closed even with `--profile`.
 - 2026-11-07 (#960): D6: `query.size` can be set per stage.
@@ -287,18 +289,33 @@ nothing yet. The fields are decided here and implemented by #1931
   are preview.
 - 2026-11-10 (#1056): D2: adapter selectors reserved with provider defaults.
 - 2026-11-11 (#532): D4: the profile is `v1beta1`.
+- 2026-11-16 (#1117): D5: optional `spec.observability`.
+- 2026-11-17 (#23): D5: optional `alerts.platform_receivers`.
 - 2026-12-07 (#1655): D2, D12: existing Kubernetes is the `onprem` provider,
-  with no foundation phase and an ownership-scoped destroy.
-- 2026-12-09 (#1756): D2: `onprem` keeps state in the cluster or in the
-  customer's bucket, and may use the customer's own store.
-- 2026-12-10 (#338): D6: `query.size` accepts `medium` and `large` where the
-  root sizes Trino; `spec.jobs.size` added; the node pool follows the largest
-  query size.
-- 2026-12-10 (#1786): D12: `spec.access` on `onprem` counts as published.
-- 2026-12-21 (#1929): D6: quantities only in `spec.cluster.nodes`. D13 added:
-  the profile owns the platform's shape.
-- 2026-12-21: D1: `spec.compute.engine` accepts `trino`, `polars`, `duckdb` and
-  `spark`, also on stores without STS.
-- 2026-12-22 (#1996): D1, D11: `spec.query.engine` accepts `duckdb`, as an
+  with no foundation phase.
+- 2026-12-07 (#1670): D2: destroy on `onprem` is ownership-scoped.
+- 2026-12-07 (#1671): D12: `onprem` deploys without `spec.access`, which is
+  refused there.
+- 2026-12-08 (#1696): D2: `onprem` can keep state in the cluster.
+- 2026-12-08 (#1697): D2: `onprem` can use the customer's own store.
+- 2026-12-09 (#1756): D2: `onprem` can keep state in the customer's bucket.
+- 2026-12-09: D6: `query.size` accepts `medium` and `large` where the root sizes
+  Trino; `spec.jobs.size` added.
+- 2026-12-10 (#338): D6: the node pool follows the largest `query.size` on
+  `scaleway` and `ovhcloud`.
+- 2026-12-10 (#1786): D12: `spec.access` is accepted on `onprem` and counts as
+  published.
+- 2026-12-16: D1: `spec.query.engine` and `spec.compute.engine` added; `polars`
+  is experimental.
+- 2026-12-18: D1: `spec.compute.engine` accepts `duckdb` and `spark`, as
+  experiments.
+- 2026-12-18 (#1945): D1: the three also run on stores without STS.
+- 2026-12-21 (#1929): D1, D3: the provider list and the beta promise match the
+  reference. D6: quantities only in `spec.cluster.nodes`. D13 added: the profile
+  owns the platform's shape.
+- 2026-12-21: D1: `polars`, `duckdb` and `spark` are no longer experiments.
+- 2026-12-21 (#1990): D1, D11: `spec.query.engine` accepts `duckdb`, as an
   experiment, on Slim `local` and `onprem` stages whose storage vends
-  credentials; it needs `spec.identity.issuer: github`.
+  credentials; deploy refuses it.
+- 2026-12-22 (#1996): D1: deploy accepts it, with `spec.identity.issuer:
+  github`.
