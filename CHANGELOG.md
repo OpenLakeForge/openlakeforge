@@ -130,6 +130,9 @@ for how a release is cut and verified.
 - `olf infra maintenance run --layer gold` reports the expired snapshots and
   orphan files where Polaris catalogs Gold, and the orphan bytes with `--json`. It
   dropped them.
+- `olf infra restore` no longer fails when the log collector ships a file into the ops bucket
+  while it runs. Logs under `activations/<stage>/logs/v2/` and `platform/logs/v2/` that the
+  backup does not hold are now kept (#2007).
 
 ## [0.8.0] - 2026-12-17
 
