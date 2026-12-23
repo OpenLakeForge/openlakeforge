@@ -266,7 +266,7 @@ nothing yet. The fields are decided here and implemented by #1931
 | --- | --- |
 | Keep `--provider` and `--profile` as the deployment description | Conflates target, stage and preset; `--profile` reads as an environment |
 | One object for the desired and the resolved profile | Defaults and user intent become indistinguishable |
-| A `runtime` or `query.engine` field now | Only Trino exists; a field with no mapping is a no-op promise |
+| A `runtime` field now | A field with no mapping is a no-op promise |
 | Raw CPU, memory, worker or volume values in the profile | Couples the profile to one adapter's rendering |
 | Accept `medium` and `large` before a backend is tested | A promise nothing keeps |
 | A platform-wide query size frozen in the beta | Could not become per stage without a breaking change |

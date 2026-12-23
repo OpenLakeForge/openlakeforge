@@ -109,7 +109,7 @@ def _api(settings: Settings, trino: FakeTrino, **overrides: Any) -> TestClient:
         "public_origin": "https://portal.example.com",
         **overrides,
     }
-    return TestClient(create_app(replace(settings, **values), trino_send=trino))
+    return TestClient(create_app(replace(settings, **values), query_send=trino))
 
 
 def _token(mint: Mint, sub: str = "user-1", email: str = "ada@example.com") -> str:
