@@ -292,6 +292,15 @@ def test_cert_manager_documented_grants_pass() -> None:
     assert not _grants([_rule(["secrets"], ["create"])], wh, "Role", "cert-manager-webhook:dynamic-serving")
 
 
+def test_the_query_gateway_key_job_grants_pass() -> None:
+    # The two Roles of modules/query/duckdb-stage/gateway_key.tf.
+    job = ("olf-system", "query-gateway-key-dev")
+    for name in ("olf-query-gateway-key-dev", "query-gateway-key"):
+        rules = [_rule(["secrets"], ["create"]), _rule(["secrets"], ["get"], [name])]
+        assert not _grants(rules, job, "Role", "query-gateway-key-dev")
+    assert _grants([_rule(["secrets"], ["get"], ["other"])], job, "Role", "query-gateway-key-dev")
+
+
 def test_no_flow_row_names_the_stage_coordinators_as_a_shared_workload() -> None:
     assert "trino" not in FLOWS["workloads"]
     assert "trino-credentials" not in FLOWS["workloads"]

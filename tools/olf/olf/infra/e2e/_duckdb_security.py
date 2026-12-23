@@ -65,6 +65,9 @@ TOKEN_READS: tuple[tuple[str, str, str, str], ...] = (
     ("create", "", "pods", "exec"),
     ("get", "", "secrets", ""),
 )
+# The namespace's Secrets (gateway_key.tf, and the certificate of the chart's pki.yaml).
+GATEWAY_KEY_SECRET = "query-gateway-key"
+QUERY_SECRETS = (GATEWAY_KEY_SECRET, "duckdb-query-tls")
 
 # Runs inside the DuckDB container and speaks to Quack on loopback, past the Platform API and the gateway. The token
 # comes from the container's environment and stays in it; only the first line of an error leaves, with it masked.
@@ -178,9 +181,12 @@ def listening_ports(proc_net_tcp: str) -> set[int]:
     return ports
 
 
-def token_reviews(accounts: Sequence[tuple[str, str]], namespace: str) -> list[dict[str, Any]]:
+def token_reviews(
+    accounts: Sequence[tuple[str, str]], namespace: str, names: Mapping[str, Sequence[str]]
+) -> list[dict[str, Any]]:
     """One SubjectAccessReview per ServiceAccount and read. The groups are the ones the API server would give its
-    token, without which a grant to a group goes unseen."""
+    token, without which a grant to a group goes unseen. A read of one object names a live one (`names`, by resource):
+    a grant limited by resourceNames answers only a named review, and an unlimited grant answers it too."""
     return [
         {
             "apiVersion": "authorization.k8s.io/v1",
@@ -198,11 +204,13 @@ def token_reviews(accounts: Sequence[tuple[str, str]], namespace: str) -> list[d
                     "group": group,
                     "resource": resource,
                     **({"subresource": sub} if sub else {}),
+                    **({"name": object_name} if object_name else {}),
                 },
             },
         }
         for account_namespace, name in accounts
         for verb, group, resource, sub in TOKEN_READS
+        for object_name in ([None] if verb in ("list", "watch") else names[resource])
     ]
 
 
@@ -234,9 +242,13 @@ def pod_readers(platform_namespace: str) -> dict[str, frozenset[str]]:
 
 def access_problems(reviews: Sequence[Mapping[str, Any]], namespace: str, platform_namespace: str) -> list[str]:
     """Every allowed review nothing documents. The gateway reads claims (ADR 0026 D8), the agent-sandbox controller
-    runs them, the documented cluster-wide Secret readers read Secrets (ADR 0017 E4, E5), and `pod_readers` pods."""
+    runs them, the documented cluster-wide Secret readers read Secrets (ADR 0017 E4, E5), `pod_readers` pods, and the
+    Job that keeps the gateway's key reads that Secret."""
     gateway = f"system:serviceaccount:{namespace}:{GATEWAY}"
     accepted = pod_readers(platform_namespace)
+    stage = namespace.removeprefix("olf-").removesuffix("-query")
+    # A create-if-missing Job that keeps an existing value (ADR 0017 E1); the key is not a Quack token.
+    key_job = f"system:serviceaccount:{platform_namespace}:query-gateway-key-{stage}"
     problems, gateway_reads = [], False
     for review in reviews:
         status = review["status"]
@@ -255,7 +267,10 @@ def access_problems(reviews: Sequence[Mapping[str, Any]], namespace: str, platfo
             continue
         if resource == "pods" and asked["verb"] in accepted.get(user, ()):
             continue
-        problems.append(f"{user} may {asked['verb']} {resource} in {namespace}")
+        if (user, resource, asked["verb"], asked.get("name")) == (key_job, "secrets", "get", GATEWAY_KEY_SECRET):
+            continue
+        what = " ".join(filter(None, (resource, asked.get("name"))))
+        problems.append(f"{user} may {asked['verb']} {what} in {namespace}")
     if not gateway_reads:
         problems.append(f"control: {gateway} cannot get claims, so the reviews prove nothing")
     return problems
@@ -497,14 +512,24 @@ def check_duckdb_token_access(cfg: E2EConfig) -> None:
     """A claim, its sandbox and its pod hold the Quack token in `spec.env` (ADR 0026 D5). `kube-system` is left out:
     its ServiceAccounts are Kubernetes' own controllers, which run the cluster's pods."""
     log.step("Checking no ServiceAccount beyond the documented ones can read a Quack token...")
-    namespace = _namespace(_stage(cfg))
+    stage = _stage(cfg)
+    namespace = _namespace(stage)
+    with _people(cfg) as client:
+        pod = _analyst_pod(cfg, client)
+        claim = _only_claim(cfg, stage, client.subject(ANALYST), "the analyst")
+    names = {
+        CLAIM_RESOURCE: (claim.name,),
+        "sandboxes": (claim.sandbox,),
+        "pods": (pod,),
+        "secrets": QUERY_SECRETS,
+    }
     get = ["get", "serviceaccounts", "-A", "-o", "json"]
     accounts = [
         (item["metadata"]["namespace"], item["metadata"]["name"])
         for item in json.loads(kubectl(cfg, get, capture=True, retry_transient=True))["items"]
         if item["metadata"]["namespace"] != "kube-system"
     ]
-    reviews = token_reviews(accounts, namespace)
+    reviews = token_reviews(accounts, namespace, names)
     out = kubectl(
         cfg,
         ["create", "-f", "-", "-o", "json"],

@@ -63,7 +63,18 @@ def test_only_a_listener_beyond_loopback_shows_a_port_is_served() -> None:
 
 
 def test_every_review_carries_the_groups_of_a_service_account_token() -> None:
-    reviews = _duckdb_security.token_reviews([("olf-dev", "dagster")], NAMESPACE)
+    names = {"sandboxclaims": ("c",), "sandboxes": ("s",), "pods": ("p",), "secrets": ("k", "t")}
+    reviews = _duckdb_security.token_reviews([("olf-dev", "dagster")], NAMESPACE, names)
+    asked = [r["spec"]["resourceAttributes"] for r in reviews]
+    # A read of one object names it, or a grant limited by resourceNames goes unseen; a listing has no name.
+    assert {a.get("name") for a in asked if a["verb"] in ("list", "watch")} == {None}
+    assert {(a["resource"], a.get("name")) for a in asked if a["verb"] in ("get", "create")} == {
+        ("sandboxclaims", "c"),
+        ("sandboxes", "s"),
+        ("pods", "p"),
+        ("secrets", "k"),
+        ("secrets", "t"),
+    }
     assert {tuple(r["spec"]["groups"]) for r in reviews} == {
         ("system:serviceaccounts", "system:serviceaccounts:olf-dev", "system:authenticated")
     }
@@ -77,8 +88,9 @@ def test_the_answers_of_a_created_list_are_all_read() -> None:
         assert _duckdb_security.parse_objects(text) == [one, two]
 
 
-def _review(user: str, verb: str, resource: str, allowed: bool = True, subresource: str = "") -> dict:
+def _review(user: str, verb: str, resource: str, allowed: bool = True, subresource: str = "", name: str = "") -> dict:
     asked = {"verb": verb, "resource": resource, **({"subresource": subresource} if subresource else {})}
+    asked |= {"name": name} if name else {}
     return {"spec": {"user": user, "resourceAttributes": asked}, "status": {"allowed": allowed}}
 
 
@@ -106,3 +118,16 @@ def test_an_accepted_pod_reader_with_one_more_verb_is_reported() -> None:
     assert _duckdb_security.access_problems(reviews, NAMESPACE, "olf-system") == [
         f"{traefik} may list pods in {NAMESPACE}"
     ]
+
+
+def test_a_named_grant_is_reported_except_the_key_jobs_read_of_its_key() -> None:
+    job = "system:serviceaccount:olf-system:query-gateway-key-dev"
+    control = _review(GATEWAY, "get", "sandboxclaims", name="c")
+    exact = _review(job, "get", "secrets", name="query-gateway-key")
+    assert _duckdb_security.access_problems([control, exact], NAMESPACE, "olf-system") == []
+    others = [
+        _review("system:serviceaccount:olf-dev:dagster", "get", "pods", name="p"),
+        _review(job, "get", "secrets", name="duckdb-query-tls"),
+        _review(job, "list", "secrets"),
+    ]
+    assert len(_duckdb_security.access_problems([control, *others], NAMESPACE, "olf-system")) == len(others)
