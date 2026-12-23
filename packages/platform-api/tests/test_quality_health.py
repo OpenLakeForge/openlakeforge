@@ -10,6 +10,8 @@ from typing import Any
 
 import pytest
 from _alerting_fakes import FakeBucket, declare_everything, everything, publish
+from _dagster_fakes import _as
+from _dagster_fakes import _settings as _api_settings
 from conftest import Mint
 from fastapi.testclient import TestClient
 from openlakeforge_core import parse_alert_policy, resolve_policy
@@ -23,8 +25,6 @@ from openlakeforge_core.quality import (
 from openlakeforge_services.dagster import DagsterClient, DagsterJob, DagsterRun, DagsterSchedule
 from test_alerting import NOW, A, FakeNotifier, _settings
 from test_health import PIPELINES, STAGE, ScheduledDagster
-from test_reads import _as
-from test_reads import _settings as _api_settings
 
 from openlakeforge_platform_api.alerting.run import run_once
 from openlakeforge_platform_api.alerting.store import AlertStore
