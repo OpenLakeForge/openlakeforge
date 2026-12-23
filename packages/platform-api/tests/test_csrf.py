@@ -1,4 +1,4 @@
-"""The cross-site write guard, and the Trino identity a query route derives from the validated token."""
+"""The cross-site write guard, and the query identity a query route derives from the validated token."""
 
 from __future__ import annotations
 
