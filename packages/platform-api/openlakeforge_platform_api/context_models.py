@@ -257,8 +257,8 @@ class MetricSummary(BaseModel):
 class MetricDetail(MetricSummary):
     expression: str
     ai_context: AiContext | None
-    # The dataset the expression reads and the stage's Trino table behind it, `<catalog>.<schema>.<table>`; None
-    # when the stage has no Trino endpoint to name a catalog.
+    # The dataset the expression reads and the table behind it as the stage's query engine names it,
+    # `<catalog>.<schema>.<table>`; None when the stage offers no query.
     source_dataset: str | None
     source_table: str | None
     # The columns the expression reads, as `<dataset>.<field>`.
@@ -313,7 +313,7 @@ class DatasetContext(BaseModel):
     name: str
     # Fact, Dimension or Mart; None when the model declares no role and has no `fct_`, `dim_` or `mart_` prefix.
     role: str | None
-    # `<catalog>.<schema>.<table>` in this stage, or None when the stage has no Trino endpoint.
+    # `<catalog>.<schema>.<table>` as this stage's query engine names it, or None when the stage offers no query.
     table: str | None
     description: str
     primary_key: list[str]
