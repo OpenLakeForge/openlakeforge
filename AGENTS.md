@@ -329,8 +329,9 @@ committed to the branch). With `profile` or `profile_path`, the profile decides 
 
 To check one kind of deployment, dispatch `e2e-scenarios.yml` instead. Each
 scenario of `.github/e2e-scenarios.yaml` deploys its own profile on its own
-runner and runs only its check groups there. All of them run nightly; name some
-to run only those:
+runner and runs only its check groups there. Those marked `weekly` hold the slow
+drills (logs, restore, stage removal, image pull, measurements) and run on
+Saturdays; the others run nightly. Name some to run only those:
 
 ```bash
 gh workflow run e2e-scenarios.yml --ref "$(git branch --show-current)" \
