@@ -19,10 +19,9 @@ Every Terraform root (local, `s3-cloud`, AWS, Azure) emits native `3.0.0` contra
 contract, left in state by a pre-v0.3 deploy, is refused with the remedy:
 migrate the shared services' data out of the old `lakehouse` namespace by
 hand, or start over with `--allow-stage-removal`, before redeploying the
-platform phase. Unknown versions fail closed. The flat `2.0.0` shape survives
-only as an export: `StageContract.as_v2_environment_contract` renders one
-selected stage of a parsed v3 contract into the environment the runtimes
-read.
+platform phase. Unknown versions fail closed. `build_contract_env` in
+`tools/olf/olf/infra/contracts.py` renders one selected stage of a parsed v3
+contract into the environment the runtimes read.
 
 `3.0.0` is the binding stage-aware shape, represented by strict schema, typed
 parser, and fixtures in `tools/olf/tests/fixtures`. A native v3 runtime must select a
@@ -432,7 +431,7 @@ Everything a stage writes lives under its activation prefix,
 `activations/<stage>`; a stage's storage identity is scoped to that prefix, so
 the runtime's `OPENLAKEFORGE_ARTIFACT_BASE_URI`, `_LOG_BASE_URI` and
 `_RUN_ARTIFACT_BASE_URI` are all derived from it
-(`StageContract.as_v2_environment_contract`). The other prefixes sit at the
+(`build_contract_env`). The other prefixes sit at the
 bucket root, outside every stage's grant.
 
 | Prefix | Holds | Written by |

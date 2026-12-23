@@ -11,8 +11,7 @@ from urllib.parse import urlsplit
 
 V2_SCHEMA_VERSION = "2.0.0"
 V3_SCHEMA_VERSION = "3.0.0"
-# V2_SCHEMA_VERSION is still the version `as_v2_environment_contract` exports to
-# runtimes; it is no longer accepted when parsing a provider contract.
+# V2_SCHEMA_VERSION is only named in the rejection message below.
 SUPPORTED_SCHEMA_VERSIONS = frozenset({V3_SCHEMA_VERSION})
 
 
