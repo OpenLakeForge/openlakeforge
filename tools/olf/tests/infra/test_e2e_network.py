@@ -508,3 +508,25 @@ def test_with_no_coordinator_anywhere_the_negative_flows_probe_no_trino(monkeypa
     _network.check_negative_flows(cfg, FLOWS)  # type: ignore[arg-type]
 
     assert set(connected) == {"10.0.0.1"}
+
+
+@pytest.mark.parametrize(
+    ("enabled", "dropped"), [(False, {"F45", "F46", "F47", "F48", "F49", "F50", "F51"}), (True, set())]
+)
+def test_the_flow_checks_see_the_metrics_rows_only_with_metrics_on(
+    monkeypatch: pytest.MonkeyPatch, enabled: bool, dropped: set[str]
+) -> None:
+    contracts = {"shared": {"observability": {"metrics": {"enabled": enabled}}}}
+    seen: list[dict] = []
+    monkeypatch.setattr(_network, "load_provider_contracts_or_raise", lambda _cfg: contracts)
+    monkeypatch.setattr(_network, "load_flows", lambda _cfg: FLOWS)
+    monkeypatch.setattr(_network, "check_positive_flows", lambda _cfg, document: seen.append(document) or set())
+    monkeypatch.setattr(_network, "check_negative_flows", lambda _cfg, document, _served: seen.append(document))
+    monkeypatch.setattr(_network, "check_ingress_callers", lambda _cfg, document: seen.append(document))
+    monkeypatch.setattr(_network, "check_rbac", lambda _cfg: None)
+
+    _network.check_network_and_rbac(None)  # type: ignore[arg-type]
+
+    assert len(seen) == 3
+    for document in seen:
+        assert document["flows"] == [row for row in FLOWS["flows"] if row["id"] not in dropped]
