@@ -1,4 +1,4 @@
-"""The person's identity at the query engine, built from the bearer token the API already validated (ADR 0019, ADR 0021).
+"""The person's identity at the query engine, built from the bearer token the API validated (ADR 0019, ADR 0021).
 
 Nothing is stored: the token is the one on this request, and the engine and Polaris
 authorize the person from it. What Trino is sent matches `olf query`
@@ -30,7 +30,7 @@ class QueryIdentity:
 
 
 def query_identity(request: Request) -> QueryIdentity:
-    """A route's dependency. Refuses with 404 where query is off, and with 403 when the token lacks what a query needs."""
+    """A route's dependency: 404 where query is off, 403 when the token lacks what query needs."""
     if not request.app.state.settings.person_query:
         raise HTTPException(status_code=404, detail="per-person query is not available on this deployment")
     principal: Principal | None = getattr(request.state, "principal", None)

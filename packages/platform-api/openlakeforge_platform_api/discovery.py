@@ -1,4 +1,4 @@
-"""Schema and table discovery for the Portal's SQL explorer, run through the stage's query engine as the signed-in person.
+"""Schema and table discovery for the Portal's SQL explorer, through the stage's query engine as the signed-in person.
 
 Every call carries the person's own token (`query_identity`), so Polaris decides which schemas and tables
 come back; nothing is cached, and the API holds no metadata credential. The catalog is the stage's, from settings.

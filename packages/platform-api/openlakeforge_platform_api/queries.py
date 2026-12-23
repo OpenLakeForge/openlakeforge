@@ -7,12 +7,12 @@ does not verify for this person on this stage is a 404, as if it did not exist. 
 continuation URI is kept as a path and re-attached to the stage's configured origin, so a request can never steer
 where the person's token is sent.
 
-Read-only for now, enforced by the backend. With Trino it is Trino that decides: it reports a statement's kind only after running it, and the grammar is its
-own, so the API asks Trino whether the text is a query: only a query (SELECT, WITH, VALUES, TABLE) can stand as a
-table expression in `SELECT * FROM (<sql>)`, and `EXPLAIN (TYPE VALIDATE)` checks that without running anything.
-Anything Trino accepts as a statement but not as that is refused as a write. No audit record is written for the
+Read-only for now, enforced by the backend. With Trino it is Trino that decides: it reports a statement's kind only
+after running it, and the grammar is its own, so the API asks Trino whether the text is a query: only a query (SELECT,
+WITH, VALUES, TABLE) can stand as a table expression in `SELECT * FROM (<sql>)`, and `EXPLAIN (TYPE VALIDATE)` checks
+that without running anything. Anything Trino accepts as a statement but not as that is refused as a write. DuckDB has
+no such check, so its backend reads the text itself (`query_backend_duckdb.py`). No audit record is written for the
 same reason decision 3 exempts reads: the API acts on nothing it could not undo.
-DuckDB has no such probe, so its backend reads the text itself (`query_backend_duckdb.py`).
 """
 
 from __future__ import annotations
