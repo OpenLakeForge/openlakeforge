@@ -31,7 +31,9 @@ from olf.infra.e2e._layers import configured_layers
 from olf.infra.e2e._secret_exposure import scan, secret_values
 from olf.infra.e2e._shell import E2EConfig, E2EError, cfg_environ, load_provider_contracts_or_raise
 from olf.infra.e2e._trino import (
+    catalog_tables,
     check_trino_product_tables_and_marts,
+    has_trino,
     stage_catalog_name,
     trino_query,
     trino_scalar,
@@ -156,7 +158,7 @@ def verify(baseline: State, sources: Sources) -> list[str]:
 
 
 def cluster_sources(cfg: E2EConfig) -> Sources:
-    """`Sources` over a deployed stack: Trino, Dagster, Superset and OpenMetadata APIs, and the S3 buckets."""
+    """`Sources` over a deployed stack: Trino or the Polaris catalog, Dagster, Superset and OpenMetadata APIs, and the S3 buckets."""
     stage = config.env(CONTRACT_STAGE_ENV, "dev", environ=cfg.environ)
     # A layer the stage does not run has no service to ask (Slim runs neither): it records and verifies empty.
     layers = configured_layers(cfg)
@@ -172,6 +174,14 @@ def cluster_sources(cfg: E2EConfig) -> Sources:
 
 
 def _tables(cfg: E2EConfig) -> State:
+    if not has_trino(cfg):
+        schemas = [domain.silver_namespace for domain in cfg.inventory.domains]
+        schemas += [product.gold_namespace for product in cfg.inventory.products]
+        return {
+            f"{schema}.{name}": {"rows": table.rows, "snapshot_id": table.snapshot_id}
+            for schema, by_name in catalog_tables(cfg, sorted(set(schemas))).items()
+            for name, table in by_name.items()
+        }
     catalog = stage_catalog_name(cfg)
     tables: State = {}
     for _, table in _materialized_tables(cfg, catalog):

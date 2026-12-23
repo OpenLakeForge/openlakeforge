@@ -1922,21 +1922,60 @@ def test_a_sized_job_runs_its_floe_jobs_at_its_own_size(tmp_path: Path) -> None:
     assert sized_for(runner, "sales_core_pipeline", "sales").resources["memory_limit_mb"] == 6144
 
 
-def test_table_states_reads_snapshots_and_total_records_from_the_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
-    def table(snapshots: int, total_records: str | None) -> SimpleNamespace:
-        current = None
-        if total_records is not None:
-            current = SimpleNamespace(summary=SimpleNamespace(additional_properties={"total-records": total_records}))
-        return SimpleNamespace(
-            metadata=SimpleNamespace(snapshots=[object()] * snapshots), current_snapshot=lambda: current
-        )
+def test_table_states_describes_what_the_catalog_holds_after_the_probe_commits(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    pytest.importorskip("sqlalchemy")  # PyIceberg's SQL catalog stands in for Polaris
+    pa = pytest.importorskip("pyarrow")
+    from pyiceberg.catalog.sql import SqlCatalog
 
-    loaded = {("sales_gold", "daily"): table(3, "120"), ("sales_gold", "empty"): table(0, None)}
-    catalog = _FakeCatalog({"sales_gold": ["daily", "empty"]})
-    monkeypatch.setattr(catalog, "load_table", loaded.__getitem__)
+    catalog = SqlCatalog("test", uri=f"sqlite:///{tmp_path}/catalog.db", warehouse=f"file://{tmp_path}")
+    monkeypatch.setattr(product_dagster.gold_maintenance, "open_catalog", lambda: catalog)
+    catalog.create_namespace("sales_gold")
+    schema = pa.schema([("id", pa.int64()), ("note", pa.string())])
+    orders = catalog.create_table("sales_gold.fct_orders", schema=schema, properties={"comment": "One per order."})
+    with orders.update_schema() as update:
+        update.update_column("id", doc="The order.")
+    orders.append(pa.table({"id": [1, 2, 3], "note": ["a", "b", "c"]}, schema=schema))
+    catalog.create_table("sales_gold.never_built", schema=schema)
+    product_dagster.gold_maintenance.probe_write("zz_probe")
+    product_dagster.gold_maintenance.probe_write("zz_probe")
+
+    states = product_dagster.gold_maintenance.table_states(["sales_gold", "zz_probe", "missing"])
+
+    assert states["missing"] is None
+    assert (states["zz_probe"]["probe"]["snapshots"], states["zz_probe"]["probe"]["rows"]) == (2, 2)
+    built = states["sales_gold"]["fct_orders"]
+    current = catalog.load_table("sales_gold.fct_orders").current_snapshot()
+    assert built == {
+        "snapshots": 1,
+        "rows": 3,
+        "snapshot_id": str(current.snapshot_id),
+        "committed_at": current.timestamp_ms / 1000,
+        "comment": "One per order.",
+        "columns": 2,
+        "undocumented": ["note"],
+    }
+    empty = states["sales_gold"]["never_built"]
+    assert (empty["rows"], empty["snapshot_id"], empty["committed_at"], empty["comment"]) == (0, "", None, "")
+    json.dumps(states)
+
+
+def test_table_states_scans_for_the_row_count_once_delete_files_exist(monkeypatch: pytest.MonkeyPatch) -> None:
+    # PyIceberg writes no delete files, so the merge-on-read summary another engine leaves is faked.
+    summary = {"total-records": "120", "total-delete-files": "1"}
+    snapshot = SimpleNamespace(
+        snapshot_id=7, timestamp_ms=1000, summary=SimpleNamespace(additional_properties=summary)
+    )
+    table = SimpleNamespace(
+        metadata=SimpleNamespace(snapshots=[snapshot]),
+        current_snapshot=lambda: snapshot,
+        scan=lambda: SimpleNamespace(count=lambda: 100),
+        properties={},
+        schema=lambda: SimpleNamespace(fields=[]),
+    )
+    catalog = _FakeCatalog({"sales_gold": ["daily"]})
+    monkeypatch.setattr(catalog, "load_table", lambda _identifier: table)
     monkeypatch.setattr(product_dagster.gold_maintenance, "open_catalog", lambda: catalog)
 
-    assert product_dagster.gold_maintenance.table_states(["sales_gold", "missing"]) == {
-        "sales_gold": {"daily": (3, 120), "empty": (0, 0)},
-        "missing": {},
-    }
+    assert product_dagster.gold_maintenance.table_states(["sales_gold"])["sales_gold"]["daily"]["rows"] == 100
