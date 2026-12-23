@@ -133,6 +133,7 @@ SOURCE_IMAGES = {
             "images/platform-api/Dockerfile",
             "images/platform-api/requirements.lock",
             "packages/core/openlakeforge_core",
+            "packages/lakehouse-services/openlakeforge_services",
             "packages/platform-api/openlakeforge_platform_api",
         ),
         build_platform_api_image,

@@ -431,10 +431,17 @@ def test_the_query_gateway_reference_follows_the_package_the_image_copies(tmp_pa
     assert images.source_image("query_gateway", config) == after
 
 
-@pytest.mark.parametrize("name", ["platform_api", "query_gateway"])
-def test_a_reference_follows_the_token_validation_in_core(tmp_path: Path, name: str) -> None:
+@pytest.mark.parametrize(
+    ("name", "package"),
+    [
+        ("platform_api", "core/openlakeforge_core"),
+        ("platform_api", "lakehouse-services/openlakeforge_services"),
+        ("query_gateway", "core/openlakeforge_core"),
+    ],
+)
+def test_a_reference_follows_the_shared_packages_the_image_copies(tmp_path: Path, name: str, package: str) -> None:
     config = _config(tmp_path)
-    source = tmp_path / "packages/core/openlakeforge_core/oidc.py"
+    source = tmp_path / "packages" / package / "module.py"
     source.parent.mkdir(parents=True)
     source.write_text("first\n")
 
