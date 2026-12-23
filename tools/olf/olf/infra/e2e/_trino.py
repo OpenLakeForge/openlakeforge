@@ -172,10 +172,10 @@ def _check_gold_rows(cfg: E2EConfig, product: Product) -> None:
     states = None if has_trino(cfg) else catalog_tables(cfg, [schema])[schema]
     for mart in marts:
         if states is None:
-            count = trino_scalar(cfg, f"SELECT count(*) FROM {catalog}.{prefix}{mart}")
+            count = int(trino_scalar(cfg, f"SELECT count(*) FROM {catalog}.{prefix}{mart}"))
         else:
             count = states[mart.split(".", 1)[1]].rows
-        if int(count) <= 0:
+        if count <= 0:
             raise E2EError(f"expected {catalog}.{prefix}{mart} to contain rows, got {count}")
 
 
@@ -195,15 +195,17 @@ def _check_gold_comments(cfg: E2EConfig, product: Product) -> None:
             continue
         state = None if states is None else states[table]
         if state is None:
-            commented = trino_scalar(
-                cfg,
-                "SELECT count(*) FROM system.metadata.table_comments "
-                f"WHERE catalog_name = '{catalog}' AND schema_name = '{schema}' AND table_name = '{table}' "
-                "AND comment IS NOT NULL AND comment <> ''",
+            commented = int(
+                trino_scalar(
+                    cfg,
+                    "SELECT count(*) FROM system.metadata.table_comments "
+                    f"WHERE catalog_name = '{catalog}' AND schema_name = '{schema}' AND table_name = '{table}' "
+                    "AND comment IS NOT NULL AND comment <> ''",
+                )
             )
         else:
             commented = int(bool(state.comment))
-        if int(commented) != 1:
+        if commented != 1:
             raise E2EError(f"expected {catalog}.{schema}.{table} to carry a table comment from its dbt description")
         columns = (
             f"FROM {catalog}.information_schema.columns WHERE table_schema = '{schema}' AND table_name = '{table}'"
