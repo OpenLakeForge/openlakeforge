@@ -1,8 +1,11 @@
+from pathlib import Path
+
 from openlakeforge_services import governance
 
 
 def _domain(**overrides: object) -> governance.DomainSpec:
     fields = {
+        "descriptor_path": Path("governance.yml"),
         "name": "sales",
         "display_name": "Sales",
         "description": "Sales domain",
@@ -33,7 +36,7 @@ def test_product_payload_names_its_domain() -> None:
         id="order_revenue",
         display_name="Sales Order Revenue",
         description="Revenue from orders.",
-        domain="sales",
+        domain_name="sales",
         gold_tables=("mart_order_revenue_by_day",),
     )
 
