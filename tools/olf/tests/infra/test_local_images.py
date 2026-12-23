@@ -429,3 +429,16 @@ def test_the_query_gateway_reference_follows_the_package_the_image_copies(tmp_pa
     venv.parent.mkdir(parents=True)
     venv.write_text("installed\n")
     assert images.source_image("query_gateway", config) == after
+
+
+@pytest.mark.parametrize("name", ["platform_api", "query_gateway"])
+def test_a_reference_follows_the_token_validation_in_core(tmp_path: Path, name: str) -> None:
+    config = _config(tmp_path)
+    source = tmp_path / "packages/core/openlakeforge_core/oidc.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("first\n")
+
+    before = images.source_image(name, config)
+    source.write_text("second\n")
+
+    assert images.source_image(name, config) != before

@@ -2650,7 +2650,11 @@ dependencies = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "pyyaml", specifier = ">=6.0,<7" }]
+requires-dist = [
+    { name = "pyjwt", extras = ["crypto"], marker = "extra == 'oidc'", specifier = ">=2.10,<3" },
+    { name = "pyyaml", specifier = ">=6.0,<7" },
+]
+provides-extras = ["oidc"]
 
 [[package]]
 name = "openlakeforge-lakehouse-services"

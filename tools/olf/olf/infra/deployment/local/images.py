@@ -132,6 +132,7 @@ SOURCE_IMAGES = {
         (
             "images/platform-api/Dockerfile",
             "images/platform-api/requirements.lock",
+            "packages/core/openlakeforge_core",
             "packages/platform-api/openlakeforge_platform_api",
         ),
         build_platform_api_image,
@@ -140,7 +141,11 @@ SOURCE_IMAGES = {
     # The package directory, not its parent, which holds a `.venv` and test caches the image does not copy.
     "query_gateway": SourceImage(
         "query gateway",
-        ("images/query-gateway", "packages/query-gateway/openlakeforge_query_gateway"),
+        (
+            "images/query-gateway",
+            "packages/core/openlakeforge_core",
+            "packages/query-gateway/openlakeforge_query_gateway",
+        ),
         build_query_gateway_image,
     ),
 }
