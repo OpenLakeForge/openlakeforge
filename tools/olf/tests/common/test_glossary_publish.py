@@ -5,11 +5,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from _metadata_support import GOLD, _deployer, _Recorder
 from conftest import write_floe_entity
 from fake_openmetadata import FakeOpenMetadata
 from openlakeforge_services.governance import MetadataDeployer
 from openlakeforge_services.ownership import marker_of
-from test_metadata_deployer import GOLD, _deployer, _Recorder
 
 GLOSSARY = """\
 apiVersion: openlakeforge.io/v1alpha1
