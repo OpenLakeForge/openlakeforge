@@ -4,37 +4,15 @@ from pathlib import Path
 
 import pytest
 from _cloud_support import SCALEWAY_ENV, FakeCloudBackend, FakeObjectStore, scaleway_context
-from _tooling_support import RecordingRunner
+from _tooling_support import RecordingRunner, _toolkit
 
 from olf.common import terraform_state
 from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.tooling.process import CommandResult
-from olf.common.tooling.resolver import PathExecutableResolver
-from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud import state
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.cloud.foundation import require_foundation_facts
-
-
-def _toolkit(runner: RecordingRunner) -> Toolkit:
-    from olf.common.tooling.docker import Docker
-    from olf.common.tooling.helm import Helm
-    from olf.common.tooling.kind import Kind
-    from olf.common.tooling.kubectl import Kubectl
-    from olf.common.tooling.terraform import Terraform
-
-    tools = ("terraform", "docker", "kind", "kubectl", "helm")
-    resolver = PathExecutableResolver(overrides={tool: Path(tool) for tool in tools})
-    return Toolkit(
-        runner=runner,
-        resolver=resolver,
-        terraform=Terraform(runner, resolver),
-        helm=Helm(runner, resolver),
-        kubectl=Kubectl(runner, resolver),
-        docker=Docker(runner, resolver),
-        kind=Kind(runner, resolver),
-    )
 
 
 def _scaleway(tmp_path: Path) -> CloudDeploymentConfig:
