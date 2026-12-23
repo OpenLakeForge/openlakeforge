@@ -111,8 +111,8 @@ EXCEPTIONS: tuple[tuple[str, str, str, frozenset[str]], ...] = (
     ("Role", "cert-manager*", "cert-manager*", frozenset({"secrets"})),  # E5: the webhook's dynamic-serving Role
     ("ClusterRole", "cert-manager*", "cert-manager*", frozenset({"secrets", "pods", "services"})),  # E5 + solvers
 )
-# ADR 0017 E7: the agent-sandbox controller creates pods in the DuckDB query namespaces, through this ClusterRole. Outside
-# them it may touch none of what it writes there.
+# ADR 0017 E7: the agent-sandbox controller creates pods in the DuckDB query namespaces, through this ClusterRole.
+# Outside them it may touch none of what it writes there.
 SANDBOX_CONTROLLER = ("agent-sandbox-system", "agent-sandbox-controller")
 QUERY_NAMESPACES = frozenset(f"{stage_namespace(stage)}-query" for stage in StageName)
 E7_RESOURCES = frozenset({"persistentvolumeclaims", "pods", "services"})

@@ -501,7 +501,7 @@ module "agent_sandbox" {
   source = "../../modules/query/agent-sandbox"
   count  = local.agent_sandbox_enabled ? 1 : 0
 
-  manifest_path = var.agent_sandbox_manifest_path
+  manifest_path    = var.agent_sandbox_manifest_path
   watch_namespaces = values(local.query_namespaces)
   namespace_labels = merge(local.stage_pod_security, {
     "openlakeforge.io/managed-by" = "openlakeforge"
