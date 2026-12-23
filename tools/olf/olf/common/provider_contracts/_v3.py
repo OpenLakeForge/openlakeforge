@@ -455,7 +455,7 @@ def _parse_shared(
                 # identity olf's own revision-publish/manifest-upload
                 # tooling uses. Every stage's own OPENLAKEFORGE_STORAGE_*
                 # (parsed separately, per stage) is deliberately narrower -
-                # see StageContract.as_v2_environment_contract.
+                # see olf.infra.contracts._apply_provider_contracts.
                 "credentials_secret_name",
                 "access_key_id_key",
                 "secret_access_key_key",

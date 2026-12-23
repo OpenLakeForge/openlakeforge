@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any
 from openlakeforge_core import inventory_for
 
 from olf.common.profile import DeploymentTopology, StageName
-from olf.common.provider_contracts import parse_provider_contracts
+from olf.common.provider_contracts import StageContract, parse_provider_contracts
 from olf.infra.access import ACCESS_ENV, contract_access
 
 if TYPE_CHECKING:
@@ -225,14 +225,10 @@ def _apply_default_contract_env(env: _Env, base: Mapping[str, str], repo_root: P
             env.unset(name)
 
 
-def _apply_provider_contracts(env: _Env, contracts: dict[str, Any]) -> None:
-    storage = contracts.get("storage") or {}
-    catalog = contracts.get("catalog") or {}
-    artifact_bucket = contracts.get("artifact_bucket", contracts.get("artifacts")) or {}
-    platform = contracts.get("kubernetes_platform", contracts.get("cluster")) or {}
-    query = contracts.get("query") or {}
-    governance = contracts.get("governance") or {}
-    reporting = contracts.get("reporting") or {}
+def _apply_provider_contracts(env: _Env, stage: StageContract) -> None:
+    storage = stage.storage
+    catalog = stage.catalog
+    ops_storage = stage.shared.values["ops_storage"]
     is_glue_catalog = catalog.get("catalog_type") == "glue" and catalog.get("catalog_provider") == "aws-glue"
     catalog_warehouse = (
         catalog.get("catalog_name") if is_glue_catalog else (catalog.get("warehouse") or catalog.get("catalog_name"))
@@ -243,30 +239,23 @@ def _apply_provider_contracts(env: _Env, contracts: dict[str, Any]) -> None:
             return
         env.set(name, _contract_value(value))
 
-    def emit_json(name: str, value: Any) -> None:
-        if value is None:
-            return
-        env.set(name, json.dumps(value, separators=(",", ":")))
-
-    emit("OPENLAKEFORGE_STORAGE_LOGICAL_NAME", storage.get("logical_name"))
     emit("OPENLAKEFORGE_STORAGE_PROVIDER", storage.get("provider"))
     emit("OPENLAKEFORGE_STORAGE_IMPLEMENTATION", storage.get("implementation"))
     emit("OPENLAKEFORGE_STORAGE_TYPE", storage.get("protocol"))
-    emit("OPENLAKEFORGE_STORAGE_BRONZE_BUCKET", storage.get("bronze_bucket_name"))
-    emit("OPENLAKEFORGE_STORAGE_SILVER_BUCKET", storage.get("silver_bucket_name"))
-    emit("OPENLAKEFORGE_STORAGE_GOLD_BUCKET", storage.get("gold_bucket_name"))
-    emit("OPENLAKEFORGE_STORAGE_BUCKET", storage.get("bucket_name"))
+    emit("OPENLAKEFORGE_STORAGE_BRONZE_BUCKET", storage["bronze"]["bucket_name"])
+    emit("OPENLAKEFORGE_STORAGE_SILVER_BUCKET", storage["silver"]["bucket_name"])
+    emit("OPENLAKEFORGE_STORAGE_GOLD_BUCKET", storage["gold"]["bucket_name"])
+    emit("OPENLAKEFORGE_STORAGE_BUCKET", storage["bronze"]["bucket_name"])
     emit("OPENLAKEFORGE_STORAGE_REGION", storage.get("region"))
     emit("OPENLAKEFORGE_STORAGE_ENDPOINT", storage.get("endpoint"))
     emit("OPENLAKEFORGE_STORAGE_VIRTUAL_HOST_ENDPOINT", storage.get("virtual_host_endpoint"))
     emit("OPENLAKEFORGE_STORAGE_PATH_STYLE_ACCESS", storage.get("path_style_access"))
     # Not a runtime binding: the activation derives the stage's storage credentials mode from it (ADR 0019 D4).
     # A store without one is keyed, so an endpoint left in the shell must not survive it.
-    if storage:
-        if storage.get("sts_endpoint"):
-            emit("OPENLAKEFORGE_STORAGE_STS_ENDPOINT", storage["sts_endpoint"])
-        else:
-            env.unset("OPENLAKEFORGE_STORAGE_STS_ENDPOINT")
+    if storage.get("sts_endpoint"):
+        emit("OPENLAKEFORGE_STORAGE_STS_ENDPOINT", storage["sts_endpoint"])
+    else:
+        env.unset("OPENLAKEFORGE_STORAGE_STS_ENDPOINT")
     emit("OPENLAKEFORGE_STORAGE_SSL_MODE", storage.get("ssl_mode"))
     emit("OPENLAKEFORGE_STORAGE_CREDENTIALS_SECRET_NAME", storage.get("credentials_secret_name"))
     emit("OPENLAKEFORGE_STORAGE_ACCESS_KEY_ID_KEY", storage.get("access_key_id_key"))
@@ -292,17 +281,8 @@ def _apply_provider_contracts(env: _Env, contracts: dict[str, Any]) -> None:
         "OPENLAKEFORGE_CATALOG_GLUE_REST_WAREHOUSE",
         catalog.get("glue_rest_warehouse") or catalog.get("warehouse"),
     )
-    emit("OPENLAKEFORGE_CATALOG_GLUE_DATABASE", catalog.get("glue_database"))
     emit("OPENLAKEFORGE_CATALOG_GLUE_WAREHOUSE_PREFIX", catalog.get("glue_warehouse_prefix"))
     emit("OPENLAKEFORGE_CATALOG_NAMESPACE_MODEL", catalog.get("catalog_namespace_model"))
-    emit_json("OPENLAKEFORGE_CATALOG_NAMESPACES_JSON", catalog.get("catalog_namespaces"))
-    emit_json("OPENLAKEFORGE_CATALOG_SILVER_NAMESPACES_JSON", catalog.get("silver_namespaces"))
-    emit_json("OPENLAKEFORGE_CATALOG_GOLD_NAMESPACES_JSON", catalog.get("gold_namespaces"))
-    emit("OPENLAKEFORGE_CATALOG_DATABASE_FQN", catalog.get("catalog_database_fqn"))
-    emit_json("OPENLAKEFORGE_CATALOG_SILVER_SCHEMA_FQNS_JSON", catalog.get("silver_schema_fqns"))
-    emit_json("OPENLAKEFORGE_CATALOG_GOLD_SCHEMA_FQNS_JSON", catalog.get("gold_schema_fqns"))
-    emit("OPENLAKEFORGE_CATALOG_SILVER_NAMESPACE", catalog.get("silver_namespace"))
-    emit("OPENLAKEFORGE_CATALOG_GOLD_NAMESPACE", catalog.get("gold_namespace"))
     emit(
         "OPENLAKEFORGE_CATALOG_FLOE_CREDENTIALS_SECRET_NAME",
         catalog.get("floe_credentials_secret_name"),
@@ -316,16 +296,13 @@ def _apply_provider_contracts(env: _Env, contracts: dict[str, Any]) -> None:
     emit("OPENLAKEFORGE_CATALOG_DEPLOYER_CLIENT_ID_KEY", catalog.get("deployer_client_id_key"))
     emit("OPENLAKEFORGE_CATALOG_DEPLOYER_CLIENT_SECRET_KEY", catalog.get("deployer_client_secret_key"))
 
-    ops_bucket = artifact_bucket.get("bucket_name") or artifact_bucket.get("ops_bucket_name")
-    emit("OPENLAKEFORGE_OPS_BUCKET_NAME", ops_bucket)
-    emit("OPENLAKEFORGE_ARTIFACT_BUCKET_NAME", ops_bucket)
-    emit("OPENLAKEFORGE_ARTIFACT_BASE_URI", artifact_bucket.get("artifact_base_uri"))
-    emit("OPENLAKEFORGE_LOG_BASE_URI", artifact_bucket.get("log_base_uri"))
-    emit("OPENLAKEFORGE_RUN_ARTIFACT_BASE_URI", artifact_bucket.get("run_artifact_base_uri"))
-    emit(
-        "OPENLAKEFORGE_ARTIFACT_LOCAL_UPLOAD_ACCESS_MODE",
-        artifact_bucket.get("local_upload_access_mode"),
-    )
+    emit("OPENLAKEFORGE_OPS_BUCKET_NAME", ops_storage["bucket_name"])
+    emit("OPENLAKEFORGE_ARTIFACT_BUCKET_NAME", ops_storage["bucket_name"])
+    stage_uri = f"{ops_storage['artifact_base_uri'].rstrip('/')}/{stage.activation['prefix']}"
+    emit("OPENLAKEFORGE_ARTIFACT_BASE_URI", stage_uri)
+    emit("OPENLAKEFORGE_LOG_BASE_URI", f"{stage_uri}/logs")
+    emit("OPENLAKEFORGE_RUN_ARTIFACT_BASE_URI", f"{stage_uri}/run-artifacts")
+    emit("OPENLAKEFORGE_ARTIFACT_LOCAL_UPLOAD_ACCESS_MODE", ops_storage.get("local_upload_access_mode", "direct"))
     # The shared admin storage identity - distinct from
     # OPENLAKEFORGE_STORAGE_* (that stage's own, narrower identity): olf
     # publishes immutable project revisions to project/revisions/... at the
@@ -333,26 +310,19 @@ def _apply_provider_contracts(env: _Env, contracts: dict[str, Any]) -> None:
     # needs the admin identity's own
     # Secret, read from the shared namespace (see
     # artifact_store.artifact_storage_client).
-    emit("OPENLAKEFORGE_OPS_STORAGE_CREDENTIALS_SECRET_NAME", artifact_bucket.get("credentials_secret_name"))
-    emit("OPENLAKEFORGE_OPS_STORAGE_ACCESS_KEY_ID_KEY", artifact_bucket.get("access_key_id_key"))
-    emit("OPENLAKEFORGE_OPS_STORAGE_SECRET_ACCESS_KEY_KEY", artifact_bucket.get("secret_access_key_key"))
-    emit("OPENLAKEFORGE_KUBE_NAMESPACE", platform.get("namespace"))
-    emit("OPENLAKEFORGE_QUERY_TRINO_CATALOG", query.get("catalog_name"))
-    emit("OPENLAKEFORGE_DBT_TRINO_USER", query.get("runtime_identity_principal"))
-    governance_enabled = governance.get("enabled", True)
+    emit("OPENLAKEFORGE_OPS_STORAGE_CREDENTIALS_SECRET_NAME", ops_storage.get("credentials_secret_name"))
+    emit("OPENLAKEFORGE_OPS_STORAGE_ACCESS_KEY_ID_KEY", ops_storage.get("access_key_id_key"))
+    emit("OPENLAKEFORGE_OPS_STORAGE_SECRET_ACCESS_KEY_KEY", ops_storage.get("secret_access_key_key"))
+    emit("OPENLAKEFORGE_KUBE_NAMESPACE", stage.namespace)
+    emit("OPENLAKEFORGE_QUERY_TRINO_CATALOG", stage.query["catalog_name"])
+    emit("OPENLAKEFORGE_DBT_TRINO_USER", stage.runtime_identity["principal"])
+    governance_enabled = stage.governance is not None
     emit("OPENLAKEFORGE_GOVERNANCE_ENABLED", governance_enabled)
-    emit("OPENLAKEFORGE_ANALYTICS_ENABLED", reporting.get("enabled", True))
+    emit("OPENLAKEFORGE_ANALYTICS_ENABLED", stage.reporting is not None)
     if governance_enabled:
-        emit("OPENLINEAGE_URL", governance.get("endpoint"))
-        emit("OPENLINEAGE_NAMESPACE", governance.get("lineage_namespace"))
-        emit(
-            "OPENLAKEFORGE_GOVERNANCE_INGESTION_BOT_SECRET_NAME",
-            governance.get("ingestion_bot_secret_name"),
-        )
-        emit(
-            "OPENLAKEFORGE_GOVERNANCE_INGESTION_BOT_JWT_KEY",
-            governance.get("ingestion_bot_jwt_key"),
-        )
+        # Lineage is emitted under the stage's own pipeline-service root,
+        # so OpenMetadata's auto-created pipelines stay distinct per stage.
+        emit("OPENLINEAGE_NAMESPACE", stage.orchestration.get("pipeline_service_name", f"dagster_{stage.name.value}"))
     else:
         for name in (
             "OPENLINEAGE_URL",
@@ -362,7 +332,7 @@ def _apply_provider_contracts(env: _Env, contracts: dict[str, Any]) -> None:
             "OPENLAKEFORGE_GOVERNANCE_INGESTION_BOT_JWT_KEY",
         ):
             env.unset(name)
-    endpoint = query.get("endpoint")
+    endpoint = stage.query["endpoint"]
     if endpoint and endpoint.startswith("http://"):
         host_port = endpoint.removeprefix("http://").split("/", 1)[0]
         if ":" in host_port:
@@ -406,10 +376,10 @@ def build_contract_env(
         dist = base.get("OLF_DISTRIBUTION_ROOT")
         parsed = parse_provider_contracts(contracts, topology, distribution_root=Path(dist) if dist else None)
         native_v3 = True
-        stage_contract = parsed.for_stage(stage).as_v2_environment_contract()
+        stage_contract = parsed.for_stage(stage)
         _apply_provider_contracts(env, stage_contract)
         _apply_default_contract_env(env, base, repo_root)
-        if not (stage_contract.get("storage") or {}).get("s3_service_name"):
+        if not stage_contract.storage.get("s3_service_name"):
             # A customer's own store has no Service to forward to; the SeaweedFS defaults would name an absent one.
             for name in ("NAME", "NAMESPACE", "PORT"):
                 env.set(f"OPENLAKEFORGE_STORAGE_S3_SERVICE_{name}", "")

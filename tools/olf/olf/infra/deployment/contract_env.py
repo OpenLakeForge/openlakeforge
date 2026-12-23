@@ -68,9 +68,7 @@ def applied_contract_environment(
     topology: DeploymentTopology | None = None,
     stage: StageName | str | None = None,
 ) -> Iterator[ContractEnvironment]:
-    """`topology` and `stage` select which stage a v3 contract resolves to.
-    They are inert for the v2 payload the roots export today, which carries
-    one deployment's worth of bindings and no stage index."""
+    """`topology` and `stage` select which stage the contract resolves to."""
     # Contract reads are Terraform operations too.  Start with the process
     # environment and overlay the provider's scoped command environment so an
     # installed wheel uses its extracted catalog and external state rather
