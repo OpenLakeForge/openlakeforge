@@ -16,8 +16,7 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-
-from openlakeforge_query_gateway.tokens import InvalidToken, IssuerUnavailable, TokenValidator
+from openlakeforge_core.oidc import InvalidToken, IssuerUnavailable, TokenValidator
 
 AUDIENCE = "openlakeforge"
 
@@ -71,7 +70,7 @@ def validator(issuer: Issuer) -> TokenValidator:
 
 
 def test_a_valid_token_yields_its_subject(issuer: Issuer, validator: TokenValidator) -> None:
-    assert validator.subject(issuer.mint()) == "user-1"
+    assert validator.claims(issuer.mint())["sub"] == "user-1"
 
 
 @pytest.mark.parametrize(
@@ -81,7 +80,7 @@ def test_a_valid_token_yields_its_subject(issuer: Issuer, validator: TokenValida
 )
 def test_a_token_with_bad_claims_is_refused(issuer: Issuer, validator: TokenValidator, claims: dict[str, Any]) -> None:
     with pytest.raises(InvalidToken):
-        validator.subject(issuer.mint(**claims))
+        validator.claims(issuer.mint(**claims))
 
 
 def test_a_token_without_a_subject_is_refused(issuer: Issuer, validator: TokenValidator) -> None:
@@ -91,7 +90,7 @@ def test_a_token_without_a_subject_is_refused(issuer: Issuer, validator: TokenVa
     )
 
     with pytest.raises(InvalidToken):
-        validator.subject(token)
+        validator.claims(token)
 
 
 def test_an_unsigned_token_is_refused(issuer: Issuer, validator: TokenValidator) -> None:
@@ -102,7 +101,7 @@ def test_an_unsigned_token_is_refused(issuer: Issuer, validator: TokenValidator)
     claims = {"iss": issuer.url, "aud": AUDIENCE, "sub": "user-1", "iat": now, "exp": now + 60}
 
     with pytest.raises(InvalidToken):
-        validator.subject(f"{part({'alg': 'none', 'typ': 'JWT'})}.{part(claims)}.")
+        validator.claims(f"{part({'alg': 'none', 'typ': 'JWT'})}.{part(claims)}.")
 
 
 def test_a_token_signed_with_the_public_key_as_a_secret_is_refused(issuer: Issuer, validator: TokenValidator) -> None:
@@ -118,7 +117,7 @@ def test_a_token_signed_with_the_public_key_as_a_secret_is_refused(issuer: Issue
     forged = (signing_input + b"." + signature).decode()  # PyJWT refuses to build this token, an attacker would not
 
     with pytest.raises(InvalidToken):
-        validator.subject(forged)
+        validator.claims(forged)
 
 
 def test_an_unreachable_issuer_is_unavailable_not_accepted(issuer: Issuer) -> None:
@@ -127,7 +126,7 @@ def test_an_unreachable_issuer_is_unavailable_not_accepted(issuer: Issuer) -> No
     issuer.server.server_close()
 
     with pytest.raises(IssuerUnavailable):
-        TokenValidator(issuer.url, (AUDIENCE,), timeout=1).subject(token)
+        TokenValidator(issuer.url, (AUDIENCE,), timeout=1).claims(token)
 
 
 @pytest.mark.parametrize("document", [b"[]", b"null", b"not json"])
@@ -137,14 +136,14 @@ def test_a_discovery_document_that_is_not_an_object_means_the_issuer_is_unavaila
     issuer.raw["openid-configuration"] = document
 
     with pytest.raises(IssuerUnavailable):
-        validator.subject(issuer.mint())
+        validator.claims(issuer.mint())
 
 
 def test_a_key_set_that_is_not_json_means_the_issuer_is_unavailable(issuer: Issuer, validator: TokenValidator) -> None:
     issuer.raw["keys"] = b"<html>oops</html>"
 
     with pytest.raises(IssuerUnavailable):
-        validator.subject(issuer.mint())
+        validator.claims(issuer.mint())
 
 
 def test_a_token_signed_by_a_key_the_issuer_does_not_publish_is_invalid(
@@ -155,7 +154,7 @@ def test_a_token_signed_by_a_key_the_issuer_does_not_publish_is_invalid(
     other = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
     with pytest.raises(InvalidToken):
-        validator.subject(jwt.encode(claims, other, algorithm="RS256", headers={"kid": "unknown"}))
+        validator.claims(jwt.encode(claims, other, algorithm="RS256", headers={"kid": "unknown"}))
 
 
 def test_a_configured_key_url_replaces_discovery_and_the_public_issuer_is_still_checked(issuer: Issuer) -> None:
@@ -163,6 +162,6 @@ def test_a_configured_key_url_replaces_discovery_and_the_public_issuer_is_still_
     public = "https://auth.example.test"
     validator = TokenValidator(public, (AUDIENCE,), jwks_url=f"{issuer.url}/keys")
 
-    assert validator.subject(issuer.mint(iss=public)) == "user-1"
+    assert validator.claims(issuer.mint(iss=public))["sub"] == "user-1"
     with pytest.raises(InvalidToken):
-        validator.subject(issuer.mint(iss=issuer.url))
+        validator.claims(issuer.mint(iss=issuer.url))

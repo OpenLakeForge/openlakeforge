@@ -14,6 +14,7 @@ from typing import Annotated, Any, Protocol
 
 from fastapi import Depends, FastAPI, Header, Query, Request
 from fastapi.responses import JSONResponse, Response
+from openlakeforge_core.oidc import InvalidToken, IssuerUnavailable, TokenValidator
 
 from .claims import ClaimError, ClaimManager, Pod
 from .execution import (
@@ -27,7 +28,6 @@ from .execution import (
     UnavailableError,
 )
 from .tls import TlsConnector
-from .tokens import InvalidToken, IssuerUnavailable, TokenValidator
 
 KEY_HEADER = "X-OpenLakeForge-Gateway-Key"
 MIN_KEY_LENGTH = 32
@@ -205,7 +205,7 @@ def create_app(
         if scheme.lower() != "bearer" or not token:
             raise GatewayError(401, "unauthorized", "a bearer token is required")
         try:
-            return validator.subject(token)
+            return str(validator.claims(token)["sub"])
         except InvalidToken:
             raise GatewayError(401, "unauthorized", "the token is not valid") from None
         except IssuerUnavailable:
