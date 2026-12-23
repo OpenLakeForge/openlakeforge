@@ -33,6 +33,7 @@ from olf.infra.e2e._break_glass import check_break_glass
 from olf.infra.e2e._context import check_context_reads
 from olf.infra.e2e._credential_preservation import check_credential_preservation
 from olf.infra.e2e._dagster import launch_and_poll_dagster_jobs
+from olf.infra.e2e._duckdb import DUCKDB_CHECKS, duckdb_selected
 from olf.infra.e2e._exit_chain import (
     check_drift_reports_stale_and_deletes_nothing,
     check_exit_chain,
@@ -592,6 +593,9 @@ def full_assertions(cfg: E2EConfig) -> tuple[FullAssertion, ...]:
                 "log archive spool limit is the loss point", check_spool_limit_is_the_loss_point, tier="drill"
             )
         )
+    if duckdb_selected(cfg):
+        # After the pipelines: the checks query the Gold tables they built.
+        assertions.extend(FullAssertion(label, check) for label, check in DUCKDB_CHECKS)
     assertions.append(FullAssertion("cross-stage isolation", check_stage_isolation))
     if drills:
         # The scan sees only current values, so it runs before the rotation replaces the credential the whole run used.

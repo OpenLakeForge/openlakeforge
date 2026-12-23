@@ -1244,6 +1244,22 @@ def require_published_platform_images(config: LocalDeploymentConfig) -> None:
         )
 
 
+def wait_for_query_gateways(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> None:
+    """Each stage's query gateway mounts the local CA the apply publishes last, so Terraform cannot wait for it."""
+    if config.context.topology.query_engine is not QueryEngine.DUCKDB:
+        return
+    log.step("Waiting for the query gateways...")
+    for stage in config.context.enabled_stages:
+        tools.kubectl.rollout_status(
+            "deployment/query-gateway",
+            namespace=f"olf-{stage.value}-query",
+            context=config.kube_context,
+            kubeconfig=config.paths.kubeconfig_path,
+            timeout="300s",
+            env=env,
+        )
+
+
 def platform_up(
     config: LocalDeploymentConfig,
     tools: Toolkit,
@@ -1434,6 +1450,7 @@ def platform_up(
             timeout="180s",
             env=env,
         )
+    wait_for_query_gateways(config, tools, env=env)
 
     # After the apply, which repairs a release a failed run left unhealthy, so a retry is not stopped at its wait.
     # The stages' Trino and Dagster also need Secrets the bootstraps write, so waiting for them here would stop a

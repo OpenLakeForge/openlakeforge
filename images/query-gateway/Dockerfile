@@ -14,18 +14,34 @@ COPY images/query-gateway/requirements.lock /tmp/requirements.lock
 RUN pip install --no-cache-dir --require-hashes --no-deps -r /tmp/requirements.lock && rm /tmp/requirements.lock
 
 # Installed for the locked DuckDB here, never at run time: the gateway only runs
-# `LOAD quack`, and the pod has no egress to the extension repository.
-RUN mkdir -p /opt/gateway && python -c "import duckdb; duckdb.connect().execute('INSTALL quack')" && chmod -R a+rX /opt/gateway
+# `LOAD`, and the pod has no egress to the extension repository. `quack` is the
+# client and `httpfs` the HTTP stack it calls the pod with.
+RUN mkdir -p /opt/gateway && python -c "import duckdb; c = duckdb.connect(); c.execute('INSTALL httpfs'); c.execute('INSTALL quack')" \
+    && chmod -R a+rX /opt/gateway
 
 COPY packages/query-gateway/openlakeforge_query_gateway ./openlakeforge_query_gateway
 
 # nobody, as the pod's securityContext also requires; the service writes
-# nothing, so the root filesystem is mounted read-only. Loading once as that
-# user, with downloads off and the repository pointed at a closed port (9 is
-# discard), makes a missing or unreadable extension fail the build.
+# nothing, so the root filesystem is mounted read-only. One query as that user
+# through the gateway's own client, against a Quack server in the same process,
+# makes a missing or unreadable extension fail the build: loading `quack` alone
+# succeeds without the `httpfs` its first query needs.
 USER 65534:65534
-RUN python -c "import duckdb; c = duckdb.connect(config={'autoinstall_known_extensions': False, \
-'autoload_known_extensions': False, 'custom_extension_repository': 'http://127.0.0.1:9'}); c.execute('LOAD quack')"
+RUN python - <<'PY'
+import os
+
+from openlakeforge_query_gateway.tls import open_client
+
+address, token = "quack:127.0.0.1:9494", "build-time-check-token"
+server = open_client()
+server.execute(f"CALL quack_serve('{address}', token => '{token}')")
+rows = open_client().execute(
+    f"SELECT * FROM quack_query('{address}', 'SELECT 42', disable_ssl => true, token => '{token}')"
+).fetchall()
+assert rows == [(42,)], rows
+print("quack client ok", flush=True)
+os._exit(0)  # the server threads would hold the process open
+PY
 EXPOSE 8080
 
 CMD ["uvicorn", "--factory", "openlakeforge_query_gateway.app:main", "--host", "0.0.0.0", "--port", "8080", "--no-access-log"]
