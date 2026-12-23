@@ -282,7 +282,7 @@ def _upload_objects(
                 client.upload_file(str(_inside(directory, f"objects/{bucket.name}/{key}")), bucket.name, key)
             shipped = tuple(s3.log_prefixes(manifest.stages)) if bucket.name == ops_bucket else ()
 
-            # ponytail: one request per key; a bucket with thousands of post-backup objects would want delete_objects.
+            # One request per key; a bucket with thousands of post-backup objects would want delete_objects.
             for key in sorted(set(_listing(client, bucket.name)) - set(inventory)):
                 if not key.startswith(shipped):
                     client.delete_object(Bucket=bucket.name, Key=key)

@@ -156,7 +156,7 @@ def file_surfaces(paths: Sequence[Path], *, exclude: Collection[str] = ()) -> di
     """Every file under `paths`, by path, except files named in `exclude`.
 
     Read as latin-1, which maps each byte to one character, so an ASCII value is found in a binary file such as a
-    pg_dump archive exactly where it sits. ponytail: each file is read whole; a multi-gigabyte object would want
+    pg_dump archive exactly where it sits. Each file is read whole; a multi-gigabyte object would want
     chunked reads with an overlap of the longest value.
     """
     return {
