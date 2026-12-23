@@ -25,7 +25,7 @@ from openlakeforge_services.base import JsonHttpClient, TransientServiceError
 from openlakeforge_services.openmetadata import OpenMetadataClient
 from openlakeforge_services.superset import SupersetClient
 
-from olf.infra import access, k8s
+from olf.infra import access, dagster, k8s
 from olf.infra.e2e import _dagster, _identity_github, _ingress, _perimeter, _perimeter_bearer
 from olf.infra.e2e._shell import E2EError, user_trust_environment
 
@@ -85,7 +85,7 @@ def _clients(route: access.Route) -> dict[str, Callable[[], Any]]:
             "GET", "/api/v1/ping"
         ),
         "JsonHttpClient": lambda: route.client(JsonHttpClient).send("GET", "/api/v1/ping"),
-        "Dagster GraphQL": lambda: _dagster._graphql_over(route)("{ version }", None),
+        "Dagster GraphQL": lambda: dagster.graphql_over(route)("{ version }", None),
         "http_wait": lambda: k8s.http_wait(f"{route.url}/api/v1/ping", attempts=1, session=route.session()),
         "session": lambda: route.session().get(f"{route.url}/api/v1/ping", timeout=5),
     }

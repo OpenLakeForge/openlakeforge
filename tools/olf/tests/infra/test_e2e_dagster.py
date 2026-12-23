@@ -14,6 +14,7 @@ from openlakeforge_services.dagster import DagsterClient, DagsterTransientError
 from urllib3.exceptions import ProtocolError
 
 from olf.common.contract_state import PROVIDER_CONTRACTS_FILE_ENV
+from olf.infra import dagster
 from olf.infra.contracts import CONTRACT_STAGE_ENV
 from olf.infra.e2e import _dagster
 from olf.infra.e2e._shell import E2EConfig, E2EError
@@ -700,7 +701,7 @@ def test_graphql_transport_revives_a_dead_forward_and_retries_the_request() -> N
     route = access.Route("http://127.0.0.1:13000", revive=lambda: revived.append(session.calls))
     object.__setattr__(route, "session", lambda: session)
 
-    assert _dagster._graphql_over(route)("{ ok }", None) == {"data": {"ok": True}}
+    assert dagster.graphql_over(route)("{ ok }", None) == {"data": {"ok": True}}
     assert revived == [1]
     assert session.calls == 2
 
@@ -716,7 +717,7 @@ def test_graphql_transport_surfaces_a_forward_that_cannot_be_revived() -> None:
     object.__setattr__(route, "session", lambda: session)
 
     with pytest.raises(E2EError, match="could not be re-established"):
-        _dagster._graphql_over(route)("{ ok }", None)
+        dagster.graphql_over(route)("{ ok }", None)
 
 
 def test_graphql_transport_without_a_forward_reports_the_refusal_as_transient() -> None:
@@ -727,7 +728,7 @@ def test_graphql_transport_without_a_forward_reports_the_refusal_as_transient() 
     object.__setattr__(route, "session", lambda: session)
 
     with pytest.raises(DagsterTransientError, match="Connection refused"):
-        _dagster._graphql_over(route)("{ ok }", None)
+        dagster.graphql_over(route)("{ ok }", None)
 
 
 @pytest.mark.parametrize(
@@ -749,7 +750,7 @@ def test_graphql_transport_never_replays_a_request_the_server_may_have_received(
     object.__setattr__(route, "session", lambda: session)
 
     with pytest.raises(DagsterTransientError):
-        _dagster._graphql_over(route)("mutation { launchPipelineExecution }", None)
+        dagster.graphql_over(route)("mutation { launchPipelineExecution }", None)
 
     assert revived == [True]  # relaunched for the next request, never replayed
     assert session.calls == 1
@@ -768,7 +769,7 @@ def test_graphql_transport_replays_a_query_once_after_a_reset_on_a_reused_connec
     route = access.Route("http://127.0.0.1:13000", revive=lambda: revived.append(True))
     object.__setattr__(route, "session", lambda: session)
 
-    assert _dagster._graphql_over(route)("query Runs { runs }", None) == {"data": {"ok": True}}
+    assert dagster.graphql_over(route)("query Runs { runs }", None) == {"data": {"ok": True}}
     assert session.calls == 2
     assert revived == []
 
@@ -781,7 +782,7 @@ def test_graphql_transport_surfaces_a_second_consecutive_reset_of_a_query() -> N
     object.__setattr__(route, "session", lambda: session)
 
     with pytest.raises(DagsterTransientError, match="Remote end closed"):
-        _dagster._graphql_over(route)("{ ok }", None)
+        dagster.graphql_over(route)("{ ok }", None)
 
     assert session.calls == 2
 
@@ -799,7 +800,7 @@ def test_graphql_transport_surfaces_a_second_consecutive_reset_of_a_query() -> N
     ],
 )
 def test_only_a_document_that_reads_is_replayable(document: str, reads: bool) -> None:
-    assert _dagster._is_query(document) is reads
+    assert dagster._is_query(document) is reads
 
 
 def test_launching_several_products_starts_the_one_another_reads_from_first(
@@ -841,7 +842,7 @@ def test_graphql_transport_relaunches_a_forward_that_times_out_and_retries_the_q
     route = access.Route("http://127.0.0.1:13000", revive=lambda: revived.append(session.calls))
     object.__setattr__(route, "session", lambda: session)
 
-    assert _dagster._graphql_over(route)("query Runs { runs }", None) == {"data": {"ok": True}}
+    assert dagster.graphql_over(route)("query Runs { runs }", None) == {"data": {"ok": True}}
     assert revived == [1]
     assert session.calls == 2
 
@@ -855,7 +856,7 @@ def test_graphql_transport_relaunches_after_a_timed_out_mutation_but_never_repla
     object.__setattr__(route, "session", lambda: session)
 
     with pytest.raises(DagsterTransientError, match="timed out"):
-        _dagster._graphql_over(route)("mutation { launchPipelineExecution }", None)
+        dagster.graphql_over(route)("mutation { launchPipelineExecution }", None)
 
     assert revived == [True]
     assert session.calls == 1
@@ -869,7 +870,7 @@ def test_graphql_transport_without_a_forward_does_not_retry_a_timeout() -> None:
     object.__setattr__(route, "session", lambda: session)
 
     with pytest.raises(DagsterTransientError):
-        _dagster._graphql_over(route)("query Runs { runs }", None)
+        dagster.graphql_over(route)("query Runs { runs }", None)
     assert session.calls == 1
 
 
@@ -915,7 +916,7 @@ class _FlakyForward:
         return SimpleNamespace(raise_for_status=lambda: None, json=lambda: answer)
 
     def client(self) -> DagsterClient:
-        return DagsterClient("http://dagster/graphql", request_json=_dagster._graphql_over(self.route))
+        return DagsterClient("http://dagster/graphql", request_json=dagster.graphql_over(self.route))
 
 
 @pytest.mark.parametrize("failure", ["exits", "hangs"])
@@ -946,6 +947,6 @@ def test_a_mutation_is_not_sent_again_when_the_relaunch_fails(tmp_path: Path, er
     forward = _FlakyForward(tmp_path, ["exits"], first_error=error)
 
     with pytest.raises(DagsterTransientError):
-        _dagster._graphql_over(forward.route)("mutation { launchPipelineExecution }", None)
+        dagster.graphql_over(forward.route)("mutation { launchPipelineExecution }", None)
 
     assert len(forward.sent) == 1

@@ -23,7 +23,7 @@ from olf.infra.backup import BackupError
 from olf.infra.backup._backup import DAEMON_DEPLOYMENT
 from olf.infra.backup._manifest import SecretRef
 from olf.infra.backup._restore import CA_CONFIGMAP, SHARED_WORKLOADS, reissue_after_reconcile, restore
-from olf.infra.e2e._dagster import DAGSTER_WEBSERVER_SERVICE_NAME
+from olf.infra.dagster import DAGSTER_WEBSERVER_SERVICE_NAME
 
 _ENVIRON = {
     "KUBE_CONTEXT": "kind-test",
