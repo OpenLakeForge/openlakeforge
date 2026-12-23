@@ -200,6 +200,7 @@ def test_contract_without_an_ingress_clears_a_stale_access_env() -> None:
     assert access.ACCESS_ENV in unsets
     assert access.contract_access({"shared": {"access": {"implementation": "access.kubectl_port_forward"}}}) == {}
 
+
 _NAME = "OpenLakeForge local CA a1"
 
 
