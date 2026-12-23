@@ -1,0 +1,50 @@
+# The scenarios .github/workflows/e2e-scenarios.yml runs, each on its own runner and its own kind cluster.
+#
+# A scenario deploys `base` with its `spec` merged over it, then runs its `groups` of the full e2e suite with the core
+# checks (`olf infra e2e run --help` lists the groups). One DEV stage on the Slim preset keeps a run short; a scenario
+# turns on only what its groups check.
+base:
+  apiVersion: openlakeforge.io/v1beta1
+  kind: DeploymentProfile
+  metadata:
+    name: olf-e2e
+  spec:
+    provider:
+      type: local
+    preset: slim
+    access:
+      tls: local-ca
+    # The GitHub host is the stub the suite starts in olf-system, so no real GitHub or OAuth App is involved.
+    identity:
+      issuer: github
+      github:
+        organization: OpenLakeForge
+        host: olf-e2e-github.olf-system.svc
+        teams:
+          platform-admin: [olf-platform-admins]
+          data-engineer: [olf-data-engineers]
+          analyst: [olf-analysts]
+          viewer: [olf-viewers]
+        oauth_app_secret_ref:
+          name: github-oauth-app
+    stages:
+      dev:
+        enabled: true
+
+scenarios:
+  # The query engine stays Trino, so each of these also proves Trino reads the tables the other engine wrote.
+  compute-polars:
+    spec:
+      compute:
+        engine: polars
+    groups: [data]
+  compute-duckdb:
+    spec:
+      compute:
+        engine: duckdb
+    groups: [data]
+  compute-spark:
+    spec:
+      compute:
+        engine: spark
+    groups: [data]
