@@ -16,8 +16,9 @@ variable "chart_repository" {
 }
 
 variable "chart_version" {
-  description = "Superset Helm chart version."
+  description = "Superset Helm chart version; with chart_package_path, the version of that archive."
   type        = string
+  nullable    = false
   default     = "0.15.5"
 }
 

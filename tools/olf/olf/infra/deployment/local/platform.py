@@ -20,7 +20,12 @@ from typing import Any
 
 from olf.common import log
 from olf.common.contract_state import CONTRACT_TERRAFORM_DIR_ENV, PROVIDER_CONTRACTS_FILE_ENV
-from olf.common.deployment.charts import TERRAFORM_VARIABLE_KEY, ChartSetting, prepare_chart
+from olf.common.deployment.charts import (
+    TERRAFORM_VARIABLE_KEY,
+    ChartSetting,
+    chart_version_variables,
+    prepare_chart,
+)
 from olf.common.deployment.context import (
     LOG_COLLECTOR_NAMESPACE,
     alert_receiver_secrets_variables,
@@ -620,6 +625,7 @@ def platform_apply_variables(config: LocalDeploymentConfig) -> dict[str, str]:
             TERRAFORM_VARIABLE_KEY[setting.name]: chart_path_variable(config, setting)
             for setting in config.charts.values()
         }
+        | chart_version_variables(config.charts.values())
         | platform_api_variables(config)
         | source_egress_variables(config.context)
     )

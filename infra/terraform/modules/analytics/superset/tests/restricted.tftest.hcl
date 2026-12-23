@@ -84,3 +84,18 @@ run "kubectl_jobs_run_restricted" {
     error_message = "the credentials and OIDC copy Jobs must run non-root with seccomp, no privileges and a writable HOME"
   }
 }
+
+# A mocked plan cannot show the provider planning the installed release's version, so assert that it cannot.
+run "a_chart_archive_still_configures_the_release_version" {
+  command = plan
+
+  variables {
+    chart_package_path = "/charts/superset.tgz"
+    chart_version      = "9.9.9"
+  }
+
+  assert {
+    condition     = helm_release.superset.version == "9.9.9"
+    error_message = "a release with upgrade_install must configure its version, or a chart upgrade fails to apply"
+  }
+}
