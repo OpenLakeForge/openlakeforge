@@ -29,7 +29,7 @@ from olf.common import log
 from olf.infra.e2e._artifacts import seaweedfs_ops_client
 from olf.infra.e2e._shell import E2EConfig, E2EError, kubectl, load_provider_contracts_or_raise
 from olf.infra.pod_security import CONTAINER_SECURITY_CONTEXT, POD_SECURITY_CONTEXT
-from olf.infra.s3 import PLATFORM_V2_PREFIX
+from olf.infra.s3 import PLATFORM_V2_PREFIX as PLATFORM_V2_PREFIX  # read as collector.PLATFORM_V2_PREFIX
 
 COLLECTOR = "log-collector"
 # The platform namespace's collector route: its stage label, as `log_collector_routes` in

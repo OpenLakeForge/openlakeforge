@@ -282,14 +282,15 @@ def _upload_objects(
                 client.upload_file(str(_inside(directory, f"objects/{bucket.name}/{key}")), bucket.name, key)
             shipped = tuple(s3.log_prefixes(manifest.stages)) if bucket.name == ops_bucket else ()
 
-            def compared() -> dict[str, int]:
-                listed = _listing(client, bucket.name)
-                return {key: size for key, size in listed.items() if key in inventory or not key.startswith(shipped)}
-
             # ponytail: one request per key; a bucket with thousands of post-backup objects would want delete_objects.
-            for key in sorted(set(compared()) - set(inventory)):
-                client.delete_object(Bucket=bucket.name, Key=key)
-            present = compared()
+            for key in sorted(set(_listing(client, bucket.name)) - set(inventory)):
+                if not key.startswith(shipped):
+                    client.delete_object(Bucket=bucket.name, Key=key)
+            present = {
+                key: size
+                for key, size in _listing(client, bucket.name).items()
+                if key in inventory or not key.startswith(shipped)
+            }
             if present != inventory:
                 wrong = sorted(
                     key for key in inventory.keys() | present.keys() if present.get(key) != inventory.get(key)
