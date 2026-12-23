@@ -100,6 +100,8 @@ E1_PINS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("platform-api-superset-users", ("platform-api-superset-*", "platform-api-superset")),
     # ADR 0017 F36: the Job that mints the query signing key reads only that Secret.
     ("platform-api-query-signing-key", ("platform-api-query-signing-key",)),
+    # ADR 0026 D8: each stage's Job mints its query gateway's key in olf-system and copies it to the query namespace.
+    *((f"query-gateway-key-{s}", ("query-gateway-key", f"olf-query-gateway-key-{s}")) for s in StageName),
 )
 # ADR 0017 E2 to E5: (role kind, role glob, subject glob, the only resources a risky rule may name).
 EXCEPTIONS: tuple[tuple[str, str, str, frozenset[str]], ...] = (
