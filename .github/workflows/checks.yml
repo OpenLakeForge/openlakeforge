@@ -412,7 +412,7 @@ jobs:
       - name: Start it read-only
         run: |
           docker run -d --name duckdb-query --read-only --tmpfs /tmp \
-            -e QUACK_TOKEN -e ALLOWED_DIRECTORIES=s3://probe-bucket \
+            -e QUACK_TOKEN -e TMP_SIZE=128Mi -e ALLOWED_DIRECTORIES=s3://probe-bucket \
             -v "$PWD/images/duckdb-query/probe.py:/probe.py:ro" duckdb-query
           for _ in $(seq 60); do
             docker logs duckdb-query 2>&1 | grep -qx ready && exit 0
