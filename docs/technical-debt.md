@@ -17,7 +17,7 @@ last two hold upstream and hardening debt.
 
 | Order | Items | Why |
 | --- | --- | --- |
-| 1 | B1 to B3, B5 | Wrong behaviour today, each a small change |
+| 1 | B2 | A copy that let a fix miss one side |
 | 2 | E3, E7 | Small leftovers of the query engine work |
 | 3 | T1, C1, A1, A2 | Deletions with little risk |
 | 4 | T2, T3, O1, O2, P1 | The largest repeated code |
@@ -27,10 +27,7 @@ last two hold upstream and hardening debt.
 
 | ID | Bug | Where | Fix | Size |
 | --- | --- | --- | --- | --- |
-| B1 | `olf infra contracts env` ends in an uncaught `ProviderContractError` on any applied platform: a v3 contract needs a resolved topology and the command passes none. Reproduced with the conformance fixture | `olf/infra/commands/contracts.py` | Delete the command and `render_shell_exports`, or resolve the deployment context first | S |
-| B2 | The platform API answers 500, not 503, when the issuer's key set is not JSON: `JSONDecodeError` is not handled. Reproduced. The query gateway's copy of the same validator has the fix | `platform_api/tokens.py`, `packages/query-gateway/openlakeforge_query_gateway/tokens.py` | Port the fix, then share one validator (about 70 copied lines) | S, then M |
-| B3 | `olf infra maintenance run --layer gold` drops the expired snapshots, orphan files and orphan bytes that the PyIceberg path returns; the help text and the table in `floe-validation.md` still describe Trino | `olf/infra/maintenance.py` (`_gold`) | Copy the three values into the report, test it with a PyIceberg row, correct the text | S |
-| B5 | The `debug_fail_after_deploy` input never fires: a boolean input is compared with the string `'true'` | `.github/workflows/local-full-e2e.yml` (two steps) | Test the input itself, as the `governance_probe` steps do | S |
+| B2 | The platform API and the query gateway each keep a copy of the token validator (about 70 lines), so a fix to one can miss the other | `platform_api/tokens.py`, `packages/query-gateway/openlakeforge_query_gateway/tokens.py` | Share one validator | M |
 
 ## Compute, query and maintenance engines
 

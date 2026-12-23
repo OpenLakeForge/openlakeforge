@@ -172,6 +172,23 @@ def test_a_discovery_document_naming_another_issuer_is_not_trusted(
     assert client.get(WHOAMI, headers=bearer(mint())).status_code == 503
 
 
+@pytest.mark.parametrize("document", [b"[]", b"null", b"not json"])
+def test_a_discovery_document_that_is_not_an_object_means_the_issuer_is_unavailable(
+    client: TestClient, issuer: FakeIssuer, mint: Mint, document: bytes
+) -> None:
+    issuer.raw["/dex/.well-known/openid-configuration"] = document
+
+    assert client.get(WHOAMI, headers=bearer(mint())).status_code == 503
+
+
+def test_a_key_set_that_is_not_json_means_the_issuer_is_unavailable(
+    client: TestClient, issuer: FakeIssuer, mint: Mint
+) -> None:
+    issuer.raw["/dex/keys"] = b"<html>oops</html>"
+
+    assert client.get(WHOAMI, headers=bearer(mint())).status_code == 503
+
+
 def test_a_signing_key_the_issuer_withdraws_stops_validating_once_the_key_set_expires(
     issuer: FakeIssuer, settings: Settings, mint: Mint
 ) -> None:

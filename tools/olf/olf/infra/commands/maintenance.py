@@ -16,7 +16,9 @@ app = typer.Typer(help="Run Iceberg maintenance: snapshot expiry and orphan-file
 
 @app.command("run")
 def maintenance_run(
-    layer: str = typer.Option(..., "--layer", help="Layer to maintain: silver (Floe, no Trino) or gold (Trino)."),
+    layer: str = typer.Option(
+        ..., "--layer", help="Layer to maintain: silver (Floe) or gold (Floe where Polaris catalogs it, else Trino)."
+    ),
     stage: str = typer.Option("", "--stage", help="Stage to run in: dev, uat, or prod. Defaults to dev."),
     dry_run: bool = typer.Option(False, "--dry-run", help="Report what would be expired; delete nothing."),
     json_output: bool = typer.Option(
