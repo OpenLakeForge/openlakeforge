@@ -1354,15 +1354,24 @@ def platform_up(
 
     readers_to_wait_on: list[tuple[str, str]] = []
     if store_credentials is not None:
-        # The pods that read the key start inside the apply, so its namespaces and Secrets come first.
-        log.step("Creating the namespaces first, so the S3 store key exists before any pod reads it...")
-        tools.terraform.apply(
-            platform_dir,
-            var_files=var_files,
-            variables=variables,
-            extra_args=[f"-target={addr}" for addr in namespace_resources],
-            env=env,
-        )
+        # The pods that read the key start inside the apply, so its namespaces and Secrets come first. Only the missing
+        # ones: Terraform refuses a targeted apply while an upgrade's `moved` blocks are pending outside the targets.
+        missing = [
+            addr
+            for addr, namespace in namespace_resources.items()
+            if not kube_ops.namespace_exists(
+                tools.kubectl, namespace, context=config.kube_context, kubeconfig=config.paths.kubeconfig_path, env=env
+            )
+        ]
+        if missing:
+            log.step("Creating the namespaces first, so the S3 store key exists before any pod reads it...")
+            tools.terraform.apply(
+                platform_dir,
+                var_files=var_files,
+                variables=variables,
+                extra_args=[f"-target={addr}" for addr in missing],
+                env=env,
+            )
         readers_to_wait_on = external_store.write_secrets(config, tools, store_credentials, env=env)
 
     def _apply_once() -> None:

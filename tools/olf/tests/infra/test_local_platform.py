@@ -1958,6 +1958,28 @@ def test_a_customer_store_missing_buckets_refuses_naming_each_before_any_change(
     assert runner.calls == []
 
 
+@pytest.mark.parametrize("missing", [set(), {"olf-dev"}])
+def test_a_customer_store_deploy_targets_only_the_namespaces_the_cluster_lacks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing: set[str]
+) -> None:
+    """Terraform refuses a targeted apply while `moved` blocks are pending, so an upgrade must not need one."""
+    _canary_result(monkeypatch)
+    for name, value in _STORE_KEYS.items():
+        monkeypatch.setenv(name, value)
+    _the_store_holds(monkeypatch, *_ALL_BUCKETS)
+    _the_host_resolves_to(monkeypatch, "203.0.113.5")
+    monkeypatch.setattr(platform, "require_no_unowned_namespaces", lambda *_, **__: None)
+    present = {"olf-system", "olf-log-collector", "olf-dev"} - missing
+    monkeypatch.setattr(platform.kube_ops, "namespace_exists", lambda _kubectl, name, **_: name in present)
+    runner = _PlatformScriptedRunner()
+
+    platform.platform_up(_external_config(tmp_path), _toolkit(runner), env={})
+
+    targets = [arg for c in runner.calls for arg in c.argv if arg.startswith("-target=")]
+    assert targets == ([f"-target={platform.stage_namespace_resource_addr('dev')}"] if missing else [])
+    assert sum("apply" in c.argv and bool(c.kwargs.get("input_text")) for c in runner.calls) == 3
+
+
 def test_a_customer_store_key_reaches_the_pods_by_secret_before_the_apply_and_nowhere_else(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
