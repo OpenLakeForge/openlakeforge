@@ -17,7 +17,7 @@ last two hold upstream and hardening debt.
 
 | Order | Items | Why |
 | --- | --- | --- |
-| 1 | B3 | A failed rollback hides why the activation failed |
+| 1 | B4 | A rerun can leave a failed release in place |
 | 2 | T2 | The largest repeated code left |
 | 3 | A3 | Deletions with little risk |
 | 4 | D2 | One ADR per pull request, because each needs a review of its Decision text |
@@ -26,7 +26,7 @@ last two hold upstream and hardening debt.
 
 | ID | Bug | Where | Fix | Size |
 | --- | --- | --- | --- | --- |
-| B3 | When putting a release back also fails (its uninstall or upgrade), that error replaces the one that stopped the activation. Only the `helm rollback` path reports both | `_roll_back_activation` in `olf/infra/deployment/activation.py` | Report both errors on every path | S |
+| B4 | A deploy of the active revision is skipped when the release already carries its label, even if Helm marks that release `failed`: `helm status` succeeds for it too | `release_runs_activation` in `olf/infra/deployment/activation.py` | Read the status Helm reports, not only the exit code | S |
 
 ## Compute, query and maintenance engines
 
