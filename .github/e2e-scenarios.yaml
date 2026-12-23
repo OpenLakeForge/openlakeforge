@@ -1,8 +1,9 @@
 # The scenarios .github/workflows/e2e-scenarios.yml runs, each on its own runner and its own kind cluster.
 #
-# A scenario deploys `base` with its `spec` merged over it, then runs its `groups` of the full e2e suite with the core
-# checks (`olf infra e2e run --help` lists the groups). One DEV stage on the Slim preset keeps a run short; a scenario
-# turns on only what its groups check.
+# A scenario deploys `base` with its `spec` merged over it, or the repository's `profile` as it is. It then runs its
+# `groups` of the full e2e suite (`olf infra e2e run --help` lists them) in DEV, with the `core` checks unless `checks`
+# says `all`, which adds the drills. With `promote`, the same revision is then activated in PROD, and those groups run
+# there. One DEV stage on the Slim preset keeps a run short; a scenario turns on only what its groups check.
 base:
   apiVersion: openlakeforge.io/v1beta1
   kind: DeploymentProfile
@@ -32,6 +33,11 @@ base:
         enabled: true
 
 scenarios:
+  data-trino:
+    spec:
+      compute:
+        engine: trino
+    groups: [data]
   # The query engine stays Trino, so each of these also proves Trino reads the tables the other engine wrote.
   compute-polars:
     spec:
@@ -48,3 +54,43 @@ scenarios:
       compute:
         engine: spark
     groups: [data]
+  # No Trino at all: DuckDB builds the Gold tables and answers the queries.
+  query-duckdb:
+    spec:
+      compute:
+        engine: duckdb
+      query:
+        engine: duckdb
+    groups: [data, query]
+  # Full, because the sign-in and network checks skip Superset, OpenMetadata and metrics where they are not deployed.
+  access:
+    spec:
+      preset: full
+    checks: all
+    groups: [access, recovery]
+  governance:
+    spec:
+      preset: full
+    groups: [governance, analytics]
+  observability:
+    spec:
+      observability:
+        metrics:
+          enabled: true
+        # The receiver is a stub pod the suite starts; the workflow creates its Secret.
+        alerts:
+          receivers:
+            - name: on-call
+              type: webhook
+              secret_ref:
+                name: olf-e2e-alert-receiver
+                key: webhook-url
+    checks: all
+    groups: [observability]
+  # PROD runs what one stage cannot show: isolation, separate governance state and product schedules. Its governance
+  # checks also read DEV's catalog, which only DEV's own `governance` group crawls after the pipelines. The workflow
+  # also compares this deployment's provider contract with the test fixture.
+  promotion:
+    profile: openlakeforge.conformance.yaml
+    groups: [isolation, governance]
+    promote: [isolation, governance, observability]
