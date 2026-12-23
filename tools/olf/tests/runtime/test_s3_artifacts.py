@@ -75,3 +75,16 @@ def test_s3_client_targets_the_configured_endpoint_with_path_addressing(monkeypa
     assert client.meta.endpoint_url == "http://seaweedfs-s3:8333"
     assert client.meta.region_name == "eu-west-1"
     assert client.meta.config.s3["addressing_style"] == "path"
+
+
+def test_s3_client_honours_the_generic_endpoint_and_virtual_addressing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("AWS_ENDPOINT_URL_S3", raising=False)
+    monkeypatch.setenv("AWS_ENDPOINT_URL", "http://seaweedfs-s3:8333")
+    monkeypatch.setenv("AWS_S3_FORCE_PATH_STYLE", "false")
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "k")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "s")
+
+    client = s3_artifacts.s3_client()
+
+    assert client.meta.endpoint_url == "http://seaweedfs-s3:8333"
+    assert client.meta.config.s3["addressing_style"] == "virtual"

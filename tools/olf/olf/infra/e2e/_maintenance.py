@@ -12,6 +12,7 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
+from openlakeforge_runtime.gold_maintenance import POLARIS_CATALOG_IMPLEMENTATION
 from openlakeforge_services.dagster import DagsterClient
 
 from olf.common import log
@@ -24,9 +25,6 @@ from olf.infra.e2e._trino import catalog_states, stage_catalog_name, trino_query
 SILVER_JOB, SILVER_OP = "silver_maintenance", "maintain_silver"
 GOLD_JOB, GOLD_OP = "gold_maintenance", "maintain_gold"
 
-# Where Polaris catalogs the tables the stack reads them from the catalog, in the run pod, with no query engine
-# (gold_maintenance.POLARIS_CATALOG_IMPLEMENTATION); Glue (aws) and Azure keep Trino.
-POLARIS_CATALOG_IMPLEMENTATION = "catalog.iceberg_rest.polaris"
 # (dry_run, is_rerun): a dry run, the real run, then the same run again.
 _RUNS = ((True, False), (False, False), (False, True))
 
