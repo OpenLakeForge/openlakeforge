@@ -20,7 +20,7 @@ or on your own (on-prem).
 | Ingestion | dlt | Lands source data in Bronze |
 | Validation | Floe | Checks Bronze against the domain's contract and writes Silver |
 | Transformation | dbt-trino | Builds Gold marts in SQL |
-| Compute | Trino | Runs queries and the dbt SQL (one coordinator per stage on local and on-prem); the only query engine |
+| Compute | Trino | Runs queries and the dbt SQL (one coordinator per stage on local and on-prem) |
 | Table format | Apache Iceberg | Silver and Gold tables |
 | Catalog | Polaris, or AWS Glue | Registers every Iceberg table |
 | Storage | SeaweedFS, Amazon S3, or another S3-compatible store | Holds Bronze files, Iceberg data and run artifacts |
