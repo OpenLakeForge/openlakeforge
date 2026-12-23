@@ -10,6 +10,7 @@ from conftest import e2e_cfg
 
 from olf.common.profile import QueryEngine
 from olf.infra.e2e import _duckdb, _runner
+from olf.infra.e2e._shell import E2EError
 
 
 def _cfg(tmp_path: Path, engine: QueryEngine):
@@ -62,3 +63,16 @@ def test_claims_keep_the_subject_and_never_the_quack_token(monkeypatch: pytest.M
 
     assert [(c.name, c.subject, c.sandbox) for c in found] == [("duckdb-a-1", "sub-a", "box-a")]
     assert "secret-token" not in repr(found)
+
+
+def test_after_a_restart_only_an_unreachable_gateway_is_waited_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    def client(*replies: tuple[int, str]) -> SimpleNamespace:
+        left = [SimpleNamespace(status_code=code, text=text, json=lambda: {"id": "q"}) for code, text in replies]
+        return SimpleNamespace(call=lambda *_a, **_k: left.pop(0), queries=lambda: "/queries")
+
+    monkeypatch.setattr(_duckdb.time, "sleep", lambda _seconds: None)
+    gone = (502, "the query gateway for stage 'dev' is unreachable")
+    assert _duckdb._submit_after_restart(client(gone, (200, "")), "select 1") == {"id": "q"}
+    for other in ((502, "the query gateway for stage 'dev' answered with an error"), (503, "unavailable")):
+        with pytest.raises(E2EError, match=str(other[0])):
+            _duckdb._submit_after_restart(client(other, (200, "")), "select 1")

@@ -44,6 +44,7 @@ SUBJECT_ANNOTATION = "openlakeforge.io/query-subject"
 GATEWAY = "query-gateway"
 IDLE_TTL_ENV = "OPENLAKEFORGE_QUERY_GATEWAY_IDLE_TTL_SECONDS"
 IDLE_TTL_SECONDS = 60
+GATEWAY_BACK_SECONDS = 30
 
 # The Platform API gives a submit to a cold pod the gateway's wait of about 100 s.
 CALL_TIMEOUT = 130
@@ -428,6 +429,20 @@ def _gateway_ttl_now(cfg: E2EConfig, stage: str) -> str | None:
     return next((e.get("value") for e in env if e["name"] == IDLE_TTL_ENV), None)
 
 
+def _submit_after_restart(client: Client, sql: str) -> dict[str, Any]:
+    """Submit just after the gateway was restarted on purpose: a finished rollout can leave the Service routing to the
+    pod being stopped for a moment. Only the Platform API's "gateway is unreachable" 502 is waited out."""
+    deadline = time.monotonic() + GATEWAY_BACK_SECONDS
+    while True:
+        reply = client.call(ANALYST, "POST", client.queries(), json={"sql": sql})
+        if reply.status_code == 200:
+            return dict(reply.json())
+        gateway_gone = reply.status_code == 502 and "is unreachable" in reply.text
+        if not gateway_gone or time.monotonic() > deadline:
+            raise E2EError(f"the query after the gateway restart: HTTP {reply.status_code}: {reply.text[:300]}")
+        time.sleep(2)
+
+
 @diagnosed
 def check_duckdb_idle_ttl(cfg: E2EConfig) -> None:
     """With the gateway's idle TTL cut to 60 s, a query pushes the shutdown time 60 s out and the pod then goes. Test
@@ -443,7 +458,7 @@ def check_duckdb_idle_ttl(cfg: E2EConfig) -> None:
         previous = _gateway_ttl_now(cfg, client.stage)
         try:
             _gateway_ttl(cfg, client.stage, str(IDLE_TTL_SECONDS))
-            client.read_all(ANALYST, client.submit(ANALYST, "select 1"))
+            client.read_all(ANALYST, _submit_after_restart(client, "select 1"))
             claim = _only_claim(cfg, client.stage, analyst, "the analyst")
             remaining = (claim.shutdown - datetime.now(UTC)).total_seconds()
             if not 30 <= remaining <= IDLE_TTL_SECONDS + 5:
