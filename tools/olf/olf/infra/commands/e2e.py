@@ -111,9 +111,7 @@ def e2e_run(
                 code=fail(f"{profile_file} targets provider {context.provider.value!r}, not --env {env!r}.")
             )
     else:
-        context = deployment_context(
-            env, profile=profile, cluster_name="", project_root=project_root, stage=stage
-        )
+        context = deployment_context(env, profile=profile, cluster_name="", project_root=project_root, stage=stage)
     # Without --env the profile's provider is the environment (no profile at all resolves to local).
     env = env or context.provider.value
     if env not in ENVIRONMENTS:
@@ -200,9 +198,7 @@ def _run_on_local_stage(
                 code=fail(f"{profile_file} targets provider {context.provider.value!r}; supported: {supported}.")
             )
     else:
-        context = deployment_context(
-            "local", profile="", cluster_name="", project_root=project_root, stage=stage
-        )
+        context = deployment_context("local", profile="", cluster_name="", project_root=project_root, stage=stage)
     env = context.provider.value
     try:
         with applied_runtime_environment(context, env=env) as contract:

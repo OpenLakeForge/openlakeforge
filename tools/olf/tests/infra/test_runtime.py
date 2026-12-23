@@ -38,9 +38,7 @@ def test_standalone_local_contract_context_honors_custom_contract_root(monkeypat
         ),
     )
 
-    with runtime.provider_contract_environment(
-        provider="local", profile="full", cluster_name="", kubeconfig_path=""
-    ):
+    with runtime.provider_contract_environment(provider="local", profile="full", cluster_name="", kubeconfig_path=""):
         pass
 
     assert captured["contract_terraform_dir"] == override
