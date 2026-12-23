@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -108,7 +109,7 @@ def setup(document: str) -> None:
         ),
         "map<string,int>": t.MapType(104, t.StringType(), 105, t.IntegerType(), value_required=False),
     }
-    parse = {
+    parse: dict[str, Callable[[Any], Any]] = {
         "decimal(18,4)": Decimal,
         "date": date.fromisoformat,
         "timestamp": datetime.fromisoformat,

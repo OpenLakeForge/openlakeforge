@@ -196,6 +196,7 @@ def test_a_managed_cloud_smoke_runs_the_metrics_off_check_but_no_kind_drills(
                 "serial",
                 "maintenance",
                 "token-lifetime",
+                "conformance",
                 "recovery",
                 "traefik",
                 "renewal",
@@ -254,6 +255,7 @@ def test_a_managed_cloud_smoke_runs_the_metrics_off_check_but_no_kind_drills(
                     "serial",
                     "maintenance",
                     "token-lifetime",
+                    "conformance",
                     "superset",
                     "openmetadata",
                     "glossary",
@@ -293,6 +295,7 @@ def test_run_full_only_restarts_polaris_for_local(
     monkeypatch.setattr(_runner, "check_silver_writes_serialized", lambda _cfg: calls.append("serial"))
     monkeypatch.setattr(_runner, "check_iceberg_maintenance", lambda _cfg: calls.append("maintenance"))
     monkeypatch.setattr(_runner, "check_gold_outlasts_polaris_token", lambda _cfg: calls.append("token-lifetime"))
+    monkeypatch.setattr(_runner, "check_gold_conformance", lambda _cfg: calls.append("conformance"))
     monkeypatch.setattr(_runner, "check_polaris_restart_recovery", lambda _cfg: calls.append("recovery"))
     monkeypatch.setattr(_runner, "check_traefik_restart_recovery", lambda _cfg: calls.append("traefik"))
     monkeypatch.setattr(_runner, "check_certificate_renewal", lambda _cfg: calls.append("renewal"))
@@ -473,6 +476,7 @@ def test_run_full_skips_disabled_layer_assertions_and_reports_them(
     monkeypatch.setattr(_runner, "check_silver_writes_serialized", lambda _cfg: calls.append("serial"))
     monkeypatch.setattr(_runner, "check_iceberg_maintenance", lambda _cfg: calls.append("maintenance"))
     monkeypatch.setattr(_runner, "check_gold_outlasts_polaris_token", lambda _cfg: calls.append("token-lifetime"))
+    monkeypatch.setattr(_runner, "check_gold_conformance", lambda _cfg: calls.append("conformance"))
     monkeypatch.setattr(_runner, "check_polaris_restart_recovery", lambda _cfg: calls.append("recovery"))
     monkeypatch.setattr(_runner, "check_traefik_restart_recovery", lambda _cfg: calls.append("traefik"))
     monkeypatch.setattr(_runner, "check_certificate_renewal", lambda _cfg: calls.append("renewal"))
@@ -535,6 +539,7 @@ def test_run_full_skips_disabled_layer_assertions_and_reports_them(
         "serial",
         "maintenance",
         "token-lifetime",
+        "conformance",
         "recovery",
         "traefik",
         "renewal",
