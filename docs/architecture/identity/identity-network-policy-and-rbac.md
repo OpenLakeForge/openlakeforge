@@ -220,7 +220,7 @@ rest are the exceptions ADR 0017 names (D5):
 | --- | --- | --- |
 | E1 | Create-if-missing credential Jobs (Dex credentials, perimeter cookie, PostgreSQL, Superset, SeaweedFS, the platform API's Superset users and query signing key, the local CA, Polaris, OpenMetadata) | `create` on Secrets or ConfigMaps cannot be limited by `resourceNames`; `get`, `update`, `patch` and `delete` on Secrets are pinned to named objects. The local CA publisher is the exception for ConfigMaps: it holds `get`, `patch` and `update` on all ConfigMaps in each trust namespace, and only its Secret read is pinned |
 | E2 | OpenMetadata server and ingestion (chart Role) | Pod, Job and Secret verbs in `olf-system`, which its UI pipeline client needs; the widest grant |
-| E3 | Dagster run launcher, per stage | Creates run Jobs and pods, and `create` on Secrets for the Floe Job's profile Secret (dagster-floe 0.9); no other Secret verb, and a stage's user code already holds the stage's Secrets |
+| E3 | Dagster run launcher, per stage | Creates run Jobs and pods, and `create` on Secrets for the Floe Job's profile Secret (dagster-floe); no other Secret verb, and a stage's user code already holds the stage's Secrets |
 | E4 | Traefik | Reads TLS Secrets in all namespaces |
 | E5 | cert-manager | Issues certificates, with Secret verbs cluster-wide |
 | E6 | Withdrawn (2026-11-23) | It named Calico's components, which were never installed |

@@ -126,7 +126,7 @@ changes how a job runs: its steps share the run pod, one after another, unless
 the compute engine computes inside the dbt step (Polars, DuckDB, Spark; ADR
 0025); then `k8s_job_executor` gives each step a Kubernetes Job and the dbt
 step its own size. Floe sizes its Jobs by the Dagster job that launches them,
-through the runner's `job_resources` (dagster-floe 0.13), because a domain's
+through the runner's `job_resources`, because a domain's
 Silver assets are shared by every job that selects them. A pod that is OOMKilled
 fails the run with the `jobs.yml` setting to raise: the failed step says it, or
 for the run pod, which cannot report its own end, the reader of Dagster's
@@ -171,7 +171,7 @@ and `packages/core/openlakeforge_core/job_profiles.py`.
 | Control plane on the project-code image | A platform apply would depend on a project build having happened |
 | A `job_image` rendered at platform apply | It names a build no stage activated; a restarted webserver kept launching the previous revision (#740) |
 | User deployments owned by the Terraform Dagster release | A platform apply reset active user code |
-| A separate Floe runner image and per-stage published manifests | Stage-bound output inside a promotable revision; Floe 0.8 builds the manifest in memory |
+| A separate Floe runner image and per-stage published manifests | Stage-bound output inside a promotable revision; Floe builds the manifest in memory |
 | Per-provider dbt profiles chosen by `DBT_PROFILE_ENV` | One image digest could not serve every stage |
 | Re-extracting incremental Bronze on a `bronze` refresh | Replaced a source's history with whatever its connector could still fetch |
 
