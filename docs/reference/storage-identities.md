@@ -23,9 +23,11 @@ Every mode needs every identity below: the stage's Dagster runs (Floe, dlt,
 dbt) read and write with the stage identity whether or not the store has STS.
 The mode changes only Trino
 ([ADR 0019](../adr/0019-data-plane-authorization-deferral.md) D4). With STS,
-Trino holds no storage key and reads with credentials Polaris vends per table.
-Without STS, Trino also uses the stage identity, so its storage-level fence is
-per stage instead of per table. The mode follows the provider contract: the
+Trino holds no storage key and reads with credentials Polaris vends per table
+through STS `AssumeRole`; SeaweedFS serves STS on its S3 port (local, on-prem
+and Azure). Without STS, Polaris creates the catalog with
+`stsUnavailable: true` and Trino also uses the stage identity, so its
+storage-level fence is per stage instead of per table. The mode follows the provider contract: the
 generic S3-compatible adapter (`storage.s3_compatible.generic`) without an
 `sts_endpoint` is keyed; every other Polaris stage needs one.
 
