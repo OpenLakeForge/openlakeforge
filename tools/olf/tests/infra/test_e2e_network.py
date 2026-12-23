@@ -468,6 +468,17 @@ def test_the_ingress_check_skips_a_stack_without_an_ingress(monkeypatch: pytest.
     _network.check_ingress_callers(cfg, FLOWS)  # type: ignore[arg-type]
 
 
+def test_the_agent_sandbox_controller_may_run_pods_and_nothing_more() -> None:
+    sa = ("agent-sandbox-system", "agent-sandbox-controller")
+    role = ("ClusterRole", "agent-sandbox-controller")
+    resources = ["persistentvolumeclaims", "pods", "services"]
+    verbs = ["create", "delete", "get", "list", "patch", "update", "watch"]
+    assert not _grants([_rule(resources, verbs)], sa, *role)
+    assert _grants([_rule([*resources, "secrets"], verbs)], sa, *role)
+    assert _grants([_rule(resources, verbs)], sa, "ClusterRole", "agent-sandbox-controller-extensions")
+    assert _grants([_rule(resources, verbs)], ("agent-sandbox-system", "another"), *role)
+
+
 def test_dagster_may_only_create_secrets() -> None:
     sa, role = ("olf-dev", "dagster"), "dagster-floe-profile-secret"
     assert not _grants([_rule(["secrets"], ["create"])], sa, "Role", role)

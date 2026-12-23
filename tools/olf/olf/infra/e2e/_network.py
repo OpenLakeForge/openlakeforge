@@ -103,13 +103,19 @@ E1_PINS: tuple[tuple[str, tuple[str, ...]], ...] = (
     # ADR 0026 D8: each stage's Job mints its query gateway's key in olf-system and copies it to the query namespace.
     *((f"query-gateway-key-{s}", ("query-gateway-key", f"olf-query-gateway-key-{s}")) for s in StageName),
 )
-# ADR 0017 E2 to E5: (role kind, role glob, subject glob, the only resources a risky rule may name).
+# ADR 0017 E2 to E5 and E7: (role kind, role glob, subject glob, the only resources a risky rule may name).
 EXCEPTIONS: tuple[tuple[str, str, str, frozenset[str]], ...] = (
     ("Role", "openmetadata*", "openmetadata*", frozenset({"pods", "configmaps", "secrets", "jobs", "cronjobs"})),  # E2
     ("Role", "dagster*", "dagster*", frozenset({"pods", "jobs", "secrets"})),  # E3
     ("ClusterRole", "traefik*", "traefik*", frozenset({"secrets"})),  # E4
     ("Role", "cert-manager*", "cert-manager*", frozenset({"secrets"})),  # E5: the webhook's dynamic-serving Role
     ("ClusterRole", "cert-manager*", "cert-manager*", frozenset({"secrets", "pods", "services"})),  # E5 + solvers
+    (
+        "ClusterRole",
+        "agent-sandbox-controller",
+        "agent-sandbox-controller",
+        frozenset({"persistentvolumeclaims", "pods", "services"}),
+    ),  # E7
 )
 
 
@@ -554,7 +560,7 @@ def _subjects(binding: dict[str, Any], accounts: list[tuple[str, str]]) -> list[
 
 
 def _rule_problem(kind: str, role: str, subject: str, rule: dict[str, Any]) -> bool:
-    """True when this rule is not covered by ADR 0017 for the subject (E1 pins, E2 to E5 tuples)."""
+    """True when this rule is not covered by ADR 0017 for the subject (E1 pins, E2 to E5 and E7 tuples)."""
     resources, verbs = set(rule.get("resources") or []), set(rule.get("verbs") or [])
     names = rule.get("resourceNames") or []
     pins = next((patterns for glob, patterns in E1_PINS if fnmatch.fnmatch(subject, glob)), None)
