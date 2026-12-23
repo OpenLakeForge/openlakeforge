@@ -164,6 +164,8 @@ class DeploymentEngine:
         self._require_vended_storage()
         if phase in (DeploymentPhase.ALL, DeploymentPhase.ARTIFACTS):
             self._require_runnable_project()
+            if require_image := getattr(self.provider, "require_pullable_image", None):
+                require_image()  # onprem only: refused here, not after the platform is applied
         phases = self._phase_deploy_order if phase == DeploymentPhase.ALL else (phase,)
         if phase == DeploymentPhase.ALL and not self.provider.context.has_foundation:  # the cluster is the operator's
             skipped = (DeploymentPhase.FOUNDATION, DeploymentPhase.PREFETCH)

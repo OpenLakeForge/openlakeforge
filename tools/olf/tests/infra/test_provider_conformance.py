@@ -267,7 +267,12 @@ def _context(provider: Provider, repo_root: Path, **kwargs: Any) -> DeploymentCo
 
 def _environ(provider: Provider) -> dict[str, str]:
     """What a provider's deploy path reads from the process environment: Scaleway's remote state needs its keys."""
-    return {Provider.SCALEWAY: dict(SCALEWAY_ENV), Provider.OVHCLOUD: dict(OVHCLOUD_ENV)}.get(provider, {})
+    return {
+        # An onprem deploy is refused without a repository the cluster can pull from.
+        Provider.ONPREM: {"PROJECT_CODE_IMAGE_REPOSITORY": "registry.example/project-code"},
+        Provider.SCALEWAY: dict(SCALEWAY_ENV),
+        Provider.OVHCLOUD: dict(OVHCLOUD_ENV),
+    }.get(provider, {})
 
 
 def _adapter(provider: Provider, repo_root: Path, runner: RecordingRunner | None = None, **kwargs: Any):
