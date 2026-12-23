@@ -9,7 +9,8 @@ from __future__ import annotations
 import hashlib
 import json
 import platform
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 
 from olf.common import log
 from olf.common.deployment.errors import DeploymentPreconditionError
@@ -114,8 +115,39 @@ def prepare_superset_image(config: LocalDeploymentConfig, tools: Toolkit, *, env
     return tagged.rsplit(":", 1)[1]
 
 
-def platform_api_image(config: LocalDeploymentConfig) -> str:
-    """The reference a kind deploy gives a platform API image built from source, named after what it is built from.
+@dataclass(frozen=True)
+class SourceImage:
+    """A platform image a kind deploy builds from the checkout."""
+
+    label: str
+    # What the image copies, hashed in this order into its name: a changed list or order renames it and rolls the pods.
+    sources: tuple[str, ...]
+    build: Callable[..., str]
+
+
+# The key names the image in `config.images` (`<key>_repository`) and in Terraform (`<key>_image`).
+SOURCE_IMAGES = {
+    "platform_api": SourceImage(
+        "platform API",
+        (
+            "images/platform-api/Dockerfile",
+            "images/platform-api/requirements.lock",
+            "packages/platform-api/openlakeforge_platform_api",
+        ),
+        build_platform_api_image,
+    ),
+    "duckdb_query": SourceImage("DuckDB query", ("images/duckdb-query",), build_duckdb_query_image),
+    # The package directory, not its parent, which holds a `.venv` and test caches the image does not copy.
+    "query_gateway": SourceImage(
+        "query gateway",
+        ("images/query-gateway", "packages/query-gateway/openlakeforge_query_gateway"),
+        build_query_gateway_image,
+    ),
+}
+
+
+def source_image(name: str, config: LocalDeploymentConfig) -> str:
+    """The reference a kind deploy gives the image `name` built from source, named after what it is built from.
 
     Naming it after its sources rather than the built image ID lets `olf infra plan`
     resolve the same reference the apply loads without building anything, and
@@ -123,86 +155,28 @@ def platform_api_image(config: LocalDeploymentConfig) -> str:
     """
     root = config.paths.distribution_root
     digest = hashlib.sha256(config.images.project_code_python_base_image.encode())
-    sources = [root / "images/platform-api/Dockerfile", root / "images/platform-api/requirements.lock"]
-    sources += sorted((root / "packages/platform-api/openlakeforge_platform_api").rglob("*"))
-    for path in sources:
-        if path.is_file() and "__pycache__" not in path.parts:
-            digest.update(path.relative_to(root).as_posix().encode() + b"\0" + path.read_bytes())
-    return f"{config.images.platform_api_repository}:local-{digest.hexdigest()[:12]}"
-
-
-def prepare_platform_api_image(
-    config: LocalDeploymentConfig, tools: Toolkit, image: str, *, env: Mapping[str, str]
-) -> None:
-    """Make the platform API `image` that `platform_api_variables` chose available to kind.
-
-    The source-named reference is built from the checkout; any other (the catalog pin or `PLATFORM_API_IMAGE`) is
-    loaded as it is.
-    """
-    reference = platform_api_image(config)
-    if image != reference:
-        from olf.infra.deployment.local import prefetch
-
-        prefetch.load_image_into_nodes(config, tools, image, env=env)
-        return
-    log.step("Building the platform API image...")
-    built = build_platform_api_image(config, tools, env=env)
-    tools.docker.tag(built, reference, env=env)
-    log.step("Ensuring the platform API image is available to kind...")
-    load_image_into_kind(reference, config, tools, env=env)
-
-
-def duckdb_query_image(config: LocalDeploymentConfig) -> str:
-    """The reference a kind deploy gives the DuckDB query image built from `images/duckdb-query`, named after its
-    sources so a plan and the apply after it agree and a changed source rolls the pods."""
-    root = config.paths.distribution_root
-    digest = hashlib.sha256(config.images.project_code_python_base_image.encode())
-    for path in sorted((root / "images/duckdb-query").rglob("*")):
-        if path.is_file() and "__pycache__" not in path.parts:
-            digest.update(path.relative_to(root).as_posix().encode() + b"\0" + path.read_bytes())
-    return f"{config.images.duckdb_query_repository}:local-{digest.hexdigest()[:12]}"
-
-
-def prepare_duckdb_query_image(
-    config: LocalDeploymentConfig, tools: Toolkit, image: str, *, env: Mapping[str, str]
-) -> None:
-    """Make the `image` that `duckdb_query_variables` chose available to kind: build or load it."""
-    if image != duckdb_query_image(config):
-        from olf.infra.deployment.local import prefetch
-
-        prefetch.load_image_into_nodes(config, tools, image, env=env)
-        return
-    log.step("Building the DuckDB query image...")
-    built = build_duckdb_query_image(config, tools, env=env)
-    tools.docker.tag(built, image, env=env)
-    log.step("Ensuring the DuckDB query image is available to kind...")
-    load_image_into_kind(image, config, tools, env=env)
-
-
-def query_gateway_image(config: LocalDeploymentConfig) -> str:
-    """The reference a kind deploy gives the query gateway image, named after its sources like `duckdb_query_image`.
-    The image copies `packages/query-gateway/openlakeforge_query_gateway` and `images/query-gateway`, so only those feed
-    the name (not the package's `.venv` or test caches)."""
-    root = config.paths.distribution_root
-    digest = hashlib.sha256(config.images.project_code_python_base_image.encode())
-    for source in ("images/query-gateway", "packages/query-gateway/openlakeforge_query_gateway"):
-        for path in sorted((root / source).rglob("*")):
+    for source in SOURCE_IMAGES[name].sources:
+        for path in [root / source, *sorted((root / source).rglob("*"))]:
             if path.is_file() and "__pycache__" not in path.parts:
                 digest.update(path.relative_to(root).as_posix().encode() + b"\0" + path.read_bytes())
-    return f"{config.images.query_gateway_repository}:local-{digest.hexdigest()[:12]}"
+    return f"{getattr(config.images, f'{name}_repository')}:local-{digest.hexdigest()[:12]}"
 
 
-def prepare_query_gateway_image(
-    config: LocalDeploymentConfig, tools: Toolkit, image: str, *, env: Mapping[str, str]
+def prepare_source_image(
+    name: str, config: LocalDeploymentConfig, tools: Toolkit, image: str, *, env: Mapping[str, str]
 ) -> None:
-    """Make the `image` that `query_gateway_variables` chose available to kind: build or load it."""
-    if image != query_gateway_image(config):
+    """Make the `image` the deploy chose for `name` available to kind.
+
+    The source-named reference is built from the checkout; any other (a catalog pin or `<NAME>_IMAGE`) is loaded as
+    it is.
+    """
+    if image != source_image(name, config):
         from olf.infra.deployment.local import prefetch
 
         prefetch.load_image_into_nodes(config, tools, image, env=env)
         return
-    log.step("Building the query gateway image...")
-    built = build_query_gateway_image(config, tools, env=env)
-    tools.docker.tag(built, image, env=env)
-    log.step("Ensuring the query gateway image is available to kind...")
+    spec = SOURCE_IMAGES[name]
+    log.step(f"Building the {spec.label} image...")
+    tools.docker.tag(spec.build(config, tools, env=env), image, env=env)
+    log.step(f"Ensuring the {spec.label} image is available to kind...")
     load_image_into_kind(image, config, tools, env=env)

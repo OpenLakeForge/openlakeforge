@@ -116,14 +116,8 @@ the project, and the user need not know that boundary exists. Enforced by:
 
 ## History
 
-- Undated: New record, merging the former ADRs 0031 (the PyPI embedded
-  platform payload) and 0032 (the installed project root); 0032's
-  transitional-project rule moved to ADR 0005. D7 added for the v0.3 external
-  project contract: `ProjectSpec` and `openlakeforge.yaml` as the required
-  project-root profile (ADR 0011).
-- 2026-10-01: D8 changed: `olf init` renders and validates the profile from
-  `--stages`, `--preset` and `--name` instead of copying a fixed one, and
-  `--profile-only` gives an existing project its profile.
-- Undated: D1 changed: `openlakeforge-lakehouse-services` became the third
-  published distribution (ADR 0021).
-- 2026-11-22 (#1387): Rewritten in the standard form; no decision changed.
+- Undated: New record. Merges the former 0031 and 0032. D7 added:
+  `openlakeforge.yaml` is the required project-root profile.
+- Undated: D1: `openlakeforge-lakehouse-services` is the third published
+  distribution (ADR 0021).
+- 2026-10-01: D8: `olf init` renders and validates the profile from its flags.

@@ -233,8 +233,9 @@ table has `table`, `snapshots_before`, `snapshots_after`, `snapshots_expired`,
 | Layer and mode | Recorded | `null` |
 | --- | --- | --- |
 | Silver, either mode | all counts; `snapshots_after` equals `snapshots_before` on a dry run | `error` |
-| Gold, dry run | `snapshots_expired` is the count past the window (an upper bound) | snapshot totals, orphan fields |
-| Gold, real run | `error` only | every count |
+| Gold through PyIceberg, either mode | `snapshots_expired`, `orphan_files`, `orphan_bytes` | snapshot totals |
+| Gold through Trino, dry run | `snapshots_expired` is the count past the window (an upper bound) | snapshot totals, orphan fields |
+| Gold through Trino, real run | `error` only | every count |
 
 Compaction is not run
 ([#173](https://github.com/OpenLakeForge/openlakeforge/issues/173)).
@@ -249,8 +250,8 @@ Floe upgrade in this platform. OpenLakeForge pins released `floe-python` and
 ([`pyproject.toml`](../../images/project-code/pyproject.toml)) and does not
 patch either at run time.
 
-The [technical-debt register](../technical-debt.md) records the integration
-history and the known limitations of the current versions.
+The [technical-debt register](../technical-debt.md) records the known limitations
+of the current versions.
 
 The operational dependency contingency is intentionally not defined by this
 page. [Issue #51](https://github.com/OpenLakeForge/openlakeforge/issues/51), the

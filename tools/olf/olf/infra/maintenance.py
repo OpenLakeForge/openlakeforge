@@ -18,8 +18,8 @@ class TableResult:
     """One table's outcome. `None` means the job does not record that figure, never zero.
 
     On a dry run `snapshots_expired` counts the candidates and `snapshots_after` equals
-    `snapshots_before`. Gold records no snapshot counts and no orphan files, and its dry run
-    counts only the snapshots past the window, an upper bound (Trino cannot list orphan files).
+    `snapshots_before`. Gold records no snapshot totals. Where Trino maintains it, only a dry run
+    counts anything: the snapshots past the window, an upper bound (Trino cannot list orphan files).
     """
 
     table: str
@@ -55,7 +55,7 @@ def run_maintenance(cfg: E2EConfig, *, layer: str, stage: str, dry_run: bool) ->
 def table_results(layer: str, metadata: dict[str, Any], *, dry_run: bool) -> list[TableResult]:
     if layer == "silver":
         return [_silver(result, dry_run) for result in metadata.get("tables") or []]
-    return [_gold(result, dry_run) for result in metadata.get("results") or []]
+    return [_gold(result) for result in metadata.get("results") or []]
 
 
 def _silver(result: dict[str, Any], dry_run: bool) -> TableResult:
@@ -71,14 +71,15 @@ def _silver(result: dict[str, Any], dry_run: bool) -> TableResult:
     )
 
 
-def _gold(result: dict[str, Any], dry_run: bool) -> TableResult:
+def _gold(result: dict[str, Any]) -> TableResult:
+    # PyIceberg rows carry `expired_snapshots` and the orphan figures; Trino's only a dry run's `snapshots_past_window`.
     return TableResult(
         table=f"{result['schema']}.{result['table']}",
         snapshots_before=None,
         snapshots_after=None,
-        snapshots_expired=result.get("snapshots_past_window") if dry_run else None,
-        orphan_files=None,
-        orphan_bytes=None,
+        snapshots_expired=result.get("expired_snapshots", result.get("snapshots_past_window")),
+        orphan_files=result.get("orphan_files"),
+        orphan_bytes=result.get("orphan_bytes"),
         error=result.get("error"),
     )
 
