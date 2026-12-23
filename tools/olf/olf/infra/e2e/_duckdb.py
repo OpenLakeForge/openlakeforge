@@ -18,7 +18,7 @@ import secrets
 import time
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import requests
@@ -44,6 +44,10 @@ SUBJECT_ANNOTATION = "openlakeforge.io/query-subject"
 GATEWAY = "query-gateway"
 IDLE_TTL_ENV = "OPENLAKEFORGE_QUERY_GATEWAY_IDLE_TTL_SECONDS"
 IDLE_TTL_SECONDS = 60
+MAX_AGE_ENV = "OPENLAKEFORGE_QUERY_GATEWAY_MAX_AGE_SECONDS"
+# How long after the restart the maximum age is set to fall: the rollout and the queries have to fit inside it.
+MAX_AGE_LEFT_SECONDS = 90
+CREATED_ANNOTATION = "openlakeforge.io/query-created"
 GATEWAY_BACK_SECONDS = 30
 
 # The Platform API gives a submit to a cold pod the gateway's wait of about 100 s.
@@ -75,6 +79,11 @@ class Claim:
     subject: str
     shutdown: datetime
     sandbox: str
+    created: datetime
+
+
+def _moment(value: str) -> datetime:
+    return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
 
 
 def claims(cfg: E2EConfig, stage: str) -> list[Claim]:
@@ -85,14 +94,15 @@ def claims(cfg: E2EConfig, stage: str) -> list[Claim]:
         meta = item["metadata"]
         if meta.get("deletionTimestamp"):
             continue
-        shutdown = datetime.strptime(item["spec"]["lifecycle"]["shutdownTime"], "%Y-%m-%dT%H:%M:%SZ")
+        annotations = meta.get("annotations") or {}
         sandbox = ((item.get("status") or {}).get("sandbox") or {}).get("name") or meta["name"]
         found.append(
             Claim(
                 meta["name"],
-                (meta.get("annotations") or {}).get(SUBJECT_ANNOTATION, ""),
-                shutdown.replace(tzinfo=UTC),
+                annotations.get(SUBJECT_ANNOTATION, ""),
+                _moment(item["spec"]["lifecycle"]["shutdownTime"]),
                 sandbox,
+                _moment(annotations[CREATED_ANNOTATION]),
             )
         )
     return found
@@ -404,9 +414,9 @@ def check_duckdb_statement_privacy(cfg: E2EConfig) -> None:
         client.expect(ANALYST, "GET", path)
 
 
-def _gateway_ttl(cfg: E2EConfig, stage: str, value: str | None) -> None:
-    """Set the gateway's idle TTL, or unset it for None, and wait for the new pod."""
-    change = f"{IDLE_TTL_ENV}={value}" if value is not None else f"{IDLE_TTL_ENV}-"
+def _set_gateway_env(cfg: E2EConfig, stage: str, name: str, value: str | None) -> None:
+    """Set one setting of the gateway, or unset it for None, and wait for the new pod."""
+    change = f"{name}={value}" if value is not None else f"{name}-"
     namespace = _namespace(stage)
     kubectl(cfg, ["set", "env", f"deployment/{GATEWAY}", "-n", namespace, change])
     kubectl(cfg, ["rollout", "status", f"deployment/{GATEWAY}", "-n", namespace, "--timeout=180s"])
@@ -426,7 +436,7 @@ def _wait_for_old_gateway(cfg: E2EConfig, namespace: str) -> None:
         time.sleep(2)
 
 
-def _gateway_ttl_now(cfg: E2EConfig, stage: str) -> str | None:
+def _gateway_env_now(cfg: E2EConfig, stage: str, name: str) -> str | None:
     out = kubectl(
         cfg,
         [
@@ -440,7 +450,7 @@ def _gateway_ttl_now(cfg: E2EConfig, stage: str) -> str | None:
         capture=True,
     )
     env = (json.loads(out) if out.strip() else None) or []
-    return next((e.get("value") for e in env if e["name"] == IDLE_TTL_ENV), None)
+    return next((e.get("value") for e in env if e["name"] == name), None)
 
 
 def _submit_after_restart(client: Client, sql: str) -> dict[str, Any]:
@@ -469,30 +479,72 @@ def check_duckdb_idle_ttl(cfg: E2EConfig) -> None:
             raise E2EError(
                 f"claims {strangers} belong to nobody who queried; the viewer or a person with no team has one"
             )
-        previous = _gateway_ttl_now(cfg, client.stage)
+        previous = _gateway_env_now(cfg, client.stage, IDLE_TTL_ENV)
         try:
-            _gateway_ttl(cfg, client.stage, str(IDLE_TTL_SECONDS))
+            _set_gateway_env(cfg, client.stage, IDLE_TTL_ENV, str(IDLE_TTL_SECONDS))
             client.read_all(ANALYST, _submit_after_restart(client, "select 1"))
             claim = _only_claim(cfg, client.stage, analyst, "the analyst")
             remaining = (claim.shutdown - datetime.now(UTC)).total_seconds()
             if not 30 <= remaining <= IDLE_TTL_SECONDS + 5:
                 raise E2EError(f"{claim.name} shuts down in {remaining:.0f} s, expected about {IDLE_TTL_SECONDS}")
             log.info(f"  {claim.name} shuts down in {remaining:.0f} s")
-            deadline = time.monotonic() + POD_END_SECONDS
-            while any(c.subject == analyst for c in claims(cfg, client.stage)) or _pod_exists(
-                cfg, client.stage, claim.sandbox
-            ):
-                if time.monotonic() > deadline:
-                    raise E2EError(
-                        f"claim {claim.name} or pod {claim.sandbox} still exists {POD_END_SECONDS} s after the query"
-                    )
-                time.sleep(5)
-            log.info(f"  claim {claim.name} and its pod are gone")
+            _wait_for_pod_end(cfg, client.stage, claim)
         finally:
-            _gateway_ttl(cfg, client.stage, previous)
+            _set_gateway_env(cfg, client.stage, IDLE_TTL_ENV, previous)
 
 
-# In the order they depend on each other: the pod starts first, and the TTL check cuts it short last.
+def _wait_for_pod_end(cfg: E2EConfig, stage: str, claim: Claim) -> None:
+    deadline = time.monotonic() + POD_END_SECONDS
+    while any(c.name == claim.name for c in claims(cfg, stage)) or _pod_exists(cfg, stage, claim.sandbox):
+        if time.monotonic() > deadline:
+            raise E2EError(f"claim {claim.name} or pod {claim.sandbox} still exists after {POD_END_SECONDS} s")
+        time.sleep(5)
+    log.info(f"  claim {claim.name} and its pod are gone")
+
+
+def max_age_problem(claim: Claim, max_age: int, idle_ttl: timedelta, now: datetime) -> str | None:
+    """None when a query left the claim's shutdown time at creation plus the maximum age, although the idle TTL alone
+    would have put it later."""
+    cap = claim.created + timedelta(seconds=max_age)
+    if now + idle_ttl <= cap:
+        return f"{claim.name}: the idle TTL ends before the maximum age, so the cap was not tried"
+    if claim.shutdown != cap:
+        return f"{claim.name} shuts down at {claim.shutdown:%H:%M:%S}, expected {cap:%H:%M:%S} (created + {max_age} s)"
+    return None
+
+
+@diagnosed
+def check_duckdb_max_age(cfg: E2EConfig) -> None:
+    """With the maximum age cut to shortly after now, a query leaves the shutdown time at creation plus that age, the
+    pod goes although it was just queried, and the next query gets a new one. Set on the Deployment like the TTL."""
+    log.step("Cutting the gateway's maximum pod age and querying up to it...")
+    with _people(cfg) as client:
+        analyst = client.subject(ANALYST)
+        client.read_all(ANALYST, client.submit(ANALYST, "select 1"))
+        before = _only_claim(cfg, client.stage, analyst, "the analyst")
+        max_age = int((datetime.now(UTC) - before.created).total_seconds()) + MAX_AGE_LEFT_SECONDS
+        previous = _gateway_env_now(cfg, client.stage, MAX_AGE_ENV)
+        idle_ttl = timedelta(seconds=int(_gateway_env_now(cfg, client.stage, IDLE_TTL_ENV) or 900))
+        try:
+            _set_gateway_env(cfg, client.stage, MAX_AGE_ENV, str(max_age))
+            for sql in ("select 1", "select 2"):
+                client.read_all(ANALYST, _submit_after_restart(client, sql))
+                claim = _only_claim(cfg, client.stage, analyst, "the analyst")
+                if claim.name != before.name:
+                    raise E2EError(f"{before.name} expired before the query; the restart took too long")
+                if problem := max_age_problem(claim, max_age, idle_ttl, datetime.now(UTC)):
+                    raise E2EError(problem)
+            log.info(f"  {claim.name} shuts down {max_age} s after its creation, the maximum age, after two queries")
+            _wait_for_pod_end(cfg, client.stage, claim)
+            client.read_all(ANALYST, client.submit(ANALYST, "select 1"))
+            after = _only_claim(cfg, client.stage, analyst, "the analyst")
+            if after.name == before.name:
+                raise E2EError(f"the query after the maximum age reused {before.name}")
+        finally:
+            _set_gateway_env(cfg, client.stage, MAX_AGE_ENV, previous)
+
+
+# In the order they depend on each other: the pod starts first, and the two lifetime checks cut it short last.
 DUCKDB_CHECKS: tuple[tuple[str, Callable[[E2EConfig], None]], ...] = (
     ("DuckDB query capabilities", check_duckdb_capabilities),
     ("DuckDB pod starts on request", check_duckdb_pod_start),
@@ -501,5 +553,6 @@ DUCKDB_CHECKS: tuple[tuple[str, Callable[[E2EConfig], None]], ...] = (
     ("DuckDB pod reuse", check_duckdb_reuse),
     ("DuckDB pods are per person", check_duckdb_isolation_between_people),
     ("DuckDB query ids are private", check_duckdb_statement_privacy),
+    ("DuckDB pod ends at its maximum age", check_duckdb_max_age),
     ("DuckDB pod ends after the idle TTL", check_duckdb_idle_ttl),
 )
