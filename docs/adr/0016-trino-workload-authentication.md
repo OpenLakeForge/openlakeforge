@@ -64,13 +64,6 @@ namespace, Traefik, OpenMetadata and the platform API only. Enforced by:
 
 ## History
 
-- 2026-10-23 (#26, #471): New record. Password-file
-  authentication over an HTTPS-only listener, with `principals` rules per
-  stage principal; the Web UI signed in through Dex on HTTPS, or as a fixed
-  user in plain-HTTP mode.
-- 2026-11-07 (#960): Scheduled for retirement: ADR 0019 D3 makes
-  Polaris the authority for workloads as well as people.
-- 2026-11-09 (#983): Rewritten in place: D1 to D4 replace the password
-  mechanism; Trino authentication, its rules, the HTTPS listener and the Web
-  UI's OAuth2 sign-in are removed from the local root.
-- 2026-11-22 (#1384): Rewritten in the standard form; no decision changed.
+- 2026-10-23 (#26): New record: password-file authentication over HTTPS.
+- 2026-11-09 (#983): D1 to D4 replace the password mechanism: Trino
+  authenticates no one and Polaris decides (ADR 0019 D3).

@@ -192,22 +192,17 @@ Enforced by: `artifact_prefixes` and `dbt_artifact_prefix` in
 
 ## History
 
-- Undated: New record, merging the former ADRs 0013 (medallion bucket split),
-  0014 (ops bucket and prefixes) and 0026 (medallion ownership and flat
-  namespaces, which superseded ADR 0021's product-owned Silver).
-- 2026-10-29 (#545): D2 changed: `governance.yml` names domains and products
-  only; the schema decides which one a table belongs to.
+- Undated: New record. Merges the former 0013, 0014 and 0026, which had
+  superseded 0021's product-owned Silver.
+- 2026-10-29 (#545): D2: `governance.yml` names domains and products only; the
+  schema decides a table's owner.
 - 2026-11-01 (#741): D12 added: stage catalogs allow drop with purge.
-- 2026-11-07 (#993): D9 changed: local and Azure stage buckets are
-  `<prefix>-<stage>-<layer>`, derived by the resolver (were
-  `lakehouse-<stage>-<layer>`); D10 and D11 added.
+- 2026-11-07 (#993): D9: stage buckets are `<prefix>-<stage>-<layer>`; D10, D11
+  added.
 - 2026-11-12 (#1099): D3 to D7 added: Gold is one dbt project with a folder per
-  product, the schema comes from the folder, and products are private dbt
-  groups.
-- 2026-11-20 (#1339): D1 changed: `pipelines/products.py` replaces the per-product
+  product.
+- 2026-11-20 (#1339): D1: `pipelines/products.py` replaces the per-product
   Dagster modules.
-- 2026-11-23: Rewritten in the standard form; no decision changed.
-- 2026-11-23: D9 changed: on AWS the prefix budget counts the 9-character
-  `-<suffix>` the aws-s3 module appends, so `metadata.name` is at most 42 there.
-- 2026-11-27 (#1464): D6 changed: a cross-product `ref()` has a run-order
-  guard, a contracts check and an inventory graph.
+- 2026-11-23: D9: on AWS `metadata.name` is at most 42 characters.
+- 2026-11-27 (#1464): D6: a cross-product `ref()` has a run-order guard and a
+  contracts check.

@@ -295,34 +295,23 @@ Enforced by: the four documents, and the e2e checks each one names.
 
 ## History
 
-- 2026-10-13 (#175): New record. D1 built; the issuer and perimeter seams
-  recorded as direction. D12's credentials gate added (#181).
-- 2026-10-14 (#24): D2's `identity.oidc` fields and `spec.identity` fixed, with
-  a Keycloak adapter.
-- 2026-10-16 (#383): The administration seam (`olf users`, the admin contract,
-  bootstrap administrators) removed; D4 makes administration GitHub's
-  (ADR 0018).
-- 2026-10-16 (#397): D9 keeps the organisation's case.
-- 2026-10-18 (#403, #418): D2 allows an http issuer with `tls: none`; D5
-  added, local only.
-- 2026-10-19 (#419): Keycloak removed; D2's issuer is `github` or `external`
-  with no default.
-- 2026-10-21 (#384): D9 and D10: Dex with the GitHub connector is the local
-  issuer.
-- 2026-10-22 (#515): D5 extended to `aws` and `azure` with no `spec.access`.
-- 2026-10-22 (#25): D11 added; OpenMetadata signs in through the issuer.
-- 2026-10-23 (#176, #177, #178): D3 built for local; D12's sessions and
-  callers gates added.
-- 2026-11-01 (#536): `olf-cli` joins D2's clients; D7 added.
-- 2026-11-04 (#799): D7's Dex audience and D8's ID token on `/api` only.
-- 2026-11-09 (#983): the Dex `trino` client removed; D2 names four clients.
-- 2026-11-11 (#991): D2 gains `internal_url`; D7's Dex verification uses it.
-- 2026-11-22 (#1385): Corrected to match the code; no decision changed.
-- 2026-11-23: Rewritten in the standard form; seams 1 to 3 kept as D1 to D3;
-  adapter and perimeter mechanics moved to
-  `docs/architecture/identity/identity-perimeter-and-adapter.md`; no decision changed.
-- 2026-11-23: D10 corrected to match the code: sign-out ends the perimeter
-  session only.
-- 2026-12-08 (#1673): D5 changed: an unpublished `*.localhost` `spec.access` on `scaleway` and `ovhcloud` needs no
-  `spec.identity`.
-- 2026-12-21 (#1949): D10 changed (local and s3-cloud roots): the signed-out page is served by a static server when the portal is off.
+- 2026-10-13 (#175): New record. D12's credentials gate added the same week.
+- 2026-10-16 (#383): D4: administration is GitHub's; `olf users` and the admin
+  contract are removed (ADR 0018).
+- 2026-10-16 (#397): D9: the organisation's case is kept.
+- 2026-10-18 (#403): D2: an http issuer is allowed with `tls: none`. D5 added.
+- 2026-10-21 (#384): D2, D9, D10: Dex with the GitHub connector replaces
+  Keycloak; the issuer is `github` or `external`.
+- 2026-10-22 (#25): D11 added: OpenMetadata signs in through the issuer. D5
+  extends to `aws` and `azure` with no `spec.access`.
+- 2026-10-23 (#176): D3 built for local; D12 gains the sessions and callers
+  gates.
+- 2026-11-01 (#536): D7 added; `olf-cli` joins D2's clients.
+- 2026-11-04 (#799): D7, D8: the Dex audience and the ID token on `/api` only.
+- 2026-11-09 (#983): D2: the Dex `trino` client is removed.
+- 2026-11-11 (#991): D2 gains `internal_url`; D7's verification uses it.
+- 2026-11-23: D10: sign-out ends the perimeter session only.
+- 2026-12-08 (#1673): D5: an unpublished `*.localhost` access on `scaleway` and
+  `ovhcloud` needs no `spec.identity`.
+- 2026-12-21 (#1949): D10: a static server serves the signed-out page when the
+  portal is off.

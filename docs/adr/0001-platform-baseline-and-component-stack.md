@@ -137,27 +137,14 @@ Enforced by: `olf check components`.
 
 ## History
 
-- Undated: New record, merging the former ADRs 0001 (v1 platform baseline),
-  0002 (SeaweedFS), 0007 (Superset over Trino) and 0018 (Trino Gold
-  materialization, which replaced ADR 0005's dbt-duckdb Gold).
-- 2026-10-28 (#533): D5 changed: Floe runs as one Kubernetes Job per domain on
-  the project-code image; the separate Floe runner image is removed.
-- 2026-11-22 (#1387): Rewritten in the standard form; no decision changed.
-- 2026-11-23: D5 lists the access, identity and observability components.
-- 2026-12-16: D6: `spec.compute.engine: polars` can build Gold instead of Trino,
-  as an experiment; Trino stays the query engine and the default.
-- 2026-12-18: D6: DuckDB can compute Gold in the run pod, as an experiment,
-  with PyIceberg committing each table; the rejected alternative is now
-  dbt-duckdb writing Gold itself.
-- 2026-12-18: D6: `spec.compute.engine: spark` can build Gold too, as an
-  experiment.
-- 2026-12-21: D6: Polars, DuckDB and Spark in local mode are no longer
-  experiments, after building Gold on every provider that accepts them
-  (ADR 0025).
-- 2026-12-21 (#1975): D6: Trino maintains Gold only on AWS and Azure. Elsewhere
-  Floe does, through PyIceberg in the run pod
-  (`packages/runtime/openlakeforge_runtime/gold_maintenance.py`).
-- 2026-12-21 (#1986): D6: DuckDB can answer people's SQL in the Portal and
-  `olf query`, as an experiment, in one pod per person (ADR 0026).
+- Undated: New record. Merges the former 0001, 0002, 0007 and 0018.
+- 2026-10-28 (#533): D5: Floe runs as one Kubernetes Job per domain on the
+  project-code image; the separate runner image is removed.
+- 2026-12-21: D6: Polars, DuckDB and local-mode Spark can build Gold beside
+  Trino, the default (ADR 0025).
+- 2026-12-21 (#1975): D6: Trino maintains Gold only on AWS and Azure; elsewhere
+  Floe does, through PyIceberg.
+- 2026-12-21 (#1986): D6: DuckDB can answer people's SQL, as an experiment (ADR
+  0026).
 - 2026-12-22 (#890): D9: a Slim stack whose engines need no Trino deploys none,
   on `local` and `onprem`.

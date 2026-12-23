@@ -260,26 +260,12 @@ limits. The ten questions of the 2026-11-17 proposal were closed on 2026-11-23:
 
 ## History
 
-- 2026-11-17 (#21): New record, as a proposal.
-- 2026-11-18 (#21): D3: the maintainer keeps the `status` label on
-  `pipeline_runs`. D4: the envelope carries `reason`, `complete` and
-  `covered_from` on every series, and `unavailable` covers a series with no
-  samples in the range; `container_restarts` and `trino_failed_queries` are
-  per-minute increments summed per step.
-- 2026-11-19 (#1260): D4: the stage health routes' `range` is the same list as
-  the metrics routes' ranges.
-- 2026-11-22: Accepted by the maintainer as built (D1 to D6); M-f's 24-hour
-  footprint stays open (#21).
-- 2026-11-23: Rewritten in the standard form; decisions 1 to 6 kept as D1 to
-  D6, the proposed and default rows split out as D7 to D17, the build order
-  dropped, and the series catalog, scrape, label, limit and sizing tables moved
-  to `docs/reference/metrics.md`; no decision changed.
-- 2026-11-23: D5, D7–D17 accepted by the maintainer; open items closed.
-- 2026-11-23: D3: the 30-minute over-budget warning dropped (never built).
-- 2026-12-13 (#1409): D12: kind kubelets serve CA-signed certificates and
-  Prometheus verifies them; the exception is narrowed to `onprem`.
-- 2026-12-19 (#1944): D3, D14: the run ID is a label of `kube_pod_labels`, and
-  kube-state-metrics keeps the `dagster/run-id` and `dagster/op` pod labels and
-  the two pod resource metrics, for the run-usage read.
-- 2026-12-19 (#1944): D3, D4, D14: one exception to "no raw series": the
-  run-usage read, with peak values per part and no series.
+- 2026-11-17 (#21): New record.
+- 2026-11-18 (#21): D3 keeps the `status` label on `pipeline_runs`; D4: every
+  series carries `reason`, `complete` and `covered_from`.
+- 2026-11-23: D1 to D17 accepted. D3: the 30-minute over-budget warning is
+  dropped.
+- 2026-12-13 (#1409): D12: Prometheus verifies kind's kubelet certificates; the
+  exception is narrowed to `onprem`.
+- 2026-12-19 (#1944): D3, D4, D14: one exception to "no raw series", the
+  run-usage read.

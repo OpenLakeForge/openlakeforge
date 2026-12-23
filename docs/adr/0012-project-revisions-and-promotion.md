@@ -145,23 +145,17 @@ target. Enforced by: `packages/core/openlakeforge_core/project_activation.py`.
 
 ## History
 
-- Undated: New record, composing with ADR 0009's distribution-payload identity
-  and ADR 0011's Deployment Profile.
+- Undated: New record.
 - 2026-09-03 (#115): D7 added: the `ProjectActivation` record and the
   `ACTIVE.json` pointer.
-- 2026-10-28 (#533): D1 and D7 changed: the Floe runtime-artifact revision is
-  removed, `floe` covers the Floe project, and activations move to schema 2.
-- 2026-10-28 (#546): D1 changed: `profiles.yml` leaves the `dbt` component.
-- 2026-10-29 (#545): D1 changed: `descriptors` freezes `governance.yml` in
-  place of `lakehouse.yaml`.
-- 2026-10-29 (#546): D6 added: dbt, dlt and the code location bind on the pod.
-- 2026-11-07 (#992): D4 changed: compatibility follows the runtime contract
-  version (sidecar `schema_version` 3).
-- 2026-11-12 (#1099, #1101), 2026-11-13 (#1106): D1 changed: `dbt` is the
-  single Gold project and `floe` follows the Floe project layout.
-- 2026-11-17 (#1208): D1 changed: `descriptors` also freezes `alerts.yml`.
-- 2026-11-23: Rewritten in the standard form; no decision changed.
-- 2026-11-28 (#922): D1 changed: `descriptors` also freezes `semantic/<product>/*.ossie.yaml`, so the platform API can
-  serve metrics and join paths from the activated revision. A project without Ossie files keeps its digest.
+- 2026-10-28 (#533): D1, D7: the Floe runtime-artifact revision is removed;
+  activations move to schema 2.
+- 2026-10-29 (#546): D1: `profiles.yml` leaves the `dbt` component. D6 added:
+  dbt, dlt and the code location bind on the pod.
+- 2026-11-07 (#992): D4: compatibility follows the runtime contract version.
+- 2026-11-12 (#1099): D1: `dbt` is the single Gold project and `floe` follows
+  the Floe project layout.
+- 2026-11-28 (#922): D1: `descriptors` freezes `governance.yml`, `alerts.yml`
+  and the Ossie semantic files.
 - 2026-12-07 (#1598): Consequences: a failed rollback of a release with no
-  `ACTIVE.json` leaves the release as Helm left it and reports both failures.
+  `ACTIVE.json` reports both failures.

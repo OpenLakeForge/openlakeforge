@@ -331,62 +331,27 @@ query` needs `issuer: github`, which AWS has no adapter for. Enforced by:
 
 ## History
 
-- 2026-10-23 (#26): Polaris external identity-provider evaluation (former ADR
-  0015): workloads keep Polaris's own credentials; now D13.
-- 2026-10-21 (#179): New record: per-user policy deferred, to be enforced by
-  Trino rules keyed by canonical role.
-- 2026-10-31 (#367, #674): Rewritten: Polaris grants reached through Dex tokens
-  replace Trino rules; D1 to D7 added for the person path; AWS left out (D14).
-- 2026-10-31 (#674): D7's regexes use character classes with no backslash
-  after a kind run found every token activating every role.
-- 2026-11-08 (#979): Bronze removed from D1 and D2; the crawler's grant becomes
-  read-only (D12).
+- 2026-10-21 (#179): New record: per-user policy deferred.
+- 2026-10-31 (#674): D1 to D7: Polaris grants reached through Dex tokens replace
+  the planned Trino rules; AWS is left out (D14). D7's regexes use character
+  classes, because with backslashes every token activated every role.
+- 2026-11-08 (#979): D1, D2: Bronze removed. D12: the crawler's grant is
+  read-only.
 - 2026-11-08 (#1011): D9 sets `oauth2.token-refresh-enabled=false`.
-- 2026-11-10 (#960): Polaris decides for every caller (D3, D4 extended to
-  workloads); D8 to D12 added.
-- 2026-11-11 (#1052): D9's people catalog `<stage>` folded into the one
-  `lakehouse_<stage>`.
+- 2026-11-10 (#960): D3, D4 extended to workloads; D8 to D12 added.
+- 2026-11-11 (#1052): D9: one catalog per stage, `lakehouse_<stage>`.
 - 2026-11-12 (#1061): D10 mints one token per Gold generation.
 - 2026-11-18 (#1278): D9 gains the authentication-off exception.
-- 2026-11-22 (#1385): Corrected to match the code; no decision changed.
-- 2026-11-23: Rewritten in the standard form, absorbing ADR 0015 (now a
-  stub) as D13 and two Alternatives rows. Sections 1, 2, 5 and 6 are D1, D2,
-  D5 and D6; section 3's two rules are D3 and D4; section 4's Polaris steps
-  (10, 11) are D7 and its catalog steps (7 to 9) D9; section 9's points 1 to 5
-  are D8, D10, D9, D11 and D12, and point 6 is in D1 and D2. No decision
-  changed.
-- 2026-12-05 (#1611): D4 and D9 state both storage modes: vended credentials
-  with STS, one key per stage without it (the generic adapter,
-  `stsUnavailable: true`). The consequence that a store without STS cannot run
-  the engine is replaced. D3 defines a keyless catalog (no Polaris grant held
-  by the engine), which holds in both modes.
-- 2026-12-05 (#1611): the Trino catalog renders keyed mode (D9) and the local
-  root proves it (`storage_sts = false` with the generic adapter, run by the
-  `storage_mode` input of `local-full-e2e.yml`). With no vended credential, a
-  write a person's role denies is refused by Polaris at commit, not by a
-  read-only credential; the full e2e expects that in keyed mode.
-- 2026-12-06 (#1613): D4 gains that the parser requires `endpoint` with
-  `sts_endpoint` on a Polaris stage, and that bootstrap stops on an adopted
-  catalog in the other storage mode, naming `olf infra destroy` as the
-  recovery.
-- 2026-12-06 (#1630): D4 names Trino's stage key on a store without STS an
-  interim, with Polaris remote signing as the target once Polaris and Trino
-  support it with `session=USER`; the rejected alternative of an engine key
-  notes that exception.
-- 2026-12-07 (#1621): the consequence on where keys come from is corrected:
-  a store module mints them in the cluster, not the cloud foundation's
-  Terraform, which would put them in state (ADR 0014). The Scaleway module
-  keeps applications, IAM policies and bucket policies, which hold no
-  secret, in Terraform.
-- 2026-12-08: D4's interim key is per stage where a Secret is named: the Trino
-  module mounts each named stage Secret and that catalog reads only with it
-  (`stage_storage_secrets`), not one key shared by every catalog; a stage
-  without an entry keeps reading with the storage contract's key.
-- 2026-12-16: D12's crawler sends the `openmetadata` token to Polaris, which
-  it now crawls; the profiler still sends it to Trino as the `token` extra
-  credential.
-- 2026-12-18: D4 covers the Polars, DuckDB and Spark compute engines, with
-  one logic for all three. Without STS they build Gold with the stage's key, as Trino reads,
-  so they run on Scaleway, OVHcloud and a customer's store. Runtime contract 2
-  marks the images with those profiles; activation refuses an older revision
-  there.
+- 2026-11-23: D13 added, absorbing ADR 0015.
+- 2026-12-05 (#1611): D3, D4, D9: two storage modes, vended credentials with STS
+  and one key per stage without it.
+- 2026-12-06 (#1613): D4: `endpoint` is required with `sts_endpoint`; bootstrap
+  stops on a catalog in the other storage mode.
+- 2026-12-06 (#1630): D4: the engine key without STS is an interim until Polaris
+  remote signing.
+- 2026-12-08: D4: each stage's catalog reads only with its own mounted Secret
+  (`stage_storage_secrets`).
+- 2026-12-16: D12: the crawler sends its token to Polaris; the profiler still
+  sends it to Trino.
+- 2026-12-18: D4 covers the Polars, DuckDB and Spark compute engines; activation
+  refuses a revision older than runtime contract 2 on a store without STS.
