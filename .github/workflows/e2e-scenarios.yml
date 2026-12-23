@@ -183,6 +183,9 @@ jobs:
         # list the same objects before and after it.
         if: matrix.scenario == 'promotion'
         working-directory: ${{ env.PROJECT_DIR }}
+        env:
+          # `stage-buckets` takes no profile; it reads the cluster from the environment.
+          KUBE_CONTEXT: kind-openlakeforge-local
         run: |
           set -euo pipefail
           recorded() {
