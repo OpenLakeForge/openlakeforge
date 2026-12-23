@@ -4,11 +4,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from _cloud_support import FakeCloudBackend
-from _tooling_support import RecordingRunner, _ok
+from _tooling_support import RecordingRunner, _ok, _toolkit
 
 from olf.common.deployment.context import DeploymentContext
-from olf.common.tooling.resolver import PathExecutableResolver
-from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.cloud.images import build_and_push_project_code_image, resolve_effective_images
@@ -24,27 +22,6 @@ _FACTS = FoundationFacts(
 def _config(tmp_path: Path, environ: dict | None = None) -> CloudDeploymentConfig:
     context = DeploymentContext.aws(repo_root=tmp_path)
     return CloudDeploymentConfig.from_environment(environ or {}, context=context)
-
-
-def _toolkit(runner: RecordingRunner) -> Toolkit:
-    from olf.common.tooling.docker import Docker
-    from olf.common.tooling.helm import Helm
-    from olf.common.tooling.kind import Kind
-    from olf.common.tooling.kubectl import Kubectl
-    from olf.common.tooling.terraform import Terraform
-
-    resolver = PathExecutableResolver(
-        overrides={t: Path(t) for t in ("terraform", "docker", "kind", "kubectl", "helm", "aws", "az")}
-    )
-    return Toolkit(
-        runner=runner,
-        resolver=resolver,
-        terraform=Terraform(runner, resolver),
-        helm=Helm(runner, resolver),
-        kubectl=Kubectl(runner, resolver),
-        docker=Docker(runner, resolver),
-        kind=Kind(runner, resolver),
-    )
 
 
 @dataclass
