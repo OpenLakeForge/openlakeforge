@@ -17,102 +17,55 @@ last two hold upstream and hardening debt.
 
 | Order | Items | Why |
 | --- | --- | --- |
-| 1 | B2 | A copy that let a fix miss one side |
-| 2 | E3, E7 | Small leftovers of the query engine work |
-| 3 | T1, C1, A1, A2 | Deletions with little risk |
-| 4 | T2, T3, O1, O2, P1 | The largest repeated code |
-| 5 | D2, D3 | One ADR per pull request, because each needs a review of its Decision text |
+| 1 | B3 | A failed rollback hides why the activation failed |
+| 2 | T2 | The largest repeated code left |
+| 3 | A3 | Deletions with little risk |
+| 4 | D2 | One ADR per pull request, because each needs a review of its Decision text |
 
 ## Bugs
 
 | ID | Bug | Where | Fix | Size |
 | --- | --- | --- | --- | --- |
-| B2 | The platform API and the query gateway each keep a copy of the token validator (about 70 lines), so a fix to one can miss the other | `platform_api/tokens.py`, `packages/query-gateway/openlakeforge_query_gateway/tokens.py` | Share one validator | M |
+| B3 | When putting a release back also fails (its uninstall or upgrade), that error replaces the one that stopped the activation. Only the `helm rollback` path reports both | `_roll_back_activation` in `olf/infra/deployment/activation.py` | Report both errors on every path | S |
 
 ## Compute, query and maintenance engines
 
 | ID | Debt | Where | Fix | Size |
 | --- | --- | --- | --- | --- |
 | E3 | `_open` still accepts query handles signed before the engine was named | `platform_api/queries.py` | #2045: drop the old shape once no release in use signs without the engine | S |
-| E5 | Repeated constants and helpers: engine names beside the `ComputeEngine` enum, `POLARIS_CATALOG_IMPLEMENTATION` twice, the cgroup memory reader three times, SQL quoting three times | `render_profiles.py`, `gold_maintenance.py` and `duckdb_iceberg.py` in `packages/runtime/openlakeforge_runtime/`; `images/duckdb-query/server.py`; `olf/infra/e2e/_maintenance.py` | One home each in the runtime package. The query image does not install it, so its copy stays until it does | S |
-| E6 | The Silver and Gold maintenance jobs and schedules are built by near-identical functions | `packages/runtime/openlakeforge_runtime/product_dagster.py` | One builder that takes the layer | S |
-| E7 | A comment the engine work made false: "AWS/Azure roots are not yet stage-aware" | `olf/infra/trino.py`, `olf/infra/commands/query.py` | Correct or delete | S |
 
 ## The `olf` CLI
 
 | ID | Debt | Where | Fix | Size |
 | --- | --- | --- | --- | --- |
-| O1 | The six `DeploymentContext` factories, one per provider, repeat one another | `olf/common/deployment/context.py` | One table of per-provider differences (about 200 lines less) † | M |
-| O2 | Each cloud backend restates no-op hooks, and `_retry_if_logging` (two copies) and `_write_private` (three copies) are pasted | `olf/infra/deployment/cloud/`, `olf/infra/deployment/local/`, `olf/infra/tooling/` | A base class with defaults, one copy of each helper (about 150 lines less) | M |
-| O3 | Scaleway and OVHcloud share about 100 lines of copied logic † | `olf/infra/deployment/cloud/` | Move it to the base class of O2 | S |
-| O4 | `--namespace` is declared on 15 options of `deployment`, `openmetadata`, `superset`, `catalog` and `dbt` commands, and always rejected. The ones on `diagnostics` and `e2e` work | `olf/infra/commands/_shared.py` | Remove the options and the rejection | S |
-| O5 | v3 contracts pass through a v2-shaped dict with keys nobody reads (about 150 lines) †, and two docstrings say the roots still export v2 | `olf/infra/contracts.py`, `olf/common/contract_state.py`, `olf/infra/deployment/contract_env.py` | Read the typed v3 contract directly; correct the docstrings now | M |
-| O6 | The e2e suite reads the Terraform contract again at about 30 call sites, though its configuration already holds it | `olf/infra/e2e/` (`load_provider_contracts_or_raise`) | Return the loaded contract when it is there | S |
-| O7 | `OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR` is looked up in 16 files | `olf/` | One accessor | S |
-| O8 | Production commands import private e2e modules | `olf/infra/maintenance.py`, `olf/infra/commands/product.py`, `olf/infra/backup/` | Move the shared Dagster and cluster helpers out of `e2e/` | M |
-| O9 | Functions too long to change safely: `_parse_stage` (complexity 64), `deploy_revision` (about 300 lines, rollback inside `except`) | `olf/common/provider_contracts/_v3.py`, `olf/infra/deployment/activation.py` | Split by contract section; make rollback its own function | M |
-| O10 | About 27 hand-written polling loops † | `olf/infra/e2e/` | One `wait_until(probe, timeout, describe)` | M |
-| O11 | Dead code: `repo_root_from_cwd`, `SHA256_DIGEST_PATTERN`, `delivery_ratio`, `RECOVERY_TIMEOUT_SECONDS` in `_metrics_drills.py`, `PROVIDER_CONTRACT_SCHEMA_VERSION` in `olf/infra/contracts.py`. Used by tests only: `kind.create_cluster`, `kind.delete_cluster`, `version_for_tag`, `assert_scalar_equals`, `azure.account_set` | `olf/` | Delete, with the tests that only cover them | S |
+| O8 | Production commands take their configuration and cluster helpers from private e2e modules (`E2EConfig`, `_runner`, `_dagster`, `_maintenance`) | `olf/infra/maintenance.py`, `olf/infra/smoke.py`, `olf/infra/commands/product.py`, `maintenance.py` and `_shared.py` | Split the run configuration out of `E2EConfig`, which more than 50 files use | L |
 
 Not debt: the hidden aliases of moved commands, the `--profile` shorthand,
-`descriptor_migration`, the optional v3 fields that old state needs, and the two
-query commands.
-
-## Packages and images
-
-| ID | Debt | Where | Fix | Size |
-| --- | --- | --- | --- | --- |
-| P1 | The S3 client is built in nine places in the platform API, and the "missing key" error set is written in eight package modules | `platform_api/app.py` (six), `quality_health.py`, `quality_sync.py`, `alerting/__main__.py` | One client factory and one `is_missing_key` | S |
-| P2 | The runtime has two S3 clients with different rules: one honours `AWS_S3_FORCE_PATH_STYLE` but not `AWS_ENDPOINT_URL`, the other the reverse | `bronze_csv.py` and `s3_artifacts.py` in `packages/runtime/openlakeforge_runtime/` | One factory that honours both | S |
-| P3 | Stage health makes one Dagster call per job, with no shared HTTP session or cache | `platform_api/pipeline_health.py`, `packages/lakehouse-services/openlakeforge_services/dagster.py` | One GraphQL query for the latest run of every job; reuse a session | M |
-| P4 | `Settings._validate` is hand-written, with about 11 repeats of one "not enabled" block (complexity 52) | `platform_api/settings.py` | A table of feature and required settings | S |
-| P5 | The governance deploy keeps its own `ProductSpec` and `DomainSpec` beside those of core, in a module of 1,115 lines with several roles | `packages/lakehouse-services/openlakeforge_services/governance.py` | Use core's types, then split by role | M |
-| P6 | Long parameter lists and mixed roles: `LogArchive.read` and `read_days` (16 and 18 arguments), quality publishing inside `product_dagster.py`, five deadline helpers † | `packages/lakehouse-services/`, `packages/runtime/` | A query object; a module for publishing; one deadline helper | M |
-| P7 | Dead code: `_source_table_names`, the unused `load_all_entities_to_bronze`, `CRM_ENTITIES` and `ERP_ENTITIES` in the demo and the scaffold. Used by tests only: `is_s3_uri`, `consumers_by_producer` | `packages/core/openlakeforge_core/inventory.py`, `olf/common/scaffold/_templates.py` | Delete; the scaffold copy matters most, because every new project receives it | S |
+`descriptor_migration`, the optional v3 fields that old state needs, the two
+query commands, and the short waiting loops of `olf/infra/e2e/` (one shared helper
+came out longer).
 
 ## Terraform and provider contracts
 
 | ID | Debt | Where | Fix | Size |
 | --- | --- | --- | --- | --- |
-| T1 | 27 contract fields, assigned 189 times, are never read (list below) | `contracts.tf` of the four roots, `infra/terraform/modules/contracts/` | Delete, one contract section per pull request | M |
-| T2 | The "create the Secret if it is missing" Job, with its ServiceAccount, Role and binding, is cloned about 12 times and has drifted | Dex, PostgreSQL, Superset, Polaris, OpenMetadata, perimeter, platform API, DuckDB, SeaweedFS modules | One module, starting from `infra/terraform/modules/storage/key-job` (about 1,000 lines less) | L |
-| T3 | The storage identity interface is written four times | `infra/terraform/modules/storage/` | One shared interface module (about 400 lines less) | M |
-| T4 | 18 `moved` blocks serve an upgrade from v0.2, which the [compatibility matrix](reference/compatibility-matrix.md#supported-upgrade-paths) says is unsupported; three point at a `random_password.database` that no longer exists | `infra/terraform/modules/storage/aws-s3/main.tf`, `infra/terraform/environments/aws-poc/main.tf` | Delete those blocks. Keep `preserve_legacy_names` and `legacy_stage_database_identities` | S |
-| T5 | Unused: `artifact_contract` in three roots, `reporting_contract` and two URI locals in `s3-cloud`, the OpenMetadata `storage_contract` variable, and the outputs `daemon_set_name`, `collected_namespaces`, `cluster_role_name`, `cron_job_name`, `code_location_name(s)` | `infra/terraform/`, `olf/common/contracts_check/_hcl.py` | Delete, with the entry in `_hcl.py` that keeps the first alive | S |
+| T2 | The Job that creates a missing Secret, with its ServiceAccount, Role and binding, is written out in each module | PostgreSQL, Superset (two), Polaris, OpenMetadata, platform API (Superset users), DuckDB, SeaweedFS modules | Move each onto `infra/terraform/modules/security/secret-job` with `moved` blocks | L |
 | T6 | The four roots repeat the same platform composition | `infra/terraform/environments/` | #1055 | L |
-
-T1's fields: `active_catalog_type`, `artifact_bucket_ref`, `compute_log_uri`,
-`delivery_mode`, `external_access_mode`, `future_adapter_shapes`,
-`future_catalog_types`, `implemented_catalog_types`, `internal_access_mode`,
-`kubernetes_log_uri`, `logs_mode`, `network_model`, `oidc_enabled`,
-`platform_apply_model`, `platform_apply_order`, `platform_state_model`,
-`poc_only`, `project_code_image_policy`, `references_only`, `rotation_mode`,
-`secret_delivery_mode`, `storage_ref`, `supported_catalogs`,
-`supported_environment`, `target_cluster`, `tracing_enabled`,
-`workload_identity`. The `*_support` lists go with them: the only check on them
-compares each list with a `catalog_type` written beside it.
 
 ## CI and release
 
 | ID | Debt | Where | Fix | Size |
 | --- | --- | --- | --- | --- |
-| C1 | `release-check` runs `olf check all`, which repeats eight checks other jobs already run | `.github/workflows/checks.yml` | Run only `flows`, `resources`, `disruption` and `lockfiles` there | S |
-| C2 | "Verify the tag matches the catalog version" compares the pushed tag with itself. `olf release check --tag` above it does the real check | `.github/workflows/release.yml` | Delete the step | S |
-| C3 | `setup-uv` is set up 23 times; the release repeats four download-and-stamp pairs and four PyPI jobs | `.github/` | A composite setup action and a matrix (about 130 lines less in the release) | M |
-| C4 | Workflow logic lives in inline `sed` and `awk`, and tests match its text | `.github/workflows/local-full-e2e.yml` | Move it to an `olf` command with a normal test | M |
+| C3 | The release repeats four download-and-stamp pairs | `.github/workflows/release.yml` | One matrix, when the release workflow next changes | S |
 
 ## Tests
 
-About 5,950 tests hold 114,000 lines. The size is breadth, not copy-paste (0.4%
-duplicated), so expect 2,000 to 3,000 lines to go, not a large cut.
+About 5,950 tests hold 114,000 lines. The size is breadth, not copy-paste, so do
+not expect a large cut.
 
 | ID | Debt | Where | Fix | Size |
 | --- | --- | --- | --- | --- |
-| X1 | Shared builders are redefined per file: `_config` 23 times, `_ok` or `_fail` 22, `Toolkit(...)` in 21 files, `_scrub_process_environment` 6 | `tools/olf/tests/` | Fixtures in `conftest.py` | M |
-| X2 | 62 imports of one test module from another | `packages/platform-api/tests/` (43), `tools/olf/tests/` (19) | Move the shared parts to a support module | M |
-| X3 | The e2e runner test restates the implementation: 206 `setattr` calls, the ordered list of drills and its length | `tools/olf/tests/infra/test_e2e_runner.py` | Assert how selection behaves on a small fake list of drills | M |
 | X4 | Hundreds of uses of private functions †; the worst files are `test_release_readiness.py`, `test_product_dagster.py` and `test_contracts_check.py` | `tools/olf/tests/` | Test through the public entry point when a file is next changed | L |
-| X5 | 13 identical rejection tests † | `tools/olf/tests/common/test_provider_contracts.py` | One parametrised test (about 250 lines less) | S |
 
 ## AI residue and comments
 
@@ -122,9 +75,8 @@ lose more than it saves.
 
 | ID | Debt | Where | Fix | Size |
 | --- | --- | --- | --- | --- |
-| A1 | Agent-tool markers left in comments: `ponytail:` in 10 source files and one test, `shortcut:` in four places in Terraform and two in `queries.py` | `olf/`, `infra/terraform/`, `platform_api/queries.py` | Remove the word and keep the sentence, which states a real limit | S |
-| A2 | Comments that tell the history of the code ("what used to be five fields", scripts removed long ago), and changelog-style workflow headers | `olf/common/deployment/local/config.py`, `olf/infra/deployment/cloud/config.py`, `olf/common/contracts_check/_rendered.py`; `local-full-e2e.yml`, `upgrade-drill.yml`, `release.yml` | Delete: `git log` has it | S |
-| A3 | Issue numbers used as an explanation: 137 in Terraform, 94 in `olf`, beside 732 ADR references | `infra/terraform/`, `olf/` | Keep a number only when it is open work; keep an ADR reference once per module, on the rule it explains | M |
+| A3 | Issue numbers used as an explanation: about 200 in Terraform and 65 in `olf`, beside about 540 ADR references | `infra/terraform/`, `olf/` | Keep a number only when it is open work; keep an ADR reference once per module, on the rule it explains | M |
+| A5 | One limit is marked `shortcut:` | `infra/terraform/modules/storage/scaleway-object-storage/templates/scaleway.sh.tftpl` | Remove the word when the script next changes, because any edit replaces the key Job | S |
 | A4 | 132 comment blocks of six lines or more (the longest, 41 lines, in `project_revision.py`), and 149 functions whose docstring is longer than their body | `olf/`, `infra/terraform/`, `.github/workflows/` | Cut each to the reason; move design text to its ADR. Do it when the file is changed | M |
 
 A rule for new code would stop most of it: a comment gives a reason the code
@@ -135,10 +87,7 @@ cannot show, in at most three lines, with no issue number and no history.
 | ID | Debt | Where | Fix | Size |
 | --- | --- | --- | --- | --- |
 | D2 | The records hold about 44,000 words; most of the excess is mechanism, tables and evidence that the ADR rules send elsewhere | `docs/adr/` | Compact to about 24,000 words with the table below. Never renumber a decision | L |
-| D3 | ADR 0015 is a stub that only points at ADR 0019 | `docs/adr/`, `olf/common/commands/checks/_structure.py` | Delete it with its entries in the index and the structure check | S |
-| D4 | Pages written before Scaleway, OVHcloud and on-prem: "Local remains the only runnable environment" (`local-stack-contracts.md`), "No adapter consumes it yet" (`provider-contracts.md`), the "Built" rows of ADRs 0014, 0021, 0022, 0023 and 0024, the Terraform README | `docs/`, `infra/terraform/README.md` | Correct. `local-stack-contracts.md` may be deleted instead | S |
-| D5 | Stale versions: OpenMetadata 1.13.6 in ADRs 0007, 0013 and 0021 (the pin is 2.1.2), PostgreSQL 16 in `docs/reference/components.md` (the pin is 18.7) | `docs/` | Link to `release/component-catalog.yaml` instead of writing the version | S |
-| D6 | The same subject explained on several pages: the three phases, STS and keyed storage, the ops bucket layout, alert delivery, the perimeter and Dex, the medallion tree † | `docs/` | One canonical page each; the others link to it | M |
+| D7 | The images of the diagrams page still show three providers | `docs/architecture/diagrams.md` | Draw them again with the six | S |
 
 Word targets for D2, best return first. The first six records hold 41% of the
 words.
@@ -157,7 +106,7 @@ words.
 | 0006 | 1,837 | 950 | 0018 | 869 | 500 |
 | 0004 | 1,645 | 950 | 0008 | 793 | 550 |
 | 0010 | 1,632 | 850 | 0016 | 594 | 350 |
-| 0017 | 1,407 | 900 | 0015 | 167 | delete |
+| 0017 | 1,407 | 900 | | | |
 
 ## Upstream-Related Debt
 
