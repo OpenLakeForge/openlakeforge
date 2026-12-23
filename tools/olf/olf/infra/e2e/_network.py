@@ -31,7 +31,7 @@ from olf.common import log
 from olf.common.deployment.context import stage_namespace
 from olf.common.profile import StageName
 from olf.infra import k8s
-from olf.infra.e2e._shell import E2EConfig, E2EError, kubectl
+from olf.infra.e2e._shell import E2EConfig, E2EError, kubectl, load_provider_contracts_or_raise
 from olf.infra.pod_security import CONTAINER_SECURITY_CONTEXT, POD_SECURITY_CONTEXT
 
 FLOWS_FILE = "release/network-flows.yaml"
@@ -635,8 +635,22 @@ def _label_drift(cfg: E2EConfig) -> list[str]:
     return label_drift(load_flows(cfg)["workloads"], pods["items"])
 
 
+def rendered_flows(cfg: E2EConfig, document: dict[str, Any]) -> dict[str, Any]:
+    """The flow table as the root renders it: without metrics, no row with Prometheus or kube-state-metrics on either
+    end (ADR 0024), so none of them is probed even where its other end is deployed."""
+    if load_provider_contracts_or_raise(cfg)["shared"]["observability"]["metrics"]["enabled"]:
+        return document
+    metrics = [document["workloads"][name] for name in ("prometheus", "kube-state-metrics")]
+    flows = []
+    for row in document["flows"]:
+        sources = row["from"] if isinstance(row["from"], list) else [row["from"]]
+        if not any(end.get("pods") in metrics for end in [*sources, row["to"]]):
+            flows.append(row)
+    return {**document, "flows": flows}
+
+
 def check_network_and_rbac(cfg: E2EConfig) -> None:
-    document = load_flows(cfg)
+    document = rendered_flows(cfg, load_flows(cfg))
     served = check_positive_flows(cfg, document)
     check_negative_flows(cfg, document, frozenset(served))
     check_ingress_callers(cfg, document)

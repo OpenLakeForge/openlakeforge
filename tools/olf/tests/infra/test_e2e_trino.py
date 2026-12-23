@@ -456,3 +456,17 @@ def test_an_aws_contract_has_a_trino(monkeypatch: pytest.MonkeyPatch, tmp_path: 
     cfg = dataclasses.replace(e2e_cfg(tmp_path, env="aws"), environ={}, provider_contracts={"stages": {"dev": {}}})
 
     assert _trino.has_trino(cfg)
+
+
+def test_the_isolation_and_data_file_reads_go_to_the_user_code_pod(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cfg, _calls = _without_trino(monkeypatch, tmp_path, _lake())
+    calls: list[list[str]] = []
+    monkeypatch.setattr(_trino, "kubectl", lambda _cfg, args, **_kw: calls.append(args) or 'warning\n{"a": null}\n')
+
+    assert _trino.catalog_isolation_answers(cfg, "lakehouse_prod", "s3://prod/x") == {"a": None}
+    assert _trino.catalog_data_files(cfg, ["sales_gold"]) == {"a": None}
+
+    assert all(args[:7] == ["exec", "-n", "lakehouse", "sales-pod", "--", "python", "-c"] for args in calls)
+    assert [args[8:] for args in calls] == [["lakehouse_prod", "zz_olf_e2e_probe", "s3://prod/x"], ["sales_gold"]]

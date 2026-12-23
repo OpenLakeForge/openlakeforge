@@ -115,3 +115,27 @@ def test_the_command_refuses_an_unknown_stage_and_a_call_with_nothing_to_check()
     assert "unknown stage 'staging'" in unknown.output
     assert empty.exit_code != 0
     assert "--present or --absent" in empty.output
+
+
+def test_a_stack_with_no_trino_expects_no_trino_catalog_principal_and_reports_a_leftover() -> None:
+    kept = {"olf-dev-processing", "deployer-dev"}
+
+    assert drill.principal_problems(kept, ["dev"], [], with_trino=False) == []
+    assert drill.principal_problems(kept | {"trino-catalog-dev"}, ["dev"], [], with_trino=False) == [
+        "Polaris principal trino-catalog-dev still exists, but the stack has no Trino"
+    ]
+
+
+@pytest.mark.parametrize(("query", "missing"), [({"coordinator": "none"}, False), ({}, True)])
+def test_the_principals_check_reads_from_the_contract_whether_there_is_a_trino(
+    monkeypatch: pytest.MonkeyPatch, query: dict[str, str], missing: bool
+) -> None:
+    monkeypatch.setattr(drill, "load_provider_contracts_or_raise", lambda _cfg: {"stages": {"prod": {"query": query}}})
+    monkeypatch.setattr(drill, "polaris_principals", lambda _cfg: {"olf-prod-processing", "deployer-prod"})
+    cfg: Any = None
+
+    if missing:
+        with pytest.raises(E2EError, match="trino-catalog-prod is missing"):
+            drill.check_principals(cfg, ["prod"], [])
+    else:
+        drill.check_principals(cfg, ["prod"], [])
