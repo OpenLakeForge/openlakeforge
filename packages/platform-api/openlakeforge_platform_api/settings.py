@@ -283,23 +283,30 @@ class Settings:
         unknown = sorted(set(self.role_mapping) - set(self.precedence))
         if unknown:
             raise SettingsError(f"role_mapping names roles outside precedence: {', '.join(unknown)}")
-        # A Dagster URL for a stage that is not enabled would be reachable by no
+        # A setting for a stage that is not enabled would be reachable by no
         # route, which means the rendering is wrong, not that the stage is off.
-        stray = sorted(set(self.dagster_graphql_urls) - set(self.stages))
-        if stray:
-            raise SettingsError(f"dagster_graphql_urls names stages that are not enabled: {', '.join(stray)}")
-        stray = sorted(set(self.log_archives) - set(self.stages))
-        if stray:
-            raise SettingsError(f"log_archives names stages that are not enabled: {', '.join(stray)}")
+        for name in (
+            "dagster_graphql_urls",
+            "log_archives",
+            "superset_urls",
+            "query_endpoints",
+            "query_gateways",
+            "file_buckets",
+            "stage_namespaces",
+            "trino_urls",
+            "quality_manifests",
+            "openmetadata_databases",
+            "quality_sync_summaries",
+        ):
+            stray = sorted(set(getattr(self, name)) - set(self.stages))
+            if stray:
+                raise SettingsError(f"{name} names stages that are not enabled: {', '.join(stray)}")
         if self.audit_base_uri is not None and not (
             self.audit_base_uri.startswith("s3://")
             and self.audit_base_uri.endswith("/")
             and urlsplit(self.audit_base_uri).netloc
         ):
             raise SettingsError("audit_base_uri must be s3://<bucket>/<prefix>/, ending in /")
-        stray = sorted(set(self.superset_urls) - set(self.stages))
-        if stray:
-            raise SettingsError(f"superset_urls names stages that are not enabled: {', '.join(stray)}")
         if self.superset_urls and not self.superset_username:
             raise SettingsError("superset_urls needs superset_username, the service user the API signs in as")
         if self.public_origin is not None:
@@ -310,15 +317,9 @@ class Settings:
                 or self.public_origin != f"{parts.scheme}://{parts.netloc}"
             ):
                 raise SettingsError("public_origin must be scheme://host[:port] with no path or trailing slash")
-        stray = sorted(set(self.query_endpoints) - set(self.stages))
-        if stray:
-            raise SettingsError(f"query_endpoints names stages that are not enabled: {', '.join(stray)}")
         for stage, endpoint in self.query_endpoints.items():
             if urlsplit(endpoint.statement_url).scheme not in ("http", "https") or not endpoint.catalog:
                 raise SettingsError(f"query_endpoints[{stage!r}] needs an http(s) statement_url and a catalog")
-        stray = sorted(set(self.query_gateways) - set(self.stages))
-        if stray:
-            raise SettingsError(f"query_gateways names stages that are not enabled: {', '.join(stray)}")
         for stage, gateway in self.query_gateways.items():
             if (
                 any(urlsplit(url).scheme not in ("http", "https") for url in (gateway.url, gateway.catalog_url))
@@ -333,19 +334,10 @@ class Settings:
             raise SettingsError("query_page_rows cannot exceed 10000 with duckdb: the gateway pages at most that many")
         if self.query_wait_seconds < 0:
             raise SettingsError("query_wait_seconds cannot be negative")
-        stray = sorted(set(self.file_buckets) - set(self.stages))
-        if stray:
-            raise SettingsError(f"file_buckets names stages that are not enabled: {', '.join(stray)}")
         if self.files_max_upload_bytes <= 0:
             raise SettingsError("files_max_upload_bytes must be positive")
-        stray = sorted(set(self.stage_namespaces) - set(self.stages))
-        if stray:
-            raise SettingsError(f"stage_namespaces names stages that are not enabled: {', '.join(stray)}")
         if not all(self.stage_namespaces.values()):
             raise SettingsError("stage_namespaces must name a namespace for every stage it lists")
-        stray = sorted(set(self.trino_urls) - set(self.stages))
-        if stray:
-            raise SettingsError(f"trino_urls names stages that are not enabled: {', '.join(stray)}")
         for stage, url in self.trino_urls.items():
             if urlsplit(url).scheme not in ("http", "https") or not urlsplit(url).netloc:
                 raise SettingsError(f"trino_urls[{stage!r}] must be an http(s) base URL")
@@ -360,21 +352,12 @@ class Settings:
             raise SettingsError(f"service_callers names unknown service principals: {', '.join(unknown)}")
         if not all(c.namespace and c.service_account for c in self.service_callers.values()):
             raise SettingsError("service_callers needs a namespace and a service_account for each caller")
-        stray = sorted(set(self.quality_manifests) - set(self.stages))
-        if stray:
-            raise SettingsError(f"quality_manifests names stages that are not enabled: {', '.join(stray)}")
         for stage, uri in self.quality_manifests.items():
             if urlsplit(uri).scheme != "s3" or not urlsplit(uri).netloc or not uri.endswith("/"):
                 raise SettingsError(f"quality_manifests[{stage!r}] must be s3://<bucket>/<prefix>/, ending in /")
-        stray = sorted(set(self.openmetadata_databases) - set(self.stages))
-        if stray:
-            raise SettingsError(f"openmetadata_databases names stages that are not enabled: {', '.join(stray)}")
         for stage, database in self.openmetadata_databases.items():
             if database.count(".") != 1 or not database.endswith(f".lakehouse_{stage}"):
                 raise SettingsError(f"openmetadata_databases[{stage!r}] must be <service>.lakehouse_{stage}")
-        stray = sorted(set(self.quality_sync_summaries) - set(self.stages))
-        if stray:
-            raise SettingsError(f"quality_sync_summaries names stages that are not enabled: {', '.join(stray)}")
         for stage, uri in self.quality_sync_summaries.items():
             parts = urlsplit(uri)
             if parts.scheme != "s3" or not parts.netloc or not parts.path.strip("/") or uri.endswith("/"):
