@@ -148,10 +148,12 @@ jobs:
           olf infra platform apply -f openlakeforge.yaml
 
       - name: Render the provider contract
+        # In the project: inside a checkout, olf reads that checkout's own Terraform root instead of the deployed one.
         if: matrix.scenario == 'promotion'
+        working-directory: ${{ env.PROJECT_DIR }}
         run: |
-          mkdir -p .tmp/contract
-          olf infra platform contract -f "${PROJECT_DIR}/openlakeforge.yaml" > .tmp/contract/provider-contracts.json
+          mkdir -p "${GITHUB_WORKSPACE}/.tmp/contract"
+          olf infra platform contract -f openlakeforge.yaml > "${GITHUB_WORKSPACE}/.tmp/contract/provider-contracts.json"
 
       - name: Upload the provider contract
         if: matrix.scenario == 'promotion'
