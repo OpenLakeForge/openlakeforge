@@ -57,6 +57,12 @@ def test_the_three_formats_must_hold_the_rows_of_the_api() -> None:
     assert _duckdb_limits.output_problems(outputs, rows) == []
     for name, wrong in (("json", '{"id": 1, "name": "a"}\n'), ("csv", "id,name\n1,a\n"), ("table", "id | name\n")):
         assert _duckdb_limits.output_problems({**outputs, name: wrong}, rows)
+    # The right header and row count over wrong cells.
+    for right, wrong in (("NULL", "None"), ("1  | a", "1  | b")):
+        table = outputs["table"].replace(right, wrong)
+        assert _duckdb_limits.output_problems({**outputs, "table": table}, rows) == [
+            "--format table does not hold the rows of --format json"
+        ]
 
 
 def test_an_interrupted_query_exits_130_and_says_it_was_cancelled() -> None:

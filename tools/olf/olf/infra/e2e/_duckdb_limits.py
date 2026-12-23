@@ -103,6 +103,9 @@ def output_problems(outputs: Mapping[str, str], rows: Sequence[Sequence[Any]]) -
     count = f"({len(rows)} row{'' if len(rows) == 1 else 's'})"
     if header != columns or len(table) != len(rows) + 3 or table[-1] != count:
         problems.append(f"--format table does not show {columns} and {count}")
+    shown = [[cell.strip() for cell in line.split("|")] for line in table[2:-1]]
+    if shown != [["NULL" if value is None else str(value).strip() for value in row] for row in rows]:
+        problems.append("--format table does not hold the rows of --format json")
     return problems
 
 
@@ -169,7 +172,7 @@ def _olf_query(cfg: E2EConfig, client: Client) -> Iterator[Callable[[str, str], 
 
         def start(sql: str, output_format: str) -> subprocess.Popen[str]:
             return subprocess.Popen(
-                [command, "query", sql, "--format", output_format, "--profile-file", profile],
+                [command, "query", sql, "--stage", client.stage, "--format", output_format, "--profile-file", profile],
                 env={**os.environ, "OLF_HOME": home},
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
