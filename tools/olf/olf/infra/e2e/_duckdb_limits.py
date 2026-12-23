@@ -311,7 +311,7 @@ def check_duckdb_memory_use(cfg: E2EConfig) -> None:
         with ThreadPoolExecutor(max_workers=1) as pool:
             answer = pool.submit(lambda: client.read_all(ANALYST, client.submit(ANALYST, HEAVY_SQL)))
             while not answer.done():
-                during.append(_memory(cfg, client.stage, pod, "duckdb")["current"])
+                during.append(_memory(cfg, client.stage, pod, "duckdb"))
             rows, _ = answer.result()
         seconds = time.monotonic() - started
         if len(rows) != 1 or int(rows[0][0]) != HEAVY_GROUPS:
@@ -320,8 +320,9 @@ def check_duckdb_memory_use(cfg: E2EConfig) -> None:
     for name in ("duckdb", "proxy"):
         log.info(f"DUCKDB MEMORY, {name} container, MiB: idle {idle[name]}, after {after[name]}")
     log.info(
-        f"DUCKDB MEMORY, aggregation: {seconds:.1f} s; highest memory.current read while it ran "
-        f"{max(during, default='none read')} MiB; memory.peak {after['duckdb']['peak']} MiB"
+        f"DUCKDB MEMORY, aggregation: {seconds:.1f} s; highest of {len(during)} reads while it ran, MiB: "
+        f"memory.current {max((r['current'] for r in during), default=None)}, "
+        f"anon {max((r['anon'] for r in during), default=None)}; memory.peak {after['duckdb']['peak']} MiB"
     )
 
 
