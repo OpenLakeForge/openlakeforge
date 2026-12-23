@@ -103,13 +103,19 @@ E1_PINS: tuple[tuple[str, tuple[str, ...]], ...] = (
     # ADR 0026 D8: each stage's Job mints its query gateway's key in olf-system and copies it to the query namespace.
     *((f"query-gateway-key-{s}", ("query-gateway-key", f"olf-query-gateway-key-{s}")) for s in StageName),
 )
-# ADR 0017 E2 to E5: (role kind, role glob, subject glob, the only resources a risky rule may name).
+# ADR 0017 E2 to E5 and E7: (role kind, role glob, subject glob, the only resources a risky rule may name).
 EXCEPTIONS: tuple[tuple[str, str, str, frozenset[str]], ...] = (
     ("Role", "openmetadata*", "openmetadata*", frozenset({"pods", "configmaps", "secrets", "jobs", "cronjobs"})),  # E2
     ("Role", "dagster*", "dagster*", frozenset({"pods", "jobs", "secrets"})),  # E3
     ("ClusterRole", "traefik*", "traefik*", frozenset({"secrets"})),  # E4
     ("Role", "cert-manager*", "cert-manager*", frozenset({"secrets"})),  # E5: the webhook's dynamic-serving Role
     ("ClusterRole", "cert-manager*", "cert-manager*", frozenset({"secrets", "pods", "services"})),  # E5 + solvers
+    (
+        "ClusterRole",
+        "agent-sandbox-controller",
+        "agent-sandbox-controller",
+        frozenset({"persistentvolumeclaims", "pods", "services"}),
+    ),  # E7
 )
 
 
@@ -472,9 +478,17 @@ def _olf_namespaces(cfg: E2EConfig) -> list[str]:
     return found
 
 
+def _engine_namespaces(cfg: E2EConfig) -> list[str]:
+    """The DuckDB engine's namespaces where they exist: each stage's query namespace and agent-sandbox's. Apart from
+    `_olf_namespaces`, which also places the negative-flow probes."""
+    wanted = [*(f"{stage_namespace(stage)}-query" for stage in StageName), "agent-sandbox-system"]
+    get = ["get", "namespace", *wanted, "--ignore-not-found", "-o", "name"]
+    return [line.removeprefix("namespace/") for line in kubectl(cfg, get, capture=True, retry_transient=True).split()]
+
+
 def _service_accounts(cfg: E2EConfig) -> list[tuple[str, str]]:
     found = []
-    for namespace in _olf_namespaces(cfg):
+    for namespace in (*_olf_namespaces(cfg), *_engine_namespaces(cfg)):
         get = ["get", "serviceaccount", "-n", namespace, "-o", "json"]
         items = json.loads(kubectl(cfg, get, capture=True, retry_transient=True))["items"]
         found += [(namespace, item["metadata"]["name"]) for item in items]
@@ -531,14 +545,14 @@ def check_rbac(cfg: E2EConfig) -> None:
 
 
 def _subjects(binding: dict[str, Any], accounts: list[tuple[str, str]]) -> list[tuple[str, str]]:
-    """The OLF ServiceAccounts a binding reaches, expanding the `system:serviceaccounts[:<ns>]` groups."""
+    """The OLF ServiceAccounts a binding reaches, expanding the groups every ServiceAccount token is in."""
     found: set[tuple[str, str]] = set()
     for subject in binding.get("subjects") or []:
         name = subject.get("name", "")
         if subject.get("kind") == "ServiceAccount":
             if subject.get("namespace") in {a[0] for a in accounts}:
                 found.add((subject["namespace"], name))
-        elif subject.get("kind") == "Group" and name == SERVICE_ACCOUNT_GROUP:
+        elif subject.get("kind") == "Group" and name in (SERVICE_ACCOUNT_GROUP, "system:authenticated"):
             found |= set(accounts)
         elif subject.get("kind") == "Group" and name.startswith(SERVICE_ACCOUNT_GROUP + ":"):
             found |= {a for a in accounts if a[0] == name.removeprefix(SERVICE_ACCOUNT_GROUP + ":")}
@@ -546,7 +560,7 @@ def _subjects(binding: dict[str, Any], accounts: list[tuple[str, str]]) -> list[
 
 
 def _rule_problem(kind: str, role: str, subject: str, rule: dict[str, Any]) -> bool:
-    """True when this rule is not covered by ADR 0017 for the subject (E1 pins, E2 to E5 tuples)."""
+    """True when this rule is not covered by ADR 0017 for the subject (E1 pins, E2 to E5 and E7 tuples)."""
     resources, verbs = set(rule.get("resources") or []), set(rule.get("verbs") or [])
     names = rule.get("resourceNames") or []
     pins = next((patterns for glob, patterns in E1_PINS if fnmatch.fnmatch(subject, glob)), None)

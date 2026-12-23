@@ -54,14 +54,19 @@ nothing enforces it.
 
 **D5. RBAC is inventoried, narrowed where the roles are ours, and pinned.**
 The e2e lists every Role and ClusterRole bound to a ServiceAccount in the OLF
-namespaces that grants a Secret verb, or `create` on pods, Jobs, CronJobs or
+namespaces, the `olf-<stage>-query` and `agent-sandbox-system` namespaces
+included, that grants a Secret verb, or `create` on pods, Jobs, CronJobs or
 workload controllers (which reads Secrets by mounting them), and fails on any
 this record does not name. The named exceptions are:
 E1, the create-if-missing credential Jobs (`create` on Secrets or ConfigMaps
 cannot be limited by `resourceNames`; every other verb is pinned by name);
 E2, OpenMetadata's chart Role; E3, the Dagster run launcher of each stage;
-E4, Traefik's cluster-wide read of TLS Secrets; E5, cert-manager. Enforced by:
-`tools/olf/olf/infra/e2e/_network.py` (`E1_PINS` and the E2 to E5 tuples).
+E4, Traefik's cluster-wide read of TLS Secrets; E5, cert-manager; E7, the
+agent-sandbox controller, which creates, changes and deletes pods,
+PersistentVolumeClaims and Services in every namespace (only where a stage
+selects DuckDB, ADR 0026 D2). Enforced by:
+`tools/olf/olf/infra/e2e/_network.py` (`E1_PINS` and the E2 to E5 and E7
+tuples).
 
 **E6. Withdrawn (2026-11-23):** it named Calico's components, which were never
 installed.
@@ -126,9 +131,13 @@ Flow ids (F1, F2, …) are the `id` of a row of `release/network-flows.yaml`.
   role sync to GitHub, the alert evaluator to receivers, a stage's source
   egress) is a port on any address outside the pod and Service ranges, on the
   named pods only.
-- E2 is the widest grant: a compromised OpenMetadata can read the PostgreSQL
-  admin and Polaris root Secrets, because creating a workload counts as
-  reading every Secret in its namespace.
+- A compromised OpenMetadata (E2) can read the PostgreSQL admin and Polaris
+  root Secrets, because creating a workload counts as reading every Secret in
+  its namespace.
+- A compromised agent-sandbox controller (E7) can start a pod in any namespace
+  that mounts that namespace's Secrets. The grant comes from the unmodified
+  upstream manifest. It is accepted for now, and is to be limited to the query
+  namespaces before DuckDB leaves experimental.
 - `default` ServiceAccounts hold no Role; turning off their token automount is
   deferred hardening, not an RBAC grant.
 - Rows the flow file tags `T` are unproven on a running cluster until a run
@@ -167,3 +176,4 @@ Flow ids (F1, F2, …) are the `id` of a row of `release/network-flows.yaml`.
 - 2026-11-23 (#1393): D1: the canary runs on every `olf infra deploy`. D4 and E6
   withdrawn.
 - 2026-11-23 (#1399): F4 narrowed to Superset web pods.
+- 2026-12-23 (#1998): D5: E7 added, accepted by the maintainer for now.
