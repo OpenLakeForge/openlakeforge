@@ -92,7 +92,7 @@ def test_only_the_documented_accounts_may_read_a_token() -> None:
     assert _duckdb_security.access_problems(documented, NAMESPACE, "olf-system") == []
     others = [
         _review(GATEWAY, "list", "pods"),
-        _review("system:serviceaccount:olf-system:cert-manager", "list", "pods"),
+        _review("system:serviceaccount:olf-system:cert-manager", "list", "sandboxes"),
         _review(_duckdb_security.CONTROLLER, "create", "pods", subresource="exec"),
         _review("system:serviceaccount:olf-dev:dagster", "get", "sandboxclaims"),
     ]
