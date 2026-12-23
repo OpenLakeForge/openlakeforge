@@ -721,14 +721,15 @@ dbt-extractor==0.6.0 \
     --hash=sha256:d6cf08ec793b8bc2bd6e260ef818230ae68a4f71436fa489f08d7db1a52e2ffe \
     --hash=sha256:dcf14ed245de8df269815ff4c4f555fa72d2621f4fff37c023b8c99d0e421b4f
     # via dbt-core
-dbt-polars @ https://github.com/malon64/dbt-polars/releases/download/v0.6.2%2Bolf.3/dbt_polars-0.6.2%2Bolf.3-py3-none-any.whl \
-    --hash=sha256:ef14803ecb01bd7ad88260a48188bce01c091122e273ce4a04efe349d0bf03c0
+dbt-polars==0.7.0 \
+    --hash=sha256:5aff80e182ce5ceb0fe442239917b8396bf979618b9f22cf2246f9f28f61a329 \
+    --hash=sha256:d8cb1676309ca3495f89980c7ac66b005b223b34d7b50420a7b08b69b381c630
     # via
     #   openlakeforge-project-code (images/project-code/pyproject.toml)
     #   dbt-polars-catalog-local
-dbt-polars-catalog-local==0.6.2 \
-    --hash=sha256:6c1d710e2cec5a1ae89fcd2c863e883e5a7939ea3dc7f5253f9221d2ea88e1f3 \
-    --hash=sha256:938334dffde08a4d1eaf2376483beb769ac62a9a05f4e97ee4714c7ddbb73b06
+dbt-polars-catalog-local==0.7.0 \
+    --hash=sha256:297fc332bb954e0d6020a4a1bf832787c6c8645bc4b397a41c557115a6e45f4e \
+    --hash=sha256:c201381a00bf2d71266a204e5df9c540773d8eb0268e64e6e5ffc645b483d4b3
     # via dbt-polars
 dbt-protos==1.0.541 \
     --hash=sha256:4e03f88e6b5c13a8cac68c6aa78267d8eb4396e6341a807112d619ab938318d5 \
