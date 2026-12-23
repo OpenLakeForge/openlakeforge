@@ -99,9 +99,6 @@ for how a release is cut and verified.
 
 ### Fixed
 
-- On `onprem`, a project that needs its image built but names no `spec.project.image.repository`
-  is refused by `olf infra deploy` before anything changes, and fails `olf infra doctor`, instead
-  of failing after the platform is applied (#2059).
 - On Polars, DuckDB and Spark, the dbt step of a job `jobs.yml` does not list now
   takes the `dbt` part of `spec.jobs.size`, not the run pod's resources (#1944).
 - The run pod of a job `jobs.yml` does not list now requests the `run` part of
@@ -109,6 +106,9 @@ for how a release is cut and verified.
   whatever the size (#1944).
 - The platform API answers 503, not 500, when the issuer's key set is not JSON or
   its discovery document is not an object.
+- On `onprem`, a project that needs its image built but names no `spec.project.image.repository`
+  is refused by `olf infra deploy` before anything changes, and fails `olf infra doctor`, instead
+  of failing after the platform is applied (#2059).
 - `olf infra maintenance run --layer gold` reports the expired snapshots and
   orphan files where Polaris catalogs Gold, and the orphan bytes with `--json`. It
   dropped them.
