@@ -360,7 +360,7 @@ variable "identity_github" {
 }
 
 variable "platform_api_image" {
-  description = "The platform API image (images/platform-api). null deploys no platform API; it is deployed only with an unpublished access_base_domain, and serves every caller as the anonymous principal because no issuer is deployed (ADR 0021, decision 8). olf sets it from the release catalog's platform_api pin, or PLATFORM_API_IMAGE. Not deployed on a published one."
+  description = "The platform API image (images/platform-api). null deploys no platform API; it is deployed with any access_base_domain. With spec.identity, which a published domain requires, it validates every token against the issuer; without it (*.localhost only) it serves every caller as the anonymous principal (ADR 0021, decision 8). olf sets it from the release catalog's platform_api pin, or PLATFORM_API_IMAGE."
   type        = string
   default     = null
 }
