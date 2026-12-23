@@ -33,6 +33,12 @@ variable "labels" {
   type        = map(string)
 }
 
+variable "env" {
+  description = "Literal environment variables of the container, next to NAMESPACE and HOME."
+  type        = map(string)
+  default     = {}
+}
+
 variable "roles" {
   description = "Roles of the Job's ServiceAccount: where it may create Secrets and which it may read. The key is part of the resource address."
   type = map(object({

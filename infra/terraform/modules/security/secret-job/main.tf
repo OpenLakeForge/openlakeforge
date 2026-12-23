@@ -100,6 +100,14 @@ resource "kubernetes_job_v1" "this" {
           command = ["/bin/sh", "-ec"]
           args    = [var.script]
 
+          dynamic "env" {
+            for_each = var.env
+            content {
+              name  = env.key
+              value = env.value
+            }
+          }
+
           env {
             name = "NAMESPACE"
             value_from {
