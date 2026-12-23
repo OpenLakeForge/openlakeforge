@@ -34,7 +34,6 @@ def break_glass_command(
     context = deployment_context(
         "local",
         profile="",
-        namespace="",
         cluster_name=cluster_name,
         kubeconfig_path=kubeconfig_path,
         project_root=project_root,

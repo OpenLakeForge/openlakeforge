@@ -46,9 +46,7 @@ def restore(
     from olf.infra.deployment.engine import DeploymentPhase
     from olf.infra.deployment.revision_build import reactivate_active_revision
 
-    context = _build_context(
-        "", profile="", namespace="", cluster_name="", project_root=project_root, github_connect=False
-    )
+    context = _build_context("", profile="", cluster_name="", project_root=project_root, github_connect=False)
     if context.provider.value not in PROVIDERS:
         raise typer.Exit(
             code=fail(f"the profile targets provider {context.provider.value!r}; only {PROVIDER_NAMES} are supported.")
@@ -89,7 +87,7 @@ def restore(
         _build_engine(context, var_file="").deploy(DeploymentPhase.PLATFORM)
         for stage in context.enabled_stages:
             stage_context = _build_context(
-                "", profile="", namespace="", cluster_name="", project_root=project_root, stage=stage.value
+                "", profile="", cluster_name="", project_root=project_root, stage=stage.value
             )
             provider = _build_engine(stage_context, var_file="").provider
             if reactivate_active_revision(provider) is None:

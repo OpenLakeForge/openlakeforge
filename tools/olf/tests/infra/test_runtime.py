@@ -38,9 +38,7 @@ def test_standalone_local_contract_context_honors_custom_contract_root(monkeypat
         ),
     )
 
-    with runtime.provider_contract_environment(
-        provider="local", profile="full", namespace="", cluster_name="", kubeconfig_path=""
-    ):
+    with runtime.provider_contract_environment(provider="local", profile="full", cluster_name="", kubeconfig_path=""):
         pass
 
     assert captured["contract_terraform_dir"] == override
@@ -78,7 +76,6 @@ def test_provider_contract_environment_threads_project_root_to_build_context(mon
     with runtime.provider_contract_environment(
         provider="local",
         profile="full",
-        namespace="",
         cluster_name="",
         kubeconfig_path="",
         project_root=str(tmp_path / "my-project"),
@@ -120,6 +117,6 @@ def test_provider_contract_environment_yields_the_contract_environment(monkeypat
     monkeypatch.setattr("olf.infra.deployment.local.artifacts.applied_contract_environment", fake)
 
     with runtime.provider_contract_environment(
-        provider="local", profile="full", namespace="", cluster_name="", kubeconfig_path=""
+        provider="local", profile="full", cluster_name="", kubeconfig_path=""
     ) as env:
         assert env is expected

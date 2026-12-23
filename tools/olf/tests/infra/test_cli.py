@@ -201,8 +201,6 @@ def test_dbt_parse_hydrates_selected_provider_contracts(monkeypatch: pytest.Monk
             "aws",
             "--profile",
             "slim",
-            "--namespace",
-            "custom-lakehouse",
         ],
     )
 
@@ -210,7 +208,6 @@ def test_dbt_parse_hydrates_selected_provider_contracts(monkeypatch: pytest.Monk
     assert options == {
         "provider": "aws",
         "profile": "slim",
-        "namespace": "custom-lakehouse",
         "cluster_name": "",
         "kubeconfig_path": "",
         "project_root": "",

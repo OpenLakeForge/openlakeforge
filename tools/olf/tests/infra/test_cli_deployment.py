@@ -109,7 +109,7 @@ def test_build_context_honors_kubeconfig_path_override_for_cloud_providers(tmp_p
     old_repo_root = os.environ.get("OPENLAKEFORGE_REPO_ROOT")
     os.environ["OPENLAKEFORGE_REPO_ROOT"] = str(tmp_path)
     try:
-        context = _build_context("aws", profile="full", namespace="", cluster_name="", kubeconfig_path=str(override))
+        context = _build_context("aws", profile="full", cluster_name="", kubeconfig_path=str(override))
     finally:
         if old_repo_root is None:
             os.environ.pop("OPENLAKEFORGE_REPO_ROOT", None)
@@ -519,20 +519,6 @@ def test_an_invalid_profile_fails_closed(tmp_path: Path) -> None:
 
     with pytest.raises(typer.Exit):
         resolve_topology(tmp_path, provider=Provider.LOCAL)
-
-
-def test_local_rejects_a_namespace_override(tmp_path: Path) -> None:
-    """Terraform derives the local namespaces from the topology, so an
-    override would only move what the later phases look for."""
-    _write_profile(tmp_path)
-
-    result = runner.invoke(
-        app,
-        ["infra", "deploy", "--provider", "local", "--namespace", "custom", "--project-root", str(tmp_path)],
-    )
-
-    assert result.exit_code == 1
-    assert "--namespace is not supported for the local provider" in result.output
 
 
 def test_a_multi_stage_profile_is_accepted_on_the_stage_aware_cloud_roots(

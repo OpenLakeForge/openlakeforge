@@ -30,6 +30,11 @@ for how a release is cut and verified.
   `spec.provider.account.resource_group` (#1933).
 - `olf infra contracts env` and its old path `olf contracts env`. It failed with an
   uncaught error on any applied platform, and nothing used it.
+- `--namespace` on `olf infra deploy`, `plan`, `doctor`, `destroy`, `status`, `forward`,
+  `report import`, `report export`, `dbt parse`, `catalog sync-namespaces` and
+  `openmetadata deploy-metadata`, `drift`, `quality-sync`, `bootstrap`, `list-domains`. Each always
+  refused it; namespaces come from the Deployment Profile. Use `--stage` to select a stage where
+  the command has it.
 
 ### Added
 
