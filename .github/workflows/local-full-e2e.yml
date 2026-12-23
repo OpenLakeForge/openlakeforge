@@ -110,6 +110,14 @@ on:
           - core
           - all
         default: core
+      groups:
+        description: >
+          'full' suite only. Space-separated check groups the DEV suite runs after the product pipelines, e.g.
+          'access recovery' (`olf infra e2e run --help` lists them). Empty runs every group. Combines with
+          'checks': 'logs', 'recovery' and 'measurements' hold only drills, so they need 'all'. PROD always runs every
+          group.
+        type: string
+        default: ""
       registry_pull_check:
         description: >
           'full' suite only. After the suites, activate each stage again
@@ -547,6 +555,7 @@ jobs:
           revision: ${{ steps.revision.outputs.revision }}
           e2e-env: ${{ inputs.checks != 'none' && 'local' || '' }}
           e2e-checks: ${{ inputs.checks == 'none' && 'core' || inputs.checks || 'all' }}
+          e2e-groups: ${{ inputs.groups }}
 
       - name: OpenMetadata governance probe (DEV)
         id: governance_probe

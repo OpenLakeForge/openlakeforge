@@ -78,6 +78,7 @@ from olf.infra.e2e._shell import (
     E2EConfig,
     E2EError,
     Environment,
+    Group,
     Suite,
     _run,
     _run_retry,
@@ -106,6 +107,8 @@ class FullAssertion:
 
     label: str
     check: Callable[[E2EConfig], None]
+    # None runs whichever groups are selected: what every group needs, and the scan for leaked credentials.
+    group: Group | None
     layer: Layer | None = None
     tier: Literal["core", "drill"] = "core"
 
@@ -115,6 +118,7 @@ def connect(
     *,
     suite: Suite | None = None,
     checks: Checks = "all",
+    groups: tuple[Group, ...] = (),
     namespace: str = "olf-dev",
     shared_namespace: str = "",
     kube_context: str = "",
@@ -134,7 +138,7 @@ def connect(
         distribution_root=distribution_root,
         environ=environ,
     )
-    cfg = dataclasses.replace(cfg, deployment=deployment, checks=checks)
+    cfg = dataclasses.replace(cfg, deployment=deployment, checks=checks, groups=groups)
     check_commands(cfg)
     kubeconfig = configure_kubeconfig(cfg)
     # kubectl does not expand "~": checks run with cfg.environ, so it carries the resolved path.
@@ -152,6 +156,7 @@ def run(
     *,
     suite: Suite | None = None,
     checks: Checks = "all",
+    groups: tuple[Group, ...] = (),
     namespace: str = "olf-dev",
     shared_namespace: str = "",
     kube_context: str = "",
@@ -164,6 +169,7 @@ def run(
         env,
         suite=suite,
         checks=checks,
+        groups=groups,
         namespace=namespace,
         shared_namespace=shared_namespace,
         kube_context=kube_context,
@@ -432,8 +438,12 @@ def run_smoke(cfg: E2EConfig) -> None:
 
 def run_full(cfg: E2EConfig) -> None:
     enabled_layers = configured_layers(cfg)
+    selected: list[FullAssertion] = []
     skipped: list[str] = []
     for assertion in full_assertions(cfg):
+        if cfg.groups and assertion.group is not None and assertion.group not in cfg.groups:
+            skipped.append(assertion.label)
+            continue
         if assertion.tier == "drill" and cfg.checks == "core":
             skipped.append(assertion.label)
             log.info(f"Skipping {assertion.label}: drill, run with --checks all.")
@@ -442,6 +452,14 @@ def run_full(cfg: E2EConfig) -> None:
             skipped.append(assertion.label)
             log.info(f"Skipping {assertion.label}: {assertion.layer} layer is disabled.")
             continue
+        selected.append(assertion)
+    # Checked before the pipelines run: a group that runs nothing here would otherwise pass.
+    if empty := [group for group in cfg.groups if all(assertion.group != group for assertion in selected)]:
+        raise E2EError(
+            f"no check of group {', '.join(empty)} runs on this deployment with --checks {cfg.checks}; "
+            "the skipped checks above say why"
+        )
+    for assertion in selected:
         try:
             assertion.check(cfg)
         except Exception:
@@ -478,12 +496,12 @@ def _publishes(cfg: E2EConfig, what: Literal["routes", "perimeter", "portal"]) -
 def full_assertions(cfg: E2EConfig) -> tuple[FullAssertion, ...]:
     """Return the full-suite assertion inventory for the deployed profile."""
     assertions = [
-        FullAssertion("Polaris namespaces", check_catalog_namespaces),
-        FullAssertion("Dagster product pipelines", launch_and_poll_dagster_jobs),
-        FullAssertion("Silver and Gold tables", check_trino_tables_and_marts),
-        FullAssertion("shared Silver tables written serially", check_silver_writes_serialized),
-        FullAssertion("Silver and Gold maintenance", check_iceberg_maintenance),
-        FullAssertion("Gold build past the Polaris token lifetime", check_gold_outlasts_polaris_token),
+        FullAssertion("Polaris namespaces", check_catalog_namespaces, None),
+        FullAssertion("Dagster product pipelines", launch_and_poll_dagster_jobs, None),
+        FullAssertion("Silver and Gold tables", check_trino_tables_and_marts, "data"),
+        FullAssertion("shared Silver tables written serially", check_silver_writes_serialized, "data"),
+        FullAssertion("Silver and Gold maintenance", check_iceberg_maintenance, "data"),
+        FullAssertion("Gold build past the Polaris token lifetime", check_gold_outlasts_polaris_token, "data"),
     ]
     drills = cfg.spec.kind_drills
     routes = _publishes(cfg, "routes")
@@ -491,118 +509,187 @@ def full_assertions(cfg: E2EConfig) -> tuple[FullAssertion, ...]:
     # Sign-in, the issuer-outage drill and rotation land on the portal route, which a portal-off profile does not have.
     perimeter = _publishes(cfg, "perimeter") and portal
     if drills:
-        assertions.append(FullAssertion("Polaris restart recovery", check_polaris_restart_recovery, tier="drill"))
-        assertions.append(FullAssertion("Traefik restart recovery", check_traefik_restart_recovery, tier="drill"))
-        assertions.append(FullAssertion("route certificate renewal", check_certificate_renewal, tier="drill"))
+        assertions.append(
+            FullAssertion("Polaris restart recovery", check_polaris_restart_recovery, "recovery", tier="drill")
+        )
+        assertions.append(
+            FullAssertion("Traefik restart recovery", check_traefik_restart_recovery, "recovery", tier="drill")
+        )
+        assertions.append(
+            FullAssertion("route certificate renewal", check_certificate_renewal, "recovery", tier="drill")
+        )
     if cfg.spec.network_policy:
-        assertions.append(FullAssertion("network flows and service-account RBAC", check_network_and_rbac, tier="drill"))
+        assertions.append(
+            FullAssertion("network flows and service-account RBAC", check_network_and_rbac, "access", tier="drill")
+        )
     if routes and portal:
-        assertions.append(FullAssertion("landing page routes", check_portal_lists_routes))
+        assertions.append(FullAssertion("landing page routes", check_portal_lists_routes, "access"))
     elif routes:
-        assertions.append(FullAssertion("signed-out page", check_signed_out_page))
+        assertions.append(FullAssertion("signed-out page", check_signed_out_page, "access"))
     if perimeter:
-        assertions.append(FullAssertion("identity sign-in and perimeter role decisions", check_perimeter))
+        assertions.append(FullAssertion("identity sign-in and perimeter role decisions", check_perimeter, "access"))
     if drills:
-        assertions.append(FullAssertion("recorded break-glass access", check_break_glass, tier="drill"))
+        assertions.append(FullAssertion("recorded break-glass access", check_break_glass, "access", tier="drill"))
     if perimeter:
         assertions.append(
-            FullAssertion("perimeter dashboard latency", check_perimeter_latency, layer="analytics", tier="drill")
+            FullAssertion(
+                "perimeter dashboard latency", check_perimeter_latency, "measurements", layer="analytics", tier="drill"
+            )
         )
-        assertions.append(FullAssertion("issuer-outage recovery drill", check_issuer_outage, tier="drill"))
+        assertions.append(FullAssertion("issuer-outage recovery drill", check_issuer_outage, "recovery", tier="drill"))
     assertions.extend(
         [
-            FullAssertion("Superset dashboards", check_superset_dashboards, layer="analytics"),
-            FullAssertion("OpenMetadata governance assets", check_openmetadata_assets, layer="governance"),
-            FullAssertion("OpenMetadata glossary publication", check_glossary_publication, layer="governance"),
-            FullAssertion("OpenMetadata product SLA", check_openmetadata_product_sla, layer="governance"),
-            FullAssertion("OpenMetadata owners, experts and reviewers", check_openmetadata_owners, layer="governance"),
+            FullAssertion("Superset dashboards", check_superset_dashboards, "analytics", layer="analytics"),
             FullAssertion(
-                "OpenMetadata semantic publication", check_openmetadata_semantic_publication, layer="governance"
+                "OpenMetadata governance assets", check_openmetadata_assets, "governance", layer="governance"
             ),
             FullAssertion(
-                "OpenMetadata redeploy writes nothing", check_openmetadata_redeploy_is_idempotent, layer="governance"
+                "OpenMetadata glossary publication", check_glossary_publication, "governance", layer="governance"
             ),
-            FullAssertion("OpenMetadata drift report", check_openmetadata_drift, layer="governance"),
+            FullAssertion("OpenMetadata product SLA", check_openmetadata_product_sla, "governance", layer="governance"),
             FullAssertion(
-                "OpenMetadata crawled descriptions", check_openmetadata_crawled_descriptions, layer="governance"
+                "OpenMetadata owners, experts and reviewers",
+                check_openmetadata_owners,
+                "governance",
+                layer="governance",
             ),
-            FullAssertion("OpenMetadata profiles follow the policy", check_openmetadata_profiles, layer="governance"),
-            FullAssertion("governed context through the platform API", check_context_reads, layer="governance"),
-            FullAssertion("OpenMetadata quality publication", check_quality_publication, layer="governance"),
             FullAssertion(
-                "OpenMetadata quality writer permissions", check_quality_writer_permissions, layer="governance"
+                "OpenMetadata semantic publication",
+                check_openmetadata_semantic_publication,
+                "governance",
+                layer="governance",
+            ),
+            FullAssertion(
+                "OpenMetadata redeploy writes nothing",
+                check_openmetadata_redeploy_is_idempotent,
+                "governance",
+                layer="governance",
+            ),
+            FullAssertion("OpenMetadata drift report", check_openmetadata_drift, "governance", layer="governance"),
+            FullAssertion(
+                "OpenMetadata crawled descriptions",
+                check_openmetadata_crawled_descriptions,
+                "governance",
+                layer="governance",
+            ),
+            FullAssertion(
+                "OpenMetadata profiles follow the policy", check_openmetadata_profiles, "governance", layer="governance"
+            ),
+            FullAssertion(
+                "governed context through the platform API", check_context_reads, "governance", layer="governance"
+            ),
+            FullAssertion(
+                "OpenMetadata quality publication", check_quality_publication, "governance", layer="governance"
+            ),
+            FullAssertion(
+                "OpenMetadata quality writer permissions",
+                check_quality_writer_permissions,
+                "governance",
+                layer="governance",
             ),
             # Before the alert drill, which overwrites the latest run's manifest with synthetic outcomes. Not gated
             # on governance: the Dagster and manifest evidence must hold without OpenMetadata too.
-            FullAssertion("real run quality evidence", check_real_quality_evidence),
+            FullAssertion("real run quality evidence", check_real_quality_evidence, "data"),
             # Also before the alert drill, for the same reason: the quality score is read from the same manifest.
-            FullAssertion("observed SLA compliance", check_sla_compliance),
+            FullAssertion("observed SLA compliance", check_sla_compliance, "data"),
             # After the SLA read, which these extend, and before the alert drill, for the same manifest reason.
-            FullAssertion("v0.7.5 exit chain", check_exit_chain, layer="governance"),
-            FullAssertion("stage governance isolation", check_stage_governance_isolation, layer="governance"),
+            FullAssertion("v0.7.5 exit chain", check_exit_chain, "governance", layer="governance"),
             FullAssertion(
-                "stopped schedule reads not_applicable", check_stopped_schedule_is_not_applicable, layer="governance"
+                "stage governance isolation", check_stage_governance_isolation, "governance", layer="governance"
+            ),
+            FullAssertion(
+                "stopped schedule reads not_applicable",
+                check_stopped_schedule_is_not_applicable,
+                "governance",
+                layer="governance",
             ),
             FullAssertion(
                 "drift reports stale and deletes nothing",
                 check_drift_reports_stale_and_deletes_nothing,
+                "governance",
                 layer="governance",
             ),
-            FullAssertion("human edits survive a redeploy", check_human_edits_survive_a_redeploy, layer="governance"),
-            FullAssertion("ops bucket artifacts", check_ops_artifacts),
+            FullAssertion(
+                "human edits survive a redeploy", check_human_edits_survive_a_redeploy, "governance", layer="governance"
+            ),
+            FullAssertion("ops bucket artifacts", check_ops_artifacts, "data"),
         ]
     )
     if drills:
         # After the pipelines ran, so the run series have points; each skips when metrics are off.
-        assertions.append(FullAssertion("metrics series through the platform API", check_metrics_reads))
-        assertions.append(FullAssertion("metrics labels and series budget", check_metrics_cardinality))
-        assertions.append(FullAssertion("metrics backend footprint", check_metrics_footprint, tier="drill"))
+        assertions.append(
+            FullAssertion("metrics series through the platform API", check_metrics_reads, "observability")
+        )
+        assertions.append(FullAssertion("metrics labels and series budget", check_metrics_cardinality, "observability"))
+        assertions.append(
+            FullAssertion("metrics backend footprint", check_metrics_footprint, "measurements", tier="drill")
+        )
         # Scales Prometheus to zero, so it runs after every check that reads it.
-        assertions.append(FullAssertion("metrics outage reads unavailable", check_metrics_outage, tier="drill"))
+        assertions.append(
+            FullAssertion("metrics outage reads unavailable", check_metrics_outage, "observability", tier="drill")
+        )
         # Each waits out the collector's 5m upload_timeout, so they are drills.
         assertions.append(
-            FullAssertion("short-lived pod output in the log archive", check_short_lived_pod_output, tier="drill")
-        )
-        assertions.append(FullAssertion("log collector restart mid-stream", check_collector_restart, tier="drill"))
-        assertions.append(
-            FullAssertion("log archive retention in the object store", check_archive_retention, tier="drill")
+            FullAssertion(
+                "short-lived pod output in the log archive", check_short_lived_pod_output, "logs", tier="drill"
+            )
         )
         assertions.append(
-            FullAssertion("log collector footprint at three log rates", check_collection_footprint, tier="drill")
+            FullAssertion("log collector restart mid-stream", check_collector_restart, "logs", tier="drill")
+        )
+        assertions.append(
+            FullAssertion("log archive retention in the object store", check_archive_retention, "logs", tier="drill")
+        )
+        assertions.append(
+            FullAssertion(
+                "log collector footprint at three log rates", check_collection_footprint, "measurements", tier="drill"
+            )
         )
     if drills:
-        assertions.append(FullAssertion("alert notifications reach a receiver", check_alert_delivery))
+        assertions.append(FullAssertion("alert notifications reach a receiver", check_alert_delivery, "observability"))
         # After the alert drill, whose quality case needs the product's latest run to be a success: this one leaves a
         # failed run as the latest, for the screenshots that follow to show.
         assertions.append(
-            FullAssertion("failed run drill-down through the platform API", check_failed_run_drilldown, tier="drill")
+            FullAssertion(
+                "failed run drill-down through the platform API",
+                check_failed_run_drilldown,
+                "observability",
+                tier="drill",
+            )
         )
         assertions.append(
-            FullAssertion("operator journey screenshots", check_operator_journey_screenshots, tier="drill")
+            FullAssertion(
+                "operator journey screenshots", check_operator_journey_screenshots, "observability", tier="drill"
+            )
         )
         # They cut the collector's route to the object store and flush their spools into the stage's current hour, so
         # they run after every check that reads the archive: the drill-down and the screenshots of its logs read a
         # window in that hour, and each read lists and fetches every object in it.
         assertions.append(
             FullAssertion(
-                "log archive delivery signals through an outage", check_delivery_signals_follow_an_outage, tier="drill"
+                "log archive delivery signals through an outage",
+                check_delivery_signals_follow_an_outage,
+                "logs",
+                tier="drill",
             )
         )
         assertions.append(
             FullAssertion(
-                "log archive spool limit is the loss point", check_spool_limit_is_the_loss_point, tier="drill"
+                "log archive spool limit is the loss point", check_spool_limit_is_the_loss_point, "logs", tier="drill"
             )
         )
     if duckdb_selected(cfg):
         # After the pipelines: the checks query the Gold tables they built.
-        assertions.extend(FullAssertion(label, check) for label, check in DUCKDB_CHECKS)
-    assertions.append(FullAssertion("cross-stage isolation", check_stage_isolation))
+        assertions.extend(FullAssertion(label, check, "query") for label, check in DUCKDB_CHECKS)
+    assertions.append(FullAssertion("cross-stage isolation", check_stage_isolation, "isolation"))
     if drills:
         # The scan sees only current values, so it runs before the rotation replaces the credential the whole run used.
-        assertions.append(FullAssertion("identity credential exposure", check_secret_exposure))
+        assertions.append(FullAssertion("identity credential exposure", check_secret_exposure, None))
         assertions.append(
-            FullAssertion("credential preservation across a redeploy", check_credential_preservation, tier="drill")
+            FullAssertion(
+                "credential preservation across a redeploy", check_credential_preservation, "access", tier="drill"
+            )
         )
     if drills and (portal or not _publishes(cfg, "perimeter")):
-        assertions.append(FullAssertion("workload secret rotation", check_secret_rotation, tier="drill"))
+        assertions.append(FullAssertion("workload secret rotation", check_secret_rotation, "access", tier="drill"))
     return tuple(assertions)

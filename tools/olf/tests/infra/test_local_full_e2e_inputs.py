@@ -112,3 +112,8 @@ def test_checks_none_deploys_without_the_e2e_suite_and_the_other_choices_run_it(
 
     assert environments == {"none": "", "core": "local", "all": "local", None: "local"}
     assert levels == {"core": "core", "all": "all", None: "all"}
+
+
+def test_a_manual_run_runs_every_group_unless_it_names_some_for_the_dev_suite() -> None:
+    assert INPUTS["groups"]["default"] == ""
+    assert _step("Activate the revision in DEV")["with"]["e2e-groups"] == "${{ inputs.groups }}"

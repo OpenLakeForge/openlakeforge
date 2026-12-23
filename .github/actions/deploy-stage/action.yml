@@ -30,6 +30,11 @@ inputs:
       network flows and RBAC, break-glass, perimeter latency, issuer outage,
       secret rotation).
     default: all
+  e2e-groups:
+    description: >
+      Space-separated check groups, each passed to `olf infra e2e run --group`.
+      Empty runs every group.
+    default: ""
 
 outputs:
   status:
@@ -72,7 +77,10 @@ runs:
         STAGE: ${{ inputs.stage }}
         E2E_ENV: ${{ inputs.e2e-env }}
         E2E_CHECKS: ${{ inputs.e2e-checks }}
+        E2E_GROUPS: ${{ inputs.e2e-groups }}
       run: |
         PROFILE="$(realpath "${PROFILE}")"
         cd "$(dirname "${PROFILE}")"
-        olf infra e2e run --env "${E2E_ENV}" -f "${PROFILE}" --stage "${STAGE}" --suite full --checks "${E2E_CHECKS}"
+        groups=()
+        for group in ${E2E_GROUPS}; do groups+=(--group "${group}"); done
+        olf infra e2e run --env "${E2E_ENV}" -f "${PROFILE}" --stage "${STAGE}" --suite full --checks "${E2E_CHECKS}" "${groups[@]}"
