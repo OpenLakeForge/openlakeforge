@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from _alerting_fakes import FakeBucket, declare_everything, everything, publish
+from _alerting_fakes import NOW, A, FakeBucket, FakeNotifier, _settings, declare_everything, everything, publish
 from _dagster_fakes import PIPELINES, STAGE, ScheduledDagster, _as
 from _dagster_fakes import _settings as _api_settings
 from conftest import Mint
@@ -23,7 +23,6 @@ from openlakeforge_core.quality import (
     manifest_key,
 )
 from openlakeforge_services.dagster import DagsterClient, DagsterJob, DagsterRun, DagsterSchedule
-from test_alerting import NOW, A, FakeNotifier, _settings
 
 from openlakeforge_platform_api.alerting.run import run_once
 from openlakeforge_platform_api.alerting.store import AlertStore

@@ -8,9 +8,8 @@ from typing import Any
 
 import pytest
 import requests
-from _alerting_fakes import FakeBucket, declare_everything, publish
+from _alerting_fakes import BASE, NOW, FakeBucket, FakeDagster, FakeNotifier, _settings, declare_everything, publish
 from openlakeforge_core import HealthState
-from test_alerting import BASE, NOW, FakeDagster, FakeNotifier, _settings
 
 from openlakeforge_platform_api.alerting.run import run_once
 from openlakeforge_platform_api.alerting.service_health import (

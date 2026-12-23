@@ -13,12 +13,11 @@ from typing import Any
 
 import pytest
 import yaml
-from _alerting_fakes import FakeBucket, everything
+from _alerting_fakes import BASE, A, FakeBucket, FakeNotifier, _settings, _told, everything
 from _dagster_fakes import UNREACHABLE, ScheduledDagster, _age_only, _tags, product_run, product_schedule
 from _declared_fakes import publish_project
 from openlakeforge_core.alerts import AlertKind
 from openlakeforge_services.dagster import DagsterClient
-from test_alerting import BASE, A, FakeNotifier, _settings, _told
 
 from openlakeforge_platform_api.alerting.run import run_once
 from openlakeforge_platform_api.alerting.store import AlertStore

@@ -60,7 +60,7 @@ def test_without_anonymous_role_an_issuer_is_still_required() -> None:
 
 
 def test_the_anonymous_principal_queries_with_the_catalogs_own_credential(monkeypatch: pytest.MonkeyPatch) -> None:
-    from test_queries import KEY, TRINO, FakeTrino
+    from _query_fakes import KEY, TRINO, FakeTrino
 
     from openlakeforge_platform_api.settings import QUERY_SIGNING_KEY_ENV
 
