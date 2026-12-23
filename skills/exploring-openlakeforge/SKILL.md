@@ -46,6 +46,8 @@ olf query "DESCRIBE <schema>.<table>" --stage dev --format json
 
 Replace `<schema>` and `<table>` with names actually discovered. Trino uses
 the stage's catalog automatically; refer to tables as `schema.table`.
+On a DuckDB deployment there is no `SHOW` or `DESCRIBE` and tables are
+`lake.schema.table`; find them through `olf product context` below.
 Use domain/product associations to narrow the search, then read the governed
 context below before writing a query.
 

@@ -230,6 +230,18 @@ olf query --stage prod "SELECT count(*) FROM order_revenue_gold.mart_order_reven
 `olf infra query` runs the same SQL as the stage's workload user through
 `kubectl exec`, for operators: it needs cluster access, not a sign-in.
 
+With `spec.query.engine: duckdb` (experimental), `olf query` goes through the
+platform API at `https://<base_domain>/api` instead of Trino, and differs from
+the above:
+
+- It only reads: the API takes `SELECT`, `WITH`, `VALUES`, `TABLE` and `FROM`
+  statements, so there is no `INSERT`, `CREATE`, `SHOW` or `DESCRIBE`.
+- There is no default catalog or schema: name tables `lake.<schema>.<table>`.
+- Your first query waits up to 120 seconds for your query pod to start.
+- Ctrl-C cancels a query once the API has returned its id. During the submit
+  itself there is no id yet, and the statement may run until its time limit.
+- A result the API cuts short is an error, not a partial answer.
+
 ## Read the platform
 
 These commands read the platform as the signed-in person, through the platform
