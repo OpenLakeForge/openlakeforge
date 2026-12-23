@@ -23,6 +23,7 @@ from openlakeforge_core.alerts import AlertKind, runbook_link
 from openlakeforge_core.quality import QualityManifest, QualityOutcome, QualityResult
 
 from openlakeforge_platform_api import files, run_failure
+from openlakeforge_platform_api.deadline import _Deadline, within
 from openlakeforge_platform_api.models import QualityCheck, QualityReport, RunQuality
 from openlakeforge_platform_api.permissions import PermissionMatrix
 from openlakeforge_platform_api.quality_routes import _counts
@@ -158,8 +159,8 @@ def get_run_quality_report(request: Request, stage: str, run_id: str, report_id:
     bucket, key = location
     with files.s3_errors():
         try:
-            result = run_failure._within(expires, lambda: store.get_object(Bucket=bucket, Key=key))
-        except run_failure._Deadline as exc:
+            result = within(run_failure._READS, expires, lambda: store.get_object(Bucket=bucket, Key=key))
+        except _Deadline as exc:
             raise HTTPException(status_code=503, detail="the object store did not answer in time") from exc
     headers = {"Content-Disposition": files._content_disposition(key), "X-Content-Type-Options": "nosniff"}
     length = result.get("ContentLength")
