@@ -364,15 +364,6 @@ locals {
     future_adapter_shapes    = ["artifacts.aws_s3"]
   }
 
-  artifact_contract = merge(local.artifact_registry_contract, {
-    implementation        = var.foundation_enabled ? "artifacts.local_kind_and_s3" : "artifacts.registry_pull_and_s3"
-    adapter               = var.foundation_enabled ? "artifacts.local_kind_and_s3" : "artifacts.registry_pull_and_s3"
-    ops_bucket_name       = local.artifact_bucket_contract.bucket_name
-    artifact_base_uri     = local.artifact_bucket_contract.artifact_base_uri
-    log_base_uri          = local.artifact_bucket_contract.log_base_uri
-    run_artifact_base_uri = local.artifact_bucket_contract.run_artifact_base_uri
-  })
-
   secrets_contract = {
     provider              = local.local_provider_name
     implementation        = "secrets.kubernetes_secret"
