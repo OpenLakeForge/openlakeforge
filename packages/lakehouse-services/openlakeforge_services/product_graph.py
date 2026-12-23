@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 from .openmetadata import OpenMetadataError
 
 if TYPE_CHECKING:
-    from .governance import MetadataReconciler
+    from .metadata_reconciler import MetadataReconciler
 
 FIELDS = "consumesFrom,extension"
 

@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 from conftest import write_floe_entity
 from fake_openmetadata import FakeOpenMetadata
-from openlakeforge_services.governance import MetadataConfig, MetadataDeployer
+from openlakeforge_services.governance import MetadataDeployer
+from openlakeforge_services.metadata_reconciler import MetadataConfig
 from openlakeforge_services.openmetadata import OpenMetadataClient
 
 GOLD = "polaris.lakehouse_dev.order_revenue_gold"
