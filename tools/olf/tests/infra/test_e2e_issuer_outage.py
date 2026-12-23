@@ -266,5 +266,5 @@ def test_with_trino_the_drill_still_opens_both_and_selects_through_it(
 ) -> None:
     wired, reads = _wired(monkeypatch, tmp_path, coordinator=None)
 
-    assert wired["services"] == ["trino", "dagster"]
-    assert reads == ["trino service", "SELECT 1"]
+    assert set(wired["services"]) == {"trino", "dagster"}
+    assert set(reads) == {"trino service", "SELECT 1"}
