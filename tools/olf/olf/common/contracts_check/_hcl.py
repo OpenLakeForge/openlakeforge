@@ -91,25 +91,19 @@ _REQUIRED_CONTRACT_CHECKS_BY_ENV = {
     "local": (
         "foundation_contract_matches_platform_context",
         "local_contract_adapters_are_explicit",
-        "catalog_contract_consumer_support",
         "openmetadata_catalog_fqn_uses_lakehouse_database",
     ),
     "azure-poc": (
         "foundation_contract_matches_platform_context",
         "azure_contract_adapters_are_explicit",
-        "catalog_contract_consumer_support",
         "openmetadata_catalog_fqn_uses_lakehouse_database",
     ),
     "aws-poc": (
         "foundation_contract_matches_platform_context",
         "aws_contract_adapters_are_explicit",
-        "catalog_contract_consumer_support",
     ),
     # No per-provider adapter check: the root has no adapter choice, the shared module's checks are all it has.
-    "s3-cloud": (
-        "foundation_contract_matches_platform_context",
-        "catalog_contract_consumer_support",
-    ),
+    "s3-cloud": ("foundation_contract_matches_platform_context",),
 }
 
 # ADR 0002: catalog namespace/database lifecycle belongs to Phase 2
