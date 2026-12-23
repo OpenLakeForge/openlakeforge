@@ -27,7 +27,8 @@ from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud import ovhcloud
 from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
-from olf.infra.deployment.cloud.ovhcloud import OPERATOR_NAMESPACE, OPERATOR_SECRET_NAME, OvhcloudBackend
+from olf.infra.deployment.cloud.ovhcloud import OPERATOR_SECRET_NAME, OvhcloudBackend
+from olf.infra.deployment.cloud.s3_cloud import OPERATOR_NAMESPACE
 
 _TOOLS = ("terraform", "docker", "kind", "kubectl", "helm", "aws", "az")
 _ENV = OVHCLOUD_ENV

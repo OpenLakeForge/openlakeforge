@@ -21,6 +21,7 @@ from olf.common.deployment.env_settings import env as _env
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.backend import (
+    CloudBackend,
     FoundationFacts,
     api_access_variables,
     output_raw_or_empty,
@@ -36,7 +37,7 @@ _DEFAULT_CLUSTER_NAME = "aks-openlakeforge-poc"
 _GROUP_ADDR = "azurerm_resource_group.this[0]"
 
 
-class AzureBackend:
+class AzureBackend(CloudBackend):
     scope = "azure"
 
     def __init__(self, azure: AzureSdk | None = None) -> None:
@@ -178,58 +179,6 @@ class AzureBackend:
         acr_name = registry_host.split(".", 1)[0] if registry_host else ""
         password = self._azure.acr_login(acr_name, env=env)
         tools.docker.login(registry_host, username=ACR_USERNAME, password=password, env=env)
-
-    def before_platform_apply(
-        self, config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
-    ) -> None:
-        return None
-
-    def adopt_untracked_foundation(
-        self, config: CloudDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]
-    ) -> bool:
-        return False
-
-    def bucket_object_counts(
-        self, config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
-    ) -> dict[str, int]:
-        return {}
-
-    def before_platform_destroy(
-        self,
-        config: CloudDeploymentConfig,
-        tools: Toolkit,
-        facts: FoundationFacts,
-        *,
-        empty_buckets: bool,
-        env: Mapping[str, str],
-    ) -> None:
-        return None
-
-    def after_platform_destroy(
-        self,
-        config: CloudDeploymentConfig,
-        tools: Toolkit,
-        facts: FoundationFacts,
-        *,
-        empty_buckets: bool,
-        env: Mapping[str, str],
-    ) -> None:
-        return None
-
-    def after_foundation_destroy(self, config: CloudDeploymentConfig, *, env: Mapping[str, str]) -> None:
-        return None
-
-    def before_platform_apply_attempt(
-        self,
-        config: CloudDeploymentConfig,
-        tools: Toolkit,
-        facts: FoundationFacts,
-        *,
-        platform_dir: Path,
-        variables: Mapping[str, str],
-        env: Mapping[str, str],
-    ) -> None:
-        return None
 
     def platform_apply_variables(self, config: CloudDeploymentConfig, facts: FoundationFacts) -> dict[str, str]:
         from olf.infra.deployment.cloud.images import resolve_effective_images
