@@ -456,8 +456,8 @@ def run_full(cfg: E2EConfig) -> None:
     # Checked before the pipelines run: a group that runs nothing here would otherwise pass.
     if empty := [group for group in cfg.groups if all(assertion.group != group for assertion in selected)]:
         raise E2EError(
-            f"no check of group {', '.join(empty)} runs on this deployment with --checks {cfg.checks}; "
-            "the skipped checks above say why"
+            f"no check of group {', '.join(empty)} runs on this deployment with --checks {cfg.checks}: "
+            "its component is not deployed, or it holds only drills, which need --checks all"
         )
     for assertion in selected:
         try:
