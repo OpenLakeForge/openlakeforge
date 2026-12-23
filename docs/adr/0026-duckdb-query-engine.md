@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Status | Proposed |
-| Built | local ✘ (#888) · onprem ✘ (#888) · AWS and Azure not planned |
+| Built | local ✔ (kind, one stage; #2042) · onprem ✘ (not run) · AWS and Azure not planned |
 
 ## Context
 
