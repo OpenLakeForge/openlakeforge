@@ -18,11 +18,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from _local_support import _contract, _contract_topology
 from typer.testing import CliRunner
 
 from olf.cli import app
 from olf.common.deployment.context import DeploymentContext
-from olf.common.profile import StageName, resolve_topology, validate_deployment_profile
+from olf.common.profile import StageName
 from olf.infra.commands import project as project_cmd
 from olf.infra.project_activation import ProjectActivation
 
@@ -37,44 +38,11 @@ _GLOBALS = {"postgresqlSecretName": "postgresql-dagster-olf-dev-creds"}
 runner = CliRunner()
 
 
-def _contract() -> dict:
-    return json.loads((FIXTURES / "local-provider-contracts-v3.json").read_text())
-
-
-def _topology(contract: dict):
-    return resolve_topology(
-        validate_deployment_profile(
-            {
-                "apiVersion": "openlakeforge.io/v1beta1",
-                "kind": "DeploymentProfile",
-                "metadata": {"name": contract["deployment"]["profile_name"]},
-                "spec": {
-                    "provider": {"type": "local"},
-                    "preset": "full",
-                    "access": {"tls": "local-ca"},
-                    # Every stage the contract carries: the parser refuses a
-                    # topology that does not match the contract's stage set.
-                    "stages": {
-                        name: {
-                            "enabled": True,
-                            "capabilities": {
-                                "analytics": "reporting" in stage,
-                                "governance": "governance" in stage,
-                            },
-                        }
-                        for name, stage in contract["stages"].items()
-                    },
-                },
-            }
-        )
-    )
-
-
 @pytest.fixture
 def stage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """A DEV stage whose pointer and release agree, with the knobs to break either."""
     contract = _contract()
-    topology = _topology(contract)
+    topology = _contract_topology(contract)
     locations = contract["stages"]["dev"]["orchestration"]["code_locations"]
     context = DeploymentContext.local(
         repo_root=tmp_path,
