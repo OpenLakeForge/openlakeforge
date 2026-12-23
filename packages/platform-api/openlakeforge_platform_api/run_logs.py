@@ -8,7 +8,7 @@ window is the run's, not its pods': lines another workload of the stage wrote me
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
@@ -18,6 +18,7 @@ from openlakeforge_services.dagster import DagsterClient, DagsterRun
 from openlakeforge_services.logs import (
     ArchiveDeadline,
     LogArchive,
+    LogQuery,
     Position,
     decode_position,
     encode_position,
@@ -103,7 +104,17 @@ async def list_run_logs(
         raise HTTPException(status_code=422, detail="`after` is not a cursor this route returned") from exc
     reader, namespace = _log_archive(request, stage)
     client = _dagster(request, stage)
-    filters = _Filters(pod, container, component, match_run, severity or "", text, since, until, limit, cursor)
+    query = LogQuery(
+        pod=pod,
+        container=container,
+        component=component,
+        severity=severity or "",
+        text=text,
+        since=since,
+        until=until,
+        limit=limit,
+    )
+    filters = _Filters(query, match_run, cursor)
     # One read for both calls, so they share one worker and one deadline that starts when the worker takes them.
     return await bounded_read(
         request,
@@ -114,15 +125,8 @@ async def list_run_logs(
 
 @dataclass(frozen=True)
 class _Filters:
-    pod: str
-    container: str
-    component: str
+    query: LogQuery
     match_run: bool
-    severity: str
-    text: str
-    since: datetime | None
-    until: datetime | None
-    limit: int
     cursor: Position | None
 
 
@@ -141,10 +145,11 @@ def _read(
         raise HTTPException(status_code=404, detail=f"no run {run_id!r} in stage {stage!r}")
 
     start, end = run_window(run, datetime.now(UTC))
-    if filters.since is not None:
-        start = max(start, _utc(filters.since))
-    if filters.until is not None:
-        end = min(end, _utc(filters.until))
+    query = filters.query
+    if query.since is not None:
+        start = max(start, _utc(query.since))
+    if query.until is not None:
+        end = min(end, _utc(query.until))
     cursor = filters.cursor
     if cursor is not None:
         # The cursor's own microsecond: lines later in it are kept by the position, not by `since`.
@@ -159,15 +164,7 @@ def _read(
             found = reader.read_days(
                 namespace,
                 days,
-                pod=filters.pod,
-                container=filters.container,
-                component=filters.component,
-                run_id=run.run_id if filters.match_run else "",
-                severity=filters.severity,
-                text=filters.text,
-                since=start,
-                until=cut,
-                limit=filters.limit,
+                replace(query, run_id=run.run_id if filters.match_run else "", since=start, until=cut),
                 after=cursor,
                 v1_lookback=V1_LOOKBACK,
                 deadline=slot.expires,
@@ -178,7 +175,7 @@ def _read(
                 status_code=502,
                 detail=f"stage {stage!r}'s log archive did not answer in {log_reads.READ_DEADLINE_SECONDS:g} s",
             ) from exc
-    if len(found.lines) >= filters.limit and found.last is not None:
+    if len(found.lines) >= query.limit and found.last is not None:
         following: str | None = encode_position(found.last)
     elif cut < end:
         following = encode_position(position_before(cut))
