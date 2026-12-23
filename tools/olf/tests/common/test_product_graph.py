@@ -8,7 +8,8 @@ import pytest
 from _metadata_support import _descriptors, _Recorder
 from fake_openmetadata import FakeOpenMetadata
 from openlakeforge_core import scan_gold_roles
-from openlakeforge_services.governance import MetadataConfig, MetadataDeployer, olf_tag_differences
+from openlakeforge_services.governance import MetadataConfig, MetadataDeployer
+from openlakeforge_services.governance_payloads import olf_tag_differences
 
 from olf.common import contracts_check
 

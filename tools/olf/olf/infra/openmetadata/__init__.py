@@ -1,6 +1,7 @@
 """OpenMetadata governance metadata seeding for `olf infra`.
 
-The payloads, upserts and deploy sequence are `openlakeforge_services.governance`.
+The payloads are `openlakeforge_services.governance_payloads`; the upserts and deploy sequence are
+`openlakeforge_services.governance`.
 `_config` resolves the stage's target from the applied contract and the
 project's descriptor sources; `_orchestration` binds the library deployer to
 them. The Secrets, ingestion Jobs, SSO and role sync stay here as deployment
