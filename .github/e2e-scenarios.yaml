@@ -5,6 +5,10 @@
 # says `all`, which adds the drills. With `promote`, the same revision is then activated in PROD, and those groups run
 # there. One DEV stage on the Slim preset keeps a run short; a scenario turns on only what its groups check. Those
 # marked `weekly` are slow and test what rarely changes: they run on Saturdays, the others every night.
+#
+# A pull request runs at most two: those whose `paths` (git pathspecs, where `*` also matches `/`) cover the most files
+# it changes. A path belongs here when its change can break the scenario and neither the unit tests nor the Slim smoke
+# would show it.
 base:
   apiVersion: openlakeforge.io/v1beta1
   kind: DeploymentProfile
@@ -39,22 +43,47 @@ scenarios:
       compute:
         engine: trino
     groups: [data]
+    paths:
+      - .github/e2e-scenarios.yaml
+      - .github/workflows/e2e-scenarios.yml
+      - infra/helm/values/local/polaris.yaml
+      - infra/helm/values/local/trino.yaml
+      - infra/terraform/modules/catalog/polaris
+      - infra/terraform/modules/query/trino
+      - packages/runtime/openlakeforge_runtime/dbt/profiles/trino.yml
+      - packages/runtime/openlakeforge_runtime/gold_maintenance.py
+      - tools/olf/olf/infra/e2e/_maintenance.py
+      - tools/olf/olf/infra/e2e/_token_lifetime.py
+      - tools/olf/olf/infra/polaris*.py
   # The query engine stays Trino, so each of these also proves Trino reads the tables the other engine wrote.
   compute-polars:
     spec:
       compute:
         engine: polars
     groups: [data]
+    paths:
+      - images/project-code/*.lock
+      - images/project-code/Dockerfile
+      - lakehouse_code/bronze
+      - lakehouse_code/gold
+      - lakehouse_code/pipelines
+      - lakehouse_code/silver
+      - packages/runtime/openlakeforge_runtime
   compute-duckdb:
     spec:
       compute:
         engine: duckdb
     groups: [data]
+    paths:
+      - packages/runtime/openlakeforge_runtime/*duckdb*
   compute-spark:
     spec:
       compute:
         engine: spark
     groups: [data]
+    paths:
+      - images/project-code/spark
+      - packages/runtime/openlakeforge_runtime/dbt/profiles/spark.yml
   # No Trino at all: DuckDB builds the Gold tables and answers the queries.
   query-duckdb:
     spec:
@@ -63,16 +92,61 @@ scenarios:
       query:
         engine: duckdb
     groups: [data, query]
+    paths:
+      - images/duckdb-query
+      - images/query-gateway
+      - infra/terraform/modules/query/duckdb-stage
+      - packages/platform-api/openlakeforge_platform_api/quer*.py
+      - packages/query-gateway/openlakeforge_query_gateway
+      - tools/olf/olf/infra/deployment/engine.py
+      - tools/olf/olf/infra/e2e/_duckdb*.py
   # Full, because the sign-in and network checks skip Superset, OpenMetadata and metrics where they are not deployed.
   access:
     spec:
       preset: full
     checks: all
     groups: [access, recovery]
+    paths:
+      - images/superset/olf_*.py
+      - infra/helm/values/local/traefik.yaml
+      - infra/terraform/modules/access
+      - infra/terraform/modules/identity
+      - infra/terraform/modules/security
+      - packages/core/openlakeforge_core/oidc.py
+      - packages/platform-api/openlakeforge_platform_api/permissions.*
+      - packages/platform-api/openlakeforge_platform_api/*tokens.py
+      - tools/olf/olf/infra/access.py
+      - tools/olf/olf/infra/break_glass.py
+      - tools/olf/olf/infra/e2e/_identity_github.py
+      - tools/olf/olf/infra/e2e/_network.py
+      - tools/olf/olf/infra/e2e/_perimeter*.py
+      - tools/olf/olf/infra/e2e/_rotation.py
+      - tools/olf/olf/infra/secrets_rotation.py
   governance:
     spec:
       preset: full
     groups: [governance, analytics]
+    paths:
+      - images/superset
+      - infra/helm/values/local/openmetadata*.yaml
+      - infra/helm/values/local/superset.yaml
+      - infra/terraform/modules/analytics/superset
+      - infra/terraform/modules/governance
+      - lakehouse_code/dashboards
+      - lakehouse_code/glossaries
+      - lakehouse_code/semantic
+      - packages/core/openlakeforge_core/g*.py
+      - packages/core/openlakeforge_core/semantic*.py
+      - packages/lakehouse-services/openlakeforge_services/g*.py
+      - packages/lakehouse-services/openlakeforge_services/openmetadata.py
+      - packages/lakehouse-services/openlakeforge_services/quality_publisher.py
+      - packages/lakehouse-services/openlakeforge_services/s*.py
+      - tools/olf/olf/infra/deployment/governance.py
+      - tools/olf/olf/infra/e2e/_glossary.py
+      - tools/olf/olf/infra/e2e/_profiling.py
+      - tools/olf/olf/infra/e2e/_quality_*.py
+      - tools/olf/olf/infra/openmetadata
+      - tools/olf/olf/infra/superset.py
   observability:
     spec:
       observability:
@@ -88,6 +162,23 @@ scenarios:
                 key: webhook-url
     checks: all
     groups: [observability]
+    paths:
+      - infra/terraform/modules/observability
+      - packages/core/openlakeforge_core/alert*.py
+      - packages/core/openlakeforge_core/log_archive.py
+      - packages/core/openlakeforge_core/metrics.py
+      - packages/core/openlakeforge_core/sla*.py
+      - packages/lakehouse-services/openlakeforge_services/logs.py
+      - packages/lakehouse-services/openlakeforge_services/notify.py
+      - packages/lakehouse-services/openlakeforge_services/prometheus.py
+      - packages/platform-api/openlakeforge_platform_api/alert*
+      - packages/platform-api/openlakeforge_platform_api/metrics_routes.py
+      - packages/platform-api/openlakeforge_platform_api/monitoring.py
+      - tools/olf/olf/infra/deployment/alert_*.py
+      - tools/olf/olf/infra/e2e/_alerts.py
+      - tools/olf/olf/infra/e2e/_metrics*.py
+      - tools/olf/olf/infra/e2e/_run_drilldown.py
+      - tools/olf/olf/infra/e2e/_walkthrough.py
   # PROD runs what one stage cannot show: isolation, separate governance state and product schedules. Its governance
   # checks also read DEV's catalog, which only DEV's own `governance` group crawls after the pipelines. The workflow
   # also compares this deployment's provider contract with the test fixture.
@@ -95,6 +186,14 @@ scenarios:
     profile: openlakeforge.conformance.yaml
     groups: [isolation, governance]
     promote: [isolation, governance, observability]
+    paths:
+      - openlakeforge.conformance.yaml
+      - packages/core/openlakeforge_core/project_*.py
+      - packages/core/openlakeforge_core/stages.py
+      - tools/olf/olf/infra/deployment/activation.py
+      - tools/olf/olf/infra/deployment/revision_build.py
+      - tools/olf/olf/infra/e2e/_isolation.py
+      - tools/olf/olf/infra/project_*.py
 
   logs:
     weekly: true

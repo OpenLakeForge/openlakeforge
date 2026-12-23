@@ -331,7 +331,9 @@ To check one kind of deployment, dispatch `e2e-scenarios.yml` instead. Each
 scenario of `.github/e2e-scenarios.yaml` deploys its own profile on its own
 runner and runs only its check groups there. Those marked `weekly` hold the slow
 drills (logs, restore, stage removal, image pull, measurements) and run on
-Saturdays; the others run nightly. Name some to run only those:
+Saturdays; the others run nightly. A pull request runs at most two of the nightly
+ones, picked from its changed files by their `paths`; they do not block the
+merge. Name some to run only those:
 
 ```bash
 gh workflow run e2e-scenarios.yml --ref "$(git branch --show-current)" \

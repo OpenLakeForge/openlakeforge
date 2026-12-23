@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import tomllib
 from pathlib import Path
 from typing import Any, get_args
@@ -49,7 +50,7 @@ def test_a_scenario_is_a_deployable_profile_with_known_groups(name: str, tmp_pat
     scenario = _SCENARIOS[name]
     stages = {stage.name.value for stage in _topology(name, tmp_path).stages if stage.enabled}
 
-    assert set(scenario) <= {"spec", "profile", "checks", "groups", "promote", "weekly"}
+    assert set(scenario) <= {"spec", "profile", "checks", "groups", "promote", "weekly", "paths"}
     assert scenario["groups"]
     assert {*scenario["groups"], *scenario.get("promote", [])} <= set(get_args(Group))
     assert scenario.get("checks", "core") in {"core", "all"}
@@ -102,3 +103,19 @@ def test_the_workflow_provides_what_the_observability_checks_need() -> None:
     assert f"create secret generic {_alerts.RECEIVER_REF_NAME}" in _WORKFLOW
     assert f"--from-literal={_alerts.RECEIVER_KEY}=https://{_alerts.STUB_NAME}.olf-system.svc/hook" in _WORKFLOW
     assert f'PLAYWRIGHT_VERSION: "{browser[0].removeprefix("playwright==")}"' in _WORKFLOW
+
+
+def test_a_pull_request_can_pick_every_nightly_scenario_and_no_weekly_one() -> None:
+    assert {name for name, scenario in _SCENARIOS.items() if scenario.get("paths")} == {
+        name for name, scenario in _SCENARIOS.items() if not scenario.get("weekly")
+    }
+
+
+@pytest.mark.parametrize(
+    ("name", "path"), [(name, path) for name, scenario in _SCENARIOS.items() for path in scenario.get("paths", [])]
+)
+def test_a_path_that_picks_a_scenario_still_exists(name: str, path: str) -> None:
+    files = subprocess.run(
+        ["git", "ls-files", "--", path], cwd=_REPO, check=True, capture_output=True, text=True
+    ).stdout
+    assert files, f"{name}: no tracked file matches {path}; update .github/e2e-scenarios.yaml"
