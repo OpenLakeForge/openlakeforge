@@ -155,38 +155,21 @@ Terraform or its state; egress opens to the addresses its host resolves to at de
 
 ## History
 
-- 2026-08-28: Rewritten for v3 stages: a custom Glue catalog per stage
-  replaced the single AWS Glue catalog mapping.
-- 2026-08-31 (#114): D2 and D3 replace the catalog-per-stage design, which
-  the account's Glue service does not support.
-- 2026-11-22 (#1384): Rewritten in the standard form; no decision changed.
-- 2026-12-01 (#1518): D3 records that IAM does not isolate stages through the
-  shared Trino, whose Glue access is now limited to the stage prefixes, and
-  that OpenMetadata reads through its own read-only role.
-- 2026-12-05 (#334): D8 adds the generic S3-compatible storage adapter
-  contract; no adapter outside local uses it yet.
-- 2026-12-05 (#1611): D8 admits a Polaris stage without `sts_endpoint` for
-  this adapter (keyed mode, ADR 0019 D4) and points to the identity list.
-- 2026-12-08 (#1697): D8: the local root's generic adapter can point at the
-  customer's own store on `onprem`, replacing SeaweedFS.
-- 2026-12-07 (#1599): D9 records remote Terraform state in the provider's
-  Object Storage, starting with the Scaleway foundation; D7 now names the
-  AWS and Azure roots as the ones keeping local state.
-- 2026-12-07 (#1639): D9 adds OVHcloud's endpoint, region mapping and key
-  variables.
-- 2026-12-08 (#1719): D9 notes that the OVHcloud foundation adopts a cluster
-  the provider created but did not record.
-- 2026-12-15: D9 extends that adoption to the cluster's node pool.
-- 2026-12-10 (#1628): Scaleway is documented as a preview, with a deploy guide
-  and a compatibility row; promotion to supported waits for #336's evidence.
-- 2026-12-10 (#1643): OVHcloud is documented as a preview, with a deploy guide
-  and a compatibility row; promotion to supported waits for the same evidence.
-- 2026-12-12 (#1628): Scaleway is supported in the beta, after #336's live
-  run (deploy, full e2e and destroy, 2026-12-11); its guide records the
-  monthly cost of each size.
-- 2026-12-14 (#1643): OVHcloud is supported in the beta, after run 7 of the
-  published `v0.8.0-beta.1` (deploy, full e2e and destroy in `GRA11`); the
-  Dex perimeter drills run on local kind only (#1866).
-- 2026-12-12 (#804): on-prem K3s is supported in the beta, after the run on
-  three real K3s VMs with Longhorn (deploy, query and destroy); the guides
-  record what was tested.
+- 2026-08-28: Rewritten for v3 stages: one Glue catalog per stage.
+- 2026-08-31 (#114): D2, D3: one shared Glue catalog with stage prefixes; the
+  account's Glue service does not support a catalog per stage.
+- 2026-12-01 (#1518): D3: IAM does not isolate stages through the shared Trino;
+  OpenMetadata reads through its own read-only role.
+- 2026-12-05 (#334): D8 added: the generic S3-compatible adapter.
+- 2026-12-05 (#1611): D8 admits a Polaris stage without `sts_endpoint`.
+- 2026-12-07 (#1599): D9 added: remote Terraform state in the provider's Object
+  Storage; D7 keeps local state for AWS and Azure only.
+- 2026-12-07 (#1639): D9 adds OVHcloud.
+- 2026-12-08 (#1697): D8: on `onprem` the adapter can point at the customer's
+  own store.
+- 2026-12-08 (#1719): D9: the OVHcloud foundation adopts a cluster the provider
+  created but did not record.
+- 2026-12-12 (#1628): Scaleway is supported in the beta.
+- 2026-12-12 (#804): On-prem K3s is supported in the beta.
+- 2026-12-14 (#1643): OVHcloud is supported in the beta.
+- 2026-12-15: D9: that adoption covers the node pool too.

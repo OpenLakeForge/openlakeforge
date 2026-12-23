@@ -101,10 +101,6 @@ people is a connector.
 
 ## History
 
-- 2026-10-16 (#383): New record. Collected the GitHub
-  dependencies the repository already had (D1 to D4) and decided D5 to D7,
-  replacing the self-hosted user directory of #331; `olf users`, the
-  `shared.identity.admin` contract, the Keycloak `olf-users` client and
-  `spec.identity.bootstrap_admins` removed.
-- 2026-11-22 (#1384): Rewritten in the standard form; the Status now records
-  D6 as built (Dex adapter, #384); no decision changed.
+- 2026-10-16 (#383): New record. D5 to D7 replace the self-hosted user
+  directory; `olf users`, the `shared.identity.admin` contract and
+  `spec.identity.bootstrap_admins` are removed.
