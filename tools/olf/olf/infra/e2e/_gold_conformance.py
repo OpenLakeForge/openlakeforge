@@ -10,6 +10,7 @@ import contextlib
 import copy
 import json
 import secrets
+import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -219,11 +220,16 @@ def _in_stage(cfg: E2EConfig, action: str, argument: str = "") -> dict[str, Any]
 def _read_duckdb(cfg: E2EConfig, namespace: str) -> tuple[list[list[str]], list[dict[str, Any]]]:
     """As the data engineer, whose row writes every layer: a person reading Gold alone has no grant on a scratch
     namespace."""
-    table = f'lake."{namespace}"."{pod_script.BUILT}"'
     with _people(cfg) as client:
-        described, _ = client.read_all(ENGINEER, client.submit(ENGINEER, f"DESCRIBE SELECT * FROM {table}"))
-        rows, _ = client.read_all(ENGINEER, client.submit(ENGINEER, f"SELECT * FROM {table}"))
-    columns = [[row[0], row[1]] for row in described]
+        page = client.submit(ENGINEER, f'SELECT * FROM lake."{namespace}"."{pod_script.BUILT}"')
+        # The portal takes SELECT only, not DESCRIBE, so the types come from the first response that has them.
+        deadline = time.monotonic() + 180
+        while not page["columns"] and page["next_cursor"] and time.monotonic() < deadline:
+            time.sleep(0.5)
+            params = {"cursor": page["next_cursor"]}
+            page = client.expect(ENGINEER, "GET", client.queries(f"/{page['id']}"), params=params)
+        rows, _ = client.read_all(ENGINEER, page)
+    columns = [[column["name"], column["type"]] for column in page["columns"]]
     return columns, [dict(zip([name for name, _ in columns], row, strict=True)) for row in rows]
 
 
