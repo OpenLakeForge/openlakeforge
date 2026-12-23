@@ -109,6 +109,10 @@ for how a release is cut and verified.
 
 ### Fixed
 
+- Each new deployment's local CA has its own name (`OpenLakeForge local CA <suffix>`), so a rebuilt
+  deployment's CA is no longer confused with the one trusted before. A deployed CA keeps its name,
+  `olf infra restore` brings the backed-up name back with it, and `olf infra access trust` uses the
+  name as the NSS nickname (#2058).
 - A failed read or write of the artifact store names the S3 error code and the
   endpoint. On `ovhcloud`, olf retries a refusal of the platform key
   (`InvalidAccessKeyId`, `SignatureDoesNotMatch`) for about two minutes before
