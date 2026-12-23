@@ -352,6 +352,29 @@ def test_settings_refuse_probe_targets_that_cannot_be_probed(
         _settings(settings, **extra)
 
 
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("dagster_graphql_urls", "http://x:3000/graphql"),
+        ("log_archives", {"base_uri": "s3://logs/qa/", "namespace": "olf-qa"}),
+        ("superset_urls", "http://x:8088"),
+        ("query_endpoints", {"statement_url": "http://x:8080/v1/statement", "catalog": "qa"}),
+        ("query_gateways", {"url": "http://x:8080", "catalog_url": "http://x:8181", "catalog": "qa"}),
+        ("file_buckets", ["qa-bucket"]),
+        ("stage_namespaces", "olf-qa"),
+        ("trino_urls", "http://x:8080"),
+        ("quality_manifests", "s3://ops/quality/qa/"),
+        ("openmetadata_databases", "trino.lakehouse_qa"),
+        ("quality_sync_summaries", "s3://ops/quality/qa.json"),
+    ],
+)
+def test_settings_refuse_a_per_stage_setting_for_a_stage_that_is_not_enabled(
+    settings: Settings, name: str, value: Any
+) -> None:
+    with pytest.raises(SettingsError, match=f"^{name} names stages that are not enabled: qa$"):
+        _settings(settings, **{name: {"qa": value}})
+
+
 def test_the_services_route_answers_from_the_probes_alone_and_never_reads_dagster(
     settings: Settings, dagster: ScheduledDagster, mint: Mint, monkeypatch: pytest.MonkeyPatch
 ) -> None:
