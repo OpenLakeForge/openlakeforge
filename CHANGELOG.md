@@ -97,8 +97,9 @@ for how a release is cut and verified.
   whatever the size (#1944).
 - The platform API answers 503, not 500, when the issuer's key set is not JSON or
   its discovery document is not an object.
-- `olf infra maintenance run --layer gold` reports the expired snapshots, orphan
-  files and orphan bytes where Polaris catalogs Gold. It dropped them.
+- `olf infra maintenance run --layer gold` reports the expired snapshots and
+  orphan files where Polaris catalogs Gold, and the orphan bytes with `--json`. It
+  dropped them.
 
 ## [0.8.0] - 2026-12-17
 
