@@ -410,6 +410,20 @@ def _gateway_ttl(cfg: E2EConfig, stage: str, value: str | None) -> None:
     namespace = _namespace(stage)
     kubectl(cfg, ["set", "env", f"deployment/{GATEWAY}", "-n", namespace, change])
     kubectl(cfg, ["rollout", "status", f"deployment/{GATEWAY}", "-n", namespace, "--timeout=180s"])
+    _wait_for_old_gateway(cfg, namespace)
+
+
+def _wait_for_old_gateway(cfg: E2EConfig, namespace: str) -> None:
+    """A finished rollout leaves the old pod terminating, and it can still answer the next call, with the old TTL."""
+    get = ["get", "pods", "-n", namespace, "-l", f"app.kubernetes.io/name={GATEWAY}", "-o", "json"]
+    deadline = time.monotonic() + GATEWAY_BACK_SECONDS * 3
+    while any(
+        p["metadata"].get("deletionTimestamp")
+        for p in json.loads(kubectl(cfg, get, capture=True, retry_transient=True))["items"]
+    ):
+        if time.monotonic() > deadline:
+            raise E2EError(f"the old {GATEWAY} pod in {namespace} is still terminating")
+        time.sleep(2)
 
 
 def _gateway_ttl_now(cfg: E2EConfig, stage: str) -> str | None:
@@ -430,8 +444,8 @@ def _gateway_ttl_now(cfg: E2EConfig, stage: str) -> str | None:
 
 
 def _submit_after_restart(client: Client, sql: str) -> dict[str, Any]:
-    """Submit just after the gateway was restarted on purpose: a finished rollout can leave the Service routing to the
-    pod being stopped for a moment. Only the Platform API's "gateway is unreachable" 502 is waited out."""
+    """Submit just after the gateway was restarted on purpose: the Service can lag behind the pods for a moment. Only
+    the Platform API's "gateway is unreachable" 502 is waited out."""
     deadline = time.monotonic() + GATEWAY_BACK_SECONDS
     while True:
         reply = client.call(ANALYST, "POST", client.queries(), json={"sql": sql})
