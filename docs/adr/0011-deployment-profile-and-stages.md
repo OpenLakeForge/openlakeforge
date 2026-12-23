@@ -274,78 +274,48 @@ nothing yet. The fields are decided here and implemented by #1931
 
 ## History
 
-- 2026-08 (#113): Created: provider, stage and preset as distinct types and
-  Deployment Profile v1alpha1 (D1, D4, D9, D10, D11, D12).
-- 2026-08-28: D11: the provider-contract v3 resolver derives the physical
-  bindings from the topology.
+- 2026-08 (#113): New record: D1, D4, D9 to D12.
+- 2026-08-28: D11: the contract resolver derives the physical bindings.
 - 2026-08-29 (#133): D11: namespaces are derived outside the topology.
-- 2026-10-02 (#264): D5: optional `spec.access` added (owned by ADR 0013).
-- 2026-10-09: D5, D11: optional `spec.identity` added; `identity` is the
-  topology's one user-owned fact.
-- 2026-10 (#538): D8 added; the "images" exclusion in D11 narrowed to it.
-- 2026-10-30 (#323, #326): D6 added; the "sizing" exclusion in D11 narrowed to
-  raw values; `storage.size` accepts `medium` and `large`.
-- 2026-10-31 (#326): D7: volumes grow in place on an expandable StorageClass.
-- 2026-11-06: D12: `--provider` defaults to the profile's provider, and an
-  invalid or mismatched profile fails closed even with `--profile`.
-- 2026-11-07 (#960, #972): D6: `query.size` can be set per stage.
+- 2026-10-02 (#264): D5: optional `spec.access` (ADR 0013).
+- 2026-10-09: D5, D11: optional `spec.identity`.
+- 2026-10 (#538): D8 added.
+- 2026-10-30 (#323): D6 added: sizing by name. D11 now excludes only raw values.
+- 2026-10-31 (#326): D7: volumes grow in place.
+- 2026-11-06: D12: `--provider` defaults to the profile's, and an invalid
+  profile fails closed even with `--profile`.
+- 2026-11-07 (#960): D6: `query.size` can be set per stage.
 - 2026-11-07 (#996): D2, D3: what `provider.type` promises; `aws` and `azure`
   are preview.
 - 2026-11-10 (#1056): D2: adapter selectors reserved with provider defaults.
-- 2026-11-11 (#532): D4: the profile is `v1beta1` (`spec.access.issuer`
-  became `tls`); D11: `query.engine` and `spec.expose` are not fields.
-- 2026-11-16 (#1117): D5: optional `spec.observability` added without a
-  version bump.
-- 2026-11-17 (#23): D5: `spec.observability.alerts.platform_receivers` added
-  without a version bump.
-- 2026-11-23: Rewritten in the standard form with D1 to D12; no decision
-  changed.
-- 2026-12-07 (#1655): D2, D12: existing Kubernetes is the `onprem` provider
-  with the `existing` cluster adapter, not a selector; `onprem` has no
-  foundation phase.
-- 2026-12-07 (#1670): D2: `olf infra destroy` on `onprem` runs
-  ownership-scoped: platform teardown only, labelled namespaces only, no
-  CoreDNS restore, fails closed when the cluster is unreachable, needs `--yes`.
-- 2026-12-07 (#1671): D12: `olf infra deploy` runs the platform phase on `onprem`
-  without `spec.access`; `spec.access` is refused there.
-- 2026-12-08 (#1696): D2: `onprem` accepts `spec.state.backend: kubernetes`
-  with a required namespace outside olf's own; no implicit migration.
-- 2026-12-08 (#1697): D2: `onprem` may select `storage.adapter: s3_compatible`
-  with an `endpoint`, the customer's own store.
-- 2026-12-09 (#1756): D2: `onprem` accepts `spec.state.backend: s3` with a
-  required `endpoint` and `bucket`, the customer's own versioned bucket; olf
-  never creates or deletes it and refuses before Terraform runs when it is not
-  usable.
-- 2026-12-09: D6: `query.size` accepts `medium` and `large` as one larger
-  coordinator, on local and the s3-cloud root; `aws` and `azure` reject them
-  until their roots size Trino.
-- 2026-12-09: D6: `spec.jobs.size` added, one platform-wide size for Dagster
-  runs and Floe Jobs from `release/job-sizes.yaml`; a provider accepts more
-  than `small` once its root passes the size on.
-- 2026-12-10 (#338): D6: on `scaleway` the node pool follows the largest
-  `query.size` (`release/node-sizes.yaml`); there is no separate cluster size.
-- 2026-12-10 (#338): D6: `ovhcloud` follows the same node table.
-- 2026-12-10 (#1786): D12: on `onprem` `spec.access` is accepted and counts as
-  published: it needs `spec.identity`, a `base_domain` not ending in
-  `.localhost` and `tls: local-ca`.
-- 2026-12-16: D1: `spec.query.engine` (`trino`) and `spec.compute.engine`
-  (`trino`, or experimental `polars`) added; they were kept out of the schema
-  while Trino was the only choice.
-- 2026-12-18: D1: `spec.compute.engine` also accepts experimental `duckdb`.
-- 2026-12-18: D1: `spec.compute.engine` accepts experimental `spark`, which runs
-  Spark inside the dbt step's Job; olf then builds the project-code image with Spark.
-- 2026-12-18 (#1945): D1: `polars`, `duckdb` and `spark` also run on stores
-  without STS, Scaleway's and OVHcloud's included, with the stage's key.
+- 2026-11-11 (#532): D4: the profile is `v1beta1`.
+- 2026-11-16 (#1117): D5: optional `spec.observability`.
+- 2026-11-17 (#23): D5: optional `alerts.platform_receivers`.
+- 2026-12-07 (#1655): D2, D12: existing Kubernetes is the `onprem` provider,
+  with no foundation phase.
+- 2026-12-07 (#1670): D2: destroy on `onprem` is ownership-scoped.
+- 2026-12-07 (#1671): D12: `onprem` deploys without `spec.access`, which is
+  refused there.
+- 2026-12-08 (#1696): D2: `onprem` can keep state in the cluster.
+- 2026-12-08 (#1697): D2: `onprem` can use the customer's own store.
+- 2026-12-09 (#1756): D2: `onprem` can keep state in the customer's bucket.
+- 2026-12-09: D6: `query.size` accepts `medium` and `large` where the root sizes
+  Trino; `spec.jobs.size` added.
+- 2026-12-10 (#338): D6: the node pool follows the largest `query.size` on
+  `scaleway` and `ovhcloud`.
+- 2026-12-10 (#1786): D12: `spec.access` is accepted on `onprem` and counts as
+  published.
+- 2026-12-16: D1: `spec.query.engine` and `spec.compute.engine` added; `polars`
+  is experimental.
+- 2026-12-18: D1: `spec.compute.engine` accepts `duckdb` and `spark`, as
+  experiments.
+- 2026-12-18 (#1945): D1: the three also run on stores without STS.
 - 2026-12-21 (#1929): D1, D3: the provider list and the beta promise match the
-  reference (`local`, `onprem`, `scaleway`, `ovhcloud`). D6 narrowed: quantities
-  only in `spec.cluster.nodes`. D13 added: the profile owns the platform's shape;
-  no generic override.
-- 2026-12-21: D1: `polars`, `duckdb` and `spark` are no longer experimental, and
-  `olf profile validate` no longer prints a notice for them.
-- 2026-12-21 (#1990): D1, D11: `spec.query.engine` accepts `duckdb`
-  (experimental) on the Slim preset on `local` and `onprem` where every enabled
-  stage's storage vends credentials (#888), replacing the #547 gate;
-  `olf infra deploy` refuses it until it is deployable.
-- 2026-12-22 (#1996): D1: `olf infra deploy` and `plan` no longer refuse `spec.query.engine: duckdb`;
-  the Platform API sends its queries to each stage's gateway. They refuse it without
-  `spec.identity.issuer: github`.
+  reference. D6: quantities only in `spec.cluster.nodes`. D13 added: the profile
+  owns the platform's shape.
+- 2026-12-21: D1: `polars`, `duckdb` and `spark` are no longer experiments.
+- 2026-12-21 (#1990): D1, D11: `spec.query.engine` accepts `duckdb`, as an
+  experiment, on Slim `local` and `onprem` stages whose storage vends
+  credentials; deploy refuses it.
+- 2026-12-22 (#1996): D1: deploy accepts it, with `spec.identity.issuer:
+  github`.

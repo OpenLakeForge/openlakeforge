@@ -111,8 +111,6 @@ gate exist, and this decision is rewritten to say how it binds.
 
 ## History
 
-- 2026-12-18 (#1945): D1 to D6 added; D6 proposed, not built. Spark in local
-  mode (#1941) is an in-pod engine under D1 to D5.
-- 2026-12-21 (#1975): Consequences: Gold maintenance runs Floe's
-  `maintain_table` through PyIceberg wherever Polaris catalogs Gold, and stays
-  on Trino on AWS and Azure.
+- 2026-12-18 (#1945): D1 to D6 added; D6 proposed, not built.
+- 2026-12-21 (#1975): Consequences: Floe maintains Gold wherever Polaris
+  catalogs it.
