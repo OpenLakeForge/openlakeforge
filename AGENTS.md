@@ -321,9 +321,20 @@ gh workflow run local-full-e2e.yml --ref "$(git branch --show-current)" \
   -f "profile=$(cat openlakeforge.yaml)" -f checks=core -f stage_scope=dev-only
 ```
 
-Other inputs: `checks` (`none`, `core`, `all`), `stage_scope`, `restore_drill`,
-`stage_drill`, `registry_pull_check`, `profile_path` (a profile committed to the
-branch). With `profile` or `profile_path`, the profile decides the stages.
+Other inputs: `checks` (`none`, `core`, `all`), `groups` (the parts of the DEV suite
+to run, such as `access governance`; empty runs all), `stage_scope`,
+`restore_drill`, `stage_drill`, `registry_pull_check`, `profile_path` (a profile
+committed to the branch). With `profile` or `profile_path`, the profile decides the stages.
+
+To check one kind of deployment, dispatch `e2e-scenarios.yml` instead. Each
+scenario of `.github/e2e-scenarios.yaml` deploys its own profile on its own
+runner and runs only its check groups there. All of them run nightly; name some
+to run only those:
+
+```bash
+gh workflow run e2e-scenarios.yml --ref "$(git branch --show-current)" \
+  -f "scenarios=compute-polars compute-spark"
+```
 
 ## Guardrails
 

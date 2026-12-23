@@ -32,6 +32,19 @@ Environment = str
 Suite = Literal["full", "smoke"]
 Layer = Literal["governance", "analytics"]
 Checks = Literal["core", "all"]
+# One part of the full suite. Any group can run without the others: they share only the product pipelines.
+Group = Literal[
+    "data",
+    "access",
+    "recovery",
+    "governance",
+    "analytics",
+    "observability",
+    "logs",
+    "query",
+    "isolation",
+    "measurements",
+]
 
 KUBECTL_READ_RETRY_ATTEMPTS = 4
 KUBECTL_READ_RETRY_DELAY_SECONDS = 2
@@ -72,6 +85,8 @@ class E2EConfig:
     deployment: Any = None
     # "core" skips the slow drills (FullAssertion.tier == "drill"); "all" runs them.
     checks: Checks = "all"
+    # The groups of the full suite to run; empty runs every one.
+    groups: tuple[Group, ...] = ()
     # The contract environment `olf infra e2e run` and `olf infra product run` resolved; None reads `os.environ`.
     environ: Mapping[str, str] | None = None
     # The applied provider contracts when the run read them; the gates the contract can answer prefer them.
