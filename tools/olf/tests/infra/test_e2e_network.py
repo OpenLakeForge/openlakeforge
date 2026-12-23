@@ -188,7 +188,8 @@ def test_the_gateway_key_job_may_read_only_its_own_stages_key() -> None:
 def test_service_accounts_cover_every_deployed_stage(monkeypatch: pytest.MonkeyPatch) -> None:
     def fake(_cfg: object, argv: list[str], **_k: object) -> str:
         if argv[:2] == ["get", "namespace"]:
-            return "" if argv[2] == "olf-prod" else f"namespace/{argv[2]}"
+            names = argv[2 : argv.index("--ignore-not-found")]
+            return "\n".join(f"namespace/{name}" for name in names if not name.startswith("olf-prod"))
         return json.dumps({"items": [{"metadata": {"name": f"sa-{argv[argv.index('-n') + 1]}"}}]})
 
     monkeypatch.setattr(_network, "kubectl", fake)
@@ -199,6 +200,10 @@ def test_service_accounts_cover_every_deployed_stage(monkeypatch: pytest.MonkeyP
     assert "olf-uat" in found
     assert "olf-log-collector" in found  # the collector's ServiceAccount stays audited
     assert "olf-prod" not in found
+    # The DuckDB engine's namespaces are audited too, but the negative-flow probes are not placed by them.
+    assert {"olf-dev-query", "agent-sandbox-system"} <= found
+    assert "olf-prod-query" not in found
+    assert not {"olf-dev-query", "agent-sandbox-system"} & set(_network._olf_namespaces(cfg))  # type: ignore[arg-type]
 
 
 def test_untrusted_namespace_is_deleted_and_awaited_before_create(monkeypatch: pytest.MonkeyPatch) -> None:

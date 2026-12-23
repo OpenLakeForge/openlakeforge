@@ -472,9 +472,17 @@ def _olf_namespaces(cfg: E2EConfig) -> list[str]:
     return found
 
 
+def _engine_namespaces(cfg: E2EConfig) -> list[str]:
+    """The DuckDB engine's namespaces where they exist: each stage's query namespace and agent-sandbox's. Apart from
+    `_olf_namespaces`, which also places the negative-flow probes."""
+    wanted = [*(f"{stage_namespace(stage)}-query" for stage in StageName), "agent-sandbox-system"]
+    get = ["get", "namespace", *wanted, "--ignore-not-found", "-o", "name"]
+    return [line.removeprefix("namespace/") for line in kubectl(cfg, get, capture=True, retry_transient=True).split()]
+
+
 def _service_accounts(cfg: E2EConfig) -> list[tuple[str, str]]:
     found = []
-    for namespace in _olf_namespaces(cfg):
+    for namespace in (*_olf_namespaces(cfg), *_engine_namespaces(cfg)):
         get = ["get", "serviceaccount", "-n", namespace, "-o", "json"]
         items = json.loads(kubectl(cfg, get, capture=True, retry_transient=True))["items"]
         found += [(namespace, item["metadata"]["name"]) for item in items]

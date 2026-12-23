@@ -34,6 +34,7 @@ from olf.infra.e2e._context import check_context_reads
 from olf.infra.e2e._credential_preservation import check_credential_preservation
 from olf.infra.e2e._dagster import launch_and_poll_dagster_jobs
 from olf.infra.e2e._duckdb import DUCKDB_CHECKS, duckdb_selected
+from olf.infra.e2e._duckdb_limits import DUCKDB_LIMIT_CHECKS
 from olf.infra.e2e._duckdb_security import DUCKDB_SECURITY_CHECKS
 from olf.infra.e2e._exit_chain import (
     check_drift_reports_stale_and_deletes_nothing,
@@ -682,8 +683,8 @@ def full_assertions(cfg: E2EConfig) -> tuple[FullAssertion, ...]:
         )
     if duckdb_selected(cfg):
         # After the pipelines: the checks query the Gold tables they built.
-        # The security checks use the analyst's live pod, so they run before the last check, which ends the pods.
-        checks = (*DUCKDB_CHECKS[:-1], *DUCKDB_SECURITY_CHECKS, DUCKDB_CHECKS[-1])
+        # The last two checks cut the pods' lifetime short, so every check that uses a live pod runs before them.
+        checks = (*DUCKDB_CHECKS[:-2], *DUCKDB_LIMIT_CHECKS, *DUCKDB_SECURITY_CHECKS, *DUCKDB_CHECKS[-2:])
         assertions.extend(FullAssertion(label, check, "query") for label, check in checks)
     assertions.append(FullAssertion("cross-stage isolation", check_stage_isolation, "isolation"))
     if drills:
