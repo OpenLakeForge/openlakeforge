@@ -9,8 +9,6 @@ from __future__ import annotations
 
 import base64
 import os
-import stat
-import tempfile
 import threading
 from collections.abc import Mapping
 from pathlib import Path
@@ -19,6 +17,7 @@ from typing import Any
 from botocore.auth import SigV4QueryAuth
 from botocore.awsrequest import AWSRequest
 
+from olf.common.files import write_private_text
 from olf.common.tooling.process import CommandResult
 
 # EKS honours the presigned token for ~15 minutes from its `X-Amz-Date`.
@@ -61,7 +60,7 @@ class AwsSdk:
         cluster = eks.describe_cluster(name=cluster_name)["cluster"]
         token = self._eks_token(cluster_name, region=region, env=env)
         token_path = kubeconfig_path.with_suffix(f"{kubeconfig_path.suffix}.token")
-        _write_private(token_path, token + "\n")
+        write_private_text(token_path, token + "\n")
         self._refresh_eks_token(token_path, cluster_name=cluster_name, region=region, env=env)
         kubeconfig = {
             "apiVersion": "v1",
@@ -88,7 +87,7 @@ class AwsSdk:
         }
         import yaml
 
-        _write_private(kubeconfig_path, yaml.safe_dump(kubeconfig, sort_keys=False))
+        write_private_text(kubeconfig_path, yaml.safe_dump(kubeconfig, sort_keys=False))
         return CommandResult(argv=(), returncode=0, stdout="", stderr="", duration_seconds=0.0)
 
     def _refresh_eks_token(
@@ -117,7 +116,7 @@ class AwsSdk:
         def refresh() -> None:
             while not stop.wait(_EKS_TOKEN_REFRESH_SECONDS):
                 try:
-                    _write_private(token_path, self._eks_token(cluster_name, region=region, env=environment) + "\n")
+                    write_private_text(token_path, self._eks_token(cluster_name, region=region, env=environment) + "\n")
                 except Exception:
                     # Keep going rather than returning: giving up on the first
                     # failure would silently freeze the token file for the rest
@@ -170,20 +169,6 @@ class AwsSdk:
                 raise
             return CommandResult(argv=(), returncode=1, stdout="", stderr=str(exc), duration_seconds=0.0)
         return CommandResult(argv=(), returncode=0, stdout="", stderr="", duration_seconds=0.0)
-
-
-def _write_private(path: Path, contents: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, raw_path = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(contents)
-        os.chmod(raw_path, stat.S_IRUSR | stat.S_IWUSR)
-        Path(raw_path).replace(path)
-        os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
-    except Exception:
-        Path(raw_path).unlink(missing_ok=True)
-        raise
 
 
 # Compatibility name for downstream users importing the original adapter.

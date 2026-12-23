@@ -16,9 +16,10 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from olf.common import contract_state
+from olf.common.contract_validation import ProviderContractError
 from olf.infra import contracts
 
 if TYPE_CHECKING:
@@ -67,8 +68,12 @@ def applied_contract_environment(
     environ: Mapping[str, str] | None = None,
     topology: DeploymentTopology | None = None,
     stage: StageName | str | None = None,
+    require_applied: bool = False,
 ) -> Iterator[ContractEnvironment]:
-    """`topology` and `stage` select which stage the contract resolves to."""
+    """`topology` and `stage` select which stage the contract resolves to.
+
+    `require_applied` is for callers that run after a platform apply: an unreadable or absent contract raises
+    instead of yielding the built-in bucket and endpoint defaults."""
     # Contract reads are Terraform operations too.  Start with the process
     # environment and overlay the provider's scoped command environment so an
     # installed wheel uses its extracted catalog and external state rather
@@ -76,11 +81,12 @@ def applied_contract_environment(
     base = dict(os.environ)
     if environ is not None:
         base.update(environ)
-    provider_contracts = (
-        contract_state.load_provider_contracts(str(contract_terraform_dir), environ=base)
-        if environ
-        else contract_state.load_provider_contracts(str(contract_terraform_dir))
-    )
+    read_options: dict[str, Any] = {"environ": base} if environ else {}
+    if require_applied:
+        read_options["strict_state"] = True
+    provider_contracts = contract_state.load_provider_contracts(str(contract_terraform_dir), **read_options)
+    if require_applied and provider_contracts is None:
+        raise ProviderContractError(f"no provider_contracts output in the Terraform state of {contract_terraform_dir}")
     exports, unsets = contracts.build_contract_env(
         base, provider_contracts, repo_root=repo_root, topology=topology, stage=stage
     )

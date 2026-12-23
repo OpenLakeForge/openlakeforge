@@ -95,6 +95,7 @@ def _stub_activation(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
         "publish_project_revision",
         lambda project, *, image, open_store: SimpleNamespace(revision="sha256:" + "b" * 64, project_code_image=image),
     )
+    monkeypatch.setattr(revision_build, "require_platform_contract", lambda *a: None)
     monkeypatch.setattr(revision_build, "provider_revision_store", lambda *a, **k: nullcontext("store"))
     activated: list[dict[str, Any]] = []
     monkeypatch.setattr(activation, "deploy_revision", lambda provider, **kwargs: activated.append(kwargs))
@@ -144,3 +145,26 @@ def _empty_contract_environment():
     from contextlib import nullcontext
 
     return nullcontext({})
+
+
+def test_the_platform_contract_read_initialises_the_backend_first(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from olf.infra.deployment import revision_build
+    from olf.infra.deployment.local import platform
+    from olf.infra.deployment.local.provider import LocalProvider
+
+    initialised: list[bool] = []
+    monkeypatch.setattr(platform, "ensure_staged_platform", lambda *a, **k: initialised.append(True))
+    # Readable only once the backend is initialised, as on a machine that never deployed.
+    monkeypatch.setattr(
+        "olf.common.contract_state.load_provider_contracts",
+        lambda _dir, **_: {"schema_version": "stub"} if initialised else None,
+    )
+    monkeypatch.setattr(contracts_module, "build_contract_env", lambda *a, **k: ({}, []))
+    provider = LocalProvider.create(_config(tmp_path), toolkit=_toolkit(), environ={})
+    provider.__dict__["env"] = {}
+
+    revision_build.require_platform_contract(provider, provider.context)
+
+    assert initialised
