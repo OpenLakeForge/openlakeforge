@@ -476,7 +476,8 @@ class DeploymentContext:
         `<repo_root>/.tmp/kubeconfigs/local.yaml` - CI runs multiple local
         kind deployments in parallel (e.g. a slim smoke job alongside a full
         deployment) and isolates each with its own kubeconfig file via
-        `LOCAL_KUBECONFIG_PATH`.
+        `LOCAL_KUBECONFIG_PATH`; the shell scripts this replaces honored the
+        same override.
         """
         context = cls._build(
             provider=Provider.LOCAL,

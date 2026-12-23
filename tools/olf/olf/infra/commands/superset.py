@@ -181,8 +181,8 @@ def export_superset_reports(stage: str = "", environ: Mapping[str, str] | None =
             document = yaml.safe_load(dashboard_file.read_text())
             if isinstance(document, dict) and document.get("uuid"):
                 return str(document["uuid"])
-        # A draft bundle has nothing to read yet, and a guess from a title
-        # or name would break on a rename.
+        # A draft bundle has nothing to read yet, and guessing from a title
+        # or name would be the rename-fragile lookup this replaces.
         raise typer.BadParameter(
             f"{report_source_dir} has no exported dashboard to identify; "
             "set SUPERSET_DASHBOARD to the uuid or slug of the dashboard in Superset"

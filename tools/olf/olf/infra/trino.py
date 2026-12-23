@@ -79,8 +79,10 @@ def stage_catalog_name(environ: Mapping[str, str] | None = None) -> str:
     """The Iceberg catalog the applied contract serves the stage under.
 
     Reads the already-resolved `OPENLAKEFORGE_QUERY_TRINO_CATALOG`, which
-    `applied_contract_environment` exports before any caller runs. Without
-    one, the legacy `iceberg` catalog is the default.
+    `applied_contract_environment` exports before any caller runs. The local
+    root provisions one Polaris catalog per stage, named `lakehouse_<stage>`;
+    the AWS/Azure roots are not yet stage-aware and still resolve the
+    single legacy `iceberg` catalog, which is the default here.
     """
     source = os.environ if environ is None else environ
     return source.get("OPENLAKEFORGE_QUERY_TRINO_CATALOG") or LEGACY_CATALOG

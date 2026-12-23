@@ -1,4 +1,4 @@
-"""Logging helpers."""
+"""Logging helpers matching the shell script output conventions."""
 
 from __future__ import annotations
 

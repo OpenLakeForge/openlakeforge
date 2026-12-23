@@ -7,7 +7,8 @@ provider-neutral settings live here - project-code image
 selection, Helm chart caching, the platform Terraform retry
 policy. Foundation-specific settings (AWS
 region/node sizing/instance types; Azure node count/ACR name prefix) stay
-in `cloud/aws.py`/`cloud/azure.py`.
+in `cloud/aws.py`/`cloud/azure.py`, matching the shell scripts' own
+provider split.
 
 `Profile` (not the shell's ad hoc `ENABLE_GOVERNANCE`/`ENABLE_ANALYTICS`
 variables) drives Full/Slim behavior here too: the preset is a typed
@@ -115,7 +116,8 @@ class CloudImageSettings:
 
         `project_code_repository` is empty when not explicitly
         overridden via `PROJECT_CODE_IMAGE_REPOSITORY` - `CloudProvider` fills in the
-        foundation-derived registry (ECR/ACR) once it resolves.
+        foundation-derived registry (ECR/ACR) once it resolves, mirroring
+        the shell scripts' `${VAR:-$(terraform output ...)}` fallback.
 
         `published`: a `repository:version@sha256:...` example image to deploy as it is instead of building and
         pushing one to the provider registry. The cluster pulls it from the public registry, so no pull is repeated
@@ -199,7 +201,12 @@ def _cloud_chart_names(scope: str, features: DeploymentFeatures) -> tuple[str, .
 
 @dataclass(frozen=True)
 class CloudChartSettings:
-    """A resolved `ChartSetting` per chart a given cloud scope deploys."""
+    """A resolved `ChartSetting` per chart a given cloud scope deploys.
+
+    Generalizes what used to be ten Trino/Dagster-only fields on this class -
+    see `olf.common.deployment.charts.resolve_chart_settings`, which both this and
+    `local.config.ChartSettings` now share.
+    """
 
     settings: Mapping[str, ChartSetting]
 

@@ -147,7 +147,8 @@ def _check_silver_load_modes(repo_root: Path) -> CheckResult:
 
 
 def _check_helm_values_as_data(repo_root: Path) -> CheckResult:
-    """Parse the static Dagster Helm values input as data."""
+    """Parse the static Dagster Helm values input as data. Does not invoke
+    `helm template` -- that remains `check-infra.sh`'s job."""
     name = "helm_values_as_data"
     values_path = repo_root / "infra/helm/values/local/dagster.yaml"
     if not values_path.is_file():
