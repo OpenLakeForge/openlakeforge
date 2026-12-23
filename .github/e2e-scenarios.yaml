@@ -62,9 +62,10 @@ scenarios:
       query:
         engine: duckdb
     groups: [data, query]
+  # Full, because the sign-in and network checks skip Superset, OpenMetadata and metrics where they are not deployed.
   access:
     spec:
-      preset: slim
+      preset: full
     checks: all
     groups: [access, recovery]
   governance:
