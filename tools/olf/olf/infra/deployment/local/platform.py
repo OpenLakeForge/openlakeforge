@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from olf.common import log
-from olf.common.contract_state import PROVIDER_CONTRACTS_FILE_ENV
+from olf.common.contract_state import CONTRACT_TERRAFORM_DIR_ENV, PROVIDER_CONTRACTS_FILE_ENV
 from olf.common.deployment.charts import TERRAFORM_VARIABLE_KEY, ChartSetting, prepare_chart
 from olf.common.deployment.context import (
     LOG_COLLECTOR_NAMESPACE,
@@ -265,7 +265,7 @@ def ensure_staged_platform(
     than the staged one, in `environ` is read as is; Terraform's output is captured so a command's own stdout stays
     clean."""
     topology = config.context.topology
-    selected = environ.get("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR")
+    selected = environ.get(CONTRACT_TERRAFORM_DIR_ENV)
     if not topology.remote_state or environ.get(PROVIDER_CONTRACTS_FILE_ENV):
         return
     if selected and Path(selected).resolve() != config.paths.platform_terraform_dir.resolve():
