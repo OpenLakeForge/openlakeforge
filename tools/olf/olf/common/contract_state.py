@@ -20,6 +20,12 @@ if TYPE_CHECKING:
     from olf.common.tooling.resolver import ExecutableResolver
 
 PROVIDER_CONTRACTS_FILE_ENV = "OPENLAKEFORGE_PROVIDER_CONTRACTS_FILE"
+CONTRACT_TERRAFORM_DIR_ENV = "OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR"
+
+
+def contract_terraform_dir(environ: Mapping[str, str], default: Path) -> Path:
+    """The contract Terraform root: the override in `environ` when not empty, else `default`, resolved."""
+    return Path(environ.get(CONTRACT_TERRAFORM_DIR_ENV) or default).resolve()
 
 
 def load_provider_contracts(

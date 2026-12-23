@@ -26,7 +26,7 @@ _TOOLS = ("terraform", "docker", "kind", "kubectl", "helm")
 
 
 def _topology():
-    from test_local_platform import _topology as topology
+    from _local_support import _topology as topology
 
     return topology()
 

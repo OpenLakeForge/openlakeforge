@@ -9,6 +9,8 @@ from typing import Any
 import jsonschema
 import pytest
 import yaml
+from _metadata_support import GOVERNANCE as BUSINESS_GOVERNANCE
+from _metadata_support import _deploy, _fake, _model, _schema
 from conftest import write_two_product_fixture
 from fake_openmetadata import FakeOpenMetadata
 from openlakeforge_core import (
@@ -19,9 +21,6 @@ from openlakeforge_core import (
     parse_sla,
 )
 from openlakeforge_services.governance_payloads import freshness_policy
-from test_business_metadata import GOVERNANCE as BUSINESS_GOVERNANCE
-from test_business_metadata import _deploy, _fake
-from test_product_dependencies import _model, _schema
 
 from olf.common import contracts_check
 
@@ -290,7 +289,7 @@ def test_a_policy_extension_that_does_not_read_back_still_fails_the_deploy(
 def _deploy_sla(
     root: Path, fake: FakeOpenMetadata, monkeypatch: pytest.MonkeyPatch, *, governance: str = GOVERNANCE
 ) -> Any:
-    import test_business_metadata as base
+    import _metadata_support as base
 
     monkeypatch.setattr(base, "GOVERNANCE", governance)
     return _deploy(root, fake, monkeypatch)
