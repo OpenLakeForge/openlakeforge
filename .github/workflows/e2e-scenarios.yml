@@ -11,12 +11,8 @@ on:
         description: Space-separated scenario names from .github/e2e-scenarios.yaml. Empty runs the nightly ones.
         type: string
         default: ""
-  workflow_call:
-    inputs:
-      scenarios:
-        description: Space-separated scenario names from .github/e2e-scenarios.yaml. Empty runs the nightly ones.
-        type: string
-        default: ""
+  # At most two scenarios, picked from the changed files. They are not required checks, so none delays a merge.
+  pull_request:
   schedule:
     # Clear of the nightly full e2e (02:00 UTC), the external project e2e and the upgrade drill.
     - cron: "17 0 * * *"
@@ -25,6 +21,11 @@ on:
 
 permissions:
   contents: read
+
+# A new push to a pull request replaces its run; every other run is alone in its group.
+concurrency:
+  group: e2e-scenarios-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 env:
   # Outside the checkout, the way a consumer's project is.
@@ -43,6 +44,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          # A pull request is checked out merged into its base; that merge's first parent is the base.
+          fetch-depth: 2
 
       - name: Select the scenarios
         id: select
@@ -52,13 +56,23 @@ jobs:
         run: |
           set -euo pipefail
           all="$(yq -o=json -I=0 '.scenarios' .github/e2e-scenarios.yaml)"
-          selected="$(jq -cn --arg requested "${REQUESTED}" --argjson weekly "${WEEKLY}" --argjson all "${all}" '
-            ($requested | split(" ") | map(select(. != "")) | unique) as $names
-            | ($names - ($all | keys)) as $unknown
-            | if $unknown != []
-              then error("unknown scenario \($unknown | join(", ")); expected \($all | keys | join(", "))")
-              elif $names == [] then [$all | to_entries[] | select((.value.weekly // false) == $weekly) | .key]
-              else $names end')"
+          if [ "${GITHUB_EVENT_NAME}" = pull_request ]; then
+            # Without its base the diffs below would all be empty, and the run green for nothing.
+            git rev-parse --verify --quiet HEAD^1
+            selected="$(yq '.scenarios | to_entries[] | select(.value.paths) | .key' .github/e2e-scenarios.yaml \
+              | while read -r name; do
+                  mapfile -t paths < <(NAME="${name}" yq '.scenarios[strenv(NAME)].paths[]' .github/e2e-scenarios.yaml)
+                  echo "$(git diff --name-only HEAD^1 HEAD -- "${paths[@]}" ':(exclude)*.md' | wc -l) ${name}"
+                done | sort -k1,1nr -s | awk '$1 > 0 && ++picked <= 2 { print $2 }' | jq -cRn '[inputs]')"
+          else
+            selected="$(jq -cn --arg requested "${REQUESTED}" --argjson weekly "${WEEKLY}" --argjson all "${all}" '
+              ($requested | split(" ") | map(select(. != "")) | unique) as $names
+              | ($names - ($all | keys)) as $unknown
+              | if $unknown != []
+                then error("unknown scenario \($unknown | join(", ")); expected \($all | keys | join(", "))")
+                elif $names == [] then [$all | to_entries[] | select((.value.weekly // false) == $weekly) | .key]
+                else $names end')"
+          fi
           {
             echo "scenarios=$(jq -c '. - ["image-pull"]' <<< "${selected}")"
             echo "image-pull=$(jq -c 'any(. == "image-pull")' <<< "${selected}")"
