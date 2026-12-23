@@ -1135,12 +1135,39 @@ run "duckdb_points_the_platform_api_at_each_stage_gateway_and_its_key" {
   }
 }
 
+run "duckdb_leaves_a_deployed_trino_off_the_portal" {
+  command = plan
+
+  variables {
+    access_tls                  = "local-ca"
+    query_engine                = "duckdb"
+    duckdb_query_image          = "duckdb-query:test"
+    query_gateway_image         = "query-gateway:test"
+    agent_sandbox_manifest_path = "../../modules/query/agent-sandbox/tests/agent-sandbox-fixture.yaml"
+  }
+
+  assert {
+    condition     = contains(keys(output.route_groups), "stage/dev/query") && contains(keys(local.access_routes), "stage/dev/query")
+    error_message = "a deployed Trino keeps its route"
+  }
+
+  assert {
+    condition     = !contains(keys(local.portal_links), "stage/dev/query") && !contains(keys(local.portal_links), "stage/prod/query")
+    error_message = "a duckdb stack lists no Trino on the Services page"
+  }
+}
+
 run "trino_renders_no_gateway" {
   command = plan
 
   assert {
     condition     = jsondecode(module.platform_api[0].settings_json).query_engine == "trino" && jsondecode(module.platform_api[0].settings_json).query_gateways == {}
     error_message = "the default engine renders no gateways"
+  }
+
+  assert {
+    condition     = contains(keys(local.portal_links), "stage/dev/query")
+    error_message = "the default engine lists Trino on the Services page"
   }
 }
 
