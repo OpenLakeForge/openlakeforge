@@ -57,6 +57,9 @@ STREAM_SQL = "select range from range(100000000)"
 BUSY_CORES = 0.5
 IDLE_CORES = 0.1
 INTERRUPTED = 130
+# Ctrl-C cancels only once `olf query` has the statement's id, and the Platform API holds the submit for up to 5 s
+# (`query_wait_seconds`) while a statement computes: interrupt after twice that (each sample is over a second).
+SUBMITTED_SAMPLES = 10
 CGROUP = "/sys/fs/cgroup"
 
 
@@ -245,7 +248,7 @@ def check_duckdb_cli_interrupt(cfg: E2EConfig) -> None:
         with _olf_query(cfg, client) as start:
             process = start(SLOW_SQL, "table")
             try:
-                _wait_until_busy(cfg, client.stage, claim.sandbox, 3, lambda: process.poll() is None)
+                _wait_until_busy(cfg, client.stage, claim.sandbox, SUBMITTED_SAMPLES, lambda: process.poll() is None)
                 process.send_signal(signal.SIGINT)
             except BaseException:
                 process.kill()
