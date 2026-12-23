@@ -170,7 +170,7 @@ def _drain(ctx: _Ctx, page: QueryPage, *, resume: bool = False) -> _Drained:
     while True:
         room = cap - len(rows)
         if len(page.rows) > room:
-            # shortcut: one engine page larger than the cap is cut and the rest abandoned, since resuming mid-page
+            # One engine page larger than the cap is cut and the rest abandoned, since resuming mid-page
             # needs server state; the export route reads whole results. Upgrade with a store of its own.
             rows.extend(page.rows[:room])
             if page.next_path:
@@ -329,7 +329,7 @@ def export_query(
     result = ctx.backend.run(sql, schema, limit)
     if result.truncated:
         raise HTTPException(status_code=413, detail=f"the result has more than {limit} rows; narrow the query")
-    # shortcut: up to the export cap is held in memory before the first byte so an oversize result can still be a
+    # Up to the export cap is held in memory before the first byte so an oversize result can still be a
     # 413; upgrade to spooling when the cap needs to exceed what one replica can hold.
     render = _csv if format == "csv" else _json
     media = "text/csv; charset=utf-8" if format == "csv" else "application/json"
