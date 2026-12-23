@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Status | Binding |
-| Built | local ✔, except D5's discovery document (`olf login` reads the Deployment Profile instead) · AWS ✘ · Azure ✘ (only `environments/local` deploys the API) |
+| Built | local ✔, except D5's discovery document (`olf login` reads the Deployment Profile instead) · Scaleway, OVHcloud ✔ without `query_api` or per-person queries (#2008) · AWS ✘ · Azure ✘ |
 
 The routes, their permission rows and what each route does are in the
 [platform API reference](../reference/platform-api.md).
