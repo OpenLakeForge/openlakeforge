@@ -79,7 +79,9 @@ sized for transformation load, not only for interactive queries. Enforced by:
 `lakehouse_code/gold/dbt_project.yml`, checked by
 `tools/olf/tests/common/test_dbt.py`, and for DuckDB
 `packages/runtime/openlakeforge_runtime/dbt/duckdb_iceberg.py`, checked by
-`tools/olf/tests/runtime/test_duckdb_iceberg.py`.
+`tools/olf/tests/runtime/test_duckdb_iceberg.py`. Gold maintenance is
+`packages/runtime/openlakeforge_runtime/gold_maintenance.py`, checked by
+`tools/olf/tests/runtime/test_gold_maintenance_iceberg.py`.
 
 **D7. Local object storage is SeaweedFS**, from its upstream Helm chart with no
 S3-compatibility workarounds. Enforced by: the `seaweedfs` chart pin in
