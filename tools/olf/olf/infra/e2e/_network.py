@@ -539,14 +539,14 @@ def check_rbac(cfg: E2EConfig) -> None:
 
 
 def _subjects(binding: dict[str, Any], accounts: list[tuple[str, str]]) -> list[tuple[str, str]]:
-    """The OLF ServiceAccounts a binding reaches, expanding the `system:serviceaccounts[:<ns>]` groups."""
+    """The OLF ServiceAccounts a binding reaches, expanding the groups every ServiceAccount token is in."""
     found: set[tuple[str, str]] = set()
     for subject in binding.get("subjects") or []:
         name = subject.get("name", "")
         if subject.get("kind") == "ServiceAccount":
             if subject.get("namespace") in {a[0] for a in accounts}:
                 found.add((subject["namespace"], name))
-        elif subject.get("kind") == "Group" and name == SERVICE_ACCOUNT_GROUP:
+        elif subject.get("kind") == "Group" and name in (SERVICE_ACCOUNT_GROUP, "system:authenticated"):
             found |= set(accounts)
         elif subject.get("kind") == "Group" and name.startswith(SERVICE_ACCOUNT_GROUP + ":"):
             found |= {a for a in accounts if a[0] == name.removeprefix(SERVICE_ACCOUNT_GROUP + ":")}

@@ -143,6 +143,16 @@ def test_serviceaccount_groups_reach_every_olf_account() -> None:
     assert _network._subjects(binding, accounts) == [("olf-dev", "default")]
 
 
+def test_a_secret_read_bound_to_every_authenticated_caller_is_reported() -> None:
+    binding = {
+        "metadata": {"namespace": "olf-system"},
+        "roleRef": {"kind": "Role", "name": "r"},
+        "subjects": [{"kind": "Group", "name": "system:authenticated"}],
+    }
+    role = {"rules": [_rule(["secrets"], ["get"])]}
+    assert _network.grant_problems([binding], lambda *_: role, [("olf-dev", "default")])
+
+
 def test_secret_pins_must_match_the_documented_names() -> None:
     sa = ("olf-system", "polaris-bootstrap")
     assert not _grants([_rule(["secrets"], ["create"]), _rule(["secrets"], ["get"], ["polaris-token-broker"])], sa)

@@ -79,7 +79,7 @@ def test_olf_query_gets_the_profile_file_the_run_was_given(monkeypatch: pytest.M
     monkeypatch.setattr(_duckdb_limits, "user_trust_environment", lambda _route: contextlib.nullcontext())
     monkeypatch.setattr(_duckdb_limits, "cli_instance", lambda _identity: None)
     monkeypatch.setattr(_duckdb_limits, "_sign_in", lambda *_args: None)
-    monkeypatch.setattr(_duckdb_limits.subprocess, "Popen", lambda argv, **_kwargs: commands.append(argv))
+    monkeypatch.setattr(_duckdb_limits.ProcessRunner, "popen", lambda _self, argv, **_kwargs: commands.append(argv))
     client = SimpleNamespace(api=SimpleNamespace(route=None), stage="uat")
     project = SimpleNamespace(paths=SimpleNamespace(project=SimpleNamespace(root=tmp_path)))
     custom = tmp_path / "custom.yaml"

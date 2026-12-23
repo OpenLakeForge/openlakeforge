@@ -9,9 +9,7 @@ import contextlib
 import csv
 import io
 import json
-import os
 import signal
-import subprocess
 import sys
 import tempfile
 import time
@@ -21,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from olf.common import log
+from olf.common.tooling.process import PIPE, Popen, ProcessRunner
 from olf.infra.e2e._cli_session import _sign_in, cli_instance
 from olf.infra.e2e._duckdb import (
     ANALYST,
@@ -164,7 +163,7 @@ def _duckdb_container(cfg: E2EConfig, stage: str, pod: str) -> dict[str, Any]:
 
 
 @contextlib.contextmanager
-def _olf_query(cfg: E2EConfig, client: Client) -> Iterator[Callable[[str, str], subprocess.Popen[str]]]:
+def _olf_query(cfg: E2EConfig, client: Client) -> Iterator[Callable[[str, str], Popen[str]]]:
     """Sign the analyst in as `olf login` does, under a temporary home, and yield a starter of `olf query`."""
     route = client.api.route
     identity = load_provider_contracts_or_raise(cfg)["shared"]["identity"]
@@ -173,19 +172,19 @@ def _olf_query(cfg: E2EConfig, client: Client) -> Iterator[Callable[[str, str], 
     with tempfile.TemporaryDirectory(prefix="olf-e2e-home-") as home, user_trust_environment(route):
         _sign_in(route, cfg, cli_instance(identity), LOGINS[ANALYST], Path(home))
 
-        def start(sql: str, output_format: str) -> subprocess.Popen[str]:
-            return subprocess.Popen(
+        def start(sql: str, output_format: str) -> Popen[str]:
+            return ProcessRunner().popen(
                 [command, "query", sql, "--stage", client.stage, "--format", output_format, "--profile-file", profile],
-                env={**os.environ, "OLF_HOME": home},
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                env={"OLF_HOME": home},
+                stdout=PIPE,
+                stderr=PIPE,
                 text=True,
             )
 
         yield start
 
 
-def _finish(process: subprocess.Popen[str], timeout: float) -> tuple[str, str]:
+def _finish(process: Popen[str], timeout: float) -> tuple[str, str]:
     try:
         return process.communicate(timeout=timeout)
     finally:
