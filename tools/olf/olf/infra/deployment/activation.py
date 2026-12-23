@@ -26,7 +26,6 @@ from openlakeforge_services.dagster import DagsterClient
 
 from olf.common import contract_state
 from olf.common.deployment.charts import prepare_chart
-from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import DeploymentPreconditionError, ToolingError
 from olf.common.distribution import distribution_version_at
 from olf.common.job_sizing import load_size_catalog
@@ -203,10 +202,6 @@ def provider_binding_digest(raw_contract: Mapping[str, Any], *, topology, stage:
     """Hash the selected non-secret provider contract binding deterministically."""
     selected = _selected_stage(raw_contract, topology=topology, stage=stage)
     return _binding_digest(*selected, topology.compute_engine, topology.jobs_size)
-
-
-def _contract_dir(context: DeploymentContext, environ: Mapping[str, str]) -> Path:
-    return Path(environ.get("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", context.paths.platform_terraform_dir)).resolve()
 
 
 def _pull_policy(image: str) -> str:
@@ -1270,7 +1265,7 @@ def deploy_revision(
     """Verify, render, roll out, then atomically make a revision active."""
     context = provider.context
     env = provider.env
-    contract_dir = _contract_dir(context, env)
+    contract_dir = contract_state.contract_terraform_dir(env, context.paths.platform_terraform_dir)
     kube_context = _kube_context(provider)
     platform_globals = _platform_globals(provider, kube_context=kube_context, env=env)
     raw_contract = contract_state.load_provider_contracts(str(contract_dir), environ=env)
