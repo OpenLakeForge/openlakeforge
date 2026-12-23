@@ -254,50 +254,30 @@ fields the reconciler owns (D4). Enforced by: `run_trino_ingestion` in
 
 ## History
 
-- Merged from the former ADRs 0006 (OpenMetadata with an OpenLineage proxy),
-  0009 (lineage deferred; the proxy and a Dagster REST push rejected) and 0023
-  (native emission restored) (D1, D6).
-- 2026-09-23 (#131): one OpenMetadata with stage-qualified service roots
-  (`lakehouse_<stage>`, `dagster_<stage>`, `superset_<stage>`) replaced the
-  single unqualified services (D2).
-- 2026-09-29 (#131): every governed stage emits under its own namespace on
-  OpenMetadata 1.13.6, and the lakehouse service crawls through Trino every
-  governed stage (D3, D5).
-- 2026-10-01 (#131, #257): registered tables survive the crawl, and lineage
-  pipeline entities are not relied on (D3, D5).
-- 2026-10-28 (#533): Floe emits from one Kubernetes Job per domain, the JWT a
-  Secret reference on the Job (D6).
-- 2026-10-29 (#545): domains are set on schemas, not tables; products attach
-  their Gold tables only (D4).
-- 2026-10-31: tables are registered at activation again, from the Floe
-  entities and dbt models (D5).
-- 2026-10-31: Trino's HTTPS listener is mapped beside its HTTP one (D7).
-- 2026-11-17 (#797): quality results reach OpenMetadata through its TestCase
-  APIs from the ops-bucket manifests, after the run (D8 to D12).
-- 2026-11-19 (#346): a result that never finds its table ends `failed` after
-  10 attempts (D10); quality results are published by a per-stage
-  `olf-quality-writer-<stage>` bot instead of the ingestion bot (D13).
-- 2026-11-23: rewritten in the standard form. D7 now maps the HTTP listener
-  only, since ADR 0016 D1 removed the HTTPS listener (#983). D15 added: the
-  OLF-owned Trino crawl Job, decided under ADR 0016 (#26, #471) and recorded
-  only in its former History until now.
-- 2026-11-27 (#55): D4 records the ownership marker and patch-only writes.
-- 2026-11-28: D15 sets `overrideMetadata` on the crawl, so dbt owns table and
-  column descriptions; before, a description changed only on a table's first
-  crawl.
-- 2026-11-28 (#1465): D15 adds the policy-gated profiler Job and CronJob; the
-  profile is optional and its failure never blocks a deploy.
-- 2026-12-16: the crawl reads Polaris instead of Trino, except on AWS Glue
-  (D3). Its Job keeps the name `openmetadata-trino-ingestion`, because a
-  renamed CronJob would leave the old one running.
-- 2026-12-17: D7 also maps the catalog's REST address, because dbt-polars
-  names its datasets by it; without it OpenMetadata kept 17 of the reference
-  project's 37 Gold table links.
-- 2026-12-18 (#1554): on OpenMetadata 2.1.2, which creates the tables a
-  lineage edge names, a live run without D5's table registration lost the
-  Gold tables on no edge and every Gold role tag and asset link until a later
-  deploy (run 50253712301), so D5 keeps registering them.
-- 2026-12-18 (#1554): `deploy-metadata` suspends OpenMetadata's glossary term
-  approval workflow, because on 2.1.2 the workflow owns a term's status and
-  refused the `Draft` Git declares (run 50262664082).
+- Undated: New record. Merges the former 0006, 0009 and 0023 (D1, D6).
+- 2026-09-23 (#131): D2: one OpenMetadata with stage-qualified service roots.
+- 2026-09-29 (#131): D3, D5: every governed stage is crawled and emits under its
+  own namespace.
+- 2026-10-01 (#257): D3, D5: registered tables survive the crawl; lineage
+  pipeline entities are not relied on.
+- 2026-10-28 (#533): D6: Floe emits from one Kubernetes Job per domain.
+- 2026-10-29 (#545): D4: domains are set on schemas, not tables; products attach
+  their Gold tables only.
+- 2026-10-31: D5: tables are registered at activation again.
+- 2026-11-17 (#797): D8 to D12 added: quality results are published after the
+  run.
+- 2026-11-19 (#346): D10: a result that never finds its table ends `failed`
+  after 10 attempts. D13: a quality writer bot per stage publishes them.
+- 2026-11-23 (#983): D7 maps Trino's HTTP listener only.
+- 2026-11-23: D15 added: the OLF-owned crawl Job.
+- 2026-11-27 (#55): D4: the ownership marker and patch-only writes.
+- 2026-11-28: D15: dbt owns table and column descriptions.
+- 2026-11-28 (#1465): D15: the optional profiler Job is added.
+- 2026-12-16: D3: the crawl reads Polaris instead of Trino, except on AWS Glue.
+- 2026-12-17: D7 also maps the catalog's REST address, dbt-polars's namespace.
 - 2026-12-18: D7 also maps `duckdb://:memory:`, dbt-duckdb's namespace.
+- 2026-12-18 (#1554): D5 stays on OpenMetadata 2.1.2: a live run without table
+  registration lost the Gold tables on no lineage edge, and every Gold role tag
+  and asset link, until a later deploy.
+- 2026-12-18 (#1554): `deploy-metadata` suspends the glossary term approval
+  workflow, which on 2.1.2 refused the `Draft` status Git declares.

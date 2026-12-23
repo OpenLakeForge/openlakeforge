@@ -249,8 +249,8 @@ Floe upgrade in this platform. OpenLakeForge pins released `floe-python` and
 ([`pyproject.toml`](../../images/project-code/pyproject.toml)) and does not
 patch either at run time.
 
-The [technical-debt register](../technical-debt.md) records the integration
-history and the known limitations of the current versions.
+The [technical-debt register](../technical-debt.md) records the known limitations
+of the current versions.
 
 The operational dependency contingency is intentionally not defined by this
 page. [Issue #51](https://github.com/OpenLakeForge/openlakeforge/issues/51), the

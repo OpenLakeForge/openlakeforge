@@ -159,22 +159,11 @@ Flow ids (F1, F2, …) are the `id` of a row of `release/network-flows.yaml`.
 
 ## History
 
-- 2026-10-16 (#46, #386): New record. D1 to D6, and the maintainer's
-  decisions now numbered D7 to D10; D7 made Calico a fallback behind the
-  canary.
-- 2026-10-16 (#46): D7 settled: the canary passed on kind 0.32.0 with kindnet,
-  so Calico is not built.
-- 2026-10-18 (#408): D9 changed: the e2e's stub is reached by a flow row keyed
-  on a label it sets.
-- 2026-10-22 (#463): D8 changed: E2 accepted as a named exception instead of
-  narrowed; E1 to E6 are the named set.
-- 2026-11-23 (#1393): Rewritten in the standard form; the second list of decisions
-  (1 to 4) became D7 to D10; the flow table and RBAC inventory moved to
-  `identity-network-policy-and-rbac.md`. No decision changed.
-- 2026-11-23 (#1393): D1 corrected to match the code: the canary runs on every
-  `olf infra deploy`, not on every e2e run; the conformance e2e checks the
-  flows themselves.
-- 2026-11-23 (#1393): D4 and E6 withdrawn; D4's rollout is complete and
-  nothing enforces it, and E6 named Calico components that were never
-  installed. Nothing was renumbered.
+- 2026-10-16 (#46): New record. D7 settled the same day: kindnet passes the
+  canary, so Calico is not built.
+- 2026-10-18 (#408): D9: the e2e's stub is reached by a flow row keyed on a
+  label it sets.
+- 2026-10-22 (#463): D8: E2 is accepted as a named exception.
+- 2026-11-23 (#1393): D1: the canary runs on every `olf infra deploy`. D4 and E6
+  withdrawn.
 - 2026-11-23 (#1399): F4 narrowed to Superset web pods.

@@ -246,50 +246,29 @@ and `packages/platform-api/tests/test_log_reads.py`.
 
 ## History
 
-- Undated: New record. Rewrote ADR 0020's platform row: platform commands
-  reach the platform API, not each service's public route.
-- Undated (#665): D2 rewritten: the identity follows the service, not a
-  data-plane/control-plane split; D3 applies to service-credential calls only,
-  and the API's OpenMetadata bot credential was dropped.
-- Undated (#666): D1's location settled as `packages/platform-api` and
+- Undated: New record. Rewrote ADR 0020's platform row.
+- Undated (#665): D2: the identity follows the service; D3 covers
+  service-credential calls only.
+- Undated (#666): D1: the code lives in `packages/platform-api` and
   `images/platform-api`.
-- Undated (#670): D3 gained audit-before-act with durable objects under a
-  write-only key, and the non-admin Superset service user `olf_platform_api`
-  (formerly open item 3).
-- Undated (#799): D1: a browser session reaches the API through Dex
-  cross-client trust (formerly open items 1 and 2); D3 gained the cross-site
-  write guard.
-- Undated: D1: the portal is a React Router app, no longer Astro.
-- 2026-11-16 (#1126, #1156): D7 added; D6 gained its exception; the grant,
-  token and F20 egress land only with their caller.
-- 2026-11-16 (#1114): D3 gained the files key, the files explorer's guards and
+- Undated (#670): D3: audit before act, under a write-only key.
+- Undated (#799): D1: a browser session reaches the API through Dex cross-client
+  trust; D3 gains the cross-site write guard.
+- Undated: D1: the portal is a React Router app.
+- 2026-11-16 (#1126): D7 added; D6 gains its exception.
+- 2026-11-16 (#1114): D3 gains the files key, the explorer's guards and
   `role_stages`.
-- 2026-11-16 (#1167): D1: the image also hosts the alert evaluator's
-  entrypoint, as a separate process.
-- 2026-11-17 (ADR 0023 slice AP-c): D3 admits the alert evaluator as a service
-  principal on the services-only health route; D7 gained the `tokenreviews`
-  ClusterRole.
-- 2026-11-18 (#1258): D3 gained the read-only alert state key.
-- 2026-11-18 (#1262): D7: the service rows' names are part of the contract,
-  and `last_success_at` reports only a component's own evidence.
-- 2026-11-18 (#1270): D8 added, then extended the same day so anonymous
-  queries read through each stage's catalog credential.
+- 2026-11-16 (#1167): D1: the image also hosts the alert evaluator.
+- 2026-11-17: D3 admits the alert evaluator as a service principal; D7 gains the
+  `tokenreviews` ClusterRole.
+- 2026-11-18 (#1258): D3 gains the read-only alert state key.
+- 2026-11-18 (#1262): D7: service row names are part of the contract.
+- 2026-11-18 (#1270): D8 added.
 - 2026-11-20 (#1325): D2: the files key also reads a run's retained quality
-  reports under the stage's activation prefix.
-- 2026-11-21 (#1365): Log reads bounded by a shared two-worker pool, a
-  20-second deadline and a 503 with `Retry-After`; stated as D9 since the
-  rewrite below.
-- 2026-11-23: Rewritten in the standard form. Decisions 1 to 8 are D1 to D8;
-  the log-read bound is D9; routes, permission rows, per-route behaviour and
-  the files explorer's mechanics moved to the
-  [platform API reference](../reference/platform-api.md), and the probe table
-  to [Health signals](../reference/health-signals.md). No decision changed.
-- 2026-12-09 (#1404): D1: the image is built: a release publishes and signs it
-  and stamps its digest into the payload catalog. The repository catalog pins
-  the last published image like Superset, bumped after each release, and kind,
-  onprem, Scaleway and OVHcloud deploy that pin or `PLATFORM_API_IMAGE`; deployments no longer
-  build it. `BUILD_PLATFORM_API_IMAGE` builds it into kind for API development,
-  and the kind CI workflows set it. Onprem `spec.access` stays refused (#1768).
-- 2026-12-18 (#1947): D3: on Scaleway the platform API's object-store keys
-  share the files key's bucket statement where it holds the whole bucket, so
-  each key is scoped by its IAM verbs there, not by its purpose's prefixes.
+  reports.
+- 2026-11-21 (#1365): D9: log reads are bounded.
+- 2026-12-09 (#1404): D1: a release publishes and signs the image, and
+  deployments use that pin unless `PLATFORM_API_IMAGE` names another; on kind,
+  `BUILD_PLATFORM_API_IMAGE` or a non-amd64 host still builds it from source.
+- 2026-12-18 (#1947): D3: on Scaleway the API's keys are scoped by IAM verbs,
+  not by prefix.
