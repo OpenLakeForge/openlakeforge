@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from test_local_prefetch import _CATALOG, _config, _ScriptedRunner, _toolkit
+from _local_support import _CATALOG, _config, _ScriptedRunner, _toolkit
 
 from olf.common import host_images
 from olf.common.deployment.context import Profile

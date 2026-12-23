@@ -8,6 +8,7 @@ import tarfile
 from pathlib import Path
 
 import pytest
+from _local_support import _topology
 from _tooling_support import RecordedCall, RecordingRunner
 
 from olf.common.deployment.charts import TERRAFORM_VARIABLE_KEY
@@ -28,32 +29,6 @@ def _amd64_host(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 _TOOLS = ("terraform", "docker", "kind", "kubectl", "helm")
-
-
-def _topology(*, dev: bool = True, uat: bool = False, prod: bool = False, analytics: bool = True):
-    from olf.common.profile import (
-        DeploymentProfile,
-        Preset,
-        ProviderSpec,
-        StageCapabilities,
-        StageName,
-        StageSpec,
-        resolve_topology,
-    )
-
-    capabilities = StageCapabilities(analytics=analytics, governance=analytics)
-    enabled = {StageName.DEV: dev, StageName.UAT: uat, StageName.PROD: prod}
-    return resolve_topology(
-        DeploymentProfile(
-            name="acme-data",
-            provider=ProviderSpec(type=Provider.LOCAL),
-            preset=Preset.FULL,
-            stages=tuple(
-                StageSpec(name=name, enabled=is_enabled, capabilities=capabilities)
-                for name, is_enabled in enabled.items()
-            ),
-        )
-    )
 
 
 def _config(
