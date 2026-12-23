@@ -76,8 +76,7 @@ scheme.
 
 `spec.expose` (public gateway, DNS) does not exist and fails validation as an
 unknown field. `spec.query.engine` accepts `trino`, and `duckdb` experimentally on the Slim
-preset on `local` and `onprem`; `olf infra deploy` refuses `duckdb` until it
-can be deployed (#888).
+preset on `local` and `onprem` ([reference](../reference/deployment-profile.md)).
 
 ### Query size per stage
 
