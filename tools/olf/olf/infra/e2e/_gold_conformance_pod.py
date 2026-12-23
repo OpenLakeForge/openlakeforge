@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Callable
 from datetime import date, datetime
 from decimal import Decimal
@@ -69,14 +70,43 @@ def _catalog() -> Any:
     return gold_maintenance.open_catalog()
 
 
-def cleanup() -> None:
+def _folder(catalog: Any) -> tuple[str, str]:
+    """(bucket, key prefix) of the namespace, which every one of its tables' files is under."""
+    from openlakeforge_runtime.s3_artifacts import split_s3_uri
+
+    bucket, key = split_s3_uri(catalog.load_table(catalog.list_tables(namespace())[0]).location())
+    return bucket, key.rsplit("/", 1)[0] + "/"
+
+
+def _data_files(bucket: str, prefix: str) -> dict[str, str | None]:
+    """Data files in storage, and uploads still unfinished with their upload id."""
+    from openlakeforge_runtime.s3_artifacts import s3_client
+
+    client = s3_client()
+    pages = client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix)
+    files: dict[str, str | None] = {item["Key"]: None for page in pages for item in page.get("Contents", [])}
+    for upload in client.list_multipart_uploads(Bucket=bucket).get("Uploads", []):
+        if prefix in upload["Key"]:
+            files[upload["Key"]] = upload["UploadId"]
+    return {key: upload for key, upload in files.items() if "/data/" in key}
+
+
+def cleanup() -> dict[str, int]:
+    """Drop the namespace and its tables, and report what the purge left in storage before removing that too."""
     from pyiceberg.exceptions import ForbiddenError, NoSuchNamespaceError
 
     catalog = _catalog()
     try:
         tables = catalog.list_tables(namespace())
     except NoSuchNamespaceError:
-        return
+        return {}
+    folder = _folder(catalog) if tables else None
+    referenced: set[str] = set()
+    for name in tables:
+        table = catalog.load_table(name)
+        for snapshot in table.metadata.snapshots:
+            for task in table.scan(snapshot_id=snapshot.snapshot_id).plan_files():
+                referenced.add(task.file.file_path.split("/", 3)[3])
     for view in catalog.list_views(namespace()):
         catalog.drop_view(view)
     for table in tables:
@@ -85,6 +115,22 @@ def cleanup() -> None:
         except ForbiddenError:  # a catalog that does not allow purging keeps the files
             catalog.drop_table(table)
     catalog.drop_namespace(namespace())
+    if folder is None:
+        return {}
+    from openlakeforge_runtime.s3_artifacts import s3_client
+
+    deadline = time.monotonic() + 60  # the catalog purges in the background
+    while referenced & _data_files(*folder).keys() and time.monotonic() < deadline:
+        time.sleep(2)
+    files = _data_files(*folder)
+    client, bucket = s3_client(), folder[0]
+    for key, upload in files.items():
+        if upload:
+            client.abort_multipart_upload(Bucket=bucket, Key=key, UploadId=upload)
+        else:
+            client.delete_object(Bucket=bucket, Key=key)
+    unpurged = len(referenced & files.keys())
+    return {"referenced": len(referenced), "unpurged": unpurged, "unreferenced": len(files) - unpurged}
 
 
 def setup(document: str) -> None:
@@ -132,7 +178,7 @@ def setup(document: str) -> None:
 
 
 def build(document: str) -> None:
-    """`dbt build` of the one-model project `{"model": <sql>, "evolved": <bool>}`, as a Gold step runs it."""
+    """`dbt build` of the one-model project `{"model": <sql>, "vars": {...}}`, as a Gold step runs it."""
     from openlakeforge_runtime.dbt.render_profiles import dbt_environment, dbt_executable, resolve_profiles_dir
     from openlakeforge_runtime.polaris_token import polaris_token_env
 
@@ -152,7 +198,7 @@ def build(document: str) -> None:
                     "--profiles-dir",
                     str(resolve_profiles_dir()),
                     "--vars",
-                    json.dumps({"evolved": spec["evolved"]}),
+                    json.dumps(spec["vars"]),
                 ],
             ):
                 done = subprocess.run(command, cwd=project, env=env, capture_output=True, text=True)
@@ -199,6 +245,132 @@ def read_trino(_: str) -> dict[str, Any]:
     return {"columns": columns, "rows": [dict(zip([name for name, _ in columns], row, strict=True)) for row in rows]}
 
 
+ROWS_PER_CHUNK = 500_000
+
+
+def fill(argument: str) -> None:
+    """Append `{"start": n, "rows": n}` rows of incompressible text to the source table, in chunks."""
+    import pyarrow as pa
+
+    spec = json.loads(argument)
+    schema = pa.schema([("id", pa.int64()), ("payload", pa.string())])
+    catalog = _catalog()
+    catalog.create_namespace_if_not_exists(namespace())
+    table = catalog.create_table_if_not_exists(f"{namespace()}.{SOURCE}", schema=schema)
+    end = spec["start"] + spec["rows"]
+    for start in range(spec["start"], end, ROWS_PER_CHUNK):
+        ids = range(start, min(start + ROWS_PER_CHUNK, end))
+        payload = [os.urandom(48).hex() for _ in ids]
+        table.append(pa.table({"id": ids, "payload": payload}, schema=schema))
+
+
+def _built_snapshot(catalog: Any) -> int | None:
+    from pyiceberg.exceptions import NoSuchTableError
+
+    try:
+        return catalog.load_table(f"{namespace()}.{BUILT}").metadata.current_snapshot_id
+    except NoSuchTableError:
+        return None
+
+
+def _iceberg_state(catalog: Any, seen: dict[int, list[Any]], snapshot: int | None = None) -> dict[str, Any]:
+    """`state` is None without a table, else [rows, lowest version, highest version] of its snapshot."""
+    import pyarrow.compute as pc
+    from pyiceberg.exceptions import NoSuchTableError
+
+    try:
+        table = catalog.load_table(f"{namespace()}.{BUILT}")
+    except NoSuchTableError:
+        return {"state": None, "snapshot": None}
+    snapshot = snapshot or table.metadata.current_snapshot_id
+    if snapshot is None:
+        return {"state": [0, None, None], "snapshot": None}
+    if snapshot not in seen:  # a snapshot never changes, so it is read once
+        versions = table.scan(snapshot_id=snapshot, selected_fields=("version",)).to_arrow()["version"]
+        seen[snapshot] = [len(versions), pc.min(versions).as_py(), pc.max(versions).as_py()]
+    return {"state": seen[snapshot], "snapshot": snapshot}
+
+
+def _trino_state(cursor: Any) -> dict[str, Any]:
+    from trino.exceptions import TrinoUserError
+
+    try:
+        cursor.execute(f'SELECT count(*), min(version), max(version) FROM "{namespace()}"."{BUILT}"')
+        return {"state": list(cursor.fetchall()[0])}
+    except TrinoUserError as error:
+        if error.error_name != "TABLE_NOT_FOUND":
+            raise
+        return {"state": None}
+
+
+def watch(argument: str) -> dict[str, Any]:
+    """Read the built table over and over until the file `{"stop": <path>}` exists; `trino` reads through it too."""
+    spec = json.loads(argument)
+    catalog = _catalog()
+    seen: dict[int, list[Any]] = {}
+    readers = {"iceberg": lambda: _iceberg_state(catalog, seen)}
+    if spec["trino"]:
+        from openlakeforge_runtime import gold_maintenance
+
+        cursor = gold_maintenance.connect().cursor()
+        readers["trino"] = lambda: _trino_state(cursor)
+    observations = []
+    deadline = time.monotonic() + 900
+    while not Path(spec["stop"]).exists() and time.monotonic() < deadline:
+        for reader, read in readers.items():
+            try:
+                found = read()
+            except Exception as error:  # a read that fails shows nothing, so it is only counted
+                found = {"error": f"{type(error).__name__}: {error}"[:300]}
+            observations.append({"reader": reader, "at": time.time(), **found})
+        time.sleep(0.3)
+    return {"observations": observations}
+
+
+def state(argument: str) -> dict[str, Any]:
+    """The built table now, or at the snapshot named, and the data files in storage."""
+    catalog = _catalog()
+    found = _iceberg_state(catalog, {}, int(argument) if argument else None)
+    return {**found, "files": sorted(_data_files(*_folder(catalog)))}
+
+
+def await_write(argument: str) -> dict[str, Any]:
+    """Return once storage holds a data file, finished or being uploaded, that is not in `{"known": [...]}` while
+    the table is still on `snapshot`: the running build is writing and has not committed."""
+    spec = json.loads(argument)
+    catalog = _catalog()
+    folder = _folder(catalog)
+    began = time.time()
+    while not Path(spec["stop"]).exists() and time.time() - began < 600:
+        new = _data_files(*folder).keys() - set(spec["known"])
+        # Read after the listing: still the old snapshot means nothing listed was committed.
+        if _built_snapshot(catalog) != spec["snapshot"]:
+            break
+        if new:
+            return {"began": began, "seen": time.time()}
+        time.sleep(0.1)
+    return {"began": began, "seen": None}
+
+
+def settle(_: str) -> dict[str, Any]:
+    """`state` once the snapshot and the files have not changed for 10 s."""
+    found, since = state(""), time.monotonic()
+    deadline = since + 120
+    while time.monotonic() - since < 10 and time.monotonic() < deadline:
+        time.sleep(1)
+        if (now := state("")) != found:
+            found, since = now, time.monotonic()
+    return found
+
+
+def drop_built(_: str) -> None:
+    _catalog().purge_table(f"{namespace()}.{BUILT}")
+
+
+def stop(path: str) -> None:
+    Path(path).touch()
+
+
 def _json(value: Any) -> str:
     return value.isoformat() if isinstance(value, date) else str(value)
 
@@ -211,6 +383,13 @@ if __name__ == "__main__":
         "build": build,
         "iceberg": read_iceberg,
         "trino": read_trino,
+        "fill": fill,
+        "watch": watch,
+        "state": state,
+        "await_write": await_write,
+        "settle": settle,
+        "drop_built": drop_built,
+        "stop": stop,
     }
     result = actions[action](argument)
     print(json.dumps({"namespace": namespace(), **(result or {})}, default=_json))

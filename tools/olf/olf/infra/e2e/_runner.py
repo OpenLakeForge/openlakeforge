@@ -44,7 +44,7 @@ from olf.infra.e2e._exit_chain import (
     check_stopped_schedule_is_not_applicable,
 )
 from olf.infra.e2e._glossary import check_glossary_publication
-from olf.infra.e2e._gold_conformance import check_gold_conformance
+from olf.infra.e2e._gold_conformance import check_gold_conformance, check_gold_killed_build
 from olf.infra.e2e._health import check_pods_ready
 from olf.infra.e2e._ingress import (
     check_certificate_renewal,
@@ -679,6 +679,9 @@ def full_assertions(cfg: E2EConfig) -> tuple[FullAssertion, ...]:
                 "log archive spool limit is the loss point", check_spool_limit_is_the_loss_point, "logs", tier="drill"
             )
         )
+    if drills:
+        # Kills the stage's Trino where that is the engine, so it runs after the data checks that query it.
+        assertions.append(FullAssertion("Gold build killed mid-write", check_gold_killed_build, "data", tier="drill"))
     if duckdb_selected(cfg):
         # After the pipelines: the checks query the Gold tables they built.
         # The security checks use the analyst's live pod, so they run before the last check, which ends the pods.

@@ -37,22 +37,26 @@ scenarios:
     spec:
       compute:
         engine: trino
+    checks: all
     groups: [data]
   # The query engine stays Trino, so each of these also proves Trino reads the tables the other engine wrote.
   compute-polars:
     spec:
       compute:
         engine: polars
+    checks: all
     groups: [data]
   compute-duckdb:
     spec:
       compute:
         engine: duckdb
+    checks: all
     groups: [data]
   compute-spark:
     spec:
       compute:
         engine: spark
+    checks: all
     groups: [data]
   # No Trino at all: DuckDB builds the Gold tables and answers the queries.
   query-duckdb:

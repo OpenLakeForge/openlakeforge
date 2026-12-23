@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 from pathlib import Path
 
+import pytest
 import yaml
 from openlakeforge_core.job_profiles import JobResources, JobSize, SizeCatalog
 
@@ -108,3 +109,32 @@ def test_the_build_pod_runs_dbt_ol_only_where_lineage_has_somewhere_to_go() -> N
 
     assert executable() == "dbt"
     assert executable({"name": "OPENLINEAGE_URL", "value": "http://openmetadata"}) == "dbt-ol"
+
+
+def reads(*states: tuple[float, list | None], reader: str = "iceberg") -> list[dict]:
+    return [{"reader": reader, "at": at, "state": state} for at, state in states]
+
+
+OLD, NEW = [10, 1, 1], [10, 2, 2]
+
+
+def test_readers_that_only_see_the_old_or_the_new_version_pass() -> None:
+    seen = reads((1.0, OLD), (5.0, NEW)) + reads((2.0, OLD), reader="trino")
+
+    assert conformance.reader_problems(seen, ["iceberg", "trino"], [OLD, NEW], began=0, end=3) == []
+    assert conformance.reader_problems(reads((1.0, None)), ["iceberg"], [None, NEW], began=0, end=3) == []
+
+
+@pytest.mark.parametrize("partial", [[0, None, None], [4, 2, 2], [20, 1, 2], None])
+def test_an_empty_partial_mixed_or_missing_table_is_reported(partial: list | None) -> None:
+    found = conformance.reader_problems(reads((1.0, OLD), (2.0, partial)), ["iceberg"], [OLD, NEW], began=0, end=3)
+
+    assert len(found) == 1 and str(partial) in found[0]
+
+
+def test_a_reader_that_read_nothing_before_the_kill_is_reported() -> None:
+    seen = reads((5.0, OLD)) + [{"reader": "iceberg", "at": 1.0, "error": "refused"}]
+
+    found = conformance.reader_problems(seen, ["iceberg"], [OLD, NEW], began=0, end=3)
+
+    assert "read nothing" in found[0] and "refused" in found[0]
