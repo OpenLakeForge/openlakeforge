@@ -63,8 +63,8 @@ def query(
         with applied_runtime_environment(context, env=provider) as contract:
             catalog = trino.stage_catalog_name(contract)
             if trino.glue_namespace_prefix(provider, catalog):
-                # ponytail: AWS stages share one Glue catalog behind a name prefix that
-                # SQL would have to be rewritten for; add it once the AWS root is stage-aware.
+                # AWS stages share one Glue catalog behind a name prefix that SQL would
+                # have to be rewritten for.
                 msg = "olf infra query does not support the aws provider yet: Glue schema names are prefixed per stage."
                 raise typer.Exit(code=fail(msg))
             target = trino.TrinoTarget(

@@ -32,7 +32,7 @@ from olf.infra.e2e._shell import E2EConfig, E2EError, cfg_environ, load_provider
 WARMUP = 3
 SAMPLES = 20
 CHARTS_PER_LOAD = 3
-# ponytail: generous bounds - one kind node on a shared CI runner is noisy, and
+# Generous bounds - one kind node on a shared CI runner is noisy, and
 # a forwardAuth hop is a loopback call to oauth2-proxy (a cookie decrypt, no
 # issuer round trip), so a healthy perimeter adds a few ms. These catch a
 # regression to a per-request issuer call or a sync token refresh, not jitter.
