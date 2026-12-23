@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Status | Binding |
-| Built | local ✔ (evaluator #1168 to #1173, alert policy #1203 and slices AP-a to AP-d; `alerts.supported = true`) · AWS ✘ · Azure ✘ (`alerts.supported = false`) |
+| Built | local ✔ (evaluator #1168 to #1173, alert policy #1203 and slices AP-a to AP-d; `alerts.supported = true`) · on-prem, Scaleway, OVHcloud: wired (`alerts.supported = true`) · AWS ✘ · Azure ✘ (`alerts.supported = false`) |
 
 ## Context
 

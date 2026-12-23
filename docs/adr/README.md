@@ -30,7 +30,7 @@ how user code is laid out, and `0008` for why `olf` is the only interface.
 | [0012](0012-project-revisions-and-promotion.md) | **Project revisions** — a build-once, content-addressed `ProjectRevision` covering descriptors, Floe contracts, dbt, Dagster, reports, and the project-code image digest; excludes deployment intent and every stage-rendered artifact |
 | [0013](0013-service-access-and-ingress.md) | **Service access** — one ingress switched on by `spec.access`; `<service>-<stage>` routes in the contract; HTTP on `*.localhost` by default |
 | [0014](0014-identity-and-authorization.md) | **Identity and authorization** — canonical roles, the `identity.oidc` issuer (GitHub through Dex, or external) and the sign-in perimeter; members are administered in GitHub |
-| [0015](0015-polaris-identity-provider-evaluation.md) | **Polaris identity-provider evaluation** — superseded by 0019 (2026-11-23); workloads keep Polaris's own credentials (0019 D13) |
+| 0015 | Absorbed by [0019](0019-data-plane-authorization-deferral.md) (D13). The number is not reused |
 | [0016](0016-trino-workload-authentication.md) | **Trino workload authentication — none** — every caller sends its own token and Polaris decides; fixed-user Web UI behind the perimeter; AWS keeps Glue rules until #681 |
 | [0017](0017-local-network-policy-and-rbac.md) | **Local NetworkPolicy and RBAC** — default deny for stage namespaces and the listed `olf-system` workloads, every flow a row of one file, an enforcing-dataplane gate, kindnet as the CNI, RBAC exceptions named and pinned |
 | [0018](0018-github-is-the-forge.md) | **GitHub is the forge** — source, CI, release, GHCR, and people and roles from GitHub teams through Dex; client CD in GitHub Actions not built |

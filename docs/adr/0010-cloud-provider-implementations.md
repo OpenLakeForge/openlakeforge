@@ -7,7 +7,7 @@
 
 ## Context
 
-Local and Azure use Polaris while AWS uses Glue. Shared DEV, optional UAT and
+AWS uses Glue; every other provider uses Polaris. Shared DEV, optional UAT and
 PROD stages run in one cluster (v0.3). Reusing one Glue catalog with the same
 unqualified database names would collide across stages or force a
 provider-specific SQL naming scheme. A native Glue catalog per stage is
@@ -127,7 +127,7 @@ Terraform or its state; egress opens to the addresses its host resolves to at de
 
 ## Consequences
 
-- No new Iceberg catalog technology: Polaris for local and Azure, Glue for
+- No new Iceberg catalog technology: Polaris for every provider but AWS, Glue for
   AWS.
 - Physical Glue and S3 names stay out of Deployment Profiles and
   `lakehouse_code` descriptors, but every consumer that resolves a physical

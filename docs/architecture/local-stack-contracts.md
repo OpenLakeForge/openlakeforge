@@ -17,7 +17,8 @@ Dagster and, where analytics is enabled, its own Superset. Every service
 endpoint below is namespace-qualified, because a stage-scoped pod cannot
 resolve a bare service name in another namespace.
 
-Local remains the only runnable environment today. Its credentials, basic app
+On-prem applies the same root to your own cluster
+([guide](../guides/deploy-to-your-cluster.md)). Local credentials, basic app
 auth, and port-forwarded access are development-only choices, not production
 controls.
 
@@ -27,9 +28,9 @@ Local uses a kind cluster created by the Terraform root
 `infra/terraform/foundations/local-kind`, exposed as
 `olf infra deploy --provider local --phase foundation`. The platform Terraform root
 `infra/terraform/environments/local` then applies OpenLakeForge into the
-`kind-openlakeforge-local` Kubernetes context. A future cloud implementation
-should keep the same two-root model, but its foundation would create provider
-networking and a managed Kubernetes cluster before the platform phase runs.
+`kind-openlakeforge-local` Kubernetes context. The cloud providers keep the same
+two-root model: their foundation creates a managed Kubernetes cluster before
+the platform phase runs ([Provider contracts](provider-contracts.md)).
 
 ## Storage Contract
 

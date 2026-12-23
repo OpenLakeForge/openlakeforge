@@ -3,7 +3,8 @@
 OpenLakeForge platform modules exchange provider-neutral contracts instead of
 allowing runtime code or project descriptors to select infrastructure directly.
 The contract is the portability boundary: the same project can use Polaris and
-SeaweedFS locally or on Azure, and Glue and S3 on AWS.
+SeaweedFS locally or on Azure, Polaris and the provider's object storage on
+Scaleway and OVHcloud, and Glue and S3 on AWS.
 
 Terraform remains the source of physical provider values. `olf` parses those
 values, validates them against the resolved Deployment Profile topology, and
@@ -12,7 +13,7 @@ reconciliation. Product-owned descriptors contain logical identities only.
 
 ## Versions and deployment phases
 
-Every Terraform root (local, AWS, Azure) emits native `3.0.0` contracts, and
+Every Terraform root (local, `s3-cloud`, AWS, Azure) emits native `3.0.0` contracts, and
 `olf` parses `3.0.0` only (`SUPPORTED_SCHEMA_VERSIONS` in
 `tools/olf/olf/common/contract_validation.py`, ADR 0003 D7). A `2.0.0`
 contract, left in state by a pre-v0.3 deploy, is refused with the remedy:
@@ -24,7 +25,7 @@ selected stage of a parsed v3 contract into the environment the runtimes
 read.
 
 `3.0.0` is the binding stage-aware shape, represented by strict schema, typed
-parser, and local, Azure, and AWS fixtures. A native v3 runtime must select a
+parser, and fixtures in `tools/olf/tests/fixtures`. A native v3 runtime must select a
 stage explicitly. No profile or project descriptor receives a bucket, catalog,
 provider adapter, credential, or generated endpoint.
 
@@ -69,7 +70,7 @@ A stage whose catalog is Polaris names its object store's STS endpoint in
 `stages.<name>.storage.sts_endpoint`, or runs keyed (ADR 0019 D4). With an
 endpoint, Trino's catalogs hold no storage key and read only with the
 credentials Polaris vends through STS `AssumeRole`; SeaweedFS serves STS on its
-S3 port (local and Azure). Without one, Polaris creates the catalog with
+S3 port (local, on-prem and Azure). Without one, Polaris creates the catalog with
 `stsUnavailable: true` and the stage's engines read with the stage key named by
 `credentials_secret_name`. The parser admits the second shape only for
 `storage.s3_compatible.generic`, so a SeaweedFS stage that loses its endpoint
@@ -81,8 +82,9 @@ differ. AWS on Polaris (#681) is not qualified yet.
 endpoint OLF does not run. It requires `endpoint`, `credentials_secret_name`,
 `access_key_id_key` and `secret_access_key_key` (Secret references, never key
 values) and `path_style_access: true`, and declares `sts_endpoint` and
-`sts_role_arn` together or neither. The local root emits it with
-`storage_adapter = "s3_compatible"` in its tfvars, against the in-cluster
+`sts_role_arn` together or neither. The `s3-cloud` root emits it, keyed, for
+Scaleway and OVHcloud, and the local root for your own store on on-prem. The
+local root also emits it with `storage_adapter = "s3_compatible"` in its tfvars, against the in-cluster
 SeaweedFS endpoint. With `storage_sts = false` as well it omits `sts_endpoint` and
 `sts_role_arn`, which runs keyed mode (ADR 0019 D4) against the same endpoint.
 
@@ -94,13 +96,13 @@ governance endpoints, and the stage's own catalog endpoint) may reference only
 `shared/*` or the issuing stage's own `stage/<name>/*`; a DEV binding cannot
 reference PROD's. Query follows the same rule. `stages.<name>.query` carries
 either its own `stage/<name>/query` service and endpoint (one Trino per stage)
-or `shared/query` and the shared endpoint (AWS and Azure, until the cloud
-milestone). A reference to another stage's query service is rejected, and
+or `shared/query` and the shared endpoint (AWS, Azure, Scaleway and
+OVHcloud). A reference to another stage's query service is rejected, and
 stage-scoped endpoints must differ between stages. A stage that deploys no
 Trino adds `coordinator: none` to its query binding: the endpoint stays, and
 the Polaris bootstrap removes the Trino credential an earlier deploy left and
 waits for no Trino. The local root emits the stage-scoped shape (#976);
-`shared.query` stays in the document until AWS and Azure leave the shared one,
+`shared.query` stays in the document until the cloud roots leave the shared one,
 and the local root points it at the selected stage's coordinator.
 
 `stages.<name>.orchestration.code_locations` carries the stage's Dagster
@@ -131,8 +133,8 @@ workloads. Descriptors and project revisions do not select an adapter.
 ### `shared.observability`
 
 Carries the resolved `spec.observability` block (#332) next to the
-implementation. No adapter consumes it yet; the log-archive adapter reads it
-once #22 slice b lands.
+implementation. The local root passes the applied log retention from it to the
+platform API, and the e2e log-retention and metrics checks read it.
 
 ```json
 "observability": {
@@ -149,33 +151,36 @@ once #22 slice b lands.
 ```
 
 `enabled` is what the profile asks for; `supported` is whether the provider has
-an adapter that can honour it. The local provider deploys Prometheus when
-metrics are enabled ([ADR 0024](../adr/0024-metrics-prometheus-reference-and-read-path.md));
-on AWS and Azure a Full profile reads as `metrics.enabled: true, supported: false`. The
-archive is always enabled. `alerts.supported` is `true` on the local provider,
+an adapter that can honour it. The local and `s3-cloud` roots (local, on-prem,
+Scaleway, OVHcloud) deploy Prometheus when metrics are enabled
+([ADR 0024](../adr/0024-metrics-prometheus-reference-and-read-path.md)); on AWS
+and Azure a Full profile reads as `metrics.enabled: true, supported: false`. The
+archive is always enabled. `alerts.supported` is `true` on those two roots,
 whose alert evaluator CronJob notifies webhook receivers ([ADR 0023](../adr/0023-alert-evaluation-and-webhook-delivery.md)),
 and `false` on AWS and Azure; the example above is one without receivers. `retention_days` is the retention the profile asks
 for; `retention_supported` is whether anything applies it to the stored data.
-`logs.archive.retention_supported` is `true` on the local provider, where the
-object store expires collector archives after `retention_days` ([ADR 0022](../adr/0022-pod-log-collection-and-archive-format.md)),
-and `false` on AWS and Azure, which have no collector and no lifecycle rule yet.
-`metrics.retention_supported` is `true` on the local provider, whose Prometheus
+`logs.archive.retention_supported` is `true` on local, and on on-prem with
+SeaweedFS, where the object store expires collector archives after
+`retention_days` ([ADR 0022](../adr/0022-pod-log-collection-and-archive-format.md)).
+It is `false` on on-prem with your own S3 store, on Scaleway and OVHcloud, and
+on AWS and Azure: nothing there sets a lifecycle rule.
+`metrics.retention_supported` is `true` where Prometheus is deployed, which
 deletes blocks past the retention itself. Only the archive and
 metrics carry the two retention fields. `metrics` also carries the optional `query_api` and `query_url`, the endpoint the
 platform API reads metrics from (ADR 0024, D10). `query_api` names the protocol, never the product; the only value
 is `prometheus-http-v1` (the Prometheus HTTP API's `/api/v1/query` and
 `/api/v1/query_range` with PromQL). The two are set together or both `null`, and
-only when `supported` is `true`. The local provider fills them with the
+only when `supported` is `true`. The local and `s3-cloud` roots fill them with the
 Prometheus Service, `http://prometheus.olf-system.svc:9090`, when metrics are
-enabled, and renders `null` when they are not; AWS and Azure render `null`. Alert receivers carry a name and a type, never
+enabled, and render `null` when they are not; AWS and Azure render `null`. Alert receivers carry a name and a type, never
 their Secret reference. The four capability fields appear together or not at all, so
 contracts already in state stay readable.
 
 ### `shared.access`
 
 The AWS and Azure roots emit `{ref, implementation: "access.kubectl_port_forward"}`.
-The local root emits the ingress shape (ADR 0013), whose four extra fields are
-all present or all absent:
+With `spec.access`, the local and `s3-cloud` roots emit the ingress shape (ADR
+0013), whose four extra fields are all present or all absent:
 
 ```json
 "access": {
@@ -204,11 +209,10 @@ all present or all absent:
 | `protected_routes` is exactly the enabled user-facing routes except `shared/identity` (empty when `enabled` is false) | a user-facing route left out is an open door, so `olf` rejects it |
 | `callback_url` is `<scheme>://<host>.<base_domain>/oauth2/callback` | the one redirect URI of the `perimeter` client |
 
-The local root emits `perimeter` once the perimeter adapter lands (#176); the
-AWS and Azure roots do not. When public DNS and ACME exposure is added, `olf`
-must refuse a contract that exposes routes publicly without an enabled
-perimeter. That refusal is not implemented, because no contract field says a
-route is public yet.
+The local and `s3-cloud` roots emit `perimeter` when `spec.identity` is set; the
+AWS and Azure roots do not. A published domain requires `spec.identity`: the
+profile and the `s3-cloud` root refuse one without it. `olf` does not check the
+contract for this, because no contract field says a route is public.
 
 `olf` port-forwards to every route in `protected_routes` of an enabled
 perimeter instead of using its URL, because the ingress answers a request with
@@ -284,14 +288,14 @@ reference:
 | optional `internal_url` is set only for an issuer OpenLakeForge deploys (Dex's in-cluster Service); in-cluster consumers fetch `/keys` and redeem codes at `/token` there and still compare the token's `iss` with `issuer_url` as a string | an `external` issuer is reached at `issuer_url` |
 | optional `capabilities` holds booleans `groups_in_token`, `logout_endpoint`, `email_delivery`; absent means not declared | an issuer that lacks something says so, and consumers degrade rather than break |
 
-The `identity.oidc` contract is parsed and schema-checked here. The local root
-emits it (adapter `dex`, `role_claim: groups`, the
+The `identity.oidc` contract is parsed and schema-checked here. The local and
+`s3-cloud` roots emit it (adapter `dex`, `role_claim: groups`, the
 `role_mapping` of each role to its `<org>:<team-slug>` values); the AWS and Azure
-roots do not yet. With `spec.identity.issuer: external` the local root emits
+roots do not yet. With `spec.identity.issuer: external` they emit
 the profile's issuer fields and names the client Secrets
 `oidc-client-<consumer>` (key `client-secret`) for the operator to provide. The perimeter fields are in `shared.access`.
 
-The local root also emits an optional `shared.portal` binding
+The local and `s3-cloud` roots also emit an optional `shared.portal` binding
 (`{ref: "shared/portal", implementation: "portal.static_page"}`), which is what
 the `shared/portal` route resolves to.
 
@@ -313,6 +317,9 @@ gain a stage prefix.
 
 - Local: shared Polaris service, one physical Polaris catalog per stage, and
   distinct SeaweedFS Bronze, Silver, and Gold buckets per stage.
+- On-prem: as local; with your own S3 store, the buckets are yours.
+- Scaleway and OVHcloud: shared Polaris service, one physical Polaris catalog
+  per stage, and distinct buckets per stage in the provider's object storage.
 - Azure: shared Polaris service on AKS, one physical Polaris catalog per
   stage, and distinct SeaweedFS-on-AKS buckets per stage.
 - AWS: every stage shares the account's one default Glue catalog (this
@@ -352,9 +359,9 @@ workload-identity reference; it never supplies credentials.
 
 ## Validation and migration
 
-`tools/olf/tests/common/test_provider_contracts.py` validates the local, Azure, and
-AWS fixture contracts against the published v3 JSON Schema and the typed
-parser on every test run (`olf check contracts` covers the Terraform HCL
+`tools/olf/tests/common/test_provider_contracts.py` validates the local, on-prem,
+Azure and AWS fixture contracts against the published v3 JSON Schema and the
+typed parser on every test run (`olf check contracts` covers the Terraform HCL
 surface and rendered profile/Floe output; it does not re-run the fixture
 suite). The parser rejects unknown fields and versions, missing or extra
 topology stages, incomplete capability bindings, cross-stage storage/catalog
