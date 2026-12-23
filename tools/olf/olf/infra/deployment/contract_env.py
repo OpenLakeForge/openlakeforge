@@ -70,9 +70,7 @@ def applied_contract_environment(
     stage: StageName | str | None = None,
     require_applied: bool = False,
 ) -> Iterator[ContractEnvironment]:
-    """`topology` and `stage` select which stage a v3 contract resolves to.
-    They are inert for the v2 payload the roots export today, which carries
-    one deployment's worth of bindings and no stage index.
+    """`topology` and `stage` select which stage the contract resolves to.
 
     `require_applied` is for callers that run after a platform apply: an unreadable or absent contract raises
     instead of yielding the built-in bucket and endpoint defaults."""

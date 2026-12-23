@@ -32,11 +32,9 @@ def load_provider_contracts(
 ) -> dict[str, Any] | None:
     """Read the Terraform provider_contracts output, or None before apply.
 
-    Returns the raw v2 or v3 payload; version dispatch belongs to
-    `parse_provider_contracts`, and a v3 payload only resolves once its
-    caller supplies a `DeploymentTopology` and selects a stage
-    (`build_contract_env`). The local platform root still exports v2 until it
-    switches to v3 once every stage owns its storage and catalog.
+    Returns the raw payload; validating its version belongs to
+    `parse_provider_contracts`, and it only resolves once its caller supplies
+    a `DeploymentTopology` and selects a stage (`build_contract_env`).
 
     Only a missing executable (`ExecutableNotFoundError`) is treated as
     "not applied yet" - matching its behaviour before the managed toolchain, where
