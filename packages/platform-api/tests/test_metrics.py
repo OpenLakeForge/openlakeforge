@@ -11,9 +11,9 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
+from _dagster_fakes import UNREACHABLE, FakeDagster, _as, _Handler, _Server, _settings
 from conftest import Mint
 from fastapi.testclient import TestClient
-from test_reads import UNREACHABLE, FakeDagster, _as, _Handler, _Server, _settings
 
 from openlakeforge_platform_api import metrics_routes
 from openlakeforge_platform_api.app import create_app

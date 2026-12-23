@@ -7,31 +7,15 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from _dagster_fakes import FakeDagster, _as, _settings
+from _log_fakes import DEV_BASE, RUN_ID, ObjectStore, _v2, windowed_run
 from conftest import Mint
 from fastapi.testclient import TestClient
-from test_logs import DEV_BASE, ObjectStore, _v2
-from test_reads import RUN, FakeDagster, _as, _settings
 
 from openlakeforge_platform_api.app import create_app
 from openlakeforge_platform_api.settings import Settings
 
-RUN_ID = "8f1c2d4e-0b7a-4c55-9a10-2f6e7a3b9c01"
 PATH = f"/api/v1/stages/dev/runs/{RUN_ID}/logs"
-
-
-def _seconds(stamp: str) -> float:
-    return datetime.fromisoformat(stamp).timestamp()
-
-
-def _run(start: str | None, end: str | None, created: str = "2026-10-30T23:49:00+00:00") -> dict[str, Any]:
-    return {
-        **RUN,
-        "runId": RUN_ID,
-        "status": "FAILURE" if end else "STARTED",
-        "creationTime": _seconds(created),
-        "startTime": _seconds(start) if start else None,
-        "endTime": _seconds(end) if end else None,
-    }
 
 
 def _v2_key(day: str, name: str = "dev-a") -> str:
@@ -57,7 +41,7 @@ def _v1(line: str) -> dict[str, Any]:
 def dagster() -> Iterator[FakeDagster]:
     fake = FakeDagster()
     # Crosses UTC midnight: ten minutes on each side.
-    fake.runs = [_run("2026-10-30T23:50:00+00:00", "2026-10-31T00:10:00+00:00")]
+    fake.runs = [windowed_run("2026-10-30T23:50:00+00:00", "2026-10-31T00:10:00+00:00")]
     yield fake
     fake.close()
 
@@ -153,7 +137,7 @@ def test_since_and_until_narrow_the_window_and_never_widen_it(api: TestClient, m
 def test_a_run_not_yet_started_is_read_from_its_creation_and_a_running_one_to_now(
     api: TestClient, dagster: FakeDagster, mint: Mint
 ) -> None:
-    dagster.runs = [_run(None, None, created="2026-10-31T00:04:00+00:00")]
+    dagster.runs = [windowed_run(None, None, created="2026-10-31T00:04:00+00:00")]
 
     body = _get(api, mint)
 
@@ -165,7 +149,7 @@ def test_a_run_not_yet_started_is_read_from_its_creation_and_a_running_one_to_no
 def test_a_window_longer_than_the_day_cap_is_cut_and_says_so(
     api: TestClient, dagster: FakeDagster, store: ObjectStore, mint: Mint
 ) -> None:
-    dagster.runs = [_run("2026-10-28T12:00:00+00:00", "2026-11-02T12:00:00+00:00")]
+    dagster.runs = [windowed_run("2026-10-28T12:00:00+00:00", "2026-11-02T12:00:00+00:00")]
 
     body = _get(api, mint)
 
@@ -197,7 +181,7 @@ def test_a_v1_line_archived_after_midnight_for_a_run_that_ended_before_it_is_rea
     api: TestClient, dagster: FakeDagster, store: ObjectStore, mint: Mint
 ) -> None:
     # The archiver ran at 00:00:05 and read the hour before it, so its object sits in the next day's partition.
-    dagster.runs = [_run("2026-10-30T23:30:00+00:00", "2026-10-30T23:59:30+00:00")]
+    dagster.runs = [windowed_run("2026-10-30T23:30:00+00:00", "2026-10-30T23:59:30+00:00")]
     store.objects.clear()
     store.archive(
         "activations/dev/logs/k8s/namespace=olf-dev/date=2026-10-31/hour=00/k8s-logs-20261031T000005Z.ndjson.gz",
@@ -240,7 +224,7 @@ def test_a_short_run_after_a_busy_day_opens_only_the_objects_uploaded_since_it_s
     api: TestClient, dagster: FakeDagster, store: ObjectStore, mint: Mint
 ) -> None:
     # The e2e drill-down: hours of the stage's objects before a run of a few minutes.
-    dagster.runs = [_run("2026-10-31T10:00:00+00:00", "2026-10-31T10:04:00+00:00")]
+    dagster.runs = [windowed_run("2026-10-31T10:00:00+00:00", "2026-10-31T10:04:00+00:00")]
     store.objects.clear()
     earlier = datetime(2026, 10, 31, 8, 0, tzinfo=UTC)
     for n in range(120):
@@ -266,7 +250,7 @@ def test_a_short_run_after_an_outage_flush_lists_and_opens_only_its_own_hour(
 ) -> None:
     # An e2e run: the spool-limit drill flushed hours of spooled lines during a run of a few minutes, so
     # their upload time is inside the run's window and the upload skip cannot rule them out.
-    dagster.runs = [_run("2026-10-31T10:00:00+00:00", "2026-10-31T10:04:00+00:00")]
+    dagster.runs = [windowed_run("2026-10-31T10:00:00+00:00", "2026-10-31T10:04:00+00:00")]
     store.objects.clear()
     flushed = datetime(2026, 10, 31, 10, 1, tzinfo=UTC)
     for hour in range(10):
@@ -327,7 +311,7 @@ def test_a_sparse_search_pages_through_the_day_cap_and_returns_every_match_once(
     api: TestClient, dagster: FakeDagster, store: ObjectStore, mint: Mint
 ) -> None:
     # Five days of a run, one read covering three: matches on the first and the last day only, and two that tie.
-    dagster.runs = [_run("2026-10-28T12:00:00+00:00", "2026-11-02T12:00:00+00:00")]
+    dagster.runs = [windowed_run("2026-10-28T12:00:00+00:00", "2026-11-02T12:00:00+00:00")]
     store.objects.clear()
     for day in ("2026-10-28", "2026-10-29", "2026-10-30", "2026-10-31", "2026-11-01", "2026-11-02"):
         store.archive(_v2_key(day, "dev-hay"), [_v2(f"{day}T{h:02d}:00:00Z", f"hay {day} {h}") for h in range(13, 23)])
