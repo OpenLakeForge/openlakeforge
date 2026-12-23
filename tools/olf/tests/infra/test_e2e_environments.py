@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from conftest import e2e_cfg
 
-from olf.infra.e2e import _runner
+from olf.infra.e2e import _runner, _shell
 from olf.infra.e2e._shell import ENVIRONMENTS
 
 ROUTES_LABEL = "landing page routes"
@@ -132,3 +132,20 @@ def test_a_customer_store_ops_bucket_is_reached_at_its_endpoint(
     with _artifacts.ops_bucket_client(e2e_cfg(tmp_path, env="onprem")) as (client, bucket):
         assert (client, bucket) == ("client", "ops")
     assert seen == [("http://s3.customer.test:9000", None)]
+
+
+def test_the_provider_contract_is_read_only_when_the_configuration_holds_none(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    reads: list[str] = []
+    monkeypatch.setattr(
+        _shell.contract_state, "load_provider_contracts", lambda root, **_: reads.append(root) or {"read": True}
+    )
+    cfg = e2e_cfg(tmp_path, env="local")
+
+    held = dataclasses.replace(cfg, provider_contracts={"held": True})
+    assert _shell.load_provider_contracts_or_raise(held) == {"held": True}
+    assert not reads
+
+    assert _shell.load_provider_contracts_or_raise(cfg) == {"read": True}
+    assert reads == [str(cfg.contract_terraform_dir)]
