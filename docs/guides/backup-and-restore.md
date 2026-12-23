@@ -142,7 +142,9 @@ In order:
 5. Makes each bucket equal to the backup's. Objects written after the backup
    are deleted, because the pipelines read whatever a prefix holds and would
    ingest a stray file as data. The listing is compared with the inventory by
-   key and size.
+   key and size. The exception is the ops bucket's logs under
+   `activations/<stage>/logs/v2/` and `platform/logs/v2/`: the log collector
+   keeps running, so a log the backup does not hold is left there.
 6. Scales back up: the shared services, then the stages, the daemons last.
    Resumes the CronJobs.
 7. Reconciles the platform (the platform phase) and reactivates, in each stage,
