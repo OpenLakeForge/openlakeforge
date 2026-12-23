@@ -423,9 +423,7 @@ def _interrupt(*args: object, **kwargs: object) -> None:
     raise KeyboardInterrupt
 
 
-@pytest.mark.parametrize(
-    ("delete_refused", "expected"), [(False, "query cancelled"), (True, "could not be cancelled")]
-)
+@pytest.mark.parametrize(("delete_refused", "expected"), [(False, "query cancelled"), (True, "could not be cancelled")])
 def test_ctrl_c_while_paging_cancels_the_query_on_the_server(
     duckdb_api: FakeQueryAPI, monkeypatch: pytest.MonkeyPatch, delete_refused: bool, expected: str
 ) -> None:
