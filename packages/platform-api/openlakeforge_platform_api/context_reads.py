@@ -55,6 +55,7 @@ from openlakeforge_platform_api.context_models import (
     TermSummary,
 )
 from openlakeforge_platform_api.declared_source import DeclaredProject, DeclaredUnavailable
+from openlakeforge_platform_api.query_engine import table_prefix
 
 log = logging.getLogger(__name__)
 
@@ -258,16 +259,8 @@ def get_glossary_term(request: Request, stage: str, fqn: str) -> GlossaryTermCon
 
 def _table(request: Request, stage: str, schema: str, table: str) -> str | None:
     """The name a person's query uses for the table in `stage`, or None when the stage offers no query."""
-    settings = request.app.state.settings
-    if settings.query_engine == "duckdb":
-        # The query gateway attaches the stage's catalog as `lake` on every person's pod, whatever its Polaris name.
-        return f"lake.{schema}.{table}" if stage in settings.query_gateways else None
-    endpoint = settings.query_endpoints.get(stage)
-    if endpoint is None:
-        return None
-    # A stage whose catalog shares schemas with other stages prefixes its own (AWS Glue); none locally.
-    prefix = settings.superset_schema_prefixes.get(stage, "")
-    return f"{endpoint.catalog}.{prefix}{schema}.{table}"
+    prefix = table_prefix(request.app.state.settings, stage)
+    return None if prefix is None else f"{prefix}{schema}.{table}"
 
 
 def _summary(project: DeclaredProject, model: SemanticModel, metric: SemanticMetric) -> MetricSummary:
