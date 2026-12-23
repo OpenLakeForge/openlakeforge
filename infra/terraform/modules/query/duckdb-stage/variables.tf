@@ -120,7 +120,7 @@ variable "memory_limit" {
 }
 
 variable "tmp_size" {
-  description = "Size limit of the emptyDir at /tmp, where DuckDB spills."
+  description = "Size limit of the emptyDir at /tmp, where DuckDB spills, in Mi or Gi; the server caps the spill at 80% of it."
   type        = string
   default     = "1Gi"
 }
