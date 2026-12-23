@@ -103,20 +103,21 @@ E1_PINS: tuple[tuple[str, tuple[str, ...]], ...] = (
     # ADR 0026 D8: each stage's Job mints its query gateway's key in olf-system and copies it to the query namespace.
     *((f"query-gateway-key-{s}", ("query-gateway-key", f"olf-query-gateway-key-{s}")) for s in StageName),
 )
-# ADR 0017 E2 to E5 and E7: (role kind, role glob, subject glob, the only resources a risky rule may name).
+# ADR 0017 E2 to E5: (role kind, role glob, subject glob, the only resources a risky rule may name).
 EXCEPTIONS: tuple[tuple[str, str, str, frozenset[str]], ...] = (
     ("Role", "openmetadata*", "openmetadata*", frozenset({"pods", "configmaps", "secrets", "jobs", "cronjobs"})),  # E2
     ("Role", "dagster*", "dagster*", frozenset({"pods", "jobs", "secrets"})),  # E3
     ("ClusterRole", "traefik*", "traefik*", frozenset({"secrets"})),  # E4
     ("Role", "cert-manager*", "cert-manager*", frozenset({"secrets"})),  # E5: the webhook's dynamic-serving Role
     ("ClusterRole", "cert-manager*", "cert-manager*", frozenset({"secrets", "pods", "services"})),  # E5 + solvers
-    (
-        "ClusterRole",
-        "agent-sandbox-controller",
-        "agent-sandbox-controller",
-        frozenset({"persistentvolumeclaims", "pods", "services"}),
-    ),  # E7
 )
+# ADR 0017 E7: the agent-sandbox controller creates pods in the DuckDB query namespaces, through this ClusterRole. Outside
+# them it may touch none of what it writes there.
+SANDBOX_CONTROLLER = ("agent-sandbox-system", "agent-sandbox-controller")
+QUERY_NAMESPACES = frozenset(f"{stage_namespace(stage)}-query" for stage in StageName)
+E7_RESOURCES = frozenset({"persistentvolumeclaims", "pods", "services"})
+E7 = ("ClusterRole", "agent-sandbox-controller", "agent-sandbox-controller", E7_RESOURCES)
+E7_CONFINED = E7_RESOURCES | {"networkpolicies", "*"}
 
 
 def _selector(labels: dict[str, str]) -> str:
@@ -559,9 +560,15 @@ def _subjects(binding: dict[str, Any], accounts: list[tuple[str, str]]) -> list[
     return sorted(found)
 
 
-def _rule_problem(kind: str, role: str, subject: str, rule: dict[str, Any]) -> bool:
-    """True when this rule is not covered by ADR 0017 for the subject (E1 pins, E2 to E5 and E7 tuples)."""
+def _rule_problem(kind: str, role: str, account: tuple[str, str], bound_in: str | None, rule: dict[str, Any]) -> bool:
+    """True when this rule, bound in a namespace or (None) cluster-wide, is not covered by ADR 0017 for the account
+    (E1 pins, E2 to E5 tuples, E7)."""
     resources, verbs = set(rule.get("resources") or []), set(rule.get("verbs") or [])
+    subject, exceptions = account[1], EXCEPTIONS
+    if account == SANDBOX_CONTROLLER and bound_in in QUERY_NAMESPACES:
+        exceptions = (*EXCEPTIONS, E7)
+    elif account == SANDBOX_CONTROLLER and resources & E7_CONFINED:
+        return True
     names = rule.get("resourceNames") or []
     pins = next((patterns for glob, patterns in E1_PINS if fnmatch.fnmatch(subject, glob)), None)
     if pins is not None:
@@ -581,7 +588,7 @@ def _rule_problem(kind: str, role: str, subject: str, rule: dict[str, Any]) -> b
         return True
     return not any(
         kind == k and fnmatch.fnmatch(role, r) and fnmatch.fnmatch(subject, s) and resources <= allowed
-        for k, r, s, allowed in EXCEPTIONS
+        for k, r, s, allowed in exceptions
     )
 
 
@@ -600,7 +607,7 @@ def grant_problems(
         role = get_role(ref, role_namespace)
         for namespace, name in subjects:
             for rule in role.get("rules") or []:
-                if _rule_problem(ref["kind"], ref["name"], name, rule):
+                if _rule_problem(ref["kind"], ref["name"], (namespace, name), role_namespace, rule):
                     problems.append(
                         f"{ref['kind']} {ref['name']} (bound in {role_namespace or 'cluster'}) gives "
                         f"{namespace}/{name} what ADR 0017 does not name: {rule.get('resources')} "

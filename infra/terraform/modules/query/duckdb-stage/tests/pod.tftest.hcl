@@ -17,6 +17,10 @@ variables {
   image               = "duckdb-query:test"
   cluster_issuer_name = "local-ca"
   allowed_directories = ["s3://olf-dev-silver/", "http://polaris.olf-system:8181/api/catalog"]
+  agent_sandbox = {
+    service_account = { name = "agent-sandbox-controller", namespace = "agent-sandbox-system" }
+    cluster_roles   = ["agent-sandbox-controller", "agent-sandbox-controller-extensions"]
+  }
 }
 
 run "the_pod_template_is_released_into_the_query_namespace_with_the_stage_locations" {
