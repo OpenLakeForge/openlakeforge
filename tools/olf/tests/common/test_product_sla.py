@@ -18,7 +18,7 @@ from openlakeforge_core import (
     load_lakehouse_inventory,
     parse_sla,
 )
-from openlakeforge_services.governance import freshness_policy
+from openlakeforge_services.governance_payloads import freshness_policy
 from test_business_metadata import GOVERNANCE as BUSINESS_GOVERNANCE
 from test_business_metadata import _deploy, _fake
 from test_product_dependencies import _model, _schema

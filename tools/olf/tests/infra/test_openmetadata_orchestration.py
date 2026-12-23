@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from conftest import write_floe_entity
 from fake_openmetadata import FakeOpenMetadata
-from openlakeforge_services import governance
+from openlakeforge_services import governance_payloads as governance
 
 from olf.infra import openmetadata as om
 
