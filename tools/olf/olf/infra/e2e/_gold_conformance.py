@@ -72,7 +72,7 @@ _VALUES: tuple[tuple[Any, ...], ...] = (
         "1969-07-20",
         "1969-07-20T20:17:40.000001",
         "1969-12-31T23:59:59.999999+00:00",
-        "Ünïcode \"quoted\" O'Brien",
+        'Ünïcode "quoted" O\'Brien',
         [],
         {"a": -1, "b": None},
         {"ключ": -1, "none": None},

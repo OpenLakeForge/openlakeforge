@@ -35,7 +35,7 @@ models:
 """
 PROJECT_FILES = {
     "dbt_project.yml": DBT_PROJECT,
-    "packages.yml": 'packages:\n  - local: "{{ env_var(\'OPENLAKEFORGE_DBT_PACKAGES_DIR\') }}/openlakeforge_dbt"\n',
+    "packages.yml": "packages:\n  - local: \"{{ env_var('OPENLAKEFORGE_DBT_PACKAGES_DIR') }}/openlakeforge_dbt\"\n",
     "macros/generate_schema_name.sql": """
 {% macro generate_schema_name(custom_schema_name, node) -%}
   {{ openlakeforge_dbt.generate_schema_name(custom_schema_name, node) }}
