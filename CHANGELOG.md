@@ -51,7 +51,8 @@ for how a release is cut and verified.
 - A nightly and on-demand workflow, `e2e-scenarios.yml`, deploys each scenario of
   `.github/e2e-scenarios.yaml` on its own kind cluster and runs only its part of the e2e suite. The
   scenarios build the data with each compute engine and query it with each query engine, and cover
-  access and recovery, governance, observability, and the promotion from DEV to PROD.
+  access and recovery, governance, observability, and the promotion from DEV to PROD. Weekly ones
+  run the slow drills: logs, measurements, image pull, stage removal, and backup and restore.
 - `spec.provider.account` names the Azure resource group (`resource_group`, and
   `create_resource_group`, default `false`), and `AZURE_NODE_VM_SIZE` sets the node
   VM size, so neither needs a tfvars file. `olf infra deploy`, `plan` and `destroy`

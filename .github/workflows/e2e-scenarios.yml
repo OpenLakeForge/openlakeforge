@@ -2,27 +2,36 @@ name: E2E scenarios
 
 # Deploys each scenario of .github/e2e-scenarios.yaml on its own kind cluster and runs its part of the e2e suite there.
 # The jobs run at the same time, and one that fails does not stop the others. The project image goes straight into
-# kind, so a run pushes nothing to a registry.
+# kind; only `image-pull` pushes it to a registry, in a job of its own, so no other job holds a token that can.
 
 on:
   workflow_dispatch:
     inputs:
       scenarios:
-        description: Space-separated scenario names from .github/e2e-scenarios.yaml. Empty runs every one.
+        description: Space-separated scenario names from .github/e2e-scenarios.yaml. Empty runs the nightly ones.
         type: string
         default: ""
   workflow_call:
     inputs:
       scenarios:
-        description: Space-separated scenario names from .github/e2e-scenarios.yaml. Empty runs every one.
+        description: Space-separated scenario names from .github/e2e-scenarios.yaml. Empty runs the nightly ones.
         type: string
         default: ""
   schedule:
     # Clear of the nightly full e2e (02:00 UTC), the external project e2e and the upgrade drill.
     - cron: "17 0 * * *"
+    # Saturdays: the scenarios marked `weekly`. The `select` job compares with this text.
+    - cron: "17 6 * * 6"
 
 permissions:
   contents: read
+
+env:
+  # Outside the checkout, the way a consumer's project is.
+  PROJECT_DIR: ${{ github.workspace }}/../lakehouse-project
+  # The catalog pins the last published images; deploy this checkout's platform API and Superset instead.
+  BUILD_PLATFORM_API_IMAGE: "true"
+  BUILD_SUPERSET_IMAGE: "true"
 
 jobs:
   select:
@@ -30,6 +39,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       scenarios: ${{ steps.select.outputs.scenarios }}
+      image-pull: ${{ steps.select.outputs.image-pull }}
     steps:
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -38,19 +48,26 @@ jobs:
         id: select
         env:
           REQUESTED: ${{ inputs.scenarios }}
+          WEEKLY: ${{ github.event.schedule == '17 6 * * 6' }}
         run: |
           set -euo pipefail
-          all="$(yq -o=json -I=0 '.scenarios | keys' .github/e2e-scenarios.yaml)"
-          selected="$(jq -cn --arg requested "${REQUESTED}" --argjson all "${all}" '
+          all="$(yq -o=json -I=0 '.scenarios' .github/e2e-scenarios.yaml)"
+          selected="$(jq -cn --arg requested "${REQUESTED}" --argjson weekly "${WEEKLY}" --argjson all "${all}" '
             ($requested | split(" ") | map(select(. != "")) | unique) as $names
-            | ($names - $all) as $unknown
-            | if $unknown != [] then error("unknown scenario \($unknown | join(", ")); expected \($all | join(", "))")
-              elif $names == [] then $all else $names end')"
-          echo "scenarios=${selected}" | tee -a "${GITHUB_OUTPUT}"
+            | ($names - ($all | keys)) as $unknown
+            | if $unknown != []
+              then error("unknown scenario \($unknown | join(", ")); expected \($all | keys | join(", "))")
+              elif $names == [] then [$all | to_entries[] | select((.value.weekly // false) == $weekly) | .key]
+              else $names end')"
+          {
+            echo "scenarios=$(jq -c '. - ["image-pull"]' <<< "${selected}")"
+            echo "image-pull=$(jq -c 'any(. == "image-pull")' <<< "${selected}")"
+          } | tee -a "${GITHUB_OUTPUT}"
 
   scenario:
     name: ${{ matrix.scenario }}
     needs: select
+    if: needs.select.outputs.scenarios != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
@@ -59,12 +76,8 @@ jobs:
         scenario: ${{ fromJSON(needs.select.outputs.scenarios) }}
     env:
       SCENARIO: ${{ matrix.scenario }}
-      # Outside the checkout, the way a consumer's project is.
-      PROJECT_DIR: ${{ github.workspace }}/../lakehouse-project
-      # The catalog pins the last published images; deploy this checkout's platform API and Superset instead.
-      BUILD_PLATFORM_API_IMAGE: "true"
-      BUILD_SUPERSET_IMAGE: "true"
-    steps:
+    # `image-pull` runs these same steps, so they name the scenario by SCENARIO and never by the matrix.
+    steps: &steps
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
 
@@ -107,7 +120,7 @@ jobs:
 
       - name: Install Chromium for the operator journey screenshots
         # Playwright is not a dependency of olf, so it is added to this install only.
-        if: matrix.scenario == 'observability'
+        if: env.SCENARIO == 'observability'
         env:
           PLAYWRIGHT_VERSION: "1.64.1"
         run: |
@@ -149,14 +162,14 @@ jobs:
 
       - name: Render the provider contract
         # In the project: inside a checkout, olf reads that checkout's own Terraform root instead of the deployed one.
-        if: matrix.scenario == 'promotion'
+        if: env.SCENARIO == 'promotion'
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
           mkdir -p "${GITHUB_WORKSPACE}/.tmp/contract"
           olf infra platform contract -f openlakeforge.yaml > "${GITHUB_WORKSPACE}/.tmp/contract/provider-contracts.json"
 
       - name: Upload the provider contract
-        if: matrix.scenario == 'promotion'
+        if: env.SCENARIO == 'promotion'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: rendered-provider-contract-${{ github.run_id }}
@@ -164,6 +177,20 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
+
+      - name: Log in to GHCR and create the pull Secret
+        # The profile names GHCR, so the next step pushes there. One fixed tag, so the package does not grow with
+        # every run. The Secret holds the job's own token, which ends with the job.
+        if: env.SCENARIO == 'image-pull'
+        env:
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          docker login ghcr.io --username "${REGISTRY_USER}" --password-stdin <<< "${REGISTRY_TOKEN}"
+          kubectl -n olf-dev create secret docker-registry ghcr-pull --docker-server=ghcr.io \
+            --docker-username="${REGISTRY_USER}" --docker-password="${REGISTRY_TOKEN}"
+          echo "PROJECT_CODE_IMAGE_TAG=nightly" >> "${GITHUB_ENV}"
 
       - name: Build the project image and activate it in DEV
         working-directory: ${{ env.PROJECT_DIR }}
@@ -181,7 +208,8 @@ jobs:
       - name: Promote the revision to PROD and run its checks there
         # Promotion activates the revision DEV runs, builds nothing and copies no data: PROD's lakehouse buckets must
         # list the same objects before and after it.
-        if: matrix.scenario == 'promotion'
+        id: promote
+        if: contains(fromJSON('["promotion", "restore", "stage-removal"]'), env.SCENARIO)
         working-directory: ${{ env.PROJECT_DIR }}
         env:
           # `stage-buckets` takes no profile; it reads the cluster from the environment.
@@ -201,13 +229,43 @@ jobs:
             || { echo "::error::promotion wrote to PROD's lakehouse buckets"; exit 1; }
           mapfile -t groups < <(yq '.scenarios[strenv(SCENARIO)].promote[] | "--group=" + .' \
             "${GITHUB_WORKSPACE}/.github/e2e-scenarios.yaml")
-          olf infra e2e run -f openlakeforge.yaml --stage prod --suite full --checks core "${groups[@]}"
+          echo "revision=${revision}" >> "${GITHUB_OUTPUT}"
+          # Without a group olf would run them all.
+          [ "${#groups[@]}" -eq 0 ] \
+            || olf infra e2e run -f openlakeforge.yaml --stage prod --suite full --checks core "${groups[@]}"
+
+      - name: Prove the pods pull the project image with the pull Secret
+        # `--allow-public`, because the package answers anonymous pulls: this proves the mechanism, not that a private
+        # image is pullable (docs/guides/promote-dev-to-prod.md has that procedure).
+        if: env.SCENARIO == 'image-pull'
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: olf infra e2e registry-pull -f openlakeforge.yaml --stage dev --allow-public
+
+      - name: Turn PROD's governance off, remove PROD and enable it again
+        if: env.SCENARIO == 'stage-removal'
+        uses: ./.github/actions/stage-drill
+        env:
+          KUBE_CONTEXT: kind-openlakeforge-local
+        with:
+          profile: ${{ env.PROJECT_DIR }}/openlakeforge.yaml
+          revision: ${{ steps.promote.outputs.revision }}
+
+      - name: Back up, destroy, rebuild, restore and verify
+        if: env.SCENARIO == 'restore'
+        uses: ./.github/actions/restore-drill
+        env:
+          KUBE_CONTEXT: kind-openlakeforge-local
+        with:
+          profile: ${{ env.PROJECT_DIR }}/openlakeforge.yaml
+          stages: dev prod
 
       - name: Collect the evidence
-        # upload-artifact rejects a path with '..', so what the checks saved is copied into the workspace.
+        # upload-artifact rejects a path with '..', so what the checks saved is copied into the workspace. Of the
+        # restore drill only the report: its backup holds all the data in the clear.
         if: always()
         run: |
           mkdir -p .tmp/evidence
+          cp -R .tmp/restore-drill/report .tmp/evidence/restore-drill 2>/dev/null || true
           for directory in e2e-evidence walkthrough-screenshots; do
             cp -R "${PROJECT_DIR}/.tmp/${directory}" .tmp/evidence/ 2>/dev/null || true
           done
@@ -216,7 +274,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: e2e-${{ matrix.scenario }}-evidence-${{ github.run_id }}
+          name: e2e-${{ env.SCENARIO }}-evidence-${{ github.run_id }}
           path: .tmp/evidence
           include-hidden-files: true
           if-no-files-found: ignore
@@ -234,11 +292,24 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: e2e-${{ matrix.scenario }}-diagnostics-${{ github.run_id }}
+          name: e2e-${{ env.SCENARIO }}-diagnostics-${{ github.run_id }}
           path: .tmp/diagnostics
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 14
+
+  image-pull:
+    name: image-pull
+    needs: select
+    if: needs.select.outputs.image-pull == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: write
+    env:
+      SCENARIO: image-pull
+    steps: *steps
 
   contract:
     name: Compare the provider contract

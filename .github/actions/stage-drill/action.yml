@@ -4,7 +4,7 @@ description: >
   PROD with governance off (no `polaris-om-creds`, no Trino crawl in PROD, both
   kept in DEV), PROD removed with `--allow-stage-removal` (its namespace and
   Polaris principals gone), and PROD enabled again (the project revision
-  activated and the core e2e suite passing on fresh credentials). Ends with the
+  activated, its data and isolation checks passing on fresh credentials). Ends with the
   secret-exposure scan. Changes the profile file and puts it back: run it after
   the steps that need the original, and before the restore drill. Needs `olf`
   and `kubectl` on PATH, a deployment made from the profile by the same `olf`,
@@ -86,7 +86,7 @@ runs:
         olf infra e2e stage-drill principals --present dev --present prod -f "${DRILL_PROFILE}"
         olf infra e2e stage-drill crawl --present dev -f "${DRILL_PROFILE}"
 
-    - name: Activate the revision in PROD and run the core suite there (Trino and a product pipeline, new credentials)
+    - name: Activate the revision in PROD and check it there (Trino and a product pipeline, new credentials)
       uses: ./.github/actions/deploy-stage
       with:
         profile: ${{ inputs.profile }}
@@ -94,6 +94,7 @@ runs:
         revision: ${{ inputs.revision }}
         e2e-env: local
         e2e-checks: core
+        e2e-groups: data isolation
 
     - name: Check PROD has the crawl again, then scan the cluster and the drill logs for Secret values
       shell: bash
