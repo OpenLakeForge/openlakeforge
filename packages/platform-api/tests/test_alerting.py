@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import ssl
 import threading
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -53,8 +53,8 @@ class FakeDagster(DagsterClient):
     def list_schedules(self) -> list[DagsterSchedule]:
         return []
 
-    def list_runs(self, *, job_name: str = "", limit: int = 20) -> list[DagsterRun]:
-        return self.runs
+    def list_runs_by_job(self, job_names: Sequence[str], *, limit: int) -> dict[str, list[DagsterRun]]:
+        return {name: self.runs for name in job_names}
 
     def _read(self) -> None:
         if self.unreadable:
@@ -777,9 +777,9 @@ def test_a_stage_whose_dagster_stalls_is_unreadable_within_its_bound_and_the_oth
     released = threading.Event()
 
     class Stalled(FakeDagster):
-        def list_runs(self, *, job_name: str = "", limit: int = 20) -> list[DagsterRun]:
+        def list_runs_by_job(self, job_names: Sequence[str], *, limit: int) -> dict[str, list[DagsterRun]]:
             released.wait(timeout=30)
-            return []
+            return {}
 
     bucket, notifier = FakeBucket(), FakeNotifier()
     dagster = {"dev": Stalled(), "prod": FakeDagster([_failed()])}

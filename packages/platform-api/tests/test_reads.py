@@ -97,13 +97,19 @@ class FakeDagster(_Server):
             repository = {"name": "__repository__", "location": {"name": "project-code"}, "jobs": self.jobs}
             return {"repositoriesOrError": {"__typename": "RepositoryConnection", "nodes": [repository]}}
         if "query Runs" in query:
-            job = variables["filter"].get("pipelineName")
-            runs = [run for run in self.runs if not job or run["jobName"] == job][: variables["limit"]]
-            return {"runsOrError": {"__typename": "Runs", "results": runs}}
+            return {"runsOrError": self._runs(variables["filter"], variables["limit"])}
+        if "query LatestRunsByJob" in query:
+            limit = variables["limit"]
+            return {alias: self._runs(of, limit) for alias, of in variables.items() if alias != "limit"}
         run = next((run for run in self.runs if run["runId"] == variables["runId"]), None)
         if run is None:
             return {"runOrError": {"__typename": "RunNotFoundError", "message": "not found"}}
         return {"runOrError": {"__typename": "Run", **run}}
+
+    def _runs(self, run_filter: dict[str, Any], limit: int) -> dict[str, Any]:
+        job = run_filter.get("pipelineName")
+        runs = [run for run in self.runs if not job or run["jobName"] == job][:limit]
+        return {"__typename": "Runs", "results": runs}
 
 
 class FakeOpenMetadata(_Server):
