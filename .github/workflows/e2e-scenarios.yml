@@ -129,7 +129,7 @@ jobs:
 
       - name: Build the project image and activate it in DEV
         working-directory: ${{ env.PROJECT_DIR }}
-        run: olf infra deploy --phase artifacts -f openlakeforge.yaml
+        run: olf infra deploy --phase artifacts
 
       - name: Run the scenario's checks
         working-directory: ${{ env.PROJECT_DIR }}
