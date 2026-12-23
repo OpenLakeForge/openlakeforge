@@ -34,6 +34,7 @@ def test_split_s3_uri_rejects_anything_but_a_bucket_uri(uri: str) -> None:
 def test_split_s3_uri_separates_bucket_and_key() -> None:
     assert s3_artifacts.split_s3_uri("s3://ops/a/b.json") == ("ops", "a/b.json")
     assert s3_artifacts.split_s3_uri("s3://ops") == ("ops", "")
+    assert s3_artifacts.is_s3_uri("s3://ops") and not s3_artifacts.is_s3_uri("file:///ops")
 
 
 def test_read_json_uri_returns_the_object_and_refuses_other_json(s3: _FakeS3) -> None:

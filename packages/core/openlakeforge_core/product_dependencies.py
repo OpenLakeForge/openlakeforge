@@ -53,6 +53,13 @@ class ProductDependencies:
             found.setdefault(dependency.consumer, []).append(dependency.producer)
         return {consumer: tuple(sorted(producers)) for consumer, producers in sorted(found.items())}
 
+    @property
+    def consumers_by_producer(self) -> dict[str, tuple[str, ...]]:
+        found: dict[str, list[str]] = {}
+        for dependency in self.dependencies:
+            found.setdefault(dependency.producer, []).append(dependency.consumer)
+        return {producer: tuple(sorted(consumers)) for producer, consumers in sorted(found.items())}
+
     def launch_order(self, products: Sequence[str]) -> list[str]:
         """`products` with each one after the products it consumes (among `products`), otherwise in the given order.
 

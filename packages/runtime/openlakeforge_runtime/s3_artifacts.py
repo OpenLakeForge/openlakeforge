@@ -10,6 +10,10 @@ import boto3
 from botocore.client import Config
 
 
+def is_s3_uri(uri: str) -> bool:
+    return uri.startswith("s3://")
+
+
 def read_json_uri(uri: str) -> dict:
     value = json.loads(read_text_uri(uri))
     if not isinstance(value, dict):

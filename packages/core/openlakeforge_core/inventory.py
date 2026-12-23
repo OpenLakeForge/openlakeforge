@@ -428,6 +428,13 @@ def _lakehouse_root(path: Path) -> Path:
     return candidate / "lakehouse_code" if (candidate / "lakehouse_code").is_dir() else candidate
 
 
+def _source_table_names(source: Mapping[str, Any]) -> set[str]:
+    resources = source.get("resources")
+    if not isinstance(resources, list):
+        return set()
+    return {resource["name"] for resource in resources if isinstance(resource, Mapping) and "name" in resource}
+
+
 def _product(path: Path, domain_name: str, product: Mapping[str, Any], index: int) -> Product:
     label = product.get("id") or f"products[{index}]"
     product_id = product.get("id")
