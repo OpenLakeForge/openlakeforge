@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from openlakeforge_services import governance
+from openlakeforge_services import governance_payloads as governance
 
 
 def _domain(**overrides: object) -> governance.DomainSpec:
