@@ -6,19 +6,16 @@ from pathlib import Path
 
 import pytest
 from _cloud_support import with_tags
-from _tooling_support import RecordedCall, RecordingRunner
+from _tooling_support import RecordedCall, RecordingRunner, _fail, _ok, _toolkit
 
 from olf.common.deployment.context import DeploymentContext, Profile
 from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
 from olf.common.profile import DeploymentProfile, Preset, Provider, ProviderSpec, StageName, StageSpec, resolve_topology
 from olf.common.tooling.process import CommandResult
-from olf.common.tooling.resolver import PathExecutableResolver
-from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.aws import AwsBackend
 from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 
-_TOOLS = ("terraform", "docker", "kind", "kubectl", "helm", "aws", "az")
 _FACTS = FoundationFacts(
     cluster_name="eks-openlakeforge-poc",
     kube_context="eks-openlakeforge-poc",
@@ -56,33 +53,6 @@ def _config(tmp_path: Path, *, profile: Profile = Profile.FULL) -> CloudDeployme
     topology = replace(topology, api_access_cidrs=("203.0.113.0/24",))
     context = DeploymentContext.aws(repo_root=tmp_path, profile=profile, topology=topology)
     return CloudDeploymentConfig.from_environment({}, context=context)
-
-
-def _toolkit(runner: RecordingRunner) -> Toolkit:
-    from olf.common.tooling.docker import Docker
-    from olf.common.tooling.helm import Helm
-    from olf.common.tooling.kind import Kind
-    from olf.common.tooling.kubectl import Kubectl
-    from olf.common.tooling.terraform import Terraform
-
-    resolver = PathExecutableResolver(overrides={t: Path(t) for t in _TOOLS})
-    return Toolkit(
-        runner=runner,
-        resolver=resolver,
-        terraform=Terraform(runner, resolver),
-        helm=Helm(runner, resolver),
-        kubectl=Kubectl(runner, resolver),
-        docker=Docker(runner, resolver),
-        kind=Kind(runner, resolver),
-    )
-
-
-def _ok(stdout: str = "") -> CommandResult:
-    return CommandResult(argv=(), returncode=0, stdout=stdout, stderr="", duration_seconds=0.0)
-
-
-def _fail(stderr: str = "") -> CommandResult:
-    return CommandResult(argv=(), returncode=1, stdout="", stderr=stderr, duration_seconds=0.0)
 
 
 def test_scope_is_aws() -> None:

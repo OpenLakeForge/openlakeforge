@@ -4,10 +4,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from _cloud_support import FakeCloudBackend
-from _tooling_support import RecordingRunner
+from _tooling_support import RecordingRunner, _ok
 
 from olf.common.deployment.context import DeploymentContext
-from olf.common.tooling.process import CommandResult
 from olf.common.tooling.resolver import PathExecutableResolver
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.backend import FoundationFacts
@@ -46,10 +45,6 @@ def _toolkit(runner: RecordingRunner) -> Toolkit:
         docker=Docker(runner, resolver),
         kind=Kind(runner, resolver),
     )
-
-
-def _ok(stdout: str = "") -> CommandResult:
-    return CommandResult(argv=(), returncode=0, stdout=stdout, stderr="", duration_seconds=0.0)
 
 
 @dataclass

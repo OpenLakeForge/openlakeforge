@@ -17,22 +17,19 @@ from _cloud_support import (
     unpublished_access_config,
     with_tags,
 )
-from _tooling_support import RecordingRunner
+from _tooling_support import RecordingRunner, _toolkit
 from botocore.exceptions import ClientError
 
 from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.profile import Provider, resolve_topology, validate_deployment_profile
 from olf.common.tooling.process import CommandResult
-from olf.common.tooling.resolver import PathExecutableResolver
-from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud import scaleway
 from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.cloud.s3_cloud import OPERATOR_NAMESPACE
 from olf.infra.deployment.cloud.scaleway import OPERATOR_SECRET_NAME, ScalewayBackend
 
-_TOOLS = ("terraform", "docker", "kind", "kubectl", "helm", "aws", "az")
 _CLUSTER_ID = "11111111-2222-3333-4444-555555555555"
 _ENV = SCALEWAY_ENV
 _SECRET = _ENV["SCW_SECRET_KEY"]
@@ -78,25 +75,6 @@ def test_a_deployment_without_a_project_image_repository_stops_before_the_cluste
         ScalewayBackend().foundation_apply_variables(_config(tmp_path, {}), SCALEWAY_ENV)
     # Teardown still works without one.
     assert ScalewayBackend().foundation_destroy_variables(_config(tmp_path, {}), SCALEWAY_ENV)["region"] == "fr-par"
-
-
-def _toolkit(runner: RecordingRunner) -> Toolkit:
-    from olf.common.tooling.docker import Docker
-    from olf.common.tooling.helm import Helm
-    from olf.common.tooling.kind import Kind
-    from olf.common.tooling.kubectl import Kubectl
-    from olf.common.tooling.terraform import Terraform
-
-    resolver = PathExecutableResolver(overrides={t: Path(t) for t in _TOOLS})
-    return Toolkit(
-        runner=runner,
-        resolver=resolver,
-        terraform=Terraform(runner, resolver),
-        helm=Helm(runner, resolver),
-        kubectl=Kubectl(runner, resolver),
-        docker=Docker(runner, resolver),
-        kind=Kind(runner, resolver),
-    )
 
 
 def test_preflight_names_every_missing_credential_variable(tmp_path: Path) -> None:
