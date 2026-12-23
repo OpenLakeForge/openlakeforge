@@ -99,6 +99,10 @@ for how a release is cut and verified.
 
 ### Fixed
 
+- Each new deployment's local CA has its own name (`OpenLakeForge local CA <suffix>`), so a rebuilt
+  deployment's CA is no longer confused with the one trusted before. A deployed CA keeps its name,
+  `olf infra restore` brings the backed-up name back with it, and `olf infra access trust` uses the
+  name as the NSS nickname (#2058).
 - On Polars, DuckDB and Spark, the dbt step of a job `jobs.yml` does not list now
   takes the `dbt` part of `spec.jobs.size`, not the run pod's resources (#1944).
 - The run pod of a job `jobs.yml` does not list now requests the `run` part of

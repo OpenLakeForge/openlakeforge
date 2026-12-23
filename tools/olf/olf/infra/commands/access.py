@@ -25,7 +25,7 @@ def _is_wsl() -> bool:
         return False
 
 
-def trust_steps(cert: Path, *, platform: str, wsl: bool) -> str:
+def trust_steps(cert: Path, *, name: str, platform: str, wsl: bool) -> str:
     """The commands that add `cert` to this machine's trust stores; each needs the user's own privileges."""
     path = shlex.quote(str(cert))
     firefox = "Firefox keeps its own store: Settings > Privacy & Security > View Certificates > Authorities > Import."
@@ -55,7 +55,8 @@ def trust_steps(cert: Path, *, platform: str, wsl: bool) -> str:
         [
             *linux,
             "Chrome and Chromium read the NSS store (certutil: libnss3-tools / nss-tools):",
-            f'  certutil -d sql:$HOME/.pki/nssdb -A -t C,, -n "OpenLakeForge local CA" -i {path}',
+            # NSS refuses a nickname another subject already has, and each deployment's CA has its own.
+            f"  certutil -d sql:$HOME/.pki/nssdb -A -t C,, -n {shlex.quote(name)} -i {path}",
             firefox,
         ]
     )
@@ -77,6 +78,7 @@ def trust(
     """
     from olf.common.tooling.toolkit import Toolkit
     from olf.infra.access import LOCAL_CA_KEY, LOCAL_CA_SECRET
+    from olf.infra.k8s import certificate_common_name
 
     context = deployment_context(
         "",
@@ -111,6 +113,7 @@ def trust(
         )
     cert = Path(output) if output else context.paths.work_root / _CERT_NAME
     cert.parent.mkdir(parents=True, exist_ok=True)
-    cert.write_bytes(base64.b64decode(result.stdout))
+    pem = base64.b64decode(result.stdout)
+    cert.write_bytes(pem)
     typer.echo(f"Wrote the OpenLakeForge local CA to {cert}")
-    typer.echo(trust_steps(cert.resolve(), platform=sys.platform, wsl=_is_wsl()))
+    typer.echo(trust_steps(cert.resolve(), name=certificate_common_name(pem), platform=sys.platform, wsl=_is_wsl()))

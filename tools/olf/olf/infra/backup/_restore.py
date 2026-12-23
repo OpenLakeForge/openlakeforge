@@ -8,6 +8,9 @@ principals whose credentials only the restored Secrets hold. Then each database 
 bucket is made equal to the backup's. Scaling back up is the last step; the reconcile `olf infra deploy` is the
 caller's, so that the Polaris bootstrap keeps the restored principals instead of minting new ones.
 
+A newly deployed cluster names its CA differently, so its `local-ca` Certificate first takes the backed-up
+certificate's subject; else cert-manager would sign the restored key under a name nobody trusts.
+
 A restored `local-ca` does not reach what was built from the old one on its own. Before the reconcile the
 Job that publishes the `olf-local-ca` ConfigMaps is deleted, so the apply runs it again, and the Secret of every
 Certificate the CA issued is deleted, so cert-manager signs them again. `reissue_after_reconcile` then waits for
@@ -171,6 +174,17 @@ def _replace_secrets(
         log.info(f"Restored Secret {ref.namespace}/{ref.name}.")
 
 
+def _backed_up_ca_name(secrets: list[dict[str, Any]], shared_namespace: str) -> str | None:
+    """The subject of the bundle's `local-ca` certificate, or None when the bundle holds no local CA."""
+    for secret in secrets:
+        if (secret["namespace"], secret["name"]) == (shared_namespace, LOCAL_CA_SECRET):
+            try:
+                return k8s.certificate_common_name(base64.b64decode(secret["data"]["tls.crt"]))
+            except (KeyError, ValueError):
+                raise BackupError(f"the backed-up {LOCAL_CA_SECRET} holds no readable certificate") from None
+    return None
+
+
 def _expire_local_ca_artifacts(shared_namespace: str, environ: Mapping[str, str] | None) -> None:
     """Make the reconcile republish the CA and cert-manager sign its Certificates again with the restored one."""
     k8s.delete_jobs(PUBLISH_CA_JOBS, shared_namespace, environ=environ)
@@ -316,6 +330,7 @@ def restore(
         shared_namespace=shared_namespace,
         environ=environ,
     )
+    ca_name = _backed_up_ca_name(secrets, shared_namespace)
     workloads = _clients(shared_namespace, tuple(stage_namespaces.values()), environ)
     daemons = {key: count for key, count in workloads.items() if key[1] == DAEMON_DEPLOYMENT}
     _refuse_active_runs(stage_namespaces, runs_in_flight, daemons, shared_namespace, environ)
@@ -324,9 +339,10 @@ def restore(
         for namespace in namespaces:  # the log archiver uploads to the ops bucket every 15 minutes, even when idle
             k8s.suspend_cronjobs(namespace, environ=environ)
         _scale_down({key: count for key, count in workloads.items() if key not in daemons}, environ)
+        if ca_name:  # before the Secret comes back, see the module docstring
+            k8s.rename_certificate(LOCAL_CA_SECRET, shared_namespace, LOCAL_CA_SECRET, ca_name, environ=environ)
         _replace_secrets(manifest.secrets, secrets, environ)
-        restored_ca = any(ref.name == LOCAL_CA_SECRET and ref.namespace == shared_namespace for ref in manifest.secrets)
-        if restored_ca:
+        if ca_name:
             _expire_local_ca_artifacts(shared_namespace, environ)
         for dump in manifest.databases:
             _restore_database(directory, dump, shared_namespace, environ)
@@ -334,7 +350,7 @@ def restore(
         _scale_up(workloads, shared_namespace, environ)
         for namespace in namespaces:
             k8s.resume_cronjobs(namespace, environ=environ)
-        return restored_ca
+        return ca_name is not None
     except Exception as exc:
         left = ", ".join(f"{namespace}/{name} (was {count})" for (namespace, name), count in workloads.items())
         raise BackupError(
