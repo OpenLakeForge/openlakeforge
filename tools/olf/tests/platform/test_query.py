@@ -262,3 +262,14 @@ def test_each_stage_is_queried_on_its_own_host(tmp_path: Path, monkeypatch: pyte
         "dev": f"trino-dev.{instance.base_domain}",
         "prod": f"trino-prod.{instance.base_domain}",
     }
+
+
+def test_a_published_cloud_stack_says_it_serves_no_query_yet(trino: FakeTrino, monkeypatch: pytest.MonkeyPatch) -> None:
+    published = sessions.Instance("olf.example.com", "https://auth.olf.example.com", "olf-cli", dex=True)
+    monkeypatch.setattr(sessions, "resolve_instance", lambda profile_file: published)
+
+    result = _query("SELECT 1")
+
+    assert result.exit_code == 1, result.output
+    assert "does not serve `olf query` yet" in result.output
+    assert trino.requests == []

@@ -138,6 +138,11 @@ def _send(
             else "the perimeter refused the request (HTTP 403); most often your GitHub teams map to no OpenLakeForge "
             "role, which a platform-admin assigns"
         )
+    if response.status_code == 404 and not detail and instance.published:
+        raise sessions.PlatformError(
+            f"the published cloud stack {instance.base_domain} serves no platform API yet, so this command has no "
+            "API to call; operators can use `olf infra` with cluster access"
+        )
     if response.status_code == 404 and not detail:
         raise sessions.PlatformError(
             f"{instance.base_domain} serves no platform API at {url}; it is deployed with sign-in "

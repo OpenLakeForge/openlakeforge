@@ -54,6 +54,11 @@ class Instance:
     def anonymous(self) -> bool:
         return not self.issuer
 
+    @property
+    def published(self) -> bool:
+        """A public origin (ADR 0013 D9): anything but the `*.localhost` of a local deployment."""
+        return not self.base_domain.endswith(".localhost")
+
 
 @dataclass(frozen=True)
 class Session:
