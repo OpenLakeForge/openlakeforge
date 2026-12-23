@@ -135,18 +135,19 @@ def test_a_connection_accepted_before_a_reset_is_cut_even_if_its_thread_starts_a
     silent = socket.create_server(("127.0.0.1", 0))  # never answers the handshake
     forwarder = TlsForwarder("localhost", silent.getsockname()[1], str(cert))
 
+    started = threading.Event()
+
     class ResetBeforeStarting(threading.Thread):
         def start(self) -> None:
             forwarder.reset()  # the connection was accepted; its relay thread has not started yet
             super().start()
+            started.set()
 
     monkeypatch.setattr(tls.threading, "Thread", ResetBeforeStarting)
     client = None
     try:
         client = socket.create_connection(("127.0.0.1", forwarder.port), timeout=5)
-        deadline = time.monotonic() + 2
-        while not _connection_threads() and time.monotonic() < deadline:
-            time.sleep(0.01)
+        assert started.wait(5), "the forwarder never started a relay"
         deadline = time.monotonic() + 1
         while _connection_threads() and time.monotonic() < deadline:
             time.sleep(0.01)
