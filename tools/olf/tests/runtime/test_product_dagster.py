@@ -1977,3 +1977,133 @@ def test_table_states_scans_for_the_row_count_once_delete_files_exist(monkeypatc
     monkeypatch.setattr(product_dagster.gold_maintenance, "open_catalog", lambda: catalog)
 
     assert product_dagster.gold_maintenance.table_states(["sales_gold"])["sales_gold"]["daily"]["rows"] == 100
+
+
+def _isolation_catalog(monkeypatch: pytest.MonkeyPatch, *, succeeds: tuple[str, ...] = ()) -> list[tuple]:
+    """A catalog that refuses every call but the own-catalog control and those named in `succeeds`."""
+    from pyiceberg.exceptions import ForbiddenError, NoSuchTableError
+
+    calls: list[tuple] = []
+    made: set[str] = set()
+
+    class Catalog:
+        def __init__(self, warehouse: str, token: str | None) -> None:
+            self.identity = (warehouse, token)
+
+        def _do(self, operation: str, *args: Any) -> None:
+            calls.append((operation, *self.identity, *args))
+            own = self.identity == ("", None)
+            if operation in succeeds or (own and operation == "list_namespaces"):
+                made.update(args[:1])
+                return
+            raise ForbiddenError(f"refused {operation}")
+
+        def list_namespaces(self) -> None:
+            self._do("list_namespaces")
+
+        def create_namespace_if_not_exists(self, _namespace: str) -> None:
+            pass
+
+        def create_table(self, identifier: str, *, schema: Any, location: str) -> None:
+            self._do("create_table", identifier, location)
+
+        def register_table(self, identifier: str, metadata_location: str) -> None:
+            self._do("register_table", identifier, metadata_location)
+
+        def purge_table(self, identifier: str) -> None:
+            self._remove("purge_table", identifier)
+
+        def drop_table(self, identifier: str) -> None:
+            self._remove("drop_table", identifier)
+
+        def _remove(self, operation: str, identifier: str) -> None:
+            calls.append((operation, identifier))
+            if identifier not in made:
+                raise NoSuchTableError(identifier)
+            made.discard(identifier)
+
+    monkeypatch.setattr(
+        product_dagster.gold_maintenance,
+        "open_catalog",
+        lambda warehouse="", token=None: Catalog(warehouse, token),
+    )
+    return calls
+
+
+def test_the_isolation_probe_asks_as_this_stage_with_no_token_and_with_a_bad_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("pyarrow")
+    calls = _isolation_catalog(monkeypatch)
+
+    answers = product_dagster.gold_maintenance.probe_isolation("lakehouse_prod", "zz_probe", "s3://prod/x")
+
+    assert answers["own_catalog"] is None
+    refused = {name: answer["type"] for name, answer in answers.items() if answer}
+    assert refused == dict.fromkeys(
+        ["sibling_catalog", "no_token", "invalid_token", "create_table", "register_table"], "ForbiddenError"
+    )
+    listed = [call[1:] for call in calls if call[0] == "list_namespaces"]
+    assert listed == [
+        ("", None),
+        ("lakehouse_prod", None),
+        ("", ""),
+        ("", product_dagster.gold_maintenance.INVALID_TOKEN),
+    ]
+
+
+def test_the_isolation_probe_removes_a_table_it_should_not_have_been_able_to_make(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("pyarrow")
+    calls = _isolation_catalog(monkeypatch, succeeds=("create_table", "register_table"))
+
+    answers = product_dagster.gold_maintenance.probe_isolation("lakehouse_prod", "zz_probe", "s3://prod/x")
+
+    assert (answers["create_table"], answers["register_table"]) == (None, None)
+    assert ("purge_table", "zz_probe.location_probe") in calls
+    # Purging a registered table would delete the files it names.
+    assert ("drop_table", "zz_probe.register_probe") in calls
+    assert ("purge_table", "zz_probe.register_probe") not in calls
+    assert not [name for name in answers if name.endswith("_cleanup")]
+
+
+def test_an_open_catalog_with_an_empty_token_sends_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    import pyiceberg.catalog
+
+    loaded: list[dict] = []
+    monkeypatch.setattr(pyiceberg.catalog, "load_catalog", lambda _name, **properties: loaded.append(properties))
+    monkeypatch.setattr(product_dagster.gold_maintenance, "mint_token", lambda: "minted")
+    for name, value in {
+        "AWS_ACCESS_KEY_ID": "k",
+        "AWS_SECRET_ACCESS_KEY": "s",
+        "OPENLAKEFORGE_CATALOG_REST_URI": "http://polaris",
+        "OPENLAKEFORGE_CATALOG_NAME": "lakehouse_dev",
+    }.items():
+        monkeypatch.setenv(name, value)
+
+    product_dagster.gold_maintenance.open_catalog()
+    product_dagster.gold_maintenance.open_catalog(warehouse="lakehouse_prod", token="")
+
+    assert [(p["warehouse"], p.get("token")) for p in loaded] == [("lakehouse_dev", "minted"), ("lakehouse_prod", None)]
+
+
+def test_data_files_lists_what_each_tables_current_snapshot_reads(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    pytest.importorskip("sqlalchemy")
+    pa = pytest.importorskip("pyarrow")
+    from pyiceberg.catalog.sql import SqlCatalog
+
+    catalog = SqlCatalog("test", uri=f"sqlite:///{tmp_path}/catalog.db", warehouse=f"file://{tmp_path}")
+    monkeypatch.setattr(product_dagster.gold_maintenance, "open_catalog", lambda: catalog)
+    catalog.create_namespace("sales_gold")
+    schema = pa.schema([("id", pa.int64())])
+    catalog.create_table("sales_gold.fct_orders", schema=schema).append(pa.table({"id": [1]}, schema=schema))
+    catalog.create_table("sales_gold.never_built", schema=schema)
+
+    files = product_dagster.gold_maintenance.data_files(["sales_gold"])["sales_gold"]
+
+    assert files["never_built"] == []
+    (path,) = files["fct_orders"]
+    assert path.startswith(f"file://{tmp_path}") and path.endswith(".parquet")

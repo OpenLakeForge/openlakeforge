@@ -478,3 +478,33 @@ def test_pod_ip_never_selects_a_probe_pod(monkeypatch: pytest.MonkeyPatch) -> No
     cfg = SimpleNamespace()
     assert _network._pod_ip(cfg, "olf-system", {"app": "openmetadata"}) == "10.0.0.5"  # type: ignore[arg-type]
     assert seen[0][seen[0].index("-l") + 1] == f"app=openmetadata,!{_network._PROBE_LABEL}"
+
+
+def test_with_no_coordinator_anywhere_the_negative_flows_probe_no_trino(monkeypatch: pytest.MonkeyPatch) -> None:
+    connected: list[str] = []
+
+    @contextlib.contextmanager
+    def probe(_cfg: object, namespace: str, _labels: dict, _name: str) -> Iterator[str]:
+        yield namespace
+
+    def connect(_cfg: object, namespace: str, _pod: str, ip: str, _port: int) -> int:
+        connected.append(ip)
+        return 0 if namespace == "olf-dev" else 28
+
+    monkeypatch.setattr(_network, "kubectl", lambda *_a, **_k: "")
+    monkeypatch.setattr(
+        _network, "_pod_ip", lambda _cfg, _ns, labels: None if labels == _network.TRINO_LABELS else "10.0.0.1"
+    )
+    monkeypatch.setattr(_network, "_olf_namespaces", lambda _cfg: ["olf-system", "olf-dev"])
+    monkeypatch.setattr(_network, "_probe_pod", probe)
+    monkeypatch.setattr(_network, "workload_ports", lambda _document, _workload: [1234])
+    monkeypatch.setattr(_network, "stage_wide", lambda _document: {(w, 1234) for w in _network.PROTECTED})
+    monkeypatch.setattr(_network, "_connect", connect)
+    monkeypatch.setattr(_network, "_connect_after_policy_lag", connect)
+    cfg = SimpleNamespace(
+        namespace="olf-dev", platform_namespace="olf-system", log_collector_namespace="olf-log-collector", environ={}
+    )
+
+    _network.check_negative_flows(cfg, FLOWS)  # type: ignore[arg-type]
+
+    assert set(connected) == {"10.0.0.1"}

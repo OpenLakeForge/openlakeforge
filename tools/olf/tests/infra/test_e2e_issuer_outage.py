@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+import contextlib
+import dataclasses
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from conftest import E2E_INVENTORY, e2e_cfg
 
 from olf.infra.e2e import _issuer_outage as drill
 from olf.infra.e2e._shell import E2EError
@@ -34,6 +39,7 @@ class Cluster:
         self.person_queried_with_dex = None
         self.person_checked_while_down = False
         self.ingress_reads = 0
+        self.services = overrides.get("services", ("trino", "dagster"))
 
     def scale(self, n: int) -> None:
         self.dex = n
@@ -82,6 +88,7 @@ class Cluster:
             person_path_closed=self.person_path_closed,
             person_query=self.person_query,
             replicas=2,
+            services=self.services,
             reason=REASON,
             pause=lambda _s: None,
             **extra,
@@ -194,3 +201,67 @@ def test_sign_in_must_work_again_after_the_restore() -> None:
 def test_timings_are_measured_from_the_outage_and_from_the_restore() -> None:
     timings = Cluster(sign_ins=[False, True]).run(ticks=iter(range(0, 100, 5)))
     assert (timings.outage_to_break_glass_seconds, timings.restore_to_sign_in_seconds) == (5.0, 5.0)
+
+
+def test_without_trino_break_glass_is_proven_on_dagster_alone() -> None:
+    cluster = Cluster(services=("dagster",), recorded=[_record("dagster")])
+    cluster.run()
+    assert cluster.reached_while_down == ["dagster"]
+
+
+def _wired(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, coordinator: str | None) -> tuple[dict, list]:
+    """What `check_issuer_outage` hands `run_drill` on a stack with or without Trino, and its workload reads."""
+    contracts = {
+        "shared": {
+            "access": {"perimeter": {"enabled": True}, "routes": {"shared/portal": {"url": "https://p.localhost"}}},
+            "identity": {
+                "adapter": "dex",
+                "issuer_url": "https://dex.localhost",
+                "roles": {"precedence": ["viewer"], "grants": {"query_api": ["viewer"]}},
+                "role_mapping": {"viewer": ["o:v"]},
+            },
+        },
+        "stages": {"dev": {"query": {"coordinator": coordinator} if coordinator else {}}},
+    }
+    wired: dict[str, Any] = {}
+    reads: list = []
+
+    def run_drill(**kwargs: Any) -> drill.Timings:
+        wired.update(kwargs)
+        return drill.Timings(0, 0)
+
+    def contract_service(*_a: Any, **_kw: Any) -> tuple[str, str]:
+        reads.append("trino service")
+        return "trino", "olf-dev"
+
+    monkeypatch.setattr(drill, "load_provider_contracts_or_raise", lambda _cfg: contracts)
+    monkeypatch.setattr(drill, "dex_points_at_stub", lambda _cfg: True)
+    monkeypatch.setattr(drill, "kubectl", lambda *_a, **_kw: "1")
+    monkeypatch.setattr(drill, "github_stub", lambda *_a: contextlib.nullcontext())
+    monkeypatch.setattr(drill.access, "service_route", lambda *_a, **_kw: contextlib.nullcontext(object()))
+    monkeypatch.setattr(drill.Toolkit, "default", lambda **_kw: SimpleNamespace(kubectl=None))
+    monkeypatch.setattr(drill.trino, "contract_service", contract_service)
+    monkeypatch.setattr(drill, "trino_scalar", lambda _cfg, sql: reads.append(sql) or "1")
+    monkeypatch.setattr(drill, "catalog_tables", lambda _cfg, schemas: reads.append(tuple(schemas)) or {})
+    cfg = dataclasses.replace(e2e_cfg(tmp_path), provider_contracts=contracts, environ={})
+    drill.check_issuer_outage(cfg)
+    wired["person_path_closed"]()
+    return wired, reads
+
+
+def test_without_trino_the_drill_reads_the_catalog_while_dex_is_down_and_opens_no_trino(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    wired, reads = _wired(monkeypatch, tmp_path, coordinator="none")
+
+    assert wired["services"] == ["dagster"]
+    assert reads == [(sorted(E2E_INVENTORY.gold_namespace_names)[0],)]
+
+
+def test_with_trino_the_drill_still_opens_both_and_selects_through_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    wired, reads = _wired(monkeypatch, tmp_path, coordinator=None)
+
+    assert wired["services"] == ["trino", "dagster"]
+    assert reads == ["trino service", "SELECT 1"]

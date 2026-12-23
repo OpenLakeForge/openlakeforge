@@ -33,6 +33,14 @@ _TABLE_STATES = (
 _PROBE_WRITE = (
     "import sys; from openlakeforge_runtime import gold_maintenance; gold_maintenance.probe_write(sys.argv[1])"
 )
+_DATA_FILES = (
+    "import json, sys; from openlakeforge_runtime import gold_maintenance; "
+    "print(json.dumps(gold_maintenance.data_files(sys.argv[1:])))"
+)
+_ISOLATION = (
+    "import json, sys; from openlakeforge_runtime import gold_maintenance; "
+    "print(json.dumps(gold_maintenance.probe_isolation(*sys.argv[1:])))"
+)
 # Smoke and the durability commands carry no contracts, and reading them runs Terraform: once per contract root.
 _CONTRACTS: dict[Path, Mapping[str, Any]] = {}
 
@@ -83,17 +91,37 @@ def _in_user_code_pod(cfg: E2EConfig, script: str, *args: str) -> tuple[str, str
     return pods[0], kubectl(cfg, command, capture=True)
 
 
+def _pod_json(cfg: E2EConfig, script: str, *args: str, what: str) -> tuple[str, Any]:
+    """(pod, the JSON `script` printed last) from the stage's user-code pod."""
+    pod, output = _in_user_code_pod(cfg, script, *args)
+    lines = [line for line in output.splitlines() if line.strip()]
+    try:
+        return pod, json.loads(lines[-1])
+    except (IndexError, ValueError) as error:
+        raise E2EError(f"the catalog read in {pod} printed no {what}: {lines[-3:]}") from error
+
+
 def catalog_states(cfg: E2EConfig, schemas: list[str]) -> dict[str, dict[str, CatalogTable] | None]:
     """Each schema's tables as Polaris describes them, None for a schema that does not exist."""
-    pod, output = _in_user_code_pod(cfg, _TABLE_STATES, *schemas)
-    lines = [line for line in output.splitlines() if line.strip()]
+    pod, states = _pod_json(cfg, _TABLE_STATES, *schemas, what="table state")
     try:
         return {
             schema: None if tables is None else {name: CatalogTable(**state) for name, state in tables.items()}
-            for schema, tables in json.loads(lines[-1]).items()
+            for schema, tables in states.items()
         }
-    except (IndexError, ValueError, AttributeError, TypeError) as error:
-        raise E2EError(f"the catalog read in {pod} printed no table state: {lines[-3:]}") from error
+    except (AttributeError, TypeError) as error:
+        raise E2EError(f"the catalog read in {pod} printed no table state: {states}") from error
+
+
+def catalog_data_files(cfg: E2EConfig, schemas: list[str]) -> dict[str, dict[str, list[str]]]:
+    """Schema -> table -> the files Polaris's current snapshot of it reads."""
+    return _pod_json(cfg, _DATA_FILES, *schemas, what="data files")[1]
+
+
+def catalog_isolation_answers(cfg: E2EConfig, sibling_warehouse: str, elsewhere: str) -> dict[str, Any]:
+    """`gold_maintenance.probe_isolation` as the run's stage."""
+    namespace = f"{_glue_namespace_prefix(cfg)}{PROBE_SCHEMA}"
+    return _pod_json(cfg, _ISOLATION, sibling_warehouse, namespace, elsewhere, what="isolation answers")[1]
 
 
 def catalog_tables(cfg: E2EConfig, schemas: list[str]) -> dict[str, dict[str, CatalogTable]]:
