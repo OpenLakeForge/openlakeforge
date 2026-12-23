@@ -57,7 +57,7 @@ def break_glass_command(
 
         contract_dir = Path(env.get("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", context.paths.platform_terraform_dir))
         contracts = load_provider_contracts(str(contract_dir.resolve()), environ=env, resolver=tools.resolver)
-        stage = (contracts.get("stages") or {}).get(context.stage.value) or {}
+        stage = ((contracts or {}).get("stages") or {}).get(context.stage.value) or {}
         if (stage.get("query") or {}).get("coordinator") == "none":
             raise typer.Exit(code=fail("this stage deploys no Trino, so there is no trino service to reach."))
         trino_service = trino.contract_service(contracts, context.stage.value, namespace=context.shared_namespace)

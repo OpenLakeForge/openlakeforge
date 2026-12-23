@@ -152,7 +152,8 @@ def test_break_glass_trino_is_refused_before_a_session_when_the_stage_has_no_tri
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, query: dict[str, str], opened: bool
 ) -> None:
     sessions: list[str] = []
-    monkeypatch.setattr(contract_state, "load_provider_contracts", lambda *_a, **_kw: {"stages": {"dev": {"query": query}}})
+    contracts = {"stages": {"dev": {"query": query}}}
+    monkeypatch.setattr(contract_state, "load_provider_contracts", lambda *_a, **_kw: contracts)
     monkeypatch.setattr(trino, "contract_service", lambda *_a, **_kw: ("trino", "olf-dev"))
     monkeypatch.setattr(break_glass, "open_session", lambda _c, service, *_a, **_kw: sessions.append(service) or "r1")
 

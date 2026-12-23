@@ -244,7 +244,9 @@ def _wired(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, coordinator: str 
     monkeypatch.setattr(drill.trino, "contract_service", contract_service)
     monkeypatch.setattr(drill, "trino_scalar", lambda _cfg, sql: reads.append(sql) or "1")
     monkeypatch.setattr(drill, "catalog_tables", lambda _cfg, schemas: reads.append(tuple(schemas)) or {})
-    cfg = dataclasses.replace(e2e_cfg(tmp_path), provider_contracts=contracts, environ={})
+    cfg = dataclasses.replace(
+        e2e_cfg(tmp_path), provider_contracts=contracts, environ={"OPENLAKEFORGE_QUERY_TRINO_CATALOG": "lakehouse_dev"}
+    )
     drill.check_issuer_outage(cfg)
     wired["person_path_closed"]()
     return wired, reads
