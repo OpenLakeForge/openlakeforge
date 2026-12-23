@@ -158,7 +158,7 @@ def verify(baseline: State, sources: Sources) -> list[str]:
 
 
 def cluster_sources(cfg: E2EConfig) -> Sources:
-    """`Sources` over a deployed stack: Trino or the Polaris catalog, Dagster, Superset and OpenMetadata APIs, and the S3 buckets."""
+    """`Sources` over a deployed stack: Trino or Polaris, Dagster, Superset and OpenMetadata APIs, and the buckets."""
     stage = config.env(CONTRACT_STAGE_ENV, "dev", environ=cfg.environ)
     # A layer the stage does not run has no service to ask (Slim runs neither): it records and verifies empty.
     layers = configured_layers(cfg)

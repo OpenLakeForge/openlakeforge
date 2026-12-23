@@ -439,9 +439,7 @@ def test_without_trino_a_refused_commit_fails_the_write_probe(monkeypatch: pytes
         _trino.check_trino_write(cfg)
 
 
-def test_the_contract_of_a_run_that_carries_none_is_read_once(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_the_contract_of_a_run_that_carries_none_is_read_once(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     reads: list[object] = []
 
     def load(_cfg: object) -> dict:

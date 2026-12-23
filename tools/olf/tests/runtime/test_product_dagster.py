@@ -1964,9 +1964,7 @@ def test_table_states_describes_what_the_catalog_holds_after_the_probe_commits(
 def test_table_states_scans_for_the_row_count_once_delete_files_exist(monkeypatch: pytest.MonkeyPatch) -> None:
     # PyIceberg writes no delete files, so the merge-on-read summary another engine leaves is faked.
     summary = {"total-records": "120", "total-delete-files": "1"}
-    snapshot = SimpleNamespace(
-        snapshot_id=7, timestamp_ms=1000, summary=SimpleNamespace(additional_properties=summary)
-    )
+    snapshot = SimpleNamespace(snapshot_id=7, timestamp_ms=1000, summary=SimpleNamespace(additional_properties=summary))
     table = SimpleNamespace(
         metadata=SimpleNamespace(snapshots=[snapshot]),
         current_snapshot=lambda: snapshot,
