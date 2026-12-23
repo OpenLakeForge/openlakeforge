@@ -23,7 +23,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import yaml
-from openlakeforge_services.logs import LogArchive
+from openlakeforge_services.logs import LogArchive, LogQuery
 
 from olf.common import log
 from olf.infra.e2e._artifacts import seaweedfs_ops_client
@@ -189,7 +189,7 @@ def _run_lines(archive: LogArchive, cfg: E2EConfig, run_id: str, token: str, sin
     start = since - WINDOW_MARGIN
     day: date = start.date()
     while day <= datetime.now(UTC).date():
-        for line in archive.read(cfg.namespace, day, run_id=run_id, since=start, limit=10_000):
+        for line in archive.read(cfg.namespace, day, LogQuery(run_id=run_id, since=start, limit=10_000)):
             if line.line is not None:
                 messages.append(line.line)
         day += timedelta(days=1)
