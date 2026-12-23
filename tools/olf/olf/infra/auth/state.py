@@ -84,16 +84,3 @@ def clear_state(provider: str, environ: Mapping[str, str] | None = None) -> None
 
 def _expires_at(seconds: int | float) -> str:
     return (datetime.now(UTC) + timedelta(seconds=float(seconds))).isoformat()
-
-
-def _write_private_text(path: Path, contents: str) -> None:
-    fd, raw_path = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(contents)
-        os.chmod(raw_path, stat.S_IRUSR | stat.S_IWUSR)
-        Path(raw_path).replace(path)
-        os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
-    except Exception:
-        Path(raw_path).unlink(missing_ok=True)
-        raise
