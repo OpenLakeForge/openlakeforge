@@ -147,7 +147,10 @@ class ProviderContracts:
     @property
     def governed_stages(self) -> Mapping[StageName, StageContract]:
         """Every enabled stage whose governance capability is on, keyed by
-        stage name. `bootstrap_inputs` loops over it for the database and
+        stage name. The shared OpenMetadata instance's single Iceberg/
+        Dagster/Superset connection today comes from Terraform collapsing
+        this same set to one stage (main.tf's governance_dagster_stage); this
+        map is what a future bootstrap loops over for the database and
         pipeline roots (catalog.catalog_name,
         orchestration.pipeline_service_name).
 

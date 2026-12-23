@@ -116,8 +116,8 @@ def bootstrap_inputs(contracts: ProviderContracts) -> tuple[CatalogSeed, tuple[S
     governed = contracts.governed_stages
     if not governed:
         return None
-    # The selected stage (DEV when enabled, else the first by name) when it is governed, else the
-    # first governed stage by name.
+    # The environment roots' governance_dagster_stage: the selected stage (DEV when enabled, else
+    # the first by name) when it is governed, else the first governed stage by name.
     canonical = governed.get(StageName.DEV) or governed[min(governed)]
     # Canonical stage first: its plain address is the service's connection address. A shared coordinator
     # repeats across stages, hence the dict for ordered de-duplication.

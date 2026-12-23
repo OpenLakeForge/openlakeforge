@@ -81,3 +81,66 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
     }
   }
 }
+
+# v0.2 used unqualified medallion keys. The v3 DEV binding uses stage-qualified
+# addresses but the same physical buckets, so moving every dependent resource
+# is necessary to make the platform migration non-destructive.
+moved {
+  from = aws_s3_bucket.this["bronze"]
+  to   = aws_s3_bucket.this["dev-bronze"]
+}
+
+moved {
+  from = aws_s3_bucket.this["silver"]
+  to   = aws_s3_bucket.this["dev-silver"]
+}
+
+moved {
+  from = aws_s3_bucket.this["gold"]
+  to   = aws_s3_bucket.this["dev-gold"]
+}
+
+moved {
+  from = aws_s3_bucket_public_access_block.this["bronze"]
+  to   = aws_s3_bucket_public_access_block.this["dev-bronze"]
+}
+
+moved {
+  from = aws_s3_bucket_public_access_block.this["silver"]
+  to   = aws_s3_bucket_public_access_block.this["dev-silver"]
+}
+
+moved {
+  from = aws_s3_bucket_public_access_block.this["gold"]
+  to   = aws_s3_bucket_public_access_block.this["dev-gold"]
+}
+
+moved {
+  from = aws_s3_bucket_versioning.this["bronze"]
+  to   = aws_s3_bucket_versioning.this["dev-bronze"]
+}
+
+moved {
+  from = aws_s3_bucket_versioning.this["silver"]
+  to   = aws_s3_bucket_versioning.this["dev-silver"]
+}
+
+moved {
+  from = aws_s3_bucket_versioning.this["gold"]
+  to   = aws_s3_bucket_versioning.this["dev-gold"]
+}
+
+moved {
+  from = aws_s3_bucket_server_side_encryption_configuration.this["bronze"]
+  to   = aws_s3_bucket_server_side_encryption_configuration.this["dev-bronze"]
+}
+
+moved {
+  from = aws_s3_bucket_server_side_encryption_configuration.this["silver"]
+  to   = aws_s3_bucket_server_side_encryption_configuration.this["dev-silver"]
+}
+
+moved {
+  from = aws_s3_bucket_server_side_encryption_configuration.this["gold"]
+  to   = aws_s3_bucket_server_side_encryption_configuration.this["dev-gold"]
+}
