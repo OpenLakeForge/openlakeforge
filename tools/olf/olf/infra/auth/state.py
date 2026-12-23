@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import json
 import os
-import stat
-import tempfile
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from olf.common.deployment.errors import DeploymentPreconditionError
+from olf.common.files import write_private_text
 
 
 class AuthenticationError(DeploymentPreconditionError):
@@ -55,19 +54,7 @@ def load_state(provider: str, environ: Mapping[str, str] | None = None) -> dict[
 
 
 def save_state(provider: str, state: Mapping[str, Any], environ: Mapping[str, str] | None = None) -> None:
-    path = _state_path(provider, environ)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, raw_path = tempfile.mkstemp(prefix=f".{provider}.", dir=path.parent)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(dict(state), handle, sort_keys=True)
-            handle.write("\n")
-        os.chmod(raw_path, stat.S_IRUSR | stat.S_IWUSR)
-        Path(raw_path).replace(path)
-        os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
-    except Exception:
-        Path(raw_path).unlink(missing_ok=True)
-        raise
+    write_private_text(_state_path(provider, environ), json.dumps(dict(state), sort_keys=True) + "\n")
 
 
 def clear_state(provider: str, environ: Mapping[str, str] | None = None) -> None:
