@@ -1245,7 +1245,7 @@ def test_the_image_and_run_pods_name_the_same_user() -> None:
 
 def test_log_archiver_only_receives_storage_credentials() -> None:
     """It reads the object store and nothing else, so it should reach nothing else."""
-    values = _values(governance=True)
+    values = _values({"AWS_S3_FORCE_PATH_STYLE": "false"}, governance=True)
     archiver = values["extraManifests"][0]["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]
 
     assert [ref["secretRef"]["name"] for ref in archiver["envFrom"]] == ["seaweedfs-s3-creds"]
@@ -1255,6 +1255,7 @@ def test_log_archiver_only_receives_storage_credentials() -> None:
     assert archive_env == {
         "OPENLAKEFORGE_LOG_BASE_URI",
         "AWS_ENDPOINT_URL_S3",
+        "AWS_S3_FORCE_PATH_STYLE",
         "OPENLAKEFORGE_KUBE_NAMESPACE",
         "OPENLAKEFORGE_LOG_ARCHIVE_SINCE_SECONDS",
     }
