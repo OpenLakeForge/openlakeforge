@@ -72,7 +72,14 @@ archived in the ops bucket.
 | Platform | The shared services and each stage | You change the preset or stages |
 | Artifacts | Your code: image, catalog namespaces, Dagster code, dashboards, metadata | You change `lakehouse_code/` |
 
-A code change only reruns artifacts and never touches Terraform. Shared
+`olf infra deploy` runs them in that order, and `--phase <name>` runs one.
+Terraform owns foundation and platform, which change nothing on a rerun with the
+same inputs. Artifacts are derived from your code. That split is where
+continuous delivery starts: a code change reruns only artifacts and never touches
+Terraform, and the platform never waits for a project artifact
+([ADR 0002](../adr/0002-deployment-lifecycle.md)).
+
+Shared
 services run once in the `olf-system` namespace. Each enabled stage (`dev`,
 `uat`, `prod`) gets its own `olf-<stage>` namespace with its own Dagster and
 Superset, its own buckets and its own catalog `lakehouse_<stage>`. A change is

@@ -28,15 +28,8 @@ parser, and fixtures in `tools/olf/tests/fixtures`. A native v3 runtime must sel
 stage explicitly. No profile or project descriptor receives a bucket, catalog,
 provider adapter, credential, or generated endpoint.
 
-`olf infra deploy` has three ordered phases:
-
-1. Foundation creates the cluster and registry.
-2. Platform creates static Terraform-managed services.
-3. Artifacts deploys data-project-derived images, manifests, reports, and
-   metadata.
-
-The static/dynamic boundary is between platform and artifacts. A code commit
-runs artifacts only; platform never waits for project artifacts.
+`olf infra deploy` runs [three phases](overview.md#deployment-model):
+foundation, platform and artifacts.
 
 `olf` reads the contract from the platform root's Terraform output. A job that
 deploys a project revision without that state (a CI runner, say) uses a copy
@@ -66,16 +59,13 @@ Every v3 document has these top-level fields:
   stages.
 
 A stage whose catalog is Polaris names its object store's STS endpoint in
-`stages.<name>.storage.sts_endpoint`, or runs keyed (ADR 0019 D4). With an
-endpoint, Trino's catalogs hold no storage key and read only with the
-credentials Polaris vends through STS `AssumeRole`; SeaweedFS serves STS on its
-S3 port (local, on-prem and Azure). Without one, Polaris creates the catalog with
-`stsUnavailable: true` and the stage's engines read with the stage key named by
-`credentials_secret_name`. The parser admits the second shape only for
-`storage.s3_compatible.generic`, so a SeaweedFS stage that loses its endpoint
-is refused rather than downgraded. The mode is this one field, never a
-separate switch; each stage carries its own STS settings, so Polaris stages may
-differ. AWS on Polaris (#681) is not qualified yet.
+`stages.<name>.storage.sts_endpoint`, or runs keyed (ADR 0019 D4). The parser
+admits keyed mode only for `storage.s3_compatible.generic`, so a SeaweedFS
+stage that loses its endpoint is refused rather than downgraded. The mode is this
+one field, never a separate switch; each stage carries its own STS settings, so
+Polaris stages may differ. AWS on Polaris (#681) is not qualified yet.
+[Storage identities](../reference/storage-identities.md#which-mode-needs-which-identities)
+says what each mode means for the engines and their keys.
 
 `storage.s3_compatible.generic` (ADR 0010 D8) is the storage binding for an S3
 endpoint OLF does not run. It requires `endpoint`, `credentials_secret_name`,
@@ -438,11 +428,11 @@ bucket root, outside every stage's grant.
 | --- | --- | --- |
 | `project/revisions/sha256/<digest>/` | Published project revisions ([ADR 0012](../adr/0012-project-revisions-and-promotion.md)) | `olf infra project build`, with the shared ops identity |
 | `activations/<stage>/revisions/sha256/<digest>/ACTIVATION.json`, `activations/<stage>/ACTIVE.json` | Activation records and the stage's pointer | `olf infra project deploy` |
-| `activations/<stage>/floe/reports/<domain>/` | Floe run reports, keyed by domain | Floe Jobs |
-| `activations/<stage>/run-artifacts/dbt/<domain>/<product>/` | dbt run artifacts | The product's run pod |
+| `activations/<stage>/floe/reports/<domain>/run_<id>/` | Floe run reports, keyed by domain and run | Floe Jobs |
+| `activations/<stage>/run-artifacts/dbt/<domain>/<product>/<run>/` | dbt run artifacts | The product's run pod |
 | `activations/<stage>/run-artifacts/quality/<domain>/<product>/<run>/manifest.json` | Quality evidence | The product's run pod |
 | `activations/<stage>/quality-sync/` | The quality publisher's state and `summary.json` | The quality reconciler ([ADR 0007](../adr/0007-governance-and-lineage.md)) |
-| `activations/<stage>/logs/` | Dagster compute logs (`dagster/compute`), archived pod logs, and the collector's `v2/` archive | Dagster, the log archiver, the log collector ([ADR 0022](../adr/0022-pod-log-collection-and-archive-format.md)) |
+| `activations/<stage>/logs/` | Dagster compute logs (`dagster/compute`), archived pod logs (`k8s/`), and the collector's `v2/` archive | Dagster, the log archiver, the log collector ([ADR 0022](../adr/0022-pod-log-collection-and-archive-format.md)) |
 | `platform/logs/v2/` | `olf-system` pod logs | The log collector |
 | `audit/platform-api/` | Platform API audit records | The platform API's audit identity ([ADR 0021](../adr/0021-platform-api.md)) |
 | `alerts/` | Alert evaluator state | The alert evaluator ([ADR 0023](../adr/0023-alert-evaluation-and-webhook-delivery.md)) |
