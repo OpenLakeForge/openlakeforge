@@ -48,9 +48,9 @@ locals {
       bronze_bucket_name      = binding.bronze_bucket_name
       silver_bucket_name      = binding.silver_bucket_name
       gold_bucket_name        = binding.gold_bucket_name
-      credentials_secret_name = module.seaweedfs.stage_credentials[name].credentials_secret_name
-      access_key_id_key       = module.seaweedfs.stage_credentials[name].access_key_id_key
-      secret_access_key_key   = module.seaweedfs.stage_credentials[name].secret_access_key_key
+      credentials_secret_name = module.seaweedfs.identities.stage_credentials[name].credentials_secret_name
+      access_key_id_key       = module.seaweedfs.identities.stage_credentials[name].access_key_id_key
+      secret_access_key_key   = module.seaweedfs.identities.stage_credentials[name].secret_access_key_key
     })
   }
 

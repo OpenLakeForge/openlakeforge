@@ -55,18 +55,10 @@ locals {
   # The one seam to the object store (#1619): every read of the store module's outputs goes through here, under the
   # module's own output names. A cloud store module produces the same object (docs/reference/storage-identities.md).
   object_store = one(concat(
-    [for store in module.seaweedfs : {
-      contract                       = store.contract
-      stage_credentials              = store.stage_credentials
-      log_reader_secret_name         = store.log_reader_secret_name
-      quality_reader_secret_names    = store.quality_reader_secret_names
-      quality_sync_secret_names      = store.quality_sync_secret_names
-      audit_writer_secret_name       = store.audit_writer_secret_name
-      log_collector_secret_name      = store.log_collector_secret_name
-      files_secret_name              = store.files_secret_name
-      alert_state_reader_secret_name = store.alert_state_reader_secret_name
-      alerts_secret_name             = store.alerts_secret_name
-    }],
+    [for store in module.seaweedfs : merge(
+      { for name, value in store.identities : name => value if name != "rows" },
+      { contract = store.contract },
+    )],
     [for store in [local.external_object_store] : store if local.external_store],
   ))
 
