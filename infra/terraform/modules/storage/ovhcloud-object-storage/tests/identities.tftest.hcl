@@ -5,6 +5,8 @@
 mock_provider "kubernetes" {}
 
 variables {
+  identities = run.identities
+
   namespace                   = "olf-system"
   job_namespace               = "olf-operator"
   service_name                = "0123456789abcdef0123456789abcdef"
@@ -12,6 +14,7 @@ variables {
   deployment_name             = "demo"
   api_credentials_secret_name = "ovh-api"
   bucket_names                = ["dev-bronze", "dev-silver", "dev-gold", "uat-bronze", "uat-silver", "uat-gold", "ops"]
+  credentials_secret_name     = "ovhcloud-s3-creds"
   workload_namespaces         = ["olf-dev"]
   stage_credentials = {
     dev = {
@@ -77,6 +80,15 @@ variables {
   }
 }
 
+# The root hands the store what the identities module returns, so each file computes it the same way first.
+run "identities" {
+  command = plan
+
+  module {
+    source = "../identities"
+  }
+}
+
 run "the_contract_is_keyed_https_for_the_region" {
   command = plan
 
@@ -116,16 +128,16 @@ run "the_ten_seam_outputs_name_each_identitys_secret" {
 
   assert {
     condition = (
-      output.stage_credentials.dev.credentials_secret_name == "ovh-dev-s3-creds"
-      && output.stage_credentials.uat.secret_access_key_key == "AWS_SECRET_ACCESS_KEY"
-      && output.log_reader_secret_name == "platform-api-log-reader-s3-creds"
-      && output.quality_reader_secret_names == { dev = "quality-reader-dev", uat = "quality-reader-uat" }
-      && output.quality_sync_secret_names == { dev = "quality-sync-dev" }
-      && output.audit_writer_secret_name == "platform-api-audit-writer-s3-creds"
-      && output.log_collector_secret_name == "log-collector-s3-creds"
-      && output.files_secret_name == "platform-api-files-s3-creds"
-      && output.alert_state_reader_secret_name == "platform-api-alert-state-s3-creds"
-      && output.alerts_secret_name == "alert-evaluator-s3-creds"
+      output.identities.stage_credentials.dev.credentials_secret_name == "ovh-dev-s3-creds"
+      && output.identities.stage_credentials.uat.secret_access_key_key == "AWS_SECRET_ACCESS_KEY"
+      && output.identities.log_reader_secret_name == "platform-api-log-reader-s3-creds"
+      && output.identities.quality_reader_secret_names == tomap({ dev = "quality-reader-dev", uat = "quality-reader-uat" })
+      && output.identities.quality_sync_secret_names == tomap({ dev = "quality-sync-dev" })
+      && output.identities.audit_writer_secret_name == "platform-api-audit-writer-s3-creds"
+      && output.identities.log_collector_secret_name == "log-collector-s3-creds"
+      && output.identities.files_secret_name == "platform-api-files-s3-creds"
+      && output.identities.alert_state_reader_secret_name == "platform-api-alert-state-s3-creds"
+      && output.identities.alerts_secret_name == "alert-evaluator-s3-creds"
     )
     error_message = "every seam output carries its row's Secret name"
   }
@@ -135,13 +147,13 @@ run "every_identity_row_has_a_user_a_secret_and_a_policy" {
   command = plan
 
   assert {
-    condition     = length(output.identities) == 12
+    condition     = length(local.identities) == 12
     error_message = "platform, two stages, collector, log reader, two quality readers, one reconciler, audit, files, alerts and alert state"
   }
 
   assert {
     condition = alltrue([
-      for identity in output.identities :
+      for identity in local.identities :
       identity.description == "openlakeforge:demo:${identity.name}"
       && identity.secret != ""
       && length(identity.namespaces) > 0
@@ -151,12 +163,12 @@ run "every_identity_row_has_a_user_a_secret_and_a_policy" {
   }
 
   assert {
-    condition     = length(distinct([for identity in output.identities : identity.name])) == 12 && length(distinct([for identity in output.identities : identity.secret])) == 12
+    condition     = length(distinct([for identity in local.identities : identity.name])) == 12 && length(distinct([for identity in local.identities : identity.secret])) == 12
     error_message = "no two identities share a user or a Secret, or a grant would mix"
   }
 
   assert {
-    condition     = alltrue([for identity in output.identities : !strcontains(identity.policy, "s3:*") && !contains(flatten([for s in jsondecode(identity.policy).Statement : s.Resource]), "*")])
+    condition     = alltrue([for identity in local.identities : !strcontains(identity.policy, "s3:*") && !contains(flatten([for s in jsondecode(identity.policy).Statement : s.Resource]), "*")])
     error_message = "no policy is a wildcard on actions or resources"
   }
 }
@@ -166,7 +178,7 @@ run "a_stage_policy_names_only_its_buckets_and_its_ops_prefix" {
 
   assert {
     condition = (
-      toset(flatten([for s in jsondecode([for i in output.identities : i if i.name == "openlakeforge-dev"][0].policy).Statement : s.Resource]))
+      toset(flatten([for s in jsondecode([for i in local.identities : i if i.name == "openlakeforge-dev"][0].policy).Statement : s.Resource]))
       == toset([
         "arn:aws:s3:::dev-bronze", "arn:aws:s3:::dev-bronze/*",
         "arn:aws:s3:::dev-silver", "arn:aws:s3:::dev-silver/*",
@@ -179,7 +191,7 @@ run "a_stage_policy_names_only_its_buckets_and_its_ops_prefix" {
 
   assert {
     condition = (
-      toset(flatten([for s in jsondecode([for i in output.identities : i if i.name == "openlakeforge-dev"][0].policy).Statement : s.Action]))
+      toset(flatten([for s in jsondecode([for i in local.identities : i if i.name == "openlakeforge-dev"][0].policy).Statement : s.Action]))
       == toset([
         "s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts",
         "s3:ListBucketMultipartUploads", "s3:ListBucket",
@@ -189,7 +201,7 @@ run "a_stage_policy_names_only_its_buckets_and_its_ops_prefix" {
   }
 
   assert {
-    condition     = [for i in output.identities : i.secret if i.name == "openlakeforge-uat"] == ["ovh-uat-s3-creds"] && [for i in output.identities : i.namespaces if i.name == "openlakeforge-uat"] == [["olf-uat"]]
+    condition     = [for i in local.identities : i.secret if i.name == "openlakeforge-uat"] == ["ovh-uat-s3-creds"] && [for i in local.identities : i.namespaces if i.name == "openlakeforge-uat"] == [tolist(["olf-uat"])]
     error_message = "a stage's key lands in its own namespace only"
   }
 }
@@ -199,21 +211,21 @@ run "a_write_only_identity_cannot_read_or_list_objects" {
 
   assert {
     condition = (
-      toset(flatten([for s in jsondecode([for i in output.identities : i if i.name == "openlakeforge-platform-api-audit"][0].policy).Statement : s.Action]))
+      toset(flatten([for s in jsondecode([for i in local.identities : i if i.name == "openlakeforge-platform-api-audit"][0].policy).Statement : s.Action]))
       == toset(["s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts", "s3:GetObject"])
-      && toset(flatten([for s in jsondecode([for i in output.identities : i if i.name == "openlakeforge-platform-api-audit"][0].policy).Statement : s.Action if s.Effect == "Allow"]))
+      && toset(flatten([for s in jsondecode([for i in local.identities : i if i.name == "openlakeforge-platform-api-audit"][0].policy).Statement : s.Action if s.Effect == "Allow"]))
       == toset(["s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"])
-      && anytrue([for s in jsondecode([for i in output.identities : i if i.name == "openlakeforge-platform-api-audit"][0].policy).Statement : s.Effect == "Deny" && s.Action == ["s3:GetObject"] && s.Resource == ["arn:aws:s3:::ops/audit/platform-api/*"]])
-      && anytrue([for s in jsondecode([for i in output.identities : i if i.name == "openlakeforge-log-collector"][0].policy).Statement : s.Effect == "Deny" && s.Action == ["s3:GetObject"]])
+      && anytrue([for s in jsondecode([for i in local.identities : i if i.name == "openlakeforge-platform-api-audit"][0].policy).Statement : s.Effect == "Deny" && s.Action == ["s3:GetObject"] && s.Resource == ["arn:aws:s3:::ops/audit/platform-api/*"]])
+      && anytrue([for s in jsondecode([for i in local.identities : i if i.name == "openlakeforge-log-collector"][0].policy).Statement : s.Effect == "Deny" && s.Action == ["s3:GetObject"]])
     )
     error_message = "a write-only key writes under its prefix, cannot list, and is explicitly denied reads of what it wrote"
   }
 
   assert {
     condition = (
-      toset(flatten([for s in jsondecode([for i in output.identities : i if i.name == "openlakeforge-platform-api-alerts"][0].policy).Statement : s.Action]))
+      toset(flatten([for s in jsondecode([for i in local.identities : i if i.name == "openlakeforge-platform-api-alerts"][0].policy).Statement : s.Action]))
       == toset(["s3:GetObject", "s3:ListBucket"])
-      && !contains(flatten([for s in jsondecode([for i in output.identities : i if i.name == "openlakeforge-platform-api-alerts"][0].policy).Statement : s.Resource]), "arn:aws:s3:::ops/*")
+      && !contains(flatten([for s in jsondecode([for i in local.identities : i if i.name == "openlakeforge-platform-api-alerts"][0].policy).Statement : s.Resource]), "arn:aws:s3:::ops/*")
     )
     error_message = "the alert state reader reads and lists, only under its state prefix"
   }
@@ -224,7 +236,7 @@ run "the_platform_identity_covers_the_managed_buckets_and_is_materialized_in_eac
 
   assert {
     condition = (
-      toset(flatten([for s in jsondecode([for i in output.identities : i if i.name == "openlakeforge-platform"][0].policy).Statement : s.Resource]))
+      toset(flatten([for s in jsondecode([for i in local.identities : i if i.name == "openlakeforge-platform"][0].policy).Statement : s.Resource]))
       == toset(flatten([for bucket in var.bucket_names : ["arn:aws:s3:::${bucket}", "arn:aws:s3:::${bucket}/*"]]))
     )
     error_message = "the platform identity is Admin on the module's buckets and nothing else in the project"
@@ -232,60 +244,15 @@ run "the_platform_identity_covers_the_managed_buckets_and_is_materialized_in_eac
 
   assert {
     condition = alltrue([
-      for i in output.identities : !contains(flatten([for s in jsondecode(i.policy).Statement : s.Action]), "s3:DeleteObjectVersion")
+      for i in local.identities : !contains(flatten([for s in jsondecode(i.policy).Statement : s.Action]), "s3:DeleteObjectVersion")
     ])
     error_message = "no identity's policy names s3:DeleteObjectVersion, which OVHcloud's user policy API refuses"
   }
 
   assert {
-    condition     = [for i in output.identities : i.namespaces if i.name == "openlakeforge-platform"][0] == tolist(["olf-system", "olf-dev"])
+    condition     = [for i in local.identities : i.namespaces if i.name == "openlakeforge-platform"][0] == tolist(["olf-system", "olf-dev"])
     error_message = "the platform Secret is in the platform namespace and each workload namespace"
   }
-}
-
-run "no_row_is_added_for_an_identity_the_deployment_does_not_need" {
-  command = plan
-
-  variables {
-    log_reader_credentials         = null
-    audit_writer_credentials       = null
-    log_collector_credentials      = null
-    files_credentials              = null
-    alerts_credentials             = null
-    alert_state_reader_credentials = null
-    quality_reader_credentials     = {}
-    quality_sync_credentials       = {}
-    stage_credentials              = {}
-  }
-
-  assert {
-    condition     = [for identity in output.identities : identity.name] == ["openlakeforge-platform"]
-    error_message = "without consumers only the platform identity remains"
-  }
-
-  assert {
-    condition = (
-      output.log_reader_secret_name == null && output.audit_writer_secret_name == null && output.log_collector_secret_name == null
-      && output.files_secret_name == null && output.alerts_secret_name == null && output.alert_state_reader_secret_name == null
-      && output.quality_reader_secret_names == {} && output.quality_sync_secret_names == {} && output.stage_credentials == {}
-    )
-    error_message = "an absent identity is null or an empty map, as the SeaweedFS module does"
-  }
-}
-
-run "a_prefix_that_could_widen_a_grant_is_refused" {
-  command = plan
-
-  variables {
-    audit_writer_credentials = {
-      namespace               = "olf-system"
-      credentials_secret_name = "x"
-      ops_bucket_name         = "ops"
-      prefix                  = "audit/platform-api"
-    }
-  }
-
-  expect_failures = [var.audit_writer_credentials]
 }
 
 run "a_deployment_name_that_breaks_the_user_lookup_is_refused" {
@@ -305,7 +272,7 @@ run "a_prefix_grant_lists_only_its_prefix" {
 
   assert {
     condition = (
-      jsonencode([for s in jsondecode([for i in output.identities : i if i.name == "openlakeforge-dev"][0].policy).Statement : s.Condition if contains(s.Action, "s3:ListBucket") && contains(s.Resource, "arn:aws:s3:::ops")])
+      jsonencode([for s in jsondecode([for i in local.identities : i if i.name == "openlakeforge-dev"][0].policy).Statement : s.Condition if contains(s.Action, "s3:ListBucket") && contains(s.Resource, "arn:aws:s3:::ops")])
       == jsonencode([{ StringLike = { "s3:prefix" = ["activations/dev/*"] } }])
     )
     error_message = "the dev stage lists ops/activations/dev/ only, so it cannot list uat's"
@@ -313,7 +280,7 @@ run "a_prefix_grant_lists_only_its_prefix" {
 
   assert {
     condition = alltrue([
-      for s in jsondecode([for i in output.identities : i if i.name == "openlakeforge-dev"][0].policy).Statement :
+      for s in jsondecode([for i in local.identities : i if i.name == "openlakeforge-dev"][0].policy).Statement :
       !contains(keys(s), "Condition") if contains(s.Action, "s3:ListBucket") && !contains(s.Resource, "arn:aws:s3:::ops")
     ])
     error_message = "a whole-bucket List grant (the stage's own layer buckets) stays unconditioned"
@@ -321,7 +288,7 @@ run "a_prefix_grant_lists_only_its_prefix" {
 
   assert {
     condition = alltrue(flatten([
-      for i in output.identities : [
+      for i in local.identities : [
         for s in jsondecode(i.policy).Statement : contains(keys(s), "Condition")
         if contains(s.Action, "s3:ListBucket") && contains(s.Resource, "arn:aws:s3:::ops")
       ] if !contains(["openlakeforge-platform", "openlakeforge-platform-api-files"], i.name)
@@ -331,7 +298,7 @@ run "a_prefix_grant_lists_only_its_prefix" {
 
   assert {
     condition = alltrue(flatten([
-      for i in output.identities : [
+      for i in local.identities : [
         for s in jsondecode(i.policy).Statement : !contains(s.Action, "s3:ListBucketMultipartUploads")
         if contains(s.Resource, "arn:aws:s3:::ops")
       ] if !contains(["openlakeforge-platform", "openlakeforge-platform-api-files"], i.name)
@@ -340,7 +307,7 @@ run "a_prefix_grant_lists_only_its_prefix" {
   }
 
   assert {
-    condition     = jsonencode([for s in jsondecode([for i in output.identities : i if i.name == "openlakeforge-platform-api-logs"][0].policy).Statement : s.Condition if contains(s.Action, "s3:ListBucket")]) == jsonencode([{ StringLike = { "s3:prefix" = ["activations/dev/logs/k8s/*", "platform/logs/v2/*"] } }])
+    condition     = jsonencode([for s in jsondecode([for i in local.identities : i if i.name == "openlakeforge-platform-api-logs"][0].policy).Statement : s.Condition if contains(s.Action, "s3:ListBucket")]) == jsonencode([{ StringLike = { "s3:prefix" = ["activations/dev/logs/k8s/*", "platform/logs/v2/*"] } }])
     error_message = "one ListBucket statement per bucket carries every prefix of the row"
   }
 }

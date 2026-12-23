@@ -653,8 +653,8 @@ run "each_ops_service_reads_its_own_secret_on_scaleway" {
       && local.object_store.log_reader_secret_name == "platform-api-log-reader-s3-creds"
       && local.object_store.audit_writer_secret_name == "platform-api-audit-writer-s3-creds"
       && local.object_store.files_secret_name == "platform-api-files-s3-creds"
-      && local.object_store.quality_reader_secret_names == { dev = "platform-api-quality-reader-dev-s3-creds", prod = "platform-api-quality-reader-prod-s3-creds" }
-      && local.object_store.quality_sync_secret_names == { dev = "quality-reconciler-dev-s3-creds" }
+      && local.object_store.quality_reader_secret_names == tomap({ dev = "platform-api-quality-reader-dev-s3-creds", prod = "platform-api-quality-reader-prod-s3-creds" })
+      && local.object_store.quality_sync_secret_names == tomap({ dev = "quality-reconciler-dev-s3-creds" })
     )
     error_message = "each service names its own Secret, and only a governed stage gets a reconciler key"
   }
@@ -976,7 +976,7 @@ run "two_governed_stages_share_one_openmetadata" {
     condition = (
       length(module.openmetadata) == 1
       && alltrue([for stage in values(local.provider_contracts.stages) : can(stage.governance.service_ref)])
-      && local.object_store.quality_sync_secret_names == { dev = "quality-reconciler-dev-s3-creds", prod = "quality-reconciler-prod-s3-creds" }
+      && local.object_store.quality_sync_secret_names == tomap({ dev = "quality-reconciler-dev-s3-creds", prod = "quality-reconciler-prod-s3-creds" })
     )
     error_message = "one OpenMetadata serves both stages, and each stage gets the governance service and its own reconciler key"
   }
