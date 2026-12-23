@@ -1269,10 +1269,10 @@ def test_an_empty_test_receiver_is_refused_not_run_as_an_evaluation(
 
 def test_the_client_uses_path_style_and_the_given_bounds() -> None:
     client = s3.s3_client(
-        endpoint_url="http://store:8333",
-        region="us-east-1",
-        access_key="key",
-        secret_key="secret",
+        "http://store:8333",
+        "us-east-1",
+        "key",
+        "secret",
         connect_timeout=3,
         read_timeout=7,
         max_attempts=2,

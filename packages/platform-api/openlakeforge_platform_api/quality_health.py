@@ -49,15 +49,7 @@ def s3_quality_reader(
 ) -> QualityReader:
     """A reader over its own S3 client. The key is passed explicitly: boto3's credential chain falls through to
     instance metadata, which NetworkPolicy drops, so a missing key would hang until that times out."""
-    client = s3_client(
-        endpoint_url=endpoint_url,
-        region=region,
-        access_key=access_key,
-        secret_key=secret_key,
-        connect_timeout=5,
-        read_timeout=10,
-        max_attempts=2,
-    )
+    client = s3_client(endpoint_url, region, access_key, secret_key)
     return QualityReader(cast("ManifestStore", client), base_uri)
 
 

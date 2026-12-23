@@ -181,15 +181,7 @@ def _object_store(settings: ReconcilerSettings, environ: Mapping[str, str]) -> S
     secret_key = environ.get("AWS_SECRET_ACCESS_KEY")
     if not access_key or not secret_key:
         raise SettingsError("AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY must be set")
-    client: SyncStore = s3_client(
-        endpoint_url=settings.s3_endpoint_url,
-        region=settings.s3_region,
-        access_key=access_key,
-        secret_key=secret_key,
-        connect_timeout=5,
-        read_timeout=10,
-        max_attempts=2,
-    )
+    client: SyncStore = s3_client(settings.s3_endpoint_url, settings.s3_region, access_key, secret_key)
     return client
 
 

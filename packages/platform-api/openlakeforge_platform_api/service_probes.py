@@ -38,7 +38,6 @@ from typing import Any, NamedTuple, Protocol
 from urllib.parse import quote, urlsplit
 
 import requests
-from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 from openlakeforge_core import (
     ArchiveThresholds,
@@ -220,8 +219,8 @@ class ServiceProbes:
         """Probes against the pod's own cluster; every call is bounded by the probe `timeout` (default 5 seconds).
 
         `store` is the S3 client the object-store probe lists with. This class cannot bound a call made inside
-        boto3, so build the client with `bounded_s3_config(timeout)` (connect and read timeouts no larger than the
-        probe timeout, one attempt); a client with larger timeouts is refused here rather than left to pile up threads.
+        boto3, so the client needs connect and read timeouts no larger than the probe
+        timeout and one attempt; a client with larger timeouts is refused here rather than left to pile up threads.
         """
         timeout = options.get("timeout", PROBE_TIMEOUT)
         seconds = timeout.total_seconds()
@@ -676,12 +675,6 @@ def _body_status(response: requests.Response) -> object:
     except ValueError:
         return None
     return body.get("status") if isinstance(body, dict) else None
-
-
-def bounded_s3_config(timeout: timedelta) -> Config:
-    """The botocore Config for the object-store client: one attempt, connect and read bounded by the probe timeout."""
-    seconds = timeout.total_seconds()
-    return Config(connect_timeout=seconds, read_timeout=seconds, retries={"max_attempts": 1})
 
 
 def _require_bounded_store(store: ListableStore | ReadableStore | None, seconds: float) -> None:

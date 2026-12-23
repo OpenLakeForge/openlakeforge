@@ -232,15 +232,7 @@ def _object_store(settings: EvaluatorSettings) -> AlertObjectStore:
     secret_key = os.environ.get(SECRET_KEY_ENV)
     if not access_key or not secret_key:
         raise SettingsError(f"{ACCESS_KEY_ENV} and {SECRET_KEY_ENV} must be set")
-    client: AlertObjectStore = s3_client(
-        endpoint_url=settings.s3_endpoint_url,
-        region=settings.s3_region,
-        access_key=access_key,
-        secret_key=secret_key,
-        connect_timeout=5,
-        read_timeout=10,
-        max_attempts=2,
-    )
+    client: AlertObjectStore = s3_client(settings.s3_endpoint_url, settings.s3_region, access_key, secret_key)
     return client
 
 

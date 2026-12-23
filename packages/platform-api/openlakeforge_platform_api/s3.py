@@ -12,14 +12,14 @@ if TYPE_CHECKING:
 
 
 def s3_client(
-    *,
     endpoint_url: str | None,
     region: str,
     access_key: str,
     secret_key: str,
-    connect_timeout: float,
-    read_timeout: float,
-    max_attempts: int,
+    *,
+    connect_timeout: float = 5,
+    read_timeout: float = 10,
+    max_attempts: int = 2,
 ) -> S3Client:
     """A client with an explicit key and path-style addressing, because SeaweedFS serves buckets under one host.
     Creating it opens no connection."""

@@ -219,13 +219,7 @@ def _object_store(settings: Settings) -> ObjectStore | None:
     if not (settings.log_archives or settings.platform_log_archive) or not access_key or not secret_key:
         return None
     client: ObjectStore = s3_client(
-        endpoint_url=settings.s3_endpoint_url,
-        region=settings.s3_region,
-        access_key=access_key,
-        secret_key=secret_key,
-        connect_timeout=5,
-        read_timeout=30,
-        max_attempts=2,
+        settings.s3_endpoint_url, settings.s3_region, access_key, secret_key, read_timeout=30
     )
     return client
 
@@ -240,15 +234,7 @@ def _audit_store(settings: Settings) -> ObjectWriter | None:
     secret_key = os.environ.get(AUDIT_SECRET_KEY_ENV)
     if not settings.audit_base_uri or not access_key or not secret_key:
         return None
-    client: ObjectWriter = s3_client(
-        endpoint_url=settings.s3_endpoint_url,
-        region=settings.s3_region,
-        access_key=access_key,
-        secret_key=secret_key,
-        connect_timeout=5,
-        read_timeout=10,
-        max_attempts=2,
-    )
+    client: ObjectWriter = s3_client(settings.s3_endpoint_url, settings.s3_region, access_key, secret_key)
     return client
 
 
@@ -282,15 +268,7 @@ def _files_store(settings: Settings) -> files.FileStore | None:
     secret_key = os.environ.get(FILES_SECRET_KEY_ENV)
     if not settings.file_buckets or not access_key or not secret_key:
         return None
-    client = s3_client(
-        endpoint_url=settings.s3_endpoint_url,
-        region=settings.s3_region,
-        access_key=access_key,
-        secret_key=secret_key,
-        connect_timeout=5,
-        read_timeout=30,
-        max_attempts=2,
-    )
+    client = s3_client(settings.s3_endpoint_url, settings.s3_region, access_key, secret_key, read_timeout=30)
     # boto3-stubs types the client's calls with TypedDicts; the Protocol names only the calls and arguments used.
     return cast("files.FileStore", client)
 
@@ -306,15 +284,7 @@ def _alert_state_store(settings: Settings) -> alert_routes.StateStore | None:
         return None
     return cast(
         alert_routes.StateStore,
-        s3_client(
-            endpoint_url=settings.s3_endpoint_url,
-            region=settings.s3_region,
-            access_key=access_key,
-            secret_key=secret_key,
-            connect_timeout=5,
-            read_timeout=5,
-            max_attempts=1,
-        ),
+        s3_client(settings.s3_endpoint_url, settings.s3_region, access_key, secret_key, read_timeout=5, max_attempts=1),
     )
 
 
@@ -323,8 +293,8 @@ def _probe_store(settings: Settings) -> ListableStore | None:
 
     The files key, because it may list each stage's buckets: the log reader's key is scoped to the archive prefixes
     and could not list a bucket's root. The probes only ever call list_objects_v2 with it, and get_object on a governed
-    stage's quality-sync summary. One attempt, bounded by the probe timeout, so a hung store cannot hold a probe
-    thread longer than that.
+    stage's quality-sync summary. The client needs connect and read timeouts within the probe timeout and one
+    attempt, so a hung store cannot hold a probe thread longer than that.
     """
     access_key = os.environ.get(FILES_ACCESS_KEY_ENV)
     secret_key = os.environ.get(FILES_SECRET_KEY_ENV)
@@ -334,10 +304,10 @@ def _probe_store(settings: Settings) -> ListableStore | None:
     return cast(
         ListableStore,
         s3_client(
-            endpoint_url=settings.s3_endpoint_url,
-            region=settings.s3_region,
-            access_key=access_key,
-            secret_key=secret_key,
+            settings.s3_endpoint_url,
+            settings.s3_region,
+            access_key,
+            secret_key,
             connect_timeout=PROBE_TIMEOUT.total_seconds(),
             read_timeout=PROBE_TIMEOUT.total_seconds(),
             max_attempts=1,
@@ -358,10 +328,10 @@ def _archive_probe_store(settings: Settings) -> ListableStore | None:
     return cast(
         ListableStore,
         s3_client(
-            endpoint_url=settings.s3_endpoint_url,
-            region=settings.s3_region,
-            access_key=access_key,
-            secret_key=secret_key,
+            settings.s3_endpoint_url,
+            settings.s3_region,
+            access_key,
+            secret_key,
             connect_timeout=PROBE_TIMEOUT.total_seconds(),
             read_timeout=PROBE_TIMEOUT.total_seconds(),
             max_attempts=1,
