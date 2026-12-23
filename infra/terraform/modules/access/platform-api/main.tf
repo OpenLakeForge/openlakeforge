@@ -18,6 +18,8 @@ locals {
     person_query  = var.person_query
     # Server-side only: in-cluster Trino URLs, one catalog per stage.
     query_endpoints = var.person_query ? var.query_endpoints : {}
+    query_engine    = var.person_query ? var.query_engine : "trino"
+    query_gateways  = var.person_query ? { for stage, gateway in var.query_gateways : stage => { url = gateway.url, catalog_url = gateway.catalog_url, catalog = gateway.catalog } } : {}
     ca_file         = var.ca_configmap_name == null ? null : "/ca/ca.crt"
     # Read endpoints (ADR 0021, decision 2); a service left out is answered
     # as not configured rather than refusing the API's start.
@@ -232,6 +234,20 @@ resource "kubernetes_deployment_v1" "platform_api" {
               value_from {
                 secret_key_ref {
                   name = local.query_signing_secret
+                  key  = "key"
+                }
+              }
+            }
+          }
+
+          # Each duckdb stage's gateway key, from the Secret the stage's gateway module put in this namespace.
+          dynamic "env" {
+            for_each = var.person_query ? var.query_gateways : {}
+            content {
+              name = "OPENLAKEFORGE_QUERY_GATEWAY_KEY_${upper(replace(env.key, "/[^A-Za-z0-9]/", "_"))}"
+              value_from {
+                secret_key_ref {
+                  name = env.value.key_secret_name
                   key  = "key"
                 }
               }

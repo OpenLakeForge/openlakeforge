@@ -37,7 +37,7 @@ from olf.common.node_sizes import load_node_pool
 from olf.common.profile import BUCKET_LAYERS, bucket_name
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.access import access_variables, require_platform_api_image
-from olf.infra.deployment.cloud.backend import FoundationFacts
+from olf.infra.deployment.cloud.backend import FoundationFacts, api_access_variables, pinned_kubernetes_version
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.cloud.state import deployment_state_backend
 from olf.infra.deployment.kube_ops import state_has_resource
@@ -112,6 +112,8 @@ class OvhcloudBackend:
             "cluster_name": f"k8s-{topology.profile_name}",
             "flavor_name": pool.node_type,
             "node_count": str(pool.node_count),
+            **pinned_kubernetes_version(config),
+            **api_access_variables(config),
         }
 
     def foundation_apply_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
@@ -122,11 +124,6 @@ class OvhcloudBackend:
 
     def foundation_destroy_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
         return self._foundation_variables(config, environ)
-
-    def foundation_tfvars_file(
-        self, environ: Mapping[str, str], *, repo_root: Path, foundation_terraform_dir: Path
-    ) -> Path | None:
-        return None
 
     def resolve_foundation_facts(
         self, tools: Toolkit, *, foundation_terraform_dir: Path, env: Mapping[str, str]
@@ -148,6 +145,11 @@ class OvhcloudBackend:
         # The foundation destroy asks this first, so the id is known when the cluster's gateway is cleaned up.
         self._cluster_id = match[0] if match is not None else None
         return match is not None
+
+    def check_foundation_state(
+        self, config: CloudDeploymentConfig, tools: Toolkit, *, environ: Mapping[str, str], env: Mapping[str, str]
+    ) -> None:
+        return None
 
     def adopt_untracked_foundation(
         self, config: CloudDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]
@@ -229,12 +231,10 @@ class OvhcloudBackend:
     def _import(
         self, config: CloudDeploymentConfig, tools: Toolkit, address: str, resource_id: str, *, env: Mapping[str, str]
     ) -> None:
-        var_file = config.terraform.foundation_var_file
         tools.terraform.import_resource(
             config.paths.foundation_terraform_dir,
             address,
             resource_id,
-            var_files=(str(var_file),) if var_file is not None else (),
             variables=self.foundation_apply_variables(config, env),
             env=env,
         )
@@ -435,7 +435,6 @@ class OvhcloudBackend:
         facts: FoundationFacts,
         *,
         platform_dir: Path,
-        var_files: Sequence[Path | str],
         variables: Mapping[str, str],
         env: Mapping[str, str],
     ) -> None:

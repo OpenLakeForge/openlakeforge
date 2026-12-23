@@ -154,6 +154,33 @@ def _check_catalog_charts(repo_root: Path, catalog: dict[str, Any]) -> CheckResu
     return CheckResult("catalog Helm charts are immutable", True, f"{len(required)} chart(s) checked")
 
 
+def _check_catalog_manifests(catalog: dict[str, Any]) -> CheckResult:
+    """Each release manifest olf downloads has an https URL, a version and a SHA-256; its image carries that version."""
+    name = "catalog release manifests are immutable"
+    components = catalog.get("components") or {}
+    manifests = components.get("manifests")
+    if not isinstance(manifests, dict) or not manifests:
+        return CheckResult(name, False, "components.manifests is missing")
+    problems: list[str] = []
+    for manifest_name, entry in sorted(manifests.items()):
+        if not isinstance(entry, dict):
+            problems.append(f"{manifest_name} must be a mapping")
+            continue
+        url, version = str(entry.get("url", "")), str(entry.get("version", ""))
+        if not url.startswith("https://") or not version or f"/{version}/" not in url:
+            problems.append(f"{manifest_name}.url must be an https URL under its version {version!r}")
+        if not _CHART_SHA256_PATTERN.fullmatch(str(entry.get("sha256", ""))):
+            problems.append(f"{manifest_name}.sha256 is not a SHA-256")
+    controller = str((components.get("images") or {}).get("agent_sandbox_controller", ""))
+    sandbox = manifests.get("agent-sandbox")
+    expected = str(sandbox.get("version", "")) if isinstance(sandbox, dict) else ""
+    if not re.search(rf":{re.escape(expected)}@sha256:", controller):
+        problems.append(f"images.agent_sandbox_controller is not tagged {expected!r}, the manifest's version")
+    if problems:
+        return CheckResult(name, False, "; ".join(problems))
+    return CheckResult(name, True, f"{len(manifests)} manifest(s) checked")
+
+
 def _check_toolchain_pinned(catalog: dict[str, Any]) -> CheckResult:
     """Every managed tool has a concrete version - never `latest` -
     and a well-formed digest for every supported platform."""
@@ -391,6 +418,12 @@ _IMAGE_DEPLOYMENT_SOURCES: dict[str, _ImageDeploymentSource | tuple[_ImageDeploy
         repository_key_path=("image", "repository"),
         tag_key_path=("image", "tag"),
     ),
+    "agent_sandbox_controller": _ImageDeploymentSource(
+        paths=("infra/terraform/modules/query/agent-sandbox/variables.tf",),
+        full_ref_pattern=re.compile(
+            r'variable\s+"image"\s*\{.*?default\s*=\s*"([^"\n]+@sha256:[0-9a-f]{64})"', re.DOTALL
+        ),
+    ),
     **{
         f"cert_manager_{component}": _ImageDeploymentSource(
             paths=("infra/helm/values/local/cert-manager.yaml",),
@@ -407,8 +440,11 @@ _IMAGE_DEPLOYMENT_SOURCES: dict[str, _ImageDeploymentSource | tuple[_ImageDeploy
     },
 }
 # Not compared against a deployment source: build bases, and the images a release stamps into its own catalog
-# (release.yml) -- `project_code` and `platform_api`. No committed file pins them, so there is nothing to compare.
-_BUILD_ONLY_IMAGES = frozenset({"project_code_base", "superset_base", "project_code", "platform_api"})
+# (release.yml) -- `project_code`, `platform_api`, `duckdb_query` and `query_gateway`. No committed file pins them, so
+# there is nothing to compare.
+_BUILD_ONLY_IMAGES = frozenset(
+    {"project_code_base", "superset_base", "project_code", "platform_api", "duckdb_query", "query_gateway"}
+)
 
 
 def _value_at_key_path(data: Any, key_path: tuple[str, ...]) -> Any:
@@ -740,5 +776,6 @@ def run_release_check(
     report.results.append(_check_provider_using_terraform_roots_have_lockfiles(root))
     report.results.append(_check_chart_versions_match_deployment_wrappers(root))
     report.results.append(_check_catalog_charts(root, catalog))
+    report.results.append(_check_catalog_manifests(catalog))
     report.results.append(_check_compatibility_matrix_up_to_date(root, catalog))
     return report

@@ -1,96 +1,204 @@
 # OpenLakeForge Technical Debt
 
-This document tracks known OpenLakeForge weaknesses, current mitigations, and
-the intended fix path. ADRs remain the historical decision log; this file is the
-current technical debt backlog.
+The open technical debt, by area, with the fix for each item. The first
+sections come from a review of the whole tree at `a8ea5c45` (2026-12-22); the
+last two hold upstream and hardening debt.
 
-`Resolved` means resolved in OpenLakeForge, not merely fixed upstream. `Yes
-(branch)` means the implementation and local migration validation are complete
-on the current branch; its listed cloud acceptance work still has to pass before
-the change is merged.
+- An item is **deleted** when it is fixed: `git log` and `CHANGELOG.md` keep the
+  history. An item never carries progress notes.
+- **Size**: S is under a day, M a few days, L more than one pull request.
+- **†** marks an item one reviewer read in the code and nobody checked again.
+  Confirm it before starting.
+- Paths starting with `olf/` are under `tools/olf/`, and those starting with
+  `platform_api/` are under
+  `packages/platform-api/openlakeforge_platform_api/`.
 
-## OpenLakeForge-Owned Debt
+## Where to start
 
-These items can be fixed primarily in this repository without waiting for an
-upstream project to change behavior.
+| Order | Items | Why |
+| --- | --- | --- |
+| 1 | B1 to B5 | Wrong behaviour today, each a small change |
+| 2 | E1 to E4, E7 | The engine seam is still small; each new engine copies what is there |
+| 3 | T1, C1, A1, A2 | Deletions with little risk |
+| 4 | T2, T3, O1, O2, P1 | The largest repeated code |
+| 5 | D1 to D3 | One ADR per pull request, because each needs a review of its Decision text |
 
-| Weakness | Current Impact | Solution | Pending Work | Resolved |
+## Bugs
+
+| ID | Bug | Where | Fix | Size |
 | --- | --- | --- | --- | --- |
-| Dynamic artifact revision drift is still possible outside the deploy flow. | A `ProjectActivation` binds a stage to a digest-pinned project-code image, and its `ACTIVE.json` pointer advances only after the release rolls out. Floe no longer contributes a separately published artifact: the code location builds its manifest in memory from the image's own contracts. Manual image builds or direct Kubernetes edits can still make a legacy deployment disagree with its recorded activation. | Make status inspect the user deployment's image and labels in addition to the Helm release, and retire the deprecated single-DEV artifacts path once migration is complete. | #115 closes the activation-path drift; legacy compatibility and richer workload observation remain follow-up work. | No |
-| `olf floe revision` and `olf project revision` published through parallel content-addressing code. | Resolved: Floe 0.8 manifests are built in memory by the code location, so `olf floe revision` and `tools/olf/olf/revision.py` are removed and `project_revision.py` is the only content-addressed revision. | None. | Removed with the Floe 0.8 integration (#533). | Yes |
-| OpenMetadata metadata seeding is imperative. | Domain, data-product, medallion bucket containers, schema-level domains and the tables pipelines write are seeded through script-driven OpenMetadata REST calls; the tables are registered only because OpenMetadata 1.13.6 cannot auto-create them from lineage. | Add stale managed asset reconciliation and post-crawl validation; prefer native OpenMetadata ingestion once the relevant connector issues are fixed. | Not started. | No |
-| OpenMetadata Superset registration used an incomplete local payload. | Resolved: the bootstrap registers the Superset dashboard service with the nested API connection that OpenMetadata's ingestion SDK expects. OpenMetadata still only shows Superset reports after its dashboard metadata ingestion pipeline crawls Superset. | Keep the schema-aligned Superset connection payload in the bootstrap and trigger/crawl Superset metadata after report artifacts are imported. | Fixed in bootstrap; verified manually through the OpenMetadata Superset service connection and imports. | Yes |
-| E2E readiness is weaker than the runtime it validates. | `olf e2e run --env local` can pass pod readiness while Dagster product gRPC locations are still unavailable, then fail a launch with GraphQL 500. Historical failed Dagster-run pods can also block preflight despite being unrelated to the current suite. | Gate on loadable Dagster repositories, retry bounded transient launch failures, and distinguish historical Jobs from jobs created by the suite. | Tracked in [#61](https://github.com/OpenLakeForge/openlakeforge/issues/61); preserve diagnostics and tests for persistent failures. | No |
-| Live end-to-end validation is mostly manual. | Static checks can pass while runtime behavior across Dagster, Floe, dbt, Trino, Superset, and OpenMetadata regresses. | Keep all environments on the shared full e2e suite: run all product pipelines, verify Silver and Gold table counts, verify each Gold mart has rows, verify Superset dashboards, and verify OpenMetadata domains/data products. | Local conformance runs nightly from `.github/workflows/local-full-e2e.yml` (#60); AWS remains a later profile gate. | No |
-| Repository checks had split Python and shell ownership. | Resolved: `olf check` owns structure, component, contract, infrastructure, project-code, dbt, and lockfile checks; the structural check rejects tracked shell scripts. | Keep behavioral tests alongside the Python command services. | Delivered with ADR 0008 and issue #126. | Yes |
-| Cloud artifact deploy temporarily mutated `os.environ` to reach in-process AWS clients. | Resolved: the artifacts phase no longer overlays the credential selection onto `os.environ`. `aws_session` takes the profile, region and config/credentials files from the mapping it is given, and `GlueClient` and `artifact_storage_client` pass the contract environment, which carries the deployment's command environment. | Keep SDK clients on an explicit mapping. | None (#559). | Yes |
-| Provider contracts retained a v2 reader for pre-v0.3 platform state. | Resolved: platform state written before v0.3 is unsupported (see [Supported upgrade paths](reference/compatibility-matrix.md#supported-upgrade-paths)). The v2 reader (`_v2.py`), its dispatch branch in `parse_provider_contracts` and `2.0.0` in `SUPPORTED_SCHEMA_VERSIONS` are removed, so a `2.0.0` payload is refused with the supported version and the remedy. The `2.0.0` format itself stays: `as_v2_environment_contract` still exports it to runtimes. | Keep `3.0.0` as the only parsed version. | Removed in #114. | Yes |
-| Cloud stage runtimes still resolve a single data plane. | Local, AWS, and Azure now each give every enabled stage distinct medallion buckets/tables, a stage-owned credential identity, and a Trino catalog. AWS cannot create a native Glue catalog per stage in this account, so every AWS stage instead shares the account's one default catalog with a `namespace_prefix` on physical database/schema names (Trino `tables` access rules add a second enforcement layer on top of IAM's `database/<prefix>_*` scoping). Verified end-to-end against a live AWS account; Azure is `terraform validate`/`plan`-verified only (no live subscription available). | Live-verify the Azure POC root against a real AKS subscription. | #114. | Yes |
-| AWS's shared Trino separates stages by a claimed user name. | On the local root Trino has no authentication by design: each stage has its own keyless coordinator and Polaris decides every table access from the caller's token (ADR 0019 D8, D9, ADR 0016). AWS still serves every stage from one coordinator on Glue, which vends no credentials, so its `catalog_access_rules`/`tables` rules match the unauthenticated `X-Trino-User` value: any workload able to reach that Trino can claim `olf-prod-runtime`. IAM does not close the gap: each stage's Dagster role is scoped to its own `database/<prefix>_*` Glue ARNs, but Trino's own role has to span every stage's prefixes and buckets, so IAM only keeps Trino inside OpenLakeForge's databases, not inside one stage's. Azure's shared coordinator is keyless, so Polaris decides there too. | Move AWS to Polaris (#681) and one coordinator per stage, as on the local root. | AWS's cloud milestone (v0.6-beta). | No |
-| Floe manifests/revisions/reports were shared, not stage-scoped, S3/object-storage prefixes. | Resolved for what the runtime writes: no Floe manifest or revision is published any more, and the rendered profile binds the Floe report storage to the stage's own `OPENLAKEFORGE_ARTIFACT_BASE_URI`, so an activated stage writes its reports beneath `activations/<stage>/`. The bucket-root grants for the old prefixes remain in the platform's storage policy until it is narrowed. | Remove the bucket-root `floe/` grants from the platform storage policy. | Platform follow-up to #533. | No |
-| A loop or local variable is reused under a second type in one scope. | Resolved: `olf/infra/superset.py:180` (`path`: `Path` then `PurePosixPath`), `olf/infra/commands/artifacts.py:96` (`root`: `Path` then `str`), `olf/infra/e2e/_health.py:118` (`diagnostics`: `str` then `list[str]`) and `olf/common/scaffold/_commit.py:121` (`table`: `SilverTable` then `Table`) each made the second half of its function unsafe to edit against the type the first half established -- the exact failure mode of a large generated change. Each second binding is renamed, and every `olf` module is now type-checked, so mypy rejects a new one as an incompatible assignment. | Rename the second binding. | None: `_commit.py`, `artifacts.py` and `_health.py` were fixed in #290, `superset.py` before the override list was emptied in #288. | Yes |
-| AWS and Azure do not size their shared Trino or their jobs from the profile. | The local root receives each stage's `query_sizing` (`query_variables` in `olf/common/deployment/context.py`) and the s3-cloud root the largest stage's (`shared_query_variables`), but the AWS and Azure roots pass none to `modules/query/trino`, which then deploys its base values file unchanged, and no `job_sizing` to `modules/orchestration/dagster`. `validate_deployment_profile` therefore rejects a `query.size` or `jobs.size` above `small` on `aws` and `azure` (`_UNSIZED_QUERY_PROVIDERS`, `_JOB_SIZED_PROVIDERS`), rather than accepting a size that would be ignored. | Pass `shared_query_variables` and `job_variables` to the AWS and Azure roots, as the s3-cloud root does, then drop them from `_UNSIZED_QUERY_PROVIDERS` and add them to `_JOB_SIZED_PROVIDERS`. | Needed before a `medium` or `large` Trino or jobs size on AWS or Azure. | No |
+| B1 | `olf infra contracts env` ends in an uncaught `ProviderContractError` on any applied platform: a v3 contract needs a resolved topology and the command passes none. Reproduced with the conformance fixture | `olf/infra/commands/contracts.py` | Delete the command and `render_shell_exports`, or resolve the deployment context first | S |
+| B2 | The platform API answers 500, not 503, when the issuer's key set is not JSON: `JSONDecodeError` is not handled. Reproduced. The query gateway's copy of the same validator has the fix | `platform_api/tokens.py`, `packages/query-gateway/openlakeforge_query_gateway/tokens.py` | Port the fix, then share one validator (about 70 copied lines) | S, then M |
+| B3 | `olf infra maintenance run --layer gold` drops the expired snapshots, orphan files and orphan bytes that the PyIceberg path returns; the help text and the table in `floe-validation.md` still describe Trino | `olf/infra/maintenance.py` (`_gold`) | Copy the three values into the report, test it with a PyIceberg row, correct the text | S |
+| B4 | A semantic metric has no table name on a stage without Trino: the lookup reads `query_endpoints` only, though `query_gateways` holds the catalog | `platform_api/context_reads.py` (`_table`) | #2044: resolve the catalog from the stage's query backend | S |
+| B5 | The `debug_fail_after_deploy` input never fires: a boolean input is compared with the string `'true'` | `.github/workflows/local-full-e2e.yml` (two steps) | Test the input itself, as the `governance_probe` steps do | S |
+
+## Compute, query and maintenance engines
+
+| ID | Debt | Where | Fix | Size |
+| --- | --- | --- | --- | --- |
+| E1 | The query backend interface leaks: callers test `engine == "duckdb"` or `isinstance(DuckDBBackend)` | `platform_api/queries.py`, `platform_api/discovery.py`, `platform_api/query_backend.py` | #2045: put those branches behind backend methods, and give each engine its own module | M |
+| E2 | Trino names used for every engine: `TrinoIdentity`, `trino_identity`, `trino_send`, and module docstrings that mention Trino only | `platform_api/queries.py`, `platform_api/query_backend.py` | #2045, with E1 | S |
+| E3 | `TrinoBackend._discover` repeats the error mapping of `_errors`, and `_open` still accepts handles signed before the engine was named | `platform_api/query_backend.py` | #2045: reuse `_errors`; drop the old handle shape, because handles are short-lived | S |
+| E4 | Three near-identical name and prepare pairs build the `platform-api`, `duckdb-query` and `query-gateway` images, with a pair of twin variable functions | `olf/infra/deployment/local/images.py`, `olf/infra/deployment/local/platform.py` | #2046: one table of image specifications (about 80 lines less) | S |
+| E5 | Repeated constants and helpers: engine names beside the `ComputeEngine` enum, `POLARIS_CATALOG_IMPLEMENTATION` twice, the cgroup memory reader three times, SQL quoting three times | `render_profiles.py`, `gold_maintenance.py` and `duckdb_iceberg.py` in `packages/runtime/openlakeforge_runtime/`; `images/duckdb-query/server.py`; `olf/infra/e2e/_maintenance.py` | One home each in the runtime package. The query image does not install it, so its copy stays until it does | S |
+| E6 | The Silver and Gold maintenance jobs and schedules are built by near-identical functions | `packages/runtime/openlakeforge_runtime/product_dagster.py` | One builder that takes the layer | S |
+| E7 | Comments the engine work made false: "AWS/Azure roots are not yet stage-aware", and "Trino still deploys for Superset and OpenMetadata" (not on Slim) | `olf/infra/trino.py`, `olf/infra/commands/query.py`, `infra/terraform/environments/local/main.tf` | Correct or delete; #2047 has the second one | S |
+
+## The `olf` CLI
+
+| ID | Debt | Where | Fix | Size |
+| --- | --- | --- | --- | --- |
+| O1 | The six `DeploymentContext` factories, one per provider, repeat one another | `olf/common/deployment/context.py` | One table of per-provider differences (about 200 lines less) † | M |
+| O2 | Each cloud backend restates no-op hooks, and `_retry_if_logging` (two copies) and `_write_private` (three copies) are pasted | `olf/infra/deployment/cloud/`, `olf/infra/deployment/local/`, `olf/infra/tooling/` | A base class with defaults, one copy of each helper (about 150 lines less) | M |
+| O3 | Scaleway and OVHcloud share about 100 lines of copied logic † | `olf/infra/deployment/cloud/` | Move it to the base class of O2 | S |
+| O4 | `--namespace` is declared on 15 options of `deployment`, `openmetadata`, `superset`, `catalog` and `dbt` commands, and always rejected. The ones on `diagnostics` and `e2e` work | `olf/infra/commands/_shared.py` | Remove the options and the rejection | S |
+| O5 | v3 contracts pass through a v2-shaped dict with keys nobody reads (about 150 lines) †, and two docstrings say the roots still export v2 | `olf/infra/contracts.py`, `olf/common/contract_state.py`, `olf/infra/deployment/contract_env.py` | Read the typed v3 contract directly; correct the docstrings now | M |
+| O6 | The e2e suite reads the Terraform contract again at about 30 call sites, though its configuration already holds it | `olf/infra/e2e/` (`load_provider_contracts_or_raise`) | Return the loaded contract when it is there | S |
+| O7 | `OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR` is looked up in 16 files | `olf/` | One accessor | S |
+| O8 | Production commands import private e2e modules | `olf/infra/maintenance.py`, `olf/infra/commands/product.py`, `olf/infra/backup/` | Move the shared Dagster and cluster helpers out of `e2e/` | M |
+| O9 | Functions too long to change safely: `_parse_stage` (complexity 64), `deploy_revision` (about 300 lines, rollback inside `except`) | `olf/common/provider_contracts/_v3.py`, `olf/infra/deployment/activation.py` | Split by contract section; make rollback its own function | M |
+| O10 | About 27 hand-written polling loops † | `olf/infra/e2e/` | One `wait_until(probe, timeout, describe)` | M |
+| O11 | Dead code: `repo_root_from_cwd`, `SHA256_DIGEST_PATTERN`, `delivery_ratio`, `RECOVERY_TIMEOUT_SECONDS` in `_metrics_drills.py`, `PROVIDER_CONTRACT_SCHEMA_VERSION` in `olf/infra/contracts.py`. Used by tests only: `kind.create_cluster`, `kind.delete_cluster`, `version_for_tag`, `assert_scalar_equals`, `azure.account_set` | `olf/` | Delete, with the tests that only cover them | S |
+
+Not debt: the hidden aliases of moved commands, the `--profile` shorthand,
+`descriptor_migration`, the optional v3 fields that old state needs, and the two
+query commands.
+
+## Packages and images
+
+| ID | Debt | Where | Fix | Size |
+| --- | --- | --- | --- | --- |
+| P1 | The S3 client is built in nine places in the platform API, and the "missing key" error set is written in eight package modules | `platform_api/app.py` (six), `quality_health.py`, `quality_sync.py`, `alerting/__main__.py` | One client factory and one `is_missing_key` | S |
+| P2 | The runtime has two S3 clients with different rules: one honours `AWS_S3_FORCE_PATH_STYLE` but not `AWS_ENDPOINT_URL`, the other the reverse | `bronze_csv.py` and `s3_artifacts.py` in `packages/runtime/openlakeforge_runtime/` | One factory that honours both | S |
+| P3 | Stage health makes one Dagster call per job, with no shared HTTP session or cache | `platform_api/pipeline_health.py`, `packages/lakehouse-services/openlakeforge_services/dagster.py` | One GraphQL query for the latest run of every job; reuse a session | M |
+| P4 | `Settings._validate` is hand-written, with about 11 repeats of one "not enabled" block (complexity 52) | `platform_api/settings.py` | A table of feature and required settings | S |
+| P5 | The governance deploy keeps its own `ProductSpec` and `DomainSpec` beside those of core, in a module of 1,115 lines with several roles | `packages/lakehouse-services/openlakeforge_services/governance.py` | Use core's types, then split by role | M |
+| P6 | Long parameter lists and mixed roles: `LogArchive.read` and `read_days` (16 and 18 arguments), quality publishing inside `product_dagster.py`, five deadline helpers † | `packages/lakehouse-services/`, `packages/runtime/` | A query object; a module for publishing; one deadline helper | M |
+| P7 | Dead code: `_source_table_names`, the unused `load_all_entities_to_bronze`, `CRM_ENTITIES` and `ERP_ENTITIES` in the demo and the scaffold. Used by tests only: `is_s3_uri`, `consumers_by_producer` | `packages/core/openlakeforge_core/inventory.py`, `olf/common/scaffold/_templates.py` | Delete; the scaffold copy matters most, because every new project receives it | S |
+
+## Terraform and provider contracts
+
+| ID | Debt | Where | Fix | Size |
+| --- | --- | --- | --- | --- |
+| T1 | 27 contract fields, assigned 189 times, are never read (list below) | `contracts.tf` of the four roots, `infra/terraform/modules/contracts/` | Delete, one contract section per pull request | M |
+| T2 | The "create the Secret if it is missing" Job, with its ServiceAccount, Role and binding, is cloned about 12 times and has drifted | Dex, PostgreSQL, Superset, Polaris, OpenMetadata, perimeter, platform API, DuckDB, SeaweedFS modules | One module, starting from `infra/terraform/modules/storage/key-job` (about 1,000 lines less) | L |
+| T3 | The storage identity interface is written four times | `infra/terraform/modules/storage/` | One shared interface module (about 400 lines less) | M |
+| T4 | 18 `moved` blocks serve an upgrade from v0.2, which the [compatibility matrix](reference/compatibility-matrix.md#supported-upgrade-paths) says is unsupported; three point at a `random_password.database` that no longer exists | `infra/terraform/modules/storage/aws-s3/main.tf`, `infra/terraform/environments/aws-poc/main.tf` | Delete those blocks. Keep `preserve_legacy_names` and `legacy_stage_database_identities` | S |
+| T5 | Unused: `artifact_contract` in three roots, `reporting_contract` and two URI locals in `s3-cloud`, the OpenMetadata `storage_contract` variable, and the outputs `daemon_set_name`, `collected_namespaces`, `cluster_role_name`, `cron_job_name`, `code_location_name(s)` | `infra/terraform/`, `olf/common/contracts_check/_hcl.py` | Delete, with the entry in `_hcl.py` that keeps the first alive | S |
+| T6 | The four roots repeat the same platform composition | `infra/terraform/environments/` | #1055 | L |
+
+T1's fields: `active_catalog_type`, `artifact_bucket_ref`, `compute_log_uri`,
+`delivery_mode`, `external_access_mode`, `future_adapter_shapes`,
+`future_catalog_types`, `implemented_catalog_types`, `internal_access_mode`,
+`kubernetes_log_uri`, `logs_mode`, `network_model`, `oidc_enabled`,
+`platform_apply_model`, `platform_apply_order`, `platform_state_model`,
+`poc_only`, `project_code_image_policy`, `references_only`, `rotation_mode`,
+`secret_delivery_mode`, `storage_ref`, `supported_catalogs`,
+`supported_environment`, `target_cluster`, `tracing_enabled`,
+`workload_identity`. The `*_support` lists go with them: the only check on them
+compares each list with a `catalog_type` written beside it.
+
+## CI and release
+
+| ID | Debt | Where | Fix | Size |
+| --- | --- | --- | --- | --- |
+| C1 | `release-check` runs `olf check all`, which repeats eight checks other jobs already run | `.github/workflows/checks.yml` | Run only `flows`, `resources`, `disruption` and `lockfiles` there | S |
+| C2 | "Verify the tag matches the catalog version" compares the pushed tag with itself. `olf release check --tag` above it does the real check | `.github/workflows/release.yml` | Delete the step | S |
+| C3 | `setup-uv` is set up 23 times; the release repeats four download-and-stamp pairs and four PyPI jobs | `.github/` | A composite setup action and a matrix (about 130 lines less in the release) | M |
+| C4 | Workflow logic lives in inline `sed` and `awk`, and tests match its text | `.github/workflows/local-full-e2e.yml` | Move it to an `olf` command with a normal test | M |
+
+## Tests
+
+About 5,950 tests hold 114,000 lines. The size is breadth, not copy-paste (0.4%
+duplicated), so expect 2,000 to 3,000 lines to go, not a large cut.
+
+| ID | Debt | Where | Fix | Size |
+| --- | --- | --- | --- | --- |
+| X1 | Shared builders are redefined per file: `_config` 23 times, `_ok` or `_fail` 22, `Toolkit(...)` in 21 files, `_scrub_process_environment` 6 | `tools/olf/tests/` | Fixtures in `conftest.py` | M |
+| X2 | 62 imports of one test module from another | `packages/platform-api/tests/` (43), `tools/olf/tests/` (19) | Move the shared parts to a support module | M |
+| X3 | The e2e runner test restates the implementation: 206 `setattr` calls, the ordered list of drills and its length | `tools/olf/tests/infra/test_e2e_runner.py` | Assert how selection behaves on a small fake list of drills | M |
+| X4 | Hundreds of uses of private functions †; the worst files are `test_release_readiness.py`, `test_product_dagster.py` and `test_contracts_check.py` | `tools/olf/tests/` | Test through the public entry point when a file is next changed | L |
+| X5 | 13 identical rejection tests † | `tools/olf/tests/common/test_provider_contracts.py` | One parametrised test (about 250 lines less) | S |
+
+## AI residue and comments
+
+Comments and docstrings are about 13% of the Python source, and most explain a
+reason. The residue sits in the places below, so rewriting every comment would
+lose more than it saves.
+
+| ID | Debt | Where | Fix | Size |
+| --- | --- | --- | --- | --- |
+| A1 | Agent-tool markers left in comments: `ponytail:` in 10 source files and one test, `shortcut:` in four places in Terraform and two in `queries.py` | `olf/`, `infra/terraform/`, `platform_api/queries.py` | Remove the word and keep the sentence, which states a real limit | S |
+| A2 | Comments that tell the history of the code ("what used to be five fields", scripts removed long ago), and changelog-style workflow headers | `olf/common/deployment/local/config.py`, `olf/infra/deployment/cloud/config.py`, `olf/common/contracts_check/_rendered.py`; `local-full-e2e.yml`, `upgrade-drill.yml`, `release.yml` | Delete: `git log` has it | S |
+| A3 | Issue numbers used as an explanation: 137 in Terraform, 94 in `olf`, beside 732 ADR references | `infra/terraform/`, `olf/` | Keep a number only when it is open work; keep an ADR reference once per module, on the rule it explains | M |
+| A4 | 132 comment blocks of six lines or more (the longest, 41 lines, in `project_revision.py`), and 149 functions whose docstring is longer than their body | `olf/`, `infra/terraform/`, `.github/workflows/` | Cut each to the reason; move design text to its ADR. Do it when the file is changed | M |
+
+A rule for new code would stop most of it: a comment gives a reason the code
+cannot show, in at most three lines, with no issue number and no history.
+
+## Documentation and ADRs
+
+| ID | Debt | Where | Fix | Size |
+| --- | --- | --- | --- | --- |
+| D1 | The records contradict the DuckDB query engine now in the tree: ADR 0026 is "Proposed" and "local ✘"; the profile schema and the v0.5 migration guide say `olf infra deploy` refuses it; ADR 0011 still rejects a `query.engine` field | `docs/adr/`, `docs/schema/deployment-profile.schema.json`, `docs/guides/migrate-from-v0-5-alpha.md` | #2047 | S |
+| D2 | The records hold about 44,000 words; most of the excess is mechanism, tables and evidence that the ADR rules send elsewhere | `docs/adr/` | Compact to about 24,000 words with the table below. Never renumber a decision | L |
+| D3 | ADR 0015 is a stub that only points at ADR 0019 | `docs/adr/`, `olf/common/commands/checks/_structure.py` | Delete it with its entries in the index and the structure check | S |
+| D4 | Pages written before Scaleway, OVHcloud and on-prem: "Local remains the only runnable environment" (`local-stack-contracts.md`), "No adapter consumes it yet" (`provider-contracts.md`), the "Built" rows of ADRs 0014, 0021, 0022, 0023 and 0024, the Terraform README | `docs/`, `infra/terraform/README.md` | Correct. `local-stack-contracts.md` may be deleted instead | S |
+| D5 | Stale versions: OpenMetadata 1.13.6 in ADRs 0007, 0013 and 0021 (the pin is 2.1.2), PostgreSQL 16 in `docs/reference/components.md` (the pin is 18.7) | `docs/` | Link to `release/component-catalog.yaml` instead of writing the version | S |
+| D6 | The same subject explained on several pages: the three phases, STS and keyed storage, the ops bucket layout, alert delivery, the perimeter and Dex, the medallion tree † | `docs/` | One canonical page each; the others link to it | M |
+
+Word targets for D2, best return first. The first six records hold 41% of the
+words.
+
+| ADR | Now | Target | ADR | Now | Target |
+| --- | --- | --- | --- | --- | --- |
+| 0019 | 3,564 | 1,700 | 0012 | 1,394 | 850 |
+| 0023 | 3,219 | 1,500 | 0001 | 1,339 | 800 |
+| 0014 | 2,957 | 1,400 | 0026 | 1,254 | 850 |
+| 0011 | 2,764 | 1,400 | 0005 | 1,184 | 750 |
+| 0007 | 2,664 | 1,300 | 0002 | 1,162 | 750 |
+| 0021 | 2,636 | 1,300 | 0025 | 1,110 | 850 |
+| 0024 | 2,532 | 1,300 | 0020 | 1,040 | 650 |
+| 0013 | 2,232 | 1,100 | 0009 | 899 | 600 |
+| 0022 | 2,064 | 1,100 | 0003 | 879 | 650 |
+| 0006 | 1,837 | 950 | 0018 | 869 | 500 |
+| 0004 | 1,645 | 950 | 0008 | 793 | 550 |
+| 0010 | 1,632 | 850 | 0016 | 594 | 350 |
+| 0017 | 1,407 | 900 | 0015 | 167 | delete |
 
 ## Upstream-Related Debt
 
-These items are caused by external project behavior or need upstream acceptance
-before OpenLakeForge can remove its workaround cleanly.
+Caused by another project, or waiting for its release.
 
-| Weakness | Current Impact | Solution | Pending Work | Resolved |
-| --- | --- | --- | --- | --- |
-| DuckDB Gold replacement was non-atomic. | Resolved in `main`: dbt-trino uses Trino Iceberg `CREATE OR REPLACE TABLE` with `on_table_exists: replace`, preserving the previous snapshot on failed replacement. | Keep the Trino atomic-replacement regression test in the migration gate. | Local validation passed; AWS remains a later compatibility gate. | Yes |
-| DuckDB Glue location/UDF/orphan workaround. | Resolved in `main` by routing all Gold writes through the existing Trino Glue Iceberg connector; DuckDB plugin, NumPy dependency, direct Glue REST creation, and custom UDF are removed. | Keep AWS Glue location and referenced-file inventory checks in the migration gate. | Local validation passed; validate the full AWS product suite in the AWS reference-profile gate. | Yes |
-| Superset handling of Trino/Iceberg metadata fields breaks table preview. | Resolved: Superset 7.0 ignores Iceberg `$partitions` metadata fields when it looks for partition columns, so SQL Lab previews no longer carry invalid filters. The image no longer patches the Trino engine spec. | Keep the upstream behaviour; retest the table preview through Trino whenever the Superset base image moves. | Fixed by [apache/superset#41055](https://github.com/apache/superset/pull/41055), consumed from the 7.0.0rc3 base image (the 7.0.0 final is still to be pinned). | Yes |
-| Superset still requires a custom image. | The stack cannot use the official Superset image directly because the local image installs the Trino driver and the OpenLakeForge sign-in modules. The Trino/Iceberg preview patch is gone with the 7.0.0rc3 base. | Decide whether the drivers remain in a minimal project image, a chart-supported install path, or an official image variant. | The source patch is removed; the image itself stays until that decision. | No |
-| dagster-floe 0.3 could not read Floe run reports from S3 beside `floe-python` 0.8. | Resolved: dagster-floe 0.3.1 reads `s3://` run summaries with `boto3`, and `floe-python` 0.8.1 lowers its `boto3` floor, so Silver assets again carry each run's row, accepted and rejected counts and Floe's asset-check detail. | Keep `floe-python` >= 0.8.1 and `dagster-floe` >= 0.3.1; `dagster-floe[remote]` (s3fs) is not needed. | Fixed upstream in Floe 0.8.1 / dagster-floe 0.3.1 (#533). | Yes |
-| Silver did not run on AWS Glue stages. | Resolved: Floe 0.8.2 lets a Glue catalog's `database` name a `{domain}` template, so `openlakeforge_runtime/floe_profile.py` renders `<stage prefix>{domain}` and each domain's Silver tables land in the stage-prefixed database `olf catalog sync-namespaces` creates. Glue supports `overwrite` and `append` only; merge write modes still need a REST catalog. | Keep `floe-python` >= 0.8.2; prove the AWS writer path in the rollout gate below. | Fixed upstream in Floe 0.8.2 (#533); not yet exercised on AWS. | Yes |
-| Floe 0.8.0 had no domain selector, so a whole-domain Floe Job named every entity. | Resolved: Floe 0.8.1 adds `floe run --domain`, and dagster-floe 0.3.1 passes it when a run selects a whole domain; partial selections still pass their entities. | Keep `floe-python` >= 0.8.1 and `dagster-floe` >= 0.3.1. | Fixed upstream in Floe 0.8.1 / dagster-floe 0.3.1 (#533). | Yes |
-| Floe manifest replay omitted dataset context from OpenLineage events. | Resolved: Floe 0.6.11 passes manifest entities to the runtime lineage observer, while OpenLakeForge emits resolved source URIs and supplies the OpenMetadata JWT only through the runner's Kubernetes Secret reference. OpenMetadata now resolves the complete Bronze→Silver→Gold graph. | Keep Floe at 0.6.11 or later, retain `resolved-uri` manifest generation, and keep credentials out of generated manifests. | Fixed by [malon64/floe#455](https://github.com/malon64/floe/issues/455) and released in [Floe 0.6.11](https://github.com/malon64/floe/releases/tag/v0.6.11). Local acceptance verified all 15 Bronze→Silver edges and complete upstream graphs for all 9 Gold marts. | Yes |
-| `openlineage-dbt` + `dbt-duckdb` resolves datasets under the DuckDB file namespace. | Resolved for Gold in `main`: dbt-trino emits `trino://host:port` dataset namespaces that map to the canonical Iceberg service. | Keep the captured event and OpenMetadata entity-resolution test. | Local validation passed; include AWS OpenMetadata entity resolution in the AWS reference-profile gate. | Yes |
-| OpenMetadata Dagster connector is deferred. | The Dagster pipeline service and ingestion pipeline are registered but not triggered because the OpenMetadata connector uses the deprecated `PipelineRuns` GraphQL type while Dagster 1.x uses `Runs`. This is still present in OpenMetadata `1.13.6-release`, the version OpenLakeForge pins. | Open an upstream OpenMetadata issue or patch the connector to use the current Dagster GraphQL schema, then trigger the pre-registered ingestion pipeline and validate pipeline metadata. | Not started. | No |
-| OpenMetadata Polaris OAuth handling needs a workaround. | Resolved: OpenMetadata 1.13 removed its Iceberg connector. OpenLakeForge's own source (`tools/olf/olf/infra/openmetadata/polaris_source.py`) crawls Polaris with a token minted in the crawl pod. | None. | Removed with the move to OpenMetadata 1.13.6 (#131). | Yes |
-| Floe manifest replay did not preserve S3 storage definitions for AWS runs. | Resolved: OpenLakeForge uses Floe-generated manifests and no longer rewrites them to run with `-c <config-uri> -p <profile-uri>`. AWS artifact deployment publishes only Floe-generated manifests. | Keep manifest generation owned by Floe; do not add post-generation JSON mutation in OpenLakeForge. | Fixed by [malon64/floe#425](https://github.com/malon64/floe/issues/425) and consumed through the configured Floe runner image. | Yes |
-| Floe Iceberg S3 writes did not use EKS Pod Identity container credentials. | Resolved upstream; OpenLakeForge now points AWS runner manifests at the configured Floe image. | Continue using EKS Pod Identity for AWS Floe runner pods. | Fixed by [malon64/floe#426](https://github.com/malon64/floe/issues/426). AWS end-to-end validation remains tracked under the rollout gate below. | Yes |
+| Debt | Effect today | What removes it |
+| --- | --- | --- |
+| Superset needs a custom image | It adds the Trino driver to the official 7.0 base; the sign-in and per-person Trino settings are a ConfigMap, not image code | A Superset image or chart option that ships the Trino driver. Installing it at startup is ruled out (ADR 0001 D8) |
+| The OpenMetadata Dagster connector is registered but never triggered: on 1.13.6 it queried the `PipelineRuns` GraphQL type, and Dagster 1.x uses `Runs` | No pipeline metadata from Dagster in OpenMetadata | Check it again on the pinned 2.1.2, which nobody has done. If it is fixed, trigger the pipeline; if not, report it upstream |
 
 ## POC/Production Hardening Debt
 
-These are OpenLakeForge-owned hardening items. They are separated from the
-runtime bugs above because they mostly affect operational maturity.
+Work that this repository owns, mostly on operational maturity.
 
-| Weakness | Current Impact | Solution | Pending Work | Resolved |
-| --- | --- | --- | --- | --- |
-| In-cluster stateful services have no HA, and backups do not cover AWS or Azure. | Local and Azure POC profiles run PostgreSQL, OpenSearch, Redis, Polaris, Dagster, OpenMetadata, Trino, and Superset inside Kubernetes without production-grade durability controls. Polaris catalog state survives pod restarts through the shared PostgreSQL service, and SeaweedFS master, filer and volume data sit on PVCs from the default storage class (#241), so pod replacement keeps objects. The PVC sizes come from `spec.storage.size` (`release/storage-sizes.yaml`, #326) and only grow, and kind's default class cannot grow them; losing the PVC (namespace deletion, node-local storage loss) still loses every object. OpenSearch has no volume, so OpenMetadata search is rebuilt from its database by the next `olf infra deploy` after a restart (#909). `olf infra backup` and `olf infra restore` copy the databases, buckets and data-bound Secrets of a local deployment, and a nightly drill restores onto a rebuilt cluster and a nightly drill restores onto a rebuilt cluster ([Back up and restore](guides/backup-and-restore.md), #531). | Replace stateful dependencies with managed or hardened services where appropriate: managed PostgreSQL, durable object storage, backups of the cloud providers (#47), and disaster recovery. | Pod-replacement durability is implemented for PostgreSQL and SeaweedFS, and backup and restore for the local provider. HA, cloud backups and disaster recovery remain open. | No |
-| Secrets and Terraform state are development-grade. | Local Terraform state and Kubernetes Secrets carry generated development credentials. | Use encrypted remote state, Key Vault or another external secret backend, External Secrets Operator, secret rotation, and reference-only Terraform outputs. | Not started. | No |
-| Access is port-forward based on AWS and Azure. | The local root publishes stage-derived routes through Traefik with the local CA (`olf access trust`) and, with `spec.identity`, signs people in through Dex for Superset, OpenMetadata and the Trino Web UI (ADR 0013, ADR 0014, 0.5.0). AWS and Azure POC access still uses `kubectl port-forward` with no ingress, DNS, TLS, SSO, or public/private endpoint policy. | Extend the `access.ingress` adapter and the identity issuer to the AWS and Azure roots. | Not started; the AWS secure reference is scheduled for v0.6-beta (CHANGELOG, 0.5.0 known limitations). | No |
-| SeaweedFS built-in UIs are local-dev only. | The Filer and Master UIs help inspect local object storage but are exposed only by localhost port-forward and are not secured by ingress, TLS, SSO, or fine-grained read-only policy. | Keep them as local inspection tools; for shared environments, add proper identity/access policy or replace them with provider-native object storage console access. | Local port-forward support implemented; production access model deferred. | No |
-| Full observability stack is deferred. | Logs, Floe reports, dbt artifacts, and Dagster compute logs are archived to `openlakeforge-ops`, but there is no Loki/Grafana query UI or tracing. On the local provider a Prometheus metrics reference exists (ADR 0024), as do alert evaluation and webhook delivery (ADR 0023); AWS and Azure have neither. | Keep `observability.object_log_archive` as the hardened processing baseline, then add Loki/Grafana or provider-native logging behind a future observability adapter. | Object archive and local metrics implemented; query UI, tracing and cloud metrics not started. | No |
-| Only the local provider has the node log collector. | On local, a Fluent Bit DaemonSet archives every pod's output and the polling CronJob is no longer rendered (ADR 0022, #22). AWS and Azure still run the `*/15` CronJob, so a Job pod deleted by its TTL between runs is lost there and overlapping windows write a line more than once. The reader keeps reading that archive (v1) and the collector's (v2). | Add the collector to the AWS and Azure roots behind the same contract, then stop rendering the CronJob there too and remove `openlakeforge_runtime.k8s_log_archive`. | Not started. | No |
-| Log archive retention is SeaweedFS-specific and only reaches new objects. | `retention_days` becomes a filer path TTL on each v2 prefix, because SeaweedFS 4.48 stores an S3 lifecycle rule without creating the TTL. v1 objects (`k8s/`) written before the collector, and any archive on AWS or Azure, are never expired. | Put a lifecycle rule on the ops bucket in each cloud adapter; expire v1 history with a one-off cleanup when its owner agrees it is no longer needed. | Local v2 done (#22); cloud adapters not started. | No |
-| A blocked or failing log-archive output cannot be read from the engine's own metrics. | Fluent Bit's S3 output buffers into `store_dir`, and its `errors` and `dropped_records` counters count failed upload attempts, not lost records: they rise during an object-store outage while the records are still spooled (ADR 0022, decision 2). The stage health route now reports the spool's age and size (the collector's `spool-probe` sidecar) and the newest archive object's age (the log reader's key). The thresholds were accepted by the maintainer on 2026-11-18, and the failure-injection e2e (`_log_delivery.py`) ran on a cluster in #1123: the spool age and the newest object passed their thresholds during the outage and the spool drained after it, with no threshold changed. An idle stage still reads like a stalled collector, because the newest object ages when nothing is logged. | Tell an idle stage from a stalled collector, so the newest-object signal does not warn on a stage that has nothing to archive. | #1189, #1123, slice e of #22. | No |
-| The metrics backend's footprint is measured on `small` only. | A 24-hour run measured Full `small` (DEV and PROD) on a local kind cluster: Prometheus and kube-state-metrics use a fraction of the requests ADR 0024 proposed, except kube-state-metrics' memory, above its 32Mi request ([the metrics reference](reference/metrics.md#measured-over-24-hours)). `medium` and `large` were not run, and the Slim baseline was taken at rest, not over 24 hours. | Run `medium` and `large` on hardware that holds their object stores, and a 24-hour Slim baseline; resize the requests and limits under ADR 0024's D9 revisit. | `small` measured (#21); the resize, the larger sizes and the 24-hour Slim run are not started. | No |
-| Floe profile variables and remote path resolution needed rendered AWS configs. | Resolved: domain Floe configs now use profile variables for bucket and region values, and OpenLakeForge removed the local config renderer. | Keep provider-specific values in Floe profiles and let Floe render manifests from config/profile inputs. | Fixed by [malon64/floe#424](https://github.com/malon64/floe/issues/424) and consumed through the configured Floe runner image. | Yes |
-| AWS Glue/S3 writer compatibility is a rollout gate. | The AWS profile now provisions EKS/ECR, S3, RDS PostgreSQL, Glue, and EKS Pod Identity, but Floe and dbt-trino writes through Glue/S3 still need live proof before the AWS POC is considered complete. | Keep Trino as the first AWS query path and run a focused compatibility test: one Floe Silver write and one dbt-trino Gold write into Glue/S3, then query both through Trino. | Floe Silver write+read through Glue has been proven. Pending: a green Dagster dbt-trino Gold run, Trino query of both layers, Gold replacement/referenced-file checks, and OpenMetadata crawl/entity resolution. | No |
-| Cloud provider adapters are still POC-level. | Azure uses AKS and ACR but keeps SeaweedFS, Polaris, PostgreSQL, Kubernetes Secrets, and port-forward access. AWS replaces storage, metadata PostgreSQL, and catalog with managed services, but still uses local state, Kubernetes Secrets, port-forward access, and no Lake Formation. | Promote each provider dependency behind explicit contracts: remote state, external secret managers, workload identity-only app auth, ingress/private access, TLS, backups, and observability. | Azure managed services and AWS production hardening are still pending. | No |
-| Local image distribution is fragile. | kind image loading, large image pulls, and corporate TLS interception can make first-run setup brittle. | Prefer registry-published images for non-local targets, pin heavy runtime image versions or digests, and document CA trust bootstrap for constrained networks. | Not started. | No |
-| Cloud and local orchestration had shell remnants. | Resolved: `olf` owns local, AWS, and Azure lifecycle commands, image handling, Floe generation, diagnostics, and smoke sequencing; Kind remains a local-provider prerequisite. | Keep provider-specific differences behind the Python provider adapter seam. | Delivered with ADR 0008 and issue #126. | Yes |
+| Debt | Effect today | Fix |
+| --- | --- | --- |
+| Stateful services in the cluster have no HA, and backups do not cover AWS or Azure | Losing a volume loses its data unless a backup exists. `olf infra backup` and `restore` cover a local deployment, and a nightly drill restores one onto a rebuilt cluster ([Back up and restore](guides/backup-and-restore.md)). OpenSearch has no volume: the next `olf infra deploy` rebuilds the search index | Managed PostgreSQL and object storage where a provider has them; cloud backups and disaster recovery (#47) |
+| AWS serves every stage from one Trino on Glue, which separates stages by a user name the caller claims | A workload that reaches that Trino can claim another stage's user. IAM keeps Trino inside OpenLakeForge's databases, not inside one stage's. Azure's shared Trino holds no key, so Polaris decides there | Move AWS to Polaris (#681) with one coordinator per stage |
+| AWS and Azure have no ingress, TLS or sign-in | Access is `kubectl port-forward` only | Extend `spec.access` and the identity issuer to both roots (#180) |
+| AWS and Azure do not size their shared Trino or their jobs from the profile | The profile check refuses a `query.size` or `jobs.size` above `small` there | Pass `shared_query_variables` and `job_variables` to both roots, as `s3-cloud` does, then update `_UNSIZED_QUERY_PROVIDERS` and `_JOB_SIZED_PROVIDERS` |
+| AWS and Azure lack the node log collector | A `*/15` CronJob archives logs there, so a pod deleted between two runs is lost and a line can be written twice | Add the collector to both roots, then remove `openlakeforge_runtime.k8s_log_archive`. The reader keeps its v1 format while any v1 object can exist (ADR 0022 D5) |
+| AWS and Azure expire no archived log, and neither does any store for v1 objects (`k8s/`) | The ops bucket grows without limit there. On SeaweedFS `retention_days` is a path TTL and reaches new objects only | A lifecycle rule on the ops bucket in each adapter; one cleanup of the v1 objects |
+| The AWS writer path is not fully proven | Gold through dbt-trino on Glue, a query of both layers, Gold replacement and the OpenMetadata crawl have no recorded green run. This file and ADR 0010 disagreed on Silver, so its state needs the maintainer's word | One recorded run of the full AWS suite |
+| Secrets are Kubernetes Secrets with generated values, with no external backend or rotation. AWS and Azure keep Terraform state on the operator's disk | A leaked key stays valid until someone replaces it; a lost disk loses the state | An external secret backend and rotation; the remote state Scaleway and OVHcloud already use (ADR 0010 D9) |
+| No log search tool and no tracing | Logs are in the archive and readable through the platform API. Metrics and alerts exist on `local`, `onprem` and `s3-cloud`, not on AWS or Azure | A log query service behind the observability contract; metrics and alerts on AWS and Azure |
+| An idle stage looks like a stalled log collector | The newest-object signal ages when nothing is logged, so a stage with no activity warns | Compare it with the collector's own spool signal before warning |
+| The metrics footprint is measured on `small` only | Requests and limits for `medium` and `large` are estimates, and the Slim baseline was taken at rest ([measurements](reference/metrics.md#measured-over-24-hours)) | A 24-hour run of `medium` and `large` on hardware that holds them and a 24-hour Slim baseline, then the resize in ADR 0024 D9 |
+| OpenMetadata assets are seeded by REST calls | An asset removed from Git can stay in OpenMetadata, and nothing checks the result of a crawl. Table registration itself is a decision (ADR 0007 D5) | Remove stale managed assets; check the catalog after a crawl |
+| `olf infra project status` compares Helm values, not the running workload | A direct Kubernetes edit of the user deployment's image leaves the values unchanged, so the stage still reads as active | Compare the image and labels of the Deployment too |
+| The deprecated single-DEV artifacts path remains † | A legacy deployment can differ from its recorded activation. | Remove the path when no supported upgrade needs it |
+| Launch retries and old failed run pods in the e2e suite † | #61 is closed and the suite waits for a loadable repository; nobody confirmed the other two parts of that issue | Confirm in `olf/infra/e2e/_dagster.py` and `_health.py`, then delete this row |
+| SeaweedFS's Filer and Master UIs have no sign-in | Reachable by port-forward on `local` only | Keep them local, or put them behind the perimeter |
 
-## Verification Plans
+## Verification plans
 
 - [Floe OpenLineage capture test plan](testing/floe-openlineage-capture-test-plan.md)
-
-## References
-
-- [ADR 0001: Platform baseline and component stack](adr/0001-platform-baseline-and-component-stack.md)
-- [ADR 0007: Governance and lineage](adr/0007-governance-and-lineage.md)
-- [Floe issue #382](https://github.com/malon64/floe/issues/382)
-- [Floe issue #424](https://github.com/malon64/floe/issues/424)
-- [Floe issue #425](https://github.com/malon64/floe/issues/425)
-- [Floe issue #426](https://github.com/malon64/floe/issues/426)
-- [OpenLakeForge issue #61: Harden local e2e readiness and Dagster launch retries](https://github.com/OpenLakeForge/openlakeforge/issues/61)
-- [Floe releases](https://github.com/malon64/floe/releases)
-- [duckdb/dbt-duckdb#755](https://github.com/duckdb/dbt-duckdb/pull/755)
-- [duckdb/dbt-duckdb#765](https://github.com/duckdb/dbt-duckdb/pull/765)
-- [apache/superset#41055](https://github.com/apache/superset/pull/41055)
-- [OpenMetadata 1.13 Dagster connector query still using PipelineRuns](https://raw.githubusercontent.com/open-metadata/OpenMetadata/1.13.0-release/ingestion/src/metadata/ingestion/source/pipeline/dagster/queries.py)
-- [OpenMetadata 1.13 Superset service connection schema](https://raw.githubusercontent.com/open-metadata/OpenMetadata/1.13.0-release/openmetadata-spec/src/main/resources/json/schema/entity/services/connections/dashboard/supersetConnection.json)
-- [OpenMetadata 1.13 Superset API credential schema](https://raw.githubusercontent.com/open-metadata/OpenMetadata/1.13.0-release/openmetadata-spec/src/main/resources/json/schema/entity/utils/supersetApiConnection.json)

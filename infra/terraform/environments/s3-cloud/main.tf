@@ -340,6 +340,7 @@ module "scaleway_object_storage" {
   bootstrap_job_image     = yamldecode(file("${path.root}/../../../../release/component-catalog.yaml")).components.images.k8s_bootstrap
   bucket_names            = local.store_bucket_names
   force_destroy           = var.empty_buckets_on_destroy
+  tags                    = var.tags
   stage_credentials       = local.store_stage_credentials
 
   log_reader_credentials         = local.store_service_credentials.log_reader_credentials
@@ -568,6 +569,9 @@ module "log_collector" {
   s3_region               = local.object_store.contract.region
   credentials_secret_name = local.object_store.log_collector_secret_name
   probe_image             = var.platform_api_image
+
+  # The routes name namespaces by string, so the per-namespace Roles wait for them here.
+  depends_on = [kubernetes_namespace_v1.shared, kubernetes_namespace_v1.stage]
 }
 
 # ADR 0023: the alert evaluator, only with a receiver to notify.

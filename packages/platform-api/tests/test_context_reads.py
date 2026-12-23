@@ -12,7 +12,7 @@ from conftest import ROLE_MAPPING, Mint, bearer
 from fastapi.testclient import TestClient
 
 from openlakeforge_platform_api.app import create_app
-from openlakeforge_platform_api.settings import QueryEndpointSetting, Settings
+from openlakeforge_platform_api.settings import QueryEndpointSetting, QueryGatewaySetting, Settings
 
 OPS = "olf-ops"
 TRINO = "https://trino.example.com/v1/statement"
@@ -127,6 +127,26 @@ def test_a_stage_with_no_trino_endpoint_names_no_table_rather_than_guessing(
 
     assert metric["source_dataset"] == "fct_order_lines"
     assert metric["source_table"] is None
+
+
+@pytest.mark.parametrize("endpoints", [{}, {"dev": QueryEndpointSetting(TRINO, "lakehouse_dev")}])
+def test_a_duckdb_stage_names_the_table_as_its_query_pod_does_with_or_without_trino(
+    settings: Settings, bucket: FakeBucket, viewer: dict, endpoints: dict
+) -> None:
+    gateway = QueryGatewaySetting("http://gateway:8080", "http://polaris:8181/api/catalog", "lakehouse_dev")
+    duckdb = _client(
+        settings, bucket, query_engine="duckdb", query_endpoints=endpoints, query_gateways={"dev": gateway}
+    )
+
+    metric = _get(duckdb, "semantic/metrics/net_revenue", viewer)["declared"]["metric"]
+
+    assert metric["source_table"] == "lake.sales_core_gold.fct_order_lines"
+
+
+def test_a_duckdb_stage_with_no_gateway_names_no_table(settings: Settings, bucket: FakeBucket, viewer: dict) -> None:
+    quiet = _client(settings, bucket, query_engine="duckdb")
+
+    assert _get(quiet, "semantic/metrics/net_revenue", viewer)["declared"]["metric"]["source_table"] is None
 
 
 def test_metrics_list_by_product_and_page(client: TestClient, viewer: dict) -> None:

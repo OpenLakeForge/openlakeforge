@@ -94,7 +94,7 @@ spec:
 | `query` | object | no | `engine: trino`, `size: small` | What answers SQL, and its default size for every stage. |
 | `compute` | object | no | `engine: trino` | What builds the Gold dbt models, chosen apart from `query`. |
 | `storage` | object | no | provider adapter; `size: small` | Object storage adapter and self-hosted size. `size` is rejected on `aws`, `scaleway` and `ovhcloud`. `onprem` can name [your own S3 store](#your-own-s3-store-onprem) and a `storage_class` for its volumes. |
-| `cluster` | object | no | provider default | Cluster adapter selector. |
+| `cluster` | object | no | provider default | Cluster adapter selector, and on a cloud provider the [Kubernetes version](#specclusterkubernetes_version) and the [API access list](#specclusterapi_access_cidrs). |
 | `catalog` | object | no | provider default | Catalog adapter selector. |
 | `metadata_database` | object | no | provider default | Metadata database adapter selector. |
 | `state` | object | no | `backend: local` | Terraform state backend selector. |
@@ -107,8 +107,7 @@ pool, API access), the cloud account, resource tags and image sources. The
 environment keeps only credentials, operator-machine paths such as the
 kubeconfig, retries and timeouts, and CI flags
 ([ADR 0011 D13](../adr/0011-deployment-profile-and-stages.md)). Not every field
-exists yet: on `aws` and `azure` the node pool is read from environment variables
-and tfvars files, as are the account, tags and API access on every cloud. On
+exists yet: on `aws` and `azure` the node pool is read from environment variables. On
 `scaleway` and `ovhcloud` the node pool follows `query.size` (see
 [Sizes and the node pool](#sizes-and-the-node-pool)), except the `scaleway` root
 volume, which is `SCW_ROOT_VOLUME_GB`. The project-code image repository falls
@@ -152,9 +151,12 @@ the current release line.
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `type` | `local`, `aws`, `azure`, `onprem`, `scaleway` or `ovhcloud` | yes | The deployment target. `local` is a kind cluster on this machine. `aws` and `azure` are preview: the schema accepts them, but the beta compatibility promise covers `local`, `onprem`, `scaleway` and `ovhcloud` only (see [releasing.md](../release/releasing.md#lifecycle-stages)). `olf profile validate` prints a notice for them. |
-| `region` | string, non-empty | yes for `aws`, `azure`, `scaleway` and `ovhcloud` | Cloud region, with no default: a profile without one is rejected, whatever `AWS_REGION` says. Rejected when `type` is `local` or `onprem`. For `aws` it is the region of the cluster, buckets and Glue catalog, such as `eu-west-1`. For `azure`, such as `westeurope`, it is the AKS location; a foundation tfvars `location` that differs is rejected, and with an existing resource group that group must be in this region. For `scaleway` it is the Kapsule and Object Storage region, such as `fr-par`. For `ovhcloud` it is the Managed Kubernetes region, such as `GRA11`. |
+| `region` | string, non-empty | yes for `aws`, `azure`, `scaleway` and `ovhcloud` | Cloud region, with no default: a profile without one is rejected, whatever `AWS_REGION` says. Rejected when `type` is `local` or `onprem`. For `aws` it is the region of the cluster, buckets and Glue catalog, such as `eu-west-1`. For `azure`, such as `westeurope`, it is the AKS location; with an existing resource group that group must be in this region. For `scaleway` it is the Kapsule and Object Storage region, such as `fr-par`. For `ovhcloud` it is the Managed Kubernetes region, such as `GRA11`. |
 | `account.project_id` | string, non-empty | no, `scaleway` only | The Scaleway project the deployment lives in. Without it the project comes from `SCW_DEFAULT_PROJECT_ID`, and a shell still set for another project deploys there. With it, `olf` uses this value wherever it read the variable, so the variable is no longer needed; if it is set to a different value, `deploy`, `plan` and `destroy` refuse before any cloud call and name both values. `olf profile validate` prints a notice while it is absent. |
 | `account.service` | string, non-empty | no, `ovhcloud` only | The OVHcloud Public Cloud project (service name), with the same rules against `OVH_CLOUD_PROJECT_SERVICE`. |
+| `account.resource_group` | string, non-empty | no, `azure` only | The Azure resource group the cluster lives in. `deploy`, `plan` and `destroy` refuse without it, naming this field; `olf profile validate` prints a notice while it is absent. olf refuses a Terraform variables file on a cloud: `AWS_TFVARS_FILE`, `AZURE_TFVARS_FILE`, a `sandbox.tfvars` at the old default paths and `--var-file`. The message maps each variable to its profile field. |
+| `account.create_resource_group` | boolean | no, `azure` only, default `false` | `true` lets Terraform create the group and delete it on destroy. `false` deploys into an existing group you manage. Only valid with `account.resource_group`. olf refuses a value that disagrees with the foundation state on `plan`, `deploy` and `destroy`: changing it would destroy the group or try to create one that exists, and `destroy` removes a group the state owns whatever the profile says. |
+| `tags` | map of string to string | no, `aws`, `azure`, `scaleway` and `ovhcloud` | Cloud tags, such as an owner or a cost center, put on the resources that take them (see [Cloud tags](#cloud-tags)). Absent: olf sets none. Rejected on `local` and `onprem`. |
 | `cluster.context` | string, non-empty | `onprem` only | The kubeconfig context of your own cluster. Every kubectl, Helm and Terraform call uses it; the kubeconfig's current context is never read. Rejected on every other type. The kubeconfig is `--kubeconfig-path`, else `ONPREM_KUBECONFIG_PATH`, else the first path of `KUBECONFIG`, else `~/.kube/config`. |
 
 `onprem` runs the local platform on a cluster you operate. There is no
@@ -305,6 +307,87 @@ writing the provider defaults. These selectors add no support for external
 services yet; their connection settings arrive with the corresponding
 implementation.
 
+#### Cloud tags
+
+```yaml
+spec:
+  provider:
+    tags:
+      owner: data-platform
+      cost-center: "4410"
+```
+
+Quote a number: a tag value is a string. A key is 1 to 128 characters, with no
+space at either end and none of `=` `,` `<` `>` `%` `&` `\` `?` `/`. A value is 1 to
+256 characters. Neither may contain `${` or `%{`, which Terraform reads as a template. One rule serves all four clouds, so it follows the strictest:
+Scaleway writes a tag as `key=value`, and Azure refuses those characters in a name.
+
+| Provider | Tagged | Not tagged |
+| --- | --- | --- |
+| `aws` | Every taggable resource, through the provider's `default_tags`, in the foundation and the platform. | |
+| `azure` | The resource group (when olf creates it), the container registry and the AKS cluster. | The role assignment takes no tags. |
+| `scaleway` | The private network, the Kapsule cluster and its pool, the Object Storage buckets, and the IAM applications. Each is written `key=value`; the buckets take a map. | The IAM policies and bucket policies take no tags. |
+| `ovhcloud` | Nothing yet. | The Managed Kubernetes cluster and its node pool take no tags in the pinned provider (they only label Kubernetes nodes), and the bucket module has none. |
+
+
+### `spec.cluster.kubernetes_version`
+
+```yaml
+spec:
+  cluster:
+    kubernetes_version: latest   # the default; or a minor version such as "1.32"
+```
+
+`latest` is the default: olf passes nothing, and the cloud gives you the
+Kubernetes version its foundation uses by default. A minor version (`"1.32"`)
+pins it. A patch version such as `"1.32.1"` is refused: the cloud picks the
+patch.
+
+The field is for `aws`, `azure`, `scaleway` and `ovhcloud`. `local` and `onprem`
+refuse it: kind pins its node image, and an onprem cluster is not olf's.
+
+On `scaleway`, a pinned minor turns on Kapsule's auto upgrade: the cluster
+receives the patch releases of that minor on its own, in a window that starts
+at 03:00 UTC every day and lasts two hours. `ovhcloud` also patches within the
+minor.
+
+Moving to a higher minor version is an upgrade: `olf infra plan` prints
+`Kubernetes upgrade: 1.31 -> 1.32`. A lower minor than the cluster runs is
+refused before Terraform runs, because a cluster cannot be downgraded. On a
+first deploy, or on a cluster created before this field existed, olf does not
+yet know the running version and checks nothing.
+
+`olf profile resolve` prints `kubernetes: <value>` and, with `--json`, a
+`cluster.kubernetes_version` key. It shows the profile's value, not the version
+the cluster runs.
+
+### `spec.cluster.api_access_cidrs`
+
+```yaml
+spec:
+  cluster:
+    api_access_cidrs: [203.0.113.0/24]
+```
+
+The CIDR blocks allowed to reach the cluster's Kubernetes API. The list is not
+empty, and every entry is an IPv4 CIDR block. `0.0.0.0/0`, `::/0`, an IPv6
+block, an empty list and anything that is not a CIDR are refused. `local` and
+`onprem` refuse the field: the cluster is not olf's.
+
+Without the field, a foundation deploy or plan on `aws` and `azure` refuses before Terraform runs, and a foundation destroy refuses after `terraform init`, before it destroys the foundation (Terraform needs the value to destroy too). A foundation with no state is a no-op, and `olf infra destroy` removes the platform before it reaches this check. The other two behave as before.
+
+| Provider | Terraform setting | Without the list |
+| --- | --- | --- |
+| `aws` | `public_access_cidrs` on the EKS cluster. The EKS endpoint list is IPv4 only. | Refused: the setting has no default. |
+| `azure` | `api_server_authorized_ip_ranges` on the AKS cluster. | Refused: the setting has no default. |
+| `scaleway` | `scaleway_k8s_acl`, created only when the list is set. | Kapsule's default rule allows every address. |
+| `ovhcloud` | `ovh_cloud_project_kube_iprestrictions`, created only when the list is set. | The API is not restricted. |
+
+Include the address olf deploys from. Once the list is applied, a runner
+outside it loses access to the cluster and the deploy cannot finish. olf does
+not detect this.
+
+
 ### `spec.preset`
 
 | Value | `analytics` default | `governance` default |
@@ -322,8 +405,13 @@ Superset and OpenMetadata. The compute engine builds the Gold dbt models.
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `spec.query.engine` | `trino`, `duckdb` (experimental) | `trino` | `duckdb` is accepted only on the `slim` preset, on `local` and `onprem`, and when every enabled stage's storage vends credentials (has an `sts_endpoint`); anywhere else the profile is refused. `olf infra deploy` and `plan` refuse it until it can be deployed (#888). Trino stays deployed whatever the choice: Superset, OpenMetadata and Gold maintenance use it. |
+| `spec.query.engine` | `trino`, `duckdb` (experimental) | `trino` | `duckdb` is accepted only on the `slim` preset, on `local` and `onprem`, and when every enabled stage's storage vends credentials (has an `sts_endpoint`); anywhere else the profile is refused. `olf infra deploy` and `plan` also refuse it without `spec.identity.issuer: github`, as people sign in through Dex to query. With it the Platform API sends a person's SQL to each stage's query gateway (ADR 0026). Trino stays deployed unless the stage needs none (below): Superset and OpenMetadata use it, and so does Gold maintenance on AWS and Azure. Where Polaris catalogs Gold, the run pod maintains it without Trino. |
 | `spec.compute.engine` | `trino`, `polars`, `duckdb`, `spark` | `trino` | `trino` sends the models' SQL to the query engine. `polars`, `duckdb` and `spark` run them in a Kubernetes Job per product. |
+
+A stage deploys no Trino only when all of these hold: the preset is `slim`
+with `analytics` and `governance` off on every enabled stage, neither engine is
+`trino`, and the provider is `local` or `onprem`. Every other profile deploys
+Trino as before, and `olf infra query` refuses a stack without one.
 
 Both hold for every stage, so a revision promoted from DEV to PROD is built by
 the same engine. After changing `compute.engine`, run `olf project deploy` for
@@ -358,9 +446,10 @@ With `polars`:
   the stage's own key, as Trino does
   ([ADR 0019](../adr/0019-data-plane-authorization-deferral.md) D4). On AWS
   and Azure it is refused: AWS catalogs Gold in Glue, and Azure has not run it.
-- The project-code image installs `dbt-polars` 0.6.2+olf.2: 0.6.2 plus
-  `ignored_model_configs`, which the Polars profile sets, built from a fork
-  until a dbt-polars release includes it.
+- The project-code image installs `dbt-polars` 0.6.2+olf.3, built from a fork
+  of dbt-polars' main until a release includes it. The Gold project's dbt-trino
+  configs, `on_table_exists` and `view_security`, mean nothing to Polars: the
+  build ignores them and logs one warning for each model.
 - Each product's dbt build runs in its own Kubernetes Job. Give it the memory
   its models need with the `dbt` part of its job in
   [`jobs.yml`](descriptors.md#jobsyml).
@@ -490,7 +579,8 @@ stage's `query=` size (`query`, `jobs` and `storage` in `--json`, `query` per st
 
 `query.size` picks one row of `release/query-sizes.yaml`, which sets Trino's
 workers, heap, memory, per-query limits and `query.max-stage-count`, and the
-stage's Dagster run-queue limit (`max_concurrent_runs`). It changes only the
+stage's Dagster run-queue limit (`max_concurrent_runs`) wherever Trino is deployed;
+without Trino, `jobs.size` sets that limit. It changes only the
 Trino and Dagster Helm values, never the project image or a ProjectRevision. The local root
 receives each stage's row as its `query_sizing` Terraform variable. The
 s3-cloud root that Scaleway and OVHcloud share runs one Trino for every stage,
@@ -609,6 +699,8 @@ dbt) and the Floe Jobs of every job that the project's
 variable. The local root (providers `local` and `onprem`) and the s3-cloud root
 (`scaleway`, `ovhcloud`) pass it on; on `aws` and `azure` a size above `small`
 fails validation, because their roots do not yet.
+On a stack that deploys no Trino, the size also sets each stage's Dagster run-queue
+limit (`max_concurrent_runs`: 2, 4 or 6); where Trino is deployed, `query.size` sets it.
 
 | Size | Run limit | Run pod (request / limit) | Floe Job (request / limit, deadline) | Polaris token lifetime |
 | --- | --- | --- | --- | --- |
@@ -1021,7 +1113,8 @@ public client and has no Secret.
 | DEV gates the others | `uat` or `prod` is enabled while `dev` is disabled or absent: every promotion sources from DEV. |
 | Storage size is not for managed storage | `spec.storage.size` is set with `type: aws`, `scaleway` or `ovhcloud`: the object store is managed, so there is no volume to size. `storage.adapter: s3` (`aws`) and `s3_compatible` (`scaleway`, `ovhcloud`) are accepted. |
 | Region is cloud-only | `spec.provider.region` is set with `type: local`. |
-| Account is for two clouds | `spec.provider.account` is set with any `type` but `scaleway` or `ovhcloud`, or holds a key other than `project_id` (`scaleway`) or `service` (`ovhcloud`). |
+| Account is for three clouds | `spec.provider.account` is set with any `type` but `scaleway`, `ovhcloud` or `azure`, or holds a key other than `project_id` (`scaleway`), `service` (`ovhcloud`) or `resource_group` and `create_resource_group` (`azure`, where `resource_group` is required). |
+| Tags are for four clouds | `spec.provider.tags` is set with `type: local` or `onprem`, is empty, or holds a key or value outside the [rule above](#cloud-tags), or a value that is not a string. |
 | Region is missing | `type` is `aws`, `azure`, `scaleway` or `ovhcloud` and `spec.provider.region` is not set. |
 | Identity needs access on local | `type: local` has `spec.identity` but no `spec.access`: sign-in needs the route hostnames. |
 | Onprem access needs identity and a real domain | `type: onprem` declares `spec.access` without `spec.identity`, or with a `base_domain` ending in `.localhost`. |

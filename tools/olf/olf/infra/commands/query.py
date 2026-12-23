@@ -50,6 +50,14 @@ def query(
         raise typer.Exit(code=fail("the SQL is empty."))
 
     context = deployment_context_for_profile(profile_file, stage=stage)
+    if not context.topology.trino_required:
+        topology = context.topology
+        raise typer.Exit(
+            code=fail(
+                "this stage deploys no Trino: preset slim with query engine "
+                f"{topology.query_engine.value} and compute engine {topology.compute_engine.value}."
+            )
+        )
     provider = context.provider.value
     try:
         with applied_runtime_environment(context, env=provider) as contract:

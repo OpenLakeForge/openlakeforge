@@ -1046,3 +1046,196 @@ run "local_renders_no_pod_security_labels" {
     error_message = "kind namespaces keep exactly their ownership labels"
   }
 }
+
+run "trino_installs_no_agent_sandbox" {
+  command = plan
+
+  assert {
+    condition     = length(module.agent_sandbox) == 0
+    error_message = "agent-sandbox exists only with spec.query.engine duckdb"
+  }
+}
+
+run "duckdb_installs_agent_sandbox_from_the_manifest_olf_downloaded" {
+  command = plan
+
+  variables {
+    query_engine                = "duckdb"
+    duckdb_query_image          = "duckdb-query:test"
+    query_gateway_image         = "query-gateway:test"
+    agent_sandbox_manifest_path = "../../modules/query/agent-sandbox/tests/agent-sandbox-fixture.yaml"
+  }
+
+  assert {
+    condition     = length(module.agent_sandbox) == 1
+    error_message = "spec.query.engine duckdb installs agent-sandbox"
+  }
+}
+
+run "duckdb_without_a_manifest_is_refused" {
+  command = plan
+
+  variables {
+    query_engine        = "duckdb"
+    duckdb_query_image  = "duckdb-query:test"
+    query_gateway_image = "query-gateway:test"
+  }
+
+  expect_failures = [var.agent_sandbox_manifest_path]
+}
+
+run "trino_creates_no_query_namespace" {
+  command = plan
+
+  assert {
+    condition     = length(module.duckdb_stage) == 0
+    error_message = "a query namespace exists only with spec.query.engine duckdb"
+  }
+}
+
+run "duckdb_gives_each_enabled_stage_a_query_namespace" {
+  command = plan
+
+  variables {
+    query_engine                = "duckdb"
+    duckdb_query_image          = "duckdb-query:test"
+    query_gateway_image         = "query-gateway:test"
+    agent_sandbox_manifest_path = "../../modules/query/agent-sandbox/tests/agent-sandbox-fixture.yaml"
+  }
+
+  assert {
+    condition = (
+      toset(keys(module.duckdb_stage)) == toset(keys(kubernetes_namespace_v1.stage))
+      && alltrue([for stage, query in module.duckdb_stage : query.namespace == "olf-${stage}-query"])
+    )
+    error_message = "each enabled stage gets olf-<stage>-query"
+  }
+}
+
+run "duckdb_points_the_platform_api_at_each_stage_gateway_and_its_key" {
+  command = plan
+
+  variables {
+    query_engine                = "duckdb"
+    duckdb_query_image          = "duckdb-query:test"
+    query_gateway_image         = "query-gateway:test"
+    agent_sandbox_manifest_path = "../../modules/query/agent-sandbox/tests/agent-sandbox-fixture.yaml"
+  }
+
+  assert {
+    condition = (
+      jsondecode(module.platform_api[0].settings_json).query_engine == "duckdb"
+      && alltrue([
+        for stage, gateway in jsondecode(module.platform_api[0].settings_json).query_gateways :
+        startswith(gateway.url, "http://") && strcontains(gateway.url, "olf-${stage}-query") && endswith(gateway.catalog_url, ":8181/api/catalog") && gateway.catalog == "lakehouse_${stage}"
+      ])
+      && toset(keys(jsondecode(module.platform_api[0].settings_json).query_gateways)) == toset(keys(module.duckdb_stage))
+    )
+    error_message = "a duckdb profile renders each stage's gateway URL, Polaris REST base and catalog into the platform API"
+  }
+}
+
+run "trino_renders_no_gateway" {
+  command = plan
+
+  assert {
+    condition     = jsondecode(module.platform_api[0].settings_json).query_engine == "trino" && jsondecode(module.platform_api[0].settings_json).query_gateways == {}
+    error_message = "the default engine renders no gateways"
+  }
+}
+
+# #890: olf sends trino_enabled = false for a Slim stack whose engines need no Trino.
+run "no_trino_deploys_no_coordinator_route_or_endpoint" {
+  command = plan
+
+  variables {
+    access_tls    = "local-ca"
+    trino_enabled = false
+  }
+
+  assert {
+    condition     = length(module.trino) == 0
+    error_message = "trino_enabled = false deploys no coordinator"
+  }
+
+  assert {
+    condition     = alltrue([for stage in local.provider_contracts.stages : stage.query.coordinator == "none"])
+    error_message = "the contract tells the Polaris bootstrap that no stage has a coordinator"
+  }
+
+  assert {
+    condition     = [for ref in keys(output.route_groups) : ref if endswith(ref, "/query") || endswith(ref, "/query_api")] == []
+    error_message = "no Trino, no stage/<name>/query route and no /v1 path"
+  }
+
+  assert {
+    condition     = jsondecode(module.platform_api[0].settings_json).query_endpoints == {}
+    error_message = "the platform API is given no Trino endpoint"
+  }
+}
+
+# The Dagster run queue limit: the query size where Trino is deployed, the jobs size where it is not.
+run "the_query_size_sets_the_run_limit_where_trino_is_deployed" {
+  command = plan
+
+  variables {
+    access_tls = "local-ca"
+    query_sizing = {
+      for stage in ["dev", "prod"] : stage => {
+        size                    = "medium"
+        workers                 = 0
+        max_concurrent_runs     = 4
+        schedule_on_coordinator = true
+        max_memory              = "8GB"
+        max_memory_per_node     = "4GB"
+        max_stage_count         = 300
+        coordinator             = { heap = "8G", cpu_request = "2", memory_request = "10Gi", memory_limit = "12Gi" }
+      }
+    }
+    job_sizing = {
+      size                = "large"
+      max_concurrent_runs = 6
+      max_run_seconds     = 86400
+      run_pod             = { cpu_request = "1", memory_request = "2Gi", memory_limit = "8Gi" }
+      floe_job            = { cpu_request = "4", memory_request_mb = 16384, memory_limit_mb = 24576, timeout_seconds = 64800 }
+    }
+  }
+
+  assert {
+    condition     = alltrue([for stage in module.dagster : stage.max_concurrent_runs == 4])
+    error_message = "with Trino the query size sets the run limit"
+  }
+}
+
+run "the_jobs_size_sets_the_run_limit_without_trino" {
+  command = plan
+
+  variables {
+    access_tls    = "local-ca"
+    trino_enabled = false
+    query_sizing = {
+      for stage in ["dev", "prod"] : stage => {
+        size                    = "medium"
+        workers                 = 0
+        max_concurrent_runs     = 4
+        schedule_on_coordinator = true
+        max_memory              = "8GB"
+        max_memory_per_node     = "4GB"
+        max_stage_count         = 300
+        coordinator             = { heap = "8G", cpu_request = "2", memory_request = "10Gi", memory_limit = "12Gi" }
+      }
+    }
+    job_sizing = {
+      size                = "large"
+      max_concurrent_runs = 6
+      max_run_seconds     = 86400
+      run_pod             = { cpu_request = "1", memory_request = "2Gi", memory_limit = "8Gi" }
+      floe_job            = { cpu_request = "4", memory_request_mb = 16384, memory_limit_mb = 24576, timeout_seconds = 64800 }
+    }
+  }
+
+  assert {
+    condition     = alltrue([for stage in module.dagster : stage.max_concurrent_runs == 6])
+    error_message = "without Trino the jobs size sets the run limit"
+  }
+}

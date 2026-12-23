@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-These twenty-four records describe the decisions that shape OpenLakeForge **today**.
+These records describe the decisions that shape OpenLakeForge **today**.
 Each is binding: if the code disagrees with one, either the code is wrong or the
 ADR is, and one of them gets fixed.
 

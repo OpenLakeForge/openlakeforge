@@ -4,8 +4,9 @@
 ([#888](https://github.com/OpenLakeForge/openlakeforge/issues/888)): DuckDB 2.0.1
 serving Quack on `127.0.0.1:9494`, locked, with a TLS sidecar in front. It runs
 as `nobody` and writes only `/tmp`, so the root filesystem is mounted read-only.
-Publishing it, its catalog pin and the pod's SandboxTemplate are not part of this
-directory yet.
+`olf images build duckdb-query` builds it locally and `release.yml` publishes it; the pod's SandboxTemplate is
+in `infra/terraform/modules/query/duckdb-stage`. The repository catalog pins no digest: a release stamps its own
+image into the payload catalog (`components.images.duckdb_query`).
 
 Two containers of the same image make the pod:
 

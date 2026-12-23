@@ -31,6 +31,7 @@ from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.backend import CloudBackend, FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.cloud.state import init_terraform, local_foundation_state_missing, remote_foundation_missing
+from olf.infra.deployment.cloud.tfvars import require_no_legacy_tfvars
 from olf.infra.deployment.engine import DeploymentPhase
 
 if TYPE_CHECKING:
@@ -44,6 +45,8 @@ class CloudProvider:
     backend: CloudBackend
     tools: Toolkit
     _environ: Mapping[str, str] = field(default_factory=lambda: os.environ)
+    # `<running> -> <pinned>`, set when the last `plan` found a higher pinned `spec.cluster.kubernetes_version`.
+    kubernetes_upgrade: str | None = field(default=None, init=False)
 
     @classmethod
     def create(
@@ -112,6 +115,7 @@ class CloudProvider:
         return resolved_context.command_env(base=self._base_env, docker_host=self._base_env.get("DOCKER_HOST"))
 
     def foundation_up(self) -> None:
+        require_no_legacy_tfvars(self.config.terraform.legacy_tfvars)
         from olf.infra.deployment.cloud import foundation
 
         foundation.foundation_up(self.config, self.tools, self.backend, environ=self._environ, env=self._base_env)
@@ -119,6 +123,7 @@ class CloudProvider:
         self.__dict__.pop("env", None)
 
     def foundation_down(self, *, force: bool = False) -> None:
+        require_no_legacy_tfvars(self.config.terraform.legacy_tfvars)
         from olf.infra.deployment.cloud import foundation
 
         foundation.foundation_down(
@@ -157,11 +162,13 @@ class CloudProvider:
         )
 
     def platform_up(self) -> None:
+        require_no_legacy_tfvars(self.config.terraform.legacy_tfvars)
         from olf.infra.deployment.cloud import platform
 
         platform.platform_up(self.config, self.tools, self.backend, self.foundation_facts, env=self.env)
 
     def platform_down(self, confirm_empty: Callable[[str], bool] | None = None) -> None:
+        require_no_legacy_tfvars(self.config.terraform.legacy_tfvars)
         from olf.common.deployment.errors import DeploymentPreconditionError
         from olf.infra.deployment.cloud import foundation, teardown
 
@@ -218,20 +225,22 @@ class CloudProvider:
         supervisor.run(spec, env=self.env)
 
     def plan(self, phase: DeploymentPhase) -> bool:
+        require_no_legacy_tfvars(self.config.terraform.legacy_tfvars)
         from olf.common.deployment.errors import DeploymentPreconditionError
         from olf.infra.deployment.cloud import foundation, platform
 
         changes = False
         if phase in (DeploymentPhase.ALL, DeploymentPhase.FOUNDATION):
             foundation_dir = self.config.paths.foundation_terraform_dir
-            tfvars = foundation._resolve_foundation_tfvars_file(
-                self.config, self.backend, self._environ, foundation_dir
-            )
+            variables = self.backend.foundation_apply_variables(self.config, self._environ)
             init_terraform(self.config, self.tools, foundation_dir, env=self._base_env)
+            self.backend.check_foundation_state(self.config, self.tools, environ=self._environ, env=self._base_env)
+            self.kubernetes_upgrade = foundation.kubernetes_upgrade(
+                self.config, self.tools, self.backend, env=self._base_env
+            )
             result = self.tools.terraform.plan(
                 foundation_dir,
-                var_files=(str(tfvars),) if tfvars is not None else (),
-                variables=self.backend.foundation_apply_variables(self.config, self._environ),
+                variables=variables,
                 detailed_exitcode=True,
                 env=self._base_env,
             )
@@ -249,7 +258,6 @@ class CloudProvider:
             init_terraform(self.config, self.tools, platform_dir, env=self.env)
             result = self.tools.terraform.plan(
                 platform_dir,
-                var_files=(str(self.config.terraform.var_file),) if self.config.terraform.var_file is not None else (),
                 variables=self.backend.platform_apply_variables(self.config, facts),
                 detailed_exitcode=True,
                 env=self.env,
@@ -259,7 +267,6 @@ class CloudProvider:
 
     def doctor(self, phase: DeploymentPhase) -> DoctorReport:
         from olf.common.deployment.errors import DeploymentError
-        from olf.infra.deployment.cloud import foundation
 
         required = ["terraform", "kubectl"]
         if phase in (DeploymentPhase.ALL, DeploymentPhase.PLATFORM):
@@ -295,21 +302,10 @@ class CloudProvider:
             items.append(DoctorItem(f"{self.backend.scope} authentication", False, str(exc)))
         else:
             items.append(DoctorItem(f"{self.backend.scope} authentication", True, "authenticated"))
-        if phase in (DeploymentPhase.ALL, DeploymentPhase.FOUNDATION):
-            foundation_dir = self.config.paths.foundation_terraform_dir
-            try:
-                tfvars = foundation._resolve_foundation_tfvars_file(  # shared foundation resolver
-                    self.config, self.backend, self._environ, foundation_dir
-                )
-            except DeploymentError as exc:
-                items.append(DoctorItem(f"{self.backend.scope} foundation tfvars", False, str(exc)))
-            else:
-                if tfvars is not None:
-                    items.append(DoctorItem(f"{self.backend.scope} foundation tfvars", tfvars.is_file(), str(tfvars)))
-        if phase in (DeploymentPhase.ALL, DeploymentPhase.PLATFORM):
-            tfvars = self.config.terraform.var_file
-            if tfvars is not None:
-                items.append(DoctorItem(f"{self.backend.scope} platform tfvars", tfvars.is_file(), str(tfvars)))
+        try:
+            require_no_legacy_tfvars(self.config.terraform.legacy_tfvars)
+        except DeploymentError as exc:
+            items.append(DoctorItem(f"{self.backend.scope} tfvars files", False, str(exc)))
         if phase in (DeploymentPhase.PLATFORM, DeploymentPhase.ARTIFACTS):
             detail = str(self.config.paths.foundation_state_path)
             missing = local_foundation_state_missing(self.config)

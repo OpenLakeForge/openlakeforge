@@ -12,7 +12,6 @@ from olf.common.tooling.process import CommandResult
 from olf.common.tooling.resolver import PathExecutableResolver
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud import foundation
-from olf.infra.deployment.cloud.aws import AwsBackend
 from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 
@@ -89,8 +88,8 @@ def test_foundation_up_calls_preflight_apply_kubeconfig_and_reachability_in_orde
     assert facts.kube_context == "fake-cluster"
     assert backend.calls == [
         "preflight",
-        "foundation_tfvars_file",
         "foundation_apply_variables",
+        "check_foundation_state",
         "resolve_foundation_facts",
         "update_kubeconfig",
     ]
@@ -99,104 +98,6 @@ def test_foundation_up_calls_preflight_apply_kubeconfig_and_reachability_in_orde
     assert "-var=cluster_name=fake-cluster" in apply_call.argv
     assert any("get-contexts" in c.argv for c in runner.calls)
     assert any("cluster-info" in c.argv for c in runner.calls)
-
-
-def test_foundation_up_honors_explicit_var_file_override_for_azure(tmp_path: Path) -> None:
-    """Azure's `foundation_tfvars_file` requires the resolved file to exist
-    (there is no default sandbox.tfvars written in this test), so this
-    proves an explicit `--var-file` bypasses that resolution entirely
-    rather than the CLI's own override being silently dropped.
-    """
-    explicit = tmp_path / "explicit.tfvars"
-    explicit.write_text('resource_group = "rg"\n')
-    config = _azure_config(tmp_path, var_file=explicit)
-    backend = FakeCloudBackend(scope="azure")
-    runner = _ScriptedRunner(rules=[(lambda argv: "get-contexts" in argv, _ok("fake-cluster\n"))], default=_ok())
-    tools = _toolkit(runner)
-
-    foundation.foundation_up(config, tools, backend, environ={}, env={})
-
-    apply_call = next(c for c in runner.calls if c.argv[2:3] == ["apply"])
-    assert f"-var-file={explicit}" in apply_call.argv
-    assert "foundation_tfvars_file" not in backend.calls
-
-
-def test_foundation_down_honors_explicit_var_file_override_for_azure(tmp_path: Path) -> None:
-    explicit = tmp_path / "explicit.tfvars"
-    explicit.write_text('resource_group = "rg"\n')
-    config = _azure_config(tmp_path, var_file=explicit)
-    backend = FakeCloudBackend(scope="azure", cluster_reachable_result=False)
-    runner = _ScriptedRunner(
-        rules=[
-            (lambda argv: "state" in argv, _ok()),
-            (lambda argv: "namespace" in argv and "get" in argv, _fail(_not_found(config))),
-        ],
-        default=_ok(),
-    )
-    tools = _toolkit(runner)
-
-    foundation.foundation_down(config, tools, backend, environ={}, env={})
-
-    destroy_call = next(c for c in runner.calls if c.argv[2:3] == ["destroy"])
-    assert f"-var-file={explicit}" in destroy_call.argv
-    assert "foundation_tfvars_file" not in backend.calls
-    # After Terraform: what the cloud keeps once the cluster is gone (OVHcloud's gateway, #1813).
-    assert backend.calls[-1] == "after_foundation_destroy"
-
-
-def test_foundation_up_falls_back_to_backend_resolution_when_no_explicit_var_file(tmp_path: Path) -> None:
-    config = _config(tmp_path)
-    tfvars = tmp_path / "backend-resolved.tfvars"
-    backend = FakeCloudBackend(scope="aws", tfvars_file=tfvars)
-    runner = _ScriptedRunner(rules=[(lambda argv: "get-contexts" in argv, _ok("fake-cluster\n"))], default=_ok())
-    tools = _toolkit(runner)
-
-    foundation.foundation_up(config, tools, backend, environ={}, env={})
-
-    apply_call = next(c for c in runner.calls if c.argv[2:3] == ["apply"])
-    assert f"-var-file={tfvars}" in apply_call.argv
-    assert "foundation_tfvars_file" in backend.calls
-
-
-def test_resolve_foundation_tfvars_file_uses_the_foundation_roots_own_file_when_platform_root_also_has_one(
-    tmp_path: Path,
-) -> None:
-    """The documented AWS setup instructs creating a `sandbox.tfvars` under
-    both the foundation and platform Terraform roots. With no explicit
-    `--var-file`/`AWS_TFVARS_FILE`, `config.terraform.var_file` auto-
-    discovers the *platform* root's file (used for the platform apply) -
-    that must never leak into the foundation apply, which needs its own
-    root's file (mandatory tags, foundation-only settings like
-    `public_access_cidrs`/`kubernetes_version`).
-    """
-    context = DeploymentContext.aws(repo_root=tmp_path)
-    platform_tfvars = context.paths.platform_terraform_dir / "sandbox.tfvars"
-    platform_tfvars.parent.mkdir(parents=True, exist_ok=True)
-    platform_tfvars.write_text('project_code_image_tag = "platform"\n')
-    foundation_tfvars = context.paths.foundation_terraform_dir / "sandbox.tfvars"
-    foundation_tfvars.parent.mkdir(parents=True, exist_ok=True)
-    foundation_tfvars.write_text('kubernetes_version = "1.30"\n')
-    config = CloudDeploymentConfig.from_environment({}, context=context)
-    assert config.terraform.var_file == platform_tfvars, "test setup: platform auto-discovery must have kicked in"
-
-    resolved = foundation._resolve_foundation_tfvars_file(
-        config, AwsBackend(), {}, context.paths.foundation_terraform_dir
-    )
-
-    assert resolved == foundation_tfvars
-
-
-def test_foundation_up_includes_tfvars_file_when_backend_resolves_one(tmp_path: Path) -> None:
-    config = _config(tmp_path)
-    tfvars = tmp_path / "sandbox.tfvars"
-    backend = FakeCloudBackend(scope="aws", tfvars_file=tfvars)
-    runner = _ScriptedRunner(rules=[(lambda argv: "get-contexts" in argv, _ok("fake-cluster\n"))], default=_ok())
-    tools = _toolkit(runner)
-
-    foundation.foundation_up(config, tools, backend, environ={}, env={})
-
-    apply_call = next(c for c in runner.calls if c.argv[2:3] == ["apply"])
-    assert f"-var-file={tfvars}" in apply_call.argv
 
 
 def test_foundation_down_is_idempotent_when_no_state_exists(tmp_path: Path) -> None:
@@ -249,7 +150,7 @@ def test_foundation_down_calls_preflight_after_confirming_state_exists(tmp_path:
     foundation.foundation_down(config, tools, backend, environ={}, env={})
 
     assert backend.calls[0] == "preflight"
-    assert backend.calls.index("preflight") < backend.calls.index("foundation_tfvars_file")
+    assert backend.calls.index("preflight") < backend.calls.index("check_foundation_state")
 
 
 def test_foundation_down_refuses_when_namespace_still_present(tmp_path: Path) -> None:

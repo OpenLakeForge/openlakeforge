@@ -337,6 +337,20 @@ def test_profile_validate_notes_a_cloud_project_taken_from_the_environment(tmp_p
     assert "comes from the environment" not in with_account.output
 
 
+def test_profile_validate_notes_an_azure_resource_group_that_is_not_named(tmp_path: Path) -> None:
+    profile = _VALID_PROFILE.replace("type: local", "type: azure\n    region: northeurope")
+    (tmp_path / "openlakeforge.yaml").write_text(profile, encoding="utf-8")
+    without = runner.invoke(app, ["profile", "validate", "--project", str(tmp_path)])
+    pinned = profile.replace("region: northeurope", "region: northeurope\n    account:\n      resource_group: rg-olf")
+    (tmp_path / "openlakeforge.yaml").write_text(pinned, encoding="utf-8")
+
+    with_group = runner.invoke(app, ["profile", "validate", "--project", str(tmp_path)])
+
+    assert "no resource group is named" in without.output
+    assert with_group.exit_code == 0, with_group.output
+    assert "no resource group is named" not in with_group.output
+
+
 def test_profile_validate_and_resolve_report_the_platform_pin_and_never_refuse(tmp_path: Path) -> None:
     path = tmp_path / "openlakeforge.yaml"
     path.write_text(_VALID_PROFILE, encoding="utf-8")
@@ -356,3 +370,16 @@ def test_profile_validate_and_resolve_report_the_platform_pin_and_never_refuse(t
     assert "spec.platform.version" not in pinned.output
     assert "platform: 0.1" in pinned_text.output
     assert json.loads(pinned_json.output)["platform_version"] == "0.1"
+
+
+def test_profile_resolve_prints_the_kubernetes_version_of_a_cloud_profile(tmp_path: Path) -> None:
+    profile = _VALID_PROFILE.replace("type: local", "type: scaleway\n    region: nl-ams").replace(
+        "spec:\n", "spec:\n  cluster:\n    kubernetes_version: '1.32'\n", 1
+    )
+    (tmp_path / "openlakeforge.yaml").write_text(profile, encoding="utf-8")
+
+    text = runner.invoke(app, ["profile", "resolve", "--project", str(tmp_path)])
+    payload = json.loads(runner.invoke(app, ["profile", "resolve", "--project", str(tmp_path), "--json"]).output)
+
+    assert "kubernetes: 1.32" in text.output
+    assert payload["cluster"] == {"kubernetes_version": "1.32"}

@@ -61,7 +61,9 @@ Iceberg) -> dbt-trino (Gold Iceberg) -> Trino -> Superset`. Enforced by:
 `spec.compute.engine: polars`, `duckdb` or `spark` (ADR 0011 D1) builds Gold
 instead, in a Kubernetes Job per product (ADR 0025): with dbt-polars, with
 DuckDB, or with dbt-spark running Spark in local mode. Trino still answers
-queries and runs Gold maintenance. `spec.query.engine: duckdb` can answer people's SQL
+queries and, only on AWS and Azure, runs Gold maintenance; where Polaris
+catalogs Gold, the run pod maintains it with Floe through PyIceberg (ADR 0025,
+#1975). `spec.query.engine: duckdb` can answer people's SQL
 in the Portal and `olf query` instead, as an experiment (ADR 0026). DuckDB
 computes each model and does not write it.
 DuckDB's Iceberg writer has no `CREATE OR REPLACE`, so openlakeforge_dbt's
@@ -97,7 +99,13 @@ chart-managed Redis for cache and workers. Enforced by:
 is the core path; Full adds OpenMetadata and Superset. The optional layers
 change nothing about ingestion to Gold, and e2e assertions for a disabled
 layer are skipped, not failed. Enforced by: the `slim` and `full` presets in
-`tools/olf/olf/common/profile.py`.
+`tools/olf/olf/common/profile.py`. A Slim stack deploys no Trino when
+nothing reads through it: analytics and governance off on every enabled stage,
+neither `spec.query.engine` nor `spec.compute.engine` is `trino`, and the
+provider is `local` or `onprem` (#890). The local root then omits each stage's
+coordinator and its routes. Enforced by:
+`DeploymentTopology.trino_required` in `tools/olf/olf/common/profile.py` and the
+`trino_enabled` variable of `infra/terraform/environments/local`.
 
 **D10. Every component version and chart digest is pinned in
 `release/component-catalog.yaml`** and verified before Terraform applies it.
@@ -130,27 +138,21 @@ Enforced by: `olf check components`.
 
 ## History
 
-- Undated: New record, merging the former ADRs 0001 (v1 platform baseline),
-  0002 (SeaweedFS), 0007 (Superset over Trino) and 0018 (Trino Gold
-  materialization, which replaced ADR 0005's dbt-duckdb Gold).
-- 2026-10-28 (#533): D5 changed: Floe runs as one Kubernetes Job per domain on
-  the project-code image; the separate Floe runner image is removed.
-- 2026-11-22 (#1387): Rewritten in the standard form; no decision changed.
+- Undated: New record. Merges the former 0001, 0002, 0007 and 0018.
+- 2026-10-28 (#533): D5: Floe runs as one Kubernetes Job per domain on the
+  project-code image; the separate runner image is removed.
 - 2026-11-23: D5 lists the access, identity and observability components.
-- 2026-12-16: D6: `spec.compute.engine: polars` can build Gold instead of Trino,
-  as an experiment; Trino stays the query engine and the default.
-- 2026-12-18: D6: DuckDB can compute Gold in the run pod, as an experiment,
-  with PyIceberg committing each table; the rejected alternative is now
-  dbt-duckdb writing Gold itself.
-- 2026-12-18: D6: `spec.compute.engine: spark` can build Gold too, as an
-  experiment.
-- 2026-12-19: D8: the Superset image no longer patches Trino partition discovery,
-  which Superset 7 does itself.
-- 2026-12-21: D8: the Superset image holds no OpenLakeForge code; the sign-in
-  and Trino settings moved to a ConfigMap, using Superset 7's own logout
-  redirect and `Public` role.
-- 2026-12-21: D6: Polars, DuckDB and Spark in local mode are no longer
-  experiments, after building Gold on every provider that accepts them
+- 2026-12-16: D6: Polars can build Gold instead of Trino, as an experiment.
+- 2026-12-18: D6: DuckDB and Spark can too, as experiments.
+- 2026-12-21: D6: Polars, DuckDB and local-mode Spark are no longer experiments
   (ADR 0025).
-- 2026-12-21 (#1986): D6: DuckDB can answer people's SQL in the Portal and
-  `olf query`, as an experiment, in one pod per person (ADR 0026).
+- 2026-12-21 (#1975): D6: Trino maintains Gold only on AWS and Azure; elsewhere
+  Floe does, through PyIceberg.
+- 2026-12-21 (#1986): D6: DuckDB can answer people's SQL, as an experiment (ADR
+  0026).
+- 2026-12-22 (#890): D9: a Slim stack whose engines need no Trino deploys none,
+  on `local` and `onprem`.
+- 2026-12-21: D8: the Superset image is the official 7.0 base plus the Trino
+  driver, with no OpenLakeForge code and no Trino partition patch; the sign-in
+  and Trino settings are a ConfigMap, using Superset 7's own logout redirect and
+  `Public` role.

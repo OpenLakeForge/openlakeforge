@@ -96,11 +96,20 @@ def _write_sizes(root: Path, mutate) -> Path:
         (lambda sizes: sizes["medium"]["floe_job"].update(memory_limit_mb="12Gi"), "must be a positive integer"),
         (lambda sizes: sizes["medium"]["floe_job"].update(memory_request_mb=99999), "more memory than its limit"),
         (lambda sizes: sizes["medium"].update(max_run_seconds=60), "must exceed floe_job.timeout_seconds"),
+        (lambda sizes: sizes["medium"].pop("max_concurrent_runs"), "must set exactly"),
+        (lambda sizes: sizes["medium"].update(max_concurrent_runs=0), "max_concurrent_runs must be a positive"),
+        (lambda sizes: sizes["medium"].update(max_concurrent_runs=True), "max_concurrent_runs must be a positive"),
     ],
 )
 def test_a_malformed_mapping_is_refused_by_name(tmp_path: Path, mutate, message: str) -> None:
     with pytest.raises(JobSizingError, match=message):
         load_job_sizing(_write_sizes(tmp_path, mutate), Size.MEDIUM)
+
+
+def test_each_size_carries_the_run_limit_of_its_query_size() -> None:
+    runs = [load_job_sizing(E2E_REPO_ROOT, size).terraform_value()["max_concurrent_runs"] for size in Size]
+
+    assert runs == [2, 4, 6]
 
 
 def test_the_roots_receive_the_profiles_size_as_one_typed_variable(tmp_path: Path) -> None:

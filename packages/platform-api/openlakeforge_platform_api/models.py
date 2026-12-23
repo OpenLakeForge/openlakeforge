@@ -157,6 +157,10 @@ class QueryResult(BaseModel):
     next_cursor: str | None
 
 
+class QueryPod(BaseModel):
+    state: Literal["ready", "starting"]
+
+
 class Domain(BaseModel):
     name: str
     display_name: str

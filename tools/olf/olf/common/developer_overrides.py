@@ -37,6 +37,10 @@ OVERRIDES: tuple[Override, ...] = (
     Override("BUILD_PLATFORM_API_IMAGE", "the published platform API image: it is built locally"),
     Override("PLATFORM_API_IMAGE_REPOSITORY", "the platform API image repository"),
     Override("PLATFORM_API_IMAGE", "the platform API image the catalog pins"),
+    Override("DUCKDB_QUERY_IMAGE_REPOSITORY", "the DuckDB query image repository"),
+    Override("DUCKDB_QUERY_IMAGE", "the DuckDB query image a release stamps, or the one built from source"),
+    Override("QUERY_GATEWAY_IMAGE_REPOSITORY", "the query gateway image repository"),
+    Override("QUERY_GATEWAY_IMAGE", "the query gateway image a release stamps, or the one built from source"),
 )
 
 

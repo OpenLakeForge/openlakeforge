@@ -646,9 +646,9 @@ dagster-dbt==0.29.31 \
     --hash=sha256:5fbf056b7d92e630390da8cd19261b5e1b2b95332de7770124456afa31b24c14 \
     --hash=sha256:acf46f9bad9d5d21211204029fd2b0d1431b8cf25c025aed84323c3db86c5b8a
     # via openlakeforge-project-code (images/project-code/pyproject.toml)
-dagster-floe==0.13.0 \
-    --hash=sha256:04be311dae29b77a2adf6ceeddfe04d4885e43934b79bddc972f800f25b19edf \
-    --hash=sha256:63c166b9badcfce90a5c90d1d8b3563f44c8165dc264d31c0f9c1751778ffab1
+dagster-floe==0.14.0 \
+    --hash=sha256:131d0e0a65fb932f2bab329ff19f013ad856e40a7e038fb603d353e64aada075 \
+    --hash=sha256:cbafb7d201c721d7b6f114c8505f5514d7b3ce93bfc3253f78934fa2b88afc39
     # via openlakeforge-project-code (images/project-code/pyproject.toml)
 dagster-graphql==1.13.31 \
     --hash=sha256:4799c1d25813901e661a57e71f01492d3e023101a4d90d3159c1f1e743ff329a \
@@ -721,8 +721,8 @@ dbt-extractor==0.6.0 \
     --hash=sha256:d6cf08ec793b8bc2bd6e260ef818230ae68a4f71436fa489f08d7db1a52e2ffe \
     --hash=sha256:dcf14ed245de8df269815ff4c4f555fa72d2621f4fff37c023b8c99d0e421b4f
     # via dbt-core
-dbt-polars @ https://github.com/malon64/dbt-polars/releases/download/v0.6.2%2Bolf.2/dbt_polars-0.6.2%2Bolf.2-py3-none-any.whl \
-    --hash=sha256:3e5ee1f31661df9ef6a2a163435583bedbbab41b8c1df16a6c564eaacc581e44
+dbt-polars @ https://github.com/malon64/dbt-polars/releases/download/v0.6.2%2Bolf.3/dbt_polars-0.6.2%2Bolf.3-py3-none-any.whl \
+    --hash=sha256:ef14803ecb01bd7ad88260a48188bce01c091122e273ce4a04efe349d0bf03c0
     # via
     #   openlakeforge-project-code (images/project-code/pyproject.toml)
     #   dbt-polars-catalog-local
@@ -838,9 +838,9 @@ filelock==4.6.1 \
     --hash=sha256:0f1ee9110f1af1516e3261b747b6b0e37329f441130399837c305e1d1344a091 \
     --hash=sha256:b72b07931ad7e6033dd8c056d539727a97ada691de0b78cdc4c6cdc917fcc5c0
     # via dagster
-floe-python==1.6.0 \
-    --hash=sha256:aea0b96d6310f17c8fab9429199a7504429b1df2877eaf5790314721de501b92 \
-    --hash=sha256:c4dec44d5f2d5c2b2aa6bcf72a3850e67af3473690b7acf68505c7dfc3033fd1
+floe-python==1.7.0 \
+    --hash=sha256:50fe00063e3fd65be9f3489411dfb5faa0e883e70bfe375c5fe51f38a2d8df58 \
+    --hash=sha256:90dd6e43844d7aa880c0b367be50e5e732f45510eb6bb57d12ff3509d57a6864
     # via
     #   openlakeforge-project-code (images/project-code/pyproject.toml)
     #   dagster-floe
@@ -2656,7 +2656,9 @@ pyiceberg-core==0.10.1 \
     --hash=sha256:a8974a5c93282455ed023e28f5291bb899b91731631d93f0ccf0411ad32efb71 \
     --hash=sha256:bb6e7188243e1cf34d3897d6642078b3cc170935bb1955bc1c5096dd32f6719a \
     --hash=sha256:c5e600728071032a4027c4c36680e4806c98f443057a26523532a2f830db4c89
-    # via floe-python
+    # via
+    #   floe-python
+    #   pyiceberg
 pyjwt==2.15.1 \
     --hash=sha256:42d59d631f7768a1028a64c7ff581a9bf7519804daf91fc5b6c56e30eec5e193 \
     --hash=sha256:4f259e80cdfb6b3fc18a7de51fd1ef9ec79652f25019bae68975ca2468a34df8

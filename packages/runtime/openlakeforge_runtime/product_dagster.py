@@ -399,6 +399,16 @@ def _job_sizes() -> dict[str, JobSize]:
     return {job: size for job in profiles.jobs(stage) if (size := profiles.size(job, stage, sizes)) is not None}
 
 
+def _job_size(job: str) -> JobSize | None:
+    """The job's size from `jobs.yml`, else the stage's `spec.jobs.size`.
+
+    A job `jobs.yml` leaves out is still sized explicitly: with no resources of its own, its run pod would take the code
+    server's request, which `includeConfigInLaunchedRuns` puts over the run launcher's.
+    """
+    catalog = _size_catalog()
+    return _job_sizes().get(job) or (catalog.sizes[catalog.default] if catalog else None)
+
+
 def _run_sized(tags: dict[str, str], size: JobSize | None) -> dict[str, str]:
     """`tags` with the run pod's resources in its `dagster-k8s/config`, beside what that tag already carries."""
     if size is None:
@@ -428,7 +438,7 @@ def _executor(spec: ProductDefinitionSpec, inputs: ResolvedProductInputs) -> Exe
         return in_process_executor
     from dagster_k8s import k8s_job_executor
 
-    size = _job_sizes().get(spec.job_name)
+    size = _job_size(spec.job_name)
     # Dagster gives step pods the run launcher's config but not the job's tags, so the job's own is repeated.
     config = json.loads(_run_sized(_bronze_source_binding_tags(inputs), size).get(K8S_CONFIG_TAG, "{}"))
     executor: dict[str, Any] = {
@@ -441,14 +451,10 @@ def _executor(spec: ProductDefinitionSpec, inputs: ResolvedProductInputs) -> Exe
             "pod_template_spec_metadata": {"labels": {"app.kubernetes.io/component": "run_worker"}},
         },
     }
-    catalog = _size_catalog()
-    # A job `jobs.yml` leaves out still sizes its dbt step from the stage's `spec.jobs.size`, as its run pod keeps the
-    # platform's.
-    dbt_size = size or (catalog.sizes[catalog.default] if catalog else None)
-    if dbt_size is not None:
+    if size is not None:
         # Merged over step_k8s_config by op name, so the dbt step keeps the label and the bindings.
         executor["per_step_k8s_config"] = {
-            _dbt_op_name(spec.product): {"container_config": {"resources": dbt_size.dbt.kubernetes()}}
+            _dbt_op_name(spec.product): {"container_config": {"resources": size.dbt.kubernetes()}}
         }
     return with_oom_hint(k8s_job_executor.configured(executor), stage=_stage(), dbt_op_name=_dbt_op_name(spec.product))
 
@@ -533,15 +539,28 @@ def maintain_gold(context) -> None:
     config = context.op_config
     gold_maintenance.check_retention(config["older_than_days"], config["orphan_delay_days"])
     schemas = gold_maintenance.gold_schemas(_LAKEHOUSE_CODE_ROOT / "gold")
-    results = gold_maintenance.maintain_gold(
-        gold_maintenance.connect(),
-        schemas,
-        older_than_days=config["older_than_days"],
-        retain_last=config["retain_last"],
-        orphan_delay_days=config["orphan_delay_days"],
-        dry_run=config["dry_run"],
-        log=lambda message, fields: log_event(context.log, message=message, service="dagster", tool="trino", **fields),
-    )
+    settings = {
+        "older_than_days": config["older_than_days"],
+        "retain_last": config["retain_last"],
+        "orphan_delay_days": config["orphan_delay_days"],
+        "dry_run": config["dry_run"],
+    }
+    # Where Polaris catalogs Gold the run pod maintains it with Floe; Glue and Azure keep Trino.
+    tool = "pyiceberg" if gold_maintenance.uses_pyiceberg() else "trino"
+
+    def log(message: str, fields: dict) -> None:
+        log_event(context.log, message=message, service="dagster", tool=tool, **fields)
+
+    if tool == "pyiceberg":
+        results = gold_maintenance.maintain_gold_iceberg(
+            gold_maintenance.open_catalog(),
+            schemas,
+            storage=gold_maintenance.storage_definition(),
+            log=log,
+            **settings,
+        )
+    else:
+        results = gold_maintenance.maintain_gold(gold_maintenance.connect(), schemas, log=log, **settings)
     failed = [result for result in results if "error" in result]
     summary = {
         "dry_run": config["dry_run"],
@@ -549,23 +568,27 @@ def maintain_gold(context) -> None:
         "failed_tables": len(failed),
         "snapshots_past_window": sum(result.get("snapshots_past_window", 0) for result in results),
     }
-    log_event(context.log, message="Maintained Gold tables", service="dagster", tool="trino", **summary)
-    context.add_output_metadata({**summary, "results": MetadataValue.json(results)})
+    if tool == "pyiceberg":
+        summary["orphan_files"] = sum(result.get("orphan_files", 0) for result in results)
+        summary["orphan_bytes"] = sum(result.get("orphan_bytes", 0) for result in results)
+    log_event(context.log, message="Maintained Gold tables", service="dagster", tool=tool, **summary)
+    # The tool goes in the metadata only: the log line above already carries it as a field of its own.
+    context.add_output_metadata({**summary, "tool": tool, "results": MetadataValue.json(results)})
     if failed:
         raise Failure(f"Gold maintenance failed for {len(failed)} of {len(results)} tables; rerun is safe")
 
 
 def _gold_maintenance_job() -> JobDefinition:
-    @job(name="gold_maintenance", tags=_run_sized({}, _job_sizes().get("gold_maintenance")))
+    @job(name="gold_maintenance", tags=_run_sized({}, _job_size("gold_maintenance")))
     def gold_maintenance():
-        """Expire old snapshots and remove orphan files of the Gold tables dbt-trino writes, through Trino."""
+        """Expire old snapshots and remove orphan files of the Gold tables: with Floe on Polaris, else through Trino."""
         maintain_gold()
 
     return gold_maintenance
 
 
 def _silver_maintenance_job() -> JobDefinition:
-    @job(name="silver_maintenance", tags=_run_sized({}, _job_sizes().get("silver_maintenance")))
+    @job(name="silver_maintenance", tags=_run_sized({}, _job_size("silver_maintenance")))
     def silver_maintenance():
         """Expire old snapshots and remove orphan files of the Silver tables Floe writes; Gold's are dbt's."""
         maintain_silver()
@@ -737,7 +760,7 @@ def build_product_definitions(spec: ProductDefinitionSpec) -> Definitions:
         ),
         executor_def=_executor(spec, inputs),
         tags={
-            **_run_sized(_bronze_source_binding_tags(inputs), _job_sizes().get(spec.job_name)),
+            **_run_sized(_bronze_source_binding_tags(inputs), _job_size(spec.job_name)),
             SILVER_DOMAIN_TAG: spec.domain,
             PRODUCT_TAG: spec.product,
         },

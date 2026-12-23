@@ -44,3 +44,15 @@ variable "internal_cidrs" {
   type        = list(string)
   default     = ["10.244.0.0/16", "10.96.0.0/16"]
 }
+
+variable "agent_sandbox_namespace" {
+  description = "Namespace of the agent-sandbox controller (the agent-sandbox scope of the flow table), set only where a stage uses spec.query.engine duckdb. It gets a default-deny, and the controller's workload policy lives there. null renders neither."
+  type        = string
+  default     = null
+}
+
+variable "query_namespaces" {
+  description = "Stage name to its query namespace (the query scope of the flow table), set only where a stage uses spec.query.engine duckdb. Each gets a default-deny and the DuckDB pods' workload policy. Empty renders neither."
+  type        = map(string)
+  default     = {}
+}

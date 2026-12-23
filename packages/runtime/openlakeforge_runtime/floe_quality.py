@@ -32,7 +32,7 @@ from openlakeforge_runtime.s3_artifacts import read_json_uri
 
 ENGINE = "floe"
 
-# dagster_floe.asset_checks.FLOE_CHECK_NAMES (floe-python 1.6 / dagster-floe 0.13): it emits every one per entity.
+# dagster_floe.asset_checks.FLOE_CHECK_NAMES (floe-python 1.7 / dagster-floe 0.14): it emits every one per entity.
 FLOE_CHECK_IDS = (
     "floe_cast_error",
     "floe_not_null",

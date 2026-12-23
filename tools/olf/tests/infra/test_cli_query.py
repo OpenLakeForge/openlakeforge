@@ -21,11 +21,13 @@ _AWS_IDENTITY = (
 )
 
 
-def _write_profile(path: Path, *, provider: str = "local", stages: tuple[str, ...] = ("dev",)) -> None:
+def _write_profile(
+    path: Path, *, provider: str = "local", stages: tuple[str, ...] = ("dev",), engines: str = ""
+) -> None:
     region = "    region: eu-west-3\n" if provider == "aws" else ""
     path.write_text(
         "apiVersion: openlakeforge.io/v1beta1\nkind: DeploymentProfile\nmetadata:\n  name: query-test\n"
-        f"spec:\n  provider:\n    type: {provider}\n{region}  preset: slim\n  stages:\n"
+        f"spec:\n  provider:\n    type: {provider}\n{region}  preset: slim\n{engines}  stages:\n"
         + "".join(f"    {stage}:\n      enabled: true\n" for stage in stages)
         + (_AWS_IDENTITY if provider == "aws" else ""),
         encoding="utf-8",
@@ -74,6 +76,18 @@ def test_query_runs_against_the_selected_stage_catalog(tmp_path: Path, calls: li
         "olf-system",
     )
     assert call["format"] == "CSV_HEADER"
+
+
+def test_query_is_refused_when_the_stage_deploys_no_trino(tmp_path: Path, calls: list[dict]) -> None:
+    profile = tmp_path / "openlakeforge.yaml"
+    _write_profile(profile, engines="  query:\n    engine: duckdb\n  compute:\n    engine: polars\n")
+
+    result = runner.invoke(app, ["infra", "query", "-f", str(profile), "SELECT 1"])
+
+    assert result.exit_code == 1
+    assert "this stage deploys no Trino" in result.output
+    assert "query engine duckdb and compute engine polars" in result.output
+    assert not calls
 
 
 def test_query_reads_the_sql_from_a_file(tmp_path: Path, calls: list[dict]) -> None:

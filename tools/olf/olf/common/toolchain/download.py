@@ -14,7 +14,19 @@ from pathlib import Path
 from typing import Protocol
 
 from olf.common.toolchain.errors import ToolchainDownloadError, ToolchainVerificationError
-from olf.common.toolchain.spec import ToolSpec
+
+
+class Fetchable(Protocol):
+    """What `fetch_verified` needs of a download: a managed tool's `ToolSpec`, or a catalog manifest."""
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def url(self) -> str: ...
+
+    @property
+    def sha256(self) -> str: ...
 
 
 class Downloader(Protocol):
@@ -50,12 +62,12 @@ class HttpDownloader:
             tmp_path.unlink(missing_ok=True)
 
 
-def cache_path(cache_root: Path, spec: ToolSpec) -> Path:
+def cache_path(cache_root: Path, spec: Fetchable) -> Path:
     digest = spec.sha256.removeprefix("sha256:")
     return cache_root / "downloads" / digest
 
 
-def fetch_verified(downloader: Downloader, spec: ToolSpec, *, cache_root: Path) -> Path:
+def fetch_verified(downloader: Downloader, spec: Fetchable, *, cache_root: Path) -> Path:
     """Return a cached, digest-verified copy of `spec`'s archive, downloading
     it first if it is not already cached (or if a stale cache entry no longer
     matches its own name).
@@ -87,7 +99,7 @@ def fetch_verified(downloader: Downloader, spec: ToolSpec, *, cache_root: Path) 
             fcntl.flock(lock_file, fcntl.LOCK_UN)
 
 
-def _fetch_verified_locked(downloader: Downloader, spec: ToolSpec, destination: Path) -> Path:
+def _fetch_verified_locked(downloader: Downloader, spec: Fetchable, destination: Path) -> Path:
     if destination.is_file() and _sha256(destination) == spec.sha256.removeprefix("sha256:"):
         return destination
     if destination.exists():

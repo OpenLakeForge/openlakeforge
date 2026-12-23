@@ -8,7 +8,13 @@ from typing import Any
 
 import pytest
 import requests
-from _cloud_support import OVHCLOUD_ENV, published_access_config, sized_cloud_config, unpublished_access_config
+from _cloud_support import (
+    OVHCLOUD_ENV,
+    published_access_config,
+    sized_cloud_config,
+    unpublished_access_config,
+    with_tags,
+)
 from _tooling_support import RecordingRunner
 from botocore.exceptions import ClientError
 
@@ -337,7 +343,6 @@ def test_ovhcloud_pulls_from_ghcr_and_forwards_trino_only(tmp_path: Path) -> Non
     assert backend.artifact_transport() == "direct"
     assert backend.cleanup_polaris_jobs_before_apply() is False
     assert [target.label for target in backend.forward_base_targets()] == ["trino"]
-    assert backend.foundation_tfvars_file({}, repo_root=tmp_path, foundation_terraform_dir=tmp_path) is None
 
 
 class _Installing(_Kube):
@@ -849,3 +854,12 @@ def test_the_provider_resolves_the_profile_project_once_for_every_backend_read(t
 
     assert destroy["service_name"] == "abcdef0123456789"
     assert platform["foundation_state_bucket"] == "legacy-tfstate-abcdef01"
+
+
+def test_profile_tags_add_no_foundation_variable_because_the_cluster_takes_none(tmp_path: Path) -> None:
+    plain = _config(tmp_path)
+    tagged = with_tags(plain, {"owner": "data-platform"})
+
+    assert OvhcloudBackend().foundation_apply_variables(tagged, _ENV) == OvhcloudBackend().foundation_apply_variables(
+        plain, _ENV
+    )

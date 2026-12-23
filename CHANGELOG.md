@@ -17,8 +17,27 @@ for how a release is cut and verified.
 
 ## [Unreleased]
 
+### Removed
+
+- olf no longer reads Terraform variables files for `aws` and `azure`: `AWS_TFVARS_FILE`,
+  `AZURE_TFVARS_FILE`, `sandbox.tfvars` at the old default paths and `--var-file` on a cloud
+  provider are refused, naming the profile field that now carries each variable
+  (`spec.provider.tags`, `spec.cluster.api_access_cidrs`, `spec.cluster.kubernetes_version`,
+  `spec.provider.account`, `AZURE_NODE_VM_SIZE`). `vpc_cidr`, `project_code_ecr_repository_name`,
+  `bucket_name_prefix`, the four bucket names, `rds_instance_class`, `node_os_disk_size_gb`,
+  `acr_sku` and `dns_prefix` have no replacement and keep their Terraform defaults. `aws` and
+  `azure` also refuse a profile without `spec.cluster.api_access_cidrs`, and `azure` one without
+  `spec.provider.account.resource_group` (#1933).
+
 ### Added
 
+- `spec.provider.account` names the Azure resource group (`resource_group`, and
+  `create_resource_group`, default `false`), and `AZURE_NODE_VM_SIZE` sets the node
+  VM size, so neither needs a tfvars file. `olf infra deploy`, `plan` and `destroy`
+  refuse when no group is named, when the profile and tfvars name different ones, or
+  when no VM size is set; a `create_resource_group` that disagrees with the
+  foundation state is refused too. A missing default `sandbox.tfvars` is no longer
+  an error (#1933).
 - `olf jobs usage <job>` shows the peak memory and CPU per part of a job's latest
   successful run (or of `--run`), and suggests the smallest `jobs.yml` size that
   holds its memory with 20% headroom. It changes nothing (#1944).
@@ -53,14 +72,27 @@ for how a release is cut and verified.
   experimental, and `olf profile validate` no longer prints a notice for them.
   Each builds Gold, and Trino maintains it, on `local`, `onprem` (SeaweedFS or
   your own S3 store), `scaleway` and `ovhcloud` (ADR 0025).
-- The project-code image and `olf` use floe-python 1.6.0 and dagster-floe
-  0.13.0 (from 1.3.0 and 0.10.0). dagster-floe 0.13 can size a Floe Job by the
+- The project-code image and `olf` use floe-python 1.7.0 and dagster-floe
+  0.14.0 (from 1.3.0 and 0.10.0). dagster-floe 0.13 can size a Floe Job by the
   Dagster job that launches it (`job_resources`), which per-job sizing needs.
+- The portal is 0.7.9. Its sidebar lists Queries, Files and Monitoring only when the
+  Platform API says the deployment provides them, so Slim shows Services, Queries
+  and Files, and Monitoring appears once a metrics backend is configured
+  (openlakeforge-portal#59). Its image no longer ships npm and upgrades its Alpine
+  packages, which clears the 51 HIGH and CRITICAL findings an image scan reported on
+  0.7.8 (openlakeforge-portal#61).
+- Where Polaris catalogs Gold (`local`, `onprem`, `scaleway`, `ovhcloud`), the
+  `gold_maintenance` job runs Floe's `maintain_table` through PyIceberg in the
+  run pod and needs no Trino. On `aws` and `azure` Trino still maintains Gold
+  (ADR 0025, ADR 0001 D6). The dry run now reports orphan files and bytes.
 
 ### Fixed
 
 - On Polars, DuckDB and Spark, the dbt step of a job `jobs.yml` does not list now
   takes the `dbt` part of `spec.jobs.size`, not the run pod's resources (#1944).
+- The run pod of a job `jobs.yml` does not list now requests the `run` part of
+  `spec.jobs.size`. It used to take the code server's 500m and 384Mi request,
+  whatever the size (#1944).
 
 ## [0.8.0] - 2026-12-17
 

@@ -8,7 +8,7 @@ import pytest
 
 from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import DeploymentPreconditionError, UnsupportedProviderError
-from olf.common.profile import Provider, QueryEngine
+from olf.common.profile import IdentitySpec, Provider, QueryEngine
 from olf.infra.deployment.engine import DeploymentEngine, DeploymentPhase, build_provider
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -191,13 +191,48 @@ def test_build_provider_returns_cloud_provider_for_aws_and_azure(tmp_path) -> No
         assert provider.backend.scope == provider_enum.value
 
 
-@pytest.mark.parametrize("action", ["deploy", "plan"])
-def test_a_duckdb_query_engine_is_refused_before_anything_changes(action: str, tmp_path: Path) -> None:
-    provider = _FakeProvider(_runnable_project(tmp_path))
-    topology = replace(provider.context.topology, query_engine=QueryEngine.DUCKDB)
-    provider.context = replace(provider.context, topology=topology)
+_GITHUB = IdentitySpec(issuer="github")
 
-    with pytest.raises(DeploymentPreconditionError, match=r"spec.query.engine 'duckdb' is not deployable yet \(#888\)"):
+
+@pytest.mark.parametrize("action", ["deploy", "plan"])
+@pytest.mark.parametrize("identity", [None, IdentitySpec(issuer="external", issuer_url="https://idp.example.com")])
+def test_duckdb_without_dex_sign_in_is_refused_before_any_provider_step(
+    action: str, identity: IdentitySpec | None, tmp_path: Path
+) -> None:
+    provider = _FakeProvider(_runnable_project(tmp_path))
+    provider.context = replace(
+        provider.context,
+        topology=replace(provider.context.topology, query_engine=QueryEngine.DUCKDB, identity=identity),
+    )
+
+    with pytest.raises(DeploymentPreconditionError, match=r"needs spec.identity.issuer 'github'"):
         getattr(DeploymentEngine(provider), action)()
 
     assert provider.calls == []
+
+
+@pytest.mark.parametrize("action", ["deploy", "plan"])
+def test_duckdb_on_a_store_without_sts_is_refused_before_any_provider_step(action: str, tmp_path: Path) -> None:
+    provider = _FakeProvider(_runnable_project(tmp_path))
+    topology = replace(
+        provider.context.topology,
+        query_engine=QueryEngine.DUCKDB,
+        storage_endpoint="https://s3.example.com",
+        identity=_GITHUB,
+    )
+    provider.context = replace(provider.context, topology=topology)
+
+    with pytest.raises(DeploymentPreconditionError, match=r"needs every enabled stage.s storage to vend credentials"):
+        getattr(DeploymentEngine(provider), action)()
+
+    assert provider.calls == []
+
+
+def test_duckdb_on_a_store_with_sts_is_no_longer_refused(tmp_path: Path) -> None:
+    provider = _FakeProvider(_runnable_project(tmp_path))
+    topology = replace(provider.context.topology, query_engine=QueryEngine.DUCKDB, identity=_GITHUB)
+    provider.context = replace(provider.context, topology=topology)
+
+    DeploymentEngine(provider).deploy()
+
+    assert provider.calls != []

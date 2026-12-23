@@ -8,43 +8,48 @@ Terraform/kubectl/aws-or-az calls through `CloudBackend`, mirroring
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
-from pathlib import Path
 
 from olf.common import log
 from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
+from olf.common.profile import KUBERNETES_LATEST
 from olf.common.tooling.kubectl import KubeContextUnreachableError
 from olf.common.tooling.terraform import declares_remote_backend
 from olf.common.tooling.toolkit import Toolkit
-from olf.infra.deployment.cloud.backend import CloudBackend, FoundationFacts
+from olf.infra.deployment.cloud.backend import CloudBackend, FoundationFacts, output_raw_or_empty
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.cloud.state import init_terraform, local_foundation_state_missing
 from olf.infra.deployment.kube_ops import state_has_resource
 
+_MINOR = re.compile(r"[0-9]+\.[0-9]+")
 
-def _resolve_foundation_tfvars_file(
-    config: CloudDeploymentConfig, backend: CloudBackend, environ: Mapping[str, str], foundation_dir: Path
-) -> Path | None:
-    """Honor an explicit `--var-file` CLI override for foundation operations.
 
-    Checked in order:
-    1. `foundation_var_file` - an explicit CLI `--var-file`, for either
-       provider. Never falls through to `config.terraform.var_file`: that
-       field is the *platform* apply's var-file, auto-discovered from the
-       platform Terraform root's own `sandbox.tfvars` (AWS) - a file that
-       can legitimately differ from the foundation root's `sandbox.tfvars`
-       when both exist side by side (the documented AWS setup instructs
-       exactly this). Falling through to it would silently apply the
-       platform's tags/settings to the foundation, or - for Azure - the
-       ADR-0027-forbidden platform var-file into the foundation apply.
-    2. The backend's own `AWS_TFVARS_FILE`/`AZURE_TFVARS_FILE` resolution,
-       scoped to the foundation root, when no explicit override was given.
+def kubernetes_upgrade(
+    config: CloudDeploymentConfig, tools: Toolkit, backend: CloudBackend, *, env: Mapping[str, str]
+) -> str | None:
+    """Refuse a pinned minor below the running one; return `<running> -> <pinned>` for a higher one, else None.
+
+    The running minor is the foundation's `kubernetes_version` output. It is unknown on a first deploy and for a
+    foundation applied before the output existed, and then nothing is checked. The Terraform root is initialized.
     """
-    if config.terraform.foundation_var_file is not None:
-        return config.terraform.foundation_var_file
-    return backend.foundation_tfvars_file(
-        environ, repo_root=config.paths.repo_root, foundation_terraform_dir=foundation_dir
-    )
+    pinned = config.context.topology.kubernetes_version
+    if pinned == KUBERNETES_LATEST:
+        return None
+    running = output_raw_or_empty(tools, config.paths.foundation_terraform_dir, "kubernetes_version", env=env)
+    if not _MINOR.fullmatch(running):
+        return None
+    if _minor_key(pinned) < _minor_key(running):
+        raise DeploymentPreconditionError(
+            f"spec.cluster.kubernetes_version {pinned!r} is below the running Kubernetes version {running!r}; "
+            "a cluster cannot be downgraded. Pin the running version or a higher one"
+        )
+    return f"{running} -> {pinned}" if _minor_key(pinned) > _minor_key(running) else None
+
+
+def _minor_key(version: str) -> tuple[int, int]:
+    major, minor = version.split(".")
+    return int(major), int(minor)
 
 
 def foundation_up(
@@ -61,23 +66,26 @@ def foundation_up(
     log.step(f"Checking {backend.scope} foundation prerequisites...")
     backend.preflight(tools, env=env)
 
-    tfvars_file = _resolve_foundation_tfvars_file(config, backend, environ, foundation_dir)
-    var_files = (str(tfvars_file),) if tfvars_file is not None else ()
+    # Before Terraform runs: a profile that cannot be applied is refused without touching any state.
+    variables = backend.foundation_apply_variables(config, environ)
 
     log.step(f"Initializing Terraform {backend.scope} foundation...")
     init_terraform(config, tools, foundation_dir, env=env, create_bucket=True)
+    backend.check_foundation_state(config, tools, environ=environ, env=env)
+
+    if upgrade := kubernetes_upgrade(config, tools, backend, env=env):
+        log.step(f"Kubernetes upgrade: {upgrade}")
 
     backend.adopt_untracked_foundation(config, tools, env=env)
 
     log.step(f"Applying Terraform {backend.scope} foundation...")
-    variables = backend.foundation_apply_variables(config, environ)
     try:
-        tools.terraform.apply(foundation_dir, var_files=var_files, variables=variables, env=env)
+        tools.terraform.apply(foundation_dir, variables=variables, env=env)
     except CommandExecutionError:
         # A provider can give up on a cluster that exists but is not in state yet: adopt it and apply once more.
         if not backend.adopt_untracked_foundation(config, tools, env=env):
             raise
-        tools.terraform.apply(foundation_dir, var_files=var_files, variables=variables, env=env)
+        tools.terraform.apply(foundation_dir, variables=variables, env=env)
 
     facts = backend.resolve_foundation_facts(tools, foundation_terraform_dir=foundation_dir, env=env)
 
@@ -123,10 +131,8 @@ def restore_foundation_outputs(
         pass
 
     log.step(f"An earlier {backend.scope} foundation destroy stopped partway. Refreshing the Terraform outputs...")
-    tfvars_file = _resolve_foundation_tfvars_file(config, backend, environ, foundation_dir)
     tools.terraform.apply(
         foundation_dir,
-        var_files=(str(tfvars_file),) if tfvars_file is not None else (),
         variables=backend.foundation_destroy_variables(config, environ),
         extra_args=("-refresh-only",),
         env=env,
@@ -166,8 +172,8 @@ def foundation_down(
     log.step(f"Checking {backend.scope} foundation prerequisites...")
     backend.preflight(tools, env=env)
 
-    tfvars_file = _resolve_foundation_tfvars_file(config, backend, environ, foundation_dir)
-    var_files = (str(tfvars_file),) if tfvars_file is not None else ()
+    # Destroy removes whatever the state owns, a resource group included, whatever the profile says.
+    backend.check_foundation_state(config, tools, environ=environ, env=env)
 
     if cluster_in_state and restore_foundation_outputs(config, tools, backend, environ=environ, env=env):
         _require_platform_gone(config, tools, backend, env=env, force=force)
@@ -175,7 +181,6 @@ def foundation_down(
     log.step(f"Destroying Terraform {backend.scope} foundation...")
     tools.terraform.destroy(
         foundation_dir,
-        var_files=var_files,
         variables=backend.foundation_destroy_variables(config, environ),
         env=env,
     )

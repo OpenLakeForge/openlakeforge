@@ -43,7 +43,9 @@ def query_capabilities(request: Request) -> QueryCapabilities:
     settings = request.app.state.settings
     # Without the signing key every query route answers 503, so no stage is offered.
     ready = settings.person_query and request.app.state.query_signing_key is not None
-    stages = [stage for stage in settings.stages if stage in settings.query_endpoints] if ready else []
+    # With duckdb a stage is served by its gateway, and without that stage's key its routes answer 503.
+    served = request.app.state.query_gateway_keys if settings.query_engine == "duckdb" else settings.query_endpoints
+    stages = [stage for stage in settings.stages if stage in served] if ready else []
     return QueryCapabilities(
         query_available=bool(stages),
         stages=[

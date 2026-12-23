@@ -431,10 +431,11 @@ variable "stage_source_egress_ports" {
 }
 
 variable "job_sizing" {
-  description = "spec.jobs.size as its row of release/job-sizes.yaml, rendered by olf: the Dagster run limit, the run pods' resources and each Floe Job's resources and timeout. Null or `small` keeps the Dagster module's defaults."
+  description = "spec.jobs.size as its row of release/job-sizes.yaml, rendered by olf: the Dagster run time limit and run queue limit (used when a stage deploys no Trino), the run pods' resources and each Floe Job's resources and timeout. Null or `small` keeps the Dagster module's defaults."
   type = object({
-    size            = string
-    max_run_seconds = number
+    size                = string
+    max_concurrent_runs = number
+    max_run_seconds     = number
     run_pod = object({
       cpu_request    = string
       memory_request = string
@@ -448,4 +449,54 @@ variable "job_sizing" {
     })
   })
   default = null
+}
+
+variable "query_engine" {
+  description = "Deployment Profile spec.query.engine as resolved by olf. duckdb installs agent-sandbox (module agent_sandbox), whose SandboxClaims host each person's DuckDB pod; trino installs none of it."
+  type        = string
+  default     = "trino"
+
+  validation {
+    condition     = contains(["trino", "duckdb"], var.query_engine)
+    error_message = "query_engine must be trino or duckdb."
+  }
+}
+
+variable "trino_enabled" {
+  description = "Whether each enabled stage deploys its own Trino. olf sends false when the profile needs none: preset slim, no analytics or governance, and neither spec.query.engine nor spec.compute.engine is trino (#890)."
+  type        = bool
+  default     = true
+}
+
+variable "agent_sandbox_manifest_path" {
+  description = "Local path of agent-sandbox's release manifest, which olf downloads and checks against release/component-catalog.yaml (components.manifests.agent-sandbox). Required with query_engine = duckdb."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.query_engine != "duckdb" || var.agent_sandbox_manifest_path != null
+    error_message = "query_engine = duckdb needs agent_sandbox_manifest_path."
+  }
+}
+
+variable "duckdb_query_image" {
+  description = "The DuckDB query image of each stage's pods (images/duckdb-query). Required with query_engine = duckdb."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.query_engine != "duckdb" || var.duckdb_query_image != null
+    error_message = "query_engine = duckdb needs duckdb_query_image."
+  }
+}
+
+variable "query_gateway_image" {
+  description = "The query gateway image of each stage (images/query-gateway). Required with query_engine = duckdb."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.query_engine != "duckdb" || var.query_gateway_image != null
+    error_message = "query_engine = duckdb needs query_gateway_image."
+  }
 }

@@ -124,7 +124,9 @@ locals {
   # capability gate below. Nothing here re-reads the Deployment Profile.
   enabled_stages   = { for name, stage in var.stages : name => stage if stage.enabled }
   analytics_stages = { for name, stage in local.enabled_stages : name => stage if stage.analytics }
-  governed_stages  = { for name, stage in local.enabled_stages : name => stage if stage.governance }
+  # Stages with a coordinator: none when olf deploys no Trino (a Slim stack whose engines need none, #890).
+  trino_stages    = var.trino_enabled ? local.enabled_stages : {}
+  governed_stages = { for name, stage in local.enabled_stages : name => stage if stage.governance }
   # Shared services are provisioned once for the whole deployment, so
   # governance follows any enabled stage asking for it.
   governance_enabled = length([for stage in values(local.enabled_stages) : true if stage.governance]) > 0
@@ -162,6 +164,10 @@ locals {
   shared_pod_security     = var.provider_name == "onprem" ? merge(local.pod_security_observe, { "pod-security.kubernetes.io/enforce" = local.access_enabled ? "privileged" : "restricted" }) : {}
   stage_pod_security      = var.provider_name == "onprem" ? merge(local.pod_security_observe, { "pod-security.kubernetes.io/enforce" = "restricted" }) : {}
   collector_pod_security  = var.provider_name == "onprem" ? merge(local.pod_security_observe, { "pod-security.kubernetes.io/enforce" = "privileged" }) : {}
+  # ADR 0001 D6: the controller and its CRDs exist only where a stage answers SQL with DuckDB.
+  agent_sandbox_enabled = var.query_engine == "duckdb"
+  # Per enabled stage, so the namespace of a stage that is off does not exist (ADR 0026 D4).
+  query_namespaces = local.agent_sandbox_enabled ? { for name in keys(local.enabled_stages) : name => "olf-${name}-query" } : {}
 
   stage_labels = { for name in keys(local.enabled_stages) : name => {
     "openlakeforge.io/stage"      = name
@@ -389,6 +395,9 @@ module "log_collector" {
   # The spool probe runs the platform API image, which olf loads into kind on every node.
   probe_image             = var.platform_api_image
   probe_image_pull_policy = local.platform_image_pull_policy
+
+  # The routes name namespaces by string, so the per-namespace Roles wait for them here.
+  depends_on = [kubernetes_namespace_v1.shared, kubernetes_namespace_v1.stage]
 }
 
 # ADR 0023: the alert evaluator, only with a receiver to notify. It runs the
@@ -465,7 +474,7 @@ module "metrics" {
   # From the namespace resources, so kube-state-metrics' Roles are created after their namespaces.
   stage_namespaces    = { for name, namespace in kubernetes_namespace_v1.stage : name => namespace.metadata[0].name }
   platform_namespaces = [kubernetes_namespace_v1.log_collector.metadata[0].name]
-  trino_targets       = { for name, namespace in local.stage_namespaces : name => "${local.trino_service.name}.${namespace}.svc:${local.trino_service.port}" }
+  trino_targets       = { for name, namespace in local.stage_namespaces : name => "${local.trino_service.name}.${namespace}.svc:${local.trino_service.port}" if var.trino_enabled }
   # The SeaweedFS chart (4.54.0) starts every process with -metricsPort=9327 and names that port on its Services.
   object_store_targets = {
     for service in ["master", "volume", "filer", "s3"] : service => "seaweedfs-${service}.${kubernetes_namespace_v1.shared.metadata[0].name}.svc:9327" if !local.external_store
@@ -490,6 +499,54 @@ module "cert_manager" {
   base_values_file   = "${path.root}/../../../helm/values/local/cert-manager.yaml"
   chart_package_path = var.cert_manager_chart_package_path
   base_domain        = local.base_domain
+}
+
+# #1991: agent-sandbox, in a namespace of its own, for the DuckDB query engine's per-person pods.
+module "agent_sandbox" {
+  source = "../../modules/query/agent-sandbox"
+  count  = local.agent_sandbox_enabled ? 1 : 0
+
+  manifest_path = var.agent_sandbox_manifest_path
+  namespace_labels = merge(local.stage_pod_security, {
+    "openlakeforge.io/managed-by" = "openlakeforge"
+    "openlakeforge.io/profile"    = var.profile_name
+    "openlakeforge.io/scope"      = "agent-sandbox"
+  })
+}
+
+# ADR 0026 D4: a stage's DuckDB pods run in a namespace of their own, with the gateway's Role on claims.
+module "duckdb_stage" {
+  source   = "../../modules/query/duckdb-stage"
+  for_each = local.query_namespaces
+
+  stage               = each.key
+  namespace           = each.value
+  profile_name        = var.profile_name
+  pod_security_labels = local.stage_pod_security
+  shared_namespace    = kubernetes_namespace_v1.shared.metadata[0].name
+  image               = var.duckdb_query_image
+  gateway_image       = var.query_gateway_image
+  image_pull_policy   = local.platform_image_pull_policy
+  bootstrap_job_image = local.bootstrap_job_image
+  catalog_url         = module.polaris.contract.rest_uri
+  catalog_name        = local.stage_catalog_contracts[each.key].catalog_name
+  # The fixed name in_cluster_resolution publishes into every namespace it trusts, these included (count-gated, so not
+  # referenced); without spec.access cert-manager is missing too, and the module refuses.
+  ca_configmap_name = "olf-local-ca"
+  # As the platform API validates people's tokens: the public issuer in `iss`, the keys over the in-cluster Service.
+  issuer_url = try(local.identity_oidc.issuer_url, null)
+  jwks_url   = try(local.identity_oidc.internal_url, null) == null ? null : "${trimsuffix(local.identity_oidc.internal_url, "/")}/keys"
+  audiences  = local.identity_enabled ? [local.identity_oidc.clients["olf-cli"].client_id] : []
+  # The local CA's root is what olf-local-ca carries, in olf-system for the gateway. Null without spec.access, where no
+  # cert-manager exists, and the module refuses it.
+  cluster_issuer_name = one(module.cert_manager[*].cluster_issuer_name)
+  allowed_directories = concat(
+    [for bucket in [local.stage_storage[each.key].bronze_bucket_name, local.stage_storage[each.key].silver_bucket_name, local.stage_storage[each.key].gold_bucket_name] : "s3://${bucket}/"],
+    [module.polaris.contract.rest_uri],
+  )
+
+  # The CRDs of the pod template and the certificate, and the issuer, exist before the release installs.
+  depends_on = [module.agent_sandbox, module.cert_manager]
 }
 
 module "portal" {
@@ -546,9 +603,22 @@ module "platform_api" {
   # person's token rides each request for Polaris (ADR 0019 D9).
   # Read server-side only.
   query_endpoints = {
-    for stage in keys(local.enabled_stages) : stage => {
+    for stage in keys(local.trino_stages) : stage => {
       statement_url = "http://${module.trino[stage].service_name}.${local.stage_namespaces[stage]}.svc.cluster.local:${module.trino[stage].http_port}/v1/statement"
       catalog       = local.stage_catalog_contracts[stage].catalog_name
+    }
+    if local.api_query_enabled
+  }
+  query_engine = var.query_engine
+  # With duckdb a person's SQL goes to the stage's gateway, which keeps its key in a Secret of this namespace; the
+  # Iceberg REST base is Polaris's, which the API lists schemas and tables from as the person. Trino still deploys for
+  # Superset and OpenMetadata (ADR 0026 D1).
+  query_gateways = {
+    for stage, query in module.duckdb_stage : stage => {
+      url             = query.gateway_url
+      catalog_url     = module.polaris.contract.rest_uri
+      catalog         = local.stage_catalog_contracts[stage].catalog_name
+      key_secret_name = query.gateway_key_secret_name
     }
     if local.api_query_enabled
   }
@@ -622,7 +692,7 @@ module "platform_api" {
   # names, so a fresh apply creates each Role after its namespace.
   probe_namespaces = { for name, ns in kubernetes_namespace_v1.stage : name => ns.metadata[0].name }
   trino_urls = {
-    for stage in keys(local.enabled_stages) :
+    for stage in keys(local.trino_stages) :
     stage => "http://${module.trino[stage].service_name}.${local.stage_namespaces[stage]}.svc.cluster.local:${module.trino[stage].http_port}"
   }
   bootstrap_job_image = local.bootstrap_job_image
@@ -697,7 +767,7 @@ module "perimeter" {
   protected_refs       = local.perimeter_protected_refs
   # The bare root page is ingress-only too: out of the contract, so out of protected_routes.
   path_refs = concat(
-    local.query_api_enabled ? [for name in keys(local.enabled_stages) : "stage/${name}/query_api"] : [],
+    local.query_api_enabled ? [for name in keys(local.trino_stages) : "stage/${name}/query_api"] : [],
     keys(local.static_root_routes),
   )
   scope          = local.identity_scope
@@ -713,9 +783,10 @@ module "in_cluster_resolution" {
   source = "../../modules/access/in-cluster-resolution"
   count  = local.access_enabled ? 1 : 0
 
-  namespace        = kubernetes_namespace_v1.shared.metadata[0].name
-  base_domain      = local.base_domain
-  trust_namespaces = values(local.stage_namespaces)
+  namespace   = kubernetes_namespace_v1.shared.metadata[0].name
+  base_domain = local.base_domain
+  # The gateway of each stage mounts the root, in the query namespace it runs in.
+  trust_namespaces = concat(values(local.stage_namespaces), [for query in module.duckdb_stage : query.namespace])
   # `external`: the public name belongs to the customer's edge (and, under the
   # e2e fixture, to test_edge), not to Traefik, which serves no TLS. Never without a
   # foundation: on a customer cluster the CoreDNS Corefile is theirs.
@@ -724,6 +795,7 @@ module "in_cluster_resolution" {
   trust_namespace_uids = concat(
     [kubernetes_namespace_v1.shared.metadata[0].uid],
     [for ns in kubernetes_namespace_v1.stage : ns.metadata[0].uid],
+    [for query in module.duckdb_stage : query.namespace_uid],
   )
 
   # Not on Traefik: the CoreDNS rewrite only names its Service, and Superset
@@ -824,7 +896,7 @@ module "polaris" {
 # stage's catalogs and its own object-store identity (ADR 0019 D8).
 module "trino" {
   source   = "../../modules/query/trino"
-  for_each = local.enabled_stages
+  for_each = local.trino_stages
 
   namespace          = kubernetes_namespace_v1.stage[each.key].metadata[0].name
   base_values_file   = "${path.root}/../../../helm/values/local/trino.yaml"
@@ -943,7 +1015,8 @@ module "dagster" {
 
   namespace                      = kubernetes_namespace_v1.stage[each.key].metadata[0].name
   base_values_file               = "${path.root}/../../../helm/values/local/dagster.yaml"
-  max_concurrent_runs            = try(var.query_sizing[each.key].max_concurrent_runs, null)
+  max_concurrent_runs            = var.trino_enabled ? try(var.query_sizing[each.key].max_concurrent_runs, null) : try(var.job_sizing.max_concurrent_runs, null)
+  trino_enabled                  = var.trino_enabled
   project_code_image_repository  = var.project_code_image_repository
   project_code_image_tag         = var.project_code_image_tag
   project_code_image_pull_policy = var.project_code_image_pull_policy
@@ -1018,6 +1091,7 @@ locals {
     { "alert-evaluator" = local.alerts_enabled },
     { "quality-reconciler" = local.governance_enabled },
     { for name in ["prometheus", "kube-state-metrics"] : name => local.metrics_enabled },
+    { for name in ["agent-sandbox-controller", "duckdb-query"] : name => local.agent_sandbox_enabled },
     { for name in ["dex", "dex-credentials"] : name => local.identity_dex },
     { for name in ["openmetadata", "opensearch"] : name => local.governance_enabled },
   )
@@ -1110,9 +1184,10 @@ locals {
     [for i, f in local.network_flows.flows : f if !local.external_store || !(local.flow_to_store[i] || local.flow_from_store[i])],
     [for i, f in local.network_flows.flows : merge(f, { to = { scope = "object_store" }, ports = [local.storage_port] }) if local.external_store && local.flow_to_store[i] && !local.flow_from_store[i]],
   )
+  # The query rows (F57, F58) render only with the DuckDB engine, the only thing that creates the query scope.
   policy_flows = [
     for f in concat(local.base_flows, local.profile_flows) : f
-    if local.metrics_enabled || !anytrue(flatten([for end in concat(flatten([f.from]), [f.to]) : [for pods in local.metrics_pods : try(end.pods, {}) == pods]]))
+    if(local.metrics_enabled || !anytrue(flatten([for end in concat(flatten([f.from]), [f.to]) : [for pods in local.metrics_pods : try(end.pods, {}) == pods]]))) && (local.agent_sandbox_enabled || !anytrue([for end in concat(flatten([f.from]), [f.to]) : end.scope == "query"]))
   ]
 }
 
@@ -1130,6 +1205,8 @@ module "network_policy" {
   stage_namespaces        = { for name, namespace in kubernetes_namespace_v1.stage : name => namespace.metadata[0].name }
   shared_namespace        = kubernetes_namespace_v1.shared.metadata[0].name
   log_collector_namespace = kubernetes_namespace_v1.log_collector.metadata[0].name
+  agent_sandbox_namespace = one(module.agent_sandbox[*].namespace)
+  query_namespaces        = { for name, query in module.duckdb_stage : name => query.namespace }
   flows                   = local.policy_flows
   workloads               = { for name, labels in local.network_flows.workloads : name => labels if lookup(local.workload_deployed, name, true) }
   node_cidrs              = local.node_cidrs

@@ -6,8 +6,8 @@ Subscription-login preflight, AKS Terraform variables,
 
 from __future__ import annotations
 
-import re
-from collections.abc import Mapping, Sequence
+import json
+from collections.abc import Mapping
 from pathlib import Path
 
 from olf.common.deployment.charts import TERRAFORM_VARIABLE_KEY
@@ -20,17 +20,20 @@ from olf.common.deployment.context import (
 from olf.common.deployment.env_settings import env as _env
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.tooling.toolkit import Toolkit
-from olf.infra.deployment.cloud.backend import FoundationFacts, output_raw_or_empty
+from olf.infra.deployment.cloud.backend import (
+    FoundationFacts,
+    api_access_variables,
+    output_raw_or_empty,
+    pinned_kubernetes_version,
+    require_api_access,
+)
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
+from olf.infra.deployment.kube_ops import state_has_resource
 from olf.infra.deployment.portforward import ForwardTarget
 from olf.infra.tooling.azure import ACR_USERNAME, AzureSdk
 
 _DEFAULT_CLUSTER_NAME = "aks-openlakeforge-poc"
-_TFVARS_LOCATION = re.compile(r'^location\s*=\s*"([^"]*)"', re.MULTILINE)
-
-
-def _normalized_region(value: str) -> str:
-    return value.replace(" ", "").lower()
+_GROUP_ADDR = "azurerm_resource_group.this[0]"
 
 
 class AzureBackend:
@@ -51,64 +54,61 @@ class AzureBackend:
         return "azurerm_kubernetes_cluster.this"
 
     def _foundation_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
-        region = config.context.topology.region or ""
-        self._require_tfvars_location_matches(config, environ, region)
-        return {
-            "location": region,
+        topology = config.context.topology
+        if not topology.resource_group:
+            raise DeploymentPreconditionError(
+                "Azure needs a resource group: set spec.provider.account.resource_group in the profile."
+            )
+        require_api_access(config)
+        vm_size = _env(environ, "AZURE_NODE_VM_SIZE", "")
+        if not vm_size:
+            raise DeploymentPreconditionError(
+                "Azure needs a node VM size: set AZURE_NODE_VM_SIZE to one your subscription and region offer, "
+                "for example Standard_D4s_v5."
+            )
+        variables = {
+            "location": topology.region or "",
             "cluster_name": _env(environ, "AZURE_CLUSTER_NAME", _DEFAULT_CLUSTER_NAME),
             "node_count": _env(environ, "AZURE_NODE_COUNT", "3"),
             "acr_name_prefix": _env(environ, "AZURE_ACR_NAME_PREFIX", "openlakeforgepoc"),
             "kubeconfig_path": str(config.paths.kubeconfig_path),
+            "node_vm_size": vm_size,
+            "resource_group_name": topology.resource_group,
+            "create_resource_group": "true" if topology.create_resource_group else "false",
+            **pinned_kubernetes_version(config),
+            **api_access_variables(config, "api_server_authorized_ip_ranges"),
         }
+        if tags := topology.tags:
+            variables["tags"] = json.dumps(dict(tags))
+        return variables
 
-    def _require_tfvars_location_matches(
-        self, config: CloudDeploymentConfig, environ: Mapping[str, str], region: str
+    def check_foundation_state(
+        self, config: CloudDeploymentConfig, tools: Toolkit, *, environ: Mapping[str, str], env: Mapping[str, str]
     ) -> None:
-        """Fail closed when the foundation tfvars place the cluster outside the profile's region."""
-        tfvars = config.terraform.foundation_var_file
-        if tfvars is None:
-            try:
-                tfvars = self.foundation_tfvars_file(
-                    environ,
-                    repo_root=config.paths.repo_root,
-                    foundation_terraform_dir=config.paths.foundation_terraform_dir,
-                )
-            except DeploymentPreconditionError:
-                return  # the foundation phase reports the missing file itself
-        if not tfvars.is_file():
+        """Refuse a `create_resource_group` that disagrees with the state: flipping it destroys or re-creates the group.
+
+        Terraform owns the group only when `azurerm_resource_group.this[0]` is in the state. With no cluster in the
+        state (a first deploy) there is nothing to compare.
+        """
+        create = config.context.topology.create_resource_group
+        foundation_dir = config.paths.foundation_terraform_dir
+        owned = state_has_resource(tools.terraform, foundation_dir, _GROUP_ADDR, env=env)
+        if owned == create or not (
+            owned or state_has_resource(tools.terraform, foundation_dir, self.foundation_state_resource_addr(), env=env)
+        ):
             return
-        match = _TFVARS_LOCATION.search(tfvars.read_text(encoding="utf-8"))
-        if match and _normalized_region(match.group(1)) != _normalized_region(region):
-            raise DeploymentPreconditionError(
-                f'{tfvars} sets location = "{match.group(1)}" but the profile\'s spec.provider.region is '
-                f'"{region}". The profile region decides: remove `location` from the tfvars file or make '
-                "the two match."
-            )
+        state = "owns the resource group" if owned else "has the cluster in an existing resource group"
+        raise DeploymentPreconditionError(
+            f"The foundation state {state}, but create_resource_group resolves to {str(create).lower()}. "
+            "Set spec.provider.account.create_resource_group to match the state; changing it would "
+            f"{'destroy the group and everything in it' if owned else 'try to create a group that already exists'}."
+        )
 
     def foundation_apply_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
         return self._foundation_variables(config, environ)
 
     def foundation_destroy_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
         return self._foundation_variables(config, environ)
-
-    def foundation_tfvars_file(
-        self, environ: Mapping[str, str], *, repo_root: Path, foundation_terraform_dir: Path
-    ) -> Path:
-        raw = environ.get("AZURE_TFVARS_FILE") or ""
-        if raw:
-            candidate = Path(raw)
-            resolved = candidate if candidate.is_absolute() else repo_root / candidate
-        else:
-            resolved = foundation_terraform_dir / "sandbox.tfvars"
-
-        if not resolved.is_file():
-            raise DeploymentPreconditionError(
-                f"Azure foundation configuration not found: {resolved}. Restore the tfvars used to create "
-                "this foundation, set AZURE_TFVARS_FILE to its path, or - for a first-time apply - copy "
-                f"{foundation_terraform_dir}/sandbox.tfvars.example to {resolved} and configure your "
-                "resource group."
-            )
-        return resolved
 
     def resolve_foundation_facts(
         self, tools: Toolkit, *, foundation_terraform_dir: Path, env: Mapping[str, str]
@@ -226,7 +226,6 @@ class AzureBackend:
         facts: FoundationFacts,
         *,
         platform_dir: Path,
-        var_files: Sequence[Path | str],
         variables: Mapping[str, str],
         env: Mapping[str, str],
     ) -> None:

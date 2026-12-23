@@ -50,8 +50,8 @@ makes project activation set `OPENLAKEFORGE_COMPUTE_ENGINE=polars` on the code
 servers and run pods. Each product's `dbt build` then runs its Gold models with
 Polars in a Kubernetes Job of its own and commits the tables to Polaris, instead
 of sending SQL to Trino.
-The project-code image installs `dbt-polars` 0.6.2+olf.2, built from a fork
-until a release includes `ignored_model_configs`, which the Polars profile sets.
+The project-code image installs `dbt-polars` 0.6.2+olf.3, built from a fork
+of dbt-polars' main until a release includes it.
 The field and its limits are in the
 [Deployment Profile reference](../../../docs/reference/deployment-profile.md#specqueryengine-and-speccomputeengine).
 
@@ -63,7 +63,7 @@ as the reference project and new scaffolds do.
 | Topic | Behaviour |
 | --- | --- |
 | Catalog | Polaris with vended storage credentials only; AWS Glue is refused |
-| Project | The same Gold project as on Trino; `on_table_exists` and `view_security` are ignored |
+| Project | The same Gold project as on Trino; `on_table_exists` and `view_security` are ignored, with one warning for each model |
 | Memory | Models compute in the dbt step's Job, one at a time; the `dbt` part of the product's job in `lakehouse_code/jobs.yml` sizes it |
 | Money | An amount that is exactly half a cent can round to the other cent, because Trino and Polars round floating-point values to `decimal` differently |
 | Still on Trino | Queries, Gold maintenance and the OpenMetadata profiler |

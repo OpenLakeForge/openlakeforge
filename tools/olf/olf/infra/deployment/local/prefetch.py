@@ -52,7 +52,6 @@ _ALWAYS = (
     "cert_manager_startupapicheck",
     "dagster_busybox",
     "postgres",
-    "trino",
 )
 
 
@@ -79,6 +78,8 @@ def selected_images(
     project_code: bool = False,
 ) -> tuple[str, ...]:
     names = list(_ALWAYS)
+    if features.trino_enabled:
+        names.append("trino")
     if project_code:
         names.append("project_code")
     if features.governance_enabled:

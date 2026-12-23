@@ -52,6 +52,43 @@ def build_platform_api_image(config: LocalDeploymentConfig, tools: Toolkit, *, e
     return images.platform_api_build_image
 
 
+def build_duckdb_query_image(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> str:
+    images = config.images
+    log.step(f"Pulling DuckDB query Python base image: {images.project_code_python_base_image}")
+    tools.docker.pull(images.project_code_python_base_image, env=env, retry_policy=images.pull_retry)
+
+    log.step(f"Building DuckDB query image: {images.duckdb_query_build_image}")
+    tools.docker.build(
+        config.paths.distribution_root / "images/duckdb-query",
+        tag=images.duckdb_query_build_image,
+        file=config.paths.distribution_root / "images/duckdb-query/Dockerfile",
+        build_args={"PYTHON_BASE_IMAGE": images.project_code_python_base_image},
+        env=env,
+        retry_policy=images.build_retry,
+    )
+    host_images.record(config, images.duckdb_query_build_image)
+    return images.duckdb_query_build_image
+
+
+def build_query_gateway_image(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> str:
+    images = config.images
+    log.step(f"Pulling query gateway Python base image: {images.project_code_python_base_image}")
+    tools.docker.pull(images.project_code_python_base_image, env=env, retry_policy=images.pull_retry)
+
+    log.step(f"Building query gateway image: {images.query_gateway_build_image}")
+    # The repository root is the context: the image copies packages/query-gateway.
+    tools.docker.build(
+        config.paths.distribution_root,
+        tag=images.query_gateway_build_image,
+        file=config.paths.distribution_root / "images/query-gateway/Dockerfile",
+        build_args={"PYTHON_BASE_IMAGE": images.project_code_python_base_image},
+        env=env,
+        retry_policy=images.build_retry,
+    )
+    host_images.record(config, images.query_gateway_build_image)
+    return images.query_gateway_build_image
+
+
 def build_project_code_image(
     config: LocalDeploymentConfig,
     tools: Toolkit,

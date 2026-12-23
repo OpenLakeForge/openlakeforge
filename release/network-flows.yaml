@@ -3,7 +3,8 @@
 # by infra/terraform/modules/security/network-policy and validated by
 # `olf check flows`. Every flow not listed is denied.
 #
-# scope: stage (every stage namespace, one trust domain), shared (olf-system),
+# scope: stage (every stage namespace, one trust domain), query (every stage's
+#   DuckDB query namespace), shared (olf-system),
 #   kube-system, apiserver (the kubernetes Service and API server endpoints),
 #   node (the cluster nodes) or any (outside the cluster).
 # pods: optional label selector inside the scope; absent means every pod.
@@ -51,6 +52,9 @@ workloads:
   log-collector: {app.kubernetes.io/name: log-collector}
   alert-evaluator: {openlakeforge.io/job: alert-evaluator}
   quality-reconciler: {openlakeforge.io/job: quality-reconciler} # ADR 0007: one CronJob per governed stage; dropped with the governance layer
+  agent-sandbox-controller: {app: agent-sandbox-controller} # #1991: only with spec.query.engine duckdb, in its own namespace; its rows are dropped with it
+  duckdb-query: {app: duckdb-query} # ADR 0026: only with spec.query.engine duckdb; one policy in each stage's query namespace, and its rows are dropped with it
+  query-gateway: {app.kubernetes.io/name: query-gateway} # ADR 0026 D8: only with spec.query.engine duckdb; one per stage, in its query namespace, and its rows are dropped with it
   prometheus: {app.kubernetes.io/name: prometheus} # ADR 0024: only with metrics enabled; its rows are dropped with it
   kube-state-metrics: {app.kubernetes.io/name: kube-state-metrics} # ADR 0024: only with metrics enabled; its rows are dropped with it
   postgresql-credentials: {openlakeforge.io/job: postgresql-credentials}
@@ -365,3 +369,48 @@ flows:
     to: {scope: shared, pods: {app.kubernetes.io/name: seaweedfs, app.kubernetes.io/instance: seaweedfs, app.kubernetes.io/component: s3}}
     ports: [8333] # the stage's manifests and its `quality-sync/` state, with the stage's own key openlakeforge-quality-sync-<stage>
     tag: T # needs a reconciler pass on a running cluster
+  # agent-sandbox (#1991): the controller's egress is the API server and DNS.
+  - id: F56
+    from: {scope: agent-sandbox, pods: {app: agent-sandbox-controller}}
+    to: {scope: apiserver}
+    ports: [443, 6443]
+    tag: T # Service port and endpoint port; needs the controller Ready on a running cluster
+  # The DuckDB query engine (ADR 0026 D4), only with spec.query.engine duckdb: each stage's pods run in a query
+  # namespace of their own (scope query). Their ingress is the gateway and their egress is Polaris, the object store and DNS.
+  - id: F57
+    from: {scope: query, pods: {app.kubernetes.io/name: query-gateway}}
+    to: {scope: query, pods: {app: duckdb-query}}
+    ports: [9495] # the TLS sidecar; Quack itself listens on 127.0.0.1:9494. Both ends are the stage's own query namespace: rendered without a namespace selector, so one stage's gateway never reaches another's pods
+    tag: T # needs the gateway and a claimed pod on a running cluster
+  - id: F58
+    from: {scope: query, pods: {app: duckdb-query}}
+    to: {scope: shared, pods: {app.kubernetes.io/name: polaris, app.kubernetes.io/instance: polaris}}
+    ports: [8181] # the catalog, with the person's own token
+    tag: T
+  - id: F58
+    from: {scope: query, pods: {app: duckdb-query}}
+    to: {scope: shared, pods: {app.kubernetes.io/name: seaweedfs, app.kubernetes.io/instance: seaweedfs, app.kubernetes.io/component: s3}}
+    ports: [8333] # table files, with the credentials Polaris vends
+    tag: T
+  # Each stage's gateway (ADR 0026 D8): the Platform API is its only caller; it reaches the API server for the claims
+  # and Dex for the keys of people's tokens, and nothing else but DNS and the pods (F57).
+  - id: F59
+    from: {scope: shared, pods: {app.kubernetes.io/name: platform-api}}
+    to: {scope: query, pods: {app.kubernetes.io/name: query-gateway}}
+    ports: [8080] # a person's pod and statements, with their token and the gateway's key
+    tag: T # needs a query through the platform API on a running cluster
+  - id: F60
+    from: {scope: shared, pods: {app.kubernetes.io/name: platform-api}}
+    to: {scope: shared, pods: {app.kubernetes.io/name: polaris, app.kubernetes.io/instance: polaris}}
+    ports: [8181] # a duckdb stage's schemas and tables, over Iceberg REST with the person's own token (ADR 0026); the gateway has no listing routes
+    tag: T # needs a schema listing on a duckdb stack on a running cluster
+  - id: F20
+    from: {scope: query, pods: {app.kubernetes.io/name: query-gateway}}
+    to: {scope: apiserver}
+    ports: [443, 6443] # the stage's SandboxClaims, the one right of its Role
+    tag: T # Service port and endpoint port; DNAT order is unconfirmed
+  - id: F31
+    from: {scope: query, pods: {app.kubernetes.io/name: query-gateway}}
+    to: {scope: shared, pods: {app.kubernetes.io/name: dex, app.kubernetes.io/instance: dex}}
+    ports: [5556] # the keys for people's tokens, over Dex's Service
+    tag: T # needs a gateway call with a token on a running cluster

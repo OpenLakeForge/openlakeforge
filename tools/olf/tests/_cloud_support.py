@@ -7,7 +7,7 @@ isn't: this only serves the cloud deployment tests.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import yaml
@@ -92,7 +92,6 @@ class FakeObjectStore:
 class FakeCloudBackend:
     scope: str = "fake"
     calls: list[str] = field(default_factory=list)
-    tfvars_file: Path | None = None
     cluster_reachable_result: bool = True
     cleanup_polaris: bool = False
     transport: str = "port-forward"
@@ -114,16 +113,6 @@ class FakeCloudBackend:
     def foundation_destroy_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
         self.calls.append("foundation_destroy_variables")
         return {"cluster_name": "fake-cluster"}
-
-    def foundation_tfvars_file(
-        self,
-        environ: Mapping[str, str],
-        *,
-        repo_root: Path,
-        foundation_terraform_dir: Path,
-    ) -> Path | None:
-        self.calls.append("foundation_tfvars_file")
-        return self.tfvars_file
 
     def resolve_foundation_facts(
         self,
@@ -168,6 +157,11 @@ class FakeCloudBackend:
     ) -> None:
         self.calls.append("before_platform_apply")
 
+    def check_foundation_state(
+        self, config: CloudDeploymentConfig, tools: Toolkit, *, environ: Mapping[str, str], env: Mapping[str, str]
+    ) -> None:
+        self.calls.append("check_foundation_state")
+
     def adopt_untracked_foundation(
         self, config: CloudDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]
     ) -> bool:
@@ -211,7 +205,6 @@ class FakeCloudBackend:
         facts: FoundationFacts,
         *,
         platform_dir: Path,
-        var_files: Sequence[Path | str],
         variables: Mapping[str, str],
         env: Mapping[str, str],
     ) -> None:
@@ -348,3 +341,9 @@ class FoundationStateRunner(RecordingRunner):
         return CommandResult(
             argv=tuple(argv), returncode=returncode, stdout=stdout, stderr=stderr, duration_seconds=0.0
         )
+
+
+def with_tags(config: CloudDeploymentConfig, tags: Mapping[str, str]) -> CloudDeploymentConfig:
+    """`config` for a profile whose `spec.provider.tags` is `tags`."""
+    topology = replace(config.context.topology, tags=tags)
+    return replace(config, context=replace(config.context, topology=topology))

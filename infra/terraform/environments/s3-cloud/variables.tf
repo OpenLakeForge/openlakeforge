@@ -411,8 +411,9 @@ variable "query_sizing" {
 variable "job_sizing" {
   description = "spec.jobs.size as its row of release/job-sizes.yaml, rendered by olf: the Dagster run limit, the run pods' resources and each Floe Job's resources and timeout. Null or `small` keeps the Dagster module's defaults."
   type = object({
-    size            = string
-    max_run_seconds = number
+    size                = string
+    max_concurrent_runs = number
+    max_run_seconds     = number
     run_pod = object({
       cpu_request    = string
       memory_request = string
@@ -426,4 +427,10 @@ variable "job_sizing" {
     })
   })
   default = null
+}
+
+variable "tags" {
+  description = "Cloud tags from spec.provider.tags. Applied to the Scaleway buckets and IAM applications; OVHcloud's object storage takes none."
+  type        = map(string)
+  default     = {}
 }

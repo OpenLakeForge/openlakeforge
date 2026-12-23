@@ -12,7 +12,11 @@
 # in packages/runtime/openlakeforge_runtime/floe_profile.py. A root passes no
 # sizing for `small`, so choosing it changes nothing on a running stack.
 #
-# `medium` and `large` are not measured yet. They are sized for a cloud node
+# Every size was measured on DuckDB and Polars up to about 14M rows (#1944):
+# peaks follow the data, not the size, and stay under `small`'s limits (dbt
+# step 1.5 GiB, Floe Job 1.3 GiB). So the dbt step keeps the Floe Job's values.
+# The volume each larger size is built for is not measured yet (#2013).
+# `medium` and `large` are sized for a cloud node
 # pool, so that one Floe Job can load a few hundred GB (`medium`) or about 1 TB
 # (`large`) of Parquet: Floe downloads each file to the Job's temporary
 # directory, so the node's root disk must hold about 3 times the Parquet being
@@ -20,6 +24,8 @@
 # for 4 entities of 10 GB files, and still growing), and no Job requests that
 # disk yet. Scaleway sets it with SCW_ROOT_VOLUME_GB.
 #
+# max_concurrent_runs: Dagster's run queue limit, used when a stage deploys no Trino (the query size sets it
+#   otherwise). Not measured: the query sizes' values.
 # max_run_seconds: Dagster run monitoring's maxRuntimeSeconds. A Floe Job runs
 #   inside a run, so it stays above floe_job.timeout_seconds.
 # run_pod: requests and limits of every Dagster run pod, which runs the dlt
@@ -28,6 +34,7 @@
 #   Floe's 4 GB DuckDB cap. timeout_seconds is the Job's activeDeadlineSeconds.
 sizes:
   small:
+    max_concurrent_runs: 2
     max_run_seconds: 14400
     run_pod:
       cpu_request: 250m
@@ -39,6 +46,7 @@ sizes:
       memory_limit_mb: 6144
       timeout_seconds: 3600
   medium:
+    max_concurrent_runs: 4
     max_run_seconds: 43200
     run_pod:
       cpu_request: 500m
@@ -50,6 +58,7 @@ sizes:
       memory_limit_mb: 12288
       timeout_seconds: 21600
   large:
+    max_concurrent_runs: 6
     max_run_seconds: 86400
     run_pod:
       cpu_request: "1"

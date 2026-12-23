@@ -121,26 +121,18 @@ commands in `tools/olf/olf/common/scaffold/`.
 
 ## History
 
-- Undated: New record, merging the former ADRs 0021 (inventory-required
-  descriptor shape), 0024 (the canonical core package), 0026's descriptor half
-  and 0032's transitional-project rule (D8); 0026's requirement to keep the
-  v1alpha1 and v1alpha2 parsers is withdrawn and both are removed.
-- 2026-10-29 (#545): D2 and D3 added: `governance.yml` (`Governance`
-  v1beta1) replaces `lakehouse.yaml` (`Lakehouse` v1alpha3) and names domains
-  and products only; table, source and dashboard lists are removed.
-- 2026-10-30 (#342, #343): D5 added: `Source` resources gain an optional
-  `load` block.
-- 2026-11-07 (#917): D1 and D7 changed: `Governance` is `v1beta2`, products
-  nest under their domain, and `v1beta1` fails with a pointer to `olf project
-  migrate`.
-- 2026-11-07 (#995): D1 and D7 changed: `Source` is `v1beta1`; `v1alpha3`
-  fails with a pointer to `olf project migrate`.
-- 2026-11-07 (#994): D3 changed: a product's Dagster definition defaults its
-  assets and inputs to what dbt and Floe declare.
-- 2026-11-17 (#1205): D1 changed: `alerts.yml` (`AlertPolicy` v1beta1) is the
-  third descriptor.
-- 2026-11-22 (#1387): Rewritten in the standard form; no decision changed.
-- 2026-12-16: D1 changed: `jobs.yml` (`JobProfiles` v1beta1) is the fourth
-  descriptor.
-- 2026-12-18 (#1944): D1 changed: `jobs.yml` sizes each Dagster job, by its
-  name, instead of each source, domain and product.
+- Undated: New record. Merges the former 0021, 0024, 0026's descriptor half and
+  0032's transitional-project rule (D8).
+- 2026-10-29 (#545): D2, D3 added: `governance.yml` replaces `lakehouse.yaml`;
+  table, source and dashboard lists are removed.
+- 2026-10-30 (#342): D5 added: `Source` resources gain an optional `load` block.
+- 2026-11-07 (#917): D1, D7: `Governance` is `v1beta2`, with products nested
+  under their domain; `v1beta1` fails with a pointer to `olf project migrate`.
+- 2026-11-07 (#995): D1, D7: `Source` is `v1beta1`; `v1alpha3` fails with a
+  pointer to `olf project migrate`.
+- 2026-11-07 (#994): D3: a product's Dagster definition defaults to what dbt and
+  Floe declare.
+- 2026-11-17 (#1205): D1: `alerts.yml` is the third descriptor.
+- 2026-12-16: D1: `jobs.yml` is the fourth descriptor.
+- 2026-12-18 (#1944): D1: `jobs.yml` sizes each Dagster job by name, not each
+  source, domain and product.

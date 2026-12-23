@@ -499,7 +499,7 @@ locals {
       }
     },
     {
-      for name in keys(local.enabled_stages) : "stage/${name}/query" => {
+      for name in keys(local.trino_stages) : "stage/${name}/query" => {
         host         = "trino-${name}.${local.base_domain}"
         tls_host     = "*.${local.base_domain}"
         namespace    = local.stage_namespaces[name]
@@ -599,7 +599,7 @@ locals {
     },
     !local.query_api_enabled ? {} : {
       # Longer than the host-only rule of stage/<s>/query, so Traefik ranks it first.
-      for name in keys(local.enabled_stages) : "stage/${name}/query_api" => merge(local.access_routes["stage/${name}/query"], {
+      for name in keys(local.trino_stages) : "stage/${name}/query_api" => merge(local.access_routes["stage/${name}/query"], {
         path  = "/v1"
         group = module.perimeter[0].route_group["stage/${name}/query_api"]
       })
@@ -762,6 +762,8 @@ module "provider_contract" {
       query_catalog_name   = local.stage_catalog_contracts[name].catalog_name
       query_service_ref    = "stage/${name}/query"
       query_endpoint       = local.stage_query_endpoints[name]
+      # The parser requires the endpoint; this says nothing listens there.
+      query_extra = { for key, value in { coordinator = "none" } : key => value if !var.trino_enabled }
       # Deterministic OpenMetadata pipeline- and dashboard-service roots (#131).
       # Present for every enabled stage, not just governed ones: the name itself
       # is a stage property, independent of whether anything registers it.

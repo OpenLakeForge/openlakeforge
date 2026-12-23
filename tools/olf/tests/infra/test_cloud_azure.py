@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from _cloud_support import with_tags
 from _tooling_support import RecordedCall, RecordingRunner
 
 from olf.common.deployment.context import DeploymentContext, Profile
@@ -49,15 +51,30 @@ class _Azure:
         return CommandResult(argv=(), returncode=0 if self.reachable else 1, stdout="", stderr="", duration_seconds=0)
 
 
-def _config(tmp_path: Path, *, profile: Profile = Profile.FULL, region: str = "northeurope") -> CloudDeploymentConfig:
+_VM = {"AZURE_NODE_VM_SIZE": "Standard_D4s_v5"}
+_CIDRS = ("203.0.113.0/24",)
+
+
+def _config(
+    tmp_path: Path,
+    *,
+    profile: Profile = Profile.FULL,
+    region: str = "northeurope",
+    group: str | None = "rg-olf",
+    create: bool = False,
+    cidrs: tuple[str, ...] = _CIDRS,
+) -> CloudDeploymentConfig:
     topology = resolve_topology(
         DeploymentProfile(
             name="acceptance",
-            provider=ProviderSpec(type=Provider.AZURE, region=region),
+            provider=ProviderSpec(
+                type=Provider.AZURE, region=region, resource_group=group, create_resource_group=create
+            ),
             preset=Preset.FULL,
             stages=(StageSpec(name=StageName.DEV),),
         )
     )
+    topology = replace(topology, api_access_cidrs=cidrs)
     context = DeploymentContext.azure(repo_root=tmp_path, profile=profile, topology=topology)
     return CloudDeploymentConfig.from_environment({}, context=context)
 
@@ -108,8 +125,8 @@ def test_foundation_apply_and_destroy_variables_are_identical(tmp_path: Path) ->
     config = _config(tmp_path)
     backend = AzureBackend()
 
-    apply_vars = backend.foundation_apply_variables(config, {})
-    destroy_vars = backend.foundation_destroy_variables(config, {})
+    apply_vars = backend.foundation_apply_variables(config, _VM)
+    destroy_vars = backend.foundation_destroy_variables(config, _VM)
 
     assert apply_vars == destroy_vars
     assert apply_vars == {
@@ -118,64 +135,11 @@ def test_foundation_apply_and_destroy_variables_are_identical(tmp_path: Path) ->
         "node_count": "3",
         "acr_name_prefix": "openlakeforgepoc",
         "kubeconfig_path": str(config.paths.kubeconfig_path),
+        "api_server_authorized_ip_ranges": '["203.0.113.0/24"]',
+        "node_vm_size": "Standard_D4s_v5",
+        "resource_group_name": "rg-olf",
+        "create_resource_group": "false",
     }
-
-
-def _write_tfvars(tmp_path: Path, content: str) -> None:
-    foundation_dir = tmp_path / "infra/terraform/foundations/azure-aks"
-    foundation_dir.mkdir(parents=True, exist_ok=True)
-    (foundation_dir / "sandbox.tfvars").write_text(content)
-
-
-def test_tfvars_location_that_differs_from_the_profile_region_fails_closed(tmp_path: Path) -> None:
-    _write_tfvars(tmp_path, 'location = "westeurope"\n')
-
-    with pytest.raises(DeploymentPreconditionError, match=r"sandbox\.tfvars.*westeurope.*northeurope"):
-        AzureBackend().foundation_apply_variables(_config(tmp_path), {})
-
-
-@pytest.mark.parametrize("content", ['location = "North Europe"\n', 'resource_group_name = "rg"\n'])
-def test_tfvars_location_matching_or_absent_passes(tmp_path: Path, content: str) -> None:
-    _write_tfvars(tmp_path, content)
-
-    variables = AzureBackend().foundation_apply_variables(_config(tmp_path), {})
-
-    assert variables["location"] == "northeurope"
-
-
-def test_foundation_tfvars_file_raises_when_missing(tmp_path: Path) -> None:
-    backend = AzureBackend()
-    foundation_dir = tmp_path / "infra/terraform/foundations/azure-aks"
-    foundation_dir.mkdir(parents=True)
-
-    with pytest.raises(DeploymentPreconditionError, match="configuration not found"):
-        backend.foundation_tfvars_file({}, repo_root=tmp_path, foundation_terraform_dir=foundation_dir)
-
-
-def test_foundation_tfvars_file_resolves_default_path_when_present(tmp_path: Path) -> None:
-    backend = AzureBackend()
-    foundation_dir = tmp_path / "infra/terraform/foundations/azure-aks"
-    foundation_dir.mkdir(parents=True)
-    (foundation_dir / "sandbox.tfvars").write_text('resource_group = "rg"\n')
-
-    resolved = backend.foundation_tfvars_file({}, repo_root=tmp_path, foundation_terraform_dir=foundation_dir)
-
-    assert resolved == foundation_dir / "sandbox.tfvars"
-
-
-def test_foundation_tfvars_file_honors_relative_override_against_repo_root(tmp_path: Path) -> None:
-    backend = AzureBackend()
-    foundation_dir = tmp_path / "infra/terraform/foundations/azure-aks"
-    foundation_dir.mkdir(parents=True)
-    override = tmp_path / "custom/azure.tfvars"
-    override.parent.mkdir(parents=True)
-    override.write_text('resource_group = "rg"\n')
-
-    resolved = backend.foundation_tfvars_file(
-        {"AZURE_TFVARS_FILE": "custom/azure.tfvars"}, repo_root=tmp_path, foundation_terraform_dir=foundation_dir
-    )
-
-    assert resolved == override
 
 
 def test_resolve_foundation_facts_falls_back_to_acr_login_server_prefix_when_acr_name_output_missing(
@@ -419,3 +383,95 @@ def test_preflight_wraps_account_show_failure() -> None:
 
     with pytest.raises(DeploymentPreconditionError, match="olf infra auth login"):
         backend.preflight(tools, env={})
+
+
+def test_profile_tags_reach_the_foundation_as_a_map_and_absent_tags_pass_none(tmp_path: Path) -> None:
+    plain = _config(tmp_path)
+    tagged = with_tags(plain, {"owner": "data-platform", "cost-center": "4410"})
+
+    assert "tags" not in AzureBackend().foundation_apply_variables(plain, _VM)
+    variables = AzureBackend().foundation_apply_variables(tagged, _VM)
+    assert json.loads(variables["tags"]) == {"owner": "data-platform", "cost-center": "4410"}
+
+
+def test_resource_group_is_refused_when_neither_the_profile_nor_tfvars_names_one(tmp_path: Path) -> None:
+    with pytest.raises(DeploymentPreconditionError, match=r"spec\.provider\.account\.resource_group"):
+        AzureBackend().foundation_apply_variables(_config(tmp_path, group=None), _VM)
+
+
+def test_create_resource_group_true_reaches_the_foundation(tmp_path: Path) -> None:
+    variables = AzureBackend().foundation_apply_variables(_config(tmp_path, create=True), _VM)
+
+    assert variables["create_resource_group"] == "true"
+
+
+class _StateRunner(RecordingRunner):
+    """`terraform state show` finds the addresses in `known` and reports every other one as absent."""
+
+    def __init__(self, known: set[str]) -> None:
+        super().__init__()
+        self.known = known
+
+    def run(self, command, **kwargs):  # type: ignore[override]
+        argv = list(command.argv) if hasattr(command, "argv") else [str(p) for p in command]
+        self.calls.append(RecordedCall(argv=argv, kwargs=kwargs))
+        if argv[-1] in self.known:
+            return _ok()
+        return CommandResult(
+            argv=(), returncode=1, stdout="", stderr="No instance found for the given address", duration_seconds=0.0
+        )
+
+
+_GROUP = "azurerm_resource_group.this[0]"
+_CLUSTER = "azurerm_kubernetes_cluster.this"
+
+
+@pytest.mark.parametrize(
+    ("known", "create", "refused"),
+    [
+        ({_GROUP, _CLUSTER}, False, True),  # Terraform owns the group, the profile says it does not
+        ({_CLUSTER}, True, True),  # the cluster sits in a group Terraform does not own, the profile says it does
+        ({_GROUP, _CLUSTER}, True, False),
+        ({_CLUSTER}, False, False),
+        (set(), True, False),  # a first deploy has no state to compare
+        (set(), False, False),
+    ],
+)
+def test_state_guard_refuses_a_create_resource_group_that_disagrees_with_the_state(
+    tmp_path: Path, known: set[str], create: bool, refused: bool
+) -> None:
+    tools = _toolkit(_StateRunner(known))
+    config = _config(tmp_path, create=create)
+
+    if refused:
+        with pytest.raises(DeploymentPreconditionError, match=r"spec\.provider\.account\.create_resource_group"):
+            AzureBackend().check_foundation_state(config, tools, environ=_VM, env={})
+    else:
+        AzureBackend().check_foundation_state(config, tools, environ=_VM, env={})
+
+
+def test_destroy_is_refused_when_the_state_owns_the_group_and_the_profile_says_it_does_not(tmp_path: Path) -> None:
+    from olf.infra.deployment.cloud import foundation
+
+    runner = _StateRunner({_GROUP, _CLUSTER})
+
+    with pytest.raises(DeploymentPreconditionError, match=r"spec\.provider\.account\.create_resource_group"):
+        foundation.foundation_down(
+            _config(tmp_path, create=False),
+            _toolkit(runner),
+            AzureBackend(_Azure()),
+            environ=_VM,
+            env={},
+        )
+
+    assert not any("destroy" in call.argv for call in runner.calls)
+
+
+def test_node_vm_size_is_required_from_the_environment(tmp_path: Path) -> None:
+    with pytest.raises(DeploymentPreconditionError, match="AZURE_NODE_VM_SIZE"):
+        AzureBackend().foundation_apply_variables(_config(tmp_path), {})
+
+
+def test_the_api_allowlist_is_required(tmp_path: Path) -> None:
+    with pytest.raises(DeploymentPreconditionError, match=r"spec\.cluster\.api_access_cidrs"):
+        AzureBackend().foundation_apply_variables(_config(tmp_path, cidrs=()), _VM)

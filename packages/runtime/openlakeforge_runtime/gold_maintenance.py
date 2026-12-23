@@ -2,10 +2,18 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable, Iterable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from openlakeforge_runtime.dbt.render_profiles import product_names
 from openlakeforge_runtime.polaris_token import mint_token
+
+if TYPE_CHECKING:
+    from floe.config.storage import StorageDefinition
+
+# Where Polaris catalogs Gold (local, onprem, scaleway, ovhcloud) the run pod maintains it with Floe through
+# PyIceberg; Glue (aws) and Azure's `polaris_on_aks` keep Trino. The contract's catalog implementation tells
+# them apart: `catalog_provider` is `polaris` on Azure too.
+POLARIS_CATALOG_IMPLEMENTATION = "catalog.iceberg_rest.polaris"
 
 # Trino refuses `expire_snapshots` / `remove_orphan_files` below
 # `iceberg.expire-snapshots.min-retention` / `iceberg.remove-orphan-files.min-retention`,
@@ -22,9 +30,7 @@ class RetentionBelowMinimum(ValueError):
 def check_retention(older_than_days: int, orphan_delay_days: int) -> None:
     for name, days in (("older_than_days", older_than_days), ("orphan_delay_days", orphan_delay_days)):
         if days < MIN_RETENTION_DAYS:
-            raise RetentionBelowMinimum(
-                f"{name}={days} is below Trino's Iceberg minimum retention of {MIN_RETENTION_DAYS} days"
-            )
+            raise RetentionBelowMinimum(f"{name}={days} is below the minimum retention of {MIN_RETENTION_DAYS} days")
 
 
 def connect() -> Any:
@@ -119,3 +125,129 @@ def maintain_gold(
             log("Maintained Gold table", result)
             results.append(result)
     return results
+
+
+def uses_pyiceberg() -> bool:
+    """True where Polaris catalogs Gold: the run pod maintains it and no query engine is needed."""
+    return os.environ.get("OPENLAKEFORGE_CATALOG_IMPLEMENTATION") == POLARIS_CATALOG_IMPLEMENTATION
+
+
+def open_catalog() -> Any:
+    """The Polaris REST catalog as the dbt writer, with the stage's storage key (nothing is vended to this pod)."""
+    from pyiceberg.catalog import load_catalog  # deferred like trino: the module loads without a catalog client
+
+    env = os.environ
+    # The Secret is mounted whole, so its keys arrive under the names the contract carries.
+    key_id = env[env.get("OPENLAKEFORGE_STORAGE_ACCESS_KEY_ID_KEY") or "AWS_ACCESS_KEY_ID"]
+    secret = env[env.get("OPENLAKEFORGE_STORAGE_SECRET_ACCESS_KEY_KEY") or "AWS_SECRET_ACCESS_KEY"]
+    # Floe lists and deletes with the process's S3 environment, whatever the keys are named.
+    os.environ.setdefault("AWS_ACCESS_KEY_ID", key_id)
+    os.environ.setdefault("AWS_SECRET_ACCESS_KEY", secret)
+    properties: dict[str, Any] = {
+        "type": "rest",
+        "uri": env["OPENLAKEFORGE_CATALOG_REST_URI"],
+        "warehouse": env.get("OPENLAKEFORGE_CATALOG_WAREHOUSE") or env["OPENLAKEFORGE_CATALOG_NAME"],
+        "token": mint_token(),
+        # Left out of every request: Polaris refuses delegation it cannot vend, as in the DuckDB profile.
+        "header.X-Iceberg-Access-Delegation": None,
+        "s3.region": env.get("OPENLAKEFORGE_STORAGE_REGION", ""),
+        "s3.path-style-access": env.get("OPENLAKEFORGE_STORAGE_PATH_STYLE_ACCESS", "false"),
+        "s3.access-key-id": key_id,
+        "s3.secret-access-key": secret,
+    }
+    if env.get("OPENLAKEFORGE_STORAGE_ENDPOINT"):
+        properties["s3.endpoint"] = env["OPENLAKEFORGE_STORAGE_ENDPOINT"]
+    return load_catalog("openlakeforge", **properties)
+
+
+def storage_definition() -> StorageDefinition:
+    """The Gold store as Floe lists it. Floe takes the bucket from each table's own location, so none is named."""
+    env = os.environ
+    from floe.config.storage import StorageDefinition
+
+    return StorageDefinition(
+        name="lakehouse_gold",
+        type="s3",
+        bucket=None,
+        region=env.get("OPENLAKEFORGE_STORAGE_REGION") or None,
+        account=None,
+        container=None,
+        prefix=None,
+        endpoint=env.get("OPENLAKEFORGE_STORAGE_ENDPOINT") or None,
+        path_style_access=env.get("OPENLAKEFORGE_STORAGE_PATH_STYLE_ACCESS", "").lower() == "true" or None,
+    )
+
+
+def maintain_gold_iceberg(
+    catalog: Any,
+    schemas: Iterable[str],
+    *,
+    storage: StorageDefinition,
+    older_than_days: int,
+    retain_last: int,
+    orphan_delay_days: int,
+    dry_run: bool,
+    log: Callable[[str, dict], None],
+) -> list[dict]:
+    """Maintain every Gold table with Floe's `maintain_table`, one result per table, shaped as `maintain_gold`'s.
+
+    Tables come from the catalog; a namespace that does not exist yet has none. A failing table does not stop
+    the others; the caller fails the run on any `error`. The dry run counts the snapshots Floe would expire and
+    the orphan files and bytes it would delete.
+    """
+    import floe
+    from pyiceberg.exceptions import NoSuchNamespaceError
+
+    check_retention(older_than_days, orphan_delay_days)
+    results: list[dict] = []
+    for schema in schemas:
+        try:
+            identifiers = sorted(catalog.list_tables(schema))
+        except NoSuchNamespaceError:
+            identifiers = []
+        for identifier in identifiers:
+            result: dict = {"schema": schema, "table": identifier[-1], "dry_run": dry_run}
+            try:
+                maintained = floe.maintain_table(
+                    catalog.load_table(identifier),
+                    storage=storage,
+                    older_than_days=older_than_days,
+                    retain_last=retain_last,
+                    orphan_delay_days=orphan_delay_days,
+                    dry_run=dry_run,
+                )
+                result["expired_snapshots"] = maintained["expired_snapshots"]
+                result["orphan_files"] = len(maintained["orphan_files"])
+                result["orphan_bytes"] = maintained["orphan_bytes"]
+                if dry_run:
+                    result["snapshots_past_window"] = maintained["expired_snapshots"]
+            except Exception as error:  # recorded per table, then the caller fails the run
+                result["error"] = str(error)
+            log("Maintained Gold table", result)
+            results.append(result)
+    return results
+
+
+def table_states(namespaces: Iterable[str]) -> dict[str, dict[str, tuple[int, int]]]:
+    """Each namespace's tables as `(snapshots, rows)`, read from the catalog; the e2e execs this in the run pod.
+
+    `rows` is the current snapshot's `total-records` (0 with no snapshot), so no data file is read. A namespace
+    that does not exist has no tables.
+    """
+    from pyiceberg.exceptions import NoSuchNamespaceError
+
+    catalog = open_catalog()
+    states: dict[str, dict[str, tuple[int, int]]] = {}
+    for namespace in namespaces:
+        try:
+            identifiers = sorted(catalog.list_tables(namespace))
+        except NoSuchNamespaceError:
+            identifiers = []
+        tables: dict[str, tuple[int, int]] = {}
+        for identifier in identifiers:
+            table = catalog.load_table(identifier)
+            snapshot = table.current_snapshot()
+            summary = snapshot.summary.additional_properties if snapshot and snapshot.summary else {}
+            tables[identifier[-1]] = (len(table.metadata.snapshots), int(summary.get("total-records", 0)))
+        states[namespace] = tables
+    return states

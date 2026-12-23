@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import json
 from pathlib import Path
 
@@ -14,9 +15,11 @@ from olf.common.profile import (
     BUCKET_PREFIX_MAX_LENGTH,
     AccessSpec,
     AcmeDns01Spec,
+    ComputeEngine,
     DeploymentProfileError,
     Preset,
     Provider,
+    QueryEngine,
     ResolvedProject,
     Size,
     StageName,
@@ -2106,6 +2109,49 @@ def test_the_duckdb_query_engine_is_refused_off_slim_local_and_onprem(document: 
         validate_deployment_profile(document)
 
 
+def _without_trino():
+    document = _with_sizes(query={"engine": "duckdb"}, compute={"engine": "polars"})
+    return resolve_topology(validate_deployment_profile(document))
+
+
+def test_a_slim_local_stack_with_no_trino_engine_needs_no_trino() -> None:
+    assert not _without_trino().trino_required
+
+
+def test_a_profile_with_default_engines_needs_trino() -> None:
+    assert resolve_topology(validate_deployment_profile(_with_sizes())).trino_required
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"preset": Preset.FULL},
+        {"provider": Provider.AWS},
+        {"query_engine": QueryEngine.TRINO},
+        {"compute_engine": ComputeEngine.TRINO},
+    ],
+    ids=["full-preset", "cloud-provider", "trino-query", "trino-compute"],
+)
+def test_each_condition_of_the_no_trino_rule_keeps_trino_when_it_fails(change: dict) -> None:
+    assert dataclasses.replace(_without_trino(), **change).trino_required
+
+
+@pytest.mark.parametrize("capability", ["analytics", "governance"])
+def test_an_enabled_capability_keeps_trino_because_it_reads_through_it(capability: str) -> None:
+    topology = _without_trino()
+    stages = tuple(
+        dataclasses.replace(stage, capabilities=dataclasses.replace(stage.capabilities, **{capability: True}))
+        for stage in topology.stages
+    )
+
+    assert dataclasses.replace(topology, stages=stages).trino_required
+
+
+def test_full_with_duckdb_query_is_still_refused() -> None:
+    with pytest.raises(DeploymentProfileError, match="spec.query.engine 'duckdb' is experimental"):
+        validate_deployment_profile(_with_sizes(preset="full", query={"engine": "duckdb"}))
+
+
 def test_a_stage_has_no_engine_of_its_own() -> None:
     document = _with_sizes()
     document["spec"]["stages"]["dev"]["query"] = {"engine": "trino"}
@@ -2193,7 +2239,11 @@ def test_provider_account_is_parsed_resolved_and_in_the_schema(provider: str, ac
         ("scaleway", {"project_id": ""}),
         ("scaleway", "p-1"),
         ("local", {"project_id": "p-1"}),
-        ("azure", {"resource_group": "rg"}),
+        ("azure", {"project_id": "p-1"}),
+        ("azure", {"resource_group": ""}),
+        ("azure", {"create_resource_group": True}),
+        ("azure", {"resource_group": "rg", "create_resource_group": "yes"}),
+        ("scaleway", {"project_id": "p-1", "resource_group": "rg"}),
     ],
 )
 def test_provider_account_rejects_a_wrong_key_provider_or_shape(provider: str, account: object, tmp_path: Path) -> None:
@@ -2202,6 +2252,24 @@ def test_provider_account_rejects_a_wrong_key_provider_or_shape(provider: str, a
     with pytest.raises(DeploymentProfileError, match="spec.provider.account"):
         validate_deployment_profile(document)
     assert _schema_errors(document, tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("account", "create"),
+    [({"resource_group": "rg-olf"}, False), ({"resource_group": "rg-olf", "create_resource_group": True}, True)],
+)
+def test_azure_account_names_the_resource_group_and_defaults_create_to_false(
+    account: dict, create: bool, tmp_path: Path
+) -> None:
+    document = _account_document("azure", account)
+    document["spec"]["provider"]["region"] = "northeurope"
+
+    profile = validate_deployment_profile(document)
+
+    assert (profile.provider.resource_group, profile.provider.create_resource_group) == ("rg-olf", create)
+    rendered = json.loads(resolve_topology(profile).render_json())
+    assert (rendered["resource_group"], rendered["create_resource_group"]) == ("rg-olf", create)
+    assert not _schema_errors(document, tmp_path)
 
 
 @pytest.mark.parametrize("version", ["0.9", "0.9.2", "0.9.0-beta.1"])
@@ -2225,3 +2293,180 @@ def test_platform_version_rejects_anything_else(platform: object, tmp_path: Path
     with pytest.raises(DeploymentProfileError, match="spec.platform"):
         validate_deployment_profile(document)
     assert _schema_errors(document, tmp_path)
+
+
+def _with_cluster(fixture: str, **cluster: object) -> dict:
+    document = _load_fixture(fixture)
+    document["spec"]["cluster"] = cluster
+    return document
+
+
+@pytest.mark.parametrize(("value", "expected"), [(None, "latest"), ("latest", "latest"), ("1.32", "1.32")])
+def test_the_kubernetes_version_is_latest_or_a_minor_and_defaults_to_latest(value, expected, tmp_path: Path) -> None:
+    document = _load_fixture(_AWS)
+    if value is not None:
+        document["spec"]["cluster"] = {"adapter": "eks", "kubernetes_version": value}
+
+    topology = resolve_topology(validate_deployment_profile(document))
+
+    assert topology.kubernetes_version == expected
+    assert json.loads(topology.render_json())["cluster"] == {"kubernetes_version": expected}
+    assert not _schema_errors(document, tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        ("1.32.1", "minor version like '1.32', not a patch"),
+        ("newest", "must be 'latest' or a minor"),
+        (1.32, "must be"),
+    ],
+)
+def test_a_patch_or_malformed_kubernetes_version_is_refused(value, message, tmp_path: Path) -> None:
+    document = _with_cluster(_AWS, kubernetes_version=value)
+
+    with pytest.raises(DeploymentProfileError, match=message):
+        validate_deployment_profile(document)
+    assert _schema_errors(document, tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("fixture", "message"),
+    [("valid_slim_local.yaml", "kind pins its node image"), ("valid_slim_onprem.yaml", "not olf's")],
+)
+def test_local_and_onprem_refuse_a_kubernetes_version(fixture, message, tmp_path: Path) -> None:
+    document = _load_fixture(fixture)
+    document["spec"]["cluster"] = {"kubernetes_version": "1.32"}
+
+    with pytest.raises(DeploymentProfileError, match=message):
+        validate_deployment_profile(document)
+    assert _schema_errors(document, tmp_path)
+
+
+_CIDR_PROVIDERS = ["aws", "azure", "scaleway", "ovhcloud"]
+
+
+def _cidr_document(provider: str, cidrs: object) -> dict:
+    document = _load_fixture("valid_slim_local.yaml")
+    document["spec"]["provider"] = {"type": provider, "region": "fr-par"}
+    document["spec"]["cluster"] = {"api_access_cidrs": cidrs}
+    return document
+
+
+@pytest.mark.parametrize("provider", _CIDR_PROVIDERS)
+def test_api_access_cidrs_are_parsed_resolved_and_in_the_schema(provider: str, tmp_path: Path) -> None:
+    document = _cidr_document(provider, ["203.0.113.0/24", "198.51.100.7/32"])
+
+    topology = resolve_topology(validate_deployment_profile(document))
+
+    assert topology.api_access_cidrs == ("203.0.113.0/24", "198.51.100.7/32")
+    assert json.loads(topology.render_json())["cluster"]["api_access_cidrs"] == ["203.0.113.0/24", "198.51.100.7/32"]
+    assert not _schema_errors(document, tmp_path)
+
+
+def test_without_api_access_cidrs_the_resolved_json_has_no_key() -> None:
+    topology = resolve_topology(validate_deployment_profile(_load_fixture(_AWS)))
+
+    assert topology.api_access_cidrs == ()
+    assert "api_access_cidrs" not in json.loads(topology.render_json())["cluster"]
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        (["not-a-cidr"], "must be CIDR blocks"),
+        (["203.0.113.5/24"], "must be CIDR blocks"),
+        ([7], "must be CIDR blocks"),
+        (["0.0.0.0/0"], "may not allow every address"),
+        (["::/0"], "may not allow every address"),
+        (["2001:db8::/32"], "IPv4"),
+        ([], "non-empty list"),
+        ("203.0.113.0/24", "non-empty list"),
+    ],
+)
+def test_a_bad_api_access_cidrs_entry_is_refused(value, message: str, tmp_path: Path) -> None:
+    document = _cidr_document("aws", value)
+
+    with pytest.raises(DeploymentProfileError, match=message):
+        validate_deployment_profile(document)
+
+
+@pytest.mark.parametrize("fixture", ["valid_slim_local.yaml", "valid_slim_onprem.yaml"])
+def test_local_and_onprem_refuse_api_access_cidrs(fixture: str, tmp_path: Path) -> None:
+    document = _load_fixture(fixture)
+    document["spec"]["cluster"] = {"api_access_cidrs": ["203.0.113.0/24"]}
+
+    with pytest.raises(DeploymentProfileError, match="not accepted on provider"):
+        validate_deployment_profile(document)
+    assert _schema_errors(document, tmp_path)
+
+
+def _tags_document(provider: str, tags: object) -> dict:
+    document = _load_fixture("valid_slim_local.yaml")
+    document["spec"]["provider"] = {"type": provider, "tags": tags}
+    if provider == "onprem":
+        document["spec"]["provider"]["cluster"] = {"context": "kind-x"}
+    elif provider != "local":
+        document["spec"]["provider"]["region"] = "fr-par"
+    return document
+
+
+@pytest.mark.parametrize("provider", ["aws", "azure", "scaleway", "ovhcloud"])
+def test_provider_tags_are_parsed_resolved_and_in_the_schema(provider: str, tmp_path: Path) -> None:
+    tags = {"owner": "data-platform", "cost-center": "4410"}
+    document = _tags_document(provider, tags)
+
+    profile = validate_deployment_profile(document)
+
+    assert dict(profile.provider.tags) == tags
+    assert json.loads(resolve_topology(profile).render_json())["tags"] == tags
+    assert not _schema_errors(document, tmp_path)
+
+
+def test_a_profile_without_tags_resolves_without_a_tags_key() -> None:
+    profile = validate_deployment_profile(_load_fixture("valid_slim_local.yaml"))
+
+    assert "tags" not in json.loads(resolve_topology(profile).render_json())
+
+
+@pytest.mark.parametrize(
+    ("provider", "tags"),
+    [
+        ("local", {"owner": "x"}),
+        ("onprem", {"owner": "x"}),
+        ("scaleway", {}),
+        ("scaleway", ["owner=x"]),
+        ("scaleway", {"cost-center": 4410}),
+        ("scaleway", {"owner": ""}),
+        ("scaleway", {"": "x"}),
+        ("scaleway", {"a=b": "x"}),
+        ("scaleway", {"a,b": "x"}),
+        ("azure", {"a/b": "x"}),
+        ("scaleway", {" owner": "x"}),
+        ("aws", {"k" * 129: "x"}),
+        ("aws", {"owner": "v" * 257}),
+        ("aws", {"owner": "${var.x}"}),
+        ("aws", {"owner": "%{if true}x%{endif}"}),
+        ("aws", {"${x}": "y"}),
+    ],
+)
+def test_provider_tags_reject_a_refused_provider_shape_key_or_value(
+    provider: str, tags: object, tmp_path: Path
+) -> None:
+    document = _tags_document(provider, tags)
+
+    with pytest.raises(DeploymentProfileError, match="spec.provider.tags"):
+        validate_deployment_profile(document)
+    assert _schema_errors(document, tmp_path)
+
+
+def test_legacy_single_stage_topology_carries_the_azure_resource_group() -> None:
+    topology = legacy_single_stage_topology(
+        provider=Provider.AZURE,
+        preset=Preset.SLIM,
+        region="northeurope",
+        resource_group="rg-olf",
+        create_resource_group=True,
+    )
+
+    assert (topology.resource_group, topology.create_resource_group) == ("rg-olf", True)

@@ -37,8 +37,10 @@ from olf.common.deployment.context import (
 from olf.common.deployment.context import topology_variables as _topology_variables
 from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
 from olf.common.deployment.local.config import LocalDeploymentConfig
+from olf.common.deployment.manifests import AGENT_SANDBOX, manifest_path, prepare_manifest
+from olf.common.deployment.project_code import release_stamped_image
 from olf.common.deployment.staged_terraform import write_backend_config
-from olf.common.profile import AlertReceiver
+from olf.common.profile import AlertReceiver, QueryEngine
 from olf.common.release._manifest import load_catalog
 from olf.common.terraform_state import (
     S3StateBackend,
@@ -302,6 +304,8 @@ def prepare_charts(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mappin
             env=env,
             retry_policy=config.terraform.apply_retry,
         )
+    if config.context.topology.query_engine is QueryEngine.DUCKDB:
+        prepare_manifest(_catalog_path(config), AGENT_SANDBOX, cache_root=config.paths.cache_root)
 
 
 def topology_variables(config: LocalDeploymentConfig) -> dict[str, str]:
@@ -539,11 +543,68 @@ def store_egress_variables(config: LocalDeploymentConfig) -> dict[str, str]:
     return {"storage_egress_cidrs": json.dumps(external_store.egress_cidrs(endpoint))}
 
 
+def _catalog_path(config: LocalDeploymentConfig) -> Path:
+    return config.paths.distribution_root / "release" / "component-catalog.yaml"
+
+
+def query_engine_variables(config: LocalDeploymentConfig) -> dict[str, str]:
+    """`spec.query.engine duckdb` installs agent-sandbox, so only then does the root get its manifest (which
+    `prepare_charts` has downloaded and checked). trino sends nothing and the root installs none of it.
+    `trino_enabled` is false whenever the profile needs no Trino, which `trino_required` decides."""
+    topology = config.context.topology
+    variables = {} if topology.trino_required else {"trino_enabled": "false"}
+    if topology.query_engine is not QueryEngine.DUCKDB:
+        return variables
+    path = manifest_path(_catalog_path(config), AGENT_SANDBOX, cache_root=config.paths.cache_root)
+    return variables | {"query_engine": QueryEngine.DUCKDB.value, "agent_sandbox_manifest_path": str(path)}
+
+
+DUCKDB_QUERY_IMAGE_ENV = "DUCKDB_QUERY_IMAGE"
+
+
+def duckdb_query_variables(config: LocalDeploymentConfig, environ: Mapping[str, str] | None = None) -> dict[str, str]:
+    """The DuckDB query image of `spec.query.engine duckdb`: `DUCKDB_QUERY_IMAGE`, else on kind the image built from
+    `images/duckdb-query` under a reference named after its sources, else the one a release stamped into its catalog
+    (the repository catalog pins none: the first release publishes it, as for the example project image)."""
+    if config.context.topology.query_engine is not QueryEngine.DUCKDB:
+        return {}
+    env = os.environ if environ is None else environ
+    if env.get(DUCKDB_QUERY_IMAGE_ENV):
+        return {"duckdb_query_image": env[DUCKDB_QUERY_IMAGE_ENV]}
+    if config.context.has_foundation:
+        from olf.infra.deployment.local import images
+
+        return {"duckdb_query_image": images.duckdb_query_image(config)}
+    image = release_stamped_image(config.context.paths.distribution_root, "duckdb_query")
+    return {"duckdb_query_image": image} if image else {}
+
+
+QUERY_GATEWAY_IMAGE_ENV = "QUERY_GATEWAY_IMAGE"
+
+
+def query_gateway_variables(config: LocalDeploymentConfig, environ: Mapping[str, str] | None = None) -> dict[str, str]:
+    """The query gateway image of `spec.query.engine duckdb`, chosen as `duckdb_query_variables` chooses its image."""
+    if config.context.topology.query_engine is not QueryEngine.DUCKDB:
+        return {}
+    env = os.environ if environ is None else environ
+    if env.get(QUERY_GATEWAY_IMAGE_ENV):
+        return {"query_gateway_image": env[QUERY_GATEWAY_IMAGE_ENV]}
+    if config.context.has_foundation:
+        from olf.infra.deployment.local import images
+
+        return {"query_gateway_image": images.query_gateway_image(config)}
+    image = release_stamped_image(config.context.paths.distribution_root, "query_gateway")
+    return {"query_gateway_image": image} if image else {}
+
+
 def platform_apply_variables(config: LocalDeploymentConfig) -> dict[str, str]:
     images = config.images
     return (
         topology_variables(config)
         | query_variables(config.context)
+        | query_engine_variables(config)
+        | duckdb_query_variables(config)
+        | query_gateway_variables(config)
         | job_variables(config.context)
         | observability_variables(config.context)
         | alert_receiver_secrets_variables(config.context)
@@ -1183,6 +1244,22 @@ def require_published_platform_images(config: LocalDeploymentConfig) -> None:
         )
 
 
+def wait_for_query_gateways(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> None:
+    """Each stage's query gateway mounts the local CA the apply publishes last, so Terraform cannot wait for it."""
+    if config.context.topology.query_engine is not QueryEngine.DUCKDB:
+        return
+    log.step("Waiting for the query gateways...")
+    for stage in config.context.enabled_stages:
+        tools.kubectl.rollout_status(
+            "deployment/query-gateway",
+            namespace=f"olf-{stage.value}-query",
+            context=config.kube_context,
+            kubeconfig=config.paths.kubeconfig_path,
+            timeout="300s",
+            env=env,
+        )
+
+
 def platform_up(
     config: LocalDeploymentConfig,
     tools: Toolkit,
@@ -1230,12 +1307,27 @@ def platform_up(
         superset_tag = images.prepare_superset_image(config, tools, env=env)
 
     platform_api = platform_api_variables(config)  # os.environ, as plan reads it: `env` is only the subprocess overlay
+    duckdb_query = duckdb_query_variables(config)
+    query_gateway = query_gateway_variables(config)
     if not config.context.has_foundation:
         require_published_platform_images(config)
-    elif platform_api:
+        for name, chosen, env_name in (
+            ("DuckDB query", duckdb_query, DUCKDB_QUERY_IMAGE_ENV),
+            ("query gateway", query_gateway, QUERY_GATEWAY_IMAGE_ENV),
+        ):
+            if config.context.topology.query_engine is QueryEngine.DUCKDB and not chosen:
+                raise DeploymentPreconditionError(
+                    f"No {name} image is published for this release yet; set {env_name} to one your cluster can pull."
+                )
+    else:
         from olf.infra.deployment.local import images
 
-        images.prepare_platform_api_image(config, tools, platform_api["platform_api_image"], env=env)
+        if platform_api:
+            images.prepare_platform_api_image(config, tools, platform_api["platform_api_image"], env=env)
+        if duckdb_query:
+            images.prepare_duckdb_query_image(config, tools, duckdb_query["duckdb_query_image"], env=env)
+        if query_gateway:
+            images.prepare_query_gateway_image(config, tools, query_gateway["query_gateway_image"], env=env)
 
     prepare_charts(config, tools, env=env)
 
@@ -1358,6 +1450,7 @@ def platform_up(
             timeout="180s",
             env=env,
         )
+    wait_for_query_gateways(config, tools, env=env)
 
     # After the apply, which repairs a release a failed run left unhealthy, so a retry is not stopped at its wait.
     # The stages' Trino and Dagster also need Secrets the bootstraps write, so waiting for them here would stop a

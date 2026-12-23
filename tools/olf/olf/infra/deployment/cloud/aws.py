@@ -6,7 +6,8 @@ kubeconfig`, and ECR login.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import json
+from collections.abc import Mapping
 from pathlib import Path
 
 from olf.common.deployment.charts import TERRAFORM_VARIABLE_KEY
@@ -14,7 +15,13 @@ from olf.common.deployment.context import observability_variables, topology_vari
 from olf.common.deployment.env_settings import env as _env
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.tooling.toolkit import Toolkit
-from olf.infra.deployment.cloud.backend import FoundationFacts, output_raw_or_empty
+from olf.infra.deployment.cloud.backend import (
+    FoundationFacts,
+    api_access_variables,
+    output_raw_or_empty,
+    pinned_kubernetes_version,
+    require_api_access,
+)
 from olf.infra.deployment.cloud.cluster_name import aws_cluster_name
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.portforward import ForwardTarget
@@ -39,6 +46,7 @@ class AwsBackend:
         return "aws_eks_cluster.this"
 
     def _foundation_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
+        require_api_access(config)
         cluster_name = aws_cluster_name(environ, config.paths.foundation_state_path)
         instance_types_raw = _env(environ, "AWS_NODE_INSTANCE_TYPES", "m7i.large")
         instance_types = instance_types_raw if instance_types_raw.startswith("[") else f'["{instance_types_raw}"]'
@@ -50,23 +58,15 @@ class AwsBackend:
             "node_min_size": _env(environ, "AWS_NODE_MIN_SIZE", "1"),
             "node_max_size": _env(environ, "AWS_NODE_MAX_SIZE", "4"),
             "node_instance_types": instance_types,
-        }
+            **pinned_kubernetes_version(config),
+            **api_access_variables(config, "public_access_cidrs"),
+        } | _tag_variables(config)
 
     def foundation_apply_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
         return self._foundation_variables(config, environ)
 
     def foundation_destroy_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
         return self._foundation_variables(config, environ)
-
-    def foundation_tfvars_file(
-        self, environ: Mapping[str, str], *, repo_root: Path, foundation_terraform_dir: Path
-    ) -> Path | None:
-        raw = environ.get("AWS_TFVARS_FILE") or ""
-        if raw:
-            candidate = Path(raw)
-            return candidate if candidate.is_absolute() else repo_root / candidate
-        default_tfvars = foundation_terraform_dir / "sandbox.tfvars"
-        return default_tfvars if default_tfvars.is_file() else None
 
     def resolve_foundation_facts(
         self, tools: Toolkit, *, foundation_terraform_dir: Path, env: Mapping[str, str]
@@ -122,6 +122,11 @@ class AwsBackend:
     ) -> None:
         return None
 
+    def check_foundation_state(
+        self, config: CloudDeploymentConfig, tools: Toolkit, *, environ: Mapping[str, str], env: Mapping[str, str]
+    ) -> None:
+        return None
+
     def adopt_untracked_foundation(
         self, config: CloudDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]
     ) -> bool:
@@ -164,7 +169,6 @@ class AwsBackend:
         facts: FoundationFacts,
         *,
         platform_dir: Path,
-        var_files: Sequence[Path | str],
         variables: Mapping[str, str],
         env: Mapping[str, str],
     ) -> None:
@@ -193,6 +197,7 @@ class AwsBackend:
                 "project_code_image_pull_policy": images.project_code_pull_policy,
                 "project_code_image_revision": images.project_code_revision,
             }
+            | _tag_variables(config)
             | {TERRAFORM_VARIABLE_KEY[setting.name]: str(setting.package_path) for setting in config.charts.values()}
         )
 
@@ -214,6 +219,12 @@ class AwsBackend:
 
     def artifact_transport(self) -> str:
         return "direct"
+
+
+def _tag_variables(config: CloudDeploymentConfig) -> dict[str, str]:
+    """The profile's tags as the provider's `default_tags`."""
+    tags = config.context.topology.tags
+    return {"default_tags": json.dumps(dict(tags))} if tags else {}
 
 
 def _region(facts: FoundationFacts) -> str:
