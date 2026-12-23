@@ -43,6 +43,7 @@ def test_build_stage_revision_pins_the_image_the_provider_built(
         return sentinel
 
     monkeypatch.setattr(revision_build, "publish_project_revision", publish)
+    monkeypatch.setattr(revision_build, "require_platform_contract", lambda *_args: None)
     provider: Any = SimpleNamespace(build_project_image=build_project_image)
     context: Any = SimpleNamespace()
 
@@ -66,6 +67,7 @@ def test_build_stage_revision_can_skip_the_push_for_the_local_loop(
         return local_image
 
     monkeypatch.setattr(revision_build, "publish_project_revision", lambda project, **kwargs: seen.update(kwargs))
+    monkeypatch.setattr(revision_build, "require_platform_contract", lambda *_args: None)
     provider: Any = SimpleNamespace(build_project_image=build_project_image)
 
     revision_build.build_stage_revision(provider, SimpleNamespace(), str(external_project), push=False)  # type: ignore[arg-type]
@@ -140,3 +142,32 @@ def test_activate_deploy_project_takes_the_profile_name_and_pull_secret_from_the
     revision_build.activate_deploy_project(provider, push=False)
 
     assert seen == {"project": str(external_project), "profile_name": "acme", "pull_secret": "ghcr-pull", "push": False}
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    ['Error: Backend initialization required, please run "terraform init"', 'Output "provider_contracts" not found'],
+    ids=["unreadable", "not-applied"],
+)
+def test_an_unreadable_platform_state_stops_before_the_image_build(
+    stderr: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from olf.common.deployment.context import DeploymentContext
+    from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
+
+    def terraform_output(_self: object, argv: list[str], **_kwargs: object) -> None:
+        raise CommandExecutionError(argv, 1, stderr=stderr)
+
+    monkeypatch.setattr(
+        "olf.common.tooling.resolver.build_resolver",
+        lambda environ=None: SimpleNamespace(resolve=lambda _tool: Path("terraform")),
+    )
+    monkeypatch.setattr("olf.common.contract_state.ProcessRunner.run", terraform_output)
+    context = DeploymentContext.local(repo_root=tmp_path)
+    builds: list[bool] = []
+    provider: Any = SimpleNamespace(context=context, env={}, build_project_image=lambda *, push: builds.append(push))
+
+    with pytest.raises(DeploymentPreconditionError, match="--phase platform"):
+        revision_build.build_stage_revision(provider, context, str(tmp_path))
+
+    assert builds == []

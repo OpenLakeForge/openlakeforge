@@ -38,6 +38,10 @@ for how a release is cut and verified.
 
 ### Added
 
+- A published `scaleway` or `ovhcloud` stack deploys the platform API at `/api`, validating every
+  token against its issuer, so `olf runs list` and the Portal's run views work for a signed-in
+  person. `olf query` there is still not served. Apply the platform to take effect; a published
+  deploy now needs the platform API image, like a forwarded one (#2008).
 - With `spec.query.engine: duckdb` (experimental), `olf query` runs through the Platform API: it
   only reads, names tables `lake.<schema>.<table>`, and Ctrl-C cancels the query (#1997).
 - `olf infra e2e run --group <name>` (repeatable) runs one part of the full suite after the product
@@ -46,7 +50,8 @@ for how a release is cut and verified.
   the DEV suite.
 - A nightly and on-demand workflow, `e2e-scenarios.yml`, deploys each scenario of
   `.github/e2e-scenarios.yaml` on its own kind cluster and runs only its part of the e2e suite. The
-  first three build Gold with Polars, DuckDB and Spark, which no scheduled run covered.
+  scenarios build the data with each compute engine and query it with each query engine, and cover
+  access and recovery, governance, observability, and the promotion from DEV to PROD.
 - `spec.provider.account` names the Azure resource group (`resource_group`, and
   `create_resource_group`, default `false`), and `AZURE_NODE_VM_SIZE` sets the node
   VM size, so neither needs a tfvars file. `olf infra deploy`, `plan` and `destroy`
@@ -111,6 +116,10 @@ for how a release is cut and verified.
   an error instead of a request to AWS (#1983).
 - On Polars, DuckDB and Spark, the dbt step of a job `jobs.yml` does not list now
   takes the `dbt` part of `spec.jobs.size`, not the run pod's resources (#1944).
+- `olf infra deploy --phase artifacts` initialises the Terraform state backend, so it
+  works from a machine that never deployed. It, `olf infra project build` and
+  `olf infra project deploy` now stop when the platform contract cannot be read,
+  before building an image, instead of using the default bucket names (#2057).
 - The run pod of a job `jobs.yml` does not list now requests the `run` part of
   `spec.jobs.size`. It used to take the code server's 500m and 384Mi request,
   whatever the size (#1944).
@@ -119,9 +128,15 @@ for how a release is cut and verified.
   `openmetadata` and `superset` releases (#1982).
 - The platform API answers 503, not 500, when the issuer's key set is not JSON or
   its discovery document is not an object.
+- On `onprem`, a project that needs its image built but names no `spec.project.image.repository`
+  is refused by `olf infra deploy` before anything changes, and fails `olf infra doctor`, instead
+  of failing after the platform is applied (#2059).
 - `olf infra maintenance run --layer gold` reports the expired snapshots and
   orphan files where Polaris catalogs Gold, and the orphan bytes with `--json`. It
   dropped them.
+- `olf infra restore` no longer fails when the log collector ships a file into the ops bucket
+  while it runs. Logs under `activations/<stage>/logs/v2/` and `platform/logs/v2/` that the
+  backup does not hold are now kept (#2007).
 
 ## [0.8.0] - 2026-12-17
 

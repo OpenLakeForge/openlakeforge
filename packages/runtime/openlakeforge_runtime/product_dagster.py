@@ -596,48 +596,37 @@ def _silver_maintenance_job() -> JobDefinition:
     return silver_maintenance
 
 
+def _maintenance_definitions(maintenance_job: JobDefinition, cron: str, stage: str | None) -> Definitions:
+    """`maintenance_job`, and its weekly schedule on the stages that carry one, `STOPPED`."""
+    resolved = (os.environ.get(_STAGE_ENV, "") if stage is None else stage).strip().lower()
+    schedules = (
+        [
+            ScheduleDefinition(
+                name=f"{maintenance_job.name}_weekly",
+                job=maintenance_job,
+                cron_schedule=cron,
+                execution_timezone="UTC",
+                default_status=DefaultScheduleStatus.STOPPED,
+            )
+        ]
+        if resolved in _SCHEDULED_STAGES
+        else []
+    )
+    return Definitions(jobs=[maintenance_job], schedules=schedules)
+
+
 def build_maintenance_definitions(*, stage: str | None = None) -> Definitions:
     """The maintenance job on every stage, so a dry run can be launched anywhere; its schedule where `stage` allows.
 
     The schedule follows the daily scaffold's rule (`build_stage_schedules`):
     prod only, and `STOPPED` so deploying a revision never starts deletion.
     """
-    resolved = (os.environ.get(_STAGE_ENV, "") if stage is None else stage).strip().lower()
-    silver_maintenance = _silver_maintenance_job()
-    schedules = (
-        [
-            ScheduleDefinition(
-                name="silver_maintenance_weekly",
-                job=silver_maintenance,
-                cron_schedule=_MAINTENANCE_SCHEDULE_CRON,
-                execution_timezone="UTC",
-                default_status=DefaultScheduleStatus.STOPPED,
-            )
-        ]
-        if resolved in _SCHEDULED_STAGES
-        else []
-    )
-    return Definitions(jobs=[silver_maintenance], schedules=schedules)
+    return _maintenance_definitions(_silver_maintenance_job(), _MAINTENANCE_SCHEDULE_CRON, stage)
 
 
 def build_gold_maintenance_definitions(*, stage: str | None = None) -> Definitions:
     """Silver's counterpart for Gold, with the same stage rule: the job everywhere, the STOPPED schedule on prod."""
-    gold_maintenance_job = _gold_maintenance_job()
-    resolved = (os.environ.get(_STAGE_ENV, "") if stage is None else stage).strip().lower()
-    schedules = (
-        [
-            ScheduleDefinition(
-                name="gold_maintenance_weekly",
-                job=gold_maintenance_job,
-                cron_schedule=_GOLD_MAINTENANCE_SCHEDULE_CRON,
-                execution_timezone="UTC",
-                default_status=DefaultScheduleStatus.STOPPED,
-            )
-        ]
-        if resolved in _SCHEDULED_STAGES
-        else []
-    )
-    return Definitions(jobs=[gold_maintenance_job], schedules=schedules)
+    return _maintenance_definitions(_gold_maintenance_job(), _GOLD_MAINTENANCE_SCHEDULE_CRON, stage)
 
 
 def build_product_definitions(spec: ProductDefinitionSpec) -> Definitions:

@@ -5,46 +5,14 @@ import time
 from pathlib import Path
 
 import pytest
+from _local_support import _CATALOG, _REPO_ROOT, _config, _ScriptedRunner, _toolkit
 from _tooling_support import RecordedCall, RecordingRunner
 
-from olf.common.deployment.context import DeploymentContext, DeploymentFeatures, Profile
+from olf.common.deployment.context import DeploymentFeatures, Profile
 from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
-from olf.common.deployment.local.config import LocalDeploymentConfig
-from olf.common.release._manifest import load_catalog
 from olf.common.tooling.process import CommandResult
-from olf.common.tooling.resolver import PathExecutableResolver
-from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.local import prefetch
 from olf.infra.deployment.local.images import containerd_name, split_digest_reference
-
-_REPO_ROOT = Path(__file__).resolve().parents[4]
-_CATALOG = load_catalog(_REPO_ROOT / "release" / "component-catalog.yaml")["components"]["images"]
-
-
-def _config(tmp_path: Path, *, profile: Profile = Profile.FULL) -> LocalDeploymentConfig:
-    context = DeploymentContext.local(repo_root=tmp_path, profile=profile, distribution_root=_REPO_ROOT)
-    return LocalDeploymentConfig.from_environment({}, context=context)
-
-
-def _toolkit(runner: RecordingRunner) -> Toolkit:
-    from olf.common.tooling.docker import Docker
-    from olf.common.tooling.helm import Helm
-    from olf.common.tooling.kind import Kind
-    from olf.common.tooling.kubectl import Kubectl
-    from olf.common.tooling.terraform import Terraform
-
-    resolver = PathExecutableResolver(
-        overrides={t: Path(t) for t in ("terraform", "docker", "kind", "kubectl", "helm")}
-    )
-    return Toolkit(
-        runner=runner,
-        resolver=resolver,
-        terraform=Terraform(runner, resolver),
-        helm=Helm(runner, resolver),
-        kubectl=Kubectl(runner, resolver),
-        docker=Docker(runner, resolver),
-        kind=Kind(runner, resolver),
-    )
 
 
 def test_selected_images_full_profile_includes_governance_and_analytics() -> None:
@@ -148,27 +116,6 @@ def test_prefetch_images_raises_when_cluster_has_no_nodes(tmp_path: Path) -> Non
 
     with pytest.raises(DeploymentPreconditionError):
         prefetch.prefetch_images(config, tools, env={})
-
-
-class _ScriptedRunner(RecordingRunner):
-    def __init__(self, image_already_present: set[str] | None = None) -> None:
-        super().__init__()
-        self._present = image_already_present or set()
-
-    def run(self, command, **kwargs):  # type: ignore[override]
-        argv = list(command.argv) if hasattr(command, "argv") else [str(p) for p in command]
-        self.calls.append(RecordedCall(argv=argv, kwargs=kwargs))
-        if argv[1:3] == ["get", "nodes"]:
-            return CommandResult(argv=(), returncode=0, stdout="node-a\n", stderr="", duration_seconds=0.0)
-        if argv[1:2] == ["version"]:
-            return CommandResult(argv=(), returncode=0, stdout="amd64\n", stderr="", duration_seconds=0.0)
-        if "inspecti" in argv:
-            image = argv[-1]
-            ok = image in self._present
-            return CommandResult(argv=(), returncode=0 if ok else 1, stdout="", stderr="", duration_seconds=0.0)
-        if argv[1:3] == ["image", "inspect"]:
-            return CommandResult(argv=(), returncode=1, stdout="", stderr="", duration_seconds=0.0)
-        return CommandResult(argv=(), returncode=0, stdout="", stderr="", duration_seconds=0.0)
 
 
 class _IncompleteDockerStore(_ScriptedRunner):

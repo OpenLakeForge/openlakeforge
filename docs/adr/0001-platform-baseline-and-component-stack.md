@@ -45,8 +45,8 @@ Iceberg) -> dbt-trino (Gold Iceberg) -> Trino -> Superset`. Enforced by:
 | Gold transformation | dbt-trino, executing through Trino by default (D6) |
 | Query engine | Trino: the analytics query path and the default Gold compute engine; DuckDB can answer people's SQL as an experiment (D6, ADR 0026) |
 | Orchestration | Dagster (ADR 0006) |
-| Catalog | Apache Polaris (local, Azure) · AWS Glue (AWS) (ADR 0003, ADR 0010) |
-| Object storage | SeaweedFS (local, D7) · Amazon S3 (AWS); per-layer buckets (ADR 0004) |
+| Catalog | Apache Polaris (every provider but AWS) · AWS Glue (AWS) (ADR 0003, ADR 0010) |
+| Object storage | SeaweedFS (local, on-prem, Azure; D7) · your own S3 store (on-prem) · the provider's Object Storage (Scaleway, OVHcloud) · Amazon S3 (AWS); per-layer buckets (ADR 0004) |
 | Metadata database | In-cluster PostgreSQL · Amazon RDS; for Dagster, OpenMetadata, Superset and Polaris |
 | Governance | OpenMetadata, optional (ADR 0007) |
 | Dashboards | Superset, optional (D8) |

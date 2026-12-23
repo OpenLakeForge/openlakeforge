@@ -35,6 +35,7 @@ _IN_POD_ADAPTERS = {"duckdb": "dbt-duckdb", "polars": "dbt-polars"}
 SPARK_JARS_DIR = Path("/opt/spark-jars")
 SPARK_DRIVER_MEMORY_ENV = "OPENLAKEFORGE_SPARK_DRIVER_MEMORY"
 SPARK_DEFAULT_DRIVER_MEMORY = "1g"
+_CGROUP_LIMITS = (Path("/sys/fs/cgroup/memory.max"), Path("/sys/fs/cgroup/memory/memory.limit_in_bytes"))
 
 # The bake parse never connects, but the profile reads these with no
 # default, so it needs values. They are deliberately no stage's: the image
@@ -78,24 +79,24 @@ def compute_engine() -> str:
     return engine
 
 
-def spark_driver_memory(
-    cgroup_limits: tuple[Path, ...] = (
-        Path("/sys/fs/cgroup/memory.max"),
-        Path("/sys/fs/cgroup/memory/memory.limit_in_bytes"),
-    ),
-) -> str:
-    """60% of the pod's memory limit for Spark's heap: its off-heap buffers need the rest (measured, #880).
-    Reads cgroup v2, then v1, as `duckdb_iceberg.container_memory_limit` does."""
-    for path in cgroup_limits:
+def container_memory_limit(paths: tuple[Path, ...] = _CGROUP_LIMITS) -> int | None:
+    """The pod's memory limit in bytes, or None where none is set. Reads cgroup v2, then v1."""
+    for path in paths:
         try:
-            limit = path.read_text(encoding="utf-8").strip()
+            value = path.read_text(encoding="utf-8").strip()
         except OSError:
             continue
-        # "max" (v2) or a number near 2**63 (v1): no limit to fit inside.
-        if limit.isdigit() and int(limit) < 2**60:
-            return f"{int(limit) * 6 // 10 // 2**20}m"
-        break
-    return SPARK_DEFAULT_DRIVER_MEMORY
+        # "max" (v2) or a number near 2**63 (v1) means no limit.
+        if value.isdigit() and int(value) < 2**60:
+            return int(value)
+        return None
+    return None
+
+
+def spark_driver_memory(cgroup_limits: tuple[Path, ...] = _CGROUP_LIMITS) -> str:
+    """60% of the pod's memory limit for Spark's heap: its off-heap buffers need the rest (measured, #880)."""
+    limit = container_memory_limit(cgroup_limits)
+    return SPARK_DEFAULT_DRIVER_MEMORY if limit is None else f"{limit * 6 // 10 // 2**20}m"
 
 
 def _installed(distribution: str) -> bool:

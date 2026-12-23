@@ -57,7 +57,6 @@ REQUIRED_PATHS: tuple[str, ...] = (
     "docs/adr/0012-project-revisions-and-promotion.md",
     "docs/adr/0013-service-access-and-ingress.md",
     "docs/adr/0014-identity-and-authorization.md",
-    "docs/adr/0015-polaris-identity-provider-evaluation.md",
     "docs/adr/0016-trino-workload-authentication.md",
     "docs/adr/0017-local-network-policy-and-rbac.md",
     "docs/architecture/identity/identity-service-permissions.md",

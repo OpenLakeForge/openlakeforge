@@ -20,15 +20,16 @@ from typing import TYPE_CHECKING, Any
 
 from openlakeforge_core import (
     GOLD_ROLE_CLASSIFICATION,
+    Domain,
     LakehouseDescriptorError,
+    Product,
     ProductSla,
     gold_role_tag,
-    load_governance_lakehouse_document,
     load_lakehouse_inventory_from_descriptors,
     load_source_descriptor,
-    parse_sla,
     scan_gold_roles,
 )
+from openlakeforge_core.governance import EntityRef
 
 from .glossary_publish import GlossaryPublisher, om_fqns
 from .openmetadata import OpenMetadataClient, OpenMetadataError, OpenMetadataTransientError, fqn_part
@@ -136,44 +137,24 @@ class BronzeContainer:
     description: str
 
 
-@dataclass(frozen=True)
-class ProductSpec:
-    """One data product of `governance.yml`, with the Gold tables its dbt models build."""
+@dataclass(frozen=True, kw_only=True)
+class ProductSpec(Product):
+    """One data product of the inventory, with what only a deploy knows about it."""
 
-    id: str
-    display_name: str
-    description: str
-    domain: str
     gold_tables: tuple[str, ...]
-    owner: Mapping[str, str] | None = None
-    experts: tuple[Mapping[str, str], ...] = ()
-    reviewers: tuple[Mapping[str, str], ...] = ()
-    product_type: str | None = None
-    tier: str | None = None
-    lifecycle: str | None = None
-    terms_of_use: Mapping[str, Any] | None = None
-    classification: str | None = None
-    sla: ProductSla | None = None
     consumes_from: tuple[str, ...] = ()
     gold_roles: Mapping[str, str] = dataclass_field(default_factory=dict)
     # Gold models whose role cannot be resolved; `olf check contracts` refuses them, a deploy only reports them.
     role_problems: tuple[str, ...] = ()
 
 
-@dataclass(frozen=True)
-class DomainSpec:
-    """One domain of `governance.yml`, its Silver tables and the Bronze resources they read."""
+@dataclass(frozen=True, kw_only=True)
+class DomainSpec(Domain):
+    """One domain of the inventory, its Silver tables and the Bronze resources they read."""
 
-    name: str
-    display_name: str
-    description: str
+    products: tuple[ProductSpec, ...]
     silver_tables: tuple[str, ...]
     bronze: tuple[BronzeContainer, ...]
-    products: tuple[ProductSpec, ...]
-    owner: Mapping[str, str] | None = None
-    experts: tuple[Mapping[str, str], ...] = ()
-    domain_type: str | None = None
-    classification: str | None = None
 
 
 def domain_payload(domain: DomainSpec) -> dict:
@@ -197,15 +178,15 @@ def tag_fqns(tier: str | None, classification: str | None) -> tuple[str, ...]:
 
 
 def _people(
-    resolved: Mapping[tuple[str, str], dict],
-    owner: Mapping[str, str] | None,
-    experts: Sequence[Mapping[str, str]],
-    reviewers: Sequence[Mapping[str, str]] = (),
+    resolved: Mapping[EntityRef, dict],
+    owner: EntityRef | None,
+    experts: Sequence[EntityRef],
+    reviewers: Sequence[EntityRef] = (),
 ) -> dict[str, list[dict]]:
     """The owner, experts and reviewers a descriptor names, as the references OpenMetadata stores; none declared
     means none written, so a person's own assignment survives."""
     named = {"owners": [owner] if owner else [], "experts": experts, "reviewers": reviewers}
-    return {field: [resolved[(ref["type"], ref["ref"])] for ref in refs] for field, refs in named.items() if refs}
+    return {field: [resolved[ref] for ref in refs] for field, refs in named.items() if refs}
 
 
 def _is_sla_path(path: str) -> bool:
@@ -268,7 +249,7 @@ def product_payload(product: ProductSpec) -> dict:
         "name": product.id,
         "displayName": product.display_name,
         "description": product.description,
-        "domains": [product.domain],
+        "domains": [product.domain_name],
     }
 
 
@@ -439,9 +420,9 @@ class MetadataReconciler:
             )
             self.progress.info(f"Provisioned OpenMetadata tag {fqn}")
 
-    def resolve_reference(self, ref: Mapping[str, str], *, where: str, owner: bool = False) -> dict[str, str]:
+    def resolve_reference(self, ref: EntityRef, *, where: str, owner: bool = False) -> dict[str, str]:
         """The OpenMetadata user or team a descriptor reference names. Never creates one."""
-        kind, name = ref["type"], ref["ref"]
+        kind, name = ref.type, ref.ref
         entity = self.lookup("teams" if kind == "team" else "users", name, "")
         if entity is None:
             raise OpenMetadataError(
@@ -812,9 +793,9 @@ class MetadataDeployer:
         `load_lakehouse_inventory_from_descriptors` runs first for its
         cross-descriptor validation: a Silver table naming a source or resource
         no Source descriptor declares fails here, before any write, instead of
-        publishing a phantom Bronze container. The governance and source
-        documents are read again for the `description` text the
-        inventory does not keep.
+        publishing a phantom Bronze container. The specs are built on the
+        inventory's objects; only the source documents are read again, for the
+        resource `description` text the inventory does not keep.
         """
         descriptor_paths = self.domain_files()
         if not descriptor_paths:
@@ -835,8 +816,8 @@ class MetadataDeployer:
         producers = inventory.product_dependencies.producers_by_consumer
         roles, role_problems = scan_gold_roles(root / "gold", [p.id for p in inventory.products])
         domains: list[DomainSpec] = []
-        for domain in load_governance_lakehouse_document(lakehouse_path)["domains"]:
-            domain_entities = entities[domain["name"]]
+        for domain in inventory.domains:
+            domain_entities = entities[domain.name]
             bronze = {
                 (entity.source, entity.resource): BronzeContainer(
                     entity.source, entity.resource, resource_descriptions.get((entity.source, entity.resource), "")
@@ -845,42 +826,19 @@ class MetadataDeployer:
             }
             products = tuple(
                 ProductSpec(
-                    id=product["id"],
-                    display_name=product["displayName"],
-                    description=product.get("description", ""),
-                    domain=domain["name"],
-                    gold_tables=tuple(_gold_models(root, product["id"])),
-                    owner=product.get("owner"),
-                    experts=tuple(product.get("experts", ())),
-                    reviewers=tuple(product.get("reviewers", ())),
-                    product_type=product.get("type"),
-                    tier=product.get("tier"),
-                    lifecycle=product.get("lifecycle"),
-                    terms_of_use=product.get("termsOfUse"),
-                    classification=product.get("classification"),
-                    sla=parse_sla(
-                        product["sla"], where=f"governance.yml: domains[{domain['name']}].products[{product['id']}]"
-                    )
-                    if "sla" in product
-                    else None,
-                    consumes_from=producers.get(product["id"], ()),
-                    gold_roles=roles.get(product["id"], {}),
-                    role_problems=tuple(p for p in role_problems if p.startswith(f"{product['id']}.")),
+                    **vars(product),
+                    gold_tables=tuple(_gold_models(root, product.id)),
+                    consumes_from=producers.get(product.id, ()),
+                    gold_roles=roles.get(product.id, {}),
+                    role_problems=tuple(p for p in role_problems if p.startswith(f"{product.id}.")),
                 )
-                for product in domain["products"]
+                for product in domain.products
             )
             domains.append(
                 DomainSpec(
-                    name=domain["name"],
-                    display_name=domain["displayName"],
-                    description=domain.get("description", ""),
+                    **{**vars(domain), "products": products},
                     silver_tables=tuple(entity.name for entity in domain_entities),
                     bronze=tuple(bronze.values()),
-                    products=products,
-                    owner=domain.get("owner"),
-                    experts=tuple(domain.get("experts", ())),
-                    domain_type=domain.get("domainType"),
-                    classification=domain.get("classification"),
                 )
             )
         return domains
@@ -918,8 +876,8 @@ class MetadataDeployer:
             progress=self.progress,
         )
 
-    def _resolve_people(self, domains: Sequence[DomainSpec]) -> dict[tuple[str, str], dict]:
-        resolved: dict[tuple[str, str], dict] = {}
+    def _resolve_people(self, domains: Sequence[DomainSpec]) -> dict[EntityRef, dict]:
+        resolved: dict[EntityRef, dict] = {}
         for domain in domains:
             entities = [(f"domains[{domain.name}]", domain.owner, domain.experts, ())] + [
                 (f"domains[{domain.name}].products[{p.id}]", p.owner, p.experts, p.reviewers) for p in domain.products
@@ -933,14 +891,12 @@ class MetadataDeployer:
                     for ref in refs:
                         path = f"governance.yml {where}.{field}"
                         # OpenMetadata types `experts` as users, so a team would fail the PATCH after earlier writes.
-                        if field == "experts" and ref["type"] != "user":
+                        if field == "experts" and ref.type != "user":
                             raise OpenMetadataError(
-                                f"{path}: {ref['type']} {ref['ref']!r} is not allowed; OpenMetadata experts must be "
+                                f"{path}: {ref.type} {ref.ref!r} is not allowed; OpenMetadata experts must be "
                                 "users. Reference a user, or list the team under owner or reviewers."
                             )
-                        resolved[(ref["type"], ref["ref"])] = self._reconciler.resolve_reference(
-                            ref, where=path, owner=field == "owner"
-                        )
+                        resolved[ref] = self._reconciler.resolve_reference(ref, where=path, owner=field == "owner")
         return resolved
 
     def drift(self) -> list[DriftItem]:
@@ -1051,7 +1007,7 @@ class MetadataDeployer:
                     product_body,
                     {
                         **{key: product_body[key] for key in ("displayName", "description")},
-                        **({"dataProductType": product.product_type} if product.product_type else {}),
+                        **({"dataProductType": product.type} if product.type else {}),
                         **_people(people, product.owner, product.experts, product.reviewers),
                         **sla_payload(product.sla),
                     },

@@ -3,15 +3,15 @@
 Five charts of how OpenLakeForge runs on Kubernetes: every pod, how the services
 talk to each other, the short-lived jobs of a pipeline run, the medallion data
 path through the catalog, and the provider contracts that let the same platform
-run on kind, EKS and AKS.
+run on each provider.
 
 They use the official Kubernetes icon language and complement the
 [Architecture](overview.md) page, which shows *what* the platform does; these
 show *how* it runs.
 
-| **35** | **1+N** | **3** | **0** |
+| **35** | **1+N** | **6** | **0** |
 | --- | --- | --- | --- |
-| pods at steady state — Full preset, DEV + PROD, identity on, default two-worker kind cluster: 26 Deployments, 7 StatefulSets, 2 DaemonSet pods | nested ephemeral Kubernetes Jobs per ingestion run — one run pod, one Floe Job per domain | deployment targets sharing one contract — kind, AKS, EKS | run/Floe pods between runs (Gold runs in Trino) |
+| pods at steady state — Full preset, DEV + PROD, identity on, default two-worker kind cluster: 26 Deployments, 7 StatefulSets, 2 DaemonSet pods | nested ephemeral Kubernetes Jobs per ingestion run — one run pod, one Floe Job per domain | providers sharing one contract — local, on-prem, AWS, Azure, Scaleway, OVHcloud | run/Floe pods between runs (Gold runs in Trino) |
 
 ### Reading key — used identically in every chart
 
@@ -165,7 +165,7 @@ to end.*
 Raw data lands in Bronze as-is via dlt (CSV in the seed products, any raw source); the
 domain's Floe Job validates it against the contract and commits Silver Iceberg tables
 through the catalog; dbt builds the Gold marts with the SQL executing **in Trino**
-(dbt-trino). The catalog — Polaris locally, AWS Glue on the AWS POC — spans both curated
+(dbt-trino). The catalog — Polaris, or AWS Glue on the AWS POC — spans both curated
 layers: per-product namespaces, allowed locations, and every write committed through it,
 never to raw paths. Rejected rows are quarantined as CSV; exit code 0 covers
 `success_or_rejected`.
@@ -199,7 +199,7 @@ different set: exactly three platform modules (`storage/aws-s3`, `catalog/aws-gl
 
 ![Provider Contracts](diagrams/chart5-provider-contracts.svg)
 
-<sub>`infra/terraform/environments/{local,aws-poc,azure-poc}/contracts.tf` · [provider-contracts.md](provider-contracts.md) · ADR 0003, 0010</sub>
+<sub>`infra/terraform/environments/{local,s3-cloud,aws-poc,azure-poc}/contracts.tf` · [provider-contracts.md](provider-contracts.md) · ADR 0003, 0010</sub>
 
 ---
 

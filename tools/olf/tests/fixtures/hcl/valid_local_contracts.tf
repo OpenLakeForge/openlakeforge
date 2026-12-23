@@ -12,7 +12,6 @@ locals {
   reporting_contract              = merge(module.superset.contract, { provider = "local" })
   artifact_registry_contract      = { provider = "local" }
   artifact_bucket_contract        = { provider = "local" }
-  artifact_contract               = merge(local.artifact_registry_contract, { provider = "local" })
   secrets_contract                = { provider = "local" }
   identity_contract               = { provider = "local" }
   access_contract                 = { provider = "local" }
@@ -32,13 +31,6 @@ check "foundation_contract_matches_platform_context" {
 }
 
 check "local_contract_adapters_are_explicit" {
-  assert {
-    condition     = true
-    error_message = "n/a"
-  }
-}
-
-check "catalog_contract_consumer_support" {
   assert {
     condition     = true
     error_message = "n/a"

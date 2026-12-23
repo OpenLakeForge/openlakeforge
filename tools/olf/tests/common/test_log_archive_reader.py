@@ -13,7 +13,7 @@ from types import SimpleNamespace as NS
 from typing import Any
 
 import pytest
-from openlakeforge_services.logs import ArchivedLogLine, LogArchive
+from openlakeforge_services.logs import ArchivedLogLine, LogArchive, LogQuery
 
 
 class _ObjectStore:
@@ -141,9 +141,9 @@ def test_an_hour_reads_only_its_partition(store: _ObjectStore, archive: Archive)
     archive(_at(9), {("p", "c"): "nine"}, "olf-dev")
     archive(_at(10), {("p", "c"): "ten"}, "olf-dev")
 
-    assert [line.line for line in LogArchive(store, "s3://ops/stages/dev/logs").read("olf-dev", DAY, hour=10)] == [
-        "ten"
-    ]
+    assert [
+        line.line for line in LogArchive(store, "s3://ops/stages/dev/logs").read("olf-dev", DAY, LogQuery(hour=10))
+    ] == ["ten"]
 
 
 def test_another_namespace_is_not_read(store: _ObjectStore, archive: Archive) -> None:
@@ -162,7 +162,10 @@ def test_pod_and_container_filter_and_limit_stops_early(store: _ObjectStore, arc
     archive(_at(9), logs, "olf-dev")
     archive = LogArchive(store, "s3://ops/stages/dev/logs")
 
-    assert [line.line for line in archive.read("olf-dev", DAY, pod="run-1", container="main", limit=2)] == ["a", "b"]
+    assert [line.line for line in archive.read("olf-dev", DAY, LogQuery(pod="run-1", container="main", limit=2))] == [
+        "a",
+        "b",
+    ]
 
 
 def test_an_unreadable_container_reads_as_its_error(store: _ObjectStore, archive: Archive) -> None:
@@ -200,7 +203,7 @@ def test_listing_follows_the_continuation_token(store: _ObjectStore, archive: Ar
 @pytest.mark.parametrize(("namespace", "hour"), [("olf-dev/date=2026-10-30", None), ("", None), ("olf-dev", 24)])
 def test_a_namespace_or_hour_that_would_leave_the_partition_is_refused(namespace: str, hour: int | None) -> None:
     with pytest.raises(ValueError):
-        LogArchive(_ObjectStore(), "s3://ops/logs").read(namespace, DAY, hour=hour)
+        LogArchive(_ObjectStore(), "s3://ops/logs").read(namespace, DAY, LogQuery(hour=hour))
 
 
 def test_a_base_uri_that_is_not_s3_is_refused() -> None:

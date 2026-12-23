@@ -1245,7 +1245,7 @@ def test_the_image_and_run_pods_name_the_same_user() -> None:
 
 def test_log_archiver_only_receives_storage_credentials() -> None:
     """It reads the object store and nothing else, so it should reach nothing else."""
-    values = _values(governance=True)
+    values = _values({"AWS_S3_FORCE_PATH_STYLE": "false"}, governance=True)
     archiver = values["extraManifests"][0]["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]
 
     assert [ref["secretRef"]["name"] for ref in archiver["envFrom"]] == ["seaweedfs-s3-creds"]
@@ -1255,6 +1255,7 @@ def test_log_archiver_only_receives_storage_credentials() -> None:
     assert archive_env == {
         "OPENLAKEFORGE_LOG_BASE_URI",
         "AWS_ENDPOINT_URL_S3",
+        "AWS_S3_FORCE_PATH_STYLE",
         "OPENLAKEFORGE_KUBE_NAMESPACE",
         "OPENLAKEFORGE_LOG_ARCHIVE_SINCE_SECONDS",
     }
@@ -1742,6 +1743,23 @@ def test_a_failed_restore_of_a_release_without_a_pointer_reports_both_failures(
     assert harness.helm.uninstalled == []
     assert len(harness.helm.rollouts) == 2  # the first deploy and the failed one; nothing reapplied after the rollback
     assert project_activation.active(harness.store, stage=StageName.DEV) is None
+
+
+def test_a_failed_restore_is_raised_from_helms_error(harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    harness.deploy("dev")
+    (tmp_path / "store" / project_activation.active_key(StageName.DEV)).unlink()
+    monkeypatch.setattr(
+        activation_module,
+        "commit_active",
+        lambda *a, **k: (_ for _ in ()).throw(project_activation.ProjectActivationError("pointer write failed")),
+    )
+    helm_error = CommandExecutionError(["helm", "rollback"], 1, stderr="timed out waiting")
+    monkeypatch.setattr(harness.helm, "rollback", lambda *a, **k: (_ for _ in ()).throw(helm_error))
+
+    with pytest.raises(activation_module.ActivationError) as failure:
+        harness.deploy("dev")
+
+    assert failure.value.__cause__ is helm_error
 
 
 def test_a_failed_restore_reports_a_pointer_whose_write_landed_despite_its_error(

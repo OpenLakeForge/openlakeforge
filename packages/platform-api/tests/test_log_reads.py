@@ -15,13 +15,12 @@ from typing import Any, cast
 from urllib.parse import urlsplit
 
 import pytest
+from _dagster_fakes import FakeDagster, _as, _settings
+from _log_fakes import DEV_BASE, RUN_ID, ObjectStore, _v2, windowed_run
 from conftest import Mint
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from openlakeforge_services.logs import FETCH_AHEAD
-from test_logs import DEV_BASE, ObjectStore, _v2
-from test_reads import FakeDagster, _as, _settings
-from test_run_logs import RUN_ID, _run
 
 from openlakeforge_platform_api import log_reads
 from openlakeforge_platform_api.app import create_app
@@ -68,7 +67,7 @@ def store() -> GatedStore:
 @pytest.fixture
 def dagster() -> Iterator[FakeDagster]:
     fake = FakeDagster()
-    fake.runs = [_run(f"{DAY}T00:00:00+00:00", f"{DAY}T00:30:00+00:00")]
+    fake.runs = [windowed_run(f"{DAY}T00:00:00+00:00", f"{DAY}T00:30:00+00:00")]
     yield fake
     fake.close()
 

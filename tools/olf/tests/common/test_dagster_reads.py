@@ -191,6 +191,52 @@ def test_list_runs_reports_dagsters_own_error() -> None:
         client.list_runs()
 
 
+def test_list_runs_by_job_reads_every_jobs_runs_in_one_request() -> None:
+    queries: list[str] = []
+    sent: list[Mapping[str, Any] | None] = []
+    newer, older = {**_RUN, "runId": "run-2"}, {**_RUN, "runId": "run-1"}
+
+    def request_json(query: str, variables: Mapping[str, Any] | None = None) -> Mapping[str, Any]:
+        queries.append(query)
+        sent.append(variables)
+        return {
+            "data": {
+                "job0": {"__typename": "Runs", "results": [newer, older]},
+                "job1": {"__typename": "Runs", "results": []},
+            }
+        }
+
+    client = DagsterClient("http://dagster/graphql", request_json=request_json)
+
+    runs = client.list_runs_by_job(["sales_pipeline", 'say "hi"'], limit=5)
+
+    assert {name: [run.run_id for run in of] for name, of in runs.items()} == {
+        "sales_pipeline": ["run-2", "run-1"],
+        'say "hi"': [],
+    }
+    assert sent == [{"job0": {"pipelineName": "sales_pipeline"}, "job1": {"pipelineName": 'say "hi"'}, "limit": 5}]
+    assert len(queries) == 1 and "say" not in queries[0]
+
+
+def test_list_runs_by_job_without_a_job_makes_no_request() -> None:
+    sent: list[Mapping[str, Any] | None] = []
+
+    assert _client({}, sent).list_runs_by_job([], limit=5) == {}
+    assert sent == []
+
+
+def test_list_runs_by_job_reports_dagsters_own_error() -> None:
+    client = _client(
+        {
+            "job0": {"__typename": "Runs", "results": []},
+            "job1": {"__typename": "PythonError", "message": "storage unavailable"},
+        }
+    )
+
+    with pytest.raises(ServiceClientError, match="could not list runs: storage unavailable"):
+        client.list_runs_by_job(["a", "b"], limit=5)
+
+
 def test_get_run_returns_none_for_an_unknown_run() -> None:
     client = _client({"runOrError": {"__typename": "RunNotFoundError", "message": "Run x not found"}})
 
