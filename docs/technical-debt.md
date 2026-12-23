@@ -30,20 +30,20 @@ last two hold upstream and hardening debt.
 | B1 | `olf infra contracts env` ends in an uncaught `ProviderContractError` on any applied platform: a v3 contract needs a resolved topology and the command passes none. Reproduced with the conformance fixture | `olf/infra/commands/contracts.py` | Delete the command and `render_shell_exports`, or resolve the deployment context first | S |
 | B2 | The platform API answers 500, not 503, when the issuer's key set is not JSON: `JSONDecodeError` is not handled. Reproduced. The query gateway's copy of the same validator has the fix | `platform_api/tokens.py`, `packages/query-gateway/openlakeforge_query_gateway/tokens.py` | Port the fix, then share one validator (about 70 copied lines) | S, then M |
 | B3 | `olf infra maintenance run --layer gold` drops the expired snapshots, orphan files and orphan bytes that the PyIceberg path returns; the help text and the table in `floe-validation.md` still describe Trino | `olf/infra/maintenance.py` (`_gold`) | Copy the three values into the report, test it with a PyIceberg row, correct the text | S |
-| B4 | A semantic metric has no table name on a stage without Trino: the lookup reads `query_endpoints` only, though `query_gateways` holds the catalog | `platform_api/context_reads.py` (`_table`) | Resolve the catalog from the stage's query backend | S |
+| B4 | A semantic metric has no table name on a stage without Trino: the lookup reads `query_endpoints` only, though `query_gateways` holds the catalog | `platform_api/context_reads.py` (`_table`) | #2044: resolve the catalog from the stage's query backend | S |
 | B5 | The `debug_fail_after_deploy` input never fires: a boolean input is compared with the string `'true'` | `.github/workflows/local-full-e2e.yml` (two steps) | Test the input itself, as the `governance_probe` steps do | S |
 
 ## Compute, query and maintenance engines
 
 | ID | Debt | Where | Fix | Size |
 | --- | --- | --- | --- | --- |
-| E1 | The query backend interface leaks: callers test `engine == "duckdb"` or `isinstance(DuckDBBackend)` | `platform_api/queries.py`, `platform_api/discovery.py`, `platform_api/query_backend.py` | Put those branches behind backend methods, and give each engine its own module | M |
-| E2 | Trino names used for every engine: `TrinoIdentity`, `trino_identity`, `trino_send`, and module docstrings that mention Trino only | `platform_api/queries.py`, `platform_api/query_backend.py` | Rename with E1 | S |
-| E3 | `TrinoBackend._discover` repeats the error mapping of `_errors`, and `_open` still accepts handles signed before the engine was named | `platform_api/query_backend.py` | Reuse `_errors`; drop the old handle shape, because handles are short-lived | S |
-| E4 | Three near-identical name and prepare pairs build the `platform-api`, `duckdb-query` and `query-gateway` images, with a pair of twin variable functions | `olf/infra/deployment/local/images.py`, `olf/infra/deployment/local/platform.py` | One table of image specifications (about 80 lines less) | S |
+| E1 | The query backend interface leaks: callers test `engine == "duckdb"` or `isinstance(DuckDBBackend)` | `platform_api/queries.py`, `platform_api/discovery.py`, `platform_api/query_backend.py` | #2045: put those branches behind backend methods, and give each engine its own module | M |
+| E2 | Trino names used for every engine: `TrinoIdentity`, `trino_identity`, `trino_send`, and module docstrings that mention Trino only | `platform_api/queries.py`, `platform_api/query_backend.py` | #2045, with E1 | S |
+| E3 | `TrinoBackend._discover` repeats the error mapping of `_errors`, and `_open` still accepts handles signed before the engine was named | `platform_api/query_backend.py` | #2045: reuse `_errors`; drop the old handle shape, because handles are short-lived | S |
+| E4 | Three near-identical name and prepare pairs build the `platform-api`, `duckdb-query` and `query-gateway` images, with a pair of twin variable functions | `olf/infra/deployment/local/images.py`, `olf/infra/deployment/local/platform.py` | #2046: one table of image specifications (about 80 lines less) | S |
 | E5 | Repeated constants and helpers: engine names beside the `ComputeEngine` enum, `POLARIS_CATALOG_IMPLEMENTATION` twice, the cgroup memory reader three times, SQL quoting three times | `render_profiles.py`, `gold_maintenance.py` and `duckdb_iceberg.py` in `packages/runtime/openlakeforge_runtime/`; `images/duckdb-query/server.py`; `olf/infra/e2e/_maintenance.py` | One home each in the runtime package. The query image does not install it, so its copy stays until it does | S |
 | E6 | The Silver and Gold maintenance jobs and schedules are built by near-identical functions | `packages/runtime/openlakeforge_runtime/product_dagster.py` | One builder that takes the layer | S |
-| E7 | Comments the engine work made false: "AWS/Azure roots are not yet stage-aware", and "Trino still deploys for Superset and OpenMetadata" (not on Slim) | `olf/infra/trino.py`, `olf/infra/commands/query.py`, `infra/terraform/environments/local/main.tf` | Correct or delete | S |
+| E7 | Comments the engine work made false: "AWS/Azure roots are not yet stage-aware", and "Trino still deploys for Superset and OpenMetadata" (not on Slim) | `olf/infra/trino.py`, `olf/infra/commands/query.py`, `infra/terraform/environments/local/main.tf` | Correct or delete; #2047 has the second one | S |
 
 ## The `olf` CLI
 
@@ -141,7 +141,7 @@ cannot show, in at most three lines, with no issue number and no history.
 
 | ID | Debt | Where | Fix | Size |
 | --- | --- | --- | --- | --- |
-| D1 | The records contradict the DuckDB query engine now in the tree: ADR 0026 is "Proposed" and "local ✘"; ADR 0011, the profile schema and the v0.5 migration guide say `olf infra deploy` refuses it; ADR 0011 still rejects a `query.engine` field | `docs/adr/`, `docs/schema/deployment-profile.schema.json`, `docs/guides/migrate-from-v0-5-alpha.md` | Correct in one pull request | S |
+| D1 | The records contradict the DuckDB query engine now in the tree: ADR 0026 is "Proposed" and "local ✘"; the profile schema and the v0.5 migration guide say `olf infra deploy` refuses it; ADR 0011 still rejects a `query.engine` field | `docs/adr/`, `docs/schema/deployment-profile.schema.json`, `docs/guides/migrate-from-v0-5-alpha.md` | #2047 | S |
 | D2 | The records hold about 43,000 words; most of the excess is mechanism, tables and evidence that the ADR rules send elsewhere | `docs/adr/` | Compact to about 24,000 words with the table below. Never renumber a decision | L |
 | D3 | ADR 0015 is a stub that only points at ADR 0019 | `docs/adr/`, `olf/common/commands/checks/_structure.py` | Delete it with its entries in the index and the structure check | S |
 | D4 | Pages written before Scaleway, OVHcloud and on-prem: "Local remains the only runnable environment" (`local-stack-contracts.md`), "No adapter consumes it yet" (`provider-contracts.md`), the "Built" rows of ADRs 0014, 0021, 0022, 0023 and 0024, the Terraform README | `docs/`, `infra/terraform/README.md` | Correct. `local-stack-contracts.md` may be deleted instead | S |
