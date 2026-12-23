@@ -58,9 +58,8 @@ v3 schema.
 **D7. `olf` parses v3 only.** A `2.0.0` contract, left by a pre-v0.3 deploy, is
 refused with the supported version and the remedy: migrate the pre-v0.3
 shared `lakehouse` namespace's data by hand, or start over with
-`--allow-stage-removal`, before redeploying the platform phase. The `2.0.0`
-shape is still exported to runtimes by `as_v2_environment_contract`. Enforced
-by: `SUPPORTED_SCHEMA_VERSIONS` in `tools/olf/olf/common/contract_validation.py`.
+`--allow-stage-removal`, before redeploying the platform phase. Enforced by:
+`SUPPORTED_SCHEMA_VERSIONS` in `tools/olf/olf/common/contract_validation.py`.
 
 **D8. Invalid contracts fail closed.** Unknown versions and fields, missing or
 extra stages, cross-stage bindings, duplicate physical identities (storage
@@ -120,3 +119,5 @@ by: the v3 parser; the field rules are in
 - 2026-11-06 (#114): D7: the v2 reader is removed; the v2 export to runtimes
   stays.
 - 2026-11-22 (#1385): D9: the local root runs one Trino per stage.
+- 2026-12-23: D7: the v2 export is gone; `olf` reads the typed v3 stage
+  directly.
