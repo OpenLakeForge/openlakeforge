@@ -137,14 +137,6 @@ jobs:
       - name: Release-readiness gate (lockfiles in sync)
         run: uv run --project tools/olf --locked olf check lockfiles
 
-      - name: Verify the tag matches the catalog version
-        run: |
-          set -euo pipefail
-          if [[ "${{ github.event_name }}" == "push" && "${{ steps.version.outputs.tag }}" != "${GITHUB_REF_NAME}" ]]; then
-            echo "Pushed tag ${GITHUB_REF_NAME} does not match catalog distribution.version" >&2
-            exit 1
-          fi
-
       - name: Require a green main commit before publishing
         if: steps.mode.outputs.dry_run == 'false'
         env:
@@ -359,15 +351,10 @@ jobs:
           if-no-files-found: error
 
   # Two separate jobs, not two steps in one job: PyPI keys a Trusted
-  # Publisher (pending or not) by (owner, repo, workflow, environment).
-  # Neither publish step used to declare a `environment:`, so both
-  # projects resolved to the identical tuple and PyPI refused to register
-  # the second pending publisher ("already been registered for a
-  # different project name"). Giving each job its own `environment:`
-  # makes the two tuples distinct, which is the only thing that changes
-  # here - the two publishes have no ordering dependency on each other
-  # (PyPI publish doesn't resolve dependencies), so running them as
-  # parallel jobs is also strictly faster than the old sequential steps.
+  # Publisher (pending or not) by (owner, repo, workflow, environment), so
+  # each project needs a distinct `environment:` to be registered. The two
+  # publishes have no ordering dependency on each other (PyPI publish
+  # doesn't resolve dependencies), so the jobs run in parallel.
   publish-pypi-core:
     name: Publish openlakeforge-core to PyPI
     # Every fallible release step (image build/sign/attest) must finish

@@ -17,7 +17,6 @@ variables {
     openmetadata_db_user                 = "openmetadata"
     openmetadata_credentials_secret_name = "postgresql-openmetadata-creds"
   }
-  storage_contract = { region = "us-east-1", bucket_name = "lakehouse" }
   oidc = {
     issuer_url        = "https://auth.olf.localhost"
     scope             = "openid"
