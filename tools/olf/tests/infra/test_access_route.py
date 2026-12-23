@@ -26,7 +26,7 @@ from openlakeforge_services.openmetadata import OpenMetadataClient
 from openlakeforge_services.superset import SupersetClient
 
 from olf.infra import access, dagster, k8s
-from olf.infra.e2e import _dagster, _identity_github, _ingress, _perimeter, _perimeter_bearer
+from olf.infra.e2e import _identity_github, _ingress, _perimeter, _perimeter_bearer
 from olf.infra.e2e._shell import E2EError, user_trust_environment
 
 
