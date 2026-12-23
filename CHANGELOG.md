@@ -120,6 +120,10 @@ for how a release is cut and verified.
   (`InvalidAccessKeyId`, `SignatureDoesNotMatch`) for about two minutes before
   failing. On `ovhcloud`, `scaleway` and `onprem`, an empty S3 endpoint is now
   an error instead of a request to AWS (#1983).
+- On `scaleway`, one governed stage can have alert receivers: its ops bucket policy
+  now fits Scaleway's 10 statements. To make room, the quality reconciler's key can
+  list all of its stage's object names in that bucket; what it reads and writes is
+  unchanged. Two stages with receivers are still refused (#1947).
 - On Polars, DuckDB and Spark, the dbt step of a job `jobs.yml` does not list now
   takes the `dbt` part of `spec.jobs.size`, not the run pod's resources (#1944).
 - `olf infra deploy --phase artifacts` initialises the Terraform state backend, so it
