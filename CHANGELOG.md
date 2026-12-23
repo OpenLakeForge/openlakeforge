@@ -129,6 +129,9 @@ for how a release is cut and verified.
 - The run pod of a job `jobs.yml` does not list now requests the `run` part of
   `spec.jobs.size`. It used to take the code server's 500m and 384Mi request,
   whatever the size (#1944).
+- Upgrading a 0.8.0 stack no longer fails on the OpenMetadata chart with "Provider produced
+  inconsistent result after apply": `olf` now passes the chart archive's version to the
+  `openmetadata` and `superset` releases (#1982).
 - The platform API answers 503, not 500, when the issuer's key set is not JSON or
   its discovery document is not an object.
 - On `onprem`, a project that needs its image built but names no `spec.project.image.repository`

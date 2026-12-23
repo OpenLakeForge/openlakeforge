@@ -1,7 +1,6 @@
 locals {
   chart      = var.chart_package_path != null ? var.chart_package_path : "superset"
   repository = var.chart_package_path != null ? null : var.chart_repository
-  version    = var.chart_package_path != null ? null : var.chart_version
 
   trust_volumes = concat(
     try(var.oidc.ca_configmap_name, null) == null ? [] : [{ name = "oidc-ca", path = "/etc/olf/oidc-ca", configmap = var.oidc.ca_configmap_name }],
@@ -61,8 +60,9 @@ resource "helm_release" "superset" {
   name       = var.release_name
   repository = local.repository
   chart      = local.chart
-  version    = local.version
-  namespace  = var.namespace
+  # Never null with upgrade_install: the provider would plan the installed release's version and fail a chart upgrade.
+  version   = var.chart_version
+  namespace = var.namespace
 
   # Keep Terraform aligned with the web, worker, Redis, and init hook readiness
   # reported by Helm.

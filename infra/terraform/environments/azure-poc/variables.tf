@@ -145,6 +145,12 @@ variable "polaris_chart_package_path" {
   default     = null
 }
 
+variable "openmetadata_chart_version" {
+  description = "Version of the OpenMetadata chart archive olf passes; null keeps the module's pin."
+  type        = string
+  default     = null
+}
+
 variable "openmetadata_chart_package_path" {
   description = "Optional local OpenMetadata Helm chart package used by azure-up to avoid transient chart download failures."
   type        = string
@@ -153,6 +159,12 @@ variable "openmetadata_chart_package_path" {
 
 variable "openmetadata_deps_chart_package_path" {
   description = "Optional local openmetadata-dependencies Helm chart package used by azure-up to avoid transient chart download failures."
+  type        = string
+  default     = null
+}
+
+variable "superset_chart_version" {
+  description = "Version of the Superset chart archive olf passes; null keeps the module's pin."
   type        = string
   default     = null
 }
