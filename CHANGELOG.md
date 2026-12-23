@@ -104,6 +104,11 @@ for how a release is cut and verified.
 
 ### Fixed
 
+- A failed read or write of the artifact store names the S3 error code and the
+  endpoint. On `ovhcloud`, olf retries a refusal of the platform key
+  (`InvalidAccessKeyId`, `SignatureDoesNotMatch`) for about two minutes before
+  failing. On `ovhcloud`, `scaleway` and `onprem`, an empty S3 endpoint is now
+  an error instead of a request to AWS (#1983).
 - On Polars, DuckDB and Spark, the dbt step of a job `jobs.yml` does not list now
   takes the `dbt` part of `spec.jobs.size`, not the run pod's resources (#1944).
 - The run pod of a job `jobs.yml` does not list now requests the `run` part of
