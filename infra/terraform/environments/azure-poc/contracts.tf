@@ -11,14 +11,10 @@ locals {
   foundation_state_path = var.foundation_state_path != null ? abspath(pathexpand(var.foundation_state_path)) : abspath("${path.root}/../../foundations/azure-aks/terraform.tfstate")
 
   foundation_contract = merge(data.terraform_remote_state.azure_foundation.outputs.foundation_contract, {
-    provider              = local.azure_provider_name
-    implementation        = "foundation.aks"
-    adapter               = "foundation.aks"
-    cluster_type          = "aks"
-    network_model         = "aks-kubenet"
-    platform_state_model  = "separate-terraform-root"
-    platform_apply_order  = "foundation-before-platform"
-    supported_environment = "azure-poc"
+    provider       = local.azure_provider_name
+    implementation = "foundation.aks"
+    adapter        = "foundation.aks"
+    cluster_type   = "aks"
   })
 
   kubernetes_platform_contract = {
@@ -27,17 +23,15 @@ locals {
     adapter        = "platform.kubernetes.aks"
     # The stage a runtime consumer resolves. Shared services live in
     # `shared_namespace`.
-    namespace            = local.selected_stage_namespace
-    shared_namespace     = var.shared_namespace
-    stage                = local.selected_stage
-    stage_namespaces     = local.stage_namespaces
-    kube_context         = coalesce(try(local.foundation_contract.kube_context, null), var.kube_context)
-    kubeconfig_path      = coalesce(try(local.foundation_contract.kubeconfig_path, null), local.kubeconfig_path)
-    cluster_name         = try(local.foundation_contract.cluster_name, "aks-openlakeforge-poc")
-    resource_group_name  = try(local.foundation_contract.resource_group_name, null)
-    location             = try(local.foundation_contract.location, null)
-    platform_apply_model = "foundation-state-kube-context"
-    workload_identity    = "azure-workload-identity-ready"
+    namespace           = local.selected_stage_namespace
+    shared_namespace    = var.shared_namespace
+    stage               = local.selected_stage
+    stage_namespaces    = local.stage_namespaces
+    kube_context        = coalesce(try(local.foundation_contract.kube_context, null), var.kube_context)
+    kubeconfig_path     = coalesce(try(local.foundation_contract.kubeconfig_path, null), local.kubeconfig_path)
+    cluster_name        = try(local.foundation_contract.cluster_name, "aks-openlakeforge-poc")
+    resource_group_name = try(local.foundation_contract.resource_group_name, null)
+    location            = try(local.foundation_contract.location, null)
   }
 
   stage_storage_contracts = {
@@ -48,13 +42,9 @@ locals {
       logical_name            = "stage/${name}/storage"
       protocol                = "s3"
       auth_mode               = "static-access-key-secret"
-      secret_delivery_mode    = "kubernetes-secret-env"
-      workload_identity       = false
       ssl_mode                = "disabled"
       ingress_mode            = "cluster-internal"
       local_only              = false
-      poc_only                = true
-      future_adapter_shapes   = ["storage.azure_blob_or_adls_gen2"]
       bronze_bucket_name      = binding.bronze_bucket_name
       silver_bucket_name      = binding.silver_bucket_name
       gold_bucket_name        = binding.gold_bucket_name
@@ -67,22 +57,18 @@ locals {
   # Shared platform services keep their own administrative S3 binding. Runtime
   # workloads below receive only the corresponding stage_storage_contract.
   storage_contract = merge(module.seaweedfs.contract, {
-    provider              = local.azure_provider_name
-    implementation        = "storage.s3_compatible.seaweedfs_on_aks"
-    adapter               = "storage.s3_compatible.seaweedfs_on_aks"
-    logical_name          = "lakehouse_storage"
-    protocol              = "s3"
-    auth_mode             = "static-access-key-secret"
-    secret_delivery_mode  = "kubernetes-secret-env"
-    workload_identity     = false
-    ssl_mode              = "disabled"
-    ingress_mode          = "cluster-internal"
-    local_only            = false
-    poc_only              = true
-    future_adapter_shapes = ["storage.azure_blob_or_adls_gen2"]
-    bronze_bucket_name    = local.stage_storage[local.selected_stage].bronze_bucket_name
-    silver_bucket_name    = local.stage_storage[local.selected_stage].silver_bucket_name
-    gold_bucket_name      = local.stage_storage[local.selected_stage].gold_bucket_name
+    provider           = local.azure_provider_name
+    implementation     = "storage.s3_compatible.seaweedfs_on_aks"
+    adapter            = "storage.s3_compatible.seaweedfs_on_aks"
+    logical_name       = "lakehouse_storage"
+    protocol           = "s3"
+    auth_mode          = "static-access-key-secret"
+    ssl_mode           = "disabled"
+    ingress_mode       = "cluster-internal"
+    local_only         = false
+    bronze_bucket_name = local.stage_storage[local.selected_stage].bronze_bucket_name
+    silver_bucket_name = local.stage_storage[local.selected_stage].silver_bucket_name
+    gold_bucket_name   = local.stage_storage[local.selected_stage].gold_bucket_name
   })
 
   # One contract per stage-scoped service instance: the shared PostgreSQL
@@ -99,18 +85,15 @@ locals {
     openmetadata_db_user                 = try(local.governance_database.db_user, null)
     openmetadata_credentials_secret_name = try(local.governance_database.credentials_secret_name, null)
 
-    provider              = local.azure_provider_name
-    implementation        = "metadata_database.postgresql.in_cluster_on_aks"
-    adapter               = "metadata_database.postgresql.in_cluster_on_aks"
-    engine                = "postgresql"
-    logical_name          = "platform_metadata"
-    auth_mode             = "static-password-secret"
-    secret_delivery_mode  = "kubernetes-secret-env"
-    ssl_mode              = "disabled"
-    endpoint              = "${module.postgresql.contract.host}:${module.postgresql.contract.port}"
-    local_only            = false
-    poc_only              = true
-    future_adapter_shapes = ["metadata_database.azure_postgresql_flexible_server"]
+    provider       = local.azure_provider_name
+    implementation = "metadata_database.postgresql.in_cluster_on_aks"
+    adapter        = "metadata_database.postgresql.in_cluster_on_aks"
+    engine         = "postgresql"
+    logical_name   = "platform_metadata"
+    auth_mode      = "static-password-secret"
+    ssl_mode       = "disabled"
+    endpoint       = "${module.postgresql.contract.host}:${module.postgresql.contract.port}"
+    local_only     = false
   })
 
   catalog_contract = merge(module.polaris.contract, {
@@ -126,20 +109,10 @@ locals {
     default_warehouse_location = "s3://${local.stage_storage[local.selected_stage].silver_bucket_name}"
     catalog_namespace_model    = local.catalog_namespace_model
     auth_mode                  = "oauth-client-secret"
-    secret_delivery_mode       = "kubernetes-secret-env"
     ssl_mode                   = "disabled"
     endpoint                   = module.polaris.contract.rest_uri
     ingress_mode               = "cluster-internal"
     local_only                 = false
-    poc_only                   = true
-    implemented_catalog_types  = ["rest"]
-    future_catalog_types       = ["rest"]
-    future_adapter_shapes      = ["catalog.polaris_with_azure_storage"]
-    trino_support              = ["rest"]
-    dagster_support            = ["rest"]
-    floe_support               = ["rest"]
-    dbt_support                = ["rest"]
-    openmetadata_support       = ["rest"]
     catalog_database_fqn       = "polaris.lakehouse_${local.selected_stage}"
     # Per-product namespaces and schema FQNs are deliberately absent: Phase 2
     # reconciles them from the descriptors (ADR 0002), and olf/infra/contracts.py
@@ -148,30 +121,20 @@ locals {
 
   stage_catalog_contracts = {
     for name, binding in module.polaris.stage_contracts : name => merge(binding, {
-      provider                  = local.azure_provider_name
-      implementation            = "catalog.iceberg_rest.polaris_on_aks"
-      adapter                   = "catalog.iceberg_rest.polaris_on_aks"
-      logical_name              = "stage/${name}/catalog"
-      catalog_provider          = "polaris"
-      catalog_type              = "rest"
-      runtime_profile           = "polaris-rest"
-      catalog_namespace_model   = local.catalog_namespace_model
-      auth_mode                 = "oauth-client-secret"
-      secret_delivery_mode      = "kubernetes-secret-env"
-      ssl_mode                  = "disabled"
-      endpoint                  = module.polaris.contract.rest_uri
-      ingress_mode              = "cluster-internal"
-      local_only                = false
-      poc_only                  = true
-      implemented_catalog_types = ["rest"]
-      future_catalog_types      = ["rest"]
-      future_adapter_shapes     = ["catalog.polaris_with_azure_storage"]
-      trino_support             = ["rest"]
-      dagster_support           = ["rest"]
-      floe_support              = ["rest"]
-      dbt_support               = ["rest"]
-      openmetadata_support      = ["rest"]
-      catalog_database_fqn      = "polaris.${binding.catalog_name}"
+      provider                = local.azure_provider_name
+      implementation          = "catalog.iceberg_rest.polaris_on_aks"
+      adapter                 = "catalog.iceberg_rest.polaris_on_aks"
+      logical_name            = "stage/${name}/catalog"
+      catalog_provider        = "polaris"
+      catalog_type            = "rest"
+      runtime_profile         = "polaris-rest"
+      catalog_namespace_model = local.catalog_namespace_model
+      auth_mode               = "oauth-client-secret"
+      ssl_mode                = "disabled"
+      endpoint                = module.polaris.contract.rest_uri
+      ingress_mode            = "cluster-internal"
+      local_only              = false
+      catalog_database_fqn    = "polaris.${binding.catalog_name}"
     })
   }
 
@@ -185,7 +148,6 @@ locals {
     endpoint       = local.governance_enabled ? "http://${module.openmetadata[0].contract.service_name}.${module.openmetadata[0].contract.service_namespace}:${module.openmetadata[0].contract.http_port}" : null
     ingress_mode   = "cluster-internal"
     local_only     = false
-    poc_only       = true
   })
 
   selected_stage_analytics = contains(keys(local.analytics_stages), local.selected_stage)
@@ -205,7 +167,6 @@ locals {
     )
     ingress_mode = "cluster-internal"
     local_only   = false
-    poc_only     = true
   })
 
   query_contract = {
@@ -218,16 +179,10 @@ locals {
     http_port         = 8080
     # Namespace-qualified: stage-scoped Dagster and Superset resolve this
     # from their own namespace, where a bare service name would not resolve.
-    endpoint            = "http://trino.${var.shared_namespace}:8080"
-    catalog_name        = local.catalog_contract.trino_catalog_name
-    supported_catalogs  = ["rest"]
-    active_catalog_type = local.catalog_contract.catalog_type
-    storage_ref         = local.storage_contract.logical_name
-    catalog_ref         = local.catalog_contract.logical_name
-    ingress_mode        = "cluster-internal"
-    future_adapter_shapes = [
-      "query.trino",
-    ]
+    endpoint     = "http://trino.${var.shared_namespace}:8080"
+    catalog_name = local.catalog_contract.trino_catalog_name
+    catalog_ref  = local.catalog_contract.logical_name
+    ingress_mode = "cluster-internal"
   }
 
   orchestration_contract = {
@@ -245,34 +200,23 @@ locals {
         definitions_module = "lakehouse_code.pipelines.definitions"
       },
     ]
-    runner                    = "kubernetes-run-launcher"
-    project_code_image        = "${var.project_code_image_repository}:${var.project_code_image_tag}"
-    project_code_image_policy = var.project_code_image_pull_policy
-    log_base_uri              = local.log_base_uri
-    run_artifact_base_uri     = local.run_artifact_base_uri
-    supported_catalogs        = ["rest"]
-    active_catalog_type       = local.catalog_contract.catalog_type
-    storage_ref               = local.storage_contract.logical_name
-    catalog_ref               = local.catalog_contract.logical_name
-    artifact_bucket_ref       = "ops_artifacts"
-    local_only                = false
-    poc_only                  = true
-    future_adapter_shapes     = ["orchestration.dagster"]
+    runner                = "kubernetes-run-launcher"
+    project_code_image    = "${var.project_code_image_repository}:${var.project_code_image_tag}"
+    log_base_uri          = local.log_base_uri
+    run_artifact_base_uri = local.run_artifact_base_uri
+    catalog_ref           = local.catalog_contract.logical_name
+    local_only            = false
   }
 
   artifact_registry_contract = {
-    provider                  = local.azure_provider_name
-    implementation            = "artifacts.azure_acr"
-    adapter                   = "artifacts.azure_acr"
-    logical_name              = "runtime_images"
-    acr_login_server          = try(local.foundation_contract.acr_login_server, null)
-    project_code_image        = "${var.project_code_image_repository}:${var.project_code_image_tag}"
-    project_code_image_policy = var.project_code_image_pull_policy
-    distribution_mode         = "registry-push"
-    target_cluster            = local.kubernetes_platform_contract.cluster_name
-    local_only                = false
-    poc_only                  = true
-    future_adapter_shapes     = ["artifacts.azure_acr", "artifacts.github_actions_to_acr"]
+    provider           = local.azure_provider_name
+    implementation     = "artifacts.azure_acr"
+    adapter            = "artifacts.azure_acr"
+    logical_name       = "runtime_images"
+    acr_login_server   = try(local.foundation_contract.acr_login_server, null)
+    project_code_image = "${var.project_code_image_repository}:${var.project_code_image_tag}"
+    distribution_mode  = "registry-push"
+    local_only         = false
   }
 
   artifact_bucket_contract = {
@@ -286,72 +230,49 @@ locals {
     log_base_uri             = local.log_base_uri
     run_artifact_base_uri    = local.run_artifact_base_uri
     distribution_mode        = "s3-compatible-upload"
-    storage_ref              = local.storage_contract.logical_name
     credentials_secret_name  = local.storage_contract.credentials_secret_name
     access_key_id_key        = local.storage_contract.access_key_id_key
     secret_access_key_key    = local.storage_contract.secret_access_key_key
     local_upload_access_mode = "kubectl-port-forward"
     local_only               = false
-    poc_only                 = true
-    future_adapter_shapes    = ["artifacts.azure_blob_or_adls_gen2"]
   }
 
   secrets_contract = {
-    provider              = local.azure_provider_name
-    implementation        = "secrets.kubernetes_secret_on_aks"
-    adapter               = "secrets.kubernetes_secret_on_aks"
-    backend               = "kubernetes"
-    delivery_mode         = "env-from-secret"
-    rotation_mode         = "manual-poc"
-    references_only       = true
-    local_only            = false
-    poc_only              = true
-    future_adapter_shapes = ["secrets.azure_key_vault_external_secrets"]
+    provider       = local.azure_provider_name
+    implementation = "secrets.kubernetes_secret_on_aks"
+    adapter        = "secrets.kubernetes_secret_on_aks"
+    backend        = "kubernetes"
+    local_only     = false
   }
 
   # ADR 0014: the product-level role model, identical on every provider.
   identity_roles = yamldecode(file("${path.root}/../../../../release/identity-roles.yaml"))
 
   identity_contract = {
-    provider              = local.azure_provider_name
-    implementation        = "identity.azure_workload_identity_ready"
-    adapter               = "identity.azure_workload_identity_ready"
-    auth_mode             = "basic-poc"
-    oidc_enabled          = true
-    oidc_issuer_url       = try(local.foundation_contract.oidc_issuer_url, null)
-    workload_identity     = "aks-workload-identity-enabled"
-    local_only            = false
-    poc_only              = true
-    future_adapter_shapes = ["identity.azure_workload_identity", "identity.managed_identity"]
+    provider        = local.azure_provider_name
+    implementation  = "identity.azure_workload_identity_ready"
+    adapter         = "identity.azure_workload_identity_ready"
+    auth_mode       = "basic-poc"
+    oidc_issuer_url = try(local.foundation_contract.oidc_issuer_url, null)
+    local_only      = false
   }
 
   access_contract = {
-    provider              = local.azure_provider_name
-    implementation        = "access.kubectl_port_forward"
-    adapter               = "access.kubectl_port_forward"
-    ingress_mode          = "port-forward"
-    internal_access_mode  = "cluster-dns"
-    external_access_mode  = "localhost-port-forward"
-    tls_mode              = "none-poc"
-    local_only            = false
-    poc_only              = true
-    future_adapter_shapes = ["access.ingress", "access.load_balancer", "access.private_dns"]
+    provider       = local.azure_provider_name
+    implementation = "access.kubectl_port_forward"
+    adapter        = "access.kubectl_port_forward"
+    ingress_mode   = "port-forward"
+    tls_mode       = "none-poc"
+    local_only     = false
   }
 
   observability_contract = {
-    provider              = local.azure_provider_name
-    implementation        = "observability.object_log_archive_on_aks"
-    adapter               = "observability.object_log_archive_on_aks"
-    metrics_enabled       = false
-    tracing_enabled       = false
-    logs_mode             = "s3-compatible-object-archive"
-    log_base_uri          = local.log_base_uri
-    compute_log_uri       = "${local.log_base_uri}/dagster/compute"
-    kubernetes_log_uri    = "${local.log_base_uri}/k8s"
-    artifact_bucket_ref   = local.artifact_bucket_contract.logical_name
-    local_only            = false
-    poc_only              = true
-    future_adapter_shapes = ["observability.loki_grafana", "observability.azure_monitor", "observability.managed_prometheus"]
+    provider        = local.azure_provider_name
+    implementation  = "observability.object_log_archive_on_aks"
+    adapter         = "observability.object_log_archive_on_aks"
+    metrics_enabled = false
+    log_base_uri    = local.log_base_uri
+    local_only      = false
   }
 
   provider_contracts = module.provider_contract.provider_contracts
@@ -397,7 +318,6 @@ module "provider_contract" {
 
   query           = local.query_contract
   catalog_service = local.catalog_contract
-  catalog         = local.catalog_contract
   ops_storage     = local.artifact_bucket_contract
 
   identity = {

@@ -20,14 +20,6 @@ variables {
     artifact_registry   = "artifacts.aws_ecr"
   }
   query = { implementation = "query.trino_on_eks", endpoint = "http://trino.olf-system:8080" }
-  catalog = {
-    catalog_type         = "glue"
-    trino_support        = ["glue"]
-    dagster_support      = ["glue"]
-    floe_support         = ["glue"]
-    dbt_support          = ["glue"]
-    openmetadata_support = ["glue"]
-  }
   ops_storage = {
     implementation           = "artifacts.aws_s3_bucket"
     bucket_name              = "ops"
