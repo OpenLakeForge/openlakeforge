@@ -245,9 +245,9 @@ def test_e2e_run_resolves_installed_layout_via_deployment_context(
 
     captured_context_call: dict = {}
 
-    def _fake_deployment_context(env_arg, *, profile, namespace, cluster_name, project_root, stage):
+    def _fake_deployment_context(env_arg, *, profile, cluster_name, project_root, stage):
         captured_context_call.update(
-            env=env_arg, profile=profile, namespace=namespace, cluster_name=cluster_name, project_root=project_root
+            env=env_arg, profile=profile, cluster_name=cluster_name, project_root=project_root
         )
         return context
 

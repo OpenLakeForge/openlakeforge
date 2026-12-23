@@ -251,7 +251,7 @@ def test_the_slim_shorthand_keeps_the_onprem_profiles_cluster_context(tmp_path: 
     (tmp_path / "openlakeforge.yaml").write_text(_ONPREM_PROFILE, encoding="utf-8")
 
     context = deployment_context(
-        "", profile="slim", namespace="", cluster_name="", project_root=str(tmp_path), stage=""
+        "", profile="slim", cluster_name="", project_root=str(tmp_path), stage=""
     )
 
     assert context.kube_context == "k3d-olf-onprem"

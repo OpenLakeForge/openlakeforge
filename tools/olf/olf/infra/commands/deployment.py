@@ -99,7 +99,6 @@ def deploy(
     provider: str = typer.Option("", "--provider", help=PROVIDER_HELP),
     profile: str = typer.Option("", "--profile", help="Deprecated single-DEV preset shorthand: 'full' or 'slim'."),
     phase: str = typer.Option("all", "--phase", help="'all', 'foundation', 'prefetch', 'platform', or 'artifacts'."),
-    namespace: str = typer.Option("", "--namespace", help="Kubernetes namespace override."),
     stage: str = typer.Option("", "--stage", help="Stage to select: dev, uat, or prod. Defaults to dev."),
     cluster_name: str = typer.Option("", "--cluster-name", help="Local kind cluster name override."),
     kubeconfig_path: str = typer.Option("", "--kubeconfig-path", help="Local kubeconfig file path override."),
@@ -135,7 +134,6 @@ def deploy(
     context = _build_context(
         provider,
         profile=profile,
-        namespace=namespace,
         stage=stage,
         cluster_name=cluster_name,
         kubeconfig_path=kubeconfig_path,
@@ -158,7 +156,6 @@ def plan(
     provider: str = typer.Option("", "--provider", help=PROVIDER_HELP),
     profile: str = typer.Option("", "--profile", help="Deprecated single-DEV preset shorthand: 'full' or 'slim'."),
     phase: str = typer.Option("all", "--phase", help="'all', 'foundation', or 'platform'."),
-    namespace: str = typer.Option("", "--namespace", help="Kubernetes namespace override."),
     stage: str = typer.Option("", "--stage", help="Stage to select: dev, uat, or prod. Defaults to dev."),
     cluster_name: str = typer.Option("", "--cluster-name", help="Local kind cluster name override."),
     kubeconfig_path: str = typer.Option("", "--kubeconfig-path", help="Kubeconfig file path override."),
@@ -184,7 +181,6 @@ def plan(
         context = _build_context(
             provider,
             profile=profile,
-            namespace=namespace,
             stage=stage,
             cluster_name=cluster_name,
             kubeconfig_path=kubeconfig_path,
@@ -226,7 +222,6 @@ def doctor(
     provider: str = typer.Option("", "--provider", help=PROVIDER_HELP),
     profile: str = typer.Option("", "--profile", help="Deprecated single-DEV preset shorthand: 'full' or 'slim'."),
     phase: str = typer.Option("all", "--phase", help="'all', 'foundation', 'platform', or 'artifacts'."),
-    namespace: str = typer.Option("", "--namespace", help="Kubernetes namespace override."),
     stage: str = typer.Option("", "--stage", help="Stage to select: dev, uat, or prod. Defaults to dev."),
     cluster_name: str = typer.Option("", "--cluster-name", help="Local kind cluster name override."),
     kubeconfig_path: str = typer.Option("", "--kubeconfig-path", help="Kubeconfig file path override."),
@@ -243,7 +238,6 @@ def doctor(
         context = _build_context(
             provider,
             profile=profile,
-            namespace=namespace,
             stage=stage,
             cluster_name=cluster_name,
             kubeconfig_path=kubeconfig_path,
@@ -267,7 +261,6 @@ def destroy(
     provider: str = typer.Option("", "--provider", help=PROVIDER_HELP),
     profile: str = typer.Option("", "--profile", help="Deprecated single-DEV preset shorthand: 'full' or 'slim'."),
     phase: str = typer.Option("all", "--phase", help="'all', 'platform', or 'foundation'."),
-    namespace: str = typer.Option("", "--namespace", help="Kubernetes namespace override."),
     stage: str = typer.Option("", "--stage", help="Stage to select: dev, uat, or prod. Defaults to dev."),
     cluster_name: str = typer.Option("", "--cluster-name", help="Local kind cluster name override."),
     kubeconfig_path: str = typer.Option("", "--kubeconfig-path", help="Local kubeconfig file path override."),
@@ -290,7 +283,6 @@ def destroy(
     context = _build_context(
         provider,
         profile=profile,
-        namespace=namespace,
         stage=stage,
         cluster_name=cluster_name,
         kubeconfig_path=kubeconfig_path,
@@ -325,7 +317,6 @@ def destroy(
 
 def status(
     provider: str = typer.Option("", "--provider", help=PROVIDER_HELP),
-    namespace: str = typer.Option("", "--namespace", help="Kubernetes namespace override."),
     stage: str = typer.Option("", "--stage", help="Stage to select: dev, uat, or prod. Defaults to dev."),
     cluster_name: str = typer.Option("", "--cluster-name", help="Local kind cluster name override."),
     kubeconfig_path: str = typer.Option("", "--kubeconfig-path", help="Local kubeconfig file path override."),
@@ -340,7 +331,6 @@ def status(
     context = _build_context(
         provider,
         profile="",
-        namespace=namespace,
         stage=stage,
         cluster_name=cluster_name,
         kubeconfig_path=kubeconfig_path,
@@ -357,7 +347,6 @@ def status(
 def forward(
     provider: str = typer.Option("", "--provider", help=PROVIDER_HELP),
     profile: str = typer.Option("", "--profile", help="Deprecated single-DEV preset shorthand: 'full' or 'slim'."),
-    namespace: str = typer.Option("", "--namespace", help="Kubernetes namespace override."),
     stage: str = typer.Option("", "--stage", help="Stage to select: dev, uat, or prod. Defaults to dev."),
     cluster_name: str = typer.Option("", "--cluster-name", help="Local kind cluster name override."),
     kubeconfig_path: str = typer.Option("", "--kubeconfig-path", help="Local kubeconfig file path override."),
@@ -371,7 +360,6 @@ def forward(
     context = _build_context(
         provider,
         profile=profile,
-        namespace=namespace,
         stage=stage,
         cluster_name=cluster_name,
         kubeconfig_path=kubeconfig_path,

@@ -51,7 +51,6 @@ def _validate_report_target_dir(project_root: Path, override: str) -> None:
 def report_import(
     provider: str = typer.Option("", "--provider", help=PROVIDER_HELP),
     profile: str = typer.Option("", "--profile", help="Deprecated single-DEV preset shorthand: 'full' or 'slim'."),
-    namespace: str = typer.Option("", "--namespace", help="Kubernetes namespace override."),
     stage: str = typer.Option(
         "", "--stage", help="Stage whose Superset receives the reports: dev, uat, or prod. Defaults to dev."
     ),
@@ -67,7 +66,6 @@ def report_import(
     with provider_contract_environment(
         provider=provider,
         profile=profile,
-        namespace=namespace,
         cluster_name=cluster_name,
         kubeconfig_path=kubeconfig_path,
         project_root=project_root,
@@ -109,7 +107,6 @@ def deploy_superset_reports(stage: str = "", environ: Mapping[str, str] | None =
 def report_export(
     provider: str = typer.Option("", "--provider", help=PROVIDER_HELP),
     profile: str = typer.Option("", "--profile", help="Deprecated single-DEV preset shorthand: 'full' or 'slim'."),
-    namespace: str = typer.Option("", "--namespace", help="Kubernetes namespace override."),
     stage: str = typer.Option(
         ...,
         "--stage",
@@ -127,7 +124,6 @@ def report_export(
     with provider_contract_environment(
         provider=provider,
         profile=profile,
-        namespace=namespace,
         cluster_name=cluster_name,
         kubeconfig_path=kubeconfig_path,
         project_root=project_root,

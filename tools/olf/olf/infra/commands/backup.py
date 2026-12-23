@@ -45,7 +45,7 @@ def backup(
     if profile_file:
         context = deployment_context_for_profile(profile_file)
     else:
-        context = deployment_context("", profile="", namespace="", cluster_name="", project_root=project_root)
+        context = deployment_context("", profile="", cluster_name="", project_root=project_root)
     if context.provider.value not in PROVIDERS:
         raise typer.Exit(
             code=fail(

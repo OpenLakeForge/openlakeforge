@@ -112,7 +112,7 @@ def e2e_run(
             )
     else:
         context = deployment_context(
-            env, profile=profile, namespace="", cluster_name="", project_root=project_root, stage=stage
+            env, profile=profile, cluster_name="", project_root=project_root, stage=stage
         )
     # Without --env the profile's provider is the environment (no profile at all resolves to local).
     env = env or context.provider.value
@@ -165,7 +165,7 @@ def e2e_stage_buckets(
 
     # The local platform's state, unless OPENLAKEFORGE_PROVIDER_CONTRACTS_FILE
     # (the nightly exports it) points at a copy.
-    context = deployment_context("local", profile="", namespace="", cluster_name="", project_root="", stage="")
+    context = deployment_context("local", profile="", cluster_name="", project_root="", stage="")
     try:
         contracts = contract_state.load_provider_contracts(
             str(context.paths.platform_terraform_dir), environ=context.command_env(base=os.environ)
@@ -201,7 +201,7 @@ def _run_on_local_stage(
             )
     else:
         context = deployment_context(
-            "local", profile="", namespace="", cluster_name="", project_root=project_root, stage=stage
+            "local", profile="", cluster_name="", project_root=project_root, stage=stage
         )
     env = context.provider.value
     try:
