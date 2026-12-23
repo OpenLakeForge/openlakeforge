@@ -42,7 +42,10 @@ from olf.infra.e2e._person_access import layer_tables
 from olf.infra.e2e._shell import E2EConfig, E2EError, kubectl, load_provider_contracts_or_raise
 
 # What refusals look like. Each is a fragment of the engine's or the catalog's own message.
-DENIAL = ("Permission Error", "403", "Forbidden", "not authorized", "Access Denied", "AccessDenied")
+NOT_GRANTED = ("Forbidden_403",)  # Polaris refusing the person
+# A file of a table Polaris will not vend for: the pod has no credential for its path, so DuckDB turns to its default
+# HTTPS endpoint, which the lock stops at the CA bundle. The other markers are a store refusing the request.
+NO_CREDENTIAL = ("Cannot read a CA certificate bundle", "HTTP 403", "Access Denied", "AccessDenied")
 LOCKED = ("the configuration has been locked",)
 DISABLED = ("disabled by configuration", "disabled through configuration")
 FILTERED = ("only read queries",)
@@ -278,16 +281,19 @@ def check_duckdb_grants(cfg: E2EConfig) -> None:
     silver_file = f"s3://{data_file(objects, silver_table)}"
     gold = f'select count(*) from lake."{schema}"."{table}"'
     refused = {
-        f"the Silver table {tables['silver']}": f'select count(*) from lake."{silver_schema}"."{silver_table}"',
-        f"the Silver file {silver_file}": f"select count(*) from read_parquet('{silver_file}')",
+        f"the Silver table {tables['silver']}": (
+            f'select count(*) from lake."{silver_schema}"."{silver_table}"',
+            NOT_GRANTED,
+        ),
+        f"the Silver file {silver_file}": (f"select count(*) from read_parquet('{silver_file}')", NO_CREDENTIAL),
     }
     problems = []
     with _people(cfg) as client:
         client.read_all(ANALYST, client.submit(ANALYST, gold))
-        for what, sql in refused.items():
+        for what, (sql, markers) in refused.items():
             status, message = _attempt(client, sql)
             log.info(f"  {what}: HTTP {status} {message}")
-            if problem := refusal_problem(what, status, message, DENIAL):
+            if problem := refusal_problem(what, status, message, markers):
                 problems.append(problem)
         client.read_all(ANALYST, client.submit(ANALYST, gold))
     _raise(problems)
@@ -332,7 +338,7 @@ def check_duckdb_lock(cfg: E2EConfig) -> None:
         ("select * from read_text('/etc/passwd')", DISABLED),
         (f"select * from read_text('s3://{other}/olf-e2e')", DISABLED),
         ("ATTACH '/tmp/olf-e2e.db'", DISABLED),
-        (f"CREATE TABLE {probe} (i INTEGER)", DENIAL),
+        (f"CREATE TABLE {probe} (i INTEGER)", NOT_GRANTED),
     ]
     problems = []
     with _people(cfg) as client:
@@ -466,22 +472,9 @@ def check_duckdb_token_access(cfg: E2EConfig) -> None:
 
 
 DUCKDB_SECURITY_CHECKS: tuple[tuple[str, Callable[[E2EConfig], None]], ...] = (
-    ("DuckDB grants: Gold read, Silver and its files refused", check_duckdb_grants),
+    # The lock first: a loosened one also changes why a file read is refused, and should be named as the lock's.
     ("DuckDB pod lock refuses crafted SQL", check_duckdb_lock),
+    ("DuckDB grants: Gold read, Silver and its files refused", check_duckdb_grants),
     ("DuckDB network: the pod and its callers", check_duckdb_network),
     ("DuckDB Quack tokens are not readable by others", check_duckdb_token_access),
 )
-
-
-# TEMPORARY, reverted before the PR: one run reports every security check instead of stopping at the first.
-def _explore(check: Callable[[E2EConfig], None]) -> Callable[[E2EConfig], None]:
-    def run(cfg: E2EConfig) -> None:
-        try:
-            check(cfg)
-        except Exception as exc:
-            log.error(f"EXPLORE {check.__name__}: {exc}")
-
-    return run
-
-
-DUCKDB_SECURITY_CHECKS = tuple((label, _explore(check)) for label, check in DUCKDB_SECURITY_CHECKS)
