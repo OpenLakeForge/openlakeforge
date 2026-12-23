@@ -70,12 +70,7 @@ locals {
   selected_stage           = contains(keys(local.enabled_stages), "dev") ? "dev" : sort(keys(local.enabled_stages))[0]
   selected_stage_namespace = local.stage_namespaces[local.selected_stage]
 
-  # The one governed stage OpenMetadata registers until this adapter follows
-  # the local one to every governed stage (#131). The selected stage need not
-  # have enabled governance, so prefer it when it qualifies, else the first
-  # stage that does.
-  governance_dagster_stage = contains(keys(local.governed_stages), local.selected_stage) ? local.selected_stage : try(sort(keys(local.governed_stages))[0], local.selected_stage)
-  stage_service_accounts   = { for name in keys(local.enabled_stages) : name => "olf-${name}-runtime" }
+  stage_service_accounts = { for name in keys(local.enabled_stages) : name => "olf-${name}-runtime" }
   stage_storage = {
     for name in keys(local.enabled_stages) : name => {
       bronze_bucket_name      = var.bucket_names[name].bronze,
@@ -251,13 +246,7 @@ module "openmetadata" {
   deps_values_file        = "${path.root}/../../../helm/values/local/openmetadata-deps.yaml"
   chart_package_path      = var.openmetadata_chart_package_path
   deps_chart_package_path = var.openmetadata_deps_chart_package_path
-  storage_contract = merge(local.storage_contract, {
-    bucket_name        = local.stage_storage[local.governance_dagster_stage].bronze_bucket_name
-    bronze_bucket_name = local.stage_storage[local.governance_dagster_stage].bronze_bucket_name
-    silver_bucket_name = local.stage_storage[local.governance_dagster_stage].silver_bucket_name
-    gold_bucket_name   = local.stage_storage[local.governance_dagster_stage].gold_bucket_name
-  })
-  postgresql_contract = local.metadata_database_contract
+  postgresql_contract     = local.metadata_database_contract
 
   depends_on = [
     module.polaris,
