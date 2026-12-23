@@ -12,7 +12,6 @@ locals {
   reporting_contract              = merge(module.superset.contract, { provider = "local" })
   artifact_registry_contract      = { provider = "local" }
   artifact_bucket_contract        = { provider = "local" }
-  artifact_contract               = merge(local.artifact_registry_contract, { provider = "local" })
   secrets_contract                = { provider = "local" }
   identity_contract               = { provider = "local" }
   access_contract                 = { provider = "local" }

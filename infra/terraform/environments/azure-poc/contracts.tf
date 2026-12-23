@@ -296,15 +296,6 @@ locals {
     future_adapter_shapes    = ["artifacts.azure_blob_or_adls_gen2"]
   }
 
-  artifact_contract = merge(local.artifact_registry_contract, {
-    implementation        = "artifacts.azure_acr_and_s3_compatible_bucket"
-    adapter               = "artifacts.azure_acr_and_s3_compatible_bucket"
-    ops_bucket_name       = local.artifact_bucket_contract.bucket_name
-    artifact_base_uri     = local.artifact_bucket_contract.artifact_base_uri
-    log_base_uri          = local.artifact_bucket_contract.log_base_uri
-    run_artifact_base_uri = local.artifact_bucket_contract.run_artifact_base_uri
-  })
-
   secrets_contract = {
     provider              = local.azure_provider_name
     implementation        = "secrets.kubernetes_secret_on_aks"
