@@ -5,18 +5,15 @@ from typing import Any
 
 import pytest
 from _cloud_support import FakeCloudBackend
-from _tooling_support import RecordingRunner
+from _tooling_support import RecordingRunner, _ok, _toolkit
 
 from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.tooling.process import CommandResult
-from olf.common.tooling.resolver import PathExecutableResolver
-from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud import teardown
 from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 
-_TOOLS = ("terraform", "docker", "kind", "kubectl", "helm", "aws", "az")
 _FACTS = FoundationFacts(
     cluster_name="eks-openlakeforge-poc",
     kube_context="eks-openlakeforge-poc",
@@ -28,29 +25,6 @@ _FACTS = FoundationFacts(
 def _config(tmp_path: Path) -> CloudDeploymentConfig:
     context = DeploymentContext.aws(repo_root=tmp_path)
     return CloudDeploymentConfig.from_environment({}, context=context)
-
-
-def _toolkit(runner: RecordingRunner) -> Toolkit:
-    from olf.common.tooling.docker import Docker
-    from olf.common.tooling.helm import Helm
-    from olf.common.tooling.kind import Kind
-    from olf.common.tooling.kubectl import Kubectl
-    from olf.common.tooling.terraform import Terraform
-
-    resolver = PathExecutableResolver(overrides={tool: Path(tool) for tool in _TOOLS})
-    return Toolkit(
-        runner=runner,
-        resolver=resolver,
-        terraform=Terraform(runner, resolver),
-        helm=Helm(runner, resolver),
-        kubectl=Kubectl(runner, resolver),
-        docker=Docker(runner, resolver),
-        kind=Kind(runner, resolver),
-    )
-
-
-def _ok(stdout: str = "") -> CommandResult:
-    return CommandResult(argv=(), returncode=0, stdout=stdout, stderr="", duration_seconds=0.0)
 
 
 def test_platform_down_deletes_superset_job_destroys_and_deletes_namespace(tmp_path: Path) -> None:
