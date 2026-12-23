@@ -24,6 +24,7 @@ from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from olf.common.contract_state import PROVIDER_CONTRACTS_FILE_ENV
 from olf.common.deployment.inspection import DoctorItem, DoctorReport, base_report, docker_health
 from olf.common.terraform_state import STATE_PROVIDERS, backend_credentials
 from olf.common.tooling import docker as docker_tooling
@@ -47,6 +48,7 @@ class CloudProvider:
     _environ: Mapping[str, str] = field(default_factory=lambda: os.environ)
     # `<running> -> <pinned>`, set when the last `plan` found a higher pinned `spec.cluster.kubernetes_version`.
     kubernetes_upgrade: str | None = field(default=None, init=False)
+    _platform_initialised: bool = field(default=False, init=False, repr=False)
 
     @classmethod
     def create(
@@ -166,6 +168,20 @@ class CloudProvider:
         from olf.infra.deployment.cloud import platform
 
         platform.platform_up(self.config, self.tools, self.backend, self.foundation_facts, env=self.env)
+        self._platform_initialised = True
+
+    def init_platform_state(self) -> None:
+        """Make the platform state readable on a machine that has not applied or planned it. A contract file, or a
+        contract root other than this one, is read as is."""
+        platform_dir = self.config.paths.platform_terraform_dir
+        selected = self._environ.get("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR")
+        if self._platform_initialised or self._environ.get(PROVIDER_CONTRACTS_FILE_ENV):
+            return
+        if selected and Path(selected).resolve() != platform_dir.resolve():
+            return
+        self.config.context.prepare_directories()
+        init_terraform(self.config, self.tools, platform_dir, env=self.env)
+        self._platform_initialised = True
 
     def platform_down(self, confirm_empty: Callable[[str], bool] | None = None) -> None:
         require_no_legacy_tfvars(self.config.terraform.legacy_tfvars)

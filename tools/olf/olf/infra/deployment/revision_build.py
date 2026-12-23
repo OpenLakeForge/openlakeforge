@@ -5,6 +5,7 @@ Shared by `olf infra project build` and the deploy phases, so neither depends on
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from pathlib import Path
@@ -15,6 +16,7 @@ from olf.common.project import ProjectSpec
 if TYPE_CHECKING:
     from olf.common.deployment.context import DeploymentContext
     from olf.infra.artifact_store import RevisionStore
+    from olf.infra.deployment.contract_env import ContractEnvironment
     from olf.infra.deployment.engine import DeploymentProvider
     from olf.infra.project_activation import ProjectActivation
     from olf.infra.project_revision import ProjectRevisionManifest
@@ -55,6 +57,64 @@ def artifact_transport(provider: object) -> str:
 
 
 @contextmanager
+def _platform_contract(
+    provider: DeploymentProvider, context: DeploymentContext, project_root: Path
+) -> Iterator[ContractEnvironment]:
+    """The applied platform's contract environment for `context`'s stage, from an initialised state backend.
+    Never the built-in defaults: a bucket of that name could exist and be written to."""
+    from olf.infra.deployment.cloud.provider import CloudProvider
+    from olf.infra.deployment.contract_env import applied_contract_environment
+    from olf.infra.deployment.local.platform import ensure_staged_platform
+    from olf.infra.deployment.local.provider import LocalProvider
+
+    if isinstance(provider, LocalProvider):
+        ensure_staged_platform(
+            provider.config, provider.tools, env=provider.env, environ={**os.environ, **provider.env}
+        )
+    elif isinstance(provider, CloudProvider):
+        provider.init_platform_state()
+    contract_dir = Path(
+        provider.env.get("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", context.paths.platform_terraform_dir)
+    ).resolve()
+    with applied_contract_environment(
+        contract_terraform_dir=contract_dir,
+        repo_root=project_root,
+        namespace=context.namespace,
+        kube_context=provider.env.get("KUBE_CONTEXT") or context.kube_context,
+        kubeconfig_path=context.paths.kubeconfig_path,
+        port_forward_log_prefix=context.paths.port_forward_log_prefix,
+        environ=provider.env,
+        topology=context.topology,
+        stage=context.stage,
+        require_applied=True,
+    ) as contract:
+        yield contract
+
+
+def require_platform_contract(provider: DeploymentProvider, context: DeploymentContext) -> None:
+    """Stop before anything is built or pushed when the platform contract cannot be read."""
+    from olf.common.deployment.errors import DeploymentError, DeploymentPreconditionError
+    from olf.common.provider_contracts import ProviderContractError
+
+    try:
+        with _platform_contract(provider, context, context.paths.repo_root):
+            pass
+    except (DeploymentError, ProviderContractError) as exc:
+        topology = context.topology
+        if topology.state_store is not None:
+            backend = f"s3://{topology.state_store.bucket} at {topology.state_store.endpoint}"
+        elif topology.state_namespace is not None:
+            backend = f"the Kubernetes state backend in namespace '{topology.state_namespace}'"
+        else:
+            backend = f"the {context.provider.value} platform root"
+        raise DeploymentPreconditionError(
+            f"cannot read the platform contract of profile '{topology.profile_name}' from the Terraform state in "
+            f"{backend}: {exc}\nCheck access to that state, or apply the platform first with "
+            "`olf infra deploy --phase platform`. Nothing was built."
+        ) from exc
+
+
+@contextmanager
 def provider_revision_store(
     provider: DeploymentProvider, context: DeploymentContext, project_root: Path, *, via: str = "", output: str = ""
 ) -> Iterator[RevisionStore]:
@@ -62,12 +122,8 @@ def provider_revision_store(
     from olf.common.deployment.errors import DeploymentError
     from olf.common.provider_contracts import ProviderContractError
     from olf.infra.artifact_store import ArtifactStoreError
-    from olf.infra.deployment.contract_env import applied_contract_environment
     from olf.infra.k8s import KubectlError
 
-    contract_dir = Path(
-        provider.env.get("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", context.paths.platform_terraform_dir)
-    ).resolve()
     with ExitStack() as stack:
         try:
             # Building against an unreachable platform is the same outcome as
@@ -77,19 +133,7 @@ def provider_revision_store(
             # the store is wrapped: a failure in the body belongs to whatever
             # the caller is doing with it, and reporting that as an artifact
             # store problem would misname it.
-            contract = stack.enter_context(
-                applied_contract_environment(
-                    contract_terraform_dir=contract_dir,
-                    repo_root=project_root,
-                    namespace=context.namespace,
-                    kube_context=provider.env.get("KUBE_CONTEXT") or context.kube_context,
-                    kubeconfig_path=context.paths.kubeconfig_path,
-                    port_forward_log_prefix=context.paths.port_forward_log_prefix,
-                    environ=provider.env,
-                    topology=context.topology,
-                    stage=context.stage,
-                )
-            )
+            contract = stack.enter_context(_platform_contract(provider, context, project_root))
             store = stack.enter_context(
                 revision_store(via=via or artifact_transport(provider), output=output, environ=contract)
             )
@@ -135,6 +179,7 @@ def build_stage_revision(
     """
     from olf.infra.project_revision import resolve_image_digest
 
+    require_platform_contract(provider, context)
     image = resolve_image_digest(provider.build_project_image(push=push))
     return publish_project_revision(
         project, image=image, open_store=lambda root: provider_revision_store(provider, context, root)

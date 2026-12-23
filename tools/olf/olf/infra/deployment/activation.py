@@ -1214,6 +1214,7 @@ def deploy_revision(
             environ=env,
             topology=context.topology,
             stage=context.stage,
+            require_applied=True,
         ) as contract_environ:
             require_keyed_profile(
                 manifest.runtime_contract_version,
