@@ -184,6 +184,45 @@ run "the_ops_bucket_identities_hold_the_documented_grants" {
   }
 }
 
+run "an_alert_state_prefix_without_a_trailing_slash_is_refused" {
+  command = plan
+
+  variables {
+    alert_state_reader_credentials = {
+      namespace               = "olf-system"
+      credentials_secret_name = "x"
+      ops_bucket_name         = "ops"
+      prefix                  = "alerts/state"
+    }
+  }
+
+  expect_failures = [var.alert_state_reader_credentials]
+}
+
+run "a_quality_reader_stage_that_could_widen_the_prefix_is_refused" {
+  command = plan
+
+  variables {
+    quality_reader_credentials = {
+      "dev*" = { namespace = "olf-system", credentials_secret_name = "x", ops_bucket_name = "ops" }
+    }
+  }
+
+  expect_failures = [var.quality_reader_credentials]
+}
+
+run "a_quality_sync_stage_that_could_widen_the_prefix_is_refused" {
+  command = plan
+
+  variables {
+    quality_sync_credentials = {
+      "dev*" = { namespace = "olf-system", credentials_secret_name = "x", ops_bucket_name = "ops" }
+    }
+  }
+
+  expect_failures = [var.quality_sync_credentials]
+}
+
 run "no_row_is_added_for_an_identity_the_deployment_does_not_need" {
   command = plan
 
