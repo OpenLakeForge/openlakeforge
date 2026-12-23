@@ -17,7 +17,7 @@ import requests
 
 from olf.common.distribution import runtime_layout
 from olf.common.edge import pinned_address
-from olf.common.profile import load_deployment_profile
+from olf.common.profile import QueryEngine, load_deployment_profile
 from olf.common.toolchain.manager import default_home
 
 CLI_CLIENT = "olf-cli"
@@ -49,6 +49,7 @@ class Instance:
     dex: bool = False
     # The routes' scheme, which the API is reached with when there is no issuer to take it from.
     scheme: str = "https"
+    query_engine: QueryEngine = QueryEngine.TRINO
 
     @property
     def anonymous(self) -> bool:
@@ -83,7 +84,9 @@ def resolve_instance(profile_file: str) -> Instance:
     issuer = identity.issuer_url if identity.issuer == "external" else f"{scheme}://auth.{access.base_domain}"
     assert issuer is not None  # validated: issuer 'external' requires issuer_url
     client_id = (identity.client_ids or {}).get(CLI_CLIENT, CLI_CLIENT)
-    return Instance(access.base_domain, issuer, client_id, dex=identity.issuer == "github")
+    return Instance(
+        access.base_domain, issuer, client_id, dex=identity.issuer == "github", query_engine=profile.query_engine
+    )
 
 
 def verify() -> bool | str:

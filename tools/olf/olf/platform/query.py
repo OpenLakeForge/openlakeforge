@@ -5,6 +5,9 @@ token, twice: as the bearer Trino authenticates, and as the `token` extra
 credential its stage's catalog hands to Polaris. Polaris's grants decide
 what the person reads and writes, so every refusal is explained from the error
 Trino passes on, whose own message names neither the role nor the reason.
+
+On a DuckDB deployment (ADR 0026) the query goes through the platform API's
+query routes instead, which are read-only and explain their own refusals.
 """
 
 from __future__ import annotations
@@ -12,6 +15,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -31,12 +35,16 @@ from openlakeforge_services.trino import (
 )
 
 from olf.common.log import fail
+from olf.common.profile import QueryEngine
+from olf.platform import api
 from olf.platform import session as sessions
 from olf.platform.output import table
 
 FORMATS = ("table", "csv", "json")
 STAGES = ("dev", "uat", "prod")
 SOURCE = "olf-query"
+_POD_WAIT_SECONDS = 120
+_INTERRUPTED = 130
 
 
 def statement_url(instance: sessions.Instance, stage: str) -> str:
@@ -120,6 +128,52 @@ def explain(error: dict[str, Any], stage: str) -> str:
     return text or "the query failed without an error message."
 
 
+def run_through_api(instance: sessions.Instance, sql: str, stage: str) -> TrinoResult:
+    """Every row of a read on the person's DuckDB pod; Ctrl-C cancels it there."""
+    queries = f"/v1/stages/{stage}/queries"
+    # A submit to a cold pod can outlast the client's request timeout, so the pod is opened first.
+    deadline = time.monotonic() + _POD_WAIT_SECONDS
+    waiting = False
+    while api.post(instance, f"{queries}/pod", {})["state"] != "ready":
+        if time.monotonic() >= deadline:
+            raise sessions.PlatformError(f"your query pod was not ready after {_POD_WAIT_SECONDS} s; try again")
+        if not waiting:
+            typer.echo("waiting for your query pod to start...", err=True)
+            waiting = True
+        time.sleep(2)
+    try:
+        page = api.post(instance, queries, {"sql": sql})
+    except KeyboardInterrupt:
+        typer.echo(
+            "interrupted before the query had an id to cancel; it may run until its time limit",
+            err=True,
+        )
+        raise typer.Exit(code=_INTERRUPTED) from None
+    query_path = f"{queries}/{page['id']}"
+    try:
+        columns, rows = page["columns"], list(page["rows"])
+        while page["status"] != "cancelled" and not page["truncated"] and page["next_cursor"]:
+            page = api.get(instance, query_path, {"cursor": page["next_cursor"]})
+            # A page of a statement still running names no columns yet.
+            columns = columns or page["columns"]
+            rows += page["rows"]
+            if not page["rows"] and page["next_cursor"]:
+                time.sleep(0.5)
+    except KeyboardInterrupt:
+        try:
+            api.delete(instance, query_path)
+        except sessions.PlatformError as exc:
+            typer.echo(f"interrupted, but the query could not be cancelled: {exc}", err=True)
+        else:
+            typer.echo("query cancelled", err=True)
+        raise typer.Exit(code=_INTERRUPTED) from None
+    if page["status"] == "cancelled":
+        raise sessions.PlatformError("the query was cancelled before it finished")
+    if page["truncated"]:
+        raise sessions.PlatformError("the platform API cut the result short; narrow the query")
+    return TrinoResult([column["name"] for column in columns], rows)
+
+
 def json_keys(columns: Sequence[str]) -> list[str]:
     """Column names as object keys: a repeated name (`SELECT 1 AS id, 2 AS id`, a join) gets `_2`, `_3`, so no
     value is dropped."""
@@ -161,6 +215,9 @@ def query(
     SQL names `<schema>.<table>`. What you may read or write on each stage and
     layer is your role's `data_access` row, enforced by Polaris. Operators who
     need the stage's workload user use `olf infra query`.
+
+    With the DuckDB query engine, queries only read, and SQL names
+    `lake.<schema>.<table>`.
     """
     if output_format not in FORMATS:
         raise typer.Exit(code=fail(f"unknown --format {output_format!r}; expected table, csv, or json."))
@@ -183,13 +240,16 @@ def query(
                 "operators can use `olf infra query`, which runs as the stage's workload user"
             )
         _, claims = person_token(instance)
-        result = run_statement(
-            statement_url(instance, stage),
-            sql,
-            bearer=lambda: sessions.active_session(instance).id_token,
-            user=str(claims["email"]),
-            stage=stage,
-        )
+        if instance.query_engine is QueryEngine.DUCKDB:
+            result = run_through_api(instance, sql, stage)
+        else:
+            result = run_statement(
+                statement_url(instance, stage),
+                sql,
+                bearer=lambda: sessions.active_session(instance).id_token,
+                user=str(claims["email"]),
+                stage=stage,
+            )
     except (sessions.PlatformError, OSError, ValueError) as exc:
         raise typer.Exit(code=fail(str(exc))) from exc
     typer.echo(render(result, output_format), nl=False)
