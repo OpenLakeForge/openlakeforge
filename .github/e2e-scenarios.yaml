@@ -3,7 +3,8 @@
 # A scenario deploys `base` with its `spec` merged over it, or the repository's `profile` as it is. It then runs its
 # `groups` of the full e2e suite (`olf infra e2e run --help` lists them) in DEV, with the `core` checks unless `checks`
 # says `all`, which adds the drills. With `promote`, the same revision is then activated in PROD, and those groups run
-# there. One DEV stage on the Slim preset keeps a run short; a scenario turns on only what its groups check.
+# there. One DEV stage on the Slim preset keeps a run short; a scenario turns on only what its groups check. Those
+# marked `weekly` are slow and test what rarely changes: they run on Saturdays, the others every night.
 base:
   apiVersion: openlakeforge.io/v1beta1
   kind: DeploymentProfile
@@ -94,3 +95,39 @@ scenarios:
     profile: openlakeforge.conformance.yaml
     groups: [isolation, governance]
     promote: [isolation, governance, observability]
+
+  logs:
+    weekly: true
+    spec:
+      compute:
+        engine: trino
+    checks: all
+    groups: [logs]
+  # Full, because the dashboard latency needs Superset.
+  measurements:
+    weekly: true
+    spec:
+      preset: full
+    checks: all
+    groups: [measurements]
+  # The last three end with a drill of their own, a step of the workflow. Their groups only build the data it needs.
+  image-pull:
+    weekly: true
+    spec:
+      project:
+        image:
+          repository: ghcr.io/openlakeforge/openlakeforge/project-code-nightly
+          pull_secret_ref:
+            name: ghcr-pull
+    groups: [data]
+  # No PROD group: the drill runs PROD's checks itself, once PROD is back.
+  stage-removal:
+    weekly: true
+    profile: openlakeforge.conformance.yaml
+    groups: [isolation]
+    promote: []
+  restore:
+    weekly: true
+    profile: openlakeforge.conformance.yaml
+    groups: [analytics]
+    promote: [analytics]
