@@ -24,7 +24,6 @@ from typing import TYPE_CHECKING, Any
 
 from openlakeforge_core import inventory_for
 
-from olf.common.contract_validation import V2_SCHEMA_VERSION
 from olf.common.profile import DeploymentTopology, StageName
 from olf.common.provider_contracts import parse_provider_contracts
 from olf.infra.access import ACCESS_ENV, contract_access
@@ -32,7 +31,6 @@ from olf.infra.access import ACCESS_ENV, contract_access
 if TYPE_CHECKING:
     pass
 
-PROVIDER_CONTRACT_SCHEMA_VERSION = V2_SCHEMA_VERSION
 CONTRACT_STAGE_ENV = "OPENLAKEFORGE_CONTRACT_STAGE"
 
 

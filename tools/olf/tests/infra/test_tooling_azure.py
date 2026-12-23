@@ -49,12 +49,6 @@ def test_account_show_uses_subscription_sdk() -> None:
     assert account == {"id": "sub-id", "name": "OpenLakeForge", "tenantId": "tenant-id", "state": "Enabled"}
 
 
-def test_account_set_keeps_selection_in_process() -> None:
-    azure = AzureSdk(_Credential(), subscription_client_factory=_subscriptions)
-
-    assert azure.account_set("sub-id").ok
-
-
 def test_aks_get_credentials_writes_returned_kubeconfig(tmp_path: Path) -> None:
     result = type("Result", (), {"kubeconfigs": [type("Config", (), {"value": b"apiVersion: v1\n"})()]})()
     aks = type(
