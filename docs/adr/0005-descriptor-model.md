@@ -126,8 +126,8 @@ commands in `tools/olf/olf/common/scaffold/`.
 - 2026-10-29 (#545): D2, D3 added: `governance.yml` replaces `lakehouse.yaml`;
   table, source and dashboard lists are removed.
 - 2026-10-30 (#342): D5 added: `Source` resources gain an optional `load` block.
-- 2026-11-07 (#917): D1, D7: `Governance` is `v1beta2`; `v1beta1` fails with a
-  pointer to `olf project migrate`.
+- 2026-11-07 (#917): D1, D7: `Governance` is `v1beta2`, with products nested
+  under their domain; `v1beta1` fails with a pointer to `olf project migrate`.
 - 2026-11-07 (#995): D1, D7: `Source` is `v1beta1`; `v1alpha3` fails with a
   pointer to `olf project migrate`.
 - 2026-11-07 (#994): D3: a product's Dagster definition defaults to what dbt and

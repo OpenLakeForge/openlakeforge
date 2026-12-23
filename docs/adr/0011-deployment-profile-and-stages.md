@@ -280,7 +280,7 @@ nothing yet. The fields are decided here and implemented by #1931
 - 2026-10-02 (#264): D5: optional `spec.access` (ADR 0013).
 - 2026-10-09: D5, D11: optional `spec.identity`.
 - 2026-10 (#538): D8 added.
-- 2026-10-30 (#323): D6 added: sizing by name.
+- 2026-10-30 (#323): D6 added: sizing by name. D11 now excludes only raw values.
 - 2026-10-31 (#326): D7: volumes grow in place.
 - 2026-11-06: D12: `--provider` defaults to the profile's, and an invalid
   profile fails closed even with `--profile`.

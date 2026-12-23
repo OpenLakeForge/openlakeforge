@@ -268,7 +268,7 @@ and `packages/platform-api/tests/test_log_reads.py`.
   reports.
 - 2026-11-21 (#1365): D9: log reads are bounded.
 - 2026-12-09 (#1404): D1: a release publishes and signs the image, and
-  deployments use that pin; on kind, `BUILD_PLATFORM_API_IMAGE` or a non-amd64
-  host still builds it from source.
+  deployments use that pin unless `PLATFORM_API_IMAGE` names another; on kind,
+  `BUILD_PLATFORM_API_IMAGE` or a non-amd64 host still builds it from source.
 - 2026-12-18 (#1947): D3: on Scaleway the API's keys are scoped by IAM verbs,
   not by prefix.
