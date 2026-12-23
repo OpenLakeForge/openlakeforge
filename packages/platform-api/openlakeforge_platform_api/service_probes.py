@@ -64,6 +64,7 @@ from openlakeforge_core.quality_sync import (
 )
 from openlakeforge_services.base import ServiceClientError
 from openlakeforge_services.dagster import DagsterClient
+from openlakeforge_services.logs import is_missing_key
 
 from openlakeforge_platform_api.models import ServiceName
 from openlakeforge_platform_api.spool_probe import PATH as SPOOL_PATH
@@ -510,7 +511,7 @@ class ServiceProbes:
             body = self._summary_store.get_object(Bucket=bucket, Key=key)["Body"].read(_SUMMARY_MAX_BYTES + 1)
         except ClientError as exc:
             code = str(exc.response.get("Error", {}).get("Code", ""))
-            if code not in {"NoSuchKey", "404"}:
+            if not is_missing_key(exc):
                 raise ProbeError(f"the object store refused the summary read ({code or 'unknown error'})") from exc
         except BotoCoreError as exc:
             raise ProbeError(f"the object store is unreachable: {type(exc).__name__}") from exc

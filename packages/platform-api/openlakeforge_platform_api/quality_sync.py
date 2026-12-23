@@ -21,8 +21,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
-import boto3
-from botocore.config import Config
 from openlakeforge_core.quality_sync import OmStatus
 from openlakeforge_services.base import ServiceClientError
 from openlakeforge_services.openmetadata import OpenMetadataClient
@@ -35,6 +33,7 @@ from openlakeforge_services.quality_publisher import (
     SyncStore,
 )
 
+from openlakeforge_platform_api.s3 import s3_client
 from openlakeforge_platform_api.settings import SettingsError
 
 MAX_LIMIT = 200
@@ -182,13 +181,14 @@ def _object_store(settings: ReconcilerSettings, environ: Mapping[str, str]) -> S
     secret_key = environ.get("AWS_SECRET_ACCESS_KEY")
     if not access_key or not secret_key:
         raise SettingsError("AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY must be set")
-    client: SyncStore = boto3.client(
-        "s3",
+    client: SyncStore = s3_client(
         endpoint_url=settings.s3_endpoint_url,
-        region_name=settings.s3_region,
-        aws_access_key_id=access_key,
-        aws_secret_access_key=secret_key,
-        config=Config(s3={"addressing_style": "path"}, connect_timeout=5, read_timeout=10, retries={"max_attempts": 2}),
+        region=settings.s3_region,
+        access_key=access_key,
+        secret_key=secret_key,
+        connect_timeout=5,
+        read_timeout=10,
+        max_attempts=2,
     )
     return client
 

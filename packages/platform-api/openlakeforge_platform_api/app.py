@@ -9,9 +9,7 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import NoReturn, cast
 
-import boto3
 import requests
-from botocore.config import Config
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from fastapi.routing import APIRoute
@@ -44,13 +42,13 @@ from openlakeforge_platform_api.audit import record as audit_record
 from openlakeforge_platform_api.models import Health, QueryPod, WhoAmI
 from openlakeforge_platform_api.permissions import ANONYMOUS, EVERY_STAGE, Permission, PermissionMatrix
 from openlakeforge_platform_api.quality_health import QualityReader, s3_quality_reader
+from openlakeforge_platform_api.s3 import s3_client
 from openlakeforge_platform_api.service_probes import (
     PROBE_TIMEOUT,
     ListableStore,
     ReadableStore,
     ServiceProbes,
     StageProber,
-    bounded_s3_config,
 )
 from openlakeforge_platform_api.service_tokens import ReviewUnavailable, ServiceTokenValidator
 from openlakeforge_platform_api.settings import (
@@ -214,20 +212,20 @@ def _object_store(settings: Settings) -> ObjectStore | None:
     left to boto3's credential chain, a missing key falls through to the
     instance metadata endpoint, which NetworkPolicy drops, so every request
     would hang until that times out. Creating the client opens no connection,
-    so the API starts without the store. Path-style addressing because
-    SeaweedFS serves buckets under one host.
+    so the API starts without the store.
     """
     access_key = os.environ.get("AWS_ACCESS_KEY_ID")
     secret_key = os.environ.get("AWS_SECRET_ACCESS_KEY")
     if not (settings.log_archives or settings.platform_log_archive) or not access_key or not secret_key:
         return None
-    client: ObjectStore = boto3.client(
-        "s3",
+    client: ObjectStore = s3_client(
         endpoint_url=settings.s3_endpoint_url,
-        region_name=settings.s3_region,
-        aws_access_key_id=access_key,
-        aws_secret_access_key=secret_key,
-        config=Config(s3={"addressing_style": "path"}, connect_timeout=5, read_timeout=30, retries={"max_attempts": 2}),
+        region=settings.s3_region,
+        access_key=access_key,
+        secret_key=secret_key,
+        connect_timeout=5,
+        read_timeout=30,
+        max_attempts=2,
     )
     return client
 
@@ -242,13 +240,14 @@ def _audit_store(settings: Settings) -> ObjectWriter | None:
     secret_key = os.environ.get(AUDIT_SECRET_KEY_ENV)
     if not settings.audit_base_uri or not access_key or not secret_key:
         return None
-    client: ObjectWriter = boto3.client(
-        "s3",
+    client: ObjectWriter = s3_client(
         endpoint_url=settings.s3_endpoint_url,
-        region_name=settings.s3_region,
-        aws_access_key_id=access_key,
-        aws_secret_access_key=secret_key,
-        config=Config(s3={"addressing_style": "path"}, connect_timeout=5, read_timeout=10, retries={"max_attempts": 2}),
+        region=settings.s3_region,
+        access_key=access_key,
+        secret_key=secret_key,
+        connect_timeout=5,
+        read_timeout=10,
+        max_attempts=2,
     )
     return client
 
@@ -283,13 +282,14 @@ def _files_store(settings: Settings) -> files.FileStore | None:
     secret_key = os.environ.get(FILES_SECRET_KEY_ENV)
     if not settings.file_buckets or not access_key or not secret_key:
         return None
-    client = boto3.client(
-        "s3",
+    client = s3_client(
         endpoint_url=settings.s3_endpoint_url,
-        region_name=settings.s3_region,
-        aws_access_key_id=access_key,
-        aws_secret_access_key=secret_key,
-        config=Config(s3={"addressing_style": "path"}, connect_timeout=5, read_timeout=30, retries={"max_attempts": 2}),
+        region=settings.s3_region,
+        access_key=access_key,
+        secret_key=secret_key,
+        connect_timeout=5,
+        read_timeout=30,
+        max_attempts=2,
     )
     # boto3-stubs types the client's calls with TypedDicts; the Protocol names only the calls and arguments used.
     return cast("files.FileStore", client)
@@ -306,15 +306,14 @@ def _alert_state_store(settings: Settings) -> alert_routes.StateStore | None:
         return None
     return cast(
         alert_routes.StateStore,
-        boto3.client(
-            "s3",
+        s3_client(
             endpoint_url=settings.s3_endpoint_url,
-            region_name=settings.s3_region,
-            aws_access_key_id=access_key,
-            aws_secret_access_key=secret_key,
-            config=Config(
-                s3={"addressing_style": "path"}, connect_timeout=5, read_timeout=5, retries={"max_attempts": 1}
-            ),
+            region=settings.s3_region,
+            access_key=access_key,
+            secret_key=secret_key,
+            connect_timeout=5,
+            read_timeout=5,
+            max_attempts=1,
         ),
     )
 
@@ -324,8 +323,8 @@ def _probe_store(settings: Settings) -> ListableStore | None:
 
     The files key, because it may list each stage's buckets: the log reader's key is scoped to the archive prefixes
     and could not list a bucket's root. The probes only ever call list_objects_v2 with it, and get_object on a governed
-    stage's quality-sync summary. The client is built with `bounded_s3_config` so a hung store cannot hold a probe
-    thread longer than the probe timeout.
+    stage's quality-sync summary. One attempt, bounded by the probe timeout, so a hung store cannot hold a probe
+    thread longer than that.
     """
     access_key = os.environ.get(FILES_ACCESS_KEY_ENV)
     secret_key = os.environ.get(FILES_SECRET_KEY_ENV)
@@ -334,13 +333,14 @@ def _probe_store(settings: Settings) -> ListableStore | None:
     # boto3's stubs type list_objects_v2 by keyword, which the probe's one-method Protocol cannot express.
     return cast(
         ListableStore,
-        boto3.client(
-            "s3",
+        s3_client(
             endpoint_url=settings.s3_endpoint_url,
-            region_name=settings.s3_region,
-            aws_access_key_id=access_key,
-            aws_secret_access_key=secret_key,
-            config=bounded_s3_config(PROBE_TIMEOUT).merge(Config(s3={"addressing_style": "path"})),
+            region=settings.s3_region,
+            access_key=access_key,
+            secret_key=secret_key,
+            connect_timeout=PROBE_TIMEOUT.total_seconds(),
+            read_timeout=PROBE_TIMEOUT.total_seconds(),
+            max_attempts=1,
         ),
     )
 
@@ -357,13 +357,14 @@ def _archive_probe_store(settings: Settings) -> ListableStore | None:
         return None
     return cast(
         ListableStore,
-        boto3.client(
-            "s3",
+        s3_client(
             endpoint_url=settings.s3_endpoint_url,
-            region_name=settings.s3_region,
-            aws_access_key_id=access_key,
-            aws_secret_access_key=secret_key,
-            config=bounded_s3_config(PROBE_TIMEOUT).merge(Config(s3={"addressing_style": "path"})),
+            region=settings.s3_region,
+            access_key=access_key,
+            secret_key=secret_key,
+            connect_timeout=PROBE_TIMEOUT.total_seconds(),
+            read_timeout=PROBE_TIMEOUT.total_seconds(),
+            max_attempts=1,
         ),
     )
 

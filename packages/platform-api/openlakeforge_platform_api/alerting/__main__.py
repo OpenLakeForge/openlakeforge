@@ -16,9 +16,7 @@ import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
-import boto3
 import certifi
-from botocore.config import Config
 from openlakeforge_core.alert_policy import load_alert_policy
 from openlakeforge_core.alerts import PAYLOAD_SCHEMA
 from openlakeforge_core.descriptors import LakehouseDescriptorError
@@ -31,6 +29,7 @@ from openlakeforge_platform_api.alerting.service_health import StageHealthReader
 from openlakeforge_platform_api.alerting.settings import GITHUB_DISCUSSIONS, EvaluatorSettings, ReceiverSetting
 from openlakeforge_platform_api.alerting.store import AlertObjectStore, AlertStore, StoreError
 from openlakeforge_platform_api.quality_health import QualityReader, s3_quality_reader
+from openlakeforge_platform_api.s3 import s3_client
 from openlakeforge_platform_api.settings import SettingsError
 
 SETTINGS_ENV = "OPENLAKEFORGE_ALERTS_SETTINGS"
@@ -233,13 +232,14 @@ def _object_store(settings: EvaluatorSettings) -> AlertObjectStore:
     secret_key = os.environ.get(SECRET_KEY_ENV)
     if not access_key or not secret_key:
         raise SettingsError(f"{ACCESS_KEY_ENV} and {SECRET_KEY_ENV} must be set")
-    client: AlertObjectStore = boto3.client(
-        "s3",
+    client: AlertObjectStore = s3_client(
         endpoint_url=settings.s3_endpoint_url,
-        region_name=settings.s3_region,
-        aws_access_key_id=access_key,
-        aws_secret_access_key=secret_key,
-        config=Config(s3={"addressing_style": "path"}, connect_timeout=5, read_timeout=10, retries={"max_attempts": 2}),
+        region=settings.s3_region,
+        access_key=access_key,
+        secret_key=secret_key,
+        connect_timeout=5,
+        read_timeout=10,
+        max_attempts=2,
     )
     return client
 
