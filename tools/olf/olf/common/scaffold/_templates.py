@@ -226,17 +226,12 @@ def incremental_example_csv(load: IncrementalLoad) -> str:
     return ",".join(columns) + "\n" + ",".join(values[column] for column in columns) + "\n"
 
 
-def render_dlt_loader(*, source: str, resources: tuple[str, ...]) -> str:
-    entities_tuple = ", ".join(f'"{name}"' for name in resources)
-    if len(resources) == 1:
-        entities_tuple += ","
+def render_dlt_loader(*, source: str) -> str:
     return f'''from __future__ import annotations
 
 from pathlib import Path
 
 from openlakeforge_runtime.bronze_csv import BronzeLoadResult, load_entities_to_bronze
-
-{source.upper()}_ENTITIES = ({entities_tuple})
 
 _SOURCE_DIR = Path(__file__).resolve().parents[1]
 _RAW_DIR = _SOURCE_DIR / "examples"
@@ -253,11 +248,6 @@ def load_{source}_entities_to_bronze(
         raw_dir=raw_dir or _RAW_DIR,
         bronze_prefix=_BRONZE_PREFIX,
     )
-
-
-def load_all_entities_to_bronze(raw_dir: Path | None = None) -> dict[str, BronzeLoadResult]:
-    """Load every resource declared in ``bronze/{source}/source.yaml``."""
-    return load_{source}_entities_to_bronze({source.upper()}_ENTITIES, raw_dir=raw_dir)
 '''
 
 

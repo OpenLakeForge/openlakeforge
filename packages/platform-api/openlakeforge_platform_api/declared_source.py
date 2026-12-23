@@ -27,6 +27,7 @@ from openlakeforge_core.project_activation import ProjectActivationError, read_a
 from openlakeforge_core.project_revision import ProjectRevisionError, revision_prefix, sidecar_components, sidecar_key
 from openlakeforge_core.semantic import SemanticInventory
 from openlakeforge_core.semantic_validate import DbtModel, scan_dbt_models
+from openlakeforge_services.logs import is_missing_key
 
 log = logging.getLogger(__name__)
 
@@ -71,7 +72,7 @@ class _Reader:
             body = self._store.get_object(Bucket=self._bucket, Key=key)["Body"]
             content: bytes = body.read(limit + 1)
         except ClientError as exc:
-            if exc.response.get("Error", {}).get("Code") in ("NoSuchKey", "404"):
+            if is_missing_key(exc):
                 return None
             log.warning("the ops bucket refused a read of a project revision object: %s", exc)
             raise DeclaredUnavailable("the object store refused the read of the activated project") from exc

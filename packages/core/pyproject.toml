@@ -9,6 +9,10 @@ description = "Canonical provider-neutral domain model for OpenLakeForge"
 requires-python = ">=3.12"
 dependencies = ["PyYAML>=6.0,<7"]
 
+[project.optional-dependencies]
+# For openlakeforge_core.oidc alone.
+oidc = ["pyjwt[crypto]>=2.10,<3"]
+
 [tool.setuptools.packages.find]
 include = ["openlakeforge_core*"]
 

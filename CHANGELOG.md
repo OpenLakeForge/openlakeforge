@@ -30,9 +30,18 @@ for how a release is cut and verified.
   `spec.provider.account.resource_group` (#1933).
 - `olf infra contracts env` and its old path `olf contracts env`. It failed with an
   uncaught error on any applied platform, and nothing used it.
+- `--namespace` on `olf infra deploy`, `plan`, `doctor`, `destroy`, `status`, `forward`,
+  `report import`, `report export`, `dbt parse`, `catalog sync-namespaces` and
+  `openmetadata deploy-metadata`, `drift`, `quality-sync`, `bootstrap`, `list-domains`. Each always
+  refused it; namespaces come from the Deployment Profile. Use `--stage` to select a stage where
+  the command has it.
 
 ### Added
 
+- A published `scaleway` or `ovhcloud` stack deploys the platform API at `/api`, validating every
+  token against its issuer, so `olf runs list` and the Portal's run views work for a signed-in
+  person. `olf query` there is still not served. Apply the platform to take effect; a published
+  deploy now needs the platform API image, like a forwarded one (#2008).
 - With `spec.query.engine: duckdb` (experimental), `olf query` runs through the Platform API: it
   only reads, names tables `lake.<schema>.<table>`, and Ctrl-C cancels the query (#1997).
 - `olf infra e2e run --group <name>` (repeatable) runs one part of the full suite after the product
@@ -99,13 +108,25 @@ for how a release is cut and verified.
 
 ### Fixed
 
+- A failed read or write of the artifact store names the S3 error code and the
+  endpoint. On `ovhcloud`, olf retries a refusal of the platform key
+  (`InvalidAccessKeyId`, `SignatureDoesNotMatch`) for about two minutes before
+  failing. On `ovhcloud`, `scaleway` and `onprem`, an empty S3 endpoint is now
+  an error instead of a request to AWS (#1983).
 - On Polars, DuckDB and Spark, the dbt step of a job `jobs.yml` does not list now
   takes the `dbt` part of `spec.jobs.size`, not the run pod's resources (#1944).
+- `olf infra deploy --phase artifacts` initialises the Terraform state backend, so it
+  works from a machine that never deployed. It, `olf infra project build` and
+  `olf infra project deploy` now stop when the platform contract cannot be read,
+  before building an image, instead of using the default bucket names (#2057).
 - The run pod of a job `jobs.yml` does not list now requests the `run` part of
   `spec.jobs.size`. It used to take the code server's 500m and 384Mi request,
   whatever the size (#1944).
 - The platform API answers 503, not 500, when the issuer's key set is not JSON or
   its discovery document is not an object.
+- On `onprem`, a project that needs its image built but names no `spec.project.image.repository`
+  is refused by `olf infra deploy` before anything changes, and fails `olf infra doctor`, instead
+  of failing after the platform is applied (#2059).
 - `olf infra maintenance run --layer gold` reports the expired snapshots and
   orphan files where Polaris catalogs Gold, and the orphan bytes with `--json`. It
   dropped them.

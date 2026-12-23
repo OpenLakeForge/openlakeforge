@@ -80,7 +80,6 @@ def deployment_context(
     provider: str,
     *,
     profile: str,
-    namespace: str,
     cluster_name: str,
     kubeconfig_path: str = "",
     project_root: str = "",
@@ -133,19 +132,6 @@ def deployment_context(
 
     topology = resolve_topology(layout.project_root, provider=requested_provider, preset=profile)
     resolved_provider = topology.provider
-    if namespace:
-        # Every stage-aware root (local, azure, aws) derives
-        # `olf-system` and `olf-<stage>` from the resolved topology, so an
-        # override here would only rename what the artifacts and forwarding
-        # paths look for -- never what Terraform creates. Rejecting it beats
-        # a platform that applies cleanly while every later phase points at
-        # a namespace nobody made.
-        raise typer.Exit(
-            code=fail(
-                f"--namespace is not supported for the {resolved_provider.value} provider: namespaces are "
-                "derived from the Deployment Profile (olf-system plus olf-<stage>). Use --stage to select a stage."
-            )
-        )
     kwargs: dict[str, Any] = {
         "repo_root": layout.project_root,
         "distribution_root": layout.distribution_root,

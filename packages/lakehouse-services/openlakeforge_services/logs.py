@@ -86,6 +86,13 @@ log = logging.getLogger(__name__)
 Position = tuple[int, int, str, str, int]
 
 
+def is_missing_key(error: Exception) -> bool:
+    """Whether the object store answered that the object does not exist, to a GET or to a HEAD. A refused read
+    is not that."""
+    code = getattr(error, "response", {}).get("Error", {}).get("Code")
+    return code in ("NoSuchKey", "404", "NotFound")
+
+
 class ObjectStore(Protocol):
     """The two calls of a boto3 S3 client the reader makes, with the arguments it passes."""
 

@@ -32,7 +32,6 @@ _REQUIRED_CONTRACT_LOCALS = (
     "reporting_contract",
     "artifact_registry_contract",
     "artifact_bucket_contract",
-    "artifact_contract",
     "secrets_contract",
     "identity_contract",
     "access_contract",
@@ -46,7 +45,6 @@ _SHARED_MODULE_CONTRACT_LOCALS = frozenset(
         "kubernetes_platform_contract",
         "artifact_registry_contract",
         "artifact_bucket_contract",
-        "artifact_contract",
         "secrets_contract",
         "identity_contract",
         "access_contract",
@@ -132,7 +130,7 @@ _SECRET_KEY = re.compile(r"secret|password|token|credential", re.IGNORECASE)
 _REFERENCE_KEY_SUFFIXES = ("_name", "_ref", "_uri", "_url", "_mode")
 # `*_key` fields name a key inside a Secret (`AWS_SECRET_ACCESS_KEY`,
 # `client-secret`), but `secret_access_key` would be the value itself, so the
-# suffix alone is not enough. ponytail: shape heuristic; a generated value that
+# suffix alone is not enough. A shape heuristic; a generated value that
 # is all-caps snake or lower-kebab would pass, tighten if one ever does.
 _SECRET_KEY_NAME = re.compile(r"[A-Z][A-Z0-9_]*|[a-z][a-z0-9]*(-[a-z0-9]+)+")
 

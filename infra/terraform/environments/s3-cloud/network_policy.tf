@@ -52,7 +52,7 @@ locals {
   base_flows = concat(
     [for i, f in local.network_flows.flows : f if !local.flow_to_store[i] && !local.flow_from_store[i] && !contains(local.trino_flow_ids, f.id)],
     [for f in local.network_flows.flows : merge(f, { to = { scope = "shared", pods = local.trino_pods } }) if contains(local.trino_flow_ids, f.id)],
-    # shortcut: egress to any address on 443 for the store, because its public addresses move; upgrade to
+    # Egress to any address on 443 for the store, because its public addresses move; upgrade to
     # object_store CIDRs if the provider publishes stable ranges. F49 scrapes SeaweedFS, which a managed store lacks.
     [for i, f in local.network_flows.flows : merge(f, { to = { scope = "any" }, ports = [443] }) if local.flow_to_store[i] && !local.flow_from_store[i] && f.id != "F49"],
   )
@@ -131,7 +131,7 @@ module "network_policy" {
     { for name, labels in local.network_flows.workloads : name => labels if lookup(local.workload_deployed, name, true) },
     { trino = local.trino_pods },
   )
-  # shortcut: node IPs are read at apply; an autoscaled node needs a re-apply before F21/F47 reach it.
+  # Node IPs are read at apply; an autoscaled node needs a re-apply before F21/F47 reach it.
   node_cidrs = [
     for node in data.kubernetes_nodes.all.nodes : "${one([for a in node.status[0].addresses : a.address if a.type == "InternalIP"])}/32"
   ]

@@ -15,8 +15,6 @@ from datetime import datetime, timedelta
 from typing import Any, NamedTuple, Protocol, cast
 from urllib.parse import urlsplit
 
-import boto3
-from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 from openlakeforge_core.health import (
     HealthState,
@@ -33,10 +31,11 @@ from openlakeforge_core.quality import (
     health_quality_fields,
     manifest_key,
 )
+from openlakeforge_services.logs import is_missing_key
+
+from openlakeforge_platform_api.s3 import s3_client
 
 log = logging.getLogger(__name__)
-
-_MISSING = frozenset({"NoSuchKey", "404"})
 
 
 class ManifestStore(Protocol):
@@ -50,14 +49,7 @@ def s3_quality_reader(
 ) -> QualityReader:
     """A reader over its own S3 client. The key is passed explicitly: boto3's credential chain falls through to
     instance metadata, which NetworkPolicy drops, so a missing key would hang until that times out."""
-    client = boto3.client(
-        "s3",
-        endpoint_url=endpoint_url,
-        region_name=region,
-        aws_access_key_id=access_key,
-        aws_secret_access_key=secret_key,
-        config=Config(s3={"addressing_style": "path"}, connect_timeout=5, read_timeout=10, retries={"max_attempts": 2}),
-    )
+    client = s3_client(endpoint_url, region, access_key, secret_key)
     return QualityReader(cast("ManifestStore", client), base_uri)
 
 
@@ -97,7 +89,7 @@ class QualityReader:
         try:
             body = self._client.get_object(Bucket=self._bucket, Key=key)["Body"].read()
         except ClientError as error:
-            if error.response.get("Error", {}).get("Code") in _MISSING:
+            if is_missing_key(error):
                 return None
             raise QualityReadError(f"{key} could not be read: {error}") from error
         except BotoCoreError as error:

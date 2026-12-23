@@ -267,7 +267,8 @@ almost always the wrong answer to a new type error.
 not lower. Raise the floor when it rises; never lower it to go green.
 
 `olf check all` runs the check targets above plus the release-readiness
-gate. It runs on every pull request via `.github/workflows/checks.yml`.
+gate. `.github/workflows/checks.yml` runs each of its targets on every pull
+request, split over its jobs.
 
 `main` is protected by the `main_protection` repository ruleset, so some of
 those checks are merge-blocking. Six contexts are required, and pull requests

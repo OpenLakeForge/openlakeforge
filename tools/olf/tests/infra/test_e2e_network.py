@@ -177,6 +177,14 @@ def test_the_superset_users_job_may_read_only_the_platform_api_superset_secrets(
     assert _grants([_rule(["secrets"], ["get"], ["superset-credentials"])], sa)
 
 
+def test_the_gateway_key_job_may_read_only_its_own_stages_key() -> None:
+    sa = ("olf-system", "query-gateway-key-dev")
+    for name in ("olf-query-gateway-key-dev", "query-gateway-key"):
+        assert not _grants([_rule(["secrets"], ["create"]), _rule(["secrets"], ["get"], [name])], sa)
+    assert _grants([_rule(["secrets"], ["get"], ["olf-query-gateway-key-prod"])], sa)
+    assert _grants([_rule(["secrets"], ["get"])], sa)
+
+
 def test_service_accounts_cover_every_deployed_stage(monkeypatch: pytest.MonkeyPatch) -> None:
     def fake(_cfg: object, argv: list[str], **_k: object) -> str:
         if argv[:2] == ["get", "namespace"]:
@@ -478,3 +486,55 @@ def test_pod_ip_never_selects_a_probe_pod(monkeypatch: pytest.MonkeyPatch) -> No
     cfg = SimpleNamespace()
     assert _network._pod_ip(cfg, "olf-system", {"app": "openmetadata"}) == "10.0.0.5"  # type: ignore[arg-type]
     assert seen[0][seen[0].index("-l") + 1] == f"app=openmetadata,!{_network._PROBE_LABEL}"
+
+
+def test_with_no_coordinator_anywhere_the_negative_flows_probe_no_trino(monkeypatch: pytest.MonkeyPatch) -> None:
+    connected: list[str] = []
+
+    @contextlib.contextmanager
+    def probe(_cfg: object, namespace: str, _labels: dict, _name: str) -> Iterator[str]:
+        yield namespace
+
+    def connect(_cfg: object, namespace: str, _pod: str, ip: str, _port: int) -> int:
+        connected.append(ip)
+        return 0 if namespace == "olf-dev" else 28
+
+    monkeypatch.setattr(_network, "kubectl", lambda *_a, **_k: "")
+    monkeypatch.setattr(
+        _network, "_pod_ip", lambda _cfg, _ns, labels: None if labels == _network.TRINO_LABELS else "10.0.0.1"
+    )
+    monkeypatch.setattr(_network, "_olf_namespaces", lambda _cfg: ["olf-system", "olf-dev"])
+    monkeypatch.setattr(_network, "_probe_pod", probe)
+    monkeypatch.setattr(_network, "workload_ports", lambda _document, _workload: [1234])
+    monkeypatch.setattr(_network, "stage_wide", lambda _document: {(w, 1234) for w in _network.PROTECTED})
+    monkeypatch.setattr(_network, "_connect", connect)
+    monkeypatch.setattr(_network, "_connect_after_policy_lag", connect)
+    cfg = SimpleNamespace(
+        namespace="olf-dev", platform_namespace="olf-system", log_collector_namespace="olf-log-collector", environ={}
+    )
+
+    _network.check_negative_flows(cfg, FLOWS)  # type: ignore[arg-type]
+
+    assert set(connected) == {"10.0.0.1"}
+
+
+@pytest.mark.parametrize(
+    ("enabled", "dropped"), [(False, {"F45", "F46", "F47", "F48", "F49", "F50", "F51"}), (True, set())]
+)
+def test_the_flow_checks_see_the_metrics_rows_only_with_metrics_on(
+    monkeypatch: pytest.MonkeyPatch, enabled: bool, dropped: set[str]
+) -> None:
+    contracts = {"shared": {"observability": {"metrics": {"enabled": enabled}}}}
+    seen: list[dict] = []
+    monkeypatch.setattr(_network, "load_provider_contracts_or_raise", lambda _cfg: contracts)
+    monkeypatch.setattr(_network, "load_flows", lambda _cfg: FLOWS)
+    monkeypatch.setattr(_network, "check_positive_flows", lambda _cfg, document: seen.append(document) or set())
+    monkeypatch.setattr(_network, "check_negative_flows", lambda _cfg, document, _served: seen.append(document))
+    monkeypatch.setattr(_network, "check_ingress_callers", lambda _cfg, document: seen.append(document))
+    monkeypatch.setattr(_network, "check_rbac", lambda _cfg: None)
+
+    _network.check_network_and_rbac(None)  # type: ignore[arg-type]
+
+    assert len(seen) == 3
+    for document in seen:
+        assert document["flows"] == [row for row in FLOWS["flows"] if row["id"] not in dropped]

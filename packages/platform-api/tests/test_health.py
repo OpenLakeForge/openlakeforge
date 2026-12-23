@@ -128,6 +128,19 @@ def test_a_direct_request_without_a_token_is_denied(api: TestClient, path: str) 
     assert "orders_job" not in response.text
 
 
+@pytest.mark.parametrize("jobs", [1, 10])
+def test_reading_a_stage_makes_the_same_requests_whatever_its_number_of_jobs(
+    api: TestClient, dagster: ScheduledDagster, mint: Mint, jobs: int
+) -> None:
+    dagster.jobs = [{"name": f"job_{index}", "description": ""} for index in range(jobs)]
+
+    response = api.get(PIPELINES, headers=_as(mint, "data-engineer"))
+
+    assert len(response.json()["pipelines"]) == jobs
+    # The jobs, the schedules and every job's runs.
+    assert len(dagster.variables) == 3
+
+
 @pytest.mark.parametrize("path", [STAGE, PIPELINES])
 def test_a_stage_that_is_not_enabled_is_refused(api: TestClient, mint: Mint, path: str) -> None:
     assert api.get(path.replace("/dev/", "/staging/"), headers=_as(mint, "platform-admin")).status_code == 404

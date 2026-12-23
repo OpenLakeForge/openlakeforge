@@ -3,16 +3,18 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from _cloud_support import SCALEWAY_ENV, FakeObjectStore, scaleway_context
+from _cloud_support import SCALEWAY_ENV, FakeCloudBackend, FakeObjectStore, scaleway_context
 from _tooling_support import RecordingRunner
 
 from olf.common import terraform_state
 from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import DeploymentPreconditionError
+from olf.common.tooling.process import CommandResult
 from olf.common.tooling.resolver import PathExecutableResolver
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud import state
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
+from olf.infra.deployment.cloud.foundation import require_foundation_facts
 
 
 def _toolkit(runner: RecordingRunner) -> Toolkit:
@@ -172,3 +174,20 @@ def test_a_remote_foundation_without_its_cluster_in_the_state_is_missing(
         state.remote_foundation_missing(
             config, _toolkit(RecordingRunner(denied)), "scaleway_k8s_cluster.this", env=SCALEWAY_ENV
         )
+
+
+def test_resolving_the_foundation_initialises_both_roots_without_printing(
+    tmp_path: Path, store: FakeObjectStore
+) -> None:
+    config = _scaleway(tmp_path)
+    _seed_bucket(config, store)
+    runner = RecordingRunner(CommandResult(("fake",), 0, "fake-cluster\n", "", 0.0))
+
+    require_foundation_facts(config, _toolkit(runner), FakeCloudBackend(scope="scaleway"), env=SCALEWAY_ENV)
+
+    inits = [call for call in runner.calls if "init" in call.argv]
+    assert [call.argv[1] for call in inits] == [
+        f"-chdir={config.paths.foundation_terraform_dir}",
+        f"-chdir={config.paths.platform_terraform_dir}",
+    ]
+    assert not any(call.kwargs["stream_output"] for call in inits)  # `olf infra project build --json` reaches it

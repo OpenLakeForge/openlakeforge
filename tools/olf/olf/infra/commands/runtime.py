@@ -23,7 +23,6 @@ def provider_contract_environment(
     *,
     provider: str,
     profile: str,
-    namespace: str,
     cluster_name: str,
     kubeconfig_path: str,
     project_root: str = "",
@@ -38,7 +37,6 @@ def provider_contract_environment(
     context = _build_context(
         provider,
         profile=profile,
-        namespace=namespace,
         cluster_name=cluster_name,
         kubeconfig_path=kubeconfig_path,
         project_root=project_root,
@@ -78,7 +76,6 @@ def provider_artifact_transport(
     *,
     provider: str,
     profile: str,
-    namespace: str,
     cluster_name: str,
     kubeconfig_path: str,
     project_root: str = "",
@@ -91,7 +88,6 @@ def provider_artifact_transport(
     context = _build_context(
         provider,
         profile=profile,
-        namespace=namespace,
         cluster_name=cluster_name,
         kubeconfig_path=kubeconfig_path,
         project_root=project_root,

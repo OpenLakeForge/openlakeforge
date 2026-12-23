@@ -8,9 +8,9 @@
 ## Context
 
 A canonical role ([ADR 0014](0014-identity-and-authorization.md)) decides which
-services a person reaches, not what they read once inside. Trino 480 cannot
-read groups from a token, so a role check in Trino would need a group file
-synced from GitHub; Polaris reads roles from a token claim and keeps one
+services a person reaches, not what they read once inside. Trino cannot read
+groups from a token (seen on 480), so a role check in Trino would need a group
+file synced from GitHub; Polaris reads roles from a token claim and keeps one
 catalog per stage, so a grant on a catalog is a grant on a stage. Trino once
 held every stage's Polaris credential and an S3 key, which made it a second
 policy point that had to authenticate its callers
@@ -316,7 +316,7 @@ query` needs `issuer: github`, which AWS has no adapter for. Enforced by:
 
 | Option | Why not |
 | --- | --- |
-| Trino file-based rules keyed by canonical role (this record's first decision, #179) | Trino 480 reads no groups from a token, so roles would need a group file synced from GitHub; policy in one engine is rewritten for every other, and DuckDB has none |
+| Trino file-based rules keyed by canonical role (this record's first decision, #179) | Trino reads no groups from a token (seen on 480), so roles would need a group file synced from GitHub; policy in one engine is rewritten for every other, and DuckDB has none |
 | The engine reads a person's tables with its own storage key | Polaris would decide only metadata, and the guarantee would depend on every engine never exposing a path to its key. Kept only on a store without STS, until remote signing replaces it (D4, #1630) |
 | A fallback credential with a grant on Trino's catalog (#964) | An expired or missing token would read with it; keeping the catalog credential grantless makes the fallback inert |
 | One Polaris principal per person | Needs a job copying GitHub membership into Polaris, with revocation as late as the job runs; the token's `groups` already carry the role |

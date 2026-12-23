@@ -277,7 +277,7 @@ def _upload_objects(
             inventory: dict[str, int] = json.loads(_inside(directory, bucket.inventory_file).read_text())
             for key in sorted(inventory):
                 client.upload_file(str(_inside(directory, f"objects/{bucket.name}/{key}")), bucket.name, key)
-            # ponytail: one request per key; a bucket with thousands of post-backup objects would want delete_objects.
+            # One request per key; a bucket with thousands of post-backup objects would want delete_objects.
             for key in sorted(set(_listing(client, bucket.name)) - set(inventory)):
                 client.delete_object(Bucket=bucket.name, Key=key)
             present = _listing(client, bucket.name)

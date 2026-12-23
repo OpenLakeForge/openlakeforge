@@ -1,7 +1,8 @@
 # Query Gateway Image
 
 `images/query-gateway/` is the image of the query gateway, whose source is
-`packages/query-gateway/`. It runs the package from source on `PYTHONPATH` under
+`packages/query-gateway/`. It runs the package, and `openlakeforge_core` from
+`packages/core/`, from source on `PYTHONPATH` under
 uvicorn on port 8080, as `nobody`, and writes nothing, so the pod can mount its
 root filesystem read-only. DuckDB's `quack` and `httpfs` extensions are installed at
 build time, and the build runs one query through them with downloads off, so a missing

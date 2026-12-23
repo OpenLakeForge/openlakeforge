@@ -93,7 +93,7 @@ resource "kubernetes_job_v1" "credentials" {
 
   spec {
     backoff_limit = 3
-    # shortcut: a pod evicted mid-mint can overlap its replacement (provider 2.38 has no pod_replacement_policy), upgrade the provider to close it.
+    # A pod evicted mid-mint can overlap its replacement (provider 2.38 has no pod_replacement_policy), upgrade the provider to close it.
 
     template {
       metadata {

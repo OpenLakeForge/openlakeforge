@@ -65,7 +65,6 @@ def _governance_service(environ: Mapping[str, str] | None = None) -> _Governance
 def openmetadata_deploy_metadata(
     provider: str = typer.Option("", "--provider", help=PROVIDER_HELP),
     profile: str = typer.Option("", "--profile", help="Deprecated single-DEV preset shorthand: 'full' or 'slim'."),
-    namespace: str = typer.Option("", "--namespace", help="Kubernetes namespace override."),
     cluster_name: str = typer.Option("", "--cluster-name", help="Local kind cluster name override."),
     kubeconfig_path: str = typer.Option("", "--kubeconfig-path", help="Kubeconfig file path override."),
     project_root: str = typer.Option(
@@ -79,7 +78,6 @@ def openmetadata_deploy_metadata(
     with provider_contract_environment(
         provider=provider,
         profile=profile,
-        namespace=namespace,
         cluster_name=cluster_name,
         kubeconfig_path=kubeconfig_path,
         project_root=project_root,
@@ -187,7 +185,6 @@ def deploy_openmetadata_metadata(
 def openmetadata_drift(
     provider: str = typer.Option("", "--provider", help=PROVIDER_HELP),
     profile: str = typer.Option("", "--profile", help="Deprecated single-DEV preset shorthand: 'full' or 'slim'."),
-    namespace: str = typer.Option("", "--namespace", help="Kubernetes namespace override."),
     cluster_name: str = typer.Option("", "--cluster-name", help="Local kind cluster name override."),
     kubeconfig_path: str = typer.Option("", "--kubeconfig-path", help="Kubeconfig file path override."),
     project_root: str = typer.Option(
@@ -208,7 +205,6 @@ def openmetadata_drift(
     with provider_contract_environment(
         provider=provider,
         profile=profile,
-        namespace=namespace,
         cluster_name=cluster_name,
         kubeconfig_path=kubeconfig_path,
         project_root=project_root,
@@ -240,7 +236,6 @@ def openmetadata_drift(
 def openmetadata_quality_sync(
     provider: str = typer.Option("", "--provider", help=PROVIDER_HELP),
     profile: str = typer.Option("", "--profile", help="Deprecated single-DEV preset shorthand: 'full' or 'slim'."),
-    namespace: str = typer.Option("", "--namespace", help="Kubernetes namespace override."),
     cluster_name: str = typer.Option("", "--cluster-name", help="Local kind cluster name override."),
     kubeconfig_path: str = typer.Option("", "--kubeconfig-path", help="Kubeconfig file path override."),
     project_root: str = typer.Option(
@@ -283,7 +278,6 @@ def openmetadata_quality_sync(
     with provider_contract_environment(
         provider=provider,
         profile=profile,
-        namespace=namespace,
         cluster_name=cluster_name,
         kubeconfig_path=kubeconfig_path,
         project_root=project_root,
@@ -296,7 +290,6 @@ def openmetadata_quality_sync(
             return via or provider_artifact_transport(
                 provider=provider,
                 profile=profile,
-                namespace=namespace,
                 cluster_name=cluster_name,
                 kubeconfig_path=kubeconfig_path,
                 project_root=project_root,
@@ -356,7 +349,6 @@ def _stage_values(flag: str, values: list[str] | None, stages: tuple[str, ...]) 
 @app.command("bootstrap")
 def openmetadata_bootstrap(
     provider: str = typer.Option("", "--provider", help=PROVIDER_HELP),
-    namespace: str = typer.Option("", "--namespace", help="Kubernetes namespace override."),
     cluster_name: str = typer.Option("", "--cluster-name", help="Local kind cluster name override."),
     kubeconfig_path: str = typer.Option("", "--kubeconfig-path", help="Kubeconfig file path override."),
     project_root: str = typer.Option(
@@ -443,7 +435,6 @@ def openmetadata_bootstrap(
     with provider_contract_environment(
         provider=provider,
         profile="",
-        namespace=namespace,
         cluster_name=cluster_name,
         kubeconfig_path=kubeconfig_path,
         project_root=project_root,
@@ -528,7 +519,6 @@ def bootstrap_from_contract(contracts: ProviderContracts, *, environ: Mapping[st
 @app.command("list-domains")
 def openmetadata_list_domains(
     provider: str = typer.Option("", "--provider", help=PROVIDER_HELP),
-    namespace: str = typer.Option("", "--namespace", help="Kubernetes namespace override."),
     cluster_name: str = typer.Option("", "--cluster-name", help="Local kind cluster name override."),
     kubeconfig_path: str = typer.Option("", "--kubeconfig-path", help="Kubeconfig file path override."),
     project_root: str = typer.Option(
@@ -542,7 +532,6 @@ def openmetadata_list_domains(
     with provider_contract_environment(
         provider=provider,
         profile="",
-        namespace=namespace,
         cluster_name=cluster_name,
         kubeconfig_path=kubeconfig_path,
         project_root=project_root,
