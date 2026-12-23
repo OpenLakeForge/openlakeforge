@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import typer
 
@@ -36,6 +36,13 @@ def e2e_run(
         envvar="OLF_E2E_CHECKS",
         help="Full-suite checks: 'core' skips the drills (Polaris and Traefik restart recovery, certificate renewal, "
         "network flows and RBAC, break-glass, perimeter latency, issuer outage, secret rotation); 'all' runs them.",
+    ),
+    group: list[str] = typer.Option(
+        [],
+        "--group",
+        help="Part of the full suite to run after the product pipelines; repeatable: data, access, recovery, "
+        "governance, analytics, observability, logs, query, isolation or measurements. Defaults to every group. "
+        "Combines with --checks.",
     ),
     stage: str = typer.Option("", "--stage", help="Stage to validate: dev, uat, or prod. Defaults to dev."),
     profile: str = typer.Option(
@@ -72,7 +79,7 @@ def e2e_run(
     """
     from olf.common.deployment.errors import DeploymentError
     from olf.infra import e2e
-    from olf.infra.e2e._shell import ENVIRONMENTS
+    from olf.infra.e2e._shell import ENVIRONMENTS, Group
 
     valid_suites = {"", "full", "smoke"}
     if env and env not in ENVIRONMENTS:
@@ -81,6 +88,12 @@ def e2e_run(
         raise typer.Exit(code=fail(f"unknown --checks {checks!r}; expected 'core' or 'all'."))
     if suite not in valid_suites:
         raise typer.Exit(code=fail(f"unknown --suite {suite!r}; expected 'full' or 'smoke'."))
+
+    groups = get_args(Group)
+    if unknown := [name for name in group if name not in groups]:
+        raise typer.Exit(code=fail(f"unknown --group {', '.join(unknown)}; expected one of: {', '.join(groups)}."))
+    if group and suite == "smoke":
+        raise typer.Exit(code=fail("--group selects parts of the full suite, not of --suite smoke."))
 
     # A v3 contract records the profile name the deployment resolved, and
     # `_parse_v3` refuses a contract whose name disagrees with the topology
@@ -113,6 +126,7 @@ def e2e_run(
                 env,
                 suite=suite or None,  # type: ignore[arg-type]
                 checks=checks,  # type: ignore[arg-type]
+                groups=tuple(group),  # type: ignore[arg-type]  # each name was checked against Group above
                 namespace=context.namespace,
                 shared_namespace=context.shared_namespace,
                 kube_context=contract.kube_context,

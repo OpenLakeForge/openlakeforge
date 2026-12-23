@@ -33,6 +33,10 @@ for how a release is cut and verified.
 
 ### Added
 
+- `olf infra e2e run --group <name>` (repeatable) runs one part of the full suite after the product
+  pipelines: `data`, `access`, `recovery`, `governance`, `analytics`, `observability`, `logs`,
+  `query`, `isolation` or `measurements`. The `groups` input of `local-full-e2e.yml` passes it to
+  the DEV suite.
 - `spec.provider.account` names the Azure resource group (`resource_group`, and
   `create_resource_group`, default `false`), and `AZURE_NODE_VM_SIZE` sets the node
   VM size, so neither needs a tfvars file. `olf infra deploy`, `plan` and `destroy`

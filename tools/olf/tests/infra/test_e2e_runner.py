@@ -1,6 +1,7 @@
 import dataclasses
 import os
 from pathlib import Path
+from typing import get_args
 
 import pytest
 import yaml
@@ -376,10 +377,7 @@ def test_run_full_with_core_checks_runs_no_drill(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(
         _runner,
         "full_assertions",
-        lambda cfg: tuple(
-            _runner.FullAssertion(a.label, lambda _c, label=a.label: ran.append(label), a.layer, a.tier)
-            for a in real(cfg)
-        ),
+        lambda cfg: tuple(dataclasses.replace(a, check=lambda _c, label=a.label: ran.append(label)) for a in real(cfg)),
     )
     _runner.run_full(dataclasses.replace(e2e_cfg(tmp_path), checks="core"))
     assert "workload secret rotation" not in ran and "Polaris restart recovery" not in ran
@@ -389,6 +387,56 @@ def test_run_full_with_core_checks_runs_no_drill(monkeypatch: pytest.MonkeyPatch
     _runner.run_full(e2e_cfg(tmp_path))
     assert ran.index("identity credential exposure") < ran.index("workload secret rotation")
     assert "Polaris restart recovery" in ran
+
+
+@pytest.fixture
+def recorded_assertions(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The labels `run_full` runs, on a stage with every layer and the DuckDB query engine; no check does anything."""
+    ran: list[str] = []
+    real = _runner.full_assertions
+    monkeypatch.setattr(_runner, "configured_layers", lambda _cfg: {"governance": True, "analytics": True})
+    monkeypatch.setattr(_runner, "duckdb_selected", lambda _cfg: True)
+    monkeypatch.setattr(
+        _runner,
+        "full_assertions",
+        lambda cfg: tuple(dataclasses.replace(a, check=lambda _c, label=a.label: ran.append(label)) for a in real(cfg)),
+    )
+    return ran
+
+
+@pytest.mark.parametrize("group", get_args(_shell.Group))
+def test_a_group_runs_alone_with_the_pipelines_and_the_exposure_scan(
+    recorded_assertions: list[str], tmp_path: Path, group: _shell.Group
+) -> None:
+    cfg = dataclasses.replace(e2e_cfg(tmp_path), groups=(group,))
+    by_group = {a.label: a.group for a in _runner.full_assertions(cfg)}
+
+    _runner.run_full(cfg)
+
+    assert recorded_assertions[:2] == ["Polaris namespaces", "Dagster product pipelines"]
+    assert "identity credential exposure" in recorded_assertions
+    assert {by_group[label] for label in recorded_assertions} == {None, group}
+
+
+def test_selecting_every_group_runs_what_no_selection_runs(recorded_assertions: list[str], tmp_path: Path) -> None:
+    _runner.run_full(e2e_cfg(tmp_path))
+    everything = list(recorded_assertions)
+    recorded_assertions.clear()
+
+    _runner.run_full(dataclasses.replace(e2e_cfg(tmp_path), groups=get_args(_shell.Group)))
+
+    assert recorded_assertions == everything
+
+
+def test_a_selected_group_with_nothing_to_run_fails_before_the_pipelines(
+    recorded_assertions: list[str], tmp_path: Path
+) -> None:
+    cfg = dataclasses.replace(e2e_cfg(tmp_path), groups=("data", "logs"), checks="core")
+
+    with pytest.raises(E2EError, match="no check of group logs runs"):
+        _runner.run_full(cfg)
+
+    assert recorded_assertions == []
 
 
 def test_run_full_scans_for_exposed_credentials_after_a_failed_assertion(
