@@ -29,7 +29,9 @@ from olf.infra.e2e._trino import (
     POLARIS_POD_SELECTOR,
     POLARIS_RESTART_TIMEOUT_SECONDS,
     _glue_namespace_prefix,
+    catalog_tables,
     check_trino_write,
+    has_trino,
     retry_until_deadline,
     stage_catalog_name,
     trino_query,
@@ -232,14 +234,20 @@ def _run_events(client: Any, run_id: str) -> list[dict[str, Any]]:
 def _last_gold_commit(cfg: E2EConfig, tables: list[tuple[str, str]]) -> float:
     """Unix seconds of the newest snapshot of any of `tables`, which Iceberg stamps when Polaris accepts a commit."""
     prefix = _glue_namespace_prefix(cfg)
-    catalog = stage_catalog_name(cfg)
-    selects = [
-        f'SELECT to_unixtime(max(committed_at)) FROM {catalog}."{prefix}{schema}"."{table}$snapshots"'
-        for schema, table in tables
-    ]
-    values = [float(line) for line in trino_query(cfg, " UNION ALL ".join(selects)).splitlines() if line.strip()]
+    if has_trino(cfg):
+        source, catalog = "Trino", stage_catalog_name(cfg)
+        selects = [
+            f'SELECT to_unixtime(max(committed_at)) FROM {catalog}."{prefix}{schema}"."{table}$snapshots"'
+            for schema, table in tables
+        ]
+        values = [float(line) for line in trino_query(cfg, " UNION ALL ".join(selects)).splitlines() if line.strip()]
+    else:
+        source = "Polaris"
+        read = catalog_tables(cfg, sorted({f"{prefix}{schema}" for schema, _table in tables}))
+        times = [read[f"{prefix}{schema}"][table].committed_at for schema, table in tables]
+        values = [time for time in times if time is not None]
     if not values:
-        raise E2EError("Trino returned no snapshot times for the Gold tables.")
+        raise E2EError(f"{source} returned no snapshot times for the Gold tables.")
     return max(values)
 
 

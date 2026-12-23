@@ -5,7 +5,6 @@ import pytest
 
 from olf.common.profile import resolve_topology, validate_deployment_profile
 from olf.infra.contracts import build_contract_env as _build_contract_env
-from olf.infra.contracts import render_shell_exports
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -259,14 +258,6 @@ def test_contract_values_override_inherited_environment() -> None:
 def test_namespace_env_feeds_kube_namespace_default() -> None:
     exports, _ = build_contract_env({"NAMESPACE": "custom-ns"}, None, repo_root=REPO_ROOT)
     assert exports["OPENLAKEFORGE_KUBE_NAMESPACE"] == "custom-ns"
-
-
-@pytest.mark.parametrize("fixture", ["local-provider-contracts-v3.json", "aws-provider-contracts-v3.json"])
-def test_render_shell_exports_are_evaluable_lines(fixture: str) -> None:
-    exports, unsets = build_contract_env({}, load_fixture(fixture), repo_root=REPO_ROOT)
-    output = render_shell_exports(exports, unsets)
-    for line in output.splitlines():
-        assert line.startswith("export ") or line.startswith("unset ")
 
 
 def test_provenance_is_recorded_only_for_an_applied_contract() -> None:

@@ -28,6 +28,8 @@ for how a release is cut and verified.
   `acr_sku` and `dns_prefix` have no replacement and keep their Terraform defaults. `aws` and
   `azure` also refuse a profile without `spec.cluster.api_access_cidrs`, and `azure` one without
   `spec.provider.account.resource_group` (#1933).
+- `olf infra contracts env` and its old path `olf contracts env`. It failed with an
+  uncaught error on any applied platform, and nothing used it.
 
 ### Added
 
@@ -97,6 +99,11 @@ for how a release is cut and verified.
 - The run pod of a job `jobs.yml` does not list now requests the `run` part of
   `spec.jobs.size`. It used to take the code server's 500m and 384Mi request,
   whatever the size (#1944).
+- The platform API answers 503, not 500, when the issuer's key set is not JSON or
+  its discovery document is not an object.
+- `olf infra maintenance run --layer gold` reports the expired snapshots and
+  orphan files where Polaris catalogs Gold, and the orphan bytes with `--json`. It
+  dropped them.
 
 ## [0.8.0] - 2026-12-17
 

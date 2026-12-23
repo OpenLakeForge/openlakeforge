@@ -306,7 +306,8 @@ uv run --project tools/olf olf infra e2e run --env local
 ```
 
 `olf infra e2e run --env local` launches every product pipeline, verifies Silver and Gold
-tables through Trino, checks Superset dashboards and OpenMetadata assets, and
+tables through Trino (the Polaris catalog on a stage without Trino), checks
+Superset dashboards and OpenMetadata assets, and
 confirms ops-bucket artifacts exist.
 
 To run it on GitHub instead (a cloud agent has no cluster), dispatch

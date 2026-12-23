@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Status | Proposed |
-| Built | local ✘ (#888) · onprem ✘ (#888) · AWS and Azure not planned |
+| Built | local ✔ (kind, one stage; #2042) · onprem ✘ (not run) · AWS and Azure not planned |
 
 ## Context
 
@@ -126,7 +126,9 @@ the gateway's Role and NetworkPolicy (#1995), and `release/network-flows.yaml`.
 
 ## History
 
-- 2026-12-21 (#1986): D1 to D8 added; proposed, not built.
-- 2026-12-22 (#1992): D5 now uses the cluster CA and a per-namespace wildcard certificate instead of a per-stage query CA.
-- 2026-12-22 (#1995): D8 now places one gateway in each stage's query namespace instead of one shared gateway in `olf-system`; the Platform API reaches it with a key minted in-cluster.
-- 2026-12-22 (#1996): D8 now lists schemas and tables from Polaris's REST API (F60) instead of through the gateway.
+- 2026-12-21 (#1986): D1 to D8 added.
+- 2026-12-22 (#1992): D5: the cluster CA and a wildcard certificate per
+  namespace replace a query CA per stage.
+- 2026-12-22 (#1995): D8: one gateway in each stage's query namespace, reached
+  with a key minted in the cluster.
+- 2026-12-22 (#1996): D8: schemas and tables are listed from Polaris's REST API.

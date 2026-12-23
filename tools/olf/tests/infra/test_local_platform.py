@@ -495,7 +495,7 @@ def test_platform_up_happy_path_applies_terraform(
     from olf.infra.deployment.local import images
 
     # spec.access deploys the platform API (ADR 0021, decision 8); its build is test_local_images.py's.
-    monkeypatch.setattr(images, "prepare_platform_api_image", lambda *_, **__: None)
+    monkeypatch.setattr(images, "prepare_source_image", lambda *_, **__: None)
 
     topology = replace(_topology(analytics=False), access=AccessSpec(tls="local-ca")) if with_access else None
     config = _config(tmp_path, profile=Profile.SLIM, topology=topology)
@@ -1434,10 +1434,10 @@ def test_platform_up_deploys_the_platform_api_with_access_issuer_or_not(
 
     built: list[LocalDeploymentConfig] = []
 
-    def prepare(config: LocalDeploymentConfig, *_args: object, **_kwargs: object) -> None:
+    def prepare(_name: str, config: LocalDeploymentConfig, *_args: object, **_kwargs: object) -> None:
         built.append(config)
 
-    monkeypatch.setattr(images, "prepare_platform_api_image", prepare)
+    monkeypatch.setattr(images, "prepare_source_image", prepare)
     # No spec.identity either way: with access the API serves callers anonymously (ADR 0021, decision 8).
     topology = replace(_topology(analytics=False), access=AccessSpec() if with_access else None)
     config = _config(tmp_path, profile=Profile.SLIM, topology=topology)
@@ -2054,7 +2054,9 @@ def test_a_non_amd64_host_plans_the_source_built_platform_api_it_deploys(
     _pin_platform_api(tmp_path)
 
     # `olf infra plan` passes these alone, so the published amd64 pin must not appear where the deploy builds.
-    assert platform.platform_api_variables(config, {}) == {"platform_api_image": images.platform_api_image(config)}
+    assert platform.platform_api_variables(config, {}) == {
+        "platform_api_image": images.source_image("platform_api", config)
+    }
 
 
 def test_an_exported_platform_api_image_reaches_the_apply_as_it_reaches_the_plan(
@@ -2066,7 +2068,7 @@ def test_an_exported_platform_api_image_reaches_the_apply_as_it_reaches_the_plan
     from olf.infra.deployment.local import images
 
     prepared: list[str] = []
-    monkeypatch.setattr(images, "prepare_platform_api_image", lambda _c, _t, image, **_: prepared.append(image))
+    monkeypatch.setattr(images, "prepare_source_image", lambda _n, _c, _t, image, **_: prepared.append(image))
     monkeypatch.setenv("PLATFORM_API_IMAGE", "registry.lab/api:dev")
     config = _config(tmp_path, profile=Profile.SLIM, topology=replace(_topology(analytics=False), access=AccessSpec()))
     config.paths.foundation_state_path.parent.mkdir(parents=True, exist_ok=True)
@@ -2134,57 +2136,35 @@ def test_the_deploy_waits_for_each_query_gateway_only_with_duckdb(tmp_path: Path
     assert "olf-dev-query" in waits[0]
 
 
-def test_trino_deploys_no_duckdb_query_image(tmp_path: Path) -> None:
-    assert platform.duckdb_query_variables(_config(tmp_path, profile=Profile.SLIM), {}) == {}
+def test_trino_deploys_no_query_images(tmp_path: Path) -> None:
+    assert platform.query_image_variables(_config(tmp_path, profile=Profile.SLIM), {}) == {}
 
 
-def test_kind_builds_the_duckdb_query_image_from_source(tmp_path: Path) -> None:
+def test_kind_builds_the_query_images_from_source(tmp_path: Path) -> None:
+    variables = platform.query_image_variables(_with_duckdb(_config(tmp_path, profile=Profile.SLIM)), {})
+
+    repository = "ghcr.io/openlakeforge/openlakeforge"
+    assert variables["duckdb_query_image"].startswith(f"{repository}/duckdb-query:local-")
+    assert variables["query_gateway_image"].startswith(f"{repository}/query-gateway:local-")
+
+
+def test_a_query_image_variable_wins_over_the_build(tmp_path: Path) -> None:
     config = _with_duckdb(_config(tmp_path, profile=Profile.SLIM))
+    given = {"DUCKDB_QUERY_IMAGE": "registry.lab/duckdb:dev", "QUERY_GATEWAY_IMAGE": "registry.lab/gateway:dev"}
 
-    variables = platform.duckdb_query_variables(config, {})
-
-    assert variables["duckdb_query_image"].startswith("ghcr.io/openlakeforge/openlakeforge/duckdb-query:local-")
-
-
-def test_the_duckdb_query_image_variable_wins_over_the_build(tmp_path: Path) -> None:
-    config = _with_duckdb(_config(tmp_path, profile=Profile.SLIM))
-
-    variables = platform.duckdb_query_variables(config, {"DUCKDB_QUERY_IMAGE": "registry.lab/duckdb:dev"})
-
-    assert variables == {"duckdb_query_image": "registry.lab/duckdb:dev"}
+    assert platform.query_image_variables(config, given) == {
+        "duckdb_query_image": "registry.lab/duckdb:dev",
+        "query_gateway_image": "registry.lab/gateway:dev",
+    }
 
 
-def test_onprem_deploys_the_image_a_release_stamped_and_nothing_before_one(tmp_path: Path) -> None:
+def test_onprem_deploys_the_query_images_a_release_stamped_and_nothing_before_one(tmp_path: Path) -> None:
     config = _with_duckdb(_onprem_config(tmp_path))
-    assert platform.duckdb_query_variables(config, {}) == {}
+    assert platform.query_image_variables(config, {}) == {}
 
     catalog = tmp_path / "release/component-catalog.yaml"
     catalog.parent.mkdir(parents=True, exist_ok=True)
     catalog.write_text(f"components:\n  images:\n    duckdb_query: {_PINNED_API}\n")
 
-    assert platform.duckdb_query_variables(config, {}) == {"duckdb_query_image": _PINNED_API}
-
-
-def test_trino_deploys_no_query_gateway_image(tmp_path: Path) -> None:
-    assert platform.query_gateway_variables(_config(tmp_path, profile=Profile.SLIM), {}) == {}
-
-
-def test_kind_builds_the_query_gateway_image_unless_one_is_given(tmp_path: Path) -> None:
-    config = _with_duckdb(_config(tmp_path, profile=Profile.SLIM))
-
-    built = platform.query_gateway_variables(config, {})["query_gateway_image"]
-    given = platform.query_gateway_variables(config, {"QUERY_GATEWAY_IMAGE": "registry.lab/gateway:dev"})
-
-    assert built.startswith("ghcr.io/openlakeforge/openlakeforge/query-gateway:local-")
-    assert given == {"query_gateway_image": "registry.lab/gateway:dev"}
-
-
-def test_onprem_deploys_the_gateway_a_release_stamped_and_nothing_before_one(tmp_path: Path) -> None:
-    config = _with_duckdb(_onprem_config(tmp_path))
-    assert platform.query_gateway_variables(config, {}) == {}
-
-    catalog = tmp_path / "release/component-catalog.yaml"
-    catalog.parent.mkdir(parents=True, exist_ok=True)
-    catalog.write_text(f"components:\n  images:\n    query_gateway: {_PINNED_API}\n")
-
-    assert platform.query_gateway_variables(config, {}) == {"query_gateway_image": _PINNED_API}
+    # Each image comes from its own pin.
+    assert platform.query_image_variables(config, {}) == {"duckdb_query_image": _PINNED_API}

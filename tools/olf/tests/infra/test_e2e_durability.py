@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
@@ -218,6 +219,7 @@ def _lake_with_only_the_default_product(monkeypatch: pytest.MonkeyPatch, *, gold
         domain.silver_namespace: [entity.name for entity in E2E_INVENTORY.floe_entities(domain)][:1],
         product.gold_namespace: ["mart"],
     }
+    monkeypatch.setattr(_trino, "load_provider_contracts_or_raise", lambda _cfg: {})
     monkeypatch.setattr(_trino, "check_trino_catalog", lambda _cfg: None)
     monkeypatch.setattr(_trino, "trino_query", lambda _cfg, sql: "\n".join(tables.get(sql.rsplit(".", 1)[-1], [])))
     monkeypatch.setattr(_trino, "trino_scalar", lambda _cfg, _sql: gold_rows)
@@ -305,3 +307,31 @@ def test_a_bucket_that_cannot_be_listed_is_named(monkeypatch: pytest.MonkeyPatch
 
     with pytest.raises(E2EError, match="could not list bucket 'bronze'.*AccessDenied"):
         durability._objects(cfg, "dev")
+
+
+def test_a_baseline_taken_with_trino_verifies_without_it(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from conftest import E2E_INVENTORY, e2e_cfg
+
+    from olf.infra.e2e import _trino
+
+    silver = {domain.silver_namespace for domain in E2E_INVENTORY.domains}
+    gold = {product.gold_namespace for product in E2E_INVENTORY.products}
+    snapshot_id = 8_113_222_333_444_555_666
+
+    def cfg(coordinator: dict[str, str]):
+        return dataclasses.replace(
+            e2e_cfg(tmp_path),
+            environ={"OPENLAKEFORGE_QUERY_TRINO_CATALOG": "lakehouse_dev"},
+            provider_contracts={"stages": {"dev": {"query": coordinator}}},
+        )
+
+    monkeypatch.setattr(_trino, "trino_query", lambda _cfg, _sql: "t\n")
+    monkeypatch.setattr(durability, "trino_scalar", lambda _cfg, _sql: "5")
+    monkeypatch.setattr(durability, "trino_query", lambda _cfg, _sql: f"{snapshot_id}\n")
+    table = _trino.CatalogTable(1, 5, str(snapshot_id), None, "", 0, [])
+    monkeypatch.setattr(_trino, "catalog_states", lambda _cfg, schemas: {schema: {"t": table} for schema in schemas})
+
+    with_trino = durability._tables(cfg({}))
+
+    assert set(with_trino) == {f"{schema}.t" for schema in silver | gold}
+    assert durability._tables(cfg({"coordinator": "none"})) == with_trino

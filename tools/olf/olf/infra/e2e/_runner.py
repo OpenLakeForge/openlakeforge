@@ -453,7 +453,8 @@ def run_full(cfg: E2EConfig) -> None:
             log.info(f"Skipping {assertion.label}: {assertion.layer} layer is disabled.")
             continue
         selected.append(assertion)
-    # Checked before the pipelines run: a group that runs nothing here would otherwise pass.
+    # Checked before the pipelines run: a group left empty here would otherwise pass. A check whose own component is
+    # off (metrics, a second stage) still counts: it alone knows, and logs that it skips.
     if empty := [group for group in cfg.groups if all(assertion.group != group for assertion in selected)]:
         raise E2EError(
             f"no check of group {', '.join(empty)} runs on this deployment with --checks {cfg.checks}: "

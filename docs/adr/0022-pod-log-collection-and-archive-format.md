@@ -206,26 +206,14 @@ signals, their thresholds and the spool probe are in
 
 ## History
 
-- 2026-11-16 (#1120): New record, decisions 1 to 6 (now D1 to D6).
-- 2026-11-16 (#1189): D2 gained the three delivery signals and the spool
-  probe; D3 gained the probe's place inside the collector's boundary.
-- 2026-11-17 (#22): D1 changed: the polling CronJob is not rendered where the
-  collector runs; AWS and Azure keep it.
-- 2026-11-18 (#1123): D2 changed: the engine's S3 counters rise without loss,
-  and the `rewrite_tag` emitter is named a second loss point, bounded by
-  `Flush 1`, `Emitter_Mem_Buf_Limit 20M` and `net.connect_timeout 2`.
-- 2026-11-18: D2 and D3: the maintainer accepted the delivery-signal
-  thresholds and the probe's uid 0.
-- 2026-11-18 (#1248): D6 changed from an S3 lifecycle rule to a SeaweedFS
-  filer path TTL, rounded up above 255 days.
-- 2026-11-20 (#1326): D4 changed: objects are partitioned by the records' own
-  UTC hour, not by day only.
-- 2026-11-23: Rewritten in the standard form. Decisions 1 to 6 keep their
-  numbers as D1 to D6; the image pin moved from decision 6 into D1; the
-  reader's listing, fetch, decode and cancellation rules (#1326, #1347 and
-  the 2026-11-20 and 2026-11-21 reader changes) became D7. The collector
-  configuration, failure modes and record fields moved to the log archive
-  guide, the delivery signals and the probe to health signals. No decision
-  changed.
-- 2026-11-25: D3 gained the platform prefix's reader, until then undecided: the
-  platform API, for `platform-admin` only, as the maintainer chose.
+- 2026-11-16 (#1120): New record: D1 to D6.
+- 2026-11-16 (#1189): D2, D3: the delivery signals and the spool probe.
+- 2026-11-17 (#22): D1: the polling CronJob is not rendered where the collector
+  runs.
+- 2026-11-18 (#1123): D2: the engine's S3 counters rise without loss; the re-tag
+  emitter is a second loss point.
+- 2026-11-18 (#1248): D6: a SeaweedFS path TTL replaces the S3 lifecycle rule.
+- 2026-11-20 (#1326): D4: objects are partitioned by the records' own UTC hour.
+- 2026-11-23: D7 added: the reader's rules.
+- 2026-11-25: D3: `platform-admin` alone reads the platform prefix, through the
+  platform API.

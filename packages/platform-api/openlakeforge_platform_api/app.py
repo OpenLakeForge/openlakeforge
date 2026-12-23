@@ -377,7 +377,7 @@ def create_app(
     object_store: ObjectStore | None = None,
     audit: AuditLog | None = None,
     files_store: files.FileStore | None = None,
-    trino_send: Callable[..., requests.Response] | None = None,
+    query_send: Callable[..., requests.Response] | None = None,
     service_probes: StageProber | None = None,
     quality_readers: dict[str, QualityReader] | None = None,
     alert_state_store: alert_routes.StateStore | None = None,
@@ -425,8 +425,8 @@ def create_app(
     app.state.quality_readers = _quality_readers(settings) if quality_readers is None else quality_readers
     app.state.alert_state_store = alert_state_store or _alert_state_store(settings)
     app.state.audit = audit or AuditLog(_audit_store(settings), settings.audit_base_uri)
-    # The HTTP transport for the Trino client; tests inject a fake, and a private CA is the only thing production adds.
-    app.state.trino_send = trino_send or functools.partial(requests.request, verify=settings.ca_file or True)
+    # The HTTP transport to the query engine; tests inject a fake, and a private CA is the only thing production adds.
+    app.state.query_send = query_send or functools.partial(requests.request, verify=settings.ca_file or True)
     # Mounted from a Secret; unset or short, query execution answers 503 rather than sign ids with a guessable key.
     signing_key = os.environ.get(QUERY_SIGNING_KEY_ENV, "")
     app.state.query_signing_key = signing_key.encode() if len(signing_key) >= 32 else None

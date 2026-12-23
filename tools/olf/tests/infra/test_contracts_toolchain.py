@@ -1,8 +1,7 @@
 """`load_provider_contracts`'s managed-toolchain resolution behaviour.
 
-Split from `test_contracts.py`, which covers `build_contract_env`/
-`render_shell_exports` against fixture contracts and never touches
-executable resolution.
+Split from `test_contracts.py`, which covers `build_contract_env`
+against fixture contracts and never touches executable resolution.
 """
 
 from __future__ import annotations
