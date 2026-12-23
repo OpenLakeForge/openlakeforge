@@ -87,9 +87,10 @@ scenarios:
                 key: webhook-url
     checks: all
     groups: [observability]
-  # DEV comes first only to hold data of its own; PROD runs what one stage cannot show: isolation, separate governance
-  # state and product schedules. The workflow also compares this deployment's provider contract with the test fixture.
+  # PROD runs what one stage cannot show: isolation, separate governance state and product schedules. Its governance
+  # checks also read DEV's catalog, which only DEV's own `governance` group crawls after the pipelines. The workflow
+  # also compares this deployment's provider contract with the test fixture.
   promotion:
     profile: openlakeforge.conformance.yaml
-    groups: [isolation]
+    groups: [isolation, governance]
     promote: [isolation, governance, observability]
