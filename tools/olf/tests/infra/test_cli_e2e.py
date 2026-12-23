@@ -121,6 +121,7 @@ def test_e2e_run_is_self_sufficient_no_shell_wrapper_needed(monkeypatch: pytest.
         repo_root,
         distribution_root,
         deployment,
+        profile_file,
         environ,
     ):
         calls.append(
@@ -167,6 +168,7 @@ def test_e2e_run_falls_back_to_provider_cluster_name_when_kube_context_unset(
         repo_root,
         distribution_root,
         deployment,
+        profile_file,
         environ,
     ):
         calls.append({"kube_context": kube_context})
@@ -205,6 +207,7 @@ def test_e2e_run_honors_provider_kubeconfig_path_override(monkeypatch: pytest.Mo
         repo_root,
         distribution_root,
         deployment,
+        profile_file,
         environ,
     ):
         seen["kubeconfig"] = environ.get("KUBECONFIG")
@@ -272,6 +275,7 @@ def test_e2e_run_resolves_installed_layout_via_deployment_context(
         repo_root,
         distribution_root,
         deployment,
+        profile_file,
         environ,
     ):
         calls.append(
