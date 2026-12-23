@@ -47,8 +47,10 @@ OVER_MEMORY_SQL = "select len(list(range)) from range(200000000)"
 OVER_MEMORY_SECONDS = 60
 # Large enough to spill, small enough for the 1 GiB emptyDir it spills to.
 HEAVY_GROUPS = 10_000_000
+HEAVY_ROWS = 50_000_000
 HEAVY_SQL = (
-    f"select count(*), sum(s) from (select range % {HEAVY_GROUPS} as k, sum(range) as s from range(50000000) group by k)"
+    "select count(*), sum(s) from "
+    f"(select range % {HEAVY_GROUPS} as k, sum(range) as s from range({HEAVY_ROWS}) group by k)"
 )
 STREAM_SQL = "select range from range(100000000)"
 # Cores of the DuckDB container: a computing statement takes about its two threads, an idle server almost nothing.
@@ -213,7 +215,7 @@ def check_duckdb_cli(cfg: E2EConfig) -> None:
             raise E2EError(f"olf query ran on claim {after.name}, not the analyst's {claim.name}")
     problems = output_problems(outputs, rows)
     if refused.returncode != 1 or printed or not any(marker in errors for marker in NOT_GRANTED):
-        problems.append(f"the Silver read: exit {refused.returncode}, expected 1 and Polaris's refusal: {errors[-300:]}")
+        problems.append(f"the Silver read: exit {refused.returncode}, not Polaris's refusal: {errors[-300:]}")
     _raise(problems)
     log.info(f"  table, csv and json of {len(rows)} rows of {schema}.{table}; Silver refused with exit 1")
 
