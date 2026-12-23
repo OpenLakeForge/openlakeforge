@@ -104,9 +104,10 @@ no term field, so there is no reference to check. Glossary terms are linked from
 
 `deploy-metadata` publishes each stage's models after the product's Gold
 tables exist in OpenMetadata. A table or column it cannot find yet is reported
-as a warning and published by the next deploy.
+as a warning and published by the next deploy. The OpenMetadata version is
+pinned in [`release/component-catalog.yaml`](../../release/component-catalog.yaml).
 
-| Ossie | OpenMetadata 1.13.6 | Notes |
+| Ossie | OpenMetadata | Notes |
 | --- | --- | --- |
 | Metric | One `Metric` named `<metric>_<stage>` (for example `net_revenue_dev`) with the plain metric name as its display name | OpenMetadata has one metric namespace for every stage, so the stage is in the name and in `olfStage` |
 | Metric expression | `metricExpression` with language `SQL` and the `ANSI_SQL` expression | |
