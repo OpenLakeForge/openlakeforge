@@ -342,9 +342,10 @@ jobs:
     # for it. The run on `main` finds pull requests that only break together.
     if: github.event_name != 'merge_group'
     # On `main` one smoke runs and one waits, for the newest commit: a batch of
-    # merges needs no deploy for each of them.
+    # merges needs no deploy for each of them. A re-run stays out of that group,
+    # so repeating an older commit's smoke never cancels a newer one's.
     concurrency:
-      group: kind-smoke-${{ github.event_name == 'push' && github.ref || github.run_id }}
+      group: kind-smoke-${{ github.event_name == 'push' && github.run_attempt == 1 && github.ref || github.run_id }}
     runs-on: ubuntu-latest
     # The smoke command has its own 45-minute deployment deadline. Reserve
     # another 15 minutes for runner setup and failure diagnostics/uploads.
