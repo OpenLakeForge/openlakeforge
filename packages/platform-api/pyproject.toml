@@ -15,7 +15,7 @@ dependencies = [
   "fastapi>=0.115,<1",
   # Direct so its path source applies: uv reads [tool.uv.sources] for direct
   # dependencies only, and the library depends on it.
-  "openlakeforge-core==0.8.0",
+  "openlakeforge-core[oidc]==0.8.0",
   "openlakeforge-lakehouse-services==0.8.0",
   "pyjwt[crypto]>=2.10,<3",
   "uvicorn>=0.30,<1",

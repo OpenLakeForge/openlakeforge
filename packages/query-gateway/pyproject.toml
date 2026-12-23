@@ -10,10 +10,14 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
   "duckdb==2.0.1",
   "fastapi==0.162.0",
+  "openlakeforge-core[oidc]==0.8.0",
   "pyjwt[crypto]==2.15.1",
   "requests>=2.32,<3",
   "uvicorn==0.54.0",
 ]
+
+[tool.uv.sources]
+openlakeforge-core = { path = "../core" }
 
 [dependency-groups]
 dev = [
