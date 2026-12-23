@@ -51,7 +51,7 @@ from olf.common.terraform_state import (
     state_status,
 )
 from olf.common.tooling.kubectl import KubeContextUnreachableError
-from olf.common.tooling.retry import RetryPolicy, run_with_retry
+from olf.common.tooling.retry import retry_if_logging, run_with_retry
 from olf.common.tooling.terraform import REMOTE_BACKEND_FILE, external_state_options
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment import kube_ops
@@ -982,7 +982,7 @@ def apply_targets(
             env=env,
         ),
         policy=config.terraform.apply_retry,
-        retry_if=_retry_if_logging("Terraform apply", config.terraform.apply_retry),
+        retry_if=retry_if_logging("Terraform apply", config.terraform.apply_retry),
     )
 
 
@@ -1126,24 +1126,6 @@ def reset_drifted_platform_if_needed(config: LocalDeploymentConfig, tools: Toolk
     log.step("Reinitializing Terraform after local platform reset...")
     init_platform(config, tools, env=env)
     return True
-
-
-def _retry_if_logging(description: str, policy: RetryPolicy):
-    def _predicate(exc: CommandExecutionError, attempt: int) -> bool:
-        if "Error acquiring the state lock" in exc.stderr:
-            log.error(
-                f"{description} failed: another operator holds the Terraform state lock; "
-                "`olf infra state status` shows who."
-            )
-            return False
-        if attempt < policy.max_attempts:
-            delay = policy.delay_for_attempt(attempt)
-            log.warn(f"{description} failed on attempt {attempt}/{policy.max_attempts}; retrying in {delay:g}s...")
-        else:
-            log.error(f"{description} failed after {attempt} attempt(s).")
-        return True
-
-    return _predicate
 
 
 # The kubeadm Corefile the foundation's CoreDNS starts with: the same as
@@ -1409,7 +1391,7 @@ def platform_up(
     run_with_retry(
         _apply_once,
         policy=config.terraform.apply_retry,
-        retry_if=_retry_if_logging("Terraform apply", config.terraform.apply_retry),
+        retry_if=retry_if_logging("Terraform apply", config.terraform.apply_retry),
     )
 
     # Neither Helm nor Terraform waits on a Certificate's status, so a local CA
