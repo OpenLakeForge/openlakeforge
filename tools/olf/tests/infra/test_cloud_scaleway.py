@@ -29,7 +29,8 @@ from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud import scaleway
 from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
-from olf.infra.deployment.cloud.scaleway import OPERATOR_NAMESPACE, OPERATOR_SECRET_NAME, ScalewayBackend
+from olf.infra.deployment.cloud.s3_cloud import OPERATOR_NAMESPACE
+from olf.infra.deployment.cloud.scaleway import OPERATOR_SECRET_NAME, ScalewayBackend
 
 _TOOLS = ("terraform", "docker", "kind", "kubectl", "helm", "aws", "az")
 _CLUSTER_ID = "11111111-2222-3333-4444-555555555555"

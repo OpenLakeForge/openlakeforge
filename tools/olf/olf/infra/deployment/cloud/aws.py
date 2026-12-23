@@ -16,6 +16,7 @@ from olf.common.deployment.env_settings import env as _env
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.backend import (
+    CloudBackend,
     FoundationFacts,
     api_access_variables,
     output_raw_or_empty,
@@ -28,7 +29,7 @@ from olf.infra.deployment.portforward import ForwardTarget
 from olf.infra.tooling.aws import AwsSdk
 
 
-class AwsBackend:
+class AwsBackend(CloudBackend):
     scope = "aws"
 
     def __init__(self, aws: AwsSdk | None = None) -> None:
@@ -117,63 +118,6 @@ class AwsBackend:
         password = self._aws.ecr_get_login_password(region=_region(facts), env=env)
         tools.docker.login(registry, username="AWS", password=password, env=env)
 
-    def before_platform_apply(
-        self, config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
-    ) -> None:
-        return None
-
-    def check_foundation_state(
-        self, config: CloudDeploymentConfig, tools: Toolkit, *, environ: Mapping[str, str], env: Mapping[str, str]
-    ) -> None:
-        return None
-
-    def adopt_untracked_foundation(
-        self, config: CloudDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]
-    ) -> bool:
-        return False
-
-    def bucket_object_counts(
-        self, config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
-    ) -> dict[str, int]:
-        return {}
-
-    def before_platform_destroy(
-        self,
-        config: CloudDeploymentConfig,
-        tools: Toolkit,
-        facts: FoundationFacts,
-        *,
-        empty_buckets: bool,
-        env: Mapping[str, str],
-    ) -> None:
-        return None
-
-    def after_platform_destroy(
-        self,
-        config: CloudDeploymentConfig,
-        tools: Toolkit,
-        facts: FoundationFacts,
-        *,
-        empty_buckets: bool,
-        env: Mapping[str, str],
-    ) -> None:
-        return None
-
-    def after_foundation_destroy(self, config: CloudDeploymentConfig, *, env: Mapping[str, str]) -> None:
-        return None
-
-    def before_platform_apply_attempt(
-        self,
-        config: CloudDeploymentConfig,
-        tools: Toolkit,
-        facts: FoundationFacts,
-        *,
-        platform_dir: Path,
-        variables: Mapping[str, str],
-        env: Mapping[str, str],
-    ) -> None:
-        return None
-
     def platform_apply_variables(self, config: CloudDeploymentConfig, facts: FoundationFacts) -> dict[str, str]:
         from olf.infra.deployment.cloud.images import resolve_effective_images
 
@@ -210,9 +154,6 @@ class AwsBackend:
             "helm_repository_config_path": str(config.paths.helm_repository_config),
             "foundation_state_path": str(config.paths.foundation_state_path),
         }
-
-    def cleanup_polaris_jobs_before_apply(self) -> bool:
-        return False
 
     def forward_base_targets(self) -> tuple[ForwardTarget, ...]:
         return (ForwardTarget("trino", "svc/trino", 8080, 8080),)
