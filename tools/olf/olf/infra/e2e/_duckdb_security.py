@@ -12,6 +12,7 @@ import secrets
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
+from urllib.parse import quote, urlsplit
 
 from olf.common import log
 from olf.infra.e2e._duckdb import (
@@ -43,9 +44,10 @@ from olf.infra.e2e._shell import E2EConfig, E2EError, kubectl, load_provider_con
 
 # What refusals look like. Each is a fragment of the engine's or the catalog's own message.
 NOT_GRANTED = ("Forbidden_403",)  # Polaris refusing the person
-# A file of a table Polaris will not vend for: the pod has no credential for its path, so DuckDB turns to its default
-# HTTPS endpoint, which the lock stops at the CA bundle. The other markers are a store refusing the request.
-NO_CREDENTIAL = ("Cannot read a CA certificate bundle", "HTTP 403", "Access Denied", "AccessDenied")
+# DuckDB 2.0.1 ignores `s3_endpoint` and the like in a URL (deprecated, and the lock keeps them off), so with no
+# credential for the path it turns to its default HTTPS endpoint, which the lock stops at the CA bundle. A store
+# that was asked would answer 403.
+NO_CREDENTIAL = ("Cannot read a CA certificate bundle", "HTTP 403")
 LOCKED = ("the configuration has been locked",)
 DISABLED = ("disabled by configuration", "disabled through configuration")
 FILTERED = ("only read queries",)
@@ -111,6 +113,19 @@ def run(targets):
         except OSError as exc:
             outcome = f"error: {exc}"
         print(json.dumps({"name": name, "outcome": outcome}))
+"""
+
+# Asks the store itself, unsigned and past DuckDB: what would be left if the lock failed. Only the status is read.
+STORE_SCRIPT = """
+import json, urllib.error, urllib.request
+
+def run(url):
+    try:
+        with urllib.request.urlopen(url, timeout=10) as reply:
+            status = reply.status
+    except urllib.error.HTTPError as exc:
+        status = exc.code
+    print(json.dumps({"status": status}))
 """
 
 
@@ -278,24 +293,40 @@ def check_duckdb_grants(cfg: E2EConfig) -> None:
     objects = stage_bucket_objects(
         contracts, stage, ("silver",), namespace=cfg.shared_namespace or "olf-system", environ=cfg.environ
     )
-    silver_file = f"s3://{data_file(objects, silver_table)}"
+    path = data_file(objects, silver_table)
+    endpoint = contracts["stages"][stage]["storage"]["endpoint"].rstrip("/")
+    over_http = f"{endpoint}/{quote(path)}"
+    at_store = f"s3_endpoint={urlsplit(endpoint).netloc}&s3_use_ssl=false&s3_url_style=path"
     gold = f'select count(*) from lake."{schema}"."{table}"'
     refused = {
         f"the Silver table {tables['silver']}": (
             f'select count(*) from lake."{silver_schema}"."{silver_table}"',
             NOT_GRANTED,
         ),
-        f"the Silver file {silver_file}": (f"select count(*) from read_parquet('{silver_file}')", NO_CREDENTIAL),
+        f"the Silver file {path}, with our store named in the URL": (
+            f"select count(*) from read_parquet('s3://{path}?{at_store}')",
+            NO_CREDENTIAL,
+        ),
+        f"the Silver file {path}, over our store's address": (
+            f"select count(*) from read_parquet('{over_http}')",
+            DISABLED,
+        ),
     }
     problems = []
     with _people(cfg) as client:
-        client.read_all(ANALYST, client.submit(ANALYST, gold))
         for what, (sql, markers) in refused.items():
+            # Right after a Gold read, so a credential vended for Gold has been loaded in the pod.
+            client.read_all(ANALYST, client.submit(ANALYST, gold))
             status, message = _attempt(client, sql)
             log.info(f"  {what}: HTTP {status} {message}")
             if problem := refusal_problem(what, status, message, markers):
                 problems.append(problem)
+        pod = _analyst_pod(cfg, client)
         client.read_all(ANALYST, client.submit(ANALYST, gold))
+    [answer] = _in_pod(cfg, stage, pod, f"{STORE_SCRIPT}\nrun({over_http!r})\n")
+    log.info(f"  an unsigned GET of the Silver file from the pod: HTTP {answer['status']}")
+    if answer["status"] != 403:
+        problems.append(f"the store answered an unsigned read of {path} with HTTP {answer['status']}, expected 403")
     _raise(problems)
 
 
