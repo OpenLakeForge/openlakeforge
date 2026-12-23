@@ -1,41 +1,31 @@
 # Terraform
 
-Terraform will own environment assembly and reusable platform modules.
+Terraform owns environment assembly and reusable platform modules.
 
 Implemented structure:
 
 ```text
 infra/terraform/
-├── foundations/
-│   ├── azure-aks/
-│   ├── aws-eks/
-│   └── local-kind/
-├── environments/
-│   ├── azure-poc/
-│   ├── aws-poc/
-│   └── local/
-└── modules/
-    ├── storage/aws-s3/
-    ├── storage/rds-postgresql/
-    ├── storage/seaweedfs/
-    ├── storage/postgresql/
-    ├── catalog/aws-glue/
-    ├── catalog/polaris/
-    ├── query/trino/
-    ├── analytics/superset/
-    ├── orchestration/dagster/
-    └── governance/openmetadata/
+├── foundations/     local-kind, aws-eks, azure-aks, scaleway-kapsule, ovhcloud-mks
+├── environments/    local (also on-prem), aws-poc, azure-poc,
+│                    s3-cloud (Scaleway and OVHcloud)
+└── modules/         access, analytics, catalog, contracts, governance, identity,
+                     observability, orchestration, query, security, storage
 ```
 
 The local foundation root creates the kind cluster. The Azure foundation root
 creates the AKS cluster and ACR registry. The AWS foundation root creates the
 VPC, EKS cluster, node group, ECR registries, and EKS Pod Identity readiness.
+The Scaleway and OVHcloud foundation roots create a managed Kubernetes cluster.
+On-prem has no foundation: you bring the cluster.
 Environment roots then deploy OpenLakeForge into the selected cluster through
 the Kubernetes and Helm providers. Static, non-secret Helm chart values live in
 `../helm/values/local`; Terraform modules overlay the dynamic contract values
 and Secret references. Azure reuses the in-cluster service implementations while
 AWS swaps storage, metadata PostgreSQL, and catalog dependencies for managed
-services.
+services. Scaleway and OVHcloud also keep the services in-cluster, with the
+provider's object storage ([Scaleway](../../docs/guides/cloud/deploy-to-scaleway.md),
+[OVHcloud](../../docs/guides/cloud/deploy-to-ovhcloud.md)).
 
 Each environment root normalizes its provider contracts in `contracts.tf`.
 Those typed contract objects are the source of truth for storage, catalog,
@@ -93,8 +83,11 @@ owns:
 Terraform state is local and contains generated development credentials. Treat
 state files as sensitive; they are gitignored.
 
-No remote state backend, Vault, ingress/TLS, Lake Formation, or cloud
-secret manager integration is implemented yet.
+No Vault, Lake Formation or cloud secret manager integration is implemented.
+Ingress and TLS come from
+[`spec.access`](../../docs/reference/deployment-profile.md#specaccess). `olf`
+keeps state remotely for Scaleway and OVHcloud, and for on-prem when the profile
+asks ([CLI reference](../../docs/reference/cli.md)).
 
 ## Azure AKS POC workflow
 
@@ -171,5 +164,5 @@ pushes the project-code image, imports Superset reports, deploys OpenMetadata me
 patches Dagster images, and restarts Dagster workloads.
 
 The AWS POC keeps Trino as the query path. Athena, Secrets Manager, External
-Secrets, Lake Formation, ingress, DNS, TLS, and remote state are future
-adapters.
+Secrets, Lake Formation, ingress, DNS, TLS, and remote state are not
+implemented on AWS.

@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Status | Binding |
-| Built | local ✔ (#22) · AWS ✘ (polling CronJob, v1 only) · Azure ✘ (polling CronJob, v1 only) |
+| Built | local ✔ (#22) · on-prem ✔ (K3s; no retention on your own S3 store) · Scaleway, OVHcloud: deployed by passing live runs, collection drills on local only, no retention · AWS ✘ (polling CronJob, v1 only) · Azure ✘ (polling CronJob, v1 only) |
 
 ## Context
 

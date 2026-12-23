@@ -11,7 +11,8 @@ local, AWS, Azure, Scaleway and OVHcloud providers.
 
 ## Services and responsibilities
 
-Everything runs on one Kubernetes cluster that `olf infra deploy` creates.
+Everything runs on one Kubernetes cluster that `olf infra deploy` creates,
+or on your own (on-prem).
 
 | Concern | Service | Responsibility |
 | --- | --- | --- |
@@ -19,10 +20,10 @@ Everything runs on one Kubernetes cluster that `olf infra deploy` creates.
 | Ingestion | dlt | Lands source data in Bronze |
 | Validation | Floe | Checks Bronze against the domain's contract and writes Silver |
 | Transformation | dbt-trino | Builds Gold marts in SQL |
-| Compute | Trino | Runs queries and the dbt SQL (one coordinator per stage on local); the only query engine |
+| Compute | Trino | Runs queries and the dbt SQL (one coordinator per stage on local and on-prem); the only query engine |
 | Table format | Apache Iceberg | Silver and Gold tables |
 | Catalog | Polaris, or AWS Glue | Registers every Iceberg table |
-| Storage | SeaweedFS, or Amazon S3 | Holds Bronze files, Iceberg data and run artifacts |
+| Storage | SeaweedFS, Amazon S3, or another S3-compatible store | Holds Bronze files, Iceberg data and run artifacts |
 | Service state | PostgreSQL, or Amazon RDS | Databases of Dagster, Superset, OpenMetadata and Polaris |
 | Governance (Full) | OpenMetadata | Domains, data products and lineage |
 | Analytics (Full) | Superset | Dashboards over Gold tables |
