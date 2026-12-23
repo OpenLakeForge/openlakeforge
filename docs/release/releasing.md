@@ -78,7 +78,7 @@ See [ADR 0008](../adr/0008-olf-owns-orchestration-and-toolchain.md).
    release if `images/superset` changed since the digest was built (#1018).
 2. Add a `## [<version>]` entry to `CHANGELOG.md` with migration notes,
    replacing "Unreleased" with the release date.
-3. Merge to `main`. Confirm the `release-check` job in
+3. Merge to `main`. Confirm the latest run of
    `.github/workflows/checks.yml` is green on `main`.
 4. **Rehearse first**: trigger `.github/workflows/release.yml` via
    `workflow_dispatch` with `dry_run: true` (the default). Inspect the
