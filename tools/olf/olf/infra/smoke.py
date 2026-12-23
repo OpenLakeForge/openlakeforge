@@ -10,7 +10,7 @@ from collections.abc import Callable, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 
-from olf.common import config, contract_state, log
+from olf.common import config, log
 from olf.common.deployment.context import DeploymentContext, Profile
 from olf.common.deployment.errors import DeploymentError
 from olf.common.profile import Provider
@@ -64,7 +64,11 @@ def run(
             # `resolve_kubeconfig_path`), or this unconditionally
             # overwrites it back to the context default.
             kubeconfig_override = config.env("KUBECONFIG", environ=env)
-            contract_terraform_dir = contract_state.contract_terraform_dir(env, context.paths.platform_terraform_dir)
+            contract_terraform_dir = Path(
+                config.env(
+                    "OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", str(context.paths.platform_terraform_dir), environ=env
+                )
+            )
             with contract_env.applied_contract_environment(
                 contract_terraform_dir=contract_terraform_dir,
                 repo_root=root,

@@ -11,7 +11,7 @@ from pathlib import Path
 import typer
 
 from olf.common import config
-from olf.common.contract_state import CONTRACT_TERRAFORM_DIR_ENV, load_provider_contracts
+from olf.common.contract_state import load_provider_contracts
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra import trino
 
@@ -54,7 +54,7 @@ _TRINO_CONFIG = (
 
 def _coordinator_namespaces(selected: str) -> list[str]:
     """The namespaces holding a stage's Trino coordinator, from the contract endpoints; `selected` without one."""
-    directory = config.env(CONTRACT_TERRAFORM_DIR_ENV)
+    directory = config.env("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR")
     if not directory:
         return [selected]
     try:

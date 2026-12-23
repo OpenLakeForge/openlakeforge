@@ -50,10 +50,12 @@ def break_glass_command(
     )
     trino_service = None
     if service == "trino":
-        from olf.common.contract_state import contract_terraform_dir, load_provider_contracts
+        from pathlib import Path
 
-        contract_dir = contract_terraform_dir(env, context.paths.platform_terraform_dir)
-        contracts = load_provider_contracts(str(contract_dir), environ=env, resolver=tools.resolver)
+        from olf.common.contract_state import load_provider_contracts
+
+        contract_dir = Path(env.get("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", context.paths.platform_terraform_dir))
+        contracts = load_provider_contracts(str(contract_dir.resolve()), environ=env, resolver=tools.resolver)
         stage = ((contracts or {}).get("stages") or {}).get(context.stage.value) or {}
         if (stage.get("query") or {}).get("coordinator") == "none":
             raise typer.Exit(code=fail("this stage deploys no Trino, so there is no trino service to reach."))

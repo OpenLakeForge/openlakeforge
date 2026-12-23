@@ -274,10 +274,9 @@ def applied_runtime_environment(context, *, env: str, kube_context: str = "") ->
     the same installed-vs-source path resolution `olf infra deploy` used.
     A `kube_context` the caller resolved wins over `KUBE_CONTEXT` and the default.
     """
-    from olf.common import contract_state
     from olf.infra.deployment import contract_env
 
-    contract_dir = contract_state.contract_terraform_dir(os.environ, context.paths.platform_terraform_dir)
+    contract_dir = Path(config.env("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", str(context.paths.platform_terraform_dir)))
     # Onprem takes its context and kubeconfig from the profile's context, never from `KUBE_CONTEXT` or a default.
     onprem = env == "onprem"
     kube_context = kube_context or (
@@ -298,7 +297,7 @@ def applied_runtime_environment(context, *, env: str, kube_context: str = "") ->
             env=context.command_env(),
             environ=environ,
         )
-        environ = {**environ, contract_state.CONTRACT_TERRAFORM_DIR_ENV: str(contract_dir)}
+        environ = {**environ, "OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR": str(contract_dir)}
     # Fresh contract readers create their own managed-tool resolver and, for
     # an installed distribution, must resolve the same external Terraform
     # state/data roots `olf infra deploy` wrote to (`DeploymentContext.command_env`,

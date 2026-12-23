@@ -162,7 +162,9 @@ def status(
         for item in stages:
             context = deployment_context_for_profile(profile_file, stage=item.value)
             provider = _profile_provider(context)
-            contract_dir = contract_state.contract_terraform_dir(provider.env, context.paths.platform_terraform_dir)
+            contract_dir = Path(
+                provider.env.get("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", context.paths.platform_terraform_dir)
+            ).resolve()
             kube_context = provider.env.get("KUBE_CONTEXT") or context.kube_context
             with applied_contract_environment(
                 contract_terraform_dir=contract_dir,

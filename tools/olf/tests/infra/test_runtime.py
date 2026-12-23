@@ -7,6 +7,14 @@ from types import SimpleNamespace
 from olf.infra.commands import runtime
 
 
+def test_standalone_contract_context_honors_custom_contract_root(monkeypatch, tmp_path) -> None:
+    default = tmp_path / "default-contracts"
+    override = tmp_path / "custom-contracts"
+    monkeypatch.setenv("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", str(override))
+
+    assert runtime._contract_terraform_dir(default) == override
+
+
 def test_standalone_local_contract_context_honors_custom_contract_root(monkeypatch, tmp_path) -> None:
     from olf.common.deployment.context import DeploymentContext
     from olf.common.deployment.local.config import LocalDeploymentConfig
