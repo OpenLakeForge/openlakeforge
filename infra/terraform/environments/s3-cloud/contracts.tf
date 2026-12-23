@@ -20,19 +20,10 @@ locals {
 
   # The one seam to the object store (#1619): every read of a store module goes through here, under the module's own
   # output names (docs/reference/storage-identities.md). The rest of the root never branches on the provider.
-  object_store = {
-    contract          = one(concat(module.scaleway_object_storage[*].contract, module.ovhcloud_object_storage[*].contract))
-    stage_credentials = one(concat(module.scaleway_object_storage[*].stage_credentials, module.ovhcloud_object_storage[*].stage_credentials))
-    # Secret names only: each service reads its own key.
-    log_reader_secret_name         = one(concat(module.scaleway_object_storage[*].log_reader_secret_name, module.ovhcloud_object_storage[*].log_reader_secret_name))
-    quality_reader_secret_names    = one(concat(module.scaleway_object_storage[*].quality_reader_secret_names, module.ovhcloud_object_storage[*].quality_reader_secret_names))
-    quality_sync_secret_names      = one(concat(module.scaleway_object_storage[*].quality_sync_secret_names, module.ovhcloud_object_storage[*].quality_sync_secret_names))
-    audit_writer_secret_name       = one(concat(module.scaleway_object_storage[*].audit_writer_secret_name, module.ovhcloud_object_storage[*].audit_writer_secret_name))
-    log_collector_secret_name      = one(concat(module.scaleway_object_storage[*].log_collector_secret_name, module.ovhcloud_object_storage[*].log_collector_secret_name))
-    files_secret_name              = one(concat(module.scaleway_object_storage[*].files_secret_name, module.ovhcloud_object_storage[*].files_secret_name))
-    alert_state_reader_secret_name = one(concat(module.scaleway_object_storage[*].alert_state_reader_secret_name, module.ovhcloud_object_storage[*].alert_state_reader_secret_name))
-    alerts_secret_name             = one(concat(module.scaleway_object_storage[*].alerts_secret_name, module.ovhcloud_object_storage[*].alerts_secret_name))
-  }
+  object_store = merge(
+    one(concat(module.scaleway_object_storage[*].identities, module.ovhcloud_object_storage[*].identities)),
+    { contract = one(concat(module.scaleway_object_storage[*].contract, module.ovhcloud_object_storage[*].contract)) },
+  )
 
   # Where the store lives. Scaleway names its stores by the foundation's region as is. OVHcloud's contract carries the
   # MKS code (GRA11, EU-WEST-PAR) and its Object Storage region is that code lowercased, minus the trailing digits of a

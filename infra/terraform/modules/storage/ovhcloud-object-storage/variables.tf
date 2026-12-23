@@ -1,8 +1,3 @@
-variable "namespace" {
-  description = "Kubernetes namespace of the platform: it holds the platform identity's Secret."
-  type        = string
-}
-
 variable "job_namespace" {
   description = "Namespace the credentials Job, its ServiceAccount and the API-credentials Secret live in. The caller creates it with the Secret and does not manage it in Terraform, so Terraform never has to create a namespace kubectl already made."
   type        = string
@@ -77,163 +72,36 @@ variable "bucket_names" {
   }
 }
 
-variable "workload_namespaces" {
-  description = "Extra namespaces the platform identity's Secret is materialized in, for workloads that run outside var.namespace."
-  type        = list(string)
-  default     = []
-}
-
 variable "credentials_secret_name" {
   description = "Secret name of the platform identity (Admin on every bucket) for downstream clients."
   type        = string
   default     = "ovhcloud-s3-creds"
 }
 
-variable "stage_credentials" {
-  description = "Stage-owned S3 identities. Each identity is granted access only to its medallion buckets and its own prefix of the shared ops bucket."
-  type = map(object({
-    namespace               = string
-    credentials_secret_name = string
-    bronze_bucket_name      = string
-    silver_bucket_name      = string
-    gold_bucket_name        = string
-    ops_bucket_name         = string
-    extra_namespaces        = optional(list(string), [])
-  }))
-  default = {}
 
-  validation {
-    condition     = alltrue([for stage in keys(var.stage_credentials) : can(regex("^[a-z0-9][a-z0-9-]*$", stage))])
-    error_message = "A stage name is a plain lowercase name, so the grant's prefix cannot widen past its own stage."
-  }
-}
-
-variable "log_reader_credentials" {
-  description = "A read-only identity for the platform API's archived-logs route: Read and List on each prefix of the ops bucket. Null when the platform API is not deployed."
+variable "identities" {
+  description = "Every output of modules/storage/identities: the identity rows this store mints keys for, and the Secret names its `identities` output passes on."
   type = object({
-    namespace               = string
-    credentials_secret_name = string
-    ops_bucket_name         = string
-    prefixes                = list(string)
+    rows = list(object({
+      name       = string
+      workload   = string
+      secret     = string
+      namespaces = list(string)
+      admin      = bool
+      grants     = list(object({ bucket = string, prefix = string, verbs = list(string) }))
+    }))
+    stage_credentials = map(object({
+      credentials_secret_name = string
+      access_key_id_key       = string
+      secret_access_key_key   = string
+    }))
+    log_reader_secret_name         = string
+    quality_reader_secret_names    = map(string)
+    quality_sync_secret_names      = map(string)
+    audit_writer_secret_name       = string
+    log_collector_secret_name      = string
+    files_secret_name              = string
+    alert_state_reader_secret_name = string
+    alerts_secret_name             = string
   })
-  default = null
-
-  validation {
-    condition     = var.log_reader_credentials == null || alltrue([for prefix in try(var.log_reader_credentials.prefixes, []) : endswith(prefix, "/") && !startswith(prefix, "/")])
-    error_message = "Each log reader prefix is a key prefix ending in '/', so the grant cannot reach a sibling whose name starts the same."
-  }
-}
-
-variable "quality_reader_credentials" {
-  description = "One read-only identity per stage for the platform API's quality summaries: Read and List on that stage's `activations/<stage>/run-artifacts/quality/` in the ops bucket."
-  type = map(object({
-    namespace               = string
-    credentials_secret_name = string
-    ops_bucket_name         = string
-  }))
-  default = {}
-
-  validation {
-    condition     = alltrue([for stage in keys(var.quality_reader_credentials) : can(regex("^[a-z0-9][a-z0-9-]*$", stage))])
-    error_message = "A stage name is a plain lowercase name, so the grant's prefix cannot widen past its own stage."
-  }
-}
-
-variable "quality_sync_credentials" {
-  description = "One identity per governed stage for its quality reconciler: Read and List on that stage's quality manifests, Read, Write and List on its `activations/<stage>/quality-sync/`."
-  type = map(object({
-    namespace               = string
-    credentials_secret_name = string
-    ops_bucket_name         = string
-  }))
-  default = {}
-
-  validation {
-    condition     = alltrue([for stage in keys(var.quality_sync_credentials) : can(regex("^[a-z0-9][a-z0-9-]*$", stage))])
-    error_message = "A stage name is a plain lowercase name, so the grant's prefix cannot widen past its own stage."
-  }
-}
-
-variable "audit_writer_credentials" {
-  description = "A write-only identity for the platform API's audit records: Write on one prefix of the ops bucket. Null when the platform API is not deployed."
-  type = object({
-    namespace               = string
-    credentials_secret_name = string
-    ops_bucket_name         = string
-    prefix                  = string
-  })
-  default = null
-
-  validation {
-    condition     = var.audit_writer_credentials == null || (endswith(try(var.audit_writer_credentials.prefix, ""), "/") && !startswith(try(var.audit_writer_credentials.prefix, "/"), "/"))
-    error_message = "The audit prefix is a key prefix ending in '/', so the grant cannot reach a sibling whose name starts the same."
-  }
-}
-
-variable "log_collector_credentials" {
-  description = "A write-only identity for the log collector: Write on each v2 archive prefix of the ops bucket. Null when the collector is not deployed."
-  type = object({
-    namespace               = string
-    credentials_secret_name = string
-    ops_bucket_name         = string
-    prefixes                = list(string)
-  })
-  default = null
-
-  validation {
-    condition     = var.log_collector_credentials == null || alltrue([for prefix in try(var.log_collector_credentials.prefixes, []) : endswith(prefix, "/") && !startswith(prefix, "/")])
-    error_message = "Each collector prefix is a key prefix ending in '/', so the grant cannot reach a sibling whose name starts the same."
-  }
-}
-
-variable "alerts_credentials" {
-  description = "The alert evaluator's identity: Read, Write and List on one prefix of the ops bucket, Read and List on each quality prefix, and Read on each policy stage's ACTIVE.json and activation records and on the frozen project revisions. Null when no alert receiver is declared."
-  type = object({
-    namespace               = string
-    credentials_secret_name = string
-    ops_bucket_name         = string
-    prefix                  = string
-    quality_prefixes        = list(string)
-    policy_stages           = list(string)
-  })
-  default = null
-
-  validation {
-    condition = var.alerts_credentials == null || alltrue([
-      for prefix in concat([try(var.alerts_credentials.prefix, "")], try(var.alerts_credentials.quality_prefixes, [])) :
-      endswith(prefix, "/") && !startswith(prefix, "/")
-    ])
-    error_message = "Each alerts prefix is a key prefix ending in '/', so the grant cannot reach a sibling whose name starts the same."
-  }
-}
-
-variable "alert_state_reader_credentials" {
-  description = "A read-only identity for the platform API's alert incidents route: Read and List on the alert evaluator's state prefix of the ops bucket. Null when the platform API or the evaluator is not deployed."
-  type = object({
-    namespace               = string
-    credentials_secret_name = string
-    ops_bucket_name         = string
-    prefix                  = string
-  })
-  default = null
-
-  validation {
-    condition     = var.alert_state_reader_credentials == null || (endswith(try(var.alert_state_reader_credentials.prefix, ""), "/") && !startswith(try(var.alert_state_reader_credentials.prefix, "/"), "/"))
-    error_message = "The alert state prefix is a key prefix ending in '/', so the grant cannot reach a sibling whose name starts the same."
-  }
-}
-
-variable "files_credentials" {
-  description = "An identity for the platform API's files explorer: Read, Write and List on each named bucket. Null when the platform API is not deployed."
-  type = object({
-    namespace               = string
-    credentials_secret_name = string
-    bucket_names            = list(string)
-  })
-  default = null
-
-  validation {
-    condition     = var.files_credentials == null || length(try(var.files_credentials.bucket_names, [])) > 0
-    error_message = "The files identity names at least one bucket; an identity with no grant would authenticate and be allowed nothing."
-  }
 }
