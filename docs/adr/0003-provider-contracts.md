@@ -119,5 +119,5 @@ by: the v3 parser; the field rules are in
 - 2026-11-06 (#114): D7: the v2 reader is removed; the v2 export to runtimes
   stays.
 - 2026-11-22 (#1385): D9: the local root runs one Trino per stage.
-- 2026-12-23: D7: the v2 export is gone; `olf` reads the typed v3 stage
+- 2026-12-23 (#2094): D7: the v2 export is gone; `olf` reads the typed v3 stage
   directly.
