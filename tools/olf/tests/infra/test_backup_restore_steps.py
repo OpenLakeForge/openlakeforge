@@ -151,9 +151,7 @@ def test_a_log_shipped_during_the_restore_is_kept_and_any_other_extra_object_is_
 
     monkeypatch.setattr(plane.s3, "delete_object", flush_after_delete)
 
-    _upload_objects(
-        backup.directory, _manifest(backup), SHARED, {**_STORE, "OPENLAKEFORGE_OPS_BUCKET_NAME": ops}
-    )
+    _upload_objects(backup.directory, _manifest(backup), SHARED, {**_STORE, "OPENLAKEFORGE_OPS_BUCKET_NAME": ops})
 
     assert plane.s3.objects == {
         ops: {saved: 3, "platform/logs/v2/earlier.gz": 1, "activations/prod/logs/v2/flushed.gz": 2},
