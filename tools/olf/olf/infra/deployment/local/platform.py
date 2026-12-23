@@ -363,7 +363,7 @@ def platform_api_variables(config: LocalDeploymentConfig, environ: Mapping[str, 
     ):
         from olf.infra.deployment.local import images
 
-        return {"platform_api_image": images.platform_api_image(config)}
+        return {"platform_api_image": images.source_image("platform_api", config)}
     image = pinned_platform_api_image(config.context.paths.distribution_root, env)
     return {"platform_api_image": image} if image else {}
 
@@ -559,42 +559,28 @@ def query_engine_variables(config: LocalDeploymentConfig) -> dict[str, str]:
     return variables | {"query_engine": QueryEngine.DUCKDB.value, "agent_sandbox_manifest_path": str(path)}
 
 
-DUCKDB_QUERY_IMAGE_ENV = "DUCKDB_QUERY_IMAGE"
+# The images of `spec.query.engine duckdb`, and the variable that overrides each.
+QUERY_IMAGES = {"duckdb_query": "DUCKDB_QUERY_IMAGE", "query_gateway": "QUERY_GATEWAY_IMAGE"}
 
 
-def duckdb_query_variables(config: LocalDeploymentConfig, environ: Mapping[str, str] | None = None) -> dict[str, str]:
-    """The DuckDB query image of `spec.query.engine duckdb`: `DUCKDB_QUERY_IMAGE`, else on kind the image built from
-    `images/duckdb-query` under a reference named after its sources, else the one a release stamped into its catalog
-    (the repository catalog pins none: the first release publishes it, as for the example project image)."""
+def query_image_variables(config: LocalDeploymentConfig, environ: Mapping[str, str] | None = None) -> dict[str, str]:
+    """The images of `spec.query.engine duckdb`: the variable's, else on kind the image built from the checkout under a
+    reference named after its sources, else the one a release stamped into its catalog (the repository catalog pins
+    none: the first release publishes them, as for the example project image)."""
     if config.context.topology.query_engine is not QueryEngine.DUCKDB:
         return {}
     env = os.environ if environ is None else environ
-    if env.get(DUCKDB_QUERY_IMAGE_ENV):
-        return {"duckdb_query_image": env[DUCKDB_QUERY_IMAGE_ENV]}
-    if config.context.has_foundation:
-        from olf.infra.deployment.local import images
+    variables = {}
+    for name, override in QUERY_IMAGES.items():
+        image = env.get(override)
+        if not image and config.context.has_foundation:
+            from olf.infra.deployment.local import images
 
-        return {"duckdb_query_image": images.duckdb_query_image(config)}
-    image = release_stamped_image(config.context.paths.distribution_root, "duckdb_query")
-    return {"duckdb_query_image": image} if image else {}
-
-
-QUERY_GATEWAY_IMAGE_ENV = "QUERY_GATEWAY_IMAGE"
-
-
-def query_gateway_variables(config: LocalDeploymentConfig, environ: Mapping[str, str] | None = None) -> dict[str, str]:
-    """The query gateway image of `spec.query.engine duckdb`, chosen as `duckdb_query_variables` chooses its image."""
-    if config.context.topology.query_engine is not QueryEngine.DUCKDB:
-        return {}
-    env = os.environ if environ is None else environ
-    if env.get(QUERY_GATEWAY_IMAGE_ENV):
-        return {"query_gateway_image": env[QUERY_GATEWAY_IMAGE_ENV]}
-    if config.context.has_foundation:
-        from olf.infra.deployment.local import images
-
-        return {"query_gateway_image": images.query_gateway_image(config)}
-    image = release_stamped_image(config.context.paths.distribution_root, "query_gateway")
-    return {"query_gateway_image": image} if image else {}
+            image = images.source_image(name, config)
+        image = image or release_stamped_image(config.context.paths.distribution_root, name)
+        if image:
+            variables[f"{name}_image"] = image
+    return variables
 
 
 def platform_apply_variables(config: LocalDeploymentConfig) -> dict[str, str]:
@@ -603,8 +589,7 @@ def platform_apply_variables(config: LocalDeploymentConfig) -> dict[str, str]:
         topology_variables(config)
         | query_variables(config.context)
         | query_engine_variables(config)
-        | duckdb_query_variables(config)
-        | query_gateway_variables(config)
+        | query_image_variables(config)
         | job_variables(config.context)
         | observability_variables(config.context)
         | alert_receiver_secrets_variables(config.context)
@@ -1300,34 +1285,27 @@ def platform_up(
         require_storage_class(config, tools, kube_context=config.kube_context, env=env)
         network_canary.require_policy_enforcement(config, tools, env=env)
 
+    from olf.infra.deployment.local import images
+
     superset_tag = None
     if config.context.has_foundation and config.platform_features.analytics_enabled:
-        from olf.infra.deployment.local import images
-
         superset_tag = images.prepare_superset_image(config, tools, env=env)
 
     platform_api = platform_api_variables(config)  # os.environ, as plan reads it: `env` is only the subprocess overlay
-    duckdb_query = duckdb_query_variables(config)
-    query_gateway = query_gateway_variables(config)
+    query_images = query_image_variables(config)
     if not config.context.has_foundation:
         require_published_platform_images(config)
-        for name, chosen, env_name in (
-            ("DuckDB query", duckdb_query, DUCKDB_QUERY_IMAGE_ENV),
-            ("query gateway", query_gateway, QUERY_GATEWAY_IMAGE_ENV),
-        ):
-            if config.context.topology.query_engine is QueryEngine.DUCKDB and not chosen:
+        for name, override in QUERY_IMAGES.items():
+            if config.context.topology.query_engine is QueryEngine.DUCKDB and f"{name}_image" not in query_images:
                 raise DeploymentPreconditionError(
-                    f"No {name} image is published for this release yet; set {env_name} to one your cluster can pull."
+                    f"No {images.SOURCE_IMAGES[name].label} image is published for this release yet; set "
+                    f"{override} to one your cluster can pull."
                 )
     else:
-        from olf.infra.deployment.local import images
-
-        if platform_api:
-            images.prepare_platform_api_image(config, tools, platform_api["platform_api_image"], env=env)
-        if duckdb_query:
-            images.prepare_duckdb_query_image(config, tools, duckdb_query["duckdb_query_image"], env=env)
-        if query_gateway:
-            images.prepare_query_gateway_image(config, tools, query_gateway["query_gateway_image"], env=env)
+        chosen = platform_api | query_images
+        for name in images.SOURCE_IMAGES:
+            if f"{name}_image" in chosen:
+                images.prepare_source_image(name, config, tools, chosen[f"{name}_image"], env=env)
 
     prepare_charts(config, tools, env=env)
 
