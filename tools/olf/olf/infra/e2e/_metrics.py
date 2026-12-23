@@ -30,7 +30,7 @@ from olf.common import config, log
 from olf.infra import access
 from olf.infra.e2e import _log_delivery as delivery
 from olf.infra.e2e._identity_github import dex_points_at_stub, github_stub, log_skip
-from olf.infra.e2e._perimeter_bearer import API_READ_TIMEOUT, CLI_CLIENT, PLATFORM_API_HOST_REF, issue_id_token
+from olf.infra.e2e._perimeter_bearer import API_READ_TIMEOUT, CLI_CLIENT, PLATFORM_API_HOST_REF, SCOPE, issue_id_token
 from olf.infra.e2e._shell import E2EConfig, E2EError, cfg_environ, kubectl, load_provider_contracts_or_raise
 
 # ADR 0024, decision 3: the labels a served series may carry, and the head-series operating target.
@@ -216,10 +216,15 @@ def api_session(
     floor: str = METRICS_FLOOR,
     admits: Callable[[Sequence[str]], Callable[[str], bool]] | None = None,
     what: str = "the metrics API reads",
+    logins: Mapping[str, str] | None = None,
+    scope: str = SCOPE,
 ) -> Iterator[ApiSession | None]:
     """Sign in through Dex against the GitHub stub as a role at `floor` and one below it.
 
     `admits`, given the role precedence, says which roles may read the routes on this stage (`session_roles`).
+    `logins` ({role: login}) signs in exactly those roles instead, the first as the reader. A caller keeps the same
+    logins across calls when a person must stay the same one: the stub numbers its users by sorted login, and that
+    number is Dex's subject, so the pod made for them in one call is theirs in the next.
     Yields None, having said why, when the deployment has no such path: no perimeter, no Dex, no `olf-cli` client,
     no platform API route, or a port-forward run that bypasses the ingress.
     """
@@ -252,11 +257,18 @@ def api_session(
             yield None
             return
         precedence, mapping = identity["roles"]["precedence"], identity["role_mapping"]
-        reader, refused = session_roles(precedence, mapping, floor, admits(precedence) if admits else None)
-        if reader is None:
-            raise E2EError(f"the profile maps no team to a role at or above {floor} that may read {what}")
-        suffix = secrets.token_hex(3)
-        logins = {role: f"olf-e2e-api-{role}-{suffix}" for role in (reader, refused) if role}
+        reader: str | None
+        refused: str | None
+        if logins:
+            if unmapped := [role for role in logins if role not in mapping]:
+                raise E2EError(f"the profile maps no team to {', '.join(unmapped)}, which {what} sign in as")
+            reader, refused, signed_in = next(iter(logins)), None, dict(logins)
+        else:
+            reader, refused = session_roles(precedence, mapping, floor, admits(precedence) if admits else None)
+            if reader is None:
+                raise E2EError(f"the profile maps no team to a role at or above {floor} that may read {what}")
+            suffix = secrets.token_hex(3)
+            signed_in = {role: f"olf-e2e-api-{role}-{suffix}" for role in (reader, refused) if role}
         client_id = identity["clients"][CLI_CLIENT]["client_id"]
         loopback = f"http://127.0.0.1:{20000 + secrets.randbelow(40000)}/callback"
         issued: dict[str, tuple[float, str]] = {}
@@ -265,11 +277,11 @@ def api_session(
             if role not in issued or time.monotonic() - issued[role][0] > TOKEN_REUSE_SECONDS:
                 issued[role] = (
                     time.monotonic(),
-                    issue_id_token(route, cfg, identity, logins[role], client_id, loopback),
+                    issue_id_token(route, cfg, identity, signed_in[role], client_id, loopback, scope=scope),
                 )
             return issued[role][1]
 
-        with github_stub(cfg, {logins[role]: mapping[role] for role in logins}):
+        with github_stub(cfg, {signed_in[role]: mapping[role] for role in signed_in}):
             yield ApiSession(route, routes[PLATFORM_API_HOST_REF].rstrip("/"), token, reader, refused)
 
 

@@ -3,8 +3,9 @@
 `images/query-gateway/` is the image of the query gateway, whose source is
 `packages/query-gateway/`. It runs the package from source on `PYTHONPATH` under
 uvicorn on port 8080, as `nobody`, and writes nothing, so the pod can mount its
-root filesystem read-only. DuckDB's `quack` extension is installed at build time
-and loaded once with downloads off, so a missing one fails the build.
+root filesystem read-only. DuckDB's `quack` and `httpfs` extensions are installed at
+build time, and the build runs one query through them with downloads off, so a missing
+one fails the build.
 
 Settings are `OPENLAKEFORGE_QUERY_GATEWAY_*` environment variables (see
 `Settings.from_env` in `packages/query-gateway/openlakeforge_query_gateway/app.py`);
