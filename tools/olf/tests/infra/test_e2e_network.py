@@ -143,6 +143,16 @@ def test_serviceaccount_groups_reach_every_olf_account() -> None:
     assert _network._subjects(binding, accounts) == [("olf-dev", "default")]
 
 
+def test_a_secret_read_bound_to_every_authenticated_caller_is_reported() -> None:
+    binding = {
+        "metadata": {"namespace": "olf-system"},
+        "roleRef": {"kind": "Role", "name": "r"},
+        "subjects": [{"kind": "Group", "name": "system:authenticated"}],
+    }
+    role = {"rules": [_rule(["secrets"], ["get"])]}
+    assert _network.grant_problems([binding], lambda *_: role, [("olf-dev", "default")])
+
+
 def test_secret_pins_must_match_the_documented_names() -> None:
     sa = ("olf-system", "polaris-bootstrap")
     assert not _grants([_rule(["secrets"], ["create"]), _rule(["secrets"], ["get"], ["polaris-token-broker"])], sa)
@@ -188,7 +198,8 @@ def test_the_gateway_key_job_may_read_only_its_own_stages_key() -> None:
 def test_service_accounts_cover_every_deployed_stage(monkeypatch: pytest.MonkeyPatch) -> None:
     def fake(_cfg: object, argv: list[str], **_k: object) -> str:
         if argv[:2] == ["get", "namespace"]:
-            return "" if argv[2] == "olf-prod" else f"namespace/{argv[2]}"
+            names = argv[2 : argv.index("--ignore-not-found")]
+            return "\n".join(f"namespace/{name}" for name in names if not name.startswith("olf-prod"))
         return json.dumps({"items": [{"metadata": {"name": f"sa-{argv[argv.index('-n') + 1]}"}}]})
 
     monkeypatch.setattr(_network, "kubectl", fake)
@@ -199,6 +210,10 @@ def test_service_accounts_cover_every_deployed_stage(monkeypatch: pytest.MonkeyP
     assert "olf-uat" in found
     assert "olf-log-collector" in found  # the collector's ServiceAccount stays audited
     assert "olf-prod" not in found
+    # The DuckDB engine's namespaces are audited too, but the negative-flow probes are not placed by them.
+    assert {"olf-dev-query", "agent-sandbox-system"} <= found
+    assert "olf-prod-query" not in found
+    assert not {"olf-dev-query", "agent-sandbox-system"} & set(_network._olf_namespaces(cfg))  # type: ignore[arg-type]
 
 
 def test_untrusted_namespace_is_deleted_and_awaited_before_create(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -451,6 +466,17 @@ def test_the_ingress_check_skips_a_stack_without_an_ingress(monkeypatch: pytest.
         namespace="olf-dev", platform_namespace="olf-system", log_collector_namespace="olf-log-collector"
     )
     _network.check_ingress_callers(cfg, FLOWS)  # type: ignore[arg-type]
+
+
+def test_the_agent_sandbox_controller_may_run_pods_and_nothing_more() -> None:
+    sa = ("agent-sandbox-system", "agent-sandbox-controller")
+    role = ("ClusterRole", "agent-sandbox-controller")
+    resources = ["persistentvolumeclaims", "pods", "services"]
+    verbs = ["create", "delete", "get", "list", "patch", "update", "watch"]
+    assert not _grants([_rule(resources, verbs)], sa, *role)
+    assert _grants([_rule([*resources, "secrets"], verbs)], sa, *role)
+    assert _grants([_rule(resources, verbs)], sa, "ClusterRole", "agent-sandbox-controller-extensions")
+    assert _grants([_rule(resources, verbs)], ("agent-sandbox-system", "another"), *role)
 
 
 def test_dagster_may_only_create_secrets() -> None:
