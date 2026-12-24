@@ -322,7 +322,7 @@ class OvhcloudBackend(S3CloudBackend):
     def after_foundation_destroy(self, config: CloudDeploymentConfig, *, env: Mapping[str, str]) -> None:
         """MKS makes a `k8s-cluster-<id>` gateway and private network for the cluster's load balancer and keeps both
         when the cluster goes. The gateway bills hourly, and a project holds four: the fifth deployment's load
-        balancer fails (#1813). Only this cluster's gateway goes, the destroy waits until it is gone, then its
+        balancer fails. Only this cluster's gateway goes, the destroy waits until it is gone, then its
         network goes."""
         if self._cluster_id is None:  # the cluster was already gone: no id names its gateway
             log.warn(

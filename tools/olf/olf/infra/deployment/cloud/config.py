@@ -162,7 +162,7 @@ _CLOUD_ANALYTICS_CHARTS = ("superset",)
 
 
 def deploys_traefik(context: DeploymentContext) -> bool:
-    """Whether the root deploys Traefik for this profile (#1673, #1626).
+    """Whether the root deploys Traefik for this profile.
 
     Only the Scaleway and OVHcloud roots do; AWS and Azure read no `spec.access`, so their charts, forward
     and readiness line stay as they are.

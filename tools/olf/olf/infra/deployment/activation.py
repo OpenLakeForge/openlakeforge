@@ -82,7 +82,7 @@ def runs_node_collector(provider: DeploymentProvider) -> bool:
 _CODE_SERVER_PORT = 3030
 # The code server's readiness probe asks its gRPC health service for `DagsterApi` with grpc alone. The chart's default
 # runs `dagster api grpc-health-check`, which imports all of Dagster on every check and timed out at 10 s on busy
-# shared-vCPU nodes, dropping the server from its Service (#1778). The chart renders only exec probes, not `grpc`.
+# shared-vCPU nodes, dropping the server from its Service. The chart renders only exec probes, not `grpc`.
 CODE_SERVER_HEALTH_CHECK = (
     "import sys, grpc; from grpc_health.v1 import health_pb2 as h, health_pb2_grpc as g; "
     f"r = g.HealthStub(grpc.insecure_channel('localhost:{_CODE_SERVER_PORT}'))"
@@ -226,7 +226,7 @@ def storage_credentials_mode(contract_environ: Mapping[str, str]) -> str:
     return "keyed" if keyed else "vended"
 
 
-# The runtime contract whose project-code image first carries the keyed profiles of the in-pod Gold engines (#1945).
+# The runtime contract whose project-code image first carries the keyed profiles of the in-pod Gold engines.
 # An older image's profile asks Polaris to vend credentials, which a store without STS refuses: its Gold build would
 # fail after the activation looked healthy.
 _KEYED_PROFILE_CONTRACT = 2
@@ -253,7 +253,7 @@ def require_keyed_profile(
 
 
 def require_vended_storage(query_engine: QueryEngine, *, stage: str, contract_environ: Mapping[str, str]) -> None:
-    """DuckDB reads Iceberg with credentials Polaris vends; a stage whose store has no `sts_endpoint` cannot (#888)."""
+    """DuckDB reads Iceberg with credentials Polaris vends; a stage whose store has no `sts_endpoint` cannot."""
     if query_engine is QueryEngine.DUCKDB and storage_credentials_mode(contract_environ) == "keyed":
         raise ActivationError(
             f"spec.query.engine 'duckdb' needs every enabled stage's storage to vend credentials (sts_endpoint), and "
@@ -437,7 +437,7 @@ def _user_values(
                 "dagsterApiGrpcArgs": ["--module-name", location.definitions_module],
                 "port": _CODE_SERVER_PORT,
                 "includeConfigInLaunchedRuns": {"enabled": True},
-                # The chart's own thresholds; only the command changes (#1778).
+                # The chart's own thresholds; only the command changes.
                 "readinessProbe": {
                     "exec": {"command": ["python", "-c", CODE_SERVER_HEALTH_CHECK]},
                     "periodSeconds": 20,
@@ -445,7 +445,7 @@ def _user_values(
                     "successThreshold": 1,
                     "failureThreshold": 15,
                 },
-                # Measured 410m on average and 830m at peak in a Scaleway full e2e (#1778); with no request the pod was
+                # Measured 410m on average and 830m at peak in a Scaleway full e2e; with no request the pod was
                 # BestEffort and got only the CPU the node had left.
                 "resources": {"requests": {"cpu": "500m", "memory": "384Mi"}},
                 "podSecurityContext": dict(PROJECT_CODE_POD_SECURITY_CONTEXT),
@@ -497,7 +497,7 @@ _NODE_FIT_PROVIDERS = (Provider.SCALEWAY, Provider.OVHCLOUD)
 
 
 def _require_job_sizes_fit_a_node(provider: DeploymentProvider, *, root: Path, env: Mapping[str, str]) -> None:
-    """Refuse a job part whose request no node of the pool can hold: its pod would stay Pending with no error (#1944).
+    """Refuse a job part whose request no node of the pool can hold: its pod would stay Pending with no error.
 
     Capacity is read from the live nodes (`status.allocatable`), so there is no table of node types to keep. The
     scheduler places by request, so the limit is not compared. A node is taken empty: a part that fits can still wait
@@ -1440,7 +1440,7 @@ def deploy_revision(
                     contract_environ,
                     allow_missing_assets=None if "OPENMETADATA_ALLOW_MISSING_ASSETS" in contract_environ else True,
                     # Seeds only a project that ships local-demo-teams.yml (the bundled demo), on any provider: its
-                    # governance names those people. A real project ships no such file and brings its own (#1823).
+                    # governance names those people. A real project ships no such file and brings its own.
                     seed_demo_owners=True,
                 )
             chart, values = _render_rollout(

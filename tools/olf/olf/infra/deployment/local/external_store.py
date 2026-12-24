@@ -1,4 +1,4 @@
-"""The customer's S3-compatible store on onprem (#1697): its access key, its buckets, and the Secret pods read.
+"""The customer's S3-compatible store on onprem: its access key, its buckets, and the Secret pods read.
 
 olf never creates or deletes a bucket or an object there, and the key travels environment -> kubectl stdin ->
 Secret, never through the profile, Terraform variables, state or logs.
