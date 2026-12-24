@@ -11,11 +11,11 @@ import anyio
 import httpx
 import pytest
 from _dagster_fakes import STAGE, UNREACHABLE, ScheduledDagster, _as, _settings, due_schedule, run_aged
+from _probe_fakes import probes as real_probes
 from conftest import Mint
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from openlakeforge_core import HealthState, Scope, Signal, service_signal
-from test_service_probes import probes as real_probes
 
 from openlakeforge_platform_api.app import create_app
 from openlakeforge_platform_api.service_probes import StageTargets
