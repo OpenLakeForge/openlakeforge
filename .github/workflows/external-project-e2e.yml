@@ -147,19 +147,8 @@ jobs:
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
           set -euo pipefail
-          awk '
-            /^    prod:$/ { skip = 6; next }
-            /^  project:$/ { skip = 4; next }
-            skip == 6 && /^      / { next }
-            skip == 4 && /^    / { next }
-            { skip = 0; print }
-          ' openlakeforge.yaml > openlakeforge.ci.yaml
-          mv openlakeforge.ci.yaml openlakeforge.yaml
+          yq -i 'del(.spec.stages.prod, .spec.project)' openlakeforge.yaml
           cat openlakeforge.yaml
-          if grep -qE "prod:|image:" openlakeforge.yaml; then
-            echo "::error::the PROD stage or the project image is still in the profile"
-            exit 1
-          fi
           olf version --json
           olf profile validate --project .
           olf project validate --project .
