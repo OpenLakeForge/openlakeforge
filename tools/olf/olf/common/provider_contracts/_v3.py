@@ -120,7 +120,7 @@ def _data_access(value: object, precedence: list[str], *, where: str) -> None:
                 if layer == "bronze":
                     raise ProviderContractError(
                         f"{where}.{role}.{stage} names bronze: Bronze has no catalog namespace, so data_access "
-                        "does not cover it (#966)"
+                        "does not cover it"
                     )
                 if layer not in _MEDALLION_LAYERS:
                     raise ProviderContractError(f"{where}.{role}.{stage} names unknown layer {layer!r}")

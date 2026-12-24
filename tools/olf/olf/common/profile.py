@@ -214,7 +214,7 @@ KUBERNETES_LATEST = "latest"
 _KUBERNETES_MINOR_PATTERN = re.compile(r"1\.[0-9]{1,2}")
 _KUBERNETES_PATCH_PATTERN = re.compile(r"1\.[0-9]{1,2}\.[0-9]+")
 _LOCAL_LIKE = (Provider.LOCAL, Provider.ONPREM)
-# Reach their stack through one forward of Traefik on *.localhost, plain HTTP; nothing is published (#1673).
+# Reach their stack through one forward of Traefik on *.localhost, plain HTTP; nothing is published.
 _FORWARDED_CLOUDS = (Provider.SCALEWAY, Provider.OVHCLOUD)
 # Where Gold is catalogued in Polaris, with credentials it vends or the stage's key (ADR 0019 D4).
 # Where an in-pod Gold engine (polars, duckdb) can build: Polaris catalogs Gold and either vends each table's storage
@@ -247,11 +247,11 @@ _EXAMPLE_REGIONS = {
     Provider.OVHCLOUD: "GRA11",
 }
 _ADAPTER_TRACKERS = {
-    "cluster": "#802 (existing Kubernetes)",
-    "storage": "#803 (external S3-compatible storage)",
+    "cluster": "existing Kubernetes",
+    "storage": "external S3-compatible storage",
     "catalog": "#681 (AWS Polaris)",
     "metadata_database": "#335 (external PostgreSQL)",
-    "state": "#905 (Terraform backends)",
+    "state": "Terraform backends",
 }
 
 
@@ -268,7 +268,7 @@ class QueryEngine(StrEnum):
     """What answers SQL from people, Superset and OpenMetadata (`spec.query.engine`)."""
 
     TRINO = "trino"
-    DUCKDB = "duckdb"  # experimental (#888)
+    DUCKDB = "duckdb"  # experimental
 
 
 class ComputeEngine(StrEnum):
@@ -641,7 +641,7 @@ class DeploymentTopology:
 
     @property
     def trino_required(self) -> bool:
-        """False when a stage deploys no Trino (#890): a Slim stack with analytics and governance off whose query and
+        """False when a stage deploys no Trino: a Slim stack with analytics and governance off whose query and
         compute engines are not Trino. Superset and OpenMetadata read through Trino, so either one keeps it. Only
         local-like providers can leave it out: DuckDB query is refused elsewhere (`_query_engine`), so that is the
         whole set today."""
@@ -1148,7 +1148,7 @@ def _query_engine(spec: Mapping[str, Any], provider: Provider, preset: Preset, *
         # so activation checks it (require_vended_storage).
         raise DeploymentProfileError(
             f"{source}: spec.query.engine 'duckdb' is experimental and runs only on the 'slim' preset on providers "
-            f"{', '.join(repr(p.value) for p in _LOCAL_LIKE)} (#888); use 'trino'"
+            f"{', '.join(repr(p.value) for p in _LOCAL_LIKE)}; use 'trino'"
         )
     return engine
 
