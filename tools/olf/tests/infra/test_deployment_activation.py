@@ -1762,6 +1762,40 @@ def test_a_failed_restore_is_raised_from_helms_error(harness, tmp_path: Path, mo
     assert failure.value.__cause__ is helm_error
 
 
+@pytest.mark.parametrize(
+    ("method", "deployed_before", "wording"),
+    [("uninstall", False, "removing"), ("upgrade_install", True, "restoring")],
+)
+def test_a_release_helm_cannot_put_back_reports_both_failures(
+    harness, monkeypatch: pytest.MonkeyPatch, method: str, deployed_before: bool, wording: str
+) -> None:
+    if deployed_before:
+        harness.deploy("dev")
+        # A drifted release is what makes the same activation roll out again.
+        drifted = harness.helm.installed["olf-dev"]
+        drifted["deployments"][0]["deploymentLabels"]["openlakeforge.io/activation-revision"] = "sha256:" + "9" * 64
+
+    def commit(*args, **kwargs):
+        def fail(*args, **kwargs):
+            raise CommandExecutionError(["helm"], 1, stderr="timed out waiting")
+
+        # Only from here on: the rollout itself is an upgrade too.
+        monkeypatch.setattr(harness.helm, method, fail)
+        raise project_activation.ProjectActivationError("pointer write failed")
+
+    monkeypatch.setattr(activation_module, "commit_active", commit)
+
+    with pytest.raises(activation_module.ActivationError) as failure:
+        harness.deploy("dev")
+
+    message = str(failure.value)
+    assert "pointer write failed" in message
+    assert "timed out waiting" in message
+    assert f"{wording} the {activation_module._RELEASE!r} release in olf-dev also failed" in message
+    assert "ACTIVE.json" in message
+    assert isinstance(failure.value.__cause__, CommandExecutionError)
+
+
 def test_a_failed_restore_reports_a_pointer_whose_write_landed_despite_its_error(
     harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
