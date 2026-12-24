@@ -55,3 +55,13 @@ run "a_new_image_replaces_the_job" {
     error_message = "the Job's name must change with its image"
   }
 }
+
+run "a_role_without_secret_names_is_refused" {
+  command = plan
+
+  variables {
+    roles = { own = { namespace = "olf-system", secret_names = [] } }
+  }
+
+  expect_failures = [var.roles]
+}

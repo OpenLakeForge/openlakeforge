@@ -39,4 +39,9 @@ variable "roles" {
     namespace    = string
     secret_names = list(string)
   }))
+  validation {
+    # An empty resourceNames list lets the Job read every Secret in the namespace.
+    condition     = alltrue([for role in values(var.roles) : length(role.secret_names) > 0])
+    error_message = "each role must name at least one Secret"
+  }
 }
