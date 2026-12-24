@@ -1,4 +1,4 @@
-"""Remote Terraform state in the cloud deploy path (#1599): the one `terraform init` every cloud root goes through.
+"""Remote Terraform state in the cloud deploy path: the one `terraform init` every cloud root goes through.
 
 A root that declares `backend "s3" {}` keeps its state in the provider's Object Storage; the helpers here complete
 that block at init and put the provider's keys in the Terraform environment. A root without one (AWS, Azure) is

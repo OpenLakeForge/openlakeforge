@@ -1,4 +1,4 @@
-"""`olf infra state export|restore` for onprem's platform root (#1758): take a copy of the Terraform state and put it
+"""`olf infra state export|restore` for onprem's platform root: take a copy of the Terraform state and put it
 back, which is also how local state moves into a remote backend. Never `-force`, never a force-unlock: a push takes the
 backend's lock, so a held lock makes `restore` fail with nothing changed."""
 

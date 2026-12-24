@@ -267,7 +267,7 @@ def test_destroying_the_foundation_of_an_onprem_profile_is_refused_without_runni
     result = runner.invoke(app, ["infra", "destroy", "--phase", "foundation", "--yes", "--project-root", str(tmp_path)])
 
     assert result.exit_code == 1
-    assert "#802" in result.output
+    assert "kind-only" in result.output
     assert ran == []
 
 

@@ -163,7 +163,7 @@ class ScalewayBackend(S3CloudBackend):
         variables: Mapping[str, str],
         env: Mapping[str, str],
     ) -> Mapping[str, str] | None:
-        """Scaleway shows a new bucket late (#1707): the provider's read-back 404s and every retry hits
+        """Scaleway shows a new bucket late: the provider's read-back 404s and every retry hits
         `BucketAlreadyOwnedByYou`, and workloads write too early. So olf creates each missing bucket and waits
         until it is visible, then the apply adopts it with the root's import block: a CLI `terraform import` cannot
         plan this root's apply-time for_each keys on a fresh stack."""
@@ -236,7 +236,7 @@ _BUCKET_POLL_SECONDS = 5  # 60 x 5s is the 5 minute bound
 def _create_and_await_bucket(client: Any, bucket: str) -> None:
     from botocore.exceptions import ClientError
 
-    log.step(f"Creating bucket '{bucket}' and waiting for Scaleway to show it (#1707)...")
+    log.step(f"Creating bucket '{bucket}' and waiting for Scaleway to show it...")
     try:
         client.create_bucket(Bucket=bucket)
     except ClientError as exc:
@@ -256,5 +256,5 @@ def _create_and_await_bucket(client: Any, bucket: str) -> None:
         time.sleep(_BUCKET_POLL_SECONDS)
     raise DeploymentPreconditionError(
         f"bucket {bucket!r} was created but is still not visible after "
-        f"{_BUCKET_POLL_ATTEMPTS * _BUCKET_POLL_SECONDS}s (#1707); re-run the deploy once Scaleway shows it"
+        f"{_BUCKET_POLL_ATTEMPTS * _BUCKET_POLL_SECONDS}s; re-run the deploy once Scaleway shows it"
     )

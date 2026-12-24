@@ -409,7 +409,7 @@ def test_a_missing_bucket_is_created_and_polled_until_three_head_bucket_successe
 
 
 def test_a_bucket_that_never_becomes_visible_fails_naming_it(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    with pytest.raises(DeploymentPreconditionError, match=r"'fresh'.*#1707"):
+    with pytest.raises(DeploymentPreconditionError, match=r"'fresh'.*re-run the deploy"):
         _prepare_buckets(monkeypatch, tmp_path, _S3({"ops"}, hidden=10**6))
 
 
