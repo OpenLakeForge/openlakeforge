@@ -1071,14 +1071,18 @@ def release_runs_activation(
     namespace = provider.context.namespace
     kube_context = _kube_context(provider)
     helm = provider.tools.helm
-    if not helm.status(_RELEASE, namespace=namespace, kube_context=kube_context, env=env).ok:
+    status = helm.status(_RELEASE, namespace=namespace, kube_context=kube_context, env=env, json_output=True)
+    if not status.ok:
         return False
     result = helm.get_values(_RELEASE, namespace=namespace, kube_context=kube_context, env=env)
     if not result.ok:
         return False
     try:
+        # Helm answers for a failed or pending release too.
+        if json.loads(status.stdout)["info"]["status"] != "deployed":
+            return False
         values = json.loads(result.stdout or "{}") or {}
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, KeyError, TypeError):
         return False
     # Every contracted location, not merely one of them: the contract can name
     # several, and Terraform renders the webserver's workspace from the same
@@ -1283,8 +1287,7 @@ def _roll_back_activation(
                 kube_context=kube_context,
                 env=env,
             )
-            # Helm rollback first, not only a rerun: a `pending-*` revision refuses an upgrade, and reapplying the
-            # active revision is skipped when a `failed` one already carries its label.
+            # Helm rollback first, not only a rerun: a `pending-*` revision refuses an upgrade.
             raise ActivationError(
                 f"could not activate {activation.activation_revision} in {context.stage.value} ({error}), "
                 f"and restoring the {_RELEASE!r} release in {context.namespace} also failed ({restore_exc}). "

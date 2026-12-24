@@ -75,7 +75,7 @@ def stage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
     class _Helm:
         def status(self, release, **kwargs):
-            return SimpleNamespace(ok=True)
+            return SimpleNamespace(ok=True, stdout=json.dumps({"info": {"status": "deployed"}}))
 
         def get_values(self, release, **kwargs):
             return SimpleNamespace(
