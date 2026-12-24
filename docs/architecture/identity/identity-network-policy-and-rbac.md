@@ -219,11 +219,12 @@ rest are the exceptions ADR 0017 names (D5):
 | Exception | Subject | Why it stays |
 | --- | --- | --- |
 | E1 | Create-if-missing credential Jobs (Dex credentials, perimeter cookie, PostgreSQL, Superset, SeaweedFS, the platform API's Superset users and query signing key, each stage's query gateway key, the local CA, Polaris, OpenMetadata) | `create` on Secrets or ConfigMaps cannot be limited by `resourceNames`; `get`, `update`, `patch` and `delete` on Secrets are pinned to named objects. The local CA publisher is the exception for ConfigMaps: it holds `get`, `patch` and `update` on all ConfigMaps in each trust namespace, and only its Secret read is pinned |
-| E2 | OpenMetadata server and ingestion (chart Role) | Pod, Job and Secret verbs in `olf-system`, which its UI pipeline client needs; the widest grant |
+| E2 | OpenMetadata server and ingestion (chart Role) | Pod, Job and Secret verbs in `olf-system`, which its UI pipeline client needs |
 | E3 | Dagster run launcher, per stage | Creates run Jobs and pods, and `create` on Secrets for the Floe Job's profile Secret (dagster-floe); no other Secret verb, and a stage's user code already holds the stage's Secrets |
 | E4 | Traefik | Reads TLS Secrets in all namespaces |
 | E5 | cert-manager | Issues certificates, with Secret verbs cluster-wide |
 | E6 | Withdrawn (2026-11-23) | It named Calico's components, which were never installed |
+| E7 | agent-sandbox controller, only where a stage selects DuckDB | Creates the DuckDB pods, with pod, PersistentVolumeClaim, Service and NetworkPolicy verbs in the `olf-<stage>-query` namespaces only |
 
 ### Inventory
 
@@ -242,6 +243,7 @@ rest are the exceptions ADR 0017 names (D5):
 | `kube-state-metrics` (a Role in `olf-system` and each stage namespace, with metrics on) | pods, Deployments, StatefulSets, DaemonSets `list/watch` | the restart, readiness and replica series (ADR 0024) | Read-only and namespaced; the module refuses `kube-system`. Not an exception |
 | `traefik` ClusterRole | Secrets `get/list/watch` in all namespaces; Ingress status | TLS Secrets | E4 |
 | cert-manager ClusterRoles | Secrets `get/list/watch/create/update/delete` cluster-wide; pods and Services for HTTP-01 solvers; the webhook's namespaced `dynamic-serving` Role | issuing certificates | E5 |
+| `agent-sandbox-controller` (where a stage selects DuckDB): the manifest's ClusterRoles `agent-sandbox-controller` and `agent-sandbox-controller-extensions`, through a RoleBinding in each `olf-<stage>-query` | pods, PersistentVolumeClaims, Services and NetworkPolicies `create/delete/get/list/patch/update/watch`; the agent-sandbox objects, events and leases; in `agent-sandbox-system` only leases and events | the pods of the DuckDB query engine (ADR 0026) | E7. A pod it creates can mount any Secret of its query namespace |
 | SeaweedFS ClusterRole `seaweedfs-rw-cr` | not created (`global.seaweedfs.createClusterRole: false`) | the chart's master-restart hack | Removed (D8); the e2e asserts it is absent |
 | `olf` operator and CI | cluster-admin | everything | Trusted |
 
@@ -249,16 +251,20 @@ rest are the exceptions ADR 0017 names (D5):
 
 `kubectl auth can-i --as=system:serviceaccount:<ns>:<sa>` (impersonation by
 the admin kubeconfig) must answer no: for the `default` ServiceAccount of
-`olf-system` and of every stage namespace, `get` and `list` Secrets, `create`
-pods and `create` rolebindings; for each module ServiceAccount, `get` on any
+`olf-system`, of every stage and query namespace and of `agent-sandbox-system`,
+`get` and `list` Secrets, `create` pods and `create` rolebindings; for each module ServiceAccount, `get` on any
 Secret outside its `resourceNames`; for every subject, `create` ServiceAccount
 tokens, `escalate` or `bind` Roles, and `patch` ConfigMap `coredns` in
 `kube-system`. A second assertion lists every Role and ClusterRole bound to a
 ServiceAccount in the OLF namespaces that grants a Secret verb, or `create` on
 pods, Jobs, CronJobs or workload controllers, and fails on any not covered by
-E1 to E5. The comparison is by role kind, role, subject and resources, not by
-name prefix; bindings to the `system:serviceaccounts[:<ns>]` groups count for
-every ServiceAccount in the namespace.
+E1 to E5 and E7. The comparison is by role kind, role, subject and resources,
+not by name prefix; bindings to the `system:serviceaccounts[:<ns>]` groups count
+for every ServiceAccount in the namespace, and bindings to `system:authenticated`
+for every one.
+For the agent-sandbox controller the comparison also covers its namespace and
+where the role is bound: outside the query namespaces it may hold no right on
+pods, PersistentVolumeClaims, Services or NetworkPolicies.
 
 ## Limits
 

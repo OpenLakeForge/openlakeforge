@@ -109,6 +109,7 @@ locals {
       ops_bucket_name         = var.ops_bucket_name
     }
   }
+  platform_credentials_secret_name = "${var.cloud_provider}-platform-s3-creds"
   # Each stage's Dagster writes under its own prefix of the ops bucket; the log reader's key is scoped to the same.
   stage_log_prefixes      = { for name in keys(local.enabled_stages) : name => "activations/${name}/logs" }
   log_collector_namespace = "olf-log-collector"
@@ -141,7 +142,7 @@ locals {
   }
 
   # The keys each service reads, minted in the cluster by the store module's Job (docs/reference/storage-identities.md).
-  # Both store modules take the same inputs.
+  # modules/storage/identities turns these into the rows either store mints keys for.
   store_service_credentials = {
     log_reader_credentials = local.platform_api_enabled ? {
       namespace               = kubernetes_namespace_v1.shared.metadata[0].name
@@ -316,6 +317,24 @@ import {
   id       = each.value
 }
 
+module "storage_identities" {
+  source = "../../modules/storage/identities"
+
+  namespace               = kubernetes_namespace_v1.shared.metadata[0].name
+  credentials_secret_name = local.platform_credentials_secret_name
+  bucket_names            = local.store_bucket_names
+  stage_credentials       = local.store_stage_credentials
+
+  log_reader_credentials         = local.store_service_credentials.log_reader_credentials
+  quality_reader_credentials     = local.store_service_credentials.quality_reader_credentials
+  quality_sync_credentials       = local.store_service_credentials.quality_sync_credentials
+  audit_writer_credentials       = local.store_service_credentials.audit_writer_credentials
+  log_collector_credentials      = local.store_service_credentials.log_collector_credentials
+  files_credentials              = local.store_service_credentials.files_credentials
+  alerts_credentials             = local.store_service_credentials.alerts_credentials
+  alert_state_reader_credentials = local.store_service_credentials.alert_state_reader_credentials
+}
+
 module "scaleway_object_storage" {
   source = "../../modules/storage/scaleway-object-storage"
   count  = var.cloud_provider == "scaleway" ? 1 : 0
@@ -329,21 +348,13 @@ module "scaleway_object_storage" {
   operator_secret_name      = var.operator_secret_name
   operator_secret_namespace = var.operator_secret_namespace
   # The Job mints the platform identity's key into this Secret; olf only supplies the operator's own.
-  credentials_secret_name = "${var.cloud_provider}-platform-s3-creds"
+  credentials_secret_name = local.platform_credentials_secret_name
   bootstrap_job_image     = yamldecode(file("${path.root}/../../../../release/component-catalog.yaml")).components.images.k8s_bootstrap
   bucket_names            = local.store_bucket_names
   force_destroy           = var.empty_buckets_on_destroy
   tags                    = var.tags
-  stage_credentials       = local.store_stage_credentials
 
-  log_reader_credentials         = local.store_service_credentials.log_reader_credentials
-  quality_reader_credentials     = local.store_service_credentials.quality_reader_credentials
-  quality_sync_credentials       = local.store_service_credentials.quality_sync_credentials
-  audit_writer_credentials       = local.store_service_credentials.audit_writer_credentials
-  log_collector_credentials      = local.store_service_credentials.log_collector_credentials
-  files_credentials              = local.store_service_credentials.files_credentials
-  alerts_credentials             = local.store_service_credentials.alerts_credentials
-  alert_state_reader_credentials = local.store_service_credentials.alert_state_reader_credentials
+  identities = module.storage_identities
 
   depends_on = [
     kubernetes_namespace_v1.stage,
@@ -357,22 +368,13 @@ module "ovhcloud_object_storage" {
   deployment_name             = var.profile_name
   service_name                = local.foundation_contract.project_id
   region                      = local.object_store_region
-  namespace                   = kubernetes_namespace_v1.shared.metadata[0].name
   job_namespace               = var.operator_secret_namespace
   api_credentials_secret_name = var.operator_secret_name
-  credentials_secret_name     = "${var.cloud_provider}-platform-s3-creds"
+  credentials_secret_name     = local.platform_credentials_secret_name
   bootstrap_job_image         = yamldecode(file("${path.root}/../../../../release/component-catalog.yaml")).components.images.k8s_bootstrap
   bucket_names                = local.store_bucket_names
-  stage_credentials           = local.store_stage_credentials
 
-  log_reader_credentials         = local.store_service_credentials.log_reader_credentials
-  quality_reader_credentials     = local.store_service_credentials.quality_reader_credentials
-  quality_sync_credentials       = local.store_service_credentials.quality_sync_credentials
-  audit_writer_credentials       = local.store_service_credentials.audit_writer_credentials
-  log_collector_credentials      = local.store_service_credentials.log_collector_credentials
-  files_credentials              = local.store_service_credentials.files_credentials
-  alerts_credentials             = local.store_service_credentials.alerts_credentials
-  alert_state_reader_credentials = local.store_service_credentials.alert_state_reader_credentials
+  identities = module.storage_identities
 
   depends_on = [
     kubernetes_namespace_v1.stage,
@@ -438,6 +440,7 @@ module "openmetadata" {
   base_values_file        = "${path.root}/../../../helm/values/local/openmetadata.yaml"
   deps_values_file        = "${path.root}/../../../helm/values/local/openmetadata-deps.yaml"
   chart_package_path      = var.openmetadata_chart_package_path
+  chart_version           = var.openmetadata_chart_version
   deps_chart_package_path = var.openmetadata_deps_chart_package_path
   postgresql_contract     = local.metadata_database_contract
   oidc                    = local.openmetadata_oidc
@@ -472,6 +475,7 @@ module "superset" {
   namespace           = kubernetes_namespace_v1.stage[each.key].metadata[0].name
   base_values_file    = "${path.root}/../../../helm/values/local/superset.yaml"
   chart_package_path  = var.superset_chart_package_path
+  chart_version       = var.superset_chart_version
   bootstrap_job_image = yamldecode(file("${path.root}/../../../../release/component-catalog.yaml")).components.images.k8s_bootstrap
   postgresql_contract = local.stage_metadata_database_contracts[each.key]
   public_admin        = local.public_admin

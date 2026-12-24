@@ -166,9 +166,10 @@ replaces everything and remembers each replica count.
 
 A backup holds `local-ca` only when the routes serve HTTPS with it
 (`spec.access.tls: local-ca`), because browsers trust that CA. A new cluster
-mints a CA of its own, and restore puts the backed-up one back, so a machine
-that trusted the old cluster's CA trusts the restored one again. If you trusted
-the new cluster's CA before the restore, trust the current one:
+mints a CA of its own, under its own name, and restore puts the backed-up one
+back under the name it had, so a machine that trusted the old cluster's CA
+trusts the restored one again. If you trusted the new cluster's CA before the
+restore, trust the current one:
 
 ```bash
 olf infra access trust

@@ -11,12 +11,11 @@ from typing import Any
 
 import pytest
 from _alerting_fakes import FakeBucket
-from _dagster_fakes import _as
+from _dagster_fakes import ScheduledDagster, _as
 from _dagster_fakes import _settings as _api_settings
 from conftest import Mint
 from fastapi.testclient import TestClient
 from openlakeforge_core.quality import PipelineOutcome, QualityManifest, QualityOutcome, QualityResult, manifest_key
-from test_health import ScheduledDagster
 
 from openlakeforge_platform_api import quality_routes
 from openlakeforge_platform_api.app import create_app

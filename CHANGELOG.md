@@ -51,7 +51,9 @@ for how a release is cut and verified.
 - A nightly and on-demand workflow, `e2e-scenarios.yml`, deploys each scenario of
   `.github/e2e-scenarios.yaml` on its own kind cluster and runs only its part of the e2e suite. The
   scenarios build the data with each compute engine and query it with each query engine, and cover
-  access and recovery, governance, observability, and the promotion from DEV to PROD.
+  access and recovery, governance, observability, and the promotion from DEV to PROD. Weekly ones
+  run the slow drills: logs, measurements, image pull, stage removal, and backup and restore. A
+  pull request runs at most two of the nightly ones, picked from the files it changes.
 - `spec.provider.account` names the Azure resource group (`resource_group`, and
   `create_resource_group`, default `false`), and `AZURE_NODE_VM_SIZE` sets the node
   VM size, so neither needs a tfvars file. `olf infra deploy`, `plan` and `destroy`
@@ -109,11 +111,19 @@ for how a release is cut and verified.
 
 ### Fixed
 
+- Each new deployment's local CA has its own name (`OpenLakeForge local CA <suffix>`), so a rebuilt
+  deployment's CA is no longer confused with the one trusted before. A deployed CA keeps its name,
+  `olf infra restore` brings the backed-up name back with it, and `olf infra access trust` uses the
+  name as the NSS nickname (#2058).
 - A failed read or write of the artifact store names the S3 error code and the
   endpoint. On `ovhcloud`, olf retries a refusal of the platform key
   (`InvalidAccessKeyId`, `SignatureDoesNotMatch`) for about two minutes before
   failing. On `ovhcloud`, `scaleway` and `onprem`, an empty S3 endpoint is now
   an error instead of a request to AWS (#1983).
+- On `scaleway`, one governed stage can have alert receivers: its ops bucket policy
+  now fits Scaleway's 10 statements. To make room, the quality reconciler's key can
+  list all of its stage's object names in that bucket; what it reads and writes is
+  unchanged. Two stages with receivers are still refused (#1947).
 - On Polars, DuckDB and Spark, the dbt step of a job `jobs.yml` does not list now
   takes the `dbt` part of `spec.jobs.size`, not the run pod's resources (#1944).
 - `olf infra deploy --phase artifacts` initialises the Terraform state backend, so it
@@ -123,6 +133,9 @@ for how a release is cut and verified.
 - The run pod of a job `jobs.yml` does not list now requests the `run` part of
   `spec.jobs.size`. It used to take the code server's 500m and 384Mi request,
   whatever the size (#1944).
+- Upgrading a 0.8.0 stack no longer fails on the OpenMetadata chart with "Provider produced
+  inconsistent result after apply": `olf` now passes the chart archive's version to the
+  `openmetadata` and `superset` releases (#1982).
 - The platform API answers 503, not 500, when the issuer's key set is not JSON or
   its discovery document is not an object.
 - On `onprem`, a project that needs its image built but names no `spec.project.image.repository`

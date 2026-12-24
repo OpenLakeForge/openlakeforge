@@ -121,6 +121,7 @@ def test_e2e_run_is_self_sufficient_no_shell_wrapper_needed(monkeypatch: pytest.
         repo_root,
         distribution_root,
         deployment,
+        profile_file,
         environ,
     ):
         calls.append(
@@ -167,6 +168,7 @@ def test_e2e_run_falls_back_to_provider_cluster_name_when_kube_context_unset(
         repo_root,
         distribution_root,
         deployment,
+        profile_file,
         environ,
     ):
         calls.append({"kube_context": kube_context})
@@ -205,6 +207,7 @@ def test_e2e_run_honors_provider_kubeconfig_path_override(monkeypatch: pytest.Mo
         repo_root,
         distribution_root,
         deployment,
+        profile_file,
         environ,
     ):
         seen["kubeconfig"] = environ.get("KUBECONFIG")
@@ -272,6 +275,7 @@ def test_e2e_run_resolves_installed_layout_via_deployment_context(
         repo_root,
         distribution_root,
         deployment,
+        profile_file,
         environ,
     ):
         calls.append(
@@ -360,11 +364,13 @@ def test_e2e_run_file_selects_the_topology_that_reaches_contract_parsing(
     _write_profile(tmp_path / "openlakeforge.yaml", name="project-default", preset="slim")
 
     monkeypatch.setenv("OPENLAKEFORGE_REPO_ROOT", str(tmp_path))
-    monkeypatch.setattr("olf.infra.e2e.run", lambda *a, **k: None)
+    ran: dict = {}
+    monkeypatch.setattr("olf.infra.e2e.run", lambda *a, **k: ran.update(k))
 
     result = runner.invoke(app, ["infra", "e2e", "run", "--env", "local", "-f", str(deployed / "openlakeforge.yaml")])
 
     assert result.exit_code == 0, result.output
+    assert ran["profile_file"] == (deployed / "openlakeforge.yaml").resolve()
     topology = contract_env_calls[0]["topology"]
     assert (topology.profile_name, topology.preset.value) == ("nightly-full", "full")
     assert contract_env_calls[0]["repo_root"] == deployed

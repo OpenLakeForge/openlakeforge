@@ -28,10 +28,10 @@ locals {
     "openlakeforge.io/component"   = "storage"
   }
 
-  # The rows (identity, Secret, namespaces, grants) come from the identity module the OVHcloud store reads too; the
+  # The rows (identity, Secret, namespaces, grants) are those of modules/storage/identities, computed by the root; the
   # resources below turn each into an IAM application, an IAM policy and bucket policy statements. A prefix ends in
   # `/` (variable validation), so the `*` appended to it stays under it; an empty prefix is the whole bucket.
-  identities_by_name = { for identity in module.identities.rows : identity.name => identity }
+  identities_by_name = { for identity in var.identities.rows : identity.name => identity }
 
   # Write includes delete, as it does on SeaweedFS: Iceberg maintenance and dbt rebuilds remove objects.
   object_actions = {
@@ -49,21 +49,27 @@ locals {
     )
   }
 
-  granted_buckets = toset(flatten([for identity in module.identities.rows : [for grant in identity.grants : grant.bucket]]))
+  granted_buckets = toset(flatten([for identity in var.identities.rows : [for grant in identity.grants : grant.bucket]]))
 
   # A listing is granted on the bucket, and a prefix-scoped row narrows it with an `s3:prefix` condition, one pattern
   # per granted prefix. Verified live (2026-12-07): `Resource = ["<bucket>/prefix/*"]` is rejected by PutBucketPolicy
   # (MalformedPolicy), and the condition allows `Prefix="allowed/"` while denying no prefix and `Prefix="other/"`.
+  # The quality reconciler lists its stage's whole ops prefix instead of its two prefixes in it, so its listing is the
+  # stage key's statement (#1947). It reads more object names of its own stage; its object grants stay narrow.
+  quality_sync_prefix = "openlakeforge-quality-sync-"
   listed_prefixes = {
-    for identity in module.identities.rows : identity.name => {
+    for identity in var.identities.rows : identity.name => {
       for bucket in var.bucket_names : bucket => distinct([
-        for grant in identity.grants : "${grant.prefix}*" if grant.bucket == bucket && contains(grant.verbs, "List")
+        for grant in identity.grants :
+        startswith(identity.name, local.quality_sync_prefix) ? "activations/${trimprefix(identity.name, local.quality_sync_prefix)}/*" : "${grant.prefix}*"
+        if grant.bucket == bucket && contains(grant.verbs, "List")
       ])
     }
   }
 
   # A Scaleway bucket policy holds at most 10 statements and has no `...IfExists` condition, so a prefix-scoped
-  # listing needs a statement of its own (#1947). Three rules keep the count down, and none widens what a pod reaches:
+  # listing needs a statement of its own (#1947). Besides the reconciler's listing above, three rules keep the count
+  # down, and none widens what a pod reaches:
   # - an identity's grants with the same verbs share one statement, over all their prefixes;
   # - a whole-bucket grant is one statement for its objects and its listing;
   # - where a workload holds a whole bucket (the platform API's files key holds ops), its other keys that have a grant
@@ -72,18 +78,18 @@ locals {
   # Statements that then differ only by principal are one statement.
   full_verbs = ["List", "Read", "Write"]
   full_grant_buckets = {
-    for identity in module.identities.rows : identity.name => toset([
+    for identity in var.identities.rows : identity.name => toset([
       for grant in identity.grants : grant.bucket if grant.prefix == "" && length(setsubtract(local.full_verbs, grant.verbs)) == 0
     ])
   }
   workload_full_buckets = {
-    for identity in module.identities.rows : identity.workload => local.full_grant_buckets[identity.name]...
+    for identity in var.identities.rows : identity.workload => local.full_grant_buckets[identity.name]...
   }
 
   # Each identity's statements on each bucket it has a grant on, as a body (actions, resources, condition) and its
   # principal; `body` is JSON so that statements with the same body group below.
   identity_statements = flatten([
-    for identity in module.identities.rows : [
+    for identity in var.identities.rows : [
       # Only buckets this module creates: a grant on another is refused by the precondition below.
       for bucket in distinct([for grant in identity.grants : grant.bucket if contains(var.bucket_names, grant.bucket)]) : (
         contains(flatten([for buckets in local.workload_full_buckets[identity.workload] : tolist(buckets)]), bucket)
@@ -131,24 +137,6 @@ locals {
       } : merge({ Effect = "Allow", Principal = { SCW = sort(distinct(principals)) } }, jsondecode(body))
     ]
   }
-}
-
-module "identities" {
-  source = "../identities"
-
-  namespace                      = var.namespace
-  workload_namespaces            = var.workload_namespaces
-  credentials_secret_name        = var.credentials_secret_name
-  bucket_names                   = var.bucket_names
-  stage_credentials              = var.stage_credentials
-  log_reader_credentials         = var.log_reader_credentials
-  quality_reader_credentials     = var.quality_reader_credentials
-  quality_sync_credentials       = var.quality_sync_credentials
-  audit_writer_credentials       = var.audit_writer_credentials
-  log_collector_credentials      = var.log_collector_credentials
-  alerts_credentials             = var.alerts_credentials
-  alert_state_reader_credentials = var.alert_state_reader_credentials
-  files_credentials              = var.files_credentials
 }
 
 resource "scaleway_object_bucket" "this" {

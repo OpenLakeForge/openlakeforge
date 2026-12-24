@@ -1,14 +1,18 @@
-"""Loopback stand-ins for Dagster, with the settings and tokens the tests give the API."""
+"""Loopback stand-ins for Dagster, with the runs, schedules and stage settings the tests give them."""
 
 from __future__ import annotations
 
 import json
 import threading
+import time
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
+import yaml
 from conftest import ROLE_MAPPING, Mint, bearer
 
+from openlakeforge_platform_api.pipeline_health import DOMAIN_TAG, PRODUCT_TAG
 from openlakeforge_platform_api.settings import Settings
 
 # Nothing listens on the discard port on loopback, so a connection is refused at once.
@@ -142,3 +146,154 @@ MAPPED = {
     "invoices_pipeline": ("finance", None),
     "odd_pipeline": (None, None),
 }
+
+
+NOW = time.time()
+HOUR = 3600
+
+
+def run_aged(run_id: str, status: str, age: float, job: str = "orders_job") -> dict[str, Any]:
+    created = NOW - age
+    return {
+        "runId": run_id,
+        "jobName": job,
+        "status": status,
+        "creationTime": created,
+        "startTime": created + 1,
+        "endTime": None if status == "STARTED" else created + 60,
+        "tags": [{"key": "secret/tag", "value": "do-not-expose"}],
+    }
+
+
+class ScheduledDagster(FakeDagster):
+    def __init__(self) -> None:
+        super().__init__()
+        self.schedules: list[dict[str, Any]] = []
+        self.fail_runs_created_after = False
+
+    def answer(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
+        if "query Schedules" in query:
+            repository = {"schedules": self.schedules}
+            return {"repositoriesOrError": {"__typename": "RepositoryConnection", "nodes": [repository]}}
+        created_after = variables.get("filter", {}).get("createdAfter")
+        if "query Runs" in query and created_after is not None and self.fail_runs_created_after:
+            return {"runsOrError": {"__typename": "PythonError", "message": "Traceback: the run storage is down"}}
+        if "query Runs" in query and created_after is not None:
+            runs = [run for run in self.runs if run["creationTime"] > created_after][: variables["limit"]]
+            return {"runsOrError": {"__typename": "Runs", "results": runs}}
+        return super().answer(query, variables)
+
+
+def due_schedule(
+    status: str,
+    due_age: float,
+    *,
+    tick_age: float | None = None,
+    started_age: float | None = None,
+    declared: str = "STOPPED",
+) -> dict[str, Any]:
+    """A daily schedule whose latest due time was `due_age` seconds ago, whatever its ticks say."""
+    due = datetime.fromtimestamp(NOW - due_age, UTC)
+    ticks = [] if tick_age is None else [{"timestamp": NOW - tick_age}]
+    started = None if started_age is None else NOW - started_age
+    return {
+        "name": "orders_daily",
+        "pipelineName": "orders_job",
+        "cronSchedule": f"{due.minute} {due.hour} * * *",
+        "executionTimezone": "UTC",
+        "defaultStatus": declared,
+        "scheduleState": {
+            "status": status,
+            "typeSpecificData": {"__typename": "ScheduleData", "startTimestamp": started},
+            "ticks": ticks,
+        },
+    }
+
+
+STAGE = "/api/v1/stages/dev/health"
+PIPELINES = "/api/v1/stages/dev/health/pipelines"
+
+
+def _tags(product: str) -> list[dict[str, str]]:
+    return [{"key": DOMAIN_TAG, "value": "sales"}, {"key": PRODUCT_TAG, "value": product}]
+
+
+def product_run(product: str, hours_ago: float) -> dict[str, Any]:
+    ended = NOW - hours_ago * HOUR
+    return {
+        "runId": f"{product}-{hours_ago}-run-id",
+        "jobName": f"{product}_pipeline",
+        "status": "SUCCESS",
+        "creationTime": ended - 120,
+        "startTime": ended - 119,
+        "endTime": ended,
+        "tags": [],
+    }
+
+
+def product_schedule(product: str, *, status: str = "RUNNING") -> dict[str, Any]:
+    return {
+        "name": f"{product}_daily",
+        "pipelineName": f"{product}_pipeline",
+        "cronSchedule": "30 1 * * *",
+        "executionTimezone": "UTC",
+        "defaultStatus": "RUNNING",
+        "scheduleState": {
+            "status": status,
+            "typeSpecificData": {"__typename": "ScheduleData", "startTimestamp": NOW - 400 * 24 * HOUR},
+            "ticks": [{"timestamp": NOW - HOUR}],
+        },
+    }
+
+
+def _age_only(files: dict[str, dict[str, bytes]]) -> None:
+    """The sample project with each SLA cut to its tier and maximumAge: the other bounds depend on the time of day."""
+    path = next(key for key in files["descriptors"] if key.endswith("governance.yml"))
+    document = yaml.safe_load(files["descriptors"][path])
+    for domain in document["domains"]:
+        for product in domain["products"]:
+            if "sla" in product:
+                sla = product["sla"]
+                product["sla"] = {"tier": sla["tier"], "freshness": {"maximumAge": sla["freshness"]["maximumAge"]}}
+    files["descriptors"][path] = yaml.safe_dump(document).encode()
+
+
+RUN_ID = "run-1"
+FAILED = {
+    **RUN,
+    "runId": RUN_ID,
+    "jobName": "orders_pipeline",
+    "status": "FAILURE",
+    "tags": [{"key": DOMAIN_TAG, "value": "sales"}],
+}
+
+
+class Dagster(FakeDagster):
+    """Also answers the event-log read, and keeps every query it was sent."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.runs = [FAILED]
+        # The product job's definition tags name its domain and product.
+        self.jobs = [
+            {
+                "name": "orders_pipeline",
+                "description": "Orders",
+                "tags": [{"key": DOMAIN_TAG, "value": "sales"}, {"key": PRODUCT_TAG, "value": "orders"}],
+            },
+            {"name": "gold_maintenance", "description": None},
+        ]
+        self.events: list[dict[str, Any]] = []
+        self.event_log: dict[str, Any] | None = None
+        self.event_log_delay = 0.0
+        self.jobs_error: str | None = None
+        self.queries: list[str] = []
+
+    def answer(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
+        self.queries.append(query)
+        if "logsForRun" in query:
+            time.sleep(self.event_log_delay)
+            return {"logsForRun": self.event_log or {"__typename": "EventConnection", "events": self.events}}
+        if "query Jobs" in query and self.jobs_error:
+            return {"repositoriesOrError": {"__typename": "PythonError", "message": self.jobs_error}}
+        return super().answer(query, variables)

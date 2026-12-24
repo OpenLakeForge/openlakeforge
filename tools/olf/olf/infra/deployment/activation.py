@@ -1148,6 +1148,16 @@ def _render_rollout(
     return chart, values
 
 
+def _operator_command(*args: str, kube_context: str, env: Mapping[str, str]) -> str:
+    """A Helm command to print, aimed at the cluster olf reached: the operator's shell defaults may not be."""
+    kubeconfig = env.get("KUBECONFIG")
+    target = [
+        *(["--kube-context", kube_context] if kube_context else []),
+        *(["--kubeconfig", kubeconfig] if kubeconfig else []),
+    ]
+    return shlex.join(["helm", *args, *target])
+
+
 def _roll_back_activation(
     provider: DeploymentProvider,
     error: Exception,
@@ -1181,7 +1191,20 @@ def _roll_back_activation(
         # Nothing was installed: undoing this activation means
         # removing what it just installed, not restoring a state
         # that never ran.
-        provider.tools.helm.uninstall(_RELEASE, namespace=context.namespace, kube_context=kube_context, env=env)
+        try:
+            provider.tools.helm.uninstall(_RELEASE, namespace=context.namespace, kube_context=kube_context, env=env)
+        except ToolingError as uninstall_exc:
+            uninstall = _operator_command(
+                "uninstall", _RELEASE, "-n", context.namespace, kube_context=kube_context, env=env
+            )
+            # A rerun alone is not enough: Helm refuses to upgrade a first install left `uninstalling`.
+            raise ActivationError(
+                f"could not activate {activation.activation_revision} in {context.stage.value} ({error}), "
+                f"and removing the {_RELEASE!r} release in {context.namespace} also failed ({uninstall_exc}). "
+                f"{_pointer_after_failure(store, activation)} "
+                f"Once the cause is fixed, run `{uninstall}` (`release: not found` means it is already gone), "
+                "then rerun the deploy."
+            ) from uninstall_exc
     elif previous is None:
         # A release was serving but no pointer names its
         # activation, so it cannot be re-rendered: have Helm put back
@@ -1201,18 +1224,15 @@ def _roll_back_activation(
             # when a rollback hook fails. Reapplying the new
             # release would serve an activation no pointer names,
             # so the release stays as Helm left it, for a rerun.
-            # The printed commands carry the cluster and wait
-            # the automated rollback used: the operator's shell
-            # defaults can reach a same-named release elsewhere.
-            kubeconfig = env.get("KUBECONFIG")
-            target = [
-                *(["--kube-context", kube_context] if kube_context else []),
-                *(["--kubeconfig", kubeconfig] if kubeconfig else []),
-            ]
-            history = shlex.join(["helm", "history", _RELEASE, "-n", context.namespace, *target])
-            restore = shlex.join(
-                ["helm", "rollback", _RELEASE, str(rollback.revision), "-n", context.namespace]
-                + ["--wait", "--timeout", DEFAULT_ATOMIC_TIMEOUT, *target]
+            # The printed rollback waits as the automated one did.
+            history = _operator_command(
+                "history", _RELEASE, "-n", context.namespace, kube_context=kube_context, env=env
+            )
+            restore = _operator_command(
+                *["rollback", _RELEASE, str(rollback.revision), "-n", context.namespace],
+                *["--wait", "--timeout", DEFAULT_ATOMIC_TIMEOUT],
+                kube_context=kube_context,
+                env=env,
             )
             raise ActivationError(
                 f"could not activate {activation.activation_revision} in {context.stage.value} ({error}), "
@@ -1244,14 +1264,34 @@ def _roll_back_activation(
                 sort_keys=False,
             )
         )
-        provider.tools.helm.upgrade_install(
-            _RELEASE,
-            chart,
-            namespace=context.namespace,
-            values=rollback_values,
-            kube_context=kube_context,
-            env=env,
-        )
+        try:
+            provider.tools.helm.upgrade_install(
+                _RELEASE,
+                chart,
+                namespace=context.namespace,
+                values=rollback_values,
+                kube_context=kube_context,
+                env=env,
+            )
+        except ToolingError as restore_exc:
+            history = _operator_command(
+                "history", _RELEASE, "-n", context.namespace, kube_context=kube_context, env=env
+            )
+            restore = _operator_command(
+                *["rollback", _RELEASE, str(rollback.revision), "-n", context.namespace],
+                *["--wait", "--timeout", DEFAULT_ATOMIC_TIMEOUT],
+                kube_context=kube_context,
+                env=env,
+            )
+            # Helm rollback first, not only a rerun: a `pending-*` revision refuses an upgrade, and reapplying the
+            # active revision is skipped when a `failed` one already carries its label.
+            raise ActivationError(
+                f"could not activate {activation.activation_revision} in {context.stage.value} ({error}), "
+                f"and restoring the {_RELEASE!r} release in {context.namespace} also failed ({restore_exc}). "
+                f"{_pointer_after_failure(store, activation)} "
+                f"`{history}` shows the state the release was left in. Once the cause is fixed, run `{restore}` "
+                "if the newest revision is not `deployed`, then rerun the deploy."
+            ) from restore_exc
 
 
 def deploy_revision(

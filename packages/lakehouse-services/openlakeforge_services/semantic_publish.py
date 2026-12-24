@@ -24,7 +24,7 @@ from .ownership import MARKER_DESCRIPTION, MARKER_PROPERTY, marker_of, patch_ope
 from .progress import SILENT, Progress
 
 if TYPE_CHECKING:
-    from .governance import MetadataConfig, MetadataReconciler
+    from .metadata_reconciler import MetadataConfig, MetadataReconciler
 
 __all__ = ["SemanticPublisher", "metric_type", "metric_name", "metric_terms"]
 

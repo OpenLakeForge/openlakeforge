@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 import pytest
+from _backup_fixture import b64, ca_pem
 
 from olf.infra import k8s
 
@@ -115,3 +116,29 @@ def test_a_certificate_whose_secret_never_appears_fails_clearly(
 
     with pytest.raises(k8s.KubectlError, match=r"did not re-issue Secret olf-system/trino-tls within 300.0s"):
         k8s.wait_for_certificate("trino-tls", "olf-system", "trino-tls")
+
+
+def test_a_rename_returns_once_the_secret_is_signed_under_the_new_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    names = iter(["fresh", "fresh", "restored"])
+    signed: list[str] = []
+
+    def secret_data(*_a: Any, **_k: Any) -> dict[str, str]:
+        signed.append(next(names))
+        return {"tls.crt": b64(ca_pem(signed[-1]))}
+
+    patches: list[list[str]] = []
+    monkeypatch.setattr(k8s, "_kubectl", lambda args, **_: patches.append(args))
+    monkeypatch.setattr(k8s, "secret_data", secret_data)
+    monkeypatch.setattr(k8s.time, "sleep", lambda _seconds: None)
+
+    k8s.rename_certificate("local-ca", "olf-system", "local-ca", "restored")
+
+    assert signed == ["fresh", "fresh", "restored"]
+    assert json.loads(patches[0][-1]) == {"spec": {"commonName": "restored"}}
+
+
+def test_a_rename_that_is_never_signed_fails(kubectl: FakeKubectl) -> None:
+    with pytest.raises(k8s.KubectlError, match="did not sign Secret olf-system/local-ca"):
+        k8s.rename_certificate("local-ca", "olf-system", "local-ca", "restored", timeout_seconds=0)

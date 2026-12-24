@@ -9,7 +9,7 @@ from typing import Any
 from unittest.mock import Mock
 
 import pytest
-from _backup_fixture import PASSPHRASE, SHARED, Backup, b64
+from _backup_fixture import CERT, PASSPHRASE, SHARED, Backup, b64
 from _polaris_fake import Cluster, FakePolaris, serve
 from _restore_fakes import Database, DataPlane
 
@@ -64,7 +64,7 @@ def test_secrets_come_back_with_their_type_and_exact_keys_in_place_of_what_was_t
 
     assert plane.secrets == {
         (SHARED, "polaris-bootstrap-credentials"): ("Opaque", {"password": "pw"}),
-        (SHARED, "local-ca"): ("kubernetes.io/tls", {"tls.crt": "CERT", "tls.key": "KEY"}),
+        (SHARED, "local-ca"): ("kubernetes.io/tls", {"tls.crt": CERT, "tls.key": "KEY"}),
     }
 
 
@@ -228,4 +228,4 @@ def test_a_secret_its_controller_recreates_on_delete_still_gets_the_backed_up_ke
 
     _replace_secrets(_manifest(backup).secrets, _secrets(backup), _ENVIRON)
 
-    assert plane.secrets[(SHARED, "local-ca")] == ("kubernetes.io/tls", {"tls.crt": "CERT", "tls.key": "KEY"})
+    assert plane.secrets[(SHARED, "local-ca")] == ("kubernetes.io/tls", {"tls.crt": CERT, "tls.key": "KEY"})

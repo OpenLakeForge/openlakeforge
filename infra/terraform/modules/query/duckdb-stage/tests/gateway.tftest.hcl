@@ -17,6 +17,10 @@ variables {
   audiences           = ["olf-cli"]
   cluster_issuer_name = "local-ca"
   allowed_directories = ["s3://olf-dev-silver/", "http://polaris.olf-system:8181/api/catalog"]
+  agent_sandbox = {
+    service_account = { name = "agent-sandbox-controller", namespace = "agent-sandbox-system" }
+    cluster_roles   = ["agent-sandbox-controller", "agent-sandbox-controller-extensions"]
+  }
 }
 
 run "the_gateway_serves_this_namespace_and_warehouse_with_the_label_the_flows_select" {

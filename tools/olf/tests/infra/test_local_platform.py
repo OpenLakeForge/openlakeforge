@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from _local_support import _topology
-from _tooling_support import RecordedCall, RecordingRunner
+from _tooling_support import RecordedCall, RecordingRunner, _fail, _ok, _toolkit
 
 from olf.common.deployment.charts import TERRAFORM_VARIABLE_KEY
 from olf.common.deployment.context import DeploymentContext, Profile
@@ -17,8 +17,6 @@ from olf.common.deployment.errors import CommandExecutionError, DeploymentPrecon
 from olf.common.deployment.local.config import LocalDeploymentConfig
 from olf.common.profile import Provider
 from olf.common.tooling.process import CommandResult
-from olf.common.tooling.resolver import PathExecutableResolver
-from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.local import platform
 
 
@@ -26,9 +24,6 @@ from olf.infra.deployment.local import platform
 def _amd64_host(monkeypatch: pytest.MonkeyPatch) -> None:
     """The catalog pin is deployed on an amd64 host only; the arm64 fallback has its own test."""
     monkeypatch.setattr("platform.machine", lambda: "x86_64")
-
-
-_TOOLS = ("terraform", "docker", "kind", "kubectl", "helm")
 
 
 def _config(
@@ -48,36 +43,9 @@ def _config(
     return LocalDeploymentConfig.from_environment({}, context=context)
 
 
-def _toolkit(runner: RecordingRunner) -> Toolkit:
-    from olf.common.tooling.docker import Docker
-    from olf.common.tooling.helm import Helm
-    from olf.common.tooling.kind import Kind
-    from olf.common.tooling.kubectl import Kubectl
-    from olf.common.tooling.terraform import Terraform
-
-    resolver = PathExecutableResolver(overrides={t: Path(t) for t in _TOOLS})
-    return Toolkit(
-        runner=runner,
-        resolver=resolver,
-        terraform=Terraform(runner, resolver),
-        helm=Helm(runner, resolver),
-        kubectl=Kubectl(runner, resolver),
-        docker=Docker(runner, resolver),
-        kind=Kind(runner, resolver),
-    )
-
-
-def _ok(stdout: str = "") -> CommandResult:
-    return CommandResult(argv=(), returncode=0, stdout=stdout, stderr="", duration_seconds=0.0)
-
-
 def _not_found() -> CommandResult:
     stderr = "Error from server (NotFound): namespaces not found"
     return CommandResult(argv=(), returncode=1, stdout="", stderr=stderr, duration_seconds=0.0)
-
-
-def _fail() -> CommandResult:
-    return CommandResult(argv=(), returncode=1, stdout="", stderr="", duration_seconds=0.0)
 
 
 def _not_in_state() -> CommandResult:
@@ -1956,6 +1924,28 @@ def test_a_customer_store_missing_buckets_refuses_naming_each_before_any_change(
     assert "acme-data-dev-silver" in str(raised.value) and "acme-data-ops" in str(raised.value)
     assert "acme-data-dev-bronze" not in str(raised.value)
     assert runner.calls == []
+
+
+@pytest.mark.parametrize("missing", [set(), {"olf-dev"}])
+def test_a_customer_store_deploy_targets_only_the_namespaces_the_cluster_lacks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing: set[str]
+) -> None:
+    """Terraform refuses a targeted apply while `moved` blocks are pending, so an upgrade must not need one."""
+    _canary_result(monkeypatch)
+    for name, value in _STORE_KEYS.items():
+        monkeypatch.setenv(name, value)
+    _the_store_holds(monkeypatch, *_ALL_BUCKETS)
+    _the_host_resolves_to(monkeypatch, "203.0.113.5")
+    monkeypatch.setattr(platform, "require_no_unowned_namespaces", lambda *_, **__: None)
+    present = {"olf-system", "olf-log-collector", "olf-dev"} - missing
+    monkeypatch.setattr(platform.kube_ops, "namespace_exists", lambda _kubectl, name, **_: name in present)
+    runner = _PlatformScriptedRunner()
+
+    platform.platform_up(_external_config(tmp_path), _toolkit(runner), env={})
+
+    targets = [arg for c in runner.calls for arg in c.argv if arg.startswith("-target=")]
+    assert targets == ([f"-target={platform.stage_namespace_resource_addr('dev')}"] if missing else [])
+    assert sum("apply" in c.argv and bool(c.kwargs.get("input_text")) for c in runner.calls) == 3
 
 
 def test_a_customer_store_key_reaches_the_pods_by_secret_before_the_apply_and_nowhere_else(

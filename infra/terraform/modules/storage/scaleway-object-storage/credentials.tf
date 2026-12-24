@@ -32,7 +32,7 @@ module "key_job" {
   }
 
   identities = [
-    for identity in module.identities.rows : {
+    for identity in var.identities.rows : {
       name       = identity.name
       owner      = scaleway_iam_application.this[identity.name].id
       secret     = identity.secret
