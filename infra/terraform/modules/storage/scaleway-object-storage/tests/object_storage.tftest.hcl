@@ -27,6 +27,11 @@ override_resource {
 }
 
 override_resource {
+  target = scaleway_iam_application.this["openlakeforge-quality-sync-dev"]
+  values = { id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" }
+}
+
+override_resource {
   target = scaleway_iam_application.this["openlakeforge-platform-api-files"]
   values = { id = "ffffffff-ffff-4fff-8fff-ffffffffffff" }
 }
@@ -280,6 +285,37 @@ run "a_prefix_scoped_key_lists_only_its_prefixes_and_a_whole_bucket_key_lists_al
       if contains(statement.Principal.SCW, "application_id:dddddddd-dddd-4ddd-8ddd-dddddddddddd") && contains(statement.Action, "s3:ListBucket") && !contains(keys(statement), "Condition")
     ]) == 1
     error_message = "the dev key lists its own dev-gold bucket without a condition"
+  }
+}
+
+# #1947: the listing is the stage key's statement; what the reconciler reads and writes stays its own two prefixes.
+run "the_quality_reconciler_shares_its_stage_listing_and_nothing_else" {
+  command = apply
+
+  assert {
+    condition = [
+      for statement in jsondecode(scaleway_object_bucket_policy.this["ops"].policy).Statement : statement
+      if contains(statement.Principal.SCW, "application_id:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb") && contains(statement.Action, "s3:ListBucket")
+      ] == [{
+        Effect    = "Allow"
+        Principal = { SCW = ["application_id:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "application_id:dddddddd-dddd-4ddd-8ddd-dddddddddddd"] }
+        Action    = ["s3:ListBucket"]
+        Resource  = ["ops"]
+        Condition = { StringLike = { "s3:prefix" = ["activations/dev/*"] } }
+    }]
+    error_message = "the dev reconciler lists activations/dev/ through the dev key's one listing statement"
+  }
+
+  assert {
+    condition = toset(flatten([
+      for statement in jsondecode(scaleway_object_bucket_policy.this["ops"].policy).Statement : [
+        for action in statement.Action : "${action} ${join(",", statement.Resource)}"
+      ] if contains(statement.Principal.SCW, "application_id:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb") && !contains(statement.Action, "s3:ListBucket")
+      ])) == toset(concat(
+      ["s3:GetObject ops/activations/dev/run-artifacts/quality/*"],
+      [for action in ["GetObject", "PutObject", "DeleteObject", "AbortMultipartUpload"] : "s3:${action} ops/activations/dev/quality-sync/*"],
+    ))
+    error_message = "the dev reconciler still reads only the quality evidence and writes only quality-sync/"
   }
 }
 

@@ -3,15 +3,13 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from _tooling_support import RecordedCall, RecordingRunner
+from _tooling_support import RecordedCall, RecordingRunner, _ok, _toolkit
 
 from olf.common import image_build
 from olf.common.deployment.context import DeploymentContext, Profile
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.deployment.local.config import LocalDeploymentConfig
 from olf.common.tooling.process import CommandResult
-from olf.common.tooling.resolver import PathExecutableResolver
-from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.local import images
 
 
@@ -20,37 +18,20 @@ def _config(tmp_path: Path, *, profile: Profile = Profile.FULL, environ: dict | 
     return LocalDeploymentConfig.from_environment(environ or {}, context=context)
 
 
-def _toolkit(runner: RecordingRunner) -> Toolkit:
-    from olf.common.tooling.docker import Docker
-    from olf.common.tooling.helm import Helm
-    from olf.common.tooling.kind import Kind
-    from olf.common.tooling.kubectl import Kubectl
-    from olf.common.tooling.terraform import Terraform
-
-    resolver = PathExecutableResolver(
-        overrides={t: Path(t) for t in ("terraform", "docker", "kind", "kubectl", "helm")}
-    )
-    return Toolkit(
-        runner=runner,
-        resolver=resolver,
-        terraform=Terraform(runner, resolver),
-        helm=Helm(runner, resolver),
-        kubectl=Kubectl(runner, resolver),
-        docker=Docker(runner, resolver),
-        kind=Kind(runner, resolver),
-    )
-
-
-def _ok(stdout: str = "") -> CommandResult:
-    return CommandResult(argv=(), returncode=0, stdout=stdout, stderr="", duration_seconds=0.0)
-
-
 _INSPECT = '[{"Id": "sha256:0123456789abcdef0123"}]'
 
 
 class _ScriptedRunner(RecordingRunner):
-    def __init__(self, *, image_exists: bool = True, cluster_exists: bool = True, arch: str = "amd64") -> None:
+    def __init__(
+        self,
+        *,
+        image_exists: bool = True,
+        cluster_exists: bool = True,
+        arch: str = "amd64",
+        nodes_with_image: tuple[str, ...] = (),
+    ) -> None:
         super().__init__()
+        self._nodes_with_image = nodes_with_image
         self._arch = arch
         self._image_exists = image_exists
         self._cluster_exists = cluster_exists
@@ -68,6 +49,8 @@ class _ScriptedRunner(RecordingRunner):
             return CommandResult(argv=(), returncode=0, stdout=stdout, stderr="", duration_seconds=0.0)
         if argv[1:3] == ["get", "nodes"]:
             return _ok("openlakeforge-local-control-plane\nopenlakeforge-local-worker\n")
+        if "crictl" in argv and argv[2] not in self._nodes_with_image:
+            return CommandResult(argv=(), returncode=1, stdout="", stderr="no such image", duration_seconds=0.0)
         return _ok()
 
 
@@ -209,6 +192,25 @@ def test_private_digest_image_is_resolvable_on_every_node_without_a_registry(
     tagged_nodes = [argv[2] for argv in argvs if argv[1] == "exec" and argv[3:] == ctr_tag]
     assert tagged_nodes == ["openlakeforge-local-control-plane", "openlakeforge-local-worker"]
     assert not any("pull" in argv for argv in argvs)
+
+
+@pytest.mark.parametrize(
+    ("nodes_with_image", "loads"),
+    [
+        (("openlakeforge-local-control-plane", "openlakeforge-local-worker"), False),
+        (("openlakeforge-local-worker",), True),
+    ],
+)
+def test_a_digest_image_is_loaded_only_while_a_node_lacks_it(
+    tmp_path: Path, nodes_with_image: tuple[str, ...], loads: bool
+) -> None:
+    runner = _ScriptedRunner(nodes_with_image=nodes_with_image)
+
+    images.load_digest_image_into_kind(
+        f"ghcr.io/acme/project-code@{_DIGEST}", _config(tmp_path), _toolkit(runner), env={}
+    )
+
+    assert any(c.argv[:2] == ["kind", "load"] for c in runner.calls) is loads
 
 
 def test_prepare_superset_image_skips_when_analytics_disabled(tmp_path: Path) -> None:

@@ -256,3 +256,44 @@ def _age_only(files: dict[str, dict[str, bytes]]) -> None:
                 sla = product["sla"]
                 product["sla"] = {"tier": sla["tier"], "freshness": {"maximumAge": sla["freshness"]["maximumAge"]}}
     files["descriptors"][path] = yaml.safe_dump(document).encode()
+
+
+RUN_ID = "run-1"
+FAILED = {
+    **RUN,
+    "runId": RUN_ID,
+    "jobName": "orders_pipeline",
+    "status": "FAILURE",
+    "tags": [{"key": DOMAIN_TAG, "value": "sales"}],
+}
+
+
+class Dagster(FakeDagster):
+    """Also answers the event-log read, and keeps every query it was sent."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.runs = [FAILED]
+        # The product job's definition tags name its domain and product.
+        self.jobs = [
+            {
+                "name": "orders_pipeline",
+                "description": "Orders",
+                "tags": [{"key": DOMAIN_TAG, "value": "sales"}, {"key": PRODUCT_TAG, "value": "orders"}],
+            },
+            {"name": "gold_maintenance", "description": None},
+        ]
+        self.events: list[dict[str, Any]] = []
+        self.event_log: dict[str, Any] | None = None
+        self.event_log_delay = 0.0
+        self.jobs_error: str | None = None
+        self.queries: list[str] = []
+
+    def answer(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
+        self.queries.append(query)
+        if "logsForRun" in query:
+            time.sleep(self.event_log_delay)
+            return {"logsForRun": self.event_log or {"__typename": "EventConnection", "events": self.events}}
+        if "query Jobs" in query and self.jobs_error:
+            return {"repositoriesOrError": {"__typename": "PythonError", "message": self.jobs_error}}
+        return super().answer(query, variables)

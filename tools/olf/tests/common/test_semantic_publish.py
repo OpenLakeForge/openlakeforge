@@ -12,7 +12,7 @@ import pytest
 from fake_openmetadata import FakeOpenMetadata
 from openlakeforge_core import SemanticModel, inventory_for
 from openlakeforge_core.semantic import parse_ossie_model
-from openlakeforge_services.governance import MetadataConfig, MetadataReconciler
+from openlakeforge_services.metadata_reconciler import MetadataConfig, MetadataReconciler
 from openlakeforge_services.openmetadata import OpenMetadataClient, OpenMetadataError, fqn_part
 from openlakeforge_services.progress import SILENT
 from openlakeforge_services.semantic_publish import SemanticPublisher, metric_terms, metric_type

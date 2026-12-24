@@ -88,8 +88,13 @@ a prefix may list only under it: its `s3:ListBucket` statement carries an
 
 Scaleway accepts at most 10 statements in a bucket policy, and has no
 `…IfExists` condition, so a prefix-scoped listing is always a statement of its
-own. The module writes as few as it can without widening what a pod reaches:
+own. The module writes as few as it can. Only the first rule widens what a pod
+reaches:
 
+- The quality reconciler lists its stage's whole `activations/<stage>/*` on
+  `<ops>`, so its listing is the stage key's statement. It can see the names of
+  its own stage's other objects there, and still reads and writes only the
+  prefixes of its row.
 - An application's grants with the same verbs share one statement.
 - A whole-bucket grant is one statement, for its objects and its listing.
 - The platform API's container holds five keys: logs, quality, alert state,
@@ -101,10 +106,12 @@ own. The module writes as few as it can without widening what a pod reaches:
 
 The ops bucket is the one that fills up. It starts at 3 statements: the
 operator, the platform and platform API keys, and the log collector. Each stage
-adds 2, a governed stage 3 more for its quality reconciler, and alert
-receivers add 3. So one governed stage needs 8, and one governed stage plus an
-ungoverned one needs 10. Two governed stages, or alert receivers, need more
-than 10, and the plan stops with the count instead of failing at apply. Splitting the ops bucket per stage would lift the limit
+adds 2, a governed stage 2 more for its quality reconciler, and alert
+receivers add 3. So one governed stage needs 7, or 10 with alert receivers, and
+one governed stage plus an ungoverned one needs 9. Two governed stages, or two
+stages with alert receivers, need more than 10, and the plan stops with the
+count instead of failing at apply. Splitting the ops bucket per stage would lift
+the limit
 ([#1947](https://github.com/OpenLakeForge/openlakeforge/issues/1947)).
 
 The Job calls Scaleway's IAM API with the operator's key, read from a Secret
@@ -150,12 +157,9 @@ depend on the store. A store module supplies these names:
 | `alerts_secret_name` | The alert evaluator's Secret |
 | `alert_state_reader_secret_name` | The platform API's alert-state Secret |
 
-SeaweedFS calls `modules/storage/identities` itself and has one output per name.
-For the Scaleway and OVHcloud stores the `s3-cloud` root calls it and passes the
-result to the store, which has two outputs: `contract` and `identities`, an
-object holding every other name. The root reads the names from `identities`, not
-from the identities module, so that its consumers wait for the Job that mints
-the keys.
+A store module has two outputs: `contract` and `identities`, which holds every
+other name. Its root computes them with `modules/storage/identities` and reads
+them back from the store, so consumers wait for the Job that mints the keys.
 
 Each Secret name is that row's Secret in the table above. A name or map entry
 for an identity the deployment does not need is `null` or absent. How the keys

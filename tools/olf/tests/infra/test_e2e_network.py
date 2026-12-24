@@ -100,9 +100,15 @@ def test_can_i_fails_instead_of_reading_an_error_as_no(
         assert _network._can_i(cfg, "system:serviceaccount:olf-dev:x", "list", "secrets") is expected  # type: ignore[arg-type]
 
 
-def _grants(rules: list[dict], subject: tuple[str, str], kind: str = "Role", role: str = "r") -> list[str]:
+def _grants(
+    rules: list[dict],
+    subject: tuple[str, str],
+    kind: str = "Role",
+    role: str = "r",
+    bound_in: str | None = "olf-system",
+) -> list[str]:
     binding = {
-        "metadata": {"namespace": "olf-system"},
+        "metadata": {"namespace": bound_in} if bound_in else {},
         "roleRef": {"kind": kind, "name": role},
         "subjects": [{"kind": "ServiceAccount", "namespace": subject[0], "name": subject[1]}],
     }
@@ -468,15 +474,33 @@ def test_the_ingress_check_skips_a_stack_without_an_ingress(monkeypatch: pytest.
     _network.check_ingress_callers(cfg, FLOWS)  # type: ignore[arg-type]
 
 
-def test_the_agent_sandbox_controller_may_run_pods_and_nothing_more() -> None:
+def test_the_agent_sandbox_controller_may_run_pods_in_the_query_namespaces_only() -> None:
     sa = ("agent-sandbox-system", "agent-sandbox-controller")
     role = ("ClusterRole", "agent-sandbox-controller")
     resources = ["persistentvolumeclaims", "pods", "services"]
     verbs = ["create", "delete", "get", "list", "patch", "update", "watch"]
-    assert not _grants([_rule(resources, verbs)], sa, *role)
-    assert _grants([_rule([*resources, "secrets"], verbs)], sa, *role)
-    assert _grants([_rule(resources, verbs)], sa, "ClusterRole", "agent-sandbox-controller-extensions")
-    assert _grants([_rule(resources, verbs)], ("agent-sandbox-system", "another"), *role)
+    for namespace in ("olf-dev-query", "olf-prod-query"):
+        assert not _grants([_rule(resources, verbs)], sa, *role, namespace)
+    # The release manifest's own cluster-wide binding (None), the controller's namespace, and any other.
+    for elsewhere in (None, "agent-sandbox-system", "olf-dev", "olf-system", "kube-system"):
+        assert _grants([_rule(resources, verbs)], sa, *role, elsewhere)
+    assert _grants([_rule([*resources, "secrets"], verbs)], sa, *role, "olf-dev-query")
+    assert _grants([_rule(resources, verbs)], sa, "ClusterRole", "another", "olf-dev-query")
+    # The same account name in another namespace, and another account of the controller's.
+    for other in (("olf-system", "agent-sandbox-controller"), ("agent-sandbox-system", "another")):
+        assert _grants([_rule(resources, verbs)], other, *role, "olf-dev-query")
+
+
+def test_the_agent_sandbox_controller_changes_nothing_outside_the_query_namespaces() -> None:
+    sa = ("agent-sandbox-system", "agent-sandbox-controller")
+    role = ("ClusterRole", "agent-sandbox-controller-extensions")
+    # Neither rule creates a workload, so the general check would let both through.
+    for rule in (_rule(["pods"], ["patch", "update"]), _rule(["networkpolicies"], ["delete"])):
+        assert not _grants([rule], sa, *role, "olf-dev-query")
+        assert _grants([rule], sa, *role, None)
+    assert not _grants([_rule(["leases", "events"], ["create"])], sa, "Role", "r", "agent-sandbox-system")
+    # The general check still applies there.
+    assert _grants([_rule(["secrets"], ["get"])], sa, "Role", "r", "agent-sandbox-system")
 
 
 def test_dagster_may_only_create_secrets() -> None:

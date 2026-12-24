@@ -276,7 +276,9 @@ merge through a **merge queue**: "Merge when ready" adds a pull request to it,
 and the queue re-runs the required checks on the pull request merged with
 `main` and everything queued ahead of it, then squash-merges. A pull request
 therefore no longer needs updating from `main` by hand; `checks.yml` runs on
-`merge_group` for that reason, `Deploy slim kind smoke` included.
+`merge_group` for that reason. `Deploy slim kind smoke` is required on the pull
+request but skipped in the queue, where it would hold up every merge; it runs
+again on `main`. A red smoke there means two merged changes break together.
 
 | Required to merge | Not required |
 | --- | --- |

@@ -476,7 +476,7 @@ run "a_portal_off_plan_serves_static_pages_and_keeps_the_perimeter_contract_exac
 }
 
 # #2008: a published origin deploys the API with token validation and never anonymously. The plan also runs the
-# store module's Scaleway statement limit with every API key (#1947).
+# store module's Scaleway statement limit with every API key and the alert evaluator's (#1947).
 run "a_published_domain_deploys_the_api_validating_every_token" {
   command = plan
 
@@ -489,6 +489,11 @@ run "a_published_domain_deploys_the_api_validating_every_token" {
     stages = {
       dev = { enabled = true, analytics = true, governance = true }
     }
+    observability = {
+      metrics_enabled = true
+      alert_receivers = [{ name = "ops", type = "webhook" }]
+    }
+    alert_receiver_secrets = { ops = { secret_name = "ops-webhook", key = "url" } }
   }
 
   assert {

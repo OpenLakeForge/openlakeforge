@@ -126,7 +126,7 @@ def test_access_tls_none_switches_only_the_conformance_profiles_access_tls() -> 
     )
 
     assert access_tls["default"] == "local-ca"
-    assert "sed -i 's/^    tls: local-ca$/    tls: none/' openlakeforge.yaml" in init
+    assert "yq -i '.spec.access.tls = \"none\"' openlakeforge.yaml" in init
     assert original["spec"]["access"]["tls"] == "local-ca"
     assert switched["spec"]["access"]["tls"] == "none"
     assert switched["spec"]["identity"] == original["spec"]["identity"]

@@ -149,6 +149,14 @@ locals {
       credentials_secret_name = "seaweedfs-${name}-s3-creds"
     }
   }
+  store_bucket_names = concat(flatten([
+    for binding in values(local.stage_storage) : [
+      binding.bronze_bucket_name,
+      binding.silver_bucket_name,
+      binding.gold_bucket_name,
+    ]
+  ]), [var.ops_bucket_name])
+
   # Pod Security Admission, onprem only: namespace labels take precedence over a stricter cluster default. The node log
   # collector mounts hostPath and runs as root, so it has a namespace of its own and that one is privileged; the shared
   # namespace and the stages enforce restricted (#1727), except the shared one with access enabled: Traefik takes
@@ -293,17 +301,25 @@ module "seaweedfs" {
   chart_package_path = var.seaweedfs_chart_package_path
   # Only on-prem enforces restricted, and it has no pre-0.8 data.
   pod_security_restricted = var.provider_name == "onprem"
-  bucket_names = concat(flatten([
-    for binding in values(local.stage_storage) : [
-      binding.bronze_bucket_name,
-      binding.silver_bucket_name,
-      binding.gold_bucket_name,
-    ]
-  ]), [var.ops_bucket_name])
-  region = var.s3_region
+  bucket_names            = local.store_bucket_names
+  region                  = var.s3_region
+  object_retention        = local.object_retention
+
+  identities = module.storage_identities
+
+  depends_on = [
+    kubernetes_namespace_v1.stage,
+  ]
+}
+
+module "storage_identities" {
+  source = "../../modules/storage/identities"
+
+  namespace               = kubernetes_namespace_v1.shared.metadata[0].name
+  credentials_secret_name = "seaweedfs-s3-creds"
+  bucket_names            = local.store_bucket_names
   # Platform credentials stay in olf-system; stage workloads mount only the
-  # stage-owned identities supplied through stage_credentials below.
-  workload_namespaces = []
+  # stage-owned identities.
   stage_credentials = {
     for name, binding in local.stage_storage : name => {
       namespace               = local.stage_namespaces[name]
@@ -314,7 +330,6 @@ module "seaweedfs" {
       ops_bucket_name         = var.ops_bucket_name
     }
   }
-  object_retention = local.object_retention
   log_reader_credentials = local.platform_api_enabled ? {
     namespace               = kubernetes_namespace_v1.shared.metadata[0].name
     credentials_secret_name = "platform-api-log-reader-s3-creds"
@@ -369,10 +384,6 @@ module "seaweedfs" {
     ops_bucket_name         = var.ops_bucket_name
     prefix                  = "${local.alerts_prefix}state/"
   } : null
-
-  depends_on = [
-    kubernetes_namespace_v1.stage,
-  ]
 }
 
 # ADR 0022: continuous pod log collection, in Slim and Full alike. On local, `olf`
@@ -501,7 +512,8 @@ module "agent_sandbox" {
   source = "../../modules/query/agent-sandbox"
   count  = local.agent_sandbox_enabled ? 1 : 0
 
-  manifest_path = var.agent_sandbox_manifest_path
+  manifest_path    = var.agent_sandbox_manifest_path
+  watch_namespaces = values(local.query_namespaces)
   namespace_labels = merge(local.stage_pod_security, {
     "openlakeforge.io/managed-by" = "openlakeforge"
     "openlakeforge.io/profile"    = var.profile_name
@@ -516,6 +528,7 @@ module "duckdb_stage" {
 
   stage               = each.key
   namespace           = each.value
+  agent_sandbox       = module.agent_sandbox[0].controller
   profile_name        = var.profile_name
   pod_security_labels = local.stage_pod_security
   shared_namespace    = kubernetes_namespace_v1.shared.metadata[0].name
@@ -924,6 +937,7 @@ module "openmetadata" {
   base_values_file        = "${path.root}/../../../helm/values/local/openmetadata.yaml"
   deps_values_file        = "${path.root}/../../../helm/values/local/openmetadata-deps.yaml"
   chart_package_path      = var.openmetadata_chart_package_path
+  chart_version           = var.openmetadata_chart_version
   deps_chart_package_path = var.openmetadata_deps_chart_package_path
   postgresql_contract     = local.metadata_database_contract
   # Only with an issuer deployed (spec.identity); without one OpenMetadata keeps
@@ -958,6 +972,7 @@ module "superset" {
   namespace           = kubernetes_namespace_v1.stage[each.key].metadata[0].name
   base_values_file    = "${path.root}/../../../helm/values/local/superset.yaml"
   chart_package_path  = var.superset_chart_package_path
+  chart_version       = var.superset_chart_version
   image_repository    = var.superset_image_repository
   image_tag           = var.superset_image_tag
   image_pull_policy   = var.superset_image_pull_policy

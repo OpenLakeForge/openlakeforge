@@ -12,8 +12,6 @@ from olf.common.deployment.local.config import LocalDeploymentConfig
 from olf.common.profile import Provider, resolve_topology, validate_deployment_profile
 from olf.common.release._manifest import load_catalog
 from olf.common.tooling.process import CommandResult
-from olf.common.tooling.resolver import PathExecutableResolver
-from olf.common.tooling.toolkit import Toolkit
 
 _FIXTURES = Path(__file__).parents[1] / "fixtures"
 
@@ -26,27 +24,6 @@ _CATALOG = load_catalog(_REPO_ROOT / "release" / "component-catalog.yaml")["comp
 def _config(tmp_path: Path, *, profile: Profile = Profile.FULL) -> LocalDeploymentConfig:
     context = DeploymentContext.local(repo_root=tmp_path, profile=profile, distribution_root=_REPO_ROOT)
     return LocalDeploymentConfig.from_environment({}, context=context)
-
-
-def _toolkit(runner: RecordingRunner) -> Toolkit:
-    from olf.common.tooling.docker import Docker
-    from olf.common.tooling.helm import Helm
-    from olf.common.tooling.kind import Kind
-    from olf.common.tooling.kubectl import Kubectl
-    from olf.common.tooling.terraform import Terraform
-
-    resolver = PathExecutableResolver(
-        overrides={t: Path(t) for t in ("terraform", "docker", "kind", "kubectl", "helm")}
-    )
-    return Toolkit(
-        runner=runner,
-        resolver=resolver,
-        terraform=Terraform(runner, resolver),
-        helm=Helm(runner, resolver),
-        kubectl=Kubectl(runner, resolver),
-        docker=Docker(runner, resolver),
-        kind=Kind(runner, resolver),
-    )
 
 
 class _ScriptedRunner(RecordingRunner):

@@ -7,6 +7,8 @@ mock_provider "kubernetes" {}
 mock_provider "helm" {}
 
 variables {
+  identities = run.identities
+
   namespace               = "olf-system"
   base_values_file        = "tests/fixtures/values.yaml"
   storage_sizes_file      = "tests/fixtures/sizes.yaml"
@@ -53,6 +55,15 @@ variables {
   }
 }
 
+# The root hands the store what the identities module returns, so each file computes it the same way first.
+run "identities" {
+  command = plan
+
+  module {
+    source = "../identities"
+  }
+}
+
 run "the_key_reads_and_lists_only_the_state_prefix" {
   command = plan
 
@@ -75,7 +86,7 @@ run "the_key_reads_and_lists_only_the_state_prefix" {
   }
 
   assert {
-    condition     = output.alert_state_reader_secret_name == "platform-api-alert-state-s3-creds"
+    condition     = output.identities.alert_state_reader_secret_name == "platform-api-alert-state-s3-creds"
     error_message = "the platform API reads the Secret name through the output"
   }
 }
@@ -128,7 +139,7 @@ run "a_receiver_gets_a_minted_and_readable_key" {
   }
 
   assert {
-    condition     = output.alerts_secret_name == "alert-evaluator-s3-creds"
+    condition     = output.identities.alerts_secret_name == "alert-evaluator-s3-creds"
     error_message = "the consumer reads the Secret name through the output"
   }
 }
@@ -154,7 +165,7 @@ run "each_stage_reads_and_lists_only_its_own_quality_prefix" {
   }
 
   assert {
-    condition     = output.quality_reader_secret_names == { dev = "platform-api-quality-reader-dev-s3-creds", prod = "platform-api-quality-reader-prod-s3-creds" }
+    condition     = output.identities.quality_reader_secret_names == tomap({ dev = "platform-api-quality-reader-dev-s3-creds", prod = "platform-api-quality-reader-prod-s3-creds" })
     error_message = "the platform API needs each stage's Secret name"
   }
 }
@@ -195,7 +206,7 @@ run "each_stage_writes_only_its_own_quality_sync_prefix" {
   }
 
   assert {
-    condition     = output.quality_sync_secret_names == { dev = "quality-reconciler-dev-s3-creds", prod = "quality-reconciler-prod-s3-creds" }
+    condition     = output.identities.quality_sync_secret_names == tomap({ dev = "quality-reconciler-dev-s3-creds", prod = "quality-reconciler-prod-s3-creds" })
     error_message = "the reconciler needs each stage's Secret name"
   }
 }
@@ -209,14 +220,26 @@ run "the_job_mints_each_stage_secret_in_the_namespace_that_reads_it" {
   }
 }
 
-run "no_key_is_minted_unless_asked_for" {
+run "identities_without_consumers" {
   command = plan
+
+  module {
+    source = "../identities"
+  }
 
   variables {
     alert_state_reader_credentials = null
     alerts_credentials             = null
     quality_reader_credentials     = {}
     quality_sync_credentials       = {}
+  }
+}
+
+run "no_key_is_minted_unless_asked_for" {
+  command = plan
+
+  variables {
+    identities = run.identities_without_consumers
   }
 
   assert {
