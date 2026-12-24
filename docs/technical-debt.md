@@ -13,19 +13,6 @@ last two hold upstream and hardening debt.
   `platform_api/` are under
   `packages/platform-api/openlakeforge_platform_api/`.
 
-## Where to start
-
-| Order | Items | Why |
-| --- | --- | --- |
-| 1 | B4 | A rerun can leave a failed release in place |
-| 2 | D2 | One ADR per pull request, because each needs a review of its Decision text |
-
-## Bugs
-
-| ID | Bug | Where | Fix | Size |
-| --- | --- | --- | --- | --- |
-| B4 | A deploy of the active revision is skipped when the release already carries its label, even if Helm marks that release `failed`: `helm status` succeeds for it too | `release_runs_activation` in `olf/infra/deployment/activation.py` | Read the status Helm reports, not only the exit code | S |
-
 ## Compute, query and maintenance engines
 
 | ID | Debt | Where | Fix | Size |
