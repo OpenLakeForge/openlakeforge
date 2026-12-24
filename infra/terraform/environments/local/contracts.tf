@@ -457,13 +457,15 @@ locals {
 
   # The landing page lists the routes above, minus the identity login surface
   # (Dex has no account page) and never itself: shared/portal is added only in
-  # access_routes, with a certificate naming the apex explicitly.
+  # access_routes, with a certificate naming the apex explicitly. On a DuckDB
+  # stack people query through DuckDB, so a Trino kept for other components is
+  # routed but not listed.
   portal_links = {
     for ref, route in local.service_routes : ref => {
       stage = startswith(ref, "stage/") ? split("/", ref)[1] : "shared"
       name  = element(split("/", ref), length(split("/", ref)) - 1)
       url   = "${local.route_scheme}://${route.host}"
-    } if ref != "shared/identity"
+    } if ref != "shared/identity" && !(var.query_engine == "duckdb" && endswith(ref, "/query"))
   }
 
   access_routes = !local.access_enabled ? {} : merge(local.service_routes, !local.portal_enabled ? {} : {
