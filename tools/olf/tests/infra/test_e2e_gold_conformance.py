@@ -5,7 +5,9 @@ from pathlib import Path
 
 import pytest
 import yaml
+from botocore.exceptions import ClientError
 from openlakeforge_core.job_profiles import JobResources, JobSize, SizeCatalog
+from openlakeforge_runtime import s3_artifacts
 
 from olf.infra.e2e import _gold_conformance as conformance
 from olf.infra.e2e import _gold_conformance_pod as pod_script
@@ -138,3 +140,46 @@ def test_a_reader_that_read_nothing_before_the_kill_is_reported() -> None:
     found = conformance.reader_problems(seen, ["iceberg"], [OLD, NEW], began=0, end=3)
 
     assert "read nothing" in found[0] and "refused" in found[0]
+
+
+class FakeCatalog:
+    def __init__(self, location: str) -> None:
+        self._location = location
+
+    def list_tables(self, _namespace: str) -> list[str]:
+        return ["source_rows"]
+
+    def load_table(self, _name: str) -> FakeCatalog:
+        return self
+
+    def location(self) -> str:
+        return self._location
+
+
+def test_cleanup_only_ever_deletes_under_the_scratch_namespace() -> None:
+    scratch = pod_script.namespace()
+
+    assert pod_script._folder(FakeCatalog(f"s3://gold/{scratch}/source_rows")) == ("gold", f"{scratch}/")
+    with pytest.raises(SystemExit):
+        pod_script._folder(FakeCatalog("s3://gold/customers/source_rows"))
+
+
+@pytest.mark.parametrize("code", ["AccessDenied", "InternalError"])
+def test_a_key_that_may_not_list_uploads_still_lists_the_files(monkeypatch: pytest.MonkeyPatch, code: str) -> None:
+    class Client:
+        def get_paginator(self, _name: str) -> Client:
+            return self
+
+        def paginate(self, **_kwargs: str) -> list[dict]:
+            return [{"Contents": [{"Key": "ns/built/data/a.parquet"}, {"Key": "ns/built/metadata/v1.json"}]}]
+
+        def list_multipart_uploads(self, **_kwargs: str) -> dict:
+            raise ClientError({"Error": {"Code": code}}, "ListMultipartUploads")
+
+    monkeypatch.setattr(s3_artifacts, "s3_client", Client)
+
+    if code == "AccessDenied":
+        assert pod_script._data_files("gold", "ns/") == {"ns/built/data/a.parquet": None}
+    else:
+        with pytest.raises(ClientError):
+            pod_script._data_files("gold", "ns/")

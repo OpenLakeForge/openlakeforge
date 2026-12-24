@@ -75,17 +75,27 @@ def _folder(catalog: Any) -> tuple[str, str]:
     from openlakeforge_runtime.s3_artifacts import split_s3_uri
 
     bucket, key = split_s3_uri(catalog.load_table(catalog.list_tables(namespace())[0]).location())
-    return bucket, key.rsplit("/", 1)[0] + "/"
+    prefix = key.rsplit("/", 1)[0] + "/"
+    if not prefix.endswith(f"{namespace()}/"):  # `cleanup` deletes what is under it
+        raise SystemExit(f"{prefix} in {bucket} is not the folder of {namespace()}")
+    return bucket, prefix
 
 
 def _data_files(bucket: str, prefix: str) -> dict[str, str | None]:
-    """Data files in storage, and uploads still unfinished with their upload id."""
+    """Data files in storage, and uploads still unfinished with their upload id, where the key may list those."""
+    from botocore.exceptions import ClientError
     from openlakeforge_runtime.s3_artifacts import s3_client
 
     client = s3_client()
     pages = client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix)
     files: dict[str, str | None] = {item["Key"]: None for page in pages for item in page.get("Contents", [])}
-    for upload in client.list_multipart_uploads(Bucket=bucket).get("Uploads", []):
+    try:
+        uploads = client.list_multipart_uploads(Bucket=bucket).get("Uploads", [])
+    except ClientError as error:
+        if error.response["Error"]["Code"] != "AccessDenied":
+            raise
+        uploads = []  # Scaleway's bucket policies do not grant it
+    for upload in uploads:
         if prefix in upload["Key"]:
             files[upload["Key"]] = upload["UploadId"]
     return {key: upload for key, upload in files.items() if "/data/" in key}
