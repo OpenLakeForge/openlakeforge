@@ -1,4 +1,4 @@
-"""Repair the people OpenMetadata's own sign-in locks out over their email (#1397).
+"""Repair the people OpenMetadata's own sign-in locks out over their email.
 
 Up to 0.8.0-beta.1 the platform API registered a person it saw first through the portal or CLI with the
 token's email. OpenMetadata's sign-in derives `<name>@<principalDomain>` and refuses a user stored with

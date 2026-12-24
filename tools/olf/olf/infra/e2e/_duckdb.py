@@ -1,4 +1,4 @@
-"""The DuckDB query engine's working path (ADR 0026, #1998), through the Platform API as a signed-in person.
+"""The DuckDB query engine's working path (ADR 0026), through the Platform API as a signed-in person.
 
 Runs only when the profile selects `spec.query.engine: duckdb`. Each check is its own assertion so a failure names the
 piece that broke. People are the e2e's stub users; their tokens go to the Platform API's query routes the way the
@@ -271,7 +271,7 @@ def check_duckdb_capabilities(cfg: E2EConfig) -> None:
 
 @diagnosed
 def check_duckdb_pod_start(cfg: E2EConfig) -> None:
-    """No pod before the first call; `POST queries/pod` then brings it up. The seconds are the number for #1998."""
+    """No pod before the first call; `POST queries/pod` then brings it up."""
     log.step("Starting the analyst's DuckDB pod and timing it...")
     with _people(cfg) as client:
         subject = client.subject(ANALYST)
