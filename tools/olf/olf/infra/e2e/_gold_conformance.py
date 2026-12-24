@@ -13,7 +13,7 @@ import json
 import secrets
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -168,9 +168,7 @@ def _code_deployment(cfg: E2EConfig) -> dict[str, Any]:
 
 
 @contextlib.contextmanager
-def dbt_step_pod(
-    cfg: E2EConfig, deployment: Mapping[str, Any]
-) -> Iterator[tuple[str, Callable[[str, str], None]]]:
+def dbt_step_pod(cfg: E2EConfig, deployment: Mapping[str, Any]) -> Iterator[tuple[str, Callable[[str, str], None]]]:
     """A short-lived pod shaped like a dbt step: its name, and `run(action, argument)` of `_gold_conformance_pod`."""
     name = f"olf-e2e-conformance-{secrets.token_hex(3)}"
     script = Path(pod_script.__file__).read_text(encoding="utf-8")
@@ -341,7 +339,8 @@ def _build_and_kill(
             reader = pool.submit(_in_stage, cfg, "watch", watched)
             writer = pool.submit(_in_stage, cfg, "await_write", awaited)
             built = pool.submit(run, "build", build)
-            wait([built, writer], return_when=FIRST_COMPLETED)
+            running: list[Future[Any]] = [built, writer]
+            wait(running, return_when=FIRST_COMPLETED)
             if built.done() and not writer.done():
                 _in_stage(cfg, "stop", stop)
             write = writer.result()
@@ -396,7 +395,8 @@ def check_gold_killed_build(cfg: E2EConfig) -> None:
                 if problems:
                     raise E2EError(f"{engine} {phase} killed while writing: " + "; ".join(problems))
                 if unchanged and write["seen"]:
-                    log.info(f"  killed {write['seen'] - write['began']:.1f}s in; table still {old}; {left} file(s) left")
+                    seconds = write["seen"] - write["began"]
+                    log.info(f"  killed {seconds:.1f}s in; table still {old}; {left} file(s) left")
                     break
                 log.info(f"  committed before it could be killed; retrying with more rows than {rows}")
                 if phase == "first build":

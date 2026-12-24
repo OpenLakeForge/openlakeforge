@@ -240,6 +240,7 @@ def test_a_managed_cloud_smoke_runs_the_metrics_off_check_but_no_kind_drills(
                 "journey",
                 "delivery",
                 "spool-limit",
+                "killed-build",
                 "isolation",
                 "exposure",
                 "rotation",
@@ -358,7 +359,7 @@ def test_core_checks_skip_every_drill_and_keep_exposure_before_rotation(tmp_path
     cfg = e2e_cfg(tmp_path)
     labels = [a.label for a in _runner.full_assertions(cfg)]
     drills = [a.label for a in _runner.full_assertions(cfg) if a.tier == "drill"]
-    assert len(drills) == 19
+    assert len(drills) == 20
     assert (
         labels.index("alert notifications reach a receiver")
         < labels.index("failed run drill-down through the platform API")
@@ -566,6 +567,7 @@ def test_run_full_skips_disabled_layer_assertions_and_reports_them(
         "journey",
         "delivery",
         "spool-limit",
+        "killed-build",
         "isolation",
         "exposure",
         "rotation",
