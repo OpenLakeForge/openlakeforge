@@ -4,7 +4,6 @@ locals {
   deps_version    = var.deps_chart_package_path != null ? null : var.deps_chart_version
   chart           = var.chart_package_path != null ? var.chart_package_path : "openmetadata"
   repository      = var.chart_package_path != null ? null : var.chart_repository
-  version         = var.chart_package_path != null ? null : var.chart_version
 
   # The server image the chart runs, read from the values file that pins it, so
   # the init container cannot drift from the server.
@@ -45,8 +44,9 @@ resource "helm_release" "openmetadata" {
   name       = var.release_name
   repository = local.repository
   chart      = local.chart
-  version    = local.version
-  namespace  = var.namespace
+  # Never null with upgrade_install: the provider would plan the installed release's version and fail a chart upgrade.
+  version   = var.chart_version
+  namespace = var.namespace
 
   wait            = true
   timeout         = 600

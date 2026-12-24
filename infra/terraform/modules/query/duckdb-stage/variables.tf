@@ -120,7 +120,15 @@ variable "memory_limit" {
 }
 
 variable "tmp_size" {
-  description = "Size limit of the emptyDir at /tmp, where DuckDB spills."
+  description = "Size limit of the emptyDir at /tmp, where DuckDB spills, in Mi or Gi; the server caps the spill at 80% of it."
   type        = string
   default     = "1Gi"
+}
+
+variable "agent_sandbox" {
+  description = "The agent-sandbox controller's ServiceAccount and the ClusterRoles it needs in this namespace (module agent-sandbox, output controller)."
+  type = object({
+    service_account = object({ name = string, namespace = string })
+    cluster_roles   = list(string)
+  })
 }

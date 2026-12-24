@@ -27,6 +27,11 @@ override_resource {
 }
 
 override_resource {
+  target = scaleway_iam_application.this["openlakeforge-quality-sync-dev"]
+  values = { id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" }
+}
+
+override_resource {
   target = scaleway_iam_application.this["openlakeforge-platform-api-files"]
   values = { id = "ffffffff-ffff-4fff-8fff-ffffffffffff" }
 }
@@ -37,6 +42,8 @@ override_resource {
 }
 
 variables {
+  identities = run.identities
+
   deployment_name         = "acme"
   project_id              = "33333333-3333-4333-8333-333333333333"
   organization_id         = "44444444-4444-4444-8444-444444444444"
@@ -100,6 +107,15 @@ variables {
   alert_state_reader_credentials = null
 }
 
+# The root hands the store what the identities module returns, so each file computes it the same way first.
+run "identities" {
+  command = plan
+
+  module {
+    source = "../identities"
+  }
+}
+
 run "buckets_keep_their_data_on_destroy_by_default" {
   command = plan
 
@@ -152,11 +168,11 @@ run "every_identity_has_an_application_a_secret_and_a_grant" {
 
   assert {
     condition = toset([
-      output.log_reader_secret_name, output.audit_writer_secret_name, output.log_collector_secret_name,
-      output.files_secret_name,
-      output.quality_reader_secret_names["dev"], output.quality_reader_secret_names["prod"],
-      output.quality_sync_secret_names["dev"], output.stage_credentials["dev"].credentials_secret_name,
-      output.stage_credentials["prod"].credentials_secret_name, output.contract.credentials_secret_name,
+      output.identities.log_reader_secret_name, output.identities.audit_writer_secret_name, output.identities.log_collector_secret_name,
+      output.identities.files_secret_name,
+      output.identities.quality_reader_secret_names["dev"], output.identities.quality_reader_secret_names["prod"],
+      output.identities.quality_sync_secret_names["dev"], output.identities.stage_credentials["dev"].credentials_secret_name,
+      output.identities.stage_credentials["prod"].credentials_secret_name, output.contract.credentials_secret_name,
       ]) == toset([
       "log-reader-s3-creds", "audit-s3-creds", "log-collector-s3-creds", "files-s3-creds",
       "quality-reader-dev-s3-creds", "quality-reader-prod-s3-creds", "quality-sync-dev-s3-creds",
@@ -272,6 +288,37 @@ run "a_prefix_scoped_key_lists_only_its_prefixes_and_a_whole_bucket_key_lists_al
   }
 }
 
+# #1947: the listing is the stage key's statement; what the reconciler reads and writes stays its own two prefixes.
+run "the_quality_reconciler_shares_its_stage_listing_and_nothing_else" {
+  command = apply
+
+  assert {
+    condition = [
+      for statement in jsondecode(scaleway_object_bucket_policy.this["ops"].policy).Statement : statement
+      if contains(statement.Principal.SCW, "application_id:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb") && contains(statement.Action, "s3:ListBucket")
+      ] == [{
+        Effect    = "Allow"
+        Principal = { SCW = ["application_id:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "application_id:dddddddd-dddd-4ddd-8ddd-dddddddddddd"] }
+        Action    = ["s3:ListBucket"]
+        Resource  = ["ops"]
+        Condition = { StringLike = { "s3:prefix" = ["activations/dev/*"] } }
+    }]
+    error_message = "the dev reconciler lists activations/dev/ through the dev key's one listing statement"
+  }
+
+  assert {
+    condition = toset(flatten([
+      for statement in jsondecode(scaleway_object_bucket_policy.this["ops"].policy).Statement : [
+        for action in statement.Action : "${action} ${join(",", statement.Resource)}"
+      ] if contains(statement.Principal.SCW, "application_id:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb") && !contains(statement.Action, "s3:ListBucket")
+      ])) == toset(concat(
+      ["s3:GetObject ops/activations/dev/run-artifacts/quality/*"],
+      [for action in ["GetObject", "PutObject", "DeleteObject", "AbortMultipartUpload"] : "s3:${action} ops/activations/dev/quality-sync/*"],
+    ))
+    error_message = "the dev reconciler still reads only the quality evidence and writes only quality-sync/"
+  }
+}
+
 run "a_write_only_key_can_neither_read_nor_list" {
   command = apply
 
@@ -333,8 +380,12 @@ run "the_platform_api_keys_share_the_files_grant_only_where_they_have_a_grant" {
   }
 }
 
-run "alert_receivers_on_two_stages_exceed_scaleways_limit" {
+run "identities_with_alerts" {
   command = plan
+
+  module {
+    source = "../identities"
+  }
 
   variables {
     alerts_credentials = {
@@ -351,6 +402,14 @@ run "alert_receivers_on_two_stages_exceed_scaleways_limit" {
       ops_bucket_name         = "ops"
       prefix                  = "alerts/state/"
     }
+  }
+}
+
+run "alert_receivers_on_two_stages_exceed_scaleways_limit" {
+  command = plan
+
+  variables {
+    identities = run.identities_with_alerts
   }
 
   expect_failures = [scaleway_object_bucket_policy.this]
@@ -395,7 +454,7 @@ run "no_key_value_exists_in_terraform" {
   }
 
   assert {
-    condition     = !strcontains(jsonencode(output.contract), "secret_key") && !strcontains(jsonencode(output.stage_credentials), "secret_key")
+    condition     = !strcontains(jsonencode(output.contract), "secret_key") && !strcontains(jsonencode(output.identities.stage_credentials), "secret_key")
     error_message = "the contract names Secrets and keys of Secrets, never a key"
   }
 
@@ -405,8 +464,12 @@ run "no_key_value_exists_in_terraform" {
   }
 }
 
-run "a_stage_secret_is_also_written_where_a_shared_engine_reads_it" {
-  command = apply
+run "identities_with_a_shared_engine" {
+  command = plan
+
+  module {
+    source = "../identities"
+  }
 
   variables {
     stage_credentials = {
@@ -427,6 +490,14 @@ run "a_stage_secret_is_also_written_where_a_shared_engine_reads_it" {
     log_collector_credentials  = null
     alerts_credentials         = null
     files_credentials          = null
+  }
+}
+
+run "a_stage_secret_is_also_written_where_a_shared_engine_reads_it" {
+  command = apply
+
+  variables {
+    identities = run.identities_with_a_shared_engine
   }
 
   assert {
@@ -451,21 +522,6 @@ run "the_job_runs_where_the_operator_secret_is" {
     condition     = alltrue([for binding in values(module.key_job.role_bindings) : binding.subject[0].namespace == "olf-operator"])
     error_message = "each namespace's Role is bound to the Job's ServiceAccount"
   }
-}
-
-run "a_wildcard_in_a_grant_prefix_is_refused" {
-  command = plan
-
-  variables {
-    audit_writer_credentials = {
-      namespace               = "olf-system"
-      credentials_secret_name = "audit-s3-creds"
-      ops_bucket_name         = "ops"
-      prefix                  = "audit/*/"
-    }
-  }
-
-  expect_failures = [var.audit_writer_credentials]
 }
 
 run "the_operator_principal_is_validated" {

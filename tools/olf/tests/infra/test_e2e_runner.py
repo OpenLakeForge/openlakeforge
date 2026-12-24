@@ -1,6 +1,7 @@
 import dataclasses
 import os
 from pathlib import Path
+from types import SimpleNamespace
 from typing import get_args
 
 import pytest
@@ -8,8 +9,9 @@ import yaml
 from conftest import E2E_INVENTORY, E2E_REPO_ROOT, e2e_cfg
 
 from olf.common.contract_validation import ProviderContractError
+from olf.common.profile import QueryEngine
 from olf.infra.deployment.cloud.backend import FoundationFacts
-from olf.infra.e2e import _runner, _shell
+from olf.infra.e2e import _duckdb, _runner, _shell
 from olf.infra.e2e._shell import E2EError, Environment
 
 
@@ -184,214 +186,83 @@ def test_a_managed_cloud_smoke_runs_the_metrics_off_check_but_no_kind_drills(
     assert calls == ["metrics-off"]
 
 
-@pytest.mark.parametrize(
-    ("env", "expected"),
-    [
-        (
-            "local",
-            [
-                "namespaces",
-                "jobs",
-                "tables",
-                "serial",
-                "maintenance",
-                "token-lifetime",
-                "conformance",
-                "recovery",
-                "traefik",
-                "renewal",
-                "network",
-                "portal",
-                "perimeter",
-                "break-glass",
-                "latency",
-                "outage",
-                "superset",
-                "openmetadata",
-                "glossary",
-                "sla",
-                "owners",
-                "semantic",
-                "redeploy",
-                "drift",
-                "descriptions",
-                "profiles",
-                "context",
-                "quality",
-                "writer",
-                "evidence",
-                "sla-compliance",
-                "exit-chain",
-                "governance-isolation",
-                "stopped-schedule",
-                "stale-drill",
-                "human-edits",
-                "artifacts",
-                "metrics-reads",
-                "metrics-labels",
-                "metrics-footprint",
-                "metrics-outage",
-                "short-lived",
-                "collector-restart",
-                "retention",
-                "footprint",
-                "alerts",
-                "drilldown",
-                "journey",
-                "delivery",
-                "spool-limit",
-                "killed-build",
-                "isolation",
-                "exposure",
-                "rotation",
-            ],
-        ),
-        *(
-            (
-                env,
-                [
-                    "namespaces",
-                    "jobs",
-                    "tables",
-                    "serial",
-                    "maintenance",
-                    "token-lifetime",
-                    "conformance",
-                    "superset",
-                    "openmetadata",
-                    "glossary",
-                    "sla",
-                    "owners",
-                    "semantic",
-                    "redeploy",
-                    "drift",
-                    "descriptions",
-                    "profiles",
-                    "context",
-                    "quality",
-                    "writer",
-                    "evidence",
-                    "sla-compliance",
-                    "exit-chain",
-                    "governance-isolation",
-                    "stopped-schedule",
-                    "stale-drill",
-                    "human-edits",
-                    "artifacts",
-                    "isolation",
-                ],
-            )
-            for env in ("azure", "aws")
-        ),
-    ],
-)
-def test_run_full_only_restarts_polaris_for_local(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, env: Environment, expected: list[str]
+@pytest.fixture
+def fake_assertions(monkeypatch: pytest.MonkeyPatch) -> tuple[list[str], list[str]]:
+    """What `run_full` ran and logged over a small inventory, on a stage with the governance layer off."""
+    ran: list[str] = []
+    messages: list[str] = []
+    fakes = tuple(
+        _runner.FullAssertion(label, lambda _c, label=label: ran.append(label), group, layer, tier)
+        for label, group, layer, tier in (
+            ("setup", None, None, "core"),
+            ("tables", "data", None, "core"),
+            ("log drill", "logs", None, "drill"),
+            ("catalog", "governance", "governance", "core"),
+            ("dashboards", "analytics", "analytics", "core"),
+        )
+    )
+    monkeypatch.setattr(_runner, "full_assertions", lambda _cfg: fakes)
+    monkeypatch.setattr(_runner, "configured_layers", lambda _cfg: {"governance": False, "analytics": True})
+    monkeypatch.setattr(_runner.log, "info", messages.append)
+    return ran, messages
+
+
+def test_run_full_keeps_the_order_and_skips_and_names_a_disabled_layer(
+    fake_assertions: tuple[list[str], list[str]], tmp_path: Path
+) -> None:
+    ran, messages = fake_assertions
+
+    _runner.run_full(e2e_cfg(tmp_path))
+
+    assert ran == ["setup", "tables", "log drill", "dashboards"]
+    assert "Skipping catalog: governance layer is disabled." in messages
+    assert "Skipped e2e assertions: catalog" in messages
+
+
+def test_run_full_runs_a_selected_group_and_the_ungrouped_checks(
+    fake_assertions: tuple[list[str], list[str]], tmp_path: Path
+) -> None:
+    ran, messages = fake_assertions
+
+    _runner.run_full(dataclasses.replace(e2e_cfg(tmp_path), groups=("data",)))
+
+    assert ran == ["setup", "tables"]
+    assert "Skipped e2e assertions: log drill, catalog, dashboards" in messages
+
+
+def test_run_full_with_core_checks_runs_no_drill(fake_assertions: tuple[list[str], list[str]], tmp_path: Path) -> None:
+    ran, messages = fake_assertions
+
+    _runner.run_full(dataclasses.replace(e2e_cfg(tmp_path), checks="core"))
+
+    assert ran == ["setup", "tables", "dashboards"]
+    assert "Skipping log drill: drill, run with --checks all." in messages
+
+
+def test_run_full_scans_for_exposed_credentials_after_a_failed_assertion(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     calls: list[str] = []
 
-    monkeypatch.setattr(_runner, "check_catalog_namespaces", lambda _cfg: calls.append("namespaces"))
-    monkeypatch.setattr(_runner, "launch_and_poll_dagster_jobs", lambda _cfg: calls.append("jobs"))
-    monkeypatch.setattr(_runner, "check_trino_tables_and_marts", lambda _cfg: calls.append("tables"))
-    monkeypatch.setattr(_runner, "check_silver_writes_serialized", lambda _cfg: calls.append("serial"))
-    monkeypatch.setattr(_runner, "check_iceberg_maintenance", lambda _cfg: calls.append("maintenance"))
-    monkeypatch.setattr(_runner, "check_gold_outlasts_polaris_token", lambda _cfg: calls.append("token-lifetime"))
-    monkeypatch.setattr(_runner, "check_gold_conformance", lambda _cfg: calls.append("conformance"))
-    monkeypatch.setattr(_runner, "check_gold_killed_build", lambda _cfg: calls.append("killed-build"))
-    monkeypatch.setattr(_runner, "check_polaris_restart_recovery", lambda _cfg: calls.append("recovery"))
-    monkeypatch.setattr(_runner, "check_traefik_restart_recovery", lambda _cfg: calls.append("traefik"))
-    monkeypatch.setattr(_runner, "check_certificate_renewal", lambda _cfg: calls.append("renewal"))
-    monkeypatch.setattr(_runner, "check_perimeter", lambda _cfg: calls.append("perimeter"))
-    monkeypatch.setattr(_runner, "check_break_glass", lambda _cfg: calls.append("break-glass"))
-    monkeypatch.setattr(_runner, "check_secret_rotation", lambda _cfg: calls.append("rotation"))
-    monkeypatch.setattr(_runner, "check_perimeter_latency", lambda _cfg: calls.append("latency"))
-    monkeypatch.setattr(_runner, "check_issuer_outage", lambda _cfg: calls.append("outage"))
-    monkeypatch.setattr(_runner, "check_network_and_rbac", lambda _cfg: calls.append("network"))
-    monkeypatch.setattr(_runner, "check_short_lived_pod_output", lambda _cfg: calls.append("short-lived"))
-    monkeypatch.setattr(_runner, "check_collector_restart", lambda _cfg: calls.append("collector-restart"))
-    monkeypatch.setattr(_runner, "check_archive_retention", lambda _cfg: calls.append("retention"))
-    monkeypatch.setattr(_runner, "check_collection_footprint", lambda _cfg: calls.append("footprint"))
-    monkeypatch.setattr(_runner, "check_delivery_signals_follow_an_outage", lambda _cfg: calls.append("delivery"))
-    monkeypatch.setattr(_runner, "check_spool_limit_is_the_loss_point", lambda _cfg: calls.append("spool-limit"))
-    monkeypatch.setattr(_runner, "check_portal_lists_routes", lambda _cfg: calls.append("portal"))
-    monkeypatch.setattr(_runner, "check_superset_dashboards", lambda _cfg: calls.append("superset"))
-    monkeypatch.setattr(_runner, "check_openmetadata_assets", lambda _cfg: calls.append("openmetadata"))
-    monkeypatch.setattr(_runner, "check_glossary_publication", lambda _cfg: calls.append("glossary"))
-    monkeypatch.setattr(_runner, "check_openmetadata_product_sla", lambda _cfg: calls.append("sla"))
-    monkeypatch.setattr(_runner, "check_openmetadata_owners", lambda _cfg: calls.append("owners"))
-    monkeypatch.setattr(_runner, "check_openmetadata_redeploy_is_idempotent", lambda _cfg: calls.append("redeploy"))
-    monkeypatch.setattr(_runner, "check_openmetadata_drift", lambda _cfg: calls.append("drift"))
-    monkeypatch.setattr(_runner, "check_openmetadata_crawled_descriptions", lambda _cfg: calls.append("descriptions"))
-    monkeypatch.setattr(_runner, "check_openmetadata_profiles", lambda _cfg: calls.append("profiles"))
-    monkeypatch.setattr(_runner, "check_openmetadata_semantic_publication", lambda _cfg: calls.append("semantic"))
-    monkeypatch.setattr(_runner, "check_context_reads", lambda _cfg: calls.append("context"))
-    monkeypatch.setattr(_runner, "check_quality_publication", lambda _cfg: calls.append("quality"))
-    monkeypatch.setattr(_runner, "check_quality_writer_permissions", lambda _cfg: calls.append("writer"))
-    monkeypatch.setattr(_runner, "check_real_quality_evidence", lambda _cfg: calls.append("evidence"))
-    monkeypatch.setattr(_runner, "check_sla_compliance", lambda _cfg: calls.append("sla-compliance"))
-    monkeypatch.setattr(_runner, "check_exit_chain", lambda _cfg: calls.append("exit-chain"))
-    monkeypatch.setattr(_runner, "check_stage_governance_isolation", lambda _cfg: calls.append("governance-isolation"))
-    monkeypatch.setattr(
-        _runner, "check_stopped_schedule_is_not_applicable", lambda _cfg: calls.append("stopped-schedule")
+    def fail(_cfg: object) -> None:
+        raise E2EError("namespaces missing")
+
+    def leaky_scan(_cfg: object) -> None:
+        calls.append("exposure")
+        raise E2EError("leak")
+
+    fakes = (
+        _runner.FullAssertion("fails", fail, None),
+        _runner.FullAssertion("never reached", lambda _c: calls.append("later"), None),
     )
-    monkeypatch.setattr(
-        _runner, "check_drift_reports_stale_and_deletes_nothing", lambda _cfg: calls.append("stale-drill")
-    )
-    monkeypatch.setattr(_runner, "check_human_edits_survive_a_redeploy", lambda _cfg: calls.append("human-edits"))
-    monkeypatch.setattr(_runner, "check_ops_artifacts", lambda _cfg: calls.append("artifacts"))
-    monkeypatch.setattr(_runner, "check_alert_delivery", lambda _cfg: calls.append("alerts"))
-    monkeypatch.setattr(_runner, "check_failed_run_drilldown", lambda _cfg: calls.append("drilldown"))
-    monkeypatch.setattr(_runner, "check_operator_journey_screenshots", lambda _cfg: calls.append("journey"))
-    monkeypatch.setattr(_runner, "check_metrics_reads", lambda _cfg: calls.append("metrics-reads"))
-    monkeypatch.setattr(_runner, "check_metrics_cardinality", lambda _cfg: calls.append("metrics-labels"))
-    monkeypatch.setattr(_runner, "check_metrics_footprint", lambda _cfg: calls.append("metrics-footprint"))
-    monkeypatch.setattr(_runner, "check_metrics_outage", lambda _cfg: calls.append("metrics-outage"))
-    monkeypatch.setattr(_runner, "check_stage_isolation", lambda _cfg: calls.append("isolation"))
-    monkeypatch.setattr(_runner, "check_secret_exposure", lambda _cfg: calls.append("exposure"))
+    monkeypatch.setattr(_runner, "full_assertions", lambda _cfg: fakes)
+    monkeypatch.setattr(_runner, "check_secret_exposure", leaky_scan)
     monkeypatch.setattr(_runner, "configured_layers", lambda _cfg: {"governance": True, "analytics": True})
 
-    _runner.run_full(e2e_cfg(tmp_path, env=env))
+    with pytest.raises(E2EError, match="namespaces missing"):
+        _runner.run_full(e2e_cfg(tmp_path))
 
-    assert calls == expected
-
-
-def test_core_checks_skip_every_drill_and_keep_exposure_before_rotation(tmp_path: Path) -> None:
-    cfg = e2e_cfg(tmp_path)
-    labels = [a.label for a in _runner.full_assertions(cfg)]
-    drills = [a.label for a in _runner.full_assertions(cfg) if a.tier == "drill"]
-    assert len(drills) == 20
-    assert (
-        labels.index("alert notifications reach a receiver")
-        < labels.index("failed run drill-down through the platform API")
-        < labels.index("operator journey screenshots")
-    )
-    # The outage drills flush their spools into the hour the drill-down and the screenshots read.
-    assert labels.index("operator journey screenshots") < labels.index("log archive delivery signals through an outage")
-    assert labels.index("operator journey screenshots") < labels.index("log archive spool limit is the loss point")
-    assert labels.index("identity credential exposure") < labels.index("credential preservation across a redeploy")
-    assert labels.index("identity credential exposure") < labels.index("workload secret rotation")
-    assert [a.label for a in _runner.full_assertions(e2e_cfg(tmp_path, env="aws")) if a.tier == "drill"] == []
-
-
-def test_run_full_with_core_checks_runs_no_drill(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    ran: list[str] = []
-    messages: list[str] = []
-    monkeypatch.setattr(_runner, "configured_layers", lambda _cfg: {"governance": True, "analytics": True})
-    monkeypatch.setattr(_runner.log, "info", messages.append)
-    real = _runner.full_assertions
-    monkeypatch.setattr(
-        _runner,
-        "full_assertions",
-        lambda cfg: tuple(dataclasses.replace(a, check=lambda _c, label=a.label: ran.append(label)) for a in real(cfg)),
-    )
-    _runner.run_full(dataclasses.replace(e2e_cfg(tmp_path), checks="core"))
-    assert "workload secret rotation" not in ran and "Polaris restart recovery" not in ran
-    assert "identity credential exposure" in ran
-    assert any("Skipping workload secret rotation" in m for m in messages)
-    ran.clear()
-    _runner.run_full(e2e_cfg(tmp_path))
-    assert ran.index("identity credential exposure") < ran.index("workload secret rotation")
-    assert "Polaris restart recovery" in ran
+    assert calls == ["exposure"]
 
 
 @pytest.fixture
@@ -444,146 +315,94 @@ def test_a_selected_group_with_nothing_to_run_fails_before_the_pipelines(
     assert recorded_assertions == []
 
 
-def test_run_full_scans_for_exposed_credentials_after_a_failed_assertion(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    calls: list[str] = []
-
-    def fail(_cfg: object) -> None:
-        raise E2EError("namespaces missing")
-
-    def leaky_scan(_cfg: object) -> None:
-        calls.append("exposure")
-        raise E2EError("leak")
-
-    monkeypatch.setattr(_runner, "check_catalog_namespaces", fail)
-    monkeypatch.setattr(_runner, "check_secret_exposure", leaky_scan)
-    monkeypatch.setattr(_runner, "configured_layers", lambda _cfg: {"governance": True, "analytics": True})
-
-    with pytest.raises(E2EError, match="namespaces missing"):
-        _runner.run_full(e2e_cfg(tmp_path))
-
-    assert calls == ["exposure"]
+def _duckdb_cfg(tmp_path: Path, env: Environment = "local") -> _shell.E2EConfig:
+    deployment = SimpleNamespace(topology=SimpleNamespace(query_engine=QueryEngine.DUCKDB))
+    return dataclasses.replace(e2e_cfg(tmp_path, env=env), deployment=deployment)
 
 
-def test_run_full_skips_disabled_layer_assertions_and_reports_them(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    calls: list[str] = []
-    messages: list[str] = []
+@pytest.mark.parametrize("env", _shell.ENVIRONMENTS)
+def test_every_check_is_declared_once(tmp_path: Path, env: Environment) -> None:
+    assertions = _runner.full_assertions(_duckdb_cfg(tmp_path, env))
 
-    monkeypatch.setattr(_runner, "check_catalog_namespaces", lambda _cfg: calls.append("namespaces"))
-    monkeypatch.setattr(_runner, "launch_and_poll_dagster_jobs", lambda _cfg: calls.append("jobs"))
-    monkeypatch.setattr(_runner, "check_trino_tables_and_marts", lambda _cfg: calls.append("tables"))
-    monkeypatch.setattr(_runner, "check_silver_writes_serialized", lambda _cfg: calls.append("serial"))
-    monkeypatch.setattr(_runner, "check_iceberg_maintenance", lambda _cfg: calls.append("maintenance"))
-    monkeypatch.setattr(_runner, "check_gold_outlasts_polaris_token", lambda _cfg: calls.append("token-lifetime"))
-    monkeypatch.setattr(_runner, "check_gold_conformance", lambda _cfg: calls.append("conformance"))
-    monkeypatch.setattr(_runner, "check_gold_killed_build", lambda _cfg: calls.append("killed-build"))
-    monkeypatch.setattr(_runner, "check_polaris_restart_recovery", lambda _cfg: calls.append("recovery"))
-    monkeypatch.setattr(_runner, "check_traefik_restart_recovery", lambda _cfg: calls.append("traefik"))
-    monkeypatch.setattr(_runner, "check_certificate_renewal", lambda _cfg: calls.append("renewal"))
-    monkeypatch.setattr(_runner, "check_perimeter", lambda _cfg: calls.append("perimeter"))
-    monkeypatch.setattr(_runner, "check_break_glass", lambda _cfg: calls.append("break-glass"))
-    monkeypatch.setattr(_runner, "check_secret_rotation", lambda _cfg: calls.append("rotation"))
-    monkeypatch.setattr(_runner, "check_perimeter_latency", lambda _cfg: calls.append("latency"))
-    monkeypatch.setattr(_runner, "check_issuer_outage", lambda _cfg: calls.append("outage"))
-    monkeypatch.setattr(_runner, "check_network_and_rbac", lambda _cfg: calls.append("network"))
-    monkeypatch.setattr(_runner, "check_portal_lists_routes", lambda _cfg: calls.append("portal"))
-    monkeypatch.setattr(_runner, "check_superset_dashboards", lambda _cfg: calls.append("superset"))
-    monkeypatch.setattr(_runner, "check_openmetadata_assets", lambda _cfg: calls.append("openmetadata"))
-    monkeypatch.setattr(_runner, "check_glossary_publication", lambda _cfg: calls.append("glossary"))
-    monkeypatch.setattr(_runner, "check_openmetadata_product_sla", lambda _cfg: calls.append("sla"))
-    monkeypatch.setattr(_runner, "check_openmetadata_owners", lambda _cfg: calls.append("owners"))
-    monkeypatch.setattr(_runner, "check_openmetadata_redeploy_is_idempotent", lambda _cfg: calls.append("redeploy"))
-    monkeypatch.setattr(_runner, "check_openmetadata_drift", lambda _cfg: calls.append("drift"))
-    monkeypatch.setattr(_runner, "check_openmetadata_crawled_descriptions", lambda _cfg: calls.append("descriptions"))
-    monkeypatch.setattr(_runner, "check_openmetadata_profiles", lambda _cfg: calls.append("profiles"))
-    monkeypatch.setattr(_runner, "check_openmetadata_semantic_publication", lambda _cfg: calls.append("semantic"))
-    monkeypatch.setattr(_runner, "check_context_reads", lambda _cfg: calls.append("context"))
-    monkeypatch.setattr(_runner, "check_quality_publication", lambda _cfg: calls.append("quality"))
-    monkeypatch.setattr(_runner, "check_quality_writer_permissions", lambda _cfg: calls.append("writer"))
-    monkeypatch.setattr(_runner, "check_real_quality_evidence", lambda _cfg: calls.append("evidence"))
-    monkeypatch.setattr(_runner, "check_sla_compliance", lambda _cfg: calls.append("sla-compliance"))
-    monkeypatch.setattr(_runner, "check_exit_chain", lambda _cfg: calls.append("exit-chain"))
-    monkeypatch.setattr(_runner, "check_stage_governance_isolation", lambda _cfg: calls.append("governance-isolation"))
-    monkeypatch.setattr(
-        _runner, "check_stopped_schedule_is_not_applicable", lambda _cfg: calls.append("stopped-schedule")
+    assert len({a.label for a in assertions}) == len(assertions)
+    assert len({a.check for a in assertions}) == len(assertions)
+
+
+@pytest.mark.parametrize("env", [name for name, spec in _shell.ENVIRONMENTS.items() if not spec.kind_drills])
+def test_without_a_kind_cluster_only_the_kind_checks_are_missing(tmp_path: Path, env: Environment) -> None:
+    cfg = e2e_cfg(tmp_path, env=env)
+    assertions = _runner.full_assertions(cfg)
+
+    def portable(checks: tuple[_runner.FullAssertion, ...]) -> list[str]:
+        groups = (None, "data", "analytics", "governance", "isolation")
+        return [a.label for a in checks if a.group in groups and a.check is not _runner.check_secret_exposure]
+
+    assert portable(assertions) == portable(_runner.full_assertions(e2e_cfg(tmp_path)))
+    assert _runner.check_secret_exposure not in [a.check for a in assertions]
+    # What is left of the other groups is the NetworkPolicy check, on a stack that deploys policies.
+    others = [a.label for a in assertions if a.label not in portable(assertions)]
+    assert others == (["network flows and service-account RBAC"] if cfg.spec.network_policy else [])
+    assert {a.label for a in assertions if a.tier == "drill"} <= set(others)
+
+
+def test_the_checks_that_depend_on_each_other_run_in_order(tmp_path: Path) -> None:
+    assertions = _runner.full_assertions(_duckdb_cfg(tmp_path))
+    labels = [a.label for a in assertions]
+    alerts = "alert notifications reach a receiver"
+    drilldown = "failed run drill-down through the platform API"
+    journey = "operator journey screenshots"
+    outages = ("log archive delivery signals through an outage", "log archive spool limit is the loss point")
+    after_sla = (
+        "v0.7.5 exit chain",
+        "stage governance isolation",
+        "stopped schedule reads not_applicable",
+        "drift reports stale and deletes nothing",
+        "human edits survive a redeploy",
     )
-    monkeypatch.setattr(
-        _runner, "check_drift_reports_stale_and_deletes_nothing", lambda _cfg: calls.append("stale-drill")
-    )
-    monkeypatch.setattr(_runner, "check_human_edits_survive_a_redeploy", lambda _cfg: calls.append("human-edits"))
-    monkeypatch.setattr(_runner, "check_ops_artifacts", lambda _cfg: calls.append("artifacts"))
-    monkeypatch.setattr(_runner, "check_short_lived_pod_output", lambda _cfg: calls.append("short-lived"))
-    monkeypatch.setattr(_runner, "check_collector_restart", lambda _cfg: calls.append("collector-restart"))
-    monkeypatch.setattr(_runner, "check_archive_retention", lambda _cfg: calls.append("retention"))
-    monkeypatch.setattr(_runner, "check_collection_footprint", lambda _cfg: calls.append("footprint"))
-    monkeypatch.setattr(_runner, "check_delivery_signals_follow_an_outage", lambda _cfg: calls.append("delivery"))
-    monkeypatch.setattr(_runner, "check_spool_limit_is_the_loss_point", lambda _cfg: calls.append("spool-limit"))
-    monkeypatch.setattr(_runner, "check_alert_delivery", lambda _cfg: calls.append("alerts"))
-    monkeypatch.setattr(_runner, "check_failed_run_drilldown", lambda _cfg: calls.append("drilldown"))
-    monkeypatch.setattr(_runner, "check_operator_journey_screenshots", lambda _cfg: calls.append("journey"))
-    monkeypatch.setattr(_runner, "check_metrics_reads", lambda _cfg: calls.append("metrics-reads"))
-    monkeypatch.setattr(_runner, "check_metrics_cardinality", lambda _cfg: calls.append("metrics-labels"))
-    monkeypatch.setattr(_runner, "check_metrics_footprint", lambda _cfg: calls.append("metrics-footprint"))
-    monkeypatch.setattr(_runner, "check_metrics_outage", lambda _cfg: calls.append("metrics-outage"))
-    monkeypatch.setattr(_runner, "check_stage_isolation", lambda _cfg: calls.append("isolation"))
-    monkeypatch.setattr(_runner, "check_secret_exposure", lambda _cfg: calls.append("exposure"))
+    orders = [
+        # The alert drill overwrites the latest run's manifest.
+        ("real run quality evidence", alerts),
+        ("observed SLA compliance", alerts),
+        *(("observed SLA compliance", label) for label in after_sla),
+        *((label, alerts) for label in after_sla),
+        # The alert drill needs a successful latest run; the drill-down leaves a failed one for the screenshots.
+        (alerts, drilldown),
+        (drilldown, journey),
+        # The outage drills flush their spools into the hour that every other reader of the archive lists.
+        *((a.label, outage) for a in assertions if a.group == "logs" and a.label not in outages for outage in outages),
+        *((reader, outage) for reader in (drilldown, journey) for outage in outages),
+        # Scales Prometheus to zero.
+        ("metrics series through the platform API", "metrics outage reads unavailable"),
+        ("metrics labels and series budget", "metrics outage reads unavailable"),
+        ("metrics backend footprint", "metrics outage reads unavailable"),
+        # The scan sees only current values.
+        ("identity credential exposure", "credential preservation across a redeploy"),
+        ("identity credential exposure", "workload secret rotation"),
+    ]
+
+    assert [(first, then) for first, then in orders if labels.index(first) > labels.index(then)] == []
+    # The last two DuckDB checks end the pods that every other query check uses.
+    query = [a.label for a in assertions if a.group == "query"]
+    assert query[-2:] == [label for label, _ in _duckdb.DUCKDB_CHECKS[-2:]]
+
+
+def test_a_disabled_layer_skips_the_checks_that_declare_it(
+    recorded_assertions: list[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     monkeypatch.setattr(_runner, "configured_layers", lambda _cfg: {"governance": False, "analytics": False})
-    monkeypatch.setattr(_runner.log, "info", messages.append)
+    assertions = _runner.full_assertions(e2e_cfg(tmp_path))
 
     _runner.run_full(e2e_cfg(tmp_path))
 
-    assert calls == [
-        "namespaces",
-        "jobs",
-        "tables",
-        "serial",
-        "maintenance",
-        "token-lifetime",
-        "conformance",
-        "recovery",
-        "traefik",
-        "renewal",
-        "network",
-        "portal",
-        "perimeter",
-        "break-glass",
-        "outage",
-        "evidence",
-        "sla-compliance",
-        "artifacts",
-        "metrics-reads",
-        "metrics-labels",
-        "metrics-footprint",
-        "metrics-outage",
-        "short-lived",
-        "collector-restart",
-        "retention",
-        "footprint",
-        "alerts",
-        "drilldown",
-        "journey",
-        "delivery",
-        "spool-limit",
-        "killed-build",
-        "isolation",
-        "exposure",
-        "rotation",
+    assert recorded_assertions == [a.label for a in assertions if a.layer is None]
+    # Quality evidence and SLA compliance are "data" so that they hold without OpenMetadata.
+    assert [a.label for a in assertions if a.layer == "governance"] == [
+        a.label for a in assertions if a.group == "governance"
     ]
-    skipped = (
-        "perimeter dashboard latency, Superset dashboards, OpenMetadata governance assets, "
-        "OpenMetadata glossary publication, OpenMetadata product SLA, "
-        "OpenMetadata owners, experts and reviewers, OpenMetadata semantic publication, "
-        "OpenMetadata redeploy writes nothing, OpenMetadata drift report, OpenMetadata crawled descriptions, "
-        "OpenMetadata profiles follow the policy, "
-        "governed context through the platform API, "
-        "OpenMetadata quality publication, OpenMetadata quality writer permissions, "
-        "v0.7.5 exit chain, stage governance isolation, stopped schedule reads not_applicable, "
-        "drift reports stale and deletes nothing, human edits survive a redeploy"
-    )
-    assert f"Skipped e2e assertions: {skipped}" in messages
+    # The latency measurement times a Superset dashboard.
+    assert {a.label for a in assertions if a.layer == "analytics"} == {
+        a.label for a in assertions if a.group == "analytics"
+    } | {"perimeter dashboard latency"}
 
 
 def test_prepare_kube_context_refreshes_existing_aws_context(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

@@ -79,6 +79,14 @@ locals {
       credentials_secret_name = "seaweedfs-${name}-s3-creds"
     }
   }
+  store_bucket_names = concat(flatten([
+    for binding in values(local.stage_storage) : [
+      binding.bronze_bucket_name,
+      binding.silver_bucket_name,
+      binding.gold_bucket_name,
+    ]
+  ]), [var.ops_bucket_name])
+
   stage_labels = { for name in keys(local.enabled_stages) : name => {
     "openlakeforge.io/stage"      = name
     "openlakeforge.io/managed-by" = "openlakeforge"
@@ -171,17 +179,24 @@ module "seaweedfs" {
   storage_size       = var.storage_size
   storage_sizes_file = "${path.root}/../../../../release/storage-sizes.yaml"
   chart_package_path = var.seaweedfs_chart_package_path
-  bucket_names = concat(flatten([
-    for binding in values(local.stage_storage) : [
-      binding.bronze_bucket_name,
-      binding.silver_bucket_name,
-      binding.gold_bucket_name,
-    ]
-  ]), [var.ops_bucket_name])
-  region = var.s3_region
+  bucket_names       = local.store_bucket_names
+  region             = var.s3_region
+
+  identities = module.storage_identities
+
+  depends_on = [
+    kubernetes_namespace_v1.stage,
+  ]
+}
+
+module "storage_identities" {
+  source = "../../modules/storage/identities"
+
+  namespace               = kubernetes_namespace_v1.shared.metadata[0].name
+  credentials_secret_name = "seaweedfs-s3-creds"
+  bucket_names            = local.store_bucket_names
   # Platform credentials stay in the shared namespace; stage workloads mount
-  # only the stage-owned identities supplied through stage_credentials below.
-  workload_namespaces = []
+  # only the stage-owned identities.
   stage_credentials = {
     for name, binding in local.stage_storage : name => {
       namespace               = local.stage_namespaces[name]
@@ -192,10 +207,6 @@ module "seaweedfs" {
       ops_bucket_name         = var.ops_bucket_name
     }
   }
-
-  depends_on = [
-    kubernetes_namespace_v1.stage,
-  ]
 }
 
 module "polaris" {
@@ -245,6 +256,7 @@ module "openmetadata" {
   base_values_file        = "${path.root}/../../../helm/values/local/openmetadata.yaml"
   deps_values_file        = "${path.root}/../../../helm/values/local/openmetadata-deps.yaml"
   chart_package_path      = var.openmetadata_chart_package_path
+  chart_version           = var.openmetadata_chart_version
   deps_chart_package_path = var.openmetadata_deps_chart_package_path
   postgresql_contract     = local.metadata_database_contract
 
@@ -270,6 +282,7 @@ module "superset" {
   namespace           = kubernetes_namespace_v1.stage[each.key].metadata[0].name
   base_values_file    = "${path.root}/../../../helm/values/local/superset.yaml"
   chart_package_path  = var.superset_chart_package_path
+  chart_version       = var.superset_chart_version
   bootstrap_job_image = yamldecode(file("${path.root}/../../../../release/component-catalog.yaml")).components.images.k8s_bootstrap
   postgresql_contract = local.stage_metadata_database_contracts[each.key]
 

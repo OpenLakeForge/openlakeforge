@@ -59,11 +59,12 @@ Quack token, passed in the claim's `spec.env`, because agent-sandbox v1.0.15
 accepts only literal values there. The token is readable wherever claims,
 sandboxes or pods in `olf-<stage>-query` are readable. The namespace grants
 reading claims to the gateway alone, and the agent-sandbox controller has its
-own cluster-wide role. Three components with a cluster-wide right to read pods
-are accepted: cert-manager and Traefik, which already read every Secret (ADR
-0017 E4, E5), and kind's storage provisioner. cert-manager's chart can also
-create and delete pods, so it could start a pod with the gateway's label, which
-the NetworkPolicy would let through; this is by reading the rules, not tested.
+rights on them in the query namespaces only (ADR 0017 E7). Three components with
+a cluster-wide right to read pods are accepted: cert-manager and Traefik, which
+already read every Secret (ADR 0017 E4, E5), and kind's storage provisioner.
+cert-manager's chart can also create and delete pods, so it could start a pod
+with the gateway's label, which the NetworkPolicy would let through; this is by
+reading the rules, not tested.
 Any other reader fails the e2e. Each stage's pods share one wildcard
 certificate for `*.olf-<stage>-query.svc.cluster.local`, issued by the
 cluster's one ClusterIssuer `local-ca`; the gateway verifies the sidecar against
@@ -141,3 +142,5 @@ the gateway's Role and NetworkPolicy (#1995), and `release/network-flows.yaml`.
 - 2026-12-22 (#1996): D8: schemas and tables are listed from Polaris's REST API.
 - 2026-12-23 (#1998): D5: names who besides the gateway and the controller can
   read a pod's Quack token, and why that is accepted.
+- 2026-12-24 (#888): D5: the agent-sandbox controller's rights are limited to the
+  query namespaces.

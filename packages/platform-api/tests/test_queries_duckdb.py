@@ -8,9 +8,9 @@ from typing import Any
 
 import pytest
 import requests
+from _query_fakes import TRINO, FakeTrino
 from conftest import ROLE_MAPPING, Mint, bearer
 from fastapi.testclient import TestClient
-from test_queries import TRINO, FakeTrino
 
 from openlakeforge_platform_api.app import create_app
 from openlakeforge_platform_api.settings import (

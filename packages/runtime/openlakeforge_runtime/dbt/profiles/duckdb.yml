@@ -10,9 +10,11 @@
         # Nothing is kept here: Silver is read, and Gold written, through Polaris.
         path: ":memory:"
         database: "{{ env_var('OPENLAKEFORGE_CATALOG_NAME') }}"
-        settings:
-          # The run pod's own disk, where DuckDB spills what does not fit its memory limit.
+        config_options:
+          # The run pod's own disk, where DuckDB spills what does not fit its memory limit. Not a setting: dbt-duckdb
+          # sets those again on every cursor, and DuckDB refuses this one, even unchanged, once it has spilled.
           temp_directory: /tmp/duckdb
+        settings:
           # The bar ends in a carriage return that glues it to dbt's next JSON log line, so Dagster misses that model.
           enable_progress_bar: false
         # No model is written here: openlakeforge_dbt's generate_schema_name puts each

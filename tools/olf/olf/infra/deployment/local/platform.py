@@ -20,7 +20,12 @@ from typing import Any
 
 from olf.common import log
 from olf.common.contract_state import CONTRACT_TERRAFORM_DIR_ENV, PROVIDER_CONTRACTS_FILE_ENV
-from olf.common.deployment.charts import TERRAFORM_VARIABLE_KEY, ChartSetting, prepare_chart
+from olf.common.deployment.charts import (
+    TERRAFORM_VARIABLE_KEY,
+    ChartSetting,
+    chart_version_variables,
+    prepare_chart,
+)
 from olf.common.deployment.context import (
     LOG_COLLECTOR_NAMESPACE,
     alert_receiver_secrets_variables,
@@ -620,6 +625,7 @@ def platform_apply_variables(config: LocalDeploymentConfig) -> dict[str, str]:
             TERRAFORM_VARIABLE_KEY[setting.name]: chart_path_variable(config, setting)
             for setting in config.charts.values()
         }
+        | chart_version_variables(config.charts.values())
         | platform_api_variables(config)
         | source_egress_variables(config.context)
     )
@@ -964,6 +970,19 @@ def prepare_targets(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mappi
     init_platform(config, tools, env=env)
     require_no_stage_removal(config, tools, kube_context=config.kube_context, env=env)
     require_no_bucket_rename(config, tools, env=env)
+
+
+def plan_targets(
+    config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str], extra_args: list[str]
+) -> None:
+    """Plan what `apply_targets` would apply, so a plan Terraform refuses stops a rotation before it deletes."""
+    tools.terraform.plan(
+        config.paths.platform_terraform_dir,
+        var_files=platform_var_files(config),
+        variables=platform_apply_variables(config),
+        extra_args=extra_args,
+        env=env,
+    )
 
 
 def apply_targets(
@@ -1354,15 +1373,24 @@ def platform_up(
 
     readers_to_wait_on: list[tuple[str, str]] = []
     if store_credentials is not None:
-        # The pods that read the key start inside the apply, so its namespaces and Secrets come first.
-        log.step("Creating the namespaces first, so the S3 store key exists before any pod reads it...")
-        tools.terraform.apply(
-            platform_dir,
-            var_files=var_files,
-            variables=variables,
-            extra_args=[f"-target={addr}" for addr in namespace_resources],
-            env=env,
-        )
+        # The pods that read the key start inside the apply, so its namespaces and Secrets come first. Only the missing
+        # ones: Terraform refuses a targeted apply while an upgrade's `moved` blocks are pending outside the targets.
+        missing = [
+            addr
+            for addr, namespace in namespace_resources.items()
+            if not kube_ops.namespace_exists(
+                tools.kubectl, namespace, context=config.kube_context, kubeconfig=config.paths.kubeconfig_path, env=env
+            )
+        ]
+        if missing:
+            log.step("Creating the namespaces first, so the S3 store key exists before any pod reads it...")
+            tools.terraform.apply(
+                platform_dir,
+                var_files=var_files,
+                variables=variables,
+                extra_args=[f"-target={addr}" for addr in missing],
+                env=env,
+            )
         readers_to_wait_on = external_store.write_secrets(config, tools, store_credentials, env=env)
 
     def _apply_once() -> None:

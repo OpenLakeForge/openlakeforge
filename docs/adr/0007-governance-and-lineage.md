@@ -59,7 +59,7 @@ creates or manages carries the `olfManaged` custom property (`git:<revision>`),
 and an existing entity is changed only by a JSON Patch of the fields OLF owns,
 so a repeat deploy of one revision writes nothing and deletes nothing; see
 [metadata ownership](../guides/operations/metadata-ownership.md). Enforced by:
-`MetadataReconciler` in `packages/lakehouse-services/openlakeforge_services/governance.py`.
+`MetadataReconciler` in `packages/lakehouse-services/openlakeforge_services/metadata_reconciler.py`.
 
 **D5. Each governed stage's lineage lands on its own tables, which are
 registered at activation.** Each stage emits under its own `dagster_<stage>`

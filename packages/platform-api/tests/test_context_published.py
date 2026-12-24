@@ -2,23 +2,21 @@
 
 from __future__ import annotations
 
-import json
-import urllib.parse
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from typing import Any
 
+import _context_fakes
 import pytest
-import test_context_reads
 from _alerting_fakes import FakeBucket
-from _dagster_fakes import UNREACHABLE, _Handler, _Server
+from _context_fakes import SCHEMA, FakeEntities, _api, _client, _get
+from _dagster_fakes import UNREACHABLE
 from conftest import ROLE_MAPPING, Mint, bearer
 from fastapi.testclient import TestClient
-from test_context_reads import _client, _get
 
 from openlakeforge_platform_api.settings import Settings, SettingsError
 
-bucket = test_context_reads.bucket
-viewer = test_context_reads.viewer
+bucket = _context_fakes.bucket
+viewer = _context_fakes.viewer
 
 HASH = "0123456789abcdef"
 METRIC: dict[str, Any] = {
@@ -78,48 +76,6 @@ TABLE = {
     ],
     "columns": [{"name": "net_amount", "description": "Amount after discounts."}, {"name": "line_id"}],
 }
-DATABASE = "polaris.lakehouse_dev"
-SCHEMA = f"{DATABASE}.sales_core_gold"
-
-
-class FakeEntities(_Server):
-    """Answers a GET by its decoded path with a body, or `(status, body)`; records the token and query of each."""
-
-    def __init__(self) -> None:
-        self.entities: dict[str, Any] = {}
-        self.seen: list[dict[str, Any]] = []
-        self.unknown: set[str] = set()
-        self.registered: list[dict[str, Any]] = []
-        # Answers a path `entities` does not hold; the default is an unknown entity.
-        self.fallback: Callable[[str], Any] = lambda _path: (404, {"message": "entity instance not found"})
-        server = self
-
-        class Handler(_Handler):
-            def do_GET(self) -> None:
-                url = urllib.parse.urlsplit(self.path)
-                path = urllib.parse.unquote(url.path)
-                server.seen.append(
-                    {
-                        "path": path,
-                        "query": urllib.parse.parse_qs(url.query),
-                        "authorization": self.headers.get("Authorization"),
-                    }
-                )
-                if path == "/api/v1/system/config/authorizer":
-                    return self.reply(200, {"principalDomain": "open-metadata.org"})
-                if server.unknown:
-                    return self.reply(404, {"message": f"user instance for {next(iter(server.unknown))} not found"})
-                answer = server.entities[path] if path in server.entities else server.fallback(path)
-                status, body = answer if isinstance(answer, tuple) else (200, answer)
-                self.reply(status, body)
-
-            def do_POST(self) -> None:
-                user = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                server.registered.append(user)
-                server.unknown.discard(user["name"])
-                self.reply(201, user)
-
-        super().__init__(Handler)
 
 
 @pytest.fixture
@@ -135,10 +91,6 @@ def om() -> Iterator[FakeEntities]:
     )
     yield fake
     fake.close()
-
-
-def _api(settings: Settings, bucket: FakeBucket, om: FakeEntities, **extra: Any) -> TestClient:
-    return _client(settings, bucket, openmetadata_url=om.url, openmetadata_databases={"dev": DATABASE}, **extra)
 
 
 @pytest.fixture

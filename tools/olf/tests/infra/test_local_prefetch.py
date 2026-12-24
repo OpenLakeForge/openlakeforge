@@ -5,8 +5,8 @@ import time
 from pathlib import Path
 
 import pytest
-from _local_support import _CATALOG, _REPO_ROOT, _config, _ScriptedRunner, _toolkit
-from _tooling_support import RecordedCall, RecordingRunner
+from _local_support import _CATALOG, _REPO_ROOT, _config, _ScriptedRunner
+from _tooling_support import RecordedCall, RecordingRunner, _toolkit
 
 from olf.common.deployment.context import DeploymentFeatures, Profile
 from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
@@ -312,7 +312,7 @@ def test_canary_image_is_loaded_into_nodes_before_its_pods_are_created() -> None
         network_canary.require_policy_enforcement(_config(_REPO_ROOT), _toolkit(runner), env={})
 
     argvs = [c.argv for c in runner.calls]
-    loaded = next(i for i, a in enumerate(argvs) if "import" in a and "ctr" in a)
+    loaded = next(i for i, a in enumerate(argvs) if a[3:5] == ["crictl", "pull"])
     assert loaded < argvs.index(["kubectl", "create"])
 
 

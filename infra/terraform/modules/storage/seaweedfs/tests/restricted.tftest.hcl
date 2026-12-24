@@ -12,6 +12,8 @@ mock_provider "helm" {}
 mock_provider "kubernetes" {}
 
 variables {
+  identities = run.identities
+
   namespace = "olf-system"
   # `olf check` runs module tests on a copy under .tmp/, one level deeper than the tree, so look for the file at both depths.
   base_values_file        = fileexists("../../../../infra/helm/values/local/seaweedfs.yaml") ? "../../../../infra/helm/values/local/seaweedfs.yaml" : "../../../../helm/values/local/seaweedfs.yaml"
@@ -23,6 +25,15 @@ variables {
   object_retention = {
     bucket         = "ops"
     days_by_prefix = { "platform/logs/v2/" = 30 }
+  }
+}
+
+# The root hands the store what the identities module returns, so each file computes it the same way first.
+run "identities" {
+  command = plan
+
+  module {
+    source = "../identities"
   }
 }
 

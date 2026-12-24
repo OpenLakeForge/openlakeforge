@@ -156,6 +156,22 @@ def test_portal_must_link_exactly_the_enabled_user_facing_routes() -> None:
         )
 
 
+def test_portal_on_a_duckdb_stack_must_not_link_trino_and_must_link_the_rest() -> None:
+    routes = {
+        "stage/dev/query": {"url": "https://trino-dev.olf.localhost", "enabled": True, "exposure": "user-facing"},
+        "stage/dev/reporting": {"url": "https://bi-dev.olf.localhost", "enabled": True, "exposure": "user-facing"},
+    }
+    _ingress.assert_portal_lists_routes('<a href="https://bi-dev.olf.localhost">bi</a>', routes, duckdb=True)
+    with pytest.raises(E2EError, match="expected"):
+        _ingress.assert_portal_lists_routes(
+            '<a href="https://bi-dev.olf.localhost">bi</a><a href="https://trino-dev.olf.localhost">q</a>',
+            routes,
+            duckdb=True,
+        )
+    with pytest.raises(E2EError, match="expected"):
+        _ingress.assert_portal_lists_routes("<html></html>", routes, duckdb=True)
+
+
 def test_a_route_behind_the_perimeter_answers_only_with_a_redirect_to_login_from_any_issuer() -> None:
     callback = "redirect_uri=https%3A%2F%2Foauth2.olf.localhost%2Foauth2%2Fcallback"
     dex = f"https://auth.olf.localhost/auth?{callback}"

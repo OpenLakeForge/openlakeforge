@@ -10,13 +10,12 @@ from typing import Any
 import anyio
 import httpx
 import pytest
+from _dagster_fakes import STAGE, UNREACHABLE, ScheduledDagster, _as, _settings, due_schedule, run_aged
+from _probe_fakes import probes as real_probes
 from conftest import Mint
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from openlakeforge_core import HealthState, Scope, Signal, service_signal
-from test_health import STAGE, ScheduledDagster, _run, _schedule
-from test_reads import UNREACHABLE, _as, _settings
-from test_service_probes import probes as real_probes
 
 from openlakeforge_platform_api.app import create_app
 from openlakeforge_platform_api.service_probes import StageTargets
@@ -66,8 +65,8 @@ class FakeProbes:
 @pytest.fixture
 def dagster() -> Iterator[ScheduledDagster]:
     fake = ScheduledDagster()
-    fake.runs = [_run("r1", "SUCCESS", HOUR)]
-    fake.schedules = [_schedule("STOPPED", 2 * HOUR)]
+    fake.runs = [run_aged("r1", "SUCCESS", HOUR)]
+    fake.schedules = [due_schedule("STOPPED", 2 * HOUR)]
     yield fake
     fake.close()
 

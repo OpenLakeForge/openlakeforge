@@ -16,11 +16,9 @@ from openlakeforge_core import gold_role_tag
 from openlakeforge_core.inventory import LakehouseInventory
 
 from .glossary_publish import om_fqns
-from .governance import (
+from .governance_payloads import (
     FRESHNESS_POLICY_PROPERTY,
     DomainSpec,
-    MetadataConfig,
-    MetadataReconciler,
     domain_payload,
     freshness_policy,
     olf_tag_differences,
@@ -28,6 +26,7 @@ from .governance import (
     sla_payload,
     tag_fqns,
 )
+from .metadata_reconciler import MetadataConfig, MetadataReconciler
 from .openmetadata import fqn_part
 from .ownership import marker_of, patch_operations
 from .product_graph import consumes_from_drift
