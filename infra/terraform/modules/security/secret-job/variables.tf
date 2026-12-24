@@ -46,14 +46,24 @@ variable "env" {
 }
 
 variable "roles" {
-  description = "Roles of the Job's ServiceAccount: where it may create Secrets and which it may read. The key is part of the resource address."
+  description = "Roles of the Job's ServiceAccount: where it may create Secrets, which it may read, and any further rules on named resources. The key is part of the resource address."
   type = map(object({
     namespace    = string
     secret_names = list(string)
+    extra_rules = optional(list(object({
+      api_groups     = list(string)
+      resources      = list(string)
+      resource_names = list(string)
+      verbs          = list(string)
+    })), [])
   }))
   validation {
     # An empty resourceNames list lets the Job read every Secret in the namespace.
     condition     = alltrue([for role in values(var.roles) : length(role.secret_names) > 0])
     error_message = "each role must name at least one Secret"
+  }
+  validation {
+    condition     = alltrue([for role in values(var.roles) : alltrue([for rule in role.extra_rules : length(rule.resource_names) > 0])])
+    error_message = "each further rule must name the resources it covers"
   }
 }

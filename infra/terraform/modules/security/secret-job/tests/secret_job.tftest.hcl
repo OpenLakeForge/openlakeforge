@@ -74,9 +74,40 @@ run "a_hash_input_changes_the_jobs_name" {
   }
 
   assert {
-    condition = (
-      output.job.metadata[0].name == "demo-credentials-${substr(sha256("kubectl get secret demobootstrap:testuid"), 0, 10)}"
-    )
+    condition     = output.job.metadata[0].name == "demo-credentials-${substr(sha256("kubectl get secret demobootstrap:testuid"), 0, 10)}"
     error_message = "the hash input must change the Job's name"
   }
+}
+
+run "further_rules_follow_the_read" {
+  command = plan
+
+  variables {
+    roles = { own = { namespace = "olf-system", secret_names = ["demo"], extra_rules = [
+      { api_groups = ["apps"], resources = ["deployments"], resource_names = ["web"], verbs = ["patch"] },
+    ] } }
+  }
+
+  assert {
+    condition = (
+      length(kubernetes_role_v1.this["own"].rule) == 3
+      && kubernetes_role_v1.this["own"].rule[1].verbs == toset(["get"])
+      && kubernetes_role_v1.this["own"].rule[2].resources == toset(["deployments"])
+      && kubernetes_role_v1.this["own"].rule[2].resource_names == toset(["web"])
+      && kubernetes_role_v1.this["own"].rule[2].verbs == toset(["patch"])
+    )
+    error_message = "a further rule must reach the Role as given"
+  }
+}
+
+run "a_further_rule_without_resource_names_is_refused" {
+  command = plan
+
+  variables {
+    roles = { own = { namespace = "olf-system", secret_names = ["demo"], extra_rules = [
+      { api_groups = [""], resources = ["secrets"], resource_names = [], verbs = ["patch"] },
+    ] } }
+  }
+
+  expect_failures = [var.roles]
 }
