@@ -51,6 +51,7 @@ READ_ALLOWLIST = {
     ("infra/commands/runtime.py", "OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR"): "CLI root: operator override",
     ("infra/commands/source.py", "var"): "CLI root: the source secrets the operator exports",
     ("infra/deployment/local/platform.py", "CI"): "CI flag: never prompt",
+    ("infra/e2e/_gold_conformance_pod.py", "OPENLAKEFORGE_CATALOG_SCHEMA_PREFIX"): "runs in a stage pod, which sets it",
     ("infra/e2e/_shell.py", "name"): "saved by `user_trust_environment` to restore on exit",
     ("infra/e2e/github_stub.py", "STUB_USERS"): "runs in the stub pod, which sets it",
     ("platform/session.py", "NO_PROXY"): "the CLI's documented proxy contract",

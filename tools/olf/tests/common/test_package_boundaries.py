@@ -16,8 +16,12 @@ COMMON = Path(olf.__file__).parent / "common"
 PLATFORM = Path(olf.__file__).parent / "platform"
 OLF = Path(olf.__file__).parent
 TOOLING = OLF / "common" / "tooling"
-# Runs stdlib-only inside the ingestion-base image (ConfigMap mount, no olf) and pipes raw bytes.
-SUBPROCESS_ALLOWED = {OLF / "infra" / "openmetadata" / "role_sync_script.py"}
+# Both run inside a pod, where olf is not installed: role_sync_script.py stdlib-only in the ingestion-base image
+# (ConfigMap mount), piping raw bytes; _gold_conformance_pod.py in the project-code image.
+SUBPROCESS_ALLOWED = {
+    OLF / "infra" / "openmetadata" / "role_sync_script.py",
+    OLF / "infra" / "e2e" / "_gold_conformance_pod.py",
+}
 FORBIDDEN = ("olf.infra", "olf.platform", "olf.cli")
 
 
