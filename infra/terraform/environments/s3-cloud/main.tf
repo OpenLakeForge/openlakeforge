@@ -205,7 +205,7 @@ locals {
 
   # One isolated metadata database per stage-scoped service instance, plus the
   # shared OpenMetadata one. Two Dagster instances sharing a database would
-  # corrupt each other's run state; #134 completes the rest of that isolation.
+  # corrupt each other's run state.
   stage_databases = merge(
     {
       for name in keys(local.enabled_stages) : "dagster_${name}" => {
@@ -310,7 +310,7 @@ module "postgresql" {
   ]
 }
 
-# Same reason for the buckets olf created or found outside state on Scaleway (#1707): bucket name to import ID.
+# Same reason for the buckets olf created or found outside state on Scaleway: bucket name to import ID.
 import {
   for_each = var.adopt_scaleway_buckets
   to       = module.scaleway_object_storage[0].scaleway_object_bucket.this[each.key]
@@ -454,7 +454,7 @@ module "openmetadata" {
 
 locals {
   # Only with an issuer deployed (spec.identity); without one OpenMetadata keeps its basic login, so the bootstrap
-  # mints no automation bot and GitHub role sync cannot run (#1819).
+  # mints no automation bot and GitHub role sync cannot run.
   openmetadata_oidc = !local.identity_deployed ? null : {
     issuer_url   = local.identity_oidc.issuer_url
     scope        = local.identity_scope
@@ -541,7 +541,7 @@ module "dagster" {
   run_pod_resources = local.run_pod_resources
 
   # Not module.openmetadata: olf writes the ingestion-bot Secret these pods mount
-  # after the apply (#562), and the release does not wait for its pods.
+  # after the apply, and the release does not wait for its pods.
   depends_on = [
     module.trino,
     module.postgresql,

@@ -631,7 +631,7 @@ module "openmetadata" {
 check "openmetadata_governance_catalog_is_unambiguous" {
   assert {
     condition     = length(local.governed_stages) <= 1
-    error_message = "OpenMetadata currently has one Iceberg connection. Enable governance for one stage only; multi-stage OpenMetadata catalog connections are tracked by #131."
+    error_message = "OpenMetadata currently has one Iceberg connection. Enable governance for one stage only."
   }
 }
 
@@ -691,7 +691,7 @@ module "dagster" {
   run_artifact_base_uri = "${local.artifact_bucket_contract.artifact_base_uri}/activations/${each.key}/run-artifacts"
 
   # Not module.openmetadata: olf writes the ingestion-bot Secret these pods mount
-  # after the apply (#562), and the release does not wait for its pods.
+  # after the apply, and the release does not wait for its pods.
   depends_on = [
     module.trino,
     module.rds_postgresql,
