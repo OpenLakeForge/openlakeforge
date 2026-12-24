@@ -51,9 +51,7 @@ runs:
         set -euo pipefail
         unset OPENLAKEFORGE_PROVIDER_CONTRACTS_FILE
         cd "$(dirname "${DRILL_PROFILE}")"
-        sed -i '/^    prod:$/,/^      enabled: true$/ s/^      enabled: true$/      enabled: true\n      capabilities:\n        governance: false/' \
-          "${DRILL_PROFILE}"
-        grep -qx '        governance: false' "${DRILL_PROFILE}"
+        yq -i '.spec.stages.prod.capabilities.governance = false' "${DRILL_PROFILE}"
         olf profile validate --project .
         olf infra platform apply -f "${DRILL_PROFILE}" 2>&1 | tee "${DRILL_DIR}/logs/governance-off.log"
         olf infra e2e stage-drill crawl --present dev --absent prod -f "${DRILL_PROFILE}"
@@ -66,8 +64,7 @@ runs:
         unset OPENLAKEFORGE_PROVIDER_CONTRACTS_FILE
         cd "$(dirname "${DRILL_PROFILE}")"
         cp "${RUNNER_TEMP}/stage-drill.original.yaml" "${DRILL_PROFILE}"
-        sed -i '/^    prod:$/,/^      enabled: true$/ s/^      enabled: true$/      enabled: false/' "${DRILL_PROFILE}"
-        grep -qx '      enabled: false' "${DRILL_PROFILE}"
+        yq -i '.spec.stages.prod.enabled = false' "${DRILL_PROFILE}"
         olf profile validate --project .
         olf infra platform apply -f "${DRILL_PROFILE}" --allow-stage-removal 2>&1 | tee "${DRILL_DIR}/logs/stage-removal.log"
         olf infra e2e stage-drill namespaces --present dev --absent prod -f "${DRILL_PROFILE}"
