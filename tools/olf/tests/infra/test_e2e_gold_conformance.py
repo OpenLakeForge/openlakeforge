@@ -121,8 +121,8 @@ OLD, NEW = [10, 1, 1], [10, 2, 2]
 
 
 def problems(seen: list[dict], *allowed: list | None, readers: tuple[str, ...] = ("iceberg",)) -> list[str]:
-    """Of a build that began at 0 and was writing at 3."""
-    return conformance.reader_problems(seen, readers, allowed, began=0, seen=3)
+    """Of a build that began at 0, was writing at 2 and was over at 3."""
+    return conformance.reader_problems(seen, readers, allowed, began=0, seen=2, settled=3)
 
 
 def test_readers_that_only_see_the_old_version_then_the_new_one_pass() -> None:
@@ -144,9 +144,9 @@ def test_a_new_version_that_goes_away_again_is_reported() -> None:
     assert problems(reads((1.0, OLD), (4.0, NEW), (5.0, OLD)), OLD)
 
 
-@pytest.mark.parametrize("at", [1.0, 5.0])
-def test_a_reader_must_read_both_before_and_after_the_build_writes(at: float) -> None:
-    found = problems([*reads((at, OLD)), {"reader": "iceberg", "at": 6 - at, "error": "refused"}], OLD, NEW)
+@pytest.mark.parametrize("at", [(1.0, 2.5), (2.5, 5.0)])
+def test_a_reader_must_read_both_before_the_write_and_after_the_kill(at: tuple[float, float]) -> None:
+    found = problems([*reads(*((one, OLD) for one in at)), {"reader": "iceberg", "at": 4.0, "error": "refused"}], OLD)
 
     assert "read nothing" in found[0] and "refused" in found[0]
 

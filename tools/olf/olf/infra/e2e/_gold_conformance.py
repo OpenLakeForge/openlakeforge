@@ -309,15 +309,17 @@ def reader_problems(
     allowed: Sequence[Any],
     began: float,
     seen: float | None,
+    settled: float,
 ) -> list[str]:
-    """A state other than `allowed`, or `allowed` out of order, or a reader that read nothing while the build ran up to
-    `seen`, when it was writing, or nothing after that."""
+    """A state other than `allowed`, or `allowed` out of order, or a reader that read nothing between `began` and the
+    write `seen`, or nothing from `settled` on, once the build was over."""
     found = []
     for reader in readers:
-        times = [o["at"] for o in observations if o["reader"] == reader and "state" in o and o["at"] >= began]
-        if not (times if seen is None else min(times, default=seen) < seen < max(times, default=seen)):
+        times = [o["at"] for o in observations if o["reader"] == reader and "state" in o]
+        before = any(began <= at <= (seen or settled) for at in times)
+        if not (before and any(at > settled for at in times)):
             errors = sorted(set(_failed_reads(observations, reader)))
-            found.append(f"{reader} read nothing before the build wrote, or nothing after: {errors}")
+            found.append(f"{reader} read nothing before the build wrote, or nothing after it was killed: {errors}")
         states = _seen(observations, reader)
         if any(state not in allowed for state in states) or sorted(states, key=allowed.index) != states:
             found.append(f"{reader} saw [rows, min version, max version] {states}, expected {allowed} in that order")
@@ -411,7 +413,9 @@ def check_gold_killed_build(cfg: E2EConfig) -> None:
                     log.info(f"  {reader} saw {_seen(observations, reader)}; {failed} read(s) failed")
                 unchanged = (after["state"], after["snapshot"]) == (old, before["snapshot"])
                 allowed: list[list[int] | None] = [old] if unchanged else [old, new]
-                problems = reader_problems(observations, readers, allowed, write["began"], write["seen"])
+                problems = reader_problems(
+                    observations, readers, allowed, write["began"], write["seen"], after["began"]
+                )
                 if unchanged and succeeded:
                     problems.append("dbt succeeded and the table did not change")
                 if not unchanged and after["state"] != new:
@@ -430,8 +434,10 @@ def check_gold_killed_build(cfg: E2EConfig) -> None:
                 grow()
             else:
                 raise E2EError(f"could not interrupt the {engine} {phase}: it committed {KILL_ATTEMPTS} times first")
+            version += 1  # its own version, so a late write of the killed build cannot pass for it
+            new = [rows, version, version]
             with dbt_step_pod(cfg, deployment) as (_, run):
-                run("build", build)
+                run("build", json.dumps({"model": VERSIONED_MODEL, "vars": {"version": version}}))
             rerun = _in_stage(cfg, "state")
             if rerun["state"] != new:
                 raise E2EError(f"{engine} {phase}: the rerun left {rerun['state']}, expected {new}")

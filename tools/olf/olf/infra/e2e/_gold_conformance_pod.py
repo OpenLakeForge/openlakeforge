@@ -89,7 +89,7 @@ def _data_files(bucket: str, prefix: str) -> dict[str, str | None]:
     pages = client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix)
     files: dict[str, str | None] = {item["Key"]: None for page in pages for item in page.get("Contents", [])}
     for upload in client.list_multipart_uploads(Bucket=bucket).get("Uploads", []):
-        if prefix in upload["Key"]:
+        if upload["Key"].lstrip("/").startswith(prefix):
             files[upload["Key"]] = upload["UploadId"]
     return {key: upload for key, upload in files.items() if "/data/" in key}
 
@@ -361,14 +361,17 @@ def await_write(argument: str) -> dict[str, Any]:
 
 
 def settle(_: str) -> dict[str, Any]:
-    """`state` once the snapshot and the files have not changed for 10 s."""
+    """`state` once the snapshot and the files have not changed for 10 s, and when the wait `began`."""
+    began = time.time()
     found, since = state(""), time.monotonic()
     deadline = since + 120
-    while time.monotonic() - since < 10 and time.monotonic() < deadline:
+    while time.monotonic() - since < 10:
+        if time.monotonic() > deadline:
+            raise SystemExit("something still writes to the table 120 s after the kill")
         time.sleep(1)
         if (now := state("")) != found:
             found, since = now, time.monotonic()
-    return found
+    return {**found, "began": began}
 
 
 def drop_built(_: str) -> None:
