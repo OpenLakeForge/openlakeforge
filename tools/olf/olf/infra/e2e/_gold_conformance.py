@@ -193,6 +193,22 @@ def _in_stage(cfg: E2EConfig, action: str, argument: str = "") -> dict[str, Any]
     return json.loads(output.strip().splitlines()[-1])
 
 
+@contextlib.contextmanager
+def _scratch(cfg: E2EConfig, files: str = "") -> Iterator[str]:
+    """The scratch namespace, empty: a run that was killed may have left it. Dropped after, and a cleanup that fails
+    never hides why the check did."""
+    namespace = _in_stage(cfg, "cleanup", files)["namespace"]
+    try:
+        yield namespace
+    except BaseException:
+        try:
+            _in_stage(cfg, "cleanup", files)
+        except E2EError as error:
+            log.info(f"Could not remove the scratch tables of {namespace}: {error}")
+        raise
+    log.info(f"Removed the scratch tables: {_in_stage(cfg, 'cleanup', files)}")
+
+
 def _read_duckdb(cfg: E2EConfig, namespace: str) -> tuple[list[list[str]], list[dict[str, Any]]]:
     """As the data engineer, whose row writes every layer: a person reading Gold alone has no grant on a scratch
     namespace."""
@@ -252,8 +268,7 @@ def check_gold_conformance(cfg: E2EConfig) -> None:
         return read
 
     source = {"columns": [[name, kinds[0]] for name, kinds in COLUMNS.items()], "rows": SOURCE_ROWS}
-    namespace = _in_stage(cfg, "cleanup")["namespace"]  # a run that was killed may have left it
-    try:
+    with _scratch(cfg) as namespace:
         _in_stage(cfg, "setup", json.dumps(source))
         with dbt_step_pod(cfg, deployment) as (_, run):
             run("build", json.dumps({"model": model_sql(), "vars": {"evolved": False}}))
@@ -264,10 +279,8 @@ def check_gold_conformance(cfg: E2EConfig) -> None:
             for reader in readers:
                 judge("rebuild", reader, True, reading(reader))
             judge("earlier snapshot", "iceberg", False, reading("iceberg", first))
-    finally:
-        _in_stage(cfg, "cleanup")
-    if failures:
-        raise E2EError(f"{engine} Gold tables differ from what was written:\n" + "\n".join(failures))
+        if failures:
+            raise E2EError(f"{engine} Gold tables differ from what was written:\n" + "\n".join(failures))
     log.info(f"{engine}: types, nested columns and schema evolution read the same through {', '.join(readers)}.")
 
 
@@ -280,26 +293,35 @@ VERSIONED_MODEL = (
 )
 
 
-def reader_problems(
-    observations: Sequence[Mapping[str, Any]], readers: Sequence[str], allowed: Sequence[Any], began: float, end: float
-) -> list[str]:
-    """A state that is neither of `allowed`, or a reader that read nothing between `began` and `end`."""
-    found = []
-    for reader in readers:
-        reads = [o for o in observations if o["reader"] == reader and "state" in o]
-        if not any(began <= o["at"] <= end for o in reads):
-            errors = sorted({o["error"] for o in observations if o["reader"] == reader and "error" in o})
-            found.append(f"{reader} read nothing between the build's start and the kill: {errors}")
-        partial = [o["state"] for o in reads if o["state"] not in allowed]
-        if partial:
-            found.append(f"{reader} saw [rows, min version, max version] {partial[0]}, expected one of {allowed}")
-    return found
-
-
 def _seen(observations: Sequence[Mapping[str, Any]], reader: str) -> list[Any]:
     """The states `reader` saw, in order, repeats folded."""
     states = [o["state"] for o in observations if o["reader"] == reader and "state" in o]
     return [state for i, state in enumerate(states) if i == 0 or state != states[i - 1]]
+
+
+def _failed_reads(observations: Sequence[Mapping[str, Any]], reader: str) -> list[str]:
+    return [o["error"] for o in observations if o["reader"] == reader and "error" in o]
+
+
+def reader_problems(
+    observations: Sequence[Mapping[str, Any]],
+    readers: Sequence[str],
+    allowed: Sequence[Any],
+    began: float,
+    seen: float | None,
+) -> list[str]:
+    """A state other than `allowed`, or `allowed` out of order, or a reader that read nothing while the build ran up to
+    `seen`, when it was writing, or nothing after that."""
+    found = []
+    for reader in readers:
+        times = [o["at"] for o in observations if o["reader"] == reader and "state" in o and o["at"] >= began]
+        if not (times if seen is None else min(times, default=seen) < seen < max(times, default=seen)):
+            errors = sorted(set(_failed_reads(observations, reader)))
+            found.append(f"{reader} read nothing before the build wrote, or nothing after: {errors}")
+        states = _seen(observations, reader)
+        if any(state not in allowed for state in states) or sorted(states, key=allowed.index) != states:
+            found.append(f"{reader} saw [rows, min version, max version] {states}, expected {allowed} in that order")
+    return found
 
 
 def _kill_coordinator(cfg: E2EConfig) -> None:
@@ -328,9 +350,9 @@ def _kill_coordinator(cfg: E2EConfig) -> None:
 
 def _build_and_kill(
     cfg: E2EConfig, deployment: Mapping[str, Any], engine: str, build: str, before: Mapping[str, Any], trino: bool
-) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
-    """Build in a step pod and kill the engine once it writes: what `await_write` saw, the settled state after, and
-    every read made meanwhile. `seen` is None where the build ended before it could be killed."""
+) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]], bool]:
+    """Build in a step pod and kill the engine once it writes: what `await_write` saw, the settled state after, every
+    read made meanwhile, and whether dbt succeeded. `seen` is None where the build ended before it could be killed."""
     stop = f"/tmp/olf-e2e-conformance-stop-{secrets.token_hex(3)}"
     watched = json.dumps({"stop": stop, "trino": trino})
     awaited = json.dumps({"stop": stop, "known": before["files"], "snapshot": before["snapshot"]})
@@ -344,7 +366,7 @@ def _build_and_kill(
             if built.done() and not writer.done():
                 _in_stage(cfg, "stop", stop)
             write = writer.result()
-            if write["seen"] is None:
+            if write["seen"] is None or built.done():
                 built.result()  # a build that failed by itself fails the check
             elif engine == "trino":
                 _kill_coordinator(cfg)
@@ -354,7 +376,7 @@ def _build_and_kill(
             after = _in_stage(cfg, "settle")
         finally:
             _in_stage(cfg, "stop", stop)
-        return write, after, reader.result()["observations"]
+        return write, after, reader.result()["observations"], built.exception() is None
 
 
 def check_gold_killed_build(cfg: E2EConfig) -> None:
@@ -373,8 +395,7 @@ def check_gold_killed_build(cfg: E2EConfig) -> None:
         _in_stage(cfg, "fill", json.dumps({"start": rows, "rows": SOURCE_STEP_ROWS}))
         rows += SOURCE_STEP_ROWS
 
-    _in_stage(cfg, "cleanup")
-    try:
+    with _scratch(cfg, "files"):
         grow()
         for phase in ("first build", "rebuild"):
             for attempt in range(1, KILL_ATTEMPTS + 1):
@@ -382,19 +403,22 @@ def check_gold_killed_build(cfg: E2EConfig) -> None:
                 new = [rows, version, version]
                 build = json.dumps({"model": VERSIONED_MODEL, "vars": {"version": version}})
                 before = _in_stage(cfg, "state")
-                write, after, observations = _build_and_kill(cfg, deployment, engine, build, before, trino)
+                write, after, observations, succeeded = _build_and_kill(cfg, deployment, engine, build, before, trino)
                 left = len(set(after["files"]) - set(before["files"]))
                 log.info(f"KILLED BUILD engine={engine} phase={phase} attempt={attempt} rows={rows}:")
                 for reader in readers:
-                    log.info(f"  {reader} saw {_seen(observations, reader)}")
-                end = write["seen"] or float("inf")  # never killed: any read counts
-                problems = reader_problems(observations, readers, [old, new], write["began"], end)
+                    failed = len(_failed_reads(observations, reader))
+                    log.info(f"  {reader} saw {_seen(observations, reader)}; {failed} read(s) failed")
                 unchanged = (after["state"], after["snapshot"]) == (old, before["snapshot"])
+                allowed: list[list[int] | None] = [old] if unchanged else [old, new]
+                problems = reader_problems(observations, readers, allowed, write["began"], write["seen"])
+                if unchanged and succeeded:
+                    problems.append("dbt succeeded and the table did not change")
                 if not unchanged and after["state"] != new:
                     problems.append(f"after the kill the table is {after['state']}, expected {old}")
                 if problems:
                     raise E2EError(f"{engine} {phase} killed while writing: " + "; ".join(problems))
-                if unchanged and write["seen"]:
+                if unchanged:
                     seconds = write["seen"] - write["began"]
                     log.info(f"  killed {seconds:.1f}s in; table still {old}; {left} file(s) left")
                     break
@@ -417,5 +441,3 @@ def check_gold_killed_build(cfg: E2EConfig) -> None:
                     raise E2EError(f"{engine} {phase}: the earlier snapshot reads {earlier}, expected {old}")
             log.info(f"  rerun ok: {new}; earlier snapshot readable: {before['snapshot'] is not None}")
             old = new
-    finally:
-        log.info(f"Removed the scratch tables; data files after the purge: {_in_stage(cfg, 'cleanup')}")

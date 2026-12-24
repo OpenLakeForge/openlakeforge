@@ -5,12 +5,12 @@ from pathlib import Path
 
 import pytest
 import yaml
-from botocore.exceptions import ClientError
+from conftest import e2e_cfg
 from openlakeforge_core.job_profiles import JobResources, JobSize, SizeCatalog
-from openlakeforge_runtime import s3_artifacts
 
 from olf.infra.e2e import _gold_conformance as conformance
 from olf.infra.e2e import _gold_conformance_pod as pod_script
+from olf.infra.e2e._shell import E2EError
 
 REPO = Path(__file__).resolve().parents[4]
 
@@ -120,26 +120,50 @@ def reads(*states: tuple[float, list | None], reader: str = "iceberg") -> list[d
 OLD, NEW = [10, 1, 1], [10, 2, 2]
 
 
-def test_readers_that_only_see_the_old_or_the_new_version_pass() -> None:
-    seen = reads((1.0, OLD), (5.0, NEW)) + reads((2.0, OLD), reader="trino")
+def problems(seen: list[dict], *allowed: list | None, readers: tuple[str, ...] = ("iceberg",)) -> list[str]:
+    """Of a build that began at 0 and was writing at 3."""
+    return conformance.reader_problems(seen, readers, allowed, began=0, seen=3)
 
-    assert conformance.reader_problems(seen, ["iceberg", "trino"], [OLD, NEW], began=0, end=3) == []
-    assert conformance.reader_problems(reads((1.0, None)), ["iceberg"], [None, NEW], began=0, end=3) == []
+
+def test_readers_that_only_see_the_old_version_then_the_new_one_pass() -> None:
+    both = reads((1.0, OLD), (5.0, NEW)) + reads((2.0, OLD), (4.0, OLD), reader="trino")
+
+    assert problems(both, OLD, NEW, readers=("iceberg", "trino")) == []
+    assert problems(reads((1.0, None), (4.0, None)), None) == []
 
 
 @pytest.mark.parametrize("partial", [[0, None, None], [4, 2, 2], [20, 1, 2], None])
 def test_an_empty_partial_mixed_or_missing_table_is_reported(partial: list | None) -> None:
-    found = conformance.reader_problems(reads((1.0, OLD), (2.0, partial)), ["iceberg"], [OLD, NEW], began=0, end=3)
+    found = problems(reads((1.0, OLD), (4.0, partial)), OLD, NEW)
 
     assert len(found) == 1 and str(partial) in found[0]
 
 
-def test_a_reader_that_read_nothing_before_the_kill_is_reported() -> None:
-    seen = reads((5.0, OLD)) + [{"reader": "iceberg", "at": 1.0, "error": "refused"}]
+def test_a_new_version_that_goes_away_again_is_reported() -> None:
+    assert problems(reads((1.0, OLD), (4.0, NEW), (5.0, OLD)), OLD, NEW)
+    assert problems(reads((1.0, OLD), (4.0, NEW), (5.0, OLD)), OLD)
 
-    found = conformance.reader_problems(seen, ["iceberg"], [OLD, NEW], began=0, end=3)
+
+@pytest.mark.parametrize("at", [1.0, 5.0])
+def test_a_reader_must_read_both_before_and_after_the_build_writes(at: float) -> None:
+    found = problems([*reads((at, OLD)), {"reader": "iceberg", "at": 6 - at, "error": "refused"}], OLD, NEW)
 
     assert "read nothing" in found[0] and "refused" in found[0]
+
+
+def test_a_failed_cleanup_does_not_hide_why_the_check_failed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    results = iter([{"namespace": "scratch"}])
+
+    def in_stage(*_args: str) -> dict:
+        try:
+            return next(results)
+        except StopIteration:
+            raise E2EError("cleanup failed") from None
+
+    monkeypatch.setattr(conformance, "_in_stage", in_stage)
+
+    with pytest.raises(E2EError, match="a partial table"), conformance._scratch(e2e_cfg(tmp_path)):
+        raise E2EError("a partial table")
 
 
 class FakeCatalog:
@@ -160,26 +184,5 @@ def test_cleanup_only_ever_deletes_under_the_scratch_namespace() -> None:
     scratch = pod_script.namespace()
 
     assert pod_script._folder(FakeCatalog(f"s3://gold/{scratch}/source_rows")) == ("gold", f"{scratch}/")
-    with pytest.raises(SystemExit):
+    with pytest.raises(ValueError):
         pod_script._folder(FakeCatalog("s3://gold/customers/source_rows"))
-
-
-@pytest.mark.parametrize("code", ["AccessDenied", "InternalError"])
-def test_a_key_that_may_not_list_uploads_still_lists_the_files(monkeypatch: pytest.MonkeyPatch, code: str) -> None:
-    class Client:
-        def get_paginator(self, _name: str) -> Client:
-            return self
-
-        def paginate(self, **_kwargs: str) -> list[dict]:
-            return [{"Contents": [{"Key": "ns/built/data/a.parquet"}, {"Key": "ns/built/metadata/v1.json"}]}]
-
-        def list_multipart_uploads(self, **_kwargs: str) -> dict:
-            raise ClientError({"Error": {"Code": code}}, "ListMultipartUploads")
-
-    monkeypatch.setattr(s3_artifacts, "s3_client", Client)
-
-    if code == "AccessDenied":
-        assert pod_script._data_files("gold", "ns/") == {"ns/built/data/a.parquet": None}
-    else:
-        with pytest.raises(ClientError):
-            pod_script._data_files("gold", "ns/")

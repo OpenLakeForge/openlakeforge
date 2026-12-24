@@ -77,32 +77,25 @@ def _folder(catalog: Any) -> tuple[str, str]:
     bucket, key = split_s3_uri(catalog.load_table(catalog.list_tables(namespace())[0]).location())
     prefix = key.rsplit("/", 1)[0] + "/"
     if not prefix.endswith(f"{namespace()}/"):  # `cleanup` deletes what is under it
-        raise SystemExit(f"{prefix} in {bucket} is not the folder of {namespace()}")
+        raise ValueError(f"{prefix} in {bucket} is not the folder of {namespace()}")
     return bucket, prefix
 
 
 def _data_files(bucket: str, prefix: str) -> dict[str, str | None]:
-    """Data files in storage, and uploads still unfinished with their upload id, where the key may list those."""
-    from botocore.exceptions import ClientError
+    """Data files in storage, and uploads still unfinished with their upload id."""
     from openlakeforge_runtime.s3_artifacts import s3_client
 
     client = s3_client()
     pages = client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix)
     files: dict[str, str | None] = {item["Key"]: None for page in pages for item in page.get("Contents", [])}
-    try:
-        uploads = client.list_multipart_uploads(Bucket=bucket).get("Uploads", [])
-    except ClientError as error:
-        if error.response["Error"]["Code"] != "AccessDenied":
-            raise
-        uploads = []  # Scaleway's bucket policies do not grant it
-    for upload in uploads:
+    for upload in client.list_multipart_uploads(Bucket=bucket).get("Uploads", []):
         if prefix in upload["Key"]:
             files[upload["Key"]] = upload["UploadId"]
     return {key: upload for key, upload in files.items() if "/data/" in key}
 
 
-def cleanup() -> dict[str, int]:
-    """Drop the namespace and its tables, and report what the purge left in storage before removing that too."""
+def cleanup(files: str) -> dict[str, int]:
+    """Drop the namespace and its tables. With `files`, also report what the purge left in storage and remove it."""
     from pyiceberg.exceptions import ForbiddenError, NoSuchNamespaceError
 
     catalog = _catalog()
@@ -110,13 +103,18 @@ def cleanup() -> dict[str, int]:
         tables = catalog.list_tables(namespace())
     except NoSuchNamespaceError:
         return {}
-    folder = _folder(catalog) if tables else None
+    folder = None
     referenced: set[str] = set()
-    for name in tables:
-        table = catalog.load_table(name)
-        for snapshot in table.metadata.snapshots:
-            for task in table.scan(snapshot_id=snapshot.snapshot_id).plan_files():
-                referenced.add(task.file.file_path.split("/", 3)[3])
+    if files and tables:
+        try:
+            folder = _folder(catalog)
+            for name in tables:
+                table = catalog.load_table(name)
+                for snapshot in table.metadata.snapshots:
+                    for task in table.scan(snapshot_id=snapshot.snapshot_id).plan_files():
+                        referenced.add(task.file.file_path.split("/", 3)[3])
+        except Exception as error:  # a table left unreadable must still be dropped, or it blocks every later run
+            print(f"could not list the files of {namespace()}: {error}", file=sys.stderr)
     for view in catalog.list_views(namespace()):
         catalog.drop_view(view)
     for table in tables:
@@ -132,15 +130,15 @@ def cleanup() -> dict[str, int]:
     deadline = time.monotonic() + 60  # the catalog purges in the background
     while referenced & _data_files(*folder).keys() and time.monotonic() < deadline:
         time.sleep(2)
-    files = _data_files(*folder)
+    left = _data_files(*folder)
     client, bucket = s3_client(), folder[0]
-    for key, upload in files.items():
+    for key, upload in left.items():
         if upload:
             client.abort_multipart_upload(Bucket=bucket, Key=key, UploadId=upload)
         else:
             client.delete_object(Bucket=bucket, Key=key)
-    unpurged = len(referenced & files.keys())
-    return {"referenced": len(referenced), "unpurged": unpurged, "unreferenced": len(files) - unpurged}
+    unpurged = len(referenced & left.keys())
+    return {"referenced": len(referenced), "unpurged": unpurged, "unreferenced": len(left) - unpurged}
 
 
 def setup(document: str) -> None:
@@ -388,7 +386,7 @@ def _json(value: Any) -> str:
 if __name__ == "__main__":
     action, argument = sys.argv[1], sys.argv[2]
     actions = {
-        "cleanup": lambda _: cleanup(),
+        "cleanup": cleanup,
         "setup": setup,
         "build": build,
         "iceberg": read_iceberg,
