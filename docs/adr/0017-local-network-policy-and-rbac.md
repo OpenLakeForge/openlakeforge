@@ -63,10 +63,13 @@ cannot be limited by `resourceNames`; every other verb is pinned by name);
 E2, OpenMetadata's chart Role; E3, the Dagster run launcher of each stage;
 E4, Traefik's cluster-wide read of TLS Secrets; E5, cert-manager; E7, the
 agent-sandbox controller, which creates, changes and deletes pods,
-PersistentVolumeClaims and Services in every namespace (only where a stage
-selects DuckDB, ADR 0026 D2). Enforced by:
-`tools/olf/olf/infra/e2e/_network.py` (`E1_PINS` and the E2 to E5 and E7
-tuples).
+PersistentVolumeClaims and Services in the `olf-<stage>-query` namespaces (only
+where a stage selects DuckDB, ADR 0026 D2). It watches those namespaces alone,
+and the upstream manifest's cluster-wide bindings are not applied: a right on
+these or on NetworkPolicies anywhere else fails the e2e. Enforced by:
+`tools/olf/olf/infra/e2e/_network.py` (`E1_PINS`, the E2 to E5 tuples and `E7`),
+`infra/terraform/modules/query/agent-sandbox`,
+`infra/terraform/modules/query/duckdb-stage`.
 
 **E6. Withdrawn (2026-11-23):** it named Calico's components, which were never
 installed.
@@ -134,10 +137,10 @@ Flow ids (F1, F2, …) are the `id` of a row of `release/network-flows.yaml`.
 - A compromised OpenMetadata (E2) can read the PostgreSQL admin and Polaris
   root Secrets, because creating a workload counts as reading every Secret in
   its namespace.
-- A compromised agent-sandbox controller (E7) can start a pod in any namespace
-  that mounts that namespace's Secrets. The grant comes from the unmodified
-  upstream manifest. It is accepted for now, and is to be limited to the query
-  namespaces before DuckDB leaves experimental.
+- A compromised agent-sandbox controller (E7) can start a pod in a query
+  namespace that mounts that namespace's Secrets, the gateway key and the pods'
+  TLS key, and can change its NetworkPolicies. It has no such right in any other
+  namespace.
 - `default` ServiceAccounts hold no Role; turning off their token automount is
   deferred hardening, not an RBAC grant.
 - Rows the flow file tags `T` are unproven on a running cluster until a run
@@ -177,3 +180,5 @@ Flow ids (F1, F2, …) are the `id` of a row of `release/network-flows.yaml`.
   withdrawn.
 - 2026-11-23 (#1399): F4 narrowed to Superset web pods.
 - 2026-12-23 (#1998): D5: E7 added, accepted by the maintainer for now.
+- 2026-12-24 (#888): D5: E7 narrowed from every namespace to the query
+  namespaces.

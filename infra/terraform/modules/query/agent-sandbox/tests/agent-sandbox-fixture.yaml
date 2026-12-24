@@ -28,6 +28,50 @@ metadata:
   name: agent-sandbox-controller
   namespace: agent-sandbox-system
 ---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: agent-sandbox-controller
+rules:
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims, pods, services]
+    verbs: [create, delete, get, list, patch, update, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: agent-sandbox-controller-extensions
+rules:
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [create, delete, get, list, patch, update, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: agent-sandbox-controller
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-sandbox-controller
+subjects:
+  - kind: ServiceAccount
+    name: agent-sandbox-controller
+    namespace: agent-sandbox-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: agent-sandbox-controller-extensions
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-sandbox-controller-extensions
+subjects:
+  - kind: ServiceAccount
+    name: agent-sandbox-controller
+    namespace: agent-sandbox-system
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -46,4 +90,7 @@ spec:
       containers:
         - name: agent-sandbox-controller
           image: registry.k8s.io/agent-sandbox/agent-sandbox-controller:v0.0.1
+          args:
+            - --leader-elect=true
+            - --extensions
       serviceAccountName: agent-sandbox-controller
