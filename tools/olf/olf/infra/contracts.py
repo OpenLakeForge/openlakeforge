@@ -188,7 +188,7 @@ def _apply_default_contract_env(env: _Env, base: Mapping[str, str], repo_root: P
     else:
         env.default("AWS_ENDPOINT_URL_S3", env.get("OPENLAKEFORGE_STORAGE_ENDPOINT"))
         env.default("AWS_S3_FORCE_PATH_STYLE", env.get("OPENLAKEFORGE_STORAGE_PATH_STYLE_ACCESS"))
-        # An S3-compatible store (OVHcloud, ...) may reject the AWS SDK's default checksum headers (#1721).
+        # An S3-compatible store (OVHcloud, ...) may reject the AWS SDK's default checksum headers.
         env.default("AWS_REQUEST_CHECKSUM_CALCULATION", "when_required")
         env.default("AWS_RESPONSE_CHECKSUM_VALIDATION", "when_required")
     if env.get("OPENLAKEFORGE_STORAGE_SSL_MODE") == "disabled":

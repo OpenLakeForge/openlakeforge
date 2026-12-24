@@ -17,7 +17,7 @@ from typing import Any, Protocol
 
 from olf.common import config, log
 
-# About two minutes: OVHcloud has refused a valid key for a short while (#1983).
+# About two minutes: OVHcloud has refused a valid key for a short while.
 _KEY_REFUSALS = frozenset({"InvalidAccessKeyId", "SignatureDoesNotMatch"})
 _KEY_REFUSAL_RETRIES = 24
 _KEY_REFUSAL_DELAY_SECONDS = 5
