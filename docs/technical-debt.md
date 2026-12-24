@@ -18,9 +18,7 @@ last two hold upstream and hardening debt.
 | Order | Items | Why |
 | --- | --- | --- |
 | 1 | B4 | A rerun can leave a failed release in place |
-| 2 | T2 | The largest repeated code left |
-| 3 | A3 | Deletions with little risk |
-| 4 | D2 | One ADR per pull request, because each needs a review of its Decision text |
+| 2 | D2 | One ADR per pull request, because each needs a review of its Decision text |
 
 ## Bugs
 
@@ -49,8 +47,11 @@ came out longer).
 
 | ID | Debt | Where | Fix | Size |
 | --- | --- | --- | --- | --- |
-| T2 | The Job that creates a missing Secret, with its ServiceAccount, Role and binding, is written out in each module | PostgreSQL, Superset (two), Polaris, OpenMetadata, platform API (Superset users), DuckDB, SeaweedFS modules | Move each onto `infra/terraform/modules/security/secret-job` with `moved` blocks | L |
 | T6 | The four roots repeat the same platform composition | `infra/terraform/environments/` | #1055 | L |
+
+Not debt: the Jobs that keep their own copy of the Secret Job. Superset's OIDC Job
+copies a Secret, and the Polaris and OpenMetadata key Jobs share their
+ServiceAccount with other Jobs.
 
 ## CI and release
 
@@ -75,7 +76,6 @@ lose more than it saves.
 
 | ID | Debt | Where | Fix | Size |
 | --- | --- | --- | --- | --- |
-| A3 | Issue numbers used as an explanation: about 200 in Terraform and 65 in `olf`, beside about 540 ADR references | `infra/terraform/`, `olf/` | Keep a number only when it is open work; keep an ADR reference once per module, on the rule it explains | M |
 | A5 | One limit is marked `shortcut:` | `infra/terraform/modules/storage/scaleway-object-storage/templates/scaleway.sh.tftpl` | Remove the word when the script next changes, because any edit replaces the key Job | S |
 | A4 | 132 comment blocks of six lines or more (the longest, 41 lines, in `project_revision.py`), and 149 functions whose docstring is longer than their body | `olf/`, `infra/terraform/`, `.github/workflows/` | Cut each to the reason; move design text to its ADR. Do it when the file is changed | M |
 
