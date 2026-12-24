@@ -1,4 +1,4 @@
-"""`olf infra state init|status`: the remote Terraform state bucket of a cloud deployment (#1599)."""
+"""`olf infra state init|status`: the remote Terraform state bucket of a cloud deployment."""
 
 from __future__ import annotations
 
