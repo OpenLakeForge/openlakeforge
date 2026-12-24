@@ -17,7 +17,7 @@ from olf.common import log
 
 # The credential Job creates a missing client Secret and never overwrites one,
 # so replacing it is what makes it generate the deleted Secret again.
-CREDENTIALS_JOB = "module.dex[0].kubernetes_job_v1.credentials"
+CREDENTIALS_JOB = "module.dex[0].module.credentials.kubernetes_job_v1.this"
 # Targeted, so a rotation applies the Job and its dependencies only and cannot reconfigure the rest of the
 # platform or touch project-owned deployments.
 APPLY_ARGS = [f"-target={CREDENTIALS_JOB}", f"-replace={CREDENTIALS_JOB}"]
