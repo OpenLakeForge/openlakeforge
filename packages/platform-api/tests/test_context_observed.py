@@ -11,21 +11,20 @@ from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Any
 
+import _context_fakes
 import pytest
-import test_context_reads
 from _alerting_fakes import FakeBucket
+from _context_fakes import SCHEMA, FakeEntities, _api, _client, _get
 from _dagster_fakes import HOUR, UNREACHABLE, ScheduledDagster, _tags, product_run, product_schedule
 from _declared_fakes import publish_project, replaced
 from conftest import Mint
 from fastapi.testclient import TestClient
-from test_context_published import SCHEMA, FakeEntities, _api
-from test_context_reads import _client, _get
 
 from openlakeforge_platform_api import observed_reads
 from openlakeforge_platform_api.settings import Settings
 
-bucket = test_context_reads.bucket
-viewer = test_context_reads.viewer
+bucket = _context_fakes.bucket
+viewer = _context_fakes.viewer
 
 COVERED = ["dim_account", "dim_channel", "dim_date", "dim_product", "dim_promotion", "fct_order_lines"]
 TABLES = "/api/v1/tables/"
