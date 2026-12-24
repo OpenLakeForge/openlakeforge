@@ -1,5 +1,5 @@
-# Unpublished (#1673, *.localhost): Traefik as a ClusterIP Service, plain HTTP, reached through one `kubectl
-# port-forward` of it. Published (#1626, any other domain): Traefik behind a LoadBalancer with ACME HTTP-01
+# Unpublished (*.localhost): Traefik as a ClusterIP Service, plain HTTP, reached through one `kubectl
+# port-forward` of it. Published (any other domain): Traefik behind a LoadBalancer with ACME HTTP-01
 # certificates. The same modules and routes as the local root. Inert unless access_base_domain is set.
 locals {
   access_enabled       = var.access_base_domain != null
@@ -261,7 +261,7 @@ module "platform_api" {
   } : {}
 }
 
-# OVHcloud (#1790): inside the cluster the published names resolve to Traefik's ClusterIP Service. Through the
+# OVHcloud: inside the cluster the published names resolve to Traefik's ClusterIP Service. Through the
 # LoadBalancer address kube-proxy source-NATs a cross-node hairpin (cert-manager's HTTP-01 self check) to the sending
 # node's tunnel address, which F4's public row excludes, so the check hangs. Through the Service the pod keeps its own
 # source address and the pod-selector rows apply. Only the `openlakeforge.include` key of kube-system/coredns-custom is
