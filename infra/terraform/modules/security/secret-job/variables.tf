@@ -18,6 +18,12 @@ variable "script" {
   type        = string
 }
 
+variable "name_hash_extra" {
+  description = "Mixed into the hash of the Job's name, for a value whose change must run the Job again."
+  type        = string
+  default     = ""
+}
+
 variable "container_name" {
   description = "Name of the Job's container."
   type        = string

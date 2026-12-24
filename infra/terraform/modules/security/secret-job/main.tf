@@ -63,7 +63,7 @@ resource "kubernetes_role_binding_v1" "this" {
 
 resource "kubernetes_job_v1" "this" {
   metadata {
-    name      = "${var.name}-${substr(sha256("${var.script}${var.image}"), 0, 10)}"
+    name      = "${var.name}-${substr(sha256("${var.script}${var.image}${var.name_hash_extra}"), 0, 10)}"
     namespace = var.namespace
     labels    = var.labels
   }

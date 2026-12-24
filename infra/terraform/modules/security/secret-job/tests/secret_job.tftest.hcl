@@ -65,3 +65,18 @@ run "a_role_without_secret_names_is_refused" {
 
   expect_failures = [var.roles]
 }
+
+run "a_hash_input_changes_the_jobs_name" {
+  command = plan
+
+  variables {
+    name_hash_extra = "uid"
+  }
+
+  assert {
+    condition = (
+      output.job.metadata[0].name == "demo-credentials-${substr(sha256("kubectl get secret demobootstrap:testuid"), 0, 10)}"
+    )
+    error_message = "the hash input must change the Job's name"
+  }
+}

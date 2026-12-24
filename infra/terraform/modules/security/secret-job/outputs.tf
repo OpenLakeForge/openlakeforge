@@ -3,3 +3,8 @@ output "job" {
   description = "The Job; it holds no Secret value."
   value       = kubernetes_job_v1.this
 }
+
+output "roles" {
+  description = "The Roles, keyed as var.roles."
+  value       = kubernetes_role_v1.this
+}
