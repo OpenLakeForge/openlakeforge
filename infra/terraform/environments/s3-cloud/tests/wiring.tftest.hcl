@@ -1,4 +1,4 @@
-# How the root wires a provider's S3-compatible store: the generic adapter in keyed mode (ADR 0019 D4, #1611), asserted
+# How the root wires a provider's S3-compatible store: the generic adapter in keyed mode (ADR 0019 D4), asserted
 # on the planned values rather than on the root's source. Nothing here needs a cluster or an account: providers are
 # mocked and the foundation state is overridden.
 
@@ -278,7 +278,7 @@ run "scaleway_without_an_organization_is_refused" {
   expect_failures = [var.organization_id]
 }
 
-# #1673: the stack is reached through one forward of Traefik on *.localhost, so nothing is published.
+# The stack is reached through one forward of Traefik on *.localhost, so nothing is published.
 run "no_base_domain_plans_no_ingress_and_keeps_the_port_forward" {
   command = plan
 
@@ -475,8 +475,8 @@ run "a_portal_off_plan_serves_static_pages_and_keeps_the_perimeter_contract_exac
   }
 }
 
-# #2008: a published origin deploys the API with token validation and never anonymously. The plan also runs the
-# store module's Scaleway statement limit with every API key and the alert evaluator's (#1947).
+# A published origin deploys the API with token validation and never anonymously. The plan also runs the
+# store module's Scaleway statement limit with every API key and the alert evaluator's.
 run "a_published_domain_deploys_the_api_validating_every_token" {
   command = plan
 
@@ -634,7 +634,7 @@ run "a_github_enterprise_host_is_refused" {
   expect_failures = [var.identity_github]
 }
 
-# The ops services (#1627): each reads or writes with its own key, minted by the store module's Job, named here only.
+# The ops services: each reads or writes with its own key, minted by the store module's Job, named here only.
 run "each_ops_service_reads_its_own_secret_on_scaleway" {
   command = plan
 
@@ -645,7 +645,7 @@ run "each_ops_service_reads_its_own_secret_on_scaleway" {
       dev  = { enabled = true, analytics = false, governance = true }
       prod = { enabled = true, analytics = false, governance = false }
     }
-    # No alert receiver: with two stages it would need more ops bucket statements than Scaleway accepts (#1947). The
+    # No alert receiver: with two stages it would need more ops bucket statements than Scaleway accepts. The
     # OVHcloud run below plans the alert evaluator's keys.
     observability = {
       metrics_enabled = true
@@ -940,7 +940,7 @@ run "a_governed_plan_admits_the_shared_ingestion_job" {
   }
 }
 
-# On OVHcloud: two governed stages need more ops bucket statements than Scaleway accepts (#1947).
+# On OVHcloud: two governed stages need more ops bucket statements than Scaleway accepts.
 run "two_governed_stages_share_one_openmetadata" {
   command = plan
 
@@ -1018,7 +1018,7 @@ run "a_stage_reaches_its_declared_sources_on_their_ports" {
   }
 }
 
-# #1627 2b: Prometheus returns once NetworkPolicy isolates it; the one shared Trino is its platform-scoped target.
+# Prometheus is deployed with NetworkPolicy isolating it; the one shared Trino is its platform-scoped target.
 run "metrics_scrape_the_shared_trino_as_a_platform_target_behind_f45_only" {
   command = plan
 
@@ -1140,7 +1140,7 @@ run "a_governed_plan_with_identity_signs_openmetadata_in_through_dex" {
       && local.openmetadata_oidc.base_url == "https://openmetadata.data.example.com"
       && local.openmetadata_oidc.ca_configmap_name == null
     )
-    error_message = "with an issuer, OpenMetadata gets the SSO config, so the bootstrap mints its automation bot (#1819)"
+    error_message = "with an issuer, OpenMetadata gets the SSO config, so the bootstrap mints its automation bot"
   }
 }
 
