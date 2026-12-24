@@ -512,7 +512,8 @@ module "agent_sandbox" {
   source = "../../modules/query/agent-sandbox"
   count  = local.agent_sandbox_enabled ? 1 : 0
 
-  manifest_path = var.agent_sandbox_manifest_path
+  manifest_path    = var.agent_sandbox_manifest_path
+  watch_namespaces = values(local.query_namespaces)
   namespace_labels = merge(local.stage_pod_security, {
     "openlakeforge.io/managed-by" = "openlakeforge"
     "openlakeforge.io/profile"    = var.profile_name
@@ -527,6 +528,7 @@ module "duckdb_stage" {
 
   stage               = each.key
   namespace           = each.value
+  agent_sandbox       = module.agent_sandbox[0].controller
   profile_name        = var.profile_name
   pod_security_labels = local.stage_pod_security
   shared_namespace    = kubernetes_namespace_v1.shared.metadata[0].name

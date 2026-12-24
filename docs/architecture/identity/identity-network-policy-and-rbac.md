@@ -224,7 +224,7 @@ rest are the exceptions ADR 0017 names (D5):
 | E4 | Traefik | Reads TLS Secrets in all namespaces |
 | E5 | cert-manager | Issues certificates, with Secret verbs cluster-wide |
 | E6 | Withdrawn (2026-11-23) | It named Calico's components, which were never installed |
-| E7 | agent-sandbox controller, only where a stage selects DuckDB | The unmodified upstream manifest grants pods, PersistentVolumeClaims and Services in every namespace. Accepted for now; to be limited to the query namespaces before DuckDB leaves experimental |
+| E7 | agent-sandbox controller, only where a stage selects DuckDB | Creates the DuckDB pods, with pod, PersistentVolumeClaim, Service and NetworkPolicy verbs in the `olf-<stage>-query` namespaces only |
 
 ### Inventory
 
@@ -243,7 +243,7 @@ rest are the exceptions ADR 0017 names (D5):
 | `kube-state-metrics` (a Role in `olf-system` and each stage namespace, with metrics on) | pods, Deployments, StatefulSets, DaemonSets `list/watch` | the restart, readiness and replica series (ADR 0024) | Read-only and namespaced; the module refuses `kube-system`. Not an exception |
 | `traefik` ClusterRole | Secrets `get/list/watch` in all namespaces; Ingress status | TLS Secrets | E4 |
 | cert-manager ClusterRoles | Secrets `get/list/watch/create/update/delete` cluster-wide; pods and Services for HTTP-01 solvers; the webhook's namespaced `dynamic-serving` Role | issuing certificates | E5 |
-| `agent-sandbox-controller` ClusterRole (where a stage selects DuckDB) | pods, PersistentVolumeClaims and Services `create/delete/get/list/patch/update/watch` cluster-wide | the pods of the DuckDB query engine (ADR 0026) | E7. A pod it creates can mount any Secret of its namespace |
+| `agent-sandbox-controller` (where a stage selects DuckDB): the manifest's ClusterRoles `agent-sandbox-controller` and `agent-sandbox-controller-extensions`, through a RoleBinding in each `olf-<stage>-query` | pods, PersistentVolumeClaims, Services and NetworkPolicies `create/delete/get/list/patch/update/watch`; the agent-sandbox objects, events and leases; in `agent-sandbox-system` only leases and events | the pods of the DuckDB query engine (ADR 0026) | E7. A pod it creates can mount any Secret of its query namespace |
 | SeaweedFS ClusterRole `seaweedfs-rw-cr` | not created (`global.seaweedfs.createClusterRole: false`) | the chart's master-restart hack | Removed (D8); the e2e asserts it is absent |
 | `olf` operator and CI | cluster-admin | everything | Trusted |
 
@@ -262,6 +262,9 @@ E1 to E5 and E7. The comparison is by role kind, role, subject and resources,
 not by name prefix; bindings to the `system:serviceaccounts[:<ns>]` groups count
 for every ServiceAccount in the namespace, and bindings to `system:authenticated`
 for every one.
+For the agent-sandbox controller the comparison also covers its namespace and
+where the role is bound: outside the query namespaces it may hold no right on
+pods, PersistentVolumeClaims, Services or NetworkPolicies.
 
 ## Limits
 

@@ -124,3 +124,11 @@ variable "tmp_size" {
   type        = string
   default     = "1Gi"
 }
+
+variable "agent_sandbox" {
+  description = "The agent-sandbox controller's ServiceAccount and the ClusterRoles it needs in this namespace (module agent-sandbox, output controller)."
+  type = object({
+    service_account = object({ name = string, namespace = string })
+    cluster_roles   = list(string)
+  })
+}
