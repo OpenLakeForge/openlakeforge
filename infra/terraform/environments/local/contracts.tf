@@ -34,8 +34,7 @@ locals {
     implementation = "kubernetes.kind"
     adapter        = "platform.kubernetes.kind"
     # The stage a runtime consumer resolves. Shared services live in
-    # `shared_namespace`; #114 replaces this single-stage view with the
-    # provider-contract v3 stage index.
+    # `shared_namespace`.
     namespace        = local.selected_stage_namespace
     shared_namespace = var.shared_namespace
     stage            = local.selected_stage
@@ -45,14 +44,14 @@ locals {
     cluster_name     = try(local.foundation_contract.cluster_name, "openlakeforge-local")
   }
 
-  # The generic adapter is the contract an external S3 endpoint is consumed through (#334). Local selects it only
+  # The generic adapter is the contract an external S3 endpoint is consumed through. Local selects it only
   # to conform that contract against SeaweedFS's own S3 port: the same endpoint and Secrets, relabelled.
   storage_implementation = var.storage_adapter == "s3_compatible" ? "storage.s3_compatible.generic" : "storage.s3_compatible.seaweedfs"
 
-  # Keyed mode (ADR 0019 D4, #1611): with `storage_sts = false` the contract names no STS, as an external store without
+  # Keyed mode (ADR 0019 D4): with `storage_sts = false` the contract names no STS, as an external store without
   # one (Scaleway, OVHcloud) does, so Polaris vends nothing and each engine reads with its stage's own key. The mode is
   # the contract's: nothing downstream reads this variable.
-  # The one seam to the object store (#1619): every read of the store module's outputs goes through here, under the
+  # The one seam to the object store: every read of the store module's outputs goes through here, under the
   # module's own output names. A cloud store module produces the same object (docs/reference/storage-identities.md).
   object_store = one(concat(
     [for store in module.seaweedfs : merge(
@@ -62,7 +61,7 @@ locals {
     [for store in [local.external_object_store] : store if local.external_store],
   ))
 
-  # The customer's own store (#1697), in the shape of the module's outputs. One key serves every consumer, so every
+  # The customer's own store, in the shape of the module's outputs. One key serves every consumer, so every
   # consumer reads one Secret, which olf writes with kubectl into the shared and each stage namespace: the key is in
   # no variable and no state. Each name is non-null exactly where the module's would be. Per-consumer least-privilege
   # keys are a limitation of this slice, not a property of the contract.
@@ -355,7 +354,7 @@ locals {
   identity_consumer_redirects = {
     superset = flatten([for name in keys(local.analytics_stages) : [
       "${local.route_scheme}://superset-${name}.${local.base_domain}/oauth-authorized/olf",
-      # Superset's database OAuth2 flow (per-user data access, #968) returns here.
+      # Superset's database OAuth2 flow (per-user data access) returns here.
       "${local.route_scheme}://superset-${name}.${local.base_domain}/api/v1/database/oauth2/",
     ]])
     openmetadata = local.governance_enabled ? ["${local.route_scheme}://openmetadata.${local.base_domain}/callback"] : [] # OpenMetadata's code-flow callback
@@ -596,13 +595,12 @@ module "provider_contract" {
   # The Prometheus Service when metrics are enabled (ADR 0024, D10); a
   # profile that turns them off has no endpoint to publish.
   metrics_query = local.metrics_enabled ? { api = "prometheus-http-v1", url = module.metrics[0].query_url } : { api = null, url = null }
-  # Archive, metrics (ADR 0024) and webhook alerting (ADR 0023): no adapter implements search or Grafana yet.
-  # #22 slice b flips those as each one lands, so a profile that asks for one
-  # reads as requested-but-unsupported rather than as working.
+  # Archive, metrics (ADR 0024) and webhook alerting (ADR 0023): no adapter implements search or Grafana yet,
+  # so a profile that asks for one reads as requested-but-unsupported rather than as working.
   observability_support = {
     logs_archive = true
     # Applied as a SeaweedFS filer path TTL on each v2 prefix (module seaweedfs, object_retention; ADR 0022, decision 6).
-    # A customer store keeps its own lifecycle policy, which olf does not write (#1697).
+    # A customer store keeps its own lifecycle policy, which olf does not write.
     logs_archive_retention = !local.external_store
     logs_search            = false
     metrics                = true
@@ -685,7 +683,7 @@ module "provider_contract" {
       query_endpoint       = local.stage_query_endpoints[name]
       # The parser requires the endpoint; this says nothing listens there.
       query_extra = { for key, value in { coordinator = "none" } : key => value if !var.trino_enabled }
-      # Deterministic OpenMetadata pipeline- and dashboard-service roots (#131).
+      # Deterministic OpenMetadata pipeline- and dashboard-service roots.
       # Present for every enabled stage, not just governed ones: the name itself
       # is a stage property, independent of whether anything registers it.
       # Sourced from stage_databases rather than a literal "dagster_${name}" so

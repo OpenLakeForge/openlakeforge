@@ -82,7 +82,7 @@ For `superset`, with the managed kubectl and kubeconfig set as above:
    add a `-replace` of that Job for each stage.
 
    ```bash
-   TF_CLI_ARGS_apply='-replace=module.dex[0].kubernetes_job_v1.credentials -replace=module.superset["<stage>"].kubernetes_job_v1.oidc_secret[0]' \
+   TF_CLI_ARGS_apply='-replace=module.dex[0].module.credentials.kubernetes_job_v1.this -replace=module.superset["<stage>"].kubernetes_job_v1.oidc_secret[0]' \
      olf infra deploy --provider local --phase platform
    ```
 

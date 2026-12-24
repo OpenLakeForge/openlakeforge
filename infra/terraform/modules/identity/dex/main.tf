@@ -345,5 +345,5 @@ resource "kubernetes_deployment_v1" "dex" {
 
   # Dex reads the client Secrets by name, so Terraform sees no edge to the Job
   # that creates them.
-  depends_on = [kubernetes_job_v1.credentials]
+  depends_on = [module.credentials]
 }

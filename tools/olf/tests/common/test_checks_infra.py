@@ -162,12 +162,15 @@ def test_other_modules_are_tested_on_the_local_roots_lock_alone(tmp_path: Path) 
     assert "scaleway" not in lock
 
 
-def test_a_module_that_sources_a_sibling_is_tested_next_to_a_copy_of_it(tmp_path: Path) -> None:
-    sibling = _module(tmp_path, "storage/shared", 'run "plan" {\n  command = plan\n}\n')
+@pytest.mark.parametrize(
+    ("name", "source"), [("storage/shared", "../shared"), ("security/shared", "../../security/shared")]
+)
+def test_a_module_that_sources_another_is_tested_next_to_a_copy_of_it(tmp_path: Path, name: str, source: str) -> None:
+    sibling = _module(tmp_path, name, 'run "plan" {\n  command = plan\n}\n')
     (sibling / "main.tf").write_text("# the shared rows\n")
     module = _module(tmp_path, "storage/user", 'run "plan" {\n  command = plan\n}\n')
-    (module / "main.tf").write_text('module "shared" {\n  source = "../shared"\n}\n')
+    (module / "main.tf").write_text(f'module "shared" {{\n  source = "{source}"\n}}\n')
 
     work = _locked_work_dir(tmp_path, module)
 
-    assert (work.parent / "shared/main.tf").read_text() == "# the shared rows\n"
+    assert (work / source / "main.tf").read_text() == "# the shared rows\n"

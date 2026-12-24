@@ -18,7 +18,7 @@ data "terraform_remote_state" "foundation" {
 locals {
   foundation_contract = data.terraform_remote_state.foundation.outputs.foundation_contract
 
-  # The one seam to the object store (#1619): every read of a store module goes through here, under the module's own
+  # The one seam to the object store: every read of a store module goes through here, under the module's own
   # output names (docs/reference/storage-identities.md). The rest of the root never branches on the provider.
   object_store = merge(
     one(concat(module.scaleway_object_storage[*].identities, module.ovhcloud_object_storage[*].identities)),
@@ -31,7 +31,7 @@ locals {
   foundation_region   = local.foundation_contract.region
   object_store_region = var.cloud_provider == "ovhcloud" ? (length(split("-", local.foundation_region)) == 1 ? replace(lower(local.foundation_region), "/[0-9]+$/", "") : lower(local.foundation_region)) : local.foundation_region
 
-  # The generic adapter is the contract an external S3 endpoint is consumed through (#334). The store has no STS, so the
+  # The generic adapter is the contract an external S3 endpoint is consumed through. The store has no STS, so the
   # contract names none and every engine reads with its stage's own key (ADR 0019 D4).
   storage_implementation = "storage.s3_compatible.generic"
 
@@ -199,7 +199,7 @@ locals {
   identity_consumer_redirects = {
     superset = flatten([for name in keys(local.analytics_stages) : [
       "${local.route_scheme}://superset-${name}.${local.base_domain}/oauth-authorized/olf",
-      # Superset's database OAuth2 flow (per-user data access, #968) returns here.
+      # Superset's database OAuth2 flow (per-user data access) returns here.
       "${local.route_scheme}://superset-${name}.${local.base_domain}/api/v1/database/oauth2/",
     ]])
     openmetadata = local.governance_enabled ? ["${local.route_scheme}://openmetadata.${local.base_domain}/callback"] : []
@@ -253,7 +253,7 @@ module "provider_contract" {
 
   observability = var.observability
   metrics_query = local.metrics_enabled ? { api = "prometheus-http-v1", url = module.metrics[0].query_url } : { api = null, url = null }
-  # The collector archives to the ops bucket and the evaluator runs in the cluster (#1627). No object_retention
+  # The collector archives to the ops bucket and the evaluator runs in the cluster. No object_retention
   # is passed to the store, so the archive's retention is not applied; no adapter implements search or Grafana yet.
   observability_support = {
     logs_archive           = true
@@ -301,7 +301,7 @@ module "provider_contract" {
     extra          = local.identity_oidc
   }
 
-  # Port-forward, or Traefik behind one forward on *.localhost (#1673), or a published ingress (#1626).
+  # Port-forward, or Traefik behind one forward on *.localhost, or a published ingress.
   access = {
     implementation = local.access_enabled ? "access.ingress" : "access.kubectl_port_forward"
     extra          = local.access_extra

@@ -77,7 +77,7 @@ locals {
         { id = "F54", from = { scope = "shared", pods = local.network_flows.workloads.traefik }, to = { scope = "shared", pods = { "acme.cert-manager.io/http01-solver" = "true" } }, ports = [8089], tag = "T" },
       ] : row if var.access_acme_dns01 == null],
     ) : row if length(module.cert_manager) > 0],
-    # F9, F10, F12 for the OpenMetadata ingestion and profiler Jobs (#1815): they run in Trino's namespace, the shared
+    # F9, F10, F12 for the OpenMetadata ingestion and profiler Jobs: they run in Trino's namespace, the shared
     # one here, not beside a stage's coordinator as the flow file assumes, and mint a Polaris token, query Trino and
     # write to OpenMetadata.
     flatten([for job in local.om_workflow_jobs : [

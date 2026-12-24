@@ -76,7 +76,7 @@ The exact version `.terraform.lock.hcl` pins for each root -- what a consumer of
 
 ## Managed toolchain
 
-Terraform, Helm, kubectl, and kind are provisioned by `olf toolchain` (#127) rather than installed by the consumer; versions below are what the current release provisions.
+Terraform, Helm, kubectl, and kind are provisioned by `olf toolchain` rather than installed by the consumer; versions below are what the current release provisions.
 
 | Tool | Version |
 | --- | --- |
@@ -131,7 +131,7 @@ Terraform, Helm, kubectl, and kind are provisioned by `olf toolchain` (#127) rat
 | OVHcloud | Managed Kubernetes (MKS) | OVHcloud Object Storage (S3-compatible), STS off | Polaris (in-cluster) | PostgreSQL (in-cluster) |
 | On-prem | your K3s cluster | SeaweedFS (in-cluster) or your S3-compatible store, STS off | Polaris (in-cluster) | PostgreSQL (in-cluster) |
 
-Trino reaches a Polaris catalog's data files in one of two modes (ADR 0019 D4); the catalog is keyless in both. On a store with STS (SeaweedFS), Trino holds no storage key and Polaris vends table-scoped credentials (provider contract `stages.<stage>.storage.sts_endpoint`). On a store without STS, Trino reads with the stage's key from a Secret; the contract accepts that only for the generic S3-compatible adapter, the local root proves it against SeaweedFS's S3 port (`storage_sts = false`), and no external store is qualified for it (#336, #337). AWS on Polaris (#681) is not qualified yet.
+Trino reaches a Polaris catalog's data files in one of two modes (ADR 0019 D4); the catalog is keyless in both. On a store with STS (SeaweedFS), Trino holds no storage key and Polaris vends table-scoped credentials (provider contract `stages.<stage>.storage.sts_endpoint`). On a store without STS, Trino reads with the stage's key from a Secret; the contract accepts that only for the generic S3-compatible adapter, the local root proves it against SeaweedFS's S3 port (`storage_sts = false`), and no external store is qualified for it. AWS on Polaris (#681) is not qualified yet.
 
 ## Supported upgrade paths
 
