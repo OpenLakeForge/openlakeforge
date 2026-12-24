@@ -54,16 +54,22 @@ locals {
   # A listing is granted on the bucket, and a prefix-scoped row narrows it with an `s3:prefix` condition, one pattern
   # per granted prefix. Verified live (2026-12-07): `Resource = ["<bucket>/prefix/*"]` is rejected by PutBucketPolicy
   # (MalformedPolicy), and the condition allows `Prefix="allowed/"` while denying no prefix and `Prefix="other/"`.
+  # The quality reconciler lists its stage's whole ops prefix instead of its two prefixes in it, so its listing is the
+  # stage key's statement (#1947). It reads more object names of its own stage; its object grants stay narrow.
+  quality_sync_prefix = "openlakeforge-quality-sync-"
   listed_prefixes = {
     for identity in var.identities.rows : identity.name => {
       for bucket in var.bucket_names : bucket => distinct([
-        for grant in identity.grants : "${grant.prefix}*" if grant.bucket == bucket && contains(grant.verbs, "List")
+        for grant in identity.grants :
+        startswith(identity.name, local.quality_sync_prefix) ? "activations/${trimprefix(identity.name, local.quality_sync_prefix)}/*" : "${grant.prefix}*"
+        if grant.bucket == bucket && contains(grant.verbs, "List")
       ])
     }
   }
 
   # A Scaleway bucket policy holds at most 10 statements and has no `...IfExists` condition, so a prefix-scoped
-  # listing needs a statement of its own (#1947). Three rules keep the count down, and none widens what a pod reaches:
+  # listing needs a statement of its own (#1947). Besides the reconciler's listing above, three rules keep the count
+  # down, and none widens what a pod reaches:
   # - an identity's grants with the same verbs share one statement, over all their prefixes;
   # - a whole-bucket grant is one statement for its objects and its listing;
   # - where a workload holds a whole bucket (the platform API's files key holds ops), its other keys that have a grant
