@@ -23,7 +23,7 @@ from .openmetadata import OpenMetadataError, OpenMetadataTransientError
 from .ownership import marker_of
 
 if TYPE_CHECKING:
-    from .governance import MetadataReconciler
+    from .metadata_reconciler import MetadataReconciler
 
 _TERM_FIELDS = "owners,relatedTerms,extension"
 _RELATION = "relatedTo"
