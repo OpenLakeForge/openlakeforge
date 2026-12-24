@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from fake_openmetadata import FakeOpenMetadata
-from openlakeforge_services.governance import MetadataConfig, MetadataReconciler
+from openlakeforge_services.metadata_reconciler import MetadataConfig, MetadataReconciler
 from openlakeforge_services.openmetadata import OpenMetadataClient
 from openlakeforge_services.ownership import MARKER_PROPERTY, marker_of, marker_value, patch_operations
 

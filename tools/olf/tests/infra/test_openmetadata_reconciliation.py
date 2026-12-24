@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 from fake_openmetadata import FakeOpenMetadata
-from openlakeforge_services.governance import MetadataReconciler
+from openlakeforge_services.metadata_reconciler import MetadataReconciler
 from openlakeforge_services.openmetadata import OpenMetadataClient, OpenMetadataError
 
 from olf.infra.openmetadata._config import OpenMetadataConfig
