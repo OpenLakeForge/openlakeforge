@@ -2,7 +2,7 @@
 
 `MetadataReconciler.resolve_reference` never creates a user or team, so a deploy whose descriptors name owners
 fails on a fresh stack where nobody exists yet. This step runs before the governance deploy, on any provider, and
-creates what `lakehouse_code/local-demo-teams.yml` lists, only when the project ships that file (#1823). Real
+creates what `lakehouse_code/local-demo-teams.yml` lists, only when the project ships that file. Real
 projects ship no such file and create their teams in OpenMetadata or their identity provider.
 
 It lives beside the bootstrap because that is where local stack setup already prepares OpenMetadata, and it needs

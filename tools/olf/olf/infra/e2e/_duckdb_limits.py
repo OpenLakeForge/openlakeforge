@@ -1,4 +1,4 @@
-"""The DuckDB engine's limits, `olf query` on it, and the numbers #888 asks for (ADR 0026, #1998).
+"""The DuckDB engine's limits, `olf query` on it, and its measurements (ADR 0026).
 
 Runs only when `_duckdb`'s checks run. A `DUCKDB` line is a measurement: the job log is where it is read from.
 """
