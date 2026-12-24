@@ -396,7 +396,7 @@ def structure(repo_root: str = typer.Option("", "--repo-root", help="Checkout ro
 # `olf` step after the apply (the platform phase) would make that release wait on `olf`, as Polaris had to.
 _CREDENTIALS_JOB = (
     "create-if-missing credential Job: mints the Secrets its release reads at start inside the cluster, so no "
-    "value enters Terraform state (#400), and keeps an existing Secret (redeploy is not rotation); tested by "
+    "value enters Terraform state, and keeps an existing Secret (redeploy is not rotation); tested by "
 )
 SHELL_TEMPLATES = {
     "infra/terraform/modules/identity/dex/templates/credentials.sh.tftpl": (

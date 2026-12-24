@@ -191,12 +191,12 @@ def test_provider_defaults_can_be_named_explicitly_without_changing_topology(pro
 @pytest.mark.parametrize(
     ("capability", "selection", "tracker"),
     [
-        ("cluster", "existing", "#802"),
-        ("storage", "s3_compatible", "#803"),
+        ("cluster", "existing", "existing Kubernetes"),
+        ("storage", "s3_compatible", "external S3-compatible storage"),
         ("catalog", "glue", "#681"),
         ("metadata_database", "external", "#335"),
-        ("state", "kubernetes", "#905"),
-        ("state", "s3", "#905"),
+        ("state", "kubernetes", "Terraform backends"),
+        ("state", "s3", "Terraform backends"),
     ],
 )
 def test_unimplemented_adapters_fail_with_tracking_issue(capability, selection, tracker, tmp_path) -> None:
