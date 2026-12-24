@@ -14,7 +14,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 from olf.infra import k8s
 
-# Newer botocore adds CRC checksum headers that S3-compatible stores such as OVHcloud reject (#1721).
+# Newer botocore adds CRC checksum headers that S3-compatible stores such as OVHcloud reject.
 WHEN_REQUIRED_CHECKSUMS = Config(
     request_checksum_calculation="when_required", response_checksum_validation="when_required"
 )
