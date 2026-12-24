@@ -83,7 +83,7 @@ run "every_identity_keeps_its_exact_actions" {
 
   assert {
     condition = jsonencode({
-      for i in jsondecode(regex("identities='(.*)'", kubernetes_job_v1.credentials.spec[0].template[0].spec[0].container[0].args[0])[0]) : i.name => sort(i.actions)
+      for i in jsondecode(regex("identities='(.*)'", module.credentials.job.spec[0].template[0].spec[0].container[0].args[0])[0]) : i.name => sort(i.actions)
       }) == jsonencode({
       "openlakeforge-platform"                 = ["Admin"]
       "openlakeforge-dev"                      = sort(["Read:dev-bronze", "Write:dev-bronze", "List:dev-bronze", "Read:dev-silver", "Write:dev-silver", "List:dev-silver", "Read:dev-gold", "Write:dev-gold", "List:dev-gold", "Read:ops/activations/dev/*", "Write:ops/activations/dev/*", "List:ops/activations/dev/*"])

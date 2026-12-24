@@ -69,19 +69,19 @@ run "the_key_reads_and_lists_only_the_state_prefix" {
 
   assert {
     condition = (
-      { for i in jsondecode(regex("identities='(.*)'", kubernetes_job_v1.credentials.spec[0].template[0].spec[0].container[0].args[0])[0]) : i.name => i.actions if i.name == "openlakeforge-platform-api-alerts" }
+      { for i in jsondecode(regex("identities='(.*)'", module.credentials.job.spec[0].template[0].spec[0].container[0].args[0])[0]) : i.name => i.actions if i.name == "openlakeforge-platform-api-alerts" }
       == { "openlakeforge-platform-api-alerts" = ["Read:ops/alerts/state/*", "List:ops/alerts/state/*"] }
     )
     error_message = "the alert state key must hold Read and List on the state prefix only, never Write"
   }
 
   assert {
-    condition     = strcontains(kubernetes_job_v1.credentials.spec[0].template[0].spec[0].container[0].args[0], "platform-api-alert-state-s3-creds=olf-system")
+    condition     = strcontains(module.credentials.job.spec[0].template[0].spec[0].container[0].args[0], "platform-api-alert-state-s3-creds=olf-system")
     error_message = "the Job mints the alert state Secret"
   }
 
   assert {
-    condition     = anytrue([for rule in kubernetes_role_v1.credentials["olf-system"].rule : contains(coalesce(rule.resource_names, []), "platform-api-alert-state-s3-creds") && contains(rule.verbs, "get")])
+    condition     = anytrue([for rule in module.credentials.roles["olf-system"].rule : contains(coalesce(rule.resource_names, []), "platform-api-alert-state-s3-creds") && contains(rule.verbs, "get")])
     error_message = "the Job may read the alert state Secret"
   }
 
@@ -100,20 +100,20 @@ run "a_receiver_gets_a_minted_and_readable_key" {
   }
 
   assert {
-    condition     = strcontains(kubernetes_job_v1.credentials.spec[0].template[0].spec[0].container[0].args[0], "alert-evaluator-s3-creds=olf-system")
+    condition     = strcontains(module.credentials.job.spec[0].template[0].spec[0].container[0].args[0], "alert-evaluator-s3-creds=olf-system")
     error_message = "the Job mints the alerts Secret"
   }
 
   assert {
-    condition     = anytrue([for rule in kubernetes_role_v1.credentials["olf-system"].rule : contains(coalesce(rule.resource_names, []), "alert-evaluator-s3-creds") && contains(rule.verbs, "get")])
+    condition     = anytrue([for rule in module.credentials.roles["olf-system"].rule : contains(coalesce(rule.resource_names, []), "alert-evaluator-s3-creds") && contains(rule.verbs, "get")])
     error_message = "the Job may read the alerts Secret"
   }
 
   assert {
     condition = (
-      strcontains(kubernetes_job_v1.credentials.spec[0].template[0].spec[0].container[0].args[0], "Write:ops/alerts/*")
-      && contains(one([for i in jsondecode(regex("identities='(.*)'", kubernetes_job_v1.credentials.spec[0].template[0].spec[0].container[0].args[0])[0]) : i.actions if i.name == "openlakeforge-alerts"]), "Read:ops/activations/dev/run-artifacts/quality/*")
-      && !strcontains(kubernetes_job_v1.credentials.spec[0].template[0].spec[0].container[0].args[0], "Write:ops/activations/dev/run-artifacts/quality/*")
+      strcontains(module.credentials.job.spec[0].template[0].spec[0].container[0].args[0], "Write:ops/alerts/*")
+      && contains(one([for i in jsondecode(regex("identities='(.*)'", module.credentials.job.spec[0].template[0].spec[0].container[0].args[0])[0]) : i.actions if i.name == "openlakeforge-alerts"]), "Read:ops/activations/dev/run-artifacts/quality/*")
+      && !strcontains(module.credentials.job.spec[0].template[0].spec[0].container[0].args[0], "Write:ops/activations/dev/run-artifacts/quality/*")
     )
     error_message = "read-write on its own prefix, read-only on the quality manifests"
   }
@@ -121,19 +121,19 @@ run "a_receiver_gets_a_minted_and_readable_key" {
   # ADR 0023, decision 10: the alert policy is read from the active revision, read-only and without List.
   assert {
     condition = (
-      strcontains(kubernetes_job_v1.credentials.spec[0].template[0].spec[0].container[0].args[0], "Read:ops/activations/dev/ACTIVE.json*")
-      && strcontains(kubernetes_job_v1.credentials.spec[0].template[0].spec[0].container[0].args[0], "Read:ops/activations/dev/revisions/*")
-      && strcontains(kubernetes_job_v1.credentials.spec[0].template[0].spec[0].container[0].args[0], "Read:ops/project/revisions/*")
+      strcontains(module.credentials.job.spec[0].template[0].spec[0].container[0].args[0], "Read:ops/activations/dev/ACTIVE.json*")
+      && strcontains(module.credentials.job.spec[0].template[0].spec[0].container[0].args[0], "Read:ops/activations/dev/revisions/*")
+      && strcontains(module.credentials.job.spec[0].template[0].spec[0].container[0].args[0], "Read:ops/project/revisions/*")
     )
     error_message = "the evaluator reads each stage's pointer and activations and the frozen revisions"
   }
 
   assert {
     condition = (
-      !strcontains(kubernetes_job_v1.credentials.spec[0].template[0].spec[0].container[0].args[0], "Write:ops/project")
-      && !strcontains(kubernetes_job_v1.credentials.spec[0].template[0].spec[0].container[0].args[0], "List:ops/project")
-      && !strcontains(kubernetes_job_v1.credentials.spec[0].template[0].spec[0].container[0].args[0], "Write:ops/activations/dev/ACTIVE.json")
-      && !strcontains(kubernetes_job_v1.credentials.spec[0].template[0].spec[0].container[0].args[0], "List:ops/activations/dev/revisions")
+      !strcontains(module.credentials.job.spec[0].template[0].spec[0].container[0].args[0], "Write:ops/project")
+      && !strcontains(module.credentials.job.spec[0].template[0].spec[0].container[0].args[0], "List:ops/project")
+      && !strcontains(module.credentials.job.spec[0].template[0].spec[0].container[0].args[0], "Write:ops/activations/dev/ACTIVE.json")
+      && !strcontains(module.credentials.job.spec[0].template[0].spec[0].container[0].args[0], "List:ops/activations/dev/revisions")
     )
     error_message = "the policy grant is Read only: no Write, no List"
   }
@@ -149,7 +149,7 @@ run "each_stage_reads_and_lists_only_its_own_quality_prefix" {
 
   assert {
     condition = (
-      { for i in jsondecode(regex("identities='(.*)'", kubernetes_job_v1.credentials.spec[0].template[0].spec[0].container[0].args[0])[0]) : i.name => i.actions if startswith(i.name, "openlakeforge-platform-api-quality-") }
+      { for i in jsondecode(regex("identities='(.*)'", module.credentials.job.spec[0].template[0].spec[0].container[0].args[0])[0]) : i.name => i.actions if startswith(i.name, "openlakeforge-platform-api-quality-") }
       == {
         "openlakeforge-platform-api-quality-dev" = [
           "Read:ops/activations/dev/run-artifacts/quality/*",
@@ -175,7 +175,7 @@ run "each_stage_writes_only_its_own_quality_sync_prefix" {
 
   assert {
     condition = (
-      { for i in jsondecode(regex("identities='(.*)'", kubernetes_job_v1.credentials.spec[0].template[0].spec[0].container[0].args[0])[0]) : i.name => i.actions if startswith(i.name, "openlakeforge-quality-sync-") }
+      { for i in jsondecode(regex("identities='(.*)'", module.credentials.job.spec[0].template[0].spec[0].container[0].args[0])[0]) : i.name => i.actions if startswith(i.name, "openlakeforge-quality-sync-") }
       == {
         "openlakeforge-quality-sync-dev" = [
           "Read:ops/activations/dev/run-artifacts/quality/*",
@@ -198,7 +198,7 @@ run "each_stage_writes_only_its_own_quality_sync_prefix" {
 
   assert {
     condition = alltrue([
-      for i in jsondecode(regex("identities='(.*)'", kubernetes_job_v1.credentials.spec[0].template[0].spec[0].container[0].args[0])[0]) :
+      for i in jsondecode(regex("identities='(.*)'", module.credentials.job.spec[0].template[0].spec[0].container[0].args[0])[0]) :
       !anytrue([for action in i.actions : startswith(action, "Write:") && !strcontains(action, "/quality-sync/")])
       if startswith(i.name, "openlakeforge-quality-sync-")
     ])
@@ -215,7 +215,7 @@ run "the_job_mints_each_stage_secret_in_the_namespace_that_reads_it" {
   command = plan
 
   assert {
-    condition     = strcontains(kubernetes_job_v1.credentials.spec[0].template[0].spec[0].container[0].args[0], "quality-reconciler-dev-s3-creds=olf-system")
+    condition     = strcontains(module.credentials.job.spec[0].template[0].spec[0].container[0].args[0], "quality-reconciler-dev-s3-creds=olf-system")
     error_message = "the credentials Job must create the reconciler's Secret in its own namespace"
   }
 }
@@ -243,7 +243,7 @@ run "no_key_is_minted_unless_asked_for" {
   }
 
   assert {
-    condition     = [for i in jsondecode(regex("identities='(.*)'", kubernetes_job_v1.credentials.spec[0].template[0].spec[0].container[0].args[0])[0]) : i.name] == ["openlakeforge-platform"]
+    condition     = [for i in jsondecode(regex("identities='(.*)'", module.credentials.job.spec[0].template[0].spec[0].container[0].args[0])[0]) : i.name] == ["openlakeforge-platform"]
     error_message = "without the consumers the Job mints the platform identity alone"
   }
 
@@ -252,9 +252,9 @@ run "no_key_is_minted_unless_asked_for" {
   # left in, it makes the whole condition unknown. Every other rule is checked.
   assert {
     condition = (
-      keys(kubernetes_role_v1.credentials) == ["olf-system"]
+      keys(module.credentials.roles) == ["olf-system"]
       && toset(flatten([
-        for rule in kubernetes_role_v1.credentials["olf-system"].rule : coalesce(rule.resource_names, [])
+        for rule in module.credentials.roles["olf-system"].rule : coalesce(rule.resource_names, [])
         if contains(rule.resources, "secrets") && !(length(rule.verbs) == 1 && contains(rule.verbs, "create"))
       ])) == toset(["seaweedfs-s3-creds", "seaweedfs-s3-auth"])
     )

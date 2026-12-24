@@ -1,6 +1,6 @@
 # Every Superset pod passes Pod Security `restricted` (#1727): the platform's base values give the web, worker and init
 # pods, their wait-for-postgres init containers and Redis a non-root uid, RuntimeDefault seccomp and no privileges, and
-# the two kubectl Jobs run as nobody with a writable HOME.
+# the OIDC copy Job runs as nobody with a writable HOME.
 
 # `olf check` runs module tests on a copy under .tmp/, one level deeper than the tree, so look for the file at both depths.
 mock_provider "helm" {}
@@ -63,15 +63,12 @@ run "chart_pods_run_restricted" {
   }
 }
 
-run "kubectl_jobs_run_restricted" {
+run "oidc_copy_job_runs_restricted" {
   command = plan
 
   assert {
     condition = alltrue([
-      for spec in [
-        kubernetes_job_v1.credentials.spec[0].template[0].spec[0],
-        kubernetes_job_v1.oidc_secret[0].spec[0].template[0].spec[0],
-        ] : (
+      for spec in [kubernetes_job_v1.oidc_secret[0].spec[0].template[0].spec[0]] : (
         spec.container[0].security_context[0].run_as_non_root == true
         && spec.container[0].security_context[0].run_as_user != 0
         && spec.container[0].security_context[0].allow_privilege_escalation == false
@@ -81,7 +78,7 @@ run "kubectl_jobs_run_restricted" {
         && one([for env in spec.container[0].env : env.value if env.name == "HOME"]) == "/tmp"
       )
     ])
-    error_message = "the credentials and OIDC copy Jobs must run non-root with seccomp, no privileges and a writable HOME"
+    error_message = "the OIDC copy Job must run non-root with seccomp, no privileges and a writable HOME"
   }
 }
 

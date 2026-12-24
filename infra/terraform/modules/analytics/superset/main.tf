@@ -272,5 +272,5 @@ resource "helm_release" "superset" {
     }),
   ])
 
-  depends_on = [kubernetes_job_v1.oidc_secret, kubernetes_job_v1.credentials]
+  depends_on = [kubernetes_job_v1.oidc_secret, module.credentials]
 }

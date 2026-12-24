@@ -41,146 +41,42 @@ removed {
   }
 }
 
-resource "kubernetes_service_account_v1" "credentials" {
-  metadata {
-    name      = "${var.release_name}-credentials"
-    namespace = var.namespace
-    labels    = local.oidc_labels
-  }
+module "credentials" {
+  source = "../../security/secret-job"
+
+  name           = "${var.release_name}-credentials"
+  namespace      = var.namespace
+  image          = var.bootstrap_job_image
+  script         = local.credentials_script
+  container_name = "credentials"
+  job_label      = "superset-credentials"
+  labels         = local.oidc_labels
+  # Reads the two Secrets the script looks at, and patches only its own.
+  roles = { own = {
+    namespace    = var.namespace
+    secret_names = [local.credentials_secret_name, local.legacy_env_secret_name]
+    extra_rules = [
+      { api_groups = [""], resources = ["secrets"], resource_names = [local.credentials_secret_name], verbs = ["patch"] },
+    ]
+  } }
 }
 
-# `create` cannot be limited by resourceNames (ADR 0017 exception E1); reading
-# is limited to the two Secrets this Job looks at, and patching to its own.
-resource "kubernetes_role_v1" "credentials" {
-  metadata {
-    name      = "${var.release_name}-credentials"
-    namespace = var.namespace
-    labels    = local.oidc_labels
-  }
-  rule {
-    api_groups = [""]
-    resources  = ["secrets"]
-    verbs      = ["create"]
-  }
-  rule {
-    api_groups     = [""]
-    resources      = ["secrets"]
-    resource_names = [local.credentials_secret_name, local.legacy_env_secret_name]
-    verbs          = ["get"]
-  }
-  rule {
-    api_groups     = [""]
-    resources      = ["secrets"]
-    resource_names = [local.credentials_secret_name]
-    verbs          = ["patch"]
-  }
+moved {
+  from = kubernetes_service_account_v1.credentials
+  to   = module.credentials.kubernetes_service_account_v1.this
 }
 
-resource "kubernetes_role_binding_v1" "credentials" {
-  metadata {
-    name      = kubernetes_role_v1.credentials.metadata[0].name
-    namespace = var.namespace
-    labels    = local.oidc_labels
-  }
-  role_ref {
-    api_group = "rbac.authorization.k8s.io"
-    kind      = "Role"
-    name      = kubernetes_role_v1.credentials.metadata[0].name
-  }
-  subject {
-    kind      = "ServiceAccount"
-    name      = kubernetes_service_account_v1.credentials.metadata[0].name
-    namespace = var.namespace
-  }
+moved {
+  from = kubernetes_role_v1.credentials
+  to   = module.credentials.kubernetes_role_v1.this["own"]
 }
 
-resource "kubernetes_job_v1" "credentials" {
-  metadata {
-    name      = "${var.release_name}-credentials-${substr(sha256("${local.credentials_script}${var.bootstrap_job_image}"), 0, 10)}"
-    namespace = var.namespace
-    labels    = local.oidc_labels
-  }
+moved {
+  from = kubernetes_role_binding_v1.credentials
+  to   = module.credentials.kubernetes_role_binding_v1.this["own"]
+}
 
-  spec {
-    backoff_limit = 3
-
-    template {
-      metadata {
-        labels = merge(local.oidc_labels, {
-          "openlakeforge.io/job"       = "superset-credentials"
-          "openlakeforge.io/readiness" = "required"
-        })
-      }
-
-      spec {
-        restart_policy       = "Never"
-        service_account_name = kubernetes_service_account_v1.credentials.metadata[0].name
-
-        container {
-          name    = "credentials"
-          image   = var.bootstrap_job_image
-          command = ["/bin/sh", "-ec"]
-          args    = [local.credentials_script]
-
-          env {
-            name = "NAMESPACE"
-            value_from {
-              field_ref {
-                field_path = "metadata.namespace"
-              }
-            }
-          }
-
-          # kubectl keeps its cache under HOME, which is not writable for a non-root user.
-          env {
-            name  = "HOME"
-            value = "/tmp"
-          }
-
-          resources {
-            requests = {
-              cpu    = "10m"
-              memory = "32Mi"
-            }
-            limits = {
-              memory = "128Mi"
-            }
-          }
-
-          # Pod Security restricted (#1727): the image runs as root unless told otherwise.
-          security_context {
-            run_as_user                = 65534
-            run_as_group               = 65534
-            run_as_non_root            = true
-            allow_privilege_escalation = false
-            capabilities {
-              drop = ["ALL"]
-            }
-            seccomp_profile {
-              type = "RuntimeDefault"
-            }
-          }
-
-          volume_mount {
-            name       = "tmp"
-            mount_path = "/tmp"
-          }
-        }
-
-        volume {
-          name = "tmp"
-          empty_dir {}
-        }
-      }
-    }
-  }
-
-  wait_for_completion = true
-
-  timeouts {
-    create = "5m"
-    update = "5m"
-  }
-
-  depends_on = [kubernetes_role_binding_v1.credentials]
+moved {
+  from = kubernetes_job_v1.credentials
+  to   = module.credentials.kubernetes_job_v1.this
 }

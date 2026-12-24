@@ -41,7 +41,7 @@ run "redis_requires_the_generated_password" {
   }
 
   assert {
-    condition     = strcontains(kubernetes_job_v1.credentials.spec[0].template[0].spec[0].container[0].args[0], "redis-password")
+    condition     = strcontains(module.credentials.job.spec[0].template[0].spec[0].container[0].args[0], "redis-password")
     error_message = "the credentials Job must create the redis-password key"
   }
 }
