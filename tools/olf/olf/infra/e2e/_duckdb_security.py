@@ -1,4 +1,4 @@
-"""Security checks of the DuckDB query engine (ADR 0026 D4 to D8, #1998): a person's grants, the pod's lock, the
+"""Security checks of the DuckDB query engine (ADR 0026 D4 to D8): a person's grants, the pod's lock, the
 network around the pod, and who can read its Quack token. Runs only when `_duckdb`'s checks run.
 
 Each check gathers every problem before it raises, so one run names them all. No result of a statement that was
