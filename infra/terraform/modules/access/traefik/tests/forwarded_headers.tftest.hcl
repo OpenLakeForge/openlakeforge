@@ -1,4 +1,4 @@
-# #990: X-Forwarded-Proto and -Host are honoured from the customer's edge only.
+# X-Forwarded-Proto and -Host are honoured from the customer's edge only.
 # Traefik rewrites them from the connection for any peer outside trustedIPs, so
 # a request sent straight to the web entrypoint with a forged
 # X-Forwarded-Proto: https reaches a backend as plain HTTP. The two things that

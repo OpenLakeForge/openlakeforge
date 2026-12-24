@@ -19,9 +19,9 @@ removed {
 # generates an in-memory one on every start, so a restart invalidates every
 # token Trino (and other clients) hold and writes fail until Trino restarts.
 # The key is created in-cluster, only if missing, so Terraform never holds the
-# value (#181, docs/architecture/identity/identity-credentials.md) and a redeploy does
+# value (docs/architecture/identity/identity-credentials.md) and a redeploy does
 # not rotate it. Rotation is deleting the Secret and re-running the Job.
-# The root client secret is created by the same Job for the same reason (#400).
+# The root client secret is created by the same Job for the same reason.
 # Replacing it is not just deleting the Secret: the metastore keeps the root
 # credential it was bootstrapped with.
 locals {
@@ -64,7 +64,7 @@ resource "kubernetes_job_v1" "token_broker_key" {
         restart_policy       = "Never"
         service_account_name = kubernetes_service_account_v1.bootstrap.metadata[0].name
 
-        # Pod Security restricted (#1727): the image runs as root, so use `nobody`. kubectl caches discovery under $HOME,
+        # Pod Security restricted: the image runs as root, so use `nobody`. kubectl caches discovery under $HOME,
         # which is `/` for that user, so HOME points at /tmp.
         security_context {
           run_as_non_root = true

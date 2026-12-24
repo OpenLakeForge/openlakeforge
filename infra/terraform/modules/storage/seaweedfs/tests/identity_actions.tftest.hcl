@@ -1,4 +1,4 @@
-# Pins every identity's full action set (#1662): the gateway's auth config is the
+# Pins every identity's full action set: the gateway's auth config is the
 # security boundary, so the shared identity rows must keep translating to exactly
 # these strings. Inputs mirror the local root with every optional identity on.
 

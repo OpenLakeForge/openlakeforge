@@ -1,4 +1,4 @@
-# The default issuer is today's local CA; ACME HTTP-01 is an opt-in alternative (#1620).
+# The default issuer is today's local CA; ACME HTTP-01 is an opt-in alternative.
 
 mock_provider "helm" {}
 

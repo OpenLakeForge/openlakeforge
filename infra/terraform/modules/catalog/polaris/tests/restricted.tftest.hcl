@@ -1,4 +1,4 @@
-# Polaris and its Jobs pass Pod Security `restricted` (#1727): the chart's default pod and container contexts must stay
+# Polaris and its Jobs pass Pod Security `restricted`: the chart's default pod and container contexts must stay
 # (the base values must not override them with a looser one), and the two Jobs this module writes run non-root with no
 # privileges. The metastore Job runs as the admin tool image's user (uid 10000, gid 10001), the key Job as `nobody`.
 

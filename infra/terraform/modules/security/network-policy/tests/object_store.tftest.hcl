@@ -1,4 +1,4 @@
-# #1697: a customer's S3 store is outside the cluster, so the stage and shared consumers that reach SeaweedFS today
+# A customer's S3 store is outside the cluster, so the stage and shared consumers that reach SeaweedFS today
 # reach it through an ip_block on its addresses, on the endpoint's port.
 
 mock_provider "kubernetes" {}

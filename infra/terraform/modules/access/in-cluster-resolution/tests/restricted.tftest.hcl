@@ -1,4 +1,4 @@
-# The CA-publishing Job passes Pod Security `restricted` (#1727): the kubectl image runs as root, so it runs as `nobody`.
+# The CA-publishing Job passes Pod Security `restricted`: the kubectl image runs as root, so it runs as `nobody`.
 
 mock_provider "kubernetes" {}
 

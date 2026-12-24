@@ -1,4 +1,4 @@
-# SeaweedFS and its Jobs pass Pod Security `restricted` (#1727): the base values give master, volume, filer and the S3
+# SeaweedFS and its Jobs pass Pod Security `restricted`: the base values give master, volume, filer and the S3
 # gateway a non-root uid with seccomp and no privileges (the chart applies a context only when `enabled` is true), and
 # the bucket and retention Jobs run non-root too.
 

@@ -1,6 +1,6 @@
 # The module holds no key: it computes which Public Cloud user each identity row gets, the S3 policy imported for it
 # and the Secret that receives its key (minted in the cluster, ADR 0014). These runs pin that data and the outputs
-# the object-store seam reads (#1619).
+# the object-store seam reads.
 
 mock_provider "kubernetes" {}
 

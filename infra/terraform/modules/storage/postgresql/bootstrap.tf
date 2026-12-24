@@ -19,7 +19,7 @@ resource "kubernetes_job_v1" "bootstrap" {
       spec {
         restart_policy = "Never"
 
-        # Pod Security restricted (#1727): the postgres image starts as root and its entrypoint drops to `postgres` (uid/gid 70), so
+        # Pod Security restricted: the postgres image starts as root and its entrypoint drops to `postgres` (uid/gid 70), so
         # run as that user from the start.
         security_context {
           run_as_non_root = true

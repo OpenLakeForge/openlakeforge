@@ -11,7 +11,7 @@ variables {
   roles          = { own = { namespace = "olf-system", secret_names = ["demo"] } }
 }
 
-# Pod Security `restricted` (#1727), for every Job this module makes.
+# Pod Security `restricted`, for every Job this module makes.
 run "job_runs_restricted" {
   command = plan
 

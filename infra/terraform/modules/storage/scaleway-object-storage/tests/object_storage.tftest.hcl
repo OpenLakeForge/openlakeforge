@@ -101,7 +101,7 @@ variables {
     credentials_secret_name = "files-s3-creds"
     bucket_names            = ["dev-bronze", "ops"]
   }
-  # Two stages with alert receivers need more statements on ops than Scaleway accepts (#1947); a run below enables
+  # Two stages with alert receivers need more statements on ops than Scaleway accepts; a run below enables
   # them and expects the refusal.
   alerts_credentials             = null
   alert_state_reader_credentials = null
@@ -288,7 +288,7 @@ run "a_prefix_scoped_key_lists_only_its_prefixes_and_a_whole_bucket_key_lists_al
   }
 }
 
-# #1947: the listing is the stage key's statement; what the reconciler reads and writes stays its own two prefixes.
+# The listing is the stage key's statement; what the reconciler reads and writes stays its own two prefixes.
 run "the_quality_reconciler_shares_its_stage_listing_and_nothing_else" {
   command = apply
 
@@ -345,7 +345,7 @@ run "every_bucket_policy_fits_scaleways_limit" {
 
   assert {
     condition     = alltrue([for policy in values(scaleway_object_bucket_policy.this) : length(jsondecode(policy.policy).Statement) <= 10])
-    error_message = "Scaleway refuses a bucket policy of more than 10 statements (#1947)"
+    error_message = "Scaleway refuses a bucket policy of more than 10 statements"
   }
 
   assert {

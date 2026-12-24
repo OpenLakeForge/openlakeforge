@@ -1,5 +1,5 @@
-# The key that signs the API's query ids and cursors (ADR 0021, #800). Minted
-# in-cluster only if missing, so Terraform never holds the value (#400) and a
+# The key that signs the API's query ids and cursors (ADR 0021). Minted
+# in-cluster only if missing, so Terraform never holds the value and a
 # redeploy keeps it: rotating it is deleting the Secret and replacing the Job,
 # which invalidates the ids and cursors in flight. One Secret, so every replica
 # shares it. The Job's pods carry no platform-api name label, so the workload

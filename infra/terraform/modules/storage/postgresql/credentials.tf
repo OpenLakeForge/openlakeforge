@@ -1,5 +1,5 @@
 # Credentials are created in-cluster, only if missing, so Terraform never holds
-# a value: it names the Secrets below and nothing more (#400,
+# a value: it names the Secrets below and nothing more (see
 # docs/architecture/identity/identity-credentials.md). Redeploy reuses them;
 # rotation is deleting a Secret and replacing this Job.
 locals {
