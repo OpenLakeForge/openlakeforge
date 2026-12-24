@@ -17,7 +17,7 @@ variable "bucket_names" {
 }
 
 variable "observability" {
-  description = "Deployment Profile spec.observability as resolved by olf (#332): archive retention, search, metrics, Grafana and alert receivers. The root reports it in the provider contract and applies the log archive's retention to the object store (module seaweedfs, object_retention); metrics_enabled deploys Prometheus (ADR 0024) and alert_receivers the alert evaluator (ADR 0023). The default is what a Slim profile resolves to."
+  description = "Deployment Profile spec.observability as resolved by olf: archive retention, search, metrics, Grafana and alert receivers. The root reports it in the provider contract and applies the log archive's retention to the object store (module seaweedfs, object_retention); metrics_enabled deploys Prometheus (ADR 0024) and alert_receivers the alert evaluator (ADR 0023). The default is what a Slim profile resolves to."
   type = object({
     archive_retention_days = optional(number, 30)
     search_enabled         = optional(bool, false)
@@ -151,7 +151,7 @@ variable "ops_bucket_name" {
 }
 
 variable "storage_adapter" {
-  description = "Storage adapter the provider contract names: seaweedfs, or s3_compatible to conform the generic S3 adapter (#334) against the in-cluster SeaweedFS S3 endpoint. SeaweedFS is deployed unless storage_endpoint names the customer's own store."
+  description = "Storage adapter the provider contract names: seaweedfs, or s3_compatible to conform the generic S3 adapter against the in-cluster SeaweedFS S3 endpoint. SeaweedFS is deployed unless storage_endpoint names the customer's own store."
   type        = string
   default     = "seaweedfs"
 
@@ -173,7 +173,7 @@ variable "storage_sts" {
 }
 
 variable "storage_endpoint" {
-  description = "URL of the customer's own S3-compatible store (onprem spec.storage.endpoint, #1697). Set, the root deploys no SeaweedFS: every consumer reads this endpoint with the one key olf writes into the Secret external-s3-creds of the shared and each stage namespace. The buckets must already exist, and olf never creates or deletes them. The key is never a variable. Only with storage_adapter = s3_compatible and storage_sts = false."
+  description = "URL of the customer's own S3-compatible store (onprem spec.storage.endpoint). Set, the root deploys no SeaweedFS: every consumer reads this endpoint with the one key olf writes into the Secret external-s3-creds of the shared and each stage namespace. The buckets must already exist, and olf never creates or deletes them. The key is never a variable. Only with storage_adapter = s3_compatible and storage_sts = false."
   type        = string
   default     = null
 
@@ -475,7 +475,7 @@ variable "query_engine" {
 }
 
 variable "trino_enabled" {
-  description = "Whether each enabled stage deploys its own Trino. olf sends false when the profile needs none: preset slim, no analytics or governance, and neither spec.query.engine nor spec.compute.engine is trino (#890)."
+  description = "Whether each enabled stage deploys its own Trino. olf sends false when the profile needs none: preset slim, no analytics or governance, and neither spec.query.engine nor spec.compute.engine is trino."
   type        = bool
   default     = true
 }

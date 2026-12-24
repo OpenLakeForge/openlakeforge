@@ -1,4 +1,4 @@
-# How the local root wires identity and per-person queries (#799), asserted on the
+# How the local root wires identity and per-person queries, asserted on the
 # planned values the modules receive rather than on the root's source. Nothing
 # here needs a cluster: providers are mocked and the three cluster lookups and the
 # foundation state are overridden.
@@ -317,7 +317,7 @@ run "a_single_stage_deployment_renders_exactly_one_coordinator" {
   }
 }
 
-# #1156: the probe grant and its caller are wired together, from the namespace
+# The probe grant and its caller are wired together, from the namespace
 # resources. probe_namespaces is built from the resources' own attributes (the
 # reference the network policy and the Superset service users use too), so
 # Terraform creates each Role after its namespace.
@@ -475,7 +475,7 @@ run "a_profile_with_metrics_deploys_prometheus_and_publishes_it" {
   }
 }
 
-# #1327: the API states the archive retention the contract reports as applied.
+# The API states the archive retention the contract reports as applied.
 run "the_log_archive_retention_reaches_the_api" {
   command = plan
 
@@ -492,7 +492,7 @@ run "the_log_archive_retention_reaches_the_api" {
   }
 }
 
-# #794, #1344: notifications and the run quality answer link the alerts guide on main unless overridden.
+# Notifications and the run quality answer link the alerts guide on main unless overridden.
 run "the_runbook_defaults_to_the_alerts_guide_on_main" {
   command = plan
 
@@ -578,7 +578,7 @@ run "alert_history_expires_after_30_days_and_state_never" {
   }
 }
 
-# #1430: a github-discussions receiver reaches the evaluator with the App Secret by reference and its destination.
+# A github-discussions receiver reaches the evaluator with the App Secret by reference and its destination.
 run "a_github_discussions_receiver_reaches_the_evaluator" {
   command = plan
 
@@ -605,7 +605,7 @@ run "a_github_discussions_receiver_reaches_the_evaluator" {
   }
 }
 
-# #334: the generic S3 adapter is conformed against SeaweedFS's own S3 port, so
+# The generic S3 adapter is conformed against SeaweedFS's own S3 port, so
 # selecting it must relabel the contract and nothing else: same endpoint, same
 # Secret references, and the STS role the catalog assumes.
 run "the_generic_s3_adapter_keeps_the_seaweedfs_endpoint_and_secrets" {
@@ -630,7 +630,7 @@ run "the_generic_s3_adapter_keeps_the_seaweedfs_endpoint_and_secrets" {
   }
 }
 
-# ADR 0019 D4, keyed mode (#1611): the generic adapter without STS is a store like Scaleway or OVHcloud. The contract
+# ADR 0019 D4, keyed mode: the generic adapter without STS is a store like Scaleway or OVHcloud. The contract
 # names no STS (the mode is that absence), the stage's own Secret by reference, and carries no key value.
 run "the_generic_s3_adapter_without_sts_runs_keyed_mode" {
   command = plan
@@ -698,7 +698,7 @@ run "the_seaweedfs_adapter_always_names_its_sts" {
   expect_failures = [var.storage_sts]
 }
 
-# #1697: the customer's own store replaces SeaweedFS. No module resources remain, every consumer reads the endpoint
+# The customer's own store replaces SeaweedFS. No module resources remain, every consumer reads the endpoint
 # through one Secret olf writes, and the contract names no STS and no in-cluster Service.
 run "a_customer_store_deploys_no_seaweedfs_and_is_the_storage_contract" {
   command = plan
@@ -738,7 +738,7 @@ run "a_customer_store_deploys_no_seaweedfs_and_is_the_storage_contract" {
   }
 }
 
-# The flow table lets consumers reach SeaweedFS pods only, so a customer store needs its own egress rows (#1697).
+# The flow table lets consumers reach SeaweedFS pods only, so a customer store needs its own egress rows.
 run "a_customer_store_gets_egress_rows_to_its_addresses_and_port" {
   command = plan
 
@@ -828,7 +828,7 @@ run "an_unknown_storage_adapter_is_refused" {
   expect_failures = [var.storage_adapter]
 }
 
-# The local root reads the store module only through local.object_store (#1619), so a
+# The local root reads the store module only through local.object_store, so a
 # cloud store module that outputs the same interface slots in without touching a
 # service. The module's outputs are overridden with sentinels: each reaches the
 # stage contract by way of local.object_store, and the seam names every output.
@@ -925,7 +925,7 @@ run "no_foundation_names_the_cluster_by_its_context" {
   }
 }
 
-# #1918: without the CoreDNS rewrite the issuer's name is a node's address, which F4's row to Traefik's pod does not allow.
+# Without the CoreDNS rewrite the issuer's name is a node's address, which F4's row to Traefik's pod does not allow.
 run "onprem_callers_of_the_issuer_reach_its_public_address" {
   command = plan
 
@@ -1174,7 +1174,7 @@ run "trino_renders_no_gateway" {
   }
 }
 
-# #890: olf sends trino_enabled = false for a Slim stack whose engines need no Trino.
+# olf sends trino_enabled = false for a Slim stack whose engines need no Trino.
 run "no_trino_deploys_no_coordinator_route_or_endpoint" {
   command = plan
 
