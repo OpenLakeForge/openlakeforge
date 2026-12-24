@@ -74,7 +74,7 @@ output "stage_namespaces" {
 }
 
 output "stage_service_accounts" {
-  description = "Runtime identity per enabled stage, for the storage and catalog permissions #114 binds to it."
+  description = "Runtime identity per enabled stage, a principal for storage and catalog permissions."
   value       = { for name, account in kubernetes_service_account_v1.stage_runtime : name => account.metadata[0].name }
 }
 

@@ -98,7 +98,7 @@ variable "identity" {
 }
 
 variable "observability" {
-  description = "Resolved Deployment Profile spec.observability (#332): the capabilities the profile asks for, whether or not this provider can honour them. Defaults to the archive-only shape a Slim profile resolves to."
+  description = "Resolved Deployment Profile spec.observability: the capabilities the profile asks for, whether or not this provider can honour them. Defaults to the archive-only shape a Slim profile resolves to."
   type = object({
     archive_retention_days = optional(number, 30)
     search_enabled         = optional(bool, false)
