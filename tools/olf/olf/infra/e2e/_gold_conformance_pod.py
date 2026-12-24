@@ -88,9 +88,8 @@ def _data_files(bucket: str, prefix: str) -> dict[str, str | None]:
     client = s3_client()
     pages = client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix)
     files: dict[str, str | None] = {item["Key"]: None for page in pages for item in page.get("Contents", [])}
-    for upload in client.list_multipart_uploads(Bucket=bucket).get("Uploads", []):
-        if upload["Key"].lstrip("/").startswith(prefix):
-            files[upload["Key"]] = upload["UploadId"]
+    for upload in client.list_multipart_uploads(Bucket=bucket, Prefix=prefix).get("Uploads", []):
+        files[upload["Key"]] = upload["UploadId"]
     return {key: upload for key, upload in files.items() if "/data/" in key}
 
 
