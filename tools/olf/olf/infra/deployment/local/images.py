@@ -70,13 +70,20 @@ def load_digest_image_into_kind(
     the result after the digest in each node's containerd closes that gap
     without handing registry credentials to the cluster.
     """
+    from olf.infra.deployment.local import prefetch
+
     repository, digest = split_digest_reference(image)
+    nodes = tools.kind.get_nodes(config.cluster.name, env=env)
+    # A deploy loads the image it builds, and activating the revision asks for it again.
+    if nodes and prefetch.image_present_on_all_nodes(tools.docker, f"{repository}@{digest}", nodes, env=env):
+        log.step(f"Image already present on every kind node: {image}")
+        return
     tagged = f"{repository}:{digest.replace(':', '-')}"
     if not is_local_image(image):  # a local image was tagged this way when it was built
         tools.docker.tag(image, tagged, env=env)
     load_image_into_kind(tagged, config, tools, env=env)
     source, target = containerd_name(tagged), containerd_name(f"{repository}@{digest}")
-    for node in tools.kind.get_nodes(config.cluster.name, env=env):
+    for node in nodes:
         tools.docker.exec_(node, ["ctr", "--namespace=k8s.io", "images", "tag", "--force", source, target], env=env)
 
 
