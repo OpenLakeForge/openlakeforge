@@ -30,8 +30,9 @@ from olf.common import config, log
 from olf.infra import access
 from olf.infra.e2e import _log_delivery as delivery
 from olf.infra.e2e._identity_github import dex_points_at_stub, github_stub, log_skip
-from olf.infra.e2e._perimeter_bearer import API_READ_TIMEOUT, CLI_CLIENT, PLATFORM_API_HOST_REF, issue_id_token
+from olf.infra.e2e._perimeter_bearer import API_READ_TIMEOUT, CLI_CLIENT, PLATFORM_API_HOST_REF, SCOPE, issue_id_token
 from olf.infra.e2e._shell import E2EConfig, E2EError, cfg_environ, kubectl, load_provider_contracts_or_raise
+from olf.infra.e2e._trino import has_trino
 
 # ADR 0024, decision 3: the labels a served series may carry, and the head-series operating target.
 ALLOWED_LABELS = frozenset({"stage", "component", "service", "domain"})
@@ -61,6 +62,12 @@ PLATFORM_SOURCES: dict[str, tuple[str, ...]] = {
     "kubelet nodes": ("node_cpu_usage_cores", "node_memory_working_set_bytes"),
     "seaweedfs volumes": ("object_store_disk_used_bytes", "object_store_disk_free_bytes"),
 }
+
+
+def _stage_sources(cfg: E2EConfig) -> dict[str, tuple[str, ...]]:
+    """`STAGE_SOURCES` this deployment has: a stage with no Trino has no coordinator to scrape."""
+    queried_by_trino = has_trino(cfg)
+    return {source: names for source, names in STAGE_SOURCES.items() if queried_by_trino or source != "trino"}
 
 
 def has_points(envelope: Mapping[str, Any]) -> bool:
@@ -216,10 +223,15 @@ def api_session(
     floor: str = METRICS_FLOOR,
     admits: Callable[[Sequence[str]], Callable[[str], bool]] | None = None,
     what: str = "the metrics API reads",
+    logins: Mapping[str, str] | None = None,
+    scope: str = SCOPE,
 ) -> Iterator[ApiSession | None]:
     """Sign in through Dex against the GitHub stub as a role at `floor` and one below it.
 
     `admits`, given the role precedence, says which roles may read the routes on this stage (`session_roles`).
+    `logins` ({role: login}) signs in exactly those roles instead, the first as the reader. A caller keeps the same
+    logins across calls when a person must stay the same one: the stub numbers its users by sorted login, and that
+    number is Dex's subject, so the pod made for them in one call is theirs in the next.
     Yields None, having said why, when the deployment has no such path: no perimeter, no Dex, no `olf-cli` client,
     no platform API route, or a port-forward run that bypasses the ingress.
     """
@@ -252,11 +264,18 @@ def api_session(
             yield None
             return
         precedence, mapping = identity["roles"]["precedence"], identity["role_mapping"]
-        reader, refused = session_roles(precedence, mapping, floor, admits(precedence) if admits else None)
-        if reader is None:
-            raise E2EError(f"the profile maps no team to a role at or above {floor} that may read {what}")
-        suffix = secrets.token_hex(3)
-        logins = {role: f"olf-e2e-api-{role}-{suffix}" for role in (reader, refused) if role}
+        reader: str | None
+        refused: str | None
+        if logins:
+            if unmapped := [role for role in logins if role not in mapping]:
+                raise E2EError(f"the profile maps no team to {', '.join(unmapped)}, which {what} sign in as")
+            reader, refused, signed_in = next(iter(logins)), None, dict(logins)
+        else:
+            reader, refused = session_roles(precedence, mapping, floor, admits(precedence) if admits else None)
+            if reader is None:
+                raise E2EError(f"the profile maps no team to a role at or above {floor} that may read {what}")
+            suffix = secrets.token_hex(3)
+            signed_in = {role: f"olf-e2e-api-{role}-{suffix}" for role in (reader, refused) if role}
         client_id = identity["clients"][CLI_CLIENT]["client_id"]
         loopback = f"http://127.0.0.1:{20000 + secrets.randbelow(40000)}/callback"
         issued: dict[str, tuple[float, str]] = {}
@@ -265,11 +284,11 @@ def api_session(
             if role not in issued or time.monotonic() - issued[role][0] > TOKEN_REUSE_SECONDS:
                 issued[role] = (
                     time.monotonic(),
-                    issue_id_token(route, cfg, identity, logins[role], client_id, loopback),
+                    issue_id_token(route, cfg, identity, signed_in[role], client_id, loopback, scope=scope),
                 )
             return issued[role][1]
 
-        with github_stub(cfg, {logins[role]: mapping[role] for role in logins}):
+        with github_stub(cfg, {signed_in[role]: mapping[role] for role in signed_in}):
             yield ApiSession(route, routes[PLATFORM_API_HOST_REF].rstrip("/"), token, reader, refused)
 
 
@@ -327,7 +346,7 @@ def check_metrics_reads(cfg: E2EConfig) -> None:
         stage_envelopes = {name: api.read(path) for name, path in stage_series_paths(stage).items()}
         platform_envelopes = {name: api.read(path) for name, path in platform_series_paths().items()}
         missing = {
-            **missing_sources(stage_envelopes, STAGE_SOURCES),
+            **missing_sources(stage_envelopes, _stage_sources(cfg)),
             **missing_sources(platform_envelopes, PLATFORM_SOURCES),
         }
         for name, envelope in {**stage_envelopes, **platform_envelopes}.items():
@@ -364,7 +383,12 @@ def check_metrics_cardinality(cfg: E2EConfig) -> None:
         _prometheus_get(cfg, query_url, "/api/v1/series", {"match[]": '{__name__=~"olf:.+"}', "start": start})
     )
     log.info(f"Prometheus holds {heads:.0f} head series; {len(rules)} olf: series in the last day.")
-    served = {s.rule for s in catalog_for(MetricScope.STAGE) + catalog_for(MetricScope.PLATFORM) if s.rule}
+    queried_by_trino = has_trino(cfg)
+    served = {
+        s.rule
+        for s in catalog_for(MetricScope.STAGE) + catalog_for(MetricScope.PLATFORM)
+        if s.rule and (queried_by_trino or s.jobs != ("trino",))
+    }
     if absent := served - {labels.get("__name__") for labels in rules}:
         raise E2EError(f"recording rules with no series in the last day: {sorted(absent)}")
     if violations := label_violations(rules):

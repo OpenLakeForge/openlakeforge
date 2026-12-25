@@ -8,6 +8,9 @@ principals whose credentials only the restored Secrets hold. Then each database 
 bucket is made equal to the backup's. Scaling back up is the last step; the reconcile `olf infra deploy` is the
 caller's, so that the Polaris bootstrap keeps the restored principals instead of minting new ones.
 
+A newly deployed cluster names its CA differently, so its `local-ca` Certificate first takes the backed-up
+certificate's subject; else cert-manager would sign the restored key under a name nobody trusts.
+
 A restored `local-ca` does not reach what was built from the old one on its own. Before the reconcile the
 Job that publishes the `olf-local-ca` ConfigMaps is deleted, so the apply runs it again, and the Secret of every
 Certificate the CA issued is deleted, so cert-manager signs them again. `reissue_after_reconcile` then waits for
@@ -31,7 +34,7 @@ from olf.infra.backup._backup import DAEMON_DEPLOYMENT, refuse_runs_in_flight
 from olf.infra.backup._manifest import DatabaseDump, Manifest, SecretRef
 from olf.infra.backup._plan import LOCAL_CA_SECRET
 from olf.infra.backup._preflight import is_workload, preflight
-from olf.infra.e2e._dagster import DAGSTER_WEBSERVER_SERVICE_NAME
+from olf.infra.dagster import DAGSTER_WEBSERVER_SERVICE_NAME
 
 POSTGRES_POD = "postgresql-0"
 POSTGRES_CONTAINER = "postgresql"
@@ -171,6 +174,17 @@ def _replace_secrets(
         log.info(f"Restored Secret {ref.namespace}/{ref.name}.")
 
 
+def _backed_up_ca_name(secrets: list[dict[str, Any]], shared_namespace: str) -> str | None:
+    """The subject of the bundle's `local-ca` certificate, or None when the bundle holds no local CA."""
+    for secret in secrets:
+        if (secret["namespace"], secret["name"]) == (shared_namespace, LOCAL_CA_SECRET):
+            try:
+                return k8s.certificate_common_name(base64.b64decode(secret["data"]["tls.crt"]))
+            except (KeyError, ValueError):
+                raise BackupError(f"the backed-up {LOCAL_CA_SECRET} holds no readable certificate") from None
+    return None
+
+
 def _expire_local_ca_artifacts(shared_namespace: str, environ: Mapping[str, str] | None) -> None:
     """Make the reconcile republish the CA and cert-manager sign its Certificates again with the restored one."""
     k8s.delete_jobs(PUBLISH_CA_JOBS, shared_namespace, environ=environ)
@@ -268,19 +282,29 @@ def _upload_objects(
     """Make each bucket hold exactly the backup's objects: upload them, delete the rest, then list and compare.
 
     Objects written after the backup are deleted, because the pipelines read whatever a prefix holds (Silver globs
-    every `*.csv` in Bronze), so a stray file would be ingested as data the backup never held.
+    every `*.csv` in Bronze), so a stray file would be ingested as data the backup never held. The exception is a log
+    in the ops bucket that the backup does not hold: the collector keeps shipping during a restore, so it is neither
+    deleted nor compared.
     """
     if not manifest.buckets:
         return
+    ops_bucket = config.env("OPENLAKEFORGE_OPS_BUCKET_NAME", environ=environ)
     with open_store(manifest.buckets[0].name, shared_namespace, environ) as client:
         for bucket in manifest.buckets:
             inventory: dict[str, int] = json.loads(_inside(directory, bucket.inventory_file).read_text())
             for key in sorted(inventory):
                 client.upload_file(str(_inside(directory, f"objects/{bucket.name}/{key}")), bucket.name, key)
-            # ponytail: one request per key; a bucket with thousands of post-backup objects would want delete_objects.
+            shipped = tuple(s3.log_prefixes(manifest.stages)) if bucket.name == ops_bucket else ()
+
+            # One request per key; a bucket with thousands of post-backup objects would want delete_objects.
             for key in sorted(set(_listing(client, bucket.name)) - set(inventory)):
-                client.delete_object(Bucket=bucket.name, Key=key)
-            present = _listing(client, bucket.name)
+                if not key.startswith(shipped):
+                    client.delete_object(Bucket=bucket.name, Key=key)
+            present = {
+                key: size
+                for key, size in _listing(client, bucket.name).items()
+                if key in inventory or not key.startswith(shipped)
+            }
             if present != inventory:
                 wrong = sorted(
                     key for key in inventory.keys() | present.keys() if present.get(key) != inventory.get(key)
@@ -316,6 +340,7 @@ def restore(
         shared_namespace=shared_namespace,
         environ=environ,
     )
+    ca_name = _backed_up_ca_name(secrets, shared_namespace)
     workloads = _clients(shared_namespace, tuple(stage_namespaces.values()), environ)
     daemons = {key: count for key, count in workloads.items() if key[1] == DAEMON_DEPLOYMENT}
     _refuse_active_runs(stage_namespaces, runs_in_flight, daemons, shared_namespace, environ)
@@ -324,9 +349,10 @@ def restore(
         for namespace in namespaces:  # the log archiver uploads to the ops bucket every 15 minutes, even when idle
             k8s.suspend_cronjobs(namespace, environ=environ)
         _scale_down({key: count for key, count in workloads.items() if key not in daemons}, environ)
+        if ca_name:  # before the Secret comes back, see the module docstring
+            k8s.rename_certificate(LOCAL_CA_SECRET, shared_namespace, LOCAL_CA_SECRET, ca_name, environ=environ)
         _replace_secrets(manifest.secrets, secrets, environ)
-        restored_ca = any(ref.name == LOCAL_CA_SECRET and ref.namespace == shared_namespace for ref in manifest.secrets)
-        if restored_ca:
+        if ca_name:
             _expire_local_ca_artifacts(shared_namespace, environ)
         for dump in manifest.databases:
             _restore_database(directory, dump, shared_namespace, environ)
@@ -334,7 +360,7 @@ def restore(
         _scale_up(workloads, shared_namespace, environ)
         for namespace in namespaces:
             k8s.resume_cronjobs(namespace, environ=environ)
-        return restored_ca
+        return ca_name is not None
     except Exception as exc:
         left = ", ".join(f"{namespace}/{name} (was {count})" for (namespace, name), count in workloads.items())
         raise BackupError(

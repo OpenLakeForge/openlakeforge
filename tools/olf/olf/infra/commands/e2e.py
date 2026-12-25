@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import typer
 
@@ -36,6 +36,13 @@ def e2e_run(
         envvar="OLF_E2E_CHECKS",
         help="Full-suite checks: 'core' skips the drills (Polaris and Traefik restart recovery, certificate renewal, "
         "network flows and RBAC, break-glass, perimeter latency, issuer outage, secret rotation); 'all' runs them.",
+    ),
+    group: list[str] = typer.Option(
+        [],
+        "--group",
+        help="Part of the full suite to run after the product pipelines; repeatable: data, access, recovery, "
+        "governance, analytics, observability, logs, query, isolation or measurements. Defaults to every group. "
+        "Combines with --checks.",
     ),
     stage: str = typer.Option("", "--stage", help="Stage to validate: dev, uat, or prod. Defaults to dev."),
     profile: str = typer.Option(
@@ -72,7 +79,7 @@ def e2e_run(
     """
     from olf.common.deployment.errors import DeploymentError
     from olf.infra import e2e
-    from olf.infra.e2e._shell import ENVIRONMENTS
+    from olf.infra.e2e._shell import ENVIRONMENTS, Group
 
     valid_suites = {"", "full", "smoke"}
     if env and env not in ENVIRONMENTS:
@@ -81,6 +88,12 @@ def e2e_run(
         raise typer.Exit(code=fail(f"unknown --checks {checks!r}; expected 'core' or 'all'."))
     if suite not in valid_suites:
         raise typer.Exit(code=fail(f"unknown --suite {suite!r}; expected 'full' or 'smoke'."))
+
+    groups = get_args(Group)
+    if unknown := [name for name in group if name not in groups]:
+        raise typer.Exit(code=fail(f"unknown --group {', '.join(unknown)}; expected one of: {', '.join(groups)}."))
+    if group and suite == "smoke":
+        raise typer.Exit(code=fail("--group selects parts of the full suite, not of --suite smoke."))
 
     # A v3 contract records the profile name the deployment resolved, and
     # `_parse_v3` refuses a contract whose name disagrees with the topology
@@ -98,9 +111,7 @@ def e2e_run(
                 code=fail(f"{profile_file} targets provider {context.provider.value!r}, not --env {env!r}.")
             )
     else:
-        context = deployment_context(
-            env, profile=profile, namespace="", cluster_name="", project_root=project_root, stage=stage
-        )
+        context = deployment_context(env, profile=profile, cluster_name="", project_root=project_root, stage=stage)
     # Without --env the profile's provider is the environment (no profile at all resolves to local).
     env = env or context.provider.value
     if env not in ENVIRONMENTS:
@@ -113,12 +124,14 @@ def e2e_run(
                 env,
                 suite=suite or None,  # type: ignore[arg-type]
                 checks=checks,  # type: ignore[arg-type]
+                groups=tuple(group),  # type: ignore[arg-type]  # each name was checked against Group above
                 namespace=context.namespace,
                 shared_namespace=context.shared_namespace,
                 kube_context=contract.kube_context,
                 repo_root=context.paths.repo_root,
                 distribution_root=context.paths.distribution_root,
                 deployment=context,
+                profile_file=Path(profile_file).resolve() if profile_file else None,
                 environ=contract,
             )
     except (e2e.E2EError, DeploymentError) as exc:
@@ -151,7 +164,7 @@ def e2e_stage_buckets(
 
     # The local platform's state, unless OPENLAKEFORGE_PROVIDER_CONTRACTS_FILE
     # (the nightly exports it) points at a copy.
-    context = deployment_context("local", profile="", namespace="", cluster_name="", project_root="", stage="")
+    context = deployment_context("local", profile="", cluster_name="", project_root="", stage="")
     try:
         contracts = contract_state.load_provider_contracts(
             str(context.paths.platform_terraform_dir), environ=context.command_env(base=os.environ)
@@ -186,9 +199,7 @@ def _run_on_local_stage(
                 code=fail(f"{profile_file} targets provider {context.provider.value!r}; supported: {supported}.")
             )
     else:
-        context = deployment_context(
-            "local", profile="", namespace="", cluster_name="", project_root=project_root, stage=stage
-        )
+        context = deployment_context("local", profile="", cluster_name="", project_root=project_root, stage=stage)
     env = context.provider.value
     try:
         with applied_runtime_environment(context, env=env) as contract:

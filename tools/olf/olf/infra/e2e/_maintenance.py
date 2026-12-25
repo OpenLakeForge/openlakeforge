@@ -12,13 +12,14 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
+from openlakeforge_runtime.gold_maintenance import POLARIS_CATALOG_IMPLEMENTATION
 from openlakeforge_services.dagster import DagsterClient
 
 from olf.common import log
 from olf.infra import trino
 from olf.infra.e2e._dagster import dagster_client, launch_and_poll
-from olf.infra.e2e._shell import E2EConfig, E2EError
-from olf.infra.e2e._trino import stage_catalog_name, trino_query
+from olf.infra.e2e._shell import E2EConfig, E2EError, cfg_environ
+from olf.infra.e2e._trino import catalog_states, stage_catalog_name, trino_query
 
 # The runtime's own job and op names (openlakeforge_runtime/product_dagster.py).
 SILVER_JOB, SILVER_OP = "silver_maintenance", "maintain_silver"
@@ -61,7 +62,8 @@ def check_iceberg_maintenance(cfg: E2EConfig) -> None:
     silver = _silver_tables(cfg)
     gold = _gold_tables(cfg)
     if not silver or not gold:
-        raise E2EError("maintenance needs materialised Silver and Gold tables; Trino lists none.")
+        source = "the catalog" if uses_catalog(cfg) else "Trino"
+        raise E2EError(f"maintenance needs materialised Silver and Gold tables; {source} lists none.")
     with dagster_client(cfg) as client:
         state = table_state(cfg, silver)
         # The last real run is the rerun an interrupted job relies on: it must find nothing left to do.
@@ -73,11 +75,14 @@ def check_iceberg_maintenance(cfg: E2EConfig) -> None:
                 raise E2EError(f"{SILVER_JOB} rerun changed tables: {state} -> {after}")
             state = after
         state = table_state(cfg, gold)
+        gold_tool = "pyiceberg" if uses_catalog(cfg) else "trino"
         past_window: dict[tuple[str, str], int] = {}
         for dry_run, rerun in _RUNS:
             _run_id, metadata = run_job(cfg, client, GOLD_JOB, GOLD_OP, dry_run)
             after = table_state(cfg, gold)
-            past_window = check_gold_result(metadata, state, after, dry_run=dry_run, past_window=past_window)
+            past_window = check_gold_result(
+                metadata, state, after, dry_run=dry_run, past_window=past_window, tool=gold_tool
+            )
             if rerun and after != state:
                 raise E2EError(f"{GOLD_JOB} rerun changed tables: {state} -> {after}")
             state = after
@@ -87,8 +92,15 @@ def _prefix(cfg: E2EConfig) -> str:
     return trino.glue_namespace_prefix(cfg.env, stage_catalog_name(cfg))
 
 
+def uses_catalog(cfg: E2EConfig) -> bool:
+    """Whether the stage's tables are read from the Iceberg catalog (Polaris) and not through Trino."""
+    return cfg_environ(cfg).get("OPENLAKEFORGE_CATALOG_IMPLEMENTATION") == POLARIS_CATALOG_IMPLEMENTATION
+
+
 def base_tables(cfg: E2EConfig, schema: str) -> list[str]:
     """The Iceberg tables in `schema`; views have no snapshots, and the jobs skip them too."""
+    if uses_catalog(cfg):
+        return sorted(catalog_states(cfg, [schema]).get(schema) or {})
     sql = (
         f"SELECT table_name FROM {stage_catalog_name(cfg)}.information_schema.tables "
         f"WHERE table_schema = '{schema}' AND table_type = 'BASE TABLE' ORDER BY table_name"
@@ -149,7 +161,21 @@ def _entry_value(entry: Mapping[str, Any]) -> Any:
 
 
 def table_state(cfg: E2EConfig, tables: list[tuple[str, str]]) -> TableState:
-    """Each table's snapshot and row counts, in one Trino query."""
+    """Each table's snapshot and row counts, in one Trino query or, on Polaris, one catalog read.
+
+    The catalog's row count is the current snapshot's `total-records`; before and after compare like with like.
+    """
+    if uses_catalog(cfg):
+        read = catalog_states(cfg, sorted({schema for schema, _table in tables}))
+        found = {
+            (schema, table): (state.snapshots, state.rows)
+            for schema, by_table in read.items()
+            for table, state in (by_table or {}).items()
+        }
+        counts = {key: found[key] for key in tables if key in found}
+        if set(counts) != set(tables):
+            raise E2EError(f"the catalog returned counts for {sorted(found)}, expected {sorted(tables)}.")
+        return counts
     catalog = stage_catalog_name(cfg)
     selects = [
         f"SELECT '{schema}', '{table}', "
@@ -205,6 +231,7 @@ def check_gold_result(
     *,
     dry_run: bool,
     past_window: Mapping[tuple[str, str], int],
+    tool: str,
 ) -> dict[tuple[str, str], int]:
     """Every Gold table was maintained without error; return the dry run's per-table candidates.
 
@@ -213,6 +240,8 @@ def check_gold_result(
     """
     results = {(result["schema"], result["table"]): result for result in metadata.get("results") or []}
     _unchanged_rows(GOLD_JOB, before, after)
+    if metadata.get("tool") != tool:
+        raise E2EError(f"{GOLD_JOB} maintained Gold with {metadata.get('tool', 'no tool')!r}, expected {tool!r}.")
     counted: dict[tuple[str, str], int] = {}
     for key, (snapshots, _rows) in before.items():
         result = results.get(key)

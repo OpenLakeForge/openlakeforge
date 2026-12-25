@@ -138,10 +138,10 @@ def _test_module(root: Path, module: Path, *, terraform: str, tools: Toolkit, en
     work = root / ".tmp/check-terraform-test" / module.relative_to(root / "infra/terraform/modules")
     shutil.rmtree(work, ignore_errors=True)
     shutil.copytree(module, work, ignore=_COPY_IGNORE)
-    # A module that sources a sibling (`source = "../identities"`) must find it next to the copy too.
+    # A module that sources another (`source = "../identities"`) must find it at the same relative path from the copy.
     sources = (tf.read_text() for tf in module.glob("*.tf"))
-    for sibling in {name for text in sources for name in re.findall(r'source\s*=\s*"\.\./([\w-]+)"', text)}:
-        shutil.copytree(module.parent / sibling, work.parent / sibling, dirs_exist_ok=True, ignore=_COPY_IGNORE)
+    for source in {path for text in sources for path in re.findall(r'source\s*=\s*"(\.\./[^"]+)"', text)}:
+        shutil.copytree(module / source, work / source, dirs_exist_ok=True, ignore=_COPY_IGNORE)
     (work / ".terraform.lock.hcl").write_text(_module_lock(root, module))
     tools.terraform.init(work, extra_args=("-backend=false", "-input=false"), env=env)
     tools.runner.run(

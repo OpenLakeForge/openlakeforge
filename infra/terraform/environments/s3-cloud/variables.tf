@@ -81,7 +81,7 @@ variable "shared_namespace" {
 }
 
 variable "adopt_scaleway_buckets" {
-  description = "Scaleway buckets to import into state in the apply, name to import ID (`<region>/<name>@<project>`). olf sets it for buckets it created, or found, outside state (#1707)."
+  description = "Scaleway buckets to import into state in the apply, name to import ID (`<region>/<name>@<project>`). olf sets it for buckets it created, or found, outside state."
   type        = map(string)
   default     = {}
 }
@@ -111,7 +111,7 @@ variable "ops_bucket_name" {
 }
 
 variable "observability" {
-  description = "Deployment Profile spec.observability as resolved by olf (#332). The root reports it in the provider contract; metrics_enabled deploys Prometheus (ADR 0024) and alert_receivers the alert evaluator (ADR 0023). The default is what a Slim profile resolves to."
+  description = "Deployment Profile spec.observability as resolved by olf. The root reports it in the provider contract; metrics_enabled deploys Prometheus (ADR 0024) and alert_receivers the alert evaluator (ADR 0023). The default is what a Slim profile resolves to."
   type = object({
     archive_retention_days = optional(number, 30)
     search_enabled         = optional(bool, false)
@@ -233,8 +233,20 @@ variable "polaris_chart_package_path" {
   default     = null
 }
 
+variable "openmetadata_chart_version" {
+  description = "Version of the OpenMetadata chart archive olf passes; null keeps the module's pin."
+  type        = string
+  default     = null
+}
+
 variable "openmetadata_chart_package_path" {
   description = "Optional local openmetadata Helm chart package olf verifies and caches before the apply; null installs the upstream chart."
+  type        = string
+  default     = null
+}
+
+variable "superset_chart_version" {
+  description = "Version of the Superset chart archive olf passes; null keeps the module's pin."
   type        = string
   default     = null
 }
@@ -252,7 +264,7 @@ variable "traefik_chart_package_path" {
 }
 
 variable "access_base_domain" {
-  description = "Deployment Profile spec.access.base_domain (ADR 0013): the domain every route host sits under. null (no spec.access) deploys no ingress or portal; services are reached by port-forward. A *.localhost name is unpublished (Traefik is a ClusterIP Service reached through one forward, #1673); any other name publishes Traefik behind a LoadBalancer with ACME certificates (#1626)."
+  description = "Deployment Profile spec.access.base_domain (ADR 0013): the domain every route host sits under. null (no spec.access) deploys no ingress or portal; services are reached by port-forward. A *.localhost name is unpublished (Traefik is a ClusterIP Service reached through one forward); any other name publishes Traefik behind a LoadBalancer with ACME certificates."
   type        = string
   default     = null
 }
@@ -360,7 +372,7 @@ variable "identity_github" {
 }
 
 variable "platform_api_image" {
-  description = "The platform API image (images/platform-api). null deploys no platform API; it is deployed only with an unpublished access_base_domain, and serves every caller as the anonymous principal because no issuer is deployed (ADR 0021, decision 8). olf sets it from the release catalog's platform_api pin, or PLATFORM_API_IMAGE. Not deployed on a published one."
+  description = "The platform API image (images/platform-api). null deploys no platform API; it is deployed with any access_base_domain. With spec.identity, which a published domain requires, it validates every token against the issuer; without it (*.localhost only) it serves every caller as the anonymous principal (ADR 0021, decision 8). olf sets it from the release catalog's platform_api pin, or PLATFORM_API_IMAGE."
   type        = string
   default     = null
 }
@@ -411,8 +423,9 @@ variable "query_sizing" {
 variable "job_sizing" {
   description = "spec.jobs.size as its row of release/job-sizes.yaml, rendered by olf: the Dagster run limit, the run pods' resources and each Floe Job's resources and timeout. Null or `small` keeps the Dagster module's defaults."
   type = object({
-    size            = string
-    max_run_seconds = number
+    size                = string
+    max_concurrent_runs = number
+    max_run_seconds     = number
     run_pod = object({
       cpu_request    = string
       memory_request = string

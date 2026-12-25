@@ -50,13 +50,21 @@ def query(
         raise typer.Exit(code=fail("the SQL is empty."))
 
     context = deployment_context_for_profile(profile_file, stage=stage)
+    if not context.topology.trino_required:
+        topology = context.topology
+        raise typer.Exit(
+            code=fail(
+                "this stage deploys no Trino: preset slim with query engine "
+                f"{topology.query_engine.value} and compute engine {topology.compute_engine.value}."
+            )
+        )
     provider = context.provider.value
     try:
         with applied_runtime_environment(context, env=provider) as contract:
             catalog = trino.stage_catalog_name(contract)
             if trino.glue_namespace_prefix(provider, catalog):
-                # ponytail: AWS stages share one Glue catalog behind a name prefix that
-                # SQL would have to be rewritten for; add it once the AWS root is stage-aware.
+                # AWS stages share one Glue catalog behind a name prefix that SQL would
+                # have to be rewritten for.
                 msg = "olf infra query does not support the aws provider yet: Glue schema names are prefixed per stage."
                 raise typer.Exit(code=fail(msg))
             target = trino.TrinoTarget(

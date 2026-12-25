@@ -8,7 +8,8 @@ import tarfile
 from pathlib import Path
 
 import pytest
-from _tooling_support import RecordedCall, RecordingRunner
+from _local_support import _topology
+from _tooling_support import RecordedCall, RecordingRunner, _fail, _ok, _toolkit
 
 from olf.common.deployment.charts import TERRAFORM_VARIABLE_KEY
 from olf.common.deployment.context import DeploymentContext, Profile
@@ -16,8 +17,6 @@ from olf.common.deployment.errors import CommandExecutionError, DeploymentPrecon
 from olf.common.deployment.local.config import LocalDeploymentConfig
 from olf.common.profile import Provider
 from olf.common.tooling.process import CommandResult
-from olf.common.tooling.resolver import PathExecutableResolver
-from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.local import platform
 
 
@@ -25,35 +24,6 @@ from olf.infra.deployment.local import platform
 def _amd64_host(monkeypatch: pytest.MonkeyPatch) -> None:
     """The catalog pin is deployed on an amd64 host only; the arm64 fallback has its own test."""
     monkeypatch.setattr("platform.machine", lambda: "x86_64")
-
-
-_TOOLS = ("terraform", "docker", "kind", "kubectl", "helm")
-
-
-def _topology(*, dev: bool = True, uat: bool = False, prod: bool = False, analytics: bool = True):
-    from olf.common.profile import (
-        DeploymentProfile,
-        Preset,
-        ProviderSpec,
-        StageCapabilities,
-        StageName,
-        StageSpec,
-        resolve_topology,
-    )
-
-    capabilities = StageCapabilities(analytics=analytics, governance=analytics)
-    enabled = {StageName.DEV: dev, StageName.UAT: uat, StageName.PROD: prod}
-    return resolve_topology(
-        DeploymentProfile(
-            name="acme-data",
-            provider=ProviderSpec(type=Provider.LOCAL),
-            preset=Preset.FULL,
-            stages=tuple(
-                StageSpec(name=name, enabled=is_enabled, capabilities=capabilities)
-                for name, is_enabled in enabled.items()
-            ),
-        )
-    )
 
 
 def _config(
@@ -73,36 +43,9 @@ def _config(
     return LocalDeploymentConfig.from_environment({}, context=context)
 
 
-def _toolkit(runner: RecordingRunner) -> Toolkit:
-    from olf.common.tooling.docker import Docker
-    from olf.common.tooling.helm import Helm
-    from olf.common.tooling.kind import Kind
-    from olf.common.tooling.kubectl import Kubectl
-    from olf.common.tooling.terraform import Terraform
-
-    resolver = PathExecutableResolver(overrides={t: Path(t) for t in _TOOLS})
-    return Toolkit(
-        runner=runner,
-        resolver=resolver,
-        terraform=Terraform(runner, resolver),
-        helm=Helm(runner, resolver),
-        kubectl=Kubectl(runner, resolver),
-        docker=Docker(runner, resolver),
-        kind=Kind(runner, resolver),
-    )
-
-
-def _ok(stdout: str = "") -> CommandResult:
-    return CommandResult(argv=(), returncode=0, stdout=stdout, stderr="", duration_seconds=0.0)
-
-
 def _not_found() -> CommandResult:
     stderr = "Error from server (NotFound): namespaces not found"
     return CommandResult(argv=(), returncode=1, stdout="", stderr=stderr, duration_seconds=0.0)
-
-
-def _fail() -> CommandResult:
-    return CommandResult(argv=(), returncode=1, stdout="", stderr="", duration_seconds=0.0)
 
 
 def _not_in_state() -> CommandResult:
@@ -495,7 +438,7 @@ def test_platform_up_happy_path_applies_terraform(
     from olf.infra.deployment.local import images
 
     # spec.access deploys the platform API (ADR 0021, decision 8); its build is test_local_images.py's.
-    monkeypatch.setattr(images, "prepare_platform_api_image", lambda *_, **__: None)
+    monkeypatch.setattr(images, "prepare_source_image", lambda *_, **__: None)
 
     topology = replace(_topology(analytics=False), access=AccessSpec(tls="local-ca")) if with_access else None
     config = _config(tmp_path, profile=Profile.SLIM, topology=topology)
@@ -1093,6 +1036,22 @@ def test_the_cluster_namespaces_of_enabled_stages_are_not_removals(tmp_path: Pat
     platform.require_no_stage_removal(config, tools, kube_context=config.kube_context, env={})
 
 
+def test_the_duckdb_engines_namespaces_are_not_removals(tmp_path: Path) -> None:
+    engine = "olf-dev-query\nolf-prod-query\nagent-sandbox-system\n"
+    both = _toolkit(
+        _stage_names_runner('["dev", "prod"]', labelled_namespaces=f"olf-system\nolf-dev\nolf-prod\n{engine}")
+    )
+    config = _config(tmp_path, topology=_topology(dev=True, prod=True))
+    platform.require_no_stage_removal(config, both, kube_context=config.kube_context, env={})
+
+    # State lost and PROD disabled: PROD is still reported, through its own namespace.
+    lost = _toolkit(_stage_names_runner(None, labelled_namespaces=f"olf-system\nolf-dev\nolf-prod\n{engine}"))
+    config = _config(tmp_path, topology=_topology(dev=True))
+    assert platform.deployed_stages_the_topology_dropped(config, lost, kube_context=config.kube_context, env={}) == (
+        "prod",
+    )
+
+
 def test_a_stage_named_by_both_signals_is_reported_once(tmp_path: Path) -> None:
     config = _config(tmp_path, topology=_topology(dev=True))
     tools = _toolkit(_stage_names_runner('["dev", "prod"]', labelled_namespaces="olf-system\nolf-dev\nolf-prod\n"))
@@ -1434,10 +1393,10 @@ def test_platform_up_deploys_the_platform_api_with_access_issuer_or_not(
 
     built: list[LocalDeploymentConfig] = []
 
-    def prepare(config: LocalDeploymentConfig, *_args: object, **_kwargs: object) -> None:
+    def prepare(_name: str, config: LocalDeploymentConfig, *_args: object, **_kwargs: object) -> None:
         built.append(config)
 
-    monkeypatch.setattr(images, "prepare_platform_api_image", prepare)
+    monkeypatch.setattr(images, "prepare_source_image", prepare)
     # No spec.identity either way: with access the API serves callers anonymously (ADR 0021, decision 8).
     topology = replace(_topology(analytics=False), access=AccessSpec() if with_access else None)
     config = _config(tmp_path, profile=Profile.SLIM, topology=topology)
@@ -1967,6 +1926,28 @@ def test_a_customer_store_missing_buckets_refuses_naming_each_before_any_change(
     assert runner.calls == []
 
 
+@pytest.mark.parametrize("missing", [set(), {"olf-dev"}])
+def test_a_customer_store_deploy_targets_only_the_namespaces_the_cluster_lacks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing: set[str]
+) -> None:
+    """Terraform refuses a targeted apply while `moved` blocks are pending, so an upgrade must not need one."""
+    _canary_result(monkeypatch)
+    for name, value in _STORE_KEYS.items():
+        monkeypatch.setenv(name, value)
+    _the_store_holds(monkeypatch, *_ALL_BUCKETS)
+    _the_host_resolves_to(monkeypatch, "203.0.113.5")
+    monkeypatch.setattr(platform, "require_no_unowned_namespaces", lambda *_, **__: None)
+    present = {"olf-system", "olf-log-collector", "olf-dev"} - missing
+    monkeypatch.setattr(platform.kube_ops, "namespace_exists", lambda _kubectl, name, **_: name in present)
+    runner = _PlatformScriptedRunner()
+
+    platform.platform_up(_external_config(tmp_path), _toolkit(runner), env={})
+
+    targets = [arg for c in runner.calls for arg in c.argv if arg.startswith("-target=")]
+    assert targets == ([f"-target={platform.stage_namespace_resource_addr('dev')}"] if missing else [])
+    assert sum("apply" in c.argv and bool(c.kwargs.get("input_text")) for c in runner.calls) == 3
+
+
 def test_a_customer_store_key_reaches_the_pods_by_secret_before_the_apply_and_nowhere_else(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2054,7 +2035,9 @@ def test_a_non_amd64_host_plans_the_source_built_platform_api_it_deploys(
     _pin_platform_api(tmp_path)
 
     # `olf infra plan` passes these alone, so the published amd64 pin must not appear where the deploy builds.
-    assert platform.platform_api_variables(config, {}) == {"platform_api_image": images.platform_api_image(config)}
+    assert platform.platform_api_variables(config, {}) == {
+        "platform_api_image": images.source_image("platform_api", config)
+    }
 
 
 def test_an_exported_platform_api_image_reaches_the_apply_as_it_reaches_the_plan(
@@ -2066,7 +2049,7 @@ def test_an_exported_platform_api_image_reaches_the_apply_as_it_reaches_the_plan
     from olf.infra.deployment.local import images
 
     prepared: list[str] = []
-    monkeypatch.setattr(images, "prepare_platform_api_image", lambda _c, _t, image, **_: prepared.append(image))
+    monkeypatch.setattr(images, "prepare_source_image", lambda _n, _c, _t, image, **_: prepared.append(image))
     monkeypatch.setenv("PLATFORM_API_IMAGE", "registry.lab/api:dev")
     config = _config(tmp_path, profile=Profile.SLIM, topology=replace(_topology(analytics=False), access=AccessSpec()))
     config.paths.foundation_state_path.parent.mkdir(parents=True, exist_ok=True)
@@ -2092,3 +2075,77 @@ def test_the_portal_input_is_sent_only_when_the_profile_turns_it_off(tmp_path: P
 
     assert "access_portal_enabled" not in variables(AccessSpec())
     assert variables(AccessSpec(portal_enabled=False))["access_portal_enabled"] == "false"
+
+
+def _with_duckdb(config: LocalDeploymentConfig) -> LocalDeploymentConfig:
+    from dataclasses import replace
+
+    from olf.common.profile import QueryEngine
+
+    topology = replace(config.context.topology, query_engine=QueryEngine.DUCKDB)
+    return LocalDeploymentConfig.from_environment({}, context=replace(config.context, topology=topology))
+
+
+def test_a_stack_that_needs_no_trino_tells_the_root_to_deploy_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataclasses import replace
+
+    from olf.common.profile import ComputeEngine
+
+    monkeypatch.setattr(platform, "manifest_path", lambda *_a, **_k: tmp_path / "agent-sandbox.yaml")
+    config = _with_duckdb(_config(tmp_path, profile=Profile.SLIM))
+    assert "trino_enabled" not in platform.query_engine_variables(config)
+
+    topology = replace(config.context.topology, compute_engine=ComputeEngine.POLARS)
+    config = LocalDeploymentConfig.from_environment({}, context=replace(config.context, topology=topology))
+
+    assert platform.query_engine_variables(config)["trino_enabled"] == "false"
+
+
+def test_the_deploy_waits_for_each_query_gateway_only_with_duckdb(tmp_path: Path) -> None:
+    config = _config(tmp_path, profile=Profile.SLIM)
+    runner = _PlatformScriptedRunner(namespace_exists=True, seaweedfs_in_state=True)
+
+    platform.wait_for_query_gateways(config, _toolkit(runner), env={})
+    assert runner.calls == []
+
+    platform.wait_for_query_gateways(_with_duckdb(config), _toolkit(runner), env={})
+    waits = [c.argv for c in runner.calls]
+    assert len(waits) == len(config.context.enabled_stages) > 0
+    assert all("rollout" in argv and "deployment/query-gateway" in argv for argv in waits)
+    assert "olf-dev-query" in waits[0]
+
+
+def test_trino_deploys_no_query_images(tmp_path: Path) -> None:
+    assert platform.query_image_variables(_config(tmp_path, profile=Profile.SLIM), {}) == {}
+
+
+def test_kind_builds_the_query_images_from_source(tmp_path: Path) -> None:
+    variables = platform.query_image_variables(_with_duckdb(_config(tmp_path, profile=Profile.SLIM)), {})
+
+    repository = "ghcr.io/openlakeforge/openlakeforge"
+    assert variables["duckdb_query_image"].startswith(f"{repository}/duckdb-query:local-")
+    assert variables["query_gateway_image"].startswith(f"{repository}/query-gateway:local-")
+
+
+def test_a_query_image_variable_wins_over_the_build(tmp_path: Path) -> None:
+    config = _with_duckdb(_config(tmp_path, profile=Profile.SLIM))
+    given = {"DUCKDB_QUERY_IMAGE": "registry.lab/duckdb:dev", "QUERY_GATEWAY_IMAGE": "registry.lab/gateway:dev"}
+
+    assert platform.query_image_variables(config, given) == {
+        "duckdb_query_image": "registry.lab/duckdb:dev",
+        "query_gateway_image": "registry.lab/gateway:dev",
+    }
+
+
+def test_onprem_deploys_the_query_images_a_release_stamped_and_nothing_before_one(tmp_path: Path) -> None:
+    config = _with_duckdb(_onprem_config(tmp_path))
+    assert platform.query_image_variables(config, {}) == {}
+
+    catalog = tmp_path / "release/component-catalog.yaml"
+    catalog.parent.mkdir(parents=True, exist_ok=True)
+    catalog.write_text(f"components:\n  images:\n    duckdb_query: {_PINNED_API}\n")
+
+    # Each image comes from its own pin.
+    assert platform.query_image_variables(config, {}) == {"duckdb_query_image": _PINNED_API}

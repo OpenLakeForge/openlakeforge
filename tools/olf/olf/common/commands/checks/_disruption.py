@@ -11,7 +11,7 @@ import yaml
 from olf.common.commands.checks._shared import _root
 from olf.common.log import fail
 
-# ponytail: a line scan, as in _resources.py. It sees `replicas`, `replicaCount` and `workers` set to
+# A line scan, as in _resources.py. It sees `replicas`, `replicaCount` and `workers` set to
 # anything but a literal 0 or 1; a replica count hidden behind another name is not seen.
 _TF_REPLICAS = re.compile(r"^\s*(?:replicas|replicaCount|workers)\s*=\s*(?!(?:0|1)\s*(?:#.*)?$)\S")
 _VALUES_REPLICA_KEYS = frozenset({"replicas", "replicaCount", "workers"})

@@ -3,23 +3,11 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from _metadata_support import _model, _schema
 from conftest import write_two_product_fixture
 from openlakeforge_core import load_lakehouse_inventory, scan_product_dependencies
 
 from olf.common import contracts_check
-
-
-def _model(root: Path, product: str, name: str, sql: str) -> None:
-    folder = root / "lakehouse_code" / "gold" / "models" / product
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / f"{name}.sql").write_text(sql, encoding="utf-8")
-
-
-def _schema(root: Path, product: str, **access: str) -> None:
-    folder = root / "lakehouse_code" / "gold" / "models" / product
-    folder.mkdir(parents=True, exist_ok=True)
-    models = "".join(f"  - name: {name}\n    access: {level}\n" for name, level in access.items())
-    (folder / "schema.yml").write_text(f"version: 2\nmodels:\n{models}", encoding="utf-8")
 
 
 @pytest.fixture
@@ -41,7 +29,6 @@ def test_a_ref_to_a_public_model_of_another_product_is_a_dependency(project: Pat
 
     assert found.violations == ()
     assert found.producers_by_consumer == {"widgets_beta": ("widgets_alpha",)}
-    assert found.consumers_by_producer == {"widgets_alpha": ("widgets_beta",)}
     assert [(d.consumer, d.producer, d.models) for d in found.dependencies] == [
         ("widgets_beta", "widgets_alpha", ("dim_widget",))
     ]

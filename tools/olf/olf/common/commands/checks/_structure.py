@@ -57,7 +57,6 @@ REQUIRED_PATHS: tuple[str, ...] = (
     "docs/adr/0012-project-revisions-and-promotion.md",
     "docs/adr/0013-service-access-and-ingress.md",
     "docs/adr/0014-identity-and-authorization.md",
-    "docs/adr/0015-polaris-identity-provider-evaluation.md",
     "docs/adr/0016-trino-workload-authentication.md",
     "docs/adr/0017-local-network-policy-and-rbac.md",
     "docs/architecture/identity/identity-service-permissions.md",
@@ -185,6 +184,9 @@ REQUIRED_PATHS: tuple[str, ...] = (
     "images/platform-api/README.md",
     "images/platform-api/Dockerfile",
     "images/platform-api/requirements.lock",
+    "images/query-gateway/README.md",
+    "images/query-gateway/Dockerfile",
+    "images/query-gateway/requirements.lock",
     "images/duckdb-query/README.md",
     "images/duckdb-query/Dockerfile",
     "images/duckdb-query/requirements.in",
@@ -210,6 +212,7 @@ REQUIRED_PATHS: tuple[str, ...] = (
     "packages/runtime/openlakeforge_runtime/dbt/profiles/trino.yml",
     "packages/runtime/openlakeforge_runtime/dbt/render_profiles.py",
     "packages/runtime/openlakeforge_runtime/product_dagster.py",
+    "packages/runtime/openlakeforge_runtime/run_evidence.py",
     "packages/runtime/openlakeforge_runtime/s3_artifacts.py",
     "lakehouse_code/__init__.py",
     "lakehouse_code/governance.yml",
@@ -293,6 +296,7 @@ REQUIRED_PATHS: tuple[str, ...] = (
     "packages/query-gateway/uv.lock",
     "packages/query-gateway/openlakeforge_query_gateway/__init__.py",
     "packages/query-gateway/openlakeforge_query_gateway/claims.py",
+    "packages/query-gateway/openlakeforge_query_gateway/app.py",
     "packages/platform-api/openlakeforge_platform_api/__init__.py",
     "packages/platform-api/openlakeforge_platform_api/permissions.toml",
     "tools/olf/olf/infra/k8s.py",
@@ -392,7 +396,7 @@ def structure(repo_root: str = typer.Option("", "--repo-root", help="Checkout ro
 # `olf` step after the apply (the platform phase) would make that release wait on `olf`, as Polaris had to.
 _CREDENTIALS_JOB = (
     "create-if-missing credential Job: mints the Secrets its release reads at start inside the cluster, so no "
-    "value enters Terraform state (#400), and keeps an existing Secret (redeploy is not rotation); tested by "
+    "value enters Terraform state, and keeps an existing Secret (redeploy is not rotation); tested by "
 )
 SHELL_TEMPLATES = {
     "infra/terraform/modules/identity/dex/templates/credentials.sh.tftpl": (

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -17,20 +18,27 @@ from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.cloud.ovhcloud import OvhcloudBackend
 from olf.infra.deployment.cloud.scaleway import ScalewayBackend
 
-_ENV = {"SCW_DEFAULT_PROJECT_ID": "p", "OVH_CLOUD_PROJECT_SERVICE": "s"}
+_CIDRS = ["203.0.113.0/24"]
+_ENV = {"SCW_DEFAULT_PROJECT_ID": "p", "OVH_CLOUD_PROJECT_SERVICE": "s", "AZURE_NODE_VM_SIZE": "Standard_D4s_v5"}
 _REGIONS = {"aws": "eu-west-1", "azure": "northeurope", "scaleway": "fr-par", "ovhcloud": "GRA11"}
 _BACKENDS = {"aws": AwsBackend, "azure": AzureBackend, "scaleway": ScalewayBackend, "ovhcloud": OvhcloudBackend}
 
 
-def _config(tmp_path: Path, provider: str, version: str | None) -> CloudDeploymentConfig:
+def _config(
+    tmp_path: Path, provider: str, version: str | None, cidrs: list[str] | None = None
+) -> CloudDeploymentConfig:
     spec: dict = {
         "provider": {"type": provider, "region": _REGIONS[provider]},
         "preset": "slim",
         "stages": {"dev": {"enabled": True}},
         "project": {"image": {"repository": "ghcr.io/acme/code"}},
     }
+    if provider == "azure":
+        spec["provider"]["account"] = {"resource_group": "rg-olf"}
     if version is not None:
         spec["cluster"] = {"kubernetes_version": version}
+    if cidrs is not None:
+        spec["cluster"] = {**spec.get("cluster", {}), "api_access_cidrs": cidrs}
     profile = validate_deployment_profile(
         {
             "apiVersion": "openlakeforge.io/v1beta1",
@@ -47,14 +55,14 @@ def _config(tmp_path: Path, provider: str, version: str | None) -> CloudDeployme
 @pytest.mark.parametrize("provider", list(_BACKENDS))
 @pytest.mark.parametrize("version", [None, "latest"])
 def test_latest_or_absent_passes_no_kubernetes_version(tmp_path: Path, provider: str, version: str | None) -> None:
-    variables = _BACKENDS[provider]().foundation_apply_variables(_config(tmp_path, provider, version), _ENV)
+    variables = _BACKENDS[provider]().foundation_apply_variables(_config(tmp_path, provider, version, _CIDRS), _ENV)
 
     assert "kubernetes_version" not in variables
 
 
 @pytest.mark.parametrize("provider", list(_BACKENDS))
 def test_a_pinned_minor_reaches_the_foundation(tmp_path: Path, provider: str) -> None:
-    variables = _BACKENDS[provider]().foundation_apply_variables(_config(tmp_path, provider, "1.32"), _ENV)
+    variables = _BACKENDS[provider]().foundation_apply_variables(_config(tmp_path, provider, "1.32", _CIDRS), _ENV)
 
     assert variables["kubernetes_version"] == "1.32"
 
@@ -88,3 +96,26 @@ def test_the_same_minor_latest_and_an_unknown_running_version_are_not_checked(
     tmp_path: Path, pinned: str, running: str | None
 ) -> None:
     assert _upgrade(tmp_path, pinned, running) is None
+
+
+_CIDR_VARIABLE = {
+    "aws": "public_access_cidrs",
+    "azure": "api_server_authorized_ip_ranges",
+    "scaleway": "api_access_cidrs",
+    "ovhcloud": "api_access_cidrs",
+}
+
+
+@pytest.mark.parametrize("provider", ["scaleway", "ovhcloud"])
+def test_without_api_access_cidrs_no_variable_is_passed(tmp_path: Path, provider: str) -> None:
+    variables = _BACKENDS[provider]().foundation_apply_variables(_config(tmp_path, provider, None), _ENV)
+
+    assert not {"public_access_cidrs", "api_server_authorized_ip_ranges", "api_access_cidrs"} & variables.keys()
+
+
+@pytest.mark.parametrize("provider", list(_BACKENDS))
+def test_api_access_cidrs_reach_the_foundations_variable(tmp_path: Path, provider: str) -> None:
+    config = _config(tmp_path, provider, None, ["203.0.113.0/24"])
+    variables = _BACKENDS[provider]().foundation_apply_variables(config, _ENV)
+
+    assert json.loads(variables[_CIDR_VARIABLE[provider]]) == ["203.0.113.0/24"]

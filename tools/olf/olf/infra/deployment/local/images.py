@@ -9,12 +9,18 @@ from __future__ import annotations
 import hashlib
 import json
 import platform
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 
 from olf.common import log
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.deployment.local.config import LocalDeploymentConfig
-from olf.common.image_build import build_platform_api_image, build_superset_image
+from olf.common.image_build import (
+    build_duckdb_query_image,
+    build_platform_api_image,
+    build_query_gateway_image,
+    build_superset_image,
+)
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.project_revision import LOCAL_IMAGE_REPOSITORY, is_local_image
 
@@ -64,13 +70,20 @@ def load_digest_image_into_kind(
     the result after the digest in each node's containerd closes that gap
     without handing registry credentials to the cluster.
     """
+    from olf.infra.deployment.local import prefetch
+
     repository, digest = split_digest_reference(image)
+    nodes = tools.kind.get_nodes(config.cluster.name, env=env)
+    # A deploy loads the image it builds, and activating the revision asks for it again.
+    if nodes and prefetch.image_present_on_all_nodes(tools.docker, f"{repository}@{digest}", nodes, env=env):
+        log.step(f"Image already present on every kind node: {image}")
+        return
     tagged = f"{repository}:{digest.replace(':', '-')}"
     if not is_local_image(image):  # a local image was tagged this way when it was built
         tools.docker.tag(image, tagged, env=env)
     load_image_into_kind(tagged, config, tools, env=env)
     source, target = containerd_name(tagged), containerd_name(f"{repository}@{digest}")
-    for node in tools.kind.get_nodes(config.cluster.name, env=env):
+    for node in nodes:
         tools.docker.exec_(node, ["ctr", "--namespace=k8s.io", "images", "tag", "--force", source, target], env=env)
 
 
@@ -109,8 +122,45 @@ def prepare_superset_image(config: LocalDeploymentConfig, tools: Toolkit, *, env
     return tagged.rsplit(":", 1)[1]
 
 
-def platform_api_image(config: LocalDeploymentConfig) -> str:
-    """The reference a kind deploy gives a platform API image built from source, named after what it is built from.
+@dataclass(frozen=True)
+class SourceImage:
+    """A platform image a kind deploy builds from the checkout."""
+
+    label: str
+    # What the image copies, hashed in this order into its name: a changed list or order renames it and rolls the pods.
+    sources: tuple[str, ...]
+    build: Callable[..., str]
+
+
+# The key names the image in `config.images` (`<key>_repository`) and in Terraform (`<key>_image`).
+SOURCE_IMAGES = {
+    "platform_api": SourceImage(
+        "platform API",
+        (
+            "images/platform-api/Dockerfile",
+            "images/platform-api/requirements.lock",
+            "packages/core/openlakeforge_core",
+            "packages/lakehouse-services/openlakeforge_services",
+            "packages/platform-api/openlakeforge_platform_api",
+        ),
+        build_platform_api_image,
+    ),
+    "duckdb_query": SourceImage("DuckDB query", ("images/duckdb-query",), build_duckdb_query_image),
+    # The package directory, not its parent, which holds a `.venv` and test caches the image does not copy.
+    "query_gateway": SourceImage(
+        "query gateway",
+        (
+            "images/query-gateway",
+            "packages/core/openlakeforge_core",
+            "packages/query-gateway/openlakeforge_query_gateway",
+        ),
+        build_query_gateway_image,
+    ),
+}
+
+
+def source_image(name: str, config: LocalDeploymentConfig) -> str:
+    """The reference a kind deploy gives the image `name` built from source, named after what it is built from.
 
     Naming it after its sources rather than the built image ID lets `olf infra plan`
     resolve the same reference the apply loads without building anything, and
@@ -118,30 +168,28 @@ def platform_api_image(config: LocalDeploymentConfig) -> str:
     """
     root = config.paths.distribution_root
     digest = hashlib.sha256(config.images.project_code_python_base_image.encode())
-    sources = [root / "images/platform-api/Dockerfile", root / "images/platform-api/requirements.lock"]
-    sources += sorted((root / "packages/platform-api/openlakeforge_platform_api").rglob("*"))
-    for path in sources:
-        if path.is_file() and "__pycache__" not in path.parts:
-            digest.update(path.relative_to(root).as_posix().encode() + b"\0" + path.read_bytes())
-    return f"{config.images.platform_api_repository}:local-{digest.hexdigest()[:12]}"
+    for source in SOURCE_IMAGES[name].sources:
+        for path in [root / source, *sorted((root / source).rglob("*"))]:
+            if path.is_file() and "__pycache__" not in path.parts:
+                digest.update(path.relative_to(root).as_posix().encode() + b"\0" + path.read_bytes())
+    return f"{getattr(config.images, f'{name}_repository')}:local-{digest.hexdigest()[:12]}"
 
 
-def prepare_platform_api_image(
-    config: LocalDeploymentConfig, tools: Toolkit, image: str, *, env: Mapping[str, str]
+def prepare_source_image(
+    name: str, config: LocalDeploymentConfig, tools: Toolkit, image: str, *, env: Mapping[str, str]
 ) -> None:
-    """Make the platform API `image` that `platform_api_variables` chose available to kind.
+    """Make the `image` the deploy chose for `name` available to kind.
 
-    The source-named reference is built from the checkout; any other (the catalog pin or `PLATFORM_API_IMAGE`) is
-    loaded as it is.
+    The source-named reference is built from the checkout; any other (a catalog pin or `<NAME>_IMAGE`) is loaded as
+    it is.
     """
-    reference = platform_api_image(config)
-    if image != reference:
+    if image != source_image(name, config):
         from olf.infra.deployment.local import prefetch
 
         prefetch.load_image_into_nodes(config, tools, image, env=env)
         return
-    log.step("Building the platform API image...")
-    built = build_platform_api_image(config, tools, env=env)
-    tools.docker.tag(built, reference, env=env)
-    log.step("Ensuring the platform API image is available to kind...")
-    load_image_into_kind(reference, config, tools, env=env)
+    spec = SOURCE_IMAGES[name]
+    log.step(f"Building the {spec.label} image...")
+    tools.docker.tag(spec.build(config, tools, env=env), image, env=env)
+    log.step(f"Ensuring the {spec.label} image is available to kind...")
+    load_image_into_kind(image, config, tools, env=env)

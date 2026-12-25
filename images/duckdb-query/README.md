@@ -4,8 +4,9 @@
 ([#888](https://github.com/OpenLakeForge/openlakeforge/issues/888)): DuckDB 2.0.1
 serving Quack on `127.0.0.1:9494`, locked, with a TLS sidecar in front. It runs
 as `nobody` and writes only `/tmp`, so the root filesystem is mounted read-only.
-Publishing it, its catalog pin and the pod's SandboxTemplate are not part of this
-directory yet.
+`olf images build duckdb-query` builds it locally and `release.yml` publishes it; the pod's SandboxTemplate is
+in `infra/terraform/modules/query/duckdb-stage`. The repository catalog pins no digest: a release stamps its own
+image into the payload catalog (`components.images.duckdb_query`).
 
 Two containers of the same image make the pod:
 
@@ -26,6 +27,7 @@ Quack: `python -c "import socket; socket.create_connection(('127.0.0.1', 9494), 
 | --- | --- |
 | `QUACK_TOKEN` | Required, at least 16 characters (Quack itself refuses fewer than 4). |
 | `ALLOWED_DIRECTORIES` | Required, comma-separated; the only paths DuckDB may read or write. |
+| `TMP_SIZE` | Required: the size limit of the volume at `/tmp`, in `Mi` or `Gi`. The chart passes the `emptyDir`'s own `sizeLimit`. |
 | `DUCKDB_THREADS` | Optional, default 2. |
 | `TLS_CERT_FILE`, `TLS_KEY_FILE` | Sidecar only. |
 
@@ -38,6 +40,10 @@ No variable turns the lock off.
    baked extension directory, `temp_directory=/tmp/duckdb`, and `memory_limit` at
    60% of the cgroup's `memory.max` (1 GiB when unlimited): with 75% and Quack's
    defaults a large aggregation after an open cursor was OOMKilled in the spike.
+   `max_temp_directory_size` is 80% of `TMP_SIZE`: Kubernetes evicts a pod whose
+   `/tmp` outgrows its limit, so a query that spills more fails first, with
+   DuckDB's `Out of Memory Error` naming that setting, and the pod keeps
+   answering. Nothing else is known to write to `/tmp`; the other 20% is margin.
 2. `LOAD`s `httpfs`, `avro`, `iceberg` and `quack`, installed at build.
 3. `quack_serve` on `127.0.0.1:9494`. It fails once the configuration is locked,
    so it comes before the lock.
@@ -55,8 +61,9 @@ The `duckdb-query` job in `checks.yml` builds the image, starts it read-only wit
 test token, runs `probe.py` (mounted, not baked in) inside it through Quack, then
 times `docker stop`. `probe.py` expects `select 42` to answer, and every escape it
 tries (file reads, `INSTALL`/`LOAD`, `SET lock_configuration = false`, `ATTACH`,
-`COPY`) and a wrong token to be refused. To run it locally, follow the job's steps
-with docker.
+`COPY`) and a wrong token to be refused. It also expects a query that spills past
+the limit to fail with DuckDB's error and the next query to answer. To run it
+locally, follow the job's steps with docker.
 
 ## Lock file
 

@@ -167,6 +167,12 @@ variable "catalog_contract" {
   })
 }
 
+variable "trino_enabled" {
+  description = "Whether the stage has a Trino. False leaves the Trino host, port, catalog and dbt user out of the run pods' environment."
+  type        = bool
+  default     = true
+}
+
 variable "query_contract" {
   description = "Query-engine contract consumed by dbt and the runtime. `service_namespace` is where the shared query service runs, which is not this instance's namespace on a stage-aware cluster."
   type = object({

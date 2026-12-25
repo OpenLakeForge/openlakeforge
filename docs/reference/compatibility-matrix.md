@@ -76,7 +76,7 @@ The exact version `.terraform.lock.hcl` pins for each root -- what a consumer of
 
 ## Managed toolchain
 
-Terraform, Helm, kubectl, and kind are provisioned by `olf toolchain` (#127) rather than installed by the consumer; versions below are what the current release provisions.
+Terraform, Helm, kubectl, and kind are provisioned by `olf toolchain` rather than installed by the consumer; versions below are what the current release provisions.
 
 | Tool | Version |
 | --- | --- |
@@ -108,7 +108,7 @@ Terraform, Helm, kubectl, and kind are provisioned by `olf toolchain` (#127) rat
 | platform_api | `ghcr.io/openlakeforge/openlakeforge/platform-api:0.8.0@sha256:09f5be378318348abbdfa8884d6bb43c4eba34e75bbb103f20d4ef0ebfc43c45` |
 | polaris | `apache/polaris:1.9.0@sha256:bc548500f5ba8e798b7f8e107ad0b8fbd5b5c6d0c5437f56c5ca101219b796d0` |
 | polaris_admin_tool | `apache/polaris-admin-tool:1.9.0@sha256:9ec2467615132f6a837b13fcbb8be23d770c0ffa5a8bb90faf8ebdf513ab14a0` |
-| portal | `ghcr.io/openlakeforge/openlakeforge-portal:0.7.7@sha256:b503f7a8ed4c2108bfbd6fea8b41e424230df3691e96a0fe41a371dfef5f0bf2` |
+| portal | `ghcr.io/openlakeforge/openlakeforge-portal:0.7.9@sha256:24c78f097a65ffacbdc13501ea8109eda3a7bab4591c6993f89130cdf1ec49fd` |
 | postgres | `postgres:18.7-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71` |
 | project_code_base | `python:3.12.16-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b` |
 | prometheus | `prom/prometheus:v3.13.5@sha256:aafa9d694e6a883c02db516d9f6e5b84e14195f49a2a6456a4cca815edda72b9` |
@@ -131,7 +131,7 @@ Terraform, Helm, kubectl, and kind are provisioned by `olf toolchain` (#127) rat
 | OVHcloud | Managed Kubernetes (MKS) | OVHcloud Object Storage (S3-compatible), STS off | Polaris (in-cluster) | PostgreSQL (in-cluster) |
 | On-prem | your K3s cluster | SeaweedFS (in-cluster) or your S3-compatible store, STS off | Polaris (in-cluster) | PostgreSQL (in-cluster) |
 
-Trino reaches a Polaris catalog's data files in one of two modes (ADR 0019 D4); the catalog is keyless in both. On a store with STS (SeaweedFS), Trino holds no storage key and Polaris vends table-scoped credentials (provider contract `stages.<stage>.storage.sts_endpoint`). On a store without STS, Trino reads with the stage's key from a Secret; the contract accepts that only for the generic S3-compatible adapter, the local root proves it against SeaweedFS's S3 port (`storage_sts = false`), and no external store is qualified for it (#336, #337). AWS on Polaris (#681) is not qualified yet.
+Trino reaches a Polaris catalog's data files in one of two modes (ADR 0019 D4); the catalog is keyless in both. On a store with STS (SeaweedFS), Trino holds no storage key and Polaris vends table-scoped credentials (provider contract `stages.<stage>.storage.sts_endpoint`). On a store without STS, Trino reads with the stage's key from a Secret; the contract accepts that only for the generic S3-compatible adapter, the local root proves it against SeaweedFS's S3 port (`storage_sts = false`), and no external store is qualified for it. AWS on Polaris (#681) is not qualified yet.
 
 ## Supported upgrade paths
 

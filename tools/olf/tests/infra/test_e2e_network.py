@@ -100,9 +100,15 @@ def test_can_i_fails_instead_of_reading_an_error_as_no(
         assert _network._can_i(cfg, "system:serviceaccount:olf-dev:x", "list", "secrets") is expected  # type: ignore[arg-type]
 
 
-def _grants(rules: list[dict], subject: tuple[str, str], kind: str = "Role", role: str = "r") -> list[str]:
+def _grants(
+    rules: list[dict],
+    subject: tuple[str, str],
+    kind: str = "Role",
+    role: str = "r",
+    bound_in: str | None = "olf-system",
+) -> list[str]:
     binding = {
-        "metadata": {"namespace": "olf-system"},
+        "metadata": {"namespace": bound_in} if bound_in else {},
         "roleRef": {"kind": kind, "name": role},
         "subjects": [{"kind": "ServiceAccount", "namespace": subject[0], "name": subject[1]}],
     }
@@ -143,6 +149,16 @@ def test_serviceaccount_groups_reach_every_olf_account() -> None:
     assert _network._subjects(binding, accounts) == [("olf-dev", "default")]
 
 
+def test_a_secret_read_bound_to_every_authenticated_caller_is_reported() -> None:
+    binding = {
+        "metadata": {"namespace": "olf-system"},
+        "roleRef": {"kind": "Role", "name": "r"},
+        "subjects": [{"kind": "Group", "name": "system:authenticated"}],
+    }
+    role = {"rules": [_rule(["secrets"], ["get"])]}
+    assert _network.grant_problems([binding], lambda *_: role, [("olf-dev", "default")])
+
+
 def test_secret_pins_must_match_the_documented_names() -> None:
     sa = ("olf-system", "polaris-bootstrap")
     assert not _grants([_rule(["secrets"], ["create"]), _rule(["secrets"], ["get"], ["polaris-token-broker"])], sa)
@@ -177,10 +193,19 @@ def test_the_superset_users_job_may_read_only_the_platform_api_superset_secrets(
     assert _grants([_rule(["secrets"], ["get"], ["superset-credentials"])], sa)
 
 
+def test_the_gateway_key_job_may_read_only_its_own_stages_key() -> None:
+    sa = ("olf-system", "query-gateway-key-dev")
+    for name in ("olf-query-gateway-key-dev", "query-gateway-key"):
+        assert not _grants([_rule(["secrets"], ["create"]), _rule(["secrets"], ["get"], [name])], sa)
+    assert _grants([_rule(["secrets"], ["get"], ["olf-query-gateway-key-prod"])], sa)
+    assert _grants([_rule(["secrets"], ["get"])], sa)
+
+
 def test_service_accounts_cover_every_deployed_stage(monkeypatch: pytest.MonkeyPatch) -> None:
     def fake(_cfg: object, argv: list[str], **_k: object) -> str:
         if argv[:2] == ["get", "namespace"]:
-            return "" if argv[2] == "olf-prod" else f"namespace/{argv[2]}"
+            names = argv[2 : argv.index("--ignore-not-found")]
+            return "\n".join(f"namespace/{name}" for name in names if not name.startswith("olf-prod"))
         return json.dumps({"items": [{"metadata": {"name": f"sa-{argv[argv.index('-n') + 1]}"}}]})
 
     monkeypatch.setattr(_network, "kubectl", fake)
@@ -191,6 +216,10 @@ def test_service_accounts_cover_every_deployed_stage(monkeypatch: pytest.MonkeyP
     assert "olf-uat" in found
     assert "olf-log-collector" in found  # the collector's ServiceAccount stays audited
     assert "olf-prod" not in found
+    # The DuckDB engine's namespaces are audited too, but the negative-flow probes are not placed by them.
+    assert {"olf-dev-query", "agent-sandbox-system"} <= found
+    assert "olf-prod-query" not in found
+    assert not {"olf-dev-query", "agent-sandbox-system"} & set(_network._olf_namespaces(cfg))  # type: ignore[arg-type]
 
 
 def test_untrusted_namespace_is_deleted_and_awaited_before_create(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -445,6 +474,35 @@ def test_the_ingress_check_skips_a_stack_without_an_ingress(monkeypatch: pytest.
     _network.check_ingress_callers(cfg, FLOWS)  # type: ignore[arg-type]
 
 
+def test_the_agent_sandbox_controller_may_run_pods_in_the_query_namespaces_only() -> None:
+    sa = ("agent-sandbox-system", "agent-sandbox-controller")
+    role = ("ClusterRole", "agent-sandbox-controller")
+    resources = ["persistentvolumeclaims", "pods", "services"]
+    verbs = ["create", "delete", "get", "list", "patch", "update", "watch"]
+    for namespace in ("olf-dev-query", "olf-prod-query"):
+        assert not _grants([_rule(resources, verbs)], sa, *role, namespace)
+    # The release manifest's own cluster-wide binding (None), the controller's namespace, and any other.
+    for elsewhere in (None, "agent-sandbox-system", "olf-dev", "olf-system", "kube-system"):
+        assert _grants([_rule(resources, verbs)], sa, *role, elsewhere)
+    assert _grants([_rule([*resources, "secrets"], verbs)], sa, *role, "olf-dev-query")
+    assert _grants([_rule(resources, verbs)], sa, "ClusterRole", "another", "olf-dev-query")
+    # The same account name in another namespace, and another account of the controller's.
+    for other in (("olf-system", "agent-sandbox-controller"), ("agent-sandbox-system", "another")):
+        assert _grants([_rule(resources, verbs)], other, *role, "olf-dev-query")
+
+
+def test_the_agent_sandbox_controller_changes_nothing_outside_the_query_namespaces() -> None:
+    sa = ("agent-sandbox-system", "agent-sandbox-controller")
+    role = ("ClusterRole", "agent-sandbox-controller-extensions")
+    # Neither rule creates a workload, so the general check would let both through.
+    for rule in (_rule(["pods"], ["patch", "update"]), _rule(["networkpolicies"], ["delete"])):
+        assert not _grants([rule], sa, *role, "olf-dev-query")
+        assert _grants([rule], sa, *role, None)
+    assert not _grants([_rule(["leases", "events"], ["create"])], sa, "Role", "r", "agent-sandbox-system")
+    # The general check still applies there.
+    assert _grants([_rule(["secrets"], ["get"])], sa, "Role", "r", "agent-sandbox-system")
+
+
 def test_dagster_may_only_create_secrets() -> None:
     sa, role = ("olf-dev", "dagster"), "dagster-floe-profile-secret"
     assert not _grants([_rule(["secrets"], ["create"])], sa, "Role", role)
@@ -478,3 +536,55 @@ def test_pod_ip_never_selects_a_probe_pod(monkeypatch: pytest.MonkeyPatch) -> No
     cfg = SimpleNamespace()
     assert _network._pod_ip(cfg, "olf-system", {"app": "openmetadata"}) == "10.0.0.5"  # type: ignore[arg-type]
     assert seen[0][seen[0].index("-l") + 1] == f"app=openmetadata,!{_network._PROBE_LABEL}"
+
+
+def test_with_no_coordinator_anywhere_the_negative_flows_probe_no_trino(monkeypatch: pytest.MonkeyPatch) -> None:
+    connected: list[str] = []
+
+    @contextlib.contextmanager
+    def probe(_cfg: object, namespace: str, _labels: dict, _name: str) -> Iterator[str]:
+        yield namespace
+
+    def connect(_cfg: object, namespace: str, _pod: str, ip: str, _port: int) -> int:
+        connected.append(ip)
+        return 0 if namespace == "olf-dev" else 28
+
+    monkeypatch.setattr(_network, "kubectl", lambda *_a, **_k: "")
+    monkeypatch.setattr(
+        _network, "_pod_ip", lambda _cfg, _ns, labels: None if labels == _network.TRINO_LABELS else "10.0.0.1"
+    )
+    monkeypatch.setattr(_network, "_olf_namespaces", lambda _cfg: ["olf-system", "olf-dev"])
+    monkeypatch.setattr(_network, "_probe_pod", probe)
+    monkeypatch.setattr(_network, "workload_ports", lambda _document, _workload: [1234])
+    monkeypatch.setattr(_network, "stage_wide", lambda _document: {(w, 1234) for w in _network.PROTECTED})
+    monkeypatch.setattr(_network, "_connect", connect)
+    monkeypatch.setattr(_network, "_connect_after_policy_lag", connect)
+    cfg = SimpleNamespace(
+        namespace="olf-dev", platform_namespace="olf-system", log_collector_namespace="olf-log-collector", environ={}
+    )
+
+    _network.check_negative_flows(cfg, FLOWS)  # type: ignore[arg-type]
+
+    assert set(connected) == {"10.0.0.1"}
+
+
+@pytest.mark.parametrize(
+    ("enabled", "dropped"), [(False, {"F45", "F46", "F47", "F48", "F49", "F50", "F51"}), (True, set())]
+)
+def test_the_flow_checks_see_the_metrics_rows_only_with_metrics_on(
+    monkeypatch: pytest.MonkeyPatch, enabled: bool, dropped: set[str]
+) -> None:
+    contracts = {"shared": {"observability": {"metrics": {"enabled": enabled}}}}
+    seen: list[dict] = []
+    monkeypatch.setattr(_network, "load_provider_contracts_or_raise", lambda _cfg: contracts)
+    monkeypatch.setattr(_network, "load_flows", lambda _cfg: FLOWS)
+    monkeypatch.setattr(_network, "check_positive_flows", lambda _cfg, document: seen.append(document) or set())
+    monkeypatch.setattr(_network, "check_negative_flows", lambda _cfg, document, _served: seen.append(document))
+    monkeypatch.setattr(_network, "check_ingress_callers", lambda _cfg, document: seen.append(document))
+    monkeypatch.setattr(_network, "check_rbac", lambda _cfg: None)
+
+    _network.check_network_and_rbac(None)  # type: ignore[arg-type]
+
+    assert len(seen) == 3
+    for document in seen:
+        assert document["flows"] == [row for row in FLOWS["flows"] if row["id"] not in dropped]

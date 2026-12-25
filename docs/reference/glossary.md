@@ -33,7 +33,7 @@ alphabetical order. Each entry names the file or command that defines it.
 | Namespace (catalog) | A single-level catalog schema: `<domain>_silver` or `<product>_gold`. Not a Kubernetes namespace. |
 | Perimeter | The oauth2-proxy layer in front of every route except the login page. It admits a user only when their role holds a grant for the service. |
 | Platform phase | The second `olf infra deploy` phase: it deploys the shared services in `olf-system` and each stage's services. |
-| Portal | The landing page at the base domain that links every published route. |
+| Portal | The landing page at the base domain that links the published routes, leaving out Trino's on a DuckDB stack. |
 | Preset | `slim` or `full`. `full` turns on `analytics` and `governance` by default. |
 | Project revision | An immutable build of the project (descriptors, contracts, dbt, Dagster code, image digest) made by `olf infra project build` and promoted between stages unchanged. |
 | Provider contract | A provider-neutral description of a capability (catalog, storage, access, identity), so local, AWS and Azure expose the same shape with different implementations. |

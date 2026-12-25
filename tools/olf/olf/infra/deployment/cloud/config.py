@@ -4,11 +4,10 @@ Mirrors `olf.common.deployment.local.config`: plain frozen dataclasses with
 `from_environment` classmethods built on the same `${VAR:-default}`
 fallback semantics (`olf.common.deployment.env_settings`). Only the genuinely
 provider-neutral settings live here - project-code image
-selection, Helm chart caching, the platform Terraform var-file/retry
+selection, Helm chart caching, the platform Terraform retry
 policy. Foundation-specific settings (AWS
 region/node sizing/instance types; Azure node count/ACR name prefix) stay
-in `cloud/aws.py`/`cloud/azure.py`, matching the shell scripts' own
-provider split.
+in `cloud/aws.py`/`cloud/azure.py`.
 
 `Profile` (not the shell's ad hoc `ENABLE_GOVERNANCE`/`ENABLE_ANALYTICS`
 variables) drives Full/Slim behavior here too: the preset is a typed
@@ -34,6 +33,7 @@ from olf.common.profile import resolve_declared_project
 from olf.common.provider_traits import provider_traits
 from olf.common.tooling.process import ProcessRunner
 from olf.common.tooling.retry import RetryPolicy
+from olf.infra.deployment.cloud.tfvars import LegacyTfvars, find_legacy_tfvars
 
 
 def _git_sha_tag(repo_root: Path) -> str | None:
@@ -115,8 +115,7 @@ class CloudImageSettings:
 
         `project_code_repository` is empty when not explicitly
         overridden via `PROJECT_CODE_IMAGE_REPOSITORY` - `CloudProvider` fills in the
-        foundation-derived registry (ECR/ACR) once it resolves, mirroring
-        the shell scripts' `${VAR:-$(terraform output ...)}` fallback.
+        foundation-derived registry (ECR/ACR) once it resolves.
 
         `published`: a `repository:version@sha256:...` example image to deploy as it is instead of building and
         pushing one to the provider registry. The cluster pulls it from the public registry, so no pull is repeated
@@ -163,7 +162,7 @@ _CLOUD_ANALYTICS_CHARTS = ("superset",)
 
 
 def deploys_traefik(context: DeploymentContext) -> bool:
-    """Whether the root deploys Traefik for this profile (#1673, #1626).
+    """Whether the root deploys Traefik for this profile.
 
     Only the Scaleway and OVHcloud roots do; AWS and Azure read no `spec.access`, so their charts, forward
     and readiness line stay as they are.
@@ -200,12 +199,7 @@ def _cloud_chart_names(scope: str, features: DeploymentFeatures) -> tuple[str, .
 
 @dataclass(frozen=True)
 class CloudChartSettings:
-    """A resolved `ChartSetting` per chart a given cloud scope deploys.
-
-    Generalizes what used to be ten Trino/Dagster-only fields on this class -
-    see `olf.common.deployment.charts.resolve_chart_settings`, which both this and
-    `local.config.ChartSettings` now share.
-    """
+    """A resolved `ChartSetting` per chart a given cloud scope deploys."""
 
     settings: Mapping[str, ChartSetting]
 
@@ -251,50 +245,18 @@ class CloudChartSettings:
 
 @dataclass(frozen=True)
 class CloudTerraformSettings:
-    """The platform Terraform apply's var-file and retry policy.
+    """The platform Terraform apply's retry policy, and the tfvars files olf found and will refuse.
 
-    Foundation-level tfvars handling (AWS: optional; Azure: required) is a
-    genuine provider difference and stays in `cloud/aws.py`/`cloud/azure.py`
-    - `var_file` only covers the platform apply, which AWS var-files and
-    Azure does not (Azure's platform apply never takes a tfvars file; that is
-    a documented rule in docs/guides/cloud/deploy-to-azure.md, not an
-    incidental default).
-
-    `foundation_var_file` is the separate channel an explicit `--var-file`
-    CLI override travels through for Azure foundation operations: it must
-    never also populate `var_file`, or a combined `olf infra deploy --provider
-    azure --var-file <foundation.tfvars>` run would forward that file into
-    the platform apply too and fail Terraform's `-var-file` validation
-    there (Azure's platform root declares none of the foundation-only
-    variables a foundation tfvars file sets). AWS has no equivalent field -
-    it deliberately reuses `var_file` for both phases (see
-    `cloud/aws.py::foundation_tfvars_file`'s docstring).
+    Cloud Terraform runs on the variables olf derives from the profile; a hand-edited tfvars file is not read
+    (`cloud/tfvars.py`).
     """
 
-    var_file: Path | None
     apply_retry: RetryPolicy
-    foundation_var_file: Path | None = None
+    legacy_tfvars: LegacyTfvars = ()
 
     @classmethod
-    def from_environment(
-        cls, environ: Mapping[str, str], *, repo_root: Path, platform_terraform_dir: Path, scope: str
-    ) -> CloudTerraformSettings:
-        resolved: Path | None = None
-        if provider_traits(scope).platform_reuses_tfvars:
-            # AWS's platform apply reuses the same AWS_TFVARS_FILE (mandatory
-            # account tags) as the foundation apply - unlike Azure, whose platform
-            # Terraform root declares no foundation-only variables at all
-            # (resource_group_name, location, node_vm_size, ...) and would fail
-            # `-var-file` validation if AZURE_TFVARS_FILE were passed to it.
-            raw = environ.get("AWS_TFVARS_FILE") or ""
-            if raw:
-                candidate = Path(raw)
-                resolved = candidate if candidate.is_absolute() else repo_root / candidate
-            else:
-                default_tfvars = platform_terraform_dir / "sandbox.tfvars"
-                resolved = default_tfvars if default_tfvars.is_file() else None
+    def from_environment(cls, environ: Mapping[str, str], *, scope: str) -> CloudTerraformSettings:
         return cls(
-            var_file=resolved,
             apply_retry=RetryPolicy(
                 max_attempts=int(_env(environ, f"{scope.upper()}_UP_RETRY_ATTEMPTS", "4")),
                 delay_seconds=float(_env(environ, f"{scope.upper()}_UP_RETRY_DELAY_SECONDS", "20.0")),
@@ -339,36 +301,17 @@ class CloudDeploymentConfig:
         distribution_root = context.paths.distribution_root
         raw_tag = environ.get(f"{scope.upper()}_IMAGE_TAG")
         tag = raw_tag if raw_tag else default_image_tag(project_root, scope=scope, distribution_root=distribution_root)
-        terraform = CloudTerraformSettings.from_environment(
-            environ,
-            repo_root=project_root,
-            platform_terraform_dir=context.paths.platform_terraform_dir,
-            scope=scope,
+        terraform = replace(
+            CloudTerraformSettings.from_environment(environ, scope=scope),
+            legacy_tfvars=find_legacy_tfvars(
+                scope,
+                environ,
+                repo_root=project_root,
+                foundation_dir=context.paths.foundation_terraform_dir,
+                platform_dir=context.paths.platform_terraform_dir,
+                var_file=var_file,
+            ),
         )
-        if var_file is not None:
-            # Terraform runs with `-chdir=<foundation-or-platform-root>`, so
-            # a relative `--var-file` would resolve beneath whichever
-            # Terraform root happens to run first (AWS reuses this override
-            # across two different roots), not beneath either root proper.
-            # Normalize against project_root, not distribution_root: the
-            # tfvars file is the user's own account/tag configuration, which
-            # for an installed deployment with --project-root lives in their
-            # writable project, never inside the read-only distribution
-            # payload. Matches `AWS_TFVARS_FILE`'s resolution just above.
-            if not var_file.is_absolute():
-                var_file = project_root / var_file
-            # AWS reuses the same explicit override for both foundation and
-            # platform (var_file); Azure's platform apply must NEVER see a
-            # tfvars file (docs/guides/cloud/deploy-to-azure.md), so the override travels through
-            # foundation_var_file only, leaving var_file untouched (None).
-            if provider_traits(scope).platform_reuses_tfvars:
-                terraform = CloudTerraformSettings(
-                    var_file=var_file, apply_retry=terraform.apply_retry, foundation_var_file=var_file
-                )
-            else:
-                terraform = CloudTerraformSettings(
-                    var_file=terraform.var_file, apply_retry=terraform.apply_retry, foundation_var_file=var_file
-                )
         images = CloudImageSettings.from_environment(
             environ,
             scope=scope,

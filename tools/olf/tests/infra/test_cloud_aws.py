@@ -6,19 +6,16 @@ from pathlib import Path
 
 import pytest
 from _cloud_support import with_tags
-from _tooling_support import RecordedCall, RecordingRunner
+from _tooling_support import RecordedCall, RecordingRunner, _fail, _ok, _toolkit
 
 from olf.common.deployment.context import DeploymentContext, Profile
 from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
 from olf.common.profile import DeploymentProfile, Preset, Provider, ProviderSpec, StageName, StageSpec, resolve_topology
 from olf.common.tooling.process import CommandResult
-from olf.common.tooling.resolver import PathExecutableResolver
-from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.aws import AwsBackend
 from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 
-_TOOLS = ("terraform", "docker", "kind", "kubectl", "helm", "aws", "az")
 _FACTS = FoundationFacts(
     cluster_name="eks-openlakeforge-poc",
     kube_context="eks-openlakeforge-poc",
@@ -53,35 +50,9 @@ def _config(tmp_path: Path, *, profile: Profile = Profile.FULL) -> CloudDeployme
             stages=(StageSpec(name=StageName.DEV),),
         )
     )
+    topology = replace(topology, api_access_cidrs=("203.0.113.0/24",))
     context = DeploymentContext.aws(repo_root=tmp_path, profile=profile, topology=topology)
     return CloudDeploymentConfig.from_environment({}, context=context)
-
-
-def _toolkit(runner: RecordingRunner) -> Toolkit:
-    from olf.common.tooling.docker import Docker
-    from olf.common.tooling.helm import Helm
-    from olf.common.tooling.kind import Kind
-    from olf.common.tooling.kubectl import Kubectl
-    from olf.common.tooling.terraform import Terraform
-
-    resolver = PathExecutableResolver(overrides={t: Path(t) for t in _TOOLS})
-    return Toolkit(
-        runner=runner,
-        resolver=resolver,
-        terraform=Terraform(runner, resolver),
-        helm=Helm(runner, resolver),
-        kubectl=Kubectl(runner, resolver),
-        docker=Docker(runner, resolver),
-        kind=Kind(runner, resolver),
-    )
-
-
-def _ok(stdout: str = "") -> CommandResult:
-    return CommandResult(argv=(), returncode=0, stdout=stdout, stderr="", duration_seconds=0.0)
-
-
-def _fail(stderr: str = "") -> CommandResult:
-    return CommandResult(argv=(), returncode=1, stdout="", stderr=stderr, duration_seconds=0.0)
 
 
 def test_scope_is_aws() -> None:
@@ -139,31 +110,13 @@ def test_foundation_variables_use_the_profile_region(tmp_path: Path) -> None:
             stages=(StageSpec(name=StageName.DEV),),
         )
     )
+    topology = replace(topology, api_access_cidrs=("203.0.113.0/24",))
     context = DeploymentContext.aws(repo_root=tmp_path, topology=topology)
     config = CloudDeploymentConfig.from_environment({}, context=context)
 
     variables = AwsBackend().foundation_apply_variables(config, {"AWS_REGION": "eu-west-1"})
 
     assert variables["aws_region"] == "eu-west-3"
-
-
-def test_foundation_tfvars_file_is_none_when_absent(tmp_path: Path) -> None:
-    backend = AwsBackend()
-    foundation_dir = tmp_path / "infra/terraform/foundations/aws-eks"
-    foundation_dir.mkdir(parents=True)
-
-    assert backend.foundation_tfvars_file({}, repo_root=tmp_path, foundation_terraform_dir=foundation_dir) is None
-
-
-def test_foundation_tfvars_file_defaults_to_sandbox_tfvars_when_present(tmp_path: Path) -> None:
-    backend = AwsBackend()
-    foundation_dir = tmp_path / "infra/terraform/foundations/aws-eks"
-    foundation_dir.mkdir(parents=True)
-    (foundation_dir / "sandbox.tfvars").write_text('region = "eu-west-1"\n')
-
-    resolved = backend.foundation_tfvars_file({}, repo_root=tmp_path, foundation_terraform_dir=foundation_dir)
-
-    assert resolved == foundation_dir / "sandbox.tfvars"
 
 
 def test_resolve_foundation_facts_reads_all_four_outputs(tmp_path: Path) -> None:
@@ -394,3 +347,12 @@ def test_profile_tags_reach_the_foundation_and_platform_as_default_tags_and_abse
     assert "default_tags" not in AwsBackend().platform_apply_variables(plain, _FACTS)
     assert json.loads(AwsBackend().foundation_apply_variables(tagged, {})["default_tags"]) == expected
     assert json.loads(AwsBackend().platform_apply_variables(tagged, _FACTS)["default_tags"]) == expected
+
+
+def test_the_api_allowlist_is_required(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    topology = replace(config.context.topology, api_access_cidrs=())
+    config = replace(config, context=replace(config.context, topology=topology))
+
+    with pytest.raises(DeploymentPreconditionError, match=r"spec\.cluster\.api_access_cidrs"):
+        AwsBackend().foundation_apply_variables(config, {})

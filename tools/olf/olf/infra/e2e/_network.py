@@ -31,7 +31,7 @@ from olf.common import log
 from olf.common.deployment.context import stage_namespace
 from olf.common.profile import StageName
 from olf.infra import k8s
-from olf.infra.e2e._shell import E2EConfig, E2EError, kubectl
+from olf.infra.e2e._shell import E2EConfig, E2EError, kubectl, load_provider_contracts_or_raise
 from olf.infra.pod_security import CONTAINER_SECURITY_CONTEXT, POD_SECURITY_CONTEXT
 
 FLOWS_FILE = "release/network-flows.yaml"
@@ -100,6 +100,8 @@ E1_PINS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("platform-api-superset-users", ("platform-api-superset-*", "platform-api-superset")),
     # ADR 0017 F36: the Job that mints the query signing key reads only that Secret.
     ("platform-api-query-signing-key", ("platform-api-query-signing-key",)),
+    # ADR 0026 D8: each stage's Job mints its query gateway's key in olf-system and copies it to the query namespace.
+    *((f"query-gateway-key-{s}", ("query-gateway-key", f"olf-query-gateway-key-{s}")) for s in StageName),
 )
 # ADR 0017 E2 to E5: (role kind, role glob, subject glob, the only resources a risky rule may name).
 EXCEPTIONS: tuple[tuple[str, str, str, frozenset[str]], ...] = (
@@ -109,6 +111,13 @@ EXCEPTIONS: tuple[tuple[str, str, str, frozenset[str]], ...] = (
     ("Role", "cert-manager*", "cert-manager*", frozenset({"secrets"})),  # E5: the webhook's dynamic-serving Role
     ("ClusterRole", "cert-manager*", "cert-manager*", frozenset({"secrets", "pods", "services"})),  # E5 + solvers
 )
+# ADR 0017 E7: the agent-sandbox controller creates pods in the DuckDB query namespaces, through this ClusterRole.
+# Outside them it may touch none of what it writes there.
+SANDBOX_CONTROLLER = ("agent-sandbox-system", "agent-sandbox-controller")
+QUERY_NAMESPACES = frozenset(f"{stage_namespace(stage)}-query" for stage in StageName)
+E7_RESOURCES = frozenset({"persistentvolumeclaims", "pods", "services"})
+E7 = ("ClusterRole", "agent-sandbox-controller", "agent-sandbox-controller", E7_RESOURCES)
+E7_CONFINED = E7_RESOURCES | {"networkpolicies", "*"}
 
 
 def _selector(labels: dict[str, str]) -> str:
@@ -470,9 +479,17 @@ def _olf_namespaces(cfg: E2EConfig) -> list[str]:
     return found
 
 
+def _engine_namespaces(cfg: E2EConfig) -> list[str]:
+    """The DuckDB engine's namespaces where they exist: each stage's query namespace and agent-sandbox's. Apart from
+    `_olf_namespaces`, which also places the negative-flow probes."""
+    wanted = [*(f"{stage_namespace(stage)}-query" for stage in StageName), "agent-sandbox-system"]
+    get = ["get", "namespace", *wanted, "--ignore-not-found", "-o", "name"]
+    return [line.removeprefix("namespace/") for line in kubectl(cfg, get, capture=True, retry_transient=True).split()]
+
+
 def _service_accounts(cfg: E2EConfig) -> list[tuple[str, str]]:
     found = []
-    for namespace in _olf_namespaces(cfg):
+    for namespace in (*_olf_namespaces(cfg), *_engine_namespaces(cfg)):
         get = ["get", "serviceaccount", "-n", namespace, "-o", "json"]
         items = json.loads(kubectl(cfg, get, capture=True, retry_transient=True))["items"]
         found += [(namespace, item["metadata"]["name"]) for item in items]
@@ -529,23 +546,29 @@ def check_rbac(cfg: E2EConfig) -> None:
 
 
 def _subjects(binding: dict[str, Any], accounts: list[tuple[str, str]]) -> list[tuple[str, str]]:
-    """The OLF ServiceAccounts a binding reaches, expanding the `system:serviceaccounts[:<ns>]` groups."""
+    """The OLF ServiceAccounts a binding reaches, expanding the groups every ServiceAccount token is in."""
     found: set[tuple[str, str]] = set()
     for subject in binding.get("subjects") or []:
         name = subject.get("name", "")
         if subject.get("kind") == "ServiceAccount":
             if subject.get("namespace") in {a[0] for a in accounts}:
                 found.add((subject["namespace"], name))
-        elif subject.get("kind") == "Group" and name == SERVICE_ACCOUNT_GROUP:
+        elif subject.get("kind") == "Group" and name in (SERVICE_ACCOUNT_GROUP, "system:authenticated"):
             found |= set(accounts)
         elif subject.get("kind") == "Group" and name.startswith(SERVICE_ACCOUNT_GROUP + ":"):
             found |= {a for a in accounts if a[0] == name.removeprefix(SERVICE_ACCOUNT_GROUP + ":")}
     return sorted(found)
 
 
-def _rule_problem(kind: str, role: str, subject: str, rule: dict[str, Any]) -> bool:
-    """True when this rule is not covered by ADR 0017 for the subject (E1 pins, E2 to E5 tuples)."""
+def _rule_problem(kind: str, role: str, account: tuple[str, str], bound_in: str | None, rule: dict[str, Any]) -> bool:
+    """True when this rule, bound in a namespace or (None) cluster-wide, is not covered by ADR 0017 for the account
+    (E1 pins, E2 to E5 tuples, E7)."""
     resources, verbs = set(rule.get("resources") or []), set(rule.get("verbs") or [])
+    subject, exceptions = account[1], EXCEPTIONS
+    if account == SANDBOX_CONTROLLER and bound_in in QUERY_NAMESPACES:
+        exceptions = (*EXCEPTIONS, E7)
+    elif account == SANDBOX_CONTROLLER and resources & E7_CONFINED:
+        return True
     names = rule.get("resourceNames") or []
     pins = next((patterns for glob, patterns in E1_PINS if fnmatch.fnmatch(subject, glob)), None)
     if pins is not None:
@@ -565,7 +588,7 @@ def _rule_problem(kind: str, role: str, subject: str, rule: dict[str, Any]) -> b
         return True
     return not any(
         kind == k and fnmatch.fnmatch(role, r) and fnmatch.fnmatch(subject, s) and resources <= allowed
-        for k, r, s, allowed in EXCEPTIONS
+        for k, r, s, allowed in exceptions
     )
 
 
@@ -584,7 +607,7 @@ def grant_problems(
         role = get_role(ref, role_namespace)
         for namespace, name in subjects:
             for rule in role.get("rules") or []:
-                if _rule_problem(ref["kind"], ref["name"], name, rule):
+                if _rule_problem(ref["kind"], ref["name"], (namespace, name), role_namespace, rule):
                     problems.append(
                         f"{ref['kind']} {ref['name']} (bound in {role_namespace or 'cluster'}) gives "
                         f"{namespace}/{name} what ADR 0017 does not name: {rule.get('resources')} "
@@ -633,8 +656,22 @@ def _label_drift(cfg: E2EConfig) -> list[str]:
     return label_drift(load_flows(cfg)["workloads"], pods["items"])
 
 
+def rendered_flows(cfg: E2EConfig, document: dict[str, Any]) -> dict[str, Any]:
+    """The flow table as the root renders it: without metrics, no row with Prometheus or kube-state-metrics on either
+    end (ADR 0024), so none of them is probed even where its other end is deployed."""
+    if load_provider_contracts_or_raise(cfg)["shared"]["observability"]["metrics"]["enabled"]:
+        return document
+    metrics = [document["workloads"][name] for name in ("prometheus", "kube-state-metrics")]
+    flows = []
+    for row in document["flows"]:
+        sources = row["from"] if isinstance(row["from"], list) else [row["from"]]
+        if not any(end.get("pods") in metrics for end in [*sources, row["to"]]):
+            flows.append(row)
+    return {**document, "flows": flows}
+
+
 def check_network_and_rbac(cfg: E2EConfig) -> None:
-    document = load_flows(cfg)
+    document = rendered_flows(cfg, load_flows(cfg))
     served = check_positive_flows(cfg, document)
     check_negative_flows(cfg, document, frozenset(served))
     check_ingress_callers(cfg, document)

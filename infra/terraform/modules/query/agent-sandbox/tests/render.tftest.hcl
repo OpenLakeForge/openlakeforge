@@ -8,6 +8,7 @@ variables {
   manifest_path    = "tests/agent-sandbox-fixture.yaml"
   image            = "registry.k8s.io/agent-sandbox/agent-sandbox-controller:v1@sha256:0000000000000000000000000000000000000000000000000000000000000000"
   namespace_labels = { "openlakeforge.io/scope" = "agent-sandbox" }
+  watch_namespaces = ["olf-dev-query", "olf-prod-query"]
 }
 
 run "the_documents_are_applied_as_their_own_resources_in_order" {
@@ -24,7 +25,7 @@ run "the_documents_are_applied_as_their_own_resources_in_order" {
 
   assert {
     condition = (
-      length(kubernetes_manifest.supporting) == 1
+      length(kubernetes_manifest.supporting) == 3
       && kubernetes_manifest.supporting["ServiceAccount/agent-sandbox-controller"].manifest.metadata.namespace == "agent-sandbox-system"
       && length(kubernetes_manifest.controller) == 1
       && kubernetes_manifest.controller["Deployment/agent-sandbox-controller"].manifest.metadata.namespace == "agent-sandbox-system"
@@ -72,4 +73,47 @@ run "an_image_without_a_digest_is_refused" {
   }
 
   expect_failures = [var.image]
+}
+
+run "the_controller_gets_no_cluster_wide_binding" {
+  command = plan
+
+  assert {
+    condition     = length([for key, resource in kubernetes_manifest.supporting : key if endswith(resource.manifest.kind, "RoleBinding")]) == 0
+    error_message = "the manifest's ClusterRoleBindings must be left out"
+  }
+
+  assert {
+    condition = (
+      output.controller.service_account == { name = "agent-sandbox-controller", namespace = "agent-sandbox-system" }
+      && toset(output.controller.cluster_roles) == toset(["agent-sandbox-controller", "agent-sandbox-controller-extensions"])
+    )
+    error_message = "the query namespaces bind the roles those ClusterRoleBindings named, to the same ServiceAccount"
+  }
+
+  assert {
+    condition     = toset(flatten([for rule in kubernetes_role_v1.leader_election.rule : rule.resources])) == toset(["leases", "events"])
+    error_message = "in its own namespace the controller may touch leases and events only"
+  }
+}
+
+run "the_controller_watches_only_the_query_namespaces" {
+  command = plan
+
+  assert {
+    condition = kubernetes_manifest.controller["Deployment/agent-sandbox-controller"].manifest.spec.template.spec.containers[0].args == [
+      "--leader-elect=true", "--extensions", "--namespace=olf-dev-query,olf-prod-query",
+    ]
+    error_message = "the manifest's arguments are kept and the watched namespaces added"
+  }
+}
+
+run "watching_no_namespace_is_refused" {
+  command = plan
+
+  variables {
+    watch_namespaces = []
+  }
+
+  expect_failures = [var.watch_namespaces]
 }

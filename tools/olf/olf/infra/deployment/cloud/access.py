@@ -1,4 +1,4 @@
-"""`spec.access` as the shared `s3-cloud` root's inputs (Scaleway and OVHcloud; #1673)."""
+"""`spec.access` as the shared `s3-cloud` root's inputs (Scaleway and OVHcloud)."""
 
 from __future__ import annotations
 
@@ -53,8 +53,7 @@ def access_variables(config: CloudDeploymentConfig, environ: Mapping[str, str]) 
 def require_platform_api_image(config: CloudDeploymentConfig, variables: Mapping[str, str]) -> None:
     """Apply only: destroy reaches Terraform without an image, so a deployment made without one can still go."""
     access = config.context.topology.access
-    # The root deploys no API on a published origin.
-    if access is None or not access.base_domain.endswith(".localhost") or "platform_api_image" in variables:
+    if access is None or "platform_api_image" in variables:
         return
     raise DeploymentPreconditionError(
         f"spec.access deploys the platform API, but no image is named: set {PLATFORM_API_IMAGE_ENV}. "

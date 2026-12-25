@@ -64,8 +64,8 @@ dagsterDaemon:
             value:
               applyLimitPerUniqueValue: true
             limit: 1
-  # The overall limit, `maxConcurrentRuns`, is the stage's size: modules/orchestration/dagster sets it from
-  # release/query-sizes.yaml.
+  # The overall limit, `maxConcurrentRuns`, is the stage's query size (release/query-sizes.yaml), or the jobs size
+  # (release/job-sizes.yaml) when the stage deploys no Trino: modules/orchestration/dagster sets it.
   #
   # Run monitoring is on in the chart (startTimeoutSeconds 300, pollIntervalSeconds 120): the daemon fails a run
   # whose run pod is gone (evicted, deleted, node lost) on a poll, so the run releases its queue slot and the

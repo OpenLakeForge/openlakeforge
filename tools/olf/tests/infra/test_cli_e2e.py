@@ -85,6 +85,27 @@ def test_e2e_run_rejects_unknown_suite() -> None:
     assert "unknown --suite" in result.output
 
 
+def test_e2e_run_rejects_a_group_it_cannot_run() -> None:
+    unknown = runner.invoke(app, ["infra", "e2e", "run", "--env", "local", "--group", "data", "--group", "bogus"])
+    smoke = runner.invoke(app, ["infra", "e2e", "run", "--env", "local", "--suite", "smoke", "--group", "data"])
+
+    assert unknown.exit_code == smoke.exit_code == 1
+    assert "unknown --group bogus" in unknown.output
+    assert "--suite smoke" in smoke.output
+
+
+def test_e2e_run_passes_every_selected_group(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    seen: list[tuple[str, ...]] = []
+    monkeypatch.setenv("OPENLAKEFORGE_REPO_ROOT", str(tmp_path))
+    monkeypatch.setattr("olf.infra.e2e.run", lambda _env, *, groups, **_: seen.append(groups))
+
+    for arguments in ([], ["--group", "data", "--group", "access"]):
+        result = runner.invoke(app, ["infra", "e2e", "run", "--env", "local", *arguments])
+        assert result.exit_code == 0, result.output
+
+    assert seen == [(), ("data", "access")]
+
+
 def test_e2e_run_is_self_sufficient_no_shell_wrapper_needed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     calls: list[dict] = []
 
@@ -93,12 +114,14 @@ def test_e2e_run_is_self_sufficient_no_shell_wrapper_needed(monkeypatch: pytest.
         *,
         suite,
         checks,
+        groups,
         namespace,
         shared_namespace,
         kube_context,
         repo_root,
         distribution_root,
         deployment,
+        profile_file,
         environ,
     ):
         calls.append(
@@ -138,12 +161,14 @@ def test_e2e_run_falls_back_to_provider_cluster_name_when_kube_context_unset(
         *,
         suite,
         checks,
+        groups,
         namespace,
         shared_namespace,
         kube_context,
         repo_root,
         distribution_root,
         deployment,
+        profile_file,
         environ,
     ):
         calls.append({"kube_context": kube_context})
@@ -175,12 +200,14 @@ def test_e2e_run_honors_provider_kubeconfig_path_override(monkeypatch: pytest.Mo
         *,
         suite,
         checks,
+        groups,
         namespace,
         shared_namespace,
         kube_context,
         repo_root,
         distribution_root,
         deployment,
+        profile_file,
         environ,
     ):
         seen["kubeconfig"] = environ.get("KUBECONFIG")
@@ -221,10 +248,8 @@ def test_e2e_run_resolves_installed_layout_via_deployment_context(
 
     captured_context_call: dict = {}
 
-    def _fake_deployment_context(env_arg, *, profile, namespace, cluster_name, project_root, stage):
-        captured_context_call.update(
-            env=env_arg, profile=profile, namespace=namespace, cluster_name=cluster_name, project_root=project_root
-        )
+    def _fake_deployment_context(env_arg, *, profile, cluster_name, project_root, stage):
+        captured_context_call.update(env=env_arg, profile=profile, cluster_name=cluster_name, project_root=project_root)
         return context
 
     contract_dirs_seen: list[str] = []
@@ -243,12 +268,14 @@ def test_e2e_run_resolves_installed_layout_via_deployment_context(
         *,
         suite,
         checks,
+        groups,
         namespace,
         shared_namespace,
         kube_context,
         repo_root,
         distribution_root,
         deployment,
+        profile_file,
         environ,
     ):
         calls.append(
@@ -337,11 +364,13 @@ def test_e2e_run_file_selects_the_topology_that_reaches_contract_parsing(
     _write_profile(tmp_path / "openlakeforge.yaml", name="project-default", preset="slim")
 
     monkeypatch.setenv("OPENLAKEFORGE_REPO_ROOT", str(tmp_path))
-    monkeypatch.setattr("olf.infra.e2e.run", lambda *a, **k: None)
+    ran: dict = {}
+    monkeypatch.setattr("olf.infra.e2e.run", lambda *a, **k: ran.update(k))
 
     result = runner.invoke(app, ["infra", "e2e", "run", "--env", "local", "-f", str(deployed / "openlakeforge.yaml")])
 
     assert result.exit_code == 0, result.output
+    assert ran["profile_file"] == (deployed / "openlakeforge.yaml").resolve()
     topology = contract_env_calls[0]["topology"]
     assert (topology.profile_name, topology.preset.value) == ("nightly-full", "full")
     assert contract_env_calls[0]["repo_root"] == deployed

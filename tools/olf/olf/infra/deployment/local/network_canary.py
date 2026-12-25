@@ -222,7 +222,7 @@ def require_policy_enforcement(config: LocalDeploymentConfig, tools: Toolkit, *,
     if config.context.has_foundation:
         # The gate runs before the prefetch phase, so without this the kubelet
         # pulls the image itself and the readiness wait below times out on a slow network.
-        prefetch.load_image_into_nodes(config, tools, image, env=env)
+        prefetch.load_image_into_nodes(config, tools, image, env=env, in_node=True)
     try:
         kubectl.create_from_manifest(
             _namespace(baseline=not config.context.has_foundation), context=context, kubeconfig=kubeconfig, env=env

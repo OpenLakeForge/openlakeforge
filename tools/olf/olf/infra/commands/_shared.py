@@ -70,6 +70,8 @@ def resolve_topology(project_root: Path, *, provider, preset: str = ""):
             cluster_context=profile.provider.cluster_context if profile else None,
             region=profile.provider.region if profile else None,
             account=profile.provider.account if profile else None,
+            resource_group=profile.provider.resource_group if profile else None,
+            create_resource_group=profile.provider.create_resource_group if profile else False,
         )
     return resolve(profile)
 
@@ -78,7 +80,6 @@ def deployment_context(
     provider: str,
     *,
     profile: str,
-    namespace: str,
     cluster_name: str,
     kubeconfig_path: str = "",
     project_root: str = "",
@@ -131,19 +132,6 @@ def deployment_context(
 
     topology = resolve_topology(layout.project_root, provider=requested_provider, preset=profile)
     resolved_provider = topology.provider
-    if namespace:
-        # Every stage-aware root (local, azure, aws) derives
-        # `olf-system` and `olf-<stage>` from the resolved topology, so an
-        # override here would only rename what the artifacts and forwarding
-        # paths look for -- never what Terraform creates. Rejecting it beats
-        # a platform that applies cleanly while every later phase points at
-        # a namespace nobody made.
-        raise typer.Exit(
-            code=fail(
-                f"--namespace is not supported for the {resolved_provider.value} provider: namespaces are "
-                "derived from the Deployment Profile (olf-system plus olf-<stage>). Use --stage to select a stage."
-            )
-        )
     kwargs: dict[str, Any] = {
         "repo_root": layout.project_root,
         "distribution_root": layout.distribution_root,
@@ -286,9 +274,10 @@ def applied_runtime_environment(context, *, env: str, kube_context: str = "") ->
     the same installed-vs-source path resolution `olf infra deploy` used.
     A `kube_context` the caller resolved wins over `KUBE_CONTEXT` and the default.
     """
+    from olf.common import contract_state
     from olf.infra.deployment import contract_env
 
-    contract_dir = Path(config.env("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", str(context.paths.platform_terraform_dir)))
+    contract_dir = contract_state.contract_terraform_dir(os.environ, context.paths.platform_terraform_dir)
     # Onprem takes its context and kubeconfig from the profile's context, never from `KUBE_CONTEXT` or a default.
     onprem = env == "onprem"
     kube_context = kube_context or (
@@ -309,7 +298,7 @@ def applied_runtime_environment(context, *, env: str, kube_context: str = "") ->
             env=context.command_env(),
             environ=environ,
         )
-        environ = {**environ, "OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR": str(contract_dir)}
+        environ = {**environ, contract_state.CONTRACT_TERRAFORM_DIR_ENV: str(contract_dir)}
     # Fresh contract readers create their own managed-tool resolver and, for
     # an installed distribution, must resolve the same external Terraform
     # state/data roots `olf infra deploy` wrote to (`DeploymentContext.command_env`,

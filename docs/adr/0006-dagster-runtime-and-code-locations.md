@@ -126,7 +126,7 @@ changes how a job runs: its steps share the run pod, one after another, unless
 the compute engine computes inside the dbt step (Polars, DuckDB, Spark; ADR
 0025); then `k8s_job_executor` gives each step a Kubernetes Job and the dbt
 step its own size. Floe sizes its Jobs by the Dagster job that launches them,
-through the runner's `job_resources` (dagster-floe 0.13), because a domain's
+through the runner's `job_resources`, because a domain's
 Silver assets are shared by every job that selects them. A pod that is OOMKilled
 fails the run with the `jobs.yml` setting to raise: the failed step says it, or
 for the run pod, which cannot report its own end, the reader of Dagster's
@@ -171,39 +171,32 @@ and `packages/core/openlakeforge_core/job_profiles.py`.
 | Control plane on the project-code image | A platform apply would depend on a project build having happened |
 | A `job_image` rendered at platform apply | It names a build no stage activated; a restarted webserver kept launching the previous revision (#740) |
 | User deployments owned by the Terraform Dagster release | A platform apply reset active user code |
-| A separate Floe runner image and per-stage published manifests | Stage-bound output inside a promotable revision; Floe 0.8 builds the manifest in memory |
+| A separate Floe runner image and per-stage published manifests | Stage-bound output inside a promotable revision; Floe builds the manifest in memory |
 | Per-provider dbt profiles chosen by `DBT_PROFILE_ENV` | One image digest could not serve every stage |
 | Re-extracting incremental Bronze on a `bronze` refresh | Replaced a source's history with whatever its connector could still fetch |
 
 ## History
 
-- Undated: New record, merging the former ADRs 0003 (local project-code
-  runtime), 0004 (manifest-first Floe ingestion), 0014's code-location half
-  and 0019 (the merged code location, which superseded 0014's per-domain
-  split).
-- 2026-09-03 (#115): D1, D2 and D4 added: activation owns the user deployment;
-  the control plane and run launcher stop naming the project image.
+- Undated: New record. Merges the former 0003, 0004, 0014's code-location half
+  and 0019, which had superseded 0014's per-domain split.
+- 2026-09-03 (#115): D1, D2, D4 added: activation owns the user deployment.
 - 2026-09-09 (#185): D8 added: the contract owns the code-location set.
-- 2026-10-28 (#533): D5 changed: Floe runs in the project-code image, one Job
-  per domain instead of one per entity on a runner image.
-- 2026-10-28 (#546): D6 changed: one `env_var()` profile replaces the
-  per-provider profiles.
-- 2026-10-30 (#342, #344): D9 added: a run tag asks one run for a full refresh.
+- 2026-10-28 (#533): D5: Floe runs in the project-code image, one Job per
+  domain.
+- 2026-10-28 (#546): D6: one `env_var()` profile replaces the per-provider
+  profiles.
+- 2026-10-30 (#342): D9 added: a run tag asks one run for a full refresh.
 - 2026-11-01 (#740): D3 added: activation reloads every code location.
-- 2026-11-01 (#627): D6 changed: the dbt package is found through
+- 2026-11-01 (#627): D6: the dbt package is found through
   `OPENLAKEFORGE_DBT_PACKAGES_DIR`.
-- 2026-11-02 (#342): D9 changed: a `bronze` refresh no longer re-extracts.
-- 2026-11-02 (#325): D10 changed: run pods get default requests and limits.
-- 2026-11-04 (#558): D2 changed: `olf infra deploy`'s artifacts phase
-  activates a revision too, so no entry point renders `job_image`.
-- 2026-11-20 (#1339): D7 changed: the entry point is
+- 2026-11-02 (#342): D9: a `bronze` refresh no longer re-extracts.
+- 2026-11-02 (#325): D10: run pods get default requests and limits.
+- 2026-11-04 (#558): D2: the artifacts phase activates a revision too, so
+  nothing renders `job_image`.
+- 2026-11-20 (#1339): D7: the entry point is
   `lakehouse_code.pipelines.definitions`.
-- 2026-11-23: Rewritten in the standard form; no decision changed.
-- 2026-12-16: D10 changed: `jobs.yml` sizes each dlt, Floe and dbt job, per
-  stage if need be, and a sized dlt or dbt step runs in its own Kubernetes Job.
-- 2026-12-18 (#1944): D10 changed: `jobs.yml` sizes each Dagster job rather
-  than each source, domain and product. Only the compute engine, not a size,
-  now gives the steps their own Kubernetes Jobs.
-- 2026-12-19 (#1944): D10 changed: an OOMKilled pod names the setting to raise.
-- 2026-12-19 (#1944): D10 changed: activation refuses a job size that fits no
-  node of the pool, on `scaleway` and `ovhcloud`.
+- 2026-12-16: D10: `jobs.yml` sizes dlt, Floe and dbt jobs.
+- 2026-12-18 (#1944): D10: `jobs.yml` sizes each Dagster job; only the compute
+  engine gives a step its own Job.
+- 2026-12-19 (#1944): D10: an OOMKilled pod names the setting to raise;
+  activation refuses a size that fits no node on `scaleway` and `ovhcloud`.

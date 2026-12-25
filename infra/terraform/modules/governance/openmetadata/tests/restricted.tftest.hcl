@@ -17,7 +17,6 @@ variables {
     openmetadata_db_user                 = "openmetadata"
     openmetadata_credentials_secret_name = "postgresql-openmetadata-creds"
   }
-  storage_contract = { region = "us-east-1", bucket_name = "lakehouse" }
   oidc = {
     issuer_url        = "https://auth.olf.localhost"
     scope             = "openid"
@@ -70,5 +69,20 @@ run "server_and_opensearch_values_are_restricted" {
       && yamldecode(helm_release.openmetadata_deps.values[0]).opensearch.podSecurityContext.seccompProfile.type == "RuntimeDefault"
     )
     error_message = "the server and OpenSearch pods must use RuntimeDefault seccomp"
+  }
+}
+
+# A mocked plan cannot show the provider planning the installed release's version, so assert that it cannot.
+run "a_chart_archive_still_configures_the_release_version" {
+  command = plan
+
+  variables {
+    chart_package_path = "/charts/openmetadata.tgz"
+    chart_version      = "9.9.9"
+  }
+
+  assert {
+    condition     = helm_release.openmetadata.version == "9.9.9"
+    error_message = "a release with upgrade_install must configure its version, or a chart upgrade fails to apply"
   }
 }

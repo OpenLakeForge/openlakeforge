@@ -14,7 +14,7 @@ import time
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from openlakeforge_core import LakehouseInventory
 
@@ -32,6 +32,19 @@ Environment = str
 Suite = Literal["full", "smoke"]
 Layer = Literal["governance", "analytics"]
 Checks = Literal["core", "all"]
+# One part of the full suite. Any group can run without the others: they share only the product pipelines.
+Group = Literal[
+    "data",
+    "access",
+    "recovery",
+    "governance",
+    "analytics",
+    "observability",
+    "logs",
+    "query",
+    "isolation",
+    "measurements",
+]
 
 KUBECTL_READ_RETRY_ATTEMPTS = 4
 KUBECTL_READ_RETRY_DELAY_SECONDS = 2
@@ -70,8 +83,12 @@ class E2EConfig:
     seaweedfs_local_port: int | None = None
     # The DeploymentContext `olf infra e2e run` resolved; the rotation drill re-applies the platform from it.
     deployment: Any = None
+    # The Deployment Profile `-f` named; None where the project root's openlakeforge.yaml is the one.
+    profile_file: Path | None = None
     # "core" skips the slow drills (FullAssertion.tier == "drill"); "all" runs them.
     checks: Checks = "all"
+    # The groups of the full suite to run; empty runs every one.
+    groups: tuple[Group, ...] = ()
     # The contract environment `olf infra e2e run` and `olf infra product run` resolved; None reads `os.environ`.
     environ: Mapping[str, str] | None = None
     # The applied provider contracts when the run read them; the gates the contract can answer prefer them.
@@ -239,6 +256,8 @@ def terraform_output_json(terraform_dir: Path, name: str, *, environ: Mapping[st
 
 
 def load_provider_contracts_or_raise(cfg: E2EConfig) -> dict[str, Any]:
+    if cfg.provider_contracts is not None:
+        return cast("dict[str, Any]", cfg.provider_contracts)
     environ = cfg.environ
     if cfg.spec.kube_cloud in ("scaleway", "ovhcloud"):
         # The contract root keeps its state in Object Storage: the backend reads the mapped S3 keys.
@@ -307,7 +326,7 @@ class EnvSpec:
     ingress: bool = False
     # A node collector archives pod logs in the v2 layout; otherwise the polling CronJob writes the k8s layout.
     node_log_collector: bool = False
-    # A managed cloud's ops services (collector, metrics, alerts; #1627): the assertions that need only kubectl and the
+    # A managed cloud's ops services (collector, metrics, alerts): the assertions that need only kubectl and the
     # contract run. The kind drills stay closed, and those that read through SeaweedFS's port-forward need it.
     ops_services: bool = False
     # The local platform root deploys the demo seed and the governance reconciler CronJob.

@@ -77,6 +77,28 @@ variable "query_endpoints" {
   default = {}
 }
 
+variable "query_engine" {
+  description = "The engine behind a person's SQL: trino or duckdb (ADR 0026). Rendered into settings.json only with person_query."
+  type        = string
+  default     = "trino"
+
+  validation {
+    condition     = contains(["trino", "duckdb"], var.query_engine)
+    error_message = "query_engine must be trino or duckdb."
+  }
+}
+
+variable "query_gateways" {
+  description = "With query_engine duckdb, each stage's query gateway URL, Polaris Iceberg REST base (catalog_url) and warehouse (catalog), and the Secret in this namespace holding the gateway's key under `key`. The key is mounted as an environment variable, never rendered into settings.json."
+  type = map(object({
+    url             = string
+    catalog_url     = string
+    catalog         = string
+    key_secret_name = string
+  }))
+  default = {}
+}
+
 variable "role_claim" {
   description = "identity.oidc role_claim: the token claim holding the role values. Null without an issuer."
   type        = string

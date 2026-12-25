@@ -52,33 +52,3 @@ class Kind:
         env: Mapping[str, str] | None = None,
     ) -> CommandResult:
         return self._run(["load", "docker-image", image, "--name", cluster_name], env=env)
-
-    def create_cluster(
-        self,
-        cluster_name: str,
-        *,
-        config_path: Path | None = None,
-        kubeconfig_path: Path | None = None,
-        wait: str | None = None,
-        env: Mapping[str, str] | None = None,
-    ) -> CommandResult:
-        args = ["create", "cluster", "--name", cluster_name]
-        if config_path is not None:
-            args += ["--config", str(config_path)]
-        if kubeconfig_path is not None:
-            args += ["--kubeconfig", str(kubeconfig_path)]
-        if wait is not None:
-            args += ["--wait", wait]
-        return self._run(args, env=env)
-
-    def delete_cluster(
-        self,
-        cluster_name: str,
-        *,
-        kubeconfig_path: Path | None = None,
-        env: Mapping[str, str] | None = None,
-    ) -> CommandResult:
-        args = ["delete", "cluster", "--name", cluster_name]
-        if kubeconfig_path is not None:
-            args += ["--kubeconfig", str(kubeconfig_path)]
-        return self._run(args, env=env)

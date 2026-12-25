@@ -9,12 +9,12 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
+import _reads_support
 import jsonschema
 import pytest
-import test_reads
-from test_reads import ANSWERS, FakeAPI, _olf
+from _reads_support import ANSWERS, FakeAPI, _olf
 
-fake = test_reads.fake  # the fake platform API fixture
+fake = _reads_support.fake  # the fake platform API fixture
 
 OPENAPI = json.loads((Path(__file__).parents[4] / "docs/schema/platform-api.openapi.json").read_text())
 STAGE = "/api/v1/stages/dev"

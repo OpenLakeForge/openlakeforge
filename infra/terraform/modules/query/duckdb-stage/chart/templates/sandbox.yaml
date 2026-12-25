@@ -1,0 +1,105 @@
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxTemplate
+metadata:
+  name: duckdb-query
+spec:
+  service: true
+  # The namespace's own policies (release/network-flows.yaml, F57 and F58) govern the pods.
+  networkPolicyManagement: Unmanaged
+  # The gateway passes each pod's QUACK_TOKEN in its claim.
+  envVarsInjectionPolicy: Allowed
+  podTemplate:
+    metadata:
+      labels:
+        app: duckdb-query
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: duckdb
+          image: {{ .Values.image | quote }}
+          env:
+            - name: ALLOWED_DIRECTORIES
+              value: {{ join "," .Values.allowedDirectories | quote }}
+            - name: TMP_SIZE # the server caps DuckDB's spill below it
+              value: {{ .Values.tmpSize | quote }}
+          resources:
+            requests:
+              cpu: {{ .Values.cpuRequest | quote }}
+              memory: {{ .Values.memoryRequest | quote }}
+            limits:
+              memory: {{ .Values.memoryLimit | quote }}
+          # Quack answering on loopback, not the sidecar's open port, which stays open while this container restarts.
+          readinessProbe:
+            exec:
+              command:
+                - python
+                - -c
+                - import socket; socket.create_connection(('127.0.0.1', 9494), 1).close()
+            periodSeconds: 2
+            timeoutSeconds: 2
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+        - name: proxy
+          image: {{ .Values.image | quote }}
+          command: ["python", "/app/tls_proxy.py"]
+          env:
+            - name: TLS_CERT_FILE
+              value: /tls/tls.crt
+            - name: TLS_KEY_FILE
+              value: /tls/tls.key
+          ports:
+            - name: quack
+              containerPort: 9495
+          # Listening only once Quack answers, so a pod is Ready when the gateway's first connection can complete.
+          readinessProbe:
+            tcpSocket:
+              port: quack
+            periodSeconds: 2
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: {{ .Values.tmpSize | quote }}
+        - name: tls
+          secret:
+            secretName: duckdb-query-tls
+            defaultMode: 288 # 0440: the key is group-readable by fsGroup, nobody else
+---
+# A claim must name a pool; none replicas means a pod exists only while a person holds a claim (ADR 0026 D2).
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxWarmPool
+metadata:
+  name: duckdb-query
+spec:
+  replicas: 0
+  sandboxTemplateRef:
+    name: duckdb-query

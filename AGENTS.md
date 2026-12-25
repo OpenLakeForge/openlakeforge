@@ -267,24 +267,28 @@ almost always the wrong answer to a new type error.
 not lower. Raise the floor when it rises; never lower it to go green.
 
 `olf check all` runs the check targets above plus the release-readiness
-gate. It runs on every pull request via `.github/workflows/checks.yml`.
+gate. `.github/workflows/checks.yml` runs each of its targets on every pull
+request, split over its jobs.
 
 `main` is protected by the `main_protection` repository ruleset, so some of
-those checks are merge-blocking. Six contexts are required, and pull requests
+those checks are merge-blocking. Seven contexts are required, and pull requests
 merge through a **merge queue**: "Merge when ready" adds a pull request to it,
 and the queue re-runs the required checks on the pull request merged with
 `main` and everything queued ahead of it, then squash-merges. A pull request
 therefore no longer needs updating from `main` by hand; `checks.yml` runs on
-`merge_group` for that reason, `Deploy slim kind smoke` included.
+`merge_group` for that reason. `Deploy slim kind smoke` is required on the pull
+request but skipped in the queue, where it would hold up every merge; it runs
+again on `main`. A red smoke there means two merged changes break together.
 
 | Required to merge | Not required |
 | --- | --- |
-| Validate repository structure | Deploy slim kind smoke |
-| Validate infrastructure contracts | Validate release readiness |
-| Validate provider contracts | Test runtime with Dagster |
-| Validate project-code runtime | Lint and type-check Python |
-| Validate deployment tooling | Validate platform API |
-| Validate product dbt projects | Test the walkthrough sign-in in Chromium |
+| Validate repository structure | Validate release readiness |
+| Validate infrastructure contracts | Test runtime with Dagster |
+| Validate provider contracts | Lint and type-check Python |
+| Validate project-code runtime | Validate platform API |
+| Validate deployment tooling | Test the walkthrough sign-in in Chromium |
+| Validate product dbt projects | The scenarios of `e2e-scenarios.yml` |
+| Deploy slim kind smoke | |
 
 The ruleset also **requires every review thread to be resolved**, which is what
 usually blocks an otherwise-green pull request: `mergeStateStatus` reads
@@ -306,7 +310,8 @@ uv run --project tools/olf olf infra e2e run --env local
 ```
 
 `olf infra e2e run --env local` launches every product pipeline, verifies Silver and Gold
-tables through Trino, checks Superset dashboards and OpenMetadata assets, and
+tables through Trino (the Polaris catalog on a stage without Trino), checks
+Superset dashboards and OpenMetadata assets, and
 confirms ops-bucket artifacts exist.
 
 To run it on GitHub instead (a cloud agent has no cluster), dispatch
@@ -320,9 +325,23 @@ gh workflow run local-full-e2e.yml --ref "$(git branch --show-current)" \
   -f "profile=$(cat openlakeforge.yaml)" -f checks=core -f stage_scope=dev-only
 ```
 
-Other inputs: `checks` (`none`, `core`, `all`), `stage_scope`, `restore_drill`,
-`stage_drill`, `registry_pull_check`, `profile_path` (a profile committed to the
-branch). With `profile` or `profile_path`, the profile decides the stages.
+Other inputs: `checks` (`none`, `core`, `all`), `groups` (the parts of the DEV suite
+to run, such as `access governance`; empty runs all), `stage_scope`,
+`restore_drill`, `stage_drill`, `registry_pull_check`, `profile_path` (a profile
+committed to the branch). With `profile` or `profile_path`, the profile decides the stages.
+
+To check one kind of deployment, dispatch `e2e-scenarios.yml` instead. Each
+scenario of `.github/e2e-scenarios.yaml` deploys its own profile on its own
+runner and runs only its check groups there. Those marked `weekly` hold the slow
+drills (logs, restore, stage removal, image pull, measurements) and run on
+Saturdays; the others run nightly. A pull request runs at most two of the nightly
+ones, picked from its changed files by their `paths`; they do not block the
+merge. Name some to run only those:
+
+```bash
+gh workflow run e2e-scenarios.yml --ref "$(git branch --show-current)" \
+  -f "scenarios=compute-polars compute-spark"
+```
 
 ## Guardrails
 

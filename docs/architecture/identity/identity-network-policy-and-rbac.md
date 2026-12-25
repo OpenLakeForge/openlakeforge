@@ -49,7 +49,7 @@ differ. A chart pod is matched with its `instance` label as well, so a Job that
 shares its workload's `name` label is selected by its own
 `openlakeforge.io/job` label instead. The stage namespaces are matched by their
 `openlakeforge.io/stage` label and the shared one by
-`openlakeforge.io/scope=shared` (the log collector's, `olf-log-collector`, by `openlakeforge.io/scope=log-collector`; agent-sandbox's, `agent-sandbox-system`, by `openlakeforge.io/scope=agent-sandbox`), not by name.
+`openlakeforge.io/scope=shared` (the log collector's, `olf-log-collector`, by `openlakeforge.io/scope=log-collector`; agent-sandbox's, `agent-sandbox-system`, by `openlakeforge.io/scope=agent-sandbox`; a stage's DuckDB namespace, `olf-<stage>-query`, by `openlakeforge.io/scope=query`, never by the stage label), not by name.
 
 ## Flow table
 
@@ -81,7 +81,7 @@ are not reused.
 | F16 | Superset web, worker, init Job | Redis (stage) | 6379 | intra-namespace, no row |
 | F17 | SeaweedFS pods among themselves; the bucket and retention Jobs | master 9333, 19333; filer 8888, 18888; volume 8080, 18080; S3 8333 | those | chart Services; the `bucket` and `object_retention` Jobs (both `openlakeforge.io/job=bucket-bootstrap`) wait on 9333 and 8888 and run `weed shell` |
 | F19 | the Polaris metastore bootstrap Job | Polaris | 8181 | `metastore-bootstrap.sh.tftpl`: its first step probes the token endpoint |
-| F20 | the credential Jobs (`dex-credentials`, `postgresql-credentials`, `perimeter-cookie-secret`, `publish-local-ca`); the stage namespaces (the Dagster daemon and run pods create Jobs); OpenMetadata (creates ingestion Jobs); Traefik; cert-manager (three, and the `startupapicheck` Job); the platform API (its service probes and TokenReviews) | kube-apiserver | 443 (Service) and 6443 (the endpoint) | the RBAC below; whether the Service address, the endpoint or both reach the policy depends on DNAT order, so both are allowed |
+| F20 | the credential Jobs (`dex-credentials`, `postgresql-credentials`, `perimeter-cookie-secret`, `publish-local-ca`); the stage namespaces (the Dagster daemon and run pods create Jobs); OpenMetadata (creates ingestion Jobs); Traefik; cert-manager (three, and the `startupapicheck` Job); the platform API (its service probes and TokenReviews); each stage's query gateway (its claims) | kube-apiserver | 443 (Service) and 6443 (the endpoint) | the RBAC below; whether the Service address, the endpoint or both reach the policy depends on DNAT order, so both are allowed |
 | F21 | the API server (a control-plane node's address, or under flannel the first address of its pod range when it calls from another node; on OVHcloud MKS its Konnectivity agent in `kube-system`) | cert-manager webhook | 10250 | admission webhook; a wrong rule fails `terraform apply`, or on MKS stops cert-manager creating Certificates |
 | F23 | oauth2-proxy, the platform API | an `issuer: external` host | 443 | rendered from the profile; the platform API reads the issuer's discovery document and keys |
 | F24 | kubelet (node) | any pod | probes | not a policy flow: node-to-local-pod traffic is not blocked |
@@ -89,7 +89,7 @@ are not reused.
 | F28 | Dex | any address outside the pod and Service ranges | 443 | `github.com` and `api.github.com` at every login and refresh |
 | F29 | Dex | the Dex e2e's stub GitHub pod (label `openlakeforge.io/e2e=github-stub`, #405) | 8443 | the connector `hostName` is `olf-e2e-github.olf-system.svc`; F28 excludes the pod and Service ranges |
 | F30 | the role-sync CronJob (`openlakeforge.io/job=openmetadata-role-sync`) | any address outside the pod and Service ranges | 443 | team members from `api.github.com`; its calls to OpenMetadata ride F13 |
-| F31 | oauth2-proxy; Polaris; the platform API; OpenMetadata | Dex | 5556 | the signing keys for people's tokens and the perimeter's code exchange, over Dex's Service (ADR 0013, decision 8) |
+| F31 | oauth2-proxy; Polaris; the platform API; OpenMetadata; each stage's query gateway | Dex | 5556 | the signing keys for people's tokens and the perimeter's code exchange, over Dex's Service (ADR 0013, decision 8) |
 | F32 | the platform API | Dagster webserver 80 (stage); OpenMetadata 8585 | 80, 8585 | its read endpoints (ADR 0021): each stage's GraphQL URL (`dagster_graphql_urls`), and OpenMetadata with the caller's token (`openmetadata_url`). Dagster checks nothing, so this row and the permission matrix are its only controls |
 | F33 | the platform API | SeaweedFS S3 | 8333 | archived logs with the read-only key `openlakeforge-platform-api-logs` (`Read` and `List` on each stage's `logs/k8s/` and `logs/v2/`, and on `platform/logs/v2/`); audit records with `openlakeforge-platform-api-audit` (`Write` on `audit/platform-api/`); the files explorer with `openlakeforge-platform-api-files`; the per-stage quality reader and the alert-state reader |
 | F34 | Dagster run pods (`app.kubernetes.io/component=run_worker`) of a stage whose profile declares `spec.stages.<stage>.source_egress.ports` | any address outside the pod and Service ranges | the declared ports, TCP | Bronze sources reading an external API or database (#660); rendered as its own policy `olf-flows-f34` in that stage only |
@@ -101,7 +101,7 @@ are not reused.
 | F40 | the alert evaluator | any address outside the pod and Service ranges | 443 | the webhook receivers, HTTPS only |
 | F41 | the alert evaluator | the alert e2e's stub receiver (label `openlakeforge.io/e2e=alert-receiver`, #1173) | 8443 | F40 excludes the pod and Service ranges. The e2e also puts a temporary policy beside the stub that admits only the evaluator |
 | F42 | the platform API | the log collector's spool probe (`log-collector-probe`) | 2021 | the oldest spooled file's age and the spool's size per stage (ADR 0022); no log text |
-| F43 | the platform API | Polaris's management port (`polaris-mgmt`) | 8182 | `GET /q/health/ready` with no credential; the REST API on 8181 stays closed to the platform API |
+| F43 | the platform API | Polaris's management port (`polaris-mgmt`) | 8182 | `GET /q/health/ready` with no credential; the REST API on 8181 is F60 |
 | F44 | the alert evaluator | the platform API (`platform-api.olf-system:8080`) | 8080 | each stage's services route (ADR 0023), with a projected ServiceAccount token the API checks by TokenReview over its F20 egress |
 | F45 | the platform API | Prometheus | 9090 | `query` and `query_range` for the named series of ADR 0024; Prometheus has no authentication, so this is its one way in. F45 to F51 render only when the profile enables metrics |
 | F46 | Prometheus | kube-apiserver | 443, 6443 | node discovery with its ServiceAccount token |
@@ -116,6 +116,10 @@ are not reused.
 | F54 | the cert-manager controller; Traefik | any address 443 and 80; Traefik 8000; the HTTP-01 solver pod (`acme.cert-manager.io/http01-solver=true`) | 80, 443, 8000, 8089 | rendered by the `s3-cloud` root when cert-manager is deployed: the ACME server, the challenge's self-check through the public address (or Traefik, if the CNI translates it first), and Traefik's call to the solver. With `spec.access.acme_dns01` the 8000 and 8089 rows are not rendered, and the controller instead reaches any address on 53 (UDP and TCP), the public resolvers its propagation self-check queries; Cloudflare's API rides the 443 row |
 | F55 | OpenMetadata; on-prem also Superset's web pods (`app=superset`) | any address outside the pod and Service ranges | 443; on-prem 80 with `tls: none` | rendered by the `local` root for `onprem` with an issuer: a customer cluster has no CoreDNS rewrite, so the issuer's public URL leads to a node's address, or whatever the customer's DNS names, not to F4's Traefik pod (#1918). Also rendered by the `s3-cloud` root for a published domain: on Scaleway, with no CoreDNS rewrite, the issuer's public URL leaves through the LoadBalancer address, not through F4's Traefik rows (on OVHcloud `coredns-custom` resolves it to Traefik's Service, #1790) |
 | F56 | the agent-sandbox controller | kube-apiserver | 443, 6443 | its watches and writes of Sandbox, SandboxClaim, SandboxTemplate and SandboxWarmPool objects and the pods they own; rendered only with `spec.query.engine: duckdb` (#1991) |
+| F57 | the stage's query gateway (`app.kubernetes.io/name=query-gateway`, in `olf-<stage>-query`) | the DuckDB pods (`app=duckdb-query`) in each stage's query namespace `olf-<stage>-query` | 9495 | the TLS sidecar in front of Quack; the gateway's ServiceAccount alone may manage the claims behind those pods (ADR 0026 D5, D8). Rendered only with `spec.query.engine: duckdb` |
+| F58 | the DuckDB pods | Polaris 8181; SeaweedFS S3 8333 | 8181, 8333 | the catalog with the person's own token, and the table files with the credentials Polaris vends. The pods reach nothing else but DNS: not the API server, PostgreSQL, OpenMetadata, another stage or an address outside the cluster, and no stage pod reaches them |
+| F59 | the platform API | each stage's query gateway (`app.kubernetes.io/name=query-gateway`) in `olf-<stage>-query` | 8080 | a person's pod and statements, with their token and the key in the Secret `olf-query-gateway-key-<stage>`; the gateway accepts no other caller (ADR 0026 D8). Rendered only with `spec.query.engine: duckdb` |
+| F60 | the platform API | Polaris's REST API (`name=polaris`) | 8181 | the namespace and table listing of a `duckdb` stage's explorer, over Iceberg REST with the person's own token (the gateway has no listing routes, ADR 0026). The row is rendered whatever the engine, whenever the platform API runs; only `spec.query.engine: duckdb` makes the API use it |
 
 On the managed clouds (Scaleway Kapsule, OVHcloud MKS; the `s3-cloud` root) the
 same file is rendered with three rewrites, because the store and Trino differ.
@@ -214,30 +218,32 @@ rest are the exceptions ADR 0017 names (D5):
 
 | Exception | Subject | Why it stays |
 | --- | --- | --- |
-| E1 | Create-if-missing credential Jobs (Dex credentials, perimeter cookie, PostgreSQL, Superset, SeaweedFS, the platform API's Superset users and query signing key, the local CA, Polaris, OpenMetadata) | `create` on Secrets or ConfigMaps cannot be limited by `resourceNames`; `get`, `update`, `patch` and `delete` on Secrets are pinned to named objects. The local CA publisher is the exception for ConfigMaps: it holds `get`, `patch` and `update` on all ConfigMaps in each trust namespace, and only its Secret read is pinned |
-| E2 | OpenMetadata server and ingestion (chart Role) | Pod, Job and Secret verbs in `olf-system`, which its UI pipeline client needs; the widest grant |
-| E3 | Dagster run launcher, per stage | Creates run Jobs and pods, and `create` on Secrets for the Floe Job's profile Secret (dagster-floe 0.9); no other Secret verb, and a stage's user code already holds the stage's Secrets |
+| E1 | Create-if-missing credential Jobs (Dex credentials, perimeter cookie, PostgreSQL, Superset, SeaweedFS, the platform API's Superset users and query signing key, each stage's query gateway key, the local CA, Polaris, OpenMetadata) | `create` on Secrets or ConfigMaps cannot be limited by `resourceNames`; `get`, `update`, `patch` and `delete` on Secrets are pinned to named objects. The local CA publisher is the exception for ConfigMaps: it holds `get`, `patch` and `update` on all ConfigMaps in each trust namespace, and only its Secret read is pinned |
+| E2 | OpenMetadata server and ingestion (chart Role) | Pod, Job and Secret verbs in `olf-system`, which its UI pipeline client needs |
+| E3 | Dagster run launcher, per stage | Creates run Jobs and pods, and `create` on Secrets for the Floe Job's profile Secret (dagster-floe); no other Secret verb, and a stage's user code already holds the stage's Secrets |
 | E4 | Traefik | Reads TLS Secrets in all namespaces |
 | E5 | cert-manager | Issues certificates, with Secret verbs cluster-wide |
 | E6 | Withdrawn (2026-11-23) | It named Calico's components, which were never installed |
+| E7 | agent-sandbox controller, only where a stage selects DuckDB | Creates the DuckDB pods, with pod, PersistentVolumeClaim, Service and NetworkPolicy verbs in the `olf-<stage>-query` namespaces only |
 
 ### Inventory
 
 | Subject | Grant | Used for | Verdict |
 | --- | --- | --- | --- |
 | `default` ServiceAccount, every namespace | no Role | a token mounted into pods that do not opt out | Authorizes nothing beyond discovery; turning off the automount everywhere is deferred hardening |
-| `dex-credentials`, `<perimeter>-cookie`, `postgresql-credentials`, `superset-credentials`, `seaweedfs-credentials`, `platform-api-superset-users`, `platform-api-query-signing-key` | `create` Secrets (namespace-wide) and `get` by `resourceNames` | create-if-missing credentials | E1. The pinned names are `E1_PINS` in `tools/olf/olf/infra/e2e/_network.py`. `seaweedfs-credentials` also patches `seaweedfs-s3-auth` and the S3 Deployment by name in `olf-system`; `platform-api-superset-users` mints each stage's password in `olf-system` and copies it into that stage's namespace |
+| `dex-credentials`, `<perimeter>-cookie`, `postgresql-credentials`, `superset-credentials`, `seaweedfs-credentials`, `platform-api-superset-users`, `platform-api-query-signing-key`, `query-gateway-key-<stage>` | `create` Secrets (namespace-wide) and `get` by `resourceNames` | create-if-missing credentials | E1. The pinned names are `E1_PINS` in `tools/olf/olf/infra/e2e/_network.py`. `seaweedfs-credentials` also patches `seaweedfs-s3-auth` and the S3 Deployment by name in `olf-system`; `platform-api-superset-users` mints each stage's password in `olf-system` and copies it into that stage's namespace; `query-gateway-key-<stage>` does the same with its gateway's key and `olf-<stage>-query` |
 | `publish-local-ca` (each trust namespace) | ConfigMaps `create/get/patch/update` (namespace-wide); `get` on the CA Secret by name | publishes `olf-local-ca` | E1 (ConfigMaps) |
 | `polaris-bootstrap` (`olf-system`) | Secrets `create`, namespace-wide; `get` on `polaris-token-broker` and `polaris-bootstrap-credentials` | the token-key Job | Narrowed (ADR 0017, D8). The Polaris bootstrap itself runs in `olf` with the operator's kubeconfig (#562) |
 | `openmetadata-bootstrap` (`olf-system`) | Secrets `create`, namespace-wide | the fernet-key Job's `openmetadata-fernet-key` | Narrowed (D8). The OpenMetadata bootstrap runs in `olf` (#562) |
 | OpenMetadata server and `openmetadata-ingestion` (chart `k8s-pipeline-rbac.yaml`) | pods, ConfigMaps, Secrets `get/list/create/update/patch/delete`, Jobs, CronJobs, `omjobs`, namespace-wide in `olf-system` | ingestion pipelines as Jobs | E2. A workload it creates can mount any Secret in `olf-system` and run as any ServiceAccount there, including Traefik's and cert-manager's |
 | `dagster`, `dagster-user-deployments` (stage) | Jobs and pods `create/delete/get/list/patch/update/watch`, pods `log/status`, events; Secrets `create` (Role `dagster-floe-profile-secret`) | run launcher, Floe Jobs and their `<job>-profile` Secret | E3 (also in [identity-callers.md](identity-callers.md)) |
 | `platform-api` (a Role and RoleBinding in each stage namespace, once `probe_namespaces` is set) | pods, Deployments and StatefulSets `list` | the service probes (ADR 0021) | Read-only; nothing in `olf-system`. With `service_callers` set it also holds the ClusterRole `olf-system-platform-api-token-review` (`tokenreviews` `create` only). Not an exception |
-| `log-collector` (ClusterRole `olf-log-collector-log-collector`) | pods and namespaces `get/list/watch`, cluster-wide | the `kubernetes` filter's metadata (ADR 0022) | Read-only; no `nodes/proxy`, Secret, `pods/log` or `pods/exec`. Not an exception |
+| `log-collector` (a Role and RoleBinding in each collected namespace) | pods `get/list/watch` | the `kubernetes` filter's metadata (ADR 0022) | Read-only and namespaced; nothing in a DuckDB query namespace, whose pods carry the Quack token (ADR 0026, D5). No `nodes/proxy`, Secret, `pods/log` or `pods/exec`. Not an exception |
 | `prometheus` (ClusterRole `olf-system-prometheus`, with metrics on) | `nodes` `get/list/watch`; `nodes/metrics` `get` | node discovery and the kubelet scrape (ADR 0024) | Read-only; no `nodes/proxy`. Its token is projected for 600 seconds; on kind the kubelet job skips certificate verification. Not an exception |
 | `kube-state-metrics` (a Role in `olf-system` and each stage namespace, with metrics on) | pods, Deployments, StatefulSets, DaemonSets `list/watch` | the restart, readiness and replica series (ADR 0024) | Read-only and namespaced; the module refuses `kube-system`. Not an exception |
 | `traefik` ClusterRole | Secrets `get/list/watch` in all namespaces; Ingress status | TLS Secrets | E4 |
 | cert-manager ClusterRoles | Secrets `get/list/watch/create/update/delete` cluster-wide; pods and Services for HTTP-01 solvers; the webhook's namespaced `dynamic-serving` Role | issuing certificates | E5 |
+| `agent-sandbox-controller` (where a stage selects DuckDB): the manifest's ClusterRoles `agent-sandbox-controller` and `agent-sandbox-controller-extensions`, through a RoleBinding in each `olf-<stage>-query` | pods, PersistentVolumeClaims, Services and NetworkPolicies `create/delete/get/list/patch/update/watch`; the agent-sandbox objects, events and leases; in `agent-sandbox-system` only leases and events | the pods of the DuckDB query engine (ADR 0026) | E7. A pod it creates can mount any Secret of its query namespace |
 | SeaweedFS ClusterRole `seaweedfs-rw-cr` | not created (`global.seaweedfs.createClusterRole: false`) | the chart's master-restart hack | Removed (D8); the e2e asserts it is absent |
 | `olf` operator and CI | cluster-admin | everything | Trusted |
 
@@ -245,16 +251,20 @@ rest are the exceptions ADR 0017 names (D5):
 
 `kubectl auth can-i --as=system:serviceaccount:<ns>:<sa>` (impersonation by
 the admin kubeconfig) must answer no: for the `default` ServiceAccount of
-`olf-system` and of every stage namespace, `get` and `list` Secrets, `create`
-pods and `create` rolebindings; for each module ServiceAccount, `get` on any
+`olf-system`, of every stage and query namespace and of `agent-sandbox-system`,
+`get` and `list` Secrets, `create` pods and `create` rolebindings; for each module ServiceAccount, `get` on any
 Secret outside its `resourceNames`; for every subject, `create` ServiceAccount
 tokens, `escalate` or `bind` Roles, and `patch` ConfigMap `coredns` in
 `kube-system`. A second assertion lists every Role and ClusterRole bound to a
 ServiceAccount in the OLF namespaces that grants a Secret verb, or `create` on
 pods, Jobs, CronJobs or workload controllers, and fails on any not covered by
-E1 to E5. The comparison is by role kind, role, subject and resources, not by
-name prefix; bindings to the `system:serviceaccounts[:<ns>]` groups count for
-every ServiceAccount in the namespace.
+E1 to E5 and E7. The comparison is by role kind, role, subject and resources,
+not by name prefix; bindings to the `system:serviceaccounts[:<ns>]` groups count
+for every ServiceAccount in the namespace, and bindings to `system:authenticated`
+for every one.
+For the agent-sandbox controller the comparison also covers its namespace and
+where the role is bound: outside the query namespaces it may hold no right on
+pods, PersistentVolumeClaims, Services or NetworkPolicies.
 
 ## Limits
 

@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import io
 import platform
 import shutil
+import tarfile
 from pathlib import Path
 
 import pytest
 from _local_config_support import _PIN, _published_config, _write_full_catalog
 
-from olf.common.deployment.context import DeploymentContext, Profile
+from olf.common.deployment.charts import chart_version_variables
+from olf.common.deployment.context import DeploymentContext, DeploymentFeatures, Profile
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.deployment.local.config import ImageSettings, LocalDeploymentConfig
 from olf.common.profile import ProjectImageSpec, ProjectSpec
@@ -46,6 +49,22 @@ def test_full_profile_defaults(tmp_path: Path) -> None:
     assert config.force_foundation_down is False
     assert config.features.governance_enabled is True
     assert config.features.analytics_enabled is True
+
+
+def test_a_stack_without_trino_requires_no_trino_chart(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from olf.common.profile import ComputeEngine, QueryEngine
+
+    context = DeploymentContext.local(repo_root=tmp_path, profile=Profile.SLIM)
+    assert "trino" in LocalDeploymentConfig.from_environment({}, context=context).charts.required
+
+    topology = replace(context.topology, query_engine=QueryEngine.DUCKDB, compute_engine=ComputeEngine.POLARS)
+    context = replace(context, topology=topology, features=DeploymentFeatures.across_stages(topology))
+    config = LocalDeploymentConfig.from_environment({}, context=context)
+
+    assert "trino" not in config.charts.required
+    assert "dagster" in config.charts.required
 
 
 def test_the_slim_preset_needs_no_var_file(tmp_path: Path) -> None:
@@ -175,6 +194,21 @@ def test_an_explicit_chart_package_path_is_the_operators_archive(tmp_path: Path,
     assert config.charts["trino"].sha256 is None
     assert config.charts["trino"].supplied is True
     assert config.charts["dagster"].supplied is False
+
+
+def test_chart_version_variables_read_the_archive_not_the_requested_version(tmp_path: Path) -> None:
+    # A supplied package decides the version; the subchart's Chart.yaml comes first and must not.
+    package = tmp_path / "superset.tgz"
+    with tarfile.open(package, "w:gz") as archive:
+        for name, version in (("superset/charts/redis/Chart.yaml", "1.0.0"), ("superset/Chart.yaml", "9.9.9")):
+            content = f"version: {version}\n".encode()
+            member = tarfile.TarInfo(name)
+            member.size = len(content)
+            archive.addfile(member, io.BytesIO(content))
+    context = DeploymentContext.local(repo_root=tmp_path)
+    config = LocalDeploymentConfig.from_environment({"SUPERSET_CHART_PACKAGE_PATH": str(package)}, context=context)
+
+    assert chart_version_variables(config.charts.values()) == {"superset_chart_version": "9.9.9"}
 
 
 def test_relative_local_var_file_resolves_against_the_writable_project(tmp_path: Path) -> None:

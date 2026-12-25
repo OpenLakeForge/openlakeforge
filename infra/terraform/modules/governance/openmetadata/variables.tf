@@ -16,8 +16,9 @@ variable "chart_repository" {
 }
 
 variable "chart_version" {
-  description = "OpenMetadata Helm chart version."
+  description = "OpenMetadata Helm chart version; with chart_package_path, the version of that archive."
   type        = string
+  nullable    = false
   default     = "2.1.2"
 }
 
@@ -93,25 +94,6 @@ variable "ingestion_bot_jwt_key" {
   description = "Key within the ingestion-bot secret that holds the JWT token."
   type        = string
   default     = "OPENMETADATA_INGESTION_BOT_JWT"
-}
-
-variable "storage_contract" {
-  description = "S3-compatible storage contract consumed by OpenMetadata."
-  type = object({
-    virtual_host_endpoint   = optional(string)
-    region                  = string
-    bucket_name             = string
-    credentials_secret_name = optional(string)
-    access_key_id_key       = optional(string)
-    secret_access_key_key   = optional(string)
-    endpoint                = optional(string)
-    path_style_access       = optional(bool)
-    provider                = optional(string)
-    implementation          = optional(string)
-    auth_mode               = optional(string)
-    ssl_mode                = optional(string)
-    ingress_mode            = optional(string)
-  })
 }
 
 variable "service_account_annotations" {

@@ -70,12 +70,7 @@ locals {
   selected_stage           = contains(keys(local.enabled_stages), "dev") ? "dev" : sort(keys(local.enabled_stages))[0]
   selected_stage_namespace = local.stage_namespaces[local.selected_stage]
 
-  # The one governed stage OpenMetadata registers until this adapter follows
-  # the local one to every governed stage (#131). The selected stage need not
-  # have enabled governance, so prefer it when it qualifies, else the first
-  # stage that does.
-  governance_dagster_stage = contains(keys(local.governed_stages), local.selected_stage) ? local.selected_stage : try(sort(keys(local.governed_stages))[0], local.selected_stage)
-  stage_service_accounts   = { for name in keys(local.enabled_stages) : name => "olf-${name}-runtime" }
+  stage_service_accounts = { for name in keys(local.enabled_stages) : name => "olf-${name}-runtime" }
   stage_storage = {
     for name in keys(local.enabled_stages) : name => {
       bronze_bucket_name      = var.bucket_names[name].bronze,
@@ -84,6 +79,14 @@ locals {
       credentials_secret_name = "seaweedfs-${name}-s3-creds"
     }
   }
+  store_bucket_names = concat(flatten([
+    for binding in values(local.stage_storage) : [
+      binding.bronze_bucket_name,
+      binding.silver_bucket_name,
+      binding.gold_bucket_name,
+    ]
+  ]), [var.ops_bucket_name])
+
   stage_labels = { for name in keys(local.enabled_stages) : name => {
     "openlakeforge.io/stage"      = name
     "openlakeforge.io/managed-by" = "openlakeforge"
@@ -92,7 +95,7 @@ locals {
 
   # One isolated metadata database per stage-scoped service instance, plus the
   # shared OpenMetadata one. Two Dagster instances sharing a database would
-  # corrupt each other's run state; #134 completes the rest of that isolation.
+  # corrupt each other's run state.
   stage_databases = merge(
     {
       for name in keys(local.enabled_stages) : "dagster_${name}" => {
@@ -176,17 +179,24 @@ module "seaweedfs" {
   storage_size       = var.storage_size
   storage_sizes_file = "${path.root}/../../../../release/storage-sizes.yaml"
   chart_package_path = var.seaweedfs_chart_package_path
-  bucket_names = concat(flatten([
-    for binding in values(local.stage_storage) : [
-      binding.bronze_bucket_name,
-      binding.silver_bucket_name,
-      binding.gold_bucket_name,
-    ]
-  ]), [var.ops_bucket_name])
-  region = var.s3_region
+  bucket_names       = local.store_bucket_names
+  region             = var.s3_region
+
+  identities = module.storage_identities
+
+  depends_on = [
+    kubernetes_namespace_v1.stage,
+  ]
+}
+
+module "storage_identities" {
+  source = "../../modules/storage/identities"
+
+  namespace               = kubernetes_namespace_v1.shared.metadata[0].name
+  credentials_secret_name = "seaweedfs-s3-creds"
+  bucket_names            = local.store_bucket_names
   # Platform credentials stay in the shared namespace; stage workloads mount
-  # only the stage-owned identities supplied through stage_credentials below.
-  workload_namespaces = []
+  # only the stage-owned identities.
   stage_credentials = {
     for name, binding in local.stage_storage : name => {
       namespace               = local.stage_namespaces[name]
@@ -197,10 +207,6 @@ module "seaweedfs" {
       ops_bucket_name         = var.ops_bucket_name
     }
   }
-
-  depends_on = [
-    kubernetes_namespace_v1.stage,
-  ]
 }
 
 module "polaris" {
@@ -250,14 +256,9 @@ module "openmetadata" {
   base_values_file        = "${path.root}/../../../helm/values/local/openmetadata.yaml"
   deps_values_file        = "${path.root}/../../../helm/values/local/openmetadata-deps.yaml"
   chart_package_path      = var.openmetadata_chart_package_path
+  chart_version           = var.openmetadata_chart_version
   deps_chart_package_path = var.openmetadata_deps_chart_package_path
-  storage_contract = merge(local.storage_contract, {
-    bucket_name        = local.stage_storage[local.governance_dagster_stage].bronze_bucket_name
-    bronze_bucket_name = local.stage_storage[local.governance_dagster_stage].bronze_bucket_name
-    silver_bucket_name = local.stage_storage[local.governance_dagster_stage].silver_bucket_name
-    gold_bucket_name   = local.stage_storage[local.governance_dagster_stage].gold_bucket_name
-  })
-  postgresql_contract = local.metadata_database_contract
+  postgresql_contract     = local.metadata_database_contract
 
   depends_on = [
     module.polaris,
@@ -270,7 +271,7 @@ module "openmetadata" {
 check "openmetadata_governance_catalog_is_unambiguous" {
   assert {
     condition     = length(local.governed_stages) <= 1
-    error_message = "OpenMetadata currently has one Iceberg connection. Enable governance for one stage only; multi-stage OpenMetadata catalog connections are tracked by #131."
+    error_message = "OpenMetadata currently has one Iceberg connection. Enable governance for one stage only."
   }
 }
 
@@ -281,6 +282,7 @@ module "superset" {
   namespace           = kubernetes_namespace_v1.stage[each.key].metadata[0].name
   base_values_file    = "${path.root}/../../../helm/values/local/superset.yaml"
   chart_package_path  = var.superset_chart_package_path
+  chart_version       = var.superset_chart_version
   bootstrap_job_image = yamldecode(file("${path.root}/../../../../release/component-catalog.yaml")).components.images.k8s_bootstrap
   postgresql_contract = local.stage_metadata_database_contracts[each.key]
 
@@ -333,7 +335,7 @@ module "dagster" {
   run_artifact_base_uri = "${local.artifact_bucket_contract.artifact_base_uri}/activations/${each.key}/run-artifacts"
 
   # Not module.openmetadata: olf writes the ingestion-bot Secret these pods mount
-  # after the apply (#562), and the release does not wait for its pods.
+  # after the apply, and the release does not wait for its pods.
   depends_on = [
     module.trino,
     module.postgresql,

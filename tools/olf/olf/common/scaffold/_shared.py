@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from pathlib import Path
 
 import yaml
 
@@ -78,10 +77,6 @@ class ScaffoldPlan:
     governance_yml: str | None
     summary: tuple[str, ...]
     edits: tuple[ScaffoldFile, ...] = ()
-
-
-def repo_root_from_cwd(path: str = ".") -> Path:
-    return Path(path).resolve()
 
 
 def parse_source_resource(value: str, *, flag: str = "--input") -> tuple[str, str]:

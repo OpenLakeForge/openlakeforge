@@ -57,6 +57,11 @@ def validate(
             "Notice: the cloud project comes from the environment. "
             "Set spec.provider.account to pin it, so a shell left on another project cannot deploy or destroy there."
         )
+    if profile.provider.type is Provider.AZURE and profile.provider.resource_group is None:
+        typer.echo(
+            "Notice: no resource group is named. "
+            "Set spec.provider.account.resource_group: 'olf infra deploy' on azure refuses without it."
+        )
     if profile.platform_version is None:
         typer.echo(
             "Notice: nothing ties this profile to an olf release. "
@@ -98,6 +103,8 @@ def resolve(
     typer.echo(f"provider={topology.provider.value} {where} preset={topology.preset.value}")
     if topology.account:
         typer.echo(f"account={topology.account}")
+    if topology.resource_group:
+        typer.echo(f"resource_group={topology.resource_group} create={str(topology.create_resource_group).lower()}")
     typer.echo(f"platform: {topology.platform_version or 'unpinned'}")
     typer.echo(f"engines: query={topology.query_engine.value} compute={topology.compute_engine.value}")
     typer.echo(f"sizes: storage={topology.storage_size.value} jobs={topology.jobs_size.value}")

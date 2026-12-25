@@ -32,7 +32,6 @@ _REQUIRED_CONTRACT_LOCALS = (
     "reporting_contract",
     "artifact_registry_contract",
     "artifact_bucket_contract",
-    "artifact_contract",
     "secrets_contract",
     "identity_contract",
     "access_contract",
@@ -46,7 +45,6 @@ _SHARED_MODULE_CONTRACT_LOCALS = frozenset(
         "kubernetes_platform_contract",
         "artifact_registry_contract",
         "artifact_bucket_contract",
-        "artifact_contract",
         "secrets_contract",
         "identity_contract",
         "access_contract",
@@ -93,25 +91,19 @@ _REQUIRED_CONTRACT_CHECKS_BY_ENV = {
     "local": (
         "foundation_contract_matches_platform_context",
         "local_contract_adapters_are_explicit",
-        "catalog_contract_consumer_support",
         "openmetadata_catalog_fqn_uses_lakehouse_database",
     ),
     "azure-poc": (
         "foundation_contract_matches_platform_context",
         "azure_contract_adapters_are_explicit",
-        "catalog_contract_consumer_support",
         "openmetadata_catalog_fqn_uses_lakehouse_database",
     ),
     "aws-poc": (
         "foundation_contract_matches_platform_context",
         "aws_contract_adapters_are_explicit",
-        "catalog_contract_consumer_support",
     ),
     # No per-provider adapter check: the root has no adapter choice, the shared module's checks are all it has.
-    "s3-cloud": (
-        "foundation_contract_matches_platform_context",
-        "catalog_contract_consumer_support",
-    ),
+    "s3-cloud": ("foundation_contract_matches_platform_context",),
 }
 
 # ADR 0002: catalog namespace/database lifecycle belongs to Phase 2
@@ -132,7 +124,7 @@ _SECRET_KEY = re.compile(r"secret|password|token|credential", re.IGNORECASE)
 _REFERENCE_KEY_SUFFIXES = ("_name", "_ref", "_uri", "_url", "_mode")
 # `*_key` fields name a key inside a Secret (`AWS_SECRET_ACCESS_KEY`,
 # `client-secret`), but `secret_access_key` would be the value itself, so the
-# suffix alone is not enough. ponytail: shape heuristic; a generated value that
+# suffix alone is not enough. A shape heuristic; a generated value that
 # is all-caps snake or lower-kebab would pass, tighten if one ever does.
 _SECRET_KEY_NAME = re.compile(r"[A-Z][A-Z0-9_]*|[a-z][a-z0-9]*(-[a-z0-9]+)+")
 

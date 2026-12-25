@@ -48,15 +48,19 @@
         },
         {
           "if": {"properties": {"provider": {"properties": {"type": {"const": "scaleway"}}}}},
-          "then": {"properties": {"provider": {"properties": {"account": {"required": ["project_id"], "properties": {"project_id": {}, "service": false}}}}}}
+          "then": {"properties": {"provider": {"properties": {"account": {"required": ["project_id"], "properties": {"project_id": {}, "service": false, "resource_group": false, "create_resource_group": false}}}}}}
         },
         {
           "if": {"properties": {"provider": {"properties": {"type": {"const": "ovhcloud"}}}}},
-          "then": {"properties": {"provider": {"properties": {"account": {"required": ["service"], "properties": {"service": {}, "project_id": false}}}}}}
+          "then": {"properties": {"provider": {"properties": {"account": {"required": ["service"], "properties": {"service": {}, "project_id": false, "resource_group": false, "create_resource_group": false}}}}}}
         },
         {
-          "if": {"properties": {"provider": {"properties": {"type": {"enum": ["local", "onprem", "aws", "azure"]}}}}},
+          "if": {"properties": {"provider": {"properties": {"type": {"enum": ["local", "onprem", "aws"]}}}}},
           "then": {"properties": {"provider": {"properties": {"account": false}}}}
+        },
+        {
+          "if": {"properties": {"provider": {"properties": {"type": {"const": "azure"}}}}},
+          "then": {"properties": {"provider": {"properties": {"account": {"required": ["resource_group"], "properties": {"project_id": false, "service": false}}}}}}
         },
         {
           "if": {"properties": {"provider": {"properties": {"type": {"enum": ["local", "onprem"]}}}}},
@@ -65,7 +69,7 @@
         {
           "if": {"properties": {"provider": {"properties": {"type": {"const": "local"}}}}},
           "then": {"properties": {
-            "cluster": {"properties": {"adapter": {"const": "kind"}, "kubernetes_version": false}},
+            "cluster": {"properties": {"adapter": {"const": "kind"}, "kubernetes_version": false, "api_access_cidrs": false}},
             "storage": {"properties": {"adapter": {"const": "seaweedfs"}}},
             "catalog": {"properties": {"adapter": {"const": "polaris"}}},
             "metadata_database": {"properties": {"adapter": {"const": "postgresql"}}}
@@ -75,7 +79,7 @@
           "if": {"properties": {"provider": {"properties": {"type": {"const": "onprem"}}}}},
           "then": {"properties": {
             "provider": {"required": ["cluster"], "properties": {"region": false}},
-            "cluster": {"properties": {"adapter": {"const": "existing"}, "kubernetes_version": false}},
+            "cluster": {"properties": {"adapter": {"const": "existing"}, "kubernetes_version": false, "api_access_cidrs": false}},
             "storage": {
               "properties": {"adapter": {"enum": ["seaweedfs", "s3_compatible"]}},
               "if": {"properties": {"adapter": {"const": "s3_compatible"}}, "required": ["adapter"]},
@@ -149,10 +153,12 @@
             "account": {
               "type": "object",
               "additionalProperties": false,
-              "description": "Provider `scaleway` (`project_id`) or `ovhcloud` (`service`): the cloud project the deployment lives in. When the matching environment variable is also set it must equal this value.",
+              "description": "Provider `scaleway` (`project_id`), `ovhcloud` (`service`) or `azure` (`resource_group`, `create_resource_group`): the cloud project or resource group the deployment lives in. When the matching environment variable is also set it must equal this value.",
               "properties": {
                 "project_id": {"type": "string", "minLength": 1},
-                "service": {"type": "string", "minLength": 1}
+                "service": {"type": "string", "minLength": 1},
+                "resource_group": {"type": "string", "minLength": 1},
+                "create_resource_group": {"type": "boolean", "default": false, "description": "Azure only: whether Terraform creates and later deletes the resource group. False deploys into an existing group."}
               }
             },
             "tags": {
@@ -185,7 +191,13 @@
           "description": "The provider's cluster adapter, and on a cloud provider the Kubernetes version. `existing` is provider `onprem`'s.",
           "properties": {
             "adapter": {"enum": ["kind", "eks", "aks", "existing", "kapsule", "mks"]},
-            "kubernetes_version": {"type": "string", "pattern": "^(latest|1\\.\\d{1,2})$", "default": "latest", "description": "`latest` (the default) or a minor version such as `1.32`. Providers `aws`, `azure`, `scaleway` and `ovhcloud` only."}
+            "kubernetes_version": {"type": "string", "pattern": "^(latest|1\\.\\d{1,2})$", "default": "latest", "description": "`latest` (the default) or a minor version such as `1.32`. Providers `aws`, `azure`, `scaleway` and `ovhcloud` only."},
+            "api_access_cidrs": {
+              "type": "array",
+              "minItems": 1,
+              "description": "IPv4 CIDR blocks allowed to reach the cluster's Kubernetes API. Providers `aws`, `azure`, `scaleway` and `ovhcloud` only; `0.0.0.0/0` is refused.",
+              "items": {"type": "string", "pattern": "^\\d{1,3}(\\.\\d{1,3}){3}/\\d{1,2}$", "not": {"const": "0.0.0.0/0"}}
+            }
           }
         },
         "catalog": {
@@ -220,7 +232,7 @@
           "additionalProperties": false,
           "description": "The default Trino size for every stage; stages.<stage>.query.size overrides it. Every size is one coordinator; sizes are in release/query-sizes.yaml. AWS and Azure accept only `small` until their roots size Trino from the profile.",
           "properties": {
-            "engine": { "enum": ["trino", "duckdb"], "default": "trino", "description": "What answers SQL from people, Superset and OpenMetadata. `duckdb` is experimental (#888): only on the `slim` preset, on providers `local` and `onprem`, and when every enabled stage's storage vends credentials (has an `sts_endpoint`); `olf infra deploy` refuses it until it ships." },
+            "engine": { "enum": ["trino", "duckdb"], "default": "trino", "description": "What answers people's SQL; Superset and OpenMetadata always use Trino. `duckdb` is experimental (#888): only on the `slim` preset, on providers `local` and `onprem`, and when every enabled stage's storage vends credentials (has an `sts_endpoint`). `olf infra deploy` also needs `spec.identity.issuer: github` for it." },
             "size": { "enum": ["small", "medium", "large"], "default": "small" }
           }
         },

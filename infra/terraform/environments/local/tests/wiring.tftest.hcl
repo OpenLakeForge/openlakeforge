@@ -1,4 +1,4 @@
-# How the local root wires identity and per-person queries (#799), asserted on the
+# How the local root wires identity and per-person queries, asserted on the
 # planned values the modules receive rather than on the root's source. Nothing
 # here needs a cluster: providers are mocked and the three cluster lookups and the
 # foundation state are overridden.
@@ -317,7 +317,7 @@ run "a_single_stage_deployment_renders_exactly_one_coordinator" {
   }
 }
 
-# #1156: the probe grant and its caller are wired together, from the namespace
+# The probe grant and its caller are wired together, from the namespace
 # resources. probe_namespaces is built from the resources' own attributes (the
 # reference the network policy and the Superset service users use too), so
 # Terraform creates each Role after its namespace.
@@ -366,7 +366,7 @@ run "slim_renders_no_quality_reconciler" {
   }
 
   assert {
-    condition     = length(module.seaweedfs[0].quality_sync_secret_names) == 0
+    condition     = length(module.seaweedfs[0].identities.quality_sync_secret_names) == 0
     error_message = "a deployment without governance must mint no quality sync key"
   }
 
@@ -394,7 +394,7 @@ run "a_governed_stage_gets_a_reconciler_pinned_to_it" {
   }
 
   assert {
-    condition     = module.seaweedfs[0].quality_sync_secret_names == { dev = "quality-reconciler-dev-s3-creds" }
+    condition     = module.seaweedfs[0].identities.quality_sync_secret_names == tomap({ dev = "quality-reconciler-dev-s3-creds" })
     error_message = "the reconciler's key is the stage's own"
   }
 
@@ -475,7 +475,7 @@ run "a_profile_with_metrics_deploys_prometheus_and_publishes_it" {
   }
 }
 
-# #1327: the API states the archive retention the contract reports as applied.
+# The API states the archive retention the contract reports as applied.
 run "the_log_archive_retention_reaches_the_api" {
   command = plan
 
@@ -492,7 +492,7 @@ run "the_log_archive_retention_reaches_the_api" {
   }
 }
 
-# #794, #1344: notifications and the run quality answer link the alerts guide on main unless overridden.
+# Notifications and the run quality answer link the alerts guide on main unless overridden.
 run "the_runbook_defaults_to_the_alerts_guide_on_main" {
   command = plan
 
@@ -578,7 +578,7 @@ run "alert_history_expires_after_30_days_and_state_never" {
   }
 }
 
-# #1430: a github-discussions receiver reaches the evaluator with the App Secret by reference and its destination.
+# A github-discussions receiver reaches the evaluator with the App Secret by reference and its destination.
 run "a_github_discussions_receiver_reaches_the_evaluator" {
   command = plan
 
@@ -605,7 +605,7 @@ run "a_github_discussions_receiver_reaches_the_evaluator" {
   }
 }
 
-# #334: the generic S3 adapter is conformed against SeaweedFS's own S3 port, so
+# The generic S3 adapter is conformed against SeaweedFS's own S3 port, so
 # selecting it must relabel the contract and nothing else: same endpoint, same
 # Secret references, and the STS role the catalog assumes.
 run "the_generic_s3_adapter_keeps_the_seaweedfs_endpoint_and_secrets" {
@@ -630,7 +630,7 @@ run "the_generic_s3_adapter_keeps_the_seaweedfs_endpoint_and_secrets" {
   }
 }
 
-# ADR 0019 D4, keyed mode (#1611): the generic adapter without STS is a store like Scaleway or OVHcloud. The contract
+# ADR 0019 D4, keyed mode: the generic adapter without STS is a store like Scaleway or OVHcloud. The contract
 # names no STS (the mode is that absence), the stage's own Secret by reference, and carries no key value.
 run "the_generic_s3_adapter_without_sts_runs_keyed_mode" {
   command = plan
@@ -698,7 +698,7 @@ run "the_seaweedfs_adapter_always_names_its_sts" {
   expect_failures = [var.storage_sts]
 }
 
-# #1697: the customer's own store replaces SeaweedFS. No module resources remain, every consumer reads the endpoint
+# The customer's own store replaces SeaweedFS. No module resources remain, every consumer reads the endpoint
 # through one Secret olf writes, and the contract names no STS and no in-cluster Service.
 run "a_customer_store_deploys_no_seaweedfs_and_is_the_storage_contract" {
   command = plan
@@ -738,7 +738,7 @@ run "a_customer_store_deploys_no_seaweedfs_and_is_the_storage_contract" {
   }
 }
 
-# The flow table lets consumers reach SeaweedFS pods only, so a customer store needs its own egress rows (#1697).
+# The flow table lets consumers reach SeaweedFS pods only, so a customer store needs its own egress rows.
 run "a_customer_store_gets_egress_rows_to_its_addresses_and_port" {
   command = plan
 
@@ -828,7 +828,7 @@ run "an_unknown_storage_adapter_is_refused" {
   expect_failures = [var.storage_adapter]
 }
 
-# The local root reads the store module only through local.object_store (#1619), so a
+# The local root reads the store module only through local.object_store, so a
 # cloud store module that outputs the same interface slots in without touching a
 # service. The module's outputs are overridden with sentinels: each reaches the
 # stage contract by way of local.object_store, and the seam names every output.
@@ -860,18 +860,21 @@ run "services_read_the_object_store_through_one_seam" {
         sts_role_arn            = "arn:test"
         sts_endpoint            = "http://store.test"
       }
-      stage_credentials = {
-        dev  = { credentials_secret_name = "dev-creds", access_key_id_key = "AK", secret_access_key_key = "SK" }
-        prod = { credentials_secret_name = "prod-creds", access_key_id_key = "AK", secret_access_key_key = "SK" }
+      identities = {
+        rows = []
+        stage_credentials = {
+          dev  = { credentials_secret_name = "dev-creds", access_key_id_key = "AK", secret_access_key_key = "SK" }
+          prod = { credentials_secret_name = "prod-creds", access_key_id_key = "AK", secret_access_key_key = "SK" }
+        }
+        log_reader_secret_name         = "log-reader"
+        quality_reader_secret_names    = {}
+        quality_sync_secret_names      = {}
+        audit_writer_secret_name       = "audit-writer"
+        log_collector_secret_name      = "log-collector"
+        files_secret_name              = "files"
+        alert_state_reader_secret_name = "alert-state"
+        alerts_secret_name             = "alerts"
       }
-      log_reader_secret_name         = "log-reader"
-      quality_reader_secret_names    = {}
-      quality_sync_secret_names      = {}
-      audit_writer_secret_name       = "audit-writer"
-      log_collector_secret_name      = "log-collector"
-      files_secret_name              = "files"
-      alert_state_reader_secret_name = "alert-state"
-      alerts_secret_name             = "alerts"
     }
   }
 
@@ -917,12 +920,12 @@ run "no_foundation_names_the_cluster_by_its_context" {
   }
 
   assert {
-    condition     = local.artifact_registry_contract.distribution_mode == "registry-pull" && local.artifact_contract.implementation == "artifacts.registry_pull_and_s3"
-    error_message = "the artifact contract must describe a registry pull without a foundation"
+    condition     = local.artifact_registry_contract.distribution_mode == "registry-pull"
+    error_message = "the artifact registry contract must describe a registry pull without a foundation"
   }
 }
 
-# #1918: without the CoreDNS rewrite the issuer's name is a node's address, which F4's row to Traefik's pod does not allow.
+# Without the CoreDNS rewrite the issuer's name is a node's address, which F4's row to Traefik's pod does not allow.
 run "onprem_callers_of_the_issuer_reach_its_public_address" {
   command = plan
 
@@ -1061,6 +1064,8 @@ run "duckdb_installs_agent_sandbox_from_the_manifest_olf_downloaded" {
 
   variables {
     query_engine                = "duckdb"
+    duckdb_query_image          = "duckdb-query:test"
+    query_gateway_image         = "query-gateway:test"
     agent_sandbox_manifest_path = "../../modules/query/agent-sandbox/tests/agent-sandbox-fixture.yaml"
   }
 
@@ -1074,8 +1079,193 @@ run "duckdb_without_a_manifest_is_refused" {
   command = plan
 
   variables {
-    query_engine = "duckdb"
+    query_engine        = "duckdb"
+    duckdb_query_image  = "duckdb-query:test"
+    query_gateway_image = "query-gateway:test"
   }
 
   expect_failures = [var.agent_sandbox_manifest_path]
+}
+
+run "trino_creates_no_query_namespace" {
+  command = plan
+
+  assert {
+    condition     = length(module.duckdb_stage) == 0
+    error_message = "a query namespace exists only with spec.query.engine duckdb"
+  }
+}
+
+run "duckdb_gives_each_enabled_stage_a_query_namespace" {
+  command = plan
+
+  variables {
+    query_engine                = "duckdb"
+    duckdb_query_image          = "duckdb-query:test"
+    query_gateway_image         = "query-gateway:test"
+    agent_sandbox_manifest_path = "../../modules/query/agent-sandbox/tests/agent-sandbox-fixture.yaml"
+  }
+
+  assert {
+    condition = (
+      toset(keys(module.duckdb_stage)) == toset(keys(kubernetes_namespace_v1.stage))
+      && alltrue([for stage, query in module.duckdb_stage : query.namespace == "olf-${stage}-query"])
+    )
+    error_message = "each enabled stage gets olf-<stage>-query"
+  }
+}
+
+run "duckdb_points_the_platform_api_at_each_stage_gateway_and_its_key" {
+  command = plan
+
+  variables {
+    query_engine                = "duckdb"
+    duckdb_query_image          = "duckdb-query:test"
+    query_gateway_image         = "query-gateway:test"
+    agent_sandbox_manifest_path = "../../modules/query/agent-sandbox/tests/agent-sandbox-fixture.yaml"
+  }
+
+  assert {
+    condition = (
+      jsondecode(module.platform_api[0].settings_json).query_engine == "duckdb"
+      && alltrue([
+        for stage, gateway in jsondecode(module.platform_api[0].settings_json).query_gateways :
+        startswith(gateway.url, "http://") && strcontains(gateway.url, "olf-${stage}-query") && endswith(gateway.catalog_url, ":8181/api/catalog") && gateway.catalog == "lakehouse_${stage}"
+      ])
+      && toset(keys(jsondecode(module.platform_api[0].settings_json).query_gateways)) == toset(keys(module.duckdb_stage))
+    )
+    error_message = "a duckdb profile renders each stage's gateway URL, Polaris REST base and catalog into the platform API"
+  }
+}
+
+run "duckdb_leaves_a_deployed_trino_off_the_portal" {
+  command = plan
+
+  variables {
+    access_tls                  = "local-ca"
+    query_engine                = "duckdb"
+    duckdb_query_image          = "duckdb-query:test"
+    query_gateway_image         = "query-gateway:test"
+    agent_sandbox_manifest_path = "../../modules/query/agent-sandbox/tests/agent-sandbox-fixture.yaml"
+  }
+
+  assert {
+    condition     = contains(keys(output.route_groups), "stage/dev/query") && contains(keys(local.access_routes), "stage/dev/query")
+    error_message = "a deployed Trino keeps its route"
+  }
+
+  assert {
+    condition     = !contains(keys(local.portal_links), "stage/dev/query") && !contains(keys(local.portal_links), "stage/prod/query")
+    error_message = "a duckdb stack lists no Trino on the Services page"
+  }
+}
+
+run "trino_renders_no_gateway" {
+  command = plan
+
+  assert {
+    condition     = jsondecode(module.platform_api[0].settings_json).query_engine == "trino" && jsondecode(module.platform_api[0].settings_json).query_gateways == {}
+    error_message = "the default engine renders no gateways"
+  }
+
+  assert {
+    condition     = contains(keys(local.portal_links), "stage/dev/query")
+    error_message = "the default engine lists Trino on the Services page"
+  }
+}
+
+# olf sends trino_enabled = false for a Slim stack whose engines need no Trino.
+run "no_trino_deploys_no_coordinator_route_or_endpoint" {
+  command = plan
+
+  variables {
+    access_tls    = "local-ca"
+    trino_enabled = false
+  }
+
+  assert {
+    condition     = length(module.trino) == 0
+    error_message = "trino_enabled = false deploys no coordinator"
+  }
+
+  assert {
+    condition     = alltrue([for stage in local.provider_contracts.stages : stage.query.coordinator == "none"])
+    error_message = "the contract tells the Polaris bootstrap that no stage has a coordinator"
+  }
+
+  assert {
+    condition     = [for ref in keys(output.route_groups) : ref if endswith(ref, "/query") || endswith(ref, "/query_api")] == []
+    error_message = "no Trino, no stage/<name>/query route and no /v1 path"
+  }
+
+  assert {
+    condition     = jsondecode(module.platform_api[0].settings_json).query_endpoints == {}
+    error_message = "the platform API is given no Trino endpoint"
+  }
+}
+
+# The Dagster run queue limit: the query size where Trino is deployed, the jobs size where it is not.
+run "the_query_size_sets_the_run_limit_where_trino_is_deployed" {
+  command = plan
+
+  variables {
+    access_tls = "local-ca"
+    query_sizing = {
+      for stage in ["dev", "prod"] : stage => {
+        size                    = "medium"
+        workers                 = 0
+        max_concurrent_runs     = 4
+        schedule_on_coordinator = true
+        max_memory              = "8GB"
+        max_memory_per_node     = "4GB"
+        max_stage_count         = 300
+        coordinator             = { heap = "8G", cpu_request = "2", memory_request = "10Gi", memory_limit = "12Gi" }
+      }
+    }
+    job_sizing = {
+      size                = "large"
+      max_concurrent_runs = 6
+      max_run_seconds     = 86400
+      run_pod             = { cpu_request = "1", memory_request = "2Gi", memory_limit = "8Gi" }
+      floe_job            = { cpu_request = "4", memory_request_mb = 16384, memory_limit_mb = 24576, timeout_seconds = 64800 }
+    }
+  }
+
+  assert {
+    condition     = alltrue([for stage in module.dagster : stage.max_concurrent_runs == 4])
+    error_message = "with Trino the query size sets the run limit"
+  }
+}
+
+run "the_jobs_size_sets_the_run_limit_without_trino" {
+  command = plan
+
+  variables {
+    access_tls    = "local-ca"
+    trino_enabled = false
+    query_sizing = {
+      for stage in ["dev", "prod"] : stage => {
+        size                    = "medium"
+        workers                 = 0
+        max_concurrent_runs     = 4
+        schedule_on_coordinator = true
+        max_memory              = "8GB"
+        max_memory_per_node     = "4GB"
+        max_stage_count         = 300
+        coordinator             = { heap = "8G", cpu_request = "2", memory_request = "10Gi", memory_limit = "12Gi" }
+      }
+    }
+    job_sizing = {
+      size                = "large"
+      max_concurrent_runs = 6
+      max_run_seconds     = 86400
+      run_pod             = { cpu_request = "1", memory_request = "2Gi", memory_limit = "8Gi" }
+      floe_job            = { cpu_request = "4", memory_request_mb = 16384, memory_limit_mb = 24576, timeout_seconds = 64800 }
+    }
+  }
+
+  assert {
+    condition     = alltrue([for stage in module.dagster : stage.max_concurrent_runs == 6])
+    error_message = "without Trino the jobs size sets the run limit"
+  }
 }

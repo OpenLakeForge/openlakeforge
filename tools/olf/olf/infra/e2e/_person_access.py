@@ -245,7 +245,10 @@ def check_person_access(
     data_access = identity["roles"].get("data_access") or {}
     run = person_runner(route, cfg, identity, routes, logins)
     if run is None:
-        log.info("Skipping the person-access checks: the contract has no query route for people.")
+        log.info(
+            "Skipping the person-access checks: the contract has no query route for people. A stage with no Trino "
+            "has none: people query its DuckDB engine, whose grant checks are the engine's own."
+        )
         return
     roles = {role for role in logins if role is not None and role in data_access}
     run_stage = trino.stage_from_catalog(stage_catalog_name(cfg))
@@ -276,7 +279,9 @@ def person_runner(
     does, with `claim=<role>` naming that role's user instead; None when the contract gives people no query
     route."""
     client = identity.get("clients", {}).get(CLI_CLIENT)
-    if "query_api" not in identity["roles"]["grants"] or not client:
+    # The grant stays on a stage with no Trino; only the routes are gone.
+    routed = any(ref.startswith("stage/") and ref.endswith("/query") for ref in routes)
+    if "query_api" not in identity["roles"]["grants"] or not client or not routed:
         return None
     # RFC 8252 loopback redirect: Dex accepts any port, none is registered.
     loopback = f"http://127.0.0.1:{20000 + secrets.randbelow(40000)}/callback"

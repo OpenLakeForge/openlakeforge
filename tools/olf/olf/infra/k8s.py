@@ -21,6 +21,9 @@ from collections.abc import Callable, Collection, Iterator, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from cryptography import x509
+from cryptography.x509.oid import NameOID
+
 from olf.common.deployment.errors import CommandExecutionError
 from olf.common.tooling.kubectl import READ_REQUEST_TIMEOUT, Kubectl
 from olf.common.tooling.process import STDOUT, Popen, ProcessRunner, TimeoutExpired, unsets_of
@@ -350,6 +353,44 @@ def wait_for_certificate(
     )
 
 
+def certificate_common_name(pem: str | bytes) -> str:
+    """The subject commonName of a PEM certificate; ValueError when there is none."""
+    certificate = x509.load_pem_x509_certificate(pem.encode() if isinstance(pem, str) else pem)
+    names = certificate.subject.get_attributes_for_oid(NameOID.COMMON_NAME)
+    if not names:
+        raise ValueError("the certificate has no commonName")
+    return str(names[0].value)
+
+
+def rename_certificate(
+    name: str,
+    namespace: str,
+    secret_name: str,
+    common_name: str,
+    *,
+    environ: Mapping[str, str] | None = None,
+    timeout_seconds: float = 300.0,
+    poll_seconds: float = 2.0,
+) -> None:
+    """Set the Certificate's commonName and wait until cert-manager has signed its Secret under it.
+
+    Returning earlier would let that issuance overwrite a Secret the caller writes next.
+    """
+    patch = json.dumps({"spec": {"commonName": common_name}})
+    _kubectl(["patch", "certificate", name, "-n", namespace, "--type", "merge", "-p", patch], environ=environ)
+    deadline = time.monotonic() + timeout_seconds
+    while True:
+        signed = (secret_data(secret_name, namespace, environ=environ) or {}).get("tls.crt")
+        if signed and certificate_common_name(base64.b64decode(signed)) == common_name:
+            return
+        if time.monotonic() >= deadline:
+            raise KubectlError(
+                f"cert-manager did not sign Secret {namespace}/{secret_name} under the new name "
+                f"within {timeout_seconds}s"
+            )
+        time.sleep(poll_seconds)
+
+
 def workloads_reading(
     namespaces: Collection[str],
     *,
@@ -360,7 +401,7 @@ def workloads_reading(
     """The running Deployments and StatefulSets that mount one of the ConfigMaps (by name) or Secrets (by namespace
     and name), as (kind, name, namespace). They read what they mount at start, so a change needs a restart.
 
-    ponytail: volumes only; a Secret read through `env` or `envFrom` is not found. Every consumer of the CA mounts it.
+    Volumes only; a Secret read through `env` or `envFrom` is not found. Every consumer of the CA mounts it.
     """
     found = []
     for namespace in dict.fromkeys(namespaces):

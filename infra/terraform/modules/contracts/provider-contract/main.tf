@@ -5,19 +5,6 @@ check "foundation_contract_matches_platform_context" {
   }
 }
 
-check "catalog_contract_consumer_support" {
-  assert {
-    condition = alltrue([
-      contains(var.catalog.trino_support, var.catalog.catalog_type),
-      contains(var.catalog.dagster_support, var.catalog.catalog_type),
-      contains(var.catalog.floe_support, var.catalog.catalog_type),
-      contains(var.catalog.dbt_support, var.catalog.catalog_type),
-      contains(var.catalog.openmetadata_support, var.catalog.catalog_type),
-    ])
-    error_message = "The active catalog_type must be declared as supported by Trino, Dagster, Floe, dbt, and OpenMetadata."
-  }
-}
-
 check "stage_namespaces_are_distinct" {
   assert {
     condition = alltrue([

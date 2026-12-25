@@ -42,6 +42,19 @@ class QueryEndpointSetting:
 
 
 @dataclass(frozen=True)
+class QueryGatewaySetting:
+    """One stage's DuckDB query gateway, and the Polaris catalog the API lists schemas and tables from.
+
+    The gateway has no listing routes, so the API asks Polaris's Iceberg REST API itself, as the person. Both URLs
+    and the warehouse are fixed here, never taken from a request, like `QueryEndpointSetting.catalog`.
+    """
+
+    url: str
+    catalog_url: str
+    catalog: str
+
+
+@dataclass(frozen=True)
 class ServiceCallerSetting:
     """The one ServiceAccount a service principal may authenticate as (ADR 0021, decision 3)."""
 
@@ -106,10 +119,13 @@ class Settings:
     public_origin: str | None = None
     # True only where Dex-backed identity runs (ADR 0019). False refuses every per-person query.
     person_query: bool = False
-    # The engine behind a person's SQL. Only `trino` exists; the signed query ids name it.
+    # The engine behind a person's SQL, `trino` or the experimental `duckdb` (ADR 0026); the signed query ids name it.
     query_engine: str = "trino"
     # Each stage's Trino. A stage with no entry offers no query, and with none at all capabilities list no stage.
     query_endpoints: Mapping[str, QueryEndpointSetting] = field(default_factory=dict)
+    # The same for `duckdb`: each stage's query gateway. The stage's key comes from the environment
+    # (query_gateway_key_env); without it that stage's query routes answer 503.
+    query_gateways: Mapping[str, QueryGatewaySetting] = field(default_factory=dict)
     # Bounds on a person's SQL. A response never carries more than `query_page_rows` rows; an export stops, and is
     # refused with 413, past `query_export_max_rows`.
     # `query_timeout_seconds` bounds each call to Trino, and `query_wait_seconds` how long one request keeps
@@ -213,6 +229,12 @@ class Settings:
                     str(stage): QueryEndpointSetting(str(endpoint["statement_url"]), str(endpoint["catalog"]))
                     for stage, endpoint in (data.get("query_endpoints") or {}).items()
                 },
+                query_gateways={
+                    str(stage): QueryGatewaySetting(
+                        str(gateway["url"]), str(gateway["catalog_url"]), str(gateway["catalog"])
+                    )
+                    for stage, gateway in (data.get("query_gateways") or {}).items()
+                },
                 query_page_rows=int(data.get("query_page_rows", 1000)),
                 query_export_max_rows=int(data.get("query_export_max_rows", 100_000)),
                 query_timeout_seconds=float(data.get("query_timeout_seconds", 30.0)),
@@ -261,23 +283,30 @@ class Settings:
         unknown = sorted(set(self.role_mapping) - set(self.precedence))
         if unknown:
             raise SettingsError(f"role_mapping names roles outside precedence: {', '.join(unknown)}")
-        # A Dagster URL for a stage that is not enabled would be reachable by no
+        # A setting for a stage that is not enabled would be reachable by no
         # route, which means the rendering is wrong, not that the stage is off.
-        stray = sorted(set(self.dagster_graphql_urls) - set(self.stages))
-        if stray:
-            raise SettingsError(f"dagster_graphql_urls names stages that are not enabled: {', '.join(stray)}")
-        stray = sorted(set(self.log_archives) - set(self.stages))
-        if stray:
-            raise SettingsError(f"log_archives names stages that are not enabled: {', '.join(stray)}")
+        for name in (
+            "dagster_graphql_urls",
+            "log_archives",
+            "superset_urls",
+            "query_endpoints",
+            "query_gateways",
+            "file_buckets",
+            "stage_namespaces",
+            "trino_urls",
+            "quality_manifests",
+            "openmetadata_databases",
+            "quality_sync_summaries",
+        ):
+            stray = sorted(set(getattr(self, name)) - set(self.stages))
+            if stray:
+                raise SettingsError(f"{name} names stages that are not enabled: {', '.join(stray)}")
         if self.audit_base_uri is not None and not (
             self.audit_base_uri.startswith("s3://")
             and self.audit_base_uri.endswith("/")
             and urlsplit(self.audit_base_uri).netloc
         ):
             raise SettingsError("audit_base_uri must be s3://<bucket>/<prefix>/, ending in /")
-        stray = sorted(set(self.superset_urls) - set(self.stages))
-        if stray:
-            raise SettingsError(f"superset_urls names stages that are not enabled: {', '.join(stray)}")
         if self.superset_urls and not self.superset_username:
             raise SettingsError("superset_urls needs superset_username, the service user the API signs in as")
         if self.public_origin is not None:
@@ -288,31 +317,27 @@ class Settings:
                 or self.public_origin != f"{parts.scheme}://{parts.netloc}"
             ):
                 raise SettingsError("public_origin must be scheme://host[:port] with no path or trailing slash")
-        stray = sorted(set(self.query_endpoints) - set(self.stages))
-        if stray:
-            raise SettingsError(f"query_endpoints names stages that are not enabled: {', '.join(stray)}")
         for stage, endpoint in self.query_endpoints.items():
             if urlsplit(endpoint.statement_url).scheme not in ("http", "https") or not endpoint.catalog:
                 raise SettingsError(f"query_endpoints[{stage!r}] needs an http(s) statement_url and a catalog")
+        for stage, gateway in self.query_gateways.items():
+            if (
+                any(urlsplit(url).scheme not in ("http", "https") for url in (gateway.url, gateway.catalog_url))
+                or not gateway.catalog
+            ):
+                raise SettingsError(f"query_gateways[{stage!r}] needs an http(s) url and catalog_url, and a catalog")
         if min(self.query_page_rows, self.query_export_max_rows) < 1 or self.query_timeout_seconds <= 0:
             raise SettingsError("query_page_rows, query_export_max_rows and query_timeout_seconds must be positive")
-        if self.query_engine not in ("trino",):
-            raise SettingsError(f"query_engine must be trino, not {self.query_engine!r}")
+        if self.query_engine not in ("trino", "duckdb"):
+            raise SettingsError(f"query_engine must be trino or duckdb, not {self.query_engine!r}")
+        if self.query_engine == "duckdb" and self.query_page_rows > 10_000:
+            raise SettingsError("query_page_rows cannot exceed 10000 with duckdb: the gateway pages at most that many")
         if self.query_wait_seconds < 0:
             raise SettingsError("query_wait_seconds cannot be negative")
-        stray = sorted(set(self.file_buckets) - set(self.stages))
-        if stray:
-            raise SettingsError(f"file_buckets names stages that are not enabled: {', '.join(stray)}")
         if self.files_max_upload_bytes <= 0:
             raise SettingsError("files_max_upload_bytes must be positive")
-        stray = sorted(set(self.stage_namespaces) - set(self.stages))
-        if stray:
-            raise SettingsError(f"stage_namespaces names stages that are not enabled: {', '.join(stray)}")
         if not all(self.stage_namespaces.values()):
             raise SettingsError("stage_namespaces must name a namespace for every stage it lists")
-        stray = sorted(set(self.trino_urls) - set(self.stages))
-        if stray:
-            raise SettingsError(f"trino_urls names stages that are not enabled: {', '.join(stray)}")
         for stage, url in self.trino_urls.items():
             if urlsplit(url).scheme not in ("http", "https") or not urlsplit(url).netloc:
                 raise SettingsError(f"trino_urls[{stage!r}] must be an http(s) base URL")
@@ -327,21 +352,12 @@ class Settings:
             raise SettingsError(f"service_callers names unknown service principals: {', '.join(unknown)}")
         if not all(c.namespace and c.service_account for c in self.service_callers.values()):
             raise SettingsError("service_callers needs a namespace and a service_account for each caller")
-        stray = sorted(set(self.quality_manifests) - set(self.stages))
-        if stray:
-            raise SettingsError(f"quality_manifests names stages that are not enabled: {', '.join(stray)}")
         for stage, uri in self.quality_manifests.items():
             if urlsplit(uri).scheme != "s3" or not urlsplit(uri).netloc or not uri.endswith("/"):
                 raise SettingsError(f"quality_manifests[{stage!r}] must be s3://<bucket>/<prefix>/, ending in /")
-        stray = sorted(set(self.openmetadata_databases) - set(self.stages))
-        if stray:
-            raise SettingsError(f"openmetadata_databases names stages that are not enabled: {', '.join(stray)}")
         for stage, database in self.openmetadata_databases.items():
             if database.count(".") != 1 or not database.endswith(f".lakehouse_{stage}"):
                 raise SettingsError(f"openmetadata_databases[{stage!r}] must be <service>.lakehouse_{stage}")
-        stray = sorted(set(self.quality_sync_summaries) - set(self.stages))
-        if stray:
-            raise SettingsError(f"quality_sync_summaries names stages that are not enabled: {', '.join(stray)}")
         for stage, uri in self.quality_sync_summaries.items():
             parts = urlsplit(uri)
             if parts.scheme != "s3" or not parts.netloc or not parts.path.strip("/") or uri.endswith("/"):
@@ -399,6 +415,11 @@ QUERY_SIGNING_KEY_ENV = "OPENLAKEFORGE_QUERY_SIGNING_KEY"
 def superset_password_env(stage: str) -> str:
     """The variable holding `stage`'s Superset service-user password; Terraform names it the same way."""
     return "OPENLAKEFORGE_SUPERSET_PASSWORD_" + re.sub(r"[^A-Za-z0-9]", "_", stage).upper()
+
+
+def query_gateway_key_env(stage: str) -> str:
+    """The variable holding the key `stage`'s query gateway expects from the API; Terraform names it the same way."""
+    return "OPENLAKEFORGE_QUERY_GATEWAY_KEY_" + re.sub(r"[^A-Za-z0-9]", "_", stage).upper()
 
 
 def quality_key_envs(stage: str) -> tuple[str, str]:

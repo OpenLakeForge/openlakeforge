@@ -1,5 +1,5 @@
-# Unpublished (#1673, *.localhost): Traefik as a ClusterIP Service, plain HTTP, reached through one `kubectl
-# port-forward` of it. Published (#1626, any other domain): Traefik behind a LoadBalancer with ACME HTTP-01
+# Unpublished (*.localhost): Traefik as a ClusterIP Service, plain HTTP, reached through one `kubectl
+# port-forward` of it. Published (any other domain): Traefik behind a LoadBalancer with ACME HTTP-01
 # certificates. The same modules and routes as the local root. Inert unless access_base_domain is set.
 locals {
   access_enabled       = var.access_base_domain != null
@@ -10,9 +10,8 @@ locals {
   published    = local.access_enabled && !endswith(local.base_domain, ".localhost")
   route_scheme = local.published ? "https" : "http"
   # The Service type is the file's, not a variable's.
-  traefik_values_file = "${path.root}/../../../helm/values/${local.published ? "cloud/traefik-published.yaml" : "cloud/traefik-unpublished.yaml"}"
-  # The API serves the anonymous role, which it refuses on a public origin; a published origin deploys no API yet.
-  platform_api_enabled = local.access_enabled && !local.published && var.platform_api_image != null
+  traefik_values_file  = "${path.root}/../../../helm/values/${local.published ? "cloud/traefik-published.yaml" : "cloud/traefik-unpublished.yaml"}"
+  platform_api_enabled = local.access_enabled && var.platform_api_image != null
   # Authentication off (ADR 0014 D5): a reachable Superset with no issuer signs everyone in as its local admin.
   public_admin = local.access_enabled && !local.identity_enabled
 
@@ -137,6 +136,7 @@ locals {
         service_name = module.platform_api[0].service_name
         service_port = module.platform_api[0].service_port
         path         = module.platform_api[0].path
+        group        = local.identity_enabled ? module.perimeter[0].api_group : ""
       }
     },
   )
@@ -205,15 +205,21 @@ module "static_pages" {
   namespace = kubernetes_namespace_v1.shared.metadata[0].name
 }
 
-# ADR 0021, decision 8: with no issuer the API serves every caller as the highest role. Nothing is published, so
-# only the operator's own forward reaches it.
+# ADR 0021: with an issuer (always, when published) the API validates every token itself; with none (decision 8,
+# *.localhost only) every caller is the highest role, and only the operator's own forward reaches it.
 module "platform_api" {
   source = "../../modules/access/platform-api"
   count  = local.platform_api_enabled ? 1 : 0
 
-  namespace            = kubernetes_namespace_v1.shared.metadata[0].name
-  image                = var.platform_api_image
-  anonymous_role       = local.identity_roles.precedence[0]
+  namespace           = kubernetes_namespace_v1.shared.metadata[0].name
+  image               = var.platform_api_image
+  issuer_url          = try(local.identity_oidc.issuer_url, null)
+  internal_issuer_url = try(local.identity_oidc.internal_url, null)
+  # Only olf-cli's audience, which a browser session's ID token carries too (Dex trustedPeers, ADR 0014).
+  audiences            = local.identity_enabled ? [local.identity_oidc.clients["olf-cli"].client_id] : []
+  role_claim           = try(local.identity_oidc.role_claim, null)
+  role_mapping         = try(local.identity_oidc.role_mapping, {})
+  anonymous_role       = local.identity_enabled ? null : local.identity_roles.precedence[0]
   precedence           = local.identity_roles.precedence
   stages               = sort(keys(local.enabled_stages))
   public_origin        = "${local.route_scheme}://${local.base_domain}"
@@ -255,7 +261,7 @@ module "platform_api" {
   } : {}
 }
 
-# OVHcloud (#1790): inside the cluster the published names resolve to Traefik's ClusterIP Service. Through the
+# OVHcloud: inside the cluster the published names resolve to Traefik's ClusterIP Service. Through the
 # LoadBalancer address kube-proxy source-NATs a cross-node hairpin (cert-manager's HTTP-01 self check) to the sending
 # node's tunnel address, which F4's public row excludes, so the check hangs. Through the Service the pod keeps its own
 # source address and the pod-selector rows apply. Only the `openlakeforge.include` key of kube-system/coredns-custom is

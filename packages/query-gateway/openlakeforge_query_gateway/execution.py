@@ -6,6 +6,7 @@ import base64
 import contextlib
 import datetime as dt
 import decimal
+import logging
 import math
 import secrets
 import threading
@@ -26,9 +27,23 @@ SIGN_IN_FAILED = "could not sign you in to the catalog on your query pod"
 
 Column = tuple[str, str]  # (name, DuckDB type)
 
+log = logging.getLogger(__name__)
+
 
 class QueryError(Exception):
     """A failure whose message is safe to show to the person who ran the statement."""
+
+
+class KilledError(QueryError):
+    """The statement was cancelled or its pod went away."""
+
+
+class UnavailableError(QueryError):
+    """The person's pod could not be had."""
+
+
+class CatalogDeniedError(QueryError):
+    """The pod could not sign the person in to the catalog; not a fault in their SQL."""
 
 
 class BusyError(QueryError):
@@ -105,6 +120,11 @@ def jsonable(value: Any) -> Any:
     return str(value)
 
 
+def _reason(exc: Exception, secret: str) -> str:
+    """What went wrong, for the log: the first line only, as DuckDB quotes the statement below it."""
+    return str(exc).replace(secret, "***").partition("\n")[0]
+
+
 class PodConnection:
     """A local DuckDB with `quack` loaded; every statement goes through `quack_query`, never ATTACH."""
 
@@ -170,7 +190,8 @@ class PodConnection:
                 f"SELECT * FROM quack_query({literal(self._address)}, 'SELECT 1', disable_ssl => true, "
                 f"token => {literal(self._quack_token)})"
             ).fetchall()
-        except duckdb.Error:
+        except duckdb.Error as exc:
+            log.warning("the query pod does not answer: %s", _reason(exc, self._quack_token))
             return False
         return True
 
@@ -225,6 +246,7 @@ class Sessions:
         extend_every: float = 60.0,
         clock: Callable[[], float] = time.monotonic,
         timer: Callable[..., Any] = threading.Timer,
+        release: Callable[[str, str], None] = lambda subject, statement_id: None,
     ) -> None:
         self._claims = claims
         self._connect = connect
@@ -236,6 +258,7 @@ class Sessions:
         self._extend_every = extend_every
         self._clock = clock
         self._timer = timer
+        self._release = release  # told (subject, statement id) whenever a statement is dropped; must not block
         self._subjects: dict[str, _Subject] = {}
         self._guard = threading.Lock()
 
@@ -249,7 +272,7 @@ class Sessions:
             lock.release()  # the idle entry was evicted while we waited; start again with a fresh one
         try:
             if entry.statement is not None:
-                self._drop(entry, entry.statement)
+                self._drop(entry, subject, entry.statement)
             statement = _Statement(self._connection(entry, subject))
             with entry.guard:
                 entry.statement, entry.starting = statement, False
@@ -302,16 +325,29 @@ class Sessions:
         if (lock := self._take(entry, statement)) is None:
             return  # a successor started meanwhile; this statement is already gone
         try:
-            self._drop(entry, statement)
+            self._drop(entry, subject, statement)
         finally:
             lock.release()
 
+    def current(self, subject: str) -> str | None:
+        """The id of the subject's live statement, if any."""
+        with self._guard:
+            entry = self._subjects.get(subject)
+        if entry is None:
+            return None
+        with entry.guard:
+            statement = entry.statement
+            return None if statement is None or statement.closed else statement.id
+
     def close(self) -> None:
         with self._guard:
-            entries = list(self._subjects.values())
-        for entry in entries:
+            entries = list(self._subjects.items())
+        for subject, entry in entries:
             if entry.conn is not None:
                 entry.conn.close()
+            statement = entry.statement
+            if statement is not None:
+                self._release(subject, statement.id)
 
     def _entry(self, subject: str) -> _Subject:
         with self._guard:
@@ -324,7 +360,11 @@ class Sessions:
         if entry is not None:
             with entry.guard:
                 statement = entry.statement
-        if entry is None or statement is None or not secrets.compare_digest(statement.id, statement_id):
+        if (
+            entry is None
+            or statement is None
+            or not secrets.compare_digest(statement.id.encode(), statement_id.encode(errors="replace"))
+        ):
             raise NotFoundError("statement not found")
         return entry, statement
 
@@ -361,6 +401,16 @@ class Sessions:
         with entry.guard:
             return entry.statement is target and not entry.starting
 
+    def _signal(self, entry: _Subject, target: _Statement | None, signal: Callable[[Connection], None]) -> bool:
+        """Send `signal` to the connection only while `target` is still its holder: the check and the call are one
+        step under the guard, so a successor's statement is never interrupted. Both signals are non-blocking."""
+        with entry.guard:
+            if entry.statement is not target or entry.starting:
+                return False
+            if entry.conn is not None:
+                signal(entry.conn)
+            return True
+
     def _take(self, entry: _Subject, target: _Statement | None) -> threading.Lock | None:
         """Get the connection lock from the holder `target` that may be blocked: interrupt it, abort its link, then
         abandon it. If another statement has started meanwhile, stop escalating and wait for it like any submit."""
@@ -368,14 +418,11 @@ class Sessions:
             for _ in range(8):  # repeated: an interrupt between two remote statements is lost
                 if lock := self._lock(entry, self._cancel_wait / 8):
                     return lock
-                if not self._owned(entry, target):
+                # Quack only notices an interrupt while rows stream
+                if not self._signal(entry, target, lambda conn: conn.interrupt()):
                     return self._lock(entry, self._busy_wait)
-                if entry.conn is not None:
-                    entry.conn.interrupt()  # Quack only notices this while rows stream
-            if not self._owned(entry, target):
+            if not self._signal(entry, target, lambda conn: conn.abort()):
                 return self._lock(entry, self._busy_wait)
-            if entry.conn is not None:
-                entry.conn.abort()
             if lock := self._lock(entry, self._cancel_wait):
                 return lock
             if not self._owned(entry, target):
@@ -401,7 +448,7 @@ class Sessions:
         finally:
             fresh.release()
 
-    def _drop(self, entry: _Subject, statement: _Statement) -> None:
+    def _drop(self, entry: _Subject, subject: str, statement: _Statement) -> None:
         """With the connection lock held: forget `statement` and close its result, unless a successor replaced it."""
         with entry.guard:
             statement.closed = True
@@ -410,6 +457,8 @@ class Sessions:
             current = entry.statement is statement
             if current:
                 entry.statement = None
+        if current:
+            self._release(subject, statement.id)
         if current and entry.conn is statement.conn:  # and the connection was not abandoned
             statement.conn.close_result()
 
@@ -419,7 +468,7 @@ class Sessions:
             if not pod.fqdn:
                 pod = self._claims.wait_ready(pod, self._ready_timeout)
         except ClaimError as exc:
-            raise QueryError(f"your query pod is not available: {exc}") from None
+            raise UnavailableError(f"your query pod is not available: {exc}") from None
         if entry.conn is None or entry.pod is None or entry.pod.name != pod.name:
             if entry.conn is not None:
                 entry.conn.close()
@@ -442,7 +491,10 @@ class Sessions:
             try:
                 conn.identify(token)
             except (duckdb.Error, OSError) as exc:
-                raise self._failure(statement, str(exc), SIGN_IN_FAILED) from None
+                failure = self._failure(statement, "", SIGN_IN_FAILED)
+                if isinstance(failure, CatalogDeniedError):
+                    log.warning("the catalog sign-in on a query pod failed: %s", _reason(exc, token))
+                raise failure from None
             try:
                 statement.future.set_result(conn.execute(sql))
             except (duckdb.Error, OSError) as exc:
@@ -454,10 +506,10 @@ class Sessions:
 
     def _failure(self, statement: _Statement, message: str, fallback: str) -> QueryError:
         if statement.cancelled:
-            return QueryError(CANCELLED)
+            return KilledError(CANCELLED)
         if not statement.conn.alive():
-            return QueryError(POD_GONE)
-        return QueryError(fallback or message)
+            return KilledError(POD_GONE)
+        return CatalogDeniedError(fallback) if fallback else QueryError(message)
 
     def _arm(self, subject: str, entry: _Subject, statement: _Statement) -> None:
         if statement.timer is not None:
@@ -488,5 +540,6 @@ class Sessions:
                     del self._subjects[subject]
             if conn is not None:
                 conn.close()  # also drops the result
+            self._release(subject, statement.id)
         finally:
             lock.release()

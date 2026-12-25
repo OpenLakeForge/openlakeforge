@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from test_postgresql_credentials_job import FAKE_KUBECTL
+from _fake_kubectl import FAKE_CREDENTIALS_JOB_KUBECTL
 
 MODULE = Path(__file__).resolve().parents[4] / "infra/terraform/modules/storage/rds-postgresql"
 TEMPLATE = MODULE / "templates/credentials.sh.tftpl"
@@ -24,7 +24,7 @@ exit 254
 def _run_job(tmp_path: Path, aws: str = FAKE_AWS) -> subprocess.CompletedProcess[str]:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
-    (bin_dir / "kubectl").write_text(f"#!{sys.executable}\n{FAKE_KUBECTL}")
+    (bin_dir / "kubectl").write_text(f"#!{sys.executable}\n{FAKE_CREDENTIALS_JOB_KUBECTL}")
     (bin_dir / "aws").write_text(aws)
     for tool in bin_dir.iterdir():
         tool.chmod(0o755)

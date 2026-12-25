@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import os
-import stat
-import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 import requests
 
+from olf.common.files import write_private_text
 from olf.common.tooling.process import CommandResult
 
 _ACR_USERNAME = "00000000-0000-0000-0000-000000000000"
@@ -83,10 +82,6 @@ class AzureSdk:
             "state": str(selected.state) if selected.state else "Enabled",
         }
 
-    def account_set(self, subscription: str, *, env: Mapping[str, str] | None = None) -> CommandResult:
-        self._subscription_id = subscription
-        return CommandResult(argv=(), returncode=0, stdout="", stderr="", duration_seconds=0.0)
-
     def _aks_client(self, env: Mapping[str, str] | None = None) -> Any:
         from azure.mgmt.containerservice import ContainerServiceClient
 
@@ -105,7 +100,7 @@ class AzureSdk:
         result = self._aks_client(env).managed_clusters.list_cluster_user_credentials(resource_group, cluster_name)
         value = result.kubeconfigs[0].value
         contents = value.decode() if isinstance(value, bytes) else str(value)
-        _write_private(kubeconfig_path, contents)
+        write_private_text(kubeconfig_path, contents)
         return CommandResult(argv=(), returncode=0, stdout="", stderr="", duration_seconds=0.0)
 
     def acr_login(self, registry_name: str, *, env: Mapping[str, str] | None = None) -> str:
@@ -141,20 +136,6 @@ class AzureSdk:
                 raise
             return CommandResult(argv=(), returncode=1, stdout="", stderr=str(exc), duration_seconds=0.0)
         return CommandResult(argv=(), returncode=0, stdout="", stderr="", duration_seconds=0.0)
-
-
-def _write_private(path: Path, contents: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, raw_path = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(contents)
-        os.chmod(raw_path, stat.S_IRUSR | stat.S_IWUSR)
-        Path(raw_path).replace(path)
-        os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
-    except Exception:
-        Path(raw_path).unlink(missing_ok=True)
-        raise
 
 
 AzureCli = AzureSdk

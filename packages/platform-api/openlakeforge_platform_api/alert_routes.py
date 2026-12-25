@@ -21,7 +21,6 @@ import logging
 import time
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
-from concurrent.futures import TimeoutError as FutureTimeout
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, Protocol
 from urllib.parse import urlsplit
@@ -40,8 +39,10 @@ from openlakeforge_core.alerts import (
 from openlakeforge_core.alerts_state import AlertStateError, delivery_targets, notification_order, state_from_json
 from openlakeforge_services.base import ServiceClientError
 from openlakeforge_services.dagster import DagsterClient
+from openlakeforge_services.logs import is_missing_key
 
 from openlakeforge_platform_api.alerting.store import STATE_OBJECT
+from openlakeforge_platform_api.deadline import DROPPED, _Deadline, within
 from openlakeforge_platform_api.models import AlertIncident, AlertStateStatus, StageAlertIncidents
 from openlakeforge_platform_api.pipeline_health import JobScope, job_scope
 
@@ -54,7 +55,6 @@ STALE_AFTER = timedelta(minutes=10)
 READ_DEADLINE_SECONDS = 10.0
 # The state holds open incidents and a bounded outbox; anything this large is not one the evaluator wrote.
 MAX_STATE_BYTES = 16 * 1024 * 1024
-_MISSING = frozenset({"NoSuchKey", "404"})
 _READS = ThreadPoolExecutor(max_workers=2, thread_name_prefix="alert-state-read")
 # The optional Dagster job read has its own workers: a stalled Dagster keeps a call running past the deadline (its
 # client's own timeout is longer), and it must never hold the workers the alert state is read with.
@@ -80,19 +80,11 @@ class _Missing(Exception):
 def _bounded[T](read: Callable[[], T], expires: float, pool: ThreadPoolExecutor = _READS) -> T:
     """`read`'s answer before `expires`, a monotonic time shared by the whole request so that its reads together keep
     to READ_DEADLINE_SECONDS."""
-
-    def run() -> T:
-        # A read queued behind stalled ones is dropped once its caller has stopped waiting.
-        if time.monotonic() >= expires:
-            raise _Unavailable("the read was dropped: its caller had stopped waiting")
-        return read()
-
-    answer = pool.submit(run)
     try:
-        return answer.result(timeout=max(expires - time.monotonic(), 0))
-    except FutureTimeout as exc:
-        answer.cancel()
-        raise _Unavailable(f"the read did not finish within the request's {READ_DEADLINE_SECONDS:g} s") from exc
+        return within(pool, expires, read)
+    except _Deadline as exc:
+        late = f"the read did not finish within the request's {READ_DEADLINE_SECONDS:g} s"
+        raise _Unavailable(DROPPED if exc.dropped else late) from exc
 
 
 def _read(store: StateStore, base_uri: str) -> bytes:
@@ -101,7 +93,7 @@ def _read(store: StateStore, base_uri: str) -> bytes:
     try:
         body = store.get_object(Bucket=parts.netloc, Key=key)["Body"].read(MAX_STATE_BYTES + 1)
     except ClientError as exc:
-        if exc.response.get("Error", {}).get("Code") in _MISSING:
+        if is_missing_key(exc):
             raise _Missing from exc
         log.warning("the alert state could not be read: %s", exc)
         raise _Unavailable("the alert state could not be read") from exc

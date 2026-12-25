@@ -11,6 +11,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import yaml
+from _local_config_support import _PIN, _write_full_catalog
 from _tooling_support import RecordingRunner
 from botocore.exceptions import ClientError
 
@@ -23,6 +24,7 @@ from olf.common.profile import (
     ProviderSpec,
     StageName,
     StageSpec,
+    legacy_single_stage_topology,
     resolve_topology,
     validate_deployment_profile,
 )
@@ -92,7 +94,6 @@ class FakeObjectStore:
 class FakeCloudBackend:
     scope: str = "fake"
     calls: list[str] = field(default_factory=list)
-    tfvars_file: Path | None = None
     cluster_reachable_result: bool = True
     cleanup_polaris: bool = False
     transport: str = "port-forward"
@@ -114,16 +115,6 @@ class FakeCloudBackend:
     def foundation_destroy_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
         self.calls.append("foundation_destroy_variables")
         return {"cluster_name": "fake-cluster"}
-
-    def foundation_tfvars_file(
-        self,
-        environ: Mapping[str, str],
-        *,
-        repo_root: Path,
-        foundation_terraform_dir: Path,
-    ) -> Path | None:
-        self.calls.append("foundation_tfvars_file")
-        return self.tfvars_file
 
     def resolve_foundation_facts(
         self,
@@ -168,6 +159,11 @@ class FakeCloudBackend:
     ) -> None:
         self.calls.append("before_platform_apply")
 
+    def check_foundation_state(
+        self, config: CloudDeploymentConfig, tools: Toolkit, *, environ: Mapping[str, str], env: Mapping[str, str]
+    ) -> None:
+        self.calls.append("check_foundation_state")
+
     def adopt_untracked_foundation(
         self, config: CloudDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]
     ) -> bool:
@@ -211,7 +207,6 @@ class FakeCloudBackend:
         facts: FoundationFacts,
         *,
         platform_dir: Path,
-        var_files: Sequence[Path | str],
         variables: Mapping[str, str],
         env: Mapping[str, str],
     ) -> None:
@@ -354,3 +349,13 @@ def with_tags(config: CloudDeploymentConfig, tags: Mapping[str, str]) -> CloudDe
     """`config` for a profile whose `spec.provider.tags` is `tags`."""
     topology = replace(config.context.topology, tags=tags)
     return replace(config, context=replace(config.context, topology=topology))
+
+
+def _published_cloud_config(
+    tmp_path: Path, environ: dict[str, str] | None = None, *, project=None
+) -> CloudDeploymentConfig:
+    catalog = _write_full_catalog(tmp_path)
+    catalog.write_text(catalog.read_text() + f"  images:\n    project_code: {_PIN}\n")
+    topology = replace(legacy_single_stage_topology(provider=Provider.AWS, preset=Preset.SLIM), project=project)
+    context = DeploymentContext.aws(repo_root=tmp_path, distribution_root=tmp_path, topology=topology)
+    return CloudDeploymentConfig.from_environment(environ or {}, context=context)

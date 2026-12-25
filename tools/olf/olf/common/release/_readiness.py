@@ -440,8 +440,11 @@ _IMAGE_DEPLOYMENT_SOURCES: dict[str, _ImageDeploymentSource | tuple[_ImageDeploy
     },
 }
 # Not compared against a deployment source: build bases, and the images a release stamps into its own catalog
-# (release.yml) -- `project_code` and `platform_api`. No committed file pins them, so there is nothing to compare.
-_BUILD_ONLY_IMAGES = frozenset({"project_code_base", "superset_base", "project_code", "platform_api"})
+# (release.yml) -- `project_code`, `platform_api`, `duckdb_query` and `query_gateway`. No committed file pins them, so
+# there is nothing to compare.
+_BUILD_ONLY_IMAGES = frozenset(
+    {"project_code_base", "superset_base", "project_code", "platform_api", "duckdb_query", "query_gateway"}
+)
 
 
 def _value_at_key_path(data: Any, key_path: tuple[str, ...]) -> Any:

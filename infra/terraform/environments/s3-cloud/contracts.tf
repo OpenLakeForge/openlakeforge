@@ -18,21 +18,12 @@ data "terraform_remote_state" "foundation" {
 locals {
   foundation_contract = data.terraform_remote_state.foundation.outputs.foundation_contract
 
-  # The one seam to the object store (#1619): every read of a store module goes through here, under the module's own
+  # The one seam to the object store: every read of a store module goes through here, under the module's own
   # output names (docs/reference/storage-identities.md). The rest of the root never branches on the provider.
-  object_store = {
-    contract          = one(concat(module.scaleway_object_storage[*].contract, module.ovhcloud_object_storage[*].contract))
-    stage_credentials = one(concat(module.scaleway_object_storage[*].stage_credentials, module.ovhcloud_object_storage[*].stage_credentials))
-    # Secret names only: each service reads its own key.
-    log_reader_secret_name         = one(concat(module.scaleway_object_storage[*].log_reader_secret_name, module.ovhcloud_object_storage[*].log_reader_secret_name))
-    quality_reader_secret_names    = one(concat(module.scaleway_object_storage[*].quality_reader_secret_names, module.ovhcloud_object_storage[*].quality_reader_secret_names))
-    quality_sync_secret_names      = one(concat(module.scaleway_object_storage[*].quality_sync_secret_names, module.ovhcloud_object_storage[*].quality_sync_secret_names))
-    audit_writer_secret_name       = one(concat(module.scaleway_object_storage[*].audit_writer_secret_name, module.ovhcloud_object_storage[*].audit_writer_secret_name))
-    log_collector_secret_name      = one(concat(module.scaleway_object_storage[*].log_collector_secret_name, module.ovhcloud_object_storage[*].log_collector_secret_name))
-    files_secret_name              = one(concat(module.scaleway_object_storage[*].files_secret_name, module.ovhcloud_object_storage[*].files_secret_name))
-    alert_state_reader_secret_name = one(concat(module.scaleway_object_storage[*].alert_state_reader_secret_name, module.ovhcloud_object_storage[*].alert_state_reader_secret_name))
-    alerts_secret_name             = one(concat(module.scaleway_object_storage[*].alerts_secret_name, module.ovhcloud_object_storage[*].alerts_secret_name))
-  }
+  object_store = merge(
+    one(concat(module.scaleway_object_storage[*].identities, module.ovhcloud_object_storage[*].identities)),
+    { contract = one(concat(module.scaleway_object_storage[*].contract, module.ovhcloud_object_storage[*].contract)) },
+  )
 
   # Where the store lives. Scaleway names its stores by the foundation's region as is. OVHcloud's contract carries the
   # MKS code (GRA11, EU-WEST-PAR) and its Object Storage region is that code lowercased, minus the trailing digits of a
@@ -40,7 +31,7 @@ locals {
   foundation_region   = local.foundation_contract.region
   object_store_region = var.cloud_provider == "ovhcloud" ? (length(split("-", local.foundation_region)) == 1 ? replace(lower(local.foundation_region), "/[0-9]+$/", "") : lower(local.foundation_region)) : local.foundation_region
 
-  # The generic adapter is the contract an external S3 endpoint is consumed through (#334). The store has no STS, so the
+  # The generic adapter is the contract an external S3 endpoint is consumed through. The store has no STS, so the
   # contract names none and every engine reads with its stage's own key (ADR 0019 D4).
   storage_implementation = "storage.s3_compatible.generic"
 
@@ -52,8 +43,6 @@ locals {
       logical_name            = "stage/${name}/storage"
       protocol                = "s3"
       auth_mode               = "static-access-key-secret"
-      secret_delivery_mode    = "kubernetes-secret-env"
-      workload_identity       = false
       ssl_mode                = "required"
       bronze_bucket_name      = binding.bronze_bucket_name
       silver_bucket_name      = binding.silver_bucket_name
@@ -67,18 +56,16 @@ locals {
   # Shared platform services keep their own administrative S3 binding. Runtime
   # workloads receive only the corresponding stage_storage_contract.
   storage_contract = merge(local.object_store.contract, {
-    provider             = var.cloud_provider
-    implementation       = local.storage_implementation
-    adapter              = local.storage_implementation
-    logical_name         = "lakehouse_storage"
-    protocol             = "s3"
-    auth_mode            = "static-access-key-secret"
-    secret_delivery_mode = "kubernetes-secret-env"
-    workload_identity    = false
-    ssl_mode             = "required"
-    bronze_bucket_name   = local.stage_storage[local.selected_stage].bronze_bucket_name
-    silver_bucket_name   = local.stage_storage[local.selected_stage].silver_bucket_name
-    gold_bucket_name     = local.stage_storage[local.selected_stage].gold_bucket_name
+    provider           = var.cloud_provider
+    implementation     = local.storage_implementation
+    adapter            = local.storage_implementation
+    logical_name       = "lakehouse_storage"
+    protocol           = "s3"
+    auth_mode          = "static-access-key-secret"
+    ssl_mode           = "required"
+    bronze_bucket_name = local.stage_storage[local.selected_stage].bronze_bucket_name
+    silver_bucket_name = local.stage_storage[local.selected_stage].silver_bucket_name
+    gold_bucket_name   = local.stage_storage[local.selected_stage].gold_bucket_name
   })
 
   # One contract per stage-scoped service instance: the shared PostgreSQL
@@ -95,34 +82,26 @@ locals {
     openmetadata_db_user                 = try(local.governance_database.db_user, null)
     openmetadata_credentials_secret_name = try(local.governance_database.credentials_secret_name, null)
 
-    provider             = var.cloud_provider
-    implementation       = "metadata_database.postgresql.in_cluster"
-    adapter              = "metadata_database.postgresql.in_cluster"
-    engine               = "postgresql"
-    logical_name         = "platform_metadata"
-    auth_mode            = "static-password-secret"
-    secret_delivery_mode = "kubernetes-secret-env"
-    ssl_mode             = "disabled"
-    endpoint             = "${module.postgresql.contract.host}:${module.postgresql.contract.port}"
+    provider       = var.cloud_provider
+    implementation = "metadata_database.postgresql.in_cluster"
+    adapter        = "metadata_database.postgresql.in_cluster"
+    engine         = "postgresql"
+    logical_name   = "platform_metadata"
+    auth_mode      = "static-password-secret"
+    ssl_mode       = "disabled"
+    endpoint       = "${module.postgresql.contract.host}:${module.postgresql.contract.port}"
   })
 
   catalog_contract = merge(module.polaris.contract, {
-    provider                  = var.cloud_provider
-    implementation            = "catalog.iceberg_rest.polaris"
-    adapter                   = "catalog.iceberg_rest.polaris"
-    logical_name              = "iceberg_catalog"
-    catalog_namespace_model   = local.catalog_namespace_model
-    auth_mode                 = "oauth-client-secret"
-    secret_delivery_mode      = "kubernetes-secret-env"
-    ssl_mode                  = "disabled"
-    endpoint                  = module.polaris.contract.rest_uri
-    implemented_catalog_types = ["rest"]
-    trino_support             = ["rest"]
-    dagster_support           = ["rest"]
-    floe_support              = ["rest"]
-    dbt_support               = ["rest"]
-    openmetadata_support      = ["rest"]
-    catalog_database_fqn      = "polaris.${module.polaris.contract.catalog_name}"
+    provider                = var.cloud_provider
+    implementation          = "catalog.iceberg_rest.polaris"
+    adapter                 = "catalog.iceberg_rest.polaris"
+    logical_name            = "iceberg_catalog"
+    catalog_namespace_model = local.catalog_namespace_model
+    auth_mode               = "oauth-client-secret"
+    ssl_mode                = "disabled"
+    endpoint                = module.polaris.contract.rest_uri
+    catalog_database_fqn    = "polaris.${module.polaris.contract.catalog_name}"
     # Per-product namespaces and schema FQNs are deliberately absent: Phase 2
     # reconciles them from the descriptors (ADR 0002), and olf/infra/contracts.py
     # derives both from the same inventory when the contract omits them.
@@ -139,7 +118,6 @@ locals {
       runtime_profile         = "polaris-rest"
       catalog_namespace_model = local.catalog_namespace_model
       auth_mode               = "oauth-client-secret"
-      secret_delivery_mode    = "kubernetes-secret-env"
       ssl_mode                = "disabled"
       endpoint                = module.polaris.contract.rest_uri
       catalog_database_fqn    = "polaris.${binding.catalog_name}"
@@ -183,12 +161,9 @@ locals {
     http_port         = 8080
     # Namespace-qualified: stage-scoped Dagster and Superset resolve this
     # from their own namespace, where a bare service name would not resolve.
-    endpoint            = "http://trino.${var.shared_namespace}:8080"
-    catalog_name        = local.catalog_contract.trino_catalog_name
-    supported_catalogs  = ["rest"]
-    active_catalog_type = local.catalog_contract.catalog_type
-    storage_ref         = local.storage_contract.logical_name
-    catalog_ref         = local.catalog_contract.logical_name
+    endpoint     = "http://trino.${var.shared_namespace}:8080"
+    catalog_name = local.catalog_contract.trino_catalog_name
+    catalog_ref  = local.catalog_contract.logical_name
   }
 
   orchestration_contract = {
@@ -224,7 +199,7 @@ locals {
   identity_consumer_redirects = {
     superset = flatten([for name in keys(local.analytics_stages) : [
       "${local.route_scheme}://superset-${name}.${local.base_domain}/oauth-authorized/olf",
-      # Superset's database OAuth2 flow (per-user data access, #968) returns here.
+      # Superset's database OAuth2 flow (per-user data access) returns here.
       "${local.route_scheme}://superset-${name}.${local.base_domain}/api/v1/database/oauth2/",
     ]])
     openmetadata = local.governance_enabled ? ["${local.route_scheme}://openmetadata.${local.base_domain}/callback"] : []
@@ -278,7 +253,7 @@ module "provider_contract" {
 
   observability = var.observability
   metrics_query = local.metrics_enabled ? { api = "prometheus-http-v1", url = module.metrics[0].query_url } : { api = null, url = null }
-  # The collector archives to the ops bucket and the evaluator runs in the cluster (#1627). No object_retention
+  # The collector archives to the ops bucket and the evaluator runs in the cluster. No object_retention
   # is passed to the store, so the archive's retention is not applied; no adapter implements search or Grafana yet.
   observability_support = {
     logs_archive           = true
@@ -304,7 +279,6 @@ module "provider_contract" {
 
   query           = local.query_contract
   catalog_service = local.catalog_contract
-  catalog         = local.catalog_contract
 
   # The shared admin identity: olf publishes immutable project revisions
   # outside any stage's activations/<stage> prefix (project/revisions/...), so
@@ -327,7 +301,7 @@ module "provider_contract" {
     extra          = local.identity_oidc
   }
 
-  # Port-forward, or Traefik behind one forward on *.localhost (#1673), or a published ingress (#1626).
+  # Port-forward, or Traefik behind one forward on *.localhost, or a published ingress.
   access = {
     implementation = local.access_enabled ? "access.ingress" : "access.kubectl_port_forward"
     extra          = local.access_extra

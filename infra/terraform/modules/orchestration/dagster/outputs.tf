@@ -13,12 +13,7 @@ output "webserver_port" {
   value       = 80
 }
 
-output "code_location_name" {
-  description = "First Dagster code location name. Kept for compatibility with older scripts."
-  value       = var.code_locations[0].name
-}
-
-output "code_location_names" {
-  description = "Dagster code location names."
-  value       = [for location in var.code_locations : location.name]
+output "max_concurrent_runs" {
+  description = "The run queue limit this instance was given; null keeps the base values file's."
+  value       = var.max_concurrent_runs
 }

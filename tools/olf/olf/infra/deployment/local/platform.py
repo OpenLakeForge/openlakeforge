@@ -19,8 +19,13 @@ from pathlib import Path
 from typing import Any
 
 from olf.common import log
-from olf.common.contract_state import PROVIDER_CONTRACTS_FILE_ENV
-from olf.common.deployment.charts import TERRAFORM_VARIABLE_KEY, ChartSetting, prepare_chart
+from olf.common.contract_state import CONTRACT_TERRAFORM_DIR_ENV, PROVIDER_CONTRACTS_FILE_ENV
+from olf.common.deployment.charts import (
+    TERRAFORM_VARIABLE_KEY,
+    ChartSetting,
+    chart_version_variables,
+    prepare_chart,
+)
 from olf.common.deployment.context import (
     LOG_COLLECTOR_NAMESPACE,
     alert_receiver_secrets_variables,
@@ -38,6 +43,7 @@ from olf.common.deployment.context import topology_variables as _topology_variab
 from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
 from olf.common.deployment.local.config import LocalDeploymentConfig
 from olf.common.deployment.manifests import AGENT_SANDBOX, manifest_path, prepare_manifest
+from olf.common.deployment.project_code import release_stamped_image
 from olf.common.deployment.staged_terraform import write_backend_config
 from olf.common.profile import AlertReceiver, QueryEngine
 from olf.common.release._manifest import load_catalog
@@ -50,7 +56,7 @@ from olf.common.terraform_state import (
     state_status,
 )
 from olf.common.tooling.kubectl import KubeContextUnreachableError
-from olf.common.tooling.retry import RetryPolicy, run_with_retry
+from olf.common.tooling.retry import retry_if_logging, run_with_retry
 from olf.common.tooling.terraform import REMOTE_BACKEND_FILE, external_state_options
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment import kube_ops
@@ -264,7 +270,7 @@ def ensure_staged_platform(
     than the staged one, in `environ` is read as is; Terraform's output is captured so a command's own stdout stays
     clean."""
     topology = config.context.topology
-    selected = environ.get("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR")
+    selected = environ.get(CONTRACT_TERRAFORM_DIR_ENV)
     if not topology.remote_state or environ.get(PROVIDER_CONTRACTS_FILE_ENV):
         return
     if selected and Path(selected).resolve() != config.paths.platform_terraform_dir.resolve():
@@ -362,7 +368,7 @@ def platform_api_variables(config: LocalDeploymentConfig, environ: Mapping[str, 
     ):
         from olf.infra.deployment.local import images
 
-        return {"platform_api_image": images.platform_api_image(config)}
+        return {"platform_api_image": images.source_image("platform_api", config)}
     image = pinned_platform_api_image(config.context.paths.distribution_root, env)
     return {"platform_api_image": image} if image else {}
 
@@ -548,11 +554,38 @@ def _catalog_path(config: LocalDeploymentConfig) -> Path:
 
 def query_engine_variables(config: LocalDeploymentConfig) -> dict[str, str]:
     """`spec.query.engine duckdb` installs agent-sandbox, so only then does the root get its manifest (which
-    `prepare_charts` has downloaded and checked). trino sends nothing and the root installs none of it."""
+    `prepare_charts` has downloaded and checked). trino sends nothing and the root installs none of it.
+    `trino_enabled` is false whenever the profile needs no Trino, which `trino_required` decides."""
+    topology = config.context.topology
+    variables = {} if topology.trino_required else {"trino_enabled": "false"}
+    if topology.query_engine is not QueryEngine.DUCKDB:
+        return variables
+    path = manifest_path(_catalog_path(config), AGENT_SANDBOX, cache_root=config.paths.cache_root)
+    return variables | {"query_engine": QueryEngine.DUCKDB.value, "agent_sandbox_manifest_path": str(path)}
+
+
+# The images of `spec.query.engine duckdb`, and the variable that overrides each.
+QUERY_IMAGES = {"duckdb_query": "DUCKDB_QUERY_IMAGE", "query_gateway": "QUERY_GATEWAY_IMAGE"}
+
+
+def query_image_variables(config: LocalDeploymentConfig, environ: Mapping[str, str] | None = None) -> dict[str, str]:
+    """The images of `spec.query.engine duckdb`: the variable's, else on kind the image built from the checkout under a
+    reference named after its sources, else the one a release stamped into its catalog (the repository catalog pins
+    none: the first release publishes them, as for the example project image)."""
     if config.context.topology.query_engine is not QueryEngine.DUCKDB:
         return {}
-    path = manifest_path(_catalog_path(config), AGENT_SANDBOX, cache_root=config.paths.cache_root)
-    return {"query_engine": QueryEngine.DUCKDB.value, "agent_sandbox_manifest_path": str(path)}
+    env = os.environ if environ is None else environ
+    variables = {}
+    for name, override in QUERY_IMAGES.items():
+        image = env.get(override)
+        if not image and config.context.has_foundation:
+            from olf.infra.deployment.local import images
+
+            image = images.source_image(name, config)
+        image = image or release_stamped_image(config.context.paths.distribution_root, name)
+        if image:
+            variables[f"{name}_image"] = image
+    return variables
 
 
 def platform_apply_variables(config: LocalDeploymentConfig) -> dict[str, str]:
@@ -561,6 +594,7 @@ def platform_apply_variables(config: LocalDeploymentConfig) -> dict[str, str]:
         topology_variables(config)
         | query_variables(config.context)
         | query_engine_variables(config)
+        | query_image_variables(config)
         | job_variables(config.context)
         | observability_variables(config.context)
         | alert_receiver_secrets_variables(config.context)
@@ -591,6 +625,7 @@ def platform_apply_variables(config: LocalDeploymentConfig) -> dict[str, str]:
             TERRAFORM_VARIABLE_KEY[setting.name]: chart_path_variable(config, setting)
             for setting in config.charts.values()
         }
+        | chart_version_variables(config.charts.values())
         | platform_api_variables(config)
         | source_egress_variables(config.context)
     )
@@ -706,7 +741,10 @@ def deployed_stages_the_topology_dropped(
     caller's message reads the same whichever signal found it.
     """
     enabled = {stage.value for stage in config.context.enabled_stages}
-    owned = set(config.context.owned_namespaces)
+    # The DuckDB engine's own namespaces (ADR 0026 D4) carry the same labels and are no stage. A stage that is dropped
+    # still shows through its own namespace.
+    engine = {f"{stage_namespace(stage.name)}-query" for stage in config.context.topology.stages}
+    known = {*config.context.owned_namespaces, *engine, "agent-sandbox-system"}
     dropped = {stage for stage in applied_stage_names(config, tools, env=env) if stage not in enabled}
     for namespace in kube_ops.managed_namespaces(
         tools.kubectl,
@@ -715,7 +753,7 @@ def deployed_stages_the_topology_dropped(
         kubeconfig=config.paths.kubeconfig_path,
         env=env,
     ):
-        if namespace in owned:
+        if namespace in known:
             continue
         dropped.add(_stage_for_namespace(config, namespace) or namespace)
     return tuple(sorted(dropped))
@@ -934,6 +972,19 @@ def prepare_targets(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mappi
     require_no_bucket_rename(config, tools, env=env)
 
 
+def plan_targets(
+    config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str], extra_args: list[str]
+) -> None:
+    """Plan what `apply_targets` would apply, so a plan Terraform refuses stops a rotation before it deletes."""
+    tools.terraform.plan(
+        config.paths.platform_terraform_dir,
+        var_files=platform_var_files(config),
+        variables=platform_apply_variables(config),
+        extra_args=extra_args,
+        env=env,
+    )
+
+
 def apply_targets(
     config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str], extra_args: list[str]
 ) -> None:
@@ -950,7 +1001,7 @@ def apply_targets(
             env=env,
         ),
         policy=config.terraform.apply_retry,
-        retry_if=_retry_if_logging("Terraform apply", config.terraform.apply_retry),
+        retry_if=retry_if_logging("Terraform apply", config.terraform.apply_retry),
     )
 
 
@@ -1096,24 +1147,6 @@ def reset_drifted_platform_if_needed(config: LocalDeploymentConfig, tools: Toolk
     return True
 
 
-def _retry_if_logging(description: str, policy: RetryPolicy):
-    def _predicate(exc: CommandExecutionError, attempt: int) -> bool:
-        if "Error acquiring the state lock" in exc.stderr:
-            log.error(
-                f"{description} failed: another operator holds the Terraform state lock; "
-                "`olf infra state status` shows who."
-            )
-            return False
-        if attempt < policy.max_attempts:
-            delay = policy.delay_for_attempt(attempt)
-            log.warn(f"{description} failed on attempt {attempt}/{policy.max_attempts}; retrying in {delay:g}s...")
-        else:
-            log.error(f"{description} failed after {attempt} attempt(s).")
-        return True
-
-    return _predicate
-
-
 # The kubeadm Corefile the foundation's CoreDNS starts with: the same as
 # modules/access/in-cluster-resolution minus its `rewrite` and `template` blocks. Destroying that
 # module removes the whole key, so a platform-only teardown, and a
@@ -1200,6 +1233,22 @@ def require_published_platform_images(config: LocalDeploymentConfig) -> None:
         )
 
 
+def wait_for_query_gateways(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> None:
+    """Each stage's query gateway mounts the local CA the apply publishes last, so Terraform cannot wait for it."""
+    if config.context.topology.query_engine is not QueryEngine.DUCKDB:
+        return
+    log.step("Waiting for the query gateways...")
+    for stage in config.context.enabled_stages:
+        tools.kubectl.rollout_status(
+            "deployment/query-gateway",
+            namespace=f"olf-{stage.value}-query",
+            context=config.kube_context,
+            kubeconfig=config.paths.kubeconfig_path,
+            timeout="300s",
+            env=env,
+        )
+
+
 def platform_up(
     config: LocalDeploymentConfig,
     tools: Toolkit,
@@ -1240,19 +1289,27 @@ def platform_up(
         require_storage_class(config, tools, kube_context=config.kube_context, env=env)
         network_canary.require_policy_enforcement(config, tools, env=env)
 
+    from olf.infra.deployment.local import images
+
     superset_tag = None
     if config.context.has_foundation and config.platform_features.analytics_enabled:
-        from olf.infra.deployment.local import images
-
         superset_tag = images.prepare_superset_image(config, tools, env=env)
 
     platform_api = platform_api_variables(config)  # os.environ, as plan reads it: `env` is only the subprocess overlay
+    query_images = query_image_variables(config)
     if not config.context.has_foundation:
         require_published_platform_images(config)
-    elif platform_api:
-        from olf.infra.deployment.local import images
-
-        images.prepare_platform_api_image(config, tools, platform_api["platform_api_image"], env=env)
+        for name, override in QUERY_IMAGES.items():
+            if config.context.topology.query_engine is QueryEngine.DUCKDB and f"{name}_image" not in query_images:
+                raise DeploymentPreconditionError(
+                    f"No {images.SOURCE_IMAGES[name].label} image is published for this release yet; set "
+                    f"{override} to one your cluster can pull."
+                )
+    else:
+        chosen = platform_api | query_images
+        for name in images.SOURCE_IMAGES:
+            if f"{name}_image" in chosen:
+                images.prepare_source_image(name, config, tools, chosen[f"{name}_image"], env=env)
 
     prepare_charts(config, tools, env=env)
 
@@ -1316,15 +1373,24 @@ def platform_up(
 
     readers_to_wait_on: list[tuple[str, str]] = []
     if store_credentials is not None:
-        # The pods that read the key start inside the apply, so its namespaces and Secrets come first.
-        log.step("Creating the namespaces first, so the S3 store key exists before any pod reads it...")
-        tools.terraform.apply(
-            platform_dir,
-            var_files=var_files,
-            variables=variables,
-            extra_args=[f"-target={addr}" for addr in namespace_resources],
-            env=env,
-        )
+        # The pods that read the key start inside the apply, so its namespaces and Secrets come first. Only the missing
+        # ones: Terraform refuses a targeted apply while an upgrade's `moved` blocks are pending outside the targets.
+        missing = [
+            addr
+            for addr, namespace in namespace_resources.items()
+            if not kube_ops.namespace_exists(
+                tools.kubectl, namespace, context=config.kube_context, kubeconfig=config.paths.kubeconfig_path, env=env
+            )
+        ]
+        if missing:
+            log.step("Creating the namespaces first, so the S3 store key exists before any pod reads it...")
+            tools.terraform.apply(
+                platform_dir,
+                var_files=var_files,
+                variables=variables,
+                extra_args=[f"-target={addr}" for addr in missing],
+                env=env,
+            )
         readers_to_wait_on = external_store.write_secrets(config, tools, store_credentials, env=env)
 
     def _apply_once() -> None:
@@ -1353,7 +1419,7 @@ def platform_up(
     run_with_retry(
         _apply_once,
         policy=config.terraform.apply_retry,
-        retry_if=_retry_if_logging("Terraform apply", config.terraform.apply_retry),
+        retry_if=retry_if_logging("Terraform apply", config.terraform.apply_retry),
     )
 
     # Neither Helm nor Terraform waits on a Certificate's status, so a local CA
@@ -1375,6 +1441,7 @@ def platform_up(
             timeout="180s",
             env=env,
         )
+    wait_for_query_gateways(config, tools, env=env)
 
     # After the apply, which repairs a release a failed run left unhealthy, so a retry is not stopped at its wait.
     # The stages' Trino and Dagster also need Secrets the bootstraps write, so waiting for them here would stop a

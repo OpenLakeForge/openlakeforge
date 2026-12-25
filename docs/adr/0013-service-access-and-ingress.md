@@ -184,9 +184,9 @@ profile does, so the nightly keeps exercising the TLS routes. Enforced by:
 - kind maps host ports 80 and 443 for every local profile, so both must be
   free; `olf infra deploy` checks them and the TLS mode before it creates the
   cluster. A cluster created before the mapping must be recreated.
-- OpenMetadata 1.13.6 has no token-URL override, and Superset's move to
-  `internal_url` waits for a republished image (#1092), so the CoreDNS rewrite
-  and `olf-local-ca` stay until both move (D8).
+- OpenMetadata has no token-URL override (seen on 1.13.6), and Superset's move
+  to `internal_url` waits for a republished image (#1092), so the CoreDNS
+  rewrite and `olf-local-ca` stay until both move (D8).
 - Whether cert-manager is still needed with `tls: none` is open (#391).
 - AWS and Azure reach services by port-forward until their mapping (#274).
 
@@ -211,39 +211,29 @@ profile does, so the nightly keeps exercising the TLS routes. Enforced by:
 
 ## History
 
-- 2026-10-03 (#264): New record: D1 to D5; no prior ADR covered service access.
-- 2026-10-05 (#265 to #268): D6 added, fixing `tls_mode`'s values; D5's
-  clients moved onto the routes, with `olf access trust` and the deploy preflight.
-- 2026-10-14 (#24): D8 added with the `shared/identity` route
-  (`auth.<base_domain>`, then Keycloak), never behind the perimeter.
-- 2026-10-18 (#389): D2 and D6 changed: stage hosts flattened to
-  `<service>-<stage>.<base_domain>`, one shared wildcard as Traefik's default certificate.
-- 2026-10-18 (#399): D1 changed: the block is the switch; without it the
-  contract is port-forward.
-- 2026-10-18 (#403): D9 added: plain HTTP on `*.localhost` as the local default.
-- 2026-10-21 (#384): D8 changed: `shared/identity` serves Dex; Keycloak removed.
-- 2026-10-22 (#330): D7 added: the portal at the apex; D2 to D4 and D6 gain
-  its route and certificate name.
-- Undated: D7 changed: the Shared section split out, the identity link
-  dropped, the openlakeforge-portal image with the GitHub teams Admin link.
-- 2026-10-23 (#176): D5 and D6 changed: every route but identity behind the
-  perimeter, one `Ingress` per namespace and access group, clients
-  port-forward to protected routes.
-- 2026-11-07 (#989): D1 changed: `spec.access.issuer` renamed `tls` and
-  `external` added; contracts in state keep the `issuer` key.
-- 2026-11-08 (#960, #976): D2 changed: Trino is a stage service,
-  `trino-<stage>.<base_domain>`.
-- 2026-11-09 (#983): D9 changed: Trino no longer has a certificate (ADR 0016).
-- 2026-11-09 (#990): D1, D6 and D8 changed: the local adapter for `external`
-  with `trusted_proxies`.
-- 2026-11-11 (#991): D8 changed: the perimeter proxy, Polaris and the platform
-  API reach Dex at `internal_url`; the rewrite stays for OpenMetadata and Superset.
-- Undated: D9 changed: the local CA is backed up only with `local-ca`.
-- 2026-11-22 (#1385): Status, D2 and D7 corrected: Trino is a stage service.
-- 2026-11-23 (#1392): Rewritten in the standard form; no decision changed.
-- 2026-12-08 (#1673): D5 and D9 changed: Scaleway and OVHcloud accept `tls: none` on `*.localhost` and are
-  reached through one forward of Traefik; a public name stays refused there until #1626.
-- 2026-12-08 (#1626): Built and D9 changed: Scaleway and OVHcloud publish a public `base_domain` with `tls: acme`,
-  `acme_email` and `spec.identity`; pods use public DNS, not the CoreDNS rewrite.
-- 2026-12-21 (#1949): D7 changed: the portal is optional on the local and s3-cloud roots; with it off, a BusyBox static
-  server serves the two pages it served.
+- 2026-10-03 (#264): New record: D1 to D5.
+- 2026-10-05 (#265): D6 added; D5's clients move onto the routes.
+- 2026-10-14 (#24): D8 added: the `shared/identity` route, never behind the
+  perimeter.
+- 2026-10-18 (#389): D2, D6: hosts are `<service>-<stage>.<base_domain>` under
+  one wildcard certificate.
+- 2026-10-18 (#399): D1: without the block the contract is port-forward.
+- 2026-10-18 (#403): D9 added: plain HTTP on `*.localhost` is the local default.
+- 2026-10-21 (#384): D8: Dex replaces Keycloak.
+- 2026-10-22 (#330): D7 added: the portal at the apex.
+- Undated: D7: the portal links to the GitHub teams for administration, not to
+  the identity service.
+- 2026-10-23 (#176): D5, D6: every route but identity is behind the perimeter.
+- 2026-11-07 (#989): D1: `spec.access.issuer` is renamed `tls` and gains
+  `external`; contracts in state keep the `issuer` key.
+- 2026-11-08 (#960): D2: Trino is a stage service.
+- 2026-11-09 (#983): D9: Trino has no certificate.
+- 2026-11-09 (#990): D1, D6, D8: the local adapter for `external`.
+- 2026-11-11 (#991): D8: in-cluster callers reach Dex at `internal_url`.
+- Undated: D9: the local CA is backed up only with `local-ca`.
+- 2026-12-08 (#1673): D5, D9: Scaleway and OVHcloud accept `tls: none` on
+  `*.localhost`.
+- 2026-12-08 (#1626): D9: Scaleway and OVHcloud publish a public `base_domain`
+  with `tls: acme`.
+- 2026-12-21 (#1949): D7: the portal is optional; a static server serves its two
+  pages when it is off.

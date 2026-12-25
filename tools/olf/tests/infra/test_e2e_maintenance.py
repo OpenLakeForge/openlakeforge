@@ -8,7 +8,7 @@ import pytest
 from conftest import E2E_INVENTORY, e2e_cfg
 from openlakeforge_services.dagster import DagsterClient
 
-from olf.infra.e2e import _maintenance
+from olf.infra.e2e import _maintenance, _trino
 from olf.infra.e2e._shell import E2EError
 
 _TABLE = re.compile(r'"([^"]+)"\."([^"$]+)\$snapshots"')
@@ -154,33 +154,40 @@ _GOLD = ("sales_gold", "daily")
 
 
 def _gold(**result: Any) -> dict[str, Any]:
-    return {"results": [{"schema": "sales_gold", "table": "daily", **result}]}
+    return {"tool": "trino", "results": [{"schema": "sales_gold", "table": "daily", **result}]}
 
 
 def test_gold_dry_run_returns_its_candidates_and_must_remove_nothing() -> None:
     before = {_GOLD: (12, 5)}
     metadata = _gold(dry_run=True, snapshots_past_window=3)
 
-    assert _maintenance.check_gold_result(metadata, before, before, dry_run=True, past_window={}) == {_GOLD: 3}
+    assert _maintenance.check_gold_result(metadata, before, before, dry_run=True, past_window={}, tool="trino") == {
+        _GOLD: 3
+    }
     with pytest.raises(E2EError, match="went from 12 to 11 snapshots"):
-        _maintenance.check_gold_result(metadata, before, {_GOLD: (11, 5)}, dry_run=True, past_window={})
+        _maintenance.check_gold_result(metadata, before, {_GOLD: (11, 5)}, dry_run=True, past_window={}, tool="trino")
 
 
 @pytest.mark.parametrize(("remaining", "ok"), [(12, True), (9, True), (8, False), (13, False)])
 def test_gold_real_run_removes_at_most_the_dry_run_candidates(remaining: int, ok: bool) -> None:
     before, after = {_GOLD: (12, 5)}, {_GOLD: (remaining, 5)}
     with contextlib.nullcontext() if ok else pytest.raises(E2EError, match=f"went from 12 to {remaining}"):
-        _maintenance.check_gold_result(_gold(dry_run=False), before, after, dry_run=False, past_window={_GOLD: 3})
+        _maintenance.check_gold_result(
+            _gold(dry_run=False), before, after, dry_run=False, past_window={_GOLD: 3}, tool="trino"
+        )
 
 
 @pytest.mark.parametrize(
     ("metadata", "message"),
-    [(_gold(dry_run=False, error="Access Denied"), "failed: Access Denied"), ({"results": []}, "no result")],
+    [
+        (_gold(dry_run=False, error="Access Denied"), "failed: Access Denied"),
+        ({"tool": "trino", "results": []}, "no result"),
+    ],
 )
 def test_gold_result_fails_on_a_table_error_or_a_missing_table(metadata: dict[str, Any], message: str) -> None:
     before = {_GOLD: (12, 5)}
     with pytest.raises(E2EError, match=message):
-        _maintenance.check_gold_result(metadata, before, before, dry_run=False, past_window={})
+        _maintenance.check_gold_result(metadata, before, before, dry_run=False, past_window={}, tool="trino")
 
 
 class _FakeStack:
@@ -217,7 +224,7 @@ class _FakeStack:
             ]
             return {"dry_run": dry_run, "tables": tables}
         results = [{"schema": s, "table": t, "dry_run": dry_run, "snapshots_past_window": 0} for s, t in self.gold]
-        return {"dry_run": dry_run, "results": results}
+        return {"dry_run": dry_run, "tool": "trino", "results": results}
 
 
 def _install(monkeypatch: pytest.MonkeyPatch, stack: _FakeStack) -> None:
@@ -284,3 +291,37 @@ def test_maintenance_needs_materialised_tables(monkeypatch: pytest.MonkeyPatch, 
     with pytest.raises(E2EError, match="Trino lists none"):
         _maintenance.check_iceberg_maintenance(e2e_cfg(tmp_path))
     assert stack.launches == []
+
+
+def test_gold_result_names_the_tool_that_maintained_it() -> None:
+    before = {_GOLD: (12, 5)}
+    good = _gold(dry_run=False)
+    _maintenance.check_gold_result(
+        good | {"tool": "pyiceberg"}, before, before, dry_run=False, past_window={}, tool="pyiceberg"
+    )
+    with pytest.raises(E2EError, match="with 'trino', expected 'pyiceberg'"):
+        _maintenance.check_gold_result(good, before, before, dry_run=False, past_window={}, tool="pyiceberg")
+    with pytest.raises(E2EError, match="with 'no tool', expected 'trino'"):
+        _maintenance.check_gold_result(
+            {"results": good["results"]}, before, before, dry_run=False, past_window={}, tool="trino"
+        )
+
+
+@pytest.mark.parametrize(
+    ("implementation", "catalog"),
+    [
+        ("catalog.iceberg_rest.polaris", True),
+        ("catalog.iceberg_rest.polaris_on_aks", False),
+        ("catalog.aws_glue", False),
+    ],
+)
+def test_the_catalog_is_read_only_on_polaris(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, implementation: str, catalog: bool
+) -> None:
+    monkeypatch.setenv("OPENLAKEFORGE_CATALOG_IMPLEMENTATION", implementation)
+    daily = _trino.CatalogTable(2, 7, "1", None, "", 0, [])
+    monkeypatch.setattr(_maintenance, "catalog_states", lambda _cfg, _schemas: {"sales_gold": {"daily": daily}})
+    monkeypatch.setattr(_maintenance, "trino_query", lambda _cfg, _sql: "sales_gold,daily,1,5\n")
+    monkeypatch.setattr(_maintenance, "stage_catalog_name", lambda _cfg: "olf")
+
+    assert _maintenance.table_state(e2e_cfg(tmp_path), [_GOLD]) == {_GOLD: (2, 7) if catalog else (1, 5)}

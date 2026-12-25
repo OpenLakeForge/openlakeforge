@@ -1,8 +1,8 @@
-"""Schema and table discovery for the Portal's SQL explorer, run through Trino as the signed-in person.
+"""Schema and table discovery for the Portal's SQL explorer, through the stage's query engine as the signed-in person.
 
-Every statement carries the person's own token (`trino_identity`), so Polaris decides which schemas and tables
+Every call carries the person's own token (`query_identity`), so Polaris decides which schemas and tables
 come back; nothing is cached, and the API holds no metadata credential. The catalog is the stage's, from settings.
-Discovery never sets `X-Trino-Schema` (only a query submit may, in queries.py): the explorer's Schema filter is the
+Discovery takes no default schema (only a query submit may, in queries.py): the explorer's Schema filter is the
 UI's, and its SQL names `schema.table` itself.
 """
 
@@ -20,8 +20,8 @@ from openlakeforge_platform_api.models import (
     Table,
     Tables,
 )
-from openlakeforge_platform_api.query_backend import query_backend
-from openlakeforge_platform_api.query_identity import TrinoIdentity, trino_identity
+from openlakeforge_platform_api.query_engine import query_backend, served_stages
+from openlakeforge_platform_api.query_identity import QueryIdentity, query_identity
 
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 200
@@ -43,7 +43,8 @@ def query_capabilities(request: Request) -> QueryCapabilities:
     settings = request.app.state.settings
     # Without the signing key every query route answers 503, so no stage is offered.
     ready = settings.person_query and request.app.state.query_signing_key is not None
-    stages = [stage for stage in settings.stages if stage in settings.query_endpoints] if ready else []
+    served = served_stages(request)
+    stages = [stage for stage in settings.stages if stage in served] if ready else []
     return QueryCapabilities(
         query_available=bool(stages),
         stages=[
@@ -62,7 +63,7 @@ def list_schemas(
     q: str = "",
     cursor: str | None = None,
     limit: int = Query(default=DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
-    identity: TrinoIdentity = Depends(trino_identity),  # noqa: B008
+    identity: QueryIdentity = Depends(query_identity),  # noqa: B008
 ) -> Schemas:
     backend = query_backend(request, stage, identity)
     names = backend.list_schemas(q, _decode(cursor) if cursor else None, limit)
@@ -76,7 +77,7 @@ def list_tables(
     q: str = "",
     cursor: str | None = None,
     limit: int = Query(default=DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
-    identity: TrinoIdentity = Depends(trino_identity),  # noqa: B008
+    identity: QueryIdentity = Depends(query_identity),  # noqa: B008
 ) -> Tables:
     backend = query_backend(request, stage, identity)
     rows = backend.list_tables(schema, q, _decode(cursor) if cursor else None, limit)

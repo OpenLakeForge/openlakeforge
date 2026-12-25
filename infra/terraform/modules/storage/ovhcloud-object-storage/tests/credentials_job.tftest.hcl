@@ -4,6 +4,8 @@
 mock_provider "kubernetes" {}
 
 variables {
+  identities = run.identities
+
   namespace                   = "olf-system"
   job_namespace               = "olf-operator"
   service_name                = "0123456789abcdef0123456789abcdef"
@@ -11,6 +13,7 @@ variables {
   deployment_name             = "demo"
   api_credentials_secret_name = "ovh-api"
   bucket_names                = ["dev-bronze", "ops"]
+  credentials_secret_name     = "ovhcloud-s3-creds"
   stage_credentials = {
     dev = {
       namespace               = "olf-dev"
@@ -26,6 +29,15 @@ variables {
     credentials_secret_name = "platform-api-audit-writer-s3-creds"
     ops_bucket_name         = "ops"
     prefix                  = "audit/platform-api/"
+  }
+}
+
+# The root hands the store what the identities module returns, so each file computes it the same way first.
+run "identities" {
+  command = plan
+
+  module {
+    source = "../identities"
   }
 }
 
@@ -56,9 +68,9 @@ run "the_script_carries_every_identity_platform_first_and_every_policy" {
   assert {
     condition = (
       [for identity in jsondecode(regex("identities='(.*)'", module.key_job.job.spec[0].template[0].spec[0].container[0].args[0])[0]) : [identity.name, identity.owner, identity.secret]]
-      == [for identity in output.identities : [identity.name, identity.description, identity.secret]]
-      && output.identities[0].name == "openlakeforge-platform"
-      && length(output.identities) == 3
+      == [for identity in local.identities : [identity.name, identity.description, identity.secret]]
+      && local.identities[0].name == "openlakeforge-platform"
+      && length(local.identities) == 3
     )
     error_message = "the Job gets exactly the identities the module outputs (its owner is the user's description until the Job finds the user), and the platform key (which makes the buckets) is the first"
   }
@@ -66,7 +78,7 @@ run "the_script_carries_every_identity_platform_first_and_every_policy" {
   assert {
     condition = (
       jsondecode(regex("(?s)<<'POLICIES'\\n(.*?)\\nPOLICIES", module.key_job.job.spec[0].template[0].spec[0].container[0].args[0])[0])
-      == { for identity in output.identities : identity.name => identity.policy }
+      == { for identity in local.identities : identity.name => identity.policy }
     )
     error_message = "the Job gets the policy of every identity, by name"
   }

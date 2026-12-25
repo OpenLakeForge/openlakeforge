@@ -144,7 +144,7 @@ _CATALOG_PROVIDER_BY_TOPOLOGY_PROVIDER = {
     Provider.SCALEWAY: "polaris",
     Provider.OVHCLOUD: "polaris",
 }
-# One adapter for every S3-API endpoint OLF does not run itself (#334). The local root selects it against
+# One adapter for every S3-API endpoint OLF does not run itself. The local root selects it against
 # SeaweedFS's own S3 port so the contract is exercised without a second component; Azure and AWS keep their one
 # adapter until a cloud root can be deployed through it.
 GENERIC_S3_STORAGE = "storage.s3_compatible.generic"

@@ -29,7 +29,7 @@ WRITE_ALLOWLIST = {
 
 # (module, key expression) -> why the value is the operator's, not the contract's. A ratchet: a new read fails
 # until it is listed here, and an entry nothing reads any more fails until it is removed.
-# ponytail: only keyed reads are listed. Whole-mapping fallbacks (`os.environ if environ is None else environ`,
+# Only keyed reads are listed. Whole-mapping fallbacks (`os.environ if environ is None else environ`,
 # `command_env(base=os.environ)`) at CLI roots are not; listing them needs a per-call-site table.
 READ_ALLOWLIST = {
     ("common/commands/checks/_dbt.py", "PATH"): "check subprocess: extends the operator's search path",
@@ -48,9 +48,9 @@ READ_ALLOWLIST = {
     ("infra/commands/auth.py", "AWS_PROFILE"): "CLI root: the operator's AWS profile to log in with",
     ("infra/commands/diagnostics.py", "KUBE_CONTEXT"): "CLI root: the operator's kube context",
     ("infra/commands/e2e.py", "name"): "CLI root: the operator-exported variables `secret-scan --also-env` names",
-    ("infra/commands/runtime.py", "OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR"): "CLI root: operator override",
     ("infra/commands/source.py", "var"): "CLI root: the source secrets the operator exports",
     ("infra/deployment/local/platform.py", "CI"): "CI flag: never prompt",
+    ("infra/e2e/_gold_conformance_pod.py", "OPENLAKEFORGE_CATALOG_SCHEMA_PREFIX"): "runs in a stage pod, which sets it",
     ("infra/e2e/_shell.py", "name"): "saved by `user_trust_environment` to restore on exit",
     ("infra/e2e/github_stub.py", "STUB_USERS"): "runs in the stub pod, which sets it",
     ("platform/session.py", "NO_PROXY"): "the CLI's documented proxy contract",

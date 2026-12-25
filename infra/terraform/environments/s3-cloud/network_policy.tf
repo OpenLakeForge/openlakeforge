@@ -24,7 +24,7 @@ locals {
 
   # A workload's policy is rendered only if the workload is deployed. Names not listed are always deployed.
   workload_deployed = merge(
-    { for name in ["seaweedfs", "bucket-bootstrap", "publish-local-ca", "agent-sandbox-controller"] : name => false },
+    { for name in ["seaweedfs", "bucket-bootstrap", "publish-local-ca", "agent-sandbox-controller", "duckdb-query"] : name => false },
     { traefik = local.access_enabled, portal = local.portal_enabled, static-pages = local.static_pages_enabled },
     { for name in ["cert-manager-controller", "cert-manager-cainjector", "cert-manager-webhook", "cert-manager-startupapicheck"] : name => length(module.cert_manager) > 0 },
     { for name in ["oauth2-proxy", "perimeter-cookie-secret"] : name => local.identity_enabled },
@@ -52,7 +52,7 @@ locals {
   base_flows = concat(
     [for i, f in local.network_flows.flows : f if !local.flow_to_store[i] && !local.flow_from_store[i] && !contains(local.trino_flow_ids, f.id)],
     [for f in local.network_flows.flows : merge(f, { to = { scope = "shared", pods = local.trino_pods } }) if contains(local.trino_flow_ids, f.id)],
-    # shortcut: egress to any address on 443 for the store, because its public addresses move; upgrade to
+    # Egress to any address on 443 for the store, because its public addresses move; upgrade to
     # object_store CIDRs if the provider publishes stable ranges. F49 scrapes SeaweedFS, which a managed store lacks.
     [for i, f in local.network_flows.flows : merge(f, { to = { scope = "any" }, ports = [443] }) if local.flow_to_store[i] && !local.flow_from_store[i] && f.id != "F49"],
   )
@@ -77,7 +77,7 @@ locals {
         { id = "F54", from = { scope = "shared", pods = local.network_flows.workloads.traefik }, to = { scope = "shared", pods = { "acme.cert-manager.io/http01-solver" = "true" } }, ports = [8089], tag = "T" },
       ] : row if var.access_acme_dns01 == null],
     ) : row if length(module.cert_manager) > 0],
-    # F9, F10, F12 for the OpenMetadata ingestion and profiler Jobs (#1815): they run in Trino's namespace, the shared
+    # F9, F10, F12 for the OpenMetadata ingestion and profiler Jobs: they run in Trino's namespace, the shared
     # one here, not beside a stage's coordinator as the flow file assumes, and mint a Polaris token, query Trino and
     # write to OpenMetadata.
     flatten([for job in local.om_workflow_jobs : [
@@ -116,7 +116,7 @@ locals {
   metrics_pods = [for name in ["prometheus", "kube-state-metrics"] : local.network_flows.workloads[name]]
   policy_flows = [
     for f in concat(local.base_flows, local.profile_flows) : f
-    if local.metrics_enabled || !anytrue(flatten([for end in concat(flatten([f.from]), [f.to]) : [for pods in local.metrics_pods : try(end.pods, {}) == pods]]))
+    if(local.metrics_enabled || !anytrue(flatten([for end in concat(flatten([f.from]), [f.to]) : [for pods in local.metrics_pods : try(end.pods, {}) == pods]]))) && !anytrue([for end in concat(flatten([f.from]), [f.to]) : end.scope == "query"]) # this root installs no DuckDB engine, so no query scope
   ]
 }
 
@@ -131,7 +131,7 @@ module "network_policy" {
     { for name, labels in local.network_flows.workloads : name => labels if lookup(local.workload_deployed, name, true) },
     { trino = local.trino_pods },
   )
-  # shortcut: node IPs are read at apply; an autoscaled node needs a re-apply before F21/F47 reach it.
+  # Node IPs are read at apply; an autoscaled node needs a re-apply before F21/F47 reach it.
   node_cidrs = [
     for node in data.kubernetes_nodes.all.nodes : "${one([for a in node.status[0].addresses : a.address if a.type == "InternalIP"])}/32"
   ]

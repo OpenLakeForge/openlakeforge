@@ -261,7 +261,7 @@ A stage without governance has no summary and no publisher; the health route
 reads that from its settings, not from a missing object. Retries back
 off from 1 minute to 1 hour. OpenMetadata statuses: PASS is `Success`, a blocking ERROR is `Failed`
 and an advisory WARN is `Aborted`, because `Failed` opens an incident in
-OpenMetadata 1.13.6 and `Success` would hide the warning. The original outcome
+OpenMetadata (seen on 1.13.6) and `Success` would hide the warning. The original outcome
 and engine severity are in each result's values. `--warn-status Failed` opts
 into incidents for WARN.
 
@@ -286,7 +286,8 @@ Each stage's pass is confined to that stage:
 - Its ops-bucket key, `openlakeforge-quality-sync-<stage>`, can `Read` and
   `List` that stage's `run-artifacts/quality/` and `Read`, `Write` and `List`
   that stage's `quality-sync/`. It cannot read another stage's evidence, write a
-  manifest, or reach anything else in the bucket.
+  manifest, or read anything else in the bucket. On Scaleway its `List` covers
+  all of `activations/<stage>/` (see [Storage identities](storage-identities.md#how-keys-are-made-on-scaleway)).
 - The pass is configured with that stage's activation prefix and database root
   (`polaris.lakehouse_<stage>`). A prefix or root of another stage is refused
   before any request, so a DEV pass cannot write PROD tables or PROD state.
@@ -315,17 +316,17 @@ fails at the 240-second deadline; passes publish once the Secret exists. The
 AWS and Azure roots do not deploy the reconciler yet, so there the command
 below is the only way to publish.
 
-### OpenMetadata 1.13.6 limits and routes
+### OpenMetadata limits and routes
 
-What the publisher works around on OpenMetadata 1.13.6 (ADR 0007 D8 to D12).
-The publisher is `QualityCatalog` and `QualityPublisher` in
+What the publisher works around, as seen on OpenMetadata 1.13.6 (ADR 0007 D8 to
+D12). The publisher is `QualityCatalog` and `QualityPublisher` in
 `packages/lakehouse-services/openlakeforge_services/quality_publisher.py`; the
 status mapping and names are in `packages/core/openlakeforge_core/quality_sync.py`.
 `tools/olf/tests/common/test_quality_publisher.py` fakes these routes, and
 `tools/olf/olf/infra/e2e/_quality_publication.py` checks them against a real
 OpenMetadata.
 
-| Limit on 1.13.6 | What the publisher does |
+| Limit seen on 1.13.6 | What the publisher does |
 | --- | --- |
 | A result status is only `Success`, `Failed` or `Aborted` (`OmStatus`; `Queued` is never sent) | PASS is `Success`, ERROR is `Failed`, WARN is `Aborted` by default (`om_status`, `warn_status`); `not_run` and `unknown` publish nothing. The OLF outcome, engine severity and pipeline outcome travel in `testResultValue` (`result_body`) |
 | `Failed` opens an incident (`TestCaseResultRepository.setTestCaseResultIncidentId`) | That is why WARN is not `Failed`; an operator who wants incidents for WARN passes `--warn-status Failed` to `olf infra openmetadata quality-sync`, or sets the reconciler module's `warn_status` |

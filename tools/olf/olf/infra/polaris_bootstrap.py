@@ -116,8 +116,10 @@ class StageCatalog:
     # The stage Trino's catalog credential, trino-catalog-<stage>. It holds no grant: Trino uses it only for the
     # catalog's configuration call, and every table request carries the caller's own token (ADR 0019 D9).
     # With authentication off it serves every request and holds the catalog's content (BootstrapPlan.anonymous).
-    catalog: Credential
-    # The Trino and Floe credentials of earlier deployments, removed once the stage has `processing`.
+    # None on a stage that deploys no Trino.
+    catalog: Credential | None
+    # The credentials an earlier deployment left, removed once the stage has `processing`: the old Trino and Floe
+    # ones, and `trino-catalog-<stage>` on a stage that no longer deploys a Trino.
     legacy: tuple[Credential, ...] = ()
     # None is keyed mode: the stage's store has no STS, so its catalog vends nothing (ADR 0019 D4). Per stage,
     # because each stage's storage binding is its own.
@@ -434,9 +436,10 @@ def run_bootstrap(client: PolarisClient, plan: BootstrapPlan, *, environ: Mappin
             Grant(stage.processing.principal, f"processing-{stage.stage}", "catalog-processing", MANAGE_CONTENT),
             stage.catalog_name,
         )
-        ensure_credential(client, stage.catalog, environ=environ)
+        if stage.catalog:
+            ensure_credential(client, stage.catalog, environ=environ)
         anonymous_role = f"anonymous-{stage.stage}"
-        if plan.anonymous:
+        if plan.anonymous and stage.catalog:
             grant_catalog_access(
                 client,
                 Grant(stage.catalog.principal, anonymous_role, "catalog-anonymous", MANAGE_CONTENT),
@@ -561,6 +564,17 @@ def bootstrap_plan(contracts: ProviderContracts) -> BootstrapPlan | None:
         )
         for stage in stages
     }
+    trino_catalog = {
+        name: _credential(
+            f"trino-catalog-{name}",
+            f"polaris-{name}-trino-catalog-creds",
+            "POLARIS",
+            namespace,
+            recreatable=namespace != shared,
+        )
+        for name, namespace in trino_namespaces.items()
+    }
+    without_trino = {stage.name.value for stage in stages if stage.query.get("coordinator") == "none"}
     return BootstrapPlan(
         shared_namespace=shared,
         stages=tuple(
@@ -575,14 +589,10 @@ def bootstrap_plan(contracts: ProviderContracts) -> BootstrapPlan | None:
                 # namespace both run in.
                 processing=_stage_credential(stage, "floe", f"olf-{stage.name.value}-processing"),
                 deployer=_stage_credential(stage, "deployer"),
-                catalog=_credential(
-                    f"trino-catalog-{stage.name.value}",
-                    f"polaris-{stage.name.value}-trino-catalog-creds",
-                    "POLARIS",
-                    trino_namespaces[stage.name.value],
-                    recreatable=trino_namespaces[stage.name.value] != shared,
-                ),
+                catalog=None if stage.name.value in without_trino else trino_catalog[stage.name.value],
                 legacy=(
+                    # Left by a deployment that had a Trino; a later one with Trino mints it again.
+                    *((trino_catalog[stage.name.value],) if stage.name.value in without_trino else ()),
                     _credential(
                         f"trino-{stage.name.value}",
                         f"polaris-{stage.name.value}-trino-creds",
@@ -650,7 +660,7 @@ def bootstrap_from_contract(
 
 def trino_credentials(plan: BootstrapPlan) -> set[Credential]:
     """The credentials Trino's pods read from their environment, so only at start: each stage's catalog one."""
-    return {stage.catalog for stage in plan.stages}
+    return {stage.catalog for stage in plan.stages if stage.catalog}
 
 
 def _roll_trino_onto_its_credentials(plan: BootstrapPlan, *, environ: Mapping[str, str]) -> None:

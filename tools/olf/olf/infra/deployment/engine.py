@@ -161,9 +161,11 @@ class DeploymentEngine:
     )
 
     def deploy(self, phase: DeploymentPhase = DeploymentPhase.ALL) -> None:
-        self._require_deployable_query_engine()
+        self._require_vended_storage()
         if phase in (DeploymentPhase.ALL, DeploymentPhase.ARTIFACTS):
             self._require_runnable_project()
+            if require_image := getattr(self.provider, "require_pullable_image", None):
+                require_image()  # onprem only: refused here, not after the platform is applied
         phases = self._phase_deploy_order if phase == DeploymentPhase.ALL else (phase,)
         if phase == DeploymentPhase.ALL and not self.provider.context.has_foundation:  # the cluster is the operator's
             skipped = (DeploymentPhase.FOUNDATION, DeploymentPhase.PREFETCH)
@@ -202,7 +204,7 @@ class DeploymentEngine:
 
     def plan(self, phase: DeploymentPhase = DeploymentPhase.ALL) -> bool:
         """Plan supported static phases and return whether Terraform found changes."""
-        self._require_deployable_query_engine()
+        self._require_vended_storage()
         return self.provider.plan(phase)
 
     def doctor(self, phase: DeploymentPhase = DeploymentPhase.ALL) -> DoctorReport:
@@ -232,15 +234,19 @@ class DeploymentEngine:
         else:
             raise ValueError(f"deploy does not support phase {phase!r}")
 
-    def _require_deployable_query_engine(self) -> None:
-        """Refuse before anything changes. A store without STS gets its own error first; DuckDB then stays refused
-        until the Platform API queries it (#1996), since a deploy would send queries to Trino."""
+    def _require_vended_storage(self) -> None:
+        """Refuse before anything changes: DuckDB without sign-in, or on a store that cannot vend credentials."""
         from olf.infra.deployment.activation import require_vended_storage_in_profile
 
         topology = self.provider.context.topology
+        if topology.query_engine is QueryEngine.DUCKDB and (
+            topology.identity is None or topology.identity.issuer != "github"
+        ):
+            # The stage gateway checks each person's Dex token (ADR 0026 D8), and person queries need the Dex issuer.
+            raise DeploymentPreconditionError(
+                "spec.query.engine 'duckdb' needs spec.identity.issuer 'github': people sign in through Dex to query"
+            )
         require_vended_storage_in_profile(topology)
-        if topology.query_engine is QueryEngine.DUCKDB:
-            raise DeploymentPreconditionError("spec.query.engine 'duckdb' is not deployable yet (#888)")
 
     def _require_runnable_project(self) -> None:
         """Fail before a dynamic-artifact deploy mutates infrastructure.

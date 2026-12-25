@@ -1,0 +1,5 @@
+apiVersion: v2
+name: duckdb-stage
+description: A stage's DuckDB pod template, its empty warm pool and the pod's TLS certificate.
+type: application
+version: 0.1.0

@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Status | Binding: D1 to D5 describe how Polars, DuckDB and Spark in local mode run today (#1941, #1945); D6 is proposed, not built |
-| Built | local and onprem with SeaweedFS ✔ (Polars, DuckDB, Spark; vended) · Scaleway, OVHcloud and onprem with the customer's S3 store ✔ (Polars, DuckDB, Spark; keyed) · AWS ✘ (Glue, D5) · Azure ✘ (not run) · Gold maintenance on tables they built ✔ (onprem, keyed, through Trino) · Gold maintenance through PyIceberg where Polaris catalogs Gold: built in `gold_maintenance.py`, not yet run on a stack (#1975) |
+| Built | local and onprem with SeaweedFS ✔ (Polars, DuckDB, Spark; vended) · Scaleway, OVHcloud and onprem with the customer's S3 store ✔ (Polars, DuckDB, Spark; keyed) · AWS ✘ (Glue, D5) · Azure ✘ (not run) · Gold maintenance on tables they built ✔ (onprem, keyed, through Trino) · Gold maintenance through PyIceberg on tables Trino, Polars, DuckDB and Spark built ✔ (local, vended; DuckDB also keyed, #1975) |
 
 ## Context
 
@@ -111,8 +111,6 @@ gate exist, and this decision is rewritten to say how it binds.
 
 ## History
 
-- 2026-12-18 (#1945): D1 to D6 added; D6 proposed, not built. Spark in local
-  mode (#1941) is an in-pod engine under D1 to D5.
-- 2026-12-21 (#1975): Consequences: Gold maintenance runs Floe's
-  `maintain_table` through PyIceberg wherever Polaris catalogs Gold, and stays
-  on Trino on AWS and Azure.
+- 2026-12-18 (#1945): D1 to D6 added; D6 proposed, not built.
+- 2026-12-21 (#1975): Consequences: Floe maintains Gold wherever Polaris
+  catalogs it.

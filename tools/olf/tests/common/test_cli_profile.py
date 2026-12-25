@@ -250,9 +250,7 @@ def test_the_slim_shorthand_keeps_the_onprem_profiles_cluster_context(tmp_path: 
 
     (tmp_path / "openlakeforge.yaml").write_text(_ONPREM_PROFILE, encoding="utf-8")
 
-    context = deployment_context(
-        "", profile="slim", namespace="", cluster_name="", project_root=str(tmp_path), stage=""
-    )
+    context = deployment_context("", profile="slim", cluster_name="", project_root=str(tmp_path), stage="")
 
     assert context.kube_context == "k3d-olf-onprem"
 
@@ -269,7 +267,7 @@ def test_destroying_the_foundation_of_an_onprem_profile_is_refused_without_runni
     result = runner.invoke(app, ["infra", "destroy", "--phase", "foundation", "--yes", "--project-root", str(tmp_path)])
 
     assert result.exit_code == 1
-    assert "#802" in result.output
+    assert "kind-only" in result.output
     assert ran == []
 
 
@@ -335,6 +333,20 @@ def test_profile_validate_notes_a_cloud_project_taken_from_the_environment(tmp_p
     assert "the cloud project comes from the environment" in without.output
     assert with_account.exit_code == 0, with_account.output
     assert "comes from the environment" not in with_account.output
+
+
+def test_profile_validate_notes_an_azure_resource_group_that_is_not_named(tmp_path: Path) -> None:
+    profile = _VALID_PROFILE.replace("type: local", "type: azure\n    region: northeurope")
+    (tmp_path / "openlakeforge.yaml").write_text(profile, encoding="utf-8")
+    without = runner.invoke(app, ["profile", "validate", "--project", str(tmp_path)])
+    pinned = profile.replace("region: northeurope", "region: northeurope\n    account:\n      resource_group: rg-olf")
+    (tmp_path / "openlakeforge.yaml").write_text(pinned, encoding="utf-8")
+
+    with_group = runner.invoke(app, ["profile", "validate", "--project", str(tmp_path)])
+
+    assert "no resource group is named" in without.output
+    assert with_group.exit_code == 0, with_group.output
+    assert "no resource group is named" not in with_group.output
 
 
 def test_profile_validate_and_resolve_report_the_platform_pin_and_never_refuse(tmp_path: Path) -> None:

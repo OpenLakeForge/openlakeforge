@@ -214,7 +214,7 @@ KUBERNETES_LATEST = "latest"
 _KUBERNETES_MINOR_PATTERN = re.compile(r"1\.[0-9]{1,2}")
 _KUBERNETES_PATCH_PATTERN = re.compile(r"1\.[0-9]{1,2}\.[0-9]+")
 _LOCAL_LIKE = (Provider.LOCAL, Provider.ONPREM)
-# Reach their stack through one forward of Traefik on *.localhost, plain HTTP; nothing is published (#1673).
+# Reach their stack through one forward of Traefik on *.localhost, plain HTTP; nothing is published.
 _FORWARDED_CLOUDS = (Provider.SCALEWAY, Provider.OVHCLOUD)
 # Where Gold is catalogued in Polaris, with credentials it vends or the stage's key (ADR 0019 D4).
 # Where an in-pod Gold engine (polars, duckdb) can build: Polaris catalogs Gold and either vends each table's storage
@@ -247,11 +247,11 @@ _EXAMPLE_REGIONS = {
     Provider.OVHCLOUD: "GRA11",
 }
 _ADAPTER_TRACKERS = {
-    "cluster": "#802 (existing Kubernetes)",
-    "storage": "#803 (external S3-compatible storage)",
+    "cluster": "existing Kubernetes",
+    "storage": "external S3-compatible storage",
     "catalog": "#681 (AWS Polaris)",
     "metadata_database": "#335 (external PostgreSQL)",
-    "state": "#905 (Terraform backends)",
+    "state": "Terraform backends",
 }
 
 
@@ -268,7 +268,7 @@ class QueryEngine(StrEnum):
     """What answers SQL from people, Superset and OpenMetadata (`spec.query.engine`)."""
 
     TRINO = "trino"
-    DUCKDB = "duckdb"  # experimental (#888)
+    DUCKDB = "duckdb"  # experimental
 
 
 class ComputeEngine(StrEnum):
@@ -282,6 +282,8 @@ class ComputeEngine(StrEnum):
 
 # The one key `spec.provider.account` takes per provider: the cloud project a deployment lives in.
 _ACCOUNT_FIELDS = {Provider.SCALEWAY: "project_id", Provider.OVHCLOUD: "service"}
+# Azure's account is the resource group the cluster lives in, and whether Terraform creates it.
+_AZURE_ACCOUNT_KEYS = {"resource_group", "create_resource_group"}
 # `spec.provider.tags` follows the strictest of the four clouds. Scaleway writes a tag as `key=value`, so a key holds
 # no `=` or `,`; Azure refuses `< > % & \ ? /` in a name; AWS caps a key at 128 characters and a value at 256.
 _TAG_PROVIDERS = (Provider.AWS, Provider.AZURE, Provider.SCALEWAY, Provider.OVHCLOUD)
@@ -303,6 +305,9 @@ class ProviderSpec:
     cluster_context: str | None = None
     # The cloud project (Scaleway project ID, OVHcloud Public Cloud project), set only when the profile names it.
     account: str | None = None
+    # The Azure resource group (`account.resource_group`) and whether Terraform creates it; None: none named.
+    resource_group: str | None = None
+    create_resource_group: bool = False
     # Cloud tags for every resource that takes them (aws, azure, scaleway, ovhcloud); empty renders as before.
     tags: Mapping[str, str] = dataclass_field(default_factory=dict)
 
@@ -557,6 +562,8 @@ class DeploymentProfile:
     platform_version: str | None = None
     # `spec.cluster.kubernetes_version` (cloud providers): `latest` or a minor such as `1.32`.
     kubernetes_version: str = KUBERNETES_LATEST
+    # `spec.cluster.api_access_cidrs` (cloud providers): who may reach the Kubernetes API; empty passes nothing.
+    api_access_cidrs: tuple[str, ...] = ()
 
     def stage(self, name: StageName) -> StageSpec | None:
         return next((stage for stage in self.stages if stage.name == name), None)
@@ -610,6 +617,9 @@ class DeploymentTopology:
     cluster_context: str | None = None
     # The cloud project the profile pins (scaleway, ovhcloud); None leaves it to the environment.
     account: str | None = None
+    # The Azure resource group the profile names, and whether Terraform creates it; None means the profile names none.
+    resource_group: str | None = None
+    create_resource_group: bool = False
     # The cloud tags the profile sets; empty leaves every resource untagged by olf.
     tags: Mapping[str, str] = dataclass_field(default_factory=dict)
     # The customer's S3-compatible store (onprem only); None means the in-cluster SeaweedFS.
@@ -622,11 +632,28 @@ class DeploymentTopology:
     state_store: StateStore | None = None
     platform_version: str | None = None
     kubernetes_version: str = KUBERNETES_LATEST
+    api_access_cidrs: tuple[str, ...] = ()
 
     @property
     def remote_state(self) -> bool:
         """Onprem keeps the platform state outside the work directory: in the cluster or in the customer's bucket."""
         return self.state_namespace is not None or self.state_store is not None
+
+    @property
+    def trino_required(self) -> bool:
+        """False when a stage deploys no Trino: a Slim stack with analytics and governance off whose query and
+        compute engines are not Trino. Superset and OpenMetadata read through Trino, so either one keeps it. Only
+        local-like providers can leave it out: DuckDB query is refused elsewhere (`_query_engine`), so that is the
+        whole set today."""
+        return not (
+            self.preset is Preset.SLIM
+            and self.provider in _LOCAL_LIKE
+            and self.query_engine is not QueryEngine.TRINO
+            and self.compute_engine is not ComputeEngine.TRINO
+            and not any(
+                stage.capabilities.analytics or stage.capabilities.governance for stage in self.stages if stage.enabled
+            )
+        )
 
     def stage(self, name: StageName) -> ResolvedStage | None:
         return next((stage for stage in self.stages if stage.name == name), None)
@@ -642,6 +669,12 @@ class DeploymentTopology:
     def ops_bucket_name(self) -> str:
         return f"{self.profile_name}-ops"
 
+    def _cluster_json(self) -> dict[str, object]:
+        cluster: dict[str, object] = {"kubernetes_version": self.kubernetes_version}
+        if self.api_access_cidrs:
+            cluster["api_access_cidrs"] = list(self.api_access_cidrs)
+        return cluster
+
     def render_json(self) -> str:
         return json.dumps(
             {
@@ -651,11 +684,14 @@ class DeploymentTopology:
                 "region": self.region,
                 **({"cluster_context": self.cluster_context} if self.cluster_context else {}),
                 **({"account": self.account} if self.account else {}),
+                **(
+                    {"resource_group": self.resource_group, "create_resource_group": self.create_resource_group}
+                    if self.resource_group
+                    else {}
+                ),
                 **({"tags": dict(self.tags)} if self.tags else {}),
                 "platform_version": self.platform_version,
-                **(
-                    {} if self.provider in _LOCAL_LIKE else {"cluster": {"kubernetes_version": self.kubernetes_version}}
-                ),
+                **({} if self.provider in _LOCAL_LIKE else {"cluster": self._cluster_json()}),
                 **({"state_namespace": self.state_namespace} if self.state_namespace else {}),
                 **({"state_store": vars(self.state_store)} if self.state_store else {}),
                 "preset": self.preset.value,
@@ -785,6 +821,24 @@ def _validate_account(document: Mapping[str, Any], provider: Provider, *, source
     return value
 
 
+def _validate_azure_account(document: Mapping[str, Any], provider: Provider, *, source: str) -> tuple[str | None, bool]:
+    """`spec.provider.account` on azure: the resource group, and whether Terraform creates it (default false)."""
+    if provider is not Provider.AZURE or "account" not in document:
+        return None, False
+    where = f"{source}: spec.provider.account"
+    account = document["account"]
+    if not isinstance(account, Mapping):
+        raise DeploymentProfileError(f"{where} must be an object with 'resource_group'")
+    _forbid_unexpected(account, _AZURE_ACCOUNT_KEYS, where=where)
+    group = account.get("resource_group")
+    if not isinstance(group, str) or not group:
+        raise DeploymentProfileError(f"{where}.resource_group must be a non-empty string")
+    create = account.get("create_resource_group", False)
+    if not isinstance(create, bool):
+        raise DeploymentProfileError(f"{where}.create_resource_group must be true or false")
+    return group, create
+
+
 def _validate_tags(document: Mapping[str, Any], provider: Provider, *, source: str) -> Mapping[str, str]:
     if "tags" not in document:
         return {}
@@ -851,7 +905,8 @@ def _validate_provider(document: object, *, source: str) -> ProviderSpec:
         raise DeploymentProfileError(
             f"{source}: spec.provider.region is required for {provider.value} (e.g. {_EXAMPLE_REGIONS[provider]})"
         )
-    account = _validate_account(document, provider, source=source)
+    resource_group, create_resource_group = _validate_azure_account(document, provider, source=source)
+    account = None if provider is Provider.AZURE else _validate_account(document, provider, source=source)
     tags = _validate_tags(document, provider, source=source)
     cluster = document.get("cluster")
     if provider != Provider.ONPREM:
@@ -859,7 +914,14 @@ def _validate_provider(document: object, *, source: str) -> ProviderSpec:
             raise DeploymentProfileError(
                 f"{source}: spec.provider.cluster is only valid when spec.provider.type is 'onprem'"
             )
-        return ProviderSpec(type=provider, region=region, account=account, tags=tags)
+        return ProviderSpec(
+            type=provider,
+            region=region,
+            account=account,
+            resource_group=resource_group,
+            create_resource_group=create_resource_group,
+            tags=tags,
+        )
     if not isinstance(cluster, Mapping):
         raise DeploymentProfileError(f"{source}: spec.provider.cluster must be an object with a 'context'")
     _forbid_unexpected(cluster, {"context"}, where=f"{source}: spec.provider.cluster")
@@ -907,6 +969,37 @@ def _kubernetes_version(spec: Mapping[str, Any], provider: Provider, *, source: 
     return version
 
 
+def _api_access_cidrs(spec: Mapping[str, Any], provider: Provider, *, source: str) -> tuple[str, ...]:
+    """`spec.cluster.api_access_cidrs`: the IPv4 CIDR blocks allowed to reach the cloud cluster's Kubernetes API."""
+    cluster = spec.get("cluster")
+    if not isinstance(cluster, Mapping) or "api_access_cidrs" not in cluster:
+        return ()
+    where = f"{source}: spec.cluster.api_access_cidrs"
+    if provider in _LOCAL_LIKE:
+        raise DeploymentProfileError(
+            f"{where} is not accepted on provider {provider.value!r}: the cluster is not olf's"
+        )
+    value = cluster["api_access_cidrs"]
+    if not isinstance(value, list) or not value:
+        raise DeploymentProfileError(f"{where} must be a non-empty list of CIDR blocks such as 203.0.113.0/24")
+    networks: list[str] = []
+    for entry in value:
+        try:
+            network = ipaddress.ip_network(entry, strict=True) if isinstance(entry, str) else None
+        except ValueError:
+            network = None
+        if network is None:
+            raise DeploymentProfileError(f"{where} entries must be CIDR blocks such as 203.0.113.0/24, got {entry!r}")
+        if network.prefixlen == 0:
+            raise DeploymentProfileError(f"{where} may not allow every address ({entry!r})")
+        if network.version != 4:
+            raise DeploymentProfileError(
+                f"{where} takes IPv4 CIDR blocks: the {provider.value} Kubernetes API allowlist is IPv4 ({entry!r})"
+            )
+        networks.append(str(network))
+    return tuple(networks)
+
+
 def _validate_adapters(spec: Mapping[str, Any], provider: Provider, *, source: str) -> None:
     for capability, default in vars(_DEFAULT_ADAPTERS[provider]).items():
         if capability not in spec:
@@ -921,7 +1014,7 @@ def _validate_adapters(spec: Mapping[str, Any], provider: Provider, *, source: s
         if external:
             allowed |= {"endpoint", "region", "storage_class"}
         if capability == "cluster":
-            allowed |= {"kubernetes_version"}
+            allowed |= {"kubernetes_version", "api_access_cidrs"}
         kubernetes_state = capability == "state" and provider == Provider.ONPREM
         if kubernetes_state:
             allowed |= {"namespace", *_STATE_STORE_FIELDS}
@@ -1055,7 +1148,7 @@ def _query_engine(spec: Mapping[str, Any], provider: Provider, preset: Preset, *
         # so activation checks it (require_vended_storage).
         raise DeploymentProfileError(
             f"{source}: spec.query.engine 'duckdb' is experimental and runs only on the 'slim' preset on providers "
-            f"{', '.join(repr(p.value) for p in _LOCAL_LIKE)} (#888); use 'trino'"
+            f"{', '.join(repr(p.value) for p in _LOCAL_LIKE)}; use 'trino'"
         )
     return engine
 
@@ -1747,6 +1840,7 @@ def validate_deployment_profile(
         state_store=_state_store(spec, source=source) if provider.type is Provider.ONPREM else None,
         platform_version=_validate_platform(spec["platform"], source=source) if "platform" in spec else None,
         kubernetes_version=_kubernetes_version(spec, provider.type, source=source),
+        api_access_cidrs=_api_access_cidrs(spec, provider.type, source=source),
     )
 
 
@@ -1826,6 +1920,8 @@ def resolve_topology(profile: DeploymentProfile) -> DeploymentTopology:
         observability=_resolve_observability(profile),
         cluster_context=profile.provider.cluster_context,
         account=profile.provider.account,
+        resource_group=profile.provider.resource_group,
+        create_resource_group=profile.provider.create_resource_group,
         tags=profile.provider.tags,
         storage_endpoint=profile.storage_endpoint,
         storage_region=profile.storage_region,
@@ -1834,6 +1930,7 @@ def resolve_topology(profile: DeploymentProfile) -> DeploymentTopology:
         state_store=profile.state_store,
         platform_version=profile.platform_version,
         kubernetes_version=profile.kubernetes_version,
+        api_access_cidrs=profile.api_access_cidrs,
     )
 
 
@@ -1870,6 +1967,8 @@ def legacy_single_stage_topology(
     cluster_context: str | None = None,
     region: str | None = None,
     account: str | None = None,
+    resource_group: str | None = None,
+    create_resource_group: bool = False,
 ) -> DeploymentTopology:
     """The v0.2 compatibility path: `olf infra deploy --provider <provider>
     --profile <preset>` resolves to one enabled DEV stage using the preset's
@@ -1878,7 +1977,14 @@ def legacy_single_stage_topology(
     rather than a second code path."""
     profile = DeploymentProfile(
         name="legacy",
-        provider=ProviderSpec(type=provider, cluster_context=cluster_context, region=region, account=account),
+        provider=ProviderSpec(
+            type=provider,
+            cluster_context=cluster_context,
+            region=region,
+            account=account,
+            resource_group=resource_group,
+            create_resource_group=create_resource_group,
+        ),
         preset=preset,
         stages=(StageSpec(name=StageName.DEV),),
     )

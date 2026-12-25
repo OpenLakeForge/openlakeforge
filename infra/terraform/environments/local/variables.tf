@@ -17,7 +17,7 @@ variable "bucket_names" {
 }
 
 variable "observability" {
-  description = "Deployment Profile spec.observability as resolved by olf (#332): archive retention, search, metrics, Grafana and alert receivers. The root reports it in the provider contract and applies the log archive's retention to the object store (module seaweedfs, object_retention); metrics_enabled deploys Prometheus (ADR 0024) and alert_receivers the alert evaluator (ADR 0023). The default is what a Slim profile resolves to."
+  description = "Deployment Profile spec.observability as resolved by olf: archive retention, search, metrics, Grafana and alert receivers. The root reports it in the provider contract and applies the log archive's retention to the object store (module seaweedfs, object_retention); metrics_enabled deploys Prometheus (ADR 0024) and alert_receivers the alert evaluator (ADR 0023). The default is what a Slim profile resolves to."
   type = object({
     archive_retention_days = optional(number, 30)
     search_enabled         = optional(bool, false)
@@ -151,7 +151,7 @@ variable "ops_bucket_name" {
 }
 
 variable "storage_adapter" {
-  description = "Storage adapter the provider contract names: seaweedfs, or s3_compatible to conform the generic S3 adapter (#334) against the in-cluster SeaweedFS S3 endpoint. SeaweedFS is deployed unless storage_endpoint names the customer's own store."
+  description = "Storage adapter the provider contract names: seaweedfs, or s3_compatible to conform the generic S3 adapter against the in-cluster SeaweedFS S3 endpoint. SeaweedFS is deployed unless storage_endpoint names the customer's own store."
   type        = string
   default     = "seaweedfs"
 
@@ -173,7 +173,7 @@ variable "storage_sts" {
 }
 
 variable "storage_endpoint" {
-  description = "URL of the customer's own S3-compatible store (onprem spec.storage.endpoint, #1697). Set, the root deploys no SeaweedFS: every consumer reads this endpoint with the one key olf writes into the Secret external-s3-creds of the shared and each stage namespace. The buckets must already exist, and olf never creates or deletes them. The key is never a variable. Only with storage_adapter = s3_compatible and storage_sts = false."
+  description = "URL of the customer's own S3-compatible store (onprem spec.storage.endpoint). Set, the root deploys no SeaweedFS: every consumer reads this endpoint with the one key olf writes into the Secret external-s3-creds of the shared and each stage namespace. The buckets must already exist, and olf never creates or deletes them. The key is never a variable. Only with storage_adapter = s3_compatible and storage_sts = false."
   type        = string
   default     = null
 
@@ -300,6 +300,12 @@ variable "polaris_chart_package_path" {
   default     = null
 }
 
+variable "openmetadata_chart_version" {
+  description = "Version of the OpenMetadata chart archive olf passes; null keeps the module's pin."
+  type        = string
+  default     = null
+}
+
 variable "openmetadata_chart_package_path" {
   description = "Optional local OpenMetadata Helm chart package used by local-up to avoid transient chart download failures."
   type        = string
@@ -308,6 +314,12 @@ variable "openmetadata_chart_package_path" {
 
 variable "openmetadata_deps_chart_package_path" {
   description = "Optional local openmetadata-dependencies Helm chart package used by local-up to avoid transient chart download failures."
+  type        = string
+  default     = null
+}
+
+variable "superset_chart_version" {
+  description = "Version of the Superset chart archive olf passes; null keeps the module's pin."
   type        = string
   default     = null
 }
@@ -431,10 +443,11 @@ variable "stage_source_egress_ports" {
 }
 
 variable "job_sizing" {
-  description = "spec.jobs.size as its row of release/job-sizes.yaml, rendered by olf: the Dagster run limit, the run pods' resources and each Floe Job's resources and timeout. Null or `small` keeps the Dagster module's defaults."
+  description = "spec.jobs.size as its row of release/job-sizes.yaml, rendered by olf: the Dagster run time limit and run queue limit (used when a stage deploys no Trino), the run pods' resources and each Floe Job's resources and timeout. Null or `small` keeps the Dagster module's defaults."
   type = object({
-    size            = string
-    max_run_seconds = number
+    size                = string
+    max_concurrent_runs = number
+    max_run_seconds     = number
     run_pod = object({
       cpu_request    = string
       memory_request = string
@@ -461,6 +474,12 @@ variable "query_engine" {
   }
 }
 
+variable "trino_enabled" {
+  description = "Whether each enabled stage deploys its own Trino. olf sends false when the profile needs none: preset slim, no analytics or governance, and neither spec.query.engine nor spec.compute.engine is trino."
+  type        = bool
+  default     = true
+}
+
 variable "agent_sandbox_manifest_path" {
   description = "Local path of agent-sandbox's release manifest, which olf downloads and checks against release/component-catalog.yaml (components.manifests.agent-sandbox). Required with query_engine = duckdb."
   type        = string
@@ -469,5 +488,27 @@ variable "agent_sandbox_manifest_path" {
   validation {
     condition     = var.query_engine != "duckdb" || var.agent_sandbox_manifest_path != null
     error_message = "query_engine = duckdb needs agent_sandbox_manifest_path."
+  }
+}
+
+variable "duckdb_query_image" {
+  description = "The DuckDB query image of each stage's pods (images/duckdb-query). Required with query_engine = duckdb."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.query_engine != "duckdb" || var.duckdb_query_image != null
+    error_message = "query_engine = duckdb needs duckdb_query_image."
+  }
+}
+
+variable "query_gateway_image" {
+  description = "The query gateway image of each stage (images/query-gateway). Required with query_engine = duckdb."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.query_engine != "duckdb" || var.query_gateway_image != null
+    error_message = "query_engine = duckdb needs query_gateway_image."
   }
 }

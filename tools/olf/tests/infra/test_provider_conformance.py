@@ -70,7 +70,7 @@ from _contract_conformance import (
 from _contract_conformance import (
     names_stage as _names_stage,
 )
-from _tooling_support import RecordedCall, RecordingRunner
+from _tooling_support import RecordedCall, RecordingRunner, _fail, _ok
 from conftest import CONFORMANCE_STAGES, write_two_product_fixture
 
 from olf.common.deployment.context import DeploymentContext
@@ -81,7 +81,6 @@ from olf.common.tooling.docker import Docker
 from olf.common.tooling.helm import Helm
 from olf.common.tooling.kind import Kind
 from olf.common.tooling.kubectl import Kubectl
-from olf.common.tooling.process import CommandResult
 from olf.common.tooling.resolver import PathExecutableResolver
 from olf.common.tooling.terraform import Terraform
 from olf.common.tooling.toolkit import Toolkit
@@ -176,14 +175,6 @@ _EXTERNAL_IDENTITY = {
 }
 
 
-def _ok(stdout: str = "") -> CommandResult:
-    return CommandResult(argv=(), returncode=0, stdout=stdout, stderr="", duration_seconds=0.0)
-
-
-def _fail(stderr: str = "") -> CommandResult:
-    return CommandResult(argv=(), returncode=1, stdout="", stderr=stderr, duration_seconds=0.0)
-
-
 def _toolkit(runner: RecordingRunner) -> Toolkit:
     resolver = PathExecutableResolver(overrides={name: Path(name) for name in _FAKE_TOOLS})
     return Toolkit(
@@ -267,7 +258,12 @@ def _context(provider: Provider, repo_root: Path, **kwargs: Any) -> DeploymentCo
 
 def _environ(provider: Provider) -> dict[str, str]:
     """What a provider's deploy path reads from the process environment: Scaleway's remote state needs its keys."""
-    return {Provider.SCALEWAY: dict(SCALEWAY_ENV), Provider.OVHCLOUD: dict(OVHCLOUD_ENV)}.get(provider, {})
+    return {
+        # An onprem deploy is refused without a repository the cluster can pull from.
+        Provider.ONPREM: {"PROJECT_CODE_IMAGE_REPOSITORY": "registry.example/project-code"},
+        Provider.SCALEWAY: dict(SCALEWAY_ENV),
+        Provider.OVHCLOUD: dict(OVHCLOUD_ENV),
+    }.get(provider, {})
 
 
 def _adapter(provider: Provider, repo_root: Path, runner: RecordingRunner | None = None, **kwargs: Any):
@@ -459,7 +455,7 @@ def _platform_apply(provider: Provider, adapter: Any) -> None:
         from olf.infra.deployment.local import platform as local_platform
 
         # spec.access deploys the platform API (ADR 0021, decision 8); building it needs kind, which no guard does.
-        with mock.patch.object(images, "prepare_platform_api_image"):
+        with mock.patch.object(images, "prepare_source_image"):
             local_platform.platform_up(adapter.config, adapter.tools, env={})
         return
     if provider in (Provider.AWS, Provider.AZURE, Provider.SCALEWAY, Provider.OVHCLOUD):

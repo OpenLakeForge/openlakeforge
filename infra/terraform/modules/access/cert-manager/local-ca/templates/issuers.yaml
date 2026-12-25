@@ -8,6 +8,13 @@ spec:
 # The root users trust (#267). cert-manager re-issues it only when this spec
 # changes or it nears expiry, and never rotates its key, so re-running
 # `olf infra deploy` keeps the same CA.
+# Each deployment gets its own name, so a rebuilt one is not mistaken for the
+# CA trusted before. `lookup` keeps a deployed name; the Secret covers a
+# Certificate that was removed while its Secret stayed.
+{{- $deployed := lookup "cert-manager.io/v1" "Certificate" .Release.Namespace .Values.issuerName }}
+{{- $signed := lookup "v1" "Secret" .Release.Namespace .Values.issuerName }}
+{{- $generated := printf "OpenLakeForge local CA %s" (randAlphaNum 8 | lower) }}
+{{- $previous := dig "metadata" "annotations" "cert-manager.io/common-name" $generated $signed }}
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
@@ -15,7 +22,7 @@ metadata:
   namespace: {{ .Release.Namespace }}
 spec:
   isCA: true
-  commonName: OpenLakeForge local CA
+  commonName: {{ dig "spec" "commonName" $previous $deployed | quote }}
   secretName: {{ .Values.issuerName }}
   duration: 87600h
   privateKey:

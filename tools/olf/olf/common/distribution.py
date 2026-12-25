@@ -36,6 +36,7 @@ _PAYLOAD_ROOTS = (
     "packages/core",
     "packages/lakehouse-services",
     "packages/platform-api",
+    "packages/query-gateway",
     "packages/runtime",
     "docs/schema",
     "lakehouse_code",
@@ -105,7 +106,7 @@ def _tracked_payload_paths(root: Path) -> list[Path]:
         relative = PurePosixPath(raw)
         if any(part in _EXCLUDED_PARTS for part in relative.parts):
             continue
-        if relative.name.startswith("sandbox.tfvars") or relative.name.startswith("terraform.tfstate"):
+        if relative.name.startswith("terraform.tfstate"):
             continue
         value = relative.as_posix()
         included = value in _PAYLOAD_FILES or any(

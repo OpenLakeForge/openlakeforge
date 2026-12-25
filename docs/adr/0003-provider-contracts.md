@@ -58,9 +58,8 @@ v3 schema.
 **D7. `olf` parses v3 only.** A `2.0.0` contract, left by a pre-v0.3 deploy, is
 refused with the supported version and the remedy: migrate the pre-v0.3
 shared `lakehouse` namespace's data by hand, or start over with
-`--allow-stage-removal`, before redeploying the platform phase. The `2.0.0`
-shape is still exported to runtimes by `as_v2_environment_contract`. Enforced
-by: `SUPPORTED_SCHEMA_VERSIONS` in `tools/olf/olf/common/contract_validation.py`.
+`--allow-stage-removal`, before redeploying the platform phase. Enforced by:
+`SUPPORTED_SCHEMA_VERSIONS` in `tools/olf/olf/common/contract_validation.py`.
 
 **D8. Invalid contracts fail closed.** Unknown versions and fields, missing or
 extra stages, cross-stage bindings, duplicate physical identities (storage
@@ -112,14 +111,13 @@ by: the v3 parser; the field rules are in
 
 ## History
 
-- 2026-08-28 (#133, #114): New record for provider-contract v3, merging the
-  former ADRs 0010 (provider-contract-first cloud readiness), 0011 (the
-  Iceberg catalog contract allowing Glue) and 0012 (contract-driven hardening);
-  v2 stayed readable through an adapter.
-- 2026-08-31 (#114): D10 changed: AWS's `lakehouse_<stage>` is a logical alias
-  over one shared Glue catalog, not a physical catalog per stage.
+- 2026-08-28 (#133): New record for provider-contract v3. Merges the former
+  0010, 0011 and 0012.
+- 2026-08-31 (#114): D10: AWS's `lakehouse_<stage>` is a logical alias over one
+  shared Glue catalog.
 - 2026-11-03 (#558): D11 added.
-- 2026-11-06 (#114): D7 changed: the v2 reader is removed and a `2.0.0`
-  contract is refused; the v2 export to runtimes stays.
-- 2026-11-22 (#1385): D9 corrected: the local root runs one Trino per stage.
-- 2026-11-22 (#1387): Rewritten in the standard form; no decision changed.
+- 2026-11-06 (#114): D7: the v2 reader is removed; the v2 export to runtimes
+  stays.
+- 2026-11-22 (#1385): D9: the local root runs one Trino per stage.
+- 2026-12-23 (#2094): D7: the v2 export is gone; `olf` reads the typed v3 stage
+  directly.

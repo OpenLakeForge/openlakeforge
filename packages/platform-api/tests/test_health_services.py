@@ -10,12 +10,12 @@ from typing import Any
 import anyio
 import httpx
 import pytest
+from _dagster_fakes import STAGE, UNREACHABLE, ScheduledDagster, _as, _settings, due_schedule, run_aged
+from _probe_fakes import probes as real_probes
 from conftest import Mint
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from openlakeforge_core import HealthState, Scope, Signal, service_signal
-from test_health import STAGE, ScheduledDagster, _run, _schedule
-from test_reads import UNREACHABLE, _as, _settings
 
 from openlakeforge_platform_api.app import create_app
 from openlakeforge_platform_api.service_probes import StageTargets
@@ -65,8 +65,8 @@ class FakeProbes:
 @pytest.fixture
 def dagster() -> Iterator[ScheduledDagster]:
     fake = ScheduledDagster()
-    fake.runs = [_run("r1", "SUCCESS", HOUR)]
-    fake.schedules = [_schedule("STOPPED", 2 * HOUR)]
+    fake.runs = [run_aged("r1", "SUCCESS", HOUR)]
+    fake.schedules = [due_schedule("STOPPED", 2 * HOUR)]
     yield fake
     fake.close()
 
@@ -184,6 +184,23 @@ def test_the_probes_are_aimed_at_the_stages_own_namespace_and_endpoints(
             bucket="dev-bronze",
         )
     ]
+
+
+def test_a_stage_with_no_trino_url_reports_trino_as_disabled_never_as_a_fault(
+    settings: Settings, dagster: ScheduledDagster, mint: Mint
+) -> None:
+    configured = _settings(
+        settings, dagster_graphql_urls={"dev": f"{dagster.url}/graphql"}, stage_namespaces={"dev": "olf-dev"}
+    )
+    api = TestClient(create_app(configured, service_probes=real_probes()))
+
+    rows = api.get(STAGE, headers=_as(mint, "data-engineer")).json()["services"]
+
+    # Listed as disabled, which opens no alert and closes none (ADR 0023, decision 11).
+    assert {row["component"]: row["state"] for row in rows if row["service"] == "trino"} == {
+        "trino.workloads": "disabled",
+        "trino.readiness": "disabled",
+    }
 
 
 def test_the_stages_archive_and_the_collector_probe_reach_the_probes(
@@ -332,6 +349,29 @@ def test_settings_refuse_probe_targets_that_cannot_be_probed(
 ) -> None:
     with pytest.raises(SettingsError, match=message):
         _settings(settings, **extra)
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("dagster_graphql_urls", "http://x:3000/graphql"),
+        ("log_archives", {"base_uri": "s3://logs/qa/", "namespace": "olf-qa"}),
+        ("superset_urls", "http://x:8088"),
+        ("query_endpoints", {"statement_url": "http://x:8080/v1/statement", "catalog": "qa"}),
+        ("query_gateways", {"url": "http://x:8080", "catalog_url": "http://x:8181", "catalog": "qa"}),
+        ("file_buckets", ["qa-bucket"]),
+        ("stage_namespaces", "olf-qa"),
+        ("trino_urls", "http://x:8080"),
+        ("quality_manifests", "s3://ops/quality/qa/"),
+        ("openmetadata_databases", "trino.lakehouse_qa"),
+        ("quality_sync_summaries", "s3://ops/quality/qa.json"),
+    ],
+)
+def test_settings_refuse_a_per_stage_setting_for_a_stage_that_is_not_enabled(
+    settings: Settings, name: str, value: Any
+) -> None:
+    with pytest.raises(SettingsError, match=f"^{name} names stages that are not enabled: qa$"):
+        _settings(settings, **{name: {"qa": value}})
 
 
 def test_the_services_route_answers_from_the_probes_alone_and_never_reads_dagster(

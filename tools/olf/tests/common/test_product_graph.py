@@ -5,10 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from _metadata_support import _descriptors, _Recorder
 from fake_openmetadata import FakeOpenMetadata
 from openlakeforge_core import scan_gold_roles
-from openlakeforge_services.governance import MetadataConfig, MetadataDeployer, olf_tag_differences
-from test_metadata_deployer import _descriptors, _Recorder
+from openlakeforge_services.governance import MetadataDeployer
+from openlakeforge_services.governance_payloads import olf_tag_differences
+from openlakeforge_services.metadata_reconciler import MetadataConfig
 
 from olf.common import contracts_check
 

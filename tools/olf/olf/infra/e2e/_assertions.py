@@ -15,7 +15,7 @@ import yaml
 from openlakeforge_core import LakehouseInventory, ProductSla, gold_role_tag, scan_gold_roles
 from openlakeforge_services import reports
 from openlakeforge_services.base import ServiceClientError
-from openlakeforge_services.governance import FRESHNESS_POLICY_PROPERTY, freshness_policy, sla_payload
+from openlakeforge_services.governance_payloads import FRESHNESS_POLICY_PROPERTY, freshness_policy, sla_payload
 from openlakeforge_services.openmetadata import OpenMetadataClient, OpenMetadataError, OpenMetadataTransientError
 from openlakeforge_services.superset import SupersetClient
 

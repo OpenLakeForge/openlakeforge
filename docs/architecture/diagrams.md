@@ -3,15 +3,15 @@
 Five charts of how OpenLakeForge runs on Kubernetes: every pod, how the services
 talk to each other, the short-lived jobs of a pipeline run, the medallion data
 path through the catalog, and the provider contracts that let the same platform
-run on kind, EKS and AKS.
+run on each provider.
 
 They use the official Kubernetes icon language and complement the
 [Architecture](overview.md) page, which shows *what* the platform does; these
 show *how* it runs.
 
-| **35** | **1+N** | **3** | **0** |
+| **35** | **1+N** | **6** | **0** |
 | --- | --- | --- | --- |
-| pods at steady state — Full preset, DEV + PROD, identity on, default two-worker kind cluster: 26 Deployments, 7 StatefulSets, 2 DaemonSet pods | nested ephemeral Kubernetes Jobs per ingestion run — one run pod, one Floe Job per domain | deployment targets sharing one contract — kind, AKS, EKS | run/Floe pods between runs (Gold runs in Trino) |
+| pods at steady state — Full preset, DEV + PROD, identity on, default two-worker kind cluster: 26 Deployments, 7 StatefulSets, 2 DaemonSet pods | nested ephemeral Kubernetes Jobs per ingestion run — one run pod, one Floe Job per domain | providers sharing one contract — local, on-prem, AWS, Azure, Scaleway, OVHcloud | run/Floe pods between runs (Gold runs in Trino) |
 
 ### Reading key — used identically in every chart
 
@@ -165,7 +165,7 @@ to end.*
 Raw data lands in Bronze as-is via dlt (CSV in the seed products, any raw source); the
 domain's Floe Job validates it against the contract and commits Silver Iceberg tables
 through the catalog; dbt builds the Gold marts with the SQL executing **in Trino**
-(dbt-trino). The catalog — Polaris locally, AWS Glue on the AWS POC — spans both curated
+(dbt-trino). The catalog — Polaris, or AWS Glue on the AWS POC — spans both curated
 layers: per-product namespaces, allowed locations, and every write committed through it,
 never to raw paths. Rejected rows are quarantined as CSV; exit code 0 covers
 `success_or_rejected`.
@@ -199,7 +199,7 @@ different set: exactly three platform modules (`storage/aws-s3`, `catalog/aws-gl
 
 ![Provider Contracts](diagrams/chart5-provider-contracts.svg)
 
-<sub>`infra/terraform/environments/{local,aws-poc,azure-poc}/contracts.tf` · [provider-contracts.md](provider-contracts.md) · ADR 0003, 0010</sub>
+<sub>`infra/terraform/environments/{local,s3-cloud,aws-poc,azure-poc}/contracts.tf` · [provider-contracts.md](provider-contracts.md) · ADR 0003, 0010</sub>
 
 ---
 
@@ -233,22 +233,10 @@ custom REST push both remain rejected.
 
 ## Three phases, one CD boundary
 
-`olf infra deploy` runs three ordered phases: **foundation** (the cluster and
-registry), **platform** (Terraform-managed services), then **artifacts**
-(everything derived from `lakehouse_code/`). The CD boundary is not "foundation
-is outside, the rest is the deploy" — it is the static/dynamic split between
-platform and artifacts. A domain commit triggers the artifacts phase only; CI
-never runs Terraform for a domain change ([ADR 0002](../adr/0002-deployment-lifecycle.md)).
-
-| Phase | Target | Deploys |
-| --- | --- | --- |
-| 1 — Foundation | `olf infra deploy --provider local --phase foundation` | Terraform: the Kubernetes cluster + container registry — kind locally, EKS + ECR on AWS, AKS + ACR on Azure |
-| 2 — Platform | `olf infra deploy --provider local --phase platform` | Terraform-managed platform resources: Helm releases for SeaweedFS, Polaris, Trino, OpenMetadata, Superset, Dagster — plus PostgreSQL, which Terraform creates directly as a StatefulSet + Service + bootstrap Job (no Helm release) |
-| 3 — Artifacts | `olf infra deploy --provider local --phase artifacts` | **the CD phase** — dynamic artifacts: catalog namespaces, the project-code image (Dagster definitions, Floe contracts, dbt code), Superset dashboards, OpenMetadata data products |
-
-Phases 1 and 2 are static infrastructure that Terraform owns; phase 3 is
-dynamic and code-derived. `olf infra deploy --provider local` with no `--phase` chains
-1 → 2 → 3; phases 1 and 2 are idempotent no-ops when nothing changed. Phase 3,
+`olf infra deploy` runs [three phases](overview.md#deployment-model):
+foundation, platform and artifacts. In the platform phase Terraform installs
+Helm releases, except for PostgreSQL, which it creates directly as a
+StatefulSet, Service and bootstrap Job. The artifacts phase,
 in order: build + push (or, with no repository of its own, build + load) `project-code`
 and publish its ProjectRevision → `deploy_revision`, which runs `olf infra catalog sync-namespaces` →
 `olf infra report import` (analytics layer on) → `olf infra openmetadata deploy-metadata` (governance
@@ -282,68 +270,17 @@ Logs and run evidence land in object storage. With `spec.observability.metrics`
 on (the Full preset) a Prometheus reference in `olf-system` adds metrics
 ([ADR 0024](../adr/0024-metrics-prometheus-reference-and-read-path.md)); there
 is no Loki or tracing, and no adapter implements Grafana yet. Ephemeral pods are deleted
-on TTL; their evidence is not:
+on TTL; their evidence is not. The
+[ops bucket layout](provider-contracts.md#ops-bucket-layout) lists where it goes.
 
-```text
-s3://openlakeforge-ops/
-├── project/revisions/sha256/{digest}/                          ← olf infra project build
-└── activations/{stage}/
-    ├── floe/reports/{domain}/run_{id}/                         ← the domain's Floe Job
-    ├── logs/dagster/compute/                                   ← S3ComputeLogManager
-    ├── logs/v2/namespace={ns}/date={YYYY-MM-DD}/hour={HH}/     ← Fluent Bit collector (local)
-    ├── logs/k8s/namespace={ns}/date={YYYY-MM-DD}/hour={HH}/    ← log-archive CronJob (AWS, Azure)
-    └── run-artifacts/dbt/{domain}/{product}/{dagster_run_id}/  ← run pod, post-dbt-build
-```
-
-The dbt run-artifacts are keyed by Dagster run ID (`run-artifacts/dbt/{domain}/
-{product}/{dagster_run_id}/`) and each Floe Job writes its reports under its own
-`floe/reports/{domain}/run_{id}/` (the project's `report.path` beneath the stage's
-artifact prefix, `openlakeforge_runtime/floe_profile.py`), so both stay isolable per run after the pods
-are gone. The polling archiver's logs (`logs/k8s/`, `openlakeforge_runtime/k8s_log_archive.py`) are
-partitioned only by namespace / date / hour, so isolating a single run from them needs a
-timestamp, not just a prefix; the collector's v2 records are partitioned by their own
-timestamp ([ADR 0022](../adr/0022-pod-log-collection-and-archive-format.md)).
-
-## Medallion-oriented code structure — the dynamic code
-
-Everything in Phase ③ is **user code under `lakehouse_code/`**, and nothing about the
-platform changes when a source, domain, or product is added. This is the "dynamic" half
-of the platform (the artifacts phase); the charts above are the static half. Unlike the
-earlier layout, ownership is no longer domain-vertical: Bronze is source-owned,
-Silver is domain-owned, Gold is product-owned, dashboards are consumption-owned, and each
-concern still maps to exactly one engine:
-
-```text
-lakehouse_code/
-├── governance.yml                            ← governance:      domain · data-product metadata           → OpenMetadata
-├── bronze/<source>/                          ← source-owned
-│   ├── source.yaml                                              resource inventory
-│   └── dlt/<source>.py                       ← extract:         raw source → Bronze                      → dlt
-├── silver/                                   ← the Floe project: floe.yml · sources.yml
-│   └── <domain>/                             ← domain-owned
-│       ├── domain.yml                        ← contract:        domain defaults · sinks · reject policy  → Floe
-│       └── contracts/<entity>.yml                               one per entity: schema · PK
-├── gold/                                     ← the Gold dbt project: dbt_project.yml · packages.yml · macros/
-│   └── models/
-│       ├── _sources/<domain>.yml                                 each domain's Silver, declared once
-│       └── <product>/                        ← product-owned:   *.sql · schema.yml  Silver→Gold SQL       → dbt-trino → Trino
-├── pipelines/definitions.py                  ← pipeline:        asset graph wiring bronze→floe→dbt        → Dagster
-├── pipelines/products.py                                        per-product cadence and input overrides
-├── dashboards/superset/<dashboard>/          ← consumption-owned
-│   └── metadata.yaml                                             charts · dashboards · datasets · databases → Superset
-└── bronze/<source>/examples/*.csv                                seed data for the local demo
-```
-
-Two products can share one source-owned Bronze asset and one domain-owned Silver asset
-without duplicating ingestion: `sales` (`order_revenue`, `customer_health`) uses one
-`crm/accounts` asset and one `sales/accounts` asset, while `supply_chain`
-(`inventory_reliability`) consumes `erp`. Adding a data product changes only its bronze,
-silver, gold, dashboard, and pipeline slices, then runs the artifact phase.
-`olf infra catalog sync-namespaces` derives the Silver and Gold namespaces from
-`governance.yml` (a domain owns `<domain>_silver`, a product
-`<product>_gold`; Bronze has no namespace, only files in the Bronze bucket) and reconciles them before Floe, dbt, or OpenMetadata use them. A new product, domain, or source therefore needs no environment
-Terraform edit or platform apply; see ADR 0002 and ADR 0004. `lakehouse_code/governance.yml`
-is the canonical, human- and machine-readable descriptor of every domain and product.
+Floe reports and dbt artifacts are stored per run, so one run can still be
+isolated after its pods are gone. Floe writes under the project's `report.path`
+beneath the stage's artifact prefix (`openlakeforge_runtime/floe_profile.py`).
+The polling archiver's logs (`logs/k8s/`,
+`openlakeforge_runtime/k8s_log_archive.py`) are partitioned only by namespace,
+date and hour, so isolating a single run from them needs a timestamp, not just a
+prefix. The collector's v2 records are partitioned by their own timestamp
+([ADR 0022](../adr/0022-pod-log-collection-and-archive-format.md)).
 
 ---
 

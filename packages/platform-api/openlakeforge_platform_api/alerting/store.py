@@ -18,11 +18,10 @@ from urllib.parse import urlsplit
 from botocore.exceptions import BotoCoreError, ClientError
 from openlakeforge_core.alerts import AlertState
 from openlakeforge_core.alerts_state import AlertStateError, state_from_json, state_to_json
-from openlakeforge_services.logs import ObjectStore
+from openlakeforge_services.logs import ObjectStore, is_missing_key
 
 log = logging.getLogger(__name__)
 
-_MISSING = frozenset({"NoSuchKey", "404"})
 # The state document, under the base prefix. The platform API reads it too, never through this class: read_state writes.
 STATE_OBJECT = ("state", "v1", "state.json")
 
@@ -68,7 +67,7 @@ class AlertStore:
         try:
             body = self._client.get_object(Bucket=self._bucket, Key=key)["Body"].read()
         except ClientError as error:
-            if error.response.get("Error", {}).get("Code") in _MISSING:
+            if is_missing_key(error):
                 return AlertState()
             raise StoreError(f"alert state could not be read: {error}") from error
         except BotoCoreError as error:
@@ -95,7 +94,7 @@ class AlertStore:
         try:
             return self._client.get_object(Bucket=self._bucket, Key=key)["Body"].read()
         except ClientError as error:
-            if error.response.get("Error", {}).get("Code") in _MISSING:
+            if is_missing_key(error):
                 return None
             raise StoreError(f"{key} could not be read: {error}") from error
         except BotoCoreError as error:
@@ -133,7 +132,7 @@ class AlertStore:
         try:
             body = self._client.get_object(Bucket=self._bucket, Key=key)["Body"].read()
         except ClientError as error:
-            if error.response.get("Error", {}).get("Code") in _MISSING:
+            if is_missing_key(error):
                 return []
             raise StoreError(f"pending alert history could not be read: {error}") from error
         except BotoCoreError as error:

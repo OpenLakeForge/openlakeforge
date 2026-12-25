@@ -40,6 +40,8 @@ class FakeIssuer:
         self.advertised: str | None = None
         # False withdraws the signing key from the published set, as a rotation after a compromise would.
         self.publishes_key = True
+        # Raw bytes served instead of the document at a path.
+        self.raw: dict[str, bytes] = {}
         handler = self._handler()
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}/dex"
@@ -65,7 +67,7 @@ class FakeIssuer:
                 else:
                     self.send_error(404)
                     return
-                payload = json.dumps(body).encode()
+                payload = issuer.raw.get(self.path, json.dumps(body).encode())
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(payload)))

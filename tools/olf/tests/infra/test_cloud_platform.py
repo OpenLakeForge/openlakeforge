@@ -5,19 +5,16 @@ from types import SimpleNamespace
 
 import pytest
 from _cloud_support import FakeCloudBackend
-from _tooling_support import RecordedCall, RecordingRunner
+from _tooling_support import RecordedCall, RecordingRunner, _fail, _ok, _toolkit
 
 from olf.common.deployment.context import DeploymentContext, Profile
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.profile import Provider
 from olf.common.tooling.process import CommandResult
-from olf.common.tooling.resolver import PathExecutableResolver
-from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud import platform
 from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 
-_TOOLS = ("terraform", "docker", "kind", "kubectl", "helm", "aws", "az")
 _FACTS = FoundationFacts(
     cluster_name="eks-openlakeforge-poc",
     kube_context="eks-openlakeforge-poc",
@@ -63,33 +60,6 @@ def _topology(*, dev_analytics: bool, prod_analytics: bool):
             ),
         )
     )
-
-
-def _toolkit(runner: RecordingRunner) -> Toolkit:
-    from olf.common.tooling.docker import Docker
-    from olf.common.tooling.helm import Helm
-    from olf.common.tooling.kind import Kind
-    from olf.common.tooling.kubectl import Kubectl
-    from olf.common.tooling.terraform import Terraform
-
-    resolver = PathExecutableResolver(overrides={tool: Path(tool) for tool in _TOOLS})
-    return Toolkit(
-        runner=runner,
-        resolver=resolver,
-        terraform=Terraform(runner, resolver),
-        helm=Helm(runner, resolver),
-        kubectl=Kubectl(runner, resolver),
-        docker=Docker(runner, resolver),
-        kind=Kind(runner, resolver),
-    )
-
-
-def _ok(stdout: str = "") -> CommandResult:
-    return CommandResult(argv=(), returncode=0, stdout=stdout, stderr="", duration_seconds=0.0)
-
-
-def _fail(stderr: str = "") -> CommandResult:
-    return CommandResult(argv=(), returncode=1, stdout="", stderr=stderr, duration_seconds=0.0)
 
 
 class _PlatformScriptedRunner(RecordingRunner):
@@ -247,31 +217,6 @@ def test_platform_guards_use_the_foundation_kube_context(tmp_path: Path) -> None
     ]
     assert guard_calls
     assert all(call.argv[1:3] == ["--context", _FACTS.kube_context] for call in guard_calls)
-
-
-def test_platform_up_never_passes_var_file_to_azure_apply_even_with_explicit_override(tmp_path: Path) -> None:
-    """P1 regression: an explicit `--var-file` for a combined `olf infra deploy
-    --provider azure --var-file <foundation.tfvars>` run must reach the
-    foundation apply but never the platform apply - Azure's platform
-    Terraform root declares none of the foundation-only variables a
-    foundation tfvars file sets and rejects `-var-file` entirely (ADR
-    0027).
-    """
-    explicit = tmp_path / "explicit.tfvars"
-    explicit.write_text('resource_group = "rg"\n')
-    context = DeploymentContext.azure(repo_root=tmp_path, profile=Profile.SLIM)
-    config = CloudDeploymentConfig.from_environment({}, context=context, var_file=explicit)
-    config.paths.helm_cache_dir.mkdir(parents=True, exist_ok=True)
-    config.charts["trino"].package_path.write_text("cached")
-    config.charts["dagster"].package_path.write_text("cached")
-    backend = FakeCloudBackend(scope="azure")
-    runner = _PlatformScriptedRunner()
-    tools = _toolkit(runner)
-
-    platform.platform_up(config, tools, backend, _FACTS, env={})
-
-    apply_call = next(c for c in runner.calls if c.argv[0] == "terraform" and c.argv[2:3] == ["apply"])
-    assert not any(arg.startswith("-var-file=") for arg in apply_call.argv)
 
 
 def test_platform_up_cleans_up_polaris_jobs_only_when_backend_requests_it(tmp_path: Path) -> None:

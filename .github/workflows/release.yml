@@ -137,14 +137,6 @@ jobs:
       - name: Release-readiness gate (lockfiles in sync)
         run: uv run --project tools/olf --locked olf check lockfiles
 
-      - name: Verify the tag matches the catalog version
-        run: |
-          set -euo pipefail
-          if [[ "${{ github.event_name }}" == "push" && "${{ steps.version.outputs.tag }}" != "${GITHUB_REF_NAME}" ]]; then
-            echo "Pushed tag ${GITHUB_REF_NAME} does not match catalog distribution.version" >&2
-            exit 1
-          fi
-
       - name: Require a green main commit before publishing
         if: steps.mode.outputs.dry_run == 'false'
         env:
@@ -241,6 +233,41 @@ jobs:
           sed -i "s|^    platform_api:.*|    platform_api: ${pinned}|" release/component-catalog.yaml
           grep -q "^    platform_api: ${pinned}$" release/component-catalog.yaml
 
+      - name: Download the duckdb-query release assets
+        if: needs.prepare.outputs.dry_run == 'false'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: release-assets-duckdb-query
+          path: artifacts
+
+      - name: Pin the published DuckDB query image in the payload catalog
+        # No release has published it yet, so the repository catalog carries no pin to bump (as for project_code); the
+        # payload deploys exactly this release's image.
+        if: needs.prepare.outputs.dry_run == 'false'
+        run: |
+          set -euo pipefail
+          reference="$(cat artifacts/duckdb-query.digest.txt)"
+          pinned="${reference%@*}:${{ needs.prepare.outputs.version }}@${reference#*@}"
+          sed -i "s|^    platform_api:.*|&\n    duckdb_query: ${pinned}|" release/component-catalog.yaml
+          grep -q "^    duckdb_query: ${pinned}$" release/component-catalog.yaml
+
+      - name: Download the query-gateway release assets
+        if: needs.prepare.outputs.dry_run == 'false'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: release-assets-query-gateway
+          path: artifacts
+
+      - name: Pin the published query gateway image in the payload catalog
+        # Stamped like duckdb_query: the repository catalog carries no pin to bump.
+        if: needs.prepare.outputs.dry_run == 'false'
+        run: |
+          set -euo pipefail
+          reference="$(cat artifacts/query-gateway.digest.txt)"
+          pinned="${reference%@*}:${{ needs.prepare.outputs.version }}@${reference#*@}"
+          sed -i "s|^    duckdb_query:.*|&\n    query_gateway: ${pinned}|" release/component-catalog.yaml
+          grep -q "^    query_gateway: ${pinned}$" release/component-catalog.yaml
+
       - name: Setup Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
@@ -324,15 +351,10 @@ jobs:
           if-no-files-found: error
 
   # Two separate jobs, not two steps in one job: PyPI keys a Trusted
-  # Publisher (pending or not) by (owner, repo, workflow, environment).
-  # Neither publish step used to declare a `environment:`, so both
-  # projects resolved to the identical tuple and PyPI refused to register
-  # the second pending publisher ("already been registered for a
-  # different project name"). Giving each job its own `environment:`
-  # makes the two tuples distinct, which is the only thing that changes
-  # here - the two publishes have no ordering dependency on each other
-  # (PyPI publish doesn't resolve dependencies), so running them as
-  # parallel jobs is also strictly faster than the old sequential steps.
+  # Publisher (pending or not) by (owner, repo, workflow, environment), so
+  # each project needs a distinct `environment:` to be registered. The two
+  # publishes have no ordering dependency on each other (PyPI publish
+  # doesn't resolve dependencies), so the jobs run in parallel.
   publish-pypi-core:
     name: Publish openlakeforge-core to PyPI
     # Every fallible release step (image build/sign/attest) must finish
@@ -471,6 +493,12 @@ jobs:
           - image: platform-api
             context: .
             dockerfile: images/platform-api/Dockerfile
+          - image: duckdb-query
+            context: images/duckdb-query
+            dockerfile: images/duckdb-query/Dockerfile
+          - image: query-gateway
+            context: .
+            dockerfile: images/query-gateway/Dockerfile
     steps:
       - name: Resolve the image namespace
         # Registry repository names must be lowercase, and the owner is not
@@ -663,9 +691,13 @@ jobs:
           project_code_reference="$(cat artifacts/project-code.digest.txt)"
           superset_reference="$(cat artifacts/superset.digest.txt)"
           platform_api_reference="$(cat artifacts/platform-api.digest.txt)"
+          duckdb_query_reference="$(cat artifacts/duckdb-query.digest.txt)"
+          query_gateway_reference="$(cat artifacts/query-gateway.digest.txt)"
           cp artifacts/project-code.spdx.json "${bundle_dir}/project-code.spdx.json"
           cp artifacts/superset.spdx.json "${bundle_dir}/superset.spdx.json"
           cp artifacts/platform-api.spdx.json "${bundle_dir}/platform-api.spdx.json"
+          cp artifacts/duckdb-query.spdx.json "${bundle_dir}/duckdb-query.spdx.json"
+          cp artifacts/query-gateway.spdx.json "${bundle_dir}/query-gateway.spdx.json"
           cp artifacts/*.trivy.json "${bundle_dir}/"
           cp python-artifacts/* "${bundle_dir}/"
 
@@ -677,6 +709,8 @@ jobs:
             --image "project-code=${project_code_reference}" \
             --image "superset=${superset_reference}" \
             --image "platform-api=${platform_api_reference}" \
+            --image "duckdb-query=${duckdb_query_reference}" \
+            --image "query-gateway=${query_gateway_reference}" \
             --output "${bundle_dir}/component-manifest.json"
 
           uv run --project tools/olf --locked olf release compatibility-matrix \
@@ -752,6 +786,8 @@ jobs:
             ${{ steps.assemble.outputs.bundle_dir }}/project-code.spdx.json
             ${{ steps.assemble.outputs.bundle_dir }}/superset.spdx.json
             ${{ steps.assemble.outputs.bundle_dir }}/platform-api.spdx.json
+            ${{ steps.assemble.outputs.bundle_dir }}/duckdb-query.spdx.json
+            ${{ steps.assemble.outputs.bundle_dir }}/query-gateway.spdx.json
             ${{ steps.assemble.outputs.bundle_dir }}/*.trivy.json
             ${{ steps.assemble.outputs.bundle_dir }}/*.whl
             ${{ steps.assemble.outputs.bundle_dir }}/*.tar.gz

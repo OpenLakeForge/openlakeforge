@@ -15,8 +15,10 @@ from openlakeforge_query_gateway.claims import Pod
 from openlakeforge_query_gateway.execution import (
     POD_GONE,
     BusyError,
+    CatalogDeniedError,
     Column,
     NotFoundError,
+    PodConnection,
     QueryError,
     Sessions,
     iceberg_identity,
@@ -264,6 +266,31 @@ def test_a_vanished_pod_gives_the_run_it_again_error() -> None:
         s.submit("ann", "tok", "select")
 
 
+def test_the_log_says_why_a_pod_does_not_answer_without_a_token_or_the_statement(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with duckdb.connect() as db:  # no quack here: the call fails as it does when an extension is missing
+        db.execute("SET autoinstall_known_extensions = false")
+        db.execute("SET autoload_known_extensions = false")
+        assert not PodConnection(db, "quack:127.0.0.1:1", "quack-secret", lambda token: []).alive()
+    assert "the query pod does not answer: Catalog Error" in caplog.text
+    assert "quack-secret" not in caplog.text and "SELECT" not in caplog.text
+
+
+def test_the_log_says_why_the_catalog_sign_in_failed_without_the_token(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(self: FakeConnection, token: str) -> None:
+        raise duckdb.IOException(f"401 for {token}\nLINE 1: CREATE SECRET")
+
+    monkeypatch.setattr(FakeConnection, "identify", refuse)
+    s, _ = sessions()
+    with pytest.raises(CatalogDeniedError):
+        s.submit("ann", "secret-token", "select")
+    assert "the catalog sign-in on a query pod failed: 401 for ***" in caplog.text
+    assert "secret-token" not in caplog.text and "LINE 1" not in caplog.text
+
+
 def test_an_unfetched_result_is_closed_and_its_idle_connection_released_after_the_abandon_time() -> None:
     timers = FakeTimers()
     s, connections = sessions(timer=timers)
@@ -499,3 +526,11 @@ def test_two_submits_over_a_stale_fetch_do_not_interrupt_the_one_that_started() 
         thread.join(10)
     assert conn.interrupted_while_active == 0
     assert conn.peak == 1
+
+
+def test_a_statement_id_with_non_ascii_characters_is_simply_not_found() -> None:
+    s, _ = sessions()
+    s.submit("ann", "tok", "select")
+
+    with pytest.raises(NotFoundError):
+        s.page("ann", "caf\u00e9", 10)

@@ -34,7 +34,6 @@ def test_split_s3_uri_rejects_anything_but_a_bucket_uri(uri: str) -> None:
 def test_split_s3_uri_separates_bucket_and_key() -> None:
     assert s3_artifacts.split_s3_uri("s3://ops/a/b.json") == ("ops", "a/b.json")
     assert s3_artifacts.split_s3_uri("s3://ops") == ("ops", "")
-    assert s3_artifacts.is_s3_uri("s3://ops") and not s3_artifacts.is_s3_uri("file:///ops")
 
 
 def test_read_json_uri_returns_the_object_and_refuses_other_json(s3: _FakeS3) -> None:
@@ -76,3 +75,16 @@ def test_s3_client_targets_the_configured_endpoint_with_path_addressing(monkeypa
     assert client.meta.endpoint_url == "http://seaweedfs-s3:8333"
     assert client.meta.region_name == "eu-west-1"
     assert client.meta.config.s3["addressing_style"] == "path"
+
+
+def test_s3_client_honours_the_generic_endpoint_and_virtual_addressing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("AWS_ENDPOINT_URL_S3", raising=False)
+    monkeypatch.setenv("AWS_ENDPOINT_URL", "http://seaweedfs-s3:8333")
+    monkeypatch.setenv("AWS_S3_FORCE_PATH_STYLE", "false")
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "k")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "s")
+
+    client = s3_artifacts.s3_client()
+
+    assert client.meta.endpoint_url == "http://seaweedfs-s3:8333"
+    assert client.meta.config.s3["addressing_style"] == "virtual"

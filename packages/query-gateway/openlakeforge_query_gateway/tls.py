@@ -59,7 +59,13 @@ class TlsForwarder:
                 client, _ = self._listener.accept()
             except OSError:
                 return
-            threading.Thread(target=self._serve, args=(client,), name="tls-forwarder-conn", daemon=True).start()
+            # Registered here, not in the thread: a reset between accept and the thread's start must cut it too.
+            with self._guard:
+                generation = self._generation
+                self._sockets.add(client)
+            threading.Thread(
+                target=self._serve, args=(client, generation), name="tls-forwarder-conn", daemon=True
+            ).start()
 
     def _track(self, generation: int, *sockets: socket.socket) -> bool:
         with self._guard:
@@ -68,10 +74,7 @@ class TlsForwarder:
             self._sockets.update(sockets)
             return True
 
-    def _serve(self, client: socket.socket) -> None:
-        with self._guard:
-            generation = self._generation
-            self._sockets.add(client)
+    def _serve(self, client: socket.socket, generation: int) -> None:
         upstream: ssl.SSLSocket | None = None
         try:
             raw = socket.create_connection((self._host, self._port), timeout=10)
@@ -169,6 +172,19 @@ class TlsForwarder:
             sock.close()
 
 
+def open_client() -> duckdb.DuckDBPyConnection:
+    """A DuckDB that can call `quack_query`. The gateway image ships both extensions (`quack` sends its requests with
+    `httpfs`): nothing is installed at run time."""
+    db = duckdb.connect(config={"autoinstall_known_extensions": False, "autoload_known_extensions": False})
+    try:
+        db.execute("LOAD httpfs")
+        db.execute("LOAD quack")
+    except BaseException:
+        db.close()
+        raise
+    return db
+
+
 class TlsConnector:
     """Opens a `PodConnection` through a certificate-checking forwarder to the pod's Quack TLS port."""
 
@@ -180,14 +196,9 @@ class TlsConnector:
         if not pod.fqdn:
             raise QueryError("the query pod is not ready")
         forwarder = TlsForwarder(pod.fqdn, QUACK_TLS_PORT, self._ca_file)
-        # The gateway image must ship the `quack` extension: nothing is installed at run time.
-        db = None
         try:
-            db = duckdb.connect(config={"autoinstall_known_extensions": False, "autoload_known_extensions": False})
-            db.execute("LOAD quack")
+            db = open_client()
         except BaseException:
-            if db is not None:
-                db.close()
             forwarder.close()
             raise
         address = f"quack:127.0.0.1:{forwarder.port}"

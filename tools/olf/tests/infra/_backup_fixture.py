@@ -5,8 +5,14 @@ from __future__ import annotations
 import base64
 import json
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
 
 from olf.infra.backup._bundle import encrypt_secrets
 from olf.infra.backup._manifest import (
@@ -29,13 +35,33 @@ def b64(value: str) -> str:
     return base64.b64encode(value.encode()).decode()
 
 
+def ca_pem(common_name: str) -> str:
+    key = ec.generate_private_key(ec.SECP256R1())
+    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, common_name)])
+    now = datetime.now(UTC)
+    certificate = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(subject)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now)
+        .not_valid_after(now + timedelta(days=1))
+        .sign(key, hashes.SHA256())
+    )
+    return certificate.public_bytes(serialization.Encoding.PEM).decode()
+
+
+CERT = ca_pem("OpenLakeForge local CA b4ckedup")
+
+
 SECRETS = [
     {"namespace": SHARED, "name": "polaris-bootstrap-credentials", "type": "Opaque", "data": {"password": b64("pw")}},
     {
         "namespace": SHARED,
         "name": "local-ca",
         "type": "kubernetes.io/tls",
-        "data": {"tls.crt": b64("CERT"), "tls.key": b64("KEY")},
+        "data": {"tls.crt": b64(CERT), "tls.key": b64("KEY")},
     },
 ]
 

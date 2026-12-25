@@ -1,8 +1,7 @@
 """`load_provider_contracts`'s managed-toolchain resolution behaviour.
 
-Split from `test_contracts.py`, which covers `build_contract_env`/
-`render_shell_exports` against fixture contracts and never touches
-executable resolution.
+Split from `test_contracts.py`, which covers `build_contract_env`
+against fixture contracts and never touches executable resolution.
 """
 
 from __future__ import annotations
@@ -11,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from olf.common.contract_state import load_provider_contracts
+from olf.common.contract_state import CONTRACT_TERRAFORM_DIR_ENV, contract_terraform_dir, load_provider_contracts
 from olf.common.deployment.errors import CommandExecutionError, ExecutableNotFoundError, ToolchainError
 from olf.common.provider_contracts import ProviderContractError
 from olf.common.tooling.process import CommandResult
@@ -198,3 +197,11 @@ def test_a_terraform_binary_that_vanishes_before_the_read_is_treated_as_not_appl
     monkeypatch.setattr("olf.common.contract_state.ProcessRunner.run", _missing)
 
     assert load_provider_contracts("platform", environ={}, strict_state=True) is None
+
+
+def test_the_contract_root_override_wins_unless_unset_or_empty(tmp_path) -> None:
+    default, override = tmp_path / "default", tmp_path / "override"
+
+    assert contract_terraform_dir({CONTRACT_TERRAFORM_DIR_ENV: str(override)}, default) == override
+    assert contract_terraform_dir({}, default) == default
+    assert contract_terraform_dir({CONTRACT_TERRAFORM_DIR_ENV: ""}, default) == default

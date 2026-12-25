@@ -4,6 +4,8 @@ Proves the acceptance criterion "DEV runtime configuration
 cannot read/write PROD, and vice versa." Every probe is paired with a
 positive control against the caller's own stage, so the suite cannot pass
 merely because the cluster is broken rather than because isolation holds.
+The catalog is probed through Trino, or on a stage without one through
+Polaris itself from the stage's user-code pod.
 
 Each stage's suite probes every other enabled stage, so the suites of
 an N-stage deployment together cover every ordered pair of stages. Each suite
@@ -20,7 +22,7 @@ from __future__ import annotations
 import functools
 import itertools
 import json
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
@@ -28,9 +30,17 @@ from openlakeforge_services.base import ServiceClientError
 
 from olf.common import config, log
 from olf.infra import k8s, trino
-from olf.infra.e2e._dagster import DAGSTER_WEBSERVER_SERVICE_NAME
+from olf.infra.dagster import DAGSTER_WEBSERVER_SERVICE_NAME
 from olf.infra.e2e._shell import ENVIRONMENTS, E2EConfig, E2EError, load_provider_contracts_or_raise
-from olf.infra.e2e._trino import PROBE_SCHEMA, list_tables, processing_credential, trino_query
+from olf.infra.e2e._trino import (
+    PROBE_SCHEMA,
+    catalog_data_files,
+    catalog_isolation_answers,
+    has_trino,
+    list_tables,
+    processing_credential,
+    trino_query,
+)
 from olf.infra.s3 import s3_client
 
 ProbeStatus = Literal["passed", "failed", "deferred", "skipped"]
@@ -209,6 +219,47 @@ def check_keyless_trino(cfg: E2EConfig, provider_contracts: dict[str, Any], this
                 trino_query(cfg, f"DROP TABLE IF EXISTS {schema}.{table}")
 
 
+# What Polaris 1.9.0 must answer each call of `gold_maintenance.probe_isolation` with: PyIceberg's exception and a
+# phrase of the message, so that a connection error or a missing object is never read as a refusal.
+_POLARIS_REFUSALS = {
+    "sibling_catalog": ("ForbiddenError", "is not authorized", "read access to {sibling}'s catalog"),
+    "no_token": ("UnauthorizedError", "", "a call with no token"),
+    "invalid_token": ("UnauthorizedError", "", "a call with an invalid token"),
+    "create_table": ("ForbiddenError", "invalid locations", "creating a table in {sibling}'s bucket"),
+    "register_table": ("ForbiddenError", "invalid locations", "register_table from {sibling}'s bucket"),
+}
+
+
+def check_keyless_catalog(cfg: E2EConfig, provider_contracts: dict[str, Any], this_stage: str, sibling: str) -> None:
+    """`check_keyless_trino` without a Trino: the stage's own identity asks Polaris from its user-code pod.
+
+    The sibling's token is not copied into this stage to be tried here; the sibling's suite proves its own token
+    refused on this catalog.
+    """
+    log.step(f"Asking Polaris what {this_stage}'s identity may do with {sibling}'s catalog and storage...")
+    catalog = provider_contracts["stages"][sibling]["catalog"]
+    answers = catalog_isolation_answers(
+        cfg,
+        catalog.get("warehouse") or catalog["catalog_name"],
+        f"s3://{_stage_bucket(provider_contracts, sibling, 'silver')}/zz-olf-e2e-location-probe",
+    )
+    problems = []
+    if control := answers.get("own_catalog", "no answer"):
+        problems.append(f"positive control failed: {this_stage} could not list its own catalog ({control}).")
+    for probe, (error, phrase, what) in _POLARIS_REFUSALS.items():
+        what = what.format(sibling=sibling)
+        answer = answers.get(probe, "no answer")
+        if answer is None:
+            problems.append(f"isolation breach: {what} succeeded.")
+        elif not isinstance(answer, dict) or answer["type"] != error or phrase not in answer["message"].lower():
+            problems.append(f"{what} failed, but not as a Polaris refusal ({answer}).")
+    for probe, left in answers.items():
+        if probe.endswith("_cleanup"):
+            log.error(f"could not remove the table of the {probe.removesuffix('_cleanup')} probe: {left}")
+    if problems:
+        raise E2EError(" ".join(problems))
+
+
 def _expect_s3_denied(call, *, who: str, what: str) -> None:
     """Require the call to fail specifically with an access denial.
 
@@ -267,27 +318,40 @@ def _stage_bucket(provider_contracts: dict[str, Any], stage: str, layer: str) ->
     return bucket
 
 
+def _layer_schemas(cfg: E2EConfig) -> list[tuple[str, str]]:
+    schemas = [("silver", domain.silver_namespace) for domain in cfg.inventory.domains]
+    return schemas + [("gold", product.gold_namespace) for product in cfg.inventory.products]
+
+
 def _materialized_tables(cfg: E2EConfig, catalog: str) -> list[tuple[str, str]]:
     """(layer, schema.table) for every table Trino lists in a Silver or Gold schema."""
-    schemas = [("silver", domain.silver_namespace) for domain in cfg.inventory.domains]
-    schemas += [("gold", product.gold_namespace) for product in cfg.inventory.products]
     return sorted(
-        (layer, f"{schema}.{table}") for layer, schema in schemas for table in list_tables(cfg, schema, catalog=catalog)
+        (layer, f"{schema}.{table}")
+        for layer, schema in _layer_schemas(cfg)
+        for table in list_tables(cfg, schema, catalog=catalog)
     )
+
+
+def _table_files(cfg: E2EConfig, catalog: str) -> Iterator[tuple[str, str, set[str]]]:
+    """(layer, schema.table, the files it reads) for every Silver and Gold table of the run's stage."""
+    if not has_trino(cfg):
+        layers = {schema: layer for layer, schema in _layer_schemas(cfg)}
+        for schema, tables in catalog_data_files(cfg, sorted(layers)).items():
+            for name, paths in tables.items():
+                yield layers[schema], f"{schema}.{name}", set(paths)
+        return
+    for layer, table in _materialized_tables(cfg, catalog):
+        schema, name = table.split(".", 1)
+        output = trino_query(cfg, f'SELECT file_path FROM {catalog}.{schema}."{name}$files"')
+        yield layer, table, {line.strip() for line in output.splitlines() if line.strip()}
 
 
 def _check_table_locations(cfg: E2EConfig, provider_contracts: dict[str, Any], stage: str) -> None:
     """Every Silver and Gold table has data files, all in the stage's own
     bucket for its layer."""
     catalog = f"lakehouse_{stage}"
-    for layer, table in _materialized_tables(cfg, catalog):
+    for layer, table, paths in _table_files(cfg, catalog):
         expected = _stage_bucket(provider_contracts, stage, layer)
-        schema, name = table.split(".", 1)
-        paths = {
-            line.strip()
-            for line in trino_query(cfg, f'SELECT file_path FROM {catalog}.{schema}."{name}$files"').splitlines()
-            if line.strip()
-        }
         if not paths:
             raise E2EError(f"{catalog}.{table} has no data files to attribute to a stage.")
         buckets = {path.split("://", 1)[-1].split("/", 1)[0] for path in paths}
@@ -565,9 +629,21 @@ def _probe_every_other_stage(
     cfg: E2EConfig, provider_contracts: dict[str, Any], report: IsolationReport, others: list[str]
 ) -> None:
     this_stage = report.stage
-    # Positive control: the stage's own identity reaches its own catalog, so a denial below is not a dead coordinator.
-    trino_query(cfg, f"SELECT 1 FROM lakehouse_{this_stage}.information_schema.tables LIMIT 1")
+    queried_by_trino = has_trino(cfg)
+    if queried_by_trino:
+        # Positive control: the stage's own identity reaches its own catalog, so a denial below is not a dead
+        # coordinator.
+        trino_query(cfg, f"SELECT 1 FROM lakehouse_{this_stage}.information_schema.tables LIMIT 1")
     for other in others:
+        if not queried_by_trino:
+            # `check_keyless_catalog` carries its own positive control.
+            report.run(other, "trino-catalog", lambda: NotCompared("skipped", "the stage deploys no Trino"))
+            report.run(
+                other,
+                "polaris-catalog",
+                functools.partial(check_keyless_catalog, cfg, provider_contracts, this_stage, other),
+            )
+            continue
         report.run(
             other,
             "trino-catalog",

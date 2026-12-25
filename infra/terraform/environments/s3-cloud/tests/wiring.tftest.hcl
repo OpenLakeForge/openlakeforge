@@ -1,4 +1,4 @@
-# How the root wires a provider's S3-compatible store: the generic adapter in keyed mode (ADR 0019 D4, #1611), asserted
+# How the root wires a provider's S3-compatible store: the generic adapter in keyed mode (ADR 0019 D4), asserted
 # on the planned values rather than on the root's source. Nothing here needs a cluster or an account: providers are
 # mocked and the foundation state is overridden.
 
@@ -278,7 +278,7 @@ run "scaleway_without_an_organization_is_refused" {
   expect_failures = [var.organization_id]
 }
 
-# #1673: the stack is reached through one forward of Traefik on *.localhost, so nothing is published.
+# The stack is reached through one forward of Traefik on *.localhost, so nothing is published.
 run "no_base_domain_plans_no_ingress_and_keeps_the_port_forward" {
   command = plan
 
@@ -307,6 +307,14 @@ run "an_unpublished_localhost_domain_plans_traefik_without_a_load_balancer" {
       && endswith(local.traefik_values_file, "/values/cloud/traefik-unpublished.yaml")
     )
     error_message = "Traefik (on the ClusterIP values), the portal, and the API are planned, and the CoreDNS rewrite is not"
+  }
+
+  assert {
+    condition = (
+      jsondecode(module.platform_api[0].settings_json).issuer_url == null
+      && jsondecode(module.platform_api[0].settings_json).anonymous_role != null
+    )
+    error_message = "with no issuer, on *.localhost only, the API serves the anonymous role"
   }
 
   assert {
@@ -362,7 +370,7 @@ run "a_public_domain_plans_a_load_balancer_and_acme_certificates_for_concrete_ho
 
   assert {
     condition     = !local.public_admin && length(module.platform_api) == 0
-    error_message = "a published plan neither signs visitors in as admin nor deploys the anonymous API"
+    error_message = "a published plan never signs visitors in as admin, and without an image deploys no API"
   }
 
   assert {
@@ -467,6 +475,77 @@ run "a_portal_off_plan_serves_static_pages_and_keeps_the_perimeter_contract_exac
   }
 }
 
+# A published origin deploys the API with token validation and never anonymously. The plan also runs the
+# store module's Scaleway statement limit with every API key and the alert evaluator's.
+run "a_published_domain_deploys_the_api_validating_every_token" {
+  command = plan
+
+  variables {
+    access_base_domain = "data.example.com"
+    access_tls         = "acme"
+    access_acme_email  = "ops@example.com"
+    identity_issuer    = "github"
+    platform_api_image = "platform-api:test"
+    stages = {
+      dev = { enabled = true, analytics = true, governance = true }
+    }
+    observability = {
+      metrics_enabled = true
+      alert_receivers = [{ name = "ops", type = "webhook" }]
+    }
+    alert_receiver_secrets = { ops = { secret_name = "ops-webhook", key = "url" } }
+  }
+
+  assert {
+    condition = (
+      jsondecode(module.platform_api[0].settings_json).issuer_url == local.identity_oidc.issuer_url
+      && startswith(jsondecode(module.platform_api[0].settings_json).issuer_url, "https://auth.data.example.com")
+      && startswith(jsondecode(module.platform_api[0].settings_json).jwks_url, "http://")
+      && join(",", jsondecode(module.platform_api[0].settings_json).audiences) == "olf-cli"
+      && jsondecode(module.platform_api[0].settings_json).anonymous_role == null
+      && jsondecode(module.platform_api[0].settings_json).person_query == false
+    )
+    error_message = "a published API validates olf-cli tokens of the issuer, reads its keys in-cluster, is never anonymous and runs no queries"
+  }
+
+  assert {
+    condition = (
+      local.ingress_routes["platform-api"].host == "data.example.com"
+      && local.ingress_routes["platform-api"].path == "/api"
+      && local.ingress_routes["platform-api"].group == module.perimeter[0].api_group
+    )
+    error_message = "the API is /api on the portal's host, behind the perimeter's API group"
+  }
+}
+
+run "a_published_domain_with_an_external_issuer_has_the_api_discover_it" {
+  command = plan
+
+  variables {
+    access_base_domain = "data.example.com"
+    access_tls         = "acme"
+    access_acme_email  = "ops@example.com"
+    identity_issuer    = "external"
+    identity_external = {
+      issuer_url   = "https://login.example.org"
+      role_claim   = "groups"
+      role_mapping = { "platform-admin" = ["admins"] }
+      client_ids   = { "olf-cli" = "cli-123" }
+    }
+    platform_api_image = "platform-api:test"
+  }
+
+  assert {
+    condition = (
+      jsondecode(module.platform_api[0].settings_json).issuer_url == "https://login.example.org"
+      && jsondecode(module.platform_api[0].settings_json).jwks_url == null
+      && join(",", jsondecode(module.platform_api[0].settings_json).audiences) == "cli-123"
+      && jsondecode(module.platform_api[0].settings_json).anonymous_role == null
+    )
+    error_message = "an external issuer is discovered at its public URL, with its own olf-cli client id and no anonymous role"
+  }
+}
+
 run "a_published_domain_without_identity_is_refused" {
   command = plan
 
@@ -555,7 +634,7 @@ run "a_github_enterprise_host_is_refused" {
   expect_failures = [var.identity_github]
 }
 
-# The ops services (#1627): each reads or writes with its own key, minted by the store module's Job, named here only.
+# The ops services: each reads or writes with its own key, minted by the store module's Job, named here only.
 run "each_ops_service_reads_its_own_secret_on_scaleway" {
   command = plan
 
@@ -566,7 +645,7 @@ run "each_ops_service_reads_its_own_secret_on_scaleway" {
       dev  = { enabled = true, analytics = false, governance = true }
       prod = { enabled = true, analytics = false, governance = false }
     }
-    # No alert receiver: with two stages it would need more ops bucket statements than Scaleway accepts (#1947). The
+    # No alert receiver: with two stages it would need more ops bucket statements than Scaleway accepts. The
     # OVHcloud run below plans the alert evaluator's keys.
     observability = {
       metrics_enabled = true
@@ -579,8 +658,8 @@ run "each_ops_service_reads_its_own_secret_on_scaleway" {
       && local.object_store.log_reader_secret_name == "platform-api-log-reader-s3-creds"
       && local.object_store.audit_writer_secret_name == "platform-api-audit-writer-s3-creds"
       && local.object_store.files_secret_name == "platform-api-files-s3-creds"
-      && local.object_store.quality_reader_secret_names == { dev = "platform-api-quality-reader-dev-s3-creds", prod = "platform-api-quality-reader-prod-s3-creds" }
-      && local.object_store.quality_sync_secret_names == { dev = "quality-reconciler-dev-s3-creds" }
+      && local.object_store.quality_reader_secret_names == tomap({ dev = "platform-api-quality-reader-dev-s3-creds", prod = "platform-api-quality-reader-prod-s3-creds" })
+      && local.object_store.quality_sync_secret_names == tomap({ dev = "quality-reconciler-dev-s3-creds" })
     )
     error_message = "each service names its own Secret, and only a governed stage gets a reconciler key"
   }
@@ -861,7 +940,7 @@ run "a_governed_plan_admits_the_shared_ingestion_job" {
   }
 }
 
-# On OVHcloud: two governed stages need more ops bucket statements than Scaleway accepts (#1947).
+# On OVHcloud: two governed stages need more ops bucket statements than Scaleway accepts.
 run "two_governed_stages_share_one_openmetadata" {
   command = plan
 
@@ -902,7 +981,7 @@ run "two_governed_stages_share_one_openmetadata" {
     condition = (
       length(module.openmetadata) == 1
       && alltrue([for stage in values(local.provider_contracts.stages) : can(stage.governance.service_ref)])
-      && local.object_store.quality_sync_secret_names == { dev = "quality-reconciler-dev-s3-creds", prod = "quality-reconciler-prod-s3-creds" }
+      && local.object_store.quality_sync_secret_names == tomap({ dev = "quality-reconciler-dev-s3-creds", prod = "quality-reconciler-prod-s3-creds" })
     )
     error_message = "one OpenMetadata serves both stages, and each stage gets the governance service and its own reconciler key"
   }
@@ -939,7 +1018,7 @@ run "a_stage_reaches_its_declared_sources_on_their_ports" {
   }
 }
 
-# #1627 2b: Prometheus returns once NetworkPolicy isolates it; the one shared Trino is its platform-scoped target.
+# Prometheus is deployed with NetworkPolicy isolating it; the one shared Trino is its platform-scoped target.
 run "metrics_scrape_the_shared_trino_as_a_platform_target_behind_f45_only" {
   command = plan
 
@@ -1000,7 +1079,6 @@ run "ovhcloud_published_access_plans_the_same_load_balancer_acme_and_dex" {
     condition = (
       length(module.cert_manager) == 1 && length(module.traefik) == 1
       && endswith(local.traefik_values_file, "/values/cloud/traefik-published.yaml")
-      && length(module.platform_api) == 0
     )
     error_message = "a public domain on OVHcloud plans cert-manager and Traefik on the LoadBalancer values"
   }
@@ -1062,7 +1140,7 @@ run "a_governed_plan_with_identity_signs_openmetadata_in_through_dex" {
       && local.openmetadata_oidc.base_url == "https://openmetadata.data.example.com"
       && local.openmetadata_oidc.ca_configmap_name == null
     )
-    error_message = "with an issuer, OpenMetadata gets the SSO config, so the bootstrap mints its automation bot (#1819)"
+    error_message = "with an issuer, OpenMetadata gets the SSO config, so the bootstrap mints its automation bot"
   }
 }
 

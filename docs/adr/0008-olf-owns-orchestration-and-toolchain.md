@@ -103,13 +103,9 @@ that claim. Enforced by: `tools/olf/olf/infra/aws_credential_process.py`,
 
 ## History
 
-- 2026-09-17 (#212): D2: the `Makefile` was deleted; `olf` is the only
+- 2026-09-17 (#212): D2: the `Makefile` is deleted; `olf` is the only
   orchestration surface.
-- 2026-11-06 (#562): D2: the OpenMetadata and Polaris bootstraps left their
-  Terraform shell templates for `olf`; the remaining templates are listed in
-  `SHELL_TEMPLATES`.
-- 2026-11-22: Rewritten in the standard form with D1 to D6; no decision
-  changed.
+- 2026-11-06 (#562): D2: the bootstraps left their shell templates for `olf`;
+  the remaining ones are listed in `SHELL_TEMPLATES`.
 
-Merges the earlier records 0028 (Python owns repository orchestration), 0029
-(the managed toolchain) and 0030 (SDK-managed cloud authentication).
+Merges the former 0028, 0029 and 0030.

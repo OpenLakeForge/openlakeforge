@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 import os
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from typing import Any
 
 import boto3
@@ -14,10 +14,17 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 from olf.infra import k8s
 
-# Newer botocore adds CRC checksum headers that S3-compatible stores such as OVHcloud reject (#1721).
+# Newer botocore adds CRC checksum headers that S3-compatible stores such as OVHcloud reject.
 WHEN_REQUIRED_CHECKSUMS = Config(
     request_checksum_calculation="when_required", response_checksum_validation="when_required"
 )
+
+# Where the log collector writes in the ops bucket, as `log_collector_routes` in the environments' main.tf names them.
+PLATFORM_V2_PREFIX = "platform/logs/v2/"
+
+
+def log_prefixes(stages: Iterable[str]) -> list[str]:
+    return [*(f"activations/{stage}/logs/v2/" for stage in stages), PLATFORM_V2_PREFIX]
 
 
 def s3_client(endpoint: str, *, access_key_id: str, secret_access_key: str, region: str) -> Any:

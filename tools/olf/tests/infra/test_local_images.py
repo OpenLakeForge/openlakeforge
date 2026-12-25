@@ -3,15 +3,13 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from _tooling_support import RecordedCall, RecordingRunner
+from _tooling_support import RecordedCall, RecordingRunner, _ok, _toolkit
 
 from olf.common import image_build
 from olf.common.deployment.context import DeploymentContext, Profile
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.deployment.local.config import LocalDeploymentConfig
 from olf.common.tooling.process import CommandResult
-from olf.common.tooling.resolver import PathExecutableResolver
-from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.local import images
 
 
@@ -20,37 +18,20 @@ def _config(tmp_path: Path, *, profile: Profile = Profile.FULL, environ: dict | 
     return LocalDeploymentConfig.from_environment(environ or {}, context=context)
 
 
-def _toolkit(runner: RecordingRunner) -> Toolkit:
-    from olf.common.tooling.docker import Docker
-    from olf.common.tooling.helm import Helm
-    from olf.common.tooling.kind import Kind
-    from olf.common.tooling.kubectl import Kubectl
-    from olf.common.tooling.terraform import Terraform
-
-    resolver = PathExecutableResolver(
-        overrides={t: Path(t) for t in ("terraform", "docker", "kind", "kubectl", "helm")}
-    )
-    return Toolkit(
-        runner=runner,
-        resolver=resolver,
-        terraform=Terraform(runner, resolver),
-        helm=Helm(runner, resolver),
-        kubectl=Kubectl(runner, resolver),
-        docker=Docker(runner, resolver),
-        kind=Kind(runner, resolver),
-    )
-
-
-def _ok(stdout: str = "") -> CommandResult:
-    return CommandResult(argv=(), returncode=0, stdout=stdout, stderr="", duration_seconds=0.0)
-
-
 _INSPECT = '[{"Id": "sha256:0123456789abcdef0123"}]'
 
 
 class _ScriptedRunner(RecordingRunner):
-    def __init__(self, *, image_exists: bool = True, cluster_exists: bool = True, arch: str = "amd64") -> None:
+    def __init__(
+        self,
+        *,
+        image_exists: bool = True,
+        cluster_exists: bool = True,
+        arch: str = "amd64",
+        nodes_with_image: tuple[str, ...] = (),
+    ) -> None:
         super().__init__()
+        self._nodes_with_image = nodes_with_image
         self._arch = arch
         self._image_exists = image_exists
         self._cluster_exists = cluster_exists
@@ -68,6 +49,8 @@ class _ScriptedRunner(RecordingRunner):
             return CommandResult(argv=(), returncode=0, stdout=stdout, stderr="", duration_seconds=0.0)
         if argv[1:3] == ["get", "nodes"]:
             return _ok("openlakeforge-local-control-plane\nopenlakeforge-local-worker\n")
+        if "crictl" in argv and argv[2] not in self._nodes_with_image:
+            return CommandResult(argv=(), returncode=1, stdout="", stderr="no such image", duration_seconds=0.0)
         return _ok()
 
 
@@ -211,6 +194,25 @@ def test_private_digest_image_is_resolvable_on_every_node_without_a_registry(
     assert not any("pull" in argv for argv in argvs)
 
 
+@pytest.mark.parametrize(
+    ("nodes_with_image", "loads"),
+    [
+        (("openlakeforge-local-control-plane", "openlakeforge-local-worker"), False),
+        (("openlakeforge-local-worker",), True),
+    ],
+)
+def test_a_digest_image_is_loaded_only_while_a_node_lacks_it(
+    tmp_path: Path, nodes_with_image: tuple[str, ...], loads: bool
+) -> None:
+    runner = _ScriptedRunner(nodes_with_image=nodes_with_image)
+
+    images.load_digest_image_into_kind(
+        f"ghcr.io/acme/project-code@{_DIGEST}", _config(tmp_path), _toolkit(runner), env={}
+    )
+
+    assert any(c.argv[:2] == ["kind", "load"] for c in runner.calls) is loads
+
+
 def test_prepare_superset_image_skips_when_analytics_disabled(tmp_path: Path) -> None:
     config = _config(tmp_path, profile=Profile.SLIM)
     runner = _ScriptedRunner()
@@ -294,7 +296,7 @@ def test_build_platform_api_image_builds_from_the_repository_root_on_the_pinned_
 def test_prepare_platform_api_image_loads_the_pin_into_kind_without_building(tmp_path: Path) -> None:
     runner = _ScriptedRunner()
 
-    images.prepare_platform_api_image(_config(tmp_path), _toolkit(runner), _PIN, env={})
+    images.prepare_source_image("platform_api", _config(tmp_path), _toolkit(runner), _PIN, env={})
 
     assert not any(c.argv[1] == "build" for c in runner.calls)
     assert any("crictl" in c.argv and _PIN in c.argv for c in runner.calls)
@@ -303,9 +305,9 @@ def test_prepare_platform_api_image_loads_the_pin_into_kind_without_building(tmp
 def test_prepare_platform_api_image_builds_the_source_named_reference_into_kind(tmp_path: Path) -> None:
     config = _config(tmp_path)
     runner = _ScriptedRunner()
-    reference = images.platform_api_image(config)
+    reference = images.source_image("platform_api", config)
 
-    images.prepare_platform_api_image(config, _toolkit(runner), reference, env={})
+    images.prepare_source_image("platform_api", config, _toolkit(runner), reference, env={})
 
     repo = "ghcr.io/openlakeforge/openlakeforge/platform-api"
     assert reference.startswith(f"{repo}:local-")
@@ -320,11 +322,11 @@ def test_the_platform_api_reference_names_its_sources_without_building(tmp_path:
     package.mkdir(parents=True)
     (package / "app.py").write_text("first\n")
 
-    before = images.platform_api_image(config)
-    assert images.platform_api_image(config) == before
+    before = images.source_image("platform_api", config)
+    assert images.source_image("platform_api", config) == before
     (package / "app.py").write_text("second\n")
 
-    assert images.platform_api_image(config) != before
+    assert images.source_image("platform_api", config) != before
 
 
 def test_a_built_image_is_loaded_into_kind_under_a_reference_that_names_its_image_id(tmp_path: Path) -> None:
@@ -343,3 +345,109 @@ def test_a_built_image_is_loaded_into_kind_under_a_reference_that_names_its_imag
     ctr_target = f"{reference}"
     assert any(argv[1] == "exec" and argv[-1] == ctr_target for argv in argvs)
     assert not any("pull" in argv or "push" in argv for argv in argvs)
+
+
+def test_build_query_gateway_image_builds_from_the_repository_root_on_the_pinned_base(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    runner = RecordingRunner(_ok())
+
+    image = image_build.build_query_gateway_image(config, _toolkit(runner), env={})
+
+    assert image == "ghcr.io/openlakeforge/openlakeforge/query-gateway:local"
+    build_call = next(c for c in runner.calls if c.argv[1] == "build")
+    assert build_call.argv[2] == str(config.paths.repo_root)
+    assert str(config.paths.repo_root / "images/query-gateway/Dockerfile") in build_call.argv
+    assert f"PYTHON_BASE_IMAGE={config.images.project_code_python_base_image}" in build_call.argv
+
+
+def test_build_duckdb_query_image_builds_its_directory_on_the_pinned_base(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    runner = RecordingRunner(_ok())
+
+    image = image_build.build_duckdb_query_image(config, _toolkit(runner), env={})
+
+    assert image == "ghcr.io/openlakeforge/openlakeforge/duckdb-query:local"
+    build_call = next(c for c in runner.calls if c.argv[1] == "build")
+    assert build_call.argv[2] == str(config.paths.repo_root / "images/duckdb-query")
+    assert f"PYTHON_BASE_IMAGE={config.images.project_code_python_base_image}" in build_call.argv
+
+
+def test_prepare_duckdb_query_image_builds_the_source_named_reference_into_kind(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    runner = _ScriptedRunner()
+    reference = images.source_image("duckdb_query", config)
+
+    images.prepare_source_image("duckdb_query", config, _toolkit(runner), reference, env={})
+
+    argvs = [c.argv for c in runner.calls]
+    assert ["docker", "tag", "ghcr.io/openlakeforge/openlakeforge/duckdb-query:local", reference] in argvs
+    assert ["kind", "load", "docker-image", reference, "--name", "openlakeforge-local"] in argvs
+
+
+def test_prepare_duckdb_query_image_loads_another_reference_without_building(tmp_path: Path) -> None:
+    runner = _ScriptedRunner()
+
+    images.prepare_source_image("duckdb_query", _config(tmp_path), _toolkit(runner), _PIN, env={})
+
+    assert not any(c.argv[1] == "build" for c in runner.calls)
+
+
+def test_the_duckdb_query_reference_follows_its_sources(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    source = tmp_path / "images/duckdb-query/server.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("first\n")
+
+    before = images.source_image("duckdb_query", config)
+    source.write_text("second\n")
+
+    assert images.source_image("duckdb_query", config) != before
+
+
+def test_prepare_query_gateway_image_builds_the_source_named_reference_into_kind(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    runner = _ScriptedRunner()
+    reference = images.source_image("query_gateway", config)
+
+    images.prepare_source_image("query_gateway", config, _toolkit(runner), reference, env={})
+
+    argvs = [c.argv for c in runner.calls]
+    assert ["docker", "tag", "ghcr.io/openlakeforge/openlakeforge/query-gateway:local", reference] in argvs
+    assert ["kind", "load", "docker-image", reference, "--name", "openlakeforge-local"] in argvs
+
+
+def test_the_query_gateway_reference_follows_the_package_the_image_copies(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    source = tmp_path / "packages/query-gateway/openlakeforge_query_gateway/app.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("first\n")
+
+    before = images.source_image("query_gateway", config)
+    source.write_text("second\n")
+
+    after = images.source_image("query_gateway", config)
+    assert after != before
+    venv = tmp_path / "packages/query-gateway/.venv/lib/site.py"
+    venv.parent.mkdir(parents=True)
+    venv.write_text("installed\n")
+    assert images.source_image("query_gateway", config) == after
+
+
+@pytest.mark.parametrize(
+    ("name", "package"),
+    [
+        ("platform_api", "core/openlakeforge_core"),
+        ("platform_api", "lakehouse-services/openlakeforge_services"),
+        ("query_gateway", "core/openlakeforge_core"),
+    ],
+)
+def test_a_reference_follows_the_shared_packages_the_image_copies(tmp_path: Path, name: str, package: str) -> None:
+    config = _config(tmp_path)
+    source = tmp_path / "packages" / package / "module.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("first\n")
+
+    before = images.source_image(name, config)
+    source.write_text("second\n")
+
+    assert images.source_image(name, config) != before

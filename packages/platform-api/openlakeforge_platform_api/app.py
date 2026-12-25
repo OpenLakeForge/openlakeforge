@@ -9,9 +9,7 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import NoReturn, cast
 
-import boto3
 import requests
-from botocore.config import Config
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from fastapi.routing import APIRoute
@@ -41,19 +39,24 @@ from openlakeforge_platform_api import (
 )
 from openlakeforge_platform_api.audit import AuditLog, ObjectWriter
 from openlakeforge_platform_api.audit import record as audit_record
-from openlakeforge_platform_api.models import Health, WhoAmI
+from openlakeforge_platform_api.models import Health, QueryPod, WhoAmI
 from openlakeforge_platform_api.permissions import ANONYMOUS, EVERY_STAGE, Permission, PermissionMatrix
 from openlakeforge_platform_api.quality_health import QualityReader, s3_quality_reader
+from openlakeforge_platform_api.s3 import s3_client
 from openlakeforge_platform_api.service_probes import (
     PROBE_TIMEOUT,
     ListableStore,
     ReadableStore,
     ServiceProbes,
     StageProber,
-    bounded_s3_config,
 )
 from openlakeforge_platform_api.service_tokens import ReviewUnavailable, ServiceTokenValidator
-from openlakeforge_platform_api.settings import QUERY_SIGNING_KEY_ENV, Settings, quality_key_envs
+from openlakeforge_platform_api.settings import (
+    QUERY_SIGNING_KEY_ENV,
+    Settings,
+    quality_key_envs,
+    query_gateway_key_env,
+)
 from openlakeforge_platform_api.tokens import InvalidToken, IssuerUnavailable, Principal, TokenValidator
 
 SETTINGS_ENV = "OPENLAKEFORGE_PLATFORM_API_SETTINGS"
@@ -209,20 +212,14 @@ def _object_store(settings: Settings) -> ObjectStore | None:
     left to boto3's credential chain, a missing key falls through to the
     instance metadata endpoint, which NetworkPolicy drops, so every request
     would hang until that times out. Creating the client opens no connection,
-    so the API starts without the store. Path-style addressing because
-    SeaweedFS serves buckets under one host.
+    so the API starts without the store.
     """
     access_key = os.environ.get("AWS_ACCESS_KEY_ID")
     secret_key = os.environ.get("AWS_SECRET_ACCESS_KEY")
     if not (settings.log_archives or settings.platform_log_archive) or not access_key or not secret_key:
         return None
-    client: ObjectStore = boto3.client(
-        "s3",
-        endpoint_url=settings.s3_endpoint_url,
-        region_name=settings.s3_region,
-        aws_access_key_id=access_key,
-        aws_secret_access_key=secret_key,
-        config=Config(s3={"addressing_style": "path"}, connect_timeout=5, read_timeout=30, retries={"max_attempts": 2}),
+    client: ObjectStore = s3_client(
+        settings.s3_endpoint_url, settings.s3_region, access_key, secret_key, read_timeout=30
     )
     return client
 
@@ -237,14 +234,7 @@ def _audit_store(settings: Settings) -> ObjectWriter | None:
     secret_key = os.environ.get(AUDIT_SECRET_KEY_ENV)
     if not settings.audit_base_uri or not access_key or not secret_key:
         return None
-    client: ObjectWriter = boto3.client(
-        "s3",
-        endpoint_url=settings.s3_endpoint_url,
-        region_name=settings.s3_region,
-        aws_access_key_id=access_key,
-        aws_secret_access_key=secret_key,
-        config=Config(s3={"addressing_style": "path"}, connect_timeout=5, read_timeout=10, retries={"max_attempts": 2}),
-    )
+    client: ObjectWriter = s3_client(settings.s3_endpoint_url, settings.s3_region, access_key, secret_key)
     return client
 
 
@@ -278,14 +268,7 @@ def _files_store(settings: Settings) -> files.FileStore | None:
     secret_key = os.environ.get(FILES_SECRET_KEY_ENV)
     if not settings.file_buckets or not access_key or not secret_key:
         return None
-    client = boto3.client(
-        "s3",
-        endpoint_url=settings.s3_endpoint_url,
-        region_name=settings.s3_region,
-        aws_access_key_id=access_key,
-        aws_secret_access_key=secret_key,
-        config=Config(s3={"addressing_style": "path"}, connect_timeout=5, read_timeout=30, retries={"max_attempts": 2}),
-    )
+    client = s3_client(settings.s3_endpoint_url, settings.s3_region, access_key, secret_key, read_timeout=30)
     # boto3-stubs types the client's calls with TypedDicts; the Protocol names only the calls and arguments used.
     return cast("files.FileStore", client)
 
@@ -301,16 +284,7 @@ def _alert_state_store(settings: Settings) -> alert_routes.StateStore | None:
         return None
     return cast(
         alert_routes.StateStore,
-        boto3.client(
-            "s3",
-            endpoint_url=settings.s3_endpoint_url,
-            region_name=settings.s3_region,
-            aws_access_key_id=access_key,
-            aws_secret_access_key=secret_key,
-            config=Config(
-                s3={"addressing_style": "path"}, connect_timeout=5, read_timeout=5, retries={"max_attempts": 1}
-            ),
-        ),
+        s3_client(settings.s3_endpoint_url, settings.s3_region, access_key, secret_key, read_timeout=5, max_attempts=1),
     )
 
 
@@ -319,8 +293,8 @@ def _probe_store(settings: Settings) -> ListableStore | None:
 
     The files key, because it may list each stage's buckets: the log reader's key is scoped to the archive prefixes
     and could not list a bucket's root. The probes only ever call list_objects_v2 with it, and get_object on a governed
-    stage's quality-sync summary. The client is built with `bounded_s3_config` so a hung store cannot hold a probe
-    thread longer than the probe timeout.
+    stage's quality-sync summary. The client needs connect and read timeouts within the probe timeout and one
+    attempt, so a hung store cannot hold a probe thread longer than that.
     """
     access_key = os.environ.get(FILES_ACCESS_KEY_ENV)
     secret_key = os.environ.get(FILES_SECRET_KEY_ENV)
@@ -329,13 +303,14 @@ def _probe_store(settings: Settings) -> ListableStore | None:
     # boto3's stubs type list_objects_v2 by keyword, which the probe's one-method Protocol cannot express.
     return cast(
         ListableStore,
-        boto3.client(
-            "s3",
-            endpoint_url=settings.s3_endpoint_url,
-            region_name=settings.s3_region,
-            aws_access_key_id=access_key,
-            aws_secret_access_key=secret_key,
-            config=bounded_s3_config(PROBE_TIMEOUT).merge(Config(s3={"addressing_style": "path"})),
+        s3_client(
+            settings.s3_endpoint_url,
+            settings.s3_region,
+            access_key,
+            secret_key,
+            connect_timeout=PROBE_TIMEOUT.total_seconds(),
+            read_timeout=PROBE_TIMEOUT.total_seconds(),
+            max_attempts=1,
         ),
     )
 
@@ -352,13 +327,14 @@ def _archive_probe_store(settings: Settings) -> ListableStore | None:
         return None
     return cast(
         ListableStore,
-        boto3.client(
-            "s3",
-            endpoint_url=settings.s3_endpoint_url,
-            region_name=settings.s3_region,
-            aws_access_key_id=access_key,
-            aws_secret_access_key=secret_key,
-            config=bounded_s3_config(PROBE_TIMEOUT).merge(Config(s3={"addressing_style": "path"})),
+        s3_client(
+            settings.s3_endpoint_url,
+            settings.s3_region,
+            access_key,
+            secret_key,
+            connect_timeout=PROBE_TIMEOUT.total_seconds(),
+            read_timeout=PROBE_TIMEOUT.total_seconds(),
+            max_attempts=1,
         ),
     )
 
@@ -372,7 +348,7 @@ def create_app(
     object_store: ObjectStore | None = None,
     audit: AuditLog | None = None,
     files_store: files.FileStore | None = None,
-    trino_send: Callable[..., requests.Response] | None = None,
+    query_send: Callable[..., requests.Response] | None = None,
     service_probes: StageProber | None = None,
     quality_readers: dict[str, QualityReader] | None = None,
     alert_state_store: alert_routes.StateStore | None = None,
@@ -420,11 +396,17 @@ def create_app(
     app.state.quality_readers = _quality_readers(settings) if quality_readers is None else quality_readers
     app.state.alert_state_store = alert_state_store or _alert_state_store(settings)
     app.state.audit = audit or AuditLog(_audit_store(settings), settings.audit_base_uri)
-    # The HTTP transport for the Trino client; tests inject a fake, and a private CA is the only thing production adds.
-    app.state.trino_send = trino_send or functools.partial(requests.request, verify=settings.ca_file or True)
+    # The HTTP transport to the query engine; tests inject a fake, and a private CA is the only thing production adds.
+    app.state.query_send = query_send or functools.partial(requests.request, verify=settings.ca_file or True)
     # Mounted from a Secret; unset or short, query execution answers 503 rather than sign ids with a guessable key.
     signing_key = os.environ.get(QUERY_SIGNING_KEY_ENV, "")
     app.state.query_signing_key = signing_key.encode() if len(signing_key) >= 32 else None
+    # Each duckdb stage's gateway key, mounted from a Secret; a stage whose key is unset or short answers 503.
+    app.state.query_gateway_keys = {
+        stage: key
+        for stage in settings.query_gateways
+        if len(key := os.environ.get(query_gateway_key_env(stage), "")) >= 32
+    }
     app.add_api_route("/api/healthz", healthz, methods=["GET"], name="healthz")
     app.add_api_route("/api/v1/whoami", whoami, methods=["GET"], name="whoami")
     app.add_api_route("/api/v1/stages/{stage}/jobs", reads.list_jobs, methods=["GET"], name="list_jobs")
@@ -583,6 +565,13 @@ def create_app(
     )
     queries_path = "/api/v1/stages/{stage}/queries"
     app.add_api_route(queries_path, queries.submit_query, methods=["POST"], name="submit_query")
+    app.add_api_route(
+        queries_path + "/pod",
+        queries.open_query_pod,
+        methods=["POST"],
+        name="open_query_pod",
+        responses={202: {"description": "The pod is starting.", "model": QueryPod}},
+    )
     app.add_api_route(queries_path + "/{query_id}", queries.get_query, methods=["GET"], name="get_query")
     app.add_api_route(queries_path + "/{query_id}", queries.cancel_query, methods=["DELETE"], name="cancel_query")
     app.add_api_route(

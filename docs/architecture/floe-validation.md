@@ -14,9 +14,10 @@ uses those Silver tables to build Gold marts.
 
 ## The Floe project
 
-All Silver contracts form one Floe 0.8 project under `lakehouse_code/silver/`.
+All Silver contracts form one Floe project under `lakehouse_code/silver/`.
 It describes the technical boundary between Bronze inputs and Silver outputs;
-it is not a dbt model or a Dagster job.
+it is not a dbt model or a Dagster job. The Floe and dagster-floe versions are
+pinned in [`release/component-catalog.yaml`](../../release/component-catalog.yaml).
 
 | File | What it declares |
 | --- | --- |
@@ -63,7 +64,7 @@ are the asset `<domain>/rejected/<table>`. The manifest is named
 | Concurrency | The profile's `parallel` orchestration runs up to four of a Job's entities at once (`max_concurrent_entities: 4`). The product job around it runs its Bronze, Silver and Gold steps one after another in the run pod's own process, on Dagster's in-process executor. Floe never runs two entities that write the same table together, and runs merge entities one at a time, so at most one DuckDB merge shares the Job's memory. |
 | Credentials | Each Job receives only Secret references (`secretKeyRef`): on a REST catalog the Polaris Floe client id and secret, the storage access keys where the stage uses static keys, and, when governance is on, the OpenMetadata ingestion-bot JWT as `OPENLINEAGE_API_KEY`. No credential value enters the profile, the manifest or the Job spec. |
 | Isolation | A domain's Job has its own pod and memory; it does not share the Dagster run pod's memory or its mounted credentials. A run creates one pod per domain it touches. Each Job requests 500m CPU and 1 GiB and is limited to 6 GiB of memory: Floe caps DuckDB (merges, compaction) at 4 GB and needs about 2 GiB above it. The Job and its pod carry the `dagster/run-id` label of the run that started them. |
-| Run reports | Floe writes them to `floe/reports/<domain>/run_<id>/` under the stage's artifact prefix (`<id>` is `<Dagster run id>_<16 hex>`, which dagster-floe 0.9 sets per entity step), and dagster-floe reads them back with `boto3` to attach each entity's row, accepted and rejected counts and asset-check detail. |
+| Run reports | Floe writes them to `floe/reports/<domain>/run_<id>/` under the stage's artifact prefix (`<id>` is `<Dagster run id>_<16 hex>`, which dagster-floe sets per entity step), and dagster-floe reads them back with `boto3` to attach each entity's row, accepted and rejected counts and asset-check detail. |
 
 ## Quality outcomes and Silver to Gold
 
@@ -222,7 +223,9 @@ olf infra maintenance run --layer silver --stage prod
 olf infra maintenance run --layer gold --dry-run --stage prod --json
 ```
 
-`--dry-run` deletes nothing. `--json` prints the report on stdout and the
+`--dry-run` deletes nothing. It counts only the files nothing references yet, not
+those that expiring snapshots would free, so the real run can delete more.
+`--json` prints the report on stdout and the
 launch progress on stderr. The command exits non-zero when the Dagster run
 fails, which for Gold includes any table that failed. Its JSON report has the
 top-level keys `layer`, `stage`, `job`, `run_id`, `dry_run` and `tables`; each
@@ -233,8 +236,9 @@ table has `table`, `snapshots_before`, `snapshots_after`, `snapshots_expired`,
 | Layer and mode | Recorded | `null` |
 | --- | --- | --- |
 | Silver, either mode | all counts; `snapshots_after` equals `snapshots_before` on a dry run | `error` |
-| Gold, dry run | `snapshots_expired` is the count past the window (an upper bound) | snapshot totals, orphan fields |
-| Gold, real run | `error` only | every count |
+| Gold through PyIceberg, either mode | `snapshots_expired`, `orphan_files`, `orphan_bytes` | snapshot totals |
+| Gold through Trino, dry run | `snapshots_expired` is the count past the window (an upper bound) | snapshot totals, orphan fields |
+| Gold through Trino, real run | `error` only | every count |
 
 Compaction is not run
 ([#173](https://github.com/OpenLakeForge/openlakeforge/issues/173)).
@@ -249,8 +253,8 @@ Floe upgrade in this platform. OpenLakeForge pins released `floe-python` and
 ([`pyproject.toml`](../../images/project-code/pyproject.toml)) and does not
 patch either at run time.
 
-The [technical-debt register](../technical-debt.md) records the integration
-history and the known limitations of the current versions.
+The [technical-debt register](../technical-debt.md) records the known limitations
+of the current versions.
 
 The operational dependency contingency is intentionally not defined by this
 page. [Issue #51](https://github.com/OpenLakeForge/openlakeforge/issues/51), the

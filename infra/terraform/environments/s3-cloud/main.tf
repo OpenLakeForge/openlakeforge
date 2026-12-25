@@ -55,9 +55,7 @@ locals {
     ovhcloud = { s3_endpoint = "https://s3.%s.io.cloud.ovh.net", internal_cidrs = ["10.2.0.0/16", "10.3.0.0/16"] }
   }
 
-  artifact_base_uri     = "s3://${var.ops_bucket_name}"
-  log_base_uri          = "${local.artifact_base_uri}/logs"
-  run_artifact_base_uri = "${local.artifact_base_uri}/run-artifacts"
+  artifact_base_uri = "s3://${var.ops_bucket_name}"
   # Catalog namespaces themselves are not declared here. `olf infra catalog
   # sync-namespaces` reconciles them from the lakehouse inventory during
   # artifacts-deploy (ADR 0002); this root only records which naming model
@@ -81,12 +79,7 @@ locals {
   selected_stage           = contains(keys(local.enabled_stages), "dev") ? "dev" : sort(keys(local.enabled_stages))[0]
   selected_stage_namespace = local.stage_namespaces[local.selected_stage]
 
-  # The canonical governance stage, whose buckets fill the single-stage storage
-  # contract the OpenMetadata module takes; olf registers every governed stage.
-  # The selected stage need not have enabled governance, so prefer it when it
-  # qualifies, else the first stage that does.
-  governance_dagster_stage = contains(keys(local.governed_stages), local.selected_stage) ? local.selected_stage : try(sort(keys(local.governed_stages))[0], local.selected_stage)
-  stage_service_accounts   = { for name in keys(local.enabled_stages) : name => "olf-${name}-runtime" }
+  stage_service_accounts = { for name in keys(local.enabled_stages) : name => "olf-${name}-runtime" }
   stage_storage = {
     for name in keys(local.enabled_stages) : name => {
       bronze_bucket_name      = var.bucket_names[name].bronze,
@@ -116,6 +109,7 @@ locals {
       ops_bucket_name         = var.ops_bucket_name
     }
   }
+  platform_credentials_secret_name = "${var.cloud_provider}-platform-s3-creds"
   # Each stage's Dagster writes under its own prefix of the ops bucket; the log reader's key is scoped to the same.
   stage_log_prefixes      = { for name in keys(local.enabled_stages) : name => "activations/${name}/logs" }
   log_collector_namespace = "olf-log-collector"
@@ -148,7 +142,7 @@ locals {
   }
 
   # The keys each service reads, minted in the cluster by the store module's Job (docs/reference/storage-identities.md).
-  # Both store modules take the same inputs.
+  # modules/storage/identities turns these into the rows either store mints keys for.
   store_service_credentials = {
     log_reader_credentials = local.platform_api_enabled ? {
       namespace               = kubernetes_namespace_v1.shared.metadata[0].name
@@ -211,7 +205,7 @@ locals {
 
   # One isolated metadata database per stage-scoped service instance, plus the
   # shared OpenMetadata one. Two Dagster instances sharing a database would
-  # corrupt each other's run state; #134 completes the rest of that isolation.
+  # corrupt each other's run state.
   stage_databases = merge(
     {
       for name in keys(local.enabled_stages) : "dagster_${name}" => {
@@ -316,11 +310,29 @@ module "postgresql" {
   ]
 }
 
-# Same reason for the buckets olf created or found outside state on Scaleway (#1707): bucket name to import ID.
+# Same reason for the buckets olf created or found outside state on Scaleway: bucket name to import ID.
 import {
   for_each = var.adopt_scaleway_buckets
   to       = module.scaleway_object_storage[0].scaleway_object_bucket.this[each.key]
   id       = each.value
+}
+
+module "storage_identities" {
+  source = "../../modules/storage/identities"
+
+  namespace               = kubernetes_namespace_v1.shared.metadata[0].name
+  credentials_secret_name = local.platform_credentials_secret_name
+  bucket_names            = local.store_bucket_names
+  stage_credentials       = local.store_stage_credentials
+
+  log_reader_credentials         = local.store_service_credentials.log_reader_credentials
+  quality_reader_credentials     = local.store_service_credentials.quality_reader_credentials
+  quality_sync_credentials       = local.store_service_credentials.quality_sync_credentials
+  audit_writer_credentials       = local.store_service_credentials.audit_writer_credentials
+  log_collector_credentials      = local.store_service_credentials.log_collector_credentials
+  files_credentials              = local.store_service_credentials.files_credentials
+  alerts_credentials             = local.store_service_credentials.alerts_credentials
+  alert_state_reader_credentials = local.store_service_credentials.alert_state_reader_credentials
 }
 
 module "scaleway_object_storage" {
@@ -336,21 +348,13 @@ module "scaleway_object_storage" {
   operator_secret_name      = var.operator_secret_name
   operator_secret_namespace = var.operator_secret_namespace
   # The Job mints the platform identity's key into this Secret; olf only supplies the operator's own.
-  credentials_secret_name = "${var.cloud_provider}-platform-s3-creds"
+  credentials_secret_name = local.platform_credentials_secret_name
   bootstrap_job_image     = yamldecode(file("${path.root}/../../../../release/component-catalog.yaml")).components.images.k8s_bootstrap
   bucket_names            = local.store_bucket_names
   force_destroy           = var.empty_buckets_on_destroy
   tags                    = var.tags
-  stage_credentials       = local.store_stage_credentials
 
-  log_reader_credentials         = local.store_service_credentials.log_reader_credentials
-  quality_reader_credentials     = local.store_service_credentials.quality_reader_credentials
-  quality_sync_credentials       = local.store_service_credentials.quality_sync_credentials
-  audit_writer_credentials       = local.store_service_credentials.audit_writer_credentials
-  log_collector_credentials      = local.store_service_credentials.log_collector_credentials
-  files_credentials              = local.store_service_credentials.files_credentials
-  alerts_credentials             = local.store_service_credentials.alerts_credentials
-  alert_state_reader_credentials = local.store_service_credentials.alert_state_reader_credentials
+  identities = module.storage_identities
 
   depends_on = [
     kubernetes_namespace_v1.stage,
@@ -364,22 +368,13 @@ module "ovhcloud_object_storage" {
   deployment_name             = var.profile_name
   service_name                = local.foundation_contract.project_id
   region                      = local.object_store_region
-  namespace                   = kubernetes_namespace_v1.shared.metadata[0].name
   job_namespace               = var.operator_secret_namespace
   api_credentials_secret_name = var.operator_secret_name
-  credentials_secret_name     = "${var.cloud_provider}-platform-s3-creds"
+  credentials_secret_name     = local.platform_credentials_secret_name
   bootstrap_job_image         = yamldecode(file("${path.root}/../../../../release/component-catalog.yaml")).components.images.k8s_bootstrap
   bucket_names                = local.store_bucket_names
-  stage_credentials           = local.store_stage_credentials
 
-  log_reader_credentials         = local.store_service_credentials.log_reader_credentials
-  quality_reader_credentials     = local.store_service_credentials.quality_reader_credentials
-  quality_sync_credentials       = local.store_service_credentials.quality_sync_credentials
-  audit_writer_credentials       = local.store_service_credentials.audit_writer_credentials
-  log_collector_credentials      = local.store_service_credentials.log_collector_credentials
-  files_credentials              = local.store_service_credentials.files_credentials
-  alerts_credentials             = local.store_service_credentials.alerts_credentials
-  alert_state_reader_credentials = local.store_service_credentials.alert_state_reader_credentials
+  identities = module.storage_identities
 
   depends_on = [
     kubernetes_namespace_v1.stage,
@@ -445,15 +440,10 @@ module "openmetadata" {
   base_values_file        = "${path.root}/../../../helm/values/local/openmetadata.yaml"
   deps_values_file        = "${path.root}/../../../helm/values/local/openmetadata-deps.yaml"
   chart_package_path      = var.openmetadata_chart_package_path
+  chart_version           = var.openmetadata_chart_version
   deps_chart_package_path = var.openmetadata_deps_chart_package_path
-  storage_contract = merge(local.storage_contract, {
-    bucket_name        = local.stage_storage[local.governance_dagster_stage].bronze_bucket_name
-    bronze_bucket_name = local.stage_storage[local.governance_dagster_stage].bronze_bucket_name
-    silver_bucket_name = local.stage_storage[local.governance_dagster_stage].silver_bucket_name
-    gold_bucket_name   = local.stage_storage[local.governance_dagster_stage].gold_bucket_name
-  })
-  postgresql_contract = local.metadata_database_contract
-  oidc                = local.openmetadata_oidc
+  postgresql_contract     = local.metadata_database_contract
+  oidc                    = local.openmetadata_oidc
 
   depends_on = [
     module.polaris,
@@ -464,7 +454,7 @@ module "openmetadata" {
 
 locals {
   # Only with an issuer deployed (spec.identity); without one OpenMetadata keeps its basic login, so the bootstrap
-  # mints no automation bot and GitHub role sync cannot run (#1819).
+  # mints no automation bot and GitHub role sync cannot run.
   openmetadata_oidc = !local.identity_deployed ? null : {
     issuer_url   = local.identity_oidc.issuer_url
     scope        = local.identity_scope
@@ -485,6 +475,7 @@ module "superset" {
   namespace           = kubernetes_namespace_v1.stage[each.key].metadata[0].name
   base_values_file    = "${path.root}/../../../helm/values/local/superset.yaml"
   chart_package_path  = var.superset_chart_package_path
+  chart_version       = var.superset_chart_version
   bootstrap_job_image = yamldecode(file("${path.root}/../../../../release/component-catalog.yaml")).components.images.k8s_bootstrap
   postgresql_contract = local.stage_metadata_database_contracts[each.key]
   public_admin        = local.public_admin
@@ -550,7 +541,7 @@ module "dagster" {
   run_pod_resources = local.run_pod_resources
 
   # Not module.openmetadata: olf writes the ingestion-bot Secret these pods mount
-  # after the apply (#562), and the release does not wait for its pods.
+  # after the apply, and the release does not wait for its pods.
   depends_on = [
     module.trino,
     module.postgresql,
@@ -569,6 +560,9 @@ module "log_collector" {
   s3_region               = local.object_store.contract.region
   credentials_secret_name = local.object_store.log_collector_secret_name
   probe_image             = var.platform_api_image
+
+  # The routes name namespaces by string, so the per-namespace Roles wait for them here.
+  depends_on = [kubernetes_namespace_v1.shared, kubernetes_namespace_v1.stage]
 }
 
 # ADR 0023: the alert evaluator, only with a receiver to notify.

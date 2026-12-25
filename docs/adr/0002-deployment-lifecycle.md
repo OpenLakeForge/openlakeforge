@@ -126,25 +126,17 @@ by: `destroy` in `tools/olf/olf/infra/commands/deployment.py`.
 
 ## History
 
-- 2026-08-29 (#133): D3 and D4 added: the platform phase owns the
-  topology-derived namespaces, and stage removal needs an opt-in.
-- 2026-09-03 (#115): D5's dynamic lifecycle split into immutable build and
+- 2026-08-29 (#133): D3, D4 added: the platform phase owns the namespaces; stage
+  removal needs an opt-in.
+- 2026-09-03 (#115): D5: the dynamic lifecycle splits into immutable build and
   stage activation.
-- 2026-09-28 (#155): D4's `--allow-stage-removal` added to `olf infra
-  platform apply -f`.
-- 2026-11-05 (#89): D6: catalog namespaces left Terraform for the start of
+- 2026-09-28 (#155): D4: `olf infra platform apply -f` takes
+  `--allow-stage-removal` too.
+- 2026-11-05 (#89): D6: catalog namespaces move from Terraform to the start of
   artifacts.
-- 2026-11-06 (#562): D2: the Polaris and OpenMetadata bootstraps and the
-  ingestion-bot Secret copy moved from Terraform Jobs into `olf` after the
-  apply; Trino rolls on a credential digest.
-- 2026-11-22 (#1385): Corrected: `olf infra deploy` and its artifacts phase
-  are not deprecated; only the `--profile` shorthand is (ADR 0011).
-- 2026-11-22: Rewritten in the standard form with D1 to D7; no decision
-  changed.
-- 2026-12-07 (#1670): D7: `olf infra destroy` on `onprem` runs ownership-scoped:
-  platform teardown only, labelled namespaces only, no CoreDNS restore, fails
-  closed when the cluster is unreachable, needs `--yes`.
+- 2026-11-06 (#562): D2: the Polaris and OpenMetadata bootstraps move from
+  Terraform Jobs into `olf`.
+- 2026-12-07 (#1670): D7: `olf infra destroy` on `onprem` is ownership-scoped
+  and fails closed.
 
-Merges the earlier records 0008 (two-phase deploy), 0017 (shell/Python
-split), 0022 (catalog namespace reconciliation), 0025 (`olf` owns the local
-lifecycle) and 0027 (`olf` owns the cloud lifecycles).
+Merges the former 0008, 0017, 0022, 0025 and 0027.

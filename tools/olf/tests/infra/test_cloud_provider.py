@@ -353,31 +353,6 @@ def test_platform_doctor_does_not_require_docker(tmp_path: Path, monkeypatch: py
     assert required == ["terraform", "kubectl", "helm"]
 
 
-def test_azure_foundation_doctor_reports_missing_required_tfvars(tmp_path: Path) -> None:
-    context = DeploymentContext.azure(repo_root=tmp_path)
-    config = CloudDeploymentConfig.from_environment({}, context=context)
-    provider = CloudProvider.create(config, AzureBackend(), toolkit=_toolkit(), environ={})
-
-    report = provider.doctor(DeploymentPhase.FOUNDATION)
-
-    tfvars_item = next(item for item in report.items if item.name == "azure foundation tfvars")
-    assert not tfvars_item.ok
-    assert "Azure foundation configuration not found" in tfvars_item.detail
-
-
-def test_cloud_doctor_reports_missing_explicit_tfvars_for_each_consuming_phase(tmp_path: Path) -> None:
-    context = DeploymentContext.aws(repo_root=tmp_path)
-    environ = {"AWS_TFVARS_FILE": "missing.tfvars"}
-    config = CloudDeploymentConfig.from_environment(environ, context=context)
-    provider = CloudProvider.create(config, AwsBackend(), toolkit=_toolkit(), environ=environ)
-
-    report = provider.doctor(DeploymentPhase.ALL)
-
-    tfvars_items = {item.name: item for item in report.items if item.name.endswith("tfvars")}
-    assert not tfvars_items["aws foundation tfvars"].ok
-    assert not tfvars_items["aws platform tfvars"].ok
-
-
 def test_local_platform_doctor_reports_missing_explicit_tfvars(tmp_path: Path) -> None:
     from olf.common.deployment.local.config import LocalDeploymentConfig
     from olf.infra.deployment.local.provider import LocalProvider
@@ -453,11 +428,12 @@ def test_doctor_reads_contracts_through_the_toolkit_resolver(tmp_path: Path, mon
 def test_the_image_command_returns_the_published_example_without_building(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from test_cloud_config import _PIN, _published_config
+    from _cloud_support import _published_cloud_config
+    from _local_config_support import _PIN
 
     from olf.infra.deployment.cloud import images
 
-    provider = CloudProvider.create(_published_config(tmp_path), AwsBackend(), toolkit=_toolkit(), environ={})
+    provider = CloudProvider.create(_published_cloud_config(tmp_path), AwsBackend(), toolkit=_toolkit(), environ={})
     monkeypatch.setattr(images, "build_and_push_project_code_image", lambda *a, **k: pytest.fail("built"))
 
     assert provider.build_project_image() == _PIN

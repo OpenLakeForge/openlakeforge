@@ -31,7 +31,6 @@ def connect(
     context = deployment_context(
         "",
         profile="",
-        namespace="",
         cluster_name=cluster_name,
         kubeconfig_path=kubeconfig_path,
         project_root=project_root,
