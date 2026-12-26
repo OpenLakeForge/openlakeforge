@@ -412,6 +412,9 @@ class Harness:
         if result["__typename"] != "ScheduleStateResult":
             raise E2EError(f"{mutation} {ref.name}: {result}")
 
+    def schedule_running(self, ref: ScheduleRef) -> bool:
+        return any(s.name == ref.name and s.status == "RUNNING" for s in self.client.list_schedules())
+
 
 def _settle(h: Harness, what: str, now: datetime | None = None) -> list[dict[str, Any]]:
     """Evaluate once and return only what that run sent."""
@@ -541,6 +544,12 @@ def schedule_cases(h: Harness) -> None:
         _quiet(h, "second evaluation of the missed run", missed, product=JOB)
         h.set_schedule(ref, False)
         _quiet(h, "the schedule stopped while missed_run was open", missed, product=JOB)
+        if h.schedule_running(ref):
+            # Dagster's scheduler daemon reads every schedule's state at the top of the minute and, on its first pass
+            # after a start, writes it back whole: a stop landing in between is undone. It does so once per start.
+            log.info(f"Dagster's scheduler turned {ref.name} back on; stopping it again.")
+            h.set_schedule(ref, False)
+            _quiet(h, "the schedule stopped again while missed_run was open", missed, product=JOB)
         if not any(
             opened["incident_id"] in key and "resolved_silently" in key for key in h.keys(f"{STATE_PREFIX}history/")
         ):

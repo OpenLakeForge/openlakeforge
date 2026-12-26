@@ -5,9 +5,10 @@ import json
 import re
 import threading
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from http.server import HTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import requests
@@ -358,3 +359,54 @@ def test_a_missing_or_unhealthy_sla_signal_is_named() -> None:
         "sales_core: sla signal is critical (max_age_exceeded), not healthy",
         "order_revenue: the evaluator logged no sla signal",
     ]
+
+
+@pytest.mark.parametrize("undone", [0, 1])
+def test_a_stop_the_scheduler_daemon_undid_is_repeated(monkeypatch: pytest.MonkeyPatch, undone: int) -> None:
+    ref = _alerts.ScheduleRef("loc", "repo", "gold_maintenance_weekly", (NOW, NOW + timedelta(days=7)))
+    monkeypatch.setattr(_alerts, "find_schedule", lambda *_a: ref)
+
+    class Fake:
+        """The evaluator closes the incident silently only while the schedule is really stopped."""
+
+        client = SimpleNamespace(graphql=lambda _query: {})
+        stage = "prod"
+        running = opened = resolved = False
+        undo = undone
+
+        def set_schedule(self, _ref: object, on: bool) -> None:
+            self.running = on
+            if not on and self.opened and self.undo:
+                self.undo -= 1
+                self.running = True
+
+        def schedule_running(self, _ref: object) -> bool:
+            return self.running
+
+        def keys(self, _prefix: str) -> list[str]:
+            return ["i-1-opened.json"] + ["i-1-resolved_silently.json"] * self.resolved
+
+    def settle(h: Fake, _what: str, now: datetime) -> list[dict]:
+        if now > ref.due[1]:
+            return [{"condition": "stale_output", "event": "opened", "product": _alerts.JOB}]
+        if h.running and not h.opened:
+            h.opened = True
+            return [
+                {
+                    "condition": "missed_run",
+                    "event": "opened",
+                    "severity": "critical",
+                    "product": _alerts.JOB,
+                    "incident_id": "i-1",
+                }
+            ]
+        h.resolved = h.resolved or (h.opened and not h.running)
+        return []
+
+    monkeypatch.setattr(_alerts, "_settle", settle)
+    h = Fake()
+
+    _alerts.schedule_cases(h)  # type: ignore[arg-type]
+
+    assert h.resolved
+    assert not h.running

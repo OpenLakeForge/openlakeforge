@@ -4,7 +4,7 @@ Both checks read the archive the way the platform API does, through `LogArchive`
 The emitters are Jobs in the stage namespace labelled `dagster/run-id`, the label the collector's Lua filter turns into
 `run_id`. They run the k8s-bootstrap image, which is already prefetched into kind.
 
-The S3 output buffers for `upload_timeout` (5m, `fluent-bit.conf.tftpl`) before it writes an object, so every wait
+The S3 output buffers for `upload_timeout` (5m, `fluent-bit.yaml.tftpl`) before it writes an object, so every wait
 below is sized in minutes. Local only: the collector is a Slim and Full kind component and the reader needs the
 SeaweedFS port-forward.
 """
@@ -328,6 +328,16 @@ def _collector_ready(cfg: E2EConfig) -> bool:
     return bool(ready) and len(ready) == daemonset["status"]["desiredNumberScheduled"]
 
 
+def _await_archived(cfg: E2EConfig, run_id: str, token: str, since: datetime, expected: int, what: str) -> None:
+    try:
+        with _archive(cfg) as archive:
+            await_exactly_once(lambda: _run_lines(archive, cfg, run_id, token, since), expected, what=what)
+    except E2EError:
+        # Outside the block above: the diagnosis opens its own port-forward on the same local port.
+        diagnose_missing_lines(cfg, token, since, run_id)
+        raise
+
+
 def check_short_lived_pod_output(cfg: E2EConfig) -> None:
     """A failing pod deleted by its Job TTL leaves all its output in the archive, found by run id alone."""
     log.step("Checking a failed pod deleted by TTL keeps its full output in the log archive...")
@@ -340,16 +350,7 @@ def check_short_lived_pod_output(cfg: E2EConfig) -> None:
         # and the drill would no longer prove the output outlives the pod.
         _wait_until(lambda: bool(_pods_of(cfg, run_id)), f"the pod of {name} to be created", 120, poll_seconds=1.0)
         _wait_until(lambda: not _pods_of(cfg, run_id), f"the TTL to delete the pod of {name}", 300)
-        with _archive(cfg) as archive:
-            try:
-                await_exactly_once(
-                    lambda: _run_lines(archive, cfg, run_id, token, started),
-                    SHORT_LIVED_LINES,
-                    what=f"run {run_id} (pod already deleted)",
-                )
-            except E2EError:
-                diagnose_missing_lines(cfg, token, started, run_id)
-                raise
+        _await_archived(cfg, run_id, token, started, SHORT_LIVED_LINES, f"run {run_id} (pod already deleted)")
         check_hour_partitions(cfg, token, started)
     finally:
         kubectl(cfg, ["delete", "job", name, "-n", cfg.namespace, "--ignore-not-found", "--wait=false"])
@@ -395,15 +396,6 @@ def check_collector_restart(cfg: E2EConfig) -> None:
             cfg,
             ["wait", "--for=condition=complete", f"job/{name}", "-n", cfg.namespace, "--timeout=300s"],
         )
-        with _archive(cfg) as archive:
-            try:
-                await_exactly_once(
-                    lambda: _run_lines(archive, cfg, run_id, token, started),
-                    STREAM_LINES,
-                    what=f"run {run_id} across a collector restart",
-                )
-            except E2EError:
-                diagnose_missing_lines(cfg, token, started, run_id)
-                raise
+        _await_archived(cfg, run_id, token, started, STREAM_LINES, f"run {run_id} across a collector restart")
     finally:
         kubectl(cfg, ["delete", "job", name, "-n", cfg.namespace, "--ignore-not-found", "--wait=false"])

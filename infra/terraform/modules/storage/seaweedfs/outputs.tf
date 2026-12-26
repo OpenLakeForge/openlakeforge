@@ -34,5 +34,5 @@ output "contract" {
 output "identities" {
   description = "The `identities` input, readable once the keys exist."
   value       = var.identities
-  depends_on  = [kubernetes_job_v1.credentials]
+  depends_on  = [module.credentials]
 }

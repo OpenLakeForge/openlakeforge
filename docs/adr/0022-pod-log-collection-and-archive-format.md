@@ -40,10 +40,11 @@ and the bucket, never from the engine's output metrics.** Each stage's S3
 output retries an upload until its spool (`store_dir`) reaches an explicit
 `store_dir_limit_size`, never `0`, which is unlimited; an outage longer than
 the spool lasts loses data there, at a size an operator sets for an outage
-budget and is warned of before it is reached. The `rewrite_tag` emitter is a
-second, silent loss point, reached before the spool limit when the store
-drops packets while ingest is fast; `Flush 1`, `Emitter_Mem_Buf_Limit 20M` and
-`net.connect_timeout 2` bound it and the residual loss is accepted. The
+budget and is warned of before it is reached. No step before the spool may hold
+a record in memory alone once its read offset is saved: every step up to
+`rewrite_tag` is a processor of the tail input, which writes the re-tagged
+record to the input's chunk on disk first, so a killed collector loses no line
+and an output slower than the ingest pauses the input instead of dropping. The
 engine's S3 `errors` and `dropped_records` counters rise during an outage
 while the records are still spooled, so delivery health is three signals
 instead: the age of the oldest spooled file and the spool's size, read from
@@ -51,8 +52,10 @@ the collector pods by the `spool-probe` sidecar, and the newest archive
 object, listed with the log reader's key. Their thresholds are those the
 maintainer accepted on 2026-11-18, and a signal that cannot be read is
 `unknown`, never `healthy`. Enforced by:
-`infra/terraform/modules/observability/log-collector` (`fluent-bit.conf.tftpl`,
-the `spool_limit_size` validation), `ArchiveThresholds` in
+`infra/terraform/modules/observability/log-collector`
+(`fluent-bit.yaml.tftpl`, `tests/collector.tftest.hcl`, the `spool_limit_size`
+validation), `check_collector_restart` in
+`tools/olf/olf/infra/e2e/_log_collector.py`, `ArchiveThresholds` in
 `packages/core/openlakeforge_core/archive_health.py`,
 `tools/olf/olf/infra/e2e/_log_delivery.py`.
 
@@ -61,8 +64,8 @@ and collection makes no per-stage confidentiality claim.** Each collected
 namespace has its own `tail` input whose path glob names the namespace segment
 the kubelet writes into the file name, and its own S3 output to its stage's
 prefix. Nothing in a record, label or annotation changes the route: the
-`kubernetes` filter runs after routing and only adds fields, `stage` is written
-from the input's constant, and `Merge_Log Off` keeps a workload's JSON out of
+`kubernetes` step runs after routing and only adds fields, `stage` is written
+from the input's constant, and `merge_log: off` keeps a workload's JSON out of
 the record. A namespace in no input is not collected. A node collector can read
 every stage's logs on its node, so isolation between stages holds at the write
 prefix and at the reader only: the collector's one key may `Write` each v2
@@ -75,7 +78,7 @@ one of its logs can hold any stage's activity, PROD included: the platform
 API's log reader key may read the prefix, and its matrix lets only
 `platform-admin` do so. Nothing writes v1 there, so the grant covers `v2/`
 alone and a platform read lists no v1 prefix. Enforced by:
-`fluent-bit.conf.tftpl`, the one-route-per-namespace validation in
+`fluent-bit.yaml.tftpl`, the one-route-per-namespace validation in
 `log-collector/variables.tf`, `log-collector/tests/collector.tftest.hcl`, the
 `openlakeforge-log-collector` identity in
 `infra/terraform/modules/storage/seaweedfs/credentials.tf`, the `list_logs`
@@ -160,9 +163,9 @@ signals, their thresholds and the spool probe are in
 - The collector's key is one key for all stages, so its scope cannot stop a
   misconfigured output from writing to another stage's prefix, and SeaweedFS
   gates overwrite and delete on `Write`: the archive is not append-only.
-- Loss without an indicator remains in three places: the emitter under an
-  outage that drops packets (D2), a burst the kubelet rotates away before the
-  collector reads it, and the lines of a pod that ended while no collector ran.
+- Loss without an indicator remains in two places: lines the kubelet rotates
+  away before the collector reads them, in a burst or while a slow output
+  pauses the input, and the lines of a pod that ended while no collector ran.
   A node replaced with its state directory loses what it had not uploaded.
 - Which data the S3 plugin discards at the spool limit is recorded by the
   failure-injection e2e, not promised.
@@ -217,3 +220,5 @@ signals, their thresholds and the spool probe are in
 - 2026-11-23: D7 added: the reader's rules.
 - 2026-11-25: D3: `platform-admin` alone reads the platform prefix, through the
   platform API.
+- 2026-12-26: D2: re-tagging moves into the input, which removes the emitter as
+  a loss point.

@@ -487,6 +487,38 @@ Spark cluster:
 - OpenMetadata gets no lineage for Gold: OpenLineage's dbt wrapper does not
   support Spark running inside dbt, so these builds run plain `dbt`.
 
+#### Memory of a Slim stage with and without Trino
+
+Measured on 2026-12-26 on a local kind cluster, on a GitHub-hosted runner with
+4 vCPUs and 16 GB of memory: the `slim` preset, DEV only, Trino `small`, the
+demo data, one run of each setup
+([run 52010612963](https://github.com/OpenLakeForge/openlakeforge/actions/runs/52010612963)).
+The figures add up the memory in use by OpenLakeForge's own pods, not the
+Kubernetes nodes', which need more.
+
+| | Both engines `trino` (the default) | `compute.engine: duckdb`, queries on `trino` | Both engines `duckdb` (no Trino) |
+| --- | --- | --- | --- |
+| Memory requested, at rest | 5.6 GiB | 5.6 GiB | 3.6 GiB |
+| Idle, before any query | 2.8 GiB | 2.4 GiB | 1.7 GiB |
+| Peak during a product run | 3.2 GiB | 3.0 GiB | 2.3 GiB |
+| Peak, one person, light query | 3.5 GiB | 3.3 GiB | 2.0 GiB |
+| Peak, one person, heavy query | 4.5 GiB | 4.3 GiB | 3.2 GiB |
+| Peak, two people, heavy query each | 4.6 GiB | 4.3 GiB | 4.6 GiB |
+| Idle again after the queries | 4.5 GiB | 4.3 GiB | 1.8 GiB |
+
+- The query sums 50 million generated rows, repeated for 90 seconds: into 1
+  million groups when light, 10 million when heavy. It reads no Gold table.
+- Without Trino, each person who queries gets a DuckDB pod. Its DuckDB container
+  requests 256Mi, not counted in the first row, and the pod reached 1.4
+  GiB on the heavy query. So the saving shrinks with each person who queries at
+  the same time, and with two heavy ones it was gone. More than two were not
+  measured.
+- Trino keeps the memory it grew to: the last row was read 2 to 4 minutes after
+  the last query. A DuckDB pod ends 15 minutes after its person's last query, or
+  8 hours after it started if that comes first. Here the 15 minutes applied,
+  and the last row was read after that.
+- Memory was read every few seconds, so a shorter peak can be missed.
+
 ### `spec.query` and `spec.storage`
 
 Each takes an optional `size`, which defaults to `small`.
