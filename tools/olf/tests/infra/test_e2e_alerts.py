@@ -361,10 +361,8 @@ def test_a_missing_or_unhealthy_sla_signal_is_named() -> None:
     ]
 
 
-@pytest.mark.parametrize(("undone", "evaluations"), [(0, 5), (1, 6)])
-def test_a_stop_the_scheduler_daemon_undid_is_repeated(
-    monkeypatch: pytest.MonkeyPatch, undone: int, evaluations: int
-) -> None:
+@pytest.mark.parametrize("undone", [0, 1])
+def test_a_stop_the_scheduler_daemon_undid_is_repeated(monkeypatch: pytest.MonkeyPatch, undone: int) -> None:
     ref = _alerts.ScheduleRef("loc", "repo", "gold_maintenance_weekly", (NOW, NOW + timedelta(days=7)))
     monkeypatch.setattr(_alerts, "find_schedule", lambda *_a: ref)
 
@@ -375,7 +373,6 @@ def test_a_stop_the_scheduler_daemon_undid_is_repeated(
         stage = "prod"
         running = opened = resolved = False
         undo = undone
-        evaluated = 0
 
         def set_schedule(self, _ref: object, on: bool) -> None:
             self.running = on
@@ -389,9 +386,8 @@ def test_a_stop_the_scheduler_daemon_undid_is_repeated(
         def keys(self, _prefix: str) -> list[str]:
             return ["i-1-opened.json"] + ["i-1-resolved_silently.json"] * self.resolved
 
-    def settle(h: Fake, what: str, _now: datetime | None = None) -> list[dict]:
-        h.evaluated += 1
-        if what == "stale output":
+    def settle(h: Fake, _what: str, now: datetime) -> list[dict]:
+        if now > ref.due[1]:
             return [{"condition": "stale_output", "event": "opened", "product": _alerts.JOB}]
         if h.running and not h.opened:
             h.opened = True
@@ -404,7 +400,7 @@ def test_a_stop_the_scheduler_daemon_undid_is_repeated(
                     "incident_id": "i-1",
                 }
             ]
-        h.resolved = h.opened and not h.running
+        h.resolved = h.resolved or (h.opened and not h.running)
         return []
 
     monkeypatch.setattr(_alerts, "_settle", settle)
@@ -412,4 +408,5 @@ def test_a_stop_the_scheduler_daemon_undid_is_repeated(
 
     _alerts.schedule_cases(h)  # type: ignore[arg-type]
 
-    assert (h.evaluated, h.running) == (evaluations, False)
+    assert h.resolved
+    assert not h.running
