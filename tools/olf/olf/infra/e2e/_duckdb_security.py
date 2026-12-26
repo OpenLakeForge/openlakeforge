@@ -11,6 +11,7 @@ import json
 import secrets
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import replace
 from typing import Any
 from urllib.parse import quote, urlsplit
 
@@ -40,6 +41,7 @@ from olf.infra.e2e._network import (
 )
 from olf.infra.e2e._person_access import layer_tables
 from olf.infra.e2e._shell import E2EConfig, E2EError, kubectl, load_provider_contracts_or_raise
+from olf.platform import session
 
 # What refusals look like. Each is a fragment of the engine's or the catalog's own message.
 NOT_GRANTED = ("Forbidden_403",)  # Polaris refusing the person
@@ -50,6 +52,9 @@ NO_CREDENTIAL = ("Cannot read a CA certificate bundle", "HTTP 403")
 LOCKED = ("the configuration has been locked",)
 DISABLED = ("disabled by configuration", "disabled through configuration")
 FILTERED = ("only read queries",)
+
+# Dex issues tokens for 5 minutes, and an idle pod goes after 15.
+MAX_TOKEN_SECONDS = 600
 
 INTERNET = ("1.1.1.1", 443)
 CONTROLLER = "system:serviceaccount:agent-sandbox-system:agent-sandbox-controller"
@@ -551,10 +556,45 @@ def check_duckdb_token_access(cfg: E2EConfig) -> None:
     _raise(access_problems(answered, namespace, cfg.platform_namespace))
 
 
+def expiry_wait(token: str, now: float) -> float:
+    """Seconds from `now` until `token` has certainly expired. A long wait would outlast the pod's idle limit."""
+    left = float(session.claims(token)["exp"]) - now
+    if left > MAX_TOKEN_SECONDS:
+        raise E2EError(f"the analyst's token lives {left:.0f} s more, too long to wait out while their pod stays up")
+    return max(left, 0) + 5
+
+
+@diagnosed
+def check_duckdb_token_expiry(cfg: E2EConfig) -> None:
+    """A pod outlives the token of the statement it last ran. DuckDB keeps the token its catalog was attached with, so
+    a gateway that did not attach again for each statement would fail the second Gold read here."""
+    log.step("Checking an expired token is refused and a fresh one works on the same pod...")
+    schema, table = _gold_name(cfg)
+    gold = f'select count(*) from lake."{schema}"."{table}"'
+    with _people(cfg) as client:
+        token = client.api.token(ANALYST)
+        holder = replace(client, api=replace(client.api, token=lambda _role: token))
+        first = holder.submit(ANALYST, gold)
+        rows, _ = holder.read_all(ANALYST, first)
+        before = _only_claim(cfg, client.stage, client.subject(ANALYST), "the analyst")
+        seconds = expiry_wait(token, time.time())
+        log.info(f"  waiting {seconds:.0f} s for the token to expire")
+        time.sleep(seconds)
+        holder.expect(ANALYST, "POST", holder.queries(), expect=401, json={"sql": gold})
+        holder.expect(ANALYST, "GET", holder.queries(f"/{first['id']}"), expect=401)
+        again, _ = client.read_all(ANALYST, client.submit(ANALYST, gold))
+        after = _only_claim(cfg, client.stage, client.subject(ANALYST), "the analyst")
+    if (after.name, after.sandbox) != (before.name, before.sandbox):
+        raise E2EError(f"the analyst's pod was {before.sandbox} and is now {after.sandbox}, so this proved nothing")
+    if again != rows:
+        raise E2EError(f"{schema}.{table} counted {rows} with the first token and {again} with the fresh one")
+
+
 DUCKDB_SECURITY_CHECKS: tuple[tuple[str, Callable[[E2EConfig], None]], ...] = (
     # The lock first: a loosened one also changes why a file read is refused, and should be named as the lock's.
     ("DuckDB pod lock refuses crafted SQL", check_duckdb_lock),
     ("DuckDB grants: Gold read, Silver and its files refused", check_duckdb_grants),
     ("DuckDB network: the pod and its callers", check_duckdb_network),
     ("DuckDB Quack tokens are not readable by others", check_duckdb_token_access),
+    ("DuckDB refuses an expired token and serves a fresh one", check_duckdb_token_expiry),
 )
