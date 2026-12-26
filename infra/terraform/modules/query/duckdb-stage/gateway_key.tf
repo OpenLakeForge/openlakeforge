@@ -29,150 +29,46 @@ locals {
   SH
 }
 
-resource "kubernetes_service_account_v1" "gateway_key" {
-  metadata {
-    name      = local.gateway_key_name
-    namespace = var.shared_namespace
-    labels    = local.gateway_key_labels
+module "gateway_key" {
+  source = "../../security/secret-job"
+
+  name      = local.gateway_key_name
+  namespace = var.shared_namespace
+  image     = var.bootstrap_job_image
+  script    = local.gateway_key_script
+  # When the query namespace is deleted and recreated its Secret is gone but this Job survives in the shared namespace,
+  # so the new UID in the name makes a new Job that publishes the key again.
+  name_hash_extra = kubernetes_namespace_v1.query.metadata[0].uid
+  container_name  = "query-gateway-key"
+  job_label       = "query-gateway-key"
+  labels          = local.gateway_key_labels
+  roles = {
+    shared = { namespace = var.shared_namespace, secret_names = [local.gateway_key_shared_secret] }
+    query  = { namespace = kubernetes_namespace_v1.query.metadata[0].name, secret_names = [local.gateway_key_secret] }
   }
 }
 
-# `create` cannot be limited by resourceNames (Exception E1, ADR 0017); the read is.
-resource "kubernetes_role_v1" "gateway_key_shared" {
-  metadata {
-    name      = local.gateway_key_name
-    namespace = var.shared_namespace
-    labels    = local.gateway_key_labels
-  }
-  rule {
-    api_groups = [""]
-    resources  = ["secrets"]
-    verbs      = ["create"]
-  }
-  rule {
-    api_groups     = [""]
-    resources      = ["secrets"]
-    resource_names = [local.gateway_key_shared_secret]
-    verbs          = ["get"]
-  }
+moved {
+  from = kubernetes_service_account_v1.gateway_key
+  to   = module.gateway_key.kubernetes_service_account_v1.this
 }
 
-resource "kubernetes_role_v1" "gateway_key_query" {
-  metadata {
-    name      = local.gateway_key_name
-    namespace = kubernetes_namespace_v1.query.metadata[0].name
-    labels    = local.gateway_key_labels
-  }
-  rule {
-    api_groups = [""]
-    resources  = ["secrets"]
-    verbs      = ["create"]
-  }
-  rule {
-    api_groups     = [""]
-    resources      = ["secrets"]
-    resource_names = [local.gateway_key_secret]
-    verbs          = ["get"]
-  }
+moved {
+  from = kubernetes_role_v1.gateway_key_shared
+  to   = module.gateway_key.kubernetes_role_v1.this["shared"]
 }
 
-resource "kubernetes_role_binding_v1" "gateway_key" {
-  for_each = {
-    shared = kubernetes_role_v1.gateway_key_shared
-    query  = kubernetes_role_v1.gateway_key_query
-  }
-
-  metadata {
-    name      = each.value.metadata[0].name
-    namespace = each.value.metadata[0].namespace
-    labels    = local.gateway_key_labels
-  }
-  role_ref {
-    api_group = "rbac.authorization.k8s.io"
-    kind      = "Role"
-    name      = each.value.metadata[0].name
-  }
-  subject {
-    kind      = "ServiceAccount"
-    name      = kubernetes_service_account_v1.gateway_key.metadata[0].name
-    namespace = kubernetes_service_account_v1.gateway_key.metadata[0].namespace
-  }
+moved {
+  from = kubernetes_role_v1.gateway_key_query
+  to   = module.gateway_key.kubernetes_role_v1.this["query"]
 }
 
-# The namespace UID is in the name: when the query namespace is deleted and recreated its Secret is gone but this Job
-# survives in the shared namespace, so a new UID makes a new Job that publishes the key again.
-resource "kubernetes_job_v1" "gateway_key" {
-  metadata {
-    name      = "${local.gateway_key_name}-${substr(sha256("${local.gateway_key_script}${var.bootstrap_job_image}${kubernetes_namespace_v1.query.metadata[0].uid}"), 0, 10)}"
-    namespace = var.shared_namespace
-    labels    = local.gateway_key_labels
-  }
+moved {
+  from = kubernetes_role_binding_v1.gateway_key
+  to   = module.gateway_key.kubernetes_role_binding_v1.this
+}
 
-  spec {
-    backoff_limit = 3
-
-    template {
-      metadata {
-        labels = merge(local.gateway_key_labels, {
-          "openlakeforge.io/job"       = "query-gateway-key"
-          "openlakeforge.io/readiness" = "required"
-        })
-      }
-
-      spec {
-        restart_policy       = "Never"
-        service_account_name = kubernetes_service_account_v1.gateway_key.metadata[0].name
-
-        # Pod Security restricted (#1727): the image runs as root, so use `nobody`. kubectl caches discovery under $HOME,
-        # which is `/` for that user, so HOME points at /tmp.
-        security_context {
-          run_as_non_root = true
-          run_as_user     = 65534
-          run_as_group    = 65534
-          seccomp_profile {
-            type = "RuntimeDefault"
-          }
-        }
-
-        container {
-          name    = "query-gateway-key"
-          image   = var.bootstrap_job_image
-          command = ["/bin/sh", "-ec"]
-          args    = [local.gateway_key_script]
-
-          env {
-            name  = "HOME"
-            value = "/tmp"
-          }
-
-          security_context {
-            run_as_non_root            = true
-            allow_privilege_escalation = false
-            capabilities {
-              drop = ["ALL"]
-            }
-          }
-
-          resources {
-            requests = {
-              cpu    = "10m"
-              memory = "32Mi"
-            }
-            limits = {
-              memory = "128Mi"
-            }
-          }
-        }
-      }
-    }
-  }
-
-  wait_for_completion = true
-
-  timeouts {
-    create = "5m"
-    update = "5m"
-  }
-
-  depends_on = [kubernetes_role_binding_v1.gateway_key]
+moved {
+  from = kubernetes_job_v1.gateway_key
+  to   = module.gateway_key.kubernetes_job_v1.this
 }

@@ -18,6 +18,12 @@ variable "script" {
   type        = string
 }
 
+variable "name_hash_extra" {
+  description = "Mixed into the hash of the Job's name, for a value whose change must run the Job again."
+  type        = string
+  default     = ""
+}
+
 variable "container_name" {
   description = "Name of the Job's container."
   type        = string
@@ -31,6 +37,12 @@ variable "job_label" {
 variable "labels" {
   description = "Labels on every resource this module creates."
   type        = map(string)
+}
+
+variable "env" {
+  description = "Literal environment variables of the container, next to NAMESPACE and HOME."
+  type        = map(string)
+  default     = {}
 }
 
 variable "roles" {

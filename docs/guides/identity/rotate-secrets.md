@@ -106,7 +106,7 @@ Rotating it signs everyone out (with `KUBECTL` set as above):
 
 ```bash
 "$KUBECTL" -n olf-system delete secret oauth2-proxy-cookie --ignore-not-found
-TF_CLI_ARGS_apply='-replace=module.perimeter[0].kubernetes_job_v1.cookie_secret' \
+TF_CLI_ARGS_apply='-replace=module.perimeter[0].module.cookie_secret.kubernetes_job_v1.this' \
   olf infra deploy --provider local --phase platform
 "$KUBECTL" -n olf-system rollout restart deployment -l openlakeforge.io/role-floor
 ```

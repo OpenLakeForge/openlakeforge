@@ -64,7 +64,7 @@ run "query_endpoints_and_signing_key_are_absent_without_person_query" {
   }
 
   assert {
-    condition     = length(kubernetes_job_v1.query_signing_key) == 0
+    condition     = length(module.query_signing_key) == 0
     error_message = "no signing key may be minted while person_query is false"
   }
 }

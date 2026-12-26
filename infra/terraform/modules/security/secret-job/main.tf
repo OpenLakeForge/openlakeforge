@@ -63,7 +63,7 @@ resource "kubernetes_role_binding_v1" "this" {
 
 resource "kubernetes_job_v1" "this" {
   metadata {
-    name      = "${var.name}-${substr(sha256("${var.script}${var.image}"), 0, 10)}"
+    name      = "${var.name}-${substr(sha256("${var.script}${var.image}${var.name_hash_extra}"), 0, 10)}"
     namespace = var.namespace
     labels    = var.labels
   }
@@ -99,6 +99,14 @@ resource "kubernetes_job_v1" "this" {
           image   = var.image
           command = ["/bin/sh", "-ec"]
           args    = [var.script]
+
+          dynamic "env" {
+            for_each = var.env
+            content {
+              name  = env.key
+              value = env.value
+            }
+          }
 
           env {
             name = "NAMESPACE"
