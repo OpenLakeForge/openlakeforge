@@ -40,6 +40,7 @@ def walk_queries(
     *,
     enter: Callable[[], None],
     pods: Callable[[], Sequence[str]],
+    schema: str,
     count_sql: str,
     paged_sql: str,
     slow_sql: str,
@@ -89,7 +90,7 @@ def walk_queries(
         page.wait_for_function("document.querySelector('.q-engine img').naturalWidth > 0")
         if "trino" in page.locator("body").inner_text().lower():
             raise E2EError("the Queries page of a DuckDB stack mentions Trino")
-        page.locator(".q-schema").first.click()
+        page.locator(".q-schema").filter(has_text=schema).first.click()
         expect(page.locator(".q-table-row").first).to_be_visible()
         page.wait_for_timeout(look_seconds * 1000)
         if opened or pods():
@@ -215,6 +216,7 @@ def check_portal_queries(cfg: E2EConfig) -> None:
             Shooter(directory, secret_values(cfg)),
             enter=lambda: sign_in(page, f"{portal}/queries", login, stub_host(cfg), pw.Error),
             pods=pods,
+            schema=schema,
             count_sql=f"select count(*) as orders from {name}",
             paged_sql=f"select r.range as n, t.* from {name} t, range({PAGED_ROWS}) r limit {PAGED_ROWS}",
             slow_sql=SLOW_SQL,
