@@ -61,11 +61,13 @@ as the reference project and new scaffolds do.
 
 | Topic | Behaviour |
 | --- | --- |
-| Catalog | Polaris with vended storage credentials only; AWS Glue is refused |
+| Catalog | Polaris: vended storage credentials where the store has STS, the stage's own key where it has none. AWS Glue is refused |
 | Project | The same Gold project as on Trino; `on_table_exists` and `view_security` are ignored, with one warning for each model |
 | Memory | Models compute in the dbt step's Job, one at a time; the `dbt` part of the product's job in `lakehouse_code/jobs.yml` sizes it |
 | Money | An amount that is exactly half a cent can round to the other cent, because Trino and Polars round floating-point values to `decimal` differently |
-| Still on Trino | Queries, Gold maintenance and the OpenMetadata profiler |
+| Incremental models | Not supported: build them on Trino |
+| Maintenance | In the run pod through PyIceberg, with no query engine |
+| Still on Trino | Queries, unless `spec.query.engine` is `duckdb`, and the OpenMetadata profiler |
 
 ## Gold on DuckDB
 
@@ -81,12 +83,14 @@ column docs, the table comment and the rows go into one Iceberg transaction.
 
 | Topic | Behaviour |
 | --- | --- |
-| Catalog | Polaris with vended storage credentials only; AWS Glue is refused |
+| Catalog | Polaris: vended storage credentials where the store has STS, the stage's own key where it has none. AWS Glue is refused |
 | Project | The Gold project needs `macros/materialization_table_duckdb.sql`, which `olf product new` writes: dbt takes a built-in materialization only from the root project. Other engines never call it |
 | Failure | A failed first build leaves no table, and a failed rebuild keeps the previous snapshot. A rebuild that fails while writing can leave unreferenced data files, which Iceberg's orphan-file cleanup removes |
 | Memory | DuckDB's memory limit is the Job's limit (`lakehouse_code/jobs.yml`) less 1 GiB, never under half of it, and it spills the rest to `/tmp/duckdb` on the pod's disk. The result is written in chunks of about 128 MiB, so a model larger than memory still builds |
 | Lineage | dbt-ol names the datasets as on Trino, under the `duckdb://:memory:` namespace |
-| Still on Trino | Queries, Gold maintenance and the OpenMetadata profiler |
+| Incremental models | Not supported: build them on Trino |
+| Maintenance | In the run pod through PyIceberg, with no query engine |
+| Still on Trino | Queries, unless `spec.query.engine` is `duckdb`, and the OpenMetadata profiler |
 
 ## Gold on Spark
 
@@ -115,9 +119,11 @@ scaffolds do. Other engines build the same as before.
 
 | Topic | Behaviour |
 | --- | --- |
-| Catalog | Polaris with vended storage credentials only; AWS Glue is refused |
+| Catalog | Polaris: vended storage credentials where the store has STS, the stage's own key where it has none. AWS Glue is refused |
 | Project | The same Gold project as on Trino. dbt-spark names relations `schema.table`, so the project sets no `database` on Spark, and `file_format: iceberg` makes each build an Iceberg `CREATE OR REPLACE TABLE` |
 | Memory | Models compute in the dbt step's Job, sized by the `dbt` part of the product's job in `lakehouse_code/jobs.yml`; `render_profiles.spark_driver_memory()` gives Spark's heap 60% of its memory limit, since a larger heap gets the pod OOM-killed |
 | Results | The same rows, types and column checksums as Trino in the evaluation, at up to 41 million Silver rows |
 | Lineage | None for Gold: `dbt-ol` (openlineage-dbt 1.56.0) refuses dbt-spark's `session` connection and would fail the build, so `render_profiles.dbt_executable()` runs plain `dbt` |
-| Still on Trino | Queries, Gold maintenance and the OpenMetadata profiler |
+| Incremental models | Not supported: build them on Trino |
+| Maintenance | In the run pod through PyIceberg, with no query engine |
+| Still on Trino | Queries, unless `spec.query.engine` is `duckdb`, and the OpenMetadata profiler |

@@ -414,6 +414,9 @@ with `analytics` and `governance` off on every enabled stage, neither engine is
 `trino`, and the provider is `local` or `onprem`. Every other profile deploys
 Trino as before, and `olf infra query` refuses a stack without one.
 
+Gold models materialized as `table` build on all four engines. Incremental
+models are supported on `trino` only.
+
 Both hold for every stage, so a revision promoted from DEV to PROD is built by
 the same engine. After changing `compute.engine`, run `olf project deploy` for
 each stage: it rolls out again even when the revision has not changed. Tables

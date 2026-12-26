@@ -37,12 +37,13 @@ are pinned and deployed only for stages that select DuckDB. Enforced by:
 `release/component-catalog.yaml` (#1991) and the gateway's claim manager
 (#1989).
 
-**D3. A pod starts when the Portal query page opens or on the first query,
-never at Dex sign-in.** It is deleted 15 minutes after the last query, and 8
-hours after creation whatever its activity. The claim sets
+**D3. A pod starts when a person begins to write SQL on the Portal query page or
+on the first query, never at Dex sign-in or when the page only opens.** It is
+deleted 15 minutes after the last query, and 8 hours after creation whatever its
+activity. The claim sets
 `lifecycle.shutdownTime` with `shutdownPolicy: Delete`; the gateway patches it
 forward on each query and caps it at creation plus 8 hours. Enforced by: the
-gateway's claim manager (#1989) and the Portal's page-open call
+gateway's claim manager (#1989) and the Portal's call on the first SQL written
 (OpenLakeForge/openlakeforge-portal#58).
 
 **D4. The pods run in their own namespace, `olf-<stage>-query`, not in the
@@ -103,7 +104,7 @@ the gateway's Role and NetworkPolicy (#1995), and `release/network-flows.yaml`.
   without notice until this ADR is `Binding`.
 - A stage without STS cannot select DuckDB (#1630 tracks lifting it).
 - A person's first query after the pod expired waits for it to start. The
-  Portal opening the pod on page open hides most of it.
+  Portal starting the pod as they begin to write SQL hides part of it.
 - The Quack token is a literal in the claim, so a cluster administrator can
   read every person's token. Their rights already include the pods.
 - One statement at a time per person: a second statement waits in the
@@ -144,3 +145,5 @@ the gateway's Role and NetworkPolicy (#1995), and `release/network-flows.yaml`.
   read a pod's Quack token, and why that is accepted.
 - 2026-12-24 (#888): D5: the agent-sandbox controller's rights are limited to the
   query namespaces.
+- 2026-12-26 (#888): D3: the Portal starts the pod when the person begins to
+  write SQL, not when the query page opens.
