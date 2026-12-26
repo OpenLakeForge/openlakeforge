@@ -132,7 +132,7 @@ Each layer declares its load mode where its owner keeps it:
 | --- | --- | --- | --- |
 | Bronze | `resources[].load` in `source.yaml` | dlt appends the rows past `cursor` as new files | dlt replaces the files |
 | Silver | the entity's Floe contract | `incremental_mode: file` with `merge_scd1`, `merge_scd2` or `append` | `overwrite` |
-| Gold | the dbt model's `materialized` config | `incremental` with a `unique_key` and the `merge` strategy | `table` |
+| Gold | the dbt model's `materialized` config | `incremental` with a `unique_key` and the `merge` strategy, on [`spec.compute.engine: trino`](deployment-profile.md#specqueryengine-and-speccomputeengine) only | `table` |
 
 `olf check contracts` rejects a Silver entity whose mode does not fit its
 Bronze resource. An entity reading an incremental resource needs
