@@ -332,13 +332,14 @@ def test_every_check_is_declared_once(tmp_path: Path, env: Environment) -> None:
 def test_without_a_kind_cluster_only_the_kind_checks_are_missing(tmp_path: Path, env: Environment) -> None:
     cfg = e2e_cfg(tmp_path, env=env)
     assertions = _runner.full_assertions(cfg)
+    kind_only = (_runner.check_secret_exposure, _runner.check_gold_killed_build)
 
     def portable(checks: tuple[_runner.FullAssertion, ...]) -> list[str]:
         groups = (None, "data", "analytics", "governance", "isolation")
-        return [a.label for a in checks if a.group in groups and a.check is not _runner.check_secret_exposure]
+        return [a.label for a in checks if a.group in groups and a.check not in kind_only]
 
     assert portable(assertions) == portable(_runner.full_assertions(e2e_cfg(tmp_path)))
-    assert _runner.check_secret_exposure not in [a.check for a in assertions]
+    assert not {a.check for a in assertions} & set(kind_only)
     # What is left of the other groups is the NetworkPolicy check, on a stack that deploys policies.
     others = [a.label for a in assertions if a.label not in portable(assertions)]
     assert others == (["network flows and service-account RBAC"] if cfg.spec.network_policy else [])

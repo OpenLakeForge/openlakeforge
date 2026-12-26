@@ -42,6 +42,7 @@ scenarios:
     spec:
       compute:
         engine: trino
+    checks: all
     groups: [data]
     paths:
       - .github/e2e-scenarios.yaml
@@ -60,6 +61,7 @@ scenarios:
     spec:
       compute:
         engine: polars
+    checks: all
     groups: [data]
     paths:
       - images/project-code/*.lock
@@ -73,6 +75,7 @@ scenarios:
     spec:
       compute:
         engine: duckdb
+    checks: all
     groups: [data]
     paths:
       - packages/runtime/openlakeforge_runtime/*duckdb*
@@ -80,6 +83,7 @@ scenarios:
     spec:
       compute:
         engine: spark
+    checks: all
     groups: [data]
     paths:
       - images/project-code/spark

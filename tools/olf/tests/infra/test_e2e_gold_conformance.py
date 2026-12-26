@@ -3,11 +3,14 @@ from __future__ import annotations
 import copy
 from pathlib import Path
 
+import pytest
 import yaml
+from conftest import e2e_cfg
 from openlakeforge_core.job_profiles import JobResources, JobSize, SizeCatalog
 
 from olf.infra.e2e import _gold_conformance as conformance
 from olf.infra.e2e import _gold_conformance_pod as pod_script
+from olf.infra.e2e._shell import E2EError
 
 REPO = Path(__file__).resolve().parents[4]
 
@@ -108,3 +111,78 @@ def test_the_build_pod_runs_dbt_ol_only_where_lineage_has_somewhere_to_go() -> N
 
     assert executable() == "dbt"
     assert executable({"name": "OPENLINEAGE_URL", "value": "http://openmetadata"}) == "dbt-ol"
+
+
+def reads(*states: tuple[float, list | None], reader: str = "iceberg") -> list[dict]:
+    return [{"reader": reader, "at": at, "state": state} for at, state in states]
+
+
+OLD, NEW = [10, 1, 1], [10, 2, 2]
+
+
+def problems(seen: list[dict], *allowed: list | None, readers: tuple[str, ...] = ("iceberg",)) -> list[str]:
+    """Of a build that began at 0, was writing at 2 and was over at 3."""
+    return conformance.reader_problems(seen, readers, allowed, began=0, seen=2, settled=3)
+
+
+def test_readers_that_only_see_the_old_version_then_the_new_one_pass() -> None:
+    both = reads((1.0, OLD), (5.0, NEW)) + reads((2.0, OLD), (4.0, OLD), reader="trino")
+
+    assert problems(both, OLD, NEW, readers=("iceberg", "trino")) == []
+    assert problems(reads((1.0, None), (4.0, None)), None) == []
+
+
+@pytest.mark.parametrize("partial", [[0, None, None], [4, 2, 2], [20, 1, 2], None])
+def test_an_empty_partial_mixed_or_missing_table_is_reported(partial: list | None) -> None:
+    found = problems(reads((1.0, OLD), (4.0, partial)), OLD, NEW)
+
+    assert len(found) == 1 and str(partial) in found[0]
+
+
+def test_a_new_version_that_goes_away_again_is_reported() -> None:
+    assert problems(reads((1.0, OLD), (4.0, NEW), (5.0, OLD)), OLD, NEW)
+    assert problems(reads((1.0, OLD), (4.0, NEW), (5.0, OLD)), OLD)
+
+
+@pytest.mark.parametrize("at", [(1.0, 2.5), (2.5, 5.0)])
+def test_a_reader_must_read_both_before_the_write_and_after_the_kill(at: tuple[float, float]) -> None:
+    found = problems([*reads(*((one, OLD) for one in at)), {"reader": "iceberg", "at": 4.0, "error": "refused"}], OLD)
+
+    assert "read nothing" in found[0] and "refused" in found[0]
+
+
+def test_a_failed_cleanup_does_not_hide_why_the_check_failed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    results = iter([{"namespace": "scratch"}])
+
+    def in_stage(*_args: str) -> dict:
+        try:
+            return next(results)
+        except StopIteration:
+            raise E2EError("cleanup failed") from None
+
+    monkeypatch.setattr(conformance, "_in_stage", in_stage)
+
+    with pytest.raises(E2EError, match="a partial table"), conformance._scratch(e2e_cfg(tmp_path)):
+        raise E2EError("a partial table")
+
+
+class FakeCatalog:
+    def __init__(self, location: str) -> None:
+        self._location = location
+
+    def list_tables(self, _namespace: str) -> list[str]:
+        return ["source_rows"]
+
+    def load_table(self, _name: str) -> FakeCatalog:
+        return self
+
+    def location(self) -> str:
+        return self._location
+
+
+def test_cleanup_only_ever_deletes_under_the_scratch_namespace() -> None:
+    scratch = pod_script.namespace()
+
+    assert pod_script._folder(FakeCatalog(f"s3://gold/{scratch}/source_rows")) == ("gold", f"{scratch}/")
+    with pytest.raises(ValueError):
+        pod_script._folder(FakeCatalog("s3://gold/customers/source_rows"))
