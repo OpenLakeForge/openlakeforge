@@ -89,6 +89,12 @@ gate exist, and this decision is rewritten to say how it binds.
   it ran without errors on tables Polars, DuckDB and Spark built, and
   removed their expired snapshots, those snapshots' data files and an orphan
   file.
+- Compaction is an option of the same job (`compact`, off by default, #173).
+  Where Polaris catalogs Gold, the run pod runs the Bergman binary from the
+  project-code image, with the stage's token and storage key and no pod or
+  image of its own. It only compacts: expiry and orphan cleanup stay with
+  Floe. Enforced by: `compact_gold` in
+  `packages/runtime/openlakeforge_runtime/gold_compaction.py`.
 
 ## Boundaries
 
@@ -114,3 +120,5 @@ gate exist, and this decision is rewritten to say how it binds.
 - 2026-12-18 (#1945): D1 to D6 added; D6 proposed, not built.
 - 2026-12-21 (#1975): Consequences: Floe maintains Gold wherever Polaris
   catalogs it.
+- 2026-12-26 (#173): Consequences: compaction with Bergman as an option of
+  `gold_maintenance`.

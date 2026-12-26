@@ -1,4 +1,6 @@
 ARG PYTHON_BASE_IMAGE=python:3.12.16-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+ARG BERGMAN_IMAGE=ghcr.io/hupe1980/bergman:0.6.0@sha256:67320663908c6bc8db5b5a73fb2d46e0e12dd71419f48afad80a2c950e010207
+FROM ${BERGMAN_IMAGE} AS bergman
 FROM ${PYTHON_BASE_IMAGE}
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -15,6 +17,10 @@ WORKDIR /opt/openlakeforge
 # read-only to it.
 RUN groupadd --gid 10001 olf \
     && useradd --uid 10001 --gid 10001 --create-home --home-dir /home/olf --shell /usr/sbin/nologin olf
+
+# A static binary that compacts Gold tables inside the maintenance run pod
+# (openlakeforge_runtime/gold_compaction.py).
+COPY --from=bergman /usr/local/bin/bergman /usr/local/bin/bergman
 
 COPY images/project-code/pyproject.toml images/project-code/requirements.lock ./
 
