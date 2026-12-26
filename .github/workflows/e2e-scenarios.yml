@@ -134,7 +134,7 @@ jobs:
 
       - name: Install Chromium for the operator journey screenshots
         # Playwright is not a dependency of olf, so it is added to this install only.
-        if: env.SCENARIO == 'observability'
+        if: contains(fromJSON('["observability", "query-duckdb"]'), env.SCENARIO)
         env:
           PLAYWRIGHT_VERSION: "1.64.1"
         run: |

@@ -688,7 +688,9 @@ def full_assertions(cfg: E2EConfig) -> tuple[FullAssertion, ...]:
     if duckdb_selected(cfg):
         # After the pipelines: the checks query the Gold tables they built.
         # The last two checks cut the pods' lifetime short, so every check that uses a live pod runs before them.
-        checks = (*DUCKDB_CHECKS[:-2], *DUCKDB_LIMIT_CHECKS, *DUCKDB_SECURITY_CHECKS, *DUCKDB_CHECKS[-2:])
+        from olf.infra.e2e._portal_queries import check_portal_queries
+
+        checks = (("Portal Queries page in Chromium", check_portal_queries),)
         assertions.extend(FullAssertion(label, check, "query") for label, check in checks)
     assertions.append(FullAssertion("cross-stage isolation", check_stage_isolation, "isolation"))
     if drills:

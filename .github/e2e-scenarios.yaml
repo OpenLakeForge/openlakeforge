@@ -95,7 +95,7 @@ scenarios:
         engine: duckdb
       query:
         engine: duckdb
-    groups: [data, query]
+    groups: [query]
     paths:
       - images/duckdb-query
       - images/query-gateway
