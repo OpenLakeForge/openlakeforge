@@ -514,7 +514,8 @@ Kubernetes nodes', which need more.
   the same time, and with two heavy ones it was gone. More than two were not
   measured.
 - Trino keeps the memory it grew to: the last row was read 2 to 4 minutes after
-  the last query. A DuckDB pod ends 15 minutes after its person's last query,
+  the last query. A DuckDB pod ends 15 minutes after its person's last query, or
+  8 hours after it started if that comes first. Here the 15 minutes applied,
   and the last row was read after that.
 - Memory was read every few seconds, so a shorter peak can be missed.
 
