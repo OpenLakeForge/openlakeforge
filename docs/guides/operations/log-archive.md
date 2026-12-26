@@ -56,33 +56,33 @@ s3://openlakeforge-ops/platform/logs/v2/namespace=olf-system/date=2026-11-16/hou
 | `run_id` | label `dagster/run-id`, else the `dagster-run-<id>` pod name | Best effort |
 | `message` | the log line | A string, never merged into the record |
 | `missing` | the record builder | The best-effort fields it could not fill, so absence is visible; an absent field is left out, not written as `null` |
-| `dedup_key` | `<container_id>:<time>:<offset>` | `offset` from the tail input's `Offset_Key`; a replay of one line produces the same key |
+| `dedup_key` | `<container_id>:<time>:<offset>` | `offset` from the tail input's `offset_key`; a replay of one line produces the same key |
 
 ```json
 {"schema":"openlakeforge.k8s_log.v2","time":"2026-11-16T09:41:07.123456789Z","stage":"dev","namespace":"olf-dev","component":"floe","pod":"floe-sales-x7k2p","container":"runner","container_id":"3f9c0a41d5e2","stream":"stderr","run_id":"8f1c2d4e-0b7a-4c55-9a10-2f6e7a3b9c01","message":"2026-11-16 09:41:07 ERROR contract violated: orders.amount","missing":["domain","product"],"dedup_key":"3f9c0a41d5e2:2026-11-16T09:41:07.123456789Z:48213"}
 ```
 
-The record is built by a Lua filter from the file name (`Path_Key`), the CRI timestamp and the labels the `kubernetes`
+The record is built by a Lua filter from the file name (`path_key`), the CRI timestamp and the labels the `kubernetes`
 filter adds. It writes a fresh table, so nothing a workload prints can add or replace a field. The v1 layout, written
 by the CronJob, is `<base>/k8s/namespace=<ns>/date=<D>/hour=<HH>/k8s-logs-<stamp>.ndjson.gz` with
 `schema: openlakeforge.k8s_log.v1`, partitioned by when it was archived.
 
 ## Collector configuration
 
-The configuration is rendered by `infra/terraform/modules/observability/log-collector` (`fluent-bit.conf.tftpl`).
+The configuration is rendered by `infra/terraform/modules/observability/log-collector` (`fluent-bit.yaml.tftpl`).
 
 | Setting | Value | Why |
 | --- | --- | --- |
-| Input | one `tail` per collected namespace, `Path /var/log/containers/*_<namespace>_*.log`, `multiline.parser cri`, its own `DB` file, `Read_from_Head On`, `Refresh_Interval 5`, `Skip_Long_Lines On`, `Buffer_Max_Size 1M` | The file name picks the route; a pod started while the collector was down is read from its first line |
-| Buffering | `storage.type filesystem` on every input; engine chunks bounded by `storage.total_limit_size` (256M) | A collector restart or an object-store outage keeps the chunks |
-| Metadata | `kubernetes` filter with `Merge_Log Off`, `Annotations Off`, `Use_Kubelet Off` | A workload's JSON stays a string in `message`; annotations can carry customer text; `nodes/proxy` is not requested |
-| Re-tag | `rewrite_tag` to `<namespace>.<date>.<hour>`, `Emitter_Mem_Buf_Limit 20M`, service `Flush 1` | One flush interval of ingest fits the emitter, measured lossless at about 6 MB/s with the store reachable |
-| Output | `out_s3` per stage, `use_put_object On`, `compression gzip`, `total_file_size 8M`, `upload_timeout 5m` | `PutObject` leaves no unfinished multipart uploads |
+| Input | one `tail` per collected namespace, `path: /var/log/containers/*_<namespace>_*.log`, `multiline.parser: cri`, its own `db` file, `read_from_head: on`, `refresh_interval: 5`, `skip_long_lines: on`, `buffer_max_size: 1M` | The file name picks the route; a pod started while the collector was down is read from its first line |
+| Buffering | `storage.type: filesystem` on every input; engine chunks bounded by `storage.total_limit_size` (256M) | A collector restart or an object-store outage keeps the chunks |
+| Metadata | `kubernetes` with `merge_log: off`, `annotations: off`, `use_kubelet: off` | A workload's JSON stays a string in `message`; annotations can carry customer text; `nodes/proxy` is not requested |
+| Re-tag | `rewrite_tag` to `<namespace>.<date>.<hour>`, a processor of the input, as the metadata and record steps are | It writes the record to the input's chunk on disk before the read offset is saved. As a filter it held the record in memory after that, and a killed collector lost the line |
+| Output | `out_s3` per stage, `use_put_object: on`, `compression: gzip`, `total_file_size: 8M`, `upload_timeout: 5m` | `PutObject` leaves no unfinished multipart uploads |
 | Spool | `store_dir` per stage, `store_dir_limit_size` 512M (never `0`, which is unlimited) | The loss point of a long outage, sized and alerted on |
-| Retries | `retry_limit` 1000000, `retry_exhausted_action quarantine`, `quarantine_dir_limit_size` 128M | The default of 5 retries moved a file out of the spool within about a minute, where nothing resends it; retrying until the spool limit makes that limit the loss point. A quarantined file leaves the spool budget, so it has its own |
-| Connect timeout | `net.connect_timeout 2` | A store that drops packets holds the output for two connect timeouts per attempt; at the 10 s default the output took in almost nothing and records overflowed the emitter |
+| Retries | `retry_limit` 1000000, `retry_exhausted_action: quarantine`, `quarantine_dir_limit_size` 128M | The default of 5 retries moved a file out of the spool within about a minute, where nothing resends it; retrying until the spool limit makes that limit the loss point. A quarantined file leaves the spool budget, so it has its own |
+| Connect timeout | `net.connect_timeout: 2` | A store that drops packets holds the output for two connect timeouts per attempt; at the 10 s default the output takes in almost nothing |
 | State | `hostPath` `/var/lib/openlakeforge/log-collector` | A replaced pod on the same node keeps its offsets, chunks and spool |
-| Telemetry | `HTTP_Server On`, `Health_Check On` | The engine's S3 output metrics are not used for delivery health ([below](#when-delivery-stops)) |
+| Telemetry | `http_server: on`, `health_check: on` | The engine's S3 output metrics are not used for delivery health ([below](#when-delivery-stops)) |
 
 ## Read logs
 
@@ -183,7 +183,7 @@ A stage whose pods log nothing reads like a stalled collector. The component nam
 | Node replaced or its state directory lost | Offsets and spooled files are lost with it: lines not yet uploaded, and lines of pods that ended while no collector ran, cannot be recovered. |
 | A line longer than 1 MB | Skipped. |
 | A burst the collector cannot read before the kubelet rotates the file | Lost, with no indicator. The kubelet keeps 5 files of 10 MiB per container by default. |
-| Store drops packets while ingest is fast | Each upload attempt holds the S3 output for two connect timeouts, so it takes in less than the stage ingests and the excess is lost at the re-tag emitter before the spool limit, with no error and no counter. Measured at 5000 lines/s of 1 KB: about 95% lost at the 10 s default connect timeout, 20% at 2 s. Accepted as residual loss. |
+| Store drops packets while ingest is fast | Each upload attempt holds the S3 output for two connect timeouts, so it takes in less than the stage ingests. The input then stops reading at `mem_buf_limit` and catches up from the log files once the store answers: with a store that stopped answering for 15 s, none of 75,000 lines of 1 KB written at 5000 lines/s was lost. What the kubelet rotates away before the collector catches up is lost, as in the row above. |
 | Pod deleted while the collector was down | Its unread lines are gone with the kubelet's files. |
 | Pod gone before the metadata lookup | Its labels are absent; `missing` names the fields. Routing does not depend on them. |
 

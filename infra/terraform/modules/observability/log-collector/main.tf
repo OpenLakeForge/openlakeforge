@@ -10,7 +10,7 @@ locals {
   probe_enabled = var.probe_image != null
   probe_stages  = [for stage in sort(keys(var.routes)) : "--stage=${stage}=spool-${stage}"]
 
-  config = templatefile("${path.module}/templates/fluent-bit.conf.tftpl", {
+  config = templatefile("${path.module}/templates/fluent-bit.yaml.tftpl", {
     routes                = var.routes
     bucket                = var.bucket
     region                = var.s3_region
@@ -125,7 +125,7 @@ resource "kubernetes_config_map_v1" "collector" {
   }
 
   data = {
-    "fluent-bit.conf" = local.config
+    "fluent-bit.yaml" = local.config
     "record.lua"      = local.record_lua
   }
 }
@@ -158,7 +158,7 @@ resource "kubernetes_daemon_set_v1" "collector" {
           image             = var.image
           image_pull_policy = "IfNotPresent"
           command           = ["/fluent-bit/bin/fluent-bit"]
-          args              = ["-c", "/fluent-bit/etc/fluent-bit.conf"]
+          args              = ["-c", "/fluent-bit/etc/fluent-bit.yaml"]
 
           port {
             name           = "http"
