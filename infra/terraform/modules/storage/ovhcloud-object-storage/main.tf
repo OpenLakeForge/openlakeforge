@@ -1,4 +1,4 @@
-# OVHcloud Object Storage behind the object-store seam (#1619): the same ten outputs as modules/storage/seaweedfs.
+# OVHcloud Object Storage behind the object-store seam: the same ten outputs as modules/storage/seaweedfs.
 #
 # Terraform holds no key and no bucket here. The `ovh` provider would put a key in state, and ADR 0014 keeps a secret
 # an adapter generates in the cluster. A create-if-missing Job makes the buckets and one Public Cloud user per

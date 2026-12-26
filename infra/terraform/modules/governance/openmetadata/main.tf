@@ -15,7 +15,7 @@ locals {
   # lock olf's bootstrap out: custom-oidc answers POST /users/login with 403.
   # `olf infra openmetadata deploy-metadata` applies this body through
   # PUT /api/v1/system/security/config, adding the client secret, once the
-  # issuer's host resolves in the cluster (after Traefik, #432).
+  # issuer's host resolves in the cluster (after Traefik).
   oidc_issuer = var.oidc == null ? "" : trimsuffix(var.oidc.issuer_url, "/")
   # The login's code exchange still follows the discovery document, whose
   # endpoints are the public URLs (OpenMetadata 1.13.6 has no token-URL
@@ -58,7 +58,7 @@ locals {
         serverUrl                  = var.oidc.base_url
         clientAuthenticationMethod = "client_secret_post"
         tenant                     = ""
-        # Session policy (#177). tokenValidity applies only when a refresh
+        # Session policy. tokenValidity applies only when a refresh
         # response has no id_token; max_age and prompt would make the issuer
         # re-authenticate on every renewal.
         tokenValidity = "900"

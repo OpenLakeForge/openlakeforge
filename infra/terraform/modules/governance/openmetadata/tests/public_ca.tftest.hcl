@@ -1,5 +1,5 @@
 # An issuer whose certificate chains to a public root (Let's Encrypt on a cloud) needs no CA in the JVM's trust store,
-# but OpenMetadata still gets its SSO configuration (#1819).
+# but OpenMetadata still gets its SSO configuration.
 
 # `olf check` runs module tests on a copy under .tmp/, one level deeper than the tree, so look for the files at both depths.
 mock_provider "helm" {}

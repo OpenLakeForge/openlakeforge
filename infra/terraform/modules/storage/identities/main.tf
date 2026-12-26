@@ -5,7 +5,7 @@
 # narrowed to the prefix. A prefix ends in `/` (variable validation), so it never reaches a sibling, or is "" for the
 # whole bucket; the one exception is the key of an ACTIVE.json pointer, which names the object itself. A row's
 # `workload` is the pod that holds its key: the platform API's container mounts all five of its keys, so a store whose
-# policy language runs short (Scaleway, #1947) may let them share the widest grant without widening that pod's reach.
+# policy language runs short (Scaleway) may let them share the widest grant without widening that pod's reach.
 locals {
   all_verbs = ["Read", "Write", "List"]
 

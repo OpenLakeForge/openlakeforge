@@ -20,7 +20,7 @@ resource "kubernetes_job_v1" "metastore_bootstrap" {
       spec {
         restart_policy = "Never"
 
-        # Pod Security restricted (#1727): the admin tool image's USER is the name `polaris` (uid 10000, gid 10001),
+        # Pod Security restricted: the admin tool image's USER is the name `polaris` (uid 10000, gid 10001),
         # which the kubelet cannot prove is not root, so runAsNonRoot needs the number.
         security_context {
           run_as_non_root = true

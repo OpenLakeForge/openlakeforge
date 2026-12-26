@@ -98,7 +98,7 @@ run "a_named_storage_class_is_the_claims" {
 
   assert {
     condition     = kubernetes_persistent_volume_claim_v1.data.spec[0].storage_class_name == "olf-test"
-    error_message = "spec.storage.storage_class reaches the Prometheus data claim (#1729)"
+    error_message = "spec.storage.storage_class reaches the Prometheus data claim"
   }
 }
 

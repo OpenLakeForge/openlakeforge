@@ -74,7 +74,7 @@ labels expressing intended sequence within a milestone.
 | `tools/olf/` | The `olf` CLI — uv-managed deploy tooling, contracts, artifacts, scaffolding, e2e |
 | `skills/` | Agent skills for people operating a stack with `olf`; validated by `olf check skills` |
 | `infra/terraform/environments/` | Per-environment wiring; `contracts.tf` is the contract surface |
-| `infra/terraform/foundations/` | Cluster and registry creation (kind, AKS, EKS) |
+| `infra/terraform/foundations/` | Cluster and registry creation (kind, AKS, EKS, Scaleway Kapsule, OVHcloud MKS) |
 | `infra/terraform/modules/` | Component modules grouped by capability |
 | `infra/helm/values/local/` | Helm values for the local profile |
 | `images/project-code/` | The Dagster runtime image |

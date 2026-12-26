@@ -1,4 +1,4 @@
-# Dex passes Pod Security `restricted` (#1727). The Dex image's USER is the name `dex`
+# Dex passes Pod Security `restricted`. The Dex image's USER is the name `dex`
 # (uid/gid 1001), which the kubelet cannot prove is not root, so the pod names the number.
 
 mock_provider "kubernetes" {}

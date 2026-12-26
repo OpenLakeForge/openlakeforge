@@ -1,5 +1,5 @@
 # The SSO security configuration, minus the client secret, for
-# `olf infra openmetadata deploy-metadata` to apply once the issuer resolves (#432).
+# `olf infra openmetadata deploy-metadata` to apply once the issuer resolves.
 resource "kubernetes_config_map_v1" "sso_config" {
   count = var.oidc == null ? 0 : 1
 

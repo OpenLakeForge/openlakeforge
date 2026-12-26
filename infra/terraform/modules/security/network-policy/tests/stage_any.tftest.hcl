@@ -1,4 +1,4 @@
-# A row from a whole stage namespace to `any` (the managed object store, #1627) reaches every address outside the
+# A row from a whole stage namespace to `any` (the managed object store) reaches every address outside the
 # cluster's own pod and Service ranges, and no pod by its IP.
 
 mock_provider "kubernetes" {}

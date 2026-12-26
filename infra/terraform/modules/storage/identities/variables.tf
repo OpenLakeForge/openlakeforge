@@ -148,7 +148,7 @@ variable "alerts_credentials" {
 }
 
 variable "alert_state_reader_credentials" {
-  description = "A read-only identity for the platform API's alert incidents route (#1258): Read and List on the alert evaluator's state prefix of the ops bucket. Null when the platform API or the evaluator is not deployed."
+  description = "A read-only identity for the platform API's alert incidents route: Read and List on the alert evaluator's state prefix of the ops bucket. Null when the platform API or the evaluator is not deployed."
   type = object({
     namespace               = string
     credentials_secret_name = string

@@ -1,4 +1,4 @@
-# #1126: the service probes' RBAC is exactly the Role ADR 0021 decision 7 names.
+# The service probes' RBAC is exactly the Role ADR 0021 decision 7 names.
 
 mock_provider "kubernetes" {}
 
@@ -93,7 +93,7 @@ run "probe_namespaces_refuse_kube_system" {
   expect_failures = [kubernetes_role_v1.probe]
 }
 
-# #1156: the API is told which namespaces to probe only where it holds a token.
+# The API is told which namespaces to probe only where it holds a token.
 run "settings_name_no_probe_namespace_without_probe_namespaces" {
   command = plan
 

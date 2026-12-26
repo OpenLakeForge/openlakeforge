@@ -1,4 +1,4 @@
-# spec.storage.storage_class (#1729): a named class reaches the master, filer and volume claims, and none leaves the
+# spec.storage.storage_class: a named class reaches the master, filer and volume claims, and none leaves the
 # rendered values exactly as before.
 
 variable "network_flows_file" {

@@ -1,10 +1,10 @@
 # The key the Platform API sends the gateway (ADR 0026 D8). Minted in-cluster only if missing, so Terraform never holds
-# the value (#400) and a redeploy keeps it. The shared namespace's copy is the source: it is made first, and the
+# the value and a redeploy keeps it. The shared namespace's copy is the source: it is made first, and the
 # gateway's own copy is made from it, so a Job that died between the two completes on its rerun. The Job runs in the
 # shared namespace because the query namespace is denied every egress, the API server included (ADR 0026 D4).
 locals {
   gateway_key_secret = "query-gateway-key"
-  # The Platform API mounts this one (#1996); named per stage because every stage has its own gateway.
+  # The Platform API mounts this one; named per stage because every stage has its own gateway.
   gateway_key_shared_secret = "olf-query-gateway-key-${var.stage}"
   gateway_key_name          = "query-gateway-key-${var.stage}"
   gateway_key_labels = {

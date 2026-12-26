@@ -1,5 +1,5 @@
 # The SECRET_KEY, the admin password and the Redis password are created
-# in-cluster, only if missing, so Terraform never holds a value (#400,
+# in-cluster, only if missing, so Terraform never holds a value (see
 # docs/architecture/identity/identity-credentials.md). Redeploy reuses them;
 # rotating a password is deleting the Secret and replacing this Job. Rotating
 # the key is not supported: Superset encrypts stored database passwords with it.

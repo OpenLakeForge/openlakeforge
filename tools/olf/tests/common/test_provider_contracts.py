@@ -132,6 +132,8 @@ def _topology(contract: dict, identity: dict | None = None, access: dict | None 
         "azure-provider-contracts-v3.json",
         "aws-provider-contracts-v3.json",
         "onprem-provider-contracts-v3.json",
+        "scaleway-provider-contracts-v3.json",
+        "ovhcloud-provider-contracts-v3.json",
     ],
 )
 def test_v3_provider_fixtures_match_the_strict_schema_and_topology(fixture_name: str) -> None:

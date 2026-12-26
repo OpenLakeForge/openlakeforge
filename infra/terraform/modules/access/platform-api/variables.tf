@@ -155,7 +155,7 @@ variable "log_archives" {
 }
 
 variable "log_archive_retention_days" {
-  description = "How many days the log archive keeps a line: the provider contract's logs.archive.retention_days when its retention_supported is true, else null. The monitoring capabilities state it per stage with an archive (#1327); null states none."
+  description = "How many days the log archive keeps a line: the provider contract's logs.archive.retention_days when its retention_supported is true, else null. The monitoring capabilities state it per stage with an archive; null states none."
   type        = number
   default     = null
 
@@ -233,7 +233,7 @@ variable "alert_state_reader_secret_name" {
 }
 
 variable "openmetadata_databases" {
-  description = "Each stage's catalog database as OpenMetadata names it, <catalog service>.lakehouse_<stage>, from which the API builds the FQNs of the stage's tables to read their published constraints and descriptions (#922). A stage left out has no table lookup. The API refuses to start on a stage outside `stages`."
+  description = "Each stage's catalog database as OpenMetadata names it, <catalog service>.lakehouse_<stage>, from which the API builds the FQNs of the stage's tables to read their published constraints and descriptions. A stage left out has no table lookup. The API refuses to start on a stage outside `stages`."
   type        = map(string)
   default     = {}
 

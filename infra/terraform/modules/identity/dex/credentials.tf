@@ -1,5 +1,5 @@
 # Client secrets are created in-cluster, only if missing, so Terraform never
-# holds a value: it only knows the Secret names below (#181). Redeploy reuses
+# holds a value: it only knows the Secret names below. Redeploy reuses
 # them; rotation is deleting a Secret, replacing this Job and restarting Dex.
 locals {
   client_secret_name = { for name in keys(var.clients) : name => "${var.release_name}-client-${name}" }
