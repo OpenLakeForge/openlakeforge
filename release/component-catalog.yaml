@@ -141,7 +141,7 @@ components:
     openmetadata_ingestion: docker.io/openmetadata/ingestion-base:2.1.2@sha256:b89e1eafd0b277dd04e1c7b1b1c5ffc000110a0b5adb0676cbcec5fec45e8fef
     openmetadata_server: docker.io/openmetadata/server:2.1.2@sha256:0a9eebfc52f076373d3e4b2fb7cc9986b638f0ee3d75a2ef532ee3eee2ced515
     traefik: docker.io/traefik:v3.7.19@sha256:a6c0194dda77bcb804824580f36fa7edc56e315b1acfe933366c8b52844a78a4
-    portal: ghcr.io/openlakeforge/openlakeforge-portal:0.7.9@sha256:24c78f097a65ffacbdc13501ea8109eda3a7bab4591c6993f89130cdf1ec49fd
+    portal: ghcr.io/openlakeforge/openlakeforge-portal:0.7.10@sha256:85da84ccc37433e9c5dc907db7616b332d9e3cf00ed08756819293853c2c55f5
     cert_manager_controller: quay.io/jetstack/cert-manager-controller:v1.21.3@sha256:9f4f96a33c7774cef24466fcd85031997531a03a8d117f151126baa8d1290dcc
     cert_manager_webhook: quay.io/jetstack/cert-manager-webhook:v1.21.3@sha256:055ac8e9de6a0ba6763794838fe38944acc650f68ebe1b01dd8be079e580f458
     cert_manager_cainjector: quay.io/jetstack/cert-manager-cainjector:v1.21.3@sha256:083d0e906f8eb44e255fe4ff817ae54e49f9ed82e22f1011bb4e9e4f4b8a641f
