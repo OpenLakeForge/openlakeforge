@@ -145,3 +145,5 @@ the gateway's Role and NetworkPolicy (#1995), and `release/network-flows.yaml`.
   read a pod's Quack token, and why that is accepted.
 - 2026-12-24 (#888): D5: the agent-sandbox controller's rights are limited to the
   query namespaces.
+- 2026-12-26 (#888): D3: the Portal starts the pod when the person begins to
+  write SQL, not when the query page opens.
