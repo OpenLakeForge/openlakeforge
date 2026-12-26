@@ -202,7 +202,7 @@ Mechanics:
 [reference](../architecture/identity/identity-sessions-and-recovery.md#logout).
 Enforced by: `expiry` in `infra/terraform/modules/identity/dex/main.tf`;
 `sign_out_url` in `infra/terraform/environments/local/contracts.tf`;
-`OlfAuthOAuthView.logout` in `images/superset/olf_security.py`
+`LOGOUT_REDIRECT_URL` in `infra/terraform/modules/analytics/superset/olf_superset.py`
 (`tools/olf/tests/infra/test_superset_oidc.py`); the adapter's e2e, including
 parallel refreshes. No runtime test covers sign-out.
 
@@ -318,3 +318,5 @@ Enforced by: the four documents, and the e2e checks each one names.
   `ovhcloud` needs no `spec.identity`.
 - 2026-12-21 (#1949): D10: a static server serves the signed-out page when the
   portal is off.
+- 2026-12-21: D10: Superset's sign-out is its own `LOGOUT_REDIRECT_URL`, set in a
+  ConfigMap file; no decision changed.

@@ -236,7 +236,7 @@ hold no Dex token. The sign-in token response seeds one per-user OAuth2 token
 row for that database, and the access token is dropped from FAB's session
 cookie. The local `admin` and the platform API's service user hold no Dex
 token and administer, import and export only. Enforced by:
-`images/superset/olf_trino.py`, `tools/olf/olf/infra/superset.py`,
+`infra/terraform/modules/analytics/superset/olf_superset.py`, `tools/olf/olf/infra/superset.py`,
 `e2e/_superset_person.py`.
 
 **D12. OpenMetadata governs its own users, and its crawler reads with its own
@@ -358,3 +358,5 @@ query` needs `issuer: github`, which AWS has no adapter for. Enforced by:
 - 2026-12-18: D4 covers the Polars, DuckDB and Spark compute engines; with one
   of them on a store without STS, activation refuses a revision older than
   runtime contract 2.
+- 2026-12-21: D11: Superset's per-user Trino settings are a ConfigMap file
+  (`olf_superset.py`) instead of modules in the image; no decision changed.

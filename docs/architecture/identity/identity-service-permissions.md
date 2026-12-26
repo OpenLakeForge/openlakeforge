@@ -63,10 +63,11 @@ in the design below:
   default roles and `NoOwner-Rule` before it enables SSO (OM-12); the payloads are
   unverified at runtime.
 
-Built for Superset: `images/superset/olf_oidc.py` (settings derived from the
-contract), `olf_security.py` (user info from `role_claim`, `olf_viewer`,
-`olf_no_access`, the session bound), `modules/analytics/superset` (client
-Secret copy, wiring), and the exact `/oauth-authorized/olf` redirect URI.
+Built for Superset: `modules/analytics/superset/olf_superset.py` (settings
+derived from the contract, user info from `role_claim`, the session bound),
+mounted in every Superset pod as a ConfigMap, `modules/analytics/superset`
+(client Secret copy, wiring), and the exact `/oauth-authorized/olf` redirect
+URI. The image holds no OpenLakeForge code.
 Also built: the `olf_data_access` schema grants. `olf infra report import` adds
 `schema_access` on `[<database>].[<schema>]` for every dataset in the imported
 bundle (`superset.bundle_schema_perms`, `SupersetClient.grant_permissions`),
@@ -119,23 +120,23 @@ Read for the **V** marks: Superset 6.1.0
 | `Alpha` | Everything not admin-only and not SQL Lab, including `all_datasource_access` and `all_database_access`. Writes datasets, imports and exports, alerts and reports, CSV upload | **V** `_is_alpha_pvm`, `ALPHA_ONLY_*` |
 | `Gamma` | `Alpha` minus alpha-only items. Writes charts and dashboards, reads datasets, sees only data granted to it | **V** `_is_gamma_pvm`, `GAMMA_READ_ONLY_MODEL_VIEWS` |
 | `sql_lab` | SQL Lab only (`SQLLAB_ONLY_PERMISSIONS`) | **V** |
-| `olf_viewer` (custom) | `PUBLIC_ROLE_PERMISSIONS`: read dashboards and charts, dashboard filter state, chart data. Excludes SQL Lab, saved queries, security, import, annotation layers, CSS templates, alerts | **V** `PUBLIC_ROLE_PERMISSIONS`, `PUBLIC_EXCLUDED_VIEW_MENUS` |
+| `Public` | With `PUBLIC_ROLE_LIKE = "Public"` (Superset 7): read dashboards and charts, dashboard filter state, chart data. Excludes SQL Lab, saved queries, security, import, annotation layers, CSS templates, alerts. Held by `viewer` | **V** `PUBLIC_ROLE_PERMISSIONS`, `PUBLIC_EXCLUDED_VIEW_MENUS` |
 | `olf_data_access` (custom) | Only `schema_access` grants for the product Gold schemas. Held by `analyst` and `viewer` | **D**, built |
-| `olf_no_access` (custom) | No permissions. The registration role for users with no recognised role | **D** |
+| `olf_no_access` (custom) | No permissions. The registration role, so a user with no recognised role signs in and sees nothing, and `AUTH_ROLE_PUBLIC`, so an anonymous visitor holds nothing. FAB creates it at startup | **V** `create_db` |
 
-`Admin` and `Alpha` see all data. `Gamma` and `olf_viewer` see a dashboard only
+`Admin` and `Alpha` see all data. `Gamma` and `Public` see a dashboard only
 if it is published and the user can access its datasets, or the user owns it
 (`DashboardAccessFilter`, **V**). The imported dashboards are `published: true`
 (`lakehouse_code/dashboards/superset/*/dashboards`).
 
-### Creating `olf_viewer` and the data scope (D)
+### Creating the viewer role and the data scope (D)
 
 | Piece | How |
 | --- | --- |
-| Custom security manager | `CUSTOM_SECURITY_MANAGER` subclass of `SupersetSecurityManager`. `sync_role_definitions` is overridden: call the parent, then `set_role("olf_viewer", self._is_public_pvm, pvms)` and create `olf_no_access` empty. `superset init` runs in the chart init Job on every install and upgrade (**V** chart `init.initscript`; that `init` calls `sync_role_definitions` is **T**), so the roles are declarative and re-created after drift. `_is_public_pvm` is private API: a unit test must assert the resulting permission list, so a Superset bump that changes it fails loudly |
-| Data scope | `olf_data_access` holds `schema_access` on `[<database>].[<schema>]` (**V** `get_schema_perm` format when no catalog is set). `olf infra report import` already holds an Admin client; after importing it ensures each imported dataset's schema is in the role through the FAB role-permission REST API (`FAB_ADD_SECURITY_API` is on by default, **V** `config.py`; the exact endpoint is **T**). The schema list comes from the imported dataset files, not from a list in code (AGENTS rule 5) |
+| Viewer role | Superset 7's own `Public`, filled by `superset init` (`sync_role_definitions`, which runs in the chart init Job on every install and upgrade) when `PUBLIC_ROLE_LIKE = "Public"`, so the role is declarative and re-created after drift. No security-manager subclass. Because FAB also gives `Public` to anonymous visitors, `AUTH_ROLE_PUBLIC` names `olf_no_access` instead, and `Public` has only the signed-in viewers as holders |
+| Data scope | The init script creates `olf_data_access` empty with `fab import-roles`. It holds `schema_access` on `[<database>].[<schema>]` (**V** `get_schema_perm` format when no catalog is set). `olf infra report import` already holds an Admin client; after importing it ensures each imported dataset's schema is in the role through the FAB role-permission REST API (`FAB_ADD_SECURITY_API` is on by default, **V** `config.py`; the exact endpoint is **T**). The schema list comes from the imported dataset files, not from a list in code (AGENTS rule 5) |
 | Why not `DASHBOARD_RBAC` | It would need a per-dashboard role assignment at import; schema scope is one grant per schema. Revisit if per-dashboard audiences are wanted |
-| `Public` role | Not used. `Public` is also the anonymous role; a separate name keeps unauthenticated access impossible by construction |
+| Anonymous role | `AUTH_ROLE_PUBLIC` is `olf_no_access`, which holds nothing, so unauthenticated access stays impossible although `Public` carries permissions. A change to that setting would show dashboards to anyone, which is why `tests/infra/test_superset_oidc.py` asserts it |
 
 ### Allowed and denied actions
 
@@ -143,7 +144,7 @@ Columns are the canonical role and the native roles its users hold (**V** from
 `release/identity-roles.yaml` plus the table above). Cells are the target; the
 basis is the source rule named on the right.
 
-| Action | platform-admin (`Admin`) | data-engineer (`Alpha`) | analyst (`Gamma` + `olf_data_access`) | viewer (`olf_viewer` + `olf_data_access`) | Basis |
+| Action | platform-admin (`Admin`) | data-engineer (`Alpha`) | analyst (`Gamma` + `olf_data_access`) | viewer (`Public` + `olf_data_access`) | Basis |
 | --- | --- | --- | --- | --- | --- |
 | View published dashboards | Allow, all | Allow, all | Allow, granted schemas | Allow, granted schemas | `DashboardAccessFilter`, `can_access_all_datasources` |
 | Create and edit own charts and dashboards | Allow | Allow | Allow, on granted datasets | **Deny** | `can_write Chart/Dashboard` in Admin, Alpha, Gamma; not in `PUBLIC_ROLE_PERMISSIONS` |
@@ -163,13 +164,13 @@ what a connection can read.
 
 | Setting | Value |
 | --- | --- |
-| `AUTH_TYPE` | `AUTH_OAUTH`, one provider named `olf`, Authlib `server_metadata_url` from `issuer_url`. `authlib` is added to `images/superset/Dockerfile`; it is not in Superset's `requirements/base.txt` (**V**) |
+| `AUTH_TYPE` | `AUTH_OAUTH`, one provider named `olf`, Authlib `server_metadata_url` from `issuer_url`. `authlib` comes with the base image |
 | Client secret | `secretKeyRef` env, `configOverrides` reads `os.environ`, nothing inline. Superset runs per stage but the contract Secret is in the shared namespace and a `secretKeyRef` cannot cross namespaces (**V** `environments/local/main.tf`), so the Secret is replicated into each analytics stage namespace, as the ingestion-bot Secret is. OpenMetadata runs in the shared namespace and needs no copy |
-| User info | Override `oauth_user_info`: read the claim named by `role_claim` from the ID token, string or list, and return it as `role_keys`. No claim name appears in Superset code except through the contract. The username is namespaced (`oidc-<preferred_username>`): `auth_user_oauth` finds a user by username and, with sync on, rewrites its roles (**V**), so an issuer user named `admin` must not resolve to the local `admin` account |
-| `AUTH_ROLES_MAPPING` | Expanded from the contract: every claim value of `role_mapping[r]` maps to the grant of `r`: `platform-admin` to `["Admin"]`, `data-engineer` to `["Alpha"]`, `analyst` to `["Gamma", "olf_data_access"]`, `viewer` to `["olf_viewer", "olf_data_access"]`. Several roles give the union (**V** `get_roles_from_keys`), consistent with monotonic grants |
+| User info | Register an `oauth_user_info_getter` from `FLASK_APP_MUTATOR` (FAB's own providers read only `groups`): read the claim named by `role_claim` from the ID token, string or list, and return it as `role_keys`. No claim name appears in Superset code except through the contract. The username is namespaced (`oidc-<preferred_username>`): `auth_user_oauth` finds a user by username and, with sync on, rewrites its roles (**V**), so an issuer user named `admin` must not resolve to the local `admin` account |
+| `AUTH_ROLES_MAPPING` | Expanded from the contract: every claim value of `role_mapping[r]` maps to the grant of `r`: `platform-admin` to `["Admin"]`, `data-engineer` to `["Alpha"]`, `analyst` to `["Gamma", "olf_data_access"]`, `viewer` to `["Public", "olf_data_access"]`. Several roles give the union (**V** `get_roles_from_keys`), consistent with monotonic grants |
 | `AUTH_ROLES_SYNC_AT_LOGIN` | `True`: a returning user's roles are replaced at every login, so a removed role is removed (**V** `auth_user_oauth`) |
-| `AUTH_USER_REGISTRATION` | `True`; `AUTH_USER_REGISTRATION_ROLE = "olf_no_access"`. FAB adds this role on top of mapped ones for every user (**V** `_oauth_calculate_user_roles`), so it must carry nothing |
-| No recognised role | The perimeter answers first with the role-restricted 403 (ADR 0014). Natively: override `auth_user_oauth` to return no user when the mapped set is empty, and override the auth view's failure path to render a 403 page ("no OpenLakeForge role assigned"). It must not redirect to `/login/`, which would loop through the silent renewal below (**V** `oauth_authorized` redirects on failure) |
+| `AUTH_USER_REGISTRATION` | `True`; `AUTH_USER_REGISTRATION_ROLE = "olf_no_access"`. FAB adds this role on top of mapped ones for every user (**V** `_oauth_calculate_user_roles`), so it must carry nothing. A user with no mapped role therefore signs in with no permission instead of being refused |
+| No recognised role | The perimeter answers first with the role-restricted 403 (ADR 0014), and Dex's GitHub connector refuses a user in no mapped team. Superset itself no longer refuses: such a user signs in holding only `olf_no_access`, so every Superset page answers with its native 403 |
 
 ### Local administrator and automation (class 2)
 
@@ -193,8 +194,8 @@ lifetime is 31 days.
 | --- | --- | --- |
 | `PERMANENT_SESSION_LIFETIME` | 15 min | Upper bound on cookie age |
 | `SESSION_REFRESH_EACH_REQUEST` | `False` | Stops the every-request refresh |
-| Absolute-age check | At login store `olf_login_at` in the session; a `before_request` hook logs the user out when older than 15 min | Re-signing on any session write (CSRF token, flash message) would otherwise slide the bound. The stored value is inside the signed cookie, so replaying an old cookie fails the check. This is what makes the bound non-sliding |
-| Auto-redirect | In the custom security manager: `register_superset_auth_view = False` and `authoauthview` set to a subclass whose `login()` with no provider redirects to `/login/olf` | Expiry sends the user through the issuer, which answers silently while the SSO session lives, and `AUTH_ROLES_SYNC_AT_LOGIN` re-reads the claim. Without it the user clicks a provider button |
+| Absolute-age check | A `flask_login.user_logged_in` handler stores `olf_login_at` in the session at an issuer login; a `before_request` hook logs the user out when older than 15 min | Re-signing on any session write (CSRF token, flash message) would otherwise slide the bound. The stored value is inside the signed cookie, so replaying an old cookie fails the check. This is what makes the bound non-sliding |
+| Login page | Superset 7's own, with one provider button | Expiry sends the user to the login page; one click goes through the issuer, which answers silently while the SSO session lives, and `AUTH_ROLES_SYNC_AT_LOGIN` re-reads the claim |
 | Logout | `/logout/` is in the platform logout chain (#176) | Policy: platform-wide |
 
 Bounds for Superset: role **change** (demotion) takes effect within 15 min
@@ -339,7 +340,7 @@ and asserts the status (2xx or 403).
 | SS-6 | Each role | Read the role set Superset stored for the user | Equals the table row (catches a mapped-but-wrong role) |
 | SS-7 | platform-admin demoted to viewer, session open | Admin-only call after the session age passes 15 min; and with continuous activity throughout | Deny; the activity must not extend it |
 | SS-8 | data-engineer role removed | Request through the perimeter; then the stale native session | Perimeter 403 within 5 min; native cookie refused by 15 min |
-| SS-9 | An identity Dex admits that carries no Superset role, perimeter bypassed by port-forward. No current fixture provides it: the stub's no-team login is refused by Dex at its callback (`e2e/_perimeter.py`), so it never reaches Superset | Complete the Superset login | Native 403 page, no redirect loop, no `olf_no_access` session |
+| SS-9 | An identity Dex admits that carries no Superset role, perimeter bypassed by port-forward. No current fixture provides it: the stub's no-team login is refused by Dex at its callback (`e2e/_perimeter.py`), so it never reaches Superset | Complete the Superset login | Native 403 page, no redirect loop; the session holds only `olf_no_access` and every Superset page is denied |
 | SS-10 | Two users on one browser, logout between | Second user reads first user's data | Deny (no surviving session) |
 | SS-11 | Automation | `olf infra report import` and the OpenMetadata Superset ingestion run with SSO on | Succeed unattended |
 | OM-1 | viewer, analyst | Search and read an asset | Allow |

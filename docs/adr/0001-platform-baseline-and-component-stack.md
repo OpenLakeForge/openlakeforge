@@ -88,12 +88,13 @@ S3-compatibility workarounds. Enforced by: the `seaweedfs` chart pin in
 `release/component-catalog.yaml`.
 
 **D8. Superset runs a custom image and reads Trino read-only.** The image
-extends `apache/superset` with the `trino` and `psycopg2-binary` drivers and a
-patch for Trino Iceberg partition discovery, so startup never depends on a
-package index. Superset connects to Trino with `allow_dml: false`, holds no
+extends `apache/superset` with the `trino` driver and nothing else (the base
+already carries `psycopg2`), so startup never depends on a package index. The
+sign-in and per-user Trino settings are deployment configuration, a ConfigMap
+file the Superset module mounts. Superset connects to Trino with `allow_dml: false`, holds no
 copy of the data, and uses the platform PostgreSQL for metadata and a
 chart-managed Redis for cache and workers. Enforced by:
-`images/superset/Dockerfile` and the database template in
+`images/superset/Dockerfile`, `infra/terraform/modules/analytics/superset/olf_superset.py` and the database template in
 `tools/olf/olf/common/scaffold/_templates.py`.
 
 **D9. Slim and Full are the two supported footprints from one codebase.** Slim
@@ -153,3 +154,7 @@ Enforced by: `olf check components`.
   0026).
 - 2026-12-22 (#890): D9: a Slim stack whose engines need no Trino deploys none,
   on `local` and `onprem`.
+- 2026-12-21: D8: the Superset image is the official 7.0 base plus the Trino
+  driver, with no OpenLakeForge code and no Trino partition patch; the sign-in
+  and Trino settings are a ConfigMap, using Superset 7's own logout redirect and
+  `Public` role.

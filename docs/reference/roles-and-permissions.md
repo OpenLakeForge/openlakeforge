@@ -127,8 +127,9 @@ table access from the token the query carries (see
 | User and role administration | yes | no | no | no |
 
 `analyst` and `viewer` see the Gold schemas of the imported dashboards. SQL Lab
-is for administrators only. The `viewer` role is a custom read-only role
-(`olf_viewer`), because Superset has no read-only dashboard role of its own.
+is for administrators only. The `viewer` role is Superset's `Public`
+role, which holds its read-only dashboard permissions (`PUBLIC_ROLE_LIKE`); the
+anonymous role is a different, empty one.
 
 > [!NOTE]
 > These rows are the design in the permission specification and the pinned

@@ -165,8 +165,7 @@ Caused by another project, or waiting for its release.
 
 | Debt | Effect today | What removes it |
 | --- | --- | --- |
-| Superset treats Iceberg `$partitions` metadata fields as partition columns, so SQL Lab previews can fail. The image patches it | `patch_trino_iceberg_partitions.py` runs at image build | The fix, [apache/superset#41055](https://github.com/apache/superset/pull/41055), was merged on 2026-06-23. Superset 6.1.0, the pinned base, does not have it; `7.0.0rc3` does, and #1954 tries it. Delete the patch and retest previews when the base moves |
-| Superset needs a custom image | It adds the Trino, PostgreSQL and OAuth drivers and three OpenLakeForge modules (`olf_oidc.py`, `olf_security.py`, `olf_trino.py`) | Only the patch above can go. The image stays while sign-in and per-person Trino access live in those modules |
+| Superset needs a custom image | It adds the Trino driver to the official 7.0 base; the sign-in and per-person Trino settings are a ConfigMap, not image code | A Superset image or chart option that ships the Trino driver. Installing it at startup is ruled out (ADR 0001 D8) |
 | The OpenMetadata Dagster connector is registered but never triggered: on 1.13.6 it queried the `PipelineRuns` GraphQL type, and Dagster 1.x uses `Runs` | No pipeline metadata from Dagster in OpenMetadata | Check it again on the pinned 2.1.2, which nobody has done. If it is fixed, trigger the pipeline; if not, report it upstream |
 
 ## POC/Production Hardening Debt
