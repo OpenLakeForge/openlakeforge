@@ -4,7 +4,7 @@ Both checks read the archive the way the platform API does, through `LogArchive`
 The emitters are Jobs in the stage namespace labelled `dagster/run-id`, the label the collector's Lua filter turns into
 `run_id`. They run the k8s-bootstrap image, which is already prefetched into kind.
 
-The S3 output buffers for `upload_timeout` (5m, `fluent-bit.conf.tftpl`) before it writes an object, so every wait
+The S3 output buffers for `upload_timeout` (5m, `fluent-bit.yaml.tftpl`) before it writes an object, so every wait
 below is sized in minutes. Local only: the collector is a Slim and Full kind component and the reader needs the
 SeaweedFS port-forward.
 """

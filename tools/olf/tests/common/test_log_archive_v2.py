@@ -524,7 +524,7 @@ def test_the_deadline_still_stops_a_long_scan_of_objects_inside_the_window(store
 
 # Hour partitions: the collector keys an object by the date and hour of its records.
 TEMPLATE = Path(__file__).resolve().parents[4] / (
-    "infra/terraform/modules/observability/log-collector/templates/fluent-bit.conf.tftpl"
+    "infra/terraform/modules/observability/log-collector/templates/fluent-bit.yaml.tftpl"
 )
 DAY_PREFIX = "activations/dev/logs/v2/namespace=olf-dev/date=2026-11-16/"
 
