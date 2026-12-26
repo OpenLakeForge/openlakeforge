@@ -662,6 +662,55 @@ def test_a_failed_gold_table_on_polaris_fails_the_run_after_the_others_are_maint
     assert [call["table"] for call in calls] == ["sales_gold.daily", "sales_gold.weekly"]
 
 
+_COMPACT = {"ops": {"maintain_gold": {"config": {"compact": True}}}}
+
+
+def test_gold_is_compacted_only_when_asked_and_before_floe_expires_snapshots(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _gold_pyiceberg(monkeypatch, {"sales_gold": ["daily"]})
+    floe_calls_before: list[int] = []
+
+    def compact_gold(catalog: Any, schemas: list[str], *, dry_run: bool, log: Any) -> list[dict]:
+        floe_calls_before.append(len(calls))
+        return [{"schema": "sales_gold", "table": "daily", "dry_run": dry_run, "compaction": "succeeded"}]
+
+    monkeypatch.setattr(product_dagster.gold_compaction, "compact_gold", compact_gold)
+
+    default = product_dagster._gold_maintenance_job().execute_in_process()
+    assert floe_calls_before == []
+    assert "compaction" not in _gold_metadata(default)
+
+    calls.clear()
+    asked = product_dagster._gold_maintenance_job().execute_in_process(run_config=_COMPACT)
+    assert asked.success
+    assert floe_calls_before == [0]
+    assert _gold_metadata(asked)["compaction"][0]["compaction"] == "succeeded"
+
+
+def test_a_failed_compaction_fails_the_run_after_floe_maintained_the_tables(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _gold_pyiceberg(monkeypatch, {"sales_gold": ["daily"]})
+
+    def compact_gold(*args: Any, **kwargs: Any) -> list[dict]:
+        raise RuntimeError("bergman plan exited 1")
+
+    monkeypatch.setattr(product_dagster.gold_compaction, "compact_gold", compact_gold)
+
+    result = product_dagster._gold_maintenance_job().execute_in_process(run_config=_COMPACT, raise_on_error=False)
+
+    assert not result.success
+    assert [call["table"] for call in calls] == ["sales_gold.daily"]
+
+
+def test_compaction_is_refused_where_polaris_does_not_catalog_gold(monkeypatch: pytest.MonkeyPatch) -> None:
+    trino = _FakeTrino(["daily"])
+    _gold(monkeypatch, trino)
+    monkeypatch.setenv("OPENLAKEFORGE_CATALOG_IMPLEMENTATION", "catalog.aws_glue")
+
+    result = product_dagster._gold_maintenance_job().execute_in_process(run_config=_COMPACT, raise_on_error=False)
+
+    assert not result.success
+    assert trino.statements == []
+
+
 def test_gold_on_aws_still_goes_through_trino(monkeypatch: pytest.MonkeyPatch) -> None:
     trino = _FakeTrino(["daily"])
     _gold(monkeypatch, trino)

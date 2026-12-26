@@ -90,6 +90,7 @@ Terraform, Helm, kubectl, and kind are provisioned by `olf toolchain` rather tha
 | Image | Reference |
 | --- | --- |
 | agent_sandbox_controller | `registry.k8s.io/agent-sandbox/agent-sandbox-controller:v1.0.15@sha256:31481ec7aaa0f41dfa051be08dd1229c33b2e81eb2c5cc6229ede91bd1f3a6f0` |
+| bergman | `ghcr.io/hupe1980/bergman:0.6.0@sha256:67320663908c6bc8db5b5a73fb2d46e0e12dd71419f48afad80a2c950e010207` |
 | cert_manager_acmesolver | `quay.io/jetstack/cert-manager-acmesolver:v1.21.3@sha256:c8c1225bb2fe8ab37a330b77f0d8c2ee6a41210fcb54fc07ca606ab9a022b8b7` |
 | cert_manager_cainjector | `quay.io/jetstack/cert-manager-cainjector:v1.21.3@sha256:083d0e906f8eb44e255fe4ff817ae54e49f9ed82e22f1011bb4e9e4f4b8a641f` |
 | cert_manager_controller | `quay.io/jetstack/cert-manager-controller:v1.21.3@sha256:9f4f96a33c7774cef24466fcd85031997531a03a8d117f151126baa8d1290dcc` |

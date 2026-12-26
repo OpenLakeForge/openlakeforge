@@ -192,6 +192,22 @@ a Trino, so the job also runs on stacks without one where Polaris catalogs Gold.
 | `older_than_days` | `7` | `expire_snapshots(retention_threshold)`. A snapshot expires only when older than this and outside `retain_last`. |
 | `retain_last` | `10` | `expire_snapshots(retain_last)`, as for Silver: the newest snapshots are always kept. Trino also keeps the current snapshot and every branch or tag head. |
 | `orphan_delay_days` | `7` | `remove_orphan_files(retention_threshold)`. Keep it longer than the longest dbt run. |
+| `compact` | `false` | Rewrite small files first, with [Bergman](https://github.com/hupe1980/bergman). Only where Polaris catalogs Gold; the run fails elsewhere. |
+
+The default Gold models replace the whole table on each build, so they need no
+compaction. Set `compact` for incremental models, which add files on every
+build. Bergman rewrites a partition when at least 5 files and 30 % of its files
+are small, or when 10 % of its rows are deleted, and leaves it alone until its
+newest file is an hour old. The replaced files stay until their snapshot
+expires. With `dry_run`, the job only reports which tables are `due`. The
+`compaction` metadata has one result per table:
+
+- `conflicted`: a dbt build committed first; the next run retries.
+- `skipped`: the table has files imported through PyIceberg's `add_files`, whose
+  columns Bergman 0.6.0 can swap.
+
+A compaction killed midway can leave unfinished multipart uploads, which only a
+bucket lifecycle rule removes.
 
 Both paths refuse either value below 7 days. Trino refuses it below `iceberg.expire-snapshots.min-retention` /
 `iceberg.remove-orphan-files.min-retention` (7 days; the Trino chart sets
