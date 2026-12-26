@@ -158,150 +158,45 @@ removed {
   }
 }
 
-resource "kubernetes_service_account_v1" "credentials" {
-  metadata {
-    name      = "${var.release_name}-credentials"
-    namespace = var.namespace
-    labels    = local.labels
-  }
-}
+module "credentials" {
+  source = "../../security/secret-job"
 
-# `create` cannot be limited by resourceNames, so it covers every Secret in the
-# namespace (ADR 0017 exception E1); reading is limited to the Secrets this Job
-# owns there.
-resource "kubernetes_role_v1" "credentials" {
-  for_each = local.credential_secret_names
-
-  metadata {
-    name      = "${var.release_name}-credentials"
-    namespace = each.key
-    labels    = local.labels
-  }
-  rule {
-    api_groups = [""]
-    resources  = ["secrets"]
-    verbs      = ["create"]
-  }
-  rule {
-    api_groups     = [""]
-    resources      = ["secrets"]
-    resource_names = each.value
-    verbs          = ["get"]
-  }
-  # The auth config and the gateway's config-hash annotation live in the
-  # module's own namespace.
-  dynamic "rule" {
-    for_each = each.key == var.namespace ? [1] : []
-    content {
-      api_groups     = [""]
-      resources      = ["secrets"]
-      resource_names = [local.auth_secret_name]
-      verbs          = ["patch"]
-    }
-  }
-  dynamic "rule" {
-    for_each = each.key == var.namespace ? [1] : []
-    content {
-      api_groups     = ["apps"]
-      resources      = ["deployments"]
-      resource_names = [local.s3_service_name]
-      verbs          = ["get", "patch"]
+  name           = "${var.release_name}-credentials"
+  namespace      = var.namespace
+  image          = var.bootstrap_job_image
+  script         = local.credentials_script
+  container_name = "credentials"
+  job_label      = "seaweedfs-credentials"
+  labels         = local.labels
+  # The auth config and the gateway's config-hash annotation live in the module's own namespace.
+  roles = {
+    for namespace, names in local.credential_secret_names : namespace => {
+      namespace    = namespace
+      secret_names = names
+      extra_rules = [for rule in [
+        { api_groups = [""], resources = ["secrets"], resource_names = [local.auth_secret_name], verbs = ["patch"] },
+        { api_groups = ["apps"], resources = ["deployments"], resource_names = [local.s3_service_name], verbs = ["get", "patch"] },
+      ] : rule if namespace == var.namespace]
     }
   }
 }
 
-resource "kubernetes_role_binding_v1" "credentials" {
-  for_each = kubernetes_role_v1.credentials
-
-  metadata {
-    name      = each.value.metadata[0].name
-    namespace = each.key
-    labels    = local.labels
-  }
-  role_ref {
-    api_group = "rbac.authorization.k8s.io"
-    kind      = "Role"
-    name      = each.value.metadata[0].name
-  }
-  subject {
-    kind      = "ServiceAccount"
-    name      = kubernetes_service_account_v1.credentials.metadata[0].name
-    namespace = var.namespace
-  }
+moved {
+  from = kubernetes_service_account_v1.credentials
+  to   = module.credentials.kubernetes_service_account_v1.this
 }
 
-resource "kubernetes_job_v1" "credentials" {
-  metadata {
-    name      = "${var.release_name}-credentials-${substr(sha256("${local.credentials_script}${var.bootstrap_job_image}"), 0, 10)}"
-    namespace = var.namespace
-    labels    = local.labels
-  }
+moved {
+  from = kubernetes_role_v1.credentials
+  to   = module.credentials.kubernetes_role_v1.this
+}
 
-  spec {
-    backoff_limit = 3
+moved {
+  from = kubernetes_role_binding_v1.credentials
+  to   = module.credentials.kubernetes_role_binding_v1.this
+}
 
-    template {
-      metadata {
-        labels = merge(local.labels, {
-          "openlakeforge.io/job"       = "seaweedfs-credentials"
-          "openlakeforge.io/readiness" = "required"
-        })
-      }
-
-      spec {
-        restart_policy       = "Never"
-        service_account_name = kubernetes_service_account_v1.credentials.metadata[0].name
-
-        # Pod Security restricted (#1727): the image runs as root, so use `nobody`. kubectl caches discovery under $HOME,
-        # which is `/` for that user, so HOME points at /tmp.
-        security_context {
-          run_as_non_root = true
-          run_as_user     = 65534
-          run_as_group    = 65534
-          seccomp_profile {
-            type = "RuntimeDefault"
-          }
-        }
-
-        container {
-          name    = "credentials"
-          image   = var.bootstrap_job_image
-          command = ["/bin/sh", "-ec"]
-          args    = [local.credentials_script]
-
-          env {
-            name  = "HOME"
-            value = "/tmp"
-          }
-
-          security_context {
-            run_as_non_root            = true
-            allow_privilege_escalation = false
-            capabilities {
-              drop = ["ALL"]
-            }
-          }
-
-          resources {
-            requests = {
-              cpu    = "10m"
-              memory = "32Mi"
-            }
-            limits = {
-              memory = "128Mi"
-            }
-          }
-        }
-      }
-    }
-  }
-
-  wait_for_completion = true
-
-  timeouts {
-    create = "5m"
-    update = "5m"
-  }
-
-  depends_on = [kubernetes_role_binding_v1.credentials]
+moved {
+  from = kubernetes_job_v1.credentials
+  to   = module.credentials.kubernetes_job_v1.this
 }

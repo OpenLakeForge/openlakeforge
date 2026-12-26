@@ -92,7 +92,7 @@ resource "helm_release" "seaweedfs" {
     }),
   ])
 
-  depends_on = [kubernetes_job_v1.credentials]
+  depends_on = [module.credentials]
 }
 
 resource "kubernetes_service_v1" "bucket_virtual_host" {

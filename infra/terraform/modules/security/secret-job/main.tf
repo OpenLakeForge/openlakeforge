@@ -39,6 +39,15 @@ resource "kubernetes_role_v1" "this" {
     resource_names = each.value.secret_names
     verbs          = ["get"]
   }
+  dynamic "rule" {
+    for_each = each.value.extra_rules
+    content {
+      api_groups     = rule.value.api_groups
+      resources      = rule.value.resources
+      resource_names = rule.value.resource_names
+      verbs          = rule.value.verbs
+    }
+  }
 }
 
 resource "kubernetes_role_binding_v1" "this" {

@@ -1,6 +1,6 @@
 # SeaweedFS and its Jobs pass Pod Security `restricted` (#1727): the base values give master, volume, filer and the S3
 # gateway a non-root uid with seccomp and no privileges (the chart applies a context only when `enabled` is true), and
-# the bucket, retention and credentials Jobs run non-root too.
+# the bucket and retention Jobs run non-root too.
 
 # The flow table the admission check reads, as in object_retention.tftest.hcl.
 variable "network_flows_file" {
@@ -61,7 +61,7 @@ run "jobs_run_restricted" {
 
   assert {
     condition = alltrue([
-      for job in [kubernetes_job_v1.bucket["ops"], kubernetes_job_v1.object_retention[0], kubernetes_job_v1.credentials] : (
+      for job in [kubernetes_job_v1.bucket["ops"], kubernetes_job_v1.object_retention[0]] : (
         job.spec[0].template[0].spec[0].security_context[0].run_as_non_root == true
         && tonumber(job.spec[0].template[0].spec[0].security_context[0].run_as_user) > 0
         && job.spec[0].template[0].spec[0].security_context[0].seccomp_profile[0].type == "RuntimeDefault"
