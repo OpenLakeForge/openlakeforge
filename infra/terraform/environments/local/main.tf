@@ -97,7 +97,7 @@ locals {
       { "${local.alerts_prefix}history/" = 30 },
     )
   }
-  # The guide on main, not at the release tag (#1344): main keeps the last release's version until the next one is
+  # The guide on main, not at the release tag: main keeps the last release's version until the next one is
   # prepared, so the tag is older than every build after it and 404s on a page added since. Only the latest
   # pre-release is maintained, and the anchors are the AlertKind values, which do not change.
   runbook_base_url = coalesce(var.runbook_base_url, "https://github.com/OpenLakeForge/openlakeforge/blob/main/docs/guides/operations/alerts.md")
@@ -124,7 +124,7 @@ locals {
   # capability gate below. Nothing here re-reads the Deployment Profile.
   enabled_stages   = { for name, stage in var.stages : name => stage if stage.enabled }
   analytics_stages = { for name, stage in local.enabled_stages : name => stage if stage.analytics }
-  # Stages with a coordinator: none when olf deploys no Trino (a Slim stack whose engines need none, #890).
+  # Stages with a coordinator: none when olf deploys no Trino (a Slim stack whose engines need none).
   trino_stages    = var.trino_enabled ? local.enabled_stages : {}
   governed_stages = { for name, stage in local.enabled_stages : name => stage if stage.governance }
   # Shared services are provisioned once for the whole deployment, so
@@ -136,7 +136,6 @@ locals {
   # The provider contract still exports the v2 single-stage shape, so one
   # stage has to be the one a runtime consumer resolves. DEV is that stage
   # wherever it is enabled -- every promotion sources from it (ADR 0011).
-  # #114 replaces this with the v3 stage index.
   selected_stage           = contains(keys(local.enabled_stages), "dev") ? "dev" : sort(keys(local.enabled_stages))[0]
   selected_stage_namespace = local.stage_namespaces[local.selected_stage]
 
@@ -159,7 +158,7 @@ locals {
 
   # Pod Security Admission, onprem only: namespace labels take precedence over a stricter cluster default. The node log
   # collector mounts hostPath and runs as root, so it has a namespace of its own and that one is privileged; the shared
-  # namespace and the stages enforce restricted (#1727), except the shared one with access enabled: Traefik takes
+  # namespace and the stages enforce restricted, except the shared one with access enabled: Traefik takes
   # hostPorts 80 and 443 there (helm/values/local/traefik.yaml), which baseline and restricted both refuse. Warn and
   # audit stay at restricted so anything that regresses is visible in the shared namespace even when it is privileged.
   log_collector_namespace = "olf-log-collector"
@@ -180,7 +179,7 @@ locals {
 
   # One isolated metadata database per stage-scoped service instance, plus the
   # shared OpenMetadata one. Two Dagster instances sharing a database would
-  # corrupt each other's run state; #134 completes the rest of that isolation.
+  # corrupt each other's run state.
   stage_databases = merge(
     {
       for name in keys(local.enabled_stages) : "dagster_${name}" => {
@@ -263,9 +262,8 @@ resource "kubernetes_namespace_v1" "stage" {
   }
 }
 
-# The identity a stage's workloads run as. #114 binds storage and catalog
-# permissions to it; here it exists so every stage-scoped pod already has a
-# distinct, stage-labelled principal to attach them to.
+# The identity a stage's workloads run as. It gives every stage-scoped pod a
+# distinct, stage-labelled principal to attach storage and catalog permissions to.
 resource "kubernetes_service_account_v1" "stage_runtime" {
   for_each = local.stage_service_accounts
 
@@ -290,7 +288,7 @@ module "postgresql" {
 
 module "seaweedfs" {
   source = "../../modules/storage/seaweedfs"
-  # The customer's own store replaces it (#1697): its buckets, Services and retention are the customer's.
+  # The customer's own store replaces it: its buckets, Services and retention are the customer's.
   count = local.external_store ? 0 : 1
 
   namespace          = kubernetes_namespace_v1.shared.metadata[0].name
@@ -336,7 +334,7 @@ module "storage_identities" {
     ops_bucket_name         = var.ops_bucket_name
     prefixes                = local.log_reader_prefixes
   } : null
-  # One read-only key per stage for its quality manifests (#1186).
+  # One read-only key per stage for its quality manifests.
   quality_reader_credentials = local.platform_api_enabled ? {
     for name in keys(local.enabled_stages) : name => {
       namespace               = kubernetes_namespace_v1.shared.metadata[0].name
@@ -377,7 +375,7 @@ module "storage_identities" {
     quality_prefixes        = [for name in sort(keys(local.enabled_stages)) : "activations/${name}/run-artifacts/quality/"]
     policy_stages           = sort(keys(local.enabled_stages))
   } : null
-  # The platform API's read-only view of the evaluator's state (#1258), only where both run.
+  # The platform API's read-only view of the evaluator's state, only where both run.
   alert_state_reader_credentials = local.platform_api_enabled && local.alerts_enabled ? {
     namespace               = kubernetes_namespace_v1.shared.metadata[0].name
     credentials_secret_name = "platform-api-alert-state-s3-creds"
@@ -507,7 +505,7 @@ module "cert_manager" {
   base_domain        = local.base_domain
 }
 
-# #1991: agent-sandbox, in a namespace of its own, for the DuckDB query engine's per-person pods.
+# agent-sandbox, in a namespace of its own, for the DuckDB query engine's per-person pods.
 module "agent_sandbox" {
   source = "../../modules/query/agent-sandbox"
   count  = local.agent_sandbox_enabled ? 1 : 0
@@ -648,17 +646,17 @@ module "platform_api" {
   s3_endpoint_url        = local.object_store.contract.endpoint
   s3_region              = local.object_store.contract.region
   log_reader_secret_name = local.object_store.log_reader_secret_name
-  # The retention the contract reports as applied, and none where it is not (#1327).
+  # The retention the contract reports as applied, and none where it is not.
   log_archive_retention_days = local.provider_contracts.shared.observability.logs.archive.retention_supported ? local.provider_contracts.shared.observability.logs.archive.retention_days : null
-  # Quality summaries (#1186): each stage's manifests, read with its own key.
+  # Quality summaries: each stage's manifests, read with its own key.
   quality_manifests           = { for name in keys(local.enabled_stages) : name => "${local.artifact_base_uri}/activations/${name}/" }
   quality_reader_secret_names = local.object_store.quality_reader_secret_names
-  # Open alert incidents (#1258): the evaluator's state, read with its own read-only key.
+  # Open alert incidents: the evaluator's state, read with its own read-only key.
   alerts_state_base_uri          = local.alerts_enabled ? "${local.artifact_base_uri}/${local.alerts_prefix}" : null
   alert_state_reader_secret_name = local.object_store.alert_state_reader_secret_name
   # The run quality and incident answers link the same runbook page as the alert evaluator's notifications.
   runbook_base_url = local.runbook_base_url
-  # Publication lag (#798): the summary each governed stage's reconciler writes, read with the files key below,
+  # Publication lag: the summary each governed stage's reconciler writes, read with the files key below,
   # which already holds Read on the ops bucket. Slim has no reconciler and no entry.
   quality_sync_summaries = { for name in keys(local.governed_stages) : name => "${local.artifact_base_uri}/activations/${name}/quality-sync/summary.json" }
   # The FQN root of each governed stage's tables in OpenMetadata, as the quality reconciler is given it.
@@ -826,7 +824,7 @@ module "dex" {
   clients           = local.identity_client_redirects
   public_clients    = local.identity_public_clients
   # superset requests olf-cli's audience so its per-user token (aud olf-cli +
-  # superset) passes Trino's and Polaris's audience check unchanged (#968).
+  # superset) passes Trino's and Polaris's audience check unchanged.
   trusted_peers       = { for name in local.identity_public_clients : name => ["perimeter", "superset"] }
   postgresql_contract = module.postgresql.contract
 
@@ -837,7 +835,7 @@ module "dex" {
 
 # Ingress and perimeter became optional (block presence in the profile); keep
 # the state of clusters that already have them. SeaweedFS did too, once a
-# customer's own store could replace it (#1697).
+# customer's own store could replace it.
 moved {
   from = module.seaweedfs
   to   = module.seaweedfs[0]
@@ -1053,7 +1051,7 @@ module "dagster" {
   run_pod_resources = local.run_pod_resources
 
   # Not module.openmetadata: olf writes the ingestion-bot Secret these pods mount
-  # after the apply (#562), and the release does not wait for its pods.
+  # after the apply, and the release does not wait for its pods.
   depends_on = [
     module.trino,
     module.postgresql,
@@ -1176,7 +1174,7 @@ locals {
   # metrics, on either side: a dropped workload alone would still leave its
   # rows' ingress into the stages (F48) and the platform API's egress to it (F45).
   metrics_pods = [for name in ["prometheus", "kube-state-metrics"] : local.network_flows.workloads[name]]
-  # A customer's store (#1697) is outside the cluster: the rows that let consumers reach SeaweedFS become rows to its
+  # A customer's store is outside the cluster: the rows that let consumers reach SeaweedFS become rows to its
   # addresses on its port, and the rows between SeaweedFS's own pods go.
   seaweedfs_name = local.network_flows.workloads.seaweedfs["app.kubernetes.io/name"]
   storage_port   = try(tonumber(regex("^https?://(?:\\[[^]]*\\]|[^/:?#]+):([0-9]+)", var.storage_endpoint)[0]), try(startswith(var.storage_endpoint, "https://"), false) ? 443 : 80)

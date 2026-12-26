@@ -1,4 +1,4 @@
-"""`olf infra state` for onprem's Kubernetes backend (#1728): the Secret and Lease Terraform keeps in the customer's
+"""`olf infra state` for onprem's Kubernetes backend: the Secret and Lease Terraform keeps in the customer's
 namespace. Nothing here writes to the cluster, and nothing of the state is read beyond its `serial` and `lineage`."""
 
 from __future__ import annotations

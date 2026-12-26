@@ -73,19 +73,19 @@ run "the_key_secret_is_minted_once_and_copied_to_the_shared_namespace_for_the_pl
 
   assert {
     condition = (
-      kubernetes_job_v1.gateway_key.metadata[0].namespace == "olf-system"
+      module.gateway_key.job.metadata[0].namespace == "olf-system"
       && output.gateway_key_secret_name == "olf-query-gateway-key-dev"
-      && strcontains(kubernetes_job_v1.gateway_key.spec[0].template[0].spec[0].container[0].args[0], "kubectl create secret generic \"query-gateway-key\" -n \"olf-dev-query\"")
-      && strcontains(kubernetes_job_v1.gateway_key.spec[0].template[0].spec[0].container[0].args[0], "exists; keeping it")
+      && strcontains(module.gateway_key.job.spec[0].template[0].spec[0].container[0].args[0], "kubectl create secret generic \"query-gateway-key\" -n \"olf-dev-query\"")
+      && strcontains(module.gateway_key.job.spec[0].template[0].spec[0].container[0].args[0], "exists; keeping it")
     )
     error_message = "the Job runs where the API server is reachable, keeps an existing key and writes both copies"
   }
 
   assert {
     condition = (
-      kubernetes_role_v1.gateway_key_query.rule[1].resource_names == toset(["query-gateway-key"])
-      && kubernetes_role_v1.gateway_key_shared.rule[1].resource_names == toset(["olf-query-gateway-key-dev"])
-      && kubernetes_role_v1.gateway_key_query.rule[1].verbs == toset(["get"])
+      module.gateway_key.roles["query"].rule[1].resource_names == toset(["query-gateway-key"])
+      && module.gateway_key.roles["shared"].rule[1].resource_names == toset(["olf-query-gateway-key-dev"])
+      && module.gateway_key.roles["query"].rule[1].verbs == toset(["get"])
     )
     error_message = "the Job reads only the two Secrets it makes"
   }
@@ -113,8 +113,8 @@ run "a_recreated_query_namespace_gets_a_new_key_job" {
 
   assert {
     condition = (
-      kubernetes_job_v1.gateway_key.metadata[0].name == "${local.gateway_key_name}-${substr(sha256("${local.gateway_key_script}${var.bootstrap_job_image}uid-two"), 0, 10)}"
-      && kubernetes_job_v1.gateway_key.metadata[0].name != "${local.gateway_key_name}-${substr(sha256("${local.gateway_key_script}${var.bootstrap_job_image}uid-one"), 0, 10)}"
+      module.gateway_key.job.metadata[0].name == "${local.gateway_key_name}-${substr(sha256("${local.gateway_key_script}${var.bootstrap_job_image}uid-two"), 0, 10)}"
+      && module.gateway_key.job.metadata[0].name != "${local.gateway_key_name}-${substr(sha256("${local.gateway_key_script}${var.bootstrap_job_image}uid-one"), 0, 10)}"
     )
     error_message = "the Job name follows the query namespace's UID, so a recreated namespace gets its key published again"
   }

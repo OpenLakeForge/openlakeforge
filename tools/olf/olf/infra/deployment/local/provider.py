@@ -46,14 +46,14 @@ def _needs_owned_cluster[**P, R](
     method: Callable[Concatenate[LocalProvider, P], R],
 ) -> Callable[Concatenate[LocalProvider, P], R]:
     """Refuse a mutating step on a cluster olf did not make: its steps are kind-only and its teardown assumes
-    ownership (#802). Every path to a mutation (deploy, destroy, `platform apply`, project deploys) ends in one."""
+    ownership. Every path to a mutation (deploy, destroy, `platform apply`, project deploys) ends in one."""
 
     @wraps(method)
     def guarded(self: LocalProvider, *args: P.args, **kwargs: P.kwargs) -> R:
         if not self.context.has_foundation:
             raise DeploymentPreconditionError(
                 f"provider {self.context.provider.value!r} cannot be deployed to or destroyed yet: the cluster "
-                "is yours, and olf's kind-only steps and ownership-safe teardown are tracked in #802. "
+                "is yours, and olf's steps here are kind-only and its teardown assumes it made the cluster. "
                 "plan, doctor, status and forward work."
             )
         return method(self, *args, **kwargs)

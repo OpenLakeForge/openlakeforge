@@ -82,7 +82,7 @@ def test_a_client_is_deleted_regenerated_by_a_targeted_apply_and_its_consumers_r
     apply = apply_that_regenerates(kubectl, "dex-client-perimeter", applied)
     rotation = rotate(tmp_path, kubectl, platform_apply=apply)
 
-    job = "module.dex[0].kubernetes_job_v1.credentials"
+    job = "module.dex[0].module.credentials.kubernetes_job_v1.this"
     assert applied == [[f"-target={job}", f"-replace={job}"]]
     assert [c for c in kubectl.calls if c[0] != "get"] == [
         ("delete", "secret", "dex-client-perimeter"),

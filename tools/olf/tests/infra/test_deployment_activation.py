@@ -85,6 +85,7 @@ class _Helm:
         self.secret_suffix = "creds"
         self.fails = False
         self.status_error: str | None = None
+        self.release_status = "deployed"
         # Each namespace's revisions as (chart, values): Helm keeps the chart a revision was installed with.
         self.history: dict[str, list[tuple[Path, dict]]] = {}
 
@@ -93,7 +94,8 @@ class _Helm:
             return SimpleNamespace(ok=False, stdout="", stderr=self.status_error)
         if namespace in self.ready:
             revision = len(self.history.get(namespace, ()))
-            return SimpleNamespace(ok=True, stdout=json.dumps({"version": revision}), stderr="")
+            release = {"version": revision, "info": {"status": self.release_status}}
+            return SimpleNamespace(ok=True, stdout=json.dumps(release), stderr="")
         return SimpleNamespace(ok=False, stdout="", stderr="Error: release: not found")
 
     def platform_globals(self, namespace: str) -> dict[str, str]:
@@ -987,6 +989,16 @@ def test_reapplying_repairs_a_release_that_drifted_to_another_activation(harness
     reapplied = harness.deploy("dev")
 
     assert reapplied == activation
+    assert len(harness.helm.rollouts) == 2
+
+
+def test_reapplying_repairs_a_release_helm_marks_failed(harness) -> None:
+    """Its labels already name the activation, so only the status tells."""
+    harness.deploy("dev")
+    harness.helm.release_status = "failed"
+
+    harness.deploy("dev")
+
     assert len(harness.helm.rollouts) == 2
 
 

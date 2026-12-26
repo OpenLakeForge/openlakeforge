@@ -136,7 +136,7 @@ def render_compatibility_matrix(catalog: dict[str, Any], repo_root: str | Path =
         lines.append("")
         lines.append(
             "Terraform, Helm, kubectl, and kind are provisioned by `olf toolchain` "
-            "(#127) rather than installed by the consumer; versions below are what "
+            "rather than installed by the consumer; versions below are what "
             "the current release provisions."
         )
         lines.append("")
@@ -183,7 +183,7 @@ def render_compatibility_matrix(catalog: dict[str, Any], repo_root: str | Path =
         "credentials (provider contract `stages.<stage>.storage.sts_endpoint`). On a store without STS, Trino "
         "reads with the stage's key from a Secret; the contract accepts that only for the generic S3-compatible "
         "adapter, the local root proves it against SeaweedFS's S3 port (`storage_sts = false`), and no external store "
-        "is qualified for it (#336, #337). AWS on Polaris (#681) is not qualified yet."
+        "is qualified for it. AWS on Polaris (#681) is not qualified yet."
     )
     lines.append("")
 

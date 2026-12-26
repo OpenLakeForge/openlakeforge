@@ -188,5 +188,5 @@ resource "kubernetes_stateful_set_v1" "postgresql" {
 
   wait_for_rollout = true
 
-  depends_on = [kubernetes_job_v1.credentials]
+  depends_on = [module.credentials]
 }

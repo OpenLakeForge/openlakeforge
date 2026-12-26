@@ -57,7 +57,7 @@ print(json.load(t)["access_token"])
 """
 
 
-# Pod Security restricted (#1727). The ingestion-base image's USER is the name `openmetadata` (uid/gid 1000), which
+# Pod Security restricted. The ingestion-base image's USER is the name `openmetadata` (uid/gid 1000), which
 # the kubelet cannot prove is not root, so runAsNonRoot needs the number.
 _POD_SECURITY_CONTEXT: dict[str, Any] = {
     "runAsNonRoot": True,

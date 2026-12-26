@@ -29,7 +29,7 @@ run "jobs_run_restricted" {
 
   assert {
     condition = alltrue([
-      for job in [kubernetes_job_v1.bootstrap, kubernetes_job_v1.credentials] : (
+      for job in [kubernetes_job_v1.bootstrap] : (
         job.spec[0].template[0].spec[0].security_context[0].run_as_non_root == true
         && tonumber(job.spec[0].template[0].spec[0].security_context[0].run_as_user) > 0
         && job.spec[0].template[0].spec[0].security_context[0].seccomp_profile[0].type == "RuntimeDefault"
@@ -38,6 +38,6 @@ run "jobs_run_restricted" {
         && contains(job.spec[0].template[0].spec[0].container[0].security_context[0].capabilities[0].drop, "ALL")
       )
     ])
-    error_message = "the PostgreSQL Jobs must run non-root with seccomp, no escalation and every capability dropped"
+    error_message = "the PostgreSQL bootstrap Job must run non-root with seccomp, no escalation and every capability dropped"
   }
 }

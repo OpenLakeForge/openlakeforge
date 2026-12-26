@@ -1,4 +1,4 @@
-"""`spec.access` as the shared `s3-cloud` root's inputs (Scaleway and OVHcloud; #1673)."""
+"""`spec.access` as the shared `s3-cloud` root's inputs (Scaleway and OVHcloud)."""
 
 from __future__ import annotations
 

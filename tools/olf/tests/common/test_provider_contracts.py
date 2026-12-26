@@ -1651,7 +1651,7 @@ def _data_access(contract: dict) -> dict:
             lambda contract: _data_access(contract)["data-engineer"].__setitem__(
                 "prod", {"bronze": "read", "silver": "read", "gold": "read"}
             ),
-            "names bronze.*#966",
+            "names bronze.*does not cover it",
         ),
         (
             # Silver alone is no catalog role Polaris can express.

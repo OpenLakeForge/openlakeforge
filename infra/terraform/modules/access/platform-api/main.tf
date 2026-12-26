@@ -353,7 +353,7 @@ resource "kubernetes_deployment_v1" "platform_api" {
   }
 
   # The pod reads the Superset passwords and the signing key at start; their Secrets exist once the Jobs have run.
-  depends_on = [kubernetes_job_v1.superset_users, kubernetes_job_v1.query_signing_key]
+  depends_on = [kubernetes_job_v1.superset_users, module.query_signing_key]
 }
 
 resource "kubernetes_service_v1" "platform_api" {

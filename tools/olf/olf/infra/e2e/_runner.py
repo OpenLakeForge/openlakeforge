@@ -45,6 +45,7 @@ from olf.infra.e2e._exit_chain import (
     check_stopped_schedule_is_not_applicable,
 )
 from olf.infra.e2e._glossary import check_glossary_publication
+from olf.infra.e2e._gold_conformance import check_gold_conformance, check_gold_killed_build
 from olf.infra.e2e._health import check_pods_ready
 from olf.infra.e2e._ingress import (
     check_certificate_renewal,
@@ -504,6 +505,7 @@ def full_assertions(cfg: E2EConfig) -> tuple[FullAssertion, ...]:
         FullAssertion("shared Silver tables written serially", check_silver_writes_serialized, "data"),
         FullAssertion("Silver and Gold maintenance", check_iceberg_maintenance, "data"),
         FullAssertion("Gold build past the Polaris token lifetime", check_gold_outlasts_polaris_token, "data"),
+        FullAssertion("Gold engine types and schema evolution", check_gold_conformance, "data"),
     ]
     drills = cfg.spec.kind_drills
     routes = _publishes(cfg, "routes")
@@ -680,6 +682,9 @@ def full_assertions(cfg: E2EConfig) -> tuple[FullAssertion, ...]:
                 "log archive spool limit is the loss point", check_spool_limit_is_the_loss_point, "logs", tier="drill"
             )
         )
+    if drills:
+        # Kills the stage's Trino where that is the engine, so it runs after the data checks that query it.
+        assertions.append(FullAssertion("Gold build killed mid-write", check_gold_killed_build, "data", tier="drill"))
     if duckdb_selected(cfg):
         # After the pipelines: the checks query the Gold tables they built.
         # The last two checks cut the pods' lifetime short, so every check that uses a live pod runs before them.
