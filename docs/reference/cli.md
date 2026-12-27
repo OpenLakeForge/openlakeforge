@@ -92,7 +92,7 @@ All `new` commands validate the result before writing and accept
 | `olf infra plan` | Show the Terraform plan of the foundation or platform. `--detailed-exitcode` exits 2 when changes are pending; `--json` for [JSON](#json-reports). |
 | `olf infra product run <product>` | Launch a product's pipeline in a stage and wait for it (`--stage`, `-f`). `--full-refresh bronze\|gold` asks that run only for a full refresh; see [Full refresh](descriptors.md#full-refresh). |
 | `olf infra maintenance run --layer silver\|gold` | Launch the stage's Iceberg maintenance job and wait for it (`--stage`, `--dry-run`, `--json`, `-f`); prints per-table snapshots and orphans. See [Silver table maintenance](../architecture/floe-validation.md#silver-table-maintenance). |
-| `olf infra storage report` | Read-only: bytes, objects, size ranges and unfinished multipart uploads of a stage's Bronze, Silver and Gold buckets and its `activations/<stage>/` part of the ops bucket (`--stage`, `--json`, `-f`). Every provider except Azure, which it refuses. See [Storage report](#storage-report). |
+| `olf infra storage report` | Read-only: bytes, objects, size ranges and unfinished multipart uploads (`null` where they may not be listed) of a stage's Bronze, Silver and Gold buckets and its `activations/<stage>/` part of the ops bucket (`--stage`, `--json`, `-f`). Every provider except Azure, which it refuses. See [Storage report](#storage-report). |
 | `olf infra state export --output <file>` / `restore <file> --yes [--project-root <dir>]` | Onprem only: copy the platform Terraform state to a 0600 file, or push a file back with a backup first, a lineage check and no forced push or lock; also how local state moves into a remote backend. The file holds secrets. See [Exporting, restoring and moving state](deployment-profile.md#exporting-restoring-and-moving-state-onprem). |
 | `olf infra state init\|status [--project-root <dir>]` | Remote Terraform state of a cloud deployment, kept in the provider's Object Storage (Scaleway and OVHcloud). `init` creates the state bucket if it is missing, turns versioning on and, on Scaleway, closes it to every principal but the operator's key; `olf infra deploy` does the same before each foundation apply. Every other phase, `olf infra plan` included, needs the bucket to exist and stops with an error naming `olf infra state init` when it does not. OVHcloud has no bucket policies: its bucket is versioned and private to the operator's S3 user by ACL (verified 2026-12-08: a policy-less user of the same project is denied), and reachable only by users whose S3 policy grants it, such as `Resource: "*"`, so give no other user a wildcard policy (ADR 0010 D9); the foundation state holds the cluster's admin kubeconfig. `status` prints JSON: whether the bucket exists, its versioning, its policy (on OVHcloud, whether the ACL is still private) and which scopes hold a state or a lock. Both need `SCW_ACCESS_KEY`, `SCW_SECRET_KEY` and `SCW_DEFAULT_PROJECT_ID` on Scaleway, `OVH_S3_ACCESS_KEY`, `OVH_S3_SECRET_KEY` and `OVH_CLOUD_PROJECT_SERVICE` on OVHcloud. On onprem with `spec.state.backend: kubernetes`, `status` reads the Secret and Lease in your state namespace and prints JSON: the context, whether the namespace and Secret exist, the Lease and who holds it, and the state's `serial` and `lineage` (nothing else of the state is read), and `init` only checks: the namespace exists (yours to create) and your kubeconfig user may get, list, create, update and patch Secrets and get, create and update Leases there; it prints each verb, exits non-zero naming the missing ones and creates and labels nothing. On onprem with `spec.state.backend: s3`, `init` creates nothing either: it checks the bucket and its versioning, proves the store refuses a second conditional write and exits 1 if any check fails; see [the S3 backend](deployment-profile.md#specprovider). For a provider that keeps its state locally (onprem without `spec.state` included) they say so and exit 0. |
 | `olf infra query "<sql>"` | Run SQL against a stage's catalog (`--stage`, `--format table\|csv\|json`, `--file`). Every provider except AWS, which it refuses because Glue schema names are prefixed per stage. |
@@ -168,11 +168,8 @@ the object store lists: they include files Iceberg no longer references until
 removes them, and exclude old object versions on AWS. A bucket that cannot be
 listed fails the command; it is never reported as zero.
 
-Listing unfinished uploads is a separate action, `s3:ListBucketMultipartUploads`,
-on stores that tell it apart from `s3:ListBucket`. The Scaleway module does not
-grant it to the stage identity, and Scaleway documents it as required, so
-expect the report to fail there (not verified on a live deployment). On
-`onprem`, the operator's stage key needs it too if the store separates it.
+`unfinished_uploads` is `null` for ops and wherever the stage's identity may not
+list uploads, which is expected on Scaleway (not verified on a live deployment).
 
 `--json` prints the report alone on stdout; progress goes to stderr.
 
@@ -185,7 +182,7 @@ expect the report to fail there (not verified on a live deployment). On
 | `layers[].bytes` | integer | Size of every current object |
 | `layers[].objects` | integer | Number of current objects |
 | `layers[].file_sizes` | object | `objects` and `bytes` per size range: `under_1_mib`, `1_to_16_mib` (1 MiB up to, not including, 16 MiB), `16_to_128_mib` (16 MiB up to, not including, 128 MiB) and `128_mib_and_over` |
-| `layers[].unfinished_uploads` | integer or null | Multipart uploads in progress or abandoned; `null` for ops |
+| `layers[].unfinished_uploads` | integer or null | Multipart uploads in progress or abandoned; `null` for ops and where the identity may not list them |
 
 ```json
 {

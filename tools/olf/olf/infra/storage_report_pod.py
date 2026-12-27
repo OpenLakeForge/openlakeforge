@@ -22,6 +22,8 @@ SIZE_RANGES = (
 
 def measure(client: Any, *, bucket: str, prefix: str, uploads: bool) -> dict[str, Any]:
     """Totals of what `bucket` lists under `prefix`, added up page by page: a bucket may hold millions of objects."""
+    from botocore.exceptions import ClientError
+
     objects = total = 0
     sizes = {name: {"objects": 0, "bytes": 0} for name, _ in SIZE_RANGES}
     for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix):
@@ -35,7 +37,12 @@ def measure(client: Any, *, bucket: str, prefix: str, uploads: bool) -> dict[str
     unfinished = None
     if uploads:
         pages = client.get_paginator("list_multipart_uploads").paginate(Bucket=bucket, Prefix=prefix)
-        unfinished = sum(len(page.get("Uploads", [])) for page in pages)
+        try:
+            unfinished = sum(len(page.get("Uploads", [])) for page in pages)
+        except ClientError as error:
+            # Listing uploads is a right of its own on some stores (Scaleway), and the sizes do not need it.
+            if error.response["Error"]["Code"] != "AccessDenied":
+                raise
     return {"bytes": total, "objects": objects, "file_sizes": sizes, "unfinished_uploads": unfinished}
 
 

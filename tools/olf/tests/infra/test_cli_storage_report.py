@@ -34,6 +34,7 @@ class Store:
         self.objects: dict[str, dict[str, int]] = {}
         self.uploads: dict[str, list[str]] = {}
         self.refused: set[str] = set()
+        self.upload_errors: dict[str, str] = {}
 
     def get_paginator(self, operation: str) -> Any:
         store = self
@@ -43,6 +44,8 @@ class Store:
                 if Bucket in store.refused:
                     raise ClientError({"Error": {"Code": "AccessDenied", "Message": "denied"}}, operation)
                 if operation == "list_multipart_uploads":
+                    if code := store.upload_errors.get(Bucket):
+                        raise ClientError({"Error": {"Code": code, "Message": "no"}}, operation)
                     assert Bucket != "ops", "the stage identity may not list the shared bucket's uploads"
                     field, entries = "Uploads", [{"Key": key} for key in store.uploads.get(Bucket, [])]
                 else:
@@ -150,6 +153,27 @@ def test_a_refused_listing_is_an_error_and_prints_no_report(project: Path, store
     assert result.exit_code != 0
     assert "could not list the gold bucket 'dev-gold'" in result.output
     assert "AccessDenied" in result.output
+    assert result.stdout == ""
+
+
+def test_a_refused_listing_of_uploads_reads_null_and_keeps_the_sizes(project: Path, store: Store) -> None:
+    store.objects["dev-bronze"] = {"a": 5, "b": 7}
+    store.upload_errors["dev-bronze"] = "AccessDenied"
+
+    result = _report(project, "--json")
+
+    assert result.exit_code == 0, result.output
+    bronze = json.loads(result.stdout)["layers"][0]
+    assert (bronze["objects"], bronze["bytes"], bronze["unfinished_uploads"]) == (2, 12, None)
+
+
+def test_another_error_listing_uploads_fails_the_report(project: Path, store: Store) -> None:
+    store.upload_errors["dev-silver"] = "InternalError"
+
+    result = _report(project, "--json")
+
+    assert result.exit_code != 0
+    assert "could not list the silver bucket 'dev-silver'" in result.output
     assert result.stdout == ""
 
 
