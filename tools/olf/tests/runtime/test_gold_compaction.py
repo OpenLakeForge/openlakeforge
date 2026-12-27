@@ -1,6 +1,6 @@
 """`compact_gold` against real Iceberg tables on local disk, with a stand-in for the Bergman binary.
 
-The stand-in answers with the JSON Bergman 0.6.0 prints and records how it was called; the real binary is only in the
+The stand-in answers with the JSON Bergman 0.7.0 prints and records how it was called; the real binary is only in the
 project-code image.
 """
 
@@ -90,6 +90,7 @@ def _plan(*, due: tuple[str, ...] = (), **uneventful: dict[str, str]) -> dict[st
     return {
         "tables": [_entry(table, operations=[{"kind": "compact", "reason": "9 small files"}]) for table in due],
         "uneventful": [_entry(table, reason=reason) for table, reason in uneventful.items()],
+        "unexamined": [],
     }
 
 
@@ -120,9 +121,11 @@ def test_only_due_gold_tables_are_compacted_and_no_secret_is_written(catalog: Ca
     }
     assert results["customers"]["compaction"] == "healthy"
     for call in bergman.calls:
-        # A policy stored in the catalog can enable deletions; only this option keeps them out.
+        # Bergman expires snapshots by default, and a policy stored in the catalog can enable the rest.
         assert call["argv"][1:3] == ["--only", "compact"]
         config = tomllib.loads(call["config"])
+        assert config["defaults"]["snapshots"] == config["defaults"]["orphans"] == {"enabled": False}
+        assert config["defaults"]["manifests"] == {"rewrite": False}
         assert {rule["match"] for rule in config["rules"]} == {
             "openlakeforge.sales_gold.orders",
             "openlakeforge.sales_gold.customers",
@@ -132,8 +135,9 @@ def test_only_due_gold_tables_are_compacted_and_no_secret_is_written(catalog: Ca
         assert TOKEN not in call["config"] and SECRET not in call["config"]
 
 
-def test_a_table_bergman_cannot_read_is_an_error_although_it_exits_0(catalog: Catalog, bergman: _Bergman) -> None:
-    bergman.answers("plan", _plan(orders={"reason": "failed", "error": "PermissionDenied"}))
+def test_a_table_bergman_cannot_read_is_an_error_with_its_reason(catalog: Catalog, bergman: _Bergman) -> None:
+    unread = {"catalog": "openlakeforge", "namespace": ["sales_gold"], "table": "orders", "error": "PermissionDenied"}
+    bergman.answers("plan", _plan() | {"unexamined": [unread]})
 
     results = _compact(catalog)
 
@@ -142,15 +146,25 @@ def test_a_table_bergman_cannot_read_is_an_error_although_it_exits_0(catalog: Ca
     assert [call["argv"][0] for call in bergman.calls] == ["plan"]
 
 
-def test_a_table_with_imported_files_is_never_offered(catalog: Catalog, bergman: _Bergman) -> None:
-    with catalog.load_table("sales_gold.orders").transaction() as change:
-        change.set_properties({"schema.name-mapping.default": "[]"})
-    bergman.answers("plan", _plan(customers={"reason": "healthy"}))
+@pytest.mark.parametrize("namespace", [["sales_gold"], []])
+def test_a_namespace_or_catalog_that_cannot_be_listed_fails_each_of_its_tables(
+    catalog: Catalog, bergman: _Bergman, namespace: list[str]
+) -> None:
+    unlisted = {"catalog": "openlakeforge", "namespace": namespace, "error": "403 Forbidden"}
+    bergman.answers("plan", _plan() | {"unexamined": [unlisted]})
 
-    results = _compact(catalog)
+    assert {result["error"] for result in _compact(catalog).values()} == {"403 Forbidden"}
 
-    assert results["orders"]["compaction"] == "skipped"
-    assert "sales_gold.orders" not in bergman.calls[0]["config"]
+
+def test_a_table_the_plan_only_explains_is_refused_and_not_an_error(catalog: Catalog, bergman: _Bergman) -> None:
+    plan = _plan(customers={"reason": "healthy"})
+    plan["tables"] = [_entry("orders", operations=[], notes=["Bergman writes only Parquet"])]
+    bergman.answers("plan", plan)
+
+    orders = _compact(catalog)["orders"]
+
+    assert (orders["compaction"], orders["detail"]) == ("refused", "Bergman writes only Parquet")
+    assert [call["argv"][0] for call in bergman.calls] == ["plan"]
 
 
 def test_the_dry_run_reports_what_is_due_and_runs_nothing(catalog: Catalog, bergman: _Bergman) -> None:
@@ -169,7 +183,7 @@ def test_the_dry_run_reports_what_is_due_and_runs_nothing(catalog: Catalog, berg
         (_report("orders", result="conflicted", detail="branch main has changed"), 0, {"compaction": "conflicted"}),
         (_report("orders", result="refused", reason="column b was renamed"), 2, {"compaction": "refused"}),
         (_report("orders", result="failed", error="out of disk"), 2, {"error": "out of disk"}),
-        ({"tables": []}, 0, {"error": "Bergman planned this table but reported no result for it"}),
+        ({"tables": []}, 0, {"error": "Bergman's report does not mention this table"}),
     ],
 )
 def test_each_outcome_of_a_due_table(

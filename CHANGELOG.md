@@ -39,7 +39,7 @@ for how a release is cut and verified.
 ### Added
 
 - `gold_maintenance` takes `compact` (default `false`): where Polaris catalogs Gold, the run pod
-  first rewrites small files with Bergman 0.6.0, which the project-code image now carries
+  first rewrites small files with Bergman 0.7.0, which the project-code image now carries
   (about 93 MiB). Expiry and orphan cleanup stay with Floe.
 - A published `scaleway` or `ovhcloud` stack deploys the platform API at `/api`, validating every
   token against its issuer, so `olf runs list` and the Portal's run views work for a signed-in
