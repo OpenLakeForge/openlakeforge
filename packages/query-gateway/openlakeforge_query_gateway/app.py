@@ -25,6 +25,7 @@ from .execution import (
     Page,
     QueryError,
     Sessions,
+    TimeLimitError,
     UnavailableError,
 )
 from .tls import TlsConnector
@@ -52,6 +53,7 @@ class Settings:
     key_file: str
     idle_ttl: timedelta = timedelta(minutes=15)
     max_age: timedelta = timedelta(hours=8)
+    time_limit: timedelta = timedelta(minutes=15)  # of one statement
     # Where to read the issuer keys when the public issuer_url is not reachable from the pod; discovery is skipped.
     jwks_url: str | None = None
 
@@ -74,6 +76,7 @@ class Settings:
             key_file=get("KEY_FILE"),
             idle_ttl=timedelta(seconds=int(get("IDLE_TTL_SECONDS", "900"))),
             max_age=timedelta(seconds=int(get("MAX_AGE_SECONDS", "28800"))),
+            time_limit=timedelta(seconds=int(get("TIME_LIMIT_SECONDS", "900"))),
             jwks_url=environ.get(ENV + "JWKS_URL") or None,
         )
 
@@ -90,6 +93,8 @@ def _query_error(exc: QueryError) -> GatewayError:
         return GatewayError(404, "not_found", str(exc))
     if isinstance(exc, CatalogDeniedError):
         return GatewayError(403, "catalog_denied", str(exc))
+    if isinstance(exc, TimeLimitError):
+        return GatewayError(410, "time_limit", str(exc))
     if isinstance(exc, KilledError):
         return GatewayError(410, "killed", str(exc))
     if isinstance(exc, UnavailableError):
@@ -273,6 +278,6 @@ def main() -> FastAPI:
     validator = TokenValidator(settings.issuer_url, settings.audiences, settings.ca_file, settings.jwks_url)
 
     def new_sessions(release: Callable[[str, str], None]) -> Sessions:
-        return Sessions(claims, connector, release=release)
+        return Sessions(claims, connector, release=release, time_limit=settings.time_limit.total_seconds())
 
     return create_app(key, validator, claims, new_sessions, close_sessions=True)

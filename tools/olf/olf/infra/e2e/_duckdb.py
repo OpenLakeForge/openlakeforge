@@ -35,9 +35,10 @@ from olf.platform import session
 
 ANALYST = "analyst"
 ENGINEER = "data-engineer"
+VIEWER = "viewer"
 # One pair of logins for the whole run: a check signs in again and must find the same person (and their pod).
 # Alphabetical order gives the analyst the stub's lower number, so the two never share a Dex subject.
-LOGINS = {role: f"olf-e2e-duckdb-{role}-{secrets.token_hex(3)}" for role in (ANALYST, ENGINEER)}
+LOGINS = {role: f"olf-e2e-duckdb-{role}-{secrets.token_hex(3)}" for role in (ANALYST, ENGINEER, VIEWER)}
 
 CLAIMS = "sandboxclaims.extensions.agents.x-k8s.io"
 SUBJECT_ANNOTATION = "openlakeforge.io/query-subject"
@@ -473,12 +474,10 @@ def check_duckdb_idle_ttl(cfg: E2EConfig) -> None:
     only: the TTL has no profile or Terraform setting, so it is set on the Deployment and put back."""
     log.step(f"Cutting the gateway's idle TTL to {IDLE_TTL_SECONDS} s and waiting for the analyst's pod to go...")
     with _people(cfg) as client:
-        analyst, engineer = client.subject(ANALYST), client.subject(ENGINEER)
-        strangers = [c.name for c in claims(cfg, client.stage) if c.subject not in (analyst, engineer)]
-        if strangers:
-            raise E2EError(
-                f"claims {strangers} belong to nobody who queried; the viewer or a person with no team has one"
-            )
+        analyst = client.subject(ANALYST)
+        queried = {client.subject(role) for role in LOGINS}
+        if strangers := [c.name for c in claims(cfg, client.stage) if c.subject not in queried]:
+            raise E2EError(f"claims {strangers} belong to nobody who queried")
         previous = _gateway_env_now(cfg, client.stage, IDLE_TTL_ENV)
         try:
             _set_gateway_env(cfg, client.stage, IDLE_TTL_ENV, str(IDLE_TTL_SECONDS))

@@ -20,6 +20,7 @@ from olf.infra.e2e._duckdb import (
     ANALYST,
     CLAIMS,
     GATEWAY,
+    VIEWER,
     Client,
     _gold_name,
     _namespace,
@@ -49,6 +50,7 @@ NOT_GRANTED = ("Forbidden_403",)  # Polaris refusing the person
 # credential for the path it turns to its default HTTPS endpoint, which the lock stops at the CA bundle. A store
 # that was asked would answer 403.
 NO_CREDENTIAL = ("Cannot read a CA certificate bundle", "HTTP 403")
+NOT_SIGNED_IN = ("could not sign you in to the catalog",)  # Polaris refusing the person the whole catalog
 LOCKED = ("the configuration has been locked",)
 DISABLED = ("disabled by configuration", "disabled through configuration")
 FILTERED = ("only read queries",)
@@ -294,9 +296,9 @@ def _raise(problems: Sequence[str]) -> None:
         raise E2EError("\n".join(problems))
 
 
-def _attempt(client: Client, sql: str) -> tuple[int, str]:
-    """The analyst runs `sql` to its end: (200, "") when answered, else the status and message that stopped it."""
-    reply = client.call(ANALYST, "POST", client.queries(), json={"sql": sql})
+def _attempt(client: Client, sql: str, role: str = ANALYST) -> tuple[int, str]:
+    """`role` runs `sql` to its end: (200, "") when answered, else the status and message that stopped it."""
+    reply = client.call(role, "POST", client.queries(), json={"sql": sql})
     deadline = time.monotonic() + 120
     while reply.status_code == 200:
         body = reply.json()
@@ -305,7 +307,7 @@ def _attempt(client: Client, sql: str) -> tuple[int, str]:
         if time.monotonic() > deadline:
             return 0, "still running after 120 s"
         time.sleep(0.5)
-        reply = client.call(ANALYST, "GET", client.queries(f"/{body['id']}"), params={"cursor": body["next_cursor"]})
+        reply = client.call(role, "GET", client.queries(f"/{body['id']}"), params={"cursor": body["next_cursor"]})
     return reply.status_code, reply.text[:400]
 
 
@@ -371,6 +373,35 @@ def check_duckdb_grants(cfg: E2EConfig) -> None:
     log.info(f"  an unsigned GET of the Silver file from the pod: HTTP {answer['status']}")
     if answer["status"] != 403:
         problems.append(f"the store answered an unsigned read of {path} with HTTP {answer['status']}, expected 403")
+    _raise(problems)
+
+
+@diagnosed
+def check_duckdb_second_person(cfg: E2EConfig) -> None:
+    """The analyst reads a Gold table; the viewer, who has no grant on the stage, gets neither it nor its files."""
+    log.step("Checking a person without a grant is refused the Gold the analyst reads, by table and by file...")
+    contracts = load_provider_contracts_or_raise(cfg)
+    stage = _stage(cfg)
+    if row := contracts["shared"]["identity"]["roles"]["data_access"][VIEWER].get(stage):
+        raise E2EError(f"the viewer's data_access on {stage} is {row}: this check needs a person with none")
+    schema, table = _gold_name(cfg)
+    objects = stage_bucket_objects(
+        contracts, stage, ("gold",), namespace=cfg.shared_namespace or "olf-system", environ=cfg.environ
+    )
+    gold = f'select count(*) from lake."{schema}"."{table}"'
+    path = data_file(objects, table)
+    refused = {
+        f"the Gold table {schema}.{table}": (gold, NOT_GRANTED + NOT_SIGNED_IN),
+        f"the Gold file {path}": (f"select count(*) from read_parquet('s3://{path}')", NO_CREDENTIAL + NOT_SIGNED_IN),
+    }
+    problems = []
+    with _people(cfg) as client:
+        for what, (sql, markers) in refused.items():
+            client.read_all(ANALYST, client.submit(ANALYST, gold))
+            status, message = _attempt(client, sql, VIEWER)
+            log.info(f"  the viewer, {what}: HTTP {status} {message}")
+            if problem := refusal_problem(f"the viewer, {what}", status, message, markers):
+                problems.append(problem)
     _raise(problems)
 
 
@@ -594,6 +625,7 @@ DUCKDB_SECURITY_CHECKS: tuple[tuple[str, Callable[[E2EConfig], None]], ...] = (
     # The lock first: a loosened one also changes why a file read is refused, and should be named as the lock's.
     ("DuckDB pod lock refuses crafted SQL", check_duckdb_lock),
     ("DuckDB grants: Gold read, Silver and its files refused", check_duckdb_grants),
+    ("DuckDB grants: another person is refused the same Gold", check_duckdb_second_person),
     ("DuckDB network: the pod and its callers", check_duckdb_network),
     ("DuckDB Quack tokens are not readable by others", check_duckdb_token_access),
     ("DuckDB refuses an expired token and serves a fresh one", check_duckdb_token_expiry),

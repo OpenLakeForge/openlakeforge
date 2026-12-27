@@ -204,8 +204,9 @@ expires. With `dry_run`, the job only reports which tables are `due`. The
 `compaction` metadata has one result per table:
 
 - `conflicted`: a dbt build committed first; the next run retries.
-- `skipped`: the table has files imported through PyIceberg's `add_files`, whose
-  columns Bergman 0.6.0 can swap.
+- `refused`: Bergman would misread every file it had to rewrite, such as files
+  with nested columns imported through PyIceberg's `add_files`, and left the
+  table as it was. `detail` names the file and the column.
 
 A compaction killed midway can leave unfinished multipart uploads, which only a
 bucket lifecycle rule removes.

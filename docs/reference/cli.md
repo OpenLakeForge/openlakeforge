@@ -288,8 +288,9 @@ the above:
   statements, so there is no `INSERT`, `CREATE`, `SHOW` or `DESCRIBE`.
 - There is no default catalog or schema: name tables `lake.<schema>.<table>`.
 - Your first query waits up to 120 seconds for your query pod to start.
+- A query is stopped with an error 15 minutes after it started.
 - Ctrl-C cancels a query once the API has returned its id. During the submit
-  itself there is no id yet, and the statement may run until its time limit.
+  itself there is no id yet, and the statement may run until that limit.
 - A result the API cuts short is an error, not a partial answer.
 
 ## Read the platform
