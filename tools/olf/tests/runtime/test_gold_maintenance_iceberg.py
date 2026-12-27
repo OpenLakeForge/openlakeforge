@@ -15,6 +15,8 @@ pa = pytest.importorskip("pyarrow")
 from floe.config.storage import StorageDefinition  # noqa: E402
 from openlakeforge_runtime.gold_maintenance import maintain_gold_iceberg  # noqa: E402
 from pyiceberg.catalog import Catalog, load_catalog  # noqa: E402
+from pyiceberg.expressions import AlwaysTrue  # noqa: E402
+from pyiceberg.io.pyarrow import ArrowScan  # noqa: E402
 from pyiceberg.table import Table  # noqa: E402
 
 DAY = 86_400
@@ -46,6 +48,40 @@ def _age(root: Path) -> None:
     then = time.time() - 30 * DAY
     for path in _files(root):
         os.utime(path, (then, then))
+
+
+class _Clock:
+    """Simulated time: PyIceberg and Floe both read `time.time`, and files are stamped with it."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, root: Path) -> None:
+        self.root, self.now, self.stamped = root, time.time(), set()
+        monkeypatch.setattr(time, "time", lambda: self.now)
+
+    def advance(self, days: float) -> None:
+        """Stamp the files written since the last call with the current time, then move on."""
+        for path in _files(self.root).keys() - self.stamped:
+            os.utime(path, (self.now, self.now))
+            self.stamped.add(path)
+        self.now += days * DAY
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Clock:
+    return _Clock(monkeypatch, tmp_path)
+
+
+def _replaced_daily(clock: _Clock, table: Table, builds: range) -> dict[int, int]:
+    """One full replace a day; the snapshot that holds each build."""
+    snapshots = {}
+    for build in builds:
+        clock.advance(1)
+        table.overwrite(pa.table({"build": [build]}))
+        snapshots[build] = table.current_snapshot().snapshot_id
+    return snapshots
+
+
+def _rows(table: Table) -> list[dict]:
+    return table.refresh().scan().to_arrow().to_pylist()
 
 
 def _build_table(catalog: Catalog, name: str, **properties: str) -> tuple[Table, dict[int, Path]]:
@@ -164,3 +200,129 @@ def test_a_rerun_straight_after_a_run_finds_nothing_left_to_do(tmp_path: Path) -
     assert "error" not in result
     assert (result["expired_snapshots"], result["orphan_files"], result["orphan_bytes"]) == (0, 0, 0)
     assert _files(tmp_path) == before
+
+
+def _kinds(table: Table) -> dict[str, list[int]]:
+    """The size of every file under the table location, by what it is."""
+    kinds: dict[str, list[int]] = {"data": [], "manifest list": [], "manifest": [], "metadata": []}
+    for path, size in _files(_path(table.location())).items():
+        if path.suffix == ".parquet":
+            kind = "data"
+        elif path.name.endswith(".metadata.json"):
+            kind = "metadata"
+        else:
+            kind = "manifest list" if path.name.startswith("snap-") else "manifest"
+        kinds[kind].append(size)
+    return kinds
+
+
+def test_weekly_maintenance_bounds_the_storage_of_a_table_replaced_daily(tmp_path: Path, clock: _Clock) -> None:
+    # A replace is two snapshots, so the 7-day window (14) decides what stays, not the newest 10. The metadata log
+    # keeps `write.metadata.previous-versions-max` (100) earlier files, each listing that log: at 8 commits a week,
+    # every kept file has a full log, and the bytes level off, from commit 200, in week 25.
+    bounds = {"data": 7, "manifest list": 14, "manifest": 14, "metadata": 101}
+    settled, weeks, control_weeks = 25, 28, 6
+    catalog = _catalog(tmp_path)
+    catalog.create_namespace("unmaintained")
+    schema = pa.schema([("build", pa.int64())])
+    table, control = [catalog.create_table((space, "orders"), schema) for space in ("sales_gold", "unmaintained")]
+    sizes, control_sizes = [], []
+    for week in range(weeks):
+        for day in range(7):
+            clock.advance(1)
+            build = pa.table({"build": [week * 7 + day] * 1000})
+            table.overwrite(build)
+            if week < control_weeks:
+                control.overwrite(build)
+        clock.advance(1 / 24)
+        assert "error" not in _maintain(catalog)["orders"]
+        table.refresh()
+        kinds = _kinds(table)
+        assert {kind: len(files) for kind, files in kinds.items() if len(files) > bounds[kind]} == {}, week + 1
+        sizes.append(sum(map(sum, kinds.values())))
+        if week < control_weeks:
+            control_sizes.append(sum(map(sum, _kinds(control).values())))
+
+    assert max(sizes[settled:]) <= sizes[settled - 1] * 1.01
+    # the same builds without maintenance: more files and more bytes every week
+    assert control_sizes == sorted(set(control_sizes))
+    assert control_sizes[-1] > 2 * sizes[control_weeks - 1]
+    assert len(_kinds(control)["data"]) == control_weeks * 7
+    assert _rows(table) == [{"build": weeks * 7 - 1}] * 1000
+
+
+def test_daily_appends_lose_no_row_and_keep_little_besides_the_current_data(tmp_path: Path, clock: _Clock) -> None:
+    catalog = _catalog(tmp_path)
+    table = catalog.create_table(("sales_gold", "events"), pa.schema([("id", pa.int64()), ("payload", pa.binary())]))
+    rows = 0
+    for week in range(10):
+        for _ in range(7):
+            clock.advance(1)
+            # about 200 kB a day that does not compress: smaller files would make the metadata the larger part
+            payload = [os.urandom(100) for _ in range(2000)]
+            table.append(pa.table({"id": range(rows, rows + 2000), "payload": payload}))
+            rows += 2000
+        clock.advance(1 / 24)
+        assert "error" not in _maintain(catalog)["events"]
+        files = _files(_path(table.refresh().location()))
+        current = table.inspect.files()
+        # no dead data: the data on disk is exactly what the current snapshot reads
+        assert {path for path in files if path.suffix == ".parquet"} == {
+            _path(uri) for uri in current["file_path"].to_pylist()
+        }, week + 1
+        assert sum(files.values()) <= 1.25 * sum(current["file_size_in_bytes"].to_pylist()), week + 1
+
+    assert sorted(table.scan(selected_fields=("id",)).to_arrow()["id"].to_pylist()) == list(range(rows))
+
+
+def test_an_interrupted_build_is_removed_only_after_the_orphan_delay(tmp_path: Path, clock: _Clock) -> None:
+    catalog = _catalog(tmp_path)
+    table = catalog.create_table(("sales_gold", "orders"), pa.schema([("build", pa.int64())]))
+    _replaced_daily(clock, table, range(1, 4))
+    clock.advance(1)
+    committed = _files(tmp_path).keys()
+    # the build writes its data and manifests, and dies before the commit
+    table.transaction().overwrite(pa.table({"build": [99]}))
+    left = _files(tmp_path).keys() - committed
+    assert {path.suffix for path in left} == {".parquet", ".avro"}
+
+    clock.advance(1 / 24)
+    assert _maintain(catalog)["orders"]["orphan_files"] == 0
+    assert left <= _files(tmp_path).keys()
+    clock.advance(7)
+    before = _files(tmp_path).keys()
+    result = _maintain(catalog)["orders"]
+
+    assert "error" not in result
+    assert before - _files(tmp_path).keys() == left
+    assert _rows(table) == [{"build": 3}]
+
+
+def test_a_slow_build_that_maintenance_overtakes_still_commits(tmp_path: Path, clock: _Clock) -> None:
+    catalog = _catalog(tmp_path)
+    table = catalog.create_table(("sales_gold", "orders"), pa.schema([("build", pa.int64())]))
+    _replaced_daily(clock, table, range(1, 9))
+    clock.advance(1)
+    slow = table.transaction()
+    slow.overwrite(pa.table({"build": [99]}))
+    clock.advance(6)
+
+    assert _maintain(catalog)["orders"]["expired_snapshots"] > 0
+    slow.commit_transaction()
+
+    assert _rows(table) == [{"build": 99}]
+
+
+def test_a_scan_planned_before_maintenance_still_reads_its_rows(tmp_path: Path, clock: _Clock) -> None:
+    catalog = _catalog(tmp_path)
+    table = catalog.create_table(("sales_gold", "orders"), pa.schema([("build", pa.int64())]))
+    snapshots = _replaced_daily(clock, table, range(1, 15))
+    clock.advance(1 / 24)
+    # 6 days old, and no longer among the newest 10 snapshots: only its age keeps it
+    scan = table.scan(snapshot_id=snapshots[8])
+    tasks = list(scan.plan_files())
+
+    assert _maintain(catalog)["orders"]["orphan_files"] > 0
+
+    read = ArrowScan(table.metadata, table.io, scan.projection(), AlwaysTrue()).to_table(tasks)
+    assert read.to_pylist() == [{"build": 8}]

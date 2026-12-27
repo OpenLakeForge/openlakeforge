@@ -38,7 +38,7 @@ def maintenance_run(
     from olf.common.provider_contracts import ProviderContractError
     from olf.infra import maintenance
     from olf.infra.e2e._runner import configure_kubeconfig, prepare_config, prepare_kube_context
-    from olf.infra.e2e._shell import E2EError
+    from olf.infra.stage_run import StageError
 
     if layer not in maintenance.LAYERS:
         raise typer.Exit(code=fail(f"unknown --layer {layer!r}; expected silver or gold."))
@@ -60,6 +60,6 @@ def maintenance_run(
             )
             prepare_kube_context(cfg, configure_kubeconfig(cfg))
             report = maintenance.run_maintenance(cfg, layer=layer, stage=context.stage.value, dry_run=dry_run)
-    except (E2EError, DeploymentError, ProviderContractError) as exc:
+    except (StageError, DeploymentError, ProviderContractError) as exc:
         raise typer.Exit(code=fail(str(exc))) from exc
     typer.echo(json.dumps(report.as_dict(), indent=2) if json_output else maintenance.render(report))

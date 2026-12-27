@@ -35,7 +35,7 @@ def storage_report_command(
     from olf.common.provider_contracts import ProviderContractError
     from olf.infra import storage_report
     from olf.infra.e2e._runner import configure_kubeconfig, prepare_config, prepare_kube_context
-    from olf.infra.e2e._shell import E2EError
+    from olf.infra.stage_run import StageError
 
     context = deployment_context_for_profile(profile_file, stage=stage)
     provider = context.provider.value
@@ -56,6 +56,6 @@ def storage_report_command(
             )
             prepare_kube_context(cfg, configure_kubeconfig(cfg))
             report = storage_report.run_report(cfg, stage=context.stage.value)
-    except (E2EError, DeploymentError, ProviderContractError) as exc:
+    except (StageError, DeploymentError, ProviderContractError) as exc:
         raise typer.Exit(code=fail(str(exc))) from exc
     typer.echo(json.dumps(report.as_dict(), indent=2) if json_output else storage_report.render(report))

@@ -40,12 +40,6 @@ Not debt: the Jobs that keep their own copy of the Secret Job. Superset's OIDC J
 copies a Secret, and the Polaris and OpenMetadata key Jobs share their
 ServiceAccount with other Jobs.
 
-## CI and release
-
-| ID | Debt | Where | Fix | Size |
-| --- | --- | --- | --- | --- |
-| C3 | The release repeats four download-and-stamp pairs | `.github/workflows/release.yml` | One matrix, when the release workflow next changes | S |
-
 ## Tests
 
 About 5,950 tests hold 114,000 lines. The size is breadth, not copy-paste, so do
@@ -125,7 +119,6 @@ Work that this repository owns, mostly on operational maturity.
 | OpenMetadata assets are seeded by REST calls | An asset removed from Git can stay in OpenMetadata, and nothing checks the result of a crawl. Table registration itself is a decision (ADR 0007 D5) | Remove stale managed assets; check the catalog after a crawl |
 | `olf infra project status` compares Helm values, not the running workload | A direct Kubernetes edit of the user deployment's image leaves the values unchanged, so the stage still reads as active | Compare the image and labels of the Deployment too |
 | The deprecated single-DEV artifacts path remains † | A legacy deployment can differ from its recorded activation. | Remove the path when no supported upgrade needs it |
-| Launch retries and old failed run pods in the e2e suite † | #61 is closed and the suite waits for a loadable repository; nobody confirmed the other two parts of that issue | Confirm in `olf/infra/e2e/_dagster.py` and `_health.py`, then delete this row |
 | SeaweedFS's Filer and Master UIs have no sign-in | Reachable by port-forward on `local` only | Keep them local, or put them behind the perimeter |
 
 ## Verification plans

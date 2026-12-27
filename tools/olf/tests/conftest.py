@@ -54,7 +54,7 @@ def _isolate_toolchain(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest
     over the network into `OLF_HOME` (`~/.openlakeforge` by default) unless
     told otherwise. Without this guard, any test that exercises a real
     (unmocked) `kubectl`/`terraform` execution path - directly or via
-    `olf.infra.k8s`/`olf.infra.e2e._shell` - would silently download real Terraform/
+    `olf.infra.k8s`/`olf.infra.stage_run` - would silently download real Terraform/
     kubectl/helm/kind binaries onto the network and into the developer's
     actual home directory. Tests that specifically exercise managed-mode
     resolution (`tests/test_toolchain_*.py`) override both variables

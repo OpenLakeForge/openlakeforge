@@ -164,7 +164,8 @@ the Dagster UI, or enable the schedule.
 Floe refuses values below its floor (7 days, 10 snapshots, 1 orphan day)
 instead of clamping them, and the run fails. The op's output metadata carries
 `expired_snapshots`, `orphan_files` and `orphan_bytes` totals and a `tables`
-list with Floe's per-table result. Expiring a snapshot ends time travel to it.
+list with Floe's per-table result. Expiring a snapshot ends time travel to it
+([what stays readable](#time-travel-after-maintenance)).
 
 ### Gold table maintenance
 
@@ -225,6 +226,40 @@ changes a row count. A freshly deployed stack has no snapshot older than 7
 days, so there the real run proves that the procedures run with the stage's
 credentials and leave the tables intact, not that anything is deleted. The
 rerun must leave every table's snapshot count as the first real run left it.
+
+### Time travel after maintenance
+
+At the default settings, maintenance leaves these snapshots of a Silver or Gold
+table readable:
+
+- every snapshot committed less than 7 days ago;
+- the 10 newest snapshots;
+- every branch or tag head.
+
+The limits:
+
+- It covers snapshots, not moments. The table as it stood 3 days ago can be a
+  snapshot committed 8 days ago, which has expired unless one of the other two
+  rules holds it.
+- One build can add several snapshots, so 10 snapshots can be fewer than 10
+  builds. On DuckDB only the last snapshot of a build holds its whole result.
+- A larger `older_than_days` or `retain_last` keeps more. Values below 7 days
+  are refused. Floe also refuses fewer than 10 snapshots; the Trino path (Gold
+  on AWS and Azure) does not.
+- Dropping a table ends all of it.
+
+A rebuild does not drop the table, so earlier builds stay in its history:
+
+| Writer | How it replaces the table | Snapshots per rebuild |
+| --- | --- | --- |
+| Silver (Floe, `overwrite`) | One commit to the same table | One |
+| Gold on Trino | `CREATE OR REPLACE TABLE`, from `+on_table_exists: replace` | One |
+| Gold on Spark | dbt-spark's `create or replace table` | One |
+| Gold on Polars | One commit to the same table | One |
+| Gold on DuckDB | One commit to the same table | Several: one that empties it, then one for each chunk written |
+
+A Gold project that sets `on_table_exists` to `rename` or `drop` on Trino makes
+a new table on every build, and loses the history.
 
 ### Run maintenance by hand
 
