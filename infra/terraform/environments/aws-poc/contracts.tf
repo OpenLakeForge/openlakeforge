@@ -289,10 +289,9 @@ module "provider_contract" {
   # Archive only. CloudWatch and managed Prometheus are future adapter shapes.
   observability_support = {
     logs_archive = true
-    # The requested retention is reported, not applied: no lifecycle rule
-    # reaches the log prefix. logs_archive_retention and
-    # metrics_retention flip once the adapter enforces them.
-    logs_archive_retention = false
+    # The archive retention is a lifecycle rule on the ops bucket (local.ops_retention). metrics_retention flips
+    # once an adapter enforces it.
+    logs_archive_retention = true
     logs_search            = false
     metrics                = false
     metrics_retention      = false
