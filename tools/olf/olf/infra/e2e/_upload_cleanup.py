@@ -5,6 +5,7 @@ Removing an old upload cannot be waited out. Local only: the CronJob comes with 
 
 from __future__ import annotations
 
+import contextlib
 import json
 import time
 import uuid
@@ -31,7 +32,9 @@ def check_upload_cleanup(cfg: E2EConfig) -> None:
             if upload_id not in [upload["UploadId"] for upload in uploads]:
                 raise E2EError(f"the cleanup removed the upload of {key}, which was only just started")
         finally:
-            client.abort_multipart_upload(Bucket=bucket, Key=key, UploadId=upload_id)
+            # Already gone when the cleanup removed it: that error must not hide the one above.
+            with contextlib.suppress(client.exceptions.NoSuchUpload):
+                client.abort_multipart_upload(Bucket=bucket, Key=key, UploadId=upload_id)
 
 
 def _run_cleanup(cfg: E2EConfig) -> None:
