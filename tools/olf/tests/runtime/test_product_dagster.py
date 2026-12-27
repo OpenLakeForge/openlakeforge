@@ -372,82 +372,149 @@ def test_a_successful_build_uploads_nothing_by_itself(monkeypatch: pytest.Monkey
     assert store == {}
 
 
-def _fake_maintain(monkeypatch: pytest.MonkeyPatch, results: list[dict]) -> list[dict]:
-    calls: list[dict] = []
-
-    def maintain(config_path: str, **kwargs: object) -> list[dict]:
-        calls.append({"config_path": config_path, **kwargs})
-        return results
-
-    monkeypatch.setattr(product_dagster.floe, "maintain", maintain)
-    monkeypatch.setattr(product_dagster, "_floe_profile", lambda: "/profile.yml")
-    return calls
+_DEFAULTS = {"older_than_days": 7, "retain_last": 10, "orphan_delay_days": 7, "dry_run": False}
 
 
-_MAINTAINED = [
-    {"entity": "orders", "expired_snapshots": 2, "orphan_files": ["a", "b"], "orphan_bytes": 30},
-    {"entity": "accounts", "expired_snapshots": 1, "orphan_files": [], "orphan_bytes": 0},
-]
-
-
-def test_maintenance_runs_floe_with_its_retention_defaults_and_reports_the_summary(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls = _fake_maintain(monkeypatch, _MAINTAINED)
-
-    result = product_dagster._silver_maintenance_job().execute_in_process()
-
-    assert result.success
-    assert calls == [
-        {
-            "config_path": str(product_dagster.FLOE_PROJECT),
-            "profile_path": "/profile.yml",
-            "older_than_days": 7,
-            "retain_last": 10,
-            "orphan_delay_days": 3,
-            "dry_run": False,
-        }
-    ]
-    (output,) = (event for event in result.all_events if event.event_type_value == "STEP_OUTPUT")
-    metadata = {key: value.value for key, value in output.step_output_data.metadata.items()}
-    assert metadata["expired_snapshots"] == 3
-    assert metadata["orphan_files"] == 2
-    assert metadata["orphan_bytes"] == 30
-    assert metadata["dry_run"] is False
-    assert metadata["tables"] == _MAINTAINED
-
-
-def test_run_config_sets_dry_run_and_the_windows(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls = _fake_maintain(monkeypatch, [])
-    config = {"dry_run": True, "older_than_days": 14, "retain_last": 20, "orphan_delay_days": 5}
-
-    result = product_dagster._silver_maintenance_job().execute_in_process(
-        run_config={"ops": {"maintain_silver": {"config": config}}}
+def _maintenance(config: dict[str, Any] | None = None, *, raise_on_error: bool = True) -> Any:
+    run_config = {"ops": {"maintain_iceberg": {"config": config or {}}}}
+    return product_dagster._iceberg_maintenance_job().execute_in_process(
+        run_config=run_config, raise_on_error=raise_on_error
     )
 
-    assert result.success
-    assert {key: calls[0][key] for key in config} == config
 
-
-def test_a_floe_refusal_fails_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
-    def refuse(config_path: str, **kwargs: object) -> list[dict]:
-        raise RuntimeError("below the retention floor")
-
-    monkeypatch.setattr(product_dagster.floe, "maintain", refuse)
-    monkeypatch.setattr(product_dagster, "_floe_profile", lambda: "/profile.yml")
-
-    assert not product_dagster._silver_maintenance_job().execute_in_process(raise_on_error=False).success
+def _maintenance_metadata(result) -> dict:
+    (output,) = (event for event in result.all_events if event.event_type_value == "STEP_OUTPUT")
+    return {key: value.value for key, value in output.step_output_data.metadata.items()}
 
 
 def test_the_maintenance_job_is_scheduled_only_in_prod_and_stopped() -> None:
     for stage in ("dev", "uat", ""):
         definitions = product_dagster.build_maintenance_definitions(stage=stage)
-        assert definitions.resolve_job_def("silver_maintenance")
+        assert definitions.resolve_job_def("iceberg_maintenance")
         assert not definitions.schedules
 
     (schedule,) = product_dagster.build_maintenance_definitions(stage="prod").schedules
-    assert schedule.job_name == "silver_maintenance"
+    assert (schedule.name, schedule.job_name) == ("iceberg_maintenance_weekly", "iceberg_maintenance")
     assert schedule.default_status == DefaultScheduleStatus.STOPPED
+
+
+def test_a_project_that_still_merges_the_gold_definitions_loads() -> None:
+    merged = Definitions.merge(
+        product_dagster.build_maintenance_definitions(stage="prod"),
+        product_dagster.build_gold_maintenance_definitions(stage="prod"),
+    )
+
+    assert [schedule.name for schedule in merged.schedules or ()] == ["iceberg_maintenance_weekly"]
+
+
+@pytest.mark.parametrize(
+    ("implementation", "engine"),
+    [
+        ("catalog.iceberg_rest.polaris", "bergman"),  # local, onprem, scaleway, ovhcloud
+        ("catalog.iceberg_rest.polaris_on_aks", "trino"),  # azure
+        ("catalog.aws_glue", "trino"),
+    ],
+)
+def test_an_olf_that_sends_no_maintenance_engine_gets_the_profiles_default(
+    monkeypatch: pytest.MonkeyPatch, implementation: str, engine: str
+) -> None:
+    monkeypatch.delenv("OPENLAKEFORGE_MAINTENANCE_ENGINE", raising=False)
+    monkeypatch.setenv("OPENLAKEFORGE_CATALOG_IMPLEMENTATION", implementation)
+
+    assert product_dagster.gold_maintenance.maintenance_engine() == engine
+
+
+def test_an_unknown_maintenance_engine_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENLAKEFORGE_MAINTENANCE_ENGINE", "floe")
+
+    with pytest.raises(ValueError, match="Supported: trino, bergman"):
+        product_dagster.gold_maintenance.maintenance_engine()
+
+
+def _with_bergman(monkeypatch: pytest.MonkeyPatch, *, fail_on: str = "", error_on: str = "") -> list[dict]:
+    """Bergman's module stands in with one `t` table per schema; reaching Trino fails it."""
+    calls: list[dict] = []
+
+    def maintain_tables(catalog: object, schemas: list[str], *, log: Any, **settings: Any) -> list[dict]:
+        calls.append({"schemas": schemas, **settings})
+        if fail_on in schemas:
+            raise RuntimeError("polaris unreachable")
+        counts = {"expired_snapshots": 3, "orphan_files": 2, "orphan_bytes": 20}
+        return [
+            {"schema": schema, "table": "t", **counts, **({"error": "boom"} if schema == error_on else {})}
+            for schema in schemas
+        ]
+
+    monkeypatch.setenv("OPENLAKEFORGE_MAINTENANCE_ENGINE", "bergman")
+    monkeypatch.setattr(product_dagster.iceberg_maintenance, "maintain_tables", maintain_tables)
+    monkeypatch.setattr(product_dagster.gold_maintenance, "open_catalog", lambda: "polaris")
+    monkeypatch.setattr(product_dagster.gold_maintenance, "gold_schemas", lambda root: ["sales_gold"])
+    monkeypatch.setattr(product_dagster.gold_maintenance, "connect", lambda: pytest.fail("no Trino"))
+    return calls
+
+
+def test_one_run_maintains_silver_then_gold_with_the_same_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _with_bergman(monkeypatch)
+
+    metadata = _maintenance_metadata(_maintenance())
+
+    assert calls == [
+        {"schemas": ["sales_silver", "supply_chain_silver"], "compact": False, **_DEFAULTS},
+        {"schemas": ["sales_gold"], "compact": False, **_DEFAULTS},
+    ]
+    assert [(row["layer"], row["schema"]) for row in metadata["results"]] == [
+        ("silver", "sales_silver"),
+        ("silver", "supply_chain_silver"),
+        ("gold", "sales_gold"),
+    ]
+    assert metadata["engine"] == "bergman"
+    assert (metadata["tables"], metadata["failed_tables"], metadata["dry_run"]) == (3, 0, False)
+    assert (metadata["expired_snapshots"], metadata["orphan_files"], metadata["orphan_bytes"]) == (9, 6, 60)
+
+
+def test_run_config_chooses_the_layer_the_windows_and_compaction(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _with_bergman(monkeypatch)
+    config = {"dry_run": True, "compact": True, "older_than_days": 14, "retain_last": 20, "orphan_delay_days": 9}
+
+    _maintenance({**config, "layers": ["gold"]})
+
+    assert calls == [{"schemas": ["sales_gold"], **config}]
+
+
+@pytest.mark.parametrize("fault", [{"fail_on": "sales_silver"}, {"error_on": "sales_silver"}])
+def test_a_failed_silver_layer_or_table_fails_the_run_after_gold_is_maintained(
+    monkeypatch: pytest.MonkeyPatch, fault: dict[str, str]
+) -> None:
+    calls = _with_bergman(monkeypatch, **fault)
+
+    result = _maintenance(raise_on_error=False)
+
+    assert not result.success
+    assert calls[-1]["schemas"] == ["sales_gold"]
+    # The failure names what failed: a failed step has no output metadata.
+    (failure,) = (event for event in result.all_events if event.event_type_value == "STEP_FAILURE")
+    metadata = failure.step_failure_data.user_failure_data.metadata
+    assert metadata["failed_tables"].value == 1
+    assert {row["layer"] for row in metadata["results"].value if "error" in row} == {"silver"}
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        {"older_than_days": 6},
+        {"orphan_delay_days": 6},
+        {"retain_last": 9},
+        {"layers": []},
+        {"layers": ["gold", "bronze"]},
+    ],
+)
+def test_a_retention_below_the_floor_or_an_unknown_layer_fails_before_touching_a_table(
+    monkeypatch: pytest.MonkeyPatch, config: dict[str, Any]
+) -> None:
+    calls = _with_bergman(monkeypatch)
+
+    assert not _maintenance(config, raise_on_error=False).success
+    assert calls == []
 
 
 class _FakeTrino:
@@ -471,258 +538,71 @@ class _FakeTrino:
         return [(4,)] if "count(*)" in self._sql else []
 
 
-def _gold(monkeypatch: pytest.MonkeyPatch, trino: _FakeTrino) -> None:
+def _with_trino(monkeypatch: pytest.MonkeyPatch, trino: _FakeTrino) -> None:
+    """`trino` answers for one Silver and one Gold schema; reaching the catalog itself fails the test."""
+    monkeypatch.setenv("OPENLAKEFORGE_MAINTENANCE_ENGINE", "trino")
+    monkeypatch.setattr(product_dagster, "_silver_schemas", lambda: ["sales_silver"])
     monkeypatch.setattr(product_dagster.gold_maintenance, "connect", lambda: trino)
     monkeypatch.setattr(product_dagster.gold_maintenance, "gold_schemas", lambda root: ["sales_gold"])
+    monkeypatch.setattr(product_dagster.gold_maintenance, "open_catalog", lambda: pytest.fail("no Bergman"))
 
 
-def _gold_metadata(result) -> dict:
-    (output,) = (event for event in result.all_events if event.event_type_value == "STEP_OUTPUT")
-    return {key: value.value for key, value in output.step_output_data.metadata.items()}
+def _executed(trino: _FakeTrino) -> list[str]:
+    return [statement.removeprefix("ALTER TABLE ") for statement in trino.statements if "EXECUTE" in statement]
 
 
-def test_gold_maintenance_expires_then_removes_orphans_of_each_table(monkeypatch: pytest.MonkeyPatch) -> None:
-    trino = _FakeTrino(["daily", "weekly"])
-    _gold(monkeypatch, trino)
+def test_trino_maintains_silver_then_gold(monkeypatch: pytest.MonkeyPatch) -> None:
+    trino = _FakeTrino(["daily"])
+    _with_trino(monkeypatch, trino)
 
-    result = product_dagster._gold_maintenance_job().execute_in_process()
+    metadata = _maintenance_metadata(_maintenance())
 
-    assert result.success
-    assert trino.statements[1:] == [
-        'ALTER TABLE "sales_gold"."daily" EXECUTE expire_snapshots(retention_threshold => \'7d\', retain_last => 10)',
-        'ALTER TABLE "sales_gold"."daily" EXECUTE remove_orphan_files(retention_threshold => \'7d\')',
-        'ALTER TABLE "sales_gold"."weekly" EXECUTE expire_snapshots(retention_threshold => \'7d\', retain_last => 10)',
-        'ALTER TABLE "sales_gold"."weekly" EXECUTE remove_orphan_files(retention_threshold => \'7d\')',
+    assert _executed(trino) == [
+        '"sales_silver"."daily" EXECUTE expire_snapshots(retention_threshold => \'7d\', retain_last => 10)',
+        '"sales_silver"."daily" EXECUTE remove_orphan_files(retention_threshold => \'7d\')',
+        '"sales_gold"."daily" EXECUTE expire_snapshots(retention_threshold => \'7d\', retain_last => 10)',
+        '"sales_gold"."daily" EXECUTE remove_orphan_files(retention_threshold => \'7d\')',
     ]
-    assert _gold_metadata(result)["tables"] == 2
+    assert metadata["engine"] == "trino"
+    assert metadata["results"] == [
+        {"layer": layer, "schema": f"sales_{layer}", "table": "daily", "dry_run": False} for layer in ("silver", "gold")
+    ]
 
 
-def test_gold_dry_run_counts_snapshots_past_the_window_and_changes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_trino_compacts_before_it_expires(monkeypatch: pytest.MonkeyPatch) -> None:
     trino = _FakeTrino(["daily"])
-    _gold(monkeypatch, trino)
+    _with_trino(monkeypatch, trino)
 
-    result = product_dagster._gold_maintenance_job().execute_in_process(
-        run_config={"ops": {"maintain_gold": {"config": {"dry_run": True, "older_than_days": 14}}}}
-    )
+    _maintenance({"compact": True, "layers": ["gold"]})
 
-    assert result.success
-    assert not any("EXECUTE" in statement for statement in trino.statements)
+    assert _executed(trino)[0] == '"sales_gold"."daily" EXECUTE optimize'
+    assert len(_executed(trino)) == 3
+
+
+def test_the_trino_dry_run_counts_snapshots_past_the_window_and_no_orphans(monkeypatch: pytest.MonkeyPatch) -> None:
+    trino = _FakeTrino(["daily"])
+    _with_trino(monkeypatch, trino)
+
+    result = _maintenance({"dry_run": True, "compact": True, "older_than_days": 14, "layers": ["gold"]})
+
+    assert _executed(trino) == []
     assert "daily$snapshots" in trino.statements[1] and "INTERVAL '14' DAY" in trino.statements[1]
-    metadata = _gold_metadata(result)
-    assert metadata["snapshots_past_window"] == 4
-    assert metadata["results"][0]["snapshots_past_window"] == 4
+    metadata = _maintenance_metadata(result)
+    assert metadata["expired_snapshots"] == metadata["results"][0]["expired_snapshots"] == 4
+    assert "orphan_files" not in metadata
 
 
-@pytest.mark.parametrize("key", ["older_than_days", "orphan_delay_days"])
-def test_gold_retention_below_trinos_minimum_fails_before_touching_a_table(
-    monkeypatch: pytest.MonkeyPatch, key: str
-) -> None:
-    trino = _FakeTrino(["daily"])
-    _gold(monkeypatch, trino)
-
-    result = product_dagster._gold_maintenance_job().execute_in_process(
-        run_config={"ops": {"maintain_gold": {"config": {key: 6}}}}, raise_on_error=False
-    )
-
-    assert not result.success
-    assert trino.statements == []
-
-
-def test_an_interrupted_gold_table_fails_the_run_after_the_other_tables_are_maintained(
+def test_an_interrupted_table_fails_the_run_after_the_other_tables_are_maintained(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     trino = _FakeTrino(["daily", "weekly"], fail_on='"daily" EXECUTE expire_snapshots')
-    _gold(monkeypatch, trino)
+    _with_trino(monkeypatch, trino)
 
-    result = product_dagster._gold_maintenance_job().execute_in_process(raise_on_error=False)
+    result = _maintenance({"layers": ["gold"]}, raise_on_error=False)
 
     assert not result.success
     assert any('"weekly" EXECUTE remove_orphan_files' in statement for statement in trino.statements)
     assert not any('"daily" EXECUTE remove_orphan_files' in statement for statement in trino.statements)
-
-
-def test_the_gold_job_is_scheduled_only_in_prod_and_stopped() -> None:
-    for stage in ("dev", "uat", ""):
-        definitions = product_dagster.build_gold_maintenance_definitions(stage=stage)
-        assert definitions.resolve_job_def("gold_maintenance")
-        assert not definitions.schedules
-
-    (schedule,) = product_dagster.build_gold_maintenance_definitions(stage="prod").schedules
-    assert (schedule.name, schedule.job_name) == ("gold_maintenance_weekly", "gold_maintenance")
-    assert schedule.default_status == DefaultScheduleStatus.STOPPED
-
-
-class _FakeCatalog:
-    """Lists `tables` per namespace (a missing namespace raises); loading a table returns its identifier."""
-
-    def __init__(self, tables: dict[str, list[str]]) -> None:
-        self.tables = tables
-
-    def list_tables(self, namespace: str) -> list[tuple[str, ...]]:
-        from pyiceberg.exceptions import NoSuchNamespaceError
-
-        if namespace not in self.tables:
-            raise NoSuchNamespaceError(namespace)
-        return [(namespace, name) for name in self.tables[namespace]]
-
-    def load_table(self, identifier: tuple[str, ...]) -> tuple[str, ...]:
-        return identifier
-
-
-def _gold_pyiceberg(monkeypatch: pytest.MonkeyPatch, tables: dict[str, list[str]], *, fail_on: str = "") -> list[dict]:
-    calls: list[dict] = []
-
-    def maintain_table(table: tuple[str, ...], **kwargs: Any) -> dict:
-        calls.append({"table": ".".join(table), **kwargs})
-        if fail_on in table:
-            raise RuntimeError("orphan scan missed the current metadata")
-        return {"expired_snapshots": 3, "orphan_files": ["a", "b"], "orphan_bytes": 20}
-
-    monkeypatch.setattr(product_dagster.floe, "maintain_table", maintain_table)
-    monkeypatch.setattr(product_dagster.gold_maintenance, "open_catalog", lambda: _FakeCatalog(tables))
-    monkeypatch.setattr(product_dagster.gold_maintenance, "storage_definition", lambda: "gold-store")
-    monkeypatch.setattr(
-        product_dagster.gold_maintenance, "connect", lambda: pytest.fail("a Polaris stage must not reach Trino")
-    )
-    monkeypatch.setattr(product_dagster.gold_maintenance, "gold_schemas", lambda root: ["sales_gold"])
-    monkeypatch.setenv("OPENLAKEFORGE_CATALOG_IMPLEMENTATION", "catalog.iceberg_rest.polaris")
-    return calls
-
-
-@pytest.mark.parametrize(
-    ("implementation", "expected"),
-    [
-        ("catalog.iceberg_rest.polaris", True),  # local, onprem, scaleway, ovhcloud
-        ("catalog.iceberg_rest.polaris_on_aks", False),  # azure reports a Polaris provider too
-        ("catalog.aws_glue", False),  # aws
-        ("", False),
-    ],
-)
-def test_pyiceberg_maintains_gold_only_on_the_polaris_catalog(
-    monkeypatch: pytest.MonkeyPatch, implementation: str, expected: bool
-) -> None:
-    monkeypatch.setenv("OPENLAKEFORGE_CATALOG_IMPLEMENTATION", implementation)
-
-    assert product_dagster.gold_maintenance.uses_pyiceberg() is expected
-
-
-def test_gold_on_polaris_is_maintained_with_floe_for_each_table_of_the_catalog(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls = _gold_pyiceberg(monkeypatch, {"sales_gold": ["weekly", "daily"]})
-
-    result = product_dagster._gold_maintenance_job().execute_in_process()
-
-    assert result.success
-    assert [call["table"] for call in calls] == ["sales_gold.daily", "sales_gold.weekly"]
-    assert calls[0] | {"table": None} == {
-        "table": None,
-        "storage": "gold-store",
-        "older_than_days": 7,
-        "retain_last": 10,
-        "orphan_delay_days": 7,
-        "dry_run": False,
-    }
-    assert _gold_metadata(result)["tables"] == 2
-    assert _gold_metadata(result)["tool"] == "pyiceberg"
-
-
-def test_gold_dry_run_on_polaris_reports_snapshots_orphan_files_and_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls = _gold_pyiceberg(monkeypatch, {"sales_gold": ["daily"]})
-
-    result = product_dagster._gold_maintenance_job().execute_in_process(
-        run_config={"ops": {"maintain_gold": {"config": {"dry_run": True}}}}
-    )
-
-    assert result.success
-    assert calls[0]["dry_run"] is True
-    metadata = _gold_metadata(result)
-    assert (metadata["snapshots_past_window"], metadata["orphan_files"], metadata["orphan_bytes"]) == (3, 2, 20)
-    assert metadata["results"][0]["orphan_files"] == 2
-
-
-def test_a_gold_namespace_not_created_yet_has_no_tables_to_maintain(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls = _gold_pyiceberg(monkeypatch, {})
-
-    result = product_dagster._gold_maintenance_job().execute_in_process()
-
-    assert result.success
-    assert calls == []
-    assert _gold_metadata(result)["tables"] == 0
-
-
-def test_a_failed_gold_table_on_polaris_fails_the_run_after_the_others_are_maintained(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls = _gold_pyiceberg(monkeypatch, {"sales_gold": ["daily", "weekly"]}, fail_on="daily")
-
-    result = product_dagster._gold_maintenance_job().execute_in_process(raise_on_error=False)
-
-    assert not result.success
-    assert [call["table"] for call in calls] == ["sales_gold.daily", "sales_gold.weekly"]
-
-
-_COMPACT = {"ops": {"maintain_gold": {"config": {"compact": True}}}}
-
-
-def test_gold_is_compacted_only_when_asked_and_before_floe_expires_snapshots(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls = _gold_pyiceberg(monkeypatch, {"sales_gold": ["daily"]})
-    floe_calls_before: list[int] = []
-
-    def compact_gold(catalog: Any, schemas: list[str], *, dry_run: bool, log: Any) -> list[dict]:
-        floe_calls_before.append(len(calls))
-        return [{"schema": "sales_gold", "table": "daily", "dry_run": dry_run, "compaction": "succeeded"}]
-
-    monkeypatch.setattr(product_dagster.gold_compaction, "compact_gold", compact_gold)
-
-    default = product_dagster._gold_maintenance_job().execute_in_process()
-    assert floe_calls_before == []
-    assert "compaction" not in _gold_metadata(default)
-
-    calls.clear()
-    asked = product_dagster._gold_maintenance_job().execute_in_process(run_config=_COMPACT)
-    assert asked.success
-    assert floe_calls_before == [0]
-    assert _gold_metadata(asked)["compaction"][0]["compaction"] == "succeeded"
-
-
-def test_a_failed_compaction_fails_the_run_after_floe_maintained_the_tables(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls = _gold_pyiceberg(monkeypatch, {"sales_gold": ["daily"]})
-
-    def compact_gold(*args: Any, **kwargs: Any) -> list[dict]:
-        raise RuntimeError("bergman plan exited 1")
-
-    monkeypatch.setattr(product_dagster.gold_compaction, "compact_gold", compact_gold)
-
-    result = product_dagster._gold_maintenance_job().execute_in_process(run_config=_COMPACT, raise_on_error=False)
-
-    assert not result.success
-    assert [call["table"] for call in calls] == ["sales_gold.daily"]
-
-
-def test_compaction_is_refused_where_polaris_does_not_catalog_gold(monkeypatch: pytest.MonkeyPatch) -> None:
-    trino = _FakeTrino(["daily"])
-    _gold(monkeypatch, trino)
-    monkeypatch.setenv("OPENLAKEFORGE_CATALOG_IMPLEMENTATION", "catalog.aws_glue")
-
-    result = product_dagster._gold_maintenance_job().execute_in_process(run_config=_COMPACT, raise_on_error=False)
-
-    assert not result.success
-    assert trino.statements == []
-
-
-def test_gold_on_aws_still_goes_through_trino(monkeypatch: pytest.MonkeyPatch) -> None:
-    trino = _FakeTrino(["daily"])
-    _gold(monkeypatch, trino)
-    monkeypatch.setenv("OPENLAKEFORGE_CATALOG_IMPLEMENTATION", "catalog.aws_glue")
-    monkeypatch.setattr(
-        product_dagster.gold_maintenance, "open_catalog", lambda: pytest.fail("Glue stages have no Polaris")
-    )
-
-    result = product_dagster._gold_maintenance_job().execute_in_process()
-    assert result.success
-    assert any("EXECUTE expire_snapshots" in statement for statement in trino.statements)
-    assert _gold_metadata(result)["tool"] == "trino"
 
 
 def test_gold_connects_with_the_dbt_identity(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1898,13 +1778,11 @@ def test_an_in_pod_engines_steps_and_the_floe_jobs_carry_the_out_of_memory_hint(
 
 
 def test_a_sized_maintenance_job_sizes_its_run_pod(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(product_dagster, "_job_sizes", lambda: {"silver_maintenance": _SIZE})
+    monkeypatch.setattr(product_dagster, "_job_sizes", lambda: {"iceberg_maintenance": _SIZE})
 
-    (silver,) = product_dagster.build_maintenance_definitions(stage="dev").jobs
-    (gold,) = product_dagster.build_gold_maintenance_definitions(stage="dev").jobs
+    (maintenance,) = product_dagster.build_maintenance_definitions(stage="dev").jobs
 
-    assert _k8s_config(silver.tags)["container_config"]["resources"] == _SIZE.run.kubernetes()
-    assert "dagster-k8s/config" not in gold.tags
+    assert _k8s_config(maintenance.tags)["container_config"]["resources"] == _SIZE.run.kubernetes()
 
 
 def test_a_job_is_sized_from_the_images_jobs_yml_and_the_catalog_activation_hands_it(
@@ -2019,8 +1897,9 @@ def test_table_states_scans_for_the_row_count_once_delete_files_exist(monkeypatc
         properties={},
         schema=lambda: SimpleNamespace(fields=[]),
     )
-    catalog = _FakeCatalog({"sales_gold": ["daily"]})
-    monkeypatch.setattr(catalog, "load_table", lambda _identifier: table)
+    catalog = SimpleNamespace(
+        list_tables=lambda _schema: [("sales_gold", "daily")], load_table=lambda _identifier: table
+    )
     monkeypatch.setattr(product_dagster.gold_maintenance, "open_catalog", lambda: catalog)
 
     assert product_dagster.gold_maintenance.table_states(["sales_gold"])["sales_gold"]["daily"]["rows"] == 100

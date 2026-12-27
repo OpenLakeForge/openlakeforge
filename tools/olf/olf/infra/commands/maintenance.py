@@ -1,4 +1,4 @@
-"""`olf infra maintenance run` -- launch an Iceberg maintenance job and report its per-table results."""
+"""`olf infra maintenance run` -- launch the Iceberg maintenance job and report its per-table results."""
 
 from __future__ import annotations
 
@@ -16,9 +16,7 @@ app = typer.Typer(help="Run Iceberg maintenance: snapshot expiry and orphan-file
 
 @app.command("run")
 def maintenance_run(
-    layer: str = typer.Option(
-        ..., "--layer", help="Layer to maintain: silver (Floe) or gold (Floe where Polaris catalogs it, else Trino)."
-    ),
+    layer: str = typer.Option("", "--layer", help="Maintain only this layer: silver or gold. Defaults to both."),
     stage: str = typer.Option("", "--stage", help="Stage to run in: dev, uat, or prod. Defaults to dev."),
     dry_run: bool = typer.Option(False, "--dry-run", help="Report what would be expired; delete nothing."),
     json_output: bool = typer.Option(
@@ -30,17 +28,16 @@ def maintenance_run(
 ) -> None:
     """Launch a stage's maintenance job, wait for it, and print the per-table results.
 
-    The jobs exist on every stage whatever the state of their weekly schedules, so a run
-    here does not depend on a schedule being enabled. Retention is the job's default
-    (7 days, 10 snapshots); the engines refuse less. Expiring a snapshot ends time travel to it.
+    The job exists on every stage whatever the state of its weekly schedule, so a run
+    here does not depend on the schedule being enabled. Retention is the job's default
+    (7 days, 10 snapshots); it refuses less. Expiring a snapshot ends time travel to it.
     """
     from olf.common.deployment.errors import DeploymentError
     from olf.common.provider_contracts import ProviderContractError
     from olf.infra import maintenance
-    from olf.infra.e2e._runner import configure_kubeconfig, prepare_config, prepare_kube_context
-    from olf.infra.stage_run import StageError
+    from olf.infra.stage_run import StageError, configure_kubeconfig, prepare_config, prepare_kube_context
 
-    if layer not in maintenance.LAYERS:
+    if layer and layer not in maintenance.LAYERS:
         raise typer.Exit(code=fail(f"unknown --layer {layer!r}; expected silver or gold."))
     context = deployment_context_for_profile(profile_file, stage=stage)
     provider = context.provider.value
@@ -50,7 +47,6 @@ def maintenance_run(
         with progress, applied_runtime_environment(context, env=provider) as contract:
             cfg = prepare_config(
                 provider,
-                suite=None,
                 namespace=context.namespace,
                 shared_namespace=context.shared_namespace,
                 kube_context=contract.kube_context,
@@ -59,7 +55,7 @@ def maintenance_run(
                 environ=contract,
             )
             prepare_kube_context(cfg, configure_kubeconfig(cfg))
-            report = maintenance.run_maintenance(cfg, layer=layer, stage=context.stage.value, dry_run=dry_run)
+            report = maintenance.run_maintenance(cfg, layer=layer or None, stage=context.stage.value, dry_run=dry_run)
     except (StageError, DeploymentError, ProviderContractError) as exc:
         raise typer.Exit(code=fail(str(exc))) from exc
     typer.echo(json.dumps(report.as_dict(), indent=2) if json_output else maintenance.render(report))

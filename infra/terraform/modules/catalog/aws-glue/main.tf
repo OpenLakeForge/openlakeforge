@@ -8,24 +8,11 @@ locals {
   })
 }
 
-# No per-stage aws_glue_catalog resource: this account's Glue service
-# rejects CreateCatalog for a plain ("native") data-lake-access catalog
-# (InvalidInputException: "Create glue native catalog is not supported"),
-# confirmed directly against the AWS API, not just this module's config.
-# Every stage instead shares the account's one default catalog
-# (glue_catalog_id = account_id, see outputs.tf); isolation moves to the
-# physical database name, prefixed per stage by
-# olf.infra.contracts.resolve_physical_names's namespace_prefix.
+# No per-stage Glue catalog: this account's Glue refuses CreateCatalog for a native one, so stages share the
+# default catalog and are isolated by a per-stage database name prefix (resolve_physical_names).
 
-# Database lifecycle moved to Phase 2 (ADR 0002): `olf infra catalog sync-namespaces`
-# reconciles Glue databases from the lakehouse descriptors
-# (lakehouse_code/governance.yml + bronze source.yaml) during artifacts-deploy,
-# the same way it already reconciles Polaris namespaces. This root no longer
-# creates or destroys databases -- it only stands up the catalog service.
-#
-# `removed` forgets the resource from state without deleting the underlying
-# Glue databases, so an existing deployment's tables survive the upgrade. This
-# block can be dropped once every environment has applied past this change.
+# Databases are reconciled in Phase 2 (ADR 0002). `removed` forgets them from state without deleting them,
+# so tables survive the upgrade; drop the block once every environment has applied past this change.
 removed {
   from = aws_glue_catalog_database.namespace
 

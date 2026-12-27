@@ -76,8 +76,7 @@ locals {
   # The provider contract still exports the v2 single-stage shape, so one
   # stage has to be the one a runtime consumer resolves. DEV is that stage
   # wherever it is enabled -- every promotion sources from it (ADR 0011).
-  selected_stage           = contains(keys(local.enabled_stages), "dev") ? "dev" : sort(keys(local.enabled_stages))[0]
-  selected_stage_namespace = local.stage_namespaces[local.selected_stage]
+  selected_stage = contains(keys(local.enabled_stages), "dev") ? "dev" : sort(keys(local.enabled_stages))[0]
 
   stage_service_accounts = { for name in keys(local.enabled_stages) : name => "olf-${name}-runtime" }
   stage_storage = {

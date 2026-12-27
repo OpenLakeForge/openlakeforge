@@ -20,12 +20,8 @@ locals {
     ? var.storage_contract.silver_bucket_name
     : var.storage_contract.bucket_name
   )
-  # `tomap(...)`, not a bare object literal: an unwrapped `{ dev = {...} }`
-  # infers as object({dev = object({...})}), which does not reliably unify
-  # with var.stage_catalogs's map(object(...)) type once the branch values
-  # are known-after-apply (module.seaweedfs.contract, etc.) - this fails at
-  # `terraform apply` with "Inconsistent conditional result types" even
-  # though `terraform validate` accepts it against unknown placeholder values.
+  # tomap(): a bare object literal does not unify with map(object(...)) once values are known after apply,
+  # so `apply` fails with "Inconsistent conditional result types" although `validate` passes.
   stage_catalogs = length(var.stage_catalogs) > 0 ? var.stage_catalogs : tomap({
     dev = {
       catalog_name                     = var.catalog_name

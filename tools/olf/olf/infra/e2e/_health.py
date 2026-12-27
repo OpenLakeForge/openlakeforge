@@ -8,11 +8,11 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from olf.common import log
+from olf.infra.dagster_jobs import DIAGNOSTIC_LOG_LINES, pod_diagnostics
 from olf.infra.e2e._shell import E2EConfig, E2EError, kubectl
 
 READINESS_ATTEMPTS = 60
 READINESS_DELAY_SECONDS = 5
-DIAGNOSTIC_LOG_LINES = 80
 REQUIRED_READINESS_LABEL = "required"
 
 
@@ -24,28 +24,6 @@ def health_namespaces(cfg: E2EConfig) -> tuple[str, ...]:
     which `dict.fromkeys` deduplicates.
     """
     return tuple(dict.fromkeys((cfg.platform_namespace, cfg.namespace)))
-
-
-def _bounded_pod_diagnostics(cfg: E2EConfig, names: list[str], namespaces: Mapping[str, str] | None = None) -> str:
-    lines: list[str] = []
-    for name in names[:10]:
-        namespace = (namespaces or {}).get(name, cfg.namespace)
-        try:
-            output = kubectl(
-                cfg,
-                ["logs", "-n", namespace, f"pod/{name}", "--all-containers", f"--tail={DIAGNOSTIC_LOG_LINES}"],
-                capture=True,
-            )
-        except E2EError as exc:
-            output = f"unable to collect logs: {exc}"
-            try:
-                description = kubectl(cfg, ["describe", "pod", "-n", namespace, name], capture=True)
-            except E2EError as describe_exc:
-                output += f"\nunable to describe pod: {describe_exc}"
-            else:
-                output += f"\npod description:\n{description[-6000:]}"
-        lines.append(f"{name}:\n{output[-6000:]}")
-    return "\n".join(lines)
 
 
 def _bounded_job_diagnostics(cfg: E2EConfig, names: list[str], namespaces: Mapping[str, str] | None = None) -> str:
@@ -117,9 +95,7 @@ def check_pods_ready(cfg: E2EConfig) -> None:
         raise last_error
     diagnostics: list[str] = []
     if service_bad:
-        diagnostics.append(
-            _bounded_pod_diagnostics(cfg, [message.split(":", 1)[0] for message in service_bad], pod_namespaces)
-        )
+        diagnostics.append(pod_diagnostics(cfg, [message.split(":", 1)[0] for message in service_bad], pod_namespaces))
     if job_bad:
         diagnostics.append(
             _bounded_job_diagnostics(cfg, [message.split(":", 1)[0] for message in job_bad], job_namespaces)

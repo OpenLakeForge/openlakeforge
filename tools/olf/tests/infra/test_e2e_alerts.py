@@ -292,8 +292,8 @@ def test_find_schedule_reads_the_selector_and_the_next_two_due_times() -> None:
                     "schedules": [
                         {"name": "other", "pipelineName": "x", "futureTicks": {"results": []}},
                         {
-                            "name": "gold_maintenance_weekly",
-                            "pipelineName": "gold_maintenance",
+                            "name": "iceberg_maintenance_weekly",
+                            "pipelineName": "iceberg_maintenance",
                             "futureTicks": {"results": [{"timestamp": 1_800_000_000}, {"timestamp": 1_800_604_800}]},
                         },
                     ],
@@ -301,12 +301,12 @@ def test_find_schedule_reads_the_selector_and_the_next_two_due_times() -> None:
             ],
         }
     }
-    ref = _alerts.find_schedule(data, "gold_maintenance")
+    ref = _alerts.find_schedule(data, "iceberg_maintenance")
     assert ref is not None
     assert ref.selector() == {
         "repositoryLocationName": "loc",
         "repositoryName": "__repository__",
-        "scheduleName": "gold_maintenance_weekly",
+        "scheduleName": "iceberg_maintenance_weekly",
     }
     assert (ref.due[1] - ref.due[0]).days == 7
     assert _alerts.find_schedule(data, "absent") is None
@@ -363,7 +363,7 @@ def test_a_missing_or_unhealthy_sla_signal_is_named() -> None:
 
 @pytest.mark.parametrize("undone", [0, 1])
 def test_a_stop_the_scheduler_daemon_undid_is_repeated(monkeypatch: pytest.MonkeyPatch, undone: int) -> None:
-    ref = _alerts.ScheduleRef("loc", "repo", "gold_maintenance_weekly", (NOW, NOW + timedelta(days=7)))
+    ref = _alerts.ScheduleRef("loc", "repo", "iceberg_maintenance_weekly", (NOW, NOW + timedelta(days=7)))
     monkeypatch.setattr(_alerts, "find_schedule", lambda *_a: ref)
 
     class Fake:

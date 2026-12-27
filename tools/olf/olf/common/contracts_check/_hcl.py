@@ -22,42 +22,22 @@ _SHARED_CONTRACT_MODULE = "contracts/provider-contract"
 # declare in each environment (order matches `provider_contracts`' keys).
 _REQUIRED_CONTRACT_LOCALS = (
     "foundation_contract",
-    "kubernetes_platform_contract",
     "storage_contract",
     "metadata_database_contract",
     "catalog_contract",
     "query_contract",
     "orchestration_contract",
     "governance_contract",
-    "reporting_contract",
-    "artifact_registry_contract",
     "artifact_bucket_contract",
-    "secrets_contract",
-    "identity_contract",
-    "access_contract",
-    "observability_contract",
     "provider_contracts",
 )
 
 # The shared module assembles these from the root's inputs, so a root that calls it declares no local for them.
-_SHARED_MODULE_CONTRACT_LOCALS = frozenset(
-    {
-        "kubernetes_platform_contract",
-        "artifact_registry_contract",
-        "artifact_bucket_contract",
-        "secrets_contract",
-        "identity_contract",
-        "access_contract",
-        "observability_contract",
-    }
-)
+_SHARED_MODULE_CONTRACT_LOCALS = frozenset({"artifact_bucket_contract"})
 
 # Stage-scoped contract locals. Required of every root: all three now index
 # their per-stage service instances -- Dagster included -- off these.
-_REQUIRED_STAGE_CONTRACT_LOCALS = (
-    "stage_metadata_database_contracts",
-    "selected_stage_analytics",
-)
+_REQUIRED_STAGE_CONTRACT_LOCALS = ("stage_metadata_database_contracts",)
 
 # Stage-topology locals every root derives in `main.tf` rather than in its
 # contract surface.
@@ -80,24 +60,17 @@ _REQUIRED_STAGE_CONTRACT_CHECKS = (
     "stage_metadata_state_is_not_shared",
 )
 
-# The "adapters are explicit" check is named per-provider; the OpenMetadata
-# FQN check only applies where a Polaris-backed catalog names a database.
+# The OpenMetadata FQN check only applies where a Polaris-backed catalog names a database.
 _REQUIRED_CONTRACT_CHECKS_BY_ENV = {
     "local": (
         "foundation_contract_matches_platform_context",
-        "local_contract_adapters_are_explicit",
         "openmetadata_catalog_fqn_uses_lakehouse_database",
     ),
     "azure-poc": (
         "foundation_contract_matches_platform_context",
-        "azure_contract_adapters_are_explicit",
         "openmetadata_catalog_fqn_uses_lakehouse_database",
     ),
-    "aws-poc": (
-        "foundation_contract_matches_platform_context",
-        "aws_contract_adapters_are_explicit",
-    ),
-    # No per-provider adapter check: the root has no adapter choice, the shared module's checks are all it has.
+    "aws-poc": ("foundation_contract_matches_platform_context",),
     "s3-cloud": ("foundation_contract_matches_platform_context",),
 }
 

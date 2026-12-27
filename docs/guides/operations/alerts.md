@@ -338,7 +338,7 @@ rules:
   Without `defaults.stages` a rule applies to every stage; a rule that ends up
   with no route is a validation error.
 - **`match`** names a `domain` and a `product` from `governance.yml`, or `"*"`
-  for either. A job that belongs to no product, such as `gold_maintenance`, is
+  for either. A job that belongs to no product, such as `iceberg_maintenance`, is
   matched only by a rule whose `domain` and `product` are both `"*"`.
 - **`when`** lists conditions. `{}` turns a condition on with its defaults and
   `false` turns it off.
@@ -381,17 +381,17 @@ order_revenue (domain sales, job order_revenue_pipeline) in prod
   schedule_mismatch: severity=warning; rules[0] (*/*); notifies on-call -> on-call
 ```
 
-A job of no product, such as `gold_maintenance`, takes `--job` in place of
+A job of no product, such as `iceberg_maintenance`, takes `--job` in place of
 `--product`. It resolves as the evaluator resolves it: by the global rules
 alone, those whose `match` is `{domain: "*", product: "*"}`. A job named
 `<product>_pipeline` resolves as that product:
 
 ```bash
-olf alert explain --stage prod --job gold_maintenance
+olf alert explain --stage prod --job iceberg_maintenance
 ```
 
 ```text
-job gold_maintenance (no product: global rules only) in prod
+job iceberg_maintenance (no product: global rules only) in prod
   run_failed: severity=critical; rules[0] (*/*); notifies on-call -> on-call
   missed_run: grace=15m, severity=critical; rules[0] (*/*); notifies on-call -> on-call
   freshness: grace=15m, severity=critical; rules[0] (*/*); notifies on-call -> on-call

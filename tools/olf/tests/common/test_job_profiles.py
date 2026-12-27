@@ -87,10 +87,10 @@ def test_a_job_without_a_size_starts_from_the_stages_default(project: Path) -> N
 
 
 def test_the_maintenance_jobs_are_sized_like_any_job(project: Path) -> None:
-    result = _check(project, "pipelines:\n  silver_maintenance: {stages: {prod: {size: medium}}}\n")
+    result = _check(project, "pipelines:\n  iceberg_maintenance: {stages: {prod: {size: medium}}}\n")
 
     assert result.ok, result.detail
-    assert _profiles(project).jobs("prod") == ("silver_maintenance",)
+    assert _profiles(project).jobs("prod") == ("iceberg_maintenance",)
 
 
 @pytest.mark.parametrize(
@@ -101,8 +101,8 @@ def test_the_maintenance_jobs_are_sized_like_any_job(project: Path) -> None:
         ("pipelines:\n  order_revenue_pipeline: {}\n", "must set a size"),
         ("pipelines:\n  order_revenue_pipeline: {stages: {staging: {size: large}}}\n", "staging"),
         ("pipelines:\n  order_revenue_pipeline: {stages: {prod: {}}}\n", "prod"),
-        ('pipelines:\n  gold_maintenance: {floe: {cpu: "2"}}\n', "floe"),
-        ('pipelines:\n  silver_maintenance: {dbt: {cpu: "2"}}\n', "dbt"),
+        ('pipelines:\n  iceberg_maintenance: {floe: {cpu: "2"}}\n', "floe"),
+        ('pipelines:\n  iceberg_maintenance: {dbt: {cpu: "2"}}\n', "dbt"),
         ("pipelines:\n  order_revenue_pipeline: {run: {}}\n", "run"),
         ("pipelines:\n  order_revenue_pipeline: {run: {cpu: 2}}\n", "cpu"),
         ("pipelines:\n  order_revenue_pipeline: {run: {memory_mb: 2Gi}}\n", "memory_mb"),
@@ -131,7 +131,7 @@ def test_a_request_above_the_limit_it_resolves_to_is_refused(project: Path) -> N
     ("job", "stage", "setting"),
     [
         ("order_revenue_pipeline", "prod", "pipelines.order_revenue_pipeline.stages.prod.run.memory_limit_mb"),
-        ("silver_maintenance", "dev", "pipelines.silver_maintenance.stages.dev.run.memory_limit_mb"),
+        ("iceberg_maintenance", "dev", "pipelines.iceberg_maintenance.stages.dev.run.memory_limit_mb"),
         ("order_revenue_pipeline", None, "pipelines.order_revenue_pipeline.run.memory_limit_mb"),
     ],
 )

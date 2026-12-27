@@ -8,14 +8,8 @@ locals {
   om_url              = "http://${var.release_name}.${var.namespace}:${var.om_http_port}"
   postgresql_ssl_mode = var.postgresql_ssl_mode != "" ? var.postgresql_ssl_mode : coalesce(try(var.postgresql_contract.ssl_mode, null), "disable")
 
-  # OpenMetadata 1.13.6 reads authenticationConfiguration and
-  # authorizerConfiguration from its environment only on the first boot of an
-  # empty database; afterwards the stored copy wins (SettingsCache). Helm values
-  # therefore cannot switch an existing install to SSO, and a fresh one would
-  # lock olf's bootstrap out: custom-oidc answers POST /users/login with 403.
-  # `olf infra openmetadata deploy-metadata` applies this body through
-  # PUT /api/v1/system/security/config, adding the client secret, once the
-  # issuer's host resolves in the cluster (after Traefik).
+  # OpenMetadata reads its auth config from env only on an empty database, and SSO set there would lock out olf's
+  # bootstrap, so `deploy-metadata` applies it later (docs/architecture/identity/identity-service-permissions.md).
   oidc_issuer = var.oidc == null ? "" : trimsuffix(var.oidc.issuer_url, "/")
   # The login's code exchange still follows the discovery document, whose
   # endpoints are the public URLs (OpenMetadata 1.13.6 has no token-URL

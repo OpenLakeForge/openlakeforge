@@ -231,7 +231,7 @@ def deployment_context_for_profile(
 
 
 def resolve_kubeconfig_path(env: str, default: Path) -> Path:
-    """The per-provider kubeconfig override order, as in `olf.infra.e2e._runner.configure_kubeconfig`.
+    """The per-provider kubeconfig override order, as in `olf.infra.stage_run.configure_kubeconfig`.
 
     This command exports `KUBECONFIG` first, so reading only that variable would shadow
     `AWS_KUBECONFIG_PATH`/`AZURE_KUBECONFIG_PATH`. `default` is the path `olf infra deploy` wrote."""
@@ -243,7 +243,7 @@ def resolve_kubeconfig_path(env: str, default: Path) -> Path:
 
 
 def default_kube_context(env: str, foundation_state_path: Path | None = None) -> str:
-    """The same `KUBE_CONTEXT` fallback as `olf.infra.e2e._runner`.
+    """The same `KUBE_CONTEXT` fallback as `olf.infra.stage_run`.
 
     It must match: `applied_contract_environment` always sets the variable, so an empty value would be exported."""
     from olf.infra.stage_run import ENVIRONMENTS
