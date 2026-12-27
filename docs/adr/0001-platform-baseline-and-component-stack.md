@@ -65,8 +65,7 @@ Portal and `olf query` instead, as an experiment (ADR 0026). DuckDB computes
 each model and does not write it: a dbt-duckdb plugin commits it with
 PyIceberg, through Polaris's per-build token and the stage's storage mode (ADR
 0019 D4), as one Iceberg transaction, so a failed rebuild keeps the previous
-snapshot. On Trino,
-Gold dbt models use `table` materialization with `on_table_exists: replace`, an
+snapshot. On Trino, Gold dbt models use `table` materialization with `on_table_exists: replace`, an
 Iceberg `CREATE OR REPLACE TABLE` commit, so a failed replacement keeps the
 previous snapshot. dbt executes against, and records in its manifest, the
 provider catalog name (`lakehouse_<stage>`), so lineage events name real
