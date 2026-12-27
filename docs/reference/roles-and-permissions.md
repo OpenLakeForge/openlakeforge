@@ -87,6 +87,10 @@ only `CATALOG_MANAGE_CONTENT` yields write credentials. Grants on a catalog
 apply to everything in it, including namespaces and tables created later.
 `olf-read` lists namespaces without `NAMESPACE_LIST`.
 
+The mapper's regexes match each claim literally through character classes
+(`acme[.]org:team`): the chart writes them into `application.properties`, which
+drops a backslash. A claim holding `[`, `]`, `\` or `^` is refused at plan time.
+
 ## Per service
 
 ### Portal
