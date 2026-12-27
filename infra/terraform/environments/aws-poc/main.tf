@@ -78,10 +78,6 @@ locals {
   governance_enabled = length([for stage in values(local.enabled_stages) : true if stage.governance]) > 0
 
   stage_namespaces = { for name in keys(local.enabled_stages) : name => "olf-${name}" }
-  # Where each stage writes its logs in the ops bucket. There is no log collector here: the archiver CronJob writes
-  # under `k8s/` of this, so that is what the profile's archive retention expires, not Dagster's compute logs.
-  stage_log_prefixes = { for name in keys(local.enabled_stages) : name => "activations/${name}/logs" }
-  ops_retention      = { for prefix in values(local.stage_log_prefixes) : "${prefix}/k8s/" => var.observability.archive_retention_days }
 
   selected_stage           = contains(keys(local.enabled_stages), "dev") ? "dev" : sort(keys(local.enabled_stages))[0]
   selected_stage_namespace = local.stage_namespaces[local.selected_stage]
@@ -239,7 +235,6 @@ module "s3" {
   region             = local.aws_region
   ops_bucket_name    = var.ops_bucket_name
   stage_buckets      = local.stage_buckets
-  ops_retention      = local.ops_retention
 }
 
 module "glue" {
@@ -692,7 +687,7 @@ module "dagster" {
   code_locations        = local.orchestration_contract.code_locations
   artifact_bucket_name  = local.artifact_bucket_contract.bucket_name
   artifact_base_uri     = "${local.artifact_bucket_contract.artifact_base_uri}/activations/${each.key}"
-  log_base_uri          = "${local.artifact_bucket_contract.artifact_base_uri}/${local.stage_log_prefixes[each.key]}"
+  log_base_uri          = "${local.artifact_bucket_contract.artifact_base_uri}/activations/${each.key}/logs"
   run_artifact_base_uri = "${local.artifact_bucket_contract.artifact_base_uri}/activations/${each.key}/run-artifacts"
 
   # Not module.openmetadata: olf writes the ingestion-bot Secret these pods mount

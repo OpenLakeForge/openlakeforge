@@ -124,12 +124,10 @@ applied, and how:
 | --- | --- | --- |
 | `local`, and `onprem` with SeaweedFS | SeaweedFS filer path TTL | `activations/<stage>/logs/v2/`, `platform/logs/v2/` |
 | `scaleway` | Bucket lifecycle rule | `activations/<stage>/logs/v2/`, `platform/logs/v2/` |
-| `aws` | Bucket lifecycle rule | `activations/<stage>/logs/k8s/` |
-| `onprem` with your own S3 store, `ovhcloud`, `azure` | Not applied | None |
+| `onprem` with your own S3 store, `ovhcloud`, `aws`, `azure` | Not applied | None |
 
-On `scaleway` and `aws` a lifecycle rule also reaches the objects already stored, so lowering `retention_days` shortens
-their life. On `aws` the bucket is versioned: an expired object can no longer be listed, and its bytes are deleted 30
-days later. olf owns each bucket's lifecycle configuration there, so a rule added by hand is removed by the next deploy.
+On `scaleway` a lifecycle rule also reaches the objects already stored, so lowering `retention_days` shortens their
+life. olf owns each bucket's lifecycle configuration there, so a rule added by hand is removed by the next deploy.
 
 On SeaweedFS a Job in the shared namespace sets the TTL each time the platform is applied. An object written under a v2
 prefix expires that many days after it was written. Four limits:

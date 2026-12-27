@@ -124,19 +124,6 @@ prefix, because the bucket implies the layer. Enforced by:
 `tools/olf/olf/common/profile.py` and the bucket check in
 `tools/olf/olf/common/provider_contracts/_v3.py`.
 
-olf sets no transition to a colder storage class, on any provider. S3
-Intelligent-Tiering does not monitor or tier objects under 128 KB and charges a
-monthly fee per monitored object
-([AWS](https://docs.aws.amazon.com/AmazonS3/latest/userguide/intelligent-tiering-overview.html));
-Standard-IA bills at least 128 KB and 30 days per object and charges for reads
-([AWS](https://aws.amazon.com/s3/pricing/)). Silver and Gold files are replaced
-and expired within days at the default retention, so they would pay the minimum
-duration for nothing. Bronze, written once and read rarely, is the only
-candidate, and only for objects over 128 KB: below that a transition cannot
-save anything. On Scaleway and AWS olf owns each bucket's whole lifecycle
-configuration, so a transition rule added by hand, on Bronze too, is removed by
-the next deploy.
-
 **D10. A deployed bucket is never renamed implicitly.** A rename would make
 Terraform create an empty bucket while Polaris keeps the old locations, so
 `olf infra deploy` refuses it; the opt-in is `--allow-stage-removal`. Enforced
@@ -219,4 +206,3 @@ Enforced by: `artifact_prefixes` and `dbt_artifact_prefix` in
 - 2026-11-23: D9: on AWS `metadata.name` is at most 42 characters.
 - 2026-11-27 (#1464): D6: a cross-product `ref()` has a run-order guard and a
   contracts check.
-- 2026-12-27 (#2157): D9: olf sets no transition to a colder storage class.

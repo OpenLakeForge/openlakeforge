@@ -119,22 +119,3 @@ run "openmetadata_reads_only" {
     error_message = "only Trino may hold the shared write role"
   }
 }
-
-run "the_log_archive_expires_after_the_profiles_retention" {
-  command = plan
-
-  variables {
-    observability = { archive_retention_days = 90 }
-  }
-
-  # The CronJob archiver's prefix in each stage, not Dagster's compute logs beside it.
-  assert {
-    condition     = local.ops_retention == { "activations/dev/logs/k8s/" = 90, "activations/prod/logs/k8s/" = 90 }
-    error_message = "each stage's archived pod logs expire after archive_retention_days, and nothing else"
-  }
-
-  assert {
-    condition     = output.provider_contracts.shared.observability.logs.archive.retention_supported
-    error_message = "the contract reports the retention the bucket applies"
-  }
-}
