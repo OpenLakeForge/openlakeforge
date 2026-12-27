@@ -9,33 +9,29 @@
 
 The platform promotes one immutable project revision unchanged across shared
 DEV, optional UAT and PROD (#111, #154). Before Floe 0.8, the only immutable
-revision covered Floe runtime artifacts rendered from the live provider
-contract, and that output is stage-bound: a generated manifest embedded the
-stage's report bucket, namespace, catalog endpoints and Secret names, so a DEV
-manifest could not be replayed in PROD, and hashing it put target-stage
-endpoints inside the unit that has to promote unchanged. The project-code image
-baked that revision too, so "the same digest deploys to DEV and PROD without a
-rebuild" was unreachable.
+revision covered Floe artifacts rendered from the live provider contract, which
+embedded stage endpoints and names, so a DEV manifest could not be replayed in
+PROD and one image could not deploy to both without a rebuild.
 
 ## Decision
 
 **D1. A `ProjectRevision` freezes the complete promotable project's inputs,
 never rendered stage output.** It is one content-addressed revision with the
-components `descriptors` (including `alerts.yml`, glossaries and
-Ossie models when present), `floe`, `dbt` (`gold/**` without `profiles.yml` or build output), `dagster`, `reports` (when
-a dashboard exists), `image` (a repository plus an immutable `@sha256:` digest;
-mutable tags are rejected) and `distribution`. The Floe runtime version is
-covered by the image digest, not duplicated in `floe`. Each component's paths:
+components `descriptors` (including `alerts.yml`, glossaries and Ossie models
+when present), `floe`, `dbt` (`gold/**` without `profiles.yml` or build
+output), `dagster`, `reports` (when a dashboard exists), `image` (a repository
+plus an immutable `@sha256:` digest; mutable tags are rejected) and
+`distribution`. The Floe runtime version is covered by the image digest, not
+duplicated in `floe`. Each component's paths:
 [What is frozen](../architecture/project-revisions.md#what-is-frozen).
 Enforced by: `tools/olf/olf/infra/project_revision.py`.
 
 **D2. A revision excludes deployment intent and everything a stage resolves.**
 `openlakeforge.yaml`, the Floe EnvironmentProfile the code location renders,
-and any URI a provider contract resolves are never in a revision. Enabling UAT
-or moving a project to another provider must not invalidate a built revision,
-and a revision that embedded a rendered artifact could not be replayed against
-another stage's contract. Enforced by: the component globs and the value scan
-(D5) in `tools/olf/olf/infra/project_revision.py`.
+and any URI a provider contract resolves are never in a revision, so enabling
+UAT or moving a project to another provider does not invalidate a built
+revision. Enforced by: the component globs and the value scan (D5) in
+`tools/olf/olf/infra/project_revision.py`.
 
 **D3. A revision is content-addressed, and publication is immutable.** Each
 component is a `{relative project path: sha256}` map, and the revision is a
@@ -63,32 +59,31 @@ decision. Enforced by: `olf release check` (fingerprint) and
 `tools/olf/olf/common/release/_compatibility.py`.
 
 **D5. Validation is layered, like descriptors and profiles.**
-`ProjectRevisionManifest` has a hand-written model for actionable,
-fail-closed errors, and `docs/schema/project-revision.schema.json` for the
-versioned shape (ADR 0005, ADR 0011). `olf infra project build` requires both:
-the manifest round-trips through its aggregate check, declares every required
-component (`descriptors`, `floe`, `dbt`, `dagster`, `image`, `distribution`),
-carries a digest-pinned `project_code_image`, and passes a value scan for
-physical locations and credential literals before it is published and before
-`inspect` or `verify` read it back. The scan is defense in depth, not a
-secret scanner: the guarantee is that frozen inputs are provider-neutral
-sources. What it rejects and exempts: [The value scan](../architecture/project-revisions.md#the-value-scan).
-Enforced by: `_FORBIDDEN_VALUE_PATTERNS` in `tools/olf/olf/infra/project_revision.py`.
+`ProjectRevisionManifest` has a hand-written, fail-closed model, and
+`docs/schema/project-revision.schema.json` is the versioned shape; `olf infra
+project build` requires both. A manifest must declare every required component
+(`descriptors`, `floe`, `dbt`, `dagster`, `image`, `distribution`), carry a
+digest-pinned `project_code_image` and pass a value scan for physical locations
+and credential literals, before it is published and before `inspect` or
+`verify` read it back. The scan is defense in depth, not a secret scanner: the
+guarantee is that frozen inputs are provider-neutral sources. What it rejects
+and exempts:
+[The value scan](../architecture/project-revisions.md#the-value-scan).
+Enforced by: `_FORBIDDEN_VALUE_PATTERNS` in
+`tools/olf/olf/infra/project_revision.py`.
 
 **D6. Stage binding happens on the pod.** Nothing a revision freezes names a
 stage, so one image digest serves every stage. Floe's profile is rendered when
 the code location loads (ADR 0006 D5) and dbt reads its connection from the run
 pod (ADR 0006 D6). A dlt source's `source.yaml` names the keys its loader
-reads; the stage binds their values in ConfigMap `olf-source-<id>` and Secret
-`olf-source-<id>-credentials` in its own namespace, a product job's run pod
-receives them as `SOURCES__<ID>__<KEY>`, and incremental state lives in the
-stage's Bronze bucket under pipeline `<stage>__<source>`. The code server
-receives only the contract values the runtime reads (`_RUNTIME_ENV`) and the
-stage; source bindings go to run pods, never the code server. Changing a
-stage's endpoint, credential or bucket changes neither the digest nor the
-image. `olf infra deploy` refuses an activation whose sources the stage has not
-bound, reading Secret key names only. Paths and limits: [where stage bindings
-reach a workload](../architecture/provider-contracts.md#where-stage-bindings-reach-a-workload).
+reads; the stage binds their values in its own namespace, and incremental state
+lives in the stage's Bronze bucket. The code server receives only the contract
+values the runtime reads (`_RUNTIME_ENV`) and the stage; source bindings go to
+run pods, never the code server. Changing a stage's endpoint, credential or
+bucket changes neither the digest nor the image. `olf infra deploy` refuses an
+activation whose sources the stage has not bound, reading Secret key names only.
+Names, paths and limits:
+[where stage bindings reach a workload](../architecture/provider-contracts.md#where-stage-bindings-reach-a-workload).
 Enforced by: `_RUNTIME_ENV` in `tools/olf/olf/infra/deployment/activation.py`.
 
 **D7. An activation is a separate, immutable record, and `ACTIVE.json` moves
@@ -98,16 +93,14 @@ the stage's provider-contract digest, its capabilities, the image and the
 running distribution version, and carries no Floe revision. The mutable
 `ACTIVE.json` pointer changes only after the stage's Helm rollout succeeds.
 Because the running distribution is recorded, re-activating a revision after a
-platform upgrade rolls out again rather than matching the earlier activation.
-Schema-1 records still read and hash as published but are not a rollback
-target. Enforced by: `packages/core/openlakeforge_core/project_activation.py`.
+platform upgrade rolls out again. Schema-1 records still read and hash as
+published but are not a rollback target. Enforced by:
+`packages/core/openlakeforge_core/project_activation.py`.
 
 ## Consequences
 
-- Promotion activates an already-built revision's image and component digests
-  in each stage without rebuilding from source, and a revision is
-  byte-identical whichever stage it is activated in or path it was built
-  from.
+- Promotion rebuilds nothing from source, and a revision is byte-identical
+  whichever stage it is activated in or path it was built from.
 - A runtime contract bump means revisions built before it must be rebuilt and
   promoted again before the upgraded platform activates them.
 - Editing a source binding applies to the next run with no redeploy; changing
@@ -116,11 +109,10 @@ target. Enforced by: `packages/core/openlakeforge_core/project_activation.py`.
   a schema-1 activation keeps its new release and asks to be rerun.
 - A failed activation over a live release that no `ACTIVE.json` names is
   undone with `helm rollback`, which is not atomic. If that rollback fails too,
-  the release stays as Helm left it, the error names both failures, and a
-  rerun of the deploy replaces the failed revision. A rollback can also leave
-  the revision `pending-rollback` (when it is interrupted, or when a rollback
-  hook fails), which blocks that upgrade until `helm rollback` is run again;
-  the error says what to do for each status.
+  the release stays as Helm left it, the error names both failures, and a rerun
+  of the deploy replaces the failed revision. A rollback can also leave the
+  revision `pending-rollback`, which blocks that upgrade until `helm rollback`
+  is run again; the error says what to do for each status.
 
 ## Boundaries
 

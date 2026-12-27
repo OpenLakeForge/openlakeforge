@@ -276,7 +276,7 @@ key, no Secret and no NetworkPolicy for it.
 | Setting | Value |
 | --- | --- |
 | Image | The platform API image, with the command `python -m openlakeforge_platform_api.quality_sync` |
-| Work per pass | At most 25 runs, oldest first; the rest wait for the next pass |
+| Work per pass | At most 25 runs, oldest first, with runs that only wait on the catalog after all others; the rest wait for the next pass |
 | Overlap | None: a pass still going makes the next one skipped, and it stops after 240 seconds |
 | Result | Exit 0 when the pass finished, including results still waiting for a table; 1 when OpenMetadata or the bucket stopped answering, so the failed Job stays visible; 2 when its environment is wrong |
 | Retries | Inside the state objects (above), not by the Job: a failed Job is retried by the next schedule |
