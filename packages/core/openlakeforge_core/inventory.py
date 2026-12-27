@@ -112,11 +112,7 @@ class Source:
         return f"{self.config_map_name}-credentials"
 
     def runtime_env_name(self, key: str) -> str:
-        """The variable dlt reads `key` from: `SOURCES__<section>__<key>`.
-
-        dlt names a source's config section after its module, and the loader
-        is `bronze/<source>/dlt/<source>.py`, so the section is the source id.
-        """
+        """The variable dlt reads `key` from: `SOURCES__<section>__<key>`, `<section>` being the loader module."""
         return f"SOURCES__{self.name.upper()}__{key.upper()}"
 
     def load_of(self, resource: str) -> ResourceLoad:
@@ -636,11 +632,7 @@ def load_lakehouse_inventory(path: str | Path, *, allow_incomplete: bool = False
 
 
 def load_transitional_lakehouse_inventory(path: str | Path) -> LakehouseInventory:
-    """Load an `olf init --empty` project while it has no runnable product.
-
-    This is intentionally limited to scaffold planning. Deployment and
-    ordinary descriptor validation retain the strict descriptor contract.
-    """
+    """Load an `olf init --empty` project, for scaffold planning only; deployment validates descriptors strictly."""
     return load_lakehouse_inventory(path, allow_incomplete=True)
 
 

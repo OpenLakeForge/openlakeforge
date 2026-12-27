@@ -18,25 +18,11 @@ REMOTE_BACKEND_FILE = "backend.tf"
 def external_state_options(
     terraform_dir: Path, environ: Mapping[str, str], *, create: bool = True
 ) -> tuple[dict[str, str], Path | None]:
-    """Derive the `TF_DATA_DIR` overlay and `-state=<path>` value for state and
-    plugin data rooted outside `terraform_dir` (installed distributions).
+    """The `TF_DATA_DIR` overlay and `-state=` path for data rooted outside `terraform_dir` (installed payloads).
 
-    Every direct Terraform invocation - `Terraform._run` and any caller that
-    shells out to `terraform` on its own (`olf.common.contract_state.load_provider_contracts`,
-    `olf.infra.stage_run.terraform_output`) - must resolve state and data roots
-    identically, or an installed deployment's `-chdir`'d `terraform output`
-    silently reads the read-only payload's default (absent) state instead of
-    the one `terraform apply` wrote under `OLF_HOME`.
-
-    Returns `({}, None)` when either `OPENLAKEFORGE_TERRAFORM_DATA_ROOT` or
-    `OPENLAKEFORGE_TERRAFORM_STATE_ROOT` is unset, matching source-mode /
-    non-distribution runs where Terraform's own directory-relative defaults
-    apply. `create=False` skips creating the directories, for read-only
-    callers (contract/output reads) that must not conjure state directories
-    that a prior `apply` never created.
-
-    A root that declares its backend in `backend.tf` keeps its state there, so
-    it gets the data directory but no `-state=` path.
+    Every direct Terraform call must use it, or `output` reads the payload's absent default state.
+    `({}, None)` unless both OPENLAKEFORGE_TERRAFORM_{DATA,STATE}_ROOT are set. `create=False` is for reads,
+    which must not create state directories. A root with `backend.tf` gets no `-state=`.
     """
     data_root = environ.get("OPENLAKEFORGE_TERRAFORM_DATA_ROOT")
     state_root = environ.get("OPENLAKEFORGE_TERRAFORM_STATE_ROOT")

@@ -298,12 +298,7 @@ def neutral_export(raw: bytes, *, schema_prefix: str = "") -> bytes:
 def canonical_uuid(value: object) -> str | None:
     """A uuid in its canonical spelling, or None if it is not one.
 
-    Normalized rather than rejected: Superset resolves `A1B2-...` and
-    `a1b2-...` to the same asset, so a bundle spelling one in either case is
-    legitimate and must not be refused. Comparing the raw strings instead
-    would let two bundles claim one identity in different cases and pass as
-    distinct, which is the collision the uniqueness rule exists to catch.
-    """
+    Superset ignores case, so comparing raw strings would let two bundles claim one identity."""
     if not isinstance(value, str):
         return None
     try:

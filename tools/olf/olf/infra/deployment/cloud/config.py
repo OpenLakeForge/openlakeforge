@@ -48,12 +48,7 @@ def _git_sha_tag(repo_root: Path) -> str | None:
 
 
 def _distribution_identity_tag(distribution_root: Path) -> str | None:
-    """A stable tag derived from an installed distribution's own
-    content-addressed path (`DistributionManager.payload_root` -
-    `OLF_HOME/distributions/<version>/<sha256>/payload`), or `None` outside
-    that layout (source checkouts, or a distribution_root that happens not
-    to look like it).
-    """
+    """A tag from an installed payload path (`OLF_HOME/distributions/<version>/<sha256>/payload`), else None."""
     sha256_dir = distribution_root.parent.name
     if len(sha256_dir) == 64 and all(char in "0123456789abcdef" for char in sha256_dir):
         return sha256_dir[:12]
@@ -61,19 +56,10 @@ def _distribution_identity_tag(distribution_root: Path) -> str | None:
 
 
 def default_image_tag(repo_root: Path, *, scope: str, distribution_root: Path | None = None) -> str:
-    """Resolve the fallback image tag used when `{SCOPE}_IMAGE_TAG` is unset.
+    """The fallback image tag: git SHA, else the installed payload's digest, else a timestamp.
 
-    Prefers `repo_root`'s git SHA. Falls back to a tag derived from
-    `distribution_root`'s content-addressed payload path when given and
-    installed - stable across the separate `olf infra deploy` invocations one
-    `--phase platform` then `--phase artifacts` run makes, unlike the
-    wall-clock timestamp last resort: a fresh timestamp on every invocation
-    left the platform phase configuring Dagster with one tag while the
-    artifacts phase built and pushed a different one, so the code server
-    could never pull the image actually pushed. Only a genuinely non-git,
-    non-installed project root (a source-mode non-git checkout) reaches the
-    timestamp.
-    """
+    The digest is needed because the platform and artifacts phases can run separately, and must agree on
+    the tag or the code server cannot pull."""
     git_tag = _git_sha_tag(repo_root)
     if git_tag is not None:
         return f"{scope}-{git_tag}"
@@ -162,11 +148,7 @@ _CLOUD_ANALYTICS_CHARTS = ("superset",)
 
 
 def deploys_traefik(context: DeploymentContext) -> bool:
-    """Whether the root deploys Traefik for this profile.
-
-    Only the Scaleway and OVHcloud roots do; AWS and Azure read no `spec.access`, so their charts, forward
-    and readiness line stay as they are.
-    """
+    """Whether the root deploys Traefik: only Scaleway and OVHcloud roots read `spec.access`."""
     return context.topology.access is not None and context.provider in ("scaleway", "ovhcloud")
 
 

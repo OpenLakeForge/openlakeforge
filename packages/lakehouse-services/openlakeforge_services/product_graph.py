@@ -25,11 +25,9 @@ def producer_ids(reconciler: MetadataReconciler, producers: Collection[str]) -> 
 
 
 def consumes_from_operations(current: Mapping[str, Any], wanted_ids: Collection[str]) -> list[dict[str, Any]]:
-    """JSON Patch that adds the `wanted_ids` the product does not consume from yet, and removes nothing.
+    """JSON Patch adding the missing `wanted_ids` to `consumesFrom`, keeping edges a person added.
 
-    The whole list is written, as the findings probe verified, with the edges already held kept in front of it
-    (an edge a person added survives). Appending with `/consumesFrom/-` was not probed on 1.13.6.
-    """
+    The whole list is written: appending with `/consumesFrom/-` was not probed on 1.13.6."""
     have = [{"id": ref["id"], "type": "dataProduct"} for ref in current.get("consumesFrom") or []]
     held = {ref["id"] for ref in have}
     missing = [{"id": i, "type": "dataProduct"} for i in sorted(wanted_ids) if i not in held]

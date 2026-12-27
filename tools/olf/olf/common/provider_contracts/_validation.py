@@ -83,15 +83,9 @@ def _reference(value: object, *, where: str, allowed: tuple[str, ...]) -> str:
 
 
 def _http_host_port_uri(value: object, *, where: str) -> str:
-    """A URI olf.infra.contracts._apply_provider_contracts can extract host:port from.
+    """A URI that `olf.infra.contracts._apply_provider_contracts` can take host:port from.
 
-    That adapter only recognizes the ``http://`` scheme (see its
-    ``endpoint.startswith("http://")`` gate) and requires a colon-delimited
-    port; anything else silently keeps the local Trino host/port defaults
-    instead of routing to the declared service. Validate the same shape here
-    so a scheme or port the adapter cannot use fails closed at the contract
-    boundary instead of downstream.
-    """
+    It only reads `http://` with a port and otherwise silently keeps local Trino defaults, so fail closed here."""
     uri = _string(value, where=where)
     if not uri.startswith("http://"):
         raise ProviderContractError(f"{where} must be an http:// URI")
@@ -115,13 +109,9 @@ _GLUE_CATALOG_ID_PATTERN = re.compile(r"^\d{12}(:[a-z0-9_]+)?$")
 
 
 def _check_glue_catalog_id(value: object, *, where: str) -> None:
-    """A Glue CatalogId is either a bare 12-digit account ID (the shared
-    default catalog - this account's Glue service refuses to create any
-    other kind) or, for a provider whose account can create one, a
-    '<account-id>:<name>' custom catalog. A suffix-only check (rsplit on
-    ":") would accept a bare catalog *name* with no account-id at all -
-    GlueClient then receives that as an unusable CatalogId and only fails at
-    the AWS API instead of here."""
+    """A Glue CatalogId: a 12-digit account ID, or `<account-id>:<name>`.
+
+    A bare catalog name must be refused here, not later by the AWS API."""
     catalog_id = _string(value, where=where)
     if not _GLUE_CATALOG_ID_PATTERN.match(catalog_id):
         raise ProviderContractError(f"{where} must be '<12-digit-account-id>[:<catalog-name>]'")
@@ -216,14 +206,9 @@ def _code_locations(value: object, *, where: str) -> None:
 
 
 def _canonical_stage_reference(value: object, *, where: str, stage: StageName, path: str) -> str:
-    """A stage-service binding pinned to its one canonical name.
+    """A stage-service binding pinned to its one canonical name (ADR 0011).
 
-    ADR 0011 classifies orchestration and reporting as per-stage services
-    (never shared, unlike catalog/query/governance) - a prefix check such as
-    ``stage/<name>/*`` would accept another same-stage binding entirely (e.g.
-    orchestration.service_ref: stage/dev/catalog), so every stage-service
-    service_ref/endpoint_ref must equal its own fixed path.
-    """
+    A prefix check would accept another binding of the same stage, such as its catalog."""
     expected = f"stage/{stage.value}/{path}"
     reference = _string(value, where=where)
     if reference != expected:

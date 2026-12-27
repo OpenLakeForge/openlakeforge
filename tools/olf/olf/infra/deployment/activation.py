@@ -126,16 +126,8 @@ class ActivationError(DeploymentPreconditionError):
 def _plain(value: Any) -> Any:
     """Convert a parsed contract into plain JSON types, by value.
 
-    Parsed contracts freeze nested objects as `MappingProxyType`, which `json`
-    does not recognise as a mapping. Serializing with `default=list` therefore
-    reduced every nested binding to a list of its field *names*: renaming a
-    bucket, moving an endpoint, or repointing a catalog left this digest
-    byte-identical, so the no-op gate skipped a rollout the platform needed and
-    code servers kept reading the previous storage binding.
-
-    No `default` fallback: an unexpected type must fail loudly here rather than
-    hash to something that silently does not distinguish two bindings.
-    """
+    `default=list` would reduce a `MappingProxyType` to its key names, hiding a changed binding from the digest.
+    No `default` fallback: an unexpected type must fail loudly."""
     if isinstance(value, Mapping):
         return {str(key): _plain(item) for key, item in value.items()}
     if isinstance(value, (set, frozenset)):
@@ -350,12 +342,8 @@ def _user_values(
     pull_secret: str | None = None,
     node_collector: bool = False,
 ) -> dict[str, object]:
-    # `node_collector` is true where the log collector DaemonSet runs (ADR 0022): it already archives every pod's
-    # output, so the polling CronJob is not rendered. Without a collector it stays the only pod-log capture.
-    # `image` overrides the activation's own only on the rollback path, where
-    # the target is the release that was running rather than the one the
-    # pointer names. Image and modules must come from the same place: a
-    # digest that never shipped a module cannot load it.
+    # Where the log collector DaemonSet runs (ADR 0022), the polling CronJob is not rendered.
+    # `image` overrides the activation's only on rollback, where it must match the modules that were running.
     deployed_image = image or activation.project_code_image
     repository, digest = _image_parts(deployed_image)
     # Annotated rather than inferred: the initializer is all plain string
@@ -385,12 +373,8 @@ def _user_values(
         value = contract_environ.get(name)
         if value:
             env.append({"name": name, "value": value})
-    # The chart puts a list-form `env` straight onto the container, so a
-    # secretKeyRef survives; a map would be flattened into a ConfigMap. The
-    # ingestion-bot Secret stores its JWT under its own key name, and mounting
-    # the whole Secret would expose only that name -- OpenLineage reads
-    # OPENLINEAGE_API_KEY, so Terraform mapped the two explicitly and so must
-    # this, or authenticated lineage silently stops working.
+    # List-form `env` keeps a secretKeyRef (a map becomes a ConfigMap). The Secret stores the JWT under its own
+    # key, so it is mapped to OPENLINEAGE_API_KEY explicitly, or authenticated lineage silently stops.
     jwt_secret = contract_environ.get("OPENLAKEFORGE_GOVERNANCE_INGESTION_BOT_SECRET_NAME", "")
     jwt_key = contract_environ.get("OPENLAKEFORGE_GOVERNANCE_INGESTION_BOT_JWT_KEY", "")
     if activation.capabilities.get("governance") and jwt_secret and jwt_key:
@@ -425,12 +409,8 @@ def _user_values(
         # container context of includeConfigInLaunchedRuns, on the run pods.
         **({"imagePullSecrets": [{"name": pull_secret}]} if pull_secret else {}),
         "serviceAccount": {"create": False, "name": "dagster"},
-        # One deployment per contracted location, never a literal: the platform
-        # renders the webserver's workspace from the same list, and
-        # dagster-user-deployments names each Service after its deployment, so
-        # a second copy of the set here would point the workspace at hosts
-        # nothing creates. Every location runs the same revision on the same
-        # port -- each is its own Service, so the shared port does not collide.
+        # One deployment per contracted location: the platform builds the webserver's workspace from the same list,
+        # and each Service is named after its deployment, so a shared port does not collide.
         "deployments": [
             {
                 "name": location.name,
@@ -795,13 +775,7 @@ def _platform_globals(provider: DeploymentProvider, *, kube_context: str, env: M
 
 
 def _kube_context(provider: DeploymentProvider) -> str:
-    """The provider's resolved kube context.
-
-    A cloud `DeploymentContext` carries an empty `kube_context` until the
-    foundation outputs are read, and only the provider's command environment
-    holds the resolved value. Reading the context directly leaves every
-    kubectl-backed step of an activation without a cluster to talk to.
-    """
+    """The provider's resolved kube context: a cloud `DeploymentContext` leaves its own empty."""
     env = provider.env
     return env.get("KUBE_CONTEXT") or provider.context.kube_context
 
@@ -1088,12 +1062,8 @@ def release_runs_activation(
         values = json.loads(result.stdout or "{}") or {}
     except (json.JSONDecodeError, KeyError, TypeError):
         return False
-    # Every contracted location, not merely one of them: the contract can name
-    # several, and Terraform renders the webserver's workspace from the same
-    # set. A release carrying one correctly labelled deployment while another
-    # is missing or stale would otherwise be accepted, and the redeploy that
-    # would have repaired it skipped -- leaving the workspace pointing at a
-    # Service that does not exist.
+    # Every contracted location must carry the label: otherwise a redeploy that would repair a missing one is
+    # skipped, and the workspace points at a Service that does not exist.
     deployed = {
         deployment.get("name"): (deployment.get("deploymentLabels") or {}).get(_ACTIVATION_LABEL)
         for deployment in values.get("deployments") or []
@@ -1185,12 +1155,8 @@ def _roll_back_activation(
     """Put the release back after an activation that rolled out but could not be committed."""
     context = provider.context
     if previous is not None and previous.floe_manifest_revision:
-        # A schema-1 activation ran Floe 0.6 from published
-        # manifests, and the platform no longer grants or exports
-        # what that image needs, so restoring it would leave a
-        # code location that cannot load. The upgrade to Floe 0.8
-        # is one-way: keep the release that just rolled out
-        # healthy, and let a retried deploy commit its pointer.
+        # A schema-1 activation ran Floe 0.6, which the platform no longer supports, so restoring it
+        # would not load. Keep the new release and let a retried deploy commit its pointer.
         raise ProjectActivationError(
             f"could not commit {activation.activation_revision} as {context.stage.value}'s active "
             f"activation ({error}); the previous activation predates Floe 0.8 and cannot be restored, "
@@ -1227,13 +1193,9 @@ def _roll_back_activation(
                 env=env,
             )
         except ToolingError as rollback_exc:
-            # Unlike `upgrade --atomic`, a failed rollback is not
-            # undone: Helm keeps it as a `failed` revision with
-            # its manifests partly applied, or as `pending-rollback`
-            # when a rollback hook fails. Reapplying the new
-            # release would serve an activation no pointer names,
-            # so the release stays as Helm left it, for a rerun.
-            # The printed rollback waits as the automated one did.
+            # A failed rollback stays in Helm as `failed` or `pending-rollback`. Reapplying the new release
+            # would serve an activation no pointer names, so leave it for a rerun; the printed
+            # rollback waits as the automated one did.
             history = _operator_command(
                 "history", _RELEASE, "-n", context.namespace, kube_context=kube_context, env=env
             )
@@ -1464,14 +1426,8 @@ def deploy_revision(
                 env=env,
             )
             publish_activation(store, activation)
-            # Captured before the upgrade overwrites it: a rollback has to
-            # restore the image and the code locations that were deployed
-            # together. Re-rendering the previous activation against the
-            # current contract pairs the old image with a module that may
-            # exist only in the new one, and the failed readiness that
-            # follows lets Helm restore the uncommitted new release - leaving
-            # ACTIVE.json naming the old activation while the cluster runs
-            # the new one.
+            # Captured before the upgrade overwrites it: rollback must restore image and code locations
+            # together, or the old image gets a module it lacks and Helm restores the uncommitted release.
             rollback = _rollback_target(provider, namespace=context.namespace, env=env)
             provider.tools.helm.upgrade_install(
                 _RELEASE, chart, namespace=context.namespace, values=values, kube_context=kube_context, env=env

@@ -37,13 +37,9 @@ def _uses_aws_automation(environ: Mapping[str, str]) -> bool:
 
 
 def _uses_external_aws_profile(environ: Mapping[str, str]) -> bool:
-    """Whether an operator selected a shared AWS profile/configuration.
+    """Whether the operator selected an AWS profile or config file.
 
-    OLF's own IAM Identity Center Terraform bridge temporarily sets
-    ``AWS_CONFIG_FILE`` and ``AWS_PROFILE=openlakeforge``. That pair must
-    continue to resolve the saved OLF SSO state, not recursively treat the
-    generated credential-process profile as an external choice.
-    """
+    OLF's own bridge (`AWS_PROFILE=openlakeforge` plus `AWS_CONFIG_FILE`) does not count, or it would recurse."""
     profile = environ.get("AWS_PROFILE")
     config_file = environ.get("AWS_CONFIG_FILE")
     managed_config = str(auth_home(environ) / "aws-terraform-config")
@@ -51,17 +47,10 @@ def _uses_external_aws_profile(environ: Mapping[str, str]) -> bool:
 
 
 def _aws_instance_profile_available() -> bool:
-    """Detect an EC2 instance-profile credential the environment cannot show.
+    """Detect an EC2 instance profile, which sets no environment variable.
 
-    Every other AWS automation source - static keys, IRSA/EKS Pod Identity's
-    web identity token, an ECS/EKS-agent container role - sets an environment
-    variable `_uses_aws_automation` can see. A bare EC2 instance profile,
-    discovered through IMDS, sets none of them; without this check a saved
-    OLF browser session would silently outrank the workload identity that
-    docs/guides/cloud/deploy-to-aws.md documents as winning. Bounded to a short timeout and a single attempt: IMDS is
-    unreachable (not merely absent) off EC2, and this must not add a
-    multi-second stall to every interactive deploy that has a saved session.
-    """
+    Without this a saved OLF session would outrank the workload identity, against
+    docs/guides/cloud/deploy-to-aws.md. One short attempt: off EC2, IMDS is unreachable."""
     from botocore.utils import InstanceMetadataFetcher
 
     try:
@@ -74,26 +63,9 @@ def _aws_instance_profile_available() -> bool:
 
 
 def _sso_client(service: Literal["sso", "sso-oidc"], *, region: str) -> Any:
-    """Create an IAM Identity Center client without resolving AWS profiles.
-
-    Both SSO APIs use the bearer token supplied in their request, not SigV4.
-    Marking them unsigned also prevents a Terraform credential_process from
-    recursively invoking itself when AWS_PROFILE points at that process.
-
-    Built from a fresh `boto3.Session()`, never the bare `boto3.client()`
-    module function: that function shares one process-global default
-    session, and `botocore.session.Session` permanently caches the config
-    file it parses on its first use for the rest of the process's life. If
-    anything earlier in the process makes a bare `boto3.client()`/
-    `boto3.Session()` call before `AWS_CONFIG_FILE`/`AWS_PROFILE` are set -
-    exactly what happens between resolving foundation facts and the
-    artifacts phase's contract block, which applies them - every
-    later bare call keeps resolving profiles against the stale config file,
-    raising `ProfileNotFound` for a profile the *current* `AWS_CONFIG_FILE`
-    genuinely defines. Reproduced directly: a prior bare `boto3.client()`
-    call followed by setting `AWS_CONFIG_FILE`/`AWS_PROFILE` breaks a
-    subsequent bare call but not a fresh `boto3.Session()`.
-    """
+    """An unsigned IAM Identity Center client: signing would recurse through a Terraform credential_process.
+    Use a fresh `boto3.Session()`, never `boto3.client()`: the default session caches the config file it first
+    parsed, so a later `AWS_CONFIG_FILE` raises `ProfileNotFound`."""
     return boto3.Session().client(service, region_name=region, config=Config(signature_version=UNSIGNED))
 
 

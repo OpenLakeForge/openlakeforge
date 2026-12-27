@@ -14,12 +14,7 @@ class ScaffoldError(ValueError):
     """Raised when scaffold intent fails validation. Nothing is written."""
 
 
-# Every lowercase word `^[a-z][a-z0-9_]*$` can match that YAML 1.1's
-# implicit resolver (PyYAML's SafeLoader included) still reads back as a
-# bool or null rather than a string. Rejecting these up front, in the one
-# place every generated identifier passes through, is simpler and more
-# robust than individually quoting every place an identifier is later
-# interpolated into generated YAML.
+# Words that match the identifier pattern but that YAML 1.1 (PyYAML included) reads back as bool or null.
 _YAML_KEYWORD_IDENTIFIERS = frozenset({"yes", "no", "true", "false", "on", "off", "null"})
 
 
@@ -39,16 +34,9 @@ def title_case(identifier: str) -> str:
 
 
 def yaml_dq(value: str) -> str:
-    """Render `value` as a double-quoted YAML scalar.
+    """`value` as a double-quoted YAML scalar, using PyYAML's emitter.
 
-    User-supplied strings (--display-name, inferred CSV column names) can
-    contain YAML metacharacters (':', '#', quotes) or actual control
-    characters (newlines, tabs); splicing them unquoted into generated YAML
-    would corrupt or break parsing of the descriptor, and hand-rolled
-    escaping of just backslash and quote would still fold a literal newline
-    into a space. Delegates to PyYAML's own emitter (forced double-quote
-    style) rather than reimplementing YAML's escape rules.
-    """
+    User strings can hold ':', '#', quotes or newlines that hand-rolled escaping would corrupt."""
     return yaml.safe_dump(value, default_style='"').rstrip("\n")
 
 

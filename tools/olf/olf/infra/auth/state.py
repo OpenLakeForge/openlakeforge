@@ -18,15 +18,9 @@ class AuthenticationError(DeploymentPreconditionError):
 
 
 def auth_home(environ: Mapping[str, str] | None = None) -> Path:
-    """Return the absolute OLF authentication directory.
+    """The absolute OLF authentication directory.
 
-    Resolved deliberately: these paths are handed to child processes that run
-    with a different working directory - Terraform's `AWS_CONFIG_FILE` and
-    credential_process, and the Azure bridge directory prepended to `PATH`
-    (Terraform `-chdir` switches the process directory). A relative `OLF_HOME`
-    would leave both pointing somewhere that does not exist, so managed
-    authentication would fail after a successful login.
-    """
+    Absolute because child processes run elsewhere (Terraform `-chdir`); a relative `OLF_HOME` would break them."""
     raw = (environ or os.environ).get("OLF_HOME")
     home = Path(raw).expanduser() if raw else Path.home() / ".openlakeforge"
     return (home / "auth").resolve()

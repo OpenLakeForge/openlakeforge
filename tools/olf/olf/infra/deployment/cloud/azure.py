@@ -162,19 +162,9 @@ class AzureBackend(CloudBackend):
         repository: str,
         env: Mapping[str, str],
     ) -> None:
-        """Authenticate to the ACR that hosts `repository`.
+        """Authenticate to the ACR that hosts `repository`, the effective one after any override.
 
-        `az acr login --name` wants the ACR *short name*, not a full login
-        server or repository path - derive it from `repository`'s registry
-        host (`<name>.azurecr.io/...` -> `<name>`) rather than always using
-        `facts.azure_acr_name`. `repository` is the *effective* repository
-        (after an
-        `AZURE_PROJECT_CODE_IMAGE_REPOSITORY` override), matching the AWS
-        backend's equivalent fix: an override pointed at a different ACR
-        must still authenticate against *that* registry, not the
-        foundation's default - and must not depend on `facts.azure_acr_name`
-        being resolvable at all when an override is supplied.
-        """
+        `az acr login --name` wants the short name, so take it from the host, not `facts.azure_acr_name`."""
         registry_host = repository.split("/", 1)[0]
         acr_name = registry_host.split(".", 1)[0] if registry_host else ""
         password = self._azure.acr_login(acr_name, env=env)

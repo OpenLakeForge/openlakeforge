@@ -282,13 +282,8 @@ def foundation_down(
         return
 
     if not force and cluster_exists:
-        # Every namespace the deployment owns, not just the selected stage's:
-        # the shared namespace holds PostgreSQL and its PVC, so a partially
-        # torn-down platform would otherwise let this delete the cluster and
-        # the metadata with it. Unioned with what the cluster still has
-        # labelled as ours, because a stage disabled in the profile keeps its
-        # namespace and its workloads while dropping out of the topology --
-        # the same discovery teardown does, for the same namespaces.
+        # Check every owned namespace, or deleting the cluster could take shared PostgreSQL's PVC with it. Include
+        # labelled ones still in the cluster: a disabled stage keeps its workloads but leaves the topology.
         owned = [
             namespace
             for namespace in config.context.owned_namespaces

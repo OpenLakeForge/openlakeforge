@@ -203,13 +203,8 @@ def _require_platform_gone(
         config.paths.kubeconfig_path.parent.mkdir(parents=True, exist_ok=True)
         backend.update_kubeconfig(tools, facts, kubeconfig_path=config.paths.kubeconfig_path, env=env)
 
-    # Deliberately independent of cluster_reachable(): that cloud API probe
-    # can fail transiently (or on a permissions gap) without the cluster
-    # actually being gone, so a failed/skipped kubeconfig refresh must not
-    # silently authorize destroying a foundation with platform resources
-    # still present. The guard fails closed: only kubectl reporting the
-    # namespace NotFound waives it. A timeout, an auth error or an API
-    # allowlist that excludes this runner says nothing about the namespace.
+    # Independent of cluster_reachable(), which can fail while the cluster is still there. Fails closed: only
+    # a NotFound namespace waives the guard, not a timeout, an auth error or an API allowlist.
     if not force:
         namespace_result = tools.kubectl.get(
             "namespace",

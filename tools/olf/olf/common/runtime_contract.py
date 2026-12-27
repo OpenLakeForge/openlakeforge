@@ -20,13 +20,8 @@ from typing import Any
 
 import yaml
 
-# Contract-derived runtime settings that deliberately carry no OPENLAKEFORGE_
-# prefix because the libraries reading them are not ours: openlakeforge_runtime.s3_artifacts
-# resolves the object store through AWS_ENDPOINT_URL_S3, so a local or Azure
-# stage that loses these reaches public S3 instead of its contracted endpoint.
-# Terraform passed exactly this set to the code server. Credential *values*
-# (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, OPENLINEAGE_API_KEY) stay out --
-# those arrive by Secret reference.
+# Set for libraries that are not ours: without AWS_ENDPOINT_URL_S3 a local or Azure stage reaches public S3.
+# Credential values (AWS keys, OPENLINEAGE_API_KEY) stay out: they arrive by Secret reference.
 RUNTIME_ALIASES = (
     "AWS_ALLOW_HTTP",
     "AWS_DEFAULT_REGION",
@@ -39,13 +34,9 @@ RUNTIME_ALIASES = (
     "OPENLINEAGE_NAMESPACE",
     "OPENLINEAGE_URL",
 )
-# The stage contract values the project-code runtime reads (openlakeforge_runtime/, the dbt
-# profile and projects, lakehouse_code/), and nothing else. Forwarding every
-# OPENLAKEFORGE_* name in the operator's process also shipped workstation
-# paths, deployer Secret names and settings no workload reads. The
-# *_SECRET_NAME and *_KEY names are Secret and key names the Floe Job spec
-# references, never credential values. tests/infra/test_deployment_activation.py
-# fails when runtime code reads a name this list does not account for.
+# The only contract values the project-code runtime reads; forwarding all OPENLAKEFORGE_* would ship
+# workstation paths and deployer Secret names. *_SECRET_NAME and *_KEY are names, never credential values.
+# tests/infra/test_deployment_activation.py fails on a name the runtime reads that is missing here.
 RUNTIME_ENV = (
     "OPENLAKEFORGE_ARTIFACT_BASE_URI",
     "OPENLAKEFORGE_CATALOG_FLOE_CLIENT_ID_KEY",

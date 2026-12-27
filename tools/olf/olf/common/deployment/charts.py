@@ -229,19 +229,10 @@ def _derivative_digest_sidecar(package_path: Path) -> Path:
 
 
 def _cached_derivative_is_trustworthy(package_path: Path, upstream_sha256: str) -> bool:
-    """A repacked derivative's own digest can never match the catalog pin
-    (its content changed by stripping the schema), so cache-hit integrity
-    is checked against a digest sidecar this function itself wrote when it
-    created the file - not the catalog pin. Without this, a corrupted or
-    replaced-but-still-Helm-parseable cached file in the writable shared
-    cache would be reused indefinitely, since `helm show chart` only checks
-    structural validity, not content.
+    """Check a repacked chart against the digest sidecar this code wrote, as it cannot match the catalog pin.
 
-    The sidecar also records the upstream digest the derivative was built
-    from. A checkout's derivative path carries only the chart version, so a
-    catalog pin that changes without a version change would otherwise reuse
-    a derivative of the archive the catalog no longer names.
-    """
+    `helm show chart` does not check content. The sidecar also records the upstream digest, because the file
+    name carries only the chart version."""
     sidecar = _derivative_digest_sidecar(package_path)
     try:
         recorded = sidecar.read_text().split()

@@ -98,11 +98,9 @@ def resolve_profiling(
 
 
 def profile_is_stale(timestamp_ms: int | float | None, *, now: datetime | None = None) -> bool:
-    """A profile is stale when it is absent or older than the refresh period plus its slack.
+    """Absent, or older than the refresh period plus slack.
 
-    A failed or overdue profiler run leaves the last profile in place, so age is the only signal a reader has:
-    statistics past this age must not be presented as current.
-    """
+    A failed profiler run leaves the last profile in place, so age is the only signal."""
     if timestamp_ms is None:
         return True
     taken = datetime.fromtimestamp(timestamp_ms / 1000, tz=UTC)

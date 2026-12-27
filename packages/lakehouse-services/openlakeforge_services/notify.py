@@ -68,11 +68,9 @@ _CONNECTION_LOGGER = "urllib3.connectionpool"
 
 
 def quiet_transport_logs() -> None:
-    """Drop urllib3's connection-pool records, which carry the webhook path (the credential) at DEBUG.
+    """Drop urllib3's pool records, which carry the webhook path (the credential) at DEBUG.
 
-    A process that sends webhooks calls this once at startup. It is not done on import: importing this module must not
-    change logging for every other HTTP client in the process.
-    """
+    Called once by a sending process, not on import, which would change logging for every HTTP client."""
     pool = logging.getLogger(_CONNECTION_LOGGER)
     if not any(isinstance(existing, _DropConnectionLogs) for existing in pool.filters):
         pool.addFilter(_DropConnectionLogs())

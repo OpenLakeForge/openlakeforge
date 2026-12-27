@@ -314,11 +314,7 @@ def prepare_charts(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mappin
 
 
 def topology_variables(config: LocalDeploymentConfig) -> dict[str, str]:
-    """The resolved topology, as the platform root's typed Terraform inputs.
-
-    See `olf.common.deployment.context.topology_variables` - shared with the AWS
-    and Azure roots, which took on the same `stages` input.
-    """
+    """The resolved topology as the platform root's typed inputs (`olf.common.deployment.context`)."""
     return _topology_variables(config.context)
 
 
@@ -632,13 +628,10 @@ def platform_apply_variables(config: LocalDeploymentConfig) -> dict[str, str]:
 
 
 def chart_path_variable(config: LocalDeploymentConfig, setting: ChartSetting) -> str:
-    """The `chart` value Terraform stores for a release, which a plan from another clone compares against its own.
+    """The `chart` value Terraform stores, which a plan from another clone compares against its own.
 
-    An archive in olf's own chart cache is passed relative to the directory Terraform runs in (`-chdir` moves the
-    process there, so the helm provider resolves it against that directory): the same layout gives the same string in
-    every clone and every `OLF_HOME`, and a chart version or digest change still changes the file name. An
-    operator-supplied archive keeps its absolute path.
-    """
+    An archive in olf's cache is passed relative to the `-chdir` directory, so it is the same in every clone and
+    `OLF_HOME`; an operator's archive stays absolute."""
     package = Path(setting.package_path)
     if setting.supplied or not package.is_relative_to(config.paths.helm_cache_dir):
         return str(package)
@@ -646,21 +639,10 @@ def chart_path_variable(config: LocalDeploymentConfig, setting: ChartSetting) ->
 
 
 def cached_chart_variables(config: LocalDeploymentConfig) -> dict[str, str]:
-    """Chart archives already in the local cache.
+    """Chart archives already cached, so destroy works without reaching the chart repositories.
 
-    A `helm_release` whose `chart` is a repository name makes the Terraform
-    helm provider fetch that repository's index -- on destroy as well as on
-    apply -- so a teardown would need the chart repos to be reachable to
-    remove a release. Pointing it back at the archive the apply used keeps
-    destroy working offline. Archives that are not cached are omitted rather
-    than passed as missing paths, which the provider would reject outright.
-
-    This walks every known chart, not only the ones this topology deploys.
-    Disabling the last analytics or governance stage is exactly the apply that
-    has to destroy that release, and by then the capability gate no longer
-    selects its chart -- so an apply, too, is given the cached archives for the
-    optional releases that may still be in state.
-    """
+    Missing ones are omitted (the provider rejects a missing path). Every known chart is listed, because the
+    apply that disables a capability must still destroy its release."""
     return {
         TERRAFORM_VARIABLE_KEY[setting.name]: chart_path_variable(config, setting)
         for setting in config.charts.all_values()
@@ -696,14 +678,9 @@ _NO_APPLIED_OUTPUT_MARKERS = (
 
 
 def applied_stage_names(config: DeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> tuple[str, ...]:
-    """Stages the platform root has already applied, empty before any apply.
+    """Stages the platform root has applied, empty before any apply.
 
-    Only a positively identified "there is no such output" answer counts as
-    empty. Any other `terraform output` failure -- an unreadable state file, a
-    lock, a broken toolchain -- propagates: swallowing it would report a
-    multi-stage deployment as having no stages, and `require_no_stage_removal`
-    would then wave through the very apply it exists to stop.
-    """
+    Only "no such output" means empty: swallowing other errors would defeat `require_no_stage_removal`."""
     applied = _applied_output(config, tools, "stage_names", env=env)
     if not isinstance(applied, list):
         return ()
@@ -775,21 +752,10 @@ def require_no_stage_removal(
     kube_context: str,
     env: Mapping[str, str],
 ) -> None:
-    """Refuse an ordinary apply that would drop an already-deployed stage.
+    """Refuse an ordinary apply that would drop a deployed stage: it deletes the namespace and credentials.
 
-    Disabling a stage in the Deployment Profile is a destructive operation:
-    the apply that follows deletes that stage's namespace, the services in it,
-    and their credentials. Its databases on the shared PostgreSQL server are
-    deliberately left behind -- dropping a stage's run and report history as a
-    side effect of a profile edit is not something an apply should do -- so
-    re-enabling the stage reconnects to that existing state. Terraform's own
-    `prevent_destroy` cannot be made conditional, so the opt-in lives here.
-
-    This runs before the drift reset, and deliberately covers what is in the
-    cluster as well as what is in state: the reset tears the platform down by
-    label, so with state missing it would otherwise delete a dropped stage's
-    namespace under a guard that had nothing to read.
-    """
+    Its databases on shared PostgreSQL are left behind on purpose. `prevent_destroy` cannot be conditional.
+    Run before the drift reset, and check the cluster too: the reset deletes by label even without state."""
     removed = deployed_stages_the_topology_dropped(config, tools, kube_context=kube_context, env=env)
     if not removed or config.context.allow_stage_removal:
         return

@@ -118,13 +118,8 @@ class AwsSdk:
                 try:
                     write_private_text(token_path, self._eks_token(cluster_name, region=region, env=environment) + "\n")
                 except Exception:
-                    # Keep going rather than returning: giving up on the first
-                    # failure would silently freeze the token file for the rest
-                    # of the process, turning a transient error into an opaque
-                    # 401 on every later call. The foreground operation still
-                    # reports any failed cloud call, and the exception is
-                    # deliberately not logged here - an SDK response can carry
-                    # sensitive headers.
+                    # Keep going: stopping would freeze the token file and turn a transient error into a 401. The
+                    # exception is not logged, as an SDK response can carry sensitive headers.
                     continue
 
         threading.Thread(target=refresh, name="olf-eks-token-refresh", daemon=True).start()

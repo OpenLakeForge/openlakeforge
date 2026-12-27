@@ -72,19 +72,9 @@ class AwsBackend(CloudBackend):
     def resolve_foundation_facts(
         self, tools: Toolkit, *, foundation_terraform_dir: Path, env: Mapping[str, str]
     ) -> FoundationFacts:
-        """Resolve cluster identity strictly; resolve registry endpoints leniently.
+        """Cluster identity is required; registry outputs are optional.
 
-        `cluster_name`/`aws_region` are required by every operation (they
-        drive the kubeconfig/kube_context every command needs). The ECR
-        repository outputs are only ever consumed as a fallback in
-        `resolve_effective_images`, used solely by `platform_up`/
-        `artifacts_deploy` - the teardown, status and forward paths
-        never read them. A foundation apply that left
-        the cluster in state but failed before those outputs were recorded
-        (or an older/custom foundation that omits them, with explicit image
-        overrides supplied instead) must not block recovery commands that
-        don't need a registry at all.
-        """
+        Teardown, status and forward never need the registry, so a half-applied foundation must not block them."""
         cluster_name = tools.terraform.output_raw(foundation_terraform_dir, "cluster_name", env=env)
         aws_region = tools.terraform.output_raw(foundation_terraform_dir, "aws_region", env=env)
         project_code_repository = output_raw_or_empty(

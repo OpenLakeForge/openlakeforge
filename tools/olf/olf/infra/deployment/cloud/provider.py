@@ -105,10 +105,7 @@ class CloudProvider:
 
     @cached_property
     def env(self) -> dict[str, str]:
-        """The command environment, with `KUBE_CONTEXT` resolved from the foundation.
-
-        Must not be read before the foundation phase has run.
-        """
+        """The command environment with `KUBE_CONTEXT`; do not read before the foundation phase."""
         facts = self.foundation_facts
         resolved_context = replace(self.context, kube_context=facts.kube_context)
         return resolved_context.command_env(base=self._base_env, docker_host=self._base_env.get("DOCKER_HOST"))

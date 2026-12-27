@@ -127,22 +127,10 @@ class ToolchainManager:
 
     @contextlib.contextmanager
     def _locked_toolchain_update(self) -> Iterator[None]:
-        """Serialize an entire provision-and-record sequence across
-        concurrent `olf` processes sharing this `OLF_HOME` (e.g. two
-        checkouts with different catalog pins, or a future parallel CI
-        matrix sharing a persistent toolchain cache).
+        """Serialize provisioning across `olf` processes sharing `OLF_HOME`.
 
-        The lock must span the installed-state check, the download/install,
-        and the receipt write together - not just the receipt write. Two
-        processes wanting different versions of the same tool can otherwise
-        both pass the (unlocked) staleness check, race each other's
-        `os.replace` onto the same activated binary path, and then each
-        record their own version in the receipt: the loser's receipt entry
-        can win even though the winner's binary is what's actually active,
-        leaving the receipt and the on-disk binary permanently
-        inconsistent. `flock` is POSIX-only, matching this project's
-        darwin/linux-only `Platform` support.
-        """
+        The lock must cover check, install and receipt write together, or the receipt can name one version while the
+        activated binary is another."""
         # Deferred: POSIX-only, and importing it eagerly at module load
         # would fail on an unsupported platform (e.g. Windows) before
         # Platform.detect() ever gets to raise its own actionable error.
@@ -194,15 +182,8 @@ class ToolchainManager:
             return None
         path = self.bin_dir / activated_filename(tool, sha256)
         if not path.is_file() or not os.access(path, os.X_OK):
-            # A cheap, existence/permission-only check, not a full re-hash
-            # of the binary's content on every call - re-verifying the
-            # digest here would defeat the entire point of the receipt as a
-            # fast path (network/extraction-free resolution). It does
-            # catch the common corruption shapes: the file being deleted,
-            # or losing its executable bit (e.g. a partial backup restore
-            # of a damaged OLF_HOME). If the content itself is silently
-            # altered while staying executable, `resolve()` still won't
-            # notice - a receipt is a cache, not a signature.
+            # Existence and executable bit only, to keep the receipt a fast path: it catches deletion or a damaged
+            # restore, not altered content. A receipt is a cache, not a signature.
             return None
         return InstalledTool(name=tool, version=version, sha256=sha256, path=path)
 

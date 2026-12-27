@@ -40,13 +40,8 @@ _SOURCE_YAML_SUFFIX = "source.yaml"
 _BRONZE_PREFIX = "lakehouse_code/bronze/"
 _YAML_SUFFIXES = (".yaml", ".yml")
 
-# Matches the owned root directory of a brand-new source/domain/product/
-# dashboard: `lakehouse_code/bronze/<source>/...`,
-# `lakehouse_code/silver/<domain>/...`, `lakehouse_code/gold/models/<product>/...`,
-# `lakehouse_code/dashboards/superset/<name>/...`. A path that isn't nested
-# under one of these (e.g. a Dagster module added beside existing ones) has
-# no such root and is not checked here -- only genuinely new ownership
-# subtrees are.
+# Matches the owned root of a new source, domain, product or dashboard. A path outside these has no such
+# root and is not checked.
 _OWNERSHIP_ROOT = re.compile(r"^lakehouse_code/(?:bronze|silver|gold/models|dashboards/superset)/[a-z][a-z0-9_]*")
 # One entity per file: extending an existing domain adds a file to the
 # `contracts/` beside its `domain.yml`, inside an ownership root that already
@@ -246,13 +241,9 @@ def commit_plan(
     schema_root: Path | None = None,
     allow_transitional: bool = False,
 ) -> None:
-    """Verify `plan` against the canonical model in an isolated temp tree,
-    then write every file for real. Writes nothing on failure.
+    """Verify `plan` against the canonical model in a temp tree, then write every file; nothing on failure.
 
-    `allow_transitional` is for the steps that legitimately leave an
-    `olf init --empty` project short of a runnable product -- `source new` and
-    `domain new`. `product new` always verifies strictly, so the first product
-    is what converts a transitional project into a schema-valid one."""
+    `allow_transitional` lets `source new` and `domain new` leave an empty project not yet runnable."""
     check_no_existing_targets(repo_root, plan.files)
     _verify(repo_root, plan, schema_root=schema_root, allow_transitional=allow_transitional)
     _write(repo_root, plan)

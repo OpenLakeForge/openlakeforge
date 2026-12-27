@@ -84,13 +84,9 @@ def _catalog_distribution_version(root: Path) -> str:
 
 
 def distribution_version_at(root: Path) -> str | None:
-    """The distribution version a resolved deployment root ships, or None when it ships no catalog.
+    """The version a resolved deployment root ships, or None without a catalog.
 
-    Activation gates a revision on the running distribution, and the root it
-    must ask is the one the `DeploymentContext` already resolved -- not a
-    second `runtime_layout()` read, which for an external project checkout
-    resolves the project root rather than the distribution.
-    """
+    Ask the `DeploymentContext`'s root: `runtime_layout()` gives an external checkout's project root."""
     if not (root / "release" / "component-catalog.yaml").is_file():
         return None
     return _catalog_distribution_version(root)

@@ -35,14 +35,9 @@ def _lines(text: str) -> list[str]:
 
 
 def _ensure_newline_before(lines: list[str], index: int) -> None:
-    """Ensure `lines[index - 1]` ends with a newline before splicing new
-    content in at `index`. Property order at every level of this document
-    is unconstrained (JSON Schema doesn't enforce it, and this module was
-    already relaxed to accept any field order within a domain), so any
-    insertion point computed as "next top-level/sibling key, or end" can
-    land at true end-of-file -- not just `dashboards:`, which merely does
-    so the most often. A file missing its final newline would otherwise get
-    the new content concatenated directly onto its last line."""
+    """End the previous line before splicing at `index`.
+
+    Any insertion point can be end-of-file, and a missing final newline would glue the new content on."""
     if index > 0 and not lines[index - 1].endswith("\n"):
         lines[index - 1] += "\n"
 
@@ -64,13 +59,9 @@ def _top_level_span(lines: list[str], key: str, *, source_label: str) -> tuple[i
 
 
 def append_to_top_level_list(text: str, key: str, addition: str, *, source_label: str, indent: str = "  ") -> str:
-    """Append `addition` right before the next top-level key after `key:`
-    -- or at end-of-file if `key:` is the document's last top-level key --
-    rather than always appending at end-of-file. A hand-edited file (e.g. a
-    Floe contract with a custom key placed after `entities:`) is not
-    guaranteed to keep any particular field last. Also converts `key:` from
-    flow style to block style first if needed, the same as every other
-    list this module appends to."""
+    """Append `addition` at the end of `key:`, which need not be the last top-level key in a hand-edited file.
+
+    A flow-style list is converted to block style first."""
     lines = _lines(text)
     start, end = _top_level_span(lines, key, source_label=source_label)
     end = _ensure_block_style(lines, start, end, indent=indent)
@@ -99,12 +90,8 @@ def _render_flow_item_as_block(item: object, *, indent: str) -> list[str]:
     commas, since a naive split breaks on commas inside a nested
     mapping/list (`[{name: x, products: [a, b]}]`)."""
     if isinstance(item, str):
-        # yaml.safe_dump(..., default_style=None) lets PyYAML decide
-        # whether the scalar needs quoting -- e.g. a source literally named
-        # "on" must round-trip as the string "on", not the plain scalar
-        # `on`, which YAML 1.1 loaders (including PyYAML's SafeLoader) read
-        # back as the boolean True. `splitlines()[0]` drops the `...`
-        # document-end marker safe_dump appends to a bare scalar document.
+        # safe_dump quotes what would not round-trip (a source named "on" must stay a string). `splitlines()[0]`
+        # drops the `...` end marker.
         rendered_item = yaml.safe_dump(item, default_style=None).splitlines()[0]
         return [f"{indent}- {rendered_item}\n"]
     dumped_lines = yaml.dump(item, Dumper=_BlockIndentDumper, default_flow_style=False, sort_keys=False).splitlines()
@@ -112,18 +99,9 @@ def _render_flow_item_as_block(item: object, *, indent: str) -> list[str]:
 
 
 def _ensure_block_style(lines: list[str], start: int, end: int, *, indent: str = "  ") -> int:
-    """If the list at `lines[start]` is flow style (`key: [a, b]`, including
-    the empty `key: []`), rewrite that one line in place as block style with
-    items indented by `indent`. Returns the index right after the converted
-    block -- where a caller should insert a new item, immediately following
-    the existing ones. A no-op (returns `end` unchanged) when it is already
-    block style.
+    """Rewrite a flow-style list at `lines[start]` as block style; return the index to insert the next item at.
 
-    Only `lines[start]` is replaced, never the full `lines[start:end]` span:
-    `end` is "next top-level key", so anything between the flow-list line
-    and `end` -- trailing comments, blank lines -- is unrelated content that
-    must survive untouched, not be deleted along with the flow line.
-    """
+    Only that line is replaced: comments and blank lines before `end` must survive."""
     stripped = lines[start].rstrip("\n")
     match = _FLOW_LIST_KEY.match(stripped)
     if match is None:

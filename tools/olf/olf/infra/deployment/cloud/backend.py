@@ -26,16 +26,9 @@ from olf.infra.deployment.portforward import ForwardTarget
 
 
 def output_raw_or_empty(tools: Toolkit, terraform_dir: Path, name: str, *, env: Mapping[str, str]) -> str:
-    """`terraform output -raw`, treating a missing/unset output as absent rather than fatal.
+    """`terraform output -raw`, with a missing output as absent.
 
-    Used only for registry-related foundation outputs (ECR repository URLs,
-    Azure's `acr_login_server`) - facts that `resolve_effective_images`
-    treats as an optional fallback behind explicit repository overrides,
-    and that recovery commands (teardown, status, forward, platform-down)
-    never need at all. Cluster-identity outputs (`cluster_name`,
-    `aws_region`, `resource_group_name`) stay required via the plain
-    `output_raw` call - every command needs them to reach the cluster.
-    """
+    Only for optional registry outputs; cluster-identity outputs use `output_raw` and stay required."""
     try:
         return tools.terraform.output_raw(terraform_dir, name, env=env)
     except CommandExecutionError:
@@ -130,15 +123,7 @@ class CloudBackend(Protocol):
     def registry_login(
         self, tools: Toolkit, facts: FoundationFacts, *, repository: str, env: Mapping[str, str]
     ) -> None:
-        """Authenticate against the registry that hosts `repository`.
-
-        `repository` is the *effective* image repository being pushed to
-        (after `PROJECT_CODE_IMAGE_REPOSITORY`
-        override is applied), not necessarily the foundation's default -
-        an override pointed at a different ECR registry must still get
-        credentials for that registry, matching the removed shell scripts
-        (`registry="${PROJECT_CODE_IMAGE_REPOSITORY%%/*}"`).
-        """
+        """Authenticate to the registry that hosts `repository`, the effective one after any override."""
         return None
 
     def before_platform_apply(
@@ -210,10 +195,7 @@ class CloudBackend(Protocol):
         """
 
     def cleanup_polaris_jobs_before_apply(self) -> bool:
-        """Whether to delete failed `polaris-*-bootstrap-*` jobs before each apply retry.
-
-        Azure does this; AWS does not.
-        """
+        """Whether to delete failed `polaris-*-bootstrap-*` jobs before each apply retry (Azure only)."""
         return False
 
     def forward_base_targets(self) -> tuple[ForwardTarget, ...]:

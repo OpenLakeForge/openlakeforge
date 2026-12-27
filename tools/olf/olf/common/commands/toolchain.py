@@ -17,18 +17,9 @@ app = typer.Typer(help="Inspect and manage the managed CLI toolchain (Terraform,
 
 
 def _manager():
-    """Resolve the catalog through the active runtime layout.
+    """Resolve the catalog through the runtime layout, never the current directory.
 
-    `olf toolchain` is a top-level command, so it runs *outside* the scoped
-    environment `DeploymentContext.command_env` builds - it cannot read
-    `OLF_DISTRIBUTION_ROOT` from a parent `olf infra deploy`. Resolving the
-    catalog from the current directory (the previous behaviour) meant an
-    installed user running `olf toolchain install` from their own project
-    folder got "release catalog not found at ./release/component-catalog.yaml"
-    instead of the payload's catalog. `runtime_layout()` returns the right
-    catalog in both modes, and still honours an explicit
-    `OLF_DISTRIBUTION_ROOT`/`OPENLAKEFORGE_REPO_ROOT` override.
-    """
+    `olf toolchain` runs outside `command_env`, so an installed user's project folder has no release catalog."""
     from olf.common.distribution import runtime_layout
     from olf.common.toolchain.manager import ToolchainManager
 
