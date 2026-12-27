@@ -625,7 +625,7 @@ pipelines: # by Dagster job name
       prod:
         size: large
         floe: {memory_limit_mb: 32768}
-  silver_maintenance:
+  iceberg_maintenance:
     stages:
       prod: {size: medium}
   customer_health_pipeline:
@@ -635,14 +635,14 @@ pipelines: # by Dagster job name
 ```
 
 The keys of `pipelines` are the names the Dagster UI shows: `<product>_pipeline`
-for each product of [`governance.yml`](#governanceyml), `silver_maintenance` and
-`gold_maintenance`. An entry, and each `stages.<stage>` (`dev`, `uat` or
+for each product of [`governance.yml`](#governanceyml), and
+`iceberg_maintenance`. An entry, and each `stages.<stage>` (`dev`, `uat` or
 `prod`), takes:
 
 | Field | Meaning |
 | --- | --- |
 | `size` | `small`, `medium` or `large`: a row of the platform's sizes, the same ones as [`spec.jobs.size`](deployment-profile.md#specjobs). |
-| `run` | The run pod. The dlt extract, the dbt CLI and both maintenance ops run in it. |
+| `run` | The run pod. The dlt extract, the dbt CLI and the maintenance op run in it. |
 | `floe` | Each Floe Job the job launches. Product pipelines only. |
 | `dbt` | The dbt step's own pod. Product pipelines only, and used only with a [`spec.compute.engine`](deployment-profile.md#specqueryengine-and-speccomputeengine) that computes there (`polars`, `duckdb`, `spark`). |
 

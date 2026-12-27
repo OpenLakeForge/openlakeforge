@@ -20,13 +20,10 @@ from olf.infra.stage_run import (
     StageConfig,
     StageError,
     _run,
-    _run_retry,
     aws_stack_region,
     cfg_environ,
     kubectl,
     load_provider_contracts_or_raise,
-    terraform_output,
-    terraform_output_json,
 )
 
 __all__ = [
@@ -39,13 +36,10 @@ __all__ = [
     "Layer",
     "Suite",
     "_run",
-    "_run_retry",
     "aws_stack_region",
     "cfg_environ",
     "kubectl",
     "load_provider_contracts_or_raise",
-    "terraform_output",
-    "terraform_output_json",
     "user_trust_environment",
 ]
 

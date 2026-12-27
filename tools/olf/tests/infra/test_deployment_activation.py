@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 import yaml
@@ -21,6 +22,7 @@ from olf.common.deployment.errors import CommandExecutionError
 from olf.common.distribution import distribution_version_at
 from olf.common.profile import (
     ComputeEngine,
+    MaintenanceEngine,
     Provider,
     QueryEngine,
     Size,
@@ -583,22 +585,31 @@ def test_reapplying_the_active_revision_changes_nothing(harness) -> None:
     assert len(harness.image_calls) == 1
 
 
-def test_changing_only_the_compute_engine_rolls_the_stage_out_again(harness, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("field", "variable", "before", "after"),
+    [
+        ("compute_engine", "OPENLAKEFORGE_COMPUTE_ENGINE", "trino", ComputeEngine.POLARS),
+        ("maintenance_engine", "OPENLAKEFORGE_MAINTENANCE_ENGINE", "bergman", MaintenanceEngine.TRINO),
+    ],
+)
+def test_changing_only_an_engine_rolls_the_stage_out_again(
+    harness, monkeypatch: pytest.MonkeyPatch, field: str, variable: str, before: str, after: Any
+) -> None:
     def engine() -> str:
         env = harness.helm.rollouts[-1][1]["deployments"][0]["env"]
-        return next(entry["value"] for entry in env if entry["name"] == "OPENLAKEFORGE_COMPUTE_ENGINE")
+        return next(entry["value"] for entry in env if entry["name"] == variable)
 
     harness.deploy("dev")
-    assert engine() == "trino"
+    assert engine() == before
     local = DeploymentContext.local
 
-    def with_polars(**kwargs) -> DeploymentContext:
-        return local(**{**kwargs, "topology": replace(kwargs["topology"], compute_engine=ComputeEngine.POLARS)})
+    def with_the_other(**kwargs) -> DeploymentContext:
+        return local(**{**kwargs, "topology": replace(kwargs["topology"], **{field: after})})
 
-    monkeypatch.setattr(DeploymentContext, "local", with_polars)
+    monkeypatch.setattr(DeploymentContext, "local", with_the_other)
     harness.deploy("dev")
 
-    assert len(harness.helm.rollouts) == 2 and engine() == "polars"
+    assert len(harness.helm.rollouts) == 2 and engine() == after.value
 
 
 def test_the_pods_get_the_size_catalog_and_a_new_stage_size_rolls_them_out_again(
@@ -1113,6 +1124,7 @@ _RUNTIME_NAMES_SET_ELSEWHERE = {
     "OPENLAKEFORGE_PROJECT_CODE_IMAGE": "activation",
     "OPENLAKEFORGE_STAGE": "activation",
     "OPENLAKEFORGE_COMPUTE_ENGINE": "activation",
+    "OPENLAKEFORGE_MAINTENANCE_ENGINE": "activation",
     "OPENLAKEFORGE_JOB_SIZES": "activation",
     "OPENLAKEFORGE_STORAGE_CREDENTIALS_MODE": "activation",
     # openlakeforge_runtime.k8s_log_archive runs in its own CronJob (`_archive_env`).
@@ -2343,7 +2355,7 @@ def test_a_job_size_no_node_can_hold_is_refused_with_the_setting_to_lower(harnes
 def test_a_size_that_comes_from_the_profile_default_names_spec_jobs_size(harness) -> None:
     harness.kubectl.nodes = [{"cpu": "200m", "memory": "3500000Ki"}]
 
-    with pytest.raises(activation_module.ActivationError, match=r"gold_maintenance on dev, run: .*spec\.jobs\.size"):
+    with pytest.raises(activation_module.ActivationError, match=r"iceberg_maintenance on dev, run: .*spec\.jobs\.size"):
         harness.deploy("dev", provider_kind=Provider.SCALEWAY)
 
 

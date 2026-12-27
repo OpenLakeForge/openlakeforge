@@ -2,12 +2,8 @@ locals {
   chart      = var.chart_package_path != null ? var.chart_package_path : "trino"
   repository = var.chart_package_path != null ? null : var.chart_repository
   version    = var.chart_package_path != null ? null : var.chart_version
-  # `tomap(...)`, not a bare object literal: `{ dev = var.catalog_contract }`
-  # infers as object({dev=...}), which does not unify with
-  # var.stage_catalog_contracts's map(any) type in the conditional below and
-  # fails at apply time with "Inconsistent conditional result types" even
-  # though `terraform validate` accepts it (validate does not evaluate the
-  # branch not taken with a concrete value).
+  # tomap(): a bare object literal does not unify with map(any) in the conditional below, so `apply` fails
+  # with "Inconsistent conditional result types" although `validate` passes.
   stage_catalog_contracts = length(var.stage_catalog_contracts) > 0 ? var.stage_catalog_contracts : tomap({
     dev = var.catalog_contract
   })
@@ -94,14 +90,9 @@ locals {
     ])
   }
 
-  # Keyless (ADR 0019 D9): every table request carries the caller's own
-  # Polaris token (the `token` extra credential) and reads files only with the
-  # credentials Polaris vends for that table. The catalog's credential serves
-  # only the configuration call, and a request without a token falls through
-  # to a token exchange Polaris refuses. Keyed by stage; served under
-  # the contract's catalog_name only. Without keyless (authentication off,
-  # ADR 0021 decision 8) every request uses the catalog's own credential,
-  # which then holds the catalog's content.
+  # Keyless (ADR 0019 D9): files are read only with credentials vended for the caller's own token; the catalog
+  # credential only serves configuration. Without keyless (authentication off, ADR 0021 decision 8) every
+  # request uses the catalog's credential, which then holds its content.
   rest_catalog_properties = {
     for stage, contract in local.stage_catalog_contracts : stage => <<-CATALOG
       # openlakeforge.catalog-provider=${coalesce(try(contract.catalog_provider, null), "polaris")}
@@ -163,20 +154,9 @@ locals {
         { catalog = ".*", allow = "none" },
       ],
     )
-    # A Glue-provider catalog is only a per-stage catalog by name: every
-    # stage's Trino catalog resolves to the same shared account Glue
-    # catalog ID (this account's Glue service refuses to create a real
-    # per-stage one), so a stage's schemas are physically visible from
-    # every other Glue-provider stage's catalog too. The `catalogs` rule
-    # above only gates which catalog a client can use at all - it does not
-    # stop olf-dev-runtime from reading a schema that belongs to prod once
-    # inside its own catalog. Restrict table privileges to this stage's own
-    # namespace_prefix (olf.infra.contracts.resolve_physical_names) as a second,
-    # schema-level layer on top of the IAM policy that already scopes each
-    # stage's Pod Identity role to its own `database/<prefix>_*` ARNs -
-    # Polaris-backed stages need no such rule: each already has its own
-    # separate Iceberg catalog, a real boundary Trino's catalog rule alone
-    # is enough to enforce.
+    # Every Glue stage catalog is the same account catalog, so the `catalogs` rule alone would let a stage read
+    # prod's schemas: table privileges are also limited to the stage's namespace_prefix. Polaris stages have
+    # their own catalog and need no such rule.
     tables = concat(
       flatten([
         for stage, contract in local.stage_catalog_contracts : contract.catalog_provider == "aws-glue" ? [

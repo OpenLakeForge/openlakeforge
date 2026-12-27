@@ -1,30 +1,59 @@
-"""Run an Iceberg maintenance job through Dagster and normalise its per-table results."""
+"""Run the Iceberg maintenance job through Dagster and normalise its per-table results."""
 
 from __future__ import annotations
 
+import json
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from olf.infra.e2e._dagster import dagster_client
-from olf.infra.e2e._maintenance import GOLD_JOB, GOLD_OP, SILVER_JOB, SILVER_OP, run_job
-from olf.infra.e2e._shell import E2EConfig
+from openlakeforge_services.dagster import DagsterClient
+
+from olf.infra.dagster_jobs import dagster_client, launch_and_poll
+from olf.infra.stage_run import StageConfig, StageError
+
+# The runtime's own job and op names (openlakeforge_runtime/product_dagster.py).
+JOB, OP = "iceberg_maintenance", "maintain_iceberg"
 
 LAYERS = ("silver", "gold")
-_JOBS = {"silver": (SILVER_JOB, SILVER_OP), "gold": (GOLD_JOB, GOLD_OP)}
+
+_RUN_OUTPUT_METADATA = """
+query RunOutputMetadata($runId: ID!) {
+  logsForRun(runId: $runId) {
+    __typename
+    ... on EventConnection {
+      events {
+        __typename
+        ... on ExecutionStepOutputEvent {
+          stepKey
+          metadataEntries {
+            __typename
+            label
+            ... on IntMetadataEntry { intRepr }
+            ... on BoolMetadataEntry { boolValue }
+            ... on JsonMetadataEntry { jsonString }
+            ... on TextMetadataEntry { text }
+          }
+        }
+      }
+    }
+    ... on PythonError { message }
+  }
+}
+"""
 
 
 @dataclass(frozen=True)
 class TableResult:
     """One table's outcome. `None` means the job does not record that figure, never zero.
 
-    On a dry run `snapshots_expired` counts the candidates and `snapshots_after` equals
-    `snapshots_before`. Gold records no snapshot totals. Where Trino maintains it, only a dry run
-    counts anything: the snapshots past the window, an upper bound (Trino cannot list orphan files).
+    On a dry run `snapshots_expired` counts the candidates, an upper bound.
+    Trino counts nothing else, and nothing at all on a real run. `orphan_files` is every file deleted, those the
+    expiry freed included.
     """
 
+    layer: str
     table: str
-    snapshots_before: int | None
-    snapshots_after: int | None
     snapshots_expired: int | None
     orphan_files: int | None
     orphan_bytes: int | None
@@ -33,7 +62,6 @@ class TableResult:
 
 @dataclass(frozen=True)
 class MaintenanceReport:
-    layer: str
     stage: str
     job: str
     run_id: str
@@ -44,60 +72,67 @@ class MaintenanceReport:
         return asdict(self)
 
 
-def run_maintenance(cfg: E2EConfig, *, layer: str, stage: str, dry_run: bool) -> MaintenanceReport:
-    """Launch the layer's job, wait for it, and report. A failed run raises `E2EError`."""
-    job, op = _JOBS[layer]
+def run_maintenance(cfg: StageConfig, *, layer: str | None, stage: str, dry_run: bool) -> MaintenanceReport:
+    """Launch the job for `layer`, or for both, wait for it, and report. A failed run raises `StageError`."""
     with dagster_client(cfg) as client:
-        run_id, metadata = run_job(cfg, client, job, op, dry_run)
-    return MaintenanceReport(layer, stage, job, run_id, dry_run, table_results(layer, metadata, dry_run=dry_run))
+        run_id, metadata = run_job(cfg, client, {"dry_run": dry_run, "layers": [layer] if layer else list(LAYERS)})
+    return MaintenanceReport(stage, JOB, run_id, dry_run, table_results(metadata))
 
 
-def table_results(layer: str, metadata: dict[str, Any], *, dry_run: bool) -> list[TableResult]:
-    if layer == "silver":
-        return [_silver(result, dry_run) for result in metadata.get("tables") or []]
-    return [_gold(result) for result in metadata.get("results") or []]
+def run_job(cfg: StageConfig, client: DagsterClient, config: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
+    """Launch the maintenance job with `config`, wait, and return its run id and output metadata."""
+    run_id = launch_and_poll(cfg, client, JOB, run_config={"ops": {OP: {"config": dict(config)}}})
+    metadata = run_output_metadata(client, run_id)
+    if metadata.get("dry_run") is not config["dry_run"]:
+        raise StageError(
+            f"{JOB} run {run_id} reported dry_run={metadata.get('dry_run')!r}, launched with {config['dry_run']}."
+        )
+    return run_id, metadata
 
 
-def _silver(result: dict[str, Any], dry_run: bool) -> TableResult:
-    expired, kept = result["expired_snapshots"], result["kept_snapshots"]
-    return TableResult(
-        table=result["table"],
-        snapshots_before=expired + kept,
-        snapshots_after=expired + kept if dry_run else kept,
-        snapshots_expired=expired,
-        orphan_files=len(result.get("orphan_files") or []),
-        orphan_bytes=result.get("orphan_bytes", 0),
-        error=None,
-    )
+def run_output_metadata(client: DagsterClient, run_id: str) -> dict[str, Any]:
+    """The output metadata of the run's step, by label, decoded from Dagster's typed entries."""
+    result = client.graphql(_RUN_OUTPUT_METADATA, {"runId": run_id})["logsForRun"]
+    if result.get("__typename") != "EventConnection":
+        raise StageError(f"Dagster could not read the events of run {run_id}: {result.get('message', result)}")
+    metadata: dict[str, Any] = {}
+    for event in result.get("events", []):
+        for entry in event.get("metadataEntries") or []:
+            metadata[entry["label"]] = _entry_value(entry)
+    if not metadata:
+        raise StageError(f"run {run_id} recorded no output metadata.")
+    return metadata
 
 
-def _gold(result: dict[str, Any]) -> TableResult:
-    # PyIceberg rows carry `expired_snapshots` and the orphan figures; Trino's only a dry run's `snapshots_past_window`.
-    return TableResult(
-        table=f"{result['schema']}.{result['table']}",
-        snapshots_before=None,
-        snapshots_after=None,
-        snapshots_expired=result.get("expired_snapshots", result.get("snapshots_past_window")),
-        orphan_files=result.get("orphan_files"),
-        orphan_bytes=result.get("orphan_bytes"),
-        error=result.get("error"),
-    )
+def _entry_value(entry: Mapping[str, Any]) -> Any:
+    kind = entry["__typename"]
+    if kind == "IntMetadataEntry":
+        return int(entry["intRepr"])
+    if kind == "BoolMetadataEntry":
+        return entry["boolValue"]
+    if kind == "JsonMetadataEntry":
+        return json.loads(entry["jsonString"])
+    return entry.get("text")
+
+
+def table_results(metadata: dict[str, Any]) -> list[TableResult]:
+    return [
+        TableResult(
+            layer=result["layer"],
+            table=f"{result['schema']}.{result['table']}",
+            snapshots_expired=result.get("expired_snapshots"),
+            orphan_files=result.get("orphan_files"),
+            orphan_bytes=result.get("orphan_bytes"),
+            error=result.get("error"),
+        )
+        for result in metadata.get("results") or []
+    ]
 
 
 def render(report: MaintenanceReport) -> str:
     mode = "dry run, nothing deleted" if report.dry_run else "applied"
-    header = ("TABLE", "BEFORE", "AFTER", "EXPIRED", "ORPHANS", "ERROR")
-    rows = [
-        (
-            t.table,
-            _cell(t.snapshots_before),
-            _cell(t.snapshots_after),
-            _cell(t.snapshots_expired),
-            _cell(t.orphan_files),
-            t.error or "",
-        )
-        for t in report.tables
-    ]
+    header = ("TABLE", "EXPIRED", "ORPHANS", "ERROR")
+    rows = [(t.table, _cell(t.snapshots_expired), _cell(t.orphan_files), t.error or "") for t in report.tables]
     widths = [max(len(row[i]) for row in [header, *rows]) for i in range(len(header))]
     lines = [f"{report.job} on {report.stage} ({mode}), Dagster run {report.run_id}"]
     for row in [header, *rows]:

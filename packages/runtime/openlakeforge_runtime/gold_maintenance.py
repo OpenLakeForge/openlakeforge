@@ -2,18 +2,12 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable, Iterable
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from openlakeforge_runtime.dbt.render_profiles import product_names
 from openlakeforge_runtime.polaris_token import mint_token
 
-if TYPE_CHECKING:
-    from floe.config.storage import StorageDefinition
-
-# Where Polaris catalogs Gold (local, onprem, scaleway, ovhcloud) the run pod maintains it with Floe through
-# PyIceberg; Glue (aws) and Azure's `polaris_on_aks` keep Trino. The contract's catalog implementation tells
-# them apart: `catalog_provider` is `polaris` on Azure too.
-POLARIS_CATALOG_IMPLEMENTATION = "catalog.iceberg_rest.polaris"
+MAINTENANCE_ENGINE_ENV = "OPENLAKEFORGE_MAINTENANCE_ENGINE"
 # Sent by the e2e's isolation probe: a bearer token Polaris never issued.
 INVALID_TOKEN = "zz-olf-e2e-invalid-token"
 
@@ -23,13 +17,17 @@ INVALID_TOKEN = "zz-olf-e2e-invalid-token"
 # stage enforces; checking it here fails the run before any table is touched, with the
 # reason, instead of once per table from the server.
 MIN_RETENTION_DAYS = 7
+# Floe's own floor. Its retry guard reads the snapshots this recent to tell whether a dead run committed its inputs.
+MIN_RETAINED_SNAPSHOTS = 10
 
 
 class RetentionBelowMinimum(ValueError):
     pass
 
 
-def check_retention(older_than_days: int, orphan_delay_days: int) -> None:
+def check_retention(older_than_days: int, retain_last: int, orphan_delay_days: int) -> None:
+    if retain_last < MIN_RETAINED_SNAPSHOTS:
+        raise RetentionBelowMinimum(f"retain_last={retain_last} is below the minimum of {MIN_RETAINED_SNAPSHOTS}")
     for name, days in (("older_than_days", older_than_days), ("orphan_delay_days", orphan_delay_days)):
         if days < MIN_RETENTION_DAYS:
             raise RetentionBelowMinimum(f"{name}={days} is below the minimum retention of {MIN_RETENTION_DAYS} days")
@@ -71,26 +69,27 @@ def _literal(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
 
-def maintain_gold(
+def maintain_tables(
     connection: Any,
     schemas: Iterable[str],
     *,
+    compact: bool,
     older_than_days: int,
     retain_last: int,
     orphan_delay_days: int,
     dry_run: bool,
     log: Callable[[str, dict], None],
 ) -> list[dict]:
-    """Expire snapshots and remove orphan files of every Gold table, one result per table.
+    """Rewrite small files (`compact`), expire snapshots and remove orphan files with Trino; one result per table.
 
-    A failing table does not stop the others; the caller fails the run on any `error`. Both
+    A failing table does not stop the others; the caller fails the run on any `error`. The
     procedures are idempotent, so rerunning after an interruption only repeats the remaining work.
     The dry run counts the candidates `expire_snapshots` considers: snapshots past the window that
     no branch or tag head holds. It is an upper bound, not a forecast: `retain_last`, a table's
     `history.expire.min-snapshots-to-keep` and branch retention can keep some of them. Trino can
-    list no orphan files, so those are not reported.
+    list no orphan files and plan no compaction, so those are not reported.
     """
-    check_retention(older_than_days, orphan_delay_days)
+    check_retention(older_than_days, retain_last, orphan_delay_days)
     results: list[dict] = []
     for schema in schemas:
         tables = _rows(
@@ -110,8 +109,10 @@ def maintain_gold(
                         f"SELECT count(*) FROM {metadata} WHERE committed_at < current_timestamp - "
                         f"INTERVAL '{older_than_days}' DAY AND snapshot_id NOT IN (SELECT snapshot_id FROM {refs})",
                     )
-                    result["snapshots_past_window"] = count
+                    result["expired_snapshots"] = count
                 else:
+                    if compact:
+                        _rows(connection, f"ALTER TABLE {relation} EXECUTE optimize")
                     _rows(
                         connection,
                         f"ALTER TABLE {relation} EXECUTE expire_snapshots("
@@ -124,14 +125,18 @@ def maintain_gold(
                     )
             except Exception as error:  # recorded per table, then the caller fails the run
                 result["error"] = str(error)
-            log("Maintained Gold table", result)
+            log("Maintained Iceberg table", result)
             results.append(result)
     return results
 
 
-def uses_pyiceberg() -> bool:
-    """True where Polaris catalogs Gold: the run pod maintains it and no query engine is needed."""
-    return os.environ.get("OPENLAKEFORGE_CATALOG_IMPLEMENTATION") == POLARIS_CATALOG_IMPLEMENTATION
+def maintenance_engine() -> str:
+    """`spec.maintenance.engine`, set by activation. An olf from before the setting sends none: then its default."""
+    on_polaris = os.environ.get("OPENLAKEFORGE_CATALOG_IMPLEMENTATION") == "catalog.iceberg_rest.polaris"
+    engine = os.environ.get(MAINTENANCE_ENGINE_ENV) or ("bergman" if on_polaris else "trino")
+    if engine not in ("trino", "bergman"):
+        raise ValueError(f"Unsupported {MAINTENANCE_ENGINE_ENV} {engine!r}. Supported: trino, bergman.")
+    return engine
 
 
 def open_catalog(warehouse: str = "", token: str | None = None) -> Any:
@@ -146,9 +151,6 @@ def open_catalog(warehouse: str = "", token: str | None = None) -> Any:
     # The Secret is mounted whole, so its keys arrive under the names the contract carries.
     key_id = env[env.get("OPENLAKEFORGE_STORAGE_ACCESS_KEY_ID_KEY") or "AWS_ACCESS_KEY_ID"]
     secret = env[env.get("OPENLAKEFORGE_STORAGE_SECRET_ACCESS_KEY_KEY") or "AWS_SECRET_ACCESS_KEY"]
-    # Floe lists and deletes with the process's S3 environment, whatever the keys are named.
-    os.environ.setdefault("AWS_ACCESS_KEY_ID", key_id)
-    os.environ.setdefault("AWS_SECRET_ACCESS_KEY", secret)
     properties: dict[str, Any] = {
         "type": "rest",
         "uri": env["OPENLAKEFORGE_CATALOG_REST_URI"],
@@ -166,74 +168,6 @@ def open_catalog(warehouse: str = "", token: str | None = None) -> Any:
     if token == "":
         del properties["token"]
     return load_catalog("openlakeforge", **properties)
-
-
-def storage_definition() -> StorageDefinition:
-    """The Gold store as Floe lists it. Floe takes the bucket from each table's own location, so none is named."""
-    env = os.environ
-    from floe.config.storage import StorageDefinition
-
-    return StorageDefinition(
-        name="lakehouse_gold",
-        type="s3",
-        bucket=None,
-        region=env.get("OPENLAKEFORGE_STORAGE_REGION") or None,
-        account=None,
-        container=None,
-        prefix=None,
-        endpoint=env.get("OPENLAKEFORGE_STORAGE_ENDPOINT") or None,
-        path_style_access=env.get("OPENLAKEFORGE_STORAGE_PATH_STYLE_ACCESS", "").lower() == "true" or None,
-    )
-
-
-def maintain_gold_iceberg(
-    catalog: Any,
-    schemas: Iterable[str],
-    *,
-    storage: StorageDefinition,
-    older_than_days: int,
-    retain_last: int,
-    orphan_delay_days: int,
-    dry_run: bool,
-    log: Callable[[str, dict], None],
-) -> list[dict]:
-    """Maintain every Gold table with Floe's `maintain_table`, one result per table, shaped as `maintain_gold`'s.
-
-    Tables come from the catalog; a namespace that does not exist yet has none. A failing table does not stop
-    the others; the caller fails the run on any `error`. The dry run counts the snapshots Floe would expire and
-    the orphan files and bytes it would delete.
-    """
-    import floe
-    from pyiceberg.exceptions import NoSuchNamespaceError
-
-    check_retention(older_than_days, orphan_delay_days)
-    results: list[dict] = []
-    for schema in schemas:
-        try:
-            identifiers = sorted(catalog.list_tables(schema))
-        except NoSuchNamespaceError:
-            identifiers = []
-        for identifier in identifiers:
-            result: dict = {"schema": schema, "table": identifier[-1], "dry_run": dry_run}
-            try:
-                maintained = floe.maintain_table(
-                    catalog.load_table(identifier),
-                    storage=storage,
-                    older_than_days=older_than_days,
-                    retain_last=retain_last,
-                    orphan_delay_days=orphan_delay_days,
-                    dry_run=dry_run,
-                )
-                result["expired_snapshots"] = maintained["expired_snapshots"]
-                result["orphan_files"] = len(maintained["orphan_files"])
-                result["orphan_bytes"] = maintained["orphan_bytes"]
-                if dry_run:
-                    result["snapshots_past_window"] = maintained["expired_snapshots"]
-            except Exception as error:  # recorded per table, then the caller fails the run
-                result["error"] = str(error)
-            log("Maintained Gold table", result)
-            results.append(result)
-    return results
 
 
 def table_states(namespaces: Iterable[str]) -> dict[str, dict[str, dict[str, Any]] | None]:

@@ -53,13 +53,9 @@ locals {
   })), 0, 12)
 }
 
-# Passwords are not generated in Terraform (docs/architecture/identity/
-# identity-credentials.md). RDS creates and rotates the master password in
-# Secrets Manager, and the bootstrap Job below creates each database password in
-# the cluster only if missing, so state holds neither. The Secrets earlier
-# releases wrote stay in the cluster and the Job keeps them: the upgrade rotates
-# no database password. Drop these blocks once every environment has applied
-# past this change.
+# State holds no database password (docs/architecture/identity/identity-credentials.md). `removed` keeps the
+# Secrets earlier releases wrote, so the upgrade rotates none; drop these blocks once every environment has
+# applied past this change.
 removed {
   from = kubernetes_secret_v1.database_credentials
   lifecycle {

@@ -27,6 +27,7 @@ distinct typed concepts.** They stay separate types throughout the resolver:
 | Sizing | `small`, `medium`, `large` (D6) | `spec.query.size`, `spec.stages.<stage>.query.size`, `spec.storage.size` |
 | Query engine | `trino`, `duckdb` (experimental) | `spec.query.engine` |
 | Compute engine | `trino`, `polars`, `duckdb`, `spark` | `spec.compute.engine` |
+| Maintenance engine | `bergman`, `trino` | `spec.maintenance.engine` |
 
 A provider is not a stage, and every stage runs on one shared cluster. A preset
 is a default/override set for optional per-stage capabilities, not a second
@@ -36,7 +37,9 @@ built by the engine that built it in DEV. `duckdb` as a query engine is
 experimental and narrower, and `polars`, `duckdb` and `spark` are refused on
 AWS and Azure; where each is accepted is in the
 [reference](../reference/deployment-profile.md#specqueryengine-and-speccomputeengine).
-Enforced by: `tools/olf/olf/common/profile.py`.
+`spec.maintenance.engine` chooses what maintains the Iceberg tables: `bergman`,
+or the `trino` the stack already deploys (ADR 0025). Enforced by:
+`tools/olf/olf/common/profile.py`.
 
 **D2. `spec.provider.type` selects a deployment target and the default adapter
 for each capability; the adapter selectors are reserved and accept only those
@@ -246,3 +249,4 @@ build: `spec.cluster.nodes` (#1932), `spec.images` (#1934) and
 - 2026-12-27: D13: the record names what is built and enforced, and what is
   still open.
 - 2026-12-27: Consequences: `olf infra deploy` reads `spec.project`.
+- 2026-12-27 (#173): D1: `spec.maintenance.engine` added.

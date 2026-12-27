@@ -38,9 +38,12 @@ base:
         enabled: true
 
 scenarios:
+  # The only scenario where Trino maintains the tables; the others use the default, Bergman.
   data-trino:
     spec:
       compute:
+        engine: trino
+      maintenance:
         engine: trino
     checks: all
     groups: [data]
@@ -52,8 +55,8 @@ scenarios:
       - infra/terraform/modules/catalog/polaris
       - infra/terraform/modules/query/trino
       - packages/runtime/openlakeforge_runtime/dbt/profiles/trino.yml
-      - packages/runtime/openlakeforge_runtime/gold_compaction.py
       - packages/runtime/openlakeforge_runtime/gold_maintenance.py
+      - packages/runtime/openlakeforge_runtime/iceberg_maintenance.py
       - tools/olf/olf/infra/e2e/_maintenance.py
       - tools/olf/olf/infra/e2e/_token_lifetime.py
       - tools/olf/olf/infra/polaris*.py

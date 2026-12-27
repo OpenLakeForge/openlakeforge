@@ -21,12 +21,12 @@ from typing import Any
 from openlakeforge_core.job_profiles import JOB_SIZES_ENV, SizeCatalog
 
 from olf.common import log
+from olf.infra.dagster_jobs import expected_repository_location_names, in_user_code_pod
 from olf.infra.e2e import _gold_conformance_pod as pod_script
-from olf.infra.e2e._dagster import expected_repository_location_names
 from olf.infra.e2e._duckdb import ENGINEER, _people, duckdb_selected
 from olf.infra.e2e._identity_github import dex_points_at_stub
 from olf.infra.e2e._shell import E2EConfig, E2EError, kubectl
-from olf.infra.e2e._trino import _in_user_code_pod, _trino_service, has_trino, trino_query
+from olf.infra.e2e._trino import _trino_service, has_trino, trino_query
 
 # name -> (Iceberg type, Trino's name for it, DuckDB's)
 COLUMNS: dict[str, tuple[str, str, str]] = {
@@ -189,7 +189,7 @@ def dbt_step_pod(cfg: E2EConfig, deployment: Mapping[str, Any]) -> Iterator[tupl
 def _in_stage(cfg: E2EConfig, action: str, argument: str = "") -> dict[str, Any]:
     """`_gold_conformance_pod` in the code server pod, which is enough for everything but the build."""
     script = Path(pod_script.__file__).read_text(encoding="utf-8")
-    _, output = _in_user_code_pod(cfg, script, action, argument)
+    _, output = in_user_code_pod(cfg, script, action, argument)
     return json.loads(output.strip().splitlines()[-1])
 
 

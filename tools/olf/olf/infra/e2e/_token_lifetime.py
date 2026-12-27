@@ -22,7 +22,7 @@ from typing import Any
 from openlakeforge_core import Product
 
 from olf.common import log
-from olf.infra.e2e._dagster import DAGSTER_JOB_TIMEOUT_SECONDS, dagster_client, launch_and_poll
+from olf.infra.dagster_jobs import DAGSTER_JOB_TIMEOUT_SECONDS, dagster_client, launch_and_poll
 from olf.infra.e2e._maintenance import base_tables
 from olf.infra.e2e._shell import E2EConfig, E2EError, cfg_environ, kubectl, load_provider_contracts_or_raise
 from olf.infra.e2e._trino import (
