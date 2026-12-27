@@ -27,10 +27,10 @@ token's signature and expiry but not its `aud`, and names the user by
 to the portal, `olf`'s platform commands and agents.** It serves a versioned
 HTTP API (`/api/v1`) and is a platform-phase component
 ([ADR 0002](0002-deployment-lifecycle.md)), deployed by Terraform and pinned by
-digest in `release/component-catalog.yaml` (`PLATFORM_API_IMAGE` overrides it;
-on kind, `BUILD_PLATFORM_API_IMAGE` or a non-amd64 host builds from source). It
-reads no user code at startup. It lives in `packages/platform-api/` with its
-image in `images/platform-api/`, is not published to PyPI and keeps its own
+digest in `release/component-catalog.yaml` (the last published image, bumped
+after each release; `PLATFORM_API_IMAGE` overrides it; on kind, `BUILD_PLATFORM_API_IMAGE` or a non-amd64 host builds from source). It
+reads no user code at startup. It is the `openlakeforge-platform-api`
+distribution in `packages/platform-api/` with its image in `images/platform-api/`, is not published to PyPI and keeps its own
 locked environment. The same image runs the alert evaluator
 ([ADR 0023](0023-alert-evaluation-and-webhook-delivery.md)) as a separate
 process. It is served at `https://<base_domain>/api/`, behind the perimeter's

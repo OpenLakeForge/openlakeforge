@@ -61,7 +61,7 @@ delivered; an unparsable state is kept aside under `corrupt/`. Conditional write
 not relied on; `Forbid` is what keeps one writer. The platform API reads the
 state with a read-only key and never writes it; its answer never holds a
 webhook URL or header. `--now`, `--state-prefix` and `--policy-file` are for
-the e2e and tests; the CronJob never passes them. History is kept 30 days, by the rule of
+the e2e only; the CronJob never passes them. History is kept 30 days, by the rule of
 [ADR 0022](0022-pod-log-collection-and-archive-format.md) D6 on that prefix,
 independent of the log archive's retention; `alerts/state/` never expires; the
 evaluator deletes nothing itself. Fingerprint, ids, severity changes, state
