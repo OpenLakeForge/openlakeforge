@@ -1,8 +1,3 @@
-output "storage_contract" {
-  description = "Non-secret S3-compatible storage contract consumed by platform modules."
-  value       = local.storage_contract
-}
-
 output "provider_contracts" {
   description = "Provider-neutral contract map for the local implementation."
   value       = local.provider_contracts

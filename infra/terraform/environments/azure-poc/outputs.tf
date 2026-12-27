@@ -1,8 +1,3 @@
-output "storage_contract" {
-  description = "Non-secret S3-compatible storage contract consumed by platform modules."
-  value       = local.storage_contract
-}
-
 output "acr_login_server" {
   description = "Azure Container Registry login server used for runtime images."
   value       = try(local.foundation_contract.acr_login_server, null)

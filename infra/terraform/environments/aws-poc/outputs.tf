@@ -1,8 +1,3 @@
-output "storage_contract" {
-  description = "Non-secret S3 storage contract consumed by platform modules."
-  value       = local.storage_contract
-}
-
 output "project_code_ecr_repository_url" {
   description = "AWS ECR repository URL used for project-code images."
   value       = try(local.foundation_contract.ecr_project_code_repository_url, null)
