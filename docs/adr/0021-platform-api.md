@@ -36,7 +36,8 @@ locked environment. The same image runs the alert evaluator
 process. It is served at `https://<base_domain>/api/`, behind the perimeter's
 lowest role floor, and accepts only audience `olf-cli`: a browser session's ID
 token carries it through Dex cross-client trust
-([ADR 0014](0014-identity-and-authorization.md)). With an external issuer there
+([ADR 0014](0014-identity-and-authorization.md)), and a Traefik middleware on
+this route alone passes it on. With an external issuer there
 is no such token, the settings render `person_query: false`, and a browser
 cookie alone gets 401; without `spec.identity`, D8 applies. The portal stays in
 its own repository as a thin same-origin client that holds no data-plane
