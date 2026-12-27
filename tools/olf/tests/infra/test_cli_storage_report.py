@@ -52,9 +52,10 @@ class Store:
                     held = store.objects.get(Bucket, {})
                     field = "Contents"
                     entries = [{"Key": key, "Size": size} for key, size in held.items() if key.startswith(Prefix)]
+                # Lazy, as botocore is: an error surfaces on the first page read, not on `paginate`.
                 if not entries:
-                    return iter([{}])
-                return iter([{field: entries[i : i + 2]} for i in range(0, len(entries), 2)])
+                    yield {}
+                yield from ({field: entries[i : i + 2]} for i in range(0, len(entries), 2))
 
         return Paginator()
 
