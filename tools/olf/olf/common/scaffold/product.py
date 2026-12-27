@@ -245,13 +245,8 @@ def plan_product_new(
         )
 
     if with_report:
-        # No `metadata.yaml`: it is what makes a directory a bundle to
-        # `discover_report_dirs`, so leaving it out keeps this directory out of
-        # the dashboards until a dashboard is exported into it. Writing it
-        # here would fail its own promotion contract before a
-        # dashboard exists (`exports no Superset dashboard`). The database and
-        # dataset drafts are still written so authoring in Superset has
-        # something to connect.
+        # No `metadata.yaml`, which would make `discover_report_dirs` treat this as a bundle and fail promotion for
+        # having no dashboard yet. The database and dataset drafts give Superset something to connect.
         dashboard_dir = f"lakehouse_code/dashboards/superset/{product}"
         product_files.append(
             ScaffoldFile(

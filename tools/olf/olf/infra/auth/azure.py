@@ -102,14 +102,9 @@ def _azure_automation_credential(environ: Mapping[str, str]) -> Any | None:
 
 
 def _azure_managed_identity_available() -> bool:
-    """Detect a system-assigned Azure managed identity the environment cannot show.
+    """Detect a VM system-assigned identity, which sets no environment variable (IMDS only).
 
-    App Service/Functions managed identity sets IDENTITY_ENDPOINT/MSI_ENDPOINT,
-    already covered by `_uses_azure_automation`. A VM/VMSS system-assigned
-    identity is discovered through IMDS and sets nothing - same rationale and
-    latency bound as `_aws_instance_profile_available`; a token fetched here
-    is simply discarded, the real one is minted fresh when actually used.
-    """
+    Same reason and time bound as `_aws_instance_profile_available`; the token is discarded."""
     from azure.identity import ManagedIdentityCredential
 
     try:
@@ -153,12 +148,9 @@ def login_azure(
 
 
 def _azure_cache_persistence_options() -> Any:
-    """Return the shared Azure SDK cache policy for browser and device login.
+    """The persistent cache policy for browser and device login.
 
-    Azure Identity otherwise rejects persistent caches on headless Linux hosts
-    without a system keyring before the device-code flow can begin. The SDK
-    owns this cache; OLF persists only its authentication record and selection.
-    """
+    Azure Identity otherwise fails on headless Linux without a keyring before device-code login starts."""
     from azure.identity import TokenCachePersistenceOptions
 
     return TokenCachePersistenceOptions(name="openlakeforge-auth", allow_unencrypted_storage=True)
@@ -234,15 +226,9 @@ def azure_credential(environ: Mapping[str, str]) -> Any:
 
 
 def selected_azure_subscription(environ: Mapping[str, str]) -> str | None:
-    """Return the subscription saved by `olf infra auth login`, if any.
+    """The subscription saved by `olf infra auth login`, if any.
 
-    `doctor()` builds its preflight environment from
-    `credential_selection_environment` alone (no `terraform_auth_environment`
-    overlay), so `ARM_SUBSCRIPTION_ID` is not guaranteed to be set even though
-    a saved OLF session exists. Adapters consult this as their last fallback
-    so authentication succeeds identically whether or not Terraform's overlay
-    ran first.
-    """
+    Adapters' last fallback: `doctor()` runs without Terraform's overlay, so `ARM_SUBSCRIPTION_ID` may be unset."""
     state = load_state("azure", environ)
     if state is None:
         return None

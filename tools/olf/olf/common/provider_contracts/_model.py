@@ -11,12 +11,9 @@ from olf.common.contract_validation import ProviderContractError
 from olf.common.profile import StageName
 from olf.common.provider_contracts._validation import _stage_name
 
-# What a stage runs when its contract predates the field. A platform applied
-# before the field existed has a persisted 3.0.0 orchestration object with only the two
-# refs, and its Dagster release is running the Terraform module's own default
-# (modules/orchestration/dagster/variables.tf). Requiring the field instead
-# would make every artifacts-phase deploy against that state demand a platform
-# apply first, which is the lifecycle boundary ADR 0002 exists to hold.
+# What a stage runs when its persisted 3.0.0 contract predates the field: the Terraform module's default
+# (modules/orchestration/dagster/variables.tf). Requiring the field would force a platform apply before any
+# artifacts deploy, breaking the ADR 0002 lifecycle boundary.
 _LEGACY_CODE_LOCATIONS = (
     MappingProxyType({"name": "openlakeforge-dagster", "definitions_module": "lakehouse_code.pipelines.definitions"}),
 )
@@ -56,13 +53,7 @@ class StageContract:
 
     @property
     def code_locations(self) -> tuple[CodeLocation, ...]:
-        """The stage's Dagster code locations, in contract order.
-
-        A contract that predates the field (a v3 document emitted before
-        the field) resolves to the single merged location those platforms are
-        actually running, so a code commit can still deploy against Terraform
-        state nobody has re-applied.
-        """
+        """The stage's code locations in contract order; an older contract resolves to the single merged one."""
         return tuple(
             CodeLocation(name=entry["name"], definitions_module=entry["definitions_module"])
             for entry in self.orchestration.get("code_locations", _LEGACY_CODE_LOCATIONS)
@@ -89,23 +80,10 @@ class ProviderContracts:
 
     @property
     def governed_stages(self) -> Mapping[StageName, StageContract]:
-        """Every enabled stage whose governance capability is on, keyed by
-        stage name. `bootstrap_inputs` loops over it for the database and
-        pipeline roots (catalog.catalog_name,
-        orchestration.pipeline_service_name).
-
-        Not for dashboard roots -- see `analytics_stages`. Analytics and
-        governance are independent per-stage capabilities (ADR 0011), so the
-        two sets differ whenever a stage enables one and not the other."""
+        """Enabled stages with governance on, by name. Dashboard roots use `analytics_stages` instead (ADR 0011)."""
         return MappingProxyType({name: stage for name, stage in self.stages.items() if stage.governance is not None})
 
     @property
     def analytics_stages(self) -> Mapping[StageName, StageContract]:
-        """Every enabled stage whose analytics capability is on, keyed by
-        stage name. Separate from `governed_stages` because the capabilities
-        are independent: with governance on DEV and analytics on PROD, looping
-        the governed set alone would register DEV's services and silently skip
-        `superset_prod`, which is the one Superset root that exists. Terraform
-        already draws this distinction -- main.tf selects the Superset
-        connection from `analytics_stages`, not the governed set."""
+        """Enabled stages with analytics on, by name: independent of governance (ADR 0011), so not `governed_stages`."""
         return MappingProxyType({name: stage for name, stage in self.stages.items() if stage.reporting is not None})

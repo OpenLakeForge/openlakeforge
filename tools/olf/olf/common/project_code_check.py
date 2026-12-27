@@ -285,12 +285,10 @@ def _verify_floe_orchestration(orchestration: Any) -> None:
 
 
 def _verify_in_process_execution(product: Product, job: _Job) -> None:
-    """Require the product job to run its steps in the run's own process, or in a pod each when a step is sized.
+    """Require one process per run, or a pod per step when a step is sized.
 
-    A process per step re-imports the code location before each one, about a
-    third of a product run. Any `execution` run config is a multiprocess
-    setting, which the in-process executor refuses when the run starts.
-    """
+    A process per step re-imports the code location each time (about a third of a run), and any `execution`
+    run config is multiprocess, which the in-process executor refuses."""
     if job.executor_def.name not in ("in_process", "k8s"):
         _fail(f"{product.job_name} must use the in-process or Kubernetes executor; it uses {job.executor_def.name!r}")
     if "execution" in (job.run_config or {}):
@@ -340,17 +338,9 @@ def _load_stage_definitions(stage: str) -> _StageDefinitions:
 
 
 def _verify_stage_sensors(stages: Mapping[str, _StageDefinitions]) -> None:
-    """Refuse every sensor the code location defines, in every stage.
+    """Refuse every sensor in every stage: a RUNNING one starts runs on deploy, outside the cadence.
 
-    A sensor with `default_status=RUNNING` starts runs on deploy in DEV, UAT and
-    PROD alike, outside the cadence. No sensor ships today and the cadence is the
-    only declared way to start runs, so any sensor is refused rather than only
-    RUNNING ones. `Definitions.sensors` holds just the sensors the code defines:
-    Dagster adds its implicit `default_automation_condition_sensor` (STOPPED by
-    default) when the repository is built, so assets that carry automation
-    conditions do not trip this. Defining an `AutomationConditionSensorDefinition`
-    yourself does.
-    """
+    `Definitions.sensors` omits Dagster's implicit automation sensor, so automation conditions do not trip this."""
     for stage, loaded in stages.items():
         for sensor in loaded.sensors:
             status = getattr(sensor.default_status, "value", sensor.default_status)

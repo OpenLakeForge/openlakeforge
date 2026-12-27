@@ -37,13 +37,8 @@ class OpenMetadataConfig(MetadataConfig):
         catalog_service = catalog_service or "polaris"
         catalog_database = catalog_database or "lakehouse_dev"
         _require_applied_contract(environ, catalog_database)
-        # The root every entity this deploy writes has to sit under, built
-        # from the catalog database `_require_applied_contract` just tied to
-        # an applied contract -- never read from
-        # OPENLAKEFORGE_CATALOG_DATABASE_FQN, which only restates the same
-        # root and is inherited on exactly the same terms as everything else
-        # A schema FQN map left behind by another stage is then
-        # rejected against this root rather than trusted for defining it.
+        # The stage root comes from the applied contract's catalog database, never from the inherited
+        # OPENLAKEFORGE_CATALOG_DATABASE_FQN, so another stage's leftover schema FQNs are rejected against it.
         catalog_database_fqn = f"{catalog_service}.{catalog_database}"
         silver_schema_fqns_raw = environ.get("OPENLAKEFORGE_CATALOG_SILVER_SCHEMA_FQNS_JSON")
         gold_schema_fqns_raw = environ.get("OPENLAKEFORGE_CATALOG_GOLD_SCHEMA_FQNS_JSON")
@@ -81,24 +76,10 @@ class OpenMetadataConfig(MetadataConfig):
 
 
 def _require_applied_contract(environ, catalog_database: str) -> None:
-    """Refuse to seed governance metadata from values merely inherited.
+    """Refuse to seed governance metadata from values merely inherited from the shell.
 
-    `build_contract_env` writes CONTRACT_STAGE_ENV only when a provider
-    contract was actually applied, and unsets it otherwise. When the Terraform
-    output cannot be read, `load_provider_contracts` returns None and every
-    nonempty catalog value the calling shell already carried survives the
-    default-only assignments that follow -- so a PROD run started from a shell
-    still holding a complete DEV contract environment would resolve a DEV
-    catalog that every check downstream then agrees with. One OpenMetadata
-    deployment holds every governed stage's entities, so unverifiable
-    contract state fails closed here instead.
-
-    Provenance is the precondition, not the name source: the database name
-    comes from the contract's own OPENLAKEFORGE_CATALOG_NAME, and nothing here
-    maps a stage onto a `lakehouse_<stage>` catalog. Physical names stay
-    contract-derived, and this stays true for a provider that names its
-    catalogs some other way.
-    """
+    Without an applied contract, a PROD run can keep a whole DEV contract environment that every later check
+    agrees with, and one OpenMetadata holds all stages, so fail closed."""
     applied_stage = environ.get(CONTRACT_STAGE_ENV, "")
     if not applied_stage:
         raise OpenMetadataError(

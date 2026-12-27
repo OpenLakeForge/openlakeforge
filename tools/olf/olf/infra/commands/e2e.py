@@ -95,13 +95,8 @@ def e2e_run(
     if group and suite == "smoke":
         raise typer.Exit(code=fail("--group selects parts of the full suite, not of --suite smoke."))
 
-    # A v3 contract records the profile name the deployment resolved, and
-    # `_parse_v3` refuses a contract whose name disagrees with the topology
-    # this command resolves. `-f` is what lets a deployment driven from a
-    # profile elsewhere - `olf infra platform apply -f`, `olf infra project deploy -f` -
-    # be validated against that same file instead of the project root, and
-    # `--profile` does the same for `olf infra deploy --profile`, whose shorthand
-    # topology is named "legacy" rather than after the project profile.
+    # The contract records the profile name, and `_parse_v3` refuses a mismatch: `-f` validates against a profile
+    # kept elsewhere, `--profile` against `olf infra deploy --profile`'s topology, named "legacy".
     if profile and profile_file:
         raise typer.Exit(code=fail("--profile and --file are mutually exclusive."))
     if profile_file:

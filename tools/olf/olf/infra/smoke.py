@@ -54,15 +54,8 @@ def run(
             DeploymentEngine(provider).deploy(DeploymentPhase.ALL)
             _require_remaining(started, timeout_seconds, monotonic, "validating one product pipeline and Gold table")
             log.step("Validating one product pipeline and Gold table...")
-            # e2e.run() reads its own runtime config (e.g.
-            # OPENLAKEFORGE_QUERY_TRINO_CATALOG) from the applied
-            # provider-contract environment, not from anything
-            # DeploymentEngine.deploy() exports - commands/e2e.py's CLI
-            # path always wraps its own e2e.run() call the same way.
-            # An explicit KUBECONFIG must still win over the context's
-            # own resolved path (commands/e2e.py's
-            # `resolve_kubeconfig_path`), or this unconditionally
-            # overwrites it back to the context default.
+            # e2e.run() reads its runtime config from the applied contract environment, not from deploy(). An explicit
+            # KUBECONFIG must still win over the context's path.
             kubeconfig_override = config.env("KUBECONFIG", environ=env)
             contract_terraform_dir = contract_state.contract_terraform_dir(env, context.paths.platform_terraform_dir)
             with contract_env.applied_contract_environment(

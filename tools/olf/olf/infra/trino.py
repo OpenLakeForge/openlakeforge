@@ -25,13 +25,9 @@ STAGE_CATALOG_PREFIX = "lakehouse_"
 # Where the chart writes the coordinator's catalog properties; the Polaris token endpoint and scope are read from them.
 TRINO_CATALOG_DIR = "/etc/trino/catalog"
 
-# Mints the stage processing principal's Polaris token inside the coordinator with nothing but the shell and curl:
-# from Trino 484 the image is built on Red Hat's hardened core runtime, which has no sed, grep or awk (nor python, jq
-# or wget), so the properties file and the token response are parsed with shell builtins. The coordinator holds no
-# credential with a grant (ADR 0019 D9), so the caller sends the principal's client id and secret as the first
-# two lines of stdin; they go on to curl as a config on stdin, and the token lands only in the pod's shell and the
-# CLI's argv there, never in a `kubectl` argument or a log. A catalog with no token endpoint, or a caller with no
-# credential, sends no token; a mint that fails fails the query. Braces are doubled for str.format.
+# The hardened Trino image (484+) has only a shell and curl, hence builtins parsing. Credentials come on stdin
+# and reach curl as stdin config, so no secret or token lands in a `kubectl` argument or log (ADR 0019 D9).
+# No endpoint or credential sends no token; a failed mint fails the query. Braces are doubled for str.format.
 _MINT_TOKEN = (
     r"""U=; S=; while IFS= read -r L || [ -n "$L" ]; do case "$L" in """
     r"""iceberg.rest-catalog.oauth2.server-uri=*) U=${{L#*=}};; iceberg.rest-catalog.oauth2.scope=*) S=${{L#*=}};; """
@@ -76,23 +72,13 @@ class TrinoTarget:
 
 
 def stage_catalog_name(environ: Mapping[str, str] | None = None) -> str:
-    """The Iceberg catalog the applied contract serves the stage under.
-
-    Reads the already-resolved `OPENLAKEFORGE_QUERY_TRINO_CATALOG`, which
-    `applied_contract_environment` exports before any caller runs. Without
-    one, the legacy `iceberg` catalog is the default.
-    """
+    """The stage's Iceberg catalog from `OPENLAKEFORGE_QUERY_TRINO_CATALOG`, else the legacy `iceberg`."""
     source = os.environ if environ is None else environ
     return source.get("OPENLAKEFORGE_QUERY_TRINO_CATALOG") or LEGACY_CATALOG
 
 
 def service_namespace(environ: Mapping[str, str] | None, fallback: str) -> str:
-    """Namespace of the stage's Trino Service, read from its contract endpoint host.
-
-    The host is `<service>.<namespace>[.svc...]`. `fallback` covers a contract
-    that was never applied (no `OPENLAKEFORGE_QUERY_TRINO_HOST`) or a bare
-    in-namespace name; callers pass the namespace the old shared topology used.
-    """
+    """The Trino Service namespace from the contract host `<service>.<namespace>...`, else `fallback`."""
     host = (os.environ if environ is None else environ).get("OPENLAKEFORGE_QUERY_TRINO_HOST", "")
     parts = host.split(".")
     return parts[1] if len(parts) > 1 and parts[1] else fallback
@@ -118,14 +104,9 @@ def stage_from_catalog(catalog: str) -> str:
 
 
 def glue_namespace_prefix(provider: str, catalog: str) -> str:
-    """Physical-namespace prefix for AWS's shared default Glue catalog.
+    """The `<catalog>_` database prefix for AWS's shared default Glue catalog; empty elsewhere.
 
-    This account cannot create a custom Glue catalog per stage, so every
-    stage's databases live in the one default catalog and are kept
-    collision-free with a `<stage catalog name>_` prefix (contracts.py,
-    catalog.py). Local's Polaris deployment gives each stage its own
-    catalog, so descriptor namespace names stay bare there.
-    """
+    This account cannot create a Glue catalog per stage."""
     return f"{catalog}_" if provider == "aws" else ""
 
 

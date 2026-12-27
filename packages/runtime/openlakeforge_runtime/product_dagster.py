@@ -393,9 +393,7 @@ def _job_sizes() -> dict[str, JobSize]:
 def _job_size(job: str) -> JobSize | None:
     """The job's size from `jobs.yml`, else the stage's `spec.jobs.size`.
 
-    A job `jobs.yml` leaves out is still sized explicitly: with no resources of its own, its run pod would take the code
-    server's request, which `includeConfigInLaunchedRuns` puts over the run launcher's.
-    """
+    An unsized run pod would take the code server's request (`includeConfigInLaunchedRuns`)."""
     catalog = _size_catalog()
     return _job_sizes().get(job) or (catalog.sizes[catalog.default] if catalog else None)
 
@@ -642,11 +640,9 @@ def _maintenance_definitions(maintenance_job: JobDefinition, cron: str, stage: s
 
 
 def build_maintenance_definitions(*, stage: str | None = None) -> Definitions:
-    """The maintenance job on every stage, so a dry run can be launched anywhere; its schedule where `stage` allows.
+    """The maintenance job on every stage, so a dry run can be launched anywhere.
 
-    The schedule follows the daily scaffold's rule (`build_stage_schedules`):
-    prod only, and `STOPPED` so deploying a revision never starts deletion.
-    """
+    Its schedule exists on prod only, `STOPPED` so deploying never starts deletion."""
     return _maintenance_definitions(_silver_maintenance_job(), _MAINTENANCE_SCHEDULE_CRON, stage)
 
 

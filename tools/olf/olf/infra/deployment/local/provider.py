@@ -90,21 +90,10 @@ class LocalProvider:
 
     @cached_property
     def env(self) -> dict[str, str]:
-        """The command-scoped environment overlay, built once per provider instance.
+        """The command environment overlay, cached.
 
-        Order matters: resolve the ambient Docker context's real engine
-        endpoint (only when `DOCKER_HOST` isn't already set) before scoping
-        `DOCKER_CONFIG`, so an isolated config can't silently fall back to
-        `/var/run/docker.sock`.
-
-        Deliberately built without `self._environ` as `base`: this dict is
-        what `ProcessRunner` stores verbatim on `CommandExecutionError` for
-        diagnostics, and `ProcessRunner._run_once` already layers it over a
-        full `os.environ` snapshot for actual execution - so carrying the
-        ambient environment forward here too would only leak arbitrary
-        inherited secrets (e.g. `DATABASE_URL`) into failure output without
-        changing what a subprocess actually sees.
-        """
+        Resolve the Docker endpoint before scoping `DOCKER_CONFIG`, or it can fall back to `/var/run/docker.sock`.
+        No `self._environ` base: `CommandExecutionError` keeps this dict, which would leak ambient secrets."""
         docker_host = None
         if not self._environ.get("DOCKER_HOST"):
             # Docker contexts live in the caller's own config; `_environ`

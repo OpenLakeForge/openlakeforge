@@ -47,31 +47,17 @@ def validate_report_registry(repo_root: Path, declared_report_dirs: Sequence[str
 # what `unpack_export_bundle` manages and `build_report_bundle` packs.
 _MANAGED_ASSET_DIRS: tuple[str, ...] = ("databases", "datasets", "charts", "dashboards")
 _ASSET_REFERENCES = {"datasets": ("database_uuid", "databases"), "charts": ("dataset_uuid", "datasets")}
-# The database is the one identity several bundles are meant to hold in
-# common: every dashboard reads the same Gold through one Trino connection,
-# and the reference project's bundles all declare the same
-# `openlakeforge_trino` uuid deliberately. Nothing else is shareable --
-# `deploy_reports` imports every declared bundle into one Superset instance in
-# turn, so a chart, dataset, or dashboard uuid reused across two bundles makes
-# the second import overwrite the first asset and leaves the earlier dashboard
-# pointing at someone else's chart.
+# Only the database is meant to be shared between bundles. `deploy_reports` imports them all into one
+# Superset, so a reused chart, dataset or dashboard uuid overwrites the earlier asset.
 _SHAREABLE_ASSET_DIRS = frozenset({"databases"})
-# A promotable bundle is stage-neutral: target connectivity is resolved at
-# import time by `build_report_bundle`, so a checked-in stage-bound physical
-# name (`lakehouse_<stage>` catalogs, `olf-<stage>` namespaces) would survive
-# promotion and point PROD at another stage's data. `ws_<user>_` is a personal
-# workspace identity, which promotion excludes from promotable dependencies
-# outright. `s3://`, `http://`, and credential literals are already rejected
-# for every revision component by olf.infra.project_revision.
+# A bundle must be stage-neutral, since connectivity is resolved at import: a stage-bound name would point
+# PROD at another stage's data, and `ws_<user>_` is a personal workspace. `s3://`, `http://` and credential
+# literals are already rejected by olf.infra.project_revision.
 _FORBIDDEN_BUNDLE_VALUES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bws_[a-z0-9][a-z0-9-]*_", re.IGNORECASE), "a personal workspace identifier"),
     (
-        # `\b` after the stage token would be wrong on exactly the case that
-        # matters most: `_` is a word character, so `lakehouse_dev` matches
-        # while AWS's prefixed schema `lakehouse_dev_order_revenue_gold` --
-        # what `build_report_bundle`'s `schema_prefix` produces -- would not.
-        # A negative lookahead on letters and digits admits the suffix while
-        # still refusing `lakehouse_development`.
+        # No `\b` after the stage: `_` is a word character, so it would miss AWS's `lakehouse_dev_<schema>`.
+        # The lookahead still admits `lakehouse_development`.
         re.compile(
             r"(?<![a-z0-9])(?:lakehouse|olf)[_-](?:" + "|".join(stage.value for stage in StageName) + r")(?![a-z0-9])",
             re.IGNORECASE,
@@ -185,12 +171,8 @@ def report_bundle_errors(
                     "a shared connection must be declared identically in every bundle"
                 )
 
-    # A bundle carrying only a database and its datasets is what `olf product
-    # new --with-report` leaves behind: the scaffold cannot invent a dashboard
-    # layout, so the analyst authors one in Superset and exports it back. That
-    # state is legitimate on disk and not promotable, and `e2e._assertions`
-    # already refuses it at runtime -- accepting it here would publish an
-    # incomplete revision and surface the omission only after promotion.
+    # `olf product new --with-report` leaves only a database and datasets until a dashboard is exported: valid
+    # on disk, but not promotable.
     if not any(kind == "dashboards" for kind, _, _ in documents):
         errors.append(
             f"{report_dir}: exports no Superset dashboard; author it in Superset "
@@ -228,12 +210,9 @@ def report_bundle_errors(
 
 
 def validate_report_bundles(repo_root: Path, report_dirs: Sequence[str]) -> list[str]:
-    """Collect promotion-contract violations across every declared bundle.
+    """Promotion-contract violations across every declared bundle.
 
-    Identity uniqueness is checked over the whole set rather than one bundle
-    at a time, because the hazard is per Superset instance rather than per
-    bundle: `deploy_reports` imports them all into the same one.
-    """
+    Identity uniqueness is checked over the whole set, as `deploy_reports` imports all into one Superset."""
     owner_of: dict[str, tuple[str, str, dict[str, Any]]] = {}
     return [
         error for report_dir in report_dirs for error in report_bundle_errors(repo_root, report_dir, owner_of=owner_of)

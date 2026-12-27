@@ -32,12 +32,7 @@ DEFAULT_LOCAL_CLUSTER_NAME = "openlakeforge-local"
 
 
 def stage_namespace(stage: StageName | str) -> str:
-    """The deterministic Kubernetes namespace owning one stage's services.
-
-    Namespace naming is physical, so it lives here rather than on
-    `DeploymentTopology` -- ADR 0011 keeps the resolved topology free of
-    namespaces, Helm releases, and endpoints.
-    """
+    """The Kubernetes namespace of one stage's services; not on `DeploymentTopology`, which stays free of them (ADR 0011)."""
     from olf.common.profile import StageName
 
     return f"olf-{StageName(stage).value}"
@@ -222,15 +217,8 @@ def storage_variables(context: DeploymentContext) -> dict[str, str]:
 
 
 def _resolve_foundation_state_path(foundation_terraform_dir: Path) -> Path:
-    """Honor `FOUNDATION_STATE_PATH`, matching every removed provider's
-    stack scripts (`FOUNDATION_STATE_PATH="${FOUNDATION_STATE_PATH:-
-    ${FOUNDATION_TERRAFORM_DIR}/terraform.tfstate}"`), which both gated
-    their own state-missing precondition check on this path and supplied it
-    as the `foundation_state_path` Terraform variable to the platform root -
-    a non-default foundation state (e.g. a distribution's isolated backend)
-    would otherwise be rejected by every platform/artifact/status/forward/
-    teardown command.
-    """
+    """Honor `FOUNDATION_STATE_PATH`, for the state-missing check and Terraform's `foundation_state_path` alike,
+    so a non-default foundation state is not rejected."""
     override = os.environ.get("FOUNDATION_STATE_PATH")
     if override:
         return Path(override).resolve()
@@ -238,12 +226,7 @@ def _resolve_foundation_state_path(foundation_terraform_dir: Path) -> Path:
 
 
 def _resolved_namespaces(*, stage: StageName) -> tuple[str, str]:
-    """The (stage, shared) namespaces for one run.
-
-    Every root (local, aws, azure) is stage-aware and derives both
-    from the resolved topology; neither is overridable (`_shared.py` rejects
-    `--namespace` for exactly this reason).
-    """
+    """The (stage, shared) namespaces, derived from the topology and not overridable."""
     return stage_namespace(stage), SHARED_NAMESPACE
 
 
@@ -602,12 +585,8 @@ class DeploymentContext:
             # an ambient CLI default in a different region.
             env["AWS_REGION"] = self.topology.region
             env["AWS_DEFAULT_REGION"] = self.topology.region
-        # Gate on `installed`, never on `distribution_root != repo_root`: the
-        # documented quick start (`uv tool install` then `olf infra deploy` with no
-        # --project-root) deploys the bundled demo, so both roots are the same
-        # read-only payload. Comparing them left Terraform without TF_DATA_DIR
-        # and `-state=`, so `terraform apply` tried to write `terraform.tfstate`
-        # into the 0555 payload and failed with "permission denied".
+        # Gate on `installed`, never on `distribution_root != repo_root`: the quick start deploys the bundled demo,
+        # where both are the same read-only payload and Terraform needs TF_DATA_DIR and `-state=` elsewhere.
         # A remote backend binds one `.terraform/` per root, so each deployment needs its own data dir.
         remote_state = _DEFAULT_ADAPTERS[self.provider].state != "local"
         if self.paths.installed or self.provider is Provider.ONPREM or remote_state:

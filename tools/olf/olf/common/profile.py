@@ -34,12 +34,8 @@ PROFILE_API_VERSION = "openlakeforge.io/v1beta1"
 # The previous alpha version. It is not read: `olf project migrate` rewrites it (descriptor_migration.py).
 LEGACY_PROFILE_API_VERSION = "openlakeforge.io/v1alpha1"
 PROFILE_KIND = "DeploymentProfile"
-# A profile name reaches Kubernetes as the `openlakeforge.io/profile` label
-# value on every namespace this deployment owns, and teardown discovers those
-# namespaces by selecting on it. Label values must end in an alphanumeric
-# character and cannot exceed 63 characters, so a name that only satisfies the
-# looser identifier shape would be accepted here and then fail the apply that
-# creates the namespaces.
+# A profile name becomes a Kubernetes label value that teardown selects namespaces by, so it must end in an
+# alphanumeric and be at most 63 characters, or the apply that creates the namespaces fails.
 _IDENTIFIER_PATTERN_SOURCE = r"^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$"
 _IDENTIFIER_PATTERN = re.compile(_IDENTIFIER_PATTERN_SOURCE)
 
@@ -147,12 +143,9 @@ class DeploymentProfileError(ValueError):
     """Raised when a Deployment Profile is invalid."""
 
 
-# Object-store bucket names are `<prefix>-<stage>-<layer>` (ADR 0004) and the prefix is `metadata.name`. S3 caps a
-# bucket name at 63 characters, and so does SeaweedFS's S3 API, which serves the local and Azure buckets (Azure has
-# no Blob Storage adapter, so the 24-character storage-account limit never applies). The prefix budget is what
-# remains after the longest stage and layer, `-prod-bronze`. AWS also appends `-<suffix>` to the UAT and PROD
-# buckets, the aws-s3 module's 8-character `random_string`, because S3 names are global (ADR 0004, "AWS keeps a
-# suffix"), so its budget is 9 characters shorter.
+# Bucket names are `<prefix>-<stage>-<layer>` (ADR 0004), capped at 63 characters by S3 and SeaweedFS; the
+# prefix gets what remains after `-prod-bronze`. AWS UAT and PROD also append an 8-character `-<suffix>`
+# (ADR 0004), so its budget is 9 shorter.
 BUCKET_LAYERS = ("bronze", "silver", "gold")
 _BUCKET_NAME_LIMIT = 63
 _LONGEST_STAGE_LAYER = max(len(f"-{stage.value}-{layer}") for stage in StageName for layer in BUCKET_LAYERS)

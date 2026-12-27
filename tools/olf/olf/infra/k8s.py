@@ -59,10 +59,7 @@ SERVICE_READY_POLL_SECONDS = 2.0
 def kubectl_command(
     args: list[str], *, kube_context: str | None = None, environ: Mapping[str, str] | None = None
 ) -> list[str]:
-    """Build a kubectl command pinned to the declared deployment context.
-
-    `environ` (default `os.environ`) supplies `KUBE_CONTEXT` when no context is given.
-    """
+    """A kubectl argv pinned to `kube_context`, else `KUBE_CONTEXT` from `environ` (default `os.environ`)."""
     command = ["kubectl", "--context", _kube_context(kube_context, environ)]
     command.extend(args)
     return command
@@ -76,11 +73,7 @@ def _kube_context(kube_context: str | None, environ: Mapping[str, str] | None) -
 
 
 def _kubectl_executable(environ: Mapping[str, str] | None = None) -> str:
-    """The resolved (possibly managed) kubectl executable path.
-
-    A separate function so tests can substitute a literal `"kubectl"`
-    without exercising real toolchain resolution.
-    """
+    """The resolved (possibly managed) kubectl path; separate so tests can substitute `"kubectl"`."""
     return str(build_resolver(environ=environ).resolve("kubectl"))
 
 
@@ -102,11 +95,7 @@ def _kubectl_adapter(environ: Mapping[str, str] | None = None) -> Kubectl:
 def _resolved_kubectl_argv(
     args: list[str], *, kube_context: str | None = None, environ: Mapping[str, str] | None = None
 ) -> list[str]:
-    """`kubectl_command`'s argv with `kubectl` substituted for its resolved
-    executable path, used at every actual subprocess execution site.
-    `kubectl_command` itself stays a pure argv builder so callers/tests that
-    only need the command shape never pay for resolution.
-    """
+    """`kubectl_command`'s argv with the resolved executable; `kubectl_command` stays a pure argv builder."""
     return _kubectl_adapter(environ).argv(
         args, context=_kube_context(kube_context, environ), read_timeout=READ_REQUEST_TIMEOUT
     )

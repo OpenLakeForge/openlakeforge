@@ -68,10 +68,9 @@ def put_stream(instance: sessions.Instance, path: str, params: Mapping[str, Any]
 
 
 def get_to_path(instance: sessions.Instance, path: str, params: Mapping[str, Any], dest: Path) -> int:
-    """A read whose answer is a file, written to `dest` as it arrives; returns the bytes written.
+    """A read written to `dest`; returns the bytes written.
 
-    The bytes land in a sibling temporary file renamed over `dest` when complete, so a dropped connection leaves
-    no truncated file under the name a person asked for."""
+    A temporary sibling is renamed when complete, so a dropped connection leaves no truncated file."""
     written: int = _send(instance, "GET", path, params=dict(params), sink=dest)
     return written
 

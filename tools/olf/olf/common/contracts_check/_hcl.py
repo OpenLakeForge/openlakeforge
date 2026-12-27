@@ -71,14 +71,9 @@ _REQUIRED_TOPOLOGY_LOCALS = (
     "selected_stage",
 )
 
-# Cross-field invariants each environment's `contracts.tf` must declare as a
-# native Terraform `check` block (ADR-defined; these only evaluate under
-# `terraform plan`/`apply`, so this tier only confirms they are declared).
-#
-# The stage-isolation invariants are required of every root: without a
-# namespace per stage, its service instances pinned to it, and a metadata
-# database nobody else holds, two stages' Dagster run history and schedule
-# state mix.
+# Cross-field invariants each `contracts.tf` must declare as a Terraform `check` block; they evaluate only
+# under `plan`/`apply`, so this tier only confirms they exist. The stage-isolation ones keep two stages'
+# Dagster run history and schedule state apart.
 _REQUIRED_STAGE_CONTRACT_CHECKS = (
     "stage_namespaces_are_distinct",
     "stage_services_stay_in_their_own_stage",
@@ -209,11 +204,9 @@ def _parse_hcl(path: Path) -> dict[str, Any]:
 
 
 def _merged_locals(document: dict[str, Any]) -> dict[str, Any]:
-    """Flatten every `locals { }` block's name -> value map. Values built
-    from `merge(module.X.contract, {...})` collapse to an opaque
-    '${merge(...)}' expression string -- hcl2 parses HCL syntax, not
-    Terraform semantics, so it never resolves module references or function
-    calls. Callers that need those scope their check to that string."""
+    """Every `locals {}` block flattened to name -> value.
+
+    hcl2 parses syntax only, so `merge(module.X...)` stays an opaque string that callers scope their check to."""
     merged: dict[str, Any] = {}
     for block in document.get("locals", []):
         merged.update(block)

@@ -227,14 +227,10 @@ def _job_runner(
         # The run launcher's account: the chart grants it Jobs and pod logs in the stage namespace and
         # the dagster module's Role adds `create` on Secrets, the Job's `<job>-profile` Secret (dagster-floe 0.9).
         "service_account": environ.get("OPENLAKEFORGE_FLOE_SERVICE_ACCOUNT") or "dagster",
-        # Floe caps DuckDB (merges, compaction) at 4 GB and asks for 2 GiB
-        # above it; the request stays small so a kind node can still place
-        # every domain's Job. No CPU limit: throttling only slows a Job. These
-        # are the defaults; the activation raises them for a larger cluster
-        # through the four variables read below.
-        # Container level only: dagster-floe's Job spec has no pod securityContext, and it copies this dict into the
-        # container verbatim, so seccomp (which Pod Security restricted requires) goes here too.
-        # The UID is the one images/project-code/Dockerfile creates.
+        # Floe caps DuckDB at 4 GB and asks 2 GiB above it; the request stays small so a kind node can place every
+        # Job, and no CPU limit because throttling only slows a Job. The activation raises these on larger clusters.
+        # Container level only: dagster-floe copies this dict into the container, so seccomp goes here too. The UID
+        # is the one images/project-code/Dockerfile creates.
         "security_context": {
             "runAsNonRoot": True,
             "runAsUser": 10001,

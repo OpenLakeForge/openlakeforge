@@ -42,13 +42,7 @@ def revision_store(*, via: str, output: str, environ: Mapping[str, str] | None =
 
 
 def artifact_transport(provider: object) -> str:
-    """The `--via` mode this provider's backend prescribes.
-
-    AWS deliberately blanks the S3 service fields in its contract because its
-    store requires direct S3, so a blanket `port-forward` default fails while
-    resolving an empty service port instead of publishing the revision. The same holds for a customer's own S3
-    store on onprem: there is no in-cluster service to forward to.
-    """
+    """The `--via` mode for this backend: `direct` where there is no in-cluster S3 service to forward to."""
     context = getattr(provider, "context", None)
     if context is not None and context.topology.storage_endpoint is not None:
         return "direct"
@@ -123,13 +117,8 @@ def provider_revision_store(
 
     with ExitStack() as stack:
         try:
-            # Building against an unreachable platform is the same outcome as
-            # building with no bucket resolved, and `olf infra project build` already
-            # fails closed on that. Reaching the caller as a raw kubectl or
-            # Terraform error would instead surface a traceback. Only opening
-            # the store is wrapped: a failure in the body belongs to whatever
-            # the caller is doing with it, and reporting that as an artifact
-            # store problem would misname it.
+            # Fail closed as for a missing bucket, not with a kubectl or Terraform traceback. Only opening the store is
+            # wrapped: a failure in the body belongs to the caller.
             contract = stack.enter_context(_platform_contract(provider, context, project_root))
             store = stack.enter_context(
                 revision_store(via=via or artifact_transport(provider), output=output, environ=contract)

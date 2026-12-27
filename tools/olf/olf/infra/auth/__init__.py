@@ -34,13 +34,7 @@ __all__ = [
 
 
 def credential_selection_environment(provider: str, environ: Mapping[str, str]) -> dict[str, str]:
-    """Return only cloud credential-selection variables for a child command.
-
-    Deployment commands inherit the process environment, but SDK adapters use
-    their explicit environment mapping to choose a credential source. Keeping
-    this narrow avoids putting unrelated user environment values in diagnostic
-    output while preserving automation precedence.
-    """
+    """Only the cloud credential-selection variables, so unrelated user environment stays out of diagnostics."""
     prefixes = provider_traits(provider).credential_env_prefixes
     selected = {name: value for name, value in environ.items() if name.startswith(prefixes)}
     if environ.get("OLF_HOME"):
