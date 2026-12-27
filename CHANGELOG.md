@@ -35,6 +35,8 @@ for how a release is cut and verified.
   `openmetadata deploy-metadata`, `drift`, `quality-sync`, `bootstrap`, `list-domains`. Each always
   refused it; namespaces come from the Deployment Profile. Use `--stage` to select a stage where
   the command has it.
+- The eleven Terraform outputs of the `local`, `aws` and `azure` roots that `olf` never read, such
+  as `storage_contract`. `provider_contracts` is unchanged.
 
 ### Added
 
