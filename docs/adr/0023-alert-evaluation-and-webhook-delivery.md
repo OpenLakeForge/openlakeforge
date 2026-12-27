@@ -34,15 +34,15 @@ declares it for that product and stage; everything else is silent.** A project
 without `alerts.yml` gets no product alerts. The product conditions and their
 default severity are `run_failed` and `missed_run` (`critical`), `stale_output`
 (declared as `freshness`, `critical` without thresholds), `quality` (`warning`,
-`critical` for a blocking `error`) and `schedule_mismatch` (`warning`). Each is
-one incident per scope that notifies on open and on resolve (D3).
-`quality` reads the run's quality manifest
-through the same reader as the health routes; a run with no manifest opens
-nothing. `stale_output` is suppressed while `missed_run` or `run_failed` is open for the
-same job. Never an alert: a canceled run, a single `unknown` signal (it neither
+`critical` for a blocking `error`), `schedule_mismatch` (`warning`) and
+`sla_breach` (declared as `sla`, `critical`: the product breaches the `sla` of
+its descriptor). Each is one incident per scope that notifies on open and on
+resolve (D3). `quality` reads the run's quality manifest through the same reader
+as the health routes; a run with no manifest opens nothing. `stale_output` is
+suppressed while `missed_run` or `run_failed` is open for the same job. Never an alert: a canceled run, a single `unknown` signal (it neither
 opens nor resolves), a `disabled` or absent schedule for `missed_run` and
 cadence-derived `stale_output`, resource or rejection-rate thresholds, and
-product `service` signals. Full Service Level Agreements stay with #921. What
+product `service` signals. What
 opens and resolves each condition, the platform ones of D10 and D11 included:
 [incidents and state](../guides/operations/alerts.md#when-each-condition-opens-and-resolves).
 Enforced by: `packages/core/openlakeforge_core/alerts.py`,
@@ -61,7 +61,7 @@ delivered; an unparsable state is kept aside under `corrupt/`. Conditional write
 not relied on; `Forbid` is what keeps one writer. The platform API reads the
 state with a read-only key and never writes it; its answer never holds a
 webhook URL or header. `--now`, `--state-prefix` and `--policy-file` are for
-the e2e only; the CronJob never passes them. History is kept 30 days, by the rule of
+tests only; the CronJob never passes them. History is kept 30 days, by the rule of
 [ADR 0022](0022-pod-log-collection-and-archive-format.md) D6 on that prefix,
 independent of the log archive's retention; `alerts/state/` never expires; the
 evaluator deletes nothing itself. Fingerprint, ids, severity changes, state
@@ -88,8 +88,8 @@ on what is routed to it
 The webhook is HTTPS only, follows no redirect, and has no separate token or
 HMAC signing. Every attempt of a notification carries the same
 `Idempotency-Key: <incident id>:<event>`. Connection errors, 408, 429 and 5xx
-are retried; any other 4xx is a rejection, never resent. The URL is never logged, stored in state or history, or sent in a
-payload. The body is built from a closed field list, and never carries log
+are retried; any other 4xx is a rejection, never resent. The URL is never
+logged, stored in state or history, or sent in a payload. The body is built from a closed field list, and never carries log
 lines, run tags, error text, row contents, storage URLs or credentials
 ([delivery](../guides/operations/alerts.md#delivery),
 [a notification](../guides/operations/alerts.md#a-notification)). A later
@@ -179,7 +179,7 @@ Enforced by: `packages/platform-api/openlakeforge_platform_api/alerting/policy.p
 
 **D11. Platform conditions go to the profile's platform receivers, and
 platform service signals are read from the platform API.** The receivers are
-[`spec.observability.alerts.platform_receivers`](../guides/operations/alerts.md#platform-receivers),
+[`spec.observability.alerts.platform_receivers`](../guides/operations/alerts.md#platform-receivers)
 (omitted means every receiver; a present list is non-empty), each receiver's
 `stages` still applies, and platform conditions follow D3's rules.
 `service_degraded` is one incident
@@ -260,5 +260,6 @@ Enforced by: `packages/core/openlakeforge_core/alerts.py`,
 - 2026-11-25 (#1430): D4: the GitHub Discussions adapter.
 - 2026-11-26: D3 names each receiver's latest result; D4 shares a discussion
   between incidents of one run; D5 adds `links.portal`.
+- 2026-12-27 (#921): D2 lists `sla_breach`, which the evaluator already raised.
 - 2026-12-27 (#2157): D3: on Scaleway a bucket lifecycle rule expires the alert
   history.

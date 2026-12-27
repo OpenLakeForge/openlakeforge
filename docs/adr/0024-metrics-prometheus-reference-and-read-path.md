@@ -52,8 +52,8 @@ The run ID is a label of `kube_pod_labels` alone (D14). `stage` takes a stage
 name or `platform`; the Dagster series also take `job` and `status`. Every job
 sets `sample_limit`, `label_limit`, `label_value_length_limit` and
 `target_limit`, and every rule group a series `limit`, so a misbehaving target
-fails its scrape (`up` 0, read as `unavailable`). The series budget is 10,000 head series on the reference
-deployment: an operating target the e2e asserts, not a bound Prometheus
+fails its scrape (`up` 0, read as `unavailable`). The series budget is 10,000
+head series on the reference deployment: an operating target the e2e asserts, not a bound Prometheus
 enforces. [Labels and limits](../reference/metrics.md#labels-and-limits).
 Enforced by: `modules/observability/metrics/rules.tf` and `main.tf`;
 `tools/olf/tests/infra/test_metrics_recording_rules.py`;
