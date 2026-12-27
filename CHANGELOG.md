@@ -94,6 +94,17 @@ for how a release is cut and verified.
 
 ### Changed
 
+- **The next deploy on `scaleway` starts deleting data.** Every bucket gets lifecycle rules, which
+  also reach objects already stored:
+  - Archived pod logs older than `spec.observability.logs.archive.retention_days` (default 30) are
+    deleted, under the collector's prefixes (a disabled stage's logs stay). Raise the value before
+    deploying to keep them.
+  - Alert history (`alerts/history/`) older than 30 days is deleted.
+  - Multipart uploads unfinished after 7 days are aborted.
+
+  olf now owns each bucket's lifecycle configuration there, so a rule set by hand is removed. The
+  provider contract reports `logs.archive.retention_supported: true`, and the platform API states
+  the retention. `ovhcloud`, `aws` and `azure` are unchanged (#2157).
 - `spec.compute.engine: polars`, `duckdb` and `spark` are no longer
   experimental, and `olf profile validate` no longer prints a notice for them.
   Each builds Gold, and Trino maintains it, on `local`, `onprem` (SeaweedFS or
