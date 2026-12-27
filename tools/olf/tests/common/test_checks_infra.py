@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from olf.common.commands.checks import _infra
+from olf.common.deployment.errors import CommandExecutionError
 from olf.common.tooling.helm import Helm
 from olf.common.tooling.process import CommandResult, ProcessRunner
 
@@ -55,6 +56,35 @@ def test_pull_chart_skips_a_cached_tarball(tmp_path: Path, fake_helm: Helm) -> N
     _infra._pull_chart(SimpleNamespace(helm=fake_helm), cache, "jetstack/cert-manager", "v1.21.2", env={})  # type: ignore[arg-type]
 
     assert not (tmp_path / "bin" / "calls").exists()
+
+
+def _render_with(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stderr: str) -> int:
+    """Render with a helm that fails once with `stderr`; the number of calls, or the error it raises."""
+    monkeypatch.setattr("olf.common.tooling.retry.time.sleep", lambda _seconds: None)
+    calls = tmp_path / "calls"
+    script = tmp_path / "helm"
+    script.write_text(
+        f'#!/bin/sh\n[ -e "{calls}" ] && echo x >> "{calls}" && exit 0\n'
+        f"echo x > \"{calls}\"\necho '{stderr}' >&2\nexit 1\n"
+    )
+    script.chmod(0o755)
+    _infra._render_chart(SimpleNamespace(runner=ProcessRunner()), [str(script), "template"], env={})  # type: ignore[arg-type]
+    return len(calls.read_text().splitlines())
+
+
+def test_a_chart_whose_remote_schema_did_not_load_is_rendered_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stderr = 'failing loading "https://example.test/_definitions.json": returned status 503 Service Unavailable'
+
+    assert _render_with(tmp_path, monkeypatch, stderr) == 2
+
+
+def test_a_chart_with_a_wrong_value_fails_without_a_retry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(CommandExecutionError):
+        _render_with(tmp_path, monkeypatch, "replicas: Invalid type. Expected: integer, given: string")
+
+    assert (tmp_path / "calls").read_text().splitlines() == ["x"]
 
 
 def test_infra_templates_the_cached_tarball_not_the_repo_reference(
