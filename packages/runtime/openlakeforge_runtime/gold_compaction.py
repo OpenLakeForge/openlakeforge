@@ -12,13 +12,22 @@ from typing import Any
 
 _CATALOG = "openlakeforge"
 _TOKEN_ENV = "BERGMAN_CATALOG_TOKEN"
-# PyIceberg's `add_files` sets it. Bergman 0.6.0 can swap two columns of an imported file whose column order
-# differs from the table's (hupe1980/bergman#9), so a table that carries it is left alone.
-_IMPORTED_FILES_PROPERTY = "schema.name-mapping.default"
 # One table at a time, two threads and a 512 MiB pool keep Bergman inside the `small` run pod's 2 GiB beside
 # Dagster; its defaults are four tables, 1 GiB each and every core of the node.
 _LIMITS = "[limits]\nmax_parallel_tables = 1\ncompaction_parallelism = 2\n"
-_POLICY = "[defaults.compaction]\nenabled = true\nmax_sort_memory = 536870912\n"
+# The rest is off explicitly: Bergman expires snapshots by default, and a policy stored in Polaris fills what is left
+# unset. `--only compact` would drop that work, and with it the table from the plan, so a healthy table would read as
+# one Bergman never examined.
+_POLICY = """[defaults.compaction]
+enabled = true
+max_sort_memory = 536870912
+[defaults.snapshots]
+enabled = false
+[defaults.manifests]
+rewrite = false
+[defaults.orphans]
+enabled = false
+"""
 
 
 def _toml(value: str) -> str:
@@ -40,7 +49,7 @@ def _config(properties: Mapping[str, Any], tables: Iterable[tuple[str, str]]) ->
 
 
 def _bergman(command: str, config: Path, env: Mapping[str, str]) -> dict[str, Any]:
-    # `--only compact` also drops what a policy stored in Polaris would enable, such as orphan removal.
+    # The policy turns every deletion off; `--only compact` makes that hold whatever the policy resolves to.
     argv = ["bergman", command, "--only", "compact", "--format", "json", "--config", str(config)]
     done = subprocess.run(argv, env=dict(env), capture_output=True, text=True, check=False)
     try:
@@ -53,17 +62,25 @@ def _key(entry: Mapping[str, Any]) -> tuple[str, str]:
     return ".".join(entry["table"]["namespace"]), entry["table"]["name"]
 
 
+def _unexamined(report: Mapping[str, Any], table: tuple[str, str]) -> str:
+    schema, name = table
+    for entry in report.get("unexamined", []):
+        # Without a table it is a whole namespace that could not be listed; without a namespace, the catalog.
+        if ".".join(entry["namespace"]) in ("", schema) and entry.get("table") in (None, name):
+            return entry["error"]
+    return "Bergman's report does not mention this table"
+
+
 def _planned(plan: Mapping[str, Any], table: tuple[str, str]) -> dict[str, str]:
     for entry in plan["tables"]:
         if _key(entry) == table and entry["operations"]:
             return {"compaction": "due", "detail": entry["operations"][0]["reason"]}
-    for entry in plan["uneventful"]:
-        if _key(entry) == table and entry["reason"]["reason"] not in ("failed", "unmatched"):
-            return {"compaction": entry["reason"]["reason"]}
         if _key(entry) == table:
-            # Bergman exits 0 when it cannot read a table; only the plan says so.
-            return {"error": entry["reason"].get("error", "Bergman matched no rule to this table")}
-    return {"error": "Bergman's plan does not mention this table"}
+            return {"compaction": "refused", "detail": "; ".join(entry["notes"])}
+    for entry in plan["uneventful"]:
+        if _key(entry) == table and entry["reason"]["reason"] != "unmatched":
+            return {"compaction": entry["reason"]["reason"]}
+    return {"error": _unexamined(plan, table)}
 
 
 def _outcome(report: Mapping[str, Any], table: tuple[str, str]) -> dict[str, Any]:
@@ -76,7 +93,7 @@ def _outcome(report: Mapping[str, Any], table: tuple[str, str]) -> dict[str, Any
             changes = result.get("changes", {})
             counts = {key: changes[key] for key in ("data_files_read", "data_files_written") if key in changes}
             return {"compaction": result["result"], "detail": text, **counts}
-    return {"error": "Bergman planned this table but reported no result for it"}
+    return {"error": _unexamined(report, table)}
 
 
 def compact_gold(
@@ -89,22 +106,14 @@ def compact_gold(
     """
     from pyiceberg.exceptions import NoSuchNamespaceError
 
-    found: dict[tuple[str, str], dict[str, Any]] = {}
+    tables: list[tuple[str, str]] = []
     for schema in schemas:
         try:
-            identifiers = sorted(catalog.list_tables(schema))
+            tables += [(schema, identifier[-1]) for identifier in sorted(catalog.list_tables(schema))]
         except NoSuchNamespaceError:
             continue
-        for identifier in identifiers:
-            result: dict[str, Any] = {}
-            try:
-                if _IMPORTED_FILES_PROPERTY in catalog.load_table(identifier).properties:
-                    result = {"compaction": "skipped", "detail": f"{_IMPORTED_FILES_PROPERTY} is set"}
-            except Exception as error:  # recorded per table, then the caller fails the run
-                result = {"error": str(error)}
-            found[schema, identifier[-1]] = result
 
-    tables = [table for table, result in found.items() if not result]
+    found: dict[tuple[str, str], dict[str, Any]] = {}
     if tables:
         properties = catalog.properties
         env = {
@@ -117,7 +126,7 @@ def compact_gold(
             config = Path(directory) / "bergman.toml"
             config.write_text(_config(properties, tables))
             plan = _bergman("plan", config, env)
-            found.update({table: _planned(plan, table) for table in tables})
+            found = {table: _planned(plan, table) for table in tables}
             due = [table for table in tables if found[table].get("compaction") == "due"]
             if due and not dry_run:
                 report = _bergman("run", config, env)
