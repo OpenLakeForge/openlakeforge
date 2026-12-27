@@ -14,18 +14,20 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, cast
 
-from openlakeforge_core import LakehouseInventory
+from openlakeforge_core import LakehouseInventory, inventory_for
 
 from olf.common import config, contract_state, log
 from olf.common.deployment.context import LOG_COLLECTOR_NAMESPACE
+from olf.common.project import ProjectSpec
 from olf.common.terraform_state import backend_credentials
 from olf.common.tooling.process import ProcessRunner, unsets_of
 from olf.common.tooling.resolver import build_resolver
 from olf.common.tooling.terraform import external_state_options
 from olf.infra.deployment.cloud.cluster_name import aws_cluster_name
-from olf.infra.k8s import _kubectl_adapter
+from olf.infra.k8s import _kubectl_adapter, _kubectl_executable
 
 Environment = str
+REMOTE_FOUNDATION_CLOUDS = ("scaleway", "ovhcloud")
 
 KUBECTL_READ_RETRY_ATTEMPTS = 4
 KUBECTL_READ_RETRY_DELAY_SECONDS = 2
@@ -212,7 +214,7 @@ def load_provider_contracts_or_raise(cfg: StageConfig) -> dict[str, Any]:
     if cfg.provider_contracts is not None:
         return cast("dict[str, Any]", cfg.provider_contracts)
     environ = cfg.environ
-    if cfg.spec.kube_cloud in ("scaleway", "ovhcloud"):
+    if cfg.spec.kube_cloud in REMOTE_FOUNDATION_CLOUDS:
         # The contract root keeps its state in Object Storage: the backend reads the mapped S3 keys.
         environ = {**cfg_environ(cfg), **backend_credentials(cfg.spec.kube_cloud, cfg_environ(cfg))}
     provider_contracts = contract_state.load_provider_contracts(str(cfg.contract_terraform_dir), environ=environ)
@@ -354,3 +356,181 @@ ENVIRONMENTS: dict[str, EnvSpec] = {
         ),
     )
 }
+
+
+def prepare_config(
+    env: Environment,
+    *,
+    namespace: str,
+    kube_context: str,
+    shared_namespace: str = "",
+    repo_root: Path | None,
+    distribution_root: Path | None = None,
+    environ: Mapping[str, str] | None = None,
+) -> StageConfig:
+    """`repo_root` (descriptor discovery, Superset report dirs) and
+    `distribution_root` (foundation/contract Terraform roots) are distinct:
+    an installed distribution's writable project root defaults to the
+    bundled demo, while its Terraform roots live in the read-only payload
+    extracted under `OLF_HOME` - they only coincide in source-mode
+    checkouts, where `distribution_root` defaults to `repo_root`.
+    """
+    source = os.environ if environ is None else environ
+    legacy_project_root = source.get("OPENLAKEFORGE_REPO_ROOT", ".")
+    default_project_root = Path(source.get("OPENLAKEFORGE_PROJECT_ROOT", legacy_project_root))
+    default_distribution_root = Path(source.get("OLF_DISTRIBUTION_ROOT", default_project_root))
+    project = ProjectSpec(
+        root=repo_root or default_project_root,
+        distribution_root=distribution_root or repo_root or default_distribution_root,
+    )
+    root = project.root
+    dist_root = project.distribution_root
+    inventory = inventory_for(root)
+    spec = ENVIRONMENTS.get(env)
+    if spec is None:
+        raise StageError(f"unsupported e2e environment: {env}")
+    kube_context = kube_context or source.get("KUBE_CONTEXT", spec.default_context(source, None))
+    if not kube_context and spec.name == "onprem":
+        raise StageError("onprem e2e needs the profile's spec.provider.cluster.context; run it with -f <profile>.")
+    if not kube_context and spec.kube_cloud in REMOTE_FOUNDATION_CLOUDS:
+        kube_context = terraform_output(
+            dist_root / spec.foundation, "kube_context", environ=_foundation_environ(spec.kube_cloud, source)
+        )
+    return StageConfig(
+        env=env,
+        namespace=namespace,
+        shared_namespace=shared_namespace,
+        kube_context=kube_context,
+        repo_root=root,
+        distribution_root=dist_root,
+        foundation_terraform_dir=dist_root / spec.foundation,
+        contract_terraform_dir=contract_state.contract_terraform_dir(source, dist_root / spec.contract),
+        inventory=inventory,
+        environ=environ,
+        aws_region=source.get("AWS_REGION") if spec.aws_region else None,
+        dagster_local_port=int(source.get("DAGSTER_LOCAL_PORT", "13000")),
+        superset_local_port=int(source.get("SUPERSET_LOCAL_PORT", "18088")),
+        openmetadata_local_port=int(source.get("OPENMETADATA_LOCAL_PORT", "18585")),
+        seaweedfs_local_port=int(source.get("SEAWEEDFS_LOCAL_PORT", "19000")) if spec.seaweedfs else None,
+    )
+
+
+def _foundation_environ(provider: str, environ: Mapping[str, str]) -> dict[str, str]:
+    """The foundation is in remote state: reading it needs the state bucket's keys too."""
+    return {**environ, **backend_credentials(provider, environ)}
+
+
+def prepare_kube_context(cfg: StageConfig, kubeconfig: Path) -> None:
+    if cfg.spec.reuse_ready_context and kube_context_is_ready(cfg.kube_context, environ=cfg.environ):
+        return
+
+    if cfg.spec.kube_cloud == "azure":
+        if cfg.foundation_terraform_dir is None:
+            raise StageError("Azure e2e requires a foundation Terraform directory.")
+        resource_group = terraform_output(cfg.foundation_terraform_dir, "resource_group_name", environ=cfg.environ)
+        cluster_name = terraform_output(cfg.foundation_terraform_dir, "cluster_name", environ=cfg.environ)
+        from olf.infra.tooling.azure import AzureSdk
+
+        AzureSdk().aks_get_credentials(
+            cluster_name,
+            resource_group=resource_group,
+            kubeconfig_path=kubeconfig,
+            overwrite=True,
+            env=cfg.environ,
+        )
+    elif cfg.spec.kube_cloud == "aws":
+        if cfg.foundation_terraform_dir is None:
+            raise StageError("AWS e2e requires a foundation Terraform directory.")
+        region = terraform_output(cfg.foundation_terraform_dir, "aws_region", environ=cfg.environ)
+        cluster_name = terraform_output(cfg.foundation_terraform_dir, "cluster_name", environ=cfg.environ)
+        from olf.infra.tooling.aws import AwsSdk
+
+        AwsSdk().eks_update_kubeconfig(
+            cluster_name, region=region, kubeconfig_path=kubeconfig, alias=cfg.kube_context, env=cfg.environ
+        )
+    elif cfg.spec.kube_cloud == "scaleway":
+        if cfg.foundation_terraform_dir is None:
+            raise StageError("Scaleway e2e requires a foundation Terraform directory.")
+        from olf.common.tooling.toolkit import Toolkit
+        from olf.infra.deployment.cloud.backend import FoundationFacts
+        from olf.infra.deployment.cloud.scaleway import ScalewayBackend
+
+        environ = _foundation_environ("scaleway", cfg_environ(cfg))
+        foundation = cfg.foundation_terraform_dir
+        foundation_context = terraform_output(foundation, "kube_context", environ=environ)
+        # The backend writes the kubeconfig from the API: the facts name the cluster and its region.
+        ScalewayBackend(environ).update_kubeconfig(
+            Toolkit.default(),
+            FoundationFacts(
+                cluster_name=terraform_output(foundation, "cluster_name", environ=environ),
+                kube_context=foundation_context,
+                project_code_repository="",
+                scaleway_region=terraform_output_json(foundation, "foundation_contract", environ=environ)["region"],
+            ),
+            kubeconfig_path=kubeconfig,
+            env=environ,
+        )
+        _select_context(kubeconfig, foundation_context, cfg.kube_context)
+    elif cfg.spec.kube_cloud == "ovhcloud":
+        if cfg.foundation_terraform_dir is None:
+            raise StageError("OVHcloud e2e requires a foundation Terraform directory.")
+        from olf.common.tooling.toolkit import Toolkit
+        from olf.infra.deployment.cloud.ovhcloud import OvhcloudBackend
+
+        environ = _foundation_environ("ovhcloud", cfg_environ(cfg))
+        tools, backend = Toolkit.default(), OvhcloudBackend(environ)
+        # The foundation publishes the kubeconfig as a sensitive output; the backend writes it, mode 0600.
+        facts = backend.resolve_foundation_facts(
+            tools, foundation_terraform_dir=cfg.foundation_terraform_dir, env=environ
+        )
+        backend.update_kubeconfig(tools, facts, kubeconfig_path=kubeconfig, env=environ)
+        _select_context(kubeconfig, facts.kube_context, cfg.kube_context)
+    _run_retry(
+        [_kubectl_executable(cfg.environ), "cluster-info", "--context", cfg.kube_context],
+        capture=True,
+        attempts=6,
+        delay=5,
+        env=cfg.environ,
+    )
+
+
+def _select_context(kubeconfig: Path, foundation_context: str, wanted: str) -> None:
+    if wanted == foundation_context:
+        return
+    # The foundation's name only located the cluster; the run selects its own.
+    import yaml
+
+    document = yaml.safe_load(kubeconfig.read_text(encoding="utf-8"))
+    for context in document["contexts"]:
+        if context["name"] == foundation_context:
+            context["name"] = wanted
+    document["current-context"] = wanted
+    # Rewritten in place: the file keeps the 0600 the backend created it with.
+    kubeconfig.write_text(yaml.safe_dump(document), encoding="utf-8")
+
+
+def configure_kubeconfig(cfg: StageConfig) -> Path:
+    source = os.environ if cfg.environ is None else cfg.environ
+    provider_override = source.get(f"{cfg.env.upper()}_KUBECONFIG_PATH")
+    # These clouds' kubeconfig is written whole, so it never goes into a file the operator selected with KUBECONFIG.
+    configured_path = (
+        provider_override
+        if cfg.spec.kube_cloud in REMOTE_FOUNDATION_CLOUDS
+        else source.get("KUBECONFIG") or provider_override
+    )
+    kubeconfig = (
+        Path(configured_path).expanduser()
+        if configured_path
+        else cfg.repo_root / ".tmp/kubeconfigs" / f"{cfg.env}.yaml"
+    )
+    kubeconfig = kubeconfig.resolve()
+    kubeconfig.parent.mkdir(parents=True, exist_ok=True)
+    return kubeconfig
+
+
+def kube_context_is_ready(kube_context: str, *, environ: Mapping[str, str] | None = None) -> bool:
+    try:
+        _run([_kubectl_executable(environ), "cluster-info", "--context", kube_context], capture=True, env=environ)
+    except StageError:
+        return False
+    return True
