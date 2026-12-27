@@ -63,8 +63,10 @@ def _render_with(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stderr: str) -
     monkeypatch.setattr("olf.common.tooling.retry.time.sleep", lambda _seconds: None)
     calls = tmp_path / "calls"
     script = tmp_path / "helm"
-    script.write_text(f'#!/bin/sh\n[ -e "{calls}" ] && echo x >> "{calls}" && exit 0\n'
-                      f"echo x > \"{calls}\"\necho '{stderr}' >&2\nexit 1\n")
+    script.write_text(
+        f'#!/bin/sh\n[ -e "{calls}" ] && echo x >> "{calls}" && exit 0\n'
+        f"echo x > \"{calls}\"\necho '{stderr}' >&2\nexit 1\n"
+    )
     script.chmod(0o755)
     _infra._render_chart(SimpleNamespace(runner=ProcessRunner()), [str(script), "template"], env={})  # type: ignore[arg-type]
     return len(calls.read_text().splitlines())
