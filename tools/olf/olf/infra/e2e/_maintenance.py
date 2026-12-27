@@ -1,6 +1,6 @@
 """Iceberg maintenance proof: a dry run, then a real run, of the job that maintains Silver and Gold.
 
-The job keeps its retention defaults (7 days, 10 snapshots), and refuses less, so a freshly deployed stack has
+The job refuses to keep less than 7 days or 10 snapshots, so a freshly deployed stack has
 nothing old enough to expire: on kind the real run proves the job works with the stage's credentials and changes
 nothing it must not, not that deletion happens.
 """
@@ -38,9 +38,9 @@ def check_iceberg_maintenance(cfg: E2EConfig) -> None:
         # The last real run is the rerun an interrupted job relies on: it must find nothing left to do.
         for dry_run, rerun in _RUNS:
             # Bergman leaves a partition alone until its newest file is an hour old, so there compacting a fresh
-            # stack must change nothing. Trino would rewrite at once.
+            # stack must change nothing. Trino would rewrite at once, so the profile's own `compact` is overridden too.
             compact = rerun and engine == "bergman"
-            run_id, metadata = run_job(cfg, client, {"dry_run": dry_run, **({"compact": True} if compact else {})})
+            run_id, metadata = run_job(cfg, client, {"dry_run": dry_run, "compact": compact})
             if metadata.get("engine") != engine:
                 raise E2EError(
                     f"{JOB} run {run_id} used {metadata.get('engine')!r}, "

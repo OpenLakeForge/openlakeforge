@@ -21,6 +21,7 @@ from openlakeforge_core.alert_policy import parse_alert_policy
 from openlakeforge_core.descriptors import LakehouseDescriptorError
 from openlakeforge_core.job_profiles import JOB_SIZES_ENV, job_parts, load_job_profiles
 from openlakeforge_core.log_archive import V1_LOOKBACK_SECONDS
+from openlakeforge_core.maintenance import MAINTENANCE_SETTINGS_ENV
 from openlakeforge_services.base import ServiceClientError
 from openlakeforge_services.dagster import DagsterClient
 
@@ -151,6 +152,7 @@ def _binding_digest(deployment: Mapping[str, Any], selected: StageContract, topo
         # Not contract bindings, but the pods read them: without them, changing only an engine would roll out nothing.
         "compute_engine": topology.compute_engine.value,
         "maintenance_engine": topology.maintenance_engine.value,
+        **({"maintenance_settings": topology.maintenance_settings} if topology.maintenance_settings else {}),
         # The size a job of `jobs.yml` starts from (OPENLAKEFORGE_JOB_SIZES); the catalog changes only with the
         # distribution, which already rolls a stage out again.
         "jobs_size": topology.jobs_size.value,
@@ -328,6 +330,11 @@ def _log_archive_manifest(
     }
 
 
+def _maintenance_settings_json(topology: DeploymentTopology) -> str:
+    settings = topology.maintenance_settings
+    return json.dumps(settings, sort_keys=True) if settings else ""
+
+
 def _user_values(
     activation: ProjectActivation,
     *,
@@ -337,6 +344,7 @@ def _user_values(
     code_locations: Sequence[CodeLocation],
     compute_engine: ComputeEngine = ComputeEngine.TRINO,
     maintenance_engine: str = "",
+    maintenance_settings: str = "",
     job_sizes: str = "",
     image: str | None = None,
     pull_secret: str | None = None,
@@ -363,6 +371,7 @@ def _user_values(
         "OPENLAKEFORGE_STAGE": activation.stage.value,
         "OPENLAKEFORGE_COMPUTE_ENGINE": compute_engine.value,
         **({"OPENLAKEFORGE_MAINTENANCE_ENGINE": maintenance_engine} if maintenance_engine else {}),
+        **({MAINTENANCE_SETTINGS_ENV: maintenance_settings} if maintenance_settings else {}),
         # The sizes `jobs.yml` picks from: the image holds the project's jobs.yml but not the platform's catalog.
         **({JOB_SIZES_ENV: job_sizes} if job_sizes else {}),
         "OPENLAKEFORGE_STORAGE_CREDENTIALS_MODE": storage_credentials_mode(contract_environ),
@@ -884,6 +893,8 @@ class _RollbackTarget:
     compute_engine: ComputeEngine = ComputeEngine.TRINO
     # Empty for a release from before the maintenance engine was configurable.
     maintenance_engine: str = ""
+    # Empty when its profile set none.
+    maintenance_settings: str = ""
     # The size catalog it ran with: a jobs.yml entry without a size starts from that release's spec.jobs.size.
     job_sizes: str = ""
 
@@ -997,10 +1008,12 @@ def _rollback_target(provider: DeploymentProvider, *, namespace: str, env: Mappi
     # A release from before jobs.yml sized jobs got no catalog and ran every job at the platform's size.
     catalogs = pod_env(JOB_SIZES_ENV) or {""}
     maintenance = pod_env("OPENLAKEFORGE_MAINTENANCE_ENGINE") or {""}
-    if len(catalogs) != 1 or len(maintenance) != 1:
+    maintenance_settings = pod_env(MAINTENANCE_SETTINGS_ENV) or {""}
+    if len(catalogs) != 1 or len(maintenance) != 1 or len(maintenance_settings) != 1:
         raise _RollbackUncapturable(
-            f"the current {_RELEASE!r} release in {namespace} gives its code locations different job sizes or "
-            "maintenance engines, so a failed activation could not be rolled back onto it. Refusing to upgrade."
+            f"the current {_RELEASE!r} release in {namespace} gives its code locations different job sizes, "
+            "maintenance engines or maintenance settings, so a failed activation could not be rolled back onto it. "
+            "Refusing to upgrade."
         )
     return _RollbackTarget(
         image=images.pop(),
@@ -1009,6 +1022,7 @@ def _rollback_target(provider: DeploymentProvider, *, namespace: str, env: Mappi
         pull_secret=(pull_secrets or [None])[0],
         compute_engine=engine,
         maintenance_engine=maintenance.pop(),
+        maintenance_settings=maintenance_settings.pop(),
         job_sizes=catalogs.pop(),
     )
 
@@ -1118,6 +1132,7 @@ def _render_rollout(
                 pull_secret=pull_secret,
                 compute_engine=context.topology.compute_engine,
                 maintenance_engine=context.topology.maintenance_engine.value,
+                maintenance_settings=_maintenance_settings_json(context.topology),
                 job_sizes=job_sizes,
                 node_collector=runs_node_collector(provider),
             ),
@@ -1230,6 +1245,7 @@ def _roll_back_activation(
                     pull_secret=rollback.pull_secret,
                     compute_engine=rollback.compute_engine,
                     maintenance_engine=rollback.maintenance_engine,
+                    maintenance_settings=rollback.maintenance_settings,
                     job_sizes=rollback.job_sizes,
                     node_collector=runs_node_collector(provider),
                 ),
