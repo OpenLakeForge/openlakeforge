@@ -13,7 +13,8 @@ from botocore.exceptions import ClientError
 from typer.testing import CliRunner
 
 from olf.cli import app
-from olf.infra.e2e import _storage_report, _trino
+from olf.infra import dagster_jobs
+from olf.infra.e2e import _storage_report
 from olf.infra.e2e._shell import E2EError
 
 runner = CliRunner()
@@ -74,7 +75,7 @@ def store(monkeypatch: pytest.MonkeyPatch) -> Store:
             exec(compile(script, "<pod>", "exec"), {"__name__": "__main__"})
         return "code-server-0", output.getvalue()
 
-    monkeypatch.setattr(_trino, "_in_user_code_pod", in_pod)
+    monkeypatch.setattr(dagster_jobs, "in_user_code_pod", in_pod)
     return fake
 
 

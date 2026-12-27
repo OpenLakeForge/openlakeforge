@@ -31,8 +31,8 @@ from openlakeforge_core import FLOE_FULL_REFRESH_TAG, FULL_REFRESH_TAG, Product
 from openlakeforge_services.dagster import DagsterClient, DagsterRun
 
 from olf.common import log
+from olf.infra.dagster_jobs import dagster_client
 from olf.infra.e2e import _metrics as metrics
-from olf.infra.e2e._dagster import dagster_client
 from olf.infra.e2e._log_collector import ARCHIVE_POLL_SECONDS, ARCHIVE_TIMEOUT_SECONDS, RUN_ID_LABEL
 from olf.infra.e2e._perimeter_bearer import LOGS_FLOOR, logs_admits
 from olf.infra.e2e._quality_evidence import _JOB_ASSETS, job_silver_tables

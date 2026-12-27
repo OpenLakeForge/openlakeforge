@@ -8,6 +8,7 @@ import pytest
 from conftest import E2E_INVENTORY, e2e_cfg
 from openlakeforge_services.dagster import DagsterClient
 
+from olf.infra import maintenance
 from olf.infra.e2e import _maintenance, _trino
 from olf.infra.e2e._shell import E2EError
 
@@ -42,7 +43,7 @@ def test_run_output_metadata_decodes_the_typed_entries() -> None:
     )
     client = DagsterClient("http://dagster/graphql", request_json=lambda _query, _variables=None: response)
 
-    assert _maintenance.run_output_metadata(client, "run-1") == {
+    assert maintenance.run_output_metadata(client, "run-1") == {
         "dry_run": True,
         "orphan_bytes": 2**40,
         "tables": tables,
@@ -61,7 +62,7 @@ def test_run_output_metadata_fails_without_metadata(response: dict[str, Any], me
     client = DagsterClient("http://dagster/graphql", request_json=lambda _query, _variables=None: response)
 
     with pytest.raises(E2EError, match=message):
-        _maintenance.run_output_metadata(client, "run-1")
+        maintenance.run_output_metadata(client, "run-1")
 
 
 def test_table_state_counts_snapshots_and_rows_in_one_query(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -218,7 +219,7 @@ class _FakeStack:
         job, run_config = self.launches[int(run_id.removeprefix("run-")) - 1]
         (op_config,) = (op["config"] for op in run_config["ops"].values())
         dry_run = op_config["dry_run"] if self.report_dry_run is None else self.report_dry_run
-        if job == _maintenance.SILVER_JOB:
+        if job == maintenance.SILVER_JOB:
             tables = [
                 {"entity": t, "table": f"{s}.{t}", "expired_snapshots": 0, "kept_snapshots": 2} for s, t in self.silver
             ]
@@ -229,8 +230,10 @@ class _FakeStack:
 
 def _install(monkeypatch: pytest.MonkeyPatch, stack: _FakeStack) -> None:
     monkeypatch.setattr(_maintenance, "dagster_client", lambda _cfg: contextlib.nullcontext(object()))
-    for name in ("base_tables", "trino_query", "launch_and_poll", "run_output_metadata"):
+    for name in ("base_tables", "trino_query"):
         monkeypatch.setattr(_maintenance, name, getattr(stack, name))
+    for name in ("launch_and_poll", "run_output_metadata"):
+        monkeypatch.setattr(maintenance, name, getattr(stack, name))
 
 
 def test_maintenance_runs_each_job_dry_then_for_real_then_again(
@@ -244,8 +247,8 @@ def test_maintenance_runs_each_job_dry_then_for_real_then_again(
     assert stack.launches == [
         (job, {"ops": {op: {"config": {"dry_run": dry_run}}}})
         for job, op in (
-            (_maintenance.SILVER_JOB, _maintenance.SILVER_OP),
-            (_maintenance.GOLD_JOB, _maintenance.GOLD_OP),
+            (maintenance.SILVER_JOB, maintenance.SILVER_OP),
+            (maintenance.GOLD_JOB, maintenance.GOLD_OP),
         )
         for dry_run in (True, False, False)
     ]
@@ -268,7 +271,7 @@ def test_maintenance_fails_when_a_rerun_changes_a_table(monkeypatch: pytest.Monk
                 metadata["tables"][0]["kept_snapshots"] = 1
         return metadata
 
-    monkeypatch.setattr(_maintenance, "run_output_metadata", run_output_metadata)
+    monkeypatch.setattr(maintenance, "run_output_metadata", run_output_metadata)
 
     with pytest.raises(E2EError, match="silver_maintenance rerun changed tables"):
         _maintenance.check_iceberg_maintenance(e2e_cfg(tmp_path))

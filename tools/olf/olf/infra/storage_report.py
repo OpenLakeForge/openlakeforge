@@ -8,9 +8,8 @@ from pathlib import Path
 from typing import Any
 
 from olf.infra import storage_report_pod as pod_script
-from olf.infra.e2e._shell import E2EConfig
-from olf.infra.e2e._trino import _pod_json
-from olf.infra.stage_run import StageError, cfg_environ
+from olf.infra.dagster_jobs import user_code_pod_json
+from olf.infra.stage_run import StageConfig, StageError, cfg_environ
 
 
 @dataclass(frozen=True)
@@ -22,7 +21,7 @@ class StorageReport:
         return asdict(self)
 
 
-def run_report(cfg: E2EConfig, *, stage: str) -> StorageReport:
+def run_report(cfg: StageConfig, *, stage: str) -> StorageReport:
     """Raises `StageError` when a bucket cannot be listed."""
     env = cfg_environ(cfg)
     # The bucket names come from the contract, not the pod's environment: an activated code server has no
@@ -41,7 +40,7 @@ def run_report(cfg: E2EConfig, *, stage: str) -> StorageReport:
         }
     )
     script = Path(pod_script.__file__).read_text(encoding="utf-8")
-    pod, answer = _pod_json(cfg, script, json.dumps(targets), what="storage report")
+    pod, answer = user_code_pod_json(cfg, script, json.dumps(targets), what="storage report")
     if "error" in answer:
         raise StageError(f"{answer['error']} (from {pod})")
     return StorageReport(stage, answer["layers"])

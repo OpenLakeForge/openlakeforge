@@ -44,9 +44,9 @@ from openlakeforge_services.notify import MAX_ATTEMPTS
 from olf.common import log
 from olf.infra import k8s
 from olf.infra.access import contract_access
+from olf.infra.dagster_jobs import dagster_client, launch_and_poll
 from olf.infra.deployment.alert_job import EVALUATOR, evaluator_job, job_outcome
 from olf.infra.e2e._artifacts import seaweedfs_ops_client
-from olf.infra.e2e._dagster import dagster_client, launch_and_poll
 from olf.infra.e2e._secret_exposure import find_exposures, secret_values
 from olf.infra.e2e._shell import ENVIRONMENTS, E2EConfig, E2EError, kubectl, load_provider_contracts_or_raise
 from olf.infra.pod_security import CONTAINER_SECURITY_CONTEXT, POD_SECURITY_CONTEXT

@@ -33,7 +33,7 @@ def product_run(
 
     from olf.common.deployment.errors import DeploymentError
     from olf.common.provider_contracts import ProviderContractError
-    from olf.infra.e2e._dagster import launch_and_poll_dagster_jobs
+    from olf.infra.dagster_jobs import launch_and_poll_dagster_jobs
     from olf.infra.e2e._runner import configure_kubeconfig, prepare_config, prepare_kube_context
     from olf.infra.stage_run import StageError
 

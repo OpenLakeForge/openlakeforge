@@ -20,6 +20,7 @@ from openlakeforge_core import inventory_for
 from olf.common import log
 from olf.common.contract_state import contract_terraform_dir
 from olf.common.project import ProjectSpec
+from olf.infra.dagster_jobs import launch_and_poll_dagster_jobs
 from olf.infra.e2e._alerts import check_alert_delivery
 from olf.infra.e2e._artifacts import check_ops_artifacts
 from olf.infra.e2e._assertions import (
@@ -33,7 +34,6 @@ from olf.infra.e2e._assertions import (
 from olf.infra.e2e._break_glass import check_break_glass
 from olf.infra.e2e._context import check_context_reads
 from olf.infra.e2e._credential_preservation import check_credential_preservation
-from olf.infra.e2e._dagster import launch_and_poll_dagster_jobs
 from olf.infra.e2e._duckdb import DUCKDB_CHECKS, duckdb_selected
 from olf.infra.e2e._duckdb_limits import DUCKDB_LIMIT_CHECKS
 from olf.infra.e2e._duckdb_security import DUCKDB_SECURITY_CHECKS
