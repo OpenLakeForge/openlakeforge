@@ -266,6 +266,10 @@ layer is your role's `data_access` row in `release/identity-roles.yaml`, which
 Polaris enforces ([ADR 0019](../adr/0019-data-plane-authorization-deferral.md)).
 When Polaris or the object store refuses a query, `olf query` says why.
 
+The message names the cause, from the error Trino passes on: a Polaris 403 (your
+role does not reach the data), S3 `Access Denied` on a write (your role may only
+read), a 401 (run `olf login`), or a perimeter 403 (you have no role).
+
 ```bash
 olf query --stage prod "SELECT count(*) FROM order_revenue_gold.mart_order_revenue_by_day"
 ```

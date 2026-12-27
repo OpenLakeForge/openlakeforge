@@ -7,30 +7,21 @@
 
 ## Context
 
-Port-forwards to fixed localhost ports need a cluster credential on every
-workstation, break on a pod restart, and give no stable URL or trusted TLS.
-Local and on-premises installs need stable URLs that work without a purchased
-domain, a public server or a certificate, and that the same platform serves
-unchanged behind a customer's own HTTPS edge. Sign-in (ADR 0014) adds two
-constraints: redirects need known hostnames, and pods must reach the issuer
-whose public URL is the token's `iss`.
+Port-forwards need a cluster credential and give no stable URL or trusted TLS.
+Local and on-premises installs need stable URLs without a purchased domain or
+certificate, unchanged behind a customer's own HTTPS edge. Sign-in (ADR 0014)
+needs known hostnames, and pods must reach the issuer whose public URL is the
+token's `iss`.
 
 ## Decision
 
 **D1. One ingress everywhere, switched on by the profile's `spec.access`
-block.** An evaluation install and a real install run the same ingress and
-differ only in `spec.access`: `base_domain` (default `olf.localhost`), `tls`
-and, with `tls: external`, `trusted_proxies`. `tls` is `none` (plain HTTP, D9),
-`local-ca` (opt-in HTTPS from a CA the platform creates, which every browser
-must trust), `external` (the customer's proxy, tunnel or load balancer
-terminates HTTPS in front of OpenLakeForge) or `acme` (D9). `external` is
-refused on `*.localhost`, where nothing upstream can terminate TLS. The AWS and
-Azure default stays `local-ca`, because they do not read the block yet. A
-profile without the block is a quickstart with no ingress, whose `shared.access`
-is a port-forward contract (`access.port_forward`, no routes) served over
-`http://localhost:<port>`. Declaring the block, even as `access: {}`, turns the
-ingress on. On the local provider `spec.identity` requires `spec.access`,
-because sign-in redirects need the route hostnames. Field reference:
+block.** Installs differ only in that block, whose `tls` is `none`, `local-ca`,
+`external` or `acme` (D9). `external`, TLS ended by the customer's edge, is
+refused on `*.localhost`. AWS and Azure default to `local-ca`, because they do
+not read the block yet. Without the block there is no ingress and
+`shared.access` is a port-forward contract; `access: {}` turns the ingress on.
+On `local`, `spec.identity` requires `spec.access`. Fields:
 [`spec.access`](../reference/deployment-profile.md#specaccess). Enforced by:
 `tools/olf/olf/common/profile.py`.
 
@@ -65,117 +56,76 @@ ref and cannot be routed at all. Enforced by: `_USER_FACING_SERVICES` in
 `tools/olf/olf/common/provider_contracts/_v3.py`.
 
 **D5. Port-forward is an explicit development fallback, not an access path.**
-`olf`'s own clients (`olf.infra.access.service_url`) use a service's route
-when the contract has one, and port-forward when it has none (the AWS and
-Azure contracts), when `OLF_PORT_FORWARD` is set, or when the route is in
-`shared.access.perimeter.protected_routes` of an enabled perimeter (ADR 0014
-D3), because the ingress answers a request with no session by redirecting
-to login. Only a caller that tests the ingress itself passes
-`through_ingress=True`. The clients resolve `*.localhost` to `127.0.0.1`
-in-process and, with `local-ca`, verify against the CA read from the cluster:
-no `/etc/hosts` edit and no disabled verification. Users trust that CA once
-with `olf infra access trust`. On Scaleway and OVHcloud with `spec.access`
-(unpublished, D9) `olf infra forward` forwards Traefik alone, so a route is
-still the path and the per-service port-forwards are not used.
-Enforced by: `tools/olf/olf/infra/access.py`.
+`olf`'s clients (`olf.infra.access.service_url`) use a service's route, and
+port-forward only when the contract has none, when `OLF_PORT_FORWARD` is set, or
+when the route is behind an enabled perimeter (ADR 0014 D3). Only a caller that
+tests the ingress passes `through_ingress=True`. On unpublished Scaleway and
+OVHcloud (D9) `olf infra forward` forwards Traefik alone. [Name resolution and
+CA](../architecture/provider-contracts.md#sharedaccess). Enforced by:
+`tools/olf/olf/infra/access.py`.
 
 **D6. On the local provider Traefik serves the routes and cert-manager issues
-their one certificate.** On kind, Traefik binds host ports 80 and 443 on
-`127.0.0.1`. cert-manager signs from a `local-ca` ClusterIssuer whose root is
-self-signed once and never rotated by a re-deploy; `olf infra deploy` waits for
-a probe certificate from it. With `local-ca`, one certificate for
-`*.<base_domain>` plus the bare `<base_domain>` is Traefik's default
-certificate; stage `Ingress` objects carry an empty `tls` block and name no
-Secret, because Traefik's TLS store is global and keyed by SNI. With `external`,
-Traefik serves only `web`, with no TLS store, certificate or host port 443, and
-believes `X-Forwarded-Proto` and `-Host` only from
-`forwardedHeaders.trustedIPs`, set from `spec.access.trusted_proxies` (required
-with `external`, refused otherwise, never `0.0.0.0/0`); the perimeter's
-forward-auth middleware keeps those headers (`trustForwardHeader`) only in this
-mode. Routes are standard `Ingress` objects, which need no CRD at plan time. A
-namespace has one `Ingress` per access group (the role floor, ADR 0014 D3),
-because Traefik attaches middleware per `Ingress`; only one in the shared
-namespace carries the issuer annotation and names the TLS Secret, and the
-`Ingress` without a group holds the routes behind no middleware: the identity
-route and the perimeter's login callback. Enforced by:
-`infra/terraform/modules/access/traefik`,
-`infra/terraform/modules/access/cert-manager` and
+their one certificate.** Traefik binds 80 and 443 on `127.0.0.1`. The `local-ca`
+root is never rotated by a re-deploy (`olf infra deploy` waits for a probe
+certificate), and its one wildcard certificate is Traefik's default, so stage
+`Ingress` objects name no Secret. With `external`, Traefik serves only `web`,
+with no certificate, and believes forwarded headers only from
+`spec.access.trusted_proxies` (required then, refused otherwise, never
+`0.0.0.0/0`). Routes are standard `Ingress` objects, one per namespace and floor
+(ADR 0014 D3).
+[Mechanics](../architecture/identity/identity-perimeter-and-adapter.md#the-perimeter).
+Enforced by: `infra/terraform/modules/access/traefik`,
+`infra/terraform/modules/access/cert-manager`,
 `infra/helm/values/local/traefik.yaml`.
 
 **D7. The portal is a page at the base domain listing every enabled user-facing
-route.** Stage services sit under their stage and shared services under a final
-"Shared" heading; the page omits itself and the identity route, and with a
-GitHub issuer links to the organisation's teams page. Terraform writes the links
-from the same route data that feeds the contract, so the page cannot list a
-service the contract does not route. The pinned
+route.** Stage services sit under their stage and shared ones under "Shared"; it
+omits itself and the identity route, and with a GitHub issuer links to the
+organisation's teams page. Its links come from the same route data as the
+contract, so it cannot list a service the contract does not route. They are not
+filtered by role: the portal sits behind the perimeter like every other route.
+The pinned
 [openlakeforge-portal](https://github.com/OpenLakeForge/openlakeforge-portal)
-image serves it, and the page Logout lands on, from `olf-system` in the platform
-phase (ADR 0002). Links are not filtered by role; the portal sits behind the
-perimeter like every other route. `spec.access.portal.enabled: false` (the local
-and s3-cloud roots) leaves the portal out, and a pinned static server then
-serves its two pages
-([`spec.access`](../reference/deployment-profile.md#specaccess)). Enforced by:
-`infra/terraform/modules/access/portal` and
+image serves it from `olf-system` in the platform phase (ADR 0002). With
+`spec.access.portal.enabled: false` a pinned static server serves its [two
+pages](../reference/deployment-profile.md#specaccess) instead. Enforced by:
+`infra/terraform/modules/access/portal`,
 `infra/terraform/modules/access/static-pages`.
 
-**D8. Pods reach the issuer at its Service, not at its public URL.** The
-issuer's public URL is the token's `iss` and the browser's login page, and is
-compared as a string. A service that validates a token fetches keys and redeems
-codes at the `internal_url` of the `identity.oidc` contract (ADR 0014), Dex's
-Service (`http://dex.olf-system.svc.cluster.local:5556`), over plain HTTP: the
-perimeter proxy, Polaris and the platform API do. An `external` issuer has no
-`internal_url` and is reached at its public, publicly trusted URL. OpenMetadata
-and Superset still call the public URL from inside the cluster; for them the
-local root keeps a CoreDNS `rewrite` sending `<base_domain>` and every name
-under it to the Traefik Service, and publishes the local CA root as ConfigMap
-`olf-local-ca` (key `ca.crt`) in `olf-system` and every stage namespace. The
-rewrite replaces the cluster's `Corefile` key, so it is removed with the
-cluster. With `tls: external` the rewrite is not applied: those two callers
-reach the public name through the customer's DNS and need a publicly trusted
-certificate. Dex mounts `olf-local-ca` only to trust a GitHub Enterprise host,
-which is not an issuer call. Enforced by:
-`infra/terraform/modules/access/in-cluster-resolution`.
+**D8. Pods reach the issuer at its Service, not at its public URL.** The public
+URL is the token's `iss` and is compared as a string. The perimeter proxy,
+Polaris and the platform API fetch keys and redeem codes at the contract's
+`internal_url` (ADR 0014), over plain HTTP; an `external` issuer has none and is
+reached at its trusted public URL. OpenMetadata and Superset still call the
+public URL, so the local root keeps a CoreDNS `rewrite` to Traefik and publishes
+its CA to them; with `tls: external` there is no rewrite.
+[Mechanics](../architecture/identity/identity-perimeter-and-adapter.md#local-cluster-notes).
+Enforced by: `infra/terraform/modules/access/in-cluster-resolution`.
 
 **D9. Plain HTTP on `*.localhost` is the default for local and for an
-unpublished cloud stack: `tls: none`.** The local provider, and Scaleway and
-OVHcloud (whose Traefik is a ClusterIP Service reached through one `olf infra
-forward` of `svc/traefik` on `127.0.0.1:80`, nothing published), accept `tls:
-none` only for a `base_domain` ending in `.localhost`; any other provider or a
-public domain is rejected, and public exposure (#340, #1626) must reject it too.
-On Scaleway and OVHcloud a public name takes `tls: acme` instead (Traefik behind
-a LoadBalancer, one HTTP-01 certificate per host, and `spec.identity` required);
-a `*.localhost` profile without `spec.identity` is allowed because nothing is
-reachable beyond the operator's machine. Pods there resolve the public names
-through public DNS, with no CoreDNS rewrite (a managed cluster owns its
-Corefile). *Amended 2026-12-10 (#1790): on OVHcloud the hosts it routes (no
-other name under the domain) resolve to Traefik's ClusterIP Service through the
-supported `kube-system/coredns-custom` ConfigMap (one `openlakeforge.include`
-key), because a cross-node hairpin through the LoadBalancer address is
-source-NATed past F4; Scaleway is unchanged.* Browsers treat `*.localhost` as a
-loopback secure context, so sign-in works over HTTP, and Traefik's
-`127.0.0.1:80` mapping is the only exposure. Routes and the contract use
-`http://`, `tls_mode` is `none`, and Traefik serves `web` with no `tls` block
-and no host port 443. cert-manager and the local CA stay deployed with `none`
-and with `external` (with no route certificate), because the CA ConfigMap the
-pods mount is independent of the routes. With `none` the CA is disposable:
-nothing outside the cluster trusts it, so it is not backed up, and a restore or
-rebuild keeps the platform's own CA. A profile that wants browser HTTPS says
-`tls: local-ca`, as the conformance profile does. Enforced by:
-`tools/olf/olf/common/profile.py` and `tools/olf/olf/infra/backup/_plan.py`.
+unpublished cloud stack: `tls: none`.** Only `local`, `scaleway` and `ovhcloud`
+accept it, and only for a `base_domain` ending in `.localhost`; public exposure
+(#340, #1626) must reject it too. On Scaleway and OVHcloud such a stack
+publishes nothing: it is reached through one `olf infra forward` of Traefik on
+`127.0.0.1:80` and may omit `spec.identity`. There a public name takes `tls:
+acme` with `spec.identity`, resolved by pods through public DNS, except that
+OVHcloud points its routed hosts at Traefik's Service (#1790). cert-manager and
+the local CA stay deployed with `none` and `external`; with `none` the CA is not
+backed up, and a restore keeps the platform's own. A profile that wants browser
+HTTPS says `tls: local-ca`, as the conformance profile does.
+[Fields](../reference/deployment-profile.md#specaccess). Enforced by:
+`tools/olf/olf/common/profile.py`, `tools/olf/olf/infra/backup/_plan.py`.
 
 ## Consequences
 
-- Changing `base_domain` changes every user-facing URL. It is deployment
-  configuration, not product intent, and stays out of `governance.yml`.
-- The ingress, the portal and, with `spec.identity`, the platform API add pods
-  to `olf-system`; their requests are in the
-  [pod census](../architecture/diagrams.md#chart-1--cluster-pod-census).
-- kind maps host ports 80 and 443 for every local profile, so both must be
-  free; `olf infra deploy` checks them and the TLS mode before it creates the
-  cluster. A cluster created before the mapping must be recreated.
-- OpenMetadata has no token-URL override (seen on 1.13.6), and Superset's move
-  to `internal_url` waits for a republished image (#1092), so the CoreDNS
-  rewrite and `olf-local-ca` stay until both move (D8).
+- Changing `base_domain` changes every user-facing URL.
+- The ingress, portal and platform API add pods to `olf-system` ([pod
+  census](../architecture/diagrams.md#chart-1--cluster-pod-census)).
+- kind maps host ports 80 and 443 for every local profile, so both must be free,
+  and a cluster created before the mapping must be recreated. `olf infra deploy`
+  checks the ports and the TLS mode before it creates the cluster.
+- The CoreDNS rewrite and `olf-local-ca` stay until OpenMetadata (no token-URL
+  override) and Superset (#1092) use `internal_url`.
 - Whether cert-manager is still needed with `tls: none` is open (#391).
 - AWS and Azure reach services by port-forward until their mapping (#274).
 
