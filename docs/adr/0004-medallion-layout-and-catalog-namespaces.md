@@ -136,13 +136,14 @@ Existing AWS names do not change. Enforced by:
 
 **D12. Stage catalogs allow drop with purge, bounded to the stage's own
 buckets.** Each `lakehouse_<stage>` catalog carries
-`polaris.config.drop-with-purge.enabled=true`, set per catalog rather than
-realm-wide. Trino drops tables with purge and Polaris drops a view only with
-purge; without the property every dbt incremental model fails on its second run
-(#741). Purge stays in one stage: a stage catalog's `allowedLocations` are its
+`polaris.config.drop-with-purge.enabled=true`, and the Polaris release turns
+`DROP_WITH_PURGE_ENABLED` on for the whole server. Trino drops tables with purge
+and Polaris drops a view only with purge; without it every dbt incremental model
+fails on its second run (#741). Purge stays in one stage: a stage catalog's `allowedLocations` are its
 own three buckets. Dropping still needs the stage principals' catalog grants.
 Enforced by: `DROP_WITH_PURGE` in `tools/olf/olf/infra/polaris_bootstrap.py`,
-which also sets it on a catalog that already exists.
+which also sets it on a catalog that already exists, and
+`tools/olf/tests/infra/test_polaris_drop_with_purge.py` for the server setting.
 
 **D13. The ops bucket sits outside the medallion split and uses stable
 prefixes.** Floe run reports are keyed by domain (`floe/reports/<domain>/`),
@@ -180,7 +181,6 @@ Enforced by: `artifact_prefixes` and `dbt_artifact_prefix` in
 | One bucket with a path prefix per layer | Cannot grant Gold without Bronze, or retain raw files differently from validated tables |
 | One dbt project per product (`gold/<product>/dbt/`) | Each repeated the same configuration and redeclared shared Silver tables |
 | A Dagster module per product (`pipelines/dagster/<product>.py`) | The modules differed only in names `governance.yml` already declares |
-| Realm-wide `DROP_WITH_PURGE_ENABLED` | Would cover catalogs the bootstrap does not create for stages |
 
 ## History
 
@@ -199,3 +199,5 @@ Enforced by: `artifact_prefixes` and `dbt_artifact_prefix` in
 - 2026-11-27 (#1464): D6: a cross-product `ref()` has a run-order guard and a
   contracts check.
 - 2026-12-27 (#2157): D9: olf sets no transition to a colder storage class.
+- 2026-12-27: D12 names both settings. The server-wide one has been on since
+  2026-11-01 (#747), and is no longer listed as a rejected alternative.
