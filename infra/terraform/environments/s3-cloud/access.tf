@@ -229,6 +229,8 @@ module "platform_api" {
   s3_endpoint_url        = local.object_store.contract.endpoint
   s3_region              = local.object_store.contract.region
   log_reader_secret_name = local.object_store.log_reader_secret_name
+  # The retention the contract reports as applied, and none where it is not.
+  log_archive_retention_days = local.provider_contracts.shared.observability.logs.archive.retention_supported ? local.provider_contracts.shared.observability.logs.archive.retention_days : null
   log_archives = {
     for name, prefix in local.stage_log_prefixes :
     name => { base_uri = "${local.artifact_base_uri}/${prefix}", namespace = local.stage_namespaces[name] }

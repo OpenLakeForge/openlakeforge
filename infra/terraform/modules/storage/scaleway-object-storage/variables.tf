@@ -48,6 +48,21 @@ variable "bucket_names" {
   }
 }
 
+variable "object_retention" {
+  description = "Expiry of objects under key prefixes of one bucket: `days_by_prefix` maps each prefix to the days its objects are kept, as a bucket lifecycle rule, which also reaches objects already stored. Null applies none."
+  type = object({
+    bucket         = string
+    days_by_prefix = map(number)
+  })
+  default = null
+
+  # An empty prefix would be the whole bucket.
+  validation {
+    condition     = var.object_retention == null || alltrue([for prefix in keys(try(var.object_retention.days_by_prefix, {})) : endswith(prefix, "/") && !startswith(prefix, "/")])
+    error_message = "object_retention.days_by_prefix is keyed by key prefixes ending in '/', so a rule cannot reach a sibling whose name starts the same."
+  }
+}
+
 variable "force_destroy" {
   description = "Delete a bucket's objects when Terraform destroys the bucket. False keeps teardown from deleting data: destroying a non-empty bucket fails instead."
   type        = bool

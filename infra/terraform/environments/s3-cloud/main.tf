@@ -130,6 +130,15 @@ locals {
   }
   alerts_enabled = length(var.observability.alert_receivers) > 0
   alerts_prefix  = "alerts/"
+  # As the local root's: the profile's archive retention on each prefix the collector writes, and ADR 0023's 30 days
+  # on alert history. Never `alerts/state/`, which holds the open incidents. Scaleway only.
+  object_retention = {
+    bucket = var.ops_bucket_name
+    days_by_prefix = merge(
+      { for prefix in distinct([for route in values(local.log_collector_routes) : route.key_prefix]) : prefix => var.observability.archive_retention_days },
+      { "${local.alerts_prefix}history/" = 30 },
+    )
+  }
   # ADR 0007: a reconciler per governed stage. It runs the platform API image, so none without one.
   quality_reconciler_secrets = var.platform_api_image == null ? {} : { for name in keys(local.governed_stages) : name => "quality-reconciler-${name}-s3-creds" }
   runbook_base_url           = coalesce(var.runbook_base_url, "https://github.com/OpenLakeForge/openlakeforge/blob/main/docs/guides/operations/alerts.md")
@@ -353,6 +362,7 @@ module "scaleway_object_storage" {
   bucket_names            = local.store_bucket_names
   force_destroy           = var.empty_buckets_on_destroy
   tags                    = var.tags
+  object_retention        = local.object_retention
 
   identities = module.storage_identities
 

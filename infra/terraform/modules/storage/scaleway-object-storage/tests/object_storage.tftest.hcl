@@ -551,3 +551,60 @@ run "tags_reach_the_buckets_as_a_map_and_the_applications_as_key_value_strings" 
     error_message = "an IAM application takes each tag as key=value"
   }
 }
+
+run "unfinished_uploads_are_aborted_everywhere_and_only_the_named_ops_prefixes_expire" {
+  command = plan
+
+  variables {
+    object_retention = {
+      bucket         = "ops"
+      days_by_prefix = { "activations/dev/logs/v2/" = 90, "platform/logs/v2/" = 90, "alerts/history/" = 30 }
+    }
+  }
+
+  assert {
+    condition = alltrue([
+      for bucket in scaleway_object_bucket.this : length([
+        for rule in bucket.lifecycle_rule : rule
+        if rule.enabled && rule.abort_incomplete_multipart_upload_days == 7 && try(coalesce(rule.prefix), "") == "" && length(rule.expiration) == 0
+      ]) == 1
+    ])
+    error_message = "every bucket aborts uploads left unfinished for 7 days, and that rule expires no object"
+  }
+
+  assert {
+    condition = { for rule in scaleway_object_bucket.this["ops"].lifecycle_rule : rule.prefix => rule.expiration[0].days if length(rule.expiration) > 0 } == {
+      "activations/dev/logs/v2/" = 90
+      "platform/logs/v2/"        = 90
+      "alerts/history/"          = 30
+    }
+    error_message = "the ops bucket expires exactly the prefixes it is given"
+  }
+
+  assert {
+    condition     = alltrue([for name, bucket in scaleway_object_bucket.this : length(bucket.lifecycle_rule) == 1 if name != "ops"])
+    error_message = "no medallion bucket expires an object"
+  }
+
+  # A rule reaches alerts/state/ when either prefix starts the other; no prefix is the whole bucket.
+  assert {
+    condition = alltrue(flatten([
+      for bucket in scaleway_object_bucket.this : [
+        for rule in bucket.lifecycle_rule :
+        !startswith("alerts/state/", try(coalesce(rule.prefix), "")) && !startswith(try(coalesce(rule.prefix), ""), "alerts/state/")
+        if length(rule.expiration) > 0
+      ]
+    ]))
+    error_message = "no rule may expire alerts/state/, which holds the open incidents"
+  }
+}
+
+run "a_prefix_that_is_not_a_directory_is_refused" {
+  command = plan
+
+  variables {
+    object_retention = { bucket = "ops", days_by_prefix = { "alerts/" = 30, "" = 30 } }
+  }
+
+  expect_failures = [var.object_retention]
+}

@@ -221,6 +221,11 @@ run "ovhcloud_plans_its_own_store_with_the_mapped_region" {
   }
 
   assert {
+    condition     = !output.provider_contracts.shared.observability.logs.archive.retention_supported
+    error_message = "nothing expires the archive on OVHcloud"
+  }
+
+  assert {
     condition = alltrue([
       for stage in values(output.provider_contracts.stages) : alltrue([
         for field in keys(stage.storage) :
@@ -509,6 +514,11 @@ run "a_published_domain_deploys_the_api_validating_every_token" {
   }
 
   assert {
+    condition     = jsondecode(module.platform_api[0].settings_json).log_archive_retention_days == 30
+    error_message = "the API states the retention the contract reports as applied"
+  }
+
+  assert {
     condition = (
       local.ingress_routes["platform-api"].host == "data.example.com"
       && local.ingress_routes["platform-api"].path == "/api"
@@ -676,9 +686,23 @@ run "each_ops_service_reads_its_own_secret_on_scaleway" {
     condition = (
       output.provider_contracts.shared.observability.metrics.supported
       && output.provider_contracts.shared.observability.alerts.supported
-      && !output.provider_contracts.shared.observability.logs.archive.retention_supported
+      && output.provider_contracts.shared.observability.logs.archive.retention_supported
     )
-    error_message = "the contract advertises metrics and alerts, and no archive retention that nothing deploys"
+    error_message = "the contract advertises metrics, alerts and the archive retention the buckets apply"
+  }
+
+  # What the Scaleway store expires; its module test asserts the rules.
+  assert {
+    condition = local.object_retention == {
+      bucket = "acme-ops"
+      days_by_prefix = {
+        "activations/dev/logs/v2/"  = 30
+        "activations/prod/logs/v2/" = 30
+        "platform/logs/v2/"         = 30
+        "alerts/history/"           = 30
+      }
+    }
+    error_message = "the collector's prefixes and the alert history expire, and nothing else: never alerts/state/"
   }
 
   assert {

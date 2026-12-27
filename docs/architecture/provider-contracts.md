@@ -148,11 +148,11 @@ archive is always enabled. `alerts.supported` is `true` on those two roots,
 whose alert evaluator CronJob notifies webhook receivers ([ADR 0023](../adr/0023-alert-evaluation-and-webhook-delivery.md)),
 and `false` on AWS and Azure; the example above is one without receivers. `retention_days` is the retention the profile asks
 for; `retention_supported` is whether anything applies it to the stored data.
-`logs.archive.retention_supported` is `true` on local, and on on-prem with
-SeaweedFS, where the object store expires collector archives after
-`retention_days` ([ADR 0022](../adr/0022-pod-log-collection-and-archive-format.md)).
-It is `false` on on-prem with your own S3 store, on Scaleway and OVHcloud, and
-on AWS and Azure: nothing there sets a lifecycle rule.
+`logs.archive.retention_supported` is `true` on local, on on-prem with
+SeaweedFS, on Scaleway and on AWS, where the object store expires archived logs
+after `retention_days` ([ADR 0022](../adr/0022-pod-log-collection-and-archive-format.md)).
+It is `false` on on-prem with your own S3 store, on OVHcloud and on Azure:
+nothing there sets a lifecycle rule.
 `metrics.retention_supported` is `true` where Prometheus is deployed, which
 deletes blocks past the retention itself. Only the archive and
 metrics carry the two retention fields. `metrics` also carries the optional `query_api` and `query_url`, the endpoint the

@@ -147,6 +147,28 @@ resource "scaleway_object_bucket" "this" {
   project_id    = var.project_id
   force_destroy = var.force_destroy
   tags          = var.tags
+
+  # A killed writer's unfinished upload is billed until aborted. No prefix: it removes no object.
+  lifecycle_rule {
+    id      = "abort-unfinished-uploads"
+    enabled = true
+
+    abort_incomplete_multipart_upload_days = 7
+  }
+
+  dynamic "lifecycle_rule" {
+    for_each = try(var.object_retention.bucket, null) == each.key ? var.object_retention.days_by_prefix : {}
+
+    content {
+      id      = "expire-${lifecycle_rule.key}"
+      prefix  = lifecycle_rule.key
+      enabled = true
+
+      expiration {
+        days = lifecycle_rule.value
+      }
+    }
+  }
 }
 
 # Application names are unique in the organization, so the deployment name leads.

@@ -117,9 +117,22 @@ buffers for five minutes (`upload_timeout`) before it writes an object. Records 
 
 ## Retention
 
-`spec.observability.logs.archive.retention_days` (default 30) is applied to the v2 prefixes as a SeaweedFS filer path
-TTL, set by a Job in the shared namespace each time the platform is applied. An object written under a v2 prefix expires
-that many days after it was written. Four limits:
+`spec.observability.logs.archive.retention_days` (default 30) is how long the archive keeps a log object. Where it is
+applied, and how:
+
+| Where | Applied as | Expired prefixes of the ops bucket |
+| --- | --- | --- |
+| `local`, and `onprem` with SeaweedFS | SeaweedFS filer path TTL | `activations/<stage>/logs/v2/`, `platform/logs/v2/` |
+| `scaleway` | Bucket lifecycle rule | `activations/<stage>/logs/v2/`, `platform/logs/v2/` |
+| `aws` | Bucket lifecycle rule | `activations/<stage>/logs/k8s/` |
+| `onprem` with your own S3 store, `ovhcloud`, `azure` | Not applied | None |
+
+On `scaleway` and `aws` a lifecycle rule also reaches the objects already stored, so lowering `retention_days` shortens
+their life. On `aws` the bucket is versioned: an expired object can no longer be listed, and its bytes are deleted 30
+days later. olf owns each bucket's lifecycle configuration there, so a rule added by hand is removed by the next deploy.
+
+On SeaweedFS a Job in the shared namespace sets the TTL each time the platform is applied. An object written under a v2
+prefix expires that many days after it was written. Four limits:
 
 - The rule reaches only objects written after it is set. Changing `retention_days` does not shorten the life of
   objects already stored.
@@ -131,9 +144,9 @@ that many days after it was written. Four limits:
   is then kept up to 6 days longer than asked up to 1785 days, and up to 29 days longer above that (256 is `37w`, 259
   days).
 
-`olf infra deploy` reports `logs.archive.retention_supported: true` in the provider contract on the local provider;
-on AWS and Azure it is `false` and the value is a request only. The same holds on onprem with your own S3 store: set
-the expiry yourself as a lifecycle rule on each prefix (listed in the
+The provider contract reports `logs.archive.retention_supported: true` where the retention is applied. Where it is
+`false` the value is a request only. On onprem with your own S3 store, set the expiry yourself as a lifecycle rule on
+each prefix (listed in the
 [Deployment Profile reference](../../reference/deployment-profile.md#your-own-s3-store-onprem)).
 
 ## When delivery stops

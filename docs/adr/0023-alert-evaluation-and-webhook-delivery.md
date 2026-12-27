@@ -98,9 +98,10 @@ writes it; its answer names each receiver of an incident's latest notification
 by its profile name, with that receiver's status and, when the receiver has a
 page for it, where it landed, and never a webhook URL or header. `--now`, `--state-prefix` and `--policy-file` are for the e2e only;
 the CronJob never passes them. History under `alerts/history/` is kept 30 days,
-as a filer path TTL of [ADR 0022](0022-pod-log-collection-and-archive-format.md)
-D6 on that prefix, independent of the log archive's retention; `alerts/state/`
-never expires; the evaluator deletes nothing itself.
+by the rule of [ADR 0022](0022-pod-log-collection-and-archive-format.md) D6 on
+that prefix (a filer path TTL on SeaweedFS, a bucket lifecycle rule on
+Scaleway; OVHcloud sets none), independent of the log archive's retention;
+`alerts/state/` never expires; the evaluator deletes nothing itself.
 Layout and write order: [incidents and state](../guides/operations/alerts.md#incidents-and-state).
 Enforced by: `packages/core/openlakeforge_core/alerts.py`,
 `packages/core/openlakeforge_core/alerts_state.py`,
@@ -283,8 +284,8 @@ Enforced by: `packages/core/openlakeforge_core/alerts.py`,
   freshness thresholds show only as alerts.
 - Only a store that answers the evaluator but fails the API's probe can be
   reported as unreachable.
-- History retention reaches only records written after its rule was set;
-  history from before it never expires.
+- On SeaweedFS, history retention reaches only records written after its TTL
+  was set; history from before it never expires.
 - AWS and Azure keep `alerts.supported = false`; the receivers field is in their
   contract and nothing acts on it.
 
@@ -339,3 +340,5 @@ Enforced by: `packages/core/openlakeforge_core/alerts.py`,
 - 2026-11-25 (#1430): D4: the GitHub Discussions adapter.
 - 2026-11-26: D3 names each receiver's latest result; D4 shares a discussion
   between incidents of one run; D5 adds `links.portal`.
+- 2026-12-27 (#2157): D3: on Scaleway a bucket lifecycle rule expires the alert
+  history.
