@@ -599,6 +599,8 @@ spec:
   | `platform/logs/v2/` | `retention_days` |
   | `alerts/history/` | 30 days |
   | `alerts/state/` | never: it holds the open incidents and the outbox |
+- Unfinished multipart uploads on your store are yours to remove too: on every bucket, add a rule that
+  aborts them after 7 days. The bundled SeaweedFS does this with a daily CronJob, `seaweedfs-upload-cleanup`.
 - `olf infra backup` and `restore` work against your store; see
   [backup and restore](../guides/backup-and-restore.md#limits).
 
@@ -936,7 +938,7 @@ no running component yet.
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `logs.archive.retention_days` | integer, 1 to 3650 | `30` | How long the durable log archive keeps logs. On `local`, `onprem` with SeaweedFS and `scaleway` the object store expires archived logs after this many days, under the prefixes listed in [the log archive guide](../guides/operations/log-archive.md#retention). The archive is always on, so there is no `enabled` switch and a profile that sets `logs.archive.enabled` is rejected. |
+| `logs.archive.retention_days` | integer, 1 to 3650 | `30` | How long the durable log archive keeps logs. On `local`, `onprem` with SeaweedFS, `scaleway` and `aws` the object store expires archived logs after this many days, under the prefixes listed in [the log archive guide](../guides/operations/log-archive.md#retention). The archive is always on, so there is no `enabled` switch and a profile that sets `logs.archive.enabled` is rejected. |
 | `logs.search.enabled` | boolean | `false` | Indexed log search. Browsing archived logs does not need it. |
 | `metrics.enabled` | boolean | `false` with `preset: slim`, `true` with `preset: full` | Metrics collection and history. An explicit value wins over the preset. |
 | `metrics.retention_days` | integer, 1 to 3650 | `7` | How long metrics history is kept. |

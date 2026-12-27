@@ -43,6 +43,9 @@ for how a release is cut and verified.
 - `gold_maintenance` takes `compact` (default `false`): where Polaris catalogs Gold, the run pod
   first rewrites small files with Bergman 0.6.0, which the project-code image now carries
   (about 93 MiB). Expiry and orphan cleanup stay with Floe.
+- With SeaweedFS (`local`, `onprem`), a daily CronJob, `seaweedfs-upload-cleanup`, removes multipart
+  uploads left unfinished for 7 days, which a killed writer otherwise leaves in the bucket for good.
+  On your own S3 store, `olf infra doctor` now names the rule to set. Apply the platform to take effect (#2156).
 - A published `scaleway` or `ovhcloud` stack deploys the platform API at `/api`, validating every
   token against its issuer, so `olf runs list` and the Portal's run views work for a signed-in
   person. `olf query` there is still not served. Apply the platform to take effect; a published
@@ -96,17 +99,20 @@ for how a release is cut and verified.
 
 ### Changed
 
-- **The next deploy on `scaleway` starts deleting data.** Every bucket gets lifecycle rules, which
-  also reach objects already stored:
+- **The next deploy on `scaleway` and `aws` starts deleting data.** Every bucket gets lifecycle
+  rules, which also reach objects already stored:
   - Archived pod logs older than `spec.observability.logs.archive.retention_days` (default 30) are
-    deleted, under the collector's prefixes (a disabled stage's logs stay). Raise the value before
-    deploying to keep them.
-  - Alert history (`alerts/history/`) older than 30 days is deleted.
+    deleted (a disabled stage's logs stay): the collector's prefixes on `scaleway`,
+    `activations/<stage>/logs/k8s/` on `aws`.
+    Raise the value before deploying to keep them.
+  - On `scaleway`, alert history (`alerts/history/`) older than 30 days is deleted.
+  - On `aws`, object versions overwritten or deleted more than 30 days ago are deleted, on every
+    bucket, with the delete markers left behind.
   - Multipart uploads unfinished after 7 days are aborted.
 
   olf now owns each bucket's lifecycle configuration there, so a rule set by hand is removed. The
-  provider contract reports `logs.archive.retention_supported: true`, and the platform API states
-  the retention. `ovhcloud`, `aws` and `azure` are unchanged (#2157).
+  provider contract reports `logs.archive.retention_supported: true` on both, and the platform API
+  on `scaleway` states the retention. `ovhcloud` and `azure` are unchanged (#2157).
 - `spec.compute.engine: polars`, `duckdb` and `spark` are no longer
   experimental, and `olf profile validate` no longer prints a notice for them.
   Each builds Gold, and Trino maintains it, on `local`, `onprem` (SeaweedFS or
