@@ -32,6 +32,7 @@ distinct typed concepts.** They stay separate types throughout the resolver:
 | Sizing | `small`, `medium`, `large` (D6) | `spec.query.size`, `spec.stages.<stage>.query.size`, `spec.storage.size` |
 | Query engine | `trino`, `duckdb` (experimental) | `spec.query.engine` |
 | Compute engine | `trino`, `polars`, `duckdb`, `spark` | `spec.compute.engine` |
+| Maintenance engine | `bergman`, `trino` | `spec.maintenance.engine` |
 
 A provider is not a stage. A stage is not a Kubernetes cluster: every stage
 runs on one shared cluster. A preset is a default/override set for optional
@@ -45,8 +46,10 @@ enabled stage's storage vends credentials and people sign in through Dex
 promoted revision is built by the engine that built it in DEV. `polars`,
 `duckdb` and `spark` run on `local`, `onprem`, `scaleway` and `ovhcloud`,
 with vended credentials or, without STS, the stage's key (ADR 0019 D4); they
-are refused on AWS and Azure. Enforced by: `Provider`, `Preset`, `Size`,
-`QueryEngine`, `ComputeEngine`, `StageSpec` and `_compute_engine` in
+are refused on AWS and Azure. `spec.maintenance.engine` chooses what maintains the
+Iceberg tables, `bergman` or the `trino` the stack already deploys (ADR 0025). Enforced by: `Provider`, `Preset`, `Size`,
+`QueryEngine`, `ComputeEngine`, `MaintenanceEngine`, `StageSpec`,
+`_compute_engine` and `_maintenance_engine` in
 `tools/olf/olf/common/profile.py`.
 
 **D2. `spec.provider.type` selects a deployment target and the default
@@ -319,3 +322,4 @@ nothing yet. The fields are decided here and implemented by #1931
   credentials; deploy refuses it.
 - 2026-12-22 (#1996): D1: deploy accepts it, with `spec.identity.issuer:
   github`.
+- 2026-12-27 (#173): D1: `spec.maintenance.engine` added.

@@ -19,7 +19,7 @@ RUN groupadd --gid 10001 olf \
     && useradd --uid 10001 --gid 10001 --create-home --home-dir /home/olf --shell /usr/sbin/nologin olf
 
 # A static binary that compacts Gold tables inside the maintenance run pod
-# (openlakeforge_runtime/gold_compaction.py).
+# (openlakeforge_runtime/iceberg_maintenance.py).
 COPY --from=bergman /usr/local/bin/bergman /usr/local/bin/bergman
 
 COPY images/project-code/pyproject.toml images/project-code/requirements.lock ./

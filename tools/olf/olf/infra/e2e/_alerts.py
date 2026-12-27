@@ -1,6 +1,6 @@
 """Alert evaluator e2e (ADR 0023): a stub webhook receiver, the evaluator run as Jobs, and what reaches the stub.
 
-Every incident is made on the `gold_maintenance` job, which every stage has and whose runs are cheap: a retention
+Every incident is made on the `iceberg_maintenance` job, which every stage has and whose runs are cheap: a retention
 below Trino's minimum fails the run at once, a dry run succeeds, and PROD carries its weekly schedule (stopped by
 default). The evaluator runs as a Job made from the CronJob with `--state-prefix alerts/e2e/`, so the real state under
 `alerts/` is untouched, and `--now` moves its clock past a schedule's due time instead of waiting for one. The prefix
@@ -63,7 +63,7 @@ HARNESS_FIELD = "_idempotency_key"  # added by `payloads` from the recorded head
 RECEIVER_ENV_PREFIX = "OPENLAKEFORGE_ALERT_RECEIVER_"  # modules/observability/alerts: one variable per receiver
 E2E_MOUNT = "/e2e"  # where the Job's own settings and CA are mounted
 SETTINGS_CONFIGMAP = f"{STUB_NAME}-settings"
-JOB, JOB_OP = "gold_maintenance", "maintain_gold"
+JOB, JOB_OP = "iceberg_maintenance", "maintain_iceberg"
 TAG = "olf-e2e/alert-tag"
 # The evaluator's expected-run grace is 15 minutes (`SCHEDULE_GRACE`, platform API); one more minute clears it.
 PAST_GRACE = timedelta(minutes=16)

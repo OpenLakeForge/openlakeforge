@@ -2,7 +2,7 @@
 
 `openlakeforge_runtime` is the package your `lakehouse_code/` imports. Only the
 modules and names below are public. Everything else in the package, such as
-`floe_profile`, `s3_artifacts`, `gold_maintenance` and `dbt`, and any name that
+`floe_profile`, `s3_artifacts`, `iceberg_maintenance` and `dbt`, and any name that
 starts with an underscore, is private: it can change in any release, including
 a patch release.
 
@@ -18,6 +18,9 @@ of a module or name outside this page.
 | `openlakeforge_runtime.bronze_csv` | `BronzeLoadResult`, `load_entities_to_bronze`, `load_entity_to_bronze` |
 | `openlakeforge_runtime.bronze_dlt` | `load_dlt_source` |
 | `openlakeforge_runtime.bronze_incremental` | `CursorNotReached`, `keyset_batches`, `newest_first_pages`, `sql_engine` |
+
+`build_gold_maintenance_definitions` is deprecated and returns empty definitions:
+`build_maintenance_definitions` now covers Gold.
 
 Each module lists its public names in `__all__`, and
 `openlakeforge_runtime.PUBLIC_MODULES` lists the modules.
