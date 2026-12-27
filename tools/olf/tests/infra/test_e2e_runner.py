@@ -409,9 +409,6 @@ def test_prepare_kube_context_refreshes_existing_aws_context(monkeypatch: pytest
         commands.append(args)
         return ""
 
-    # prepare_kube_context calls `_run` directly (bound in _runner); its final
-    # `_run_retry(...)` call resolves `_run` from stage_run's own namespace, so
-    # both bindings need the same fake to capture every command.
     monkeypatch.setattr(stage_run, "_run", run)
     monkeypatch.setattr(stage_run, "_kubectl_executable", lambda *_: "kubectl")
     monkeypatch.setattr(
