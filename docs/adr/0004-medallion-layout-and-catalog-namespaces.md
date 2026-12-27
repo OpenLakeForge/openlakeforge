@@ -139,8 +139,9 @@ buckets.** Each `lakehouse_<stage>` catalog carries
 `polaris.config.drop-with-purge.enabled=true`, and the Polaris release turns
 `DROP_WITH_PURGE_ENABLED` on for the whole server. Trino drops tables with purge
 and Polaris drops a view only with purge; without it every dbt incremental model
-fails on its second run (#741). Purge stays in one stage: a stage catalog's `allowedLocations` are its
-own three buckets. Dropping still needs the stage principals' catalog grants.
+fails on its second run (#741). Purge stays in one stage: a stage catalog's
+`allowedLocations` are its own three buckets. Dropping still needs the stage
+principals' catalog grants.
 Enforced by: `DROP_WITH_PURGE` in `tools/olf/olf/infra/polaris_bootstrap.py`,
 which also sets it on a catalog that already exists, and
 `tools/olf/tests/infra/test_polaris_drop_with_purge.py` for the server setting.
