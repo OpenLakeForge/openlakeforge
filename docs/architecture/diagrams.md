@@ -3,15 +3,15 @@
 Five charts of how OpenLakeForge runs on Kubernetes: every pod, how the services
 talk to each other, the short-lived jobs of a pipeline run, the medallion data
 path through the catalog, and the provider contracts that let the same platform
-run on kind, EKS and AKS.
+run on each provider.
 
 They use the official Kubernetes icon language and complement the
 [Architecture](overview.md) page, which shows *what* the platform does; these
 show *how* it runs.
 
-| **35** | **1+N** | **3** | **0** |
+| **35** | **1+N** | **6** | **0** |
 | --- | --- | --- | --- |
-| pods at steady state — Full preset, DEV + PROD, identity on, default two-worker kind cluster: 26 Deployments, 7 StatefulSets, 2 DaemonSet pods | nested ephemeral Kubernetes Jobs per ingestion run — one run pod, one Floe Job per domain | deployment targets sharing one contract — kind, AKS, EKS | run/Floe pods between runs (Gold runs in Trino) |
+| pods at steady state — Full preset, DEV + PROD, identity on, default two-worker kind cluster: 26 Deployments, 7 StatefulSets, 2 DaemonSet pods | nested ephemeral Kubernetes Jobs per ingestion run — one run pod, one Floe Job per domain | providers sharing one contract — local, on-prem, AWS, Azure, Scaleway, OVHcloud | run/Floe pods between runs (Gold runs in Trino) |
 
 ### Reading key — used identically in every chart
 
@@ -37,7 +37,8 @@ show *how* it runs.
 > platform apply; cert-manager's hook is `post-install` only, so it runs on the first
 > apply. The Helm hooks are deleted on success and the rest persist until the next apply.
 > *Scheduled*: `kubernetes_cron_job_v1` resources on the cluster clock — the
-> quality reconciler (every 5 min, one per governed stage) and, only with an alert
+> quality reconciler (every 5 min, one per governed stage), SeaweedFS's upload cleanup
+> (daily) and, only with an alert
 > receiver, the alert evaluator (every 5 min), each keeping 1 succeeded / 1 failed
 > Job — plus OpenMetadata's ingestion pipelines, which its own scheduler creates,
 > not Terraform and not Dagster.
@@ -109,7 +110,8 @@ in-cluster resolution (publishes the local CA) and cert-manager's startup API ch
 hook — firing once per platform apply (phase 2), except cert-manager's check, which
 runs only on first install.
 **Scheduled**: the CronJobs on the cluster clock (quality reconciler per governed
-stage, alert evaluator when a receiver is configured, both every 5 minutes).
+stage, alert evaluator when a receiver is configured, both every 5 minutes; SeaweedFS's
+upload cleanup, daily).
 
 ![Cluster Pod Census](diagrams/chart1-cluster-pod-census.svg)
 
@@ -165,7 +167,7 @@ to end.*
 Raw data lands in Bronze as-is via dlt (CSV in the seed products, any raw source); the
 domain's Floe Job validates it against the contract and commits Silver Iceberg tables
 through the catalog; dbt builds the Gold marts with the SQL executing **in Trino**
-(dbt-trino). The catalog — Polaris locally, AWS Glue on the AWS POC — spans both curated
+(dbt-trino). The catalog — AWS Glue on AWS, Polaris everywhere else — spans both curated
 layers: per-product namespaces, allowed locations, and every write committed through it,
 never to raw paths. Rejected rows are quarantined as CSV; exit code 0 covers
 `success_or_rejected`.
@@ -183,23 +185,23 @@ The modularity chart. The engines across the top are byte-identical in every dep
 Provider-contract v3 supplies shared platform bindings plus a selected stage's endpoint,
 storage, catalog, and identity bindings. The matrix records the stable capability fields
 (`catalog_type`, buckets, Secret references) and the adapter selected in each target.
-Every root (local, AWS, Azure) emits this v3 shape, with one stage entry per enabled
-stage.
+Every root (`local`, `s3-cloud`, `aws-poc`, `azure-poc`) emits this v3 shape, with one
+stage entry per enabled stage. `local` serves local and on-prem, `s3-cloud` serves
+Scaleway and OVHcloud.
 
 Cell colour is the argument: grey means the module is the same one `local` uses, orange
-means it was swapped. **`azure-poc` instantiates the same seven platform modules as
-`local`** — SeaweedFS, Polaris, PostgreSQL, Trino, OpenMetadata, Superset, Dagster all
-reuse the identical modules — and `contracts.tf` pins that with a `check
-"azure_poc_keeps_s3_compatible_storage"` block. But the foundation root (AKS vs kind),
-artifact registry (ACR vs kind image load), and identity adapter (AKS OIDC-ready vs local
-dev credentials) do differ from the foundation's perspective; since the matrix groups
-artifacts and foundation together, two Azure cells appear orange. `aws-poc` swaps a
-different set: exactly three platform modules (`storage/aws-s3`, `catalog/aws-glue`,
-`storage/rds-postgresql`) and reuses Trino, OpenMetadata, Superset, Dagster.
+means it was swapped. `s3-cloud` swaps the object store, the foundation and the registry,
+and keeps Polaris, PostgreSQL and the engines. **`azure-poc` instantiates the same modules as `local`**
+for SeaweedFS, Polaris, PostgreSQL, Trino, OpenMetadata, Superset and Dagster, and
+`contracts.tf` pins the object store with a `check
+"azure_poc_keeps_s3_compatible_storage"` block. Its foundation (AKS), registry (ACR) and
+identity adapter (AKS OIDC-ready) differ, so two Azure cells are orange. `aws-poc` swaps a
+different set (`storage/aws-s3`, `catalog/aws-glue`, `storage/rds-postgresql`) and reuses
+Trino, OpenMetadata, Superset, Dagster.
 
 ![Provider Contracts](diagrams/chart5-provider-contracts.svg)
 
-<sub>`infra/terraform/environments/{local,aws-poc,azure-poc}/contracts.tf` · [provider-contracts.md](provider-contracts.md) · ADR 0003, 0010</sub>
+<sub>`infra/terraform/environments/{local,s3-cloud,aws-poc,azure-poc}/contracts.tf` · [provider-contracts.md](provider-contracts.md) · ADR 0003, 0010</sub>
 
 ---
 
@@ -209,22 +211,23 @@ different set: exactly three platform modules (`storage/aws-s3`, `catalog/aws-gl
 
 ## Provider portability
 
-| Contract | Local | Azure POC | AWS POC |
-| --- | --- | --- | --- |
-| Foundation | kind, 1 control-plane + 2 workers | AKS + ACR | VPC + EKS + node group + ECR |
-| Object storage | SeaweedFS in-cluster | SeaweedFS on AKS | **S3** |
-| Metadata database | PostgreSQL in-cluster | PostgreSQL in-cluster | **RDS PostgreSQL** |
-| Iceberg catalog | Polaris REST | Polaris REST | **AWS Glue** |
-| Container registry | kind image load | ACR | ECR |
-| Workload identity | Kubernetes service account | AKS OIDC readiness | **EKS Pod Identity** — no static keys |
-| Query + Gold engine | Trino | Trino | Trino |
+| Contract | Local and on-prem | Scaleway and OVHcloud | Azure (preview) | AWS (preview) |
+| --- | --- | --- | --- | --- |
+| Foundation | kind, 1 control-plane + 2 workers; on-prem: your cluster | Kapsule or MKS | AKS + ACR | VPC + EKS + node group + ECR |
+| Object storage | SeaweedFS in-cluster; on-prem may use your own S3 store | Object Storage, keys, no STS | SeaweedFS on AKS | **S3** |
+| Metadata database | PostgreSQL in-cluster | PostgreSQL in-cluster | PostgreSQL in-cluster | **RDS PostgreSQL** |
+| Iceberg catalog | Polaris REST | Polaris REST | Polaris REST | **AWS Glue** |
+| Container registry | kind image load; on-prem: registry pull | A registry you name | ACR | ECR |
+| Workload identity | Kubernetes service account | Kubernetes service account | AKS OIDC readiness | **EKS Pod Identity** — no static keys |
+| Query + Gold engine | Trino | Trino | Trino | Trino |
 
 `catalog_type` is the one field consumers branch on: `rest` selects the Polaris runtime
 profile, `glue` the native Glue profile. Naming stays stable across Glue's two-level
 model, so SQL and dbt models are unchanged. Not implemented (declared future adapters):
-Vault/External Secrets, Athena, Lake Formation and remote Terraform state.
-Traefik, cert-manager and the Dex identity issuer run on the local profile only
-(ADR 0013, ADR 0014); AWS and Azure still use port-forward. OpenLineage is live, not deferred — Floe and dbt-trino emit lineage
+Vault/External Secrets, Athena and Lake Formation.
+Traefik, cert-manager and the Dex identity issuer are wired in the `local` and `s3-cloud`
+roots only (ADR 0013, ADR 0014); AWS and Azure still use port-forward. OpenLineage is
+live, not deferred — Floe and dbt-trino emit lineage
 events directly to OpenMetadata's native `openlineage` endpoint. The governance bootstrap
 creates the endpoint credentials; runners receive them only through Secret references.
 [ADR 0007](../adr/0007-governance-and-lineage.md) D6 binds it: lineage comes
@@ -233,22 +236,10 @@ custom REST push both remain rejected.
 
 ## Three phases, one CD boundary
 
-`olf infra deploy` runs three ordered phases: **foundation** (the cluster and
-registry), **platform** (Terraform-managed services), then **artifacts**
-(everything derived from `lakehouse_code/`). The CD boundary is not "foundation
-is outside, the rest is the deploy" — it is the static/dynamic split between
-platform and artifacts. A domain commit triggers the artifacts phase only; CI
-never runs Terraform for a domain change ([ADR 0002](../adr/0002-deployment-lifecycle.md)).
-
-| Phase | Target | Deploys |
-| --- | --- | --- |
-| 1 — Foundation | `olf infra deploy --provider local --phase foundation` | Terraform: the Kubernetes cluster + container registry — kind locally, EKS + ECR on AWS, AKS + ACR on Azure |
-| 2 — Platform | `olf infra deploy --provider local --phase platform` | Terraform-managed platform resources: Helm releases for SeaweedFS, Polaris, Trino, OpenMetadata, Superset, Dagster — plus PostgreSQL, which Terraform creates directly as a StatefulSet + Service + bootstrap Job (no Helm release) |
-| 3 — Artifacts | `olf infra deploy --provider local --phase artifacts` | **the CD phase** — dynamic artifacts: catalog namespaces, the project-code image (Dagster definitions, Floe contracts, dbt code), Superset dashboards, OpenMetadata data products |
-
-Phases 1 and 2 are static infrastructure that Terraform owns; phase 3 is
-dynamic and code-derived. `olf infra deploy --provider local` with no `--phase` chains
-1 → 2 → 3; phases 1 and 2 are idempotent no-ops when nothing changed. Phase 3,
+`olf infra deploy` runs [three phases](overview.md#deployment-model):
+foundation, platform and artifacts. In the platform phase Terraform installs
+Helm releases, except for PostgreSQL, which it creates directly as a
+StatefulSet, Service and bootstrap Job. The artifacts phase,
 in order: build + push (or, with no repository of its own, build + load) `project-code`
 and publish its ProjectRevision → `deploy_revision`, which runs `olf infra catalog sync-namespaces` →
 `olf infra report import` (analytics layer on) → `olf infra openmetadata deploy-metadata` (governance
@@ -282,68 +273,17 @@ Logs and run evidence land in object storage. With `spec.observability.metrics`
 on (the Full preset) a Prometheus reference in `olf-system` adds metrics
 ([ADR 0024](../adr/0024-metrics-prometheus-reference-and-read-path.md)); there
 is no Loki or tracing, and no adapter implements Grafana yet. Ephemeral pods are deleted
-on TTL; their evidence is not:
+on TTL; their evidence is not. The
+[ops bucket layout](provider-contracts.md#ops-bucket-layout) lists where it goes.
 
-```text
-s3://openlakeforge-ops/
-├── project/revisions/sha256/{digest}/                          ← olf infra project build
-└── activations/{stage}/
-    ├── floe/reports/{domain}/run_{id}/                         ← the domain's Floe Job
-    ├── logs/dagster/compute/                                   ← S3ComputeLogManager
-    ├── logs/v2/namespace={ns}/date={YYYY-MM-DD}/hour={HH}/     ← Fluent Bit collector (local)
-    ├── logs/k8s/namespace={ns}/date={YYYY-MM-DD}/hour={HH}/    ← log-archive CronJob (AWS, Azure)
-    └── run-artifacts/dbt/{domain}/{product}/{dagster_run_id}/  ← run pod, post-dbt-build
-```
-
-The dbt run-artifacts are keyed by Dagster run ID (`run-artifacts/dbt/{domain}/
-{product}/{dagster_run_id}/`) and each Floe Job writes its reports under its own
-`floe/reports/{domain}/run_{id}/` (the project's `report.path` beneath the stage's
-artifact prefix, `openlakeforge_runtime/floe_profile.py`), so both stay isolable per run after the pods
-are gone. The polling archiver's logs (`logs/k8s/`, `openlakeforge_runtime/k8s_log_archive.py`) are
-partitioned only by namespace / date / hour, so isolating a single run from them needs a
-timestamp, not just a prefix; the collector's v2 records are partitioned by their own
-timestamp ([ADR 0022](../adr/0022-pod-log-collection-and-archive-format.md)).
-
-## Medallion-oriented code structure — the dynamic code
-
-Everything in Phase ③ is **user code under `lakehouse_code/`**, and nothing about the
-platform changes when a source, domain, or product is added. This is the "dynamic" half
-of the platform (the artifacts phase); the charts above are the static half. Unlike the
-earlier layout, ownership is no longer domain-vertical: Bronze is source-owned,
-Silver is domain-owned, Gold is product-owned, dashboards are consumption-owned, and each
-concern still maps to exactly one engine:
-
-```text
-lakehouse_code/
-├── governance.yml                            ← governance:      domain · data-product metadata           → OpenMetadata
-├── bronze/<source>/                          ← source-owned
-│   ├── source.yaml                                              resource inventory
-│   └── dlt/<source>.py                       ← extract:         raw source → Bronze                      → dlt
-├── silver/                                   ← the Floe project: floe.yml · sources.yml
-│   └── <domain>/                             ← domain-owned
-│       ├── domain.yml                        ← contract:        domain defaults · sinks · reject policy  → Floe
-│       └── contracts/<entity>.yml                               one per entity: schema · PK
-├── gold/                                     ← the Gold dbt project: dbt_project.yml · packages.yml · macros/
-│   └── models/
-│       ├── _sources/<domain>.yml                                 each domain's Silver, declared once
-│       └── <product>/                        ← product-owned:   *.sql · schema.yml  Silver→Gold SQL       → dbt-trino → Trino
-├── pipelines/definitions.py                  ← pipeline:        asset graph wiring bronze→floe→dbt        → Dagster
-├── pipelines/products.py                                        per-product cadence and input overrides
-├── dashboards/superset/<dashboard>/          ← consumption-owned
-│   └── metadata.yaml                                             charts · dashboards · datasets · databases → Superset
-└── bronze/<source>/examples/*.csv                                seed data for the local demo
-```
-
-Two products can share one source-owned Bronze asset and one domain-owned Silver asset
-without duplicating ingestion: `sales` (`order_revenue`, `customer_health`) uses one
-`crm/accounts` asset and one `sales/accounts` asset, while `supply_chain`
-(`inventory_reliability`) consumes `erp`. Adding a data product changes only its bronze,
-silver, gold, dashboard, and pipeline slices, then runs the artifact phase.
-`olf infra catalog sync-namespaces` derives the Silver and Gold namespaces from
-`governance.yml` (a domain owns `<domain>_silver`, a product
-`<product>_gold`; Bronze has no namespace, only files in the Bronze bucket) and reconciles them before Floe, dbt, or OpenMetadata use them. A new product, domain, or source therefore needs no environment
-Terraform edit or platform apply; see ADR 0002 and ADR 0004. `lakehouse_code/governance.yml`
-is the canonical, human- and machine-readable descriptor of every domain and product.
+Floe reports and dbt artifacts are stored per run, so one run can still be
+isolated after its pods are gone. Floe writes under the project's `report.path`
+beneath the stage's artifact prefix (`openlakeforge_runtime/floe_profile.py`).
+The polling archiver's logs (`logs/k8s/`,
+`openlakeforge_runtime/k8s_log_archive.py`) are partitioned only by namespace,
+date and hour, so isolating a single run from them needs a timestamp, not just a
+prefix. The collector's v2 records are partitioned by their own timestamp
+([ADR 0022](../adr/0022-pod-log-collection-and-archive-format.md)).
 
 ---
 

@@ -18,65 +18,10 @@ output "contract" {
   ]
 }
 
-# The Secret names come from the identity module. Read through these outputs, a consumer is created after the Job that
-# mints the key, so its pod never starts before the Secret exists.
-output "stage_credentials" {
-  description = "Stage-scoped S3 credential bindings for provider-contract construction."
-  value       = module.identities.stage_credentials
-  depends_on  = [module.key_job]
-}
-
-output "log_reader_secret_name" {
-  description = "Secret holding the platform API's read-only key for the log prefixes, or null when log_reader_credentials is."
-  value       = module.identities.log_reader_secret_name
-  depends_on  = [module.key_job]
-}
-
-output "quality_reader_secret_names" {
-  description = "Each stage's read-only quality key Secret, keyed by stage; empty when quality_reader_credentials is."
-  value       = module.identities.quality_reader_secret_names
-  depends_on  = [module.key_job]
-}
-
-output "quality_sync_secret_names" {
-  description = "Each governed stage's quality reconciler key Secret, keyed by stage; empty when quality_sync_credentials is."
-  value       = module.identities.quality_sync_secret_names
-  depends_on  = [module.key_job]
-}
-
-output "audit_writer_secret_name" {
-  description = "Secret holding the platform API's write-only key for its audit prefix, or null when audit_writer_credentials is."
-  value       = module.identities.audit_writer_secret_name
-  depends_on  = [module.key_job]
-}
-
-output "log_collector_secret_name" {
-  description = "Secret holding the log collector's write-only key for the v2 archive prefixes, or null when log_collector_credentials is."
-  value       = module.identities.log_collector_secret_name
-  depends_on  = [module.key_job]
-}
-
-output "files_secret_name" {
-  description = "Secret holding the platform API's files explorer key, or null when files_credentials is."
-  value       = module.identities.files_secret_name
-  depends_on  = [module.key_job]
-}
-
-output "alert_state_reader_secret_name" {
-  description = "Secret holding the platform API's read-only key for the alert evaluator's state, or null when alert_state_reader_credentials is."
-  value       = module.identities.alert_state_reader_secret_name
-  depends_on  = [module.key_job]
-}
-
-output "alerts_secret_name" {
-  description = "Secret holding the alert evaluator's key for its state prefix and the quality manifests, or null when alerts_credentials is."
-  value       = module.identities.alerts_secret_name
-  depends_on  = [module.key_job]
-}
-
-# Not read by the object-store seam. It lets an operator review, before the credentials Job runs, which users the Job
-# will look for, which policy each gets and which Secret receives its key. Names and policies only, never a key.
+# A root reads the Secret names here, not from the identities module: then its consumers are created after the Job that
+# mints the keys, so no pod starts before its Secret exists.
 output "identities" {
-  description = "Each identity the credentials Job provisions: the Public Cloud user description it is found by, the S3 policy imported for it, and the Secret and namespaces that receive its key."
-  value       = local.identities
+  description = "The `identities` input, readable once the keys exist."
+  value       = var.identities
+  depends_on  = [module.key_job]
 }

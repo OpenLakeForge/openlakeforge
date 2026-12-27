@@ -8,10 +8,21 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from _alerting_fakes import FakeBucket, publish, settings_mapping
+from _alerting_fakes import (
+    BASE,
+    NOW,
+    FakeBucket,
+    FakeDagster,
+    FakeNotifier,
+    _evaluate,
+    _failed,
+    _settings,
+    _told,
+    publish,
+    settings_mapping,
+)
 from openlakeforge_core import AlertPolicy, parse_alert_policy
 from openlakeforge_services.dagster import DagsterJob, DagsterRun
-from test_alerting import BASE, NOW, FakeDagster, FakeNotifier, _evaluate, _failed, _settings, _told
 
 from openlakeforge_platform_api.alerting import __main__ as entrypoint
 from openlakeforge_platform_api.alerting.run import run_once

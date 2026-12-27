@@ -26,11 +26,10 @@ from openlakeforge_services.dagster import DagsterClient
 
 from olf.common import contract_state
 from olf.common.deployment.charts import prepare_chart
-from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import DeploymentPreconditionError, ToolingError
 from olf.common.distribution import distribution_version_at
 from olf.common.job_sizing import load_size_catalog
-from olf.common.profile import ComputeEngine, DeploymentTopology, Provider, QueryEngine, Size, StageName
+from olf.common.profile import ComputeEngine, DeploymentTopology, Provider, QueryEngine, StageName
 from olf.common.provider_contracts import CodeLocation, ProviderContractError, StageContract, parse_provider_contracts
 from olf.common.provider_contracts._validation import GENERIC_S3_STORAGE
 from olf.common.runtime_contract import RUNTIME_ALIASES as _RUNTIME_ALIASES
@@ -64,6 +63,7 @@ _ARCHIVE_ENV = (
     "OPENLAKEFORGE_LOG_BASE_URI",
     "AWS_ENDPOINT_URL_S3",
     "AWS_ENDPOINT_URL",
+    "AWS_S3_FORCE_PATH_STYLE",
     "AWS_REGION",
     "AWS_DEFAULT_REGION",
     "AWS_REQUEST_CHECKSUM_CALCULATION",
@@ -82,7 +82,7 @@ def runs_node_collector(provider: DeploymentProvider) -> bool:
 _CODE_SERVER_PORT = 3030
 # The code server's readiness probe asks its gRPC health service for `DagsterApi` with grpc alone. The chart's default
 # runs `dagster api grpc-health-check`, which imports all of Dagster on every check and timed out at 10 s on busy
-# shared-vCPU nodes, dropping the server from its Service (#1778). The chart renders only exec probes, not `grpc`.
+# shared-vCPU nodes, dropping the server from its Service. The chart renders only exec probes, not `grpc`.
 CODE_SERVER_HEALTH_CHECK = (
     "import sys, grpc; from grpc_health.v1 import health_pb2 as h, health_pb2_grpc as g; "
     f"r = g.HealthStub(grpc.insecure_channel('localhost:{_CODE_SERVER_PORT}'))"
@@ -153,16 +153,15 @@ def _selected_stage(
     return parsed.deployment, parsed.for_stage(stage)
 
 
-def _binding_digest(
-    deployment: Mapping[str, Any], selected: StageContract, compute_engine: ComputeEngine, jobs_size: Size
-) -> str:
+def _binding_digest(deployment: Mapping[str, Any], selected: StageContract, topology: DeploymentTopology) -> str:
     payload = {
         "deployment": dict(deployment),
-        # Not a contract binding, but the pods read it: without it, changing only the engine would roll out nothing.
-        "compute_engine": compute_engine.value,
+        # Not contract bindings, but the pods read them: without them, changing only an engine would roll out nothing.
+        "compute_engine": topology.compute_engine.value,
+        "maintenance_engine": topology.maintenance_engine.value,
         # The size a job of `jobs.yml` starts from (OPENLAKEFORGE_JOB_SIZES); the catalog changes only with the
         # distribution, which already rolls a stage out again.
-        "jobs_size": jobs_size.value,
+        "jobs_size": topology.jobs_size.value,
         "shared": {
             "ops_storage": dict(selected.shared.values["ops_storage"]),
             "identity": dict(selected.shared.values["identity"]),
@@ -201,11 +200,7 @@ def stage_code_locations(
 def provider_binding_digest(raw_contract: Mapping[str, Any], *, topology, stage: StageName) -> str:
     """Hash the selected non-secret provider contract binding deterministically."""
     selected = _selected_stage(raw_contract, topology=topology, stage=stage)
-    return _binding_digest(*selected, topology.compute_engine, topology.jobs_size)
-
-
-def _contract_dir(context: DeploymentContext, environ: Mapping[str, str]) -> Path:
-    return Path(environ.get("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", context.paths.platform_terraform_dir)).resolve()
+    return _binding_digest(*selected, topology)
 
 
 def _pull_policy(image: str) -> str:
@@ -230,7 +225,7 @@ def storage_credentials_mode(contract_environ: Mapping[str, str]) -> str:
     return "keyed" if keyed else "vended"
 
 
-# The runtime contract whose project-code image first carries the keyed profiles of the in-pod Gold engines (#1945).
+# The runtime contract whose project-code image first carries the keyed profiles of the in-pod Gold engines.
 # An older image's profile asks Polaris to vend credentials, which a store without STS refuses: its Gold build would
 # fail after the activation looked healthy.
 _KEYED_PROFILE_CONTRACT = 2
@@ -257,7 +252,7 @@ def require_keyed_profile(
 
 
 def require_vended_storage(query_engine: QueryEngine, *, stage: str, contract_environ: Mapping[str, str]) -> None:
-    """DuckDB reads Iceberg with credentials Polaris vends; a stage whose store has no `sts_endpoint` cannot (#888)."""
+    """DuckDB reads Iceberg with credentials Polaris vends; a stage whose store has no `sts_endpoint` cannot."""
     if query_engine is QueryEngine.DUCKDB and storage_credentials_mode(contract_environ) == "keyed":
         raise ActivationError(
             f"spec.query.engine 'duckdb' needs every enabled stage's storage to vend credentials (sts_endpoint), and "
@@ -349,6 +344,7 @@ def _user_values(
     platform_globals: Mapping[str, Any],
     code_locations: Sequence[CodeLocation],
     compute_engine: ComputeEngine = ComputeEngine.TRINO,
+    maintenance_engine: str = "",
     job_sizes: str = "",
     image: str | None = None,
     pull_secret: str | None = None,
@@ -378,6 +374,7 @@ def _user_values(
         "OPENLAKEFORGE_PROJECT_CODE_IMAGE": f"{repository}@{digest}",
         "OPENLAKEFORGE_STAGE": activation.stage.value,
         "OPENLAKEFORGE_COMPUTE_ENGINE": compute_engine.value,
+        **({"OPENLAKEFORGE_MAINTENANCE_ENGINE": maintenance_engine} if maintenance_engine else {}),
         # The sizes `jobs.yml` picks from: the image holds the project's jobs.yml but not the platform's catalog.
         **({JOB_SIZES_ENV: job_sizes} if job_sizes else {}),
         "OPENLAKEFORGE_STORAGE_CREDENTIALS_MODE": storage_credentials_mode(contract_environ),
@@ -441,7 +438,7 @@ def _user_values(
                 "dagsterApiGrpcArgs": ["--module-name", location.definitions_module],
                 "port": _CODE_SERVER_PORT,
                 "includeConfigInLaunchedRuns": {"enabled": True},
-                # The chart's own thresholds; only the command changes (#1778).
+                # The chart's own thresholds; only the command changes.
                 "readinessProbe": {
                     "exec": {"command": ["python", "-c", CODE_SERVER_HEALTH_CHECK]},
                     "periodSeconds": 20,
@@ -449,7 +446,7 @@ def _user_values(
                     "successThreshold": 1,
                     "failureThreshold": 15,
                 },
-                # Measured 410m on average and 830m at peak in a Scaleway full e2e (#1778); with no request the pod was
+                # Measured 410m on average and 830m at peak in a Scaleway full e2e; with no request the pod was
                 # BestEffort and got only the CPU the node had left.
                 "resources": {"requests": {"cpu": "500m", "memory": "384Mi"}},
                 "podSecurityContext": dict(PROJECT_CODE_POD_SECURITY_CONTEXT),
@@ -501,7 +498,7 @@ _NODE_FIT_PROVIDERS = (Provider.SCALEWAY, Provider.OVHCLOUD)
 
 
 def _require_job_sizes_fit_a_node(provider: DeploymentProvider, *, root: Path, env: Mapping[str, str]) -> None:
-    """Refuse a job part whose request no node of the pool can hold: its pod would stay Pending with no error (#1944).
+    """Refuse a job part whose request no node of the pool can hold: its pod would stay Pending with no error.
 
     Capacity is read from the live nodes (`status.allocatable`), so there is no table of node types to keep. The
     scheduler places by request, so the limit is not compared. A node is taken empty: a part that fits can still wait
@@ -911,6 +908,8 @@ class _RollbackTarget:
     pull_secret: str | None = None
     # The engine the image ran with: it may not install the newly requested one's adapter.
     compute_engine: ComputeEngine = ComputeEngine.TRINO
+    # Empty for a release from before the maintenance engine was configurable.
+    maintenance_engine: str = ""
     # The size catalog it ran with: a jobs.yml entry without a size starts from that release's spec.jobs.size.
     job_sizes: str = ""
 
@@ -1002,13 +1001,17 @@ def _rollback_target(provider: DeploymentProvider, *, namespace: str, env: Mappi
     # The Secret the live release pulls with, not the profile's current one:
     # a rollback restores what ran, and that Secret may since have been dropped.
     pull_secrets = [item.get("name") for item in (values or {}).get("imagePullSecrets") or []]
+
+    def pod_env(name: str) -> set[str]:
+        return {
+            str(entry.get("value") or "")
+            for deployment in (values or {}).get("deployments") or []
+            for entry in deployment.get("env") or []
+            if entry.get("name") == name
+        }
+
     # A release from before the engine was configurable ran Trino.
-    engines = {
-        entry.get("value")
-        for deployment in (values or {}).get("deployments") or []
-        for entry in deployment.get("env") or []
-        if entry.get("name") == "OPENLAKEFORGE_COMPUTE_ENGINE"
-    } or {ComputeEngine.TRINO.value}
+    engines = pod_env("OPENLAKEFORGE_COMPUTE_ENGINE") or {ComputeEngine.TRINO.value}
     try:
         (engine,) = (ComputeEngine(value) for value in engines)
     except ValueError as exc:
@@ -1018,16 +1021,12 @@ def _rollback_target(provider: DeploymentProvider, *, namespace: str, env: Mappi
             "Refusing to upgrade."
         ) from exc
     # A release from before jobs.yml sized jobs got no catalog and ran every job at the platform's size.
-    catalogs = {
-        str(entry.get("value") or "")
-        for deployment in (values or {}).get("deployments") or []
-        for entry in deployment.get("env") or []
-        if entry.get("name") == JOB_SIZES_ENV
-    } or {""}
-    if len(catalogs) != 1:
+    catalogs = pod_env(JOB_SIZES_ENV) or {""}
+    maintenance = pod_env("OPENLAKEFORGE_MAINTENANCE_ENGINE") or {""}
+    if len(catalogs) != 1 or len(maintenance) != 1:
         raise _RollbackUncapturable(
-            f"the current {_RELEASE!r} release in {namespace} gives its code locations different job sizes, so a "
-            "failed activation could not be rolled back onto it. Refusing to upgrade."
+            f"the current {_RELEASE!r} release in {namespace} gives its code locations different job sizes or "
+            "maintenance engines, so a failed activation could not be rolled back onto it. Refusing to upgrade."
         )
     return _RollbackTarget(
         image=images.pop(),
@@ -1035,6 +1034,7 @@ def _rollback_target(provider: DeploymentProvider, *, namespace: str, env: Mappi
         revision=revision,
         pull_secret=(pull_secrets or [None])[0],
         compute_engine=engine,
+        maintenance_engine=maintenance.pop(),
         job_sizes=catalogs.pop(),
     )
 
@@ -1075,14 +1075,18 @@ def release_runs_activation(
     namespace = provider.context.namespace
     kube_context = _kube_context(provider)
     helm = provider.tools.helm
-    if not helm.status(_RELEASE, namespace=namespace, kube_context=kube_context, env=env).ok:
+    status = helm.status(_RELEASE, namespace=namespace, kube_context=kube_context, env=env, json_output=True)
+    if not status.ok:
         return False
     result = helm.get_values(_RELEASE, namespace=namespace, kube_context=kube_context, env=env)
     if not result.ok:
         return False
     try:
+        # Helm answers for a failed or pending release too.
+        if json.loads(status.stdout)["info"]["status"] != "deployed":
+            return False
         values = json.loads(result.stdout or "{}") or {}
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, KeyError, TypeError):
         return False
     # Every contracted location, not merely one of them: the contract can name
     # several, and Terraform renders the webserver's workspace from the same
@@ -1109,6 +1113,196 @@ def release_runs_activation(
     return platform_globals is None or dict(values.get("global") or {}) == dict(platform_globals)
 
 
+def _render_rollout(
+    provider: DeploymentProvider,
+    activation: ProjectActivation,
+    *,
+    work_dir: Path,
+    contract_environ: Mapping[str, str],
+    platform_globals: Mapping[str, Any],
+    code_locations: Sequence[CodeLocation],
+    pull_secret: str | None,
+    job_sizes: str,
+    env: Mapping[str, str],
+) -> tuple[Path, Path]:
+    """The chart and values file the project release is upgraded with."""
+    context = provider.context
+    config = provider.config
+    prepare_chart(
+        config.charts["dagster"],
+        helm=provider.tools.helm,
+        paths=config.paths,
+        env=env,
+        retry_policy=config.terraform.apply_retry,
+    )
+    chart = _user_chart(config.charts["dagster"].package_path, work_dir)
+    values = work_dir / "values.yaml"
+    values.write_text(
+        yaml.safe_dump(
+            _user_values(
+                activation,
+                contract_environ=contract_environ,
+                namespace=context.namespace,
+                platform_globals=platform_globals,
+                code_locations=code_locations,
+                pull_secret=pull_secret,
+                compute_engine=context.topology.compute_engine,
+                maintenance_engine=context.topology.maintenance_engine.value,
+                job_sizes=job_sizes,
+                node_collector=runs_node_collector(provider),
+            ),
+            sort_keys=False,
+        )
+    )
+    return chart, values
+
+
+def _operator_command(*args: str, kube_context: str, env: Mapping[str, str]) -> str:
+    """A Helm command to print, aimed at the cluster olf reached: the operator's shell defaults may not be."""
+    kubeconfig = env.get("KUBECONFIG")
+    target = [
+        *(["--kube-context", kube_context] if kube_context else []),
+        *(["--kubeconfig", kubeconfig] if kubeconfig else []),
+    ]
+    return shlex.join(["helm", *args, *target])
+
+
+def _roll_back_activation(
+    provider: DeploymentProvider,
+    error: Exception,
+    *,
+    store: RevisionStore,
+    activation: ProjectActivation,
+    previous: ProjectActivation | None,
+    rollback: _RollbackTarget | None,
+    chart: Path,
+    work_dir: Path,
+    contract_environ: Mapping[str, str],
+    platform_globals: Mapping[str, Any],
+    kube_context: str,
+    env: Mapping[str, str],
+) -> None:
+    """Put the release back after an activation that rolled out but could not be committed."""
+    context = provider.context
+    if previous is not None and previous.floe_manifest_revision:
+        # A schema-1 activation ran Floe 0.6 from published
+        # manifests, and the platform no longer grants or exports
+        # what that image needs, so restoring it would leave a
+        # code location that cannot load. The upgrade to Floe 0.8
+        # is one-way: keep the release that just rolled out
+        # healthy, and let a retried deploy commit its pointer.
+        raise ProjectActivationError(
+            f"could not commit {activation.activation_revision} as {context.stage.value}'s active "
+            f"activation ({error}); the previous activation predates Floe 0.8 and cannot be restored, "
+            "so the new release stays installed. Rerun the deploy to commit it."
+        ) from None
+    if rollback is None:
+        # Nothing was installed: undoing this activation means
+        # removing what it just installed, not restoring a state
+        # that never ran.
+        try:
+            provider.tools.helm.uninstall(_RELEASE, namespace=context.namespace, kube_context=kube_context, env=env)
+        except ToolingError as uninstall_exc:
+            uninstall = _operator_command(
+                "uninstall", _RELEASE, "-n", context.namespace, kube_context=kube_context, env=env
+            )
+            # A rerun alone is not enough: Helm refuses to upgrade a first install left `uninstalling`.
+            raise ActivationError(
+                f"could not activate {activation.activation_revision} in {context.stage.value} ({error}), "
+                f"and removing the {_RELEASE!r} release in {context.namespace} also failed ({uninstall_exc}). "
+                f"{_pointer_after_failure(store, activation)} "
+                f"Once the cause is fixed, run `{uninstall}` (`release: not found` means it is already gone), "
+                "then rerun the deploy."
+            ) from uninstall_exc
+    elif previous is None:
+        # A release was serving but no pointer names its
+        # activation, so it cannot be re-rendered: have Helm put back
+        # the revision it ran, chart included.
+        try:
+            provider.tools.helm.rollback(
+                _RELEASE,
+                rollback.revision,
+                namespace=context.namespace,
+                kube_context=kube_context,
+                env=env,
+            )
+        except ToolingError as rollback_exc:
+            # Unlike `upgrade --atomic`, a failed rollback is not
+            # undone: Helm keeps it as a `failed` revision with
+            # its manifests partly applied, or as `pending-rollback`
+            # when a rollback hook fails. Reapplying the new
+            # release would serve an activation no pointer names,
+            # so the release stays as Helm left it, for a rerun.
+            # The printed rollback waits as the automated one did.
+            history = _operator_command(
+                "history", _RELEASE, "-n", context.namespace, kube_context=kube_context, env=env
+            )
+            restore = _operator_command(
+                *["rollback", _RELEASE, str(rollback.revision), "-n", context.namespace],
+                *["--wait", "--timeout", DEFAULT_ATOMIC_TIMEOUT],
+                kube_context=kube_context,
+                env=env,
+            )
+            raise ActivationError(
+                f"could not activate {activation.activation_revision} in {context.stage.value} ({error}), "
+                f"and rolling the {_RELEASE!r} release in {context.namespace} back to revision "
+                f"{rollback.revision} also failed ({rollback_exc}). "
+                f"{_pointer_after_failure(store, activation)} "
+                f"`{history}` shows the state the "
+                "release was left in. Once the cause is fixed, rerun the deploy: its upgrade replaces "
+                "a `failed` revision. If the newest revision is `pending-rollback` instead, Helm refuses "
+                "that upgrade until the rollback is run again, so first run "
+                f"`{restore}`."
+            ) from rollback_exc
+    else:
+        rollback_values = work_dir / "rollback-values.yaml"
+        rollback_values.write_text(
+            yaml.safe_dump(
+                _user_values(
+                    previous,
+                    contract_environ=contract_environ,
+                    namespace=context.namespace,
+                    platform_globals=platform_globals,
+                    code_locations=rollback.locations,
+                    image=rollback.image,
+                    pull_secret=rollback.pull_secret,
+                    compute_engine=rollback.compute_engine,
+                    maintenance_engine=rollback.maintenance_engine,
+                    job_sizes=rollback.job_sizes,
+                    node_collector=runs_node_collector(provider),
+                ),
+                sort_keys=False,
+            )
+        )
+        try:
+            provider.tools.helm.upgrade_install(
+                _RELEASE,
+                chart,
+                namespace=context.namespace,
+                values=rollback_values,
+                kube_context=kube_context,
+                env=env,
+            )
+        except ToolingError as restore_exc:
+            history = _operator_command(
+                "history", _RELEASE, "-n", context.namespace, kube_context=kube_context, env=env
+            )
+            restore = _operator_command(
+                *["rollback", _RELEASE, str(rollback.revision), "-n", context.namespace],
+                *["--wait", "--timeout", DEFAULT_ATOMIC_TIMEOUT],
+                kube_context=kube_context,
+                env=env,
+            )
+            # Helm rollback first, not only a rerun: a `pending-*` revision refuses an upgrade.
+            raise ActivationError(
+                f"could not activate {activation.activation_revision} in {context.stage.value} ({error}), "
+                f"and restoring the {_RELEASE!r} release in {context.namespace} also failed ({restore_exc}). "
+                f"{_pointer_after_failure(store, activation)} "
+                f"`{history}` shows the state the release was left in. Once the cause is fixed, run `{restore}` "
+                "if the newest revision is not `deployed`, then rerun the deploy."
+            ) from restore_exc
+
+
 def deploy_revision(
     provider: DeploymentProvider,
     *,
@@ -1120,7 +1314,7 @@ def deploy_revision(
     """Verify, render, roll out, then atomically make a revision active."""
     context = provider.context
     env = provider.env
-    contract_dir = _contract_dir(context, env)
+    contract_dir = contract_state.contract_terraform_dir(env, context.paths.platform_terraform_dir)
     kube_context = _kube_context(provider)
     platform_globals = _platform_globals(provider, kube_context=kube_context, env=env)
     raw_contract = contract_state.load_provider_contracts(str(contract_dir), environ=env)
@@ -1135,7 +1329,7 @@ def deploy_revision(
             stage=context.stage,
             distribution_root=context.paths.distribution_root,
         )
-        binding = _binding_digest(deployment, selected, context.topology.compute_engine, context.topology.jobs_size)
+        binding = _binding_digest(deployment, selected, context.topology)
         job_sizes = load_size_catalog(context.paths.distribution_root, context.topology.jobs_size).to_json()
         code_locations = selected.code_locations
         running_version = distribution_version_at(context.paths.distribution_root)
@@ -1170,21 +1364,20 @@ def deploy_revision(
     activation_distribution_version = running_version or manifest.distribution_version
     _require_alert_receivers(provider, store=store, revision=manifest.revision)
     previous = active_activation(store, stage=context.stage)
+    candidate = ProjectActivation(
+        deployment_profile=profile_name,
+        provider=context.provider.value,
+        stage=context.stage,
+        project_name=manifest.project_name,
+        project_revision=manifest.revision,
+        distribution_version=activation_distribution_version,
+        project_code_image=manifest.project_code_image,
+        provider_binding_digest=binding,
+        capabilities=capabilities,
+    )
     if (
         previous is not None
-        and previous.matches_inputs(
-            ProjectActivation(
-                deployment_profile=profile_name,
-                provider=context.provider.value,
-                stage=context.stage,
-                project_name=manifest.project_name,
-                project_revision=manifest.revision,
-                distribution_version=activation_distribution_version,
-                project_code_image=manifest.project_code_image,
-                provider_binding_digest=binding,
-                capabilities=capabilities,
-            )
-        )
+        and previous.matches_inputs(candidate)
         and release_runs_activation(
             provider,
             previous.activation_revision,
@@ -1214,6 +1407,7 @@ def deploy_revision(
             environ=env,
             topology=context.topology,
             stage=context.stage,
+            require_applied=True,
         ) as contract_environ:
             require_keyed_profile(
                 manifest.runtime_contract_version,
@@ -1225,17 +1419,7 @@ def deploy_revision(
                 context.topology.query_engine, stage=context.stage, contract_environ=contract_environ
             )
             sync_catalog_namespaces(contract_environ)
-            activation = ProjectActivation(
-                deployment_profile=profile_name,
-                provider=context.provider.value,
-                stage=context.stage,
-                project_name=manifest.project_name,
-                project_revision=manifest.revision,
-                distribution_version=activation_distribution_version,
-                project_code_image=manifest.project_code_image,
-                provider_binding_digest=binding,
-                capabilities=capabilities,
-            ).resolved()
+            activation = candidate.resolved()
             if previous == activation and release_runs_activation(
                 provider,
                 activation.activation_revision,
@@ -1265,34 +1449,19 @@ def deploy_revision(
                     contract_environ,
                     allow_missing_assets=None if "OPENMETADATA_ALLOW_MISSING_ASSETS" in contract_environ else True,
                     # Seeds only a project that ships local-demo-teams.yml (the bundled demo), on any provider: its
-                    # governance names those people. A real project ships no such file and brings its own (#1823).
+                    # governance names those people. A real project ships no such file and brings its own.
                     seed_demo_owners=True,
                 )
-            config = provider.config
-            prepare_chart(
-                config.charts["dagster"],
-                helm=provider.tools.helm,
-                paths=config.paths,
+            chart, values = _render_rollout(
+                provider,
+                activation,
+                work_dir=Path(temporary),
+                contract_environ=contract_environ,
+                platform_globals=platform_globals,
+                code_locations=code_locations,
+                pull_secret=pull_secret,
+                job_sizes=job_sizes,
                 env=env,
-                retry_policy=config.terraform.apply_retry,
-            )
-            chart = _user_chart(config.charts["dagster"].package_path, Path(temporary))
-            values = Path(temporary) / "values.yaml"
-            values.write_text(
-                yaml.safe_dump(
-                    _user_values(
-                        activation,
-                        contract_environ=contract_environ,
-                        namespace=context.namespace,
-                        platform_globals=platform_globals,
-                        code_locations=code_locations,
-                        pull_secret=pull_secret,
-                        compute_engine=context.topology.compute_engine,
-                        job_sizes=job_sizes,
-                        node_collector=runs_node_collector(provider),
-                    ),
-                    sort_keys=False,
-                )
             )
             publish_activation(store, activation)
             # Captured before the upgrade overwrites it: a rollback has to
@@ -1322,94 +1491,19 @@ def deploy_revision(
                 )
                 commit_active(store, activation)
             except (ProjectActivationError, ActivationError) as exc:
-                if previous is not None and previous.floe_manifest_revision:
-                    # A schema-1 activation ran Floe 0.6 from published
-                    # manifests, and the platform no longer grants or exports
-                    # what that image needs, so restoring it would leave a
-                    # code location that cannot load. The upgrade to Floe 0.8
-                    # is one-way: keep the release that just rolled out
-                    # healthy, and let a retried deploy commit its pointer.
-                    raise ProjectActivationError(
-                        f"could not commit {activation.activation_revision} as {context.stage.value}'s active "
-                        f"activation ({exc}); the previous activation predates Floe 0.8 and cannot be restored, "
-                        "so the new release stays installed. Rerun the deploy to commit it."
-                    ) from None
-                if rollback is None:
-                    # Nothing was installed: undoing this activation means
-                    # removing what it just installed, not restoring a state
-                    # that never ran.
-                    provider.tools.helm.uninstall(
-                        _RELEASE, namespace=context.namespace, kube_context=kube_context, env=env
-                    )
-                elif previous is None:
-                    # A release was serving but no pointer names its
-                    # activation, so it cannot be re-rendered: have Helm put back
-                    # the revision it ran, chart included.
-                    try:
-                        provider.tools.helm.rollback(
-                            _RELEASE,
-                            rollback.revision,
-                            namespace=context.namespace,
-                            kube_context=kube_context,
-                            env=env,
-                        )
-                    except ToolingError as rollback_exc:
-                        # Unlike `upgrade --atomic`, a failed rollback is not
-                        # undone: Helm keeps it as a `failed` revision with
-                        # its manifests partly applied, or as `pending-rollback`
-                        # when a rollback hook fails. Reapplying the new
-                        # release would serve an activation no pointer names,
-                        # so the release stays as Helm left it, for a rerun.
-                        # The printed commands carry the cluster and wait
-                        # the automated rollback used: the operator's shell
-                        # defaults can reach a same-named release elsewhere.
-                        kubeconfig = env.get("KUBECONFIG")
-                        target = [
-                            *(["--kube-context", kube_context] if kube_context else []),
-                            *(["--kubeconfig", kubeconfig] if kubeconfig else []),
-                        ]
-                        history = shlex.join(["helm", "history", _RELEASE, "-n", context.namespace, *target])
-                        restore = shlex.join(
-                            ["helm", "rollback", _RELEASE, str(rollback.revision), "-n", context.namespace]
-                            + ["--wait", "--timeout", DEFAULT_ATOMIC_TIMEOUT, *target]
-                        )
-                        raise ActivationError(
-                            f"could not activate {activation.activation_revision} in {context.stage.value} ({exc}), "
-                            f"and rolling the {_RELEASE!r} release in {context.namespace} back to revision "
-                            f"{rollback.revision} also failed ({rollback_exc}). "
-                            f"{_pointer_after_failure(store, activation)} "
-                            f"`{history}` shows the state the "
-                            "release was left in. Once the cause is fixed, rerun the deploy: its upgrade replaces "
-                            "a `failed` revision. If the newest revision is `pending-rollback` instead, Helm refuses "
-                            "that upgrade until the rollback is run again, so first run "
-                            f"`{restore}`."
-                        ) from rollback_exc
-                else:
-                    rollback_values = Path(temporary) / "rollback-values.yaml"
-                    rollback_values.write_text(
-                        yaml.safe_dump(
-                            _user_values(
-                                previous,
-                                contract_environ=contract_environ,
-                                namespace=context.namespace,
-                                platform_globals=platform_globals,
-                                code_locations=rollback.locations,
-                                image=rollback.image,
-                                pull_secret=rollback.pull_secret,
-                                compute_engine=rollback.compute_engine,
-                                job_sizes=rollback.job_sizes,
-                                node_collector=runs_node_collector(provider),
-                            ),
-                            sort_keys=False,
-                        )
-                    )
-                    provider.tools.helm.upgrade_install(
-                        _RELEASE,
-                        chart,
-                        namespace=context.namespace,
-                        values=rollback_values,
-                        kube_context=kube_context,
-                        env=env,
-                    )
+                _roll_back_activation(
+                    provider,
+                    exc,
+                    store=store,
+                    activation=activation,
+                    previous=previous,
+                    rollback=rollback,
+                    chart=chart,
+                    work_dir=Path(temporary),
+                    contract_environ=contract_environ,
+                    platform_globals=platform_globals,
+                    kube_context=kube_context,
+                    env=env,
+                )
                 raise
     return activation

@@ -278,6 +278,11 @@ _IMAGE_DEPLOYMENT_SOURCES: dict[str, _ImageDeploymentSource | tuple[_ImageDeploy
             re.DOTALL,
         ),
     ),
+    # Its binary is copied into the project-code image.
+    "bergman": _ImageDeploymentSource(
+        paths=("images/project-code/Dockerfile",),
+        full_ref_pattern=re.compile(r"^ARG BERGMAN_IMAGE=(\S+@sha256:[0-9a-f]{64})$", re.MULTILINE),
+    ),
     "dex": _ImageDeploymentSource(
         paths=("infra/terraform/modules/identity/dex/variables.tf",),
         full_ref_pattern=re.compile(

@@ -7,7 +7,7 @@ import socket
 from pathlib import Path
 
 import pytest
-from _tooling_support import RecordedCall, RecordingRunner
+from _tooling_support import RecordedCall, RecordingRunner, _fail, _ok
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -61,14 +61,6 @@ def _toolkit_with_runner(runner: RecordingRunner) -> Toolkit:
         docker=Docker(runner, resolver),
         kind=Kind(runner, resolver),
     )
-
-
-def _ok(stdout: str = "") -> CommandResult:
-    return CommandResult(argv=(), returncode=0, stdout=stdout, stderr="", duration_seconds=0.0)
-
-
-def _fail(stderr: str = "") -> CommandResult:
-    return CommandResult(argv=(), returncode=1, stdout="", stderr=stderr, duration_seconds=0.0)
 
 
 class _ScriptedRunner(RecordingRunner):

@@ -142,3 +142,11 @@ def test_only_the_exact_secret_readers_of_the_platform_namespace_may_read_secret
     assert _duckdb_security.access_problems([control, *exact], NAMESPACE, "olf-system") == []
     others = [reads("olf-system:cert-manager-untrusted"), reads("olf-dev:traefik")]
     assert len(_duckdb_security.access_problems([control, *others], NAMESPACE, "olf-system")) == len(others)
+
+
+def test_the_expiry_wait_ends_after_the_token_and_never_outlasts_the_pod(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_duckdb_security.session, "claims", lambda _token: {"exp": 1300})
+    assert 1000 + _duckdb_security.expiry_wait("t", now=1000) > 1300
+    assert _duckdb_security.expiry_wait("t", now=2000) > 0
+    with pytest.raises(E2EError, match="too long"):
+        _duckdb_security.expiry_wait("t", now=1299 - _duckdb_security.MAX_TOKEN_SECONDS)

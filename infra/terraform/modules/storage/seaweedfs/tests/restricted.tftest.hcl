@@ -1,6 +1,6 @@
-# SeaweedFS and its Jobs pass Pod Security `restricted` (#1727): the base values give master, volume, filer and the S3
+# SeaweedFS and its Jobs pass Pod Security `restricted`: the base values give master, volume, filer and the S3
 # gateway a non-root uid with seccomp and no privileges (the chart applies a context only when `enabled` is true), and
-# the bucket, retention and credentials Jobs run non-root too.
+# the bucket and retention Jobs run non-root too.
 
 # The flow table the admission check reads, as in object_retention.tftest.hcl.
 variable "network_flows_file" {
@@ -12,6 +12,8 @@ mock_provider "helm" {}
 mock_provider "kubernetes" {}
 
 variables {
+  identities = run.identities
+
   namespace = "olf-system"
   # `olf check` runs module tests on a copy under .tmp/, one level deeper than the tree, so look for the file at both depths.
   base_values_file        = fileexists("../../../../infra/helm/values/local/seaweedfs.yaml") ? "../../../../infra/helm/values/local/seaweedfs.yaml" : "../../../../helm/values/local/seaweedfs.yaml"
@@ -23,6 +25,15 @@ variables {
   object_retention = {
     bucket         = "ops"
     days_by_prefix = { "platform/logs/v2/" = 30 }
+  }
+}
+
+# The root hands the store what the identities module returns, so each file computes it the same way first.
+run "identities" {
+  command = plan
+
+  module {
+    source = "../identities"
   }
 }
 
@@ -50,7 +61,7 @@ run "jobs_run_restricted" {
 
   assert {
     condition = alltrue([
-      for job in [kubernetes_job_v1.bucket["ops"], kubernetes_job_v1.object_retention[0], kubernetes_job_v1.credentials] : (
+      for job in [kubernetes_job_v1.bucket["ops"], kubernetes_job_v1.object_retention[0]] : (
         job.spec[0].template[0].spec[0].security_context[0].run_as_non_root == true
         && tonumber(job.spec[0].template[0].spec[0].security_context[0].run_as_user) > 0
         && job.spec[0].template[0].spec[0].security_context[0].seccomp_profile[0].type == "RuntimeDefault"

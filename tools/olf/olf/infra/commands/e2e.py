@@ -131,6 +131,7 @@ def e2e_run(
                 repo_root=context.paths.repo_root,
                 distribution_root=context.paths.distribution_root,
                 deployment=context,
+                profile_file=Path(profile_file).resolve() if profile_file else None,
                 environ=contract,
             )
     except (e2e.E2EError, DeploymentError) as exc:

@@ -19,8 +19,13 @@ from pathlib import Path
 from typing import Any
 
 from olf.common import log
-from olf.common.contract_state import PROVIDER_CONTRACTS_FILE_ENV
-from olf.common.deployment.charts import TERRAFORM_VARIABLE_KEY, ChartSetting, prepare_chart
+from olf.common.contract_state import CONTRACT_TERRAFORM_DIR_ENV, PROVIDER_CONTRACTS_FILE_ENV
+from olf.common.deployment.charts import (
+    TERRAFORM_VARIABLE_KEY,
+    ChartSetting,
+    chart_version_variables,
+    prepare_chart,
+)
 from olf.common.deployment.context import (
     LOG_COLLECTOR_NAMESPACE,
     alert_receiver_secrets_variables,
@@ -51,7 +56,7 @@ from olf.common.terraform_state import (
     state_status,
 )
 from olf.common.tooling.kubectl import KubeContextUnreachableError
-from olf.common.tooling.retry import RetryPolicy, run_with_retry
+from olf.common.tooling.retry import retry_if_logging, run_with_retry
 from olf.common.tooling.terraform import REMOTE_BACKEND_FILE, external_state_options
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment import kube_ops
@@ -265,7 +270,7 @@ def ensure_staged_platform(
     than the staged one, in `environ` is read as is; Terraform's output is captured so a command's own stdout stays
     clean."""
     topology = config.context.topology
-    selected = environ.get("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR")
+    selected = environ.get(CONTRACT_TERRAFORM_DIR_ENV)
     if not topology.remote_state or environ.get(PROVIDER_CONTRACTS_FILE_ENV):
         return
     if selected and Path(selected).resolve() != config.paths.platform_terraform_dir.resolve():
@@ -620,6 +625,7 @@ def platform_apply_variables(config: LocalDeploymentConfig) -> dict[str, str]:
             TERRAFORM_VARIABLE_KEY[setting.name]: chart_path_variable(config, setting)
             for setting in config.charts.values()
         }
+        | chart_version_variables(config.charts.values())
         | platform_api_variables(config)
         | source_egress_variables(config.context)
     )
@@ -735,7 +741,10 @@ def deployed_stages_the_topology_dropped(
     caller's message reads the same whichever signal found it.
     """
     enabled = {stage.value for stage in config.context.enabled_stages}
-    owned = set(config.context.owned_namespaces)
+    # The DuckDB engine's own namespaces (ADR 0026 D4) carry the same labels and are no stage. A stage that is dropped
+    # still shows through its own namespace.
+    engine = {f"{stage_namespace(stage.name)}-query" for stage in config.context.topology.stages}
+    known = {*config.context.owned_namespaces, *engine, "agent-sandbox-system"}
     dropped = {stage for stage in applied_stage_names(config, tools, env=env) if stage not in enabled}
     for namespace in kube_ops.managed_namespaces(
         tools.kubectl,
@@ -744,7 +753,7 @@ def deployed_stages_the_topology_dropped(
         kubeconfig=config.paths.kubeconfig_path,
         env=env,
     ):
-        if namespace in owned:
+        if namespace in known:
             continue
         dropped.add(_stage_for_namespace(config, namespace) or namespace)
     return tuple(sorted(dropped))
@@ -963,6 +972,19 @@ def prepare_targets(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mappi
     require_no_bucket_rename(config, tools, env=env)
 
 
+def plan_targets(
+    config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str], extra_args: list[str]
+) -> None:
+    """Plan what `apply_targets` would apply, so a plan Terraform refuses stops a rotation before it deletes."""
+    tools.terraform.plan(
+        config.paths.platform_terraform_dir,
+        var_files=platform_var_files(config),
+        variables=platform_apply_variables(config),
+        extra_args=extra_args,
+        env=env,
+    )
+
+
 def apply_targets(
     config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str], extra_args: list[str]
 ) -> None:
@@ -979,7 +1001,7 @@ def apply_targets(
             env=env,
         ),
         policy=config.terraform.apply_retry,
-        retry_if=_retry_if_logging("Terraform apply", config.terraform.apply_retry),
+        retry_if=retry_if_logging("Terraform apply", config.terraform.apply_retry),
     )
 
 
@@ -1123,24 +1145,6 @@ def reset_drifted_platform_if_needed(config: LocalDeploymentConfig, tools: Toolk
     log.step("Reinitializing Terraform after local platform reset...")
     init_platform(config, tools, env=env)
     return True
-
-
-def _retry_if_logging(description: str, policy: RetryPolicy):
-    def _predicate(exc: CommandExecutionError, attempt: int) -> bool:
-        if "Error acquiring the state lock" in exc.stderr:
-            log.error(
-                f"{description} failed: another operator holds the Terraform state lock; "
-                "`olf infra state status` shows who."
-            )
-            return False
-        if attempt < policy.max_attempts:
-            delay = policy.delay_for_attempt(attempt)
-            log.warn(f"{description} failed on attempt {attempt}/{policy.max_attempts}; retrying in {delay:g}s...")
-        else:
-            log.error(f"{description} failed after {attempt} attempt(s).")
-        return True
-
-    return _predicate
 
 
 # The kubeadm Corefile the foundation's CoreDNS starts with: the same as
@@ -1369,15 +1373,24 @@ def platform_up(
 
     readers_to_wait_on: list[tuple[str, str]] = []
     if store_credentials is not None:
-        # The pods that read the key start inside the apply, so its namespaces and Secrets come first.
-        log.step("Creating the namespaces first, so the S3 store key exists before any pod reads it...")
-        tools.terraform.apply(
-            platform_dir,
-            var_files=var_files,
-            variables=variables,
-            extra_args=[f"-target={addr}" for addr in namespace_resources],
-            env=env,
-        )
+        # The pods that read the key start inside the apply, so its namespaces and Secrets come first. Only the missing
+        # ones: Terraform refuses a targeted apply while an upgrade's `moved` blocks are pending outside the targets.
+        missing = [
+            addr
+            for addr, namespace in namespace_resources.items()
+            if not kube_ops.namespace_exists(
+                tools.kubectl, namespace, context=config.kube_context, kubeconfig=config.paths.kubeconfig_path, env=env
+            )
+        ]
+        if missing:
+            log.step("Creating the namespaces first, so the S3 store key exists before any pod reads it...")
+            tools.terraform.apply(
+                platform_dir,
+                var_files=var_files,
+                variables=variables,
+                extra_args=[f"-target={addr}" for addr in missing],
+                env=env,
+            )
         readers_to_wait_on = external_store.write_secrets(config, tools, store_credentials, env=env)
 
     def _apply_once() -> None:
@@ -1406,7 +1419,7 @@ def platform_up(
     run_with_retry(
         _apply_once,
         policy=config.terraform.apply_retry,
-        retry_if=_retry_if_logging("Terraform apply", config.terraform.apply_retry),
+        retry_if=retry_if_logging("Terraform apply", config.terraform.apply_retry),
     )
 
     # Neither Helm nor Terraform waits on a Certificate's status, so a local CA

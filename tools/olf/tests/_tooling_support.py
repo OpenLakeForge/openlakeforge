@@ -11,7 +11,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from olf.common.tooling.docker import Docker
+from olf.common.tooling.helm import Helm
+from olf.common.tooling.kind import Kind
+from olf.common.tooling.kubectl import Kubectl
 from olf.common.tooling.process import Command, CommandResult, ProcessRunner
+from olf.common.tooling.resolver import PathExecutableResolver
+from olf.common.tooling.terraform import Terraform
+from olf.common.tooling.toolkit import Toolkit
 
 FAKE_SCRIPT_TEMPLATE = """#!/usr/bin/env python3
 import json
@@ -83,3 +90,25 @@ class RecordingRunner(ProcessRunner):
     @property
     def last_call(self) -> RecordedCall:
         return self.calls[-1]
+
+
+def _ok(stdout: str = "") -> CommandResult:
+    return CommandResult(argv=(), returncode=0, stdout=stdout, stderr="", duration_seconds=0.0)
+
+
+def _fail(stderr: str = "") -> CommandResult:
+    return CommandResult(argv=(), returncode=1, stdout="", stderr=stderr, duration_seconds=0.0)
+
+
+def _toolkit(runner: RecordingRunner) -> Toolkit:
+    tools = ("terraform", "docker", "kind", "kubectl", "helm", "aws", "az")
+    resolver = PathExecutableResolver(overrides={tool: Path(tool) for tool in tools})
+    return Toolkit(
+        runner=runner,
+        resolver=resolver,
+        terraform=Terraform(runner, resolver),
+        helm=Helm(runner, resolver),
+        kubectl=Kubectl(runner, resolver),
+        docker=Docker(runner, resolver),
+        kind=Kind(runner, resolver),
+    )

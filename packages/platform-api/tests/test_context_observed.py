@@ -11,23 +11,20 @@ from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Any
 
+import _context_fakes
 import pytest
-import test_context_reads
 from _alerting_fakes import FakeBucket
+from _context_fakes import SCHEMA, FakeEntities, _api, _client, _get
+from _dagster_fakes import HOUR, UNREACHABLE, ScheduledDagster, _tags, product_run, product_schedule
 from _declared_fakes import publish_project, replaced
 from conftest import Mint
 from fastapi.testclient import TestClient
-from test_context_published import SCHEMA, FakeEntities, _api
-from test_context_reads import _client, _get
-from test_health import ScheduledDagster
-from test_reads import UNREACHABLE
-from test_sla_routes import HOUR, _run, _schedule, _tags
 
 from openlakeforge_platform_api import observed_reads
 from openlakeforge_platform_api.settings import Settings
 
-bucket = test_context_reads.bucket
-viewer = test_context_reads.viewer
+bucket = _context_fakes.bucket
+viewer = _context_fakes.viewer
 
 COVERED = ["dim_account", "dim_channel", "dim_date", "dim_product", "dim_promotion", "fct_order_lines"]
 TABLES = "/api/v1/tables/"
@@ -76,8 +73,8 @@ def dagster() -> Iterator[ScheduledDagster]:
         {"name": f"{product}_pipeline", "description": "", "tags": _tags(product)}
         for product in ("sales_core", "order_revenue")
     ]
-    fake.schedules = [_schedule("sales_core"), _schedule("order_revenue")]
-    fake.runs = [_run("sales_core", 10), _run("order_revenue", 9)]
+    fake.schedules = [product_schedule("sales_core"), product_schedule("order_revenue")]
+    fake.runs = [product_run("sales_core", 10), product_run("order_revenue", 9)]
     yield fake
     fake.close()
 

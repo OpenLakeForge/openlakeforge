@@ -1,4 +1,4 @@
-# #799: the session's ID token reaches the platform API's route and no other.
+# The session's ID token reaches the platform API's route and no other.
 
 mock_provider "kubernetes" {}
 
@@ -79,7 +79,7 @@ run "another_issuer_requests_no_audience" {
   }
 }
 
-# #991: keys and codes go to the issuer's Service; the public URL stays the
+# Keys and codes go to the issuer's Service; the public URL stays the
 # token's iss and the login page.
 run "internal_url_skips_discovery_and_the_public_url" {
   command = plan

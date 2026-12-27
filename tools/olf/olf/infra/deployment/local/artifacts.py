@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from olf.common import log
+from olf.common import contract_state, log
 from olf.common.deployment.local.config import LocalDeploymentConfig
 from olf.infra.deployment import contract_env
 from olf.infra.deployment.revision_build import activate_deploy_project
@@ -34,11 +34,8 @@ def applied_contract_environment(
 
     Thin local-config adapter over `olf.infra.deployment.contract_env`.
     """
-    resolved_contract_terraform_dir = (
-        contract_terraform_dir
-        or Path(
-            (environ or os.environ).get("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", config.paths.platform_terraform_dir)
-        ).resolve()
+    resolved_contract_terraform_dir = contract_terraform_dir or contract_state.contract_terraform_dir(
+        environ or os.environ, config.paths.platform_terraform_dir
     )
     with contract_env.applied_contract_environment(
         contract_terraform_dir=resolved_contract_terraform_dir,

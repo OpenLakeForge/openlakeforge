@@ -59,7 +59,13 @@ class TlsForwarder:
                 client, _ = self._listener.accept()
             except OSError:
                 return
-            threading.Thread(target=self._serve, args=(client,), name="tls-forwarder-conn", daemon=True).start()
+            # Registered here, not in the thread: a reset between accept and the thread's start must cut it too.
+            with self._guard:
+                generation = self._generation
+                self._sockets.add(client)
+            threading.Thread(
+                target=self._serve, args=(client, generation), name="tls-forwarder-conn", daemon=True
+            ).start()
 
     def _track(self, generation: int, *sockets: socket.socket) -> bool:
         with self._guard:
@@ -68,10 +74,7 @@ class TlsForwarder:
             self._sockets.update(sockets)
             return True
 
-    def _serve(self, client: socket.socket) -> None:
-        with self._guard:
-            generation = self._generation
-            self._sockets.add(client)
+    def _serve(self, client: socket.socket, generation: int) -> None:
         upstream: ssl.SSLSocket | None = None
         try:
             raw = socket.create_connection((self._host, self._port), timeout=10)

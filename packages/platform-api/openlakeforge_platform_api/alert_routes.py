@@ -21,7 +21,6 @@ import logging
 import time
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
-from concurrent.futures import TimeoutError as FutureTimeout
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, Protocol
 from urllib.parse import urlsplit
@@ -43,6 +42,7 @@ from openlakeforge_services.dagster import DagsterClient
 from openlakeforge_services.logs import is_missing_key
 
 from openlakeforge_platform_api.alerting.store import STATE_OBJECT
+from openlakeforge_platform_api.deadline import DROPPED, _Deadline, within
 from openlakeforge_platform_api.models import AlertIncident, AlertStateStatus, StageAlertIncidents
 from openlakeforge_platform_api.pipeline_health import JobScope, job_scope
 
@@ -80,19 +80,11 @@ class _Missing(Exception):
 def _bounded[T](read: Callable[[], T], expires: float, pool: ThreadPoolExecutor = _READS) -> T:
     """`read`'s answer before `expires`, a monotonic time shared by the whole request so that its reads together keep
     to READ_DEADLINE_SECONDS."""
-
-    def run() -> T:
-        # A read queued behind stalled ones is dropped once its caller has stopped waiting.
-        if time.monotonic() >= expires:
-            raise _Unavailable("the read was dropped: its caller had stopped waiting")
-        return read()
-
-    answer = pool.submit(run)
     try:
-        return answer.result(timeout=max(expires - time.monotonic(), 0))
-    except FutureTimeout as exc:
-        answer.cancel()
-        raise _Unavailable(f"the read did not finish within the request's {READ_DEADLINE_SECONDS:g} s") from exc
+        return within(pool, expires, read)
+    except _Deadline as exc:
+        late = f"the read did not finish within the request's {READ_DEADLINE_SECONDS:g} s"
+        raise _Unavailable(DROPPED if exc.dropped else late) from exc
 
 
 def _read(store: StateStore, base_uri: str) -> bytes:

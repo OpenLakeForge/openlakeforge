@@ -37,12 +37,13 @@ are pinned and deployed only for stages that select DuckDB. Enforced by:
 `release/component-catalog.yaml` (#1991) and the gateway's claim manager
 (#1989).
 
-**D3. A pod starts when the Portal query page opens or on the first query,
-never at Dex sign-in.** It is deleted 15 minutes after the last query, and 8
-hours after creation whatever its activity. The claim sets
+**D3. A pod starts when a person begins to write SQL on the Portal query page or
+on the first query, never at Dex sign-in or when the page only opens.** It is
+deleted 15 minutes after the last query, and 8 hours after creation whatever its
+activity. The claim sets
 `lifecycle.shutdownTime` with `shutdownPolicy: Delete`; the gateway patches it
 forward on each query and caps it at creation plus 8 hours. Enforced by: the
-gateway's claim manager (#1989) and the Portal's page-open call
+gateway's claim manager (#1989) and the Portal's call on the first SQL written
 (OpenLakeForge/openlakeforge-portal#58).
 
 **D4. The pods run in their own namespace, `olf-<stage>-query`, not in the
@@ -59,11 +60,12 @@ Quack token, passed in the claim's `spec.env`, because agent-sandbox v1.0.15
 accepts only literal values there. The token is readable wherever claims,
 sandboxes or pods in `olf-<stage>-query` are readable. The namespace grants
 reading claims to the gateway alone, and the agent-sandbox controller has its
-own cluster-wide role. Three components with a cluster-wide right to read pods
-are accepted: cert-manager and Traefik, which already read every Secret (ADR
-0017 E4, E5), and kind's storage provisioner. cert-manager's chart can also
-create and delete pods, so it could start a pod with the gateway's label, which
-the NetworkPolicy would let through; this is by reading the rules, not tested.
+rights on them in the query namespaces only (ADR 0017 E7). Three components with
+a cluster-wide right to read pods are accepted: cert-manager and Traefik, which
+already read every Secret (ADR 0017 E4, E5), and kind's storage provisioner.
+cert-manager's chart can also create and delete pods, so it could start a pod
+with the gateway's label, which the NetworkPolicy would let through; this is by
+reading the rules, not tested.
 Any other reader fails the e2e. Each stage's pods share one wildcard
 certificate for `*.olf-<stage>-query.svc.cluster.local`, issued by the
 cluster's one ClusterIssuer `local-ca`; the gateway verifies the sidecar against
@@ -92,7 +94,7 @@ gateway, one replica in `olf-<stage>-query`, and its ServiceAccount there is bou
 that covers `sandboxclaims` only: no Secrets, no rights on
 pods, no exec. The Platform API gets no new Kubernetes rights. The gateway
 accepts calls only from the Platform API and runs one statement at a time per
-person. It has no listing routes: the Platform API lists a stage's schemas and
+person, which it stops 15 minutes after it started. It has no listing routes: the Platform API lists a stage's schemas and
 tables from Polaris's REST API with the person's own token (F60). Enforced by:
 the gateway's Role and NetworkPolicy (#1995), and `release/network-flows.yaml`.
 
@@ -102,7 +104,7 @@ the gateway's Role and NetworkPolicy (#1995), and `release/network-flows.yaml`.
   without notice until this ADR is `Binding`.
 - A stage without STS cannot select DuckDB (#1630 tracks lifting it).
 - A person's first query after the pod expired waits for it to start. The
-  Portal opening the pod on page open hides most of it.
+  Portal starting the pod as they begin to write SQL hides part of it.
 - The Quack token is a literal in the claim, so a cluster administrator can
   read every person's token. Their rights already include the pods.
 - One statement at a time per person: a second statement waits in the
@@ -141,3 +143,8 @@ the gateway's Role and NetworkPolicy (#1995), and `release/network-flows.yaml`.
 - 2026-12-22 (#1996): D8: schemas and tables are listed from Polaris's REST API.
 - 2026-12-23 (#1998): D5: names who besides the gateway and the controller can
   read a pod's Quack token, and why that is accepted.
+- 2026-12-24 (#888): D5: the agent-sandbox controller's rights are limited to the
+  query namespaces.
+- 2026-12-26 (#888): D3: the Portal starts the pod when the person begins to
+  write SQL, not when the query page opens.
+- 2026-12-27 (#888): D8: a statement is stopped 15 minutes after it started.

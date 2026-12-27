@@ -3,62 +3,9 @@
 from pathlib import Path
 
 import pytest
-from fake_openmetadata import FakeOpenMetadata
-from openlakeforge_services.governance import MetadataDeployer
+from _metadata_support import GOLD, GOVERNANCE, _deploy, _fake
 from openlakeforge_services.openmetadata import OpenMetadataError
 from openlakeforge_services.ownership import tag_operations
-from test_metadata_deployer import GOLD, _deployer, _descriptors, _Recorder
-
-GOVERNANCE = """\
-apiVersion: openlakeforge.io/v1beta2
-kind: Governance
-domains:
-  - name: sales
-    displayName: Sales
-    description: Sales domain
-    domainType: Consumer-aligned
-    owner: {type: team, ref: sales_data}
-    experts: [{type: user, ref: finance_analyst}]
-    classification: Internal
-    products:
-      - id: order_revenue
-        displayName: Sales Order Revenue
-        description: Revenue from orders.
-        type: REPORTS
-        tier: Tier2
-        lifecycle: PRODUCTION
-        classification: Confidential
-        reviewers: [{type: user, ref: finance_lead}]
-        termsOfUse: {allowed: [internal_reporting], prohibited: [external_redistribution]}
-"""
-
-
-def _fake(*, org_owner: bool = False) -> FakeOpenMetadata:
-    fake = FakeOpenMetadata()
-    fake.seed("teams", "sales_data", {"teamType": "Organization" if org_owner else "Group"})
-    for name in ("finance_analyst", "finance_lead"):
-        fake.seed("users", name, {})
-    fake.seed("tags", "Tier.Tier1", {})
-    fake.seed("tags", "Tier.Tier2", {})
-    fake.seed("tags", "Tier.Tier3", {})
-    fake.seed("tables", f"{GOLD}.order_revenue", {"columns": [{"name": "revenue", "description": "from dbt"}]})
-    return fake
-
-
-def _deploy(
-    root: Path, fake: FakeOpenMetadata, monkeypatch: pytest.MonkeyPatch, revision: str = "rev1"
-) -> MetadataDeployer:
-    paths = _descriptors(root)
-    paths[0].write_text(GOVERNANCE)
-    model = root / "gold" / "models" / "order_revenue" / "order_revenue.sql"
-    model.parent.mkdir(parents=True, exist_ok=True)
-    model.write_text("select 1")
-    deployer = _deployer(
-        root, allow_missing_assets=False, progress=_Recorder(), descriptor_paths=paths, revision=revision
-    )
-    monkeypatch.setattr(deployer.client, "request", fake.request)
-    deployer.deploy()
-    return deployer
 
 
 def _tag_names(entity: dict) -> set[str]:
@@ -176,7 +123,7 @@ def test_a_glossary_term_that_shares_a_classification_name_is_not_ours_to_touch(
 def test_a_team_listed_as_expert_fails_before_any_write(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     fake = _fake()
     monkeypatch.setattr(
-        "test_business_metadata.GOVERNANCE",
+        "_metadata_support.GOVERNANCE",
         GOVERNANCE.replace("{type: user, ref: finance_analyst}", "{type: team, ref: sales_data}"),
     )
 
@@ -220,7 +167,7 @@ def test_drift_reports_a_stale_tag_on_a_role_less_gold_table_whose_product_decla
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "test_business_metadata.GOVERNANCE",
+        "_metadata_support.GOVERNANCE",
         GOVERNANCE.replace("    classification: Internal\n", "")
         .replace("        tier: Tier2\n", "")
         .replace("        classification: Confidential\n", ""),

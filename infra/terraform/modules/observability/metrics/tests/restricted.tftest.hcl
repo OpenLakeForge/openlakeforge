@@ -1,4 +1,4 @@
-# Prometheus and kube-state-metrics pass Pod Security `restricted` (#1727). The provider sends run_as_non_root = false
+# Prometheus and kube-state-metrics pass Pod Security `restricted`. The provider sends run_as_non_root = false
 # when a container's security_context omits it, which overrides the pod's true, so each container sets it itself.
 
 mock_provider "kubernetes" {}

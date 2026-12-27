@@ -13,23 +13,45 @@ the product `campaign_performance`.
 
 Ownership follows the medallion layer:
 
-| Layer | Owned by | Directory | Built by |
-| --- | --- | --- | --- |
-| Bronze | A source | `lakehouse_code/bronze/<source>/` | dlt |
-| Silver | A domain | `lakehouse_code/silver/<domain>/` | Floe |
-| Gold | A data product | `lakehouse_code/gold/models/<product>/` | dbt-trino |
-| Dashboards | A dashboard | `lakehouse_code/dashboards/superset/<dashboard>/` | Superset |
+```text
+lakehouse_code/
+├── governance.yml                  domains and their data products       -> OpenMetadata
+├── bronze/<source>/                Bronze, owned by a source
+│   ├── source.yaml                 resource inventory
+│   ├── dlt/<source>.py             raw source to Bronze                  -> dlt
+│   └── examples/*.csv              seed data for the local demo
+├── silver/                         the Floe project: floe.yml, sources.yml
+│   └── <domain>/                   Silver, owned by a domain             -> Floe
+│       ├── domain.yml              domain defaults, sinks, reject policy
+│       └── contracts/<entity>.yml  one per entity: schema, primary key
+├── gold/                           the dbt project: dbt_project.yml, packages.yml, macros/
+│   └── models/
+│       ├── _sources/<domain>.yml   each domain's Silver, declared once
+│       └── <product>/              Gold, owned by a data product         -> dbt-trino
+│           ├── *.sql               Silver to Gold SQL
+│           └── schema.yml
+├── pipelines/
+│   ├── definitions.py              asset graph: Bronze, Floe, dbt        -> Dagster
+│   └── products.py                 per-product cadence and input overrides
+└── dashboards/superset/<dashboard>/  one bundle per dashboard            -> Superset
+    ├── metadata.yaml
+    └── charts/, dashboards/, datasets/, databases/
+```
 
 `lakehouse_code/governance.yml` names the domains and, nested under each, its
 products; each source has a `source.yaml`, and each dashboard is a bundle directory. OpenLakeForge
-derives every platform name from these, so you never create catalog namespaces
-or edit Terraform to register a product:
+derives every platform name from these, so a new source, domain or product needs
+no Terraform edit or platform apply, only the artifacts phase:
 
 | Derived name | Example | Shared by |
 | --- | --- | --- |
 | Silver namespace `<domain>_silver` | `marketing_silver` | Every product of the domain |
 | Gold namespace `<product>_gold` | `campaign_performance_gold` | The product only |
 | Dagster job `<product>_pipeline` | `campaign_performance_pipeline` | The product only |
+
+`olf infra catalog sync-namespaces`, part of every deploy, creates the
+namespaces before Floe, dbt or OpenMetadata use them. Bronze has no namespace,
+only files in the Bronze bucket.
 
 Every identifier matches `^[a-z][a-z0-9_]*$`, so `campaign_performance`, not
 `campaign-performance`. A product id is unique across the whole lakehouse.

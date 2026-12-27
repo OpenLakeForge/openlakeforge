@@ -30,7 +30,7 @@ from openlakeforge_services.base import ServiceClientError
 
 from olf.common import config, log
 from olf.infra import k8s, trino
-from olf.infra.e2e._dagster import DAGSTER_WEBSERVER_SERVICE_NAME
+from olf.infra.dagster import DAGSTER_WEBSERVER_SERVICE_NAME
 from olf.infra.e2e._shell import ENVIRONMENTS, E2EConfig, E2EError, load_provider_contracts_or_raise
 from olf.infra.e2e._trino import (
     PROBE_SCHEMA,

@@ -13,6 +13,8 @@ from typing import Any
 
 import pytest
 from _alerting_fakes import FakeBucket
+from _dagster_fakes import UNREACHABLE, FakeDagster, _as, job_tags
+from _dagster_fakes import _settings as _api_settings
 from conftest import Mint
 from fastapi.testclient import TestClient
 from openlakeforge_core.alerts import (
@@ -26,8 +28,6 @@ from openlakeforge_core.alerts import (
 )
 from openlakeforge_core.alerts_state import expire_outbox, record_attempt, record_delivery
 from openlakeforge_core.health import Scope
-from test_reads import UNREACHABLE, FakeDagster, _as, job_tags
-from test_reads import _settings as _api_settings
 
 from openlakeforge_platform_api import alert_routes
 from openlakeforge_platform_api.alerting.store import AlertStore

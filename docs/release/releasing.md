@@ -79,7 +79,8 @@ See [ADR 0008](../adr/0008-olf-owns-orchestration-and-toolchain.md).
 2. Add a `## [<version>]` entry to `CHANGELOG.md` with migration notes,
    replacing "Unreleased" with the release date.
 3. Merge to `main`. Confirm the latest run of
-   `.github/workflows/checks.yml` is green on `main`.
+   `.github/workflows/checks.yml` is green on `main`. Its smoke is cancelled for
+   a commit when newer ones land first: re-run that job, or release the newest.
 4. **Rehearse first**: trigger `.github/workflows/release.yml` via
    `workflow_dispatch` with `dry_run: true` (the default). Inspect the
    uploaded `release-dry-run-bundle-<version>` artifact — it should contain

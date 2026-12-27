@@ -5,17 +5,11 @@ from __future__ import annotations
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from olf.common.deployment.context import DeploymentContext
     from olf.infra.deployment.contract_env import ContractEnvironment
-
-
-def _contract_terraform_dir(default: Path) -> Path:
-    """Resolve the process-level contract-root override for standalone commands."""
-    return Path(os.environ.get("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", default)).resolve()
 
 
 @contextmanager
@@ -29,6 +23,7 @@ def provider_contract_environment(
     stage: str = "",
 ) -> Iterator[ContractEnvironment]:
     """Hydrate Terraform contracts for a command outside the full deploy flow."""
+    from olf.common.contract_state import contract_terraform_dir
     from olf.infra.commands.deployment import _build_context, _build_engine
     from olf.infra.deployment import contract_env
     from olf.infra.deployment.engine import is_cloud_provider, is_local_provider
@@ -51,7 +46,7 @@ def provider_contract_environment(
         # contracts yet", even after a real platform apply.
         with applied_contract_environment(
             deployment_provider.config,
-            contract_terraform_dir=_contract_terraform_dir(context.paths.platform_terraform_dir),
+            contract_terraform_dir=contract_terraform_dir(os.environ, context.paths.platform_terraform_dir),
             environ=deployment_provider.env,
         ) as contract_environment:
             yield contract_environment
@@ -59,7 +54,7 @@ def provider_contract_environment(
     if is_cloud_provider(deployment_provider):
         facts = deployment_provider.foundation_facts
         with contract_env.applied_contract_environment(
-            contract_terraform_dir=_contract_terraform_dir(context.paths.platform_terraform_dir),
+            contract_terraform_dir=contract_terraform_dir(os.environ, context.paths.platform_terraform_dir),
             repo_root=context.paths.repo_root,
             namespace=context.namespace,
             kube_context=facts.kube_context,

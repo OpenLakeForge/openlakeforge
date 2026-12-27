@@ -52,8 +52,11 @@ def test_destroy_variables_need_no_platform_api_image(tmp_path: Path) -> None:
     assert "platform_api_image" not in access_variables(unpublished_access_config(tmp_path, Provider.SCALEWAY), {})
 
 
-def test_a_published_origin_needs_no_platform_api_image(tmp_path: Path) -> None:
-    assert "platform_api_image" not in access_variables(published_access_config(tmp_path, Provider.SCALEWAY), {})
+def test_a_published_origin_fails_closed_without_an_image(tmp_path: Path) -> None:
+    config = published_access_config(tmp_path, Provider.SCALEWAY)
+
+    with pytest.raises(DeploymentPreconditionError, match="PLATFORM_API_IMAGE"):
+        require_platform_api_image(config, access_variables(config, {}))
 
 
 def test_without_access_there_is_no_image_and_no_error(tmp_path: Path) -> None:

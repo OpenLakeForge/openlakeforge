@@ -160,7 +160,7 @@ resource "kubernetes_deployment_v1" "gateway" {
   wait_for_rollout = false
 
   # The pod mounts the key at start, and the Job below creates it.
-  depends_on = [kubernetes_job_v1.gateway_key, kubernetes_role_binding_v1.gateway]
+  depends_on = [module.gateway_key, kubernetes_role_binding_v1.gateway]
 }
 
 resource "kubernetes_service_v1" "gateway" {

@@ -13,14 +13,11 @@ from typing import Any
 
 import pytest
 import yaml
-from _alerting_fakes import FakeBucket, everything
+from _alerting_fakes import BASE, A, FakeBucket, FakeNotifier, _settings, _told, everything
+from _dagster_fakes import UNREACHABLE, ScheduledDagster, _age_only, _tags, product_run, product_schedule
 from _declared_fakes import publish_project
 from openlakeforge_core.alerts import AlertKind
 from openlakeforge_services.dagster import DagsterClient
-from test_alerting import BASE, A, FakeNotifier, _settings, _told
-from test_health import ScheduledDagster
-from test_reads import UNREACHABLE
-from test_sla_routes import _age_only, _run, _schedule, _tags
 
 from openlakeforge_platform_api.alerting.run import run_once
 from openlakeforge_platform_api.alerting.store import AlertStore
@@ -36,7 +33,7 @@ def dagster() -> Iterator[ScheduledDagster]:
         {"name": f"{product}_pipeline", "description": "", "tags": _tags(product)}
         for product in ("sales_core", "order_revenue")
     ]
-    fake.schedules = [_schedule("sales_core"), _schedule("order_revenue")]
+    fake.schedules = [product_schedule("sales_core"), product_schedule("order_revenue")]
     yield fake
     fake.close()
 
@@ -67,7 +64,7 @@ def _evaluate(bucket: FakeBucket, url: str, notifier: FakeNotifier) -> Any:
 
 
 def _ran(dagster: ScheduledDagster, *, sales_core: float, order_revenue: float) -> None:
-    dagster.runs = [_run("sales_core", sales_core), _run("order_revenue", order_revenue)]
+    dagster.runs = [product_run("sales_core", sales_core), product_run("order_revenue", order_revenue)]
 
 
 def _breaches(notifier: FakeNotifier) -> list[tuple[str, dict[str, Any]]]:
@@ -152,7 +149,7 @@ def test_a_stopped_schedule_closes_an_open_breach_without_a_notification(dagster
     _evaluate(bucket, f"{dagster.url}/graphql", notifier)
     told = _breaches(notifier)
 
-    dagster.schedules = [_schedule("sales_core", status="STOPPED"), _schedule("order_revenue")]
+    dagster.schedules = [product_schedule("sales_core", status="STOPPED"), product_schedule("order_revenue")]
     _evaluate(bucket, f"{dagster.url}/graphql", notifier)
 
     # sales_core's deadline is suspended, so its breach closes silently. order_revenue still reads the old data

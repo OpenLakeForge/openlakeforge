@@ -45,8 +45,8 @@ Iceberg) -> dbt-trino (Gold Iceberg) -> Trino -> Superset`. Enforced by:
 | Gold transformation | dbt-trino, executing through Trino by default (D6) |
 | Query engine | Trino: the analytics query path and the default Gold compute engine; DuckDB can answer people's SQL as an experiment (D6, ADR 0026) |
 | Orchestration | Dagster (ADR 0006) |
-| Catalog | Apache Polaris (local, Azure) · AWS Glue (AWS) (ADR 0003, ADR 0010) |
-| Object storage | SeaweedFS (local, D7) · Amazon S3 (AWS); per-layer buckets (ADR 0004) |
+| Catalog | Apache Polaris (every provider but AWS) · AWS Glue (AWS) (ADR 0003, ADR 0010) |
+| Object storage | SeaweedFS (local, on-prem, Azure; D7) · your own S3 store (on-prem) · the provider's Object Storage (Scaleway, OVHcloud) · Amazon S3 (AWS); per-layer buckets (ADR 0004) |
 | Metadata database | In-cluster PostgreSQL · Amazon RDS; for Dagster, OpenMetadata, Superset and Polaris |
 | Governance | OpenMetadata, optional (ADR 0007) |
 | Dashboards | Superset, optional (D8) |
@@ -61,9 +61,8 @@ Iceberg) -> dbt-trino (Gold Iceberg) -> Trino -> Superset`. Enforced by:
 `spec.compute.engine: polars`, `duckdb` or `spark` (ADR 0011 D1) builds Gold
 instead, in a Kubernetes Job per product (ADR 0025): with dbt-polars, with
 DuckDB, or with dbt-spark running Spark in local mode. Trino still answers
-queries and, only on AWS and Azure, runs Gold maintenance; where Polaris
-catalogs Gold, the run pod maintains it with Floe through PyIceberg (ADR 0025,
-#1975). `spec.query.engine: duckdb` can answer people's SQL
+queries. Table maintenance has its own setting, `spec.maintenance.engine`
+(ADR 0025, #173). `spec.query.engine: duckdb` can answer people's SQL
 in the Portal and `olf query` instead, as an experiment (ADR 0026). DuckDB
 computes each model and does not write it.
 DuckDB's Iceberg writer has no `CREATE OR REPLACE`, so openlakeforge_dbt's
@@ -79,7 +78,9 @@ sized for transformation load, not only for interactive queries. Enforced by:
 `lakehouse_code/gold/dbt_project.yml`, checked by
 `tools/olf/tests/common/test_dbt.py`, and for DuckDB
 `packages/runtime/openlakeforge_runtime/dbt/duckdb_iceberg.py`, checked by
-`tools/olf/tests/runtime/test_duckdb_iceberg.py`.
+`tools/olf/tests/runtime/test_duckdb_iceberg.py`. Table maintenance is
+`packages/runtime/openlakeforge_runtime/iceberg_maintenance.py`, checked by
+`tools/olf/tests/runtime/test_iceberg_maintenance.py`.
 
 **D7. Local object storage is SeaweedFS**, from its upstream Helm chart with no
 S3-compatibility workarounds. Enforced by: the `seaweedfs` chart pin in
@@ -156,3 +157,5 @@ Enforced by: `olf check components`.
   driver, with no OpenLakeForge code and no Trino partition patch; the sign-in
   and Trino settings are a ConfigMap, using Superset 7's own logout redirect and
   `Public` role.
+- 2026-12-27 (#173): D6: table maintenance has its own engine setting; Floe no
+  longer does it.

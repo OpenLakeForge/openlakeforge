@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from _tooling_support import RecordedCall, RecordingRunner
+from _tooling_support import RecordedCall, RecordingRunner, _fail, _ok
 
 from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
 from olf.common.tooling.kubectl import Kubectl
@@ -22,14 +22,6 @@ def _kubectl(runner: RecordingRunner) -> Kubectl:
 
 def _terraform(runner: RecordingRunner) -> Terraform:
     return Terraform(runner, PathExecutableResolver(overrides={"terraform": Path("terraform")}))
-
-
-def _ok(stdout: str = "") -> CommandResult:
-    return CommandResult(argv=(), returncode=0, stdout=stdout, stderr="", duration_seconds=0.0)
-
-
-def _fail(stderr: str = "") -> CommandResult:
-    return CommandResult(argv=(), returncode=1, stdout="", stderr=stderr, duration_seconds=0.0)
 
 
 _NOT_IN_STATE = "Error: No instance found for the given address!"

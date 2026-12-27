@@ -20,177 +20,79 @@ locals {
   })
 }
 
-resource "kubernetes_service_account_v1" "superset_users" {
-  count = length(var.superset_service_users) == 0 ? 0 : 1
+# A new stage or script runs the Job again; it keeps every password that exists.
+module "superset_users" {
+  source = "../../security/secret-job"
+  count  = length(var.superset_service_users) == 0 ? 0 : 1
 
-  metadata {
-    name      = "${var.release_name}-superset-users"
-    namespace = var.namespace
-    labels    = local.superset_users_labels
-  }
-}
-
-# `create` cannot be limited by resourceNames (Exception E1, ADR 0017); the rest is.
-resource "kubernetes_role_v1" "superset_users_source" {
-  count = length(var.superset_service_users) == 0 ? 0 : 1
-
-  metadata {
-    name      = "${var.release_name}-superset-users"
-    namespace = var.namespace
-    labels    = local.superset_users_labels
-  }
-  rule {
-    api_groups = [""]
-    resources  = ["secrets"]
-    verbs      = ["create"]
-  }
-  rule {
-    api_groups     = [""]
-    resources      = ["secrets"]
-    resource_names = values(local.superset_sources)
-    verbs          = ["get"]
-  }
-}
-
-resource "kubernetes_role_binding_v1" "superset_users_source" {
-  count = length(var.superset_service_users) == 0 ? 0 : 1
-
-  metadata {
-    name      = kubernetes_role_v1.superset_users_source[0].metadata[0].name
-    namespace = var.namespace
-    labels    = local.superset_users_labels
-  }
-  role_ref {
-    api_group = "rbac.authorization.k8s.io"
-    kind      = "Role"
-    name      = kubernetes_role_v1.superset_users_source[0].metadata[0].name
-  }
-  subject {
-    kind      = "ServiceAccount"
-    name      = kubernetes_service_account_v1.superset_users[0].metadata[0].name
-    namespace = var.namespace
-  }
-}
-
-resource "kubernetes_role_v1" "superset_users_target" {
-  for_each = var.superset_service_users
-
-  metadata {
-    name      = "${var.release_name}-superset-users"
-    namespace = each.value
-    labels    = local.superset_users_labels
-  }
-  rule {
-    api_groups = [""]
-    resources  = ["secrets"]
-    verbs      = ["create"]
-  }
-  rule {
-    api_groups     = [""]
-    resources      = ["secrets"]
-    resource_names = [local.superset_stage_secret]
-    verbs          = ["get", "patch"]
-  }
-}
-
-resource "kubernetes_role_binding_v1" "superset_users_target" {
-  for_each = var.superset_service_users
-
-  metadata {
-    name      = kubernetes_role_v1.superset_users_target[each.key].metadata[0].name
-    namespace = each.value
-    labels    = local.superset_users_labels
-  }
-  role_ref {
-    api_group = "rbac.authorization.k8s.io"
-    kind      = "Role"
-    name      = kubernetes_role_v1.superset_users_target[each.key].metadata[0].name
-  }
-  subject {
-    kind      = "ServiceAccount"
-    name      = kubernetes_service_account_v1.superset_users[0].metadata[0].name
-    namespace = var.namespace
-  }
-}
-
-resource "kubernetes_job_v1" "superset_users" {
-  count = length(var.superset_service_users) == 0 ? 0 : 1
-
-  metadata {
-    # A new stage or script runs the Job again; it keeps every password that exists.
-    name      = "${var.release_name}-superset-users-${substr(sha256("${local.superset_users_script}${var.bootstrap_job_image}"), 0, 10)}"
-    namespace = var.namespace
-    labels    = local.superset_users_labels
-  }
-
-  spec {
-    backoff_limit = 3
-
-    template {
-      metadata {
-        labels = merge(local.superset_users_labels, {
-          "openlakeforge.io/job"       = "platform-api-superset-users"
-          "openlakeforge.io/readiness" = "required"
-        })
+  name           = "${var.release_name}-superset-users"
+  namespace      = var.namespace
+  image          = var.bootstrap_job_image
+  script         = local.superset_users_script
+  container_name = "superset-users"
+  job_label      = "platform-api-superset-users"
+  labels         = local.superset_users_labels
+  roles = merge(
+    { source = { namespace = var.namespace, secret_names = values(local.superset_sources) } },
+    {
+      for stage, namespace in var.superset_service_users :
+      stage => {
+        namespace    = namespace
+        secret_names = [local.superset_stage_secret]
+        extra_rules = [
+          { api_groups = [""], resources = ["secrets"], resource_names = [local.superset_stage_secret], verbs = ["patch"] },
+        ]
       }
+    },
+  )
+}
 
-      spec {
-        restart_policy       = "Never"
-        service_account_name = kubernetes_service_account_v1.superset_users[0].metadata[0].name
+moved {
+  from = kubernetes_service_account_v1.superset_users[0]
+  to   = module.superset_users[0].kubernetes_service_account_v1.this
+}
 
-        # Pod Security restricted (#1727): the image runs as root, so use `nobody`. kubectl caches discovery under $HOME,
-        # which is `/` for that user, so HOME points at /tmp.
-        security_context {
-          run_as_non_root = true
-          run_as_user     = 65534
-          run_as_group    = 65534
-          seccomp_profile {
-            type = "RuntimeDefault"
-          }
-        }
+moved {
+  from = kubernetes_job_v1.superset_users[0]
+  to   = module.superset_users[0].kubernetes_job_v1.this
+}
 
-        container {
-          name    = "superset-users"
-          image   = var.bootstrap_job_image
-          command = ["/bin/sh", "-ec"]
-          args    = [local.superset_users_script]
+moved {
+  from = kubernetes_role_v1.superset_users_source[0]
+  to   = module.superset_users[0].kubernetes_role_v1.this["source"]
+}
 
-          env {
-            name  = "HOME"
-            value = "/tmp"
-          }
+moved {
+  from = kubernetes_role_binding_v1.superset_users_source[0]
+  to   = module.superset_users[0].kubernetes_role_binding_v1.this["source"]
+}
 
-          security_context {
-            run_as_non_root            = true
-            allow_privilege_escalation = false
-            capabilities {
-              drop = ["ALL"]
-            }
-          }
+moved {
+  from = kubernetes_role_v1.superset_users_target["dev"]
+  to   = module.superset_users[0].kubernetes_role_v1.this["dev"]
+}
 
-          resources {
-            requests = {
-              cpu    = "10m"
-              memory = "32Mi"
-            }
-            limits = {
-              memory = "128Mi"
-            }
-          }
-        }
-      }
-    }
-  }
+moved {
+  from = kubernetes_role_binding_v1.superset_users_target["dev"]
+  to   = module.superset_users[0].kubernetes_role_binding_v1.this["dev"]
+}
 
-  wait_for_completion = true
+moved {
+  from = kubernetes_role_v1.superset_users_target["uat"]
+  to   = module.superset_users[0].kubernetes_role_v1.this["uat"]
+}
 
-  timeouts {
-    create = "5m"
-    update = "5m"
-  }
+moved {
+  from = kubernetes_role_binding_v1.superset_users_target["uat"]
+  to   = module.superset_users[0].kubernetes_role_binding_v1.this["uat"]
+}
 
-  depends_on = [
-    kubernetes_role_binding_v1.superset_users_source,
-    kubernetes_role_binding_v1.superset_users_target,
-  ]
+moved {
+  from = kubernetes_role_v1.superset_users_target["prod"]
+  to   = module.superset_users[0].kubernetes_role_v1.this["prod"]
+}
+
+moved {
+  from = kubernetes_role_binding_v1.superset_users_target["prod"]
+  to   = module.superset_users[0].kubernetes_role_binding_v1.this["prod"]
 }

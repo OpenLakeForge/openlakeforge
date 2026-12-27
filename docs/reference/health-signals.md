@@ -286,7 +286,8 @@ Each stage's pass is confined to that stage:
 - Its ops-bucket key, `openlakeforge-quality-sync-<stage>`, can `Read` and
   `List` that stage's `run-artifacts/quality/` and `Read`, `Write` and `List`
   that stage's `quality-sync/`. It cannot read another stage's evidence, write a
-  manifest, or reach anything else in the bucket.
+  manifest, or read anything else in the bucket. On Scaleway its `List` covers
+  all of `activations/<stage>/` (see [Storage identities](storage-identities.md#how-keys-are-made-on-scaleway)).
 - The pass is configured with that stage's activation prefix and database root
   (`polaris.lakehouse_<stage>`). A prefix or root of another stage is refused
   before any request, so a DEV pass cannot write PROD tables or PROD state.

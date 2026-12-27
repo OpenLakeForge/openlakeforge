@@ -1,4 +1,4 @@
-"""`olf jobs usage`: what a run used, and the smallest size of `jobs.yml` that holds it (#1944)."""
+"""`olf jobs usage`: what a run used, and the smallest size of `jobs.yml` that holds it."""
 
 from __future__ import annotations
 

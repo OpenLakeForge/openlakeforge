@@ -247,7 +247,7 @@ def check_person_access(
     if run is None:
         log.info(
             "Skipping the person-access checks: the contract has no query route for people. A stage with no Trino "
-            "has none: people query its DuckDB engine, whose grant checks are the engine's own (#1998)."
+            "has none: people query its DuckDB engine, whose grant checks are the engine's own."
         )
         return
     roles = {role for role in logins if role is not None and role in data_access}

@@ -2,58 +2,25 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 from typing import Any
 
+import _context_fakes
 import pytest
 from _alerting_fakes import FakeBucket
+from _context_fakes import OPS, TRINO, _client, _get, _headers
 from _declared_fakes import publish_project, replaced
-from conftest import ROLE_MAPPING, Mint, bearer
+from conftest import Mint
 from fastapi.testclient import TestClient
 
-from openlakeforge_platform_api.app import create_app
 from openlakeforge_platform_api.settings import QueryEndpointSetting, QueryGatewaySetting, Settings
 
-OPS = "olf-ops"
-TRINO = "https://trino.example.com/v1/statement"
-
-
-def _headers(mint: Mint, role: str) -> dict[str, str]:
-    return bearer(mint(groups=list(ROLE_MAPPING[role])))
-
-
-@pytest.fixture
-def bucket() -> FakeBucket:
-    fake = FakeBucket()
-    publish_project(fake, stage="dev")
-    return fake
-
-
-def _client(settings: Settings, bucket: FakeBucket, **extra: Any) -> TestClient:
-    values: dict[str, Any] = {
-        "stages": ("dev", "prod"),
-        "ops_bucket": OPS,
-        "openmetadata_url": "http://openmetadata.invalid",
-        "query_endpoints": {"dev": QueryEndpointSetting(TRINO, "lakehouse_dev")},
-        **extra,
-    }
-    return TestClient(create_app(replace(settings, **values), files_store=bucket))  # type: ignore[arg-type]
+bucket = _context_fakes.bucket
+viewer = _context_fakes.viewer
 
 
 @pytest.fixture
 def client(settings: Settings, bucket: FakeBucket) -> TestClient:
     return _client(settings, bucket)
-
-
-@pytest.fixture
-def viewer(mint: Mint) -> dict[str, str]:
-    return _headers(mint, "viewer")
-
-
-def _get(client: TestClient, path: str, headers: dict[str, str], **params: Any) -> Any:
-    response = client.get(f"/api/v1/stages/dev/{path}", headers=headers, params=params)
-    assert response.status_code == 200, response.text
-    return response.json()
 
 
 # --- glossary ---------------------------------------------------------------------------------------------------

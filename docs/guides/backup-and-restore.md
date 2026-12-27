@@ -142,7 +142,9 @@ In order:
 5. Makes each bucket equal to the backup's. Objects written after the backup
    are deleted, because the pipelines read whatever a prefix holds and would
    ingest a stray file as data. The listing is compared with the inventory by
-   key and size.
+   key and size. The exception is the ops bucket's logs under
+   `activations/<stage>/logs/v2/` and `platform/logs/v2/`: the log collector
+   keeps running, so a log the backup does not hold is left there.
 6. Scales back up: the shared services, then the stages, the daemons last.
    Resumes the CronJobs.
 7. Reconciles the platform (the platform phase) and reactivates, in each stage,
@@ -164,9 +166,10 @@ replaces everything and remembers each replica count.
 
 A backup holds `local-ca` only when the routes serve HTTPS with it
 (`spec.access.tls: local-ca`), because browsers trust that CA. A new cluster
-mints a CA of its own, and restore puts the backed-up one back, so a machine
-that trusted the old cluster's CA trusts the restored one again. If you trusted
-the new cluster's CA before the restore, trust the current one:
+mints a CA of its own, under its own name, and restore puts the backed-up one
+back under the name it had, so a machine that trusted the old cluster's CA
+trusts the restored one again. If you trusted the new cluster's CA before the
+restore, trust the current one:
 
 ```bash
 olf infra access trust

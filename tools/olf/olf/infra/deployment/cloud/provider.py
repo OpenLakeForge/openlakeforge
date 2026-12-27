@@ -21,7 +21,6 @@ import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from functools import cached_property
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from olf.common.deployment.inspection import DoctorItem, DoctorReport, base_report, docker_health
@@ -320,12 +319,10 @@ class CloudProvider:
                 missing, detail = True, str(exc)
             items.append(DoctorItem("foundation state", not missing, detail))
         if phase in (DeploymentPhase.ALL, DeploymentPhase.ARTIFACTS):
-            from olf.common.contract_state import load_provider_contracts
+            from olf.common.contract_state import contract_terraform_dir, load_provider_contracts
             from olf.common.provider_contracts import ProviderContractError
 
-            contract_dir = Path(
-                self._environ.get("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", self.config.paths.platform_terraform_dir)
-            ).resolve()
+            contract_dir = contract_terraform_dir(self._environ, self.config.paths.platform_terraform_dir)
             try:
                 # environ=self._environ (not bare os.environ): an installed
                 # distribution's platform state lives under OLF_HOME, not

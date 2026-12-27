@@ -15,15 +15,9 @@ removed {
   }
 }
 
-# Polaris signs the OAuth tokens it issues. Without a configured key the chart
-# generates an in-memory one on every start, so a restart invalidates every
-# token Trino (and other clients) hold and writes fail until Trino restarts.
-# The key is created in-cluster, only if missing, so Terraform never holds the
-# value (#181, docs/architecture/identity/identity-credentials.md) and a redeploy does
-# not rotate it. Rotation is deleting the Secret and re-running the Job.
-# The root client secret is created by the same Job for the same reason (#400).
-# Replacing it is not just deleting the Secret: the metastore keeps the root
-# credential it was bootstrapped with.
+# Without a configured signing key, every Polaris restart invalidates all issued tokens. Created in-cluster
+# only if missing (docs/architecture/identity/identity-credentials.md). To rotate the key, delete its Secret and
+# re-run the Job. That does not rotate the root client secret: the metastore keeps the one it was bootstrapped with.
 locals {
   token_broker_secret = "${var.release_name}-token-broker"
   token_broker_script = <<-SH
@@ -64,7 +58,7 @@ resource "kubernetes_job_v1" "token_broker_key" {
         restart_policy       = "Never"
         service_account_name = kubernetes_service_account_v1.bootstrap.metadata[0].name
 
-        # Pod Security restricted (#1727): the image runs as root, so use `nobody`. kubectl caches discovery under $HOME,
+        # Pod Security restricted: the image runs as root, so use `nobody`. kubectl caches discovery under $HOME,
         # which is `/` for that user, so HOME points at /tmp.
         security_context {
           run_as_non_root = true
@@ -159,15 +153,9 @@ resource "helm_release" "polaris" {
           }
         }
       }
-      # Vended storage credentials (ADR 0019) last 15 minutes rather than
-      # Polaris's default hour, the least SeaweedFS's STS issues, so a person
-      # removed from a team stops reading loaded tables soon after. A cached
-      # credential is handed out with at least 10 minutes left.
-      #
-      # Trino drops an Iceberg view or table through the REST catalog as a
-      # purge, which Polaris refuses by default; dbt's incremental models drop
-      # their __dbt_tmp view on every run and failed with "Failed to drop
-      # view". Purge removes only the dropped object's own files.
+      # Vended credentials last 15 minutes, the least SeaweedFS's STS issues, so a removed person soon stops reading
+      # (ADR 0019). Drop with purge is on because Trino drops views and tables that way (dbt drops a view on every
+      # run); it removes only the dropped object's own files.
       features = {
         STORAGE_CREDENTIAL_DURATION_SECONDS       = 900
         STORAGE_CREDENTIAL_CACHE_DURATION_SECONDS = 300

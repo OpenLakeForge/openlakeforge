@@ -10,17 +10,9 @@ terraform {
   }
 }
 
-# Terraform owns everything on Scaleway that holds no secret: the buckets, one IAM
-# application per identity and the bucket policies that say what each may do. The
-# API keys are the only secret, so the in-cluster Job in credentials.tf mints them
-# and no key value enters state, outputs or the contract (ADR 0014).
-#
-# Verified live (2026-12-07): an application needs both. Without an IAM policy a
-# bucket policy alone gives it AccessDenied. The IAM policy is project-wide, so on a
-# bucket with no policy the application could do everything its permission sets
-# allow; once a bucket has a policy, that policy scopes access to the prefixes it
-# names. So every bucket this module creates carries a policy, and the permission
-# sets below are the ceiling, never the scope.
+# Terraform owns what holds no secret; the Job in credentials.tf mints the API keys (ADR 0014). The IAM
+# policy is project-wide, so every bucket here carries a policy that scopes it
+# (docs/reference/storage-identities.md).
 locals {
   labels = {
     "app.kubernetes.io/name"       = "scaleway-object-storage"
@@ -28,10 +20,10 @@ locals {
     "openlakeforge.io/component"   = "storage"
   }
 
-  # The rows (identity, Secret, namespaces, grants) come from the identity module the OVHcloud store reads too; the
+  # The rows (identity, Secret, namespaces, grants) are those of modules/storage/identities, computed by the root; the
   # resources below turn each into an IAM application, an IAM policy and bucket policy statements. A prefix ends in
   # `/` (variable validation), so the `*` appended to it stays under it; an empty prefix is the whole bucket.
-  identities_by_name = { for identity in module.identities.rows : identity.name => identity }
+  identities_by_name = { for identity in var.identities.rows : identity.name => identity }
 
   # Write includes delete, as it does on SeaweedFS: Iceberg maintenance and dbt rebuilds remove objects.
   object_actions = {
@@ -49,41 +41,40 @@ locals {
     )
   }
 
-  granted_buckets = toset(flatten([for identity in module.identities.rows : [for grant in identity.grants : grant.bucket]]))
+  granted_buckets = toset(flatten([for identity in var.identities.rows : [for grant in identity.grants : grant.bucket]]))
 
   # A listing is granted on the bucket, and a prefix-scoped row narrows it with an `s3:prefix` condition, one pattern
   # per granted prefix. Verified live (2026-12-07): `Resource = ["<bucket>/prefix/*"]` is rejected by PutBucketPolicy
   # (MalformedPolicy), and the condition allows `Prefix="allowed/"` while denying no prefix and `Prefix="other/"`.
+  # The quality reconciler lists its stage's whole ops prefix instead of its two prefixes in it, so its listing is the
+  # stage key's statement. It reads more object names of its own stage; its object grants stay narrow.
+  quality_sync_prefix = "openlakeforge-quality-sync-"
   listed_prefixes = {
-    for identity in module.identities.rows : identity.name => {
+    for identity in var.identities.rows : identity.name => {
       for bucket in var.bucket_names : bucket => distinct([
-        for grant in identity.grants : "${grant.prefix}*" if grant.bucket == bucket && contains(grant.verbs, "List")
+        for grant in identity.grants :
+        startswith(identity.name, local.quality_sync_prefix) ? "activations/${trimprefix(identity.name, local.quality_sync_prefix)}/*" : "${grant.prefix}*"
+        if grant.bucket == bucket && contains(grant.verbs, "List")
       ])
     }
   }
 
-  # A Scaleway bucket policy holds at most 10 statements and has no `...IfExists` condition, so a prefix-scoped
-  # listing needs a statement of its own (#1947). Three rules keep the count down, and none widens what a pod reaches:
-  # - an identity's grants with the same verbs share one statement, over all their prefixes;
-  # - a whole-bucket grant is one statement for its objects and its listing;
-  # - where a workload holds a whole bucket (the platform API's files key holds ops), its other keys that have a grant
-  #   on that bucket join that statement instead of their narrower ones: the pod already holds the wider key. Each
-  #   key's IAM permission sets still cap it, so a read-only key stays read-only.
-  # Statements that then differ only by principal are one statement.
+  # A Scaleway bucket policy holds at most 10 statements, so grants are merged; which merges are safe:
+  # docs/reference/storage-identities.md.
   full_verbs = ["List", "Read", "Write"]
   full_grant_buckets = {
-    for identity in module.identities.rows : identity.name => toset([
+    for identity in var.identities.rows : identity.name => toset([
       for grant in identity.grants : grant.bucket if grant.prefix == "" && length(setsubtract(local.full_verbs, grant.verbs)) == 0
     ])
   }
   workload_full_buckets = {
-    for identity in module.identities.rows : identity.workload => local.full_grant_buckets[identity.name]...
+    for identity in var.identities.rows : identity.workload => local.full_grant_buckets[identity.name]...
   }
 
   # Each identity's statements on each bucket it has a grant on, as a body (actions, resources, condition) and its
   # principal; `body` is JSON so that statements with the same body group below.
   identity_statements = flatten([
-    for identity in module.identities.rows : [
+    for identity in var.identities.rows : [
       # Only buckets this module creates: a grant on another is refused by the precondition below.
       for bucket in distinct([for grant in identity.grants : grant.bucket if contains(var.bucket_names, grant.bucket)]) : (
         contains(flatten([for buckets in local.workload_full_buckets[identity.workload] : tolist(buckets)]), bucket)
@@ -133,24 +124,6 @@ locals {
   }
 }
 
-module "identities" {
-  source = "../identities"
-
-  namespace                      = var.namespace
-  workload_namespaces            = var.workload_namespaces
-  credentials_secret_name        = var.credentials_secret_name
-  bucket_names                   = var.bucket_names
-  stage_credentials              = var.stage_credentials
-  log_reader_credentials         = var.log_reader_credentials
-  quality_reader_credentials     = var.quality_reader_credentials
-  quality_sync_credentials       = var.quality_sync_credentials
-  audit_writer_credentials       = var.audit_writer_credentials
-  log_collector_credentials      = var.log_collector_credentials
-  alerts_credentials             = var.alerts_credentials
-  alert_state_reader_credentials = var.alert_state_reader_credentials
-  files_credentials              = var.files_credentials
-}
-
 resource "scaleway_object_bucket" "this" {
   for_each = toset(var.bucket_names)
 
@@ -159,6 +132,28 @@ resource "scaleway_object_bucket" "this" {
   project_id    = var.project_id
   force_destroy = var.force_destroy
   tags          = var.tags
+
+  # A killed writer's unfinished upload is billed until aborted. No prefix: it removes no object.
+  lifecycle_rule {
+    id      = "abort-unfinished-uploads"
+    enabled = true
+
+    abort_incomplete_multipart_upload_days = 7
+  }
+
+  dynamic "lifecycle_rule" {
+    for_each = try(var.object_retention.bucket, null) == each.key ? var.object_retention.days_by_prefix : {}
+
+    content {
+      id      = "expire-${lifecycle_rule.key}"
+      prefix  = lifecycle_rule.key
+      enabled = true
+
+      expiration {
+        days = lifecycle_rule.value
+      }
+    }
+  }
 }
 
 # Application names are unique in the organization, so the deployment name leads.

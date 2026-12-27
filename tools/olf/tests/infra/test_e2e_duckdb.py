@@ -44,7 +44,13 @@ def test_claims_keep_the_subject_and_never_the_quack_token(monkeypatch: pytest.M
     listing = {
         "items": [
             {
-                "metadata": {"name": "duckdb-a-1", "annotations": {_duckdb.SUBJECT_ANNOTATION: "sub-a"}},
+                "metadata": {
+                    "name": "duckdb-a-1",
+                    "annotations": {
+                        _duckdb.SUBJECT_ANNOTATION: "sub-a",
+                        _duckdb.CREATED_ANNOTATION: "2026-12-22T02:00:00Z",
+                    },
+                },
                 "spec": {
                     "env": [{"name": "QUACK_TOKEN", "value": "secret-token"}],
                     "lifecycle": {"shutdownTime": "2026-12-22T10:00:00Z"},

@@ -364,8 +364,8 @@ def test_resolve_policy_maps_product_jobs(policy: Any) -> None:
     assert resolved.for_job("order_revenue_pipeline")["freshness"].options == Freshness(
         timedelta(hours=26), timedelta(hours=30)
     )
-    assert resolved.for_job("gold_maintenance")["quality"].options == Quality("error")
-    assert _kinds(resolved.for_job("silver_maintenance")) == _kinds(resolved.unmatched)
+    assert resolved.for_job("iceberg_maintenance")["quality"].options == Quality("error")
+    assert _kinds(resolved.for_job("iceberg_maintenance")) == _kinds(resolved.unmatched)
 
 
 def test_resolve_policy_silent_unless_declared() -> None:
@@ -373,7 +373,7 @@ def test_resolve_policy_silent_unless_declared() -> None:
     resolved = resolve_policy(only_sales, GOVERNANCE, "prod")
     assert resolved.for_job("order_revenue_pipeline")
     assert resolved.for_job("inventory_reliability_pipeline") == {}
-    assert resolved.for_job("gold_maintenance") == {}
+    assert resolved.for_job("iceberg_maintenance") == {}
 
 
 def test_load_alert_policy_reports_the_path(tmp_path: Path) -> None:

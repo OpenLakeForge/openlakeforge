@@ -10,9 +10,10 @@ from collections.abc import Callable, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 
-from olf.common import config, log
+from olf.common import config, contract_state, log
 from olf.common.deployment.context import DeploymentContext, Profile
 from olf.common.deployment.errors import DeploymentError
+from olf.common.profile import Provider
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra import e2e
 from olf.infra.deployment import contract_env
@@ -39,7 +40,8 @@ def run(
     kubeconfig_path = Path(env.get("LOCAL_KUBECONFIG_PATH", root / ".tmp/kubeconfigs/local.yaml"))
     # No namespace override: the local root derives its namespaces from the
     # resolved topology, and the smoke suite must target what it deployed.
-    context = DeploymentContext.local(
+    context = DeploymentContext.for_provider(
+        Provider.LOCAL,
         repo_root=root,
         profile=Profile.SLIM,
         cluster_name=cluster_name,
@@ -62,11 +64,7 @@ def run(
             # `resolve_kubeconfig_path`), or this unconditionally
             # overwrites it back to the context default.
             kubeconfig_override = config.env("KUBECONFIG", environ=env)
-            contract_terraform_dir = Path(
-                config.env(
-                    "OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", str(context.paths.platform_terraform_dir), environ=env
-                )
-            )
+            contract_terraform_dir = contract_state.contract_terraform_dir(env, context.paths.platform_terraform_dir)
             with contract_env.applied_contract_environment(
                 contract_terraform_dir=contract_terraform_dir,
                 repo_root=root,

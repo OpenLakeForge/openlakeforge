@@ -4,11 +4,14 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
 duckdb = pytest.importorskip("duckdb")
 pytest.importorskip("dbt.adapters.duckdb")
 pytest.importorskip("sqlalchemy")  # PyIceberg's SQL catalog stands in for Polaris
-from openlakeforge_runtime.dbt import duckdb_iceberg  # noqa: E402
+from dbt.adapters.duckdb import environments  # noqa: E402
+from dbt.adapters.duckdb.credentials import DuckDBCredentials  # noqa: E402
+from openlakeforge_runtime.dbt import duckdb_iceberg, render_profiles  # noqa: E402
 
 
 def _plugin(tmp_path: Path, **config: object) -> duckdb_iceberg.Plugin:
@@ -117,3 +120,23 @@ def test_duckdb_leaves_headroom_for_the_rest_of_the_process() -> None:
     gib = 1024**3
     assert duckdb_iceberg.duckdb_memory_limit(4 * gib) == 3 * gib
     assert duckdb_iceberg.duckdb_memory_limit(gib) == gib // 2
+
+
+@pytest.mark.parametrize("output_name", ["runtime", "runtime_keyed"])
+def test_a_build_goes_on_after_a_model_spills_to_disk(tmp_path: Path, output_name: str) -> None:
+    template = (render_profiles.PROFILE_TEMPLATE_DIR / "duckdb.yml").read_text(encoding="utf-8")
+    spill = tmp_path / "spill"
+    output = yaml.safe_load(template.replace("{{PROFILE_NAME}}", "gold").replace("/tmp/duckdb", str(spill)))["gold"][
+        "outputs"
+    ][output_name]
+    # The profile's own connection options; its catalog and storage need a deployed stage.
+    options = {key: output[key] for key in ("path", "config_options", "settings") if key in output}
+    environment = environments.create(DuckDBCredentials.from_dict({**options, "database": "memory", "schema": "gold"}))
+
+    model = environment.handle().cursor()
+    model.execute("SET memory_limit = '64MB'")
+    model.execute("create temp table big as select i, hash(i)::varchar as payload from range(5000000) t(i)")
+    assert list(spill.iterdir())
+
+    # dbt opens a cursor for each model.
+    assert environment.handle().cursor().execute("select 1").fetchall() == [(1,)]

@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from test_postgresql_credentials_job import FAKE_KUBECTL
+from _fake_kubectl import FAKE_CREDENTIALS_JOB_KUBECTL
 
 TEMPLATE = (
     Path(__file__).resolve().parents[4]
@@ -20,7 +20,7 @@ def _run_job(tmp_path: Path) -> subprocess.CompletedProcess[str]:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     kubectl = bin_dir / "kubectl"
-    kubectl.write_text(f"#!{sys.executable}\n{FAKE_KUBECTL}")
+    kubectl.write_text(f"#!{sys.executable}\n{FAKE_CREDENTIALS_JOB_KUBECTL}")
     kubectl.chmod(0o755)
     # What templatefile renders: the variables and the `$${` escapes.
     script = (

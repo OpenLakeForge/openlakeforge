@@ -72,3 +72,21 @@ def run_with_retry[T](
                 )
             (sleep_fn or time.sleep)(delay)
             attempt += 1
+
+
+def retry_if_logging(description: str, policy: RetryPolicy):
+    def _predicate(exc: CommandExecutionError, attempt: int) -> bool:
+        if "Error acquiring the state lock" in exc.stderr:
+            log.error(
+                f"{description} failed: another operator holds the Terraform state lock; "
+                "`olf infra state status` shows who."
+            )
+            return False
+        if attempt < policy.max_attempts:
+            delay = policy.delay_for_attempt(attempt)
+            log.warn(f"{description} failed on attempt {attempt}/{policy.max_attempts}; retrying in {delay:g}s...")
+        else:
+            log.error(f"{description} failed after {attempt} attempt(s).")
+        return True
+
+    return _predicate

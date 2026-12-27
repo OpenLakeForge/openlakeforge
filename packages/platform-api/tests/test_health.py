@@ -2,84 +2,35 @@
 
 from __future__ import annotations
 
-import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Any, get_args
 
 import pytest
+from _dagster_fakes import (
+    HOUR,
+    MAPPED,
+    MAPPED_JOBS,
+    NOW,
+    PIPELINES,
+    STAGE,
+    UNREACHABLE,
+    ScheduledDagster,
+    _as,
+    _settings,
+    due_schedule,
+    run_aged,
+)
 from conftest import Mint
 from fastapi.testclient import TestClient
 from openlakeforge_core import Signal
 from openlakeforge_core.metrics import RANGES
-from test_reads import MAPPED, MAPPED_JOBS, UNREACHABLE, FakeDagster, _as, _settings
 
 from openlakeforge_platform_api.app import create_app
 from openlakeforge_platform_api.models import MetricRangeName
 from openlakeforge_platform_api.pipeline_health import RUN_CAP, RUN_WINDOW
 from openlakeforge_platform_api.service_probes import StageTargets
 from openlakeforge_platform_api.settings import Settings, SettingsError
-
-NOW = time.time()
-HOUR = 3600
-
-
-def _run(run_id: str, status: str, age: float, job: str = "orders_job") -> dict[str, Any]:
-    created = NOW - age
-    return {
-        "runId": run_id,
-        "jobName": job,
-        "status": status,
-        "creationTime": created,
-        "startTime": created + 1,
-        "endTime": None if status == "STARTED" else created + 60,
-        "tags": [{"key": "secret/tag", "value": "do-not-expose"}],
-    }
-
-
-class ScheduledDagster(FakeDagster):
-    def __init__(self) -> None:
-        super().__init__()
-        self.schedules: list[dict[str, Any]] = []
-        self.fail_runs_created_after = False
-
-    def answer(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
-        if "query Schedules" in query:
-            repository = {"schedules": self.schedules}
-            return {"repositoriesOrError": {"__typename": "RepositoryConnection", "nodes": [repository]}}
-        created_after = variables.get("filter", {}).get("createdAfter")
-        if "query Runs" in query and created_after is not None and self.fail_runs_created_after:
-            return {"runsOrError": {"__typename": "PythonError", "message": "Traceback: the run storage is down"}}
-        if "query Runs" in query and created_after is not None:
-            runs = [run for run in self.runs if run["creationTime"] > created_after][: variables["limit"]]
-            return {"runsOrError": {"__typename": "Runs", "results": runs}}
-        return super().answer(query, variables)
-
-
-def _schedule(
-    status: str,
-    due_age: float,
-    *,
-    tick_age: float | None = None,
-    started_age: float | None = None,
-    declared: str = "STOPPED",
-) -> dict[str, Any]:
-    """A daily schedule whose latest due time was `due_age` seconds ago, whatever its ticks say."""
-    due = datetime.fromtimestamp(NOW - due_age, UTC)
-    ticks = [] if tick_age is None else [{"timestamp": NOW - tick_age}]
-    started = None if started_age is None else NOW - started_age
-    return {
-        "name": "orders_daily",
-        "pipelineName": "orders_job",
-        "cronSchedule": f"{due.minute} {due.hour} * * *",
-        "executionTimezone": "UTC",
-        "defaultStatus": declared,
-        "scheduleState": {
-            "status": status,
-            "typeSpecificData": {"__typename": "ScheduleData", "startTimestamp": started},
-            "ticks": ticks,
-        },
-    }
 
 
 def _signal_of(api: TestClient, mint: Mint, kind: str) -> dict[str, Any]:
@@ -108,10 +59,6 @@ def api(settings: Settings, dagster: ScheduledDagster) -> TestClient:
     return TestClient(create_app(_settings(settings, dagster_graphql_urls={"dev": f"{dagster.url}/graphql"})))
 
 
-STAGE = "/api/v1/stages/dev/health"
-PIPELINES = "/api/v1/stages/dev/health/pipelines"
-
-
 @pytest.mark.parametrize("path", [STAGE, PIPELINES])
 @pytest.mark.parametrize(
     ("role", "status"), [("platform-admin", 200), ("data-engineer", 200), ("analyst", 403), ("viewer", 403)]
@@ -128,6 +75,19 @@ def test_a_direct_request_without_a_token_is_denied(api: TestClient, path: str) 
     assert "orders_job" not in response.text
 
 
+@pytest.mark.parametrize("jobs", [1, 10])
+def test_reading_a_stage_makes_the_same_requests_whatever_its_number_of_jobs(
+    api: TestClient, dagster: ScheduledDagster, mint: Mint, jobs: int
+) -> None:
+    dagster.jobs = [{"name": f"job_{index}", "description": ""} for index in range(jobs)]
+
+    response = api.get(PIPELINES, headers=_as(mint, "data-engineer"))
+
+    assert len(response.json()["pipelines"]) == jobs
+    # The jobs, the schedules and every job's runs.
+    assert len(dagster.variables) == 3
+
+
 @pytest.mark.parametrize("path", [STAGE, PIPELINES])
 def test_a_stage_that_is_not_enabled_is_refused(api: TestClient, mint: Mint, path: str) -> None:
     assert api.get(path.replace("/dev/", "/staging/"), headers=_as(mint, "platform-admin")).status_code == 404
@@ -137,8 +97,8 @@ def test_the_last_success_is_the_run_that_completed_last_wherever_it_is_reported
     api: TestClient, mint: Mint, dagster: ScheduledDagster
 ) -> None:
     # A is created first and finishes last; B starts and finishes inside A's run.
-    slow = {**_run("a", "SUCCESS", 3 * HOUR), "endTime": NOW - HOUR}
-    quick = {**_run("b", "SUCCESS", 2.5 * HOUR), "endTime": NOW - 2.25 * HOUR}
+    slow = {**run_aged("a", "SUCCESS", 3 * HOUR), "endTime": NOW - HOUR}
+    quick = {**run_aged("b", "SUCCESS", 2.5 * HOUR), "endTime": NOW - 2.25 * HOUR}
     dagster.runs = [quick, slow]
 
     (pipeline,) = api.get(PIPELINES, headers=_as(mint, "data-engineer")).json()["pipelines"]
@@ -151,8 +111,8 @@ def test_the_last_success_is_the_run_that_completed_last_wherever_it_is_reported
 def test_a_healthy_scheduled_pipeline_reports_its_runs_and_freshness(
     api: TestClient, mint: Mint, dagster: ScheduledDagster
 ) -> None:
-    dagster.runs = [_run("r2", "SUCCESS", HOUR), _run("r1", "FAILURE", 5 * HOUR)]
-    dagster.schedules = [_schedule("RUNNING", 2 * HOUR, tick_age=2 * HOUR)]
+    dagster.runs = [run_aged("r2", "SUCCESS", HOUR), run_aged("r1", "FAILURE", 5 * HOUR)]
+    dagster.schedules = [due_schedule("RUNNING", 2 * HOUR, tick_age=2 * HOUR)]
 
     body = api.get(PIPELINES, headers=_as(mint, "data-engineer")).json()
 
@@ -170,7 +130,7 @@ def test_a_healthy_scheduled_pipeline_reports_its_runs_and_freshness(
 def test_a_failed_latest_run_is_critical_and_rolls_up_to_the_stage(
     api: TestClient, mint: Mint, dagster: ScheduledDagster
 ) -> None:
-    dagster.runs = [_run("r2", "FAILURE", HOUR), _run("r1", "SUCCESS", 5 * HOUR)]
+    dagster.runs = [run_aged("r2", "FAILURE", HOUR), run_aged("r1", "SUCCESS", 5 * HOUR)]
 
     stage = api.get(STAGE, headers=_as(mint, "data-engineer")).json()
 
@@ -184,8 +144,8 @@ def test_a_stopped_scheduler_after_yesterdays_run_is_critical_once_todays_run_is
     api: TestClient, mint: Mint, dagster: ScheduledDagster
 ) -> None:
     # The daemon stopped after yesterday's run: its last tick is yesterday's, and the webserver still answers.
-    dagster.runs = [_run("r1", "SUCCESS", 22 * HOUR)]
-    dagster.schedules = [_schedule("RUNNING", 2 * HOUR, tick_age=22 * HOUR)]
+    dagster.runs = [run_aged("r1", "SUCCESS", 22 * HOUR)]
+    dagster.schedules = [due_schedule("RUNNING", 2 * HOUR, tick_age=22 * HOUR)]
 
     assert _expected_run(api, mint)["state"] == "critical"
     stage = api.get(STAGE, headers=_as(mint, "data-engineer")).json()
@@ -198,8 +158,8 @@ def test_a_stopped_scheduler_after_yesterdays_run_is_critical_once_todays_run_is
 def test_a_schedule_within_its_grace_period_is_not_yet_critical(
     api: TestClient, mint: Mint, dagster: ScheduledDagster
 ) -> None:
-    dagster.runs = [_run("r1", "SUCCESS", 24 * HOUR + 60)]
-    dagster.schedules = [_schedule("RUNNING", 60, tick_age=24 * HOUR)]
+    dagster.runs = [run_aged("r1", "SUCCESS", 24 * HOUR + 60)]
+    dagster.schedules = [due_schedule("RUNNING", 60, tick_age=24 * HOUR)]
 
     assert _expected_run(api, mint)["state"] == "healthy"
 
@@ -208,8 +168,8 @@ def test_a_running_schedule_that_never_ticked_is_unknown_not_healthy(
     api: TestClient, mint: Mint, dagster: ScheduledDagster
 ) -> None:
     # No tick and no start time: nothing shows the schedule was on when its run came due.
-    dagster.runs = [_run("r1", "SUCCESS", 30 * HOUR)]
-    dagster.schedules = [_schedule("RUNNING", 2 * HOUR)]
+    dagster.runs = [run_aged("r1", "SUCCESS", 30 * HOUR)]
+    dagster.schedules = [due_schedule("RUNNING", 2 * HOUR)]
 
     assert _expected_run(api, mint)["state"] == "unknown"
     assert api.get(STAGE, headers=_as(mint, "data-engineer")).json()["state"] != "healthy"
@@ -218,8 +178,8 @@ def test_a_running_schedule_that_never_ticked_is_unknown_not_healthy(
 def test_a_schedule_known_to_be_on_that_never_ticked_is_critical(
     api: TestClient, mint: Mint, dagster: ScheduledDagster
 ) -> None:
-    dagster.runs = [_run("r1", "SUCCESS", 30 * HOUR)]
-    dagster.schedules = [_schedule("RUNNING", 2 * HOUR, started_age=3 * 24 * HOUR)]
+    dagster.runs = [run_aged("r1", "SUCCESS", 30 * HOUR)]
+    dagster.schedules = [due_schedule("RUNNING", 2 * HOUR, started_age=3 * 24 * HOUR)]
 
     assert _expected_run(api, mint)["state"] == "critical"
 
@@ -227,8 +187,8 @@ def test_a_schedule_known_to_be_on_that_never_ticked_is_critical(
 def test_a_run_before_the_schedule_was_switched_on_is_not_expected(
     api: TestClient, mint: Mint, dagster: ScheduledDagster
 ) -> None:
-    dagster.runs = [_run("r1", "SUCCESS", 30 * HOUR)]
-    dagster.schedules = [_schedule("RUNNING", 2 * HOUR, started_age=HOUR)]
+    dagster.runs = [run_aged("r1", "SUCCESS", 30 * HOUR)]
+    dagster.schedules = [due_schedule("RUNNING", 2 * HOUR, started_age=HOUR)]
 
     assert _expected_run(api, mint)["state"] == "healthy"
 
@@ -236,8 +196,8 @@ def test_a_run_before_the_schedule_was_switched_on_is_not_expected(
 def test_a_run_started_after_the_latest_due_time_is_healthy(
     api: TestClient, mint: Mint, dagster: ScheduledDagster
 ) -> None:
-    dagster.runs = [_run("r2", "SUCCESS", HOUR), _run("r1", "SUCCESS", 25 * HOUR)]
-    dagster.schedules = [_schedule("RUNNING", 2 * HOUR, tick_age=2 * HOUR)]
+    dagster.runs = [run_aged("r2", "SUCCESS", HOUR), run_aged("r1", "SUCCESS", 25 * HOUR)]
+    dagster.schedules = [due_schedule("RUNNING", 2 * HOUR, tick_age=2 * HOUR)]
 
     assert _expected_run(api, mint)["state"] == "healthy"
 
@@ -245,8 +205,8 @@ def test_a_run_started_after_the_latest_due_time_is_healthy(
 def test_a_stopped_schedule_is_disabled_whatever_its_cron_says(
     api: TestClient, mint: Mint, dagster: ScheduledDagster
 ) -> None:
-    dagster.runs = [_run("r1", "SUCCESS", 30 * HOUR)]
-    dagster.schedules = [_schedule("STOPPED", 2 * HOUR)]
+    dagster.runs = [run_aged("r1", "SUCCESS", 30 * HOUR)]
+    dagster.schedules = [due_schedule("STOPPED", 2 * HOUR)]
 
     assert _expected_run(api, mint)["state"] == "disabled"
 
@@ -254,8 +214,8 @@ def test_a_stopped_schedule_is_disabled_whatever_its_cron_says(
 def test_a_cron_that_cannot_be_read_is_unknown_not_healthy(
     api: TestClient, mint: Mint, dagster: ScheduledDagster
 ) -> None:
-    dagster.runs = [_run("r1", "SUCCESS", HOUR)]
-    dagster.schedules = [{**_schedule("RUNNING", 2 * HOUR), "cronSchedule": "['0 1 * * *', '0 2 * * *']"}]
+    dagster.runs = [run_aged("r1", "SUCCESS", HOUR)]
+    dagster.schedules = [{**due_schedule("RUNNING", 2 * HOUR), "cronSchedule": "['0 1 * * *', '0 2 * * *']"}]
 
     assert _expected_run(api, mint)["state"] == "unknown"
 
@@ -263,8 +223,8 @@ def test_a_cron_that_cannot_be_read_is_unknown_not_healthy(
 def test_a_missed_runs_expected_run_signal_carries_the_cron_occurrence_and_no_other_kind_has_a_due(
     api: TestClient, mint: Mint, dagster: ScheduledDagster
 ) -> None:
-    dagster.runs = [_run("r1", "SUCCESS", 22 * HOUR)]
-    dagster.schedules = [_schedule("RUNNING", 2 * HOUR, tick_age=22 * HOUR)]
+    dagster.runs = [run_aged("r1", "SUCCESS", 22 * HOUR)]
+    dagster.schedules = [due_schedule("RUNNING", 2 * HOUR, tick_age=22 * HOUR)]
     # The cron names the due minute, so the occurrence is that minute's start.
     occurrence = datetime.fromtimestamp(NOW - 2 * HOUR, UTC).replace(second=0, microsecond=0)
 
@@ -280,8 +240,8 @@ def test_a_missed_runs_expected_run_signal_carries_the_cron_occurrence_and_no_ot
 def test_a_schedule_switched_on_after_its_occurrence_gives_no_due_while_the_schedule_keeps_its_last_expected_at(
     api: TestClient, mint: Mint, dagster: ScheduledDagster
 ) -> None:
-    dagster.runs = [_run("r1", "SUCCESS", 30 * HOUR)]
-    dagster.schedules = [_schedule("RUNNING", 2 * HOUR, started_age=HOUR)]
+    dagster.runs = [run_aged("r1", "SUCCESS", 30 * HOUR)]
+    dagster.schedules = [due_schedule("RUNNING", 2 * HOUR, started_age=HOUR)]
 
     (pipeline,) = api.get(PIPELINES, headers=_as(mint, "data-engineer")).json()["pipelines"]
 
@@ -293,8 +253,8 @@ def test_a_schedule_switched_on_after_its_occurrence_gives_no_due_while_the_sche
     ("schedules", "state"),
     [
         # Running, but no tick and no start time: nothing shows the schedule was on when its run came due.
-        ([_schedule("RUNNING", 2 * HOUR)], "unknown"),
-        ([_schedule("STOPPED", 2 * HOUR)], "disabled"),
+        ([due_schedule("RUNNING", 2 * HOUR)], "unknown"),
+        ([due_schedule("STOPPED", 2 * HOUR)], "disabled"),
         ([], "disabled"),
     ],
     ids=["unknown", "stopped", "absent"],
@@ -302,7 +262,7 @@ def test_a_schedule_switched_on_after_its_occurrence_gives_no_due_while_the_sche
 def test_an_expected_run_that_judged_no_occurrence_has_no_due(
     api: TestClient, mint: Mint, dagster: ScheduledDagster, schedules: list[dict[str, Any]], state: str
 ) -> None:
-    dagster.runs = [_run("r1", "SUCCESS", 30 * HOUR)]
+    dagster.runs = [run_aged("r1", "SUCCESS", 30 * HOUR)]
     dagster.schedules = schedules
 
     expected_run = _expected_run(api, mint)
@@ -313,8 +273,8 @@ def test_an_expected_run_that_judged_no_occurrence_has_no_due(
 def test_a_daily_pipeline_with_a_success_since_the_previous_due_time_is_fresh(
     api: TestClient, mint: Mint, dagster: ScheduledDagster
 ) -> None:
-    dagster.runs = [_run("r1", "SUCCESS", HOUR)]
-    dagster.schedules = [_schedule("RUNNING", 2 * HOUR, tick_age=2 * HOUR)]
+    dagster.runs = [run_aged("r1", "SUCCESS", HOUR)]
+    dagster.schedules = [due_schedule("RUNNING", 2 * HOUR, tick_age=2 * HOUR)]
 
     assert _freshness(api, mint)["state"] == "healthy"
 
@@ -322,8 +282,8 @@ def test_a_daily_pipeline_with_a_success_since_the_previous_due_time_is_fresh(
 def test_a_daily_pipeline_whose_latest_run_is_overdue_is_stale(
     api: TestClient, mint: Mint, dagster: ScheduledDagster
 ) -> None:
-    dagster.runs = [_run("r1", "SUCCESS", 22 * HOUR)]
-    dagster.schedules = [_schedule("RUNNING", 2 * HOUR, tick_age=22 * HOUR)]
+    dagster.runs = [run_aged("r1", "SUCCESS", 22 * HOUR)]
+    dagster.schedules = [due_schedule("RUNNING", 2 * HOUR, tick_age=22 * HOUR)]
 
     assert _freshness(api, mint)["state"] == "critical"
 
@@ -332,15 +292,15 @@ def test_a_due_run_still_inside_its_grace_does_not_hide_the_one_before_it(
     api: TestClient, mint: Mint, dagster: ScheduledDagster
 ) -> None:
     # The latest due time was a minute ago (within grace), but yesterday's due run never succeeded either.
-    dagster.runs = [_run("r1", "SUCCESS", 49 * HOUR)]
-    dagster.schedules = [_schedule("RUNNING", 60, tick_age=49 * HOUR)]
+    dagster.runs = [run_aged("r1", "SUCCESS", 49 * HOUR)]
+    dagster.schedules = [due_schedule("RUNNING", 60, tick_age=49 * HOUR)]
 
     assert _freshness(api, mint)["state"] == "critical"
 
 
 def test_a_due_run_inside_its_grace_is_not_yet_stale(api: TestClient, mint: Mint, dagster: ScheduledDagster) -> None:
-    dagster.runs = [_run("r1", "SUCCESS", 24 * HOUR + 60)]
-    dagster.schedules = [_schedule("RUNNING", 60, tick_age=24 * HOUR)]
+    dagster.runs = [run_aged("r1", "SUCCESS", 24 * HOUR + 60)]
+    dagster.schedules = [due_schedule("RUNNING", 60, tick_age=24 * HOUR)]
 
     assert _freshness(api, mint)["state"] == "healthy"
 
@@ -349,8 +309,8 @@ def test_a_due_run_inside_its_grace_is_not_yet_stale(api: TestClient, mint: Mint
 def test_a_stopped_or_manual_pipeline_is_disabled_never_stale(
     api: TestClient, mint: Mint, dagster: ScheduledDagster, status: str | None
 ) -> None:
-    dagster.runs = [_run("r1", "SUCCESS", 30 * 24 * HOUR)]
-    dagster.schedules = [] if status is None else [_schedule(status, 2 * HOUR)]
+    dagster.runs = [run_aged("r1", "SUCCESS", 30 * 24 * HOUR)]
+    dagster.schedules = [] if status is None else [due_schedule(status, 2 * HOUR)]
 
     assert _freshness(api, mint)["state"] == "disabled"
 
@@ -358,8 +318,8 @@ def test_a_stopped_or_manual_pipeline_is_disabled_never_stale(
 def test_a_schedule_not_shown_to_be_on_gives_unknown_freshness(
     api: TestClient, mint: Mint, dagster: ScheduledDagster
 ) -> None:
-    dagster.runs = [_run("r1", "SUCCESS", 30 * HOUR)]
-    dagster.schedules = [_schedule("RUNNING", 2 * HOUR)]
+    dagster.runs = [run_aged("r1", "SUCCESS", 30 * HOUR)]
+    dagster.schedules = [due_schedule("RUNNING", 2 * HOUR)]
 
     assert _freshness(api, mint)["state"] == "unknown"
 
@@ -368,8 +328,8 @@ def test_a_success_older_than_one_cadence_stops_being_evidence(
     api: TestClient, mint: Mint, dagster: ScheduledDagster
 ) -> None:
     # Six days old is inside the old seven-day bound, but a daily pipeline's own bound is one day plus the grace.
-    dagster.runs = [_run("r1", "SUCCESS", 6 * 24 * HOUR)]
-    dagster.schedules = [_schedule("RUNNING", 2 * HOUR, started_age=30 * 24 * HOUR)]
+    dagster.runs = [run_aged("r1", "SUCCESS", 6 * 24 * HOUR)]
+    dagster.schedules = [due_schedule("RUNNING", 2 * HOUR, started_age=30 * 24 * HOUR)]
 
     (pipeline,) = api.get(PIPELINES, headers=_as(mint, "data-engineer")).json()["pipelines"]
     states = {signal["kind"]: signal["state"] for signal in pipeline["signals"]}
@@ -380,8 +340,8 @@ def test_a_success_older_than_one_cadence_stops_being_evidence(
 def test_slim_with_no_metrics_still_answers_and_never_calls_absent_integrations_healthy(
     api: TestClient, mint: Mint, dagster: ScheduledDagster
 ) -> None:
-    dagster.runs = [_run("r1", "SUCCESS", HOUR)]
-    dagster.schedules = [_schedule("STOPPED", 2 * HOUR)]
+    dagster.runs = [run_aged("r1", "SUCCESS", HOUR)]
+    dagster.schedules = [due_schedule("STOPPED", 2 * HOUR)]
 
     stage = api.get(STAGE, headers=_as(mint, "data-engineer")).json()
 
@@ -451,7 +411,7 @@ def test_each_pipeline_names_its_domain_and_product_whether_or_not_it_has_run(
     api: TestClient, mint: Mint, dagster: ScheduledDagster
 ) -> None:
     dagster.jobs = MAPPED_JOBS
-    dagster.runs = [_run("r1", "FAILURE", HOUR, job="order_revenue_pipeline")]
+    dagster.runs = [run_aged("r1", "FAILURE", HOUR, job="order_revenue_pipeline")]
 
     stage = api.get(STAGE, headers=_as(mint, "data-engineer")).json()
     pipelines = api.get(PIPELINES, headers=_as(mint, "data-engineer")).json()["pipelines"]
@@ -463,7 +423,7 @@ def test_each_pipeline_names_its_domain_and_product_whether_or_not_it_has_run(
 
 
 def test_a_stale_latest_run_is_unknown_not_healthy(api: TestClient, mint: Mint, dagster: ScheduledDagster) -> None:
-    dagster.runs = [_run("r1", "SUCCESS", 30 * 24 * HOUR)]
+    dagster.runs = [run_aged("r1", "SUCCESS", 30 * 24 * HOUR)]
 
     assert api.get(STAGE, headers=_as(mint, "data-engineer")).json()["state"] == "unknown"
 
@@ -506,7 +466,7 @@ def test_a_stage_with_no_dagster_is_disabled_for_stage_health_and_absent_for_pip
 def test_a_stopped_schedule_is_a_mismatch_only_when_the_cadence_declares_it_running(
     api: TestClient, mint: Mint, dagster: ScheduledDagster, status: str, declared: str, expected: str
 ) -> None:
-    dagster.schedules = [_schedule(status, 2 * HOUR, declared=declared)]
+    dagster.schedules = [due_schedule(status, 2 * HOUR, declared=declared)]
 
     assert _expected_run(api, mint)["state"] == expected
 
@@ -522,10 +482,10 @@ def test_the_range_scopes_the_failed_run_counts_and_never_the_state(
     api: TestClient, mint: Mint, dagster: ScheduledDagster
 ) -> None:
     dagster.runs = [
-        _run("r4", "SUCCESS", 600),
-        _run("r3", "FAILURE", 1800),
-        _run("r2", "FAILURE", 3 * HOUR),
-        _run("r1", "FAILURE", 2 * 24 * HOUR),
+        run_aged("r4", "SUCCESS", 600),
+        run_aged("r3", "FAILURE", 1800),
+        run_aged("r2", "FAILURE", 3 * HOUR),
+        run_aged("r1", "FAILURE", 2 * 24 * HOUR),
     ]
     expected = {"1h": 1, "6h": 2, "24h": 2, "7d": 3}
     signals: list[list[tuple[str, str]]] = []
@@ -551,7 +511,7 @@ def test_the_range_scopes_the_failed_run_counts_and_never_the_state(
 
 
 def test_the_default_range_is_24h(api: TestClient, mint: Mint, dagster: ScheduledDagster) -> None:
-    dagster.runs = [_run("r2", "SUCCESS", 600), _run("r1", "FAILURE", 2 * 24 * HOUR)]
+    dagster.runs = [run_aged("r2", "SUCCESS", 600), run_aged("r1", "FAILURE", 2 * 24 * HOUR)]
 
     stage = api.get(STAGE, headers=_as(mint, "data-engineer")).json()
 
@@ -562,8 +522,8 @@ def test_the_default_range_is_24h(api: TestClient, mint: Mint, dagster: Schedule
 def test_a_window_holding_more_runs_than_a_jobs_own_read_is_counted_whole(
     api: TestClient, mint: Mint, dagster: ScheduledDagster
 ) -> None:
-    failures = [_run(f"f{index}", "FAILURE", 2 * HOUR + index) for index in range(RUN_WINDOW + 5)]
-    dagster.runs = [_run("latest", "SUCCESS", 600), *failures]
+    failures = [run_aged(f"f{index}", "FAILURE", 2 * HOUR + index) for index in range(RUN_WINDOW + 5)]
+    dagster.runs = [run_aged("latest", "SUCCESS", 600), *failures]
 
     body = _window_of(api, mint, PIPELINES, "24h")
 
@@ -577,8 +537,8 @@ def test_a_job_with_more_runs_than_the_read_bound_reports_where_its_count_starts
     api: TestClient, mint: Mint, dagster: ScheduledDagster
 ) -> None:
     # RUN_CAP failures in the last hours, and one more failure and an older one still in the 24 h window.
-    recent = [_run(f"f{index}", "FAILURE", 60 + index) for index in range(RUN_CAP)]
-    dagster.runs = [*recent, _run("hidden", "FAILURE", 10 * HOUR), _run("old", "SUCCESS", 20 * HOUR)]
+    recent = [run_aged(f"f{index}", "FAILURE", 60 + index) for index in range(RUN_CAP)]
+    dagster.runs = [*recent, run_aged("hidden", "FAILURE", 10 * HOUR), run_aged("old", "SUCCESS", 20 * HOUR)]
     oldest_read = datetime.fromtimestamp(NOW - 60 - (RUN_CAP - 1), UTC)
 
     stage = _window_of(api, mint, STAGE, "24h")
@@ -612,8 +572,8 @@ def test_the_stage_count_covers_the_span_every_jobs_count_is_complete_over(
 ) -> None:
     # orders_job fills the read cap within minutes; billing_job failed once two hours ago, before that span starts.
     dagster.jobs = [{"name": "orders_job", "description": None}, {"name": "billing_job", "description": None}]
-    recent = [_run(f"f{index}", "FAILURE", 60 + index) for index in range(RUN_CAP)]
-    dagster.runs = [*recent, _run("b1", "FAILURE", 2 * HOUR, job="billing_job")]
+    recent = [run_aged(f"f{index}", "FAILURE", 60 + index) for index in range(RUN_CAP)]
+    dagster.runs = [*recent, run_aged("b1", "FAILURE", 2 * HOUR, job="billing_job")]
     covered_from = datetime.fromtimestamp(NOW - 60 - (RUN_CAP - 1), UTC)
 
     stage = _window_of(api, mint, STAGE, "24h")
@@ -631,7 +591,7 @@ def test_a_failed_count_read_leaves_the_state_and_signals_and_gives_no_count(
     api: TestClient, mint: Mint, dagster: ScheduledDagster
 ) -> None:
     # More failures in the last hour than a job's own read holds, so every range needs the stage-wide count read.
-    dagster.runs = [_run(f"f{index}", "FAILURE", 60 + index) for index in range(RUN_WINDOW + 5)]
+    dagster.runs = [run_aged(f"f{index}", "FAILURE", 60 + index) for index in range(RUN_WINDOW + 5)]
     dagster.fail_runs_created_after = True
     answers = []
 

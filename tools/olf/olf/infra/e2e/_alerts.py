@@ -1,6 +1,6 @@
 """Alert evaluator e2e (ADR 0023): a stub webhook receiver, the evaluator run as Jobs, and what reaches the stub.
 
-Every incident is made on the `gold_maintenance` job, which every stage has and whose runs are cheap: a retention
+Every incident is made on the `iceberg_maintenance` job, which every stage has and whose runs are cheap: a retention
 below Trino's minimum fails the run at once, a dry run succeeds, and PROD carries its weekly schedule (stopped by
 default). The evaluator runs as a Job made from the CronJob with `--state-prefix alerts/e2e/`, so the real state under
 `alerts/` is untouched, and `--now` moves its clock past a schedule's due time instead of waiting for one. The prefix
@@ -44,9 +44,9 @@ from openlakeforge_services.notify import MAX_ATTEMPTS
 from olf.common import log
 from olf.infra import k8s
 from olf.infra.access import contract_access
+from olf.infra.dagster_jobs import dagster_client, launch_and_poll
 from olf.infra.deployment.alert_job import EVALUATOR, evaluator_job, job_outcome
 from olf.infra.e2e._artifacts import seaweedfs_ops_client
-from olf.infra.e2e._dagster import dagster_client, launch_and_poll
 from olf.infra.e2e._secret_exposure import find_exposures, secret_values
 from olf.infra.e2e._shell import ENVIRONMENTS, E2EConfig, E2EError, kubectl, load_provider_contracts_or_raise
 from olf.infra.pod_security import CONTAINER_SECURITY_CONTEXT, POD_SECURITY_CONTEXT
@@ -63,7 +63,7 @@ HARNESS_FIELD = "_idempotency_key"  # added by `payloads` from the recorded head
 RECEIVER_ENV_PREFIX = "OPENLAKEFORGE_ALERT_RECEIVER_"  # modules/observability/alerts: one variable per receiver
 E2E_MOUNT = "/e2e"  # where the Job's own settings and CA are mounted
 SETTINGS_CONFIGMAP = f"{STUB_NAME}-settings"
-JOB, JOB_OP = "gold_maintenance", "maintain_gold"
+JOB, JOB_OP = "iceberg_maintenance", "maintain_iceberg"
 TAG = "olf-e2e/alert-tag"
 # The evaluator's expected-run grace is 15 minutes (`SCHEDULE_GRACE`, platform API); one more minute clears it.
 PAST_GRACE = timedelta(minutes=16)
@@ -412,6 +412,9 @@ class Harness:
         if result["__typename"] != "ScheduleStateResult":
             raise E2EError(f"{mutation} {ref.name}: {result}")
 
+    def schedule_running(self, ref: ScheduleRef) -> bool:
+        return any(s.name == ref.name and s.status == "RUNNING" for s in self.client.list_schedules())
+
 
 def _settle(h: Harness, what: str, now: datetime | None = None) -> list[dict[str, Any]]:
     """Evaluate once and return only what that run sent."""
@@ -541,6 +544,12 @@ def schedule_cases(h: Harness) -> None:
         _quiet(h, "second evaluation of the missed run", missed, product=JOB)
         h.set_schedule(ref, False)
         _quiet(h, "the schedule stopped while missed_run was open", missed, product=JOB)
+        if h.schedule_running(ref):
+            # Dagster's scheduler daemon reads every schedule's state at the top of the minute and, on its first pass
+            # after a start, writes it back whole: a stop landing in between is undone. It does so once per start.
+            log.info(f"Dagster's scheduler turned {ref.name} back on; stopping it again.")
+            h.set_schedule(ref, False)
+            _quiet(h, "the schedule stopped again while missed_run was open", missed, product=JOB)
         if not any(
             opened["incident_id"] in key and "resolved_silently" in key for key in h.keys(f"{STATE_PREFIX}history/")
         ):

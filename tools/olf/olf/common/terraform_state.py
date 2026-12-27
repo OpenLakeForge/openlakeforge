@@ -1,4 +1,4 @@
-"""Remote Terraform state in a cloud provider's S3-compatible Object Storage (#905's `s3` backend, #1599).
+"""Remote Terraform state in a cloud provider's S3-compatible Object Storage (Terraform's `s3` backend).
 
 A cloud foundation creates the cluster, so its state can live neither in that cluster nor on one operator's
 workstation. A root that keeps its state remotely declares an empty `backend "s3" {}` in `backend.tf`
@@ -269,7 +269,7 @@ def s3_client(backend: S3StateBackend, credentials: Mapping[str, str]) -> Any:
         aws_access_key_id=credentials["AWS_ACCESS_KEY_ID"],
         aws_secret_access_key=credentials["AWS_SECRET_ACCESS_KEY"],
         # botocore's default CRC checksums are an AWS extension S3-compatible stores do not all accept. Standard
-        # retries: one 500 from the store must not stop a deploy before Terraform runs (#1864). A
+        # retries: one 500 from the store must not stop a deploy before Terraform runs. A
         # literal per client: botocore rewrites the dict it is given.
         config=Config(
             request_checksum_calculation="when_required",
@@ -284,7 +284,7 @@ def ensure_state_bucket(backend: S3StateBackend, client: Any, *, owner_principal
     every other principal; a second run changes nothing.
 
     Versioning is what makes a bad apply recoverable: restoring a previous `<scope>.tfstate` version is the
-    recovery drill (#1599). The policy matters because a bucket without one is open to every principal whose IAM
+    recovery drill. The policy matters because a bucket without one is open to every principal whose IAM
     policy grants Object Storage on the project, and the platform's own storage identities hold exactly that
     (verified on Scaleway, 2026-12-07); the state names every resource the platform runs.
     """

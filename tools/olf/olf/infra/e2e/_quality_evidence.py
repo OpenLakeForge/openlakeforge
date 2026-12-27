@@ -31,9 +31,9 @@ from openlakeforge_services.dagster import DagsterClient
 from openlakeforge_services.quality_publisher import QualityCatalog, QualityPublisher
 
 from olf.common import config, log
+from olf.infra.dagster_jobs import dagster_client
 from olf.infra.e2e._artifacts import ops_bucket_client
 from olf.infra.e2e._assertions import _openmetadata_e2e_login, openmetadata_client
-from olf.infra.e2e._dagster import dagster_client
 from olf.infra.e2e._layers import configured_layers
 from olf.infra.e2e._quality_publication import (
     MAX_RECONCILER_PASSES,

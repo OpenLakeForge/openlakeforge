@@ -8,11 +8,11 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
+from _dagster_fakes import UNREACHABLE, FakeDagster, _as
+from _metrics_fakes import FakePrometheus, _api, dagster, prometheus  # noqa: F401 - the fixtures
 from conftest import Mint
 from fastapi.testclient import TestClient
 from openlakeforge_core.run_usage import DBT_OP_SUFFIX
-from test_metrics import FakePrometheus, _api, dagster, prometheus  # noqa: F401 - the fixtures
-from test_reads import UNREACHABLE, FakeDagster, _as
 
 from openlakeforge_platform_api import metrics_routes
 from openlakeforge_platform_api.settings import Settings

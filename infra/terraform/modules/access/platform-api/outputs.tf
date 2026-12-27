@@ -21,7 +21,7 @@ output "superset_user" {
     username    = local.superset_username
     secret_name = local.superset_stage_secret
   }
-  depends_on = [kubernetes_job_v1.superset_users]
+  depends_on = [module.superset_users]
 }
 
 output "settings_json" {

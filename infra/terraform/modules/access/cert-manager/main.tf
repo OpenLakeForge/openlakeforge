@@ -45,12 +45,8 @@ moved {
   to   = helm_release.local_ca[0]
 }
 
-# ACME HTTP-01 (the default): cert-manager answers the challenge itself through a
-# temporary Ingress on Traefik's class, so no chart, DNS API key or Secret value
-# is needed. With acme_dns01 the issuer names the Cloudflare token Secret instead
-# (name and key only; the operator creates it in this namespace, the controller's
-# cluster resource namespace). cert-manager creates the account key Secret named
-# in the issuer.
+# HTTP-01 by default, so no DNS API key is needed. With acme_dns01 the issuer only names the Cloudflare token
+# Secret, which the operator creates in this namespace (the controller's cluster resource namespace).
 resource "helm_release" "acme" {
   count = var.issuer == "acme" ? 1 : 0
 

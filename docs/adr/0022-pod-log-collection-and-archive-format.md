@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Status | Binding |
-| Built | local ✔ (#22) · AWS ✘ (polling CronJob, v1 only) · Azure ✘ (polling CronJob, v1 only) |
+| Built | local ✔ (#22) · on-prem ✔ (K3s; no retention on your own S3 store) · Scaleway ✔ · OVHcloud: wired, no retention · AWS ✘ (polling CronJob, v1 only; retention applied) · Azure ✘ (polling CronJob, v1 only) |
 
 ## Context
 
@@ -40,10 +40,11 @@ and the bucket, never from the engine's output metrics.** Each stage's S3
 output retries an upload until its spool (`store_dir`) reaches an explicit
 `store_dir_limit_size`, never `0`, which is unlimited; an outage longer than
 the spool lasts loses data there, at a size an operator sets for an outage
-budget and is warned of before it is reached. The `rewrite_tag` emitter is a
-second, silent loss point, reached before the spool limit when the store
-drops packets while ingest is fast; `Flush 1`, `Emitter_Mem_Buf_Limit 20M` and
-`net.connect_timeout 2` bound it and the residual loss is accepted. The
+budget and is warned of before it is reached. No step before the spool may hold
+a record in memory alone once its read offset is saved: every step up to
+`rewrite_tag` is a processor of the tail input, which writes the re-tagged
+record to the input's chunk on disk first, so a killed collector loses no line
+and an output slower than the ingest pauses the input instead of dropping. The
 engine's S3 `errors` and `dropped_records` counters rise during an outage
 while the records are still spooled, so delivery health is three signals
 instead: the age of the oldest spooled file and the spool's size, read from
@@ -51,8 +52,10 @@ the collector pods by the `spool-probe` sidecar, and the newest archive
 object, listed with the log reader's key. Their thresholds are those the
 maintainer accepted on 2026-11-18, and a signal that cannot be read is
 `unknown`, never `healthy`. Enforced by:
-`infra/terraform/modules/observability/log-collector` (`fluent-bit.conf.tftpl`,
-the `spool_limit_size` validation), `ArchiveThresholds` in
+`infra/terraform/modules/observability/log-collector`
+(`fluent-bit.yaml.tftpl`, `tests/collector.tftest.hcl`, the `spool_limit_size`
+validation), `check_collector_restart` in
+`tools/olf/olf/infra/e2e/_log_collector.py`, `ArchiveThresholds` in
 `packages/core/openlakeforge_core/archive_health.py`,
 `tools/olf/olf/infra/e2e/_log_delivery.py`.
 
@@ -61,8 +64,8 @@ and collection makes no per-stage confidentiality claim.** Each collected
 namespace has its own `tail` input whose path glob names the namespace segment
 the kubelet writes into the file name, and its own S3 output to its stage's
 prefix. Nothing in a record, label or annotation changes the route: the
-`kubernetes` filter runs after routing and only adds fields, `stage` is written
-from the input's constant, and `Merge_Log Off` keeps a workload's JSON out of
+`kubernetes` step runs after routing and only adds fields, `stage` is written
+from the input's constant, and `merge_log: off` keeps a workload's JSON out of
 the record. A namespace in no input is not collected. A node collector can read
 every stage's logs on its node, so isolation between stages holds at the write
 prefix and at the reader only: the collector's one key may `Write` each v2
@@ -75,7 +78,7 @@ one of its logs can hold any stage's activity, PROD included: the platform
 API's log reader key may read the prefix, and its matrix lets only
 `platform-admin` do so. Nothing writes v1 there, so the grant covers `v2/`
 alone and a platform read lists no v1 prefix. Enforced by:
-`fluent-bit.conf.tftpl`, the one-route-per-namespace validation in
+`fluent-bit.yaml.tftpl`, the one-route-per-namespace validation in
 `log-collector/variables.tf`, `log-collector/tests/collector.tftest.hcl`, the
 `openlakeforge-log-collector` identity in
 `infra/terraform/modules/storage/seaweedfs/credentials.tf`, the `list_logs`
@@ -115,19 +118,24 @@ segment the permission matrix checks. Enforced by:
 `packages/lakehouse-services/openlakeforge_services/logs.py`,
 `tools/olf/tests/common/test_log_archive_v2.py`.
 
-**D6. Retention is applied by the object store; on local it is a SeaweedFS
-filer path TTL on each v2 prefix.** `retention_days` is applied to the v2
-prefixes and reported through the ops bucket contract
-(`retention_supported`). On local a Job sets `fs.configure -ttl` on each prefix,
-not an S3 lifecycle rule, which SeaweedFS stores without creating a TTL from
-it. A path TTL counts 1 to 255 of a unit, so up to 255 days the TTL is in
-days and above that it is the shortest whole number of weeks, months (30 days)
-or years (365 days) that is at least `retention_days`, the larger unit on a
-tie: rounded up, never down. The rule reaches only objects written after it is
-set. AWS and Azure apply none (`retention_supported: false`). Enforced by:
+**D6. Retention is applied by the object store: a SeaweedFS filer path TTL on
+local, a bucket lifecycle rule on Scaleway and AWS.** `retention_days` is
+applied to the prefixes the logs are written under and reported as
+`logs.archive.retention_supported`. Those are the collector's v2 prefixes, and
+on AWS, which has no collector, each stage's `activations/<stage>/logs/k8s/`.
+A lifecycle rule also reaches objects already stored; on AWS, whose buckets are
+versioned, an expired object's bytes are deleted 30 days later. On local a Job
+sets `fs.configure -ttl` on each prefix, not an S3 lifecycle rule, which
+SeaweedFS stores without creating a TTL from it. A path TTL counts 1 to 255 of a
+unit, so up to 255 days the TTL is in days and above that it is the shortest
+whole number of weeks, months (30 days) or years (365 days) that is at least
+`retention_days`, the larger unit on a tie: rounded up, never down. The TTL
+reaches only objects written after it is set. OVHcloud and Azure apply none
+(`retention_supported: false`). Enforced by:
 the `object_retention` Job of `infra/terraform/modules/storage/seaweedfs`,
 `seaweedfs/tests/object_retention.tftest.hcl`,
-`tools/olf/olf/infra/e2e/_log_retention.py`.
+`tools/olf/olf/infra/e2e/_log_retention.py`, and the lifecycle tests of
+`modules/storage/scaleway-object-storage` and `modules/storage/aws-s3`.
 
 **D7. A read of the archive is bounded by what it lists, fetches and holds,
 and returns exactly what a sequential read would.** A v2 read lists only the
@@ -160,9 +168,9 @@ signals, their thresholds and the spool probe are in
 - The collector's key is one key for all stages, so its scope cannot stop a
   misconfigured output from writing to another stage's prefix, and SeaweedFS
   gates overwrite and delete on `Write`: the archive is not append-only.
-- Loss without an indicator remains in three places: the emitter under an
-  outage that drops packets (D2), a burst the kubelet rotates away before the
-  collector reads it, and the lines of a pod that ended while no collector ran.
+- Loss without an indicator remains in two places: lines the kubelet rotates
+  away before the collector reads them, in a burst or while a slow output
+  pauses the input, and the lines of a pod that ended while no collector ran.
   A node replaced with its state directory loses what it had not uploaded.
 - Which data the S3 plugin discards at the spool limit is recorded by the
   failure-injection e2e, not promised.
@@ -176,7 +184,7 @@ signals, their thresholds and the spool probe are in
 - Per-node CPU and memory are not claimed: the footprint drill
   (`_log_footprint.py`) measures them per cluster.
 - On AWS and Azure a Job pod deleted between two CronJob runs is lost and
-  overlapping windows repeat lines, and no retention is applied
+  overlapping windows repeat lines; Azure applies no retention
   ([technical debt](../technical-debt.md)).
 - A path TTL can keep an object up to 29 days longer than asked, never
   shortens the life of objects already stored, and v1 objects on local have
@@ -217,3 +225,7 @@ signals, their thresholds and the spool probe are in
 - 2026-11-23: D7 added: the reader's rules.
 - 2026-11-25: D3: `platform-admin` alone reads the platform prefix, through the
   platform API.
+- 2026-12-26: D2: re-tagging moves into the input, which removes the emitter as
+  a loss point.
+- 2026-12-27 (#2157): D6: lifecycle rules apply the retention on Scaleway and
+  AWS.

@@ -31,7 +31,7 @@ def backup(
     from openlakeforge_services.base import ServiceClientError
 
     import olf
-    from olf.common import config, contract_state
+    from olf.common import contract_state
     from olf.common.deployment.errors import DeploymentError
     from olf.common.provider_contracts import ProviderContractError, parse_provider_contracts
     from olf.infra import k8s
@@ -62,7 +62,7 @@ def backup(
         kube_context = foundation_kube_context(context)
         with applied_runtime_environment(context, env=context.provider.value, kube_context=kube_context) as contract:
             raw = contract_state.load_provider_contracts(
-                config.env("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", str(context.paths.platform_terraform_dir)),
+                str(contract_state.contract_terraform_dir(os.environ, context.paths.platform_terraform_dir)),
                 environ=context.command_env(base=os.environ),
             )
             if raw is None:

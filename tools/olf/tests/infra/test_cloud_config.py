@@ -5,6 +5,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from _cloud_support import _published_cloud_config
+from _local_config_support import _PIN
 
 from olf.common.deployment.context import DeploymentContext, DeploymentFeatures
 from olf.infra.deployment.cloud.config import (
@@ -296,26 +298,8 @@ def test_cloud_deployment_config_from_environment_builds_full_config(tmp_path: P
     assert config.force_foundation_down is False
 
 
-_PIN = "ghcr.io/openlakeforge/openlakeforge/project-code:0.5.0-alpha.1@sha256:" + "a" * 64
-
-
-def _published_config(tmp_path: Path, environ: dict[str, str] | None = None, *, project=None) -> CloudDeploymentConfig:
-    from dataclasses import replace
-
-    from _local_config_support import _write_full_catalog
-
-    from olf.common.profile import Preset, legacy_single_stage_topology
-    from olf.common.profile import Provider as ProfileProvider
-
-    catalog = _write_full_catalog(tmp_path)
-    catalog.write_text(catalog.read_text() + f"  images:\n    project_code: {_PIN}\n")
-    topology = replace(legacy_single_stage_topology(provider=ProfileProvider.AWS, preset=Preset.SLIM), project=project)
-    context = DeploymentContext.aws(repo_root=tmp_path, distribution_root=tmp_path, topology=topology)
-    return CloudDeploymentConfig.from_environment(environ or {}, context=context)
-
-
 def test_no_customer_project_deploys_the_published_example_by_digest(tmp_path: Path) -> None:
-    images = _published_config(tmp_path).images
+    images = _published_cloud_config(tmp_path).images
 
     assert images.project_code_published
     assert images.project_code_image == _PIN
@@ -326,10 +310,10 @@ def test_a_customer_project_never_deploys_the_example(tmp_path: Path) -> None:
     from olf.common.profile import ProjectSpec
 
     for images in (
-        _published_config(tmp_path, project=ProjectSpec(repository="https://example.com/acme/code.git")).images,
-        _published_config(tmp_path, {"PROJECT_CODE_IMAGE_REPOSITORY": "ghcr.io/acme/code"}).images,
-        _published_config(tmp_path, {"AWS_PROJECT_CODE_IMAGE_TAG": "dev"}).images,
-        _published_config(tmp_path, {"AWS_IMAGE_PLATFORM": "linux/arm64"}).images,
+        _published_cloud_config(tmp_path, project=ProjectSpec(repository="https://example.com/acme/code.git")).images,
+        _published_cloud_config(tmp_path, {"PROJECT_CODE_IMAGE_REPOSITORY": "ghcr.io/acme/code"}).images,
+        _published_cloud_config(tmp_path, {"AWS_PROJECT_CODE_IMAGE_TAG": "dev"}).images,
+        _published_cloud_config(tmp_path, {"AWS_IMAGE_PLATFORM": "linux/arm64"}).images,
     ):
         assert not images.project_code_published
         assert "@sha256:" not in images.project_code_image

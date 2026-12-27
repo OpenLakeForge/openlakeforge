@@ -12,7 +12,6 @@ import logging
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from concurrent.futures import TimeoutError as FutureTimeout
 from datetime import UTC, datetime
 from typing import cast
 
@@ -32,6 +31,7 @@ from openlakeforge_services.base import ServiceClientError
 from openlakeforge_services.dagster import DagsterClient
 from openlakeforge_services.prometheus import PrometheusClient, PrometheusSeries
 
+from openlakeforge_platform_api.deadline import DROPPED, _Deadline, within
 from openlakeforge_platform_api.models import (
     IntegrationStatus,
     MetricCatalog,
@@ -87,21 +87,11 @@ def _backend(settings: Settings) -> PrometheusClient | IntegrationStatus:
 
 def bounded[T](read: Callable[[], T]) -> T:
     """`read()` within READ_DEADLINE_SECONDS. Raises ServiceClientError, or ReadDeadlineError past the deadline."""
-    expires = time.monotonic() + READ_DEADLINE_SECONDS
-
-    def run() -> T:
-        # cancel() below cannot stop a read a worker picked up in the same instant; this check can.
-        if time.monotonic() >= expires:
-            raise ReadDeadlineError("the read was dropped: its caller had stopped waiting")
-        return read()
-
-    answer = _READS.submit(run)
     try:
-        return answer.result(timeout=READ_DEADLINE_SECONDS)
-    except FutureTimeout as exc:
-        # A read still queued behind stalled ones is dropped, not run after its caller has given up on it.
-        answer.cancel()
-        raise ReadDeadlineError(f"the metrics backend did not answer within {READ_DEADLINE_SECONDS:g} s") from exc
+        return within(_READS, time.monotonic() + READ_DEADLINE_SECONDS, read)
+    except _Deadline as exc:
+        late = f"the metrics backend did not answer within {READ_DEADLINE_SECONDS:g} s"
+        raise ReadDeadlineError(DROPPED if exc.dropped else late) from exc
 
 
 def unavailable_reason(exc: ServiceClientError) -> str:

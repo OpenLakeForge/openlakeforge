@@ -8,9 +8,9 @@ from typing import Any
 
 import pytest
 import requests
+from _query_fakes import TRINO, FakeTrino
 from conftest import ROLE_MAPPING, Mint, bearer
 from fastapi.testclient import TestClient
-from test_queries import TRINO, FakeTrino
 
 from openlakeforge_platform_api.app import create_app
 from openlakeforge_platform_api.settings import (
@@ -220,6 +220,7 @@ def test_ordinary_queries_pass_the_read_check(api: TestClient, fake: FakeGateway
     [
         ((409, "busy", "x"), 409, "a query is still running; cancel it or wait"),
         ((410, "killed", "x"), 400, "the query was stopped: it exceeded its pod's memory or time limit"),
+        ((410, "time_limit", "it ran longer than 15 minutes"), 400, "it ran longer than 15 minutes"),
         ((503, "unavailable", "secret"), 503, "the query engine for stage 'dev' is unavailable"),
         ((404, "not_found", "x"), 404, "no such query"),
         ((400, "sql", "Parser Error: syntax error"), 400, "Parser Error: syntax error"),

@@ -68,6 +68,7 @@ def _stub_activation(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
         "publish_project_revision",
         lambda project, *, image, open_store: SimpleNamespace(revision="sha256:" + "b" * 64, project_code_image=image),
     )
+    monkeypatch.setattr(revision_build, "require_platform_contract", lambda *a: None)
     monkeypatch.setattr(revision_build, "provider_revision_store", lambda *a, **k: nullcontext("store"))
     activated: list[dict[str, Any]] = []
     monkeypatch.setattr(activation, "deploy_revision", lambda provider, **kwargs: activated.append(kwargs))

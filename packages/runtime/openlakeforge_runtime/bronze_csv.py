@@ -5,8 +5,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-import boto3
-from botocore.client import Config
+from openlakeforge_runtime.s3_artifacts import s3_client
 
 __all__ = [
     "BronzeLoadResult",
@@ -59,7 +58,7 @@ def load_entity_to_bronze(
     key = f"{bronze_prefix}/{entity}/{entity}.csv"
     # upload_file streams in managed multipart chunks, so memory stays flat
     # whatever the file size.
-    _s3_client().upload_file(str(source_file), bucket, key, ExtraArgs={"ContentType": "text/csv"})
+    s3_client().upload_file(str(source_file), bucket, key, ExtraArgs={"ContentType": "text/csv"})
 
     return BronzeLoadResult(
         entity=entity,
@@ -75,18 +74,6 @@ def _count_data_rows(source_file: Path) -> int:
     with source_file.open(newline="", encoding="utf-8") as handle:
         records = sum(1 for row in csv.reader(handle) if row)
     return max(records - 1, 0)
-
-
-def _s3_client():
-    region = os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION") or "us-east-1"
-    endpoint_url = os.environ.get("AWS_ENDPOINT_URL_S3")
-    force_path_style = os.environ.get("AWS_S3_FORCE_PATH_STYLE", "true").lower() == "true"
-    return boto3.client(
-        "s3",
-        endpoint_url=endpoint_url,
-        region_name=region,
-        config=Config(s3={"addressing_style": "path" if force_path_style else "virtual"}),
-    )
 
 
 def _required_env(name: str, *, default: str | None = None) -> str:

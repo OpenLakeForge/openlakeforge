@@ -35,18 +35,40 @@ for how a release is cut and verified.
   `openmetadata deploy-metadata`, `drift`, `quality-sync`, `bootstrap`, `list-domains`. Each always
   refused it; namespaces come from the Deployment Profile. Use `--stage` to select a stage where
   the command has it.
+- The eleven Terraform outputs of the `local`, `aws` and `azure` roots that `olf` never read, such
+  as `storage_contract`. `provider_contracts` is unchanged.
 
 ### Added
 
+- `spec.maintenance.engine` chooses what maintains the Silver and Gold tables: `bergman`, a small
+  program ([Bergman](https://github.com/hupe1980/bergman) 0.7.0) inside the job's own pod, or `trino`,
+  the Trino the stack already runs. `bergman` is the default on `local`, `onprem`, `scaleway` and
+  `ovhcloud`. `aws` and `azure` take only `trino`, and a stack without Trino only `bergman`. The
+  project-code image now carries Bergman (about 93 MiB) (#173).
+- `iceberg_maintenance` takes `compact` (default `false`): it first rewrites small files of the
+  Silver and Gold tables (#173).
+- `olf infra storage report --stage <stage>` reports bytes, objects, file-size ranges and unfinished
+  uploads of a stage's Bronze, Silver, Gold and ops storage, listed by the stage's own identity (#2159).
+- With SeaweedFS (`local`, `onprem`), a daily CronJob, `seaweedfs-upload-cleanup`, removes multipart
+  uploads left unfinished for 7 days, which a killed writer otherwise leaves in the bucket for good.
+  On your own S3 store, `olf infra doctor` now names the rule to set. Apply the platform to take effect (#2156).
+- A published `scaleway` or `ovhcloud` stack deploys the platform API at `/api`, validating every
+  token against its issuer, so `olf runs list` and the Portal's run views work for a signed-in
+  person. `olf query` there is still not served. Apply the platform to take effect; a published
+  deploy now needs the platform API image, like a forwarded one (#2008).
 - With `spec.query.engine: duckdb` (experimental), `olf query` runs through the Platform API: it
-  only reads, names tables `lake.<schema>.<table>`, and Ctrl-C cancels the query (#1997).
+  only reads, names tables `lake.<schema>.<table>`, and Ctrl-C cancels the query (#1997). A query
+  is stopped 15 minutes after it started, with an error that says so (#888).
 - `olf infra e2e run --group <name>` (repeatable) runs one part of the full suite after the product
   pipelines: `data`, `access`, `recovery`, `governance`, `analytics`, `observability`, `logs`,
   `query`, `isolation` or `measurements`. The `groups` input of `local-full-e2e.yml` passes it to
   the DEV suite.
 - A nightly and on-demand workflow, `e2e-scenarios.yml`, deploys each scenario of
   `.github/e2e-scenarios.yaml` on its own kind cluster and runs only its part of the e2e suite. The
-  first three build Gold with Polars, DuckDB and Spark, which no scheduled run covered.
+  scenarios build the data with each compute engine and query it with each query engine, and cover
+  access and recovery, governance, observability, and the promotion from DEV to PROD. Weekly ones
+  run the slow drills: logs, measurements, image pull, stage removal, and backup and restore. A
+  pull request runs at most two of the nightly ones, picked from the files it changes.
 - `spec.provider.account` names the Azure resource group (`resource_group`, and
   `create_resource_group`, default `false`), and `AZURE_NODE_VM_SIZE` sets the node
   VM size, so neither needs a tfvars file. `olf infra deploy`, `plan` and `destroy`
@@ -67,8 +89,8 @@ for how a release is cut and verified.
   sized from what it used (#1944). This changes
   ADR 0024, D3 and D14. Apply the platform to take effect.
 - The optional `lakehouse_code/jobs.yml` sizes each Dagster job, per stage if
-  need be: a product's `<product>_pipeline`, `silver_maintenance` and
-  `gold_maintenance`. A job takes `small`, `medium` or `large`, and can then set
+  need be: a product's `<product>_pipeline`, and
+  `iceberg_maintenance`. A job takes `small`, `medium` or `large`, and can then set
   the CPU and memory of its run pod, its Floe Jobs and, with an engine that
   computes in the dbt step, that step's pod. A job it does not list keeps
   `spec.jobs.size`, which still sets every job's time limits (#1944).
@@ -84,41 +106,86 @@ for how a release is cut and verified.
 
 ### Changed
 
+- **The next deploy on `scaleway` and `aws` starts deleting data.** Every bucket gets lifecycle
+  rules, which also reach objects already stored:
+  - Archived pod logs older than `spec.observability.logs.archive.retention_days` (default 30) are
+    deleted (a disabled stage's logs stay): the collector's prefixes on `scaleway`,
+    `activations/<stage>/logs/k8s/` on `aws`.
+    Raise the value before deploying to keep them.
+  - On `scaleway`, alert history (`alerts/history/`) older than 30 days is deleted.
+  - On `aws`, object versions overwritten or deleted more than 30 days ago are deleted, on every
+    bucket, with the delete markers left behind.
+  - Multipart uploads unfinished after 7 days are aborted.
+
+  olf now owns each bucket's lifecycle configuration there, so a rule set by hand is removed. The
+  provider contract reports `logs.archive.retention_supported: true` on both, and the platform API
+  on `scaleway` states the retention. `ovhcloud` and `azure` are unchanged (#2157).
 - `spec.compute.engine: polars`, `duckdb` and `spark` are no longer
   experimental, and `olf profile validate` no longer prints a notice for them.
-  Each builds Gold, and Trino maintains it, on `local`, `onprem` (SeaweedFS or
-  your own S3 store), `scaleway` and `ovhcloud` (ADR 0025).
+  Each builds Gold on `local`, `onprem` (SeaweedFS or your own S3 store), `scaleway`
+  and `ovhcloud` (ADR 0025).
 - The project-code image and `olf` use floe-python 1.7.0 and dagster-floe
   0.14.0 (from 1.3.0 and 0.10.0). dagster-floe 0.13 can size a Floe Job by the
   Dagster job that launches it (`job_resources`), which per-job sizing needs.
-- The portal is 0.7.9. Its sidebar lists Queries, Files and Monitoring only when the
+- The portal is 0.7.11. Its sidebar lists Queries, Files and Monitoring only when the
   Platform API says the deployment provides them, so Slim shows Services, Queries
   and Files, and Monitoring appears once a metrics backend is configured
   (openlakeforge-portal#59). Its image no longer ships npm and upgrades its Alpine
   packages, which clears the 51 HIGH and CRITICAL findings an image scan reported on
-  0.7.8 (openlakeforge-portal#61).
-- Where Polaris catalogs Gold (`local`, `onprem`, `scaleway`, `ovhcloud`), the
-  `gold_maintenance` job runs Floe's `maintain_table` through PyIceberg in the
-  run pod and needs no Trino. On `aws` and `azure` Trino still maintains Gold
-  (ADR 0025, ADR 0001 D6). The dry run now reports orphan files and bytes.
+  0.7.8 (openlakeforge-portal#61). On a stack with `spec.query.engine: duckdb`, the
+  Queries page shows DuckDB, asks for `lake.<schema>.<table>` names, and starts your
+  query pod when you begin to write SQL (openlakeforge-portal#63). The SQL suggestions
+  on that page are readable again (openlakeforge-portal#65).
+- One Dagster job, `iceberg_maintenance`, replaces `silver_maintenance` and `gold_maintenance`.
+  **If you had enabled either weekly schedule on `prod`, enable `iceberg_maintenance_weekly`**: a
+  new schedule starts `STOPPED`. If your `jobs.yml` sizes either job, rename its entry to
+  `iceberg_maintenance`: the old names are refused. Silver is no longer maintained by Floe; it now keeps
+  unreferenced files for 7 days by default, not 3, and `retain_last` below 10 is refused for Gold too
+  (ADR 0025, #173).
+- `olf infra maintenance run` maintains both layers unless `--layer` names one. Its JSON report no
+  longer has `layer` at the top level nor `snapshots_before` and `snapshots_after`; each table has
+  its `layer`.
+- `build_gold_maintenance_definitions` is deprecated and returns empty definitions:
+  `build_maintenance_definitions` covers Gold.
 
 ### Fixed
 
+- Each new deployment's local CA has its own name (`OpenLakeForge local CA <suffix>`), so a rebuilt
+  deployment's CA is no longer confused with the one trusted before. A deployed CA keeps its name,
+  `olf infra restore` brings the backed-up name back with it, and `olf infra access trust` uses the
+  name as the NSS nickname (#2058).
 - A failed read or write of the artifact store names the S3 error code and the
   endpoint. On `ovhcloud`, olf retries a refusal of the platform key
   (`InvalidAccessKeyId`, `SignatureDoesNotMatch`) for about two minutes before
   failing. On `ovhcloud`, `scaleway` and `onprem`, an empty S3 endpoint is now
   an error instead of a request to AWS (#1983).
+- On `scaleway`, one governed stage can have alert receivers: its ops bucket policy
+  now fits Scaleway's 10 statements. To make room, the quality reconciler's key can
+  list all of its stage's object names in that bucket; what it reads and writes is
+  unchanged. Two stages with receivers are still refused (#1947).
 - On Polars, DuckDB and Spark, the dbt step of a job `jobs.yml` does not list now
   takes the `dbt` part of `spec.jobs.size`, not the run pod's resources (#1944).
+- `olf infra deploy --phase artifacts` initialises the Terraform state backend, so it
+  works from a machine that never deployed. It, `olf infra project build` and
+  `olf infra project deploy` now stop when the platform contract cannot be read,
+  before building an image, instead of using the default bucket names (#2057).
 - The run pod of a job `jobs.yml` does not list now requests the `run` part of
   `spec.jobs.size`. It used to take the code server's 500m and 384Mi request,
   whatever the size (#1944).
+- Upgrading a 0.8.0 stack no longer fails on the OpenMetadata chart with "Provider produced
+  inconsistent result after apply": `olf` now passes the chart archive's version to the
+  `openmetadata` and `superset` releases (#1982).
 - The platform API answers 503, not 500, when the issuer's key set is not JSON or
   its discovery document is not an object.
+- On `onprem`, a project that needs its image built but names no `spec.project.image.repository`
+  is refused by `olf infra deploy` before anything changes, and fails `olf infra doctor`, instead
+  of failing after the platform is applied (#2059).
 - `olf infra maintenance run --layer gold` reports the expired snapshots and
   orphan files where Polaris catalogs Gold, and the orphan bytes with `--json`. It
   dropped them.
+- `olf infra restore` no longer fails when the log collector ships a file into the ops bucket
+  while it runs. Logs under `activations/<stage>/logs/v2/` and `platform/logs/v2/` that the
+  backup does not hold are now kept (#2007).
 
 ## [0.8.0] - 2026-12-17
 

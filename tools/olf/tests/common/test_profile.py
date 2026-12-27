@@ -191,12 +191,12 @@ def test_provider_defaults_can_be_named_explicitly_without_changing_topology(pro
 @pytest.mark.parametrize(
     ("capability", "selection", "tracker"),
     [
-        ("cluster", "existing", "#802"),
-        ("storage", "s3_compatible", "#803"),
+        ("cluster", "existing", "existing Kubernetes"),
+        ("storage", "s3_compatible", "external S3-compatible storage"),
         ("catalog", "glue", "#681"),
         ("metadata_database", "external", "#335"),
-        ("state", "kubernetes", "#905"),
-        ("state", "s3", "#905"),
+        ("state", "kubernetes", "Terraform backends"),
+        ("state", "s3", "Terraform backends"),
     ],
 )
 def test_unimplemented_adapters_fail_with_tracking_issue(capability, selection, tracker, tmp_path) -> None:
@@ -2150,6 +2150,52 @@ def test_an_enabled_capability_keeps_trino_because_it_reads_through_it(capabilit
 def test_full_with_duckdb_query_is_still_refused() -> None:
     with pytest.raises(DeploymentProfileError, match="spec.query.engine 'duckdb' is experimental"):
         validate_deployment_profile(_with_sizes(preset="full", query={"engine": "duckdb"}))
+
+
+_EXAMPLE_IMAGE = {"image": {"repository": "registry.example/acme/x"}}
+
+
+@pytest.mark.parametrize(
+    ("document", "engine"),
+    [
+        (_with_sizes(), "bergman"),
+        (_scaleway(project=_EXAMPLE_IMAGE), "bergman"),
+        (_ovhcloud(project=_EXAMPLE_IMAGE), "bergman"),
+        (_with_sizes(_AWS), "trino"),
+        (_with_sizes(maintenance={"engine": "trino"}), "trino"),
+        (_with_sizes(maintenance={"engine": "bergman"}), "bergman"),
+        # DuckDB builds Gold, but Trino is deployed to answer the queries.
+        (_with_sizes(compute={"engine": "duckdb"}, maintenance={"engine": "trino"}), "trino"),
+    ],
+)
+def test_bergman_maintains_the_tables_by_default_where_polaris_catalogs_them(
+    document: dict, engine: str, tmp_path
+) -> None:
+    topology = resolve_topology(validate_deployment_profile(document))
+
+    assert json.loads(topology.render_json())["maintenance"] == {"engine": engine}
+    assert not _schema_errors(document, tmp_path)
+
+
+@pytest.mark.parametrize("maintenance", [{"engine": "floe"}, "trino", {"size": "small"}])
+def test_an_unknown_maintenance_setting_is_refused(maintenance: object, tmp_path) -> None:
+    document = _with_sizes(maintenance=maintenance)
+
+    with pytest.raises(DeploymentProfileError, match="spec.maintenance"):
+        validate_deployment_profile(document)
+    assert _schema_errors(document, tmp_path)
+
+
+def test_bergman_is_refused_where_polaris_does_not_run_as_on_local() -> None:
+    with pytest.raises(DeploymentProfileError, match="spec.maintenance.engine 'bergman' runs only on providers"):
+        validate_deployment_profile(_with_sizes(_AWS, maintenance={"engine": "bergman"}))
+
+
+def test_trino_maintenance_is_refused_on_a_stack_that_deploys_no_trino() -> None:
+    engines = {"query": {"engine": "duckdb"}, "compute": {"engine": "polars"}}
+
+    with pytest.raises(DeploymentProfileError, match="spec.maintenance.engine 'trino' reuses the stack's Trino"):
+        resolve_topology(validate_deployment_profile(_with_sizes(**engines, maintenance={"engine": "trino"})))
 
 
 def test_a_stage_has_no_engine_of_its_own() -> None:

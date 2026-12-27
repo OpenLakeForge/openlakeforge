@@ -7,20 +7,13 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from _tooling_support import RecordedCall, RecordingRunner
+from _tooling_support import RecordedCall, RecordingRunner, _ok, _toolkit
 
 from olf.common.deployment.context import DeploymentContext, Profile
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.deployment.local.config import LocalDeploymentConfig
 from olf.common.profile import Provider, Size, resolve_topology, validate_deployment_profile
-from olf.common.tooling.docker import Docker
-from olf.common.tooling.helm import Helm
-from olf.common.tooling.kind import Kind
-from olf.common.tooling.kubectl import Kubectl
 from olf.common.tooling.process import CommandResult
-from olf.common.tooling.resolver import PathExecutableResolver
-from olf.common.tooling.terraform import Terraform
-from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.storage_resize import (
     grow_seaweedfs_volumes,
     plan_storage_resize,
@@ -125,10 +118,6 @@ class _Cluster(RecordingRunner):
         return [call.argv for call in self.calls if {"patch", "delete", "apply", "replace"} & set(call.argv)]
 
 
-def _ok(stdout: str = "") -> CommandResult:
-    return CommandResult(argv=(), returncode=0, stdout=stdout, stderr="", duration_seconds=0.0)
-
-
 def _config(tmp_path: Path, size: Size, storage_class: str | None = None) -> LocalDeploymentConfig:
     (tmp_path / "release").mkdir(exist_ok=True)
     shutil.copy(SIZES_FILE, tmp_path / "release/storage-sizes.yaml")
@@ -153,20 +142,6 @@ def _config(tmp_path: Path, size: Size, storage_class: str | None = None) -> Loc
     )
     context = DeploymentContext.local(repo_root=tmp_path, profile=Profile.SLIM, topology=topology)
     return LocalDeploymentConfig.from_environment({}, context=context)
-
-
-def _toolkit(runner: RecordingRunner) -> Toolkit:
-    tools = ("terraform", "docker", "kind", "kubectl", "helm")
-    resolver = PathExecutableResolver(overrides={tool: Path(tool) for tool in tools})
-    return Toolkit(
-        runner=runner,
-        resolver=resolver,
-        terraform=Terraform(runner, resolver),
-        helm=Helm(runner, resolver),
-        kubectl=Kubectl(runner, resolver),
-        docker=Docker(runner, resolver),
-        kind=Kind(runner, resolver),
-    )
 
 
 def _plan(config: LocalDeploymentConfig, cluster: _Cluster):  # type: ignore[no-untyped-def]

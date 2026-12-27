@@ -6,15 +6,15 @@ import io
 from pathlib import Path
 from zipfile import ZipFile
 
+import _reads_support
 import pytest
-import test_reads
+from _reads_support import ANSWERS, POST_ANSWERS, FakeAPI, _olf
 from openlakeforge_services import reports
-from test_reads import ANSWERS, POST_ANSWERS, FakeAPI, _olf
 
 from olf.platform import session as sessions
 from olf.platform import writes
 
-fake = test_reads.fake  # the fake platform API fixture
+fake = _reads_support.fake  # the fake platform API fixture
 DASHBOARD = "dashboards/Orders.yaml"
 DATASET = "datasets/trino/orders.yaml"
 

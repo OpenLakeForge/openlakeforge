@@ -29,12 +29,8 @@ resource "helm_release" "dagster" {
         postgresqlUsername = var.postgresql_contract.dagster_db_user
       }
 
-      # `enabled` and `enableSubchart` are not interchangeable: `enabled` is
-      # what makes the parent chart render workspace.yaml at all, and turning
-      # it off while the subchart condition is still true trips the chart's
-      # own "subchart cannot be enabled if workspace.yaml is not created"
-      # guard. Only `enableSubchart` moves the deployments themselves out:
-      # `deploy_revision` owns every code location (ADR 0006).
+      # `enabled` must stay true or the chart renders no workspace.yaml and its own guard fails; only
+      # `enableSubchart` moves the deployments out, to `deploy_revision` (ADR 0006).
       "dagster-user-deployments" = {
         enabled        = true
         enableSubchart = false
@@ -75,13 +71,8 @@ resource "helm_release" "dagster" {
         config = {
           s3ComputeLogManager = {
             bucket = var.artifact_bucket_name
-            # A stage's own storage identity is scoped to
-            # activations/<stage>/* in the shared ops bucket (#114) - a
-            # bucket-root "logs/dagster/compute" prefix falls outside that
-            # grant and every compute-log upload is denied. Compute-log
-            # calls carry no other stage's activation prefix, so deriving it
-            # from log_base_uri (already stage-scoped) keeps this instance's
-            # logs inside its own grant.
+            # A stage's storage identity reaches only activations/<stage>/* in the ops bucket, so the prefix comes
+            # from log_base_uri: a bucket-root prefix is denied on every upload.
             localDir       = "/tmp/dagster-compute-logs"
             prefix         = "${trimsuffix(replace(var.log_base_uri, "s3://${var.artifact_bucket_name}/", ""), "/")}/dagster/compute"
             useSsl         = try(var.storage_contract.ssl_mode, null) != "disabled"

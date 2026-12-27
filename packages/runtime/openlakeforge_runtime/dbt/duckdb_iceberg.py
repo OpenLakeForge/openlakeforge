@@ -11,7 +11,6 @@ into one Iceberg transaction, so a failed build leaves the previous snapshot in 
 from __future__ import annotations
 
 from collections.abc import Iterator
-from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
@@ -19,27 +18,14 @@ from dbt.adapters.duckdb.plugins import BasePlugin
 from pyiceberg.catalog import load_catalog
 from pyiceberg.exceptions import NoSuchTableError
 
+from openlakeforge_runtime.dbt.render_profiles import container_memory_limit
+
 DEFAULT_CHUNK_BYTES = 128 * 1024 * 1024
 # DuckDB's row-group size: smaller batches only add Python overhead.
 READ_BATCH_ROWS = 122_880
 # What the process needs beside DuckDB's own memory: the chunk being written, PyIceberg and dbt.
 # Measured at under 1 GiB with 128 MiB chunks on a 20-million-row model.
 HEADROOM_BYTES = 1024**3
-_CGROUP_LIMITS = (Path("/sys/fs/cgroup/memory.max"), Path("/sys/fs/cgroup/memory/memory.limit_in_bytes"))
-
-
-def container_memory_limit(paths: tuple[Path, ...] = _CGROUP_LIMITS) -> int | None:
-    """The pod's memory limit in bytes, or None where none is set."""
-    for path in paths:
-        try:
-            value = path.read_text(encoding="utf-8").strip()
-        except OSError:
-            continue
-        # cgroup v1 reports "no limit" as a number near 2**63.
-        if value.isdigit() and int(value) < 2**60:
-            return int(value)
-        return None
-    return None
 
 
 def duckdb_memory_limit(container_limit: int) -> int:

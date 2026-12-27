@@ -9,9 +9,9 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
+from _dagster_fakes import UNREACHABLE, FakeDagster
 from conftest import ROLE_MAPPING, Mint, bearer
 from fastapi.testclient import TestClient
-from test_reads import UNREACHABLE, FakeDagster
 
 from openlakeforge_platform_api.app import create_app
 from openlakeforge_platform_api.audit import AuditLog

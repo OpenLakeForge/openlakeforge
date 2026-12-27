@@ -12,13 +12,13 @@ import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from functools import cached_property, wraps
-from pathlib import Path
 from typing import TYPE_CHECKING, Concatenate
 
 from olf.common import log
 from olf.common.deployment.errors import DeploymentError, DeploymentPreconditionError
 from olf.common.deployment.inspection import DoctorItem, DoctorReport, base_report, docker_health
 from olf.common.deployment.local.config import LocalDeploymentConfig
+from olf.common.profile import PUBLIC_EXAMPLE_IMAGE_REPOSITORY
 from olf.common.tooling.docker import ambient_registry_env
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.engine import DeploymentPhase
@@ -30,6 +30,13 @@ if TYPE_CHECKING:
     from olf.infra.github_app import GitHubApp
 
 
+_UNPULLABLE_IMAGE = (
+    "an onprem cluster pulls the project image from a registry, so a local build cannot be used. "
+    "Set spec.project.image.repository in the Deployment Profile (or export PROJECT_CODE_IMAGE_REPOSITORY) "
+    "to a registry the cluster can pull from."
+)
+
+
 def _auth_off_notes(governance: bool) -> tuple[str, ...]:
     login = " OpenMetadata login: admin@open-metadata.org, password in Secret openmetadata-admin" if governance else ""
     return (f"Authentication is off.{login}",)
@@ -39,14 +46,14 @@ def _needs_owned_cluster[**P, R](
     method: Callable[Concatenate[LocalProvider, P], R],
 ) -> Callable[Concatenate[LocalProvider, P], R]:
     """Refuse a mutating step on a cluster olf did not make: its steps are kind-only and its teardown assumes
-    ownership (#802). Every path to a mutation (deploy, destroy, `platform apply`, project deploys) ends in one."""
+    ownership. Every path to a mutation (deploy, destroy, `platform apply`, project deploys) ends in one."""
 
     @wraps(method)
     def guarded(self: LocalProvider, *args: P.args, **kwargs: P.kwargs) -> R:
         if not self.context.has_foundation:
             raise DeploymentPreconditionError(
                 f"provider {self.context.provider.value!r} cannot be deployed to or destroyed yet: the cluster "
-                "is yours, and olf's kind-only steps and ownership-safe teardown are tracked in #802. "
+                "is yours, and olf's steps here are kind-only and its teardown assumes it made the cluster. "
                 "plan, doctor, status and forward work."
             )
         return method(self, *args, **kwargs)
@@ -150,16 +157,13 @@ class LocalProvider:
 
         if self.config.images.project_code_published:
             return self.config.images.project_code_image
+        if not self.context.has_foundation and (not push or self.config.images.project_code_needs_repository):
+            raise DeploymentPreconditionError(_UNPULLABLE_IMAGE)
         if push and self.config.images.project_code_needs_repository:
             raise DeploymentPreconditionError(
                 "this project names no image repository, and pushing would overwrite OpenLakeForge's example image "
                 f"{self.config.images.project_code_repository}. Set spec.project.image.repository in the "
                 "Deployment Profile (or export PROJECT_CODE_IMAGE_REPOSITORY), or pass --no-push."
-            )
-        if not push and not self.context.has_foundation:
-            raise DeploymentPreconditionError(
-                "an onprem cluster pulls the project image from a registry, so a local build cannot be used. "
-                "Set spec.project.image.repository to a registry the cluster can pull from."
             )
         image = build_project_code_image(self.config, self.tools, env=self.env)
         if not push:
@@ -169,6 +173,19 @@ class LocalProvider:
         if self.context.has_foundation:
             images.load_image_into_kind(image, self.config, self.tools, env=self.env)
         return image
+
+    def _unpullable_image_reason(self) -> str | None:
+        """Why `artifacts_deploy` could not give an onprem cluster an image, known before anything is applied."""
+        images = self.config.images
+        # The public example repository is the one `artifacts_deploy` never pushes to.
+        unpushed = images.project_code_repository == PUBLIC_EXAMPLE_IMAGE_REPOSITORY
+        if self.context.has_foundation or images.project_code_published or not unpushed:
+            return None
+        return _UNPULLABLE_IMAGE
+
+    def require_pullable_image(self) -> None:
+        if reason := self._unpullable_image_reason():
+            raise DeploymentPreconditionError(reason)
 
     def before_deploy(self) -> None:
         """Run the GitHub manifest flow now, while the operator is still at the terminal. The credentials stay in
@@ -259,13 +276,8 @@ class LocalProvider:
             notes=() if self.context.topology.identity else _auth_off_notes(self.config.features.governance_enabled),
         )
 
-    def _contract_dir(self) -> Path:
-        return Path(
-            self._environ.get("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", self.config.paths.platform_terraform_dir)
-        ).resolve()
-
     def _contracts(self) -> dict | None:
-        from olf.common.contract_state import load_provider_contracts
+        from olf.common.contract_state import contract_terraform_dir, load_provider_contracts
         from olf.infra.deployment.local.platform import ensure_staged_platform
 
         ensure_staged_platform(self.config, self.tools, env=self.env, environ=self._environ)
@@ -275,7 +287,8 @@ class LocalProvider:
         # the contract dir - without the scoped environ here, `terraform
         # output` reads the read-only payload's absent default state and
         # this always reports "unavailable".
-        return load_provider_contracts(str(self._contract_dir()), environ=self._environ, resolver=self.tools.resolver)
+        contract_dir = contract_terraform_dir(self._environ, self.config.paths.platform_terraform_dir)
+        return load_provider_contracts(str(contract_dir), environ=self._environ, resolver=self.tools.resolver)
 
     def forward(self) -> None:
         from olf.infra.deployment.local import forward as forward_module
@@ -381,11 +394,15 @@ class LocalProvider:
                     str(self.config.paths.foundation_state_path),
                 )
             )
+        if not has_foundation and phase in (DeploymentPhase.ALL, DeploymentPhase.ARTIFACTS):
+            reason = self._unpullable_image_reason()
+            items.append(DoctorItem("project image", reason is None, reason or self.config.images.project_code_image))
         # Onprem has no foundation to apply first, so the platform phase of `all` creates what this reads.
         if phase == DeploymentPhase.ARTIFACTS or (phase == DeploymentPhase.ALL and has_foundation):
+            from olf.common.contract_state import contract_terraform_dir
             from olf.common.provider_contracts import ProviderContractError
 
-            contract_dir = self._contract_dir()
+            contract_dir = contract_terraform_dir(self._environ, self.config.paths.platform_terraform_dir)
             try:
                 provider_contracts = self._contracts()
             except (ProviderContractError, DeploymentError) as exc:  # incl. a failed backend preparation

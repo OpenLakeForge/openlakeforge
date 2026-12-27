@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Status | Binding |
-| Built | local ✔ (evaluator #1168 to #1173, alert policy #1203 and slices AP-a to AP-d; `alerts.supported = true`) · AWS ✘ · Azure ✘ (`alerts.supported = false`) |
+| Built | local ✔ (evaluator #1168 to #1173, alert policy #1203 and slices AP-a to AP-d; `alerts.supported = true`) · on-prem, Scaleway, OVHcloud: wired (`alerts.supported = true`) · AWS ✘ · Azure ✘ (`alerts.supported = false`) |
 
 ## Context
 
@@ -98,9 +98,10 @@ writes it; its answer names each receiver of an incident's latest notification
 by its profile name, with that receiver's status and, when the receiver has a
 page for it, where it landed, and never a webhook URL or header. `--now`, `--state-prefix` and `--policy-file` are for the e2e only;
 the CronJob never passes them. History under `alerts/history/` is kept 30 days,
-as a filer path TTL of [ADR 0022](0022-pod-log-collection-and-archive-format.md)
-D6 on that prefix, independent of the log archive's retention; `alerts/state/`
-never expires; the evaluator deletes nothing itself.
+by the rule of [ADR 0022](0022-pod-log-collection-and-archive-format.md) D6 on
+that prefix (a filer path TTL on SeaweedFS, a bucket lifecycle rule on
+Scaleway; OVHcloud sets none), independent of the log archive's retention;
+`alerts/state/` never expires; the evaluator deletes nothing itself.
 Layout and write order: [incidents and state](../guides/operations/alerts.md#incidents-and-state).
 Enforced by: `packages/core/openlakeforge_core/alerts.py`,
 `packages/core/openlakeforge_core/alerts_state.py`,
@@ -201,7 +202,7 @@ imports project code, and stage differences live in each rule's `stages` and in
 `defaults`, so one revision serves every stage. It ships in the revision's
 `descriptors` component and is optional. Rules match `governance.yml` domains
 and products; a product is matched through its job `<id>_pipeline`, and a job
-of no product (`gold_maintenance`, `silver_maintenance`) only by a rule whose
+of no product (`iceberg_maintenance`) only by a rule whose
 `match` is `"*"` for both. `freshness` opens the alert kind `stale_output`, so
 fingerprints, payloads and runbook anchors are stable. `quality`'s `level` is
 applied where the manifest is read, not by rewriting the signal. Platform
@@ -283,8 +284,8 @@ Enforced by: `packages/core/openlakeforge_core/alerts.py`,
   freshness thresholds show only as alerts.
 - Only a store that answers the evaluator but fails the API's probe can be
   reported as unreachable.
-- History retention reaches only records written after its rule was set;
-  history from before it never expires.
+- On SeaweedFS, history retention reaches only records written after its TTL
+  was set; history from before it never expires.
 - AWS and Azure keep `alerts.supported = false`; the receivers field is in their
   contract and nothing acts on it.
 
@@ -339,3 +340,5 @@ Enforced by: `packages/core/openlakeforge_core/alerts.py`,
 - 2026-11-25 (#1430): D4: the GitHub Discussions adapter.
 - 2026-11-26: D3 names each receiver's latest result; D4 shares a discussion
   between incidents of one run; D5 adds `links.portal`.
+- 2026-12-27 (#2157): D3: on Scaleway a bucket lifecycle rule expires the alert
+  history.

@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Status | Accepted (maintainer, 2026-11-22 and 2026-11-23): D1 to D17 bind. Open: M-f's 24-hour footprint per size (#21) |
-| Built | local ✔ (slices M-a to M-e, #21; M-f's 24-hour footprint per size is open) · AWS ✘ · Azure ✘ (unsupported, D6) |
+| Built | local ✔ (slices M-a to M-e, #21; M-f's 24-hour footprint per size is open) · on-prem, OVHcloud: deployed by passing Full-preset runs · Scaleway: wired · AWS ✘ · Azure ✘ (unsupported, D6) |
 
 ## Context
 

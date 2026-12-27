@@ -4,18 +4,14 @@ from pathlib import Path
 
 import pytest
 from _cloud_support import FakeCloudBackend, FoundationStateRunner
-from _tooling_support import RecordedCall, RecordingRunner
+from _tooling_support import RecordedCall, RecordingRunner, _fail, _ok, _toolkit
 
 from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
 from olf.common.tooling.process import CommandResult
-from olf.common.tooling.resolver import PathExecutableResolver
-from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud import foundation
 from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
-
-_TOOLS = ("terraform", "docker", "kind", "kubectl", "helm", "aws", "az")
 
 
 def _config(tmp_path: Path) -> CloudDeploymentConfig:
@@ -28,35 +24,8 @@ def _azure_config(tmp_path: Path, *, var_file: Path | None = None) -> CloudDeplo
     return CloudDeploymentConfig.from_environment({}, context=context, var_file=var_file)
 
 
-def _toolkit(runner: RecordingRunner) -> Toolkit:
-    from olf.common.tooling.docker import Docker
-    from olf.common.tooling.helm import Helm
-    from olf.common.tooling.kind import Kind
-    from olf.common.tooling.kubectl import Kubectl
-    from olf.common.tooling.terraform import Terraform
-
-    resolver = PathExecutableResolver(overrides={tool: Path(tool) for tool in _TOOLS})
-    return Toolkit(
-        runner=runner,
-        resolver=resolver,
-        terraform=Terraform(runner, resolver),
-        helm=Helm(runner, resolver),
-        kubectl=Kubectl(runner, resolver),
-        docker=Docker(runner, resolver),
-        kind=Kind(runner, resolver),
-    )
-
-
-def _ok(stdout: str = "") -> CommandResult:
-    return CommandResult(argv=(), returncode=0, stdout=stdout, stderr="", duration_seconds=0.0)
-
-
 def _not_found(config: CloudDeploymentConfig) -> str:
     return f'Error from server (NotFound): namespaces "{config.namespace}" not found'
-
-
-def _fail(stderr: str = "") -> CommandResult:
-    return CommandResult(argv=(), returncode=1, stdout="", stderr=stderr, duration_seconds=0.0)
 
 
 class _ScriptedRunner(RecordingRunner):

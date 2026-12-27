@@ -1,4 +1,4 @@
-"""Remote Terraform state in the cloud deploy path (#1599): the one `terraform init` every cloud root goes through.
+"""Remote Terraform state in the cloud deploy path: the one `terraform init` every cloud root goes through.
 
 A root that declares `backend "s3" {}` keeps its state in the provider's Object Storage; the helpers here complete
 that block at init and put the provider's keys in the Terraform environment. A root without one (AWS, Azure) is
@@ -66,11 +66,12 @@ def init_terraform(
     *,
     env: Mapping[str, str],
     create_bucket: bool = False,
+    stream_output: bool = True,
 ) -> None:
     """`terraform init`, with the backend file when the root keeps remote state. Never `-reconfigure`: moving a
     deployment to another bucket is the operator's decision, and Terraform asks for it by name."""
     if not declares_remote_backend(terraform_dir):
-        tools.terraform.init(terraform_dir, env=env)
+        tools.terraform.init(terraform_dir, env=env, stream_output=stream_output)
         return
     provider = config.context.provider.value
     topology = config.context.topology
@@ -86,7 +87,12 @@ def init_terraform(
             "deploy, or the foundation apply starts from an empty state"
         )
     path = backend.write_backend_config(terraform_scope(terraform_dir), config.paths.work_root / "terraform-backend")
-    tools.terraform.init(terraform_dir, extra_args=(f"-backend-config={path}",), env={**env, **credentials})
+    tools.terraform.init(
+        terraform_dir,
+        extra_args=(f"-backend-config={path}",),
+        env={**env, **credentials},
+        stream_output=stream_output,
+    )
 
 
 def ensure_versioned_bucket(

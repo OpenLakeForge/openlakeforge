@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 import yaml
@@ -21,6 +22,7 @@ from olf.common.deployment.errors import CommandExecutionError
 from olf.common.distribution import distribution_version_at
 from olf.common.profile import (
     ComputeEngine,
+    MaintenanceEngine,
     Provider,
     QueryEngine,
     Size,
@@ -85,6 +87,7 @@ class _Helm:
         self.secret_suffix = "creds"
         self.fails = False
         self.status_error: str | None = None
+        self.release_status = "deployed"
         # Each namespace's revisions as (chart, values): Helm keeps the chart a revision was installed with.
         self.history: dict[str, list[tuple[Path, dict]]] = {}
 
@@ -93,7 +96,8 @@ class _Helm:
             return SimpleNamespace(ok=False, stdout="", stderr=self.status_error)
         if namespace in self.ready:
             revision = len(self.history.get(namespace, ()))
-            return SimpleNamespace(ok=True, stdout=json.dumps({"version": revision}), stderr="")
+            release = {"version": revision, "info": {"status": self.release_status}}
+            return SimpleNamespace(ok=True, stdout=json.dumps(release), stderr="")
         return SimpleNamespace(ok=False, stdout="", stderr="Error: release: not found")
 
     def platform_globals(self, namespace: str) -> dict[str, str]:
@@ -581,22 +585,31 @@ def test_reapplying_the_active_revision_changes_nothing(harness) -> None:
     assert len(harness.image_calls) == 1
 
 
-def test_changing_only_the_compute_engine_rolls_the_stage_out_again(harness, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("field", "variable", "before", "after"),
+    [
+        ("compute_engine", "OPENLAKEFORGE_COMPUTE_ENGINE", "trino", ComputeEngine.POLARS),
+        ("maintenance_engine", "OPENLAKEFORGE_MAINTENANCE_ENGINE", "bergman", MaintenanceEngine.TRINO),
+    ],
+)
+def test_changing_only_an_engine_rolls_the_stage_out_again(
+    harness, monkeypatch: pytest.MonkeyPatch, field: str, variable: str, before: str, after: Any
+) -> None:
     def engine() -> str:
         env = harness.helm.rollouts[-1][1]["deployments"][0]["env"]
-        return next(entry["value"] for entry in env if entry["name"] == "OPENLAKEFORGE_COMPUTE_ENGINE")
+        return next(entry["value"] for entry in env if entry["name"] == variable)
 
     harness.deploy("dev")
-    assert engine() == "trino"
+    assert engine() == before
     local = DeploymentContext.local
 
-    def with_polars(**kwargs) -> DeploymentContext:
-        return local(**{**kwargs, "topology": replace(kwargs["topology"], compute_engine=ComputeEngine.POLARS)})
+    def with_the_other(**kwargs) -> DeploymentContext:
+        return local(**{**kwargs, "topology": replace(kwargs["topology"], **{field: after})})
 
-    monkeypatch.setattr(DeploymentContext, "local", with_polars)
+    monkeypatch.setattr(DeploymentContext, "local", with_the_other)
     harness.deploy("dev")
 
-    assert len(harness.helm.rollouts) == 2 and engine() == "polars"
+    assert len(harness.helm.rollouts) == 2 and engine() == after.value
 
 
 def test_the_pods_get_the_size_catalog_and_a_new_stage_size_rolls_them_out_again(
@@ -990,6 +1003,16 @@ def test_reapplying_repairs_a_release_that_drifted_to_another_activation(harness
     assert len(harness.helm.rollouts) == 2
 
 
+def test_reapplying_repairs_a_release_helm_marks_failed(harness) -> None:
+    """Its labels already name the activation, so only the status tells."""
+    harness.deploy("dev")
+    harness.helm.release_status = "failed"
+
+    harness.deploy("dev")
+
+    assert len(harness.helm.rollouts) == 2
+
+
 def test_rollout_keeps_contract_runtime_aliases(external_project: Path, tmp_path: Path, monkeypatch) -> None:
     """Non-prefixed aliases reach the pod: openlakeforge_runtime.s3_artifacts reads AWS_ENDPOINT_URL_S3 itself."""
     from olf.infra.deployment.activation import _user_values
@@ -1101,6 +1124,7 @@ _RUNTIME_NAMES_SET_ELSEWHERE = {
     "OPENLAKEFORGE_PROJECT_CODE_IMAGE": "activation",
     "OPENLAKEFORGE_STAGE": "activation",
     "OPENLAKEFORGE_COMPUTE_ENGINE": "activation",
+    "OPENLAKEFORGE_MAINTENANCE_ENGINE": "activation",
     "OPENLAKEFORGE_JOB_SIZES": "activation",
     "OPENLAKEFORGE_STORAGE_CREDENTIALS_MODE": "activation",
     # openlakeforge_runtime.k8s_log_archive runs in its own CronJob (`_archive_env`).
@@ -1245,7 +1269,7 @@ def test_the_image_and_run_pods_name_the_same_user() -> None:
 
 def test_log_archiver_only_receives_storage_credentials() -> None:
     """It reads the object store and nothing else, so it should reach nothing else."""
-    values = _values(governance=True)
+    values = _values({"AWS_S3_FORCE_PATH_STYLE": "false"}, governance=True)
     archiver = values["extraManifests"][0]["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]
 
     assert [ref["secretRef"]["name"] for ref in archiver["envFrom"]] == ["seaweedfs-s3-creds"]
@@ -1255,6 +1279,7 @@ def test_log_archiver_only_receives_storage_credentials() -> None:
     assert archive_env == {
         "OPENLAKEFORGE_LOG_BASE_URI",
         "AWS_ENDPOINT_URL_S3",
+        "AWS_S3_FORCE_PATH_STYLE",
         "OPENLAKEFORGE_KUBE_NAMESPACE",
         "OPENLAKEFORGE_LOG_ARCHIVE_SINCE_SECONDS",
     }
@@ -1742,6 +1767,57 @@ def test_a_failed_restore_of_a_release_without_a_pointer_reports_both_failures(
     assert harness.helm.uninstalled == []
     assert len(harness.helm.rollouts) == 2  # the first deploy and the failed one; nothing reapplied after the rollback
     assert project_activation.active(harness.store, stage=StageName.DEV) is None
+
+
+def test_a_failed_restore_is_raised_from_helms_error(harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    harness.deploy("dev")
+    (tmp_path / "store" / project_activation.active_key(StageName.DEV)).unlink()
+    monkeypatch.setattr(
+        activation_module,
+        "commit_active",
+        lambda *a, **k: (_ for _ in ()).throw(project_activation.ProjectActivationError("pointer write failed")),
+    )
+    helm_error = CommandExecutionError(["helm", "rollback"], 1, stderr="timed out waiting")
+    monkeypatch.setattr(harness.helm, "rollback", lambda *a, **k: (_ for _ in ()).throw(helm_error))
+
+    with pytest.raises(activation_module.ActivationError) as failure:
+        harness.deploy("dev")
+
+    assert failure.value.__cause__ is helm_error
+
+
+@pytest.mark.parametrize(
+    ("method", "deployed_before", "wording"),
+    [("uninstall", False, "removing"), ("upgrade_install", True, "restoring")],
+)
+def test_a_release_helm_cannot_put_back_reports_both_failures(
+    harness, monkeypatch: pytest.MonkeyPatch, method: str, deployed_before: bool, wording: str
+) -> None:
+    if deployed_before:
+        harness.deploy("dev")
+        # A drifted release is what makes the same activation roll out again.
+        drifted = harness.helm.installed["olf-dev"]
+        drifted["deployments"][0]["deploymentLabels"]["openlakeforge.io/activation-revision"] = "sha256:" + "9" * 64
+
+    def commit(*args, **kwargs):
+        def fail(*args, **kwargs):
+            raise CommandExecutionError(["helm"], 1, stderr="timed out waiting")
+
+        # Only from here on: the rollout itself is an upgrade too.
+        monkeypatch.setattr(harness.helm, method, fail)
+        raise project_activation.ProjectActivationError("pointer write failed")
+
+    monkeypatch.setattr(activation_module, "commit_active", commit)
+
+    with pytest.raises(activation_module.ActivationError) as failure:
+        harness.deploy("dev")
+
+    message = str(failure.value)
+    assert "pointer write failed" in message
+    assert "timed out waiting" in message
+    assert f"{wording} the {activation_module._RELEASE!r} release in olf-dev also failed" in message
+    assert "ACTIVE.json" in message
+    assert isinstance(failure.value.__cause__, CommandExecutionError)
 
 
 def test_a_failed_restore_reports_a_pointer_whose_write_landed_despite_its_error(
@@ -2279,7 +2355,7 @@ def test_a_job_size_no_node_can_hold_is_refused_with_the_setting_to_lower(harnes
 def test_a_size_that_comes_from_the_profile_default_names_spec_jobs_size(harness) -> None:
     harness.kubectl.nodes = [{"cpu": "200m", "memory": "3500000Ki"}]
 
-    with pytest.raises(activation_module.ActivationError, match=r"gold_maintenance on dev, run: .*spec\.jobs\.size"):
+    with pytest.raises(activation_module.ActivationError, match=r"iceberg_maintenance on dev, run: .*spec\.jobs\.size"):
         harness.deploy("dev", provider_kind=Provider.SCALEWAY)
 
 

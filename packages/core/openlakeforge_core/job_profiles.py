@@ -29,10 +29,10 @@ JOB_PROFILES_FILE = "jobs.yml"
 JOB_SIZES_ENV = "OPENLAKEFORGE_JOB_SIZES"
 
 SIZES = ("small", "medium", "large")
-# `run`: the run pod (dlt, the dbt CLI, the maintenance ops). `floe`: each Floe Job the job launches. `dbt`: the dbt
+# `run`: the run pod (dlt, the dbt CLI, the maintenance op). `floe`: each Floe Job the job launches. `dbt`: the dbt
 # step's own pod, where an engine that computes in the pod (Polars, DuckDB, Spark) runs.
 PARTS = ("run", "floe", "dbt")
-MAINTENANCE_JOBS = ("silver_maintenance", "gold_maintenance")
+ICEBERG_MAINTENANCE_JOB = "iceberg_maintenance"
 
 _RESOURCE_FIELDS = ("cpu", "memory_mb", "memory_limit_mb")
 _CPU = re.compile(r"[1-9][0-9]*m?")
@@ -45,7 +45,7 @@ def product_job_name(product: str) -> str:
 def job_parts(inventory: LakehouseInventory) -> dict[str, tuple[str, ...]]:
     """Every Dagster job of the project, with the parts it runs. A maintenance op runs in its run pod."""
     jobs: dict[str, tuple[str, ...]] = {product_job_name(product.id): PARTS for product in inventory.products}
-    jobs.update({name: ("run",) for name in MAINTENANCE_JOBS})
+    jobs[ICEBERG_MAINTENANCE_JOB] = ("run",)
     return jobs
 
 
@@ -55,8 +55,8 @@ _PART_PODS = {"run": "run pod", "floe": "Floe Job", "dbt": "dbt step"}
 
 
 def is_sized_by_jobs_yml(job: str) -> bool:
-    """Whether `jobs.yml` can size the job: the project's product pipelines and the maintenance jobs."""
-    return job in MAINTENANCE_JOBS or job.endswith(product_job_name(""))
+    """Whether `jobs.yml` can size the job: the project's product pipelines and the maintenance job."""
+    return job == ICEBERG_MAINTENANCE_JOB or job.endswith(product_job_name(""))
 
 
 def out_of_memory_hint(job: str, part: str, *, stage: str | None = None, limit: str | None = None) -> str:

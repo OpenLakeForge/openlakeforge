@@ -26,13 +26,13 @@ def restore(
     The platform must already be deployed without the project (`olf infra platform apply`, which also creates the
     cluster; `olf infra deploy --phase platform` when it still exists) from the release and the
     openlakeforge.yaml the backup was taken with. It pauses the Dagster daemons and refuses while a run is in flight.
-    Each bucket is made equal to the backup's: objects written after it are deleted. The passphrase comes from a
-    prompt or the environment variable `olf infra backup` documents. If a step fails, the workloads stay scaled to 0
-    and the error says how to retry. Each stage gets back the project revision its restored activation pointer
-    names, whatever the current checkout holds; a stage with no pointer is left alone. A revision whose image no
-    longer exists (built with `olf infra project image --no-push`) fails the restore and names it. A backup that
-    holds `local-ca` also has the CA republished and every Certificate it issued re-signed, and the workloads that
-    mount them restarted, after the revisions are back.
+    Each bucket is made equal to the backup's: objects written after it are deleted, except the logs the collector
+    ships to the ops bucket. The passphrase comes from a prompt or the environment variable `olf infra backup`
+    documents. If a step fails, the workloads stay scaled to 0 and the error says how to retry. Each stage gets back
+    the project revision its restored activation pointer names, whatever the current checkout holds; a stage with no
+    pointer is left alone. A revision whose image no longer exists (built with `olf infra project image --no-push`)
+    fails the restore and names it. A backup that holds `local-ca` also has the CA republished and every Certificate
+    it issued re-signed, and the workloads that mount them restarted, after the revisions are back.
     """
     import olf
     from olf.common import config

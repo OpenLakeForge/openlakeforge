@@ -82,7 +82,7 @@ def test_a_client_is_deleted_regenerated_by_a_targeted_apply_and_its_consumers_r
     apply = apply_that_regenerates(kubectl, "dex-client-perimeter", applied)
     rotation = rotate(tmp_path, kubectl, platform_apply=apply)
 
-    job = "module.dex[0].kubernetes_job_v1.credentials"
+    job = "module.dex[0].module.credentials.kubernetes_job_v1.this"
     assert applied == [[f"-target={job}", f"-replace={job}"]]
     assert [c for c in kubectl.calls if c[0] != "get"] == [
         ("delete", "secret", "dex-client-perimeter"),
@@ -350,6 +350,33 @@ def test_failing_setup_or_stage_removal_refuses_before_anything_is_deleted(
     with pytest.raises(secrets_rotation.RotationError, match="boom"):
         rotate(tmp_path, kubectl, platform_check=secrets_rotation.check_platform_state)
 
+    assert kubectl.deletes() == []
+
+
+def test_a_targeted_plan_terraform_refuses_stops_the_rotation_before_anything_is_deleted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from olf.common.deployment.errors import CommandExecutionError
+    from olf.infra.deployment.local import platform
+
+    planned: list[Any] = []
+
+    def plan(*_a: Any, **kwargs: Any) -> None:
+        planned.append(kwargs["extra_args"])
+        raise CommandExecutionError(["terraform", "plan"], 1, stderr="Moved resource instances excluded")
+
+    config = SimpleNamespace(paths=SimpleNamespace(platform_terraform_dir=Path("p")))
+    provider = SimpleNamespace(config=config, tools=SimpleNamespace(terraform=SimpleNamespace(plan=plan)), env={})
+    monkeypatch.setattr(secrets_rotation, "check_platform_state", lambda _ctx: None)
+    monkeypatch.setattr(secrets_rotation, "_local_provider", lambda _ctx: provider)
+    monkeypatch.setattr(platform, "platform_var_files", lambda _config: [])
+    monkeypatch.setattr(platform, "platform_apply_variables", lambda _config: {})
+    kubectl = FakeKubectl()
+
+    with pytest.raises(secrets_rotation.RotationError, match="run olf infra deploy first"):
+        secrets_rotation.rotate_client(context(tmp_path), "dex-client-perimeter", kubectl=kubectl)
+
+    assert planned == [secrets_rotation.APPLY_ARGS]
     assert kubectl.deletes() == []
 
 

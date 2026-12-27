@@ -1,4 +1,4 @@
-# AWS bucket names are not on the `<prefix>-<stage>-<layer>` rule (#993): replacing a bucket deletes its objects
+# AWS bucket names are not on the `<prefix>-<stage>-<layer>` rule: replacing a bucket deletes its objects
 # (force_destroy), so an existing deployment's next apply must plan the same names. This pins them.
 
 mock_provider "aws" {}

@@ -201,23 +201,28 @@ def test_contract_without_an_ingress_clears_a_stale_access_env() -> None:
     assert access.contract_access({"shared": {"access": {"implementation": "access.kubectl_port_forward"}}}) == {}
 
 
+_NAME = "OpenLakeForge local CA a1"
+
+
 def test_trust_steps_name_the_store_the_browser_reads() -> None:
     cert = Path("/work/openlakeforge-local-ca.crt")
 
-    assert "/Library/Keychains/System.keychain" in trust_steps(cert, platform="darwin", wsl=False)
-    assert "Cert:\\CurrentUser\\Root" in trust_steps(cert, platform="linux", wsl=True)
-    linux = trust_steps(cert, platform="linux", wsl=False)
+    assert "/Library/Keychains/System.keychain" in trust_steps(cert, name=_NAME, platform="darwin", wsl=False)
+    assert "Cert:\\CurrentUser\\Root" in trust_steps(cert, name=_NAME, platform="linux", wsl=True)
+    linux = trust_steps(cert, name=_NAME, platform="linux", wsl=False)
     assert "update-ca-certificates" in linux and "certutil" in linux
+    assert "-n 'OpenLakeForge local CA a1' " in linux  # NSS refuses one nickname for two subjects
 
 
 def test_trust_steps_quote_the_certificate_path() -> None:
     cert = Path("/home/a user/openlakeforge-local-ca.crt")
 
     for platform, wsl in (("darwin", False), ("linux", False), ("linux", True)):
-        steps = trust_steps(cert, platform=platform, wsl=wsl)
+        steps = trust_steps(cert, name=_NAME, platform=platform, wsl=wsl)
         assert "/home/a user/" not in steps.replace("'/home/a user/openlakeforge-local-ca.crt'", "")
-    assert "$(wslpath -w '/home/a user/openlakeforge-local-ca.crt')" in trust_steps(cert, platform="linux", wsl=True)
-    assert "-CertStoreLocation 'Cert:\\CurrentUser\\Root'" in trust_steps(cert, platform="linux", wsl=True)
+    on_wsl = trust_steps(cert, name=_NAME, platform="linux", wsl=True)
+    assert "$(wslpath -w '/home/a user/openlakeforge-local-ca.crt')" in on_wsl
+    assert "-CertStoreLocation 'Cert:\\CurrentUser\\Root'" in on_wsl
 
 
 def test_a_configured_proxy_is_bypassed_for_the_pinned_route(

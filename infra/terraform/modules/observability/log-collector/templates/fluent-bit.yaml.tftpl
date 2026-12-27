@@ -1,0 +1,104 @@
+service:
+  # A record reaches the S3 output's spool up to one flush after it is read.
+  flush: 1
+  grace: 30
+  log_level: info
+  http_server: on
+  http_listen: 0.0.0.0
+  http_port: ${http_port}
+  health_check: on
+  storage.path: /var/fluent-bit/chunks/
+  storage.sync: normal
+  storage.metrics: on
+  storage.max_chunks_up: ${max_chunks_up}
+  storage.backlog.mem_limit: 5M
+
+pipeline:
+  inputs:
+%{ for stage, route in routes ~}
+    # ${stage}: one input per namespace, so the file name picks the route and no record field can.
+    - name: tail
+      tag: ${route.namespace}.*
+      path: /var/log/containers/*_${route.namespace}_*.log
+      path_key: filepath
+      offset_key: offset
+      multiline.parser: cri
+      db: /var/fluent-bit/${stage}.db
+      read_from_head: on
+      refresh_interval: 5
+      skip_long_lines: on
+      buffer_max_size: 1M
+      mem_buf_limit: ${mem_buf_limit}
+      storage.type: filesystem
+      # Processors, not filters: they run before the read offset is saved, and here `rewrite_tag` writes the record
+      # straight into this input's chunk on disk. As a filter it hands the record to an emitter that holds it in memory
+      # after the offset is saved, so a collector killed at that moment lost the line.
+      processors:
+        logs:
+          - name: record_modifier
+            record: stage ${stage}
+
+          - name: kubernetes
+            kube_tag_prefix: ${route.namespace}.var.log.containers.
+            merge_log: off
+            annotations: off
+            labels: on
+            use_kubelet: off
+            k8s-logging.parser: off
+            k8s-logging.exclude: off
+
+          - name: lua
+            script: /fluent-bit/etc/record.lua
+            call: build
+            time_as_table: on
+            type_array_key: missing
+
+          # The new tag is <namespace>.<UTC date>.<UTC hour> of the record: the S3 plugin keeps one buffer per tag, so
+          # an object holds one hour, and the key is built from the tag. The key takes no strftime time: the plugin
+          # uses the first record's for a fresh buffer but the restart time for a file left in the spool, so after an
+          # outage it would name the wrong hour.
+          - name: rewrite_tag
+            match: ${route.namespace}.var.*
+            rule: '$date ^(\d{4}-\d{2}-\d{2})$ ${route.namespace}.$date.$hour false'
+            # Used only for a record the input's chunk refused.
+            emitter_name: retag_${stage}
+            emitter_storage.type: filesystem
+            emitter_mem_buf_limit: 20M
+
+          - name: record_modifier
+            remove_key:
+              - date
+              - hour
+
+%{ endfor ~}
+  outputs:
+%{ for stage, route in routes ~}
+    # Also the <namespace>.<date> tag of a collector before hour partitions, so its chunks still on disk at the upgrade
+    # are uploaded, not dropped by a match that no longer names them. Such a tag has no third part, so the plugin fills
+    # hour=$TAG[2] with the whole tag (`hour=<namespace>.<date>[2]/`); the reader reads any sub-prefix that is not an
+    # hour whole, as it reads the objects of a day written before hours.
+    - name: s3
+      match_regex: '^${route.namespace}\.\d{4}-\d{2}-\d{2}(\.\d{2})?$'
+      bucket: ${bucket}
+      region: ${region}
+      endpoint: ${endpoint}
+      use_put_object: on
+      compression: gzip
+      total_file_size: 8M
+      upload_timeout: 5m
+      json_date_key: false
+      s3_key_format: /${route.key_prefix}namespace=$TAG[0]/date=$TAG[1]/hour=$TAG[2]/${stage}-$UUID.ndjson.gz
+      store_dir: /var/fluent-bit/spool-${stage}
+      store_dir_limit_size: ${spool_limit_size}
+      # The default of 5 retries gave up after about a minute and moved the file out of the spool, where nothing resends
+      # it and the spool signals cannot see it. Retrying until store_dir_limit_size makes that limit the loss point.
+      retry_limit: 1000000
+      retry_exhausted_action: quarantine
+      # An unreachable store that drops packets (a NetworkPolicy, a blackholed route) holds the output's flush for two
+      # connect timeouts per upload attempt, and the output takes in almost nothing meanwhile. A store in reach connects
+      # in milliseconds.
+      net.connect_timeout: 2
+      quarantine_dir_limit_size: ${quarantine_limit_size}
+      storage.total_limit_size: ${chunk_limit_size}
+
+%{ endfor ~}

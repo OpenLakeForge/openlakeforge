@@ -8,6 +8,7 @@ applies to every Quack session. No environment variable turns it off.
 from __future__ import annotations
 
 import os
+import re
 import signal
 import sys
 import threading
@@ -36,6 +37,18 @@ def memory_limit_mib() -> int:
     return max(64, limit * 6 // 10 >> 20)
 
 
+def spill_limit_mib(volume_size: str) -> int | None:
+    """80% of /tmp's size limit (a Kubernetes quantity in Mi or Gi), None when it is not one.
+
+    Kubernetes evicts a pod whose /tmp outgrows the limit, and DuckDB's own
+    default is 90% of the node's free disk, not of the volume.
+    """
+    match = re.fullmatch(r"(\d+)([MG])i", volume_size)
+    if match is None:
+        return None
+    return int(match[1]) * (1024 if match[2] == "G" else 1) * 8 // 10
+
+
 def main() -> int:
     token = os.environ.get("QUACK_TOKEN", "")
     if len(token) < MIN_TOKEN_LENGTH:
@@ -44,6 +57,10 @@ def main() -> int:
     directories = [d.strip() for d in os.environ.get("ALLOWED_DIRECTORIES", "").split(",") if d.strip()]
     if not directories:
         print("ALLOWED_DIRECTORIES is required (comma-separated)", file=sys.stderr)
+        return 2
+    spill_limit = spill_limit_mib(os.environ.get("TMP_SIZE", ""))
+    if spill_limit is None:
+        print("TMP_SIZE is required: the size limit of /tmp in Mi or Gi, such as 1Gi", file=sys.stderr)
         return 2
 
     stop = threading.Event()
@@ -59,6 +76,7 @@ def main() -> int:
             "threads": int(os.environ.get("DUCKDB_THREADS", "2")),
             "memory_limit": f"{memory_limit_mib()}MiB",
             "temp_directory": "/tmp/duckdb",
+            "max_temp_directory_size": f"{spill_limit}MiB",
         }
     )
     for name in EXTENSIONS:

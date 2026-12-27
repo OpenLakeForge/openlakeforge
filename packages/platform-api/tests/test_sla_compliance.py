@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -77,8 +78,8 @@ class FakeDagster(DagsterClient):
             for job in self.runs
         ]
 
-    def list_runs(self, *, job_name: str = "", limit: int = 20) -> list[DagsterRun]:
-        return self.runs.get(job_name, [])[:limit]
+    def list_runs_by_job(self, job_names: Sequence[str], *, limit: int) -> dict[str, list[DagsterRun]]:
+        return {name: self.runs.get(name, [])[:limit] for name in job_names}
 
 
 SLAS = {

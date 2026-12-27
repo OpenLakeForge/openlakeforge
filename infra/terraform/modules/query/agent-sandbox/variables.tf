@@ -20,3 +20,13 @@ variable "namespace_labels" {
   type        = map(string)
   default     = {}
 }
+
+variable "watch_namespaces" {
+  description = "Namespaces the controller watches, the only ones it gets rights in. Never empty: without a namespace the controller watches the whole cluster."
+  type        = list(string)
+
+  validation {
+    condition     = length(var.watch_namespaces) > 0
+    error_message = "watch_namespaces must name at least one namespace."
+  }
+}

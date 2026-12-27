@@ -38,6 +38,10 @@ class KilledError(QueryError):
     """The statement was cancelled or its pod went away."""
 
 
+class TimeLimitError(QueryError):
+    """The statement ran past the time limit and was stopped."""
+
+
 class UnavailableError(QueryError):
     """The person's pod could not be had."""
 
@@ -212,8 +216,10 @@ class _Statement:
     future: Future[list[Column]] = field(default_factory=Future)
     carry: list[Sequence[Any]] = field(default_factory=list)  # the row read ahead to know whether more remain
     cancelled: bool = False
+    timed_out: bool = False  # stopped at the time limit; it stays the person's statement so they can be told
     closed: bool = False
     timer: threading.Timer | None = None
+    limit: threading.Timer | None = None
 
 
 @dataclass
@@ -244,6 +250,7 @@ class Sessions:
         ready_timeout: float = 60.0,
         cancel_wait: float = 1.6,
         extend_every: float = 60.0,
+        time_limit: float = 900.0,
         clock: Callable[[], float] = time.monotonic,
         timer: Callable[..., Any] = threading.Timer,
         release: Callable[[str, str], None] = lambda subject, statement_id: None,
@@ -256,6 +263,7 @@ class Sessions:
         self._ready_timeout = ready_timeout
         self._cancel_wait = cancel_wait
         self._extend_every = extend_every
+        self._time_limit = time_limit
         self._clock = clock
         self._timer = timer
         self._release = release  # told (subject, statement id) whenever a statement is dropped; must not block
@@ -285,6 +293,9 @@ class Sessions:
                 entry.starting = False
             lock.release()
             raise
+        statement.limit = self._timer(self._time_limit, self._time_out, (subject, entry, statement))
+        statement.limit.daemon = True
+        statement.limit.start()
         self._arm(subject, entry, statement)
         wait([statement.future], timeout=self._first_page_wait)
         if statement.future.done():
@@ -295,13 +306,16 @@ class Sessions:
         """The next `size` rows, and whether more remain."""
         entry, statement = self._find(subject, statement_id)
         pending = Page([], [], more=True, pending=True)
-        if not wait([statement.future], timeout=self._first_page_wait).done:
+        done = wait([statement.future], timeout=self._first_page_wait).done
+        self._refuse_timed_out(statement)  # first: a call wedged in DuckDB never ends its future
+        self._keep_alive(entry)
+        if not done:
             return pending
         columns = statement.future.result()
-        self._keep_alive(entry)
         if (lock := self._lock(entry, self._first_page_wait)) is None:
             return pending  # another use of the connection is finishing
         try:
+            self._refuse_timed_out(statement)
             with entry.guard:  # re-checked now that nothing else can use the connection
                 if entry.statement is not statement or statement.closed:
                     raise NotFoundError("statement not found")
@@ -448,12 +462,39 @@ class Sessions:
         finally:
             fresh.release()
 
+    def _time_out(self, subject: str, entry: _Subject, statement: _Statement) -> None:
+        """Stop a statement that reached the time limit the way a cancel does, but keep it so its next page says why."""
+        with entry.guard:
+            if entry.statement is not statement or statement.closed:
+                return
+            statement.timed_out = True
+        if (lock := self._take(entry, statement)) is None:
+            return  # a successor started meanwhile
+        try:
+            with entry.guard:
+                if entry.statement is not statement or statement.closed:
+                    return
+            if entry.conn is statement.conn:  # and the connection was not abandoned
+                statement.conn.close_result()
+            self._arm(subject, entry, statement)
+        finally:
+            lock.release()
+
+    def _refuse_timed_out(self, statement: _Statement) -> None:
+        if statement.timed_out:
+            raise TimeLimitError(self._time_limit_message)
+
+    @property
+    def _time_limit_message(self) -> str:
+        return f"the query was stopped: it ran longer than {self._time_limit / 60:g} minutes"
+
     def _drop(self, entry: _Subject, subject: str, statement: _Statement) -> None:
         """With the connection lock held: forget `statement` and close its result, unless a successor replaced it."""
         with entry.guard:
             statement.closed = True
-            if statement.timer is not None:
-                statement.timer.cancel()
+            for timer in (statement.timer, statement.limit):
+                if timer is not None:
+                    timer.cancel()
             current = entry.statement is statement
             if current:
                 entry.statement = None
@@ -507,6 +548,8 @@ class Sessions:
     def _failure(self, statement: _Statement, message: str, fallback: str) -> QueryError:
         if statement.cancelled:
             return KilledError(CANCELLED)
+        if statement.timed_out:
+            return TimeLimitError(self._time_limit_message)
         if not statement.conn.alive():
             return KilledError(POD_GONE)
         return CatalogDeniedError(fallback) if fallback else QueryError(message)
@@ -520,7 +563,7 @@ class Sessions:
 
     def _expire(self, subject: str, entry: _Subject, statement: _Statement) -> None:
         """Close an unfetched result and release the idle subject's connection. Never waits: in use means not idle."""
-        if not statement.future.done():
+        if not statement.future.done() and not statement.timed_out:
             self._arm(subject, entry, statement)
             return
         with entry.guard:
@@ -534,6 +577,8 @@ class Sessions:
                 if entry.statement is not statement or statement.closed or entry.conn_lock is not lock:
                     return
                 statement.closed, entry.statement, entry.evicted = True, None, True
+                if statement.limit is not None:
+                    statement.limit.cancel()
                 conn, entry.conn, entry.pod = entry.conn, None, None
             with self._guard:
                 if self._subjects.get(subject) is entry:

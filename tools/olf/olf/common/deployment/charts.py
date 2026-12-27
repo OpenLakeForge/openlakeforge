@@ -385,6 +385,23 @@ catalog key.
 """
 
 
+def chart_version_variables(settings: Iterable[ChartSetting]) -> dict[str, str]:
+    """`<name>_chart_version` for the releases that set `upgrade_install`, which must configure their version.
+
+    Read from the archive: a version override or a supplied package decides it, not the module's default.
+    """
+    variables: dict[str, str] = {}
+    for setting in settings:
+        if setting.name not in ("openmetadata", "superset") or not setting.package_path.is_file():
+            continue
+        with tarfile.open(setting.package_path, "r:gz") as archive:
+            # `<chart>/Chart.yaml`; a subchart's sits deeper.
+            member = next(m for m in archive if m.name.count("/") == 1 and m.name.endswith("/Chart.yaml"))
+            metadata = yaml.safe_load(archive.extractfile(member).read())  # type: ignore[union-attr]  # a file member
+        variables[f"{setting.name}_chart_version"] = str(metadata["version"])
+    return variables
+
+
 @dataclass(frozen=True)
 class ChartSetting:
     """A resolved, provider-agnostic chart ready for `prepare_chart`."""

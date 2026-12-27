@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Status | Binding |
-| Built | local ✔ (Dex for `issuer: github`, #384; perimeter, #176) · AWS, Azure: role model only, no issuer or perimeter (#180) |
+| Built | local ✔ (Dex for `issuer: github`, #384; perimeter, #176) · on-prem ✔ (k3d lab) · Scaleway, OVHcloud ✔ (published access) · AWS, Azure: role model only, no issuer or perimeter (#180) |
 
 ## Context
 

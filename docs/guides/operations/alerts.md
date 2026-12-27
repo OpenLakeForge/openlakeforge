@@ -338,7 +338,7 @@ rules:
   Without `defaults.stages` a rule applies to every stage; a rule that ends up
   with no route is a validation error.
 - **`match`** names a `domain` and a `product` from `governance.yml`, or `"*"`
-  for either. A job that belongs to no product, such as `gold_maintenance`, is
+  for either. A job that belongs to no product, such as `iceberg_maintenance`, is
   matched only by a rule whose `domain` and `product` are both `"*"`.
 - **`when`** lists conditions. `{}` turns a condition on with its defaults and
   `false` turns it off.
@@ -381,17 +381,17 @@ order_revenue (domain sales, job order_revenue_pipeline) in prod
   schedule_mismatch: severity=warning; rules[0] (*/*); notifies on-call -> on-call
 ```
 
-A job of no product, such as `gold_maintenance`, takes `--job` in place of
+A job of no product, such as `iceberg_maintenance`, takes `--job` in place of
 `--product`. It resolves as the evaluator resolves it: by the global rules
 alone, those whose `match` is `{domain: "*", product: "*"}`. A job named
 `<product>_pipeline` resolves as that product:
 
 ```bash
-olf alert explain --stage prod --job gold_maintenance
+olf alert explain --stage prod --job iceberg_maintenance
 ```
 
 ```text
-job gold_maintenance (no product: global rules only) in prod
+job iceberg_maintenance (no product: global rules only) in prod
   run_failed: severity=critical; rules[0] (*/*); notifies on-call -> on-call
   missed_run: grace=15m, severity=critical; rules[0] (*/*); notifies on-call -> on-call
   freshness: grace=15m, severity=critical; rules[0] (*/*); notifies on-call -> on-call
@@ -585,12 +585,13 @@ after it is copied to `corrupt/`. The first evaluation after either notifies
 every firing incident again, under a new id and so a new `Idempotency-Key`.
 
 `alerts/history/` expires 30 days after each record is written, whatever the
-log archive's retention: the object store gives the prefix a 30-day TTL, the
-same filer path TTL that expires the log archive
-([ADR 0022](../../adr/0022-pod-log-collection-and-archive-format.md)). It
-reaches only records written after the rule was set, so history from before it
-never expires. `alerts/state/` has no TTL and is kept forever, and the
-evaluator deletes nothing itself.
+log archive's retention: the object store gives the prefix the same kind of rule
+that expires the log archive
+([ADR 0022](../../adr/0022-pod-log-collection-and-archive-format.md)). On
+SeaweedFS that is a filer path TTL, which reaches only records written after it
+was set, so history from before it never expires. On Scaleway it is a bucket
+lifecycle rule, which reaches the history already stored; OVHcloud sets none.
+`alerts/state/` is never expired, and the evaluator deletes nothing itself.
 
 The evaluator's `--now <timestamp>`, `--state-prefix <prefix>` and
 `--policy-file <path>` flags fix the clock, move state and history to another

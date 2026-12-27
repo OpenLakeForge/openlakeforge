@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from openlakeforge_core import load_lakehouse_inventory_from_descriptors
-from openlakeforge_services.governance import MetadataConfig
+from openlakeforge_services.metadata_reconciler import MetadataConfig
 from openlakeforge_services.openmetadata import OpenMetadataError
 
 from olf.infra.contracts import CONTRACT_STAGE_ENV

@@ -1,13 +1,17 @@
 import contextlib
 import json
 import re
+from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from conftest import E2E_INVENTORY, e2e_cfg
 from openlakeforge_services.dagster import DagsterClient
 
+from olf.common.profile import MaintenanceEngine
+from olf.infra import maintenance
 from olf.infra.e2e import _maintenance, _trino
 from olf.infra.e2e._shell import E2EError
 
@@ -42,7 +46,7 @@ def test_run_output_metadata_decodes_the_typed_entries() -> None:
     )
     client = DagsterClient("http://dagster/graphql", request_json=lambda _query, _variables=None: response)
 
-    assert _maintenance.run_output_metadata(client, "run-1") == {
+    assert maintenance.run_output_metadata(client, "run-1") == {
         "dry_run": True,
         "orphan_bytes": 2**40,
         "tables": tables,
@@ -61,7 +65,7 @@ def test_run_output_metadata_fails_without_metadata(response: dict[str, Any], me
     client = DagsterClient("http://dagster/graphql", request_json=lambda _query, _variables=None: response)
 
     with pytest.raises(E2EError, match=message):
-        _maintenance.run_output_metadata(client, "run-1")
+        maintenance.run_output_metadata(client, "run-1")
 
 
 def test_table_state_counts_snapshots_and_rows_in_one_query(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -80,20 +84,6 @@ def test_table_state_counts_snapshots_and_rows_in_one_query(monkeypatch: pytest.
     }
     (sql,) = queries
     assert _TABLE.findall(sql) == tables
-
-
-def test_silver_results_are_matched_by_schema_not_only_by_entity() -> None:
-    """Two domains may both have an `orders` entity; each table is checked against its own report."""
-    other = ("crm_silver", "orders")
-    metadata = {
-        "tables": [
-            {"entity": "orders", "table": "sales_silver.orders", "expired_snapshots": 0, "kept_snapshots": 2},
-            {"entity": "orders", "table": "crm_silver.orders", "expired_snapshots": 0, "kept_snapshots": 3},
-        ]
-    }
-    state = {_KEY: (2, 5), other: (3, 7)}
-
-    _maintenance.check_silver_result(metadata, state, state, dry_run=True)
 
 
 def test_base_tables_lists_only_iceberg_tables(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -119,81 +109,60 @@ def test_table_state_fails_when_a_table_is_missing(monkeypatch: pytest.MonkeyPat
         _maintenance.table_state(e2e_cfg(tmp_path), [("sales_silver", "orders"), ("sales_gold", "daily")])
 
 
-_KEY = ("sales_silver", "orders")
-
-
-def _silver(expired: int, kept: int) -> dict[str, Any]:
-    return {
-        "tables": [
-            {"entity": "orders", "table": "sales_silver.orders", "expired_snapshots": expired, "kept_snapshots": kept}
-        ]
-    }
-
-
-@pytest.mark.parametrize(
-    ("metadata", "after", "dry_run", "message"),
-    [
-        (_silver(2, 10), {_KEY: (12, 5)}, True, None),
-        (_silver(2, 10), {_KEY: (10, 5)}, False, None),
-        (_silver(2, 10), {_KEY: (10, 5)}, True, "has 10 snapshots, expected 12"),
-        (_silver(2, 10), {_KEY: (12, 5)}, False, "has 12 snapshots, expected 10"),
-        (_silver(0, 11), {_KEY: (12, 5)}, True, "Floe counted 0 expired \\+ 11 kept"),
-        (_silver(0, 12), {_KEY: (12, 4)}, False, "changed row counts"),
-        ({"tables": []}, {_KEY: (12, 5)}, True, "no result for sales_silver.orders"),
-    ],
-)
-def test_check_silver_result(
-    metadata: dict[str, Any], after: dict[tuple[str, str], tuple[int, int]], dry_run: bool, message: str | None
-) -> None:
-    before = {_KEY: (12, 5)}
-    with pytest.raises(E2EError, match=message) if message else contextlib.nullcontext():
-        _maintenance.check_silver_result(metadata, before, after, dry_run=dry_run)
-
-
 _GOLD = ("sales_gold", "daily")
 
 
-def _gold(**result: Any) -> dict[str, Any]:
-    return {"tool": "trino", "results": [{"schema": "sales_gold", "table": "daily", **result}]}
+def _result(**result: Any) -> dict[str, Any]:
+    return {"results": [{"schema": _GOLD[0], "table": _GOLD[1], **result}]}
 
 
-def test_gold_dry_run_returns_its_candidates_and_must_remove_nothing() -> None:
+def _check(metadata: dict[str, Any], before: Any, after: Any, *, dry_run: bool, past: int = 0) -> Any:
+    return _maintenance.check_result(metadata, before, after, dry_run=dry_run, past_window={_GOLD: past})
+
+
+def test_a_dry_run_returns_its_candidates_and_must_remove_nothing() -> None:
     before = {_GOLD: (12, 5)}
-    metadata = _gold(dry_run=True, snapshots_past_window=3)
+    metadata = _result(expired_snapshots=3)
 
-    assert _maintenance.check_gold_result(metadata, before, before, dry_run=True, past_window={}, tool="trino") == {
-        _GOLD: 3
-    }
+    assert _check(metadata, before, before, dry_run=True) == {_GOLD: 3}
     with pytest.raises(E2EError, match="went from 12 to 11 snapshots"):
-        _maintenance.check_gold_result(metadata, before, {_GOLD: (11, 5)}, dry_run=True, past_window={}, tool="trino")
+        _check(metadata, before, {_GOLD: (11, 5)}, dry_run=True)
 
 
 @pytest.mark.parametrize(("remaining", "ok"), [(12, True), (9, True), (8, False), (13, False)])
-def test_gold_real_run_removes_at_most_the_dry_run_candidates(remaining: int, ok: bool) -> None:
-    before, after = {_GOLD: (12, 5)}, {_GOLD: (remaining, 5)}
+def test_a_real_run_removes_at_most_the_dry_run_candidates(remaining: int, ok: bool) -> None:
     with contextlib.nullcontext() if ok else pytest.raises(E2EError, match=f"went from 12 to {remaining}"):
-        _maintenance.check_gold_result(
-            _gold(dry_run=False), before, after, dry_run=False, past_window={_GOLD: 3}, tool="trino"
-        )
+        _check(_result(), {_GOLD: (12, 5)}, {_GOLD: (remaining, 5)}, dry_run=False, past=3)
+
+
+def test_a_real_run_removes_exactly_the_snapshots_it_reports() -> None:
+    before, after = {_GOLD: (12, 5)}, {_GOLD: (10, 5)}
+    _check(_result(expired_snapshots=2), before, after, dry_run=False, past=3)
+
+    with pytest.raises(E2EError, match="went from 12 to 10 snapshots, 3 reported expired"):
+        _check(_result(expired_snapshots=3), before, after, dry_run=False, past=3)
 
 
 @pytest.mark.parametrize(
-    ("metadata", "message"),
+    ("metadata", "rows", "message"),
     [
-        (_gold(dry_run=False, error="Access Denied"), "failed: Access Denied"),
-        ({"tool": "trino", "results": []}, "no result"),
+        (_result(error="Access Denied"), 5, "sales_gold.daily failed: Access Denied"),
+        ({"results": []}, 5, "no result for sales_gold.daily"),
+        (_result(), 4, "changed row counts"),
     ],
 )
-def test_gold_result_fails_on_a_table_error_or_a_missing_table(metadata: dict[str, Any], message: str) -> None:
-    before = {_GOLD: (12, 5)}
+def test_a_real_run_fails_on_an_error_a_missing_table_or_lost_rows(
+    metadata: dict[str, Any], rows: int, message: str
+) -> None:
     with pytest.raises(E2EError, match=message):
-        _maintenance.check_gold_result(metadata, before, before, dry_run=False, past_window={}, tool="trino")
+        _check(metadata, {_GOLD: (12, 5)}, {_GOLD: (12, rows)}, dry_run=False)
 
 
 class _FakeStack:
     """Dagster and Trino for the full proof: each table holds 2 snapshots, none past the window."""
 
-    def __init__(self, *, report_dry_run: bool | None = None) -> None:
+    def __init__(self, *, report_dry_run: bool | None = None, engine: str = "trino") -> None:
+        self.engine = engine
         self.launches: list[tuple[str, Any]] = []
         self.report_dry_run = report_dry_run
         self.silver = {
@@ -215,71 +184,85 @@ class _FakeStack:
         return f"run-{len(self.launches)}"
 
     def run_output_metadata(self, _client: object, run_id: str) -> dict[str, Any]:
-        job, run_config = self.launches[int(run_id.removeprefix("run-")) - 1]
-        (op_config,) = (op["config"] for op in run_config["ops"].values())
-        dry_run = op_config["dry_run"] if self.report_dry_run is None else self.report_dry_run
-        if job == _maintenance.SILVER_JOB:
-            tables = [
-                {"entity": t, "table": f"{s}.{t}", "expired_snapshots": 0, "kept_snapshots": 2} for s, t in self.silver
-            ]
-            return {"dry_run": dry_run, "tables": tables}
-        results = [{"schema": s, "table": t, "dry_run": dry_run, "snapshots_past_window": 0} for s, t in self.gold]
-        return {"dry_run": dry_run, "tool": "trino", "results": results}
+        _job, run_config = self.launches[int(run_id.removeprefix("run-")) - 1]
+        dry_run = run_config["ops"][maintenance.OP]["config"]["dry_run"]
+        return {
+            "dry_run": dry_run if self.report_dry_run is None else self.report_dry_run,
+            "engine": self.engine,
+            "results": [{"schema": s, "table": t, "expired_snapshots": 0} for s, t in [*self.silver, *self.gold]],
+        }
+
+
+def _cfg(tmp_path: Path, engine: str = "trino") -> Any:
+    topology = SimpleNamespace(maintenance_engine=MaintenanceEngine(engine))
+    return replace(e2e_cfg(tmp_path), deployment=SimpleNamespace(topology=topology))
 
 
 def _install(monkeypatch: pytest.MonkeyPatch, stack: _FakeStack) -> None:
     monkeypatch.setattr(_maintenance, "dagster_client", lambda _cfg: contextlib.nullcontext(object()))
-    for name in ("base_tables", "trino_query", "launch_and_poll", "run_output_metadata"):
+    for name in ("base_tables", "trino_query"):
         monkeypatch.setattr(_maintenance, name, getattr(stack, name))
+    for name in ("launch_and_poll", "run_output_metadata"):
+        monkeypatch.setattr(maintenance, name, getattr(stack, name))
 
 
-def test_maintenance_runs_each_job_dry_then_for_real_then_again(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_maintenance_runs_dry_then_for_real_then_again(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     stack = _FakeStack()
     _install(monkeypatch, stack)
 
-    _maintenance.check_iceberg_maintenance(e2e_cfg(tmp_path))
+    _maintenance.check_iceberg_maintenance(_cfg(tmp_path))
 
     assert stack.launches == [
-        (job, {"ops": {op: {"config": {"dry_run": dry_run}}}})
-        for job, op in (
-            (_maintenance.SILVER_JOB, _maintenance.SILVER_OP),
-            (_maintenance.GOLD_JOB, _maintenance.GOLD_OP),
-        )
+        ("iceberg_maintenance", {"ops": {"maintain_iceberg": {"config": {"dry_run": dry_run}}}})
         for dry_run in (True, False, False)
     ]
+
+
+def test_the_rerun_also_compacts_with_bergman(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    stack = _FakeStack(engine="bergman")
+    _install(monkeypatch, stack)
+
+    _maintenance.check_iceberg_maintenance(_cfg(tmp_path, "bergman"))
+
+    configs = [config["ops"]["maintain_iceberg"]["config"] for _job, config in stack.launches]
+    assert configs == [{"dry_run": True}, {"dry_run": False}, {"dry_run": False, "compact": True}]
+
+
+def test_maintenance_fails_when_the_job_uses_another_engine_than_the_profile(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _install(monkeypatch, _FakeStack(engine="trino"))
+
+    with pytest.raises(E2EError, match="used 'trino', the profile's maintenance engine is 'bergman'"):
+        _maintenance.check_iceberg_maintenance(_cfg(tmp_path, "bergman"))
 
 
 def test_maintenance_fails_when_a_rerun_changes_a_table(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     stack = _FakeStack()
     _install(monkeypatch, stack)
-    real_runs = 0
 
     def run_output_metadata(client: object, run_id: str) -> dict[str, Any]:
-        nonlocal real_runs
         metadata = stack.run_output_metadata(client, run_id)
-        if metadata["dry_run"] is False:
-            real_runs += 1
-            if real_runs == 2:  # the Silver rerun expires a snapshot the first real run left
-                key = next(iter(stack.silver))
-                stack.silver[key] = (1, stack.silver[key][1])
-                metadata["tables"][0]["expired_snapshots"] = 1
-                metadata["tables"][0]["kept_snapshots"] = 1
+        if run_id == "run-1":  # the dry run counts a snapshot that only the rerun removes
+            metadata["results"][0]["expired_snapshots"] = 1
+        if run_id == "run-3":
+            key = next(iter(stack.silver))
+            stack.silver[key] = (1, stack.silver[key][1])
+            metadata["results"][0]["expired_snapshots"] = 1
         return metadata
 
-    monkeypatch.setattr(_maintenance, "run_output_metadata", run_output_metadata)
+    monkeypatch.setattr(maintenance, "run_output_metadata", run_output_metadata)
 
-    with pytest.raises(E2EError, match="silver_maintenance rerun changed tables"):
-        _maintenance.check_iceberg_maintenance(e2e_cfg(tmp_path))
+    with pytest.raises(E2EError, match="iceberg_maintenance .*went from 2 to 1 snapshots|rerun changed tables"):
+        _maintenance.check_iceberg_maintenance(_cfg(tmp_path))
 
 
 def test_maintenance_fails_when_a_run_ignores_its_dry_run_flag(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     stack = _FakeStack(report_dry_run=False)
     _install(monkeypatch, stack)
 
-    with pytest.raises(E2EError, match="silver_maintenance run run-1 reported dry_run=False, launched with True"):
-        _maintenance.check_iceberg_maintenance(e2e_cfg(tmp_path))
+    with pytest.raises(E2EError, match="iceberg_maintenance run run-1 reported dry_run=False, launched with True"):
+        _maintenance.check_iceberg_maintenance(_cfg(tmp_path))
     assert len(stack.launches) == 1
 
 
@@ -289,22 +272,8 @@ def test_maintenance_needs_materialised_tables(monkeypatch: pytest.MonkeyPatch, 
     _install(monkeypatch, stack)
 
     with pytest.raises(E2EError, match="Trino lists none"):
-        _maintenance.check_iceberg_maintenance(e2e_cfg(tmp_path))
+        _maintenance.check_iceberg_maintenance(_cfg(tmp_path))
     assert stack.launches == []
-
-
-def test_gold_result_names_the_tool_that_maintained_it() -> None:
-    before = {_GOLD: (12, 5)}
-    good = _gold(dry_run=False)
-    _maintenance.check_gold_result(
-        good | {"tool": "pyiceberg"}, before, before, dry_run=False, past_window={}, tool="pyiceberg"
-    )
-    with pytest.raises(E2EError, match="with 'trino', expected 'pyiceberg'"):
-        _maintenance.check_gold_result(good, before, before, dry_run=False, past_window={}, tool="pyiceberg")
-    with pytest.raises(E2EError, match="with 'no tool', expected 'trino'"):
-        _maintenance.check_gold_result(
-            {"results": good["results"]}, before, before, dry_run=False, past_window={}, tool="trino"
-        )
 
 
 @pytest.mark.parametrize(

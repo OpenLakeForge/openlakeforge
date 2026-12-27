@@ -11,11 +11,11 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, replace
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.job_sizing import load_job_sizing
@@ -319,6 +319,38 @@ class DeploymentFeatures:
         )
 
 
+# (foundations/<dir>, environments/<dir>) under infra/terraform.
+_TERRAFORM_DIRS = {
+    Provider.LOCAL: ("local-kind", "local"),
+    # No such directory, on purpose: there is no foundation, so a foundation step that is reached fails.
+    Provider.ONPREM: ("none", "local"),
+    Provider.AWS: ("aws-eks", "aws-poc"),
+    Provider.AZURE: ("azure-aks", "azure-poc"),
+    Provider.SCALEWAY: ("scaleway-kapsule", "s3-cloud"),
+    Provider.OVHCLOUD: ("ovhcloud-mks", "s3-cloud"),
+}
+
+
+def _onprem_paths(paths: DeploymentPaths, kubeconfig_path: Path | None, *, remote_state: bool) -> DeploymentPaths:
+    kubeconfig = (
+        kubeconfig_path
+        or os.environ.get("ONPREM_KUBECONFIG_PATH")
+        or next(iter(os.environ.get("KUBECONFIG", "").split(os.pathsep)), "")
+        or Path.home() / ".kube" / "config"
+    )
+    paths = replace(paths, kubeconfig_path=Path(kubeconfig).resolve())
+    if not paths.installed:
+        # The local root's own terraform.tfstate belongs to a kind deployment; onprem keeps its state and data
+        # directory apart (installed runs are already scoped by `for_provider`).
+        state_root = paths.work_root / "onprem"
+        paths = replace(paths, state_root=state_root, platform_state_path=state_root / "platform.tfstate")
+    if remote_state:
+        from olf.common.deployment.staged_terraform import staged_platform_dir
+
+        paths = replace(paths, platform_terraform_dir=staged_platform_dir(paths.work_root))
+    return paths
+
+
 @dataclass(frozen=True)
 class DeploymentContext:
     provider: Provider
@@ -376,86 +408,9 @@ class DeploymentContext:
         return stage_namespace(StageName(stage))
 
     @classmethod
-    def for_provider(cls, provider: Provider | str, *, repo_root: Path, **kwargs: object) -> DeploymentContext:
-        resolved = Provider(provider)
-        # The three factories take different keyword sets, so the forwarded
-        # `**kwargs` can only be checked at call time.
-        factories: dict[Provider, Callable[..., DeploymentContext]] = {
-            Provider.LOCAL: cls.local,
-            Provider.AWS: cls.aws,
-            Provider.AZURE: cls.azure,
-            Provider.ONPREM: cls.onprem,
-            Provider.SCALEWAY: cls.scaleway,
-            Provider.OVHCLOUD: cls.ovhcloud,
-        }
-        return factories[resolved](repo_root=repo_root, **kwargs)
-
-    @classmethod
-    def onprem(
+    def for_provider(
         cls,
-        *,
-        repo_root: Path,
-        profile: Profile = Profile.FULL,
-        distribution_root: Path | None = None,
-        state_root: Path | None = None,
-        work_root: Path | None = None,
-        cache_root: Path | None = None,
-        namespace: str = "",
-        kube_context: str = "",
-        kubeconfig_path: Path | None = None,
-        topology: DeploymentTopology | None = None,
-        stage: StageName | str | None = None,
-        allow_stage_removal: bool = False,
-    ) -> DeploymentContext:
-        """Build the onprem `DeploymentContext`: the local platform root on the operator's own cluster.
-
-        The kube context is the profile's `spec.provider.cluster.context` (or `kube_context`), never read from the
-        kubeconfig's current-context. The kubeconfig is `kubeconfig_path`, else the first path of `$KUBECONFIG`,
-        else `~/.kube/config`.
-        """
-        resolved_context = kube_context or (topology.cluster_context if topology is not None else None)
-        if not resolved_context:
-            raise DeploymentPreconditionError("provider 'onprem' needs spec.provider.cluster.context in the profile")
-        context = cls._build(
-            provider=Provider.ONPREM,
-            scope="onprem",
-            repo_root=repo_root,
-            distribution_root=distribution_root,
-            state_root=state_root,
-            work_root=work_root,
-            cache_root=cache_root,
-            profile=profile,
-            namespace=namespace,
-            topology=topology,
-            stage=stage,
-            allow_stage_removal=allow_stage_removal,
-            stage_aware_namespaces=True,
-            kube_context=resolved_context,
-            # No such directory, on purpose: there is no foundation, so a foundation step that is reached fails.
-            foundation_terraform_dir=Path("infra/terraform/foundations/none"),
-            platform_terraform_dir=Path("infra/terraform/environments/local"),
-        )
-        kubeconfig = (
-            kubeconfig_path
-            or os.environ.get("ONPREM_KUBECONFIG_PATH")
-            or next(iter(os.environ.get("KUBECONFIG", "").split(os.pathsep)), "")
-            or Path.home() / ".kube" / "config"
-        )
-        paths = replace(context.paths, kubeconfig_path=Path(kubeconfig).resolve())
-        if not paths.installed:
-            # The local root's own terraform.tfstate belongs to a kind deployment; onprem keeps its state and data
-            # directory apart (installed runs are already scoped by `_build`).
-            state_root = paths.work_root / "onprem"
-            paths = replace(paths, state_root=state_root, platform_state_path=state_root / "platform.tfstate")
-        if context.topology.remote_state:
-            from olf.common.deployment.staged_terraform import staged_platform_dir
-
-            paths = replace(paths, platform_terraform_dir=staged_platform_dir(paths.work_root))
-        return replace(context, paths=paths)
-
-    @classmethod
-    def local(
-        cls,
+        provider: Provider | str,
         *,
         repo_root: Path,
         profile: Profile = Profile.FULL,
@@ -465,235 +420,29 @@ class DeploymentContext:
         cache_root: Path | None = None,
         namespace: str = "",
         cluster_name: str = DEFAULT_LOCAL_CLUSTER_NAME,
+        kube_context: str = "",
         kubeconfig_path: Path | None = None,
         topology: DeploymentTopology | None = None,
         stage: StageName | str | None = None,
         allow_stage_removal: bool = False,
     ) -> DeploymentContext:
-        """Build the local `DeploymentContext`.
+        """Build one provider's `DeploymentContext`.
 
-        `kubeconfig_path`, when given, overrides the default
-        `<repo_root>/.tmp/kubeconfigs/local.yaml` - CI runs multiple local
-        kind deployments in parallel (e.g. a slim smoke job alongside a full
-        deployment) and isolates each with its own kubeconfig file via
-        `LOCAL_KUBECONFIG_PATH`.
+        `cluster_name` names the local kind cluster; `kube_context` is for the other providers. `kubeconfig_path`
+        replaces the default kubeconfig, so parallel kind deployments in CI each use their own.
         """
-        context = cls._build(
-            provider=Provider.LOCAL,
-            scope="local",
-            repo_root=repo_root,
-            distribution_root=distribution_root,
-            state_root=state_root,
-            work_root=work_root,
-            cache_root=cache_root,
-            profile=profile,
-            namespace=namespace,
-            topology=topology,
-            stage=stage,
-            allow_stage_removal=allow_stage_removal,
-            stage_aware_namespaces=True,
-            kube_context=f"kind-{cluster_name}",
-            foundation_terraform_dir=Path("infra/terraform/foundations/local-kind"),
-            platform_terraform_dir=Path("infra/terraform/environments/local"),
-        )
-        if kubeconfig_path is not None:
-            context = replace(context, paths=replace(context.paths, kubeconfig_path=Path(kubeconfig_path).resolve()))
-        return context
-
-    @classmethod
-    def aws(
-        cls,
-        *,
-        repo_root: Path,
-        profile: Profile = Profile.FULL,
-        distribution_root: Path | None = None,
-        state_root: Path | None = None,
-        work_root: Path | None = None,
-        cache_root: Path | None = None,
-        namespace: str = "",
-        kube_context: str = "",
-        kubeconfig_path: Path | None = None,
-        topology: DeploymentTopology | None = None,
-        stage: StageName | str | None = None,
-        allow_stage_removal: bool = False,
-    ) -> DeploymentContext:
-        """Build the AWS `DeploymentContext`.
-
-        `kubeconfig_path`, when given, overrides the default
-        `<repo_root>/.tmp/kubeconfigs/aws.yaml`, so a second AWS run can use its
-        own kubeconfig file:
-        `olf infra deploy --provider aws --kubeconfig-path "$AWS_KUBECONFIG_PATH"`
-        run with its own kubeconfig file, matching `local()`'s override.
-        """
-        context = cls._build(
-            provider=Provider.AWS,
-            scope="aws",
-            repo_root=repo_root,
-            distribution_root=distribution_root,
-            state_root=state_root,
-            work_root=work_root,
-            cache_root=cache_root,
-            profile=profile,
-            namespace=namespace,
-            topology=topology,
-            stage=stage,
-            allow_stage_removal=allow_stage_removal,
-            stage_aware_namespaces=True,
-            kube_context=kube_context,
-            foundation_terraform_dir=Path("infra/terraform/foundations/aws-eks"),
-            platform_terraform_dir=Path("infra/terraform/environments/aws-poc"),
-        )
-        if kubeconfig_path is not None:
-            context = replace(context, paths=replace(context.paths, kubeconfig_path=Path(kubeconfig_path).resolve()))
-        return context
-
-    @classmethod
-    def azure(
-        cls,
-        *,
-        repo_root: Path,
-        profile: Profile = Profile.FULL,
-        distribution_root: Path | None = None,
-        state_root: Path | None = None,
-        work_root: Path | None = None,
-        cache_root: Path | None = None,
-        namespace: str = "",
-        kube_context: str = "",
-        kubeconfig_path: Path | None = None,
-        topology: DeploymentTopology | None = None,
-        stage: StageName | str | None = None,
-        allow_stage_removal: bool = False,
-    ) -> DeploymentContext:
-        """Build the Azure `DeploymentContext`.
-
-        `kubeconfig_path`, when given, overrides the default
-        `<repo_root>/.tmp/kubeconfigs/azure.yaml` - see `aws()`.
-        """
-        context = cls._build(
-            provider=Provider.AZURE,
-            scope="azure",
-            repo_root=repo_root,
-            distribution_root=distribution_root,
-            state_root=state_root,
-            work_root=work_root,
-            cache_root=cache_root,
-            profile=profile,
-            namespace=namespace,
-            topology=topology,
-            stage=stage,
-            allow_stage_removal=allow_stage_removal,
-            stage_aware_namespaces=True,
-            kube_context=kube_context,
-            foundation_terraform_dir=Path("infra/terraform/foundations/azure-aks"),
-            platform_terraform_dir=Path("infra/terraform/environments/azure-poc"),
-        )
-        if kubeconfig_path is not None:
-            context = replace(context, paths=replace(context.paths, kubeconfig_path=Path(kubeconfig_path).resolve()))
-        return context
-
-    @classmethod
-    def scaleway(
-        cls,
-        *,
-        repo_root: Path,
-        profile: Profile = Profile.FULL,
-        distribution_root: Path | None = None,
-        state_root: Path | None = None,
-        work_root: Path | None = None,
-        cache_root: Path | None = None,
-        namespace: str = "",
-        kube_context: str = "",
-        kubeconfig_path: Path | None = None,
-        topology: DeploymentTopology | None = None,
-        stage: StageName | str | None = None,
-        allow_stage_removal: bool = False,
-    ) -> DeploymentContext:
-        """Build the Scaleway `DeploymentContext`; see `aws()` for `kubeconfig_path`."""
-        context = cls._build(
-            provider=Provider.SCALEWAY,
-            scope="scaleway",
-            repo_root=repo_root,
-            distribution_root=distribution_root,
-            state_root=state_root,
-            work_root=work_root,
-            cache_root=cache_root,
-            profile=profile,
-            namespace=namespace,
-            topology=topology,
-            stage=stage,
-            allow_stage_removal=allow_stage_removal,
-            stage_aware_namespaces=True,
-            kube_context=kube_context,
-            foundation_terraform_dir=Path("infra/terraform/foundations/scaleway-kapsule"),
-            platform_terraform_dir=Path("infra/terraform/environments/s3-cloud"),
-        )
-        if kubeconfig_path is not None:
-            context = replace(context, paths=replace(context.paths, kubeconfig_path=Path(kubeconfig_path).resolve()))
-        return context
-
-    @classmethod
-    def ovhcloud(
-        cls,
-        *,
-        repo_root: Path,
-        profile: Profile = Profile.FULL,
-        distribution_root: Path | None = None,
-        state_root: Path | None = None,
-        work_root: Path | None = None,
-        cache_root: Path | None = None,
-        namespace: str = "",
-        kube_context: str = "",
-        kubeconfig_path: Path | None = None,
-        topology: DeploymentTopology | None = None,
-        stage: StageName | str | None = None,
-        allow_stage_removal: bool = False,
-    ) -> DeploymentContext:
-        """Build the OVHcloud `DeploymentContext`; see `aws()` for `kubeconfig_path`."""
-        context = cls._build(
-            provider=Provider.OVHCLOUD,
-            scope="ovhcloud",
-            repo_root=repo_root,
-            distribution_root=distribution_root,
-            state_root=state_root,
-            work_root=work_root,
-            cache_root=cache_root,
-            profile=profile,
-            namespace=namespace,
-            topology=topology,
-            stage=stage,
-            allow_stage_removal=allow_stage_removal,
-            stage_aware_namespaces=True,
-            kube_context=kube_context,
-            foundation_terraform_dir=Path("infra/terraform/foundations/ovhcloud-mks"),
-            platform_terraform_dir=Path("infra/terraform/environments/s3-cloud"),
-        )
-        if kubeconfig_path is not None:
-            context = replace(context, paths=replace(context.paths, kubeconfig_path=Path(kubeconfig_path).resolve()))
-        return context
-
-    @classmethod
-    def _build(
-        cls,
-        *,
-        provider: Provider,
-        scope: str,
-        repo_root: Path,
-        distribution_root: Path | None,
-        state_root: Path | None,
-        work_root: Path | None,
-        cache_root: Path | None,
-        profile: Profile,
-        namespace: str,
-        topology: DeploymentTopology | None,
-        stage: StageName | str | None,
-        allow_stage_removal: bool,
-        stage_aware_namespaces: bool,
-        kube_context: str,
-        foundation_terraform_dir: Path,
-        platform_terraform_dir: Path,
-    ) -> DeploymentContext:
         from olf.common.profile import Preset, StageName, legacy_single_stage_topology
 
+        provider = Provider(provider)
+        if provider is Provider.LOCAL:
+            kube_context = f"kind-{cluster_name}"
+        elif provider is Provider.ONPREM:
+            # Never the kubeconfig's current-context: that could be any cluster.
+            kube_context = kube_context or (topology.cluster_context if topology is not None else None) or ""
+            if not kube_context:
+                raise DeploymentPreconditionError(
+                    "provider 'onprem' needs spec.provider.cluster.context in the profile"
+                )
         resolved_topology = (
             topology
             if topology is not None
@@ -706,6 +455,8 @@ class DeploymentContext:
                 f"stage {resolved_stage.value!r} is not enabled in the resolved topology "
                 f"(enabled: {[s.name.value for s in resolved_topology.stages if s.enabled]})"
             )
+        scope = provider.value
+        foundation_name, environment_name = _TERRAFORM_DIRS[provider]
         resolved_repo_root = Path(repo_root).resolve()
         resolved_distribution_root = (
             Path(distribution_root).resolve() if distribution_root is not None else resolved_repo_root
@@ -714,8 +465,8 @@ class DeploymentContext:
         resolved_state_root = (Path(state_root).resolve() / scope) if state_root is not None else resolved_repo_root
         resolved_cache_root = Path(cache_root).resolve() if cache_root is not None else resolved_work_root
         helm_root = resolved_work_root / "helm" / scope
-        foundation_dir = resolved_distribution_root / foundation_terraform_dir
-        platform_dir = resolved_distribution_root / platform_terraform_dir
+        foundation_dir = resolved_distribution_root / "infra/terraform/foundations" / foundation_name
+        platform_dir = resolved_distribution_root / "infra/terraform/environments" / environment_name
         foundation_state = (
             _resolve_foundation_state_path(foundation_dir)
             if state_root is None
@@ -751,6 +502,10 @@ class DeploymentContext:
             port_forward_log_prefix=Path(f"/tmp/openlakeforge-{scope}"),
             installed=state_root is not None,
         )
+        if provider is Provider.ONPREM:
+            paths = _onprem_paths(paths, kubeconfig_path, remote_state=resolved_topology.remote_state)
+        elif kubeconfig_path is not None:
+            paths = replace(paths, kubeconfig_path=Path(kubeconfig_path).resolve())
         resolved_namespace, resolved_shared_namespace = _resolved_namespaces(stage=resolved_stage)
         return cls(
             provider=provider,
@@ -764,6 +519,31 @@ class DeploymentContext:
             allow_stage_removal=allow_stage_removal,
             shared_namespace=resolved_shared_namespace,
         )
+
+    # One name per provider over `for_provider`: the tests use them, and the conformance test requires one each.
+    @classmethod
+    def local(cls, **kwargs: Any) -> DeploymentContext:
+        return cls.for_provider(Provider.LOCAL, **kwargs)
+
+    @classmethod
+    def onprem(cls, **kwargs: Any) -> DeploymentContext:
+        return cls.for_provider(Provider.ONPREM, **kwargs)
+
+    @classmethod
+    def aws(cls, **kwargs: Any) -> DeploymentContext:
+        return cls.for_provider(Provider.AWS, **kwargs)
+
+    @classmethod
+    def azure(cls, **kwargs: Any) -> DeploymentContext:
+        return cls.for_provider(Provider.AZURE, **kwargs)
+
+    @classmethod
+    def scaleway(cls, **kwargs: Any) -> DeploymentContext:
+        return cls.for_provider(Provider.SCALEWAY, **kwargs)
+
+    @classmethod
+    def ovhcloud(cls, **kwargs: Any) -> DeploymentContext:
+        return cls.for_provider(Provider.OVHCLOUD, **kwargs)
 
     def command_env(
         self,

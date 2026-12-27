@@ -11,9 +11,8 @@ from __future__ import annotations
 import json
 import logging
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
-from concurrent.futures import TimeoutError as FutureTimeout
 
 from fastapi import HTTPException, Request
 from openlakeforge_core.job_profiles import OOM_KILLED, out_of_memory_hint
@@ -22,6 +21,7 @@ from openlakeforge_services.base import ServiceClientError
 from openlakeforge_services.dagster import DagsterClient, DagsterFailure, DagsterRun
 from openlakeforge_services.redact import redact
 
+from openlakeforge_platform_api.deadline import _Deadline, within
 from openlakeforge_platform_api.models import FailedStep, IntegrationStatus, RunFailure, RunRows
 from openlakeforge_platform_api.pipeline_health import DOMAIN_TAG, PRODUCT_TAG, job_scope
 from openlakeforge_platform_api.quality_health import QualityReadError
@@ -37,24 +37,6 @@ READ_DEADLINE_SECONDS = 20.0
 # A read abandoned at the deadline keeps its thread until its own timeouts end it; a small pool caps how many.
 _READS = ThreadPoolExecutor(max_workers=2, thread_name_prefix="run-failure-read")
 _ENGINE = "floe"
-
-
-class _Deadline(Exception):
-    pass
-
-
-def _within[T](expires: float, read: Callable[[], T]) -> T:
-    def run() -> T:
-        if time.monotonic() >= expires:
-            raise _Deadline
-        return read()
-
-    answer = _READS.submit(run)
-    try:
-        return answer.result(timeout=max(expires - time.monotonic(), 0))
-    except FutureTimeout as exc:
-        answer.cancel()
-        raise _Deadline from exc
 
 
 def _bounded(text: str) -> tuple[str, bool]:
@@ -102,7 +84,7 @@ def _failures(
         # A step retried to success leaves a failure event behind; the run did not fail, so none is reported.
         return [], None, False, IntegrationStatus(name="dagster", status="available", reason="the run succeeded")
     try:
-        failures = _within(expires, lambda: client.run_failures(run.run_id))
+        failures = within(_READS, expires, lambda: client.run_failures(run.run_id))
     except (ServiceClientError, _Deadline) as exc:
         # Dagster's own message can carry a stack trace: the log has it, the answer does not.
         log.warning("the event log of run %s could not be read: %r", run.run_id, exc)
@@ -139,7 +121,7 @@ def _job_tags(client: DagsterClient, stage: str, run: DagsterRun, expires: float
     """The definition tags of the run's job, which name its domain and product; the job name is never parsed
     for them. Empty for a job no longer listed, None when the jobs cannot be read in time."""
     try:
-        jobs = _within(expires, client.list_jobs)
+        jobs = within(_READS, expires, client.list_jobs)
     except (ServiceClientError, _Deadline) as exc:
         log.warning("the jobs of stage %s could not be read for run %s: %r", stage, run.run_id, exc)
         return None
@@ -174,7 +156,7 @@ def _manifest(
             name="quality", status="not_provided", reason="only a product pipeline's run writes a quality manifest"
         )
     try:
-        manifest = _within(expires, lambda: reader.read(stage, domain, product, run.run_id))
+        manifest = within(_READS, expires, lambda: reader.read(stage, domain, product, run.run_id))
     except (QualityReadError, _Deadline) as exc:
         # The store's message can name keys and endpoints: the log has it, the answer does not.
         log.warning("the quality manifest of run %s in stage %s was not usable: %r", run.run_id, stage, exc)
@@ -194,7 +176,7 @@ def fetch_run(client: DagsterClient, stage: str, run_id: str, expires: float) ->
     """The run, read within the deadline; 404 when Dagster has no such run, 502 when it does not answer."""
     with _dagster_errors(stage):
         try:
-            run = _within(expires, lambda: client.get_run(run_id))
+            run = within(_READS, expires, lambda: client.get_run(run_id))
         except _Deadline as exc:
             raise HTTPException(
                 status_code=502, detail=f"Dagster for stage {stage!r} did not answer in {READ_DEADLINE_SECONDS:g} s"

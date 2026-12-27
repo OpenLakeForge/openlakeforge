@@ -35,7 +35,7 @@ needs an `olf login` session.
 
 | Surface | Commands |
 | --- | --- |
-| Infra | `deploy`, `plan`, `destroy`, `doctor`, `status`, `forward`, `break-glass`, `query`, `auth *`, `platform *`, `access trust`, `github connect`, `secrets rotate`, `k8s`, `catalog`, `artifacts`, `openmetadata *`, `superset *`, `report import\|export`, `project build\|deploy\|status\|image\|revision *`, `product run`, `images load`, `diagnostics collect`, `dbt parse`, `e2e`, `smoke`, `restore`, `backup`, `maintenance run`, `source bindings\|bind\|unbind`, `alerts bind\|bindings\|test` |
+| Infra | `deploy`, `plan`, `destroy`, `doctor`, `status`, `forward`, `break-glass`, `query`, `auth *`, `platform *`, `access trust`, `github connect`, `secrets rotate`, `k8s`, `catalog`, `artifacts`, `openmetadata *`, `superset *`, `report import\|export`, `project build\|deploy\|status\|image\|revision *`, `product run`, `images load`, `diagnostics collect`, `dbt parse`, `e2e`, `smoke`, `restore`, `backup`, `maintenance run`, `storage report`, `source bindings\|bind\|unbind`, `alerts bind\|bindings\|test` |
 | Common | `init`, `version`, `check *`, `release *`, `toolchain *`, `distribution *`, `profile validate\|resolve`, `source new`, `domain new`, `product new`, `project validate\|graph`, `report validate`, `contracts check`, `images build`, `layers enabled`, `diagnostics tree`, `alert explain` |
 | Platform | `login`, `whoami`, `logout`, `query`, `jobs list\|usage`, `runs list\|show\|launch`, `logs`, `domain list`, `product list`, `report import\|export`, `health`, `pipelines health`, `bucket *` |
 
@@ -81,7 +81,7 @@ All `new` commands validate the result before writing and accept
 | `olf infra status` | Service URLs, then pods, services and PVCs per namespace. `--json` for JSON. |
 | `olf infra forward` | Port-forward every service to `localhost` until Ctrl-C. |
 | `olf infra doctor` | Check the host, tools, project and cloud authentication without changing anything. `--json` for [JSON](#json-reports). |
-| `olf infra restore --from <dir>` | Local provider only. Restores a backup onto a platform already deployed without the project (`olf infra platform apply`, which also recreates a destroyed cluster; `olf infra deploy --phase platform` when the cluster still exists) from the same release and `openlakeforge.yaml`; it refuses a backup whose release, profile, stages or checksums differ. Pauses the Dagster daemons and refuses while a run is in flight, suspends the stages' CronJobs, then scales Dagster, Superset, OpenMetadata, Polaris, Trino, Dex and the platform API to 0, replaces the backed-up Secrets, drops and reloads every database, makes each bucket equal to the backup's (objects written after it are deleted, then the listing is checked against the inventory by key and size), scales back up (shared services, then stages, then the daemons) and resumes the CronJobs, then reconciles the platform (`olf infra deploy --phase platform`) and reactivates, per enabled stage, the project revision the restored `ACTIVE.json` names, building nothing from the current checkout (a stage with no pointer is left alone; if a revision's image no longer exists, for example one built with `olf infra project image --no-push`, the restore fails naming the stage, revision and image). When the backup holds `local-ca`, restore also deletes the `publish-local-ca-*` Job and the Secret of every Certificate that ClusterIssuer `local-ca` issued before the reconcile, so the apply republishes the `olf-local-ca` ConfigMaps and cert-manager signs the Certificates again; after the revisions are back it waits for them and restarts the workloads that mount the ConfigMap or those Secrets. The Secrets bundle passphrase comes from `OLF_BACKUP_PASSPHRASE` or a prompt. If a step fails the workloads stay at 0: rerun the same command. |
+| `olf infra restore --from <dir>` | Local provider only. Restores a backup onto a platform already deployed without the project (`olf infra platform apply`, which also recreates a destroyed cluster; `olf infra deploy --phase platform` when the cluster still exists) from the same release and `openlakeforge.yaml`; it refuses a backup whose release, profile, stages or checksums differ. Pauses the Dagster daemons and refuses while a run is in flight, suspends the stages' CronJobs, then scales Dagster, Superset, OpenMetadata, Polaris, Trino, Dex and the platform API to 0, replaces the backed-up Secrets, drops and reloads every database, makes each bucket equal to the backup's (objects written after it are deleted, except the logs the collector ships to the ops bucket, then the listing is checked against the inventory by key and size), scales back up (shared services, then stages, then the daemons) and resumes the CronJobs, then reconciles the platform (`olf infra deploy --phase platform`) and reactivates, per enabled stage, the project revision the restored `ACTIVE.json` names, building nothing from the current checkout (a stage with no pointer is left alone; if a revision's image no longer exists, for example one built with `olf infra project image --no-push`, the restore fails naming the stage, revision and image). When the backup holds `local-ca`, restore also deletes the `publish-local-ca-*` Job and the Secret of every Certificate that ClusterIssuer `local-ca` issued before the reconcile, so the apply republishes the `olf-local-ca` ConfigMaps and cert-manager signs the Certificates again; after the revisions are back it waits for them and restarts the workloads that mount the ConfigMap or those Secrets. The Secrets bundle passphrase comes from `OLF_BACKUP_PASSPHRASE` or a prompt. If a step fails the workloads stay at 0: rerun the same command. |
 | `olf infra source bind <source> --stage dev -f openlakeforge.yaml` | Bind the source's declared runtime keys; `--set KEY=VALUE`, `--secret-from-env KEY=VAR`, or `--secret-from-file KEY=PATH`. `--partial` keeps existing declared keys; `--dry-run` prints key names without writing. |
 | `olf infra source bindings --stage dev -f openlakeforge.yaml` | Report bound, missing and extra keys for every source. Reads Secret key names only; exits 1 for missing or unreadable bindings. |
 | `olf infra source unbind <source> --stage dev -f openlakeforge.yaml` | Delete the source's ConfigMap and Secret in the selected stage. |
@@ -91,7 +91,8 @@ All `new` commands validate the result before writing and accept
 | `olf infra catalog sync-namespaces [--dry-run] [--prune]` | Reconcile the stage's catalog namespaces (Polaris) or databases (Glue) with the domain descriptors; the artifacts phase runs it first, before any table is written. An undeclared OpenLakeForge-managed namespace is reported and kept unless `--prune`, or `OPENLAKEFORGE_CATALOG_PRUNE_NAMESPACES` in the artifacts phase, asks to drop it. A prune drops catalog metadata only; object-store files stay. A namespace without the `openlakeforge.io/managed-by` property is never pruned or relocated. Creates run before drops. `--dry-run` prints the plan and changes nothing. |
 | `olf infra plan` | Show the Terraform plan of the foundation or platform. `--detailed-exitcode` exits 2 when changes are pending; `--json` for [JSON](#json-reports). |
 | `olf infra product run <product>` | Launch a product's pipeline in a stage and wait for it (`--stage`, `-f`). `--full-refresh bronze\|gold` asks that run only for a full refresh; see [Full refresh](descriptors.md#full-refresh). |
-| `olf infra maintenance run --layer silver\|gold` | Launch the stage's Iceberg maintenance job and wait for it (`--stage`, `--dry-run`, `--json`, `-f`); prints per-table snapshots and orphans. See [Silver table maintenance](../architecture/floe-validation.md#silver-table-maintenance). |
+| `olf infra maintenance run [--layer silver\|gold]` | Launch the stage's Iceberg maintenance job and wait for it (`--stage`, `--dry-run`, `--json`, `-f`); prints per-table expired snapshots and orphans. See [Iceberg table maintenance](../architecture/floe-validation.md#iceberg-table-maintenance). |
+| `olf infra storage report` | Read-only: bytes, objects, size ranges and unfinished multipart uploads (`null` where they may not be listed) of a stage's Bronze, Silver and Gold buckets and its `activations/<stage>/` part of the ops bucket (`--stage`, `--json`, `-f`). Every provider except Azure, which it refuses. See [Storage report](#storage-report). |
 | `olf infra state export --output <file>` / `restore <file> --yes [--project-root <dir>]` | Onprem only: copy the platform Terraform state to a 0600 file, or push a file back with a backup first, a lineage check and no forced push or lock; also how local state moves into a remote backend. The file holds secrets. See [Exporting, restoring and moving state](deployment-profile.md#exporting-restoring-and-moving-state-onprem). |
 | `olf infra state init\|status [--project-root <dir>]` | Remote Terraform state of a cloud deployment, kept in the provider's Object Storage (Scaleway and OVHcloud). `init` creates the state bucket if it is missing, turns versioning on and, on Scaleway, closes it to every principal but the operator's key; `olf infra deploy` does the same before each foundation apply. Every other phase, `olf infra plan` included, needs the bucket to exist and stops with an error naming `olf infra state init` when it does not. OVHcloud has no bucket policies: its bucket is versioned and private to the operator's S3 user by ACL (verified 2026-12-08: a policy-less user of the same project is denied), and reachable only by users whose S3 policy grants it, such as `Resource: "*"`, so give no other user a wildcard policy (ADR 0010 D9); the foundation state holds the cluster's admin kubeconfig. `status` prints JSON: whether the bucket exists, its versioning, its policy (on OVHcloud, whether the ACL is still private) and which scopes hold a state or a lock. Both need `SCW_ACCESS_KEY`, `SCW_SECRET_KEY` and `SCW_DEFAULT_PROJECT_ID` on Scaleway, `OVH_S3_ACCESS_KEY`, `OVH_S3_SECRET_KEY` and `OVH_CLOUD_PROJECT_SERVICE` on OVHcloud. On onprem with `spec.state.backend: kubernetes`, `status` reads the Secret and Lease in your state namespace and prints JSON: the context, whether the namespace and Secret exist, the Lease and who holds it, and the state's `serial` and `lineage` (nothing else of the state is read), and `init` only checks: the namespace exists (yours to create) and your kubeconfig user may get, list, create, update and patch Secrets and get, create and update Leases there; it prints each verb, exits non-zero naming the missing ones and creates and labels nothing. On onprem with `spec.state.backend: s3`, `init` creates nothing either: it checks the bucket and its versioning, proves the store refuses a second conditional write and exits 1 if any check fails; see [the S3 backend](deployment-profile.md#specprovider). For a provider that keeps its state locally (onprem without `spec.state` included) they say so and exit 0. |
 | `olf infra query "<sql>"` | Run SQL against a stage's catalog (`--stage`, `--format table\|csv\|json`, `--file`). Every provider except AWS, which it refuses because Glue schema names are prefixed per stage. |
@@ -107,7 +108,7 @@ All `new` commands validate the result before writing and accept
 | --- | --- |
 | `olf profile validate --project .` | `openlakeforge.yaml` |
 | `olf profile resolve --project . --json` | Prints the resolved stages and capabilities |
-| `olf alert explain --stage <stage> (--product <id> \| --job <name>)` | Prints, per condition, the `alerts.yml` rule that wins for a product, or a job such as `gold_maintenance` (a job of no product gets the global rules alone), in a stage, its options and its routes, from `alerts.yml` and `governance.yml`; needs no cluster or credential. A project with no `alerts.yml` prints that nothing alerts. Exits 1 for an invalid policy or an unknown product, and 2 for an unknown stage or unless exactly one of `--product` and `--job` is given |
+| `olf alert explain --stage <stage> (--product <id> \| --job <name>)` | Prints, per condition, the `alerts.yml` rule that wins for a product, or a job such as `iceberg_maintenance` (a job of no product gets the global rules alone), in a stage, its options and its routes, from `alerts.yml` and `governance.yml`; needs no cluster or credential. A project with no `alerts.yml` prints that nothing alerts. Exits 1 for an invalid policy or an unknown product, and 2 for an unknown stage or unless exactly one of `--product` and `--job` is given |
 | `olf check contracts` | `governance.yml`, every `source.yaml`, and the Floe project's namespaces. Every `olf check` target, and `olf check all`, takes `--json`; see [JSON reports](#json-reports) |
 | `olf project migrate [--dry-run]` | Rewrites `openlakeforge.yaml` from `v1alpha1` to `v1beta1` (`spec.access.issuer` becomes `tls`), `governance.yml` from `v1beta1` to `v1beta2` and each `source.yaml` from `v1alpha3` to `v1beta1`; `--dry-run` prints the diff and changes nothing. See [Migrate from v0.5 alpha](../guides/migrate-from-v0-5-alpha.md) |
 | `olf project graph --project .` | Prints the Source → Domain → Product → Dashboard lineage as Mermaid text |
@@ -157,6 +158,55 @@ code is 1.
   ]
 }
 ```
+
+### Storage report
+
+`olf infra storage report` runs in the stage's user-code pod with that pod's own
+S3 identity, so it needs no further Secret or port-forward. The figures are what
+the object store lists: they include files Iceberg no longer references until
+[maintenance](../architecture/floe-validation.md#iceberg-table-maintenance)
+removes them, and exclude old object versions on AWS. A bucket that cannot be
+listed fails the command; it is never reported as zero.
+
+`unfinished_uploads` is `null` for ops and wherever the stage's identity may not
+list uploads, which is expected on Scaleway (not verified on a live deployment).
+
+`--json` prints the report alone on stdout; progress goes to stderr.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `stage` | string | The stage reported |
+| `layers[].layer` | string | `bronze`, `silver`, `gold` or `ops`, in this order |
+| `layers[].bucket` | string | The bucket listed |
+| `layers[].prefix` | string | `""` for a layer bucket, `activations/<stage>/` for ops |
+| `layers[].bytes` | integer | Size of every current object |
+| `layers[].objects` | integer | Number of current objects |
+| `layers[].file_sizes` | object | `objects` and `bytes` per size range: `under_1_mib`, `1_to_16_mib` (1 MiB up to, not including, 16 MiB), `16_to_128_mib` (16 MiB up to, not including, 128 MiB) and `128_mib_and_over` |
+| `layers[].unfinished_uploads` | integer or null | Multipart uploads in progress or abandoned; `null` for ops and where the identity may not list them |
+
+```json
+{
+  "stage": "dev",
+  "layers": [
+    {
+      "layer": "bronze",
+      "bucket": "lakehouse-dev-bronze",
+      "prefix": "",
+      "bytes": 5242980,
+      "objects": 2,
+      "file_sizes": {
+        "under_1_mib": {"objects": 1, "bytes": 100},
+        "1_to_16_mib": {"objects": 1, "bytes": 5242880},
+        "16_to_128_mib": {"objects": 0, "bytes": 0},
+        "128_mib_and_over": {"objects": 0, "bytes": 0}
+      },
+      "unfinished_uploads": 0
+    }
+  ]
+}
+```
+
+The example shows one layer; a report holds all four.
 
 ## Stages and revisions
 
@@ -238,8 +288,9 @@ the above:
   statements, so there is no `INSERT`, `CREATE`, `SHOW` or `DESCRIBE`.
 - There is no default catalog or schema: name tables `lake.<schema>.<table>`.
 - Your first query waits up to 120 seconds for your query pod to start.
+- A query is stopped with an error 15 minutes after it started.
 - Ctrl-C cancels a query once the API has returned its id. During the submit
-  itself there is no id yet, and the statement may run until its time limit.
+  itself there is no id yet, and the statement may run until that limit.
 - A result the API cuts short is an error, not a partial answer.
 
 ## Read the platform

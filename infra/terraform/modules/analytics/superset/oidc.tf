@@ -1,5 +1,5 @@
 # A secretKeyRef cannot cross namespaces and the issuer's client Secret lives in
-# the shared namespace (created in cluster, so Terraform never holds it, #181).
+# the shared namespace (created in cluster, so Terraform never holds it).
 # This Job copies it next to Superset, as the ingestion-bot Secret is.
 locals {
   oidc_labels = {
@@ -162,7 +162,7 @@ resource "kubernetes_job_v1" "oidc_secret" {
             }
           }
 
-          # Pod Security restricted (#1727): the image runs as root unless told otherwise.
+          # Pod Security restricted: the image runs as root unless told otherwise.
           security_context {
             run_as_user                = 65534
             run_as_group               = 65534

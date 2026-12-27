@@ -93,7 +93,7 @@ def deployment_profile_path(environ: Mapping[str, str] | None = None) -> Path:
     """The Deployment Profile a deploy runs under, which may not exist."""
     from olf.common import config
 
-    # A deploy's contract environment names the profile: its project root is then the frozen revision (#1819).
+    # A deploy's contract environment names the profile: its project root is then the frozen revision.
     source = os.environ if environ is None else environ
     return Path(source.get("OLF_DEPLOYMENT_PROFILE") or config.project_root(environ=environ) / "openlakeforge.yaml")
 

@@ -8,7 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from test_scaleway_keys_job import FAKE_KUBECTL
+from _fake_kubectl import FAKE_KEY_JOB_KUBECTL
 
 STORAGE = Path(__file__).resolve().parents[4] / "infra/terraform/modules/storage"
 SHARED = STORAGE / "key-job/templates/keys.sh.tftpl"
@@ -41,7 +41,7 @@ import os, sys
 args = sys.argv[1:]
 if args[:2] == ["get", "secret"] and args[args.index("-n") + 1] == os.environ.get("FAIL_GET"):
     sys.exit(1)
-{FAKE_KUBECTL}"""
+{FAKE_KEY_JOB_KUBECTL}"""
 
 # The API as the Job sees it: a token endpoint, then the project's users with their policies and S3 credentials. State
 # lives in files under $API so a rerun finds what the last one made, and every call is logged in order.

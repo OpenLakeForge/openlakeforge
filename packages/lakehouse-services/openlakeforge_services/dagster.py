@@ -36,6 +36,14 @@ class DagsterHTTPError(ServiceClientError):
 # The fields every run read selects, so `DagsterRun.from_graphql` sees one shape.
 _RUN_FIELDS = "runId jobName status creationTime startTime endTime tags { key value }"
 
+# What every run-list read selects from `runsOrError`, so `_parse_runs` sees one shape.
+_RUNS_SELECTION = f"""
+__typename
+... on Runs {{ results {{ {_RUN_FIELDS} }} }}
+... on InvalidPipelineRunsFilterError {{ message }}
+... on PythonError {{ message }}
+"""
+
 # A run's failure events, read by CI diagnostics (`poll`) and served by the platform API, so the two cannot drift.
 # `stack` is never selected: a stack trace can carry locals and paths, and what is not fetched cannot be served.
 _ERROR = "message className cause { message className cause { message className cause { message className } } }"
@@ -130,6 +138,12 @@ class DagsterSchedule:
     # What the code location declares, as opposed to `status`, which the UI toggle or an earlier toggle may have
     # overridden: RUNNING or STOPPED. Defaulted so a caller that does not read it sees a schedule declared off.
     default_status: str = "STOPPED"
+
+
+def _parse_runs(result: Mapping[str, Any]) -> list[DagsterRun]:
+    if result.get("__typename") != "Runs":
+        raise ServiceClientError(f"Dagster could not list runs: {result.get('message', result)}")
+    return [DagsterRun.from_graphql(run) for run in result.get("results", [])]
 
 
 class DagsterClient:
@@ -350,23 +364,31 @@ class DagsterClient:
         """Every job's runs created after `created_after` (Unix seconds), newest first, at most `limit` of them."""
         return self._runs({"createdAfter": created_after}, limit)
 
+    def list_runs_by_job(self, job_names: Sequence[str], *, limit: int) -> dict[str, list[DagsterRun]]:
+        """Each named job's most recent runs, newest first, at most `limit` per job, all read in one request."""
+        if not job_names:
+            return {}
+        aliases = [f"job{index}" for index in range(len(job_names))]
+        declared = "".join(f", ${alias}: RunsFilter" for alias in aliases)
+        fields = " ".join(
+            f"{alias}: runsOrError(filter: ${alias}, limit: $limit) {{ {_RUNS_SELECTION} }}" for alias in aliases
+        )
+        filters = {alias: {"pipelineName": name} for alias, name in zip(aliases, job_names, strict=True)}
+        results = self.graphql(
+            f"query LatestRunsByJob($limit: Int{declared}) {{ {fields} }}", {**filters, "limit": limit}
+        )
+        return {name: _parse_runs(results[alias]) for alias, name in zip(aliases, job_names, strict=True)}
+
     def _runs(self, run_filter: Mapping[str, Any], limit: int) -> list[DagsterRun]:
         result = self.graphql(
             f"""
             query Runs($filter: RunsFilter, $limit: Int) {{
-              runsOrError(filter: $filter, limit: $limit) {{
-                __typename
-                ... on Runs {{ results {{ {_RUN_FIELDS} }} }}
-                ... on InvalidPipelineRunsFilterError {{ message }}
-                ... on PythonError {{ message }}
-              }}
+              runsOrError(filter: $filter, limit: $limit) {{ {_RUNS_SELECTION} }}
             }}
             """,
             {"filter": dict(run_filter), "limit": limit},
         )["runsOrError"]
-        if result.get("__typename") != "Runs":
-            raise ServiceClientError(f"Dagster could not list runs: {result.get('message', result)}")
-        return [DagsterRun.from_graphql(run) for run in result.get("results", [])]
+        return _parse_runs(result)
 
     def get_run(self, run_id: str) -> DagsterRun | None:
         """One run, or None if Dagster has no run with that id."""

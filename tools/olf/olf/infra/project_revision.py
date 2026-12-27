@@ -376,7 +376,7 @@ def _descriptors_component(project: ProjectSpec, inventory: Any) -> ComponentEnt
     demo_teams = project.code_root / "local-demo-teams.yml"
     if demo_teams.is_file():
         paths.append(demo_teams)
-    # Optional: activation checks each job's size against the node pool from the revision (#1944).
+    # Optional: activation checks each job's size against the node pool from the revision.
     jobs = project.code_root / "jobs.yml"
     if jobs.is_file():
         paths.append(jobs)

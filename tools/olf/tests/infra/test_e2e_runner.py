@@ -1,6 +1,7 @@
 import dataclasses
 import os
 from pathlib import Path
+from types import SimpleNamespace
 from typing import get_args
 
 import pytest
@@ -8,14 +9,11 @@ import yaml
 from conftest import E2E_INVENTORY, E2E_REPO_ROOT, e2e_cfg
 
 from olf.common.contract_validation import ProviderContractError
+from olf.common.profile import QueryEngine
+from olf.infra import stage_run
 from olf.infra.deployment.cloud.backend import FoundationFacts
-from olf.infra.e2e import _runner, _shell
+from olf.infra.e2e import _duckdb, _runner, _shell
 from olf.infra.e2e._shell import E2EError, Environment
-
-
-@pytest.mark.parametrize("env", ["local", "azure", "aws"])
-def test_default_suite_is_full(env: Environment) -> None:
-    assert _runner.default_suite(env) == "full"
 
 
 def test_prepare_config_derives_terraform_roots_from_distribution_root(
@@ -30,9 +28,8 @@ def test_prepare_config_derives_terraform_roots_from_distribution_root(
     monkeypatch.delenv("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", raising=False)
     distribution_root = tmp_path / "distribution"
 
-    cfg = _runner.prepare_config(
+    cfg = stage_run.prepare_config(
         "local",
-        suite=None,
         namespace="lakehouse",
         kube_context="",
         repo_root=E2E_REPO_ROOT,
@@ -50,7 +47,7 @@ def test_prepare_config_distribution_root_defaults_to_repo_root(monkeypatch: pyt
     unset `distribution_root` must fall back to `repo_root` exactly."""
     monkeypatch.delenv("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", raising=False)
 
-    cfg = _runner.prepare_config("local", suite=None, namespace="lakehouse", kube_context="", repo_root=E2E_REPO_ROOT)
+    cfg = stage_run.prepare_config("local", namespace="lakehouse", kube_context="", repo_root=E2E_REPO_ROOT)
 
     assert cfg.distribution_root == E2E_REPO_ROOT
     assert cfg.foundation_terraform_dir == E2E_REPO_ROOT / "infra/terraform/foundations/local-kind"
@@ -61,9 +58,8 @@ def test_prepare_config_uses_external_project_assets_and_distribution_terraform(
 ) -> None:
     monkeypatch.delenv("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", raising=False)
 
-    cfg = _runner.prepare_config(
+    cfg = stage_run.prepare_config(
         "local",
-        suite=None,
         namespace="lakehouse",
         kube_context="",
         repo_root=external_project,
@@ -184,209 +180,83 @@ def test_a_managed_cloud_smoke_runs_the_metrics_off_check_but_no_kind_drills(
     assert calls == ["metrics-off"]
 
 
-@pytest.mark.parametrize(
-    ("env", "expected"),
-    [
-        (
-            "local",
-            [
-                "namespaces",
-                "jobs",
-                "tables",
-                "serial",
-                "maintenance",
-                "token-lifetime",
-                "recovery",
-                "traefik",
-                "renewal",
-                "network",
-                "portal",
-                "perimeter",
-                "break-glass",
-                "latency",
-                "outage",
-                "superset",
-                "openmetadata",
-                "glossary",
-                "sla",
-                "owners",
-                "semantic",
-                "redeploy",
-                "drift",
-                "descriptions",
-                "profiles",
-                "context",
-                "quality",
-                "writer",
-                "evidence",
-                "sla-compliance",
-                "exit-chain",
-                "governance-isolation",
-                "stopped-schedule",
-                "stale-drill",
-                "human-edits",
-                "artifacts",
-                "metrics-reads",
-                "metrics-labels",
-                "metrics-footprint",
-                "metrics-outage",
-                "short-lived",
-                "collector-restart",
-                "retention",
-                "footprint",
-                "alerts",
-                "drilldown",
-                "journey",
-                "delivery",
-                "spool-limit",
-                "isolation",
-                "exposure",
-                "rotation",
-            ],
-        ),
-        *(
-            (
-                env,
-                [
-                    "namespaces",
-                    "jobs",
-                    "tables",
-                    "serial",
-                    "maintenance",
-                    "token-lifetime",
-                    "superset",
-                    "openmetadata",
-                    "glossary",
-                    "sla",
-                    "owners",
-                    "semantic",
-                    "redeploy",
-                    "drift",
-                    "descriptions",
-                    "profiles",
-                    "context",
-                    "quality",
-                    "writer",
-                    "evidence",
-                    "sla-compliance",
-                    "exit-chain",
-                    "governance-isolation",
-                    "stopped-schedule",
-                    "stale-drill",
-                    "human-edits",
-                    "artifacts",
-                    "isolation",
-                ],
-            )
-            for env in ("azure", "aws")
-        ),
-    ],
-)
-def test_run_full_only_restarts_polaris_for_local(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, env: Environment, expected: list[str]
+@pytest.fixture
+def fake_assertions(monkeypatch: pytest.MonkeyPatch) -> tuple[list[str], list[str]]:
+    """What `run_full` ran and logged over a small inventory, on a stage with the governance layer off."""
+    ran: list[str] = []
+    messages: list[str] = []
+    fakes = tuple(
+        _runner.FullAssertion(label, lambda _c, label=label: ran.append(label), group, layer, tier)
+        for label, group, layer, tier in (
+            ("setup", None, None, "core"),
+            ("tables", "data", None, "core"),
+            ("log drill", "logs", None, "drill"),
+            ("catalog", "governance", "governance", "core"),
+            ("dashboards", "analytics", "analytics", "core"),
+        )
+    )
+    monkeypatch.setattr(_runner, "full_assertions", lambda _cfg: fakes)
+    monkeypatch.setattr(_runner, "configured_layers", lambda _cfg: {"governance": False, "analytics": True})
+    monkeypatch.setattr(_runner.log, "info", messages.append)
+    return ran, messages
+
+
+def test_run_full_keeps_the_order_and_skips_and_names_a_disabled_layer(
+    fake_assertions: tuple[list[str], list[str]], tmp_path: Path
+) -> None:
+    ran, messages = fake_assertions
+
+    _runner.run_full(e2e_cfg(tmp_path))
+
+    assert ran == ["setup", "tables", "log drill", "dashboards"]
+    assert "Skipping catalog: governance layer is disabled." in messages
+    assert "Skipped e2e assertions: catalog" in messages
+
+
+def test_run_full_runs_a_selected_group_and_the_ungrouped_checks(
+    fake_assertions: tuple[list[str], list[str]], tmp_path: Path
+) -> None:
+    ran, messages = fake_assertions
+
+    _runner.run_full(dataclasses.replace(e2e_cfg(tmp_path), groups=("data",)))
+
+    assert ran == ["setup", "tables"]
+    assert "Skipped e2e assertions: log drill, catalog, dashboards" in messages
+
+
+def test_run_full_with_core_checks_runs_no_drill(fake_assertions: tuple[list[str], list[str]], tmp_path: Path) -> None:
+    ran, messages = fake_assertions
+
+    _runner.run_full(dataclasses.replace(e2e_cfg(tmp_path), checks="core"))
+
+    assert ran == ["setup", "tables", "dashboards"]
+    assert "Skipping log drill: drill, run with --checks all." in messages
+
+
+def test_run_full_scans_for_exposed_credentials_after_a_failed_assertion(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     calls: list[str] = []
 
-    monkeypatch.setattr(_runner, "check_catalog_namespaces", lambda _cfg: calls.append("namespaces"))
-    monkeypatch.setattr(_runner, "launch_and_poll_dagster_jobs", lambda _cfg: calls.append("jobs"))
-    monkeypatch.setattr(_runner, "check_trino_tables_and_marts", lambda _cfg: calls.append("tables"))
-    monkeypatch.setattr(_runner, "check_silver_writes_serialized", lambda _cfg: calls.append("serial"))
-    monkeypatch.setattr(_runner, "check_iceberg_maintenance", lambda _cfg: calls.append("maintenance"))
-    monkeypatch.setattr(_runner, "check_gold_outlasts_polaris_token", lambda _cfg: calls.append("token-lifetime"))
-    monkeypatch.setattr(_runner, "check_polaris_restart_recovery", lambda _cfg: calls.append("recovery"))
-    monkeypatch.setattr(_runner, "check_traefik_restart_recovery", lambda _cfg: calls.append("traefik"))
-    monkeypatch.setattr(_runner, "check_certificate_renewal", lambda _cfg: calls.append("renewal"))
-    monkeypatch.setattr(_runner, "check_perimeter", lambda _cfg: calls.append("perimeter"))
-    monkeypatch.setattr(_runner, "check_break_glass", lambda _cfg: calls.append("break-glass"))
-    monkeypatch.setattr(_runner, "check_secret_rotation", lambda _cfg: calls.append("rotation"))
-    monkeypatch.setattr(_runner, "check_perimeter_latency", lambda _cfg: calls.append("latency"))
-    monkeypatch.setattr(_runner, "check_issuer_outage", lambda _cfg: calls.append("outage"))
-    monkeypatch.setattr(_runner, "check_network_and_rbac", lambda _cfg: calls.append("network"))
-    monkeypatch.setattr(_runner, "check_short_lived_pod_output", lambda _cfg: calls.append("short-lived"))
-    monkeypatch.setattr(_runner, "check_collector_restart", lambda _cfg: calls.append("collector-restart"))
-    monkeypatch.setattr(_runner, "check_archive_retention", lambda _cfg: calls.append("retention"))
-    monkeypatch.setattr(_runner, "check_collection_footprint", lambda _cfg: calls.append("footprint"))
-    monkeypatch.setattr(_runner, "check_delivery_signals_follow_an_outage", lambda _cfg: calls.append("delivery"))
-    monkeypatch.setattr(_runner, "check_spool_limit_is_the_loss_point", lambda _cfg: calls.append("spool-limit"))
-    monkeypatch.setattr(_runner, "check_portal_lists_routes", lambda _cfg: calls.append("portal"))
-    monkeypatch.setattr(_runner, "check_superset_dashboards", lambda _cfg: calls.append("superset"))
-    monkeypatch.setattr(_runner, "check_openmetadata_assets", lambda _cfg: calls.append("openmetadata"))
-    monkeypatch.setattr(_runner, "check_glossary_publication", lambda _cfg: calls.append("glossary"))
-    monkeypatch.setattr(_runner, "check_openmetadata_product_sla", lambda _cfg: calls.append("sla"))
-    monkeypatch.setattr(_runner, "check_openmetadata_owners", lambda _cfg: calls.append("owners"))
-    monkeypatch.setattr(_runner, "check_openmetadata_redeploy_is_idempotent", lambda _cfg: calls.append("redeploy"))
-    monkeypatch.setattr(_runner, "check_openmetadata_drift", lambda _cfg: calls.append("drift"))
-    monkeypatch.setattr(_runner, "check_openmetadata_crawled_descriptions", lambda _cfg: calls.append("descriptions"))
-    monkeypatch.setattr(_runner, "check_openmetadata_profiles", lambda _cfg: calls.append("profiles"))
-    monkeypatch.setattr(_runner, "check_openmetadata_semantic_publication", lambda _cfg: calls.append("semantic"))
-    monkeypatch.setattr(_runner, "check_context_reads", lambda _cfg: calls.append("context"))
-    monkeypatch.setattr(_runner, "check_quality_publication", lambda _cfg: calls.append("quality"))
-    monkeypatch.setattr(_runner, "check_quality_writer_permissions", lambda _cfg: calls.append("writer"))
-    monkeypatch.setattr(_runner, "check_real_quality_evidence", lambda _cfg: calls.append("evidence"))
-    monkeypatch.setattr(_runner, "check_sla_compliance", lambda _cfg: calls.append("sla-compliance"))
-    monkeypatch.setattr(_runner, "check_exit_chain", lambda _cfg: calls.append("exit-chain"))
-    monkeypatch.setattr(_runner, "check_stage_governance_isolation", lambda _cfg: calls.append("governance-isolation"))
-    monkeypatch.setattr(
-        _runner, "check_stopped_schedule_is_not_applicable", lambda _cfg: calls.append("stopped-schedule")
+    def fail(_cfg: object) -> None:
+        raise E2EError("namespaces missing")
+
+    def leaky_scan(_cfg: object) -> None:
+        calls.append("exposure")
+        raise E2EError("leak")
+
+    fakes = (
+        _runner.FullAssertion("fails", fail, None),
+        _runner.FullAssertion("never reached", lambda _c: calls.append("later"), None),
     )
-    monkeypatch.setattr(
-        _runner, "check_drift_reports_stale_and_deletes_nothing", lambda _cfg: calls.append("stale-drill")
-    )
-    monkeypatch.setattr(_runner, "check_human_edits_survive_a_redeploy", lambda _cfg: calls.append("human-edits"))
-    monkeypatch.setattr(_runner, "check_ops_artifacts", lambda _cfg: calls.append("artifacts"))
-    monkeypatch.setattr(_runner, "check_alert_delivery", lambda _cfg: calls.append("alerts"))
-    monkeypatch.setattr(_runner, "check_failed_run_drilldown", lambda _cfg: calls.append("drilldown"))
-    monkeypatch.setattr(_runner, "check_operator_journey_screenshots", lambda _cfg: calls.append("journey"))
-    monkeypatch.setattr(_runner, "check_metrics_reads", lambda _cfg: calls.append("metrics-reads"))
-    monkeypatch.setattr(_runner, "check_metrics_cardinality", lambda _cfg: calls.append("metrics-labels"))
-    monkeypatch.setattr(_runner, "check_metrics_footprint", lambda _cfg: calls.append("metrics-footprint"))
-    monkeypatch.setattr(_runner, "check_metrics_outage", lambda _cfg: calls.append("metrics-outage"))
-    monkeypatch.setattr(_runner, "check_stage_isolation", lambda _cfg: calls.append("isolation"))
-    monkeypatch.setattr(_runner, "check_secret_exposure", lambda _cfg: calls.append("exposure"))
+    monkeypatch.setattr(_runner, "full_assertions", lambda _cfg: fakes)
+    monkeypatch.setattr(_runner, "check_secret_exposure", leaky_scan)
     monkeypatch.setattr(_runner, "configured_layers", lambda _cfg: {"governance": True, "analytics": True})
 
-    _runner.run_full(e2e_cfg(tmp_path, env=env))
+    with pytest.raises(E2EError, match="namespaces missing"):
+        _runner.run_full(e2e_cfg(tmp_path))
 
-    assert calls == expected
-
-
-def test_core_checks_skip_every_drill_and_keep_exposure_before_rotation(tmp_path: Path) -> None:
-    cfg = e2e_cfg(tmp_path)
-    labels = [a.label for a in _runner.full_assertions(cfg)]
-    drills = [a.label for a in _runner.full_assertions(cfg) if a.tier == "drill"]
-    assert len(drills) == 19
-    assert (
-        labels.index("alert notifications reach a receiver")
-        < labels.index("failed run drill-down through the platform API")
-        < labels.index("operator journey screenshots")
-    )
-    # The outage drills flush their spools into the hour the drill-down and the screenshots read.
-    assert labels.index("operator journey screenshots") < labels.index("log archive delivery signals through an outage")
-    assert labels.index("operator journey screenshots") < labels.index("log archive spool limit is the loss point")
-    assert labels.index("identity credential exposure") < labels.index("credential preservation across a redeploy")
-    assert labels.index("identity credential exposure") < labels.index("workload secret rotation")
-    assert [a.label for a in _runner.full_assertions(e2e_cfg(tmp_path, env="aws")) if a.tier == "drill"] == []
-
-
-def test_run_full_with_core_checks_runs_no_drill(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    ran: list[str] = []
-    messages: list[str] = []
-    monkeypatch.setattr(_runner, "configured_layers", lambda _cfg: {"governance": True, "analytics": True})
-    monkeypatch.setattr(_runner.log, "info", messages.append)
-    real = _runner.full_assertions
-    monkeypatch.setattr(
-        _runner,
-        "full_assertions",
-        lambda cfg: tuple(dataclasses.replace(a, check=lambda _c, label=a.label: ran.append(label)) for a in real(cfg)),
-    )
-    _runner.run_full(dataclasses.replace(e2e_cfg(tmp_path), checks="core"))
-    assert "workload secret rotation" not in ran and "Polaris restart recovery" not in ran
-    assert "identity credential exposure" in ran
-    assert any("Skipping workload secret rotation" in m for m in messages)
-    ran.clear()
-    _runner.run_full(e2e_cfg(tmp_path))
-    assert ran.index("identity credential exposure") < ran.index("workload secret rotation")
-    assert "Polaris restart recovery" in ran
+    assert calls == ["exposure"]
 
 
 @pytest.fixture
@@ -439,142 +309,95 @@ def test_a_selected_group_with_nothing_to_run_fails_before_the_pipelines(
     assert recorded_assertions == []
 
 
-def test_run_full_scans_for_exposed_credentials_after_a_failed_assertion(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    calls: list[str] = []
-
-    def fail(_cfg: object) -> None:
-        raise E2EError("namespaces missing")
-
-    def leaky_scan(_cfg: object) -> None:
-        calls.append("exposure")
-        raise E2EError("leak")
-
-    monkeypatch.setattr(_runner, "check_catalog_namespaces", fail)
-    monkeypatch.setattr(_runner, "check_secret_exposure", leaky_scan)
-    monkeypatch.setattr(_runner, "configured_layers", lambda _cfg: {"governance": True, "analytics": True})
-
-    with pytest.raises(E2EError, match="namespaces missing"):
-        _runner.run_full(e2e_cfg(tmp_path))
-
-    assert calls == ["exposure"]
+def _duckdb_cfg(tmp_path: Path, env: Environment = "local") -> _shell.E2EConfig:
+    deployment = SimpleNamespace(topology=SimpleNamespace(query_engine=QueryEngine.DUCKDB))
+    return dataclasses.replace(e2e_cfg(tmp_path, env=env), deployment=deployment)
 
 
-def test_run_full_skips_disabled_layer_assertions_and_reports_them(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    calls: list[str] = []
-    messages: list[str] = []
+@pytest.mark.parametrize("env", stage_run.ENVIRONMENTS)
+def test_every_check_is_declared_once(tmp_path: Path, env: Environment) -> None:
+    assertions = _runner.full_assertions(_duckdb_cfg(tmp_path, env))
 
-    monkeypatch.setattr(_runner, "check_catalog_namespaces", lambda _cfg: calls.append("namespaces"))
-    monkeypatch.setattr(_runner, "launch_and_poll_dagster_jobs", lambda _cfg: calls.append("jobs"))
-    monkeypatch.setattr(_runner, "check_trino_tables_and_marts", lambda _cfg: calls.append("tables"))
-    monkeypatch.setattr(_runner, "check_silver_writes_serialized", lambda _cfg: calls.append("serial"))
-    monkeypatch.setattr(_runner, "check_iceberg_maintenance", lambda _cfg: calls.append("maintenance"))
-    monkeypatch.setattr(_runner, "check_gold_outlasts_polaris_token", lambda _cfg: calls.append("token-lifetime"))
-    monkeypatch.setattr(_runner, "check_polaris_restart_recovery", lambda _cfg: calls.append("recovery"))
-    monkeypatch.setattr(_runner, "check_traefik_restart_recovery", lambda _cfg: calls.append("traefik"))
-    monkeypatch.setattr(_runner, "check_certificate_renewal", lambda _cfg: calls.append("renewal"))
-    monkeypatch.setattr(_runner, "check_perimeter", lambda _cfg: calls.append("perimeter"))
-    monkeypatch.setattr(_runner, "check_break_glass", lambda _cfg: calls.append("break-glass"))
-    monkeypatch.setattr(_runner, "check_secret_rotation", lambda _cfg: calls.append("rotation"))
-    monkeypatch.setattr(_runner, "check_perimeter_latency", lambda _cfg: calls.append("latency"))
-    monkeypatch.setattr(_runner, "check_issuer_outage", lambda _cfg: calls.append("outage"))
-    monkeypatch.setattr(_runner, "check_network_and_rbac", lambda _cfg: calls.append("network"))
-    monkeypatch.setattr(_runner, "check_portal_lists_routes", lambda _cfg: calls.append("portal"))
-    monkeypatch.setattr(_runner, "check_superset_dashboards", lambda _cfg: calls.append("superset"))
-    monkeypatch.setattr(_runner, "check_openmetadata_assets", lambda _cfg: calls.append("openmetadata"))
-    monkeypatch.setattr(_runner, "check_glossary_publication", lambda _cfg: calls.append("glossary"))
-    monkeypatch.setattr(_runner, "check_openmetadata_product_sla", lambda _cfg: calls.append("sla"))
-    monkeypatch.setattr(_runner, "check_openmetadata_owners", lambda _cfg: calls.append("owners"))
-    monkeypatch.setattr(_runner, "check_openmetadata_redeploy_is_idempotent", lambda _cfg: calls.append("redeploy"))
-    monkeypatch.setattr(_runner, "check_openmetadata_drift", lambda _cfg: calls.append("drift"))
-    monkeypatch.setattr(_runner, "check_openmetadata_crawled_descriptions", lambda _cfg: calls.append("descriptions"))
-    monkeypatch.setattr(_runner, "check_openmetadata_profiles", lambda _cfg: calls.append("profiles"))
-    monkeypatch.setattr(_runner, "check_openmetadata_semantic_publication", lambda _cfg: calls.append("semantic"))
-    monkeypatch.setattr(_runner, "check_context_reads", lambda _cfg: calls.append("context"))
-    monkeypatch.setattr(_runner, "check_quality_publication", lambda _cfg: calls.append("quality"))
-    monkeypatch.setattr(_runner, "check_quality_writer_permissions", lambda _cfg: calls.append("writer"))
-    monkeypatch.setattr(_runner, "check_real_quality_evidence", lambda _cfg: calls.append("evidence"))
-    monkeypatch.setattr(_runner, "check_sla_compliance", lambda _cfg: calls.append("sla-compliance"))
-    monkeypatch.setattr(_runner, "check_exit_chain", lambda _cfg: calls.append("exit-chain"))
-    monkeypatch.setattr(_runner, "check_stage_governance_isolation", lambda _cfg: calls.append("governance-isolation"))
-    monkeypatch.setattr(
-        _runner, "check_stopped_schedule_is_not_applicable", lambda _cfg: calls.append("stopped-schedule")
+    assert len({a.label for a in assertions}) == len(assertions)
+    assert len({a.check for a in assertions}) == len(assertions)
+
+
+@pytest.mark.parametrize("env", [name for name, spec in stage_run.ENVIRONMENTS.items() if not spec.kind_drills])
+def test_without_a_kind_cluster_only_the_kind_checks_are_missing(tmp_path: Path, env: Environment) -> None:
+    cfg = e2e_cfg(tmp_path, env=env)
+    assertions = _runner.full_assertions(cfg)
+    kind_only = (_runner.check_secret_exposure, _runner.check_gold_killed_build, _runner.check_upload_cleanup)
+
+    def portable(checks: tuple[_runner.FullAssertion, ...]) -> list[str]:
+        groups = (None, "data", "analytics", "governance", "isolation")
+        return [a.label for a in checks if a.group in groups and a.check not in kind_only]
+
+    assert portable(assertions) == portable(_runner.full_assertions(e2e_cfg(tmp_path)))
+    assert not {a.check for a in assertions} & set(kind_only)
+    # What is left of the other groups is the NetworkPolicy check, on a stack that deploys policies.
+    others = [a.label for a in assertions if a.label not in portable(assertions)]
+    assert others == (["network flows and service-account RBAC"] if cfg.spec.network_policy else [])
+    assert {a.label for a in assertions if a.tier == "drill"} <= set(others)
+
+
+def test_the_checks_that_depend_on_each_other_run_in_order(tmp_path: Path) -> None:
+    assertions = _runner.full_assertions(_duckdb_cfg(tmp_path))
+    labels = [a.label for a in assertions]
+    alerts = "alert notifications reach a receiver"
+    drilldown = "failed run drill-down through the platform API"
+    journey = "operator journey screenshots"
+    outages = ("log archive delivery signals through an outage", "log archive spool limit is the loss point")
+    after_sla = (
+        "v0.7.5 exit chain",
+        "stage governance isolation",
+        "stopped schedule reads not_applicable",
+        "drift reports stale and deletes nothing",
+        "human edits survive a redeploy",
     )
-    monkeypatch.setattr(
-        _runner, "check_drift_reports_stale_and_deletes_nothing", lambda _cfg: calls.append("stale-drill")
-    )
-    monkeypatch.setattr(_runner, "check_human_edits_survive_a_redeploy", lambda _cfg: calls.append("human-edits"))
-    monkeypatch.setattr(_runner, "check_ops_artifacts", lambda _cfg: calls.append("artifacts"))
-    monkeypatch.setattr(_runner, "check_short_lived_pod_output", lambda _cfg: calls.append("short-lived"))
-    monkeypatch.setattr(_runner, "check_collector_restart", lambda _cfg: calls.append("collector-restart"))
-    monkeypatch.setattr(_runner, "check_archive_retention", lambda _cfg: calls.append("retention"))
-    monkeypatch.setattr(_runner, "check_collection_footprint", lambda _cfg: calls.append("footprint"))
-    monkeypatch.setattr(_runner, "check_delivery_signals_follow_an_outage", lambda _cfg: calls.append("delivery"))
-    monkeypatch.setattr(_runner, "check_spool_limit_is_the_loss_point", lambda _cfg: calls.append("spool-limit"))
-    monkeypatch.setattr(_runner, "check_alert_delivery", lambda _cfg: calls.append("alerts"))
-    monkeypatch.setattr(_runner, "check_failed_run_drilldown", lambda _cfg: calls.append("drilldown"))
-    monkeypatch.setattr(_runner, "check_operator_journey_screenshots", lambda _cfg: calls.append("journey"))
-    monkeypatch.setattr(_runner, "check_metrics_reads", lambda _cfg: calls.append("metrics-reads"))
-    monkeypatch.setattr(_runner, "check_metrics_cardinality", lambda _cfg: calls.append("metrics-labels"))
-    monkeypatch.setattr(_runner, "check_metrics_footprint", lambda _cfg: calls.append("metrics-footprint"))
-    monkeypatch.setattr(_runner, "check_metrics_outage", lambda _cfg: calls.append("metrics-outage"))
-    monkeypatch.setattr(_runner, "check_stage_isolation", lambda _cfg: calls.append("isolation"))
-    monkeypatch.setattr(_runner, "check_secret_exposure", lambda _cfg: calls.append("exposure"))
+    orders = [
+        # The alert drill overwrites the latest run's manifest.
+        ("real run quality evidence", alerts),
+        ("observed SLA compliance", alerts),
+        *(("observed SLA compliance", label) for label in after_sla),
+        *((label, alerts) for label in after_sla),
+        # The alert drill needs a successful latest run; the drill-down leaves a failed one for the screenshots.
+        (alerts, drilldown),
+        (drilldown, journey),
+        # The outage drills flush their spools into the hour that every other reader of the archive lists.
+        *((a.label, outage) for a in assertions if a.group == "logs" and a.label not in outages for outage in outages),
+        *((reader, outage) for reader in (drilldown, journey) for outage in outages),
+        # Scales Prometheus to zero.
+        ("metrics series through the platform API", "metrics outage reads unavailable"),
+        ("metrics labels and series budget", "metrics outage reads unavailable"),
+        ("metrics backend footprint", "metrics outage reads unavailable"),
+        # The scan sees only current values.
+        ("identity credential exposure", "credential preservation across a redeploy"),
+        ("identity credential exposure", "workload secret rotation"),
+    ]
+
+    assert [(first, then) for first, then in orders if labels.index(first) > labels.index(then)] == []
+    # The last two DuckDB checks end the pods that every other query check uses.
+    query = [a.label for a in assertions if a.group == "query"]
+    assert query[-2:] == [label for label, _ in _duckdb.DUCKDB_CHECKS[-2:]]
+
+
+def test_a_disabled_layer_skips_the_checks_that_declare_it(
+    recorded_assertions: list[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     monkeypatch.setattr(_runner, "configured_layers", lambda _cfg: {"governance": False, "analytics": False})
-    monkeypatch.setattr(_runner.log, "info", messages.append)
+    assertions = _runner.full_assertions(e2e_cfg(tmp_path))
 
     _runner.run_full(e2e_cfg(tmp_path))
 
-    assert calls == [
-        "namespaces",
-        "jobs",
-        "tables",
-        "serial",
-        "maintenance",
-        "token-lifetime",
-        "recovery",
-        "traefik",
-        "renewal",
-        "network",
-        "portal",
-        "perimeter",
-        "break-glass",
-        "outage",
-        "evidence",
-        "sla-compliance",
-        "artifacts",
-        "metrics-reads",
-        "metrics-labels",
-        "metrics-footprint",
-        "metrics-outage",
-        "short-lived",
-        "collector-restart",
-        "retention",
-        "footprint",
-        "alerts",
-        "drilldown",
-        "journey",
-        "delivery",
-        "spool-limit",
-        "isolation",
-        "exposure",
-        "rotation",
+    assert recorded_assertions == [a.label for a in assertions if a.layer is None]
+    # Quality evidence and SLA compliance are "data" so that they hold without OpenMetadata.
+    assert [a.label for a in assertions if a.layer == "governance"] == [
+        a.label for a in assertions if a.group == "governance"
     ]
-    skipped = (
-        "perimeter dashboard latency, Superset dashboards, OpenMetadata governance assets, "
-        "OpenMetadata glossary publication, OpenMetadata product SLA, "
-        "OpenMetadata owners, experts and reviewers, OpenMetadata semantic publication, "
-        "OpenMetadata redeploy writes nothing, OpenMetadata drift report, OpenMetadata crawled descriptions, "
-        "OpenMetadata profiles follow the policy, "
-        "governed context through the platform API, "
-        "OpenMetadata quality publication, OpenMetadata quality writer permissions, "
-        "v0.7.5 exit chain, stage governance isolation, stopped schedule reads not_applicable, "
-        "drift reports stale and deletes nothing, human edits survive a redeploy"
-    )
-    assert f"Skipped e2e assertions: {skipped}" in messages
+    # The latency measurement times a Superset dashboard.
+    assert {a.label for a in assertions if a.layer == "analytics"} == {
+        a.label for a in assertions if a.group == "analytics"
+    } | {"perimeter dashboard latency"}
 
 
 def test_prepare_kube_context_refreshes_existing_aws_context(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -586,14 +409,10 @@ def test_prepare_kube_context_refreshes_existing_aws_context(monkeypatch: pytest
         commands.append(args)
         return ""
 
-    # prepare_kube_context calls `_run` directly (bound in _runner); its final
-    # `_run_retry(...)` call resolves `_run` from _shell's own namespace, so
-    # both bindings need the same fake to capture every command.
-    monkeypatch.setattr(_runner, "_run", run)
-    monkeypatch.setattr(_shell, "_run", run)
-    monkeypatch.setattr(_runner, "_kubectl_executable", lambda *_: "kubectl")
+    monkeypatch.setattr(stage_run, "_run", run)
+    monkeypatch.setattr(stage_run, "_kubectl_executable", lambda *_: "kubectl")
     monkeypatch.setattr(
-        _runner,
+        stage_run,
         "terraform_output",
         lambda _dir, name, **_: {
             "aws_region": "eu-west-1",
@@ -607,7 +426,7 @@ def test_prepare_kube_context_refreshes_existing_aws_context(monkeypatch: pytest
     )
 
     cfg = e2e_cfg(tmp_path, env="aws", suite="smoke")
-    _runner.prepare_kube_context(cfg, _runner.configure_kubeconfig(cfg))
+    stage_run.prepare_kube_context(cfg, stage_run.configure_kubeconfig(cfg))
 
     assert ["kubectl", "cluster-info", "--context", "kind-openlakeforge-local"] in commands
     assert sdk_calls == [
@@ -646,10 +465,9 @@ def test_prepare_kube_context_uses_provider_default_for_direct_cloud_runs(
     monkeypatch.delenv("KUBECONFIG", raising=False)
     monkeypatch.delenv(f"{env.upper()}_KUBECONFIG_PATH", raising=False)
     run = lambda args, capture=False, **_: commands.append(args) or ""  # noqa: E731
-    monkeypatch.setattr(_runner, "_run", run)
-    monkeypatch.setattr(_shell, "_run", run)
-    monkeypatch.setattr(_runner, "_kubectl_executable", lambda *_: "kubectl")
-    monkeypatch.setattr(_runner, "terraform_output", lambda _dir, name, **_: terraform_outputs[name])
+    monkeypatch.setattr(stage_run, "_run", run)
+    monkeypatch.setattr(stage_run, "_kubectl_executable", lambda *_: "kubectl")
+    monkeypatch.setattr(stage_run, "terraform_output", lambda _dir, name, **_: terraform_outputs[name])
     sdk_calls: list[tuple[str, tuple, dict]] = []
     monkeypatch.setattr(
         "olf.infra.tooling.azure.AzureSdk.aks_get_credentials",
@@ -661,7 +479,7 @@ def test_prepare_kube_context_uses_provider_default_for_direct_cloud_runs(
     )
 
     cfg = e2e_cfg(tmp_path, env=env, suite="smoke")
-    _runner.prepare_kube_context(cfg, _runner.configure_kubeconfig(cfg))
+    stage_run.prepare_kube_context(cfg, stage_run.configure_kubeconfig(cfg))
 
     expected_kubeconfig = tmp_path / ".tmp/kubeconfigs" / f"{env}.yaml"
     assert sdk_calls[0][0] == env
@@ -677,11 +495,11 @@ def test_prepare_kube_context_selects_existing_local_context(monkeypatch: pytest
         commands.append(args)
         return ""
 
-    monkeypatch.setattr(_runner, "_run", run)
-    monkeypatch.setattr(_runner, "_kubectl_executable", lambda *_: "kubectl")
+    monkeypatch.setattr(stage_run, "_run", run)
+    monkeypatch.setattr(stage_run, "_kubectl_executable", lambda *_: "kubectl")
 
     cfg = e2e_cfg(tmp_path)
-    _runner.prepare_kube_context(cfg, _runner.configure_kubeconfig(cfg))
+    stage_run.prepare_kube_context(cfg, stage_run.configure_kubeconfig(cfg))
 
     assert ["kubectl", "cluster-info", "--context", "kind-openlakeforge-local"] in commands
     assert not any(command[:3] == ["kubectl", "config", "use-context"] for command in commands)
@@ -700,12 +518,11 @@ def test_prepare_kube_context_updates_aws_context_when_existing_context_is_unusa
             raise E2EError("context missing")
         return ""
 
-    monkeypatch.setattr(_runner, "_run", run)
-    monkeypatch.setattr(_shell, "_run", run)
-    monkeypatch.setattr(_shell.time, "sleep", lambda _delay: None)
-    monkeypatch.setattr(_runner, "_kubectl_executable", lambda *_: "kubectl")
+    monkeypatch.setattr(stage_run, "_run", run)
+    monkeypatch.setattr(stage_run.time, "sleep", lambda _delay: None)
+    monkeypatch.setattr(stage_run, "_kubectl_executable", lambda *_: "kubectl")
     monkeypatch.setattr(
-        _runner,
+        stage_run,
         "terraform_output",
         lambda _dir, name, **_: {
             "aws_region": "eu-west-1",
@@ -719,7 +536,7 @@ def test_prepare_kube_context_updates_aws_context_when_existing_context_is_unusa
     )
 
     cfg = e2e_cfg(tmp_path, env="aws", suite="smoke")
-    _runner.prepare_kube_context(cfg, _runner.configure_kubeconfig(cfg))
+    stage_run.prepare_kube_context(cfg, stage_run.configure_kubeconfig(cfg))
 
     assert sdk_calls == [
         (
@@ -742,13 +559,13 @@ def test_terraform_output_honors_external_state_root(monkeypatch: pytest.MonkeyP
         captured["env"] = env
         return "us-east-1"
 
-    monkeypatch.setattr(_shell, "_run", run)
-    monkeypatch.setattr(_shell, "_terraform_executable", lambda *_: "terraform")
+    monkeypatch.setattr(stage_run, "_run", run)
+    monkeypatch.setattr(stage_run, "_terraform_executable", lambda *_: "terraform")
     monkeypatch.setenv("OPENLAKEFORGE_TERRAFORM_DATA_ROOT", str(tmp_path / "terraform-data"))
     monkeypatch.setenv("OPENLAKEFORGE_TERRAFORM_STATE_ROOT", str(tmp_path / "state"))
 
     foundation_dir = tmp_path / "foundations" / "aws-eks"
-    assert _shell.terraform_output(foundation_dir, "aws_region") == "us-east-1"
+    assert stage_run.terraform_output(foundation_dir, "aws_region") == "us-east-1"
 
     expected_state = tmp_path / "state" / "foundation.tfstate"
     assert f"-state={expected_state}" in captured["args"]
@@ -766,11 +583,11 @@ def test_terraform_output_without_external_state_root_is_unchanged(
         captured["env"] = env
         return "us-east-1"
 
-    monkeypatch.setattr(_shell, "_run", run)
-    monkeypatch.setattr(_shell, "_terraform_executable", lambda *_: "terraform")
+    monkeypatch.setattr(stage_run, "_run", run)
+    monkeypatch.setattr(stage_run, "_terraform_executable", lambda *_: "terraform")
 
     foundation_dir = tmp_path / "foundations" / "aws-eks"
-    assert _shell.terraform_output(foundation_dir, "aws_region") == "us-east-1"
+    assert stage_run.terraform_output(foundation_dir, "aws_region") == "us-east-1"
 
     assert captured["args"] == ["terraform", f"-chdir={foundation_dir}", "output", "-raw", "aws_region"]
     assert captured["env"] is None
@@ -786,10 +603,10 @@ def test_run_retry_retries_transient_command_errors(monkeypatch: pytest.MonkeyPa
             raise E2EError("temporary failure")
         return "ok"
 
-    monkeypatch.setattr(_shell, "_run", run)
-    monkeypatch.setattr(_shell.time, "sleep", lambda _delay: None)
+    monkeypatch.setattr(stage_run, "_run", run)
+    monkeypatch.setattr(stage_run.time, "sleep", lambda _delay: None)
 
-    assert _shell._run_retry(["kubectl", "cluster-info"], capture=True, attempts=2, delay=0) == "ok"
+    assert stage_run._run_retry(["kubectl", "cluster-info"], capture=True, attempts=2, delay=0) == "ok"
     assert attempts == 2
 
 
@@ -818,10 +635,10 @@ def test_run_retry_transient_kubectl_retries_transient_errors(monkeypatch: pytes
             raise E2EError(message)
         return "6"
 
-    monkeypatch.setattr(_shell, "_run", run)
-    monkeypatch.setattr(_shell.time, "sleep", lambda _delay: None)
+    monkeypatch.setattr(stage_run, "_run", run)
+    monkeypatch.setattr(stage_run.time, "sleep", lambda _delay: None)
 
-    assert _shell._run_retry_transient_kubectl(["kubectl", "exec"], attempts=3) == "6"
+    assert stage_run._run_retry_transient_kubectl(["kubectl", "exec"], attempts=3) == "6"
     assert attempts == 2
 
 
@@ -841,10 +658,10 @@ def test_run_retry_transient_kubectl_does_not_retry_query_errors(
         attempts += 1
         raise E2EError("Trino query failed: TABLE_NOT_FOUND")
 
-    monkeypatch.setattr(_shell, "_run", run)
+    monkeypatch.setattr(stage_run, "_run", run)
 
     with pytest.raises(E2EError, match="TABLE_NOT_FOUND"):
-        _shell._run_retry_transient_kubectl(["kubectl", "exec"], attempts=3)
+        stage_run._run_retry_transient_kubectl(["kubectl", "exec"], attempts=3)
     assert attempts == 1
 
 
@@ -906,7 +723,7 @@ def test_run_hands_the_expanded_kubeconfig_to_kubectl_under_an_explicit_environ(
     monkeypatch.setattr(_runner, "check_commands", lambda _cfg: None)
     monkeypatch.setattr(_runner, "prepare_kube_context", lambda _cfg, _kubeconfig: None)
     monkeypatch.setattr(
-        _runner, "check_pods_ready", lambda cfg: seen.append(_shell.kubectl(cfg, ["version"], capture=True).strip())
+        _runner, "check_pods_ready", lambda cfg: seen.append(stage_run.kubectl(cfg, ["version"], capture=True).strip())
     )
     monkeypatch.setattr(_runner, "run_smoke", lambda _cfg: None)
     monkeypatch.setattr(_runner, "run_full", lambda _cfg: None)
@@ -923,14 +740,14 @@ def test_configure_kubeconfig_returns_the_path_without_exporting_it(
     monkeypatch.delenv("KUBECONFIG", raising=False)
     monkeypatch.delenv("AWS_KUBECONFIG_PATH", raising=False)
 
-    path = _runner.configure_kubeconfig(e2e_cfg(tmp_path, env="aws", suite="smoke"))
+    path = stage_run.configure_kubeconfig(e2e_cfg(tmp_path, env="aws", suite="smoke"))
 
     assert path == tmp_path / ".tmp/kubeconfigs/aws.yaml"
     assert "KUBECONFIG" not in os.environ
 
 
 def test_run_returns_captured_stdout_and_layers_env_and_stdin() -> None:
-    out = _shell._run(
+    out = stage_run._run(
         ["sh", "-c", 'read line; printf "%s:%s" "$OLF_T" "$line"'],
         capture=True,
         env={"OLF_T": "v"},
@@ -942,15 +759,15 @@ def test_run_returns_captured_stdout_and_layers_env_and_stdin() -> None:
 def test_run_failure_carries_stderr_only_when_captured(capfd: pytest.CaptureFixture[str]) -> None:
     argv = ["sh", "-c", "echo oops >&2; exit 3"]
     with pytest.raises(E2EError, match="failed: oops"):
-        _shell._run(argv, capture=True)
+        stage_run._run(argv, capture=True)
     with pytest.raises(E2EError) as uncaptured:
-        _shell._run(argv)
+        stage_run._run(argv)
     assert str(uncaptured.value).strip().endswith("failed:")
     assert "oops" in capfd.readouterr().err  # uncaptured output still reaches the terminal
 
 
 def test_run_uncaptured_returns_empty_and_echoes_stdout(capfd: pytest.CaptureFixture[str]) -> None:
-    assert _shell._run(["sh", "-c", "echo hello"]) == ""
+    assert stage_run._run(["sh", "-c", "echo hello"]) == ""
     assert "hello" in capfd.readouterr().out
 
 
@@ -962,8 +779,8 @@ def test_prepare_kube_context_writes_the_ovhcloud_kubeconfig_through_the_backend
     cfg = dataclasses.replace(
         e2e_cfg(tmp_path, env="ovhcloud"), kube_context="k8s-demo-11111111-2222-3333-4444-555555555555"
     )
-    kubeconfig = _runner.configure_kubeconfig(cfg)
-    _runner.prepare_kube_context(cfg, kubeconfig)
+    kubeconfig = stage_run.configure_kubeconfig(cfg)
+    stage_run.prepare_kube_context(cfg, kubeconfig)
 
     assert written[0]["facts"].cluster_name == "k8s-demo"
     assert written[0]["path"] == kubeconfig
@@ -972,17 +789,16 @@ def test_prepare_kube_context_writes_the_ovhcloud_kubeconfig_through_the_backend
 def test_prepare_kube_context_writes_the_scaleway_kubeconfig_through_the_backend(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(_runner, "_run", lambda *_args, **_kwargs: "")
-    monkeypatch.setattr(_shell, "_run", lambda *_args, **_kwargs: "")
-    monkeypatch.setattr(_shell.time, "sleep", lambda _delay: None)
-    monkeypatch.setattr(_runner, "_kubectl_executable", lambda *_: "kubectl")
+    monkeypatch.setattr(stage_run, "_run", lambda *_args, **_kwargs: "")
+    monkeypatch.setattr(stage_run.time, "sleep", lambda _delay: None)
+    monkeypatch.setattr(stage_run, "_kubectl_executable", lambda *_: "kubectl")
     outputs = {
         "cluster_name": "k8s-demo",
         "kube_context": "k8s-demo-11111111-2222-3333-4444-555555555555",
     }
-    monkeypatch.setattr(_runner, "terraform_output", lambda _dir, name, **_: outputs[name])
-    monkeypatch.setattr(_runner, "terraform_output_json", lambda *_args, **_kwargs: {"region": "fr-par"})
-    monkeypatch.setattr(_runner, "_foundation_environ", lambda _provider, environ: dict(environ))
+    monkeypatch.setattr(stage_run, "terraform_output", lambda _dir, name, **_: outputs[name])
+    monkeypatch.setattr(stage_run, "terraform_output_json", lambda *_args, **_kwargs: {"region": "fr-par"})
+    monkeypatch.setattr(stage_run, "_foundation_environ", lambda _provider, environ: dict(environ))
     calls: list[dict] = []
     monkeypatch.setattr(
         "olf.infra.deployment.cloud.scaleway.ScalewayBackend.update_kubeconfig",
@@ -990,8 +806,8 @@ def test_prepare_kube_context_writes_the_scaleway_kubeconfig_through_the_backend
     )
 
     cfg = dataclasses.replace(e2e_cfg(tmp_path, env="scaleway"), kube_context=outputs["kube_context"])
-    kubeconfig = _runner.configure_kubeconfig(cfg)
-    _runner.prepare_kube_context(cfg, kubeconfig)
+    kubeconfig = stage_run.configure_kubeconfig(cfg)
+    stage_run.prepare_kube_context(cfg, kubeconfig)
 
     assert calls[0]["facts"].kube_context == outputs["kube_context"]
     assert calls[0]["facts"].scaleway_region == "fr-par"
@@ -999,14 +815,13 @@ def test_prepare_kube_context_writes_the_scaleway_kubeconfig_through_the_backend
 
 
 def _cloud_stubs(monkeypatch: pytest.MonkeyPatch, env: str) -> list[dict]:
-    monkeypatch.setattr(_runner, "_run", lambda *_args, **_kwargs: "")
-    monkeypatch.setattr(_shell, "_run", lambda *_args, **_kwargs: "")
-    monkeypatch.setattr(_shell.time, "sleep", lambda _delay: None)
-    monkeypatch.setattr(_runner, "_kubectl_executable", lambda *_: "kubectl")
+    monkeypatch.setattr(stage_run, "_run", lambda *_args, **_kwargs: "")
+    monkeypatch.setattr(stage_run.time, "sleep", lambda _delay: None)
+    monkeypatch.setattr(stage_run, "_kubectl_executable", lambda *_: "kubectl")
     outputs = {"cluster_name": "k8s-demo", "kube_context": "k8s-demo-11111111-2222-3333-4444-555555555555"}
-    monkeypatch.setattr(_runner, "terraform_output", lambda _dir, name, **_: outputs[name])
-    monkeypatch.setattr(_runner, "terraform_output_json", lambda *_args, **_kwargs: {"region": "fr-par"})
-    monkeypatch.setattr(_runner, "_foundation_environ", lambda _provider, environ: dict(environ))
+    monkeypatch.setattr(stage_run, "terraform_output", lambda _dir, name, **_: outputs[name])
+    monkeypatch.setattr(stage_run, "terraform_output_json", lambda *_args, **_kwargs: {"region": "fr-par"})
+    monkeypatch.setattr(stage_run, "_foundation_environ", lambda _provider, environ: dict(environ))
     written: list[dict] = []
 
     def update(_self, _tools, facts, *, kubeconfig_path, env):
@@ -1040,8 +855,8 @@ def test_cloud_e2e_never_writes_into_the_operators_kubeconfig(
     written = _cloud_stubs(monkeypatch, env)
 
     cfg = e2e_cfg(tmp_path, env=env)
-    kubeconfig = _runner.configure_kubeconfig(cfg)
-    _runner.prepare_kube_context(cfg, kubeconfig)
+    kubeconfig = stage_run.configure_kubeconfig(cfg)
+    stage_run.prepare_kube_context(cfg, kubeconfig)
 
     assert operator.read_text() == "contexts:\n- name: prod\n"
     assert kubeconfig == tmp_path / f".tmp/kubeconfigs/{env}.yaml"
@@ -1052,7 +867,7 @@ def test_ovhcloud_e2e_kubeconfig_path_can_be_chosen_with_its_own_variable(tmp_pa
     chosen = tmp_path / "chosen.yaml"
     cfg = dataclasses.replace(e2e_cfg(tmp_path, env="ovhcloud"), environ={"OVHCLOUD_KUBECONFIG_PATH": str(chosen)})
 
-    assert _runner.configure_kubeconfig(cfg) == chosen
+    assert stage_run.configure_kubeconfig(cfg) == chosen
 
 
 @pytest.mark.parametrize("env", CLOUD_ENVS)
@@ -1062,8 +877,8 @@ def test_cloud_e2e_names_the_written_context_after_the_selected_one(
     _cloud_stubs(monkeypatch, env)
     cfg = dataclasses.replace(e2e_cfg(tmp_path, env=env), kube_context="review: blue")
 
-    kubeconfig = _runner.configure_kubeconfig(cfg)
-    _runner.prepare_kube_context(cfg, kubeconfig)
+    kubeconfig = stage_run.configure_kubeconfig(cfg)
+    stage_run.prepare_kube_context(cfg, kubeconfig)
 
     document = yaml.safe_load(kubeconfig.read_text())
     assert document["current-context"] == "review: blue"
@@ -1074,8 +889,8 @@ def test_cloud_e2e_names_the_written_context_after_the_selected_one(
 def test_cloud_context_from_the_foundation_reaches_the_environment(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, env: str
 ) -> None:
-    monkeypatch.setattr(_runner, "terraform_output", lambda *_args, **_kwargs: "k8s-demo-uuid")
-    monkeypatch.setattr(_runner, "_foundation_environ", lambda _provider, environ: dict(environ))
+    monkeypatch.setattr(stage_run, "terraform_output", lambda *_args, **_kwargs: "k8s-demo-uuid")
+    monkeypatch.setattr(stage_run, "_foundation_environ", lambda _provider, environ: dict(environ))
     monkeypatch.setattr(_runner, "check_commands", lambda _cfg: None)
     monkeypatch.setattr(_runner, "prepare_kube_context", lambda *_args: None)
     monkeypatch.delenv("KUBE_CONTEXT", raising=False)
@@ -1108,13 +923,13 @@ def test_cloud_contract_read_carries_the_state_credentials(
         seen.append(dict(environ))
         return {"shared": {}}
 
-    monkeypatch.setattr(_shell.contract_state, "load_provider_contracts", load)
+    monkeypatch.setattr(stage_run.contract_state, "load_provider_contracts", load)
     monkeypatch.setattr(
-        _shell, "backend_credentials", lambda provider, _environ: {"AWS_ACCESS_KEY_ID": f"mapped-{provider}"}
+        stage_run, "backend_credentials", lambda provider, _environ: {"AWS_ACCESS_KEY_ID": f"mapped-{provider}"}
     )
     cfg = dataclasses.replace(e2e_cfg(tmp_path, env=env), environ={"KEY": "key"})
 
-    _shell.load_provider_contracts_or_raise(cfg)
+    stage_run.load_provider_contracts_or_raise(cfg)
 
     assert seen[0]["AWS_ACCESS_KEY_ID"] == f"mapped-{env}"
 

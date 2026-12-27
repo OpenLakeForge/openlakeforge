@@ -1,4 +1,4 @@
-# #799: olf-cli trusts the perimeter, so the perimeter's login can ask for a
+# olf-cli trusts the perimeter, so the perimeter's login can ask for a
 # token whose audience is olf-cli. Nobody else gets trustedPeers.
 
 mock_provider "kubernetes" {}

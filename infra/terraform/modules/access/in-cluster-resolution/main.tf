@@ -19,26 +19,10 @@ locals {
   publish_revision  = substr(sha256(join(",", concat(local.trust_namespaces, var.trust_namespace_uids, [var.ca_secret_name, local.ca_configmap_name]))), 0, 10)
 }
 
-# `*.localhost` resolves to a pod's own loopback, so a pod that calls
-# https://auth.<base_domain> (token and JWKS back-channels) would never reach
-# Traefik. The rewrite sends <base_domain> and every name under it to the
-# Traefik Service, so the URL, its certificate and the token `iss` are the
-# ones a browser sees.
-#
-# A pod's resolv.conf ends with the host's own search domains (kind copies the
-# Docker host's, e.g. `home` on a home router), so a short or cluster-local
-# name such as dex.olf-system.svc.cluster.local is also asked as
-# dex.olf-system.svc.cluster.local.home. CoreDNS would forward that to the host's
-# resolver, and a slow or silent one stalls every such lookup: a Dex token
-# refresh then outlasts oauth2-proxy's wait and the session is dropped. No
-# Service or Pod name carries another suffix after .svc.cluster.local or
-# .pod.cluster.local, so the template answers those NXDOMAIN at once and the
-# resolver moves on to the real name; a name that only contains cluster.local
-# earlier (a Service `cluster` in namespace `local`) is left alone. Everything
-# else keeps the stock kubeadm Corefile.
-#
-# Owns the whole Corefile key and removes it on destroy; platform teardown
-# (deployment/local/teardown.py) restores the stock Corefile afterwards.
+# `*.localhost` is a pod's own loopback, so <base_domain> and every name under it go to Traefik (ADR 0013).
+# Pods inherit the host's search domains: cluster-local names with such a suffix are answered NXDOMAIN here,
+# because a slow host resolver stalls them long enough to drop oauth2-proxy sessions.
+# Owns the whole Corefile key; destroy removes it and deployment/local/teardown.py restores the stock one.
 resource "kubernetes_config_map_v1_data" "corefile" {
   count = var.rewrite_to_ingress ? 1 : 0
 
@@ -166,7 +150,7 @@ resource "kubernetes_job_v1" "publish_ca" {
         restart_policy       = "Never"
         service_account_name = kubernetes_service_account_v1.publish_ca.metadata[0].name
 
-        # Pod Security restricted (#1727): the image runs as root, so use `nobody`. kubectl caches discovery under $HOME,
+        # Pod Security restricted: the image runs as root, so use `nobody`. kubectl caches discovery under $HOME,
         # which is `/` for that user, so HOME points at /tmp.
         security_context {
           run_as_non_root = true

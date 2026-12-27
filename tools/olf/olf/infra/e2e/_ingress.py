@@ -22,7 +22,8 @@ import requests
 from olf.common import config, log
 from olf.infra import access
 from olf.infra.contracts import CONTRACT_STAGE_ENV
-from olf.infra.e2e._dagster import DAGSTER_WEBSERVER_SERVICE_NAME
+from olf.infra.dagster import DAGSTER_WEBSERVER_SERVICE_NAME
+from olf.infra.e2e._duckdb import duckdb_selected
 from olf.infra.e2e._shell import E2EConfig, E2EError, cfg_environ, kubectl, load_provider_contracts_or_raise
 
 TRAEFIK_DEPLOYMENT = "deploy/traefik"
@@ -70,7 +71,7 @@ def check_portal_lists_routes(cfg: E2EConfig) -> None:
     ) as route:
         response = route.session().get(route.url, timeout=10)
     response.raise_for_status()
-    assert_portal_lists_routes(response.text, routes)
+    assert_portal_lists_routes(response.text, routes, duckdb=duckdb_selected(cfg))
 
 
 def check_signed_out_page(cfg: E2EConfig) -> None:
@@ -96,14 +97,19 @@ def check_signed_out_page(cfg: E2EConfig) -> None:
         raise E2EError(f"The static signed-out page answered {page!r}, expected 'Signed out'.")
 
 
-def assert_portal_lists_routes(page: str, routes: dict[str, Any]) -> None:
+def assert_portal_lists_routes(page: str, routes: dict[str, Any], *, duckdb: bool = False) -> None:
     # The page omits itself and the identity login surface, and may end with the
     # issuer's account link (GitHub's /orgs/<org>/teams) and the Sign out
     # button (the perimeter's /oauth2/sign_out), which are no routes. The React
     # portal also links its own pages (/services, /queries) and preloads
     # /assets/<chunk>-<hash>.js. Every configured route is an absolute http(s)
     # URL, so same-origin paths never hide one.
-    others = {ref: route for ref, route in routes.items() if ref not in (PORTAL_REF, "shared/identity")}
+    # On a DuckDB stack it also omits the routes of a Trino kept for other components.
+    others = {
+        ref: route
+        for ref, route in routes.items()
+        if ref not in (PORTAL_REF, "shared/identity") and not (duckdb and ref.endswith("/query"))
+    }
     not_a_route = re.compile(r"/orgs/[^/]+/teams$|/oauth2/sign_out\?|^/[^/?#]+$|^/assets/")
     listed = {u for u in re.findall(r'href="([^"]*)"', page) if not not_a_route.search(u)}
     wanted = {route["url"] for route in others.values() if route["enabled"] and route["exposure"] == "user-facing"}

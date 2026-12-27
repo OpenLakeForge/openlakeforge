@@ -97,6 +97,36 @@ def test_the_short_lived_drill_sees_the_pod_before_waiting_for_its_deletion(monk
     assert seen == [[], [], ["pod-a"], ["pod-a"], []]
 
 
+def test_missing_lines_are_diagnosed_after_the_archives_port_forward_is_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+
+    @contextlib.contextmanager
+    def archive(_cfg: object) -> Iterator[object]:
+        try:
+            yield object()
+        finally:
+            calls.append("closed")
+
+    def missing(*_a: object, **_k: object) -> None:
+        raise E2EError("missing 1 of 90: 32")
+
+    monkeypatch.setattr(_log_collector, "_archive", archive)
+    monkeypatch.setattr(_log_collector, "await_exactly_once", missing)
+    monkeypatch.setattr(_log_collector, "diagnose_missing_lines", lambda *_a: calls.append("diagnosed"))
+
+    with pytest.raises(E2EError, match="missing 1 of 90: 32"):
+        _log_collector._await_archived(
+            SimpleNamespace(),  # type: ignore[arg-type]
+            "r-1",
+            "tok",
+            datetime.now(UTC),
+            90,
+            "run",
+        )
+
+    assert calls == ["closed", "diagnosed"]
+
+
 class _NullArchive:
     def __enter__(self) -> object:
         return object()

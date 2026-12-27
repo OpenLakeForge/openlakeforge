@@ -1,6 +1,6 @@
 # A keyless catalog with no static key falls back to the AWS SDK default chain
-# (environment, IRSA, instance profile) for anything outside vended credentials
-# (#963), so the coordinator must carry none of them (ADR 0019 D4). The
+# (environment, IRSA, instance profile) for anything outside vended credentials,
+# so the coordinator must carry none of them (ADR 0019 D4). The
 # instance metadata endpoint is closed by the stage's default-deny policy:
 # tools/olf/tests/infra/test_trino_ambient_credentials.py.
 
@@ -107,7 +107,7 @@ run "authentication_off_uses_the_catalogs_own_credential" {
   }
 }
 
-# ADR 0019 D4, keyed mode (#1611): a store without STS vends nothing, so the stage's own key, named by the contract,
+# ADR 0019 D4, keyed mode: a store without STS vends nothing, so the stage's own key, named by the contract,
 # reads the files. Everything that makes the catalog keyless in D3 stays.
 run "a_store_without_sts_reads_with_the_stages_key" {
   command = plan

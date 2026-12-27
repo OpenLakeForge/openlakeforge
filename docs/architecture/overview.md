@@ -11,7 +11,8 @@ local, AWS, Azure, Scaleway and OVHcloud providers.
 
 ## Services and responsibilities
 
-Everything runs on one Kubernetes cluster that `olf infra deploy` creates.
+Everything runs on one Kubernetes cluster that `olf infra deploy` creates,
+or on your own (on-prem).
 
 | Concern | Service | Responsibility |
 | --- | --- | --- |
@@ -19,10 +20,10 @@ Everything runs on one Kubernetes cluster that `olf infra deploy` creates.
 | Ingestion | dlt | Lands source data in Bronze |
 | Validation | Floe | Checks Bronze against the domain's contract and writes Silver |
 | Transformation | dbt-trino | Builds Gold marts in SQL |
-| Compute | Trino | Runs queries and the dbt SQL (one coordinator per stage on local); the only query engine |
+| Compute | Trino | Runs queries and the dbt SQL (one coordinator per stage on local and on-prem) |
 | Table format | Apache Iceberg | Silver and Gold tables |
 | Catalog | Polaris, or AWS Glue | Registers every Iceberg table |
-| Storage | SeaweedFS, or Amazon S3 | Holds Bronze files, Iceberg data and run artifacts |
+| Storage | SeaweedFS, Amazon S3, or another S3-compatible store | Holds Bronze files, Iceberg data and run artifacts |
 | Service state | PostgreSQL, or Amazon RDS | Databases of Dagster, Superset, OpenMetadata and Polaris |
 | Governance (Full) | OpenMetadata | Domains, data products and lineage |
 | Analytics (Full) | Superset | Dashboards over Gold tables |
@@ -71,7 +72,14 @@ archived in the ops bucket.
 | Platform | The shared services and each stage | You change the preset or stages |
 | Artifacts | Your code: image, catalog namespaces, Dagster code, dashboards, metadata | You change `lakehouse_code/` |
 
-A code change only reruns artifacts and never touches Terraform. Shared
+`olf infra deploy` runs them in that order, and `--phase <name>` runs one.
+Terraform owns foundation and platform, which change nothing on a rerun with the
+same inputs. Artifacts are derived from your code. That split is where
+continuous delivery starts: a code change reruns only artifacts and never touches
+Terraform, and the platform never waits for a project artifact
+([ADR 0002](../adr/0002-deployment-lifecycle.md)).
+
+Shared
 services run once in the `olf-system` namespace. Each enabled stage (`dev`,
 `uat`, `prod`) gets its own `olf-<stage>` namespace with its own Dagster and
 Superset, its own buckets and its own catalog `lakehouse_<stage>`. A change is

@@ -82,7 +82,7 @@ resource "helm_release" "seaweedfs" {
       }
     }),
     ], var.pod_security_restricted ? [] : [
-    # The base file is restricted (#1727). Elsewhere the pods keep running as root: an upgraded 0.7 stack's PVCs hold
+    # The base file is restricted. Elsewhere the pods keep running as root: an upgraded 0.7 stack's PVCs hold
     # root-owned files that uid 1000 cannot open, and local-path volumes do not apply fsGroup.
     yamlencode({
       for component in ["master", "volume", "filer", "s3"] : component => {
@@ -92,7 +92,7 @@ resource "helm_release" "seaweedfs" {
     }),
   ])
 
-  depends_on = [kubernetes_job_v1.credentials]
+  depends_on = [module.credentials]
 }
 
 resource "kubernetes_service_v1" "bucket_virtual_host" {
@@ -152,7 +152,7 @@ resource "kubernetes_job_v1" "bucket" {
       spec {
         restart_policy = "Never"
 
-        # Pod Security restricted (#1727): the image USER is the name `seaweed` (uid/gid 1000), so the kubelet needs the number.
+        # Pod Security restricted: the image USER is the name `seaweed` (uid/gid 1000), so the kubelet needs the number.
         security_context {
           run_as_non_root = true
           run_as_user     = 1000
@@ -265,7 +265,7 @@ resource "kubernetes_job_v1" "object_retention" {
       spec {
         restart_policy = "Never"
 
-        # Pod Security restricted (#1727): the image USER is the name `seaweed` (uid/gid 1000), so the kubelet needs the number.
+        # Pod Security restricted: the image USER is the name `seaweed` (uid/gid 1000), so the kubelet needs the number.
         security_context {
           run_as_non_root = true
           run_as_user     = 1000
@@ -350,5 +350,122 @@ resource "kubernetes_job_v1" "object_retention" {
 
   depends_on = [
     kubernetes_job_v1.bucket,
+  ]
+}
+
+# A writer killed during a multipart upload leaves its parts, which are not objects yet, so snapshot expiry and
+# orphan cleanup never see them. A TTL on `.uploads/` is no substitute: a completed object can still use the parts'
+# chunks. An S3 lifecycle rule needs SeaweedFS's worker, which is not deployed.
+resource "kubernetes_cron_job_v1" "upload_cleanup" {
+  metadata {
+    name      = "seaweedfs-upload-cleanup"
+    namespace = var.namespace
+    labels    = local.labels
+  }
+
+  spec {
+    schedule                      = "17 3 * * *"
+    concurrency_policy            = "Forbid"
+    successful_jobs_history_limit = 1
+    failed_jobs_history_limit     = 1
+
+    job_template {
+      metadata {
+        labels = local.labels
+      }
+
+      spec {
+        backoff_limit = 3
+        # With Forbid, a hung run would otherwise hold off every later one.
+        active_deadline_seconds = 900
+
+        template {
+          metadata {
+            # No readiness label: a failed night must not make the platform unhealthy. The job label is the bucket
+            # Job's, so the F17 flow admits these pods.
+            labels = merge(local.labels, {
+              "openlakeforge.io/job" = "bucket-bootstrap"
+            })
+            annotations = local.bucket_job_annotations
+          }
+
+          spec {
+            restart_policy                  = "Never"
+            automount_service_account_token = false
+
+            # Pod Security restricted (#1727): the image USER is the name `seaweed` (uid/gid 1000), so the kubelet needs the number.
+            security_context {
+              run_as_non_root = true
+              run_as_user     = 1000
+              run_as_group    = 1000
+              seccomp_profile {
+                type = "RuntimeDefault"
+              }
+            }
+
+            container {
+              name  = "clean-uploads"
+              image = "chrislusf/seaweedfs:${var.image_tag}"
+
+              command = ["/bin/sh", "-ec"]
+              args = [<<-SCRIPT
+                set -eu
+
+                wait_for_service() {
+                  url="$1"
+                  attempt=1
+                  while [ "$attempt" -le 60 ]; do
+                    if wget -q --spider "$url" >/dev/null 2>&1; then
+                      return 0
+                    fi
+                    sleep 5
+                    attempt=$((attempt + 1))
+                  done
+                  echo "Service at $url did not become ready" >&2
+                  exit 1
+                }
+
+                wait_for_service "http://${local.master_service_name}:9333/cluster/status"
+                wait_for_service "http://${local.filer_service_name}:8888/"
+
+                export WEED_CLUSTER_DEFAULT=sw
+                export WEED_CLUSTER_SW_MASTER="${local.master_service_name}:9333"
+                export WEED_CLUSTER_SW_FILER="${local.filer_service_name}:8888"
+
+                out="$(echo 's3.clean.uploads -timeAgo=168h' | /usr/bin/weed shell 2>&1)" || { echo "$out"; exit 1; }
+                echo "$out"
+                # The command exits 0 when a bucket's cleanup fails or an upload is skipped: it only prints it.
+                if echo "$out" | grep -qE '^(failed cleanup|skip )'; then
+                  exit 1
+                fi
+              SCRIPT
+              ]
+
+              security_context {
+                run_as_non_root            = true
+                allow_privilege_escalation = false
+                capabilities {
+                  drop = ["ALL"]
+                }
+              }
+
+              resources {
+                requests = {
+                  cpu    = "10m"
+                  memory = "64Mi"
+                }
+                limits = {
+                  memory = "128Mi"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  depends_on = [
+    helm_release.seaweedfs,
   ]
 }

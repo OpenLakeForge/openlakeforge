@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import pytest
-from openlakeforge_services.governance import MetadataReconciler
+from openlakeforge_services.metadata_reconciler import MetadataReconciler
 from openlakeforge_services.openmetadata import OpenMetadataClient
 
 from olf.infra import k8s

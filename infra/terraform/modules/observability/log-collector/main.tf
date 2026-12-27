@@ -10,7 +10,7 @@ locals {
   probe_enabled = var.probe_image != null
   probe_stages  = [for stage in sort(keys(var.routes)) : "--stage=${stage}=spool-${stage}"]
 
-  config = templatefile("${path.module}/templates/fluent-bit.conf.tftpl", {
+  config = templatefile("${path.module}/templates/fluent-bit.yaml.tftpl", {
     routes                = var.routes
     bucket                = var.bucket
     region                = var.s3_region
@@ -76,12 +76,8 @@ resource "kubernetes_service_account_v1" "collector" {
   }
 }
 
-# The kubernetes filter reads pod metadata only (Namespace_Labels and
-# Namespace_Annotations are off), so the collector holds a Role per collected
-# namespace and no cluster-wide rule. A namespace outside var.routes, such as a
-# person's DuckDB pod namespace, stays unreadable: its pods carry the Quack
-# token in their env (ADR 0026, D5). No nodes/proxy (Use_Kubelet is off), no
-# Secrets, no write verb.
+# A Role per collected namespace, no cluster rule and no nodes/proxy: namespaces outside var.routes, such as
+# DuckDB pods whose env holds the Quack token, stay unreadable (ADR 0026, D5).
 resource "kubernetes_role_v1" "collector" {
   for_each = var.routes
 
@@ -125,7 +121,7 @@ resource "kubernetes_config_map_v1" "collector" {
   }
 
   data = {
-    "fluent-bit.conf" = local.config
+    "fluent-bit.yaml" = local.config
     "record.lua"      = local.record_lua
   }
 }
@@ -158,7 +154,7 @@ resource "kubernetes_daemon_set_v1" "collector" {
           image             = var.image
           image_pull_policy = "IfNotPresent"
           command           = ["/fluent-bit/bin/fluent-bit"]
-          args              = ["-c", "/fluent-bit/etc/fluent-bit.conf"]
+          args              = ["-c", "/fluent-bit/etc/fluent-bit.yaml"]
 
           port {
             name           = "http"

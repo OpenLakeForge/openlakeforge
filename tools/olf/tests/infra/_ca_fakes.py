@@ -1,13 +1,14 @@
 """A stateful stand-in for what `local-ca` signs and publishes: the publish Job, the trust ConfigMap, the
 Certificates and their Secrets, and the workloads that mount them. It models only the rules a restore depends on:
-Terraform runs the publish Job only when it is missing, and cert-manager signs a Certificate only when its Secret is
-missing."""
+Terraform runs the publish Job only when it is missing, cert-manager signs a Certificate only when its Secret is
+missing, and it signs the CA again, under the name its Certificate gives, when the Secret holds another one."""
 
 from __future__ import annotations
 
 from typing import Any
 
 import pytest
+from _backup_fixture import ca_pem
 
 from olf.infra import k8s
 from olf.infra.backup._restore import CA_CONFIGMAP, LOCAL_CA_ISSUER
@@ -31,7 +32,9 @@ class FakeCaTrust:
         self.mounts: dict[tuple[str, str], set[tuple[str, str]]] = {}  # (ns, workload) -> {(kind, name)}
         self.restarted: list[tuple[str, str]] = []
         self.restored_when_restarted: dict[tuple[str, str], bool] = {}
+        self.common_name = "OpenLakeForge local CA fr35h"  # what the `local-ca` Certificate asks for
         self.cert_manager_down = False
+        monkeypatch.setattr(k8s, "rename_certificate", self.rename_certificate)
         monkeypatch.setattr(k8s, "delete_jobs", self.delete_jobs)
         monkeypatch.setattr(k8s, "certificates_issued_by", self.certificates_issued_by)
         monkeypatch.setattr(k8s, "wait_for_certificate", self.wait_for_certificate)
@@ -59,6 +62,10 @@ class FakeCaTrust:
     def cert_manager(self) -> None:
         if self.cert_manager_down:
             return
+        found = self.secrets.get((SHARED, "local-ca"))
+        if found and found[1].get("tls.crt", "").startswith("-----BEGIN"):
+            if k8s.certificate_common_name(found[1]["tls.crt"]) != self.common_name:
+                found[1]["tls.crt"] = ca_pem(self.common_name)
         for (namespace, _name), (secret, issuer) in self.certificates.items():
             if (namespace, secret) not in self.secrets:
                 self.secrets[(namespace, secret)] = (
@@ -71,6 +78,11 @@ class FakeCaTrust:
         if PUBLISH_JOB not in self.jobs:
             self.jobs.add(PUBLISH_JOB)
             self.trust = {CA_CONFIGMAP: self.ca}
+        self.cert_manager()
+
+    def rename_certificate(self, name: str, namespace: str, secret: str, common_name: str, **_: Any) -> None:
+        assert (namespace, name, secret) == (SHARED, "local-ca", "local-ca")
+        self.common_name = common_name
         self.cert_manager()
 
     def delete_jobs(self, selector: str, namespace: str, **_: Any) -> None:

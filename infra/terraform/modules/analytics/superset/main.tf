@@ -1,7 +1,6 @@
 locals {
   chart      = var.chart_package_path != null ? var.chart_package_path : "superset"
   repository = var.chart_package_path != null ? null : var.chart_repository
-  version    = var.chart_package_path != null ? null : var.chart_version
 
   trust_volumes = concat(
     try(var.oidc.ca_configmap_name, null) == null ? [] : [{ name = "oidc-ca", path = "/etc/olf/oidc-ca", configmap = var.oidc.ca_configmap_name }],
@@ -71,8 +70,9 @@ resource "helm_release" "superset" {
   name       = var.release_name
   repository = local.repository
   chart      = local.chart
-  version    = local.version
-  namespace  = var.namespace
+  # Never null with upgrade_install: the provider would plan the installed release's version and fail a chart upgrade.
+  version   = var.chart_version
+  namespace = var.namespace
 
   # Keep Terraform aligned with the web, worker, Redis, and init hook readiness
   # reported by Helm.
@@ -160,7 +160,7 @@ resource "helm_release" "superset" {
         # check_and_warn_database_connection: SQLAlchemy 1.4 renders a URL with
         # str(), which keeps the password). The chart uses SQLALCHEMY_DATABASE_URI
         # verbatim when set, so the URI carries no password and libpq reads
-        # PGPASSWORD instead (#1048).
+        # PGPASSWORD instead.
         {
           name  = "SQLALCHEMY_DATABASE_URI"
           value = "postgresql+psycopg2://${var.postgresql_contract.superset_db_user}@${var.postgresql_contract.host}:${var.postgresql_contract.port}/${var.postgresql_contract.superset_db_name}"
@@ -280,5 +280,5 @@ resource "helm_release" "superset" {
     }),
   ])
 
-  depends_on = [kubernetes_job_v1.oidc_secret, kubernetes_job_v1.credentials]
+  depends_on = [kubernetes_job_v1.oidc_secret, module.credentials]
 }

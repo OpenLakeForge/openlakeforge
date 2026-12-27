@@ -123,6 +123,7 @@ components:
     dagster_busybox: docker.io/busybox:1.28@sha256:141c253bc4c3fd0a201d32dc1f493bcf3fff003b6df416dea4f41046e0f37d47
     opensearch: opensearchproject/opensearch:3.3.2@sha256:798cf28e226a32f5c928dd1ed9478dd3a33d2212176aad3679020088ad3afa1a
     project_code_base: python:3.12.16-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+    bergman: ghcr.io/hupe1980/bergman:0.7.0@sha256:49c3a43c6be0111b422ca8db711a073c76e8d3b12032c6b967a641d63862bd59
     platform_api: ghcr.io/openlakeforge/openlakeforge/platform-api:0.8.0@sha256:09f5be378318348abbdfa8884d6bb43c4eba34e75bbb103f20d4ef0ebfc43c45
     superset_base: apache/superset:7.0.0rc3@sha256:7b1737c55350b1c744879ec99d5faccd472d16d55097ae6d9e8cd43e62bd1c77
     superset: ghcr.io/openlakeforge/openlakeforge/superset:0.5.1-alpha.3@sha256:e884c3ee1c3fa9ad78685a6867b9b809a125661df76b65f19dc17e2057b3698b
@@ -141,7 +142,7 @@ components:
     openmetadata_ingestion: docker.io/openmetadata/ingestion-base:2.1.2@sha256:b89e1eafd0b277dd04e1c7b1b1c5ffc000110a0b5adb0676cbcec5fec45e8fef
     openmetadata_server: docker.io/openmetadata/server:2.1.2@sha256:0a9eebfc52f076373d3e4b2fb7cc9986b638f0ee3d75a2ef532ee3eee2ced515
     traefik: docker.io/traefik:v3.7.19@sha256:a6c0194dda77bcb804824580f36fa7edc56e315b1acfe933366c8b52844a78a4
-    portal: ghcr.io/openlakeforge/openlakeforge-portal:0.7.9@sha256:24c78f097a65ffacbdc13501ea8109eda3a7bab4591c6993f89130cdf1ec49fd
+    portal: ghcr.io/openlakeforge/openlakeforge-portal:0.7.11@sha256:a8ec179473b0a6f4d3646311f3042ce8c2673e7e65432f56c43d61938acde371
     cert_manager_controller: quay.io/jetstack/cert-manager-controller:v1.21.3@sha256:9f4f96a33c7774cef24466fcd85031997531a03a8d117f151126baa8d1290dcc
     cert_manager_webhook: quay.io/jetstack/cert-manager-webhook:v1.21.3@sha256:055ac8e9de6a0ba6763794838fe38944acc650f68ebe1b01dd8be079e580f458
     cert_manager_cainjector: quay.io/jetstack/cert-manager-cainjector:v1.21.3@sha256:083d0e906f8eb44e255fe4ff817ae54e49f9ed82e22f1011bb4e9e4f4b8a641f

@@ -189,7 +189,7 @@ def _inventory() -> SimpleNamespace:
     return SimpleNamespace(products=(product,))
 
 
-_MAINTENANCE = frozenset({"silver_maintenance_weekly", "gold_maintenance_weekly"})
+_MAINTENANCE = frozenset({"iceberg_maintenance_weekly"})
 
 
 def _loaded(prod: list | None = None, **other_stages: list) -> dict[str, list]:
@@ -199,7 +199,7 @@ def _loaded(prod: list | None = None, **other_stages: list) -> dict[str, list]:
 
 
 def test_stage_schedules_accept_the_declared_schedule_in_prod_and_none_elsewhere() -> None:
-    maintenance = _schedule("silver_maintenance_weekly", job="silver_maintenance")
+    maintenance = _schedule("iceberg_maintenance_weekly", job="iceberg_maintenance")
     loaded = _loaded([_schedule("order_revenue_daily"), maintenance])
 
     project_code_check._verify_stage_schedules(_inventory(), _schedule_library(), loaded, {}, _MAINTENANCE)
@@ -236,7 +236,7 @@ def test_stage_schedules_accept_the_declared_schedule_in_prod_and_none_elsewhere
         ),
         (
             _schedule_library(),
-            _loaded([_schedule("gold_maintenance_weekly", status="RUNNING")]),
+            _loaded([_schedule("iceberg_maintenance_weekly", status="RUNNING")]),
             "maintenance deletes data",
         ),
         (
@@ -246,7 +246,7 @@ def test_stage_schedules_accept_the_declared_schedule_in_prod_and_none_elsewhere
         ),
         (
             _schedule_library(status="RUNNING"),
-            _loaded([_schedule("silver_maintenance_weekly", job="silver_maintenance")]),
+            _loaded([_schedule("iceberg_maintenance_weekly", job="iceberg_maintenance")]),
             "declares order_revenue_daily RUNNING in prod, but the code location does not load it",
         ),
     ],

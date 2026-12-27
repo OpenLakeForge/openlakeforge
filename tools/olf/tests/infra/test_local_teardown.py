@@ -4,7 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from _tooling_support import RecordedCall, RecordingRunner
+from _tooling_support import RecordedCall, RecordingRunner, _fail, _ok, _toolkit
 
 from olf.common.deployment.context import DeploymentContext, Profile
 from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError, ExecutableNotFoundError
@@ -17,8 +17,6 @@ from olf.infra.deployment.local import teardown
 from olf.infra.deployment.local.platform import init_platform
 from olf.infra.deployment.local.reachability import unreachable_context_message
 
-_TOOLS = ("terraform", "docker", "kind", "kubectl", "helm")
-
 
 def _config(tmp_path: Path, *, profile: Profile = Profile.FULL) -> LocalDeploymentConfig:
     context = DeploymentContext.local(repo_root=tmp_path, profile=profile)
@@ -26,33 +24,6 @@ def _config(tmp_path: Path, *, profile: Profile = Profile.FULL) -> LocalDeployme
     config.paths.foundation_state_path.parent.mkdir(parents=True, exist_ok=True)
     config.paths.foundation_state_path.write_text("{}")
     return config
-
-
-def _toolkit(runner: RecordingRunner) -> Toolkit:
-    from olf.common.tooling.docker import Docker
-    from olf.common.tooling.helm import Helm
-    from olf.common.tooling.kind import Kind
-    from olf.common.tooling.kubectl import Kubectl
-    from olf.common.tooling.terraform import Terraform
-
-    resolver = PathExecutableResolver(overrides={t: Path(t) for t in _TOOLS})
-    return Toolkit(
-        runner=runner,
-        resolver=resolver,
-        terraform=Terraform(runner, resolver),
-        helm=Helm(runner, resolver),
-        kubectl=Kubectl(runner, resolver),
-        docker=Docker(runner, resolver),
-        kind=Kind(runner, resolver),
-    )
-
-
-def _ok(stdout: str = "") -> CommandResult:
-    return CommandResult(argv=(), returncode=0, stdout=stdout, stderr="", duration_seconds=0.0)
-
-
-def _fail() -> CommandResult:
-    return CommandResult(argv=(), returncode=1, stdout="", stderr="", duration_seconds=0.0)
 
 
 def test_platform_down_raises_when_context_unreachable(tmp_path: Path) -> None:
@@ -881,10 +852,9 @@ def test_only_a_restore_reconfigures_a_root_whose_marker_records_another_backend
 
 
 def test_a_held_state_lock_is_not_retried() -> None:
-    from olf.common.tooling.retry import RetryPolicy
-    from olf.infra.deployment.local.platform import _retry_if_logging
+    from olf.common.tooling.retry import RetryPolicy, retry_if_logging
 
-    predicate = _retry_if_logging("Terraform apply", RetryPolicy(max_attempts=4, delay_seconds=1))
+    predicate = retry_if_logging("Terraform apply", RetryPolicy(max_attempts=4, delay_seconds=1))
     lock = CommandExecutionError(("terraform", "apply"), 1, stderr="Error: Error acquiring the state lock")
     other = CommandExecutionError(("terraform", "apply"), 1, stderr="connection reset")
 

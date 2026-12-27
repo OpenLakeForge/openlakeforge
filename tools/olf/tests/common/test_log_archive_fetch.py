@@ -12,7 +12,14 @@ from typing import Any
 
 import pytest
 from openlakeforge_services import logs
-from openlakeforge_services.logs import ArchiveCancelled, ArchiveDeadline, ArchivedLogLine, LogArchive, Position
+from openlakeforge_services.logs import (
+    ArchiveCancelled,
+    ArchiveDeadline,
+    ArchivedLogLine,
+    LogArchive,
+    LogQuery,
+    Position,
+)
 
 BASE = "s3://ops/activations/dev/logs"
 DAY = date(2026, 11, 16)
@@ -107,7 +114,7 @@ def _pages(archive: LogArchive, limit: int) -> list[tuple[list[ArchivedLogLine],
     pages = []
     after: Position | None = None
     for _ in range(200):
-        found = archive.read_days("olf-dev", [DAY, NEXT_DAY], limit=limit, after=after)
+        found = archive.read_days("olf-dev", [DAY, NEXT_DAY], LogQuery(limit=limit), after=after)
         pages.append((found.lines, found.last))
         if not found.lines:
             return pages

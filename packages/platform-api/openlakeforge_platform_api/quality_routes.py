@@ -8,15 +8,15 @@ The answer carries counts and run ids only, as the health routes do: no check id
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
-from concurrent.futures import TimeoutError as FutureTimeout
 from datetime import UTC, datetime
 
 from fastapi import HTTPException, Request
 from openlakeforge_core.quality import PipelineOutcome, QualityManifest, QualityOutcome
 
 from openlakeforge_platform_api import health_routes
+from openlakeforge_platform_api.deadline import _Deadline, within
 from openlakeforge_platform_api.models import IntegrationStatus, PipelineQuality, QualityCounts, StageQualityHealth
 from openlakeforge_platform_api.pipeline_health import PipelineEvaluation
 
@@ -27,26 +27,6 @@ READ_DEADLINE_SECONDS = 20.0
 # A read abandoned at the deadline keeps its thread until its own timeouts end it; a small pool caps how many, and a
 # read queued behind them is dropped once its caller has stopped waiting.
 _READS = ThreadPoolExecutor(max_workers=2, thread_name_prefix="quality-read")
-
-
-class _Deadline(Exception):
-    pass
-
-
-def _bounded[T](read: Callable[[], T]) -> T:
-    expires = time.monotonic() + READ_DEADLINE_SECONDS
-
-    def run() -> T:
-        if time.monotonic() >= expires:
-            raise _Deadline
-        return read()
-
-    answer = _READS.submit(run)
-    try:
-        return answer.result(timeout=READ_DEADLINE_SECONDS)
-    except FutureTimeout as exc:
-        answer.cancel()
-        raise _Deadline from exc
 
 
 def _counts(manifest: QualityManifest) -> QualityCounts:
@@ -96,7 +76,8 @@ def get_stage_quality_health(request: Request, stage: str) -> StageQualityHealth
     now = datetime.now(UTC)
     quality = health_routes._quality(request, stage)
     try:
-        dagster, evaluations = _bounded(lambda: health_routes._read(request, stage, now))
+        expires = time.monotonic() + READ_DEADLINE_SECONDS
+        dagster, evaluations = within(_READS, expires, lambda: health_routes._read(request, stage, now))
     except _Deadline:
         dagster = IntegrationStatus(
             name="dagster", status="unavailable", reason=f"the read did not finish within {READ_DEADLINE_SECONDS:g} s"

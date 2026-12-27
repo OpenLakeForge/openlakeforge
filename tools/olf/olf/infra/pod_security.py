@@ -1,4 +1,4 @@
-"""The Pod Security `restricted` context for pods `olf` creates in the platform and stage namespaces (#1727).
+"""The Pod Security `restricted` context for pods `olf` creates in the platform and stage namespaces.
 
 The `k8s_bootstrap` image starts as root, so these pods run as `nobody` by number: runAsNonRoot cannot be proven from a
 name. Container level repeats runAsNonRoot because an omitted field is not inherited from the pod by every client.

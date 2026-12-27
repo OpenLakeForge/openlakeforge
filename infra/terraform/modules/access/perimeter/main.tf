@@ -18,15 +18,9 @@ locals {
   # login audience (the CLI's client) and carry the connector id Polaris needs.
   scope = var.login_audience == null ? var.scope : "${var.scope} federated:id audience:server:client_id:${var.login_audience}"
 
-  # oauth2-proxy reads the roles of an extra-issuer bearer token from a
-  # hardcoded `groups` claim (v7.15.5 pkg/apis/middleware/session.go), not from
-  # --oidc-groups-claim. With any other role_claim the floor could not be
-  # enforced on a bearer token, so it is refused (401) instead.
-  #
-  # With an internal issuer endpoint the main provider verifies bearer tokens
-  # (its keys come from --oidc-jwks-url) and accepts the CLI's audience as an
-  # extra one: an extra issuer would do discovery at the public URL, which a
-  # pod cannot reach without the CoreDNS rewrite this avoids.
+  # oauth2-proxy reads an extra issuer's roles from a hardcoded `groups` claim, so another role_claim gets 401.
+  # With internal_url the CLI's audience is an extra one on the main provider: an extra issuer would do
+  # discovery at the public URL, which a pod cannot reach without the CoreDNS rewrite.
   bearer_args = var.internal_url != null ? concat(
     ["--skip-jwt-bearer-tokens=true"],
     var.login_audience == var.cli_client_id ? [] : ["--oidc-extra-audience=${var.cli_client_id}"],
@@ -190,141 +184,38 @@ resource "terraform_data" "grants" {
 
 # The cookie secret is generated in the cluster and never passes through
 # Terraform, which only references it (docs/architecture/identity/identity-credentials.md).
-resource "kubernetes_service_account_v1" "cookie" {
-  metadata {
-    name      = "${var.release_name}-cookie"
-    namespace = var.namespace
-    labels    = local.labels
-  }
+module "cookie_secret" {
+  source = "../../security/secret-job"
+
+  name           = local.cookie_secret_name
+  namespace      = var.namespace
+  image          = var.bootstrap_job_image
+  script         = local.cookie_script
+  container_name = "cookie-secret"
+  job_label      = "perimeter-cookie-secret"
+  labels         = local.labels
+  env            = { SECRET = local.cookie_secret_name }
+  roles          = { own = { namespace = var.namespace, secret_names = [local.cookie_secret_name] } }
 }
 
-# `create` cannot be limited by resourceNames, so it covers every Secret in the
-# namespace (inventoried in docs/architecture/identity/identity-credentials.md); reading
-# is limited to the Secret this Job owns.
-resource "kubernetes_role_v1" "cookie" {
-  metadata {
-    name      = "${var.release_name}-cookie"
-    namespace = var.namespace
-    labels    = local.labels
-  }
-  rule {
-    api_groups = [""]
-    resources  = ["secrets"]
-    verbs      = ["create"]
-  }
-  rule {
-    api_groups     = [""]
-    resources      = ["secrets"]
-    resource_names = [local.cookie_secret_name]
-    verbs          = ["get"]
-  }
+moved {
+  from = kubernetes_service_account_v1.cookie
+  to   = module.cookie_secret.kubernetes_service_account_v1.this
 }
 
-resource "kubernetes_role_binding_v1" "cookie" {
-  metadata {
-    name      = "${var.release_name}-cookie"
-    namespace = var.namespace
-    labels    = local.labels
-  }
-  role_ref {
-    api_group = "rbac.authorization.k8s.io"
-    kind      = "Role"
-    name      = kubernetes_role_v1.cookie.metadata[0].name
-  }
-  subject {
-    kind      = "ServiceAccount"
-    name      = kubernetes_service_account_v1.cookie.metadata[0].name
-    namespace = var.namespace
-  }
+moved {
+  from = kubernetes_role_v1.cookie
+  to   = module.cookie_secret.kubernetes_role_v1.this["own"]
 }
 
-resource "kubernetes_job_v1" "cookie_secret" {
-  metadata {
-    name      = "${local.cookie_secret_name}-${substr(sha256(local.cookie_script), 0, 10)}"
-    namespace = var.namespace
-    labels    = local.labels
-  }
+moved {
+  from = kubernetes_role_binding_v1.cookie
+  to   = module.cookie_secret.kubernetes_role_binding_v1.this["own"]
+}
 
-  spec {
-    backoff_limit = 3
-
-    template {
-      metadata {
-        labels = merge(local.labels, {
-          "openlakeforge.io/job"       = "perimeter-cookie-secret"
-          "openlakeforge.io/readiness" = "required"
-        })
-      }
-
-      spec {
-        restart_policy       = "Never"
-        service_account_name = kubernetes_service_account_v1.cookie.metadata[0].name
-
-        # Pod Security restricted (#1727): the image runs as root, so use `nobody`. kubectl caches discovery under $HOME,
-        # which is `/` for that user, so HOME points at /tmp.
-        security_context {
-          run_as_non_root = true
-          run_as_user     = 65534
-          run_as_group    = 65534
-          seccomp_profile {
-            type = "RuntimeDefault"
-          }
-        }
-
-        container {
-          name    = "cookie-secret"
-          image   = var.bootstrap_job_image
-          command = ["/bin/sh", "-ec"]
-          args    = [local.cookie_script]
-
-          env {
-            name  = "SECRET"
-            value = local.cookie_secret_name
-          }
-          env {
-            name = "NAMESPACE"
-            value_from {
-              field_ref {
-                field_path = "metadata.namespace"
-              }
-            }
-          }
-
-          env {
-            name  = "HOME"
-            value = "/tmp"
-          }
-
-          security_context {
-            run_as_non_root            = true
-            allow_privilege_escalation = false
-            capabilities {
-              drop = ["ALL"]
-            }
-          }
-
-          resources {
-            requests = {
-              cpu    = "10m"
-              memory = "32Mi"
-            }
-            limits = {
-              memory = "128Mi"
-            }
-          }
-        }
-      }
-    }
-  }
-
-  wait_for_completion = true
-
-  timeouts {
-    create = "5m"
-    update = "5m"
-  }
-
-  depends_on = [kubernetes_role_binding_v1.cookie]
+moved {
+  from = kubernetes_job_v1.cookie_secret
+  to   = module.cookie_secret.kubernetes_job_v1.this
 }
 
 resource "kubernetes_config_map_v1" "templates" {
@@ -510,7 +401,7 @@ resource "kubernetes_deployment_v1" "proxy" {
     update = "5m"
   }
 
-  depends_on = [kubernetes_job_v1.cookie_secret, terraform_data.grants]
+  depends_on = [module.cookie_secret, terraform_data.grants]
 }
 
 resource "kubernetes_service_v1" "proxy" {

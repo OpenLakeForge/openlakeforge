@@ -4,6 +4,9 @@ on:
   pull_request:
   # The merge queue re-runs the required checks on the queued merge result;
   # without this trigger a queued pull request waits for checks that never start.
+  # Jobs with `if: github.event_name != 'merge_group'` stay out of the queue, which
+  # every merge waits for: they run on the pull request and on `main`. A skipped
+  # job counts as passed, so that holds for the smoke too, although it is required.
   merge_group:
   push:
     branches:
@@ -131,6 +134,7 @@ jobs:
 
   static-analysis:
     name: Lint and type-check Python
+    if: github.event_name != 'merge_group'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -162,6 +166,7 @@ jobs:
 
   platform-api:
     name: Validate platform API
+    if: github.event_name != 'merge_group'
     runs-on: ubuntu-latest
     # The platform API keeps its own locked environment: FastAPI and uvicorn
     # are its dependencies, not olf's.
@@ -183,6 +188,7 @@ jobs:
 
   query-gateway:
     name: Validate query gateway
+    if: github.event_name != 'merge_group'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -234,6 +240,7 @@ jobs:
 
   runtime-dagster:
     name: Test runtime with Dagster
+    if: github.event_name != 'merge_group'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -260,6 +267,7 @@ jobs:
 
   walkthrough-browser:
     name: Test the walkthrough sign-in in Chromium
+    if: github.event_name != 'merge_group'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -302,6 +310,7 @@ jobs:
 
   release-check:
     name: Validate release readiness
+    if: github.event_name != 'merge_group'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -329,10 +338,14 @@ jobs:
 
   kind-smoke:
     name: Deploy slim kind smoke
-    # Both events, not the merge queue alone: a required check that never
-    # reports on the pull request keeps it from being enqueued. Not `push`:
-    # the queue already ran it on the commit that lands on main.
-    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    # Not in the queue: a deploy per queued pull request made every merge wait
+    # for it. The run on `main` finds pull requests that only break together.
+    if: github.event_name != 'merge_group'
+    # On `main` one smoke runs and one waits, for the newest commit: a batch of
+    # merges needs no deploy for each of them. A re-run stays out of that group,
+    # so repeating an older commit's smoke never cancels a newer one's.
+    concurrency:
+      group: kind-smoke-${{ github.event_name == 'push' && github.run_attempt == 1 && github.ref || github.run_id }}
     runs-on: ubuntu-latest
     # The smoke command has its own 45-minute deployment deadline. Reserve
     # another 15 minutes for runner setup and failure diagnostics/uploads.
@@ -351,11 +364,13 @@ jobs:
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
 
       - name: Free runner disk for the slim deploy
-        # The slim deploy sits near the stock runner's disk limit; #885 runs
-        # died with the runner's own log write out of space. These toolchains
-        # are never used here.
+        # The deploy needs about 33 GB; #885 runs died with the runner's own log
+        # write out of space. Most runners now have room to spare, and deleting
+        # these toolchains, never used here, takes up to three minutes.
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          if [ "$(df --output=avail --block-size=1G / | tail -n 1)" -lt 50 ]; then
+            sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          fi
           df -h /
 
       - name: Setup Python
@@ -397,6 +412,7 @@ jobs:
 
   duckdb-query:
     name: Test the DuckDB query image
+    if: github.event_name != 'merge_group'
     runs-on: ubuntu-latest
     # Builds the image and runs SQL the lock must refuse, from inside the
     # container. Needs no network beyond the base image and the wheels.
@@ -412,7 +428,7 @@ jobs:
       - name: Start it read-only
         run: |
           docker run -d --name duckdb-query --read-only --tmpfs /tmp \
-            -e QUACK_TOKEN -e ALLOWED_DIRECTORIES=s3://probe-bucket \
+            -e QUACK_TOKEN -e TMP_SIZE=128Mi -e ALLOWED_DIRECTORIES=s3://probe-bucket \
             -v "$PWD/images/duckdb-query/probe.py:/probe.py:ro" duckdb-query
           for _ in $(seq 60); do
             docker logs duckdb-query 2>&1 | grep -qx ready && exit 0

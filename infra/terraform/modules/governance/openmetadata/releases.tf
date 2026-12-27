@@ -4,7 +4,6 @@ locals {
   deps_version    = var.deps_chart_package_path != null ? null : var.deps_chart_version
   chart           = var.chart_package_path != null ? var.chart_package_path : "openmetadata"
   repository      = var.chart_package_path != null ? null : var.chart_repository
-  version         = var.chart_package_path != null ? null : var.chart_version
 
   # The server image the chart runs, read from the values file that pins it, so
   # the init container cannot drift from the server.
@@ -45,8 +44,9 @@ resource "helm_release" "openmetadata" {
   name       = var.release_name
   repository = local.repository
   chart      = local.chart
-  version    = local.version
-  namespace  = var.namespace
+  # Never null with upgrade_install: the provider would plan the installed release's version and fail a chart upgrade.
+  version   = var.chart_version
+  namespace = var.namespace
 
   wait            = true
   timeout         = 600
@@ -87,14 +87,8 @@ resource "helm_release" "openmetadata" {
       }
     }),
     ], local.oidc_ca == null ? [] : [
-    # The JVM does not read the system CA store, so a copy of its cacerts with
-    # the local CA added is built before the server (and its migration) start.
-    # The one issuer caller that keeps the public URL (ADR 0013, decision 8,
-    # #991): its code exchange follows the discovery document, and 1.13.6's
-    # oidcClientConfig has no token-URL setting (checked against its schema:
-    # discoveryUri, serverUrl, customParams and callbackUrl only). Only the keys
-    # use the Service (main.tf).
-    # The provider itself is switched by `olf infra openmetadata deploy-metadata`, not here (main.tf).
+    # The JVM ignores the system CA store, so a copy of cacerts with the local CA is built before the server starts.
+    # 1.13.6 has no token-URL setting, so the code exchange keeps the public URL (ADR 0013, decision 8).
     yamlencode({
       extraVolumes = [
         { name = "olf-oidc-ca", configMap = { name = local.oidc_ca } },
@@ -138,12 +132,8 @@ resource "helm_release" "openmetadata" {
   ]
 }
 
-# OpenMetadata encrypts the credentials it stores (a stage's Superset service
-# connection password) with a Fernet key, and the chart's default is public. The key is created
-# in-cluster, only if missing, so Terraform never holds it (#181,
-# docs/architecture/identity/identity-credentials.md) and a redeploy does not rotate it:
-# rotating would make every stored credential undecryptable. A Fernet key is 32
-# random bytes, url-safe base64 encoded.
+# The chart's default Fernet key is public. This one is created in-cluster only if missing
+# (docs/architecture/identity/identity-credentials.md): rotating it makes stored credentials undecryptable.
 locals {
   fernet_secret = "${var.release_name}-fernet-key"
   fernet_script = <<-SH
@@ -181,7 +171,7 @@ resource "kubernetes_job_v1" "fernet_key" {
         restart_policy       = "Never"
         service_account_name = kubernetes_service_account_v1.bootstrap.metadata[0].name
 
-        # Pod Security restricted (#1727): the image runs as root, so use `nobody`. kubectl caches discovery under $HOME,
+        # Pod Security restricted: the image runs as root, so use `nobody`. kubectl caches discovery under $HOME,
         # which is `/` for that user, so HOME points at /tmp.
         security_context {
           run_as_non_root = true

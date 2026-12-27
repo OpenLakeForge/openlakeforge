@@ -23,9 +23,11 @@ Every mode needs every identity below: the stage's Dagster runs (Floe, dlt,
 dbt) read and write with the stage identity whether or not the store has STS.
 The mode changes only Trino
 ([ADR 0019](../adr/0019-data-plane-authorization-deferral.md) D4). With STS,
-Trino holds no storage key and reads with credentials Polaris vends per table.
-Without STS, Trino also uses the stage identity, so its storage-level fence is
-per stage instead of per table. The mode follows the provider contract: the
+Trino holds no storage key and reads with credentials Polaris vends per table
+through STS `AssumeRole`; SeaweedFS serves STS on its S3 port (local, on-prem
+and Azure). Without STS, Polaris creates the catalog with
+`stsUnavailable: true` and Trino also uses the stage identity, so its
+storage-level fence is per stage instead of per table. The mode follows the provider contract: the
 generic S3-compatible adapter (`storage.s3_compatible.generic`) without an
 `sts_endpoint` is keyed; every other Polaris stage needs one.
 
@@ -86,8 +88,13 @@ a prefix may list only under it: its `s3:ListBucket` statement carries an
 
 Scaleway accepts at most 10 statements in a bucket policy, and has no
 `…IfExists` condition, so a prefix-scoped listing is always a statement of its
-own. The module writes as few as it can without widening what a pod reaches:
+own. The module writes as few as it can. Only the first rule widens what a pod
+reaches:
 
+- The quality reconciler lists its stage's whole `activations/<stage>/*` on
+  `<ops>`, so its listing is the stage key's statement. It can see the names of
+  its own stage's other objects there, and still reads and writes only the
+  prefixes of its row.
 - An application's grants with the same verbs share one statement.
 - A whole-bucket grant is one statement, for its objects and its listing.
 - The platform API's container holds five keys: logs, quality, alert state,
@@ -99,10 +106,12 @@ own. The module writes as few as it can without widening what a pod reaches:
 
 The ops bucket is the one that fills up. It starts at 3 statements: the
 operator, the platform and platform API keys, and the log collector. Each stage
-adds 2, a governed stage 3 more for its quality reconciler, and alert
-receivers add 3. So one governed stage needs 8, and one governed stage plus an
-ungoverned one needs 10. Two governed stages, or alert receivers, need more
-than 10, and the plan stops with the count instead of failing at apply. Splitting the ops bucket per stage would lift the limit
+adds 2, a governed stage 2 more for its quality reconciler, and alert
+receivers add 3. So one governed stage needs 7, or 10 with alert receivers, and
+one governed stage plus an ungoverned one needs 9. Two governed stages, or two
+stages with alert receivers, need more than 10, and the plan stops with the
+count instead of failing at apply. Splitting the ops bucket per stage would lift
+the limit
 ([#1947](https://github.com/OpenLakeForge/openlakeforge/issues/1947)).
 
 The Job calls Scaleway's IAM API with the operator's key, read from a Secret
@@ -131,12 +140,11 @@ key and revokes the old ones.
 
 ## What a store module outputs
 
-The local root reads its store module only through `local.object_store`
-(`infra/terraform/environments/local/contracts.tf`), an object that keeps the
-module's output names. Any store module, SeaweedFS today and a cloud store
-later, must output the same interface, so the services' wiring does not change:
+The `local` and `s3-cloud` roots read their store only through
+`local.object_store` (their `contracts.tf`), so the services' wiring does not
+depend on the store. A store module supplies these names:
 
-| Output | Holds |
+| Name | Holds |
 | --- | --- |
 | `contract` | The S3-compatible storage contract: endpoint, region, bucket names, path-style flag and, when the store has STS, `sts_endpoint` and `sts_role_arn` |
 | `stage_credentials` | Per stage: `credentials_secret_name`, `access_key_id_key`, `secret_access_key_key` (the stage identity) |
@@ -149,10 +157,14 @@ later, must output the same interface, so the services' wiring does not change:
 | `alerts_secret_name` | The alert evaluator's Secret |
 | `alert_state_reader_secret_name` | The platform API's alert-state Secret |
 
+A store module has two outputs: `contract` and `identities`, which holds every
+other name. Its root computes them with `modules/storage/identities` and reads
+them back from the store, so consumers wait for the Job that mints the keys.
+
 Each Secret name is that row's Secret in the table above. A name or map entry
-for an identity the deployment does not need is `null` or absent, as the
-SeaweedFS module does today. How the keys are created stays with the store
-module: SeaweedFS mints them in the cluster, never in Terraform state
+for an identity the deployment does not need is `null` or absent. How the keys
+are created stays with the store module: its Job mints them in the cluster,
+never in Terraform state
 ([ADR 0014](../adr/0014-identity-and-authorization.md)).
 
 ## OVHcloud Object Storage

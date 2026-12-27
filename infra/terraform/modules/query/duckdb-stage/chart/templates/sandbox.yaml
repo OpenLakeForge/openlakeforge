@@ -29,6 +29,8 @@ spec:
           env:
             - name: ALLOWED_DIRECTORIES
               value: {{ join "," .Values.allowedDirectories | quote }}
+            - name: TMP_SIZE # the server caps DuckDB's spill below it
+              value: {{ .Values.tmpSize | quote }}
           resources:
             requests:
               cpu: {{ .Values.cpuRequest | quote }}

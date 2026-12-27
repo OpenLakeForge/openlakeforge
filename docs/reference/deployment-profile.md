@@ -93,6 +93,7 @@ spec:
 | `project` | object | no | absent: the public example image | Your project's source repository and image registry. |
 | `query` | object | no | `engine: trino`, `size: small` | What answers SQL, and its default size for every stage. |
 | `compute` | object | no | `engine: trino` | What builds the Gold dbt models, chosen apart from `query`. |
+| `maintenance` | object | no | `engine: bergman`; `trino` on `aws` and `azure` | [What maintains](#specmaintenanceengine) the Silver and Gold tables. |
 | `storage` | object | no | provider adapter; `size: small` | Object storage adapter and self-hosted size. `size` is rejected on `aws`, `scaleway` and `ovhcloud`. `onprem` can name [your own S3 store](#your-own-s3-store-onprem) and a `storage_class` for its volumes. |
 | `cluster` | object | no | provider default | Cluster adapter selector, and on a cloud provider the [Kubernetes version](#specclusterkubernetes_version) and the [API access list](#specclusterapi_access_cidrs). |
 | `catalog` | object | no | provider default | Catalog adapter selector. |
@@ -189,7 +190,8 @@ no kind drills; it needs no `--env`.
 On `onprem` the project-code image is always a registry reference and is never
 loaded into a node: the public example by digest, or a build that `olf` pushes to
 `spec.project.image.repository`. A local build that is not pushed (`--no-push`,
-or edited code with no repository) is refused. `olf` pushes through the host
+or edited code with no repository) is refused; `olf infra deploy` refuses a
+missing repository before it changes anything. `olf` pushes through the host
 named in the repository and the cluster pulls the digest from that same host,
 so it must be reachable from both. Where it is not (the k3d lab pushes through
 `localhost:5101` but its pods pull `olf-registry.localhost:5101`), push the
@@ -405,13 +407,16 @@ Superset and OpenMetadata. The compute engine builds the Gold dbt models.
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `spec.query.engine` | `trino`, `duckdb` (experimental) | `trino` | `duckdb` is accepted only on the `slim` preset, on `local` and `onprem`, and when every enabled stage's storage vends credentials (has an `sts_endpoint`); anywhere else the profile is refused. `olf infra deploy` and `plan` also refuse it without `spec.identity.issuer: github`, as people sign in through Dex to query. With it the Platform API sends a person's SQL to each stage's query gateway (ADR 0026). Trino stays deployed unless the stage needs none (below): Superset and OpenMetadata use it, and so does Gold maintenance on AWS and Azure. Where Polaris catalogs Gold, the run pod maintains it without Trino. |
+| `spec.query.engine` | `trino`, `duckdb` (experimental) | `trino` | `duckdb` is accepted only on the `slim` preset, on `local` and `onprem`, and when every enabled stage's storage vends credentials (has an `sts_endpoint`); anywhere else the profile is refused. `olf infra deploy` and `plan` also refuse it without `spec.identity.issuer: github`, as people sign in through Dex to query. With it the Platform API sends a person's SQL to each stage's query gateway (ADR 0026). Trino stays deployed unless the stage needs none (below): Superset and OpenMetadata use it. |
 | `spec.compute.engine` | `trino`, `polars`, `duckdb`, `spark` | `trino` | `trino` sends the models' SQL to the query engine. `polars`, `duckdb` and `spark` run them in a Kubernetes Job per product. |
 
 A stage deploys no Trino only when all of these hold: the preset is `slim`
 with `analytics` and `governance` off on every enabled stage, neither engine is
 `trino`, and the provider is `local` or `onprem`. Every other profile deploys
 Trino as before, and `olf infra query` refuses a stack without one.
+
+Gold models materialized as `table` build on all four engines. Incremental
+models are supported on `trino` only.
 
 Both hold for every stage, so a revision promoted from DEV to PROD is built by
 the same engine. After changing `compute.engine`, run `olf project deploy` for
@@ -482,6 +487,58 @@ Spark cluster:
 - A build starts Spark first, which adds about 20 seconds to each run.
 - OpenMetadata gets no lineage for Gold: OpenLineage's dbt wrapper does not
   support Spark running inside dbt, so these builds run plain `dbt`.
+
+#### Memory of a Slim stage with and without Trino
+
+Measured on 2026-12-26 on a local kind cluster, on a GitHub-hosted runner with
+4 vCPUs and 16 GB of memory: the `slim` preset, DEV only, Trino `small`, the
+demo data, one run of each setup
+([run 52010612963](https://github.com/OpenLakeForge/openlakeforge/actions/runs/52010612963)).
+The figures add up the memory in use by OpenLakeForge's own pods, not the
+Kubernetes nodes', which need more.
+
+| | Both engines `trino` (the default) | `compute.engine: duckdb`, queries on `trino` | Both engines `duckdb` (no Trino) |
+| --- | --- | --- | --- |
+| Memory requested, at rest | 5.6 GiB | 5.6 GiB | 3.6 GiB |
+| Idle, before any query | 2.8 GiB | 2.4 GiB | 1.7 GiB |
+| Peak during a product run | 3.2 GiB | 3.0 GiB | 2.3 GiB |
+| Peak, one person, light query | 3.5 GiB | 3.3 GiB | 2.0 GiB |
+| Peak, one person, heavy query | 4.5 GiB | 4.3 GiB | 3.2 GiB |
+| Peak, two people, heavy query each | 4.6 GiB | 4.3 GiB | 4.6 GiB |
+| Idle again after the queries | 4.5 GiB | 4.3 GiB | 1.8 GiB |
+
+- The query sums 50 million generated rows, repeated for 90 seconds: into 1
+  million groups when light, 10 million when heavy. It reads no Gold table.
+- Without Trino, each person who queries gets a DuckDB pod. Its DuckDB container
+  requests 256Mi, not counted in the first row, and the pod reached 1.4
+  GiB on the heavy query. So the saving shrinks with each person who queries at
+  the same time, and with two heavy ones it was gone. More than two were not
+  measured.
+- Trino keeps the memory it grew to: the last row was read 2 to 4 minutes after
+  the last query. A DuckDB pod ends 15 minutes after its person's last query, or
+  8 hours after it started if that comes first. Here the 15 minutes applied,
+  and the last row was read after that.
+- Memory was read every few seconds, so a shorter peak can be missed.
+
+### `spec.maintenance.engine`
+
+What the [`iceberg_maintenance`](../architecture/floe-validation.md#iceberg-table-maintenance)
+job maintains the Silver and Gold tables with, on every stage.
+
+| Value | Choose it when | Accepted on |
+| --- | --- | --- |
+| `bergman` | You want a short, light job: a small program runs in the job's own pod, then exits. No Trino is needed. The default where it is accepted. | `local`, `onprem`, `scaleway`, `ovhcloud` |
+| `trino` | You already run Trino to query or build Gold, and want it to do this work too. The default on `aws` and `azure`. | Every provider, when the stack deploys Trino |
+
+A stack that deploys no Trino (above) refuses `trino`: maintenance alone does
+not add one. The choice is separate from what builds and queries the tables.
+After changing it, run `olf project deploy` for each stage.
+
+```yaml
+spec:
+  maintenance:
+    engine: trino
+```
 
 ### `spec.query` and `spec.storage`
 
@@ -563,6 +620,8 @@ spec:
   | `platform/logs/v2/` | `retention_days` |
   | `alerts/history/` | 30 days |
   | `alerts/state/` | never: it holds the open incidents and the outbox |
+- Unfinished multipart uploads on your store are yours to remove too: on every bucket, add a rule that
+  aborts them after 7 days. The bundled SeaweedFS does this with a daily CronJob, `seaweedfs-upload-cleanup`.
 - `olf infra backup` and `restore` work against your store; see
   [backup and restore](../guides/backup-and-restore.md#limits).
 
@@ -900,7 +959,7 @@ no running component yet.
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `logs.archive.retention_days` | integer, 1 to 3650 | `30` | How long the durable log archive keeps logs. On the local provider the object store expires collector archives (format v2) after this many days; see [the log archive guide](../guides/operations/log-archive.md#retention). The archive is always on, so there is no `enabled` switch and a profile that sets `logs.archive.enabled` is rejected. |
+| `logs.archive.retention_days` | integer, 1 to 3650 | `30` | How long the durable log archive keeps logs. On `local`, `onprem` with SeaweedFS, `scaleway` and `aws` the object store expires archived logs after this many days, under the prefixes listed in [the log archive guide](../guides/operations/log-archive.md#retention). The archive is always on, so there is no `enabled` switch and a profile that sets `logs.archive.enabled` is rejected. |
 | `logs.search.enabled` | boolean | `false` | Indexed log search. Browsing archived logs does not need it. |
 | `metrics.enabled` | boolean | `false` with `preset: slim`, `true` with `preset: full` | Metrics collection and history. An explicit value wins over the preset. |
 | `metrics.retention_days` | integer, 1 to 3650 | `7` | How long metrics history is kept. |
@@ -1111,6 +1170,7 @@ public client and has no Secret.
 | At least one stage runs | Every stage is disabled. |
 | DEV gates the others | `uat` or `prod` is enabled while `dev` is disabled or absent: every promotion sources from DEV. |
 | Storage size is not for managed storage | `spec.storage.size` is set with `type: aws`, `scaleway` or `ovhcloud`: the object store is managed, so there is no volume to size. `storage.adapter: s3` (`aws`) and `s3_compatible` (`scaleway`, `ovhcloud`) are accepted. |
+| Trino maintenance needs a Trino | `spec.maintenance.engine` is `trino` on a stack that [deploys none](#specqueryengine-and-speccomputeengine), or `bergman` on `aws` or `azure`. |
 | Region is cloud-only | `spec.provider.region` is set with `type: local`. |
 | Account is for three clouds | `spec.provider.account` is set with any `type` but `scaleway`, `ovhcloud` or `azure`, or holds a key other than `project_id` (`scaleway`), `service` (`ovhcloud`) or `resource_group` and `create_resource_group` (`azure`, where `resource_group` is required). |
 | Tags are for four clouds | `spec.provider.tags` is set with `type: local` or `onprem`, is empty, or holds a key or value outside the [rule above](#cloud-tags), or a value that is not a string. |

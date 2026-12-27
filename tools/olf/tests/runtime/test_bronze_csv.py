@@ -21,7 +21,7 @@ class _FakeS3:
 @pytest.fixture
 def s3(monkeypatch: pytest.MonkeyPatch) -> _FakeS3:
     fake = _FakeS3()
-    monkeypatch.setattr(bronze_csv, "_s3_client", lambda: fake)
+    monkeypatch.setattr(bronze_csv, "s3_client", lambda: fake)
     monkeypatch.setenv("OPENLAKEFORGE_STORAGE_BRONZE_BUCKET", "lakehouse-dev-bronze")
     return fake
 
@@ -99,15 +99,3 @@ def test_a_stage_without_a_bronze_bucket_fails_naming_the_variable(
         bronze_csv.load_entity_to_bronze(
             entity="orders", raw_dir=raw_dir, bronze_prefix="p", allowed_entities=("orders",)
         )
-
-
-def test_s3_client_honours_the_endpoint_and_addressing_style(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AWS_ENDPOINT_URL_S3", "http://seaweedfs-s3:8333")
-    monkeypatch.setenv("AWS_S3_FORCE_PATH_STYLE", "false")
-    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "k")
-    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "s")
-
-    client = bronze_csv._s3_client()
-
-    assert client.meta.endpoint_url == "http://seaweedfs-s3:8333"
-    assert client.meta.config.s3["addressing_style"] == "virtual"

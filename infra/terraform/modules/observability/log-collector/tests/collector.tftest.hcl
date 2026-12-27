@@ -25,18 +25,18 @@ run "memory_and_disk_are_bounded" {
   }
 
   assert {
-    condition     = length(regexall("Mem_Buf_Limit +16MB", kubernetes_config_map_v1.collector.data["fluent-bit.conf"])) == 3
-    error_message = "every tail input needs Mem_Buf_Limit"
+    condition     = length(regexall("mem_buf_limit: 16MB", kubernetes_config_map_v1.collector.data["fluent-bit.yaml"])) == 3
+    error_message = "every tail input needs mem_buf_limit"
   }
 
   assert {
     condition = (
-      length(regexall("store_dir_limit_size +512M", kubernetes_config_map_v1.collector.data["fluent-bit.conf"])) == 3
-      && length(regexall("storage.total_limit_size +256M", kubernetes_config_map_v1.collector.data["fluent-bit.conf"])) == 3
-      && !strcontains(kubernetes_config_map_v1.collector.data["fluent-bit.conf"], "store_dir_limit_size 0")
-      && length(regexall("quarantine_dir_limit_size +128M", kubernetes_config_map_v1.collector.data["fluent-bit.conf"])) == 3
-      && length(regexall("retry_exhausted_action +quarantine", kubernetes_config_map_v1.collector.data["fluent-bit.conf"])) == 3
-      && length(regexall("retry_limit +1000000", kubernetes_config_map_v1.collector.data["fluent-bit.conf"])) == 3
+      length(regexall("store_dir_limit_size: 512M", kubernetes_config_map_v1.collector.data["fluent-bit.yaml"])) == 3
+      && length(regexall("storage.total_limit_size: 256M", kubernetes_config_map_v1.collector.data["fluent-bit.yaml"])) == 3
+      && !strcontains(kubernetes_config_map_v1.collector.data["fluent-bit.yaml"], "store_dir_limit_size: 0")
+      && length(regexall("quarantine_dir_limit_size: 128M", kubernetes_config_map_v1.collector.data["fluent-bit.yaml"])) == 3
+      && length(regexall("retry_exhausted_action: quarantine", kubernetes_config_map_v1.collector.data["fluent-bit.yaml"])) == 3
+      && length(regexall("retry_limit: 1000000", kubernetes_config_map_v1.collector.data["fluent-bit.yaml"])) == 3
     )
     error_message = "every S3 output needs an explicit spool limit and chunk limit, never the unlimited default"
   }
@@ -66,7 +66,7 @@ run "empty_missing_serializes_as_an_array" {
   command = plan
 
   assert {
-    condition     = strcontains(kubernetes_config_map_v1.collector.data["fluent-bit.conf"], "type_array_key              missing")
+    condition     = strcontains(kubernetes_config_map_v1.collector.data["fluent-bit.yaml"], "type_array_key: missing")
     error_message = "the lua filter must declare missing an array so an empty one is [] not {}"
   }
 }
@@ -94,7 +94,7 @@ run "credentials_are_secret_references_only" {
   }
 
   assert {
-    condition     = !strcontains(kubernetes_config_map_v1.collector.data["fluent-bit.conf"], "access_key")
+    condition     = !strcontains(kubernetes_config_map_v1.collector.data["fluent-bit.yaml"], "access_key")
     error_message = "the configuration must carry no credential"
   }
 }
@@ -104,11 +104,25 @@ run "each_namespace_routes_to_its_own_prefix" {
 
   assert {
     condition = (
-      strcontains(kubernetes_config_map_v1.collector.data["fluent-bit.conf"], "Path                        /var/log/containers/*_olf-dev_*.log")
-      && strcontains(kubernetes_config_map_v1.collector.data["fluent-bit.conf"], "s3_key_format               /activations/dev/logs/v2/namespace=$TAG[0]/date=$TAG[1]/hour=$TAG[2]/dev-$UUID.ndjson.gz")
-      && strcontains(kubernetes_config_map_v1.collector.data["fluent-bit.conf"], "s3_key_format               /platform/logs/v2/namespace=$TAG[0]/date=$TAG[1]/hour=$TAG[2]/platform-$UUID.ndjson.gz")
+      strcontains(kubernetes_config_map_v1.collector.data["fluent-bit.yaml"], "path: /var/log/containers/*_olf-dev_*.log")
+      && strcontains(kubernetes_config_map_v1.collector.data["fluent-bit.yaml"], "s3_key_format: /activations/dev/logs/v2/namespace=$TAG[0]/date=$TAG[1]/hour=$TAG[2]/dev-$UUID.ndjson.gz")
+      && strcontains(kubernetes_config_map_v1.collector.data["fluent-bit.yaml"], "s3_key_format: /platform/logs/v2/namespace=$TAG[0]/date=$TAG[1]/hour=$TAG[2]/platform-$UUID.ndjson.gz")
     )
     error_message = "the input's namespace, not a record field, selects the stage prefix"
+  }
+}
+
+# As a filter, `rewrite_tag` holds each record in memory after the tail input
+# saved its offset, and a killed collector lost it.
+run "records_are_re_tagged_inside_the_input" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for input in yamldecode(kubernetes_config_map_v1.collector.data["fluent-bit.yaml"]).pipeline.inputs :
+      [for unit in input.processors.logs : unit.name] == ["record_modifier", "kubernetes", "lua", "rewrite_tag", "record_modifier"]
+    ]) && !can(yamldecode(kubernetes_config_map_v1.collector.data["fluent-bit.yaml"]).pipeline.filters)
+    error_message = "every record is built and re-tagged by the input's own processors, never by a filter"
   }
 }
 
@@ -120,15 +134,15 @@ run "objects_are_partitioned_by_the_hour_of_their_records" {
   assert {
     condition = (
       strcontains(kubernetes_config_map_v1.collector.data["record.lua"], "hour = os.date(\"!%H\", ts.sec)")
-      && strcontains(kubernetes_config_map_v1.collector.data["fluent-bit.conf"], "Rule                        $date ^(\\d{4}-\\d{2}-\\d{2})$ olf-dev.$date.$hour false")
-      && length(regexall("Remove_key +hour", kubernetes_config_map_v1.collector.data["fluent-bit.conf"])) == 3
-      && length(regexall("s3_key_format +[^\n%]*/date=\\$TAG\\[1\\]/hour=\\$TAG\\[2\\]/", kubernetes_config_map_v1.collector.data["fluent-bit.conf"])) == 3
+      && strcontains(kubernetes_config_map_v1.collector.data["fluent-bit.yaml"], "rule: '$date ^(\\d{4}-\\d{2}-\\d{2})$ olf-dev.$date.$hour false'")
+      && length(regexall("remove_key:\n +- date\n +- hour\n", kubernetes_config_map_v1.collector.data["fluent-bit.yaml"])) == 3
+      && length(regexall("s3_key_format: [^\n%]*/date=\\$TAG\\[1\\]/hour=\\$TAG\\[2\\]/", kubernetes_config_map_v1.collector.data["fluent-bit.yaml"])) == 3
     )
     error_message = "each record is tagged with its own UTC date and hour, and the key is built from that tag alone"
   }
 
   assert {
-    condition     = strcontains(kubernetes_config_map_v1.collector.data["fluent-bit.conf"], "Match_Regex                 ^olf-dev\\.\\d{4}-\\d{2}-\\d{2}(\\.\\d{2})?$")
+    condition     = strcontains(kubernetes_config_map_v1.collector.data["fluent-bit.yaml"], "match_regex: '^olf-dev\\.\\d{4}-\\d{2}-\\d{2}(\\.\\d{2})?$'")
     error_message = "the output still takes the date-only tag of chunks a collector wrote before hours"
   }
 }

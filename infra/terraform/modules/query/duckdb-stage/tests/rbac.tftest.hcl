@@ -17,6 +17,10 @@ variables {
   image               = "duckdb-query:test"
   cluster_issuer_name = "local-ca"
   allowed_directories = ["s3://olf-dev-silver/", "http://polaris.olf-system:8181/api/catalog"]
+  agent_sandbox = {
+    service_account = { name = "agent-sandbox-controller", namespace = "agent-sandbox-system" }
+    cluster_roles   = ["agent-sandbox-controller", "agent-sandbox-controller-extensions"]
+  }
 }
 
 run "only_the_gateway_manages_claims" {
@@ -58,5 +62,22 @@ run "the_namespace_is_no_stage" {
       && kubernetes_namespace_v1.query.metadata[0].labels["pod-security.kubernetes.io/enforce"] == "restricted"
     )
     error_message = "a stage label would make the stage rows of the flow table select the namespace"
+  }
+}
+
+run "the_controller_is_bound_in_this_namespace_alone" {
+  command = plan
+
+  assert {
+    condition = (
+      toset(keys(kubernetes_role_binding_v1.agent_sandbox)) == toset(["agent-sandbox-controller", "agent-sandbox-controller-extensions"])
+      && alltrue([
+        for name, binding in kubernetes_role_binding_v1.agent_sandbox :
+        binding.metadata[0].namespace == "olf-dev-query" && binding.role_ref[0].kind == "ClusterRole" && binding.role_ref[0].name == name
+        && length(binding.subject) == 1 && binding.subject[0].kind == "ServiceAccount"
+        && binding.subject[0].name == "agent-sandbox-controller" && binding.subject[0].namespace == "agent-sandbox-system"
+      ])
+    )
+    error_message = "each of the manifest's ClusterRoles is bound to the controller through a RoleBinding in the query namespace"
   }
 }

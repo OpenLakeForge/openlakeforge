@@ -11,14 +11,13 @@ from __future__ import annotations
 import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 from olf.common import log
 
 # The credential Job creates a missing client Secret and never overwrites one,
 # so replacing it is what makes it generate the deleted Secret again.
-CREDENTIALS_JOB = "module.dex[0].kubernetes_job_v1.credentials"
+CREDENTIALS_JOB = "module.dex[0].module.credentials.kubernetes_job_v1.this"
 # Targeted, so a rotation applies the Job and its dependencies only and cannot reconfigure the rest of the
 # platform or touch project-owned deployments.
 APPLY_ARGS = [f"-target={CREDENTIALS_JOB}", f"-replace={CREDENTIALS_JOB}"]
@@ -134,6 +133,20 @@ def check_platform_state(context: Any) -> None:
         raise RotationError(str(exc)) from exc
 
 
+def check_rotation(context: Any) -> None:
+    """`check_platform_state`, then the targeted plan: Terraform refuses it while an upgrade's `moved` blocks are not
+    applied yet, and the Secret must still exist then."""
+    from olf.common.deployment.errors import DeploymentError
+    from olf.infra.deployment.local import platform
+
+    check_platform_state(context)
+    provider = _local_provider(context)
+    try:
+        platform.plan_targets(provider.config, provider.tools, env=provider.env, extra_args=APPLY_ARGS)
+    except DeploymentError as exc:
+        raise RotationError(f"{exc}\nNothing was deleted; run olf infra deploy first") from exc
+
+
 def builds_superset_image(context: Any) -> bool:
     """Whether this stack runs a locally built Superset image, which only `platform_up` sets and an apply drops."""
     import platform
@@ -170,14 +183,14 @@ def bootstrap_openmetadata(context: Any) -> None:
 
 def portal_url(context: Any) -> str | None:
     """The portal's URL from the access contract, when it can be read."""
-    from olf.common.contract_state import load_provider_contracts
+    from olf.common.contract_state import contract_terraform_dir, load_provider_contracts
     from olf.common.tooling.toolkit import Toolkit
 
     env = context.command_env(base=os.environ)
     try:
-        directory = Path(env.get("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", context.paths.platform_terraform_dir))
+        directory = contract_terraform_dir(env, context.paths.platform_terraform_dir)
         tools = Toolkit.default(environ=env)
-        contracts = load_provider_contracts(str(directory.resolve()), environ=env, resolver=tools.resolver)
+        contracts = load_provider_contracts(str(directory), environ=env, resolver=tools.resolver)
         return str((contracts or {})["shared"]["access"]["routes"][PORTAL_ROUTE]["url"])
     except Exception:  # the URL only improves the closing line; the rotation is already done
         return None
@@ -205,7 +218,7 @@ def rotate_client(
     *,
     kubectl: Any,
     platform_apply: Callable[[Any, list[str]], None] = apply_platform,
-    platform_check: Callable[[Any], None] = check_platform_state,
+    platform_check: Callable[[Any], None] = check_rotation,
 ) -> Rotation:
     if target not in CLIENT_RESTARTS:
         raise RotationError(unknown_target_message(target))

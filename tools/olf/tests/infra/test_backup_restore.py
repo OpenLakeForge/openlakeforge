@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from _backup_fixture import PASSPHRASE, SECRETS, SHARED, STAGES, Backup
+from _backup_fixture import CERT, PASSPHRASE, SECRETS, SHARED, STAGES, Backup, b64, ca_pem
 from _ca_fakes import PUBLISH_JOB, FakeCaTrust
 from _restore_fakes import Database, DataPlane
 from typer.testing import CliRunner
@@ -23,7 +23,7 @@ from olf.infra.backup import BackupError
 from olf.infra.backup._backup import DAEMON_DEPLOYMENT
 from olf.infra.backup._manifest import SecretRef
 from olf.infra.backup._restore import CA_CONFIGMAP, SHARED_WORKLOADS, reissue_after_reconcile, restore
-from olf.infra.e2e._dagster import DAGSTER_WEBSERVER_SERVICE_NAME
+from olf.infra.dagster import DAGSTER_WEBSERVER_SERVICE_NAME
 
 _ENVIRON = {
     "KUBE_CONTEXT": "kind-test",
@@ -257,18 +257,44 @@ def test_the_restored_ca_reaches_the_trust_configmap_the_certificates_and_the_co
 ) -> None:
     _restore_and_reconcile(fake, backup)
 
-    assert fake.ca.ca == "CERT"
-    assert fake.ca.trust == {CA_CONFIGMAP: "CERT"}
+    assert fake.ca.ca == CERT
+    assert fake.ca.trust == {CA_CONFIGMAP: CERT}
     assert _signers(fake) == {
-        "local-ca-probe": "CERT",
-        "trino-tls": "CERT",
-        "ingress-shim": "CERT",
+        "local-ca-probe": CERT,
+        "trino-tls": CERT,
+        "ingress-shim": CERT,
         "not-ours": "letsencrypt",  # another issuer's Certificate is left alone
     }
     # Those that mount the CA or a re-issued Secret restart, once everything they load is the restored one.
     assert sorted(fake.ca.restarted) == [(SHARED, "dex"), (SHARED, "polaris"), (SHARED, "trino-coordinator")]
     assert all(fake.ca.restored_when_restarted.values())
     assert fake.replicas == fake.started
+
+
+# A backup of a deployment made before each CA had its own name holds the unsuffixed one.
+@pytest.mark.parametrize("name", ["OpenLakeForge local CA 0ldc1u5t", "OpenLakeForge local CA"])
+def test_a_new_cluster_takes_the_backed_up_ca_under_the_name_people_trust(
+    fake: FakeCluster, backup: Backup, name: str
+) -> None:
+    trusted = ca_pem(name)
+    local_ca = {**SECRETS[1], "data": {"tls.crt": b64(trusted), "tls.key": b64("KEY")}}
+    backup.write(bundle=[SECRETS[0], local_ca])
+
+    _restore_and_reconcile(fake, backup)
+
+    assert fake.ca.ca == trusted  # cert-manager found no reason to sign it under another name
+    assert fake.ca.trust == {CA_CONFIGMAP: trusted}
+
+
+def test_an_unreadable_backed_up_ca_refuses_before_any_change(fake: FakeCluster, backup: Backup) -> None:
+    local_ca = {**SECRETS[1], "data": {"tls.crt": b64("not a certificate"), "tls.key": b64("KEY")}}
+    backup.write(bundle=[SECRETS[0], local_ca])
+    before = _state(fake)
+
+    with pytest.raises(BackupError, match="holds no readable certificate"):
+        _restore_it(fake, backup)
+
+    assert _state(fake) == before
 
 
 def test_a_backup_without_the_local_ca_leaves_the_trust_and_the_certificates_alone(
@@ -295,8 +321,8 @@ def test_a_failed_reissue_is_reported_and_a_rerun_restores_the_ca_everywhere(fak
     fake.ca.cert_manager_down = False
     _restore_and_reconcile(fake, backup)
 
-    assert fake.ca.trust == {CA_CONFIGMAP: "CERT"}
-    assert set(_signers(fake).values()) == {"CERT", "letsencrypt"}
+    assert fake.ca.trust == {CA_CONFIGMAP: CERT}
+    assert set(_signers(fake).values()) == {CERT, "letsencrypt"}
     assert _signers(fake)["not-ours"] == "letsencrypt"
     assert sorted(fake.ca.restarted) == [(SHARED, "dex"), (SHARED, "polaris"), (SHARED, "trino-coordinator")]
     assert all(fake.ca.restored_when_restarted.values())

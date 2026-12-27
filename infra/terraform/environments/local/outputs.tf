@@ -1,58 +1,3 @@
-output "storage_contract" {
-  description = "Non-secret S3-compatible storage contract consumed by platform modules."
-  value       = local.storage_contract
-}
-
-output "foundation_contract" {
-  description = "Provider-neutral foundation contract consumed by the local platform."
-  value       = local.foundation_contract
-}
-
-output "kubernetes_platform_contract" {
-  description = "Provider-neutral Kubernetes platform contract consumed by local modules and scripts."
-  value       = local.kubernetes_platform_contract
-}
-
-output "catalog_contract" {
-  description = "Non-secret Iceberg catalog contract consumed by platform modules."
-  value       = local.catalog_contract
-}
-
-output "metadata_database_contract" {
-  description = "Non-secret metadata database contract consumed by platform modules."
-  value       = local.metadata_database_contract
-}
-
-output "superset_contract" {
-  description = "Non-secret Superset reporting contract."
-  value       = local.reporting_contract
-}
-
-output "artifact_registry_contract" {
-  description = "Runtime image registry/distribution contract."
-  value       = local.artifact_registry_contract
-}
-
-output "artifact_bucket_contract" {
-  description = "Object-storage artifact bucket contract."
-  value       = local.artifact_bucket_contract
-}
-
-output "secrets_contract" {
-  description = "Secret reference and delivery contract."
-  value       = local.secrets_contract
-}
-
-output "identity_contract" {
-  description = "Identity and workload identity contract."
-  value       = local.identity_contract
-}
-
-output "access_contract" {
-  description = "Internal and external service access contract."
-  value       = local.access_contract
-}
-
 output "provider_contracts" {
   description = "Provider-neutral contract map for the local implementation."
   value       = local.provider_contracts
@@ -74,7 +19,7 @@ output "stage_namespaces" {
 }
 
 output "stage_service_accounts" {
-  description = "Runtime identity per enabled stage, for the storage and catalog permissions #114 binds to it."
+  description = "Runtime identity per enabled stage, a principal for storage and catalog permissions."
   value       = { for name, account in kubernetes_service_account_v1.stage_runtime : name => account.metadata[0].name }
 }
 

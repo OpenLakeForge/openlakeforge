@@ -132,6 +132,8 @@ def _topology(contract: dict, identity: dict | None = None, access: dict | None 
         "azure-provider-contracts-v3.json",
         "aws-provider-contracts-v3.json",
         "onprem-provider-contracts-v3.json",
+        "scaleway-provider-contracts-v3.json",
+        "ovhcloud-provider-contracts-v3.json",
     ],
 )
 def test_v3_provider_fixtures_match_the_strict_schema_and_topology(fixture_name: str) -> None:
@@ -557,7 +559,7 @@ def test_non_default_s3_endpoint_does_not_leak_the_generic_local_default() -> No
 )
 def test_storage_layer_fields_must_be_the_declared_type(field: str, value, match: str) -> None:
     """A malformed physical_id was already caught by _string(); bucket_name and
-    uri were not, so a non-string value silently reached as_v2_environment_contract()
+    uri were not, so a non-string value silently reached _apply_provider_contracts()
     (an empty/wrong-typed bucket) or crashed the cross-stage dedupe set with
     TypeError on an unhashable value."""
     contract = _fixture("local-provider-contracts-v3.json")
@@ -1649,7 +1651,7 @@ def _data_access(contract: dict) -> dict:
             lambda contract: _data_access(contract)["data-engineer"].__setitem__(
                 "prod", {"bronze": "read", "silver": "read", "gold": "read"}
             ),
-            "names bronze.*#966",
+            "names bronze.*does not cover it",
         ),
         (
             # Silver alone is no catalog role Polaris can express.
