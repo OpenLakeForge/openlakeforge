@@ -8,8 +8,9 @@ from pathlib import Path
 from typing import Any
 
 from olf.infra import storage_report_pod as pod_script
-from olf.infra.e2e._shell import E2EConfig, E2EError, cfg_environ
+from olf.infra.e2e._shell import E2EConfig
 from olf.infra.e2e._trino import _pod_json
+from olf.infra.stage_run import StageError, cfg_environ
 
 
 @dataclass(frozen=True)
@@ -22,7 +23,7 @@ class StorageReport:
 
 
 def run_report(cfg: E2EConfig, *, stage: str) -> StorageReport:
-    """Raises `E2EError` when a bucket cannot be listed."""
+    """Raises `StageError` when a bucket cannot be listed."""
     env = cfg_environ(cfg)
     # The bucket names come from the contract, not the pod's environment: an activated code server has no
     # variable for the Gold or the ops bucket (`olf.common.runtime_contract.RUNTIME_ENV`).
@@ -42,7 +43,7 @@ def run_report(cfg: E2EConfig, *, stage: str) -> StorageReport:
     script = Path(pod_script.__file__).read_text(encoding="utf-8")
     pod, answer = _pod_json(cfg, script, json.dumps(targets), what="storage report")
     if "error" in answer:
-        raise E2EError(f"{answer['error']} (from {pod})")
+        raise StageError(f"{answer['error']} (from {pod})")
     return StorageReport(stage, answer["layers"])
 
 
