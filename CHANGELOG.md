@@ -43,6 +43,9 @@ for how a release is cut and verified.
 - `gold_maintenance` takes `compact` (default `false`): where Polaris catalogs Gold, the run pod
   first rewrites small files with Bergman 0.6.0, which the project-code image now carries
   (about 93 MiB). Expiry and orphan cleanup stay with Floe.
+- With SeaweedFS (`local`, `onprem`), a daily CronJob, `seaweedfs-upload-cleanup`, removes multipart
+  uploads left unfinished for 7 days, which a killed writer otherwise leaves in the bucket for good.
+  On your own S3 store, `olf infra doctor` now names the rule to set. Apply the platform to take effect (#2156).
 - A published `scaleway` or `ovhcloud` stack deploys the platform API at `/api`, validating every
   token against its issuer, so `olf runs list` and the Portal's run views work for a signed-in
   person. `olf query` there is still not served. Apply the platform to take effect; a published

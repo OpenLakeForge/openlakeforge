@@ -37,7 +37,8 @@ show *how* it runs.
 > platform apply; cert-manager's hook is `post-install` only, so it runs on the first
 > apply. The Helm hooks are deleted on success and the rest persist until the next apply.
 > *Scheduled*: `kubernetes_cron_job_v1` resources on the cluster clock — the
-> quality reconciler (every 5 min, one per governed stage) and, only with an alert
+> quality reconciler (every 5 min, one per governed stage), SeaweedFS's upload cleanup
+> (daily) and, only with an alert
 > receiver, the alert evaluator (every 5 min), each keeping 1 succeeded / 1 failed
 > Job — plus OpenMetadata's ingestion pipelines, which its own scheduler creates,
 > not Terraform and not Dagster.
@@ -109,7 +110,8 @@ in-cluster resolution (publishes the local CA) and cert-manager's startup API ch
 hook — firing once per platform apply (phase 2), except cert-manager's check, which
 runs only on first install.
 **Scheduled**: the CronJobs on the cluster clock (quality reconciler per governed
-stage, alert evaluator when a receiver is configured, both every 5 minutes).
+stage, alert evaluator when a receiver is configured, both every 5 minutes; SeaweedFS's
+upload cleanup, daily).
 
 ![Cluster Pod Census](diagrams/chart1-cluster-pod-census.svg)
 
