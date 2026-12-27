@@ -26,6 +26,18 @@ variable "stage_buckets" {
   default = {}
 }
 
+variable "ops_retention" {
+  description = "Expiry of objects under key prefixes of the ops bucket: each prefix maps to the days its objects are kept, as a bucket lifecycle rule, which also reaches objects already stored."
+  type        = map(number)
+  default     = {}
+
+  # An empty prefix would be the whole bucket.
+  validation {
+    condition     = alltrue([for prefix in keys(var.ops_retention) : endswith(prefix, "/") && !startswith(prefix, "/")])
+    error_message = "ops_retention is keyed by key prefixes ending in '/', so a rule cannot reach a sibling whose name starts the same."
+  }
+}
+
 variable "force_destroy" {
   description = "Whether Terraform may delete non-empty POC buckets."
   type        = bool
