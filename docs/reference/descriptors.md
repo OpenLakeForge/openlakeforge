@@ -574,8 +574,9 @@ warning, not an error: marts are not linked column by column, so put the term
 on the fact or dimension column that holds it.
 
 Terms are business meaning. They are not classification tags and grant or
-revoke no access. The loaded inventory carries the glossaries, their terms and
-the resolved links; nothing publishes them to OpenMetadata yet.
+revoke no access. Where governance is on, `olf infra openmetadata
+deploy-metadata` publishes the glossaries, their terms and the resolved links to
+OpenMetadata.
 
 ## `alerts.yml`
 

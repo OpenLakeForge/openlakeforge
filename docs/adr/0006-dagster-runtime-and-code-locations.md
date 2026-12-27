@@ -54,8 +54,8 @@ stage; no manifest is generated, published or versioned, and there is no Floe
 runner image. A run launches one `kubernetes_job` per domain (`job_scope:
 domain`) in the stage namespace, under the `dagster` service account, on the
 run pod's image digest. The Job runs `floe run` on the selected entities, up to
-4 at once, never two that write the same table, with every merge
-entity in one slot. Credentials reach it only as Secret references
+4 at once, never two that write the same table, with every merge entity in one
+slot. Credentials reach it only as Secret references
 ([execution](../architecture/floe-validation.md)). Enforced by:
 `packages/runtime/openlakeforge_runtime/floe_profile.py`.
 
