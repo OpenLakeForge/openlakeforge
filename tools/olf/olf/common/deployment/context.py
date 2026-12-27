@@ -32,7 +32,7 @@ DEFAULT_LOCAL_CLUSTER_NAME = "openlakeforge-local"
 
 
 def stage_namespace(stage: StageName | str) -> str:
-    """The Kubernetes namespace of one stage's services; not on `DeploymentTopology`, which stays free of them (ADR 0011)."""
+    """The Kubernetes namespace of one stage's services; kept off `DeploymentTopology` (ADR 0011)."""
     from olf.common.profile import StageName
 
     return f"olf-{StageName(stage).value}"

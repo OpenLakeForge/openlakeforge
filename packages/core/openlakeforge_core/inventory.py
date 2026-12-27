@@ -112,7 +112,7 @@ class Source:
         return f"{self.config_map_name}-credentials"
 
     def runtime_env_name(self, key: str) -> str:
-        """The variable dlt reads `key` from: `SOURCES__<section>__<key>`, the section being the loader's module name."""
+        """The variable dlt reads `key` from: `SOURCES__<section>__<key>`, `<section>` being the loader module."""
         return f"SOURCES__{self.name.upper()}__{key.upper()}"
 
     def load_of(self, resource: str) -> ResourceLoad:
