@@ -260,7 +260,7 @@ def default_kube_context(env: str, foundation_state_path: Path | None = None) ->
     to resolve the same fallback here to avoid exporting an empty string
     for `aws-e2e`/`azure-e2e`, which don't set `KUBE_CONTEXT` themselves.
     """
-    from olf.infra.e2e._shell import ENVIRONMENTS
+    from olf.infra.stage_run import ENVIRONMENTS
 
     return ENVIRONMENTS[env].default_context(os.environ, foundation_state_path)
 

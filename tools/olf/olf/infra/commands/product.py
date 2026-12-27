@@ -35,7 +35,7 @@ def product_run(
     from olf.common.provider_contracts import ProviderContractError
     from olf.infra.e2e._dagster import launch_and_poll_dagster_jobs
     from olf.infra.e2e._runner import configure_kubeconfig, prepare_config, prepare_kube_context
-    from olf.infra.e2e._shell import E2EError
+    from olf.infra.stage_run import StageError
 
     if full_refresh and full_refresh not in FULL_REFRESH_SCOPES:
         expected = " or ".join(FULL_REFRESH_SCOPES)
@@ -61,5 +61,5 @@ def product_run(
             prepare_kube_context(cfg, configure_kubeconfig(cfg))
             tags = full_refresh_tags(full_refresh) if full_refresh else None
             launch_and_poll_dagster_jobs(cfg, products=selected, tags=tags)
-    except (E2EError, DeploymentError, ProviderContractError) as exc:
+    except (StageError, DeploymentError, ProviderContractError) as exc:
         raise typer.Exit(code=fail(str(exc))) from exc

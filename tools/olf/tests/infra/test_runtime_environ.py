@@ -21,10 +21,11 @@ from conftest import e2e_cfg
 from typer.testing import CliRunner
 
 from olf.cli import app
+from olf.infra import stage_run
 from olf.infra.access import Route
 from olf.infra.auth import aws_session
 from olf.infra.deployment.contract_env import ContractEnvironment
-from olf.infra.e2e import _assertions, _isolation, _preflight, _runner, _shell, _trino
+from olf.infra.e2e import _assertions, _isolation, _preflight, _runner, _trino
 from olf.infra.e2e._shell import E2EError
 
 runner = CliRunner()
@@ -174,7 +175,7 @@ def test_e2e_kubectl_and_probes_read_the_contract_environment(tmp_path: Path, ku
     cfg = replace(e2e_cfg(tmp_path), kube_context="ctx-from-contract", environ=_runtime_contract(tmp_path, kubectl_log))
 
     assert _trino.stage_catalog_name(cfg) == "lakehouse_prod"
-    _shell.kubectl(cfg, ["get", "pods"], capture=True)
+    stage_run.kubectl(cfg, ["get", "pods"], capture=True)
     assert _isolation._s3_identity("olf-dev", "creds", environ=cfg.environ) == (
         "creds:AWS_ACCESS_KEY_ID",
         "creds:AWS_SECRET_ACCESS_KEY",
@@ -287,7 +288,7 @@ def test_aws_preflight_builds_its_session_from_the_contract_environment(
     monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
     monkeypatch.setattr("olf.infra.auth.aws._aws_instance_profile_available", lambda: False)
     monkeypatch.setattr(
-        _shell, "terraform_output", lambda _dir, name, **_: "eu-central-1" if name == "aws_region" else ""
+        stage_run, "terraform_output", lambda _dir, name, **_: "eu-central-1" if name == "aws_region" else ""
     )
     monkeypatch.setattr(
         _preflight,
