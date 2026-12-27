@@ -34,7 +34,7 @@ provider "aws" {
 
 provider "kubernetes" {
   config_path    = local.kubeconfig_path
-  config_context = local.kubernetes_platform_contract.kube_context
+  config_context = local.kube_context
 }
 
 provider "helm" {
@@ -43,7 +43,7 @@ provider "helm" {
 
   kubernetes = {
     config_path    = local.kubeconfig_path
-    config_context = local.kubernetes_platform_contract.kube_context
+    config_context = local.kube_context
   }
 }
 
@@ -60,9 +60,7 @@ locals {
     ? abspath(pathexpand(var.helm_repository_config_path))
     : abspath("${path.root}/../../../../.tmp/helm/aws/repositories.yaml")
   )
-  artifact_base_uri     = "s3://${module.s3.ops_bucket_name}"
-  log_base_uri          = "${local.artifact_base_uri}/logs"
-  run_artifact_base_uri = "${local.artifact_base_uri}/run-artifacts"
+  artifact_base_uri = "s3://${module.s3.ops_bucket_name}"
   # Databases/namespaces themselves are not declared here. `olf infra catalog
   # sync-namespaces` reconciles them from the lakehouse inventory during
   # artifacts-deploy (ADR 0002); this root only records which naming model
@@ -83,8 +81,7 @@ locals {
   stage_log_prefixes = { for name in keys(local.enabled_stages) : name => "activations/${name}/logs" }
   ops_retention      = { for prefix in values(local.stage_log_prefixes) : "${prefix}/k8s/" => var.observability.archive_retention_days }
 
-  selected_stage           = contains(keys(local.enabled_stages), "dev") ? "dev" : sort(keys(local.enabled_stages))[0]
-  selected_stage_namespace = local.stage_namespaces[local.selected_stage]
+  selected_stage = contains(keys(local.enabled_stages), "dev") ? "dev" : sort(keys(local.enabled_stages))[0]
 
   # The logical Trino/dbt identity for this stage's Dagster runtime
   # (OPENLAKEFORGE_DBT_TRINO_USER, query_contract.runtime_identity_principal

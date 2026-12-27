@@ -142,7 +142,7 @@ def test_hcl_structured_contracts_rejects_missing_check_block(tmp_path: Path) ->
     result = contracts_check._check_hcl_structured_contracts(repo_root)
 
     assert not result.ok
-    assert "local_contract_adapters_are_explicit" in result.detail
+    assert "openmetadata_catalog_fqn_uses_lakehouse_database" in result.detail
 
 
 def test_hcl_structured_contracts_counts_checks_inherited_from_the_shared_module(tmp_path: Path) -> None:
@@ -170,7 +170,7 @@ def test_hcl_structured_contracts_counts_checks_inherited_from_the_shared_module
 def test_hcl_structured_contracts_does_not_require_locals_the_shared_module_assembles(tmp_path: Path) -> None:
     repo_root = _repo_with_local_contracts(tmp_path, "valid_local_contracts.tf")
     contracts_tf = repo_root / "infra/terraform/environments/local/contracts.tf"
-    text = contracts_tf.read_text().replace("kubernetes_platform_contract =", "renamed_platform_contract =")
+    text = contracts_tf.read_text().replace("artifact_bucket_contract ", "renamed_bucket_contract ")
     contracts_tf.write_text(text)
 
     without_call = contracts_check._check_hcl_structured_contracts(repo_root)
@@ -179,8 +179,8 @@ def test_hcl_structured_contracts_does_not_require_locals_the_shared_module_asse
     )
     with_call = contracts_check._check_hcl_structured_contracts(repo_root)
 
-    assert "kubernetes_platform_contract" in without_call.detail
-    assert "kubernetes_platform_contract" not in with_call.detail
+    assert "artifact_bucket_contract" in without_call.detail
+    assert "artifact_bucket_contract" not in with_call.detail
 
 
 def test_hcl_structured_contracts_rejects_secret_valued_root_outputs(tmp_path: Path) -> None:

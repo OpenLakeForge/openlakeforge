@@ -429,11 +429,6 @@ run "a_profile_without_metrics_renders_no_prometheus" {
     )
     error_message = "the local provider supports metrics, but publishes no endpoint for a backend it did not deploy"
   }
-
-  assert {
-    condition     = !local.observability_contract.metrics_enabled
-    error_message = "the observability contract reports metrics off when no Prometheus is deployed"
-  }
 }
 
 run "a_profile_with_metrics_deploys_prometheus_and_publishes_it" {
@@ -467,11 +462,6 @@ run "a_profile_with_metrics_deploys_prometheus_and_publishes_it" {
       && output.provider_contracts.shared.observability.metrics.retention_supported
     )
     error_message = "the contract names the Prometheus Service, and retention is enforced"
-  }
-
-  assert {
-    condition     = local.observability_contract.metrics_enabled
-    error_message = "the observability contract reports metrics on when Prometheus is deployed"
   }
 }
 
@@ -622,8 +612,8 @@ run "the_generic_s3_adapter_keeps_the_seaweedfs_endpoint_and_secrets" {
 
   assert {
     condition = (
-      output.provider_contracts.stages.dev.storage.endpoint == output.storage_contract.endpoint
-      && output.provider_contracts.stages.dev.storage.sts_role_arn == output.storage_contract.sts_role_arn
+      output.provider_contracts.stages.dev.storage.endpoint == local.storage_contract.endpoint
+      && output.provider_contracts.stages.dev.storage.sts_role_arn == local.storage_contract.sts_role_arn
       && output.provider_contracts.stages.dev.storage.credentials_secret_name == "seaweedfs-dev-s3-creds"
     )
     error_message = "the generic adapter must name the in-cluster endpoint, the STS role and the stage's own Secret"
@@ -646,15 +636,15 @@ run "the_generic_s3_adapter_without_sts_runs_keyed_mode" {
       && !contains(keys(output.provider_contracts.stages.dev.storage), "sts_endpoint")
       && !contains(keys(output.provider_contracts.stages.dev.storage), "sts_role_arn")
       && !contains(keys(output.provider_contracts.stages.prod.storage), "sts_endpoint")
-      && !contains(keys(output.storage_contract), "sts_endpoint")
-      && !contains(keys(output.storage_contract), "sts_role_arn")
+      && !contains(keys(local.storage_contract), "sts_endpoint")
+      && !contains(keys(local.storage_contract), "sts_role_arn")
     )
     error_message = "keyed mode names no STS in any storage contract"
   }
 
   assert {
     condition = (
-      output.provider_contracts.stages.dev.storage.endpoint == output.storage_contract.endpoint
+      output.provider_contracts.stages.dev.storage.endpoint == local.storage_contract.endpoint
       && output.provider_contracts.stages.dev.storage.credentials_secret_name == "seaweedfs-dev-s3-creds"
       && output.provider_contracts.stages.prod.storage.credentials_secret_name == "seaweedfs-prod-s3-creds"
     )
@@ -723,7 +713,7 @@ run "a_customer_store_deploys_no_seaweedfs_and_is_the_storage_contract" {
       && output.provider_contracts.stages.dev.storage.region == "eu-1"
       && output.provider_contracts.stages.dev.storage.ssl_mode == "required"
       && output.provider_contracts.stages.dev.storage.credentials_secret_name == "external-s3-creds"
-      && output.storage_contract.credentials_secret_name == "external-s3-creds"
+      && local.storage_contract.credentials_secret_name == "external-s3-creds"
     )
     error_message = "the storage contract must carry the customer's endpoint, TLS and the one Secret"
   }
@@ -904,7 +894,7 @@ run "no_foundation_names_the_cluster_by_its_context" {
   }
 
   assert {
-    condition     = local.kubernetes_platform_contract.kube_context == "k3d-olf-onprem" && local.foundation_contract.cluster_type == "existing"
+    condition     = local.kube_context == "k3d-olf-onprem" && local.foundation_contract.cluster_type == "existing"
     error_message = "the cluster is the operator's, named by kube_context alone"
   }
 
@@ -920,7 +910,7 @@ run "no_foundation_names_the_cluster_by_its_context" {
   }
 
   assert {
-    condition     = local.artifact_registry_contract.distribution_mode == "registry-pull"
+    condition     = output.provider_contracts.shared.artifact_registry.implementation == "artifacts.registry_pull"
     error_message = "the artifact registry contract must describe a registry pull without a foundation"
   }
 }

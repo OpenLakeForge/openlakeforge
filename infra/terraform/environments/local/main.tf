@@ -19,7 +19,7 @@ terraform {
 
 provider "kubernetes" {
   config_path    = local.kubeconfig_path
-  config_context = local.kubernetes_platform_contract.kube_context
+  config_context = local.kube_context
 }
 
 provider "helm" {
@@ -28,7 +28,7 @@ provider "helm" {
 
   kubernetes = {
     config_path    = local.kubeconfig_path
-    config_context = local.kubernetes_platform_contract.kube_context
+    config_context = local.kube_context
   }
 }
 
@@ -45,10 +45,8 @@ locals {
     : abspath("${path.root}/../../../../.tmp/helm/local/repositories.yaml")
   )
   # OpenMetadata's Service; the platform API's settings name it without waiting for the release.
-  openmetadata_service  = { name = "openmetadata", port = 8585 }
-  artifact_base_uri     = "s3://${var.ops_bucket_name}"
-  log_base_uri          = "${local.artifact_base_uri}/logs"
-  run_artifact_base_uri = "${local.artifact_base_uri}/run-artifacts"
+  openmetadata_service = { name = "openmetadata", port = 8585 }
+  artifact_base_uri    = "s3://${var.ops_bucket_name}"
   # Each stage's Dagster and log archiver write under their own prefix of the
   # ops bucket; the platform API's read-only key is scoped to the same prefixes.
   stage_log_prefixes = { for name in keys(local.enabled_stages) : name => "activations/${name}/logs" }

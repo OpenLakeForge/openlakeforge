@@ -29,20 +29,7 @@ locals {
     cluster_type   = var.foundation_enabled ? "kind" : "existing"
   })
 
-  kubernetes_platform_contract = {
-    provider       = local.local_provider_name
-    implementation = "kubernetes.kind"
-    adapter        = "platform.kubernetes.kind"
-    # The stage a runtime consumer resolves. Shared services live in
-    # `shared_namespace`.
-    namespace        = local.selected_stage_namespace
-    shared_namespace = var.shared_namespace
-    stage            = local.selected_stage
-    stage_namespaces = local.stage_namespaces
-    kube_context     = coalesce(try(local.foundation_contract.kube_context, null), var.kube_context)
-    kubeconfig_path  = coalesce(try(local.foundation_contract.kubeconfig_path, null), local.kubeconfig_path)
-    cluster_name     = try(local.foundation_contract.cluster_name, "openlakeforge-local")
-  }
+  kube_context = coalesce(try(local.foundation_contract.kube_context, null), var.kube_context)
 
   # The generic adapter is the contract an external S3 endpoint is consumed through. Local selects it only
   # to conform that contract against SeaweedFS's own S3 port: the same endpoint and Secrets, relabelled.
@@ -215,25 +202,6 @@ locals {
     local_only     = true
   })
 
-  selected_stage_analytics = contains(keys(local.analytics_stages), local.selected_stage)
-
-  # `try`, not a conditional: indexing a for_each module with a key it does
-  # not have is an error even on the unselected branch of a ternary.
-  reporting_contract = merge(try(module.superset[local.selected_stage].contract, {}), {
-    enabled        = local.selected_stage_analytics
-    provider       = local.local_provider_name
-    implementation = "reporting.superset"
-    adapter        = "reporting.superset"
-    logical_name   = "bi_reporting"
-    auth_mode      = "local-development"
-    endpoint = try(
-      "http://${module.superset[local.selected_stage].contract.service_name}.${local.selected_stage_namespace}:${module.superset[local.selected_stage].contract.http_port}",
-      null,
-    )
-    ingress_mode = "cluster-internal"
-    local_only   = true
-  })
-
   # Each stage runs its own coordinator in its own namespace (ADR 0019
   # D8). Namespace-qualified: stage-scoped Dagster and Superset resolve
   # this from their own namespace, where a bare service name would not resolve.
@@ -256,62 +224,26 @@ locals {
   }
 
   orchestration_contract = {
-    provider          = local.local_provider_name
-    implementation    = "orchestration.dagster"
-    adapter           = "orchestration.dagster"
-    logical_name      = "orchestration"
-    service_name      = "dagster-dagster-webserver"
-    service_namespace = local.selected_stage_namespace
-    http_port         = 80
-    endpoint          = "http://dagster-dagster-webserver.${local.selected_stage_namespace}:80"
+    service_name = "dagster-dagster-webserver"
+    http_port    = 80
     code_locations = [
       {
         name               = "openlakeforge-dagster"
         definitions_module = "lakehouse_code.pipelines.definitions"
       },
     ]
-    runner                = "kubernetes-run-launcher"
-    project_code_image    = "${var.project_code_image_repository}:${var.project_code_image_tag}"
-    log_base_uri          = local.log_base_uri
-    run_artifact_base_uri = local.run_artifact_base_uri
-    catalog_ref           = local.catalog_contract.logical_name
-    local_only            = true
-  }
-
-  artifact_registry_contract = {
-    provider           = local.local_provider_name
-    implementation     = var.foundation_enabled ? "artifacts.local_kind_image_load" : "artifacts.registry_pull"
-    adapter            = var.foundation_enabled ? "artifacts.local_kind_image_load" : "artifacts.registry_pull"
-    logical_name       = "runtime_images"
-    project_code_image = "${var.project_code_image_repository}:${var.project_code_image_tag}"
-    distribution_mode  = var.foundation_enabled ? "kind-load" : "registry-pull"
-    local_only         = true
   }
 
   artifact_bucket_contract = {
-    provider                 = local.local_provider_name
     implementation           = "artifacts.s3_compatible_bucket"
-    adapter                  = "artifacts.local_s3_compatible_bucket"
-    logical_name             = "ops_artifacts"
     bucket_name              = var.ops_bucket_name
     artifact_base_uri        = local.artifact_base_uri
     access_mode              = "remote"
-    log_base_uri             = local.log_base_uri
-    run_artifact_base_uri    = local.run_artifact_base_uri
-    distribution_mode        = "s3-compatible-upload"
     credentials_secret_name  = local.storage_contract.credentials_secret_name
     access_key_id_key        = local.storage_contract.access_key_id_key
     secret_access_key_key    = local.storage_contract.secret_access_key_key
     local_upload_access_mode = "kubectl-port-forward"
     local_only               = true
-  }
-
-  secrets_contract = {
-    provider       = local.local_provider_name
-    implementation = "secrets.kubernetes_secret"
-    adapter        = "secrets.kubernetes_secret"
-    backend        = "kubernetes"
-    local_only     = true
   }
 
   # ADR 0014: the product-level role model, identical on every provider.
@@ -387,14 +319,6 @@ locals {
       },
       { for name in local.identity_public_clients : name => { client_id = try(var.identity_external.client_ids[name], name) } },
     )
-  }
-
-  identity_contract = {
-    provider       = local.local_provider_name
-    implementation = local.identity_enabled ? "identity.oidc" : "identity.none"
-    adapter        = !local.identity_enabled ? "identity.none" : local.identity_dex ? "identity.dex" : "identity.external_oidc"
-    auth_mode      = "oidc"
-    local_only     = true
   }
 
   # ADR 0013: user-facing services only, keyed by contract ref. A stage route
@@ -546,28 +470,15 @@ locals {
   )
 
   access_contract = {
-    provider            = local.local_provider_name
-    implementation      = local.access_enabled ? "access.ingress" : "access.port_forward"
-    adapter             = local.access_enabled ? "access.traefik_cert_manager" : "access.kubectl_port_forward"
-    ingress_class_name  = try(module.traefik[0].ingress_class_name, null)
-    cluster_issuer_name = try(module.cert_manager[0].cluster_issuer_name, null)
-    base_domain         = var.access_base_domain
-    tls                 = var.access_tls
-    tls_mode            = local.tls_mode
+    implementation = local.access_enabled ? "access.ingress" : "access.port_forward"
+    base_domain    = var.access_base_domain
+    tls            = var.access_tls
+    tls_mode       = local.tls_mode
     routes = {
       for ref, route in local.access_routes : ref => { url = "${local.route_scheme}://${route.host}", enabled = true, exposure = "user-facing" }
     }
     perimeter  = try(module.perimeter[0].contract, null)
     local_only = true
-  }
-
-  observability_contract = {
-    provider        = local.local_provider_name
-    implementation  = "observability.object_log_archive"
-    adapter         = "observability.object_log_archive"
-    metrics_enabled = local.metrics_enabled
-    log_base_uri    = local.log_base_uri
-    local_only      = true
   }
 
   provider_contracts = module.provider_contract.provider_contracts
@@ -584,7 +495,7 @@ module "provider_contract" {
   environment_label       = "local"
   shared_namespace        = var.shared_namespace
   stage_namespaces        = local.stage_namespaces
-  kube_context            = local.kubernetes_platform_contract.kube_context
+  kube_context            = local.kube_context
   foundation_kube_context = local.foundation_contract.kube_context
 
   observability = var.observability
@@ -608,11 +519,11 @@ module "provider_contract" {
 
   implementations = {
     foundation          = local.foundation_contract.implementation
-    kubernetes_platform = local.kubernetes_platform_contract.implementation
+    kubernetes_platform = "kubernetes.kind"
     metadata_database   = local.metadata_database_contract.implementation
-    secrets             = local.secrets_contract.implementation
-    observability       = local.observability_contract.implementation
-    artifact_registry   = local.artifact_registry_contract.implementation
+    secrets             = "secrets.kubernetes_secret"
+    observability       = "observability.object_log_archive"
+    artifact_registry   = var.foundation_enabled ? "artifacts.local_kind_image_load" : "artifacts.registry_pull"
   }
 
   query           = local.query_contract
@@ -624,7 +535,7 @@ module "provider_contract" {
   ops_storage = local.artifact_bucket_contract
 
   identity = {
-    implementation = local.identity_contract.implementation
+    implementation = local.identity_enabled ? "identity.oidc" : "identity.none"
     roles          = local.identity_roles
     extra          = local.identity_oidc
   }
@@ -748,29 +659,6 @@ module "provider_contract" {
         deployer_client_secret_key       = local.stage_catalog_contracts[name].deployer_client_secret_key
       }
     }
-  }
-}
-
-check "local_contract_adapters_are_explicit" {
-  assert {
-    condition = alltrue([
-      local.foundation_contract.provider == local.local_provider_name && local.foundation_contract.implementation != "" && local.foundation_contract.adapter != "",
-      local.kubernetes_platform_contract.provider == local.local_provider_name && local.kubernetes_platform_contract.implementation != "" && local.kubernetes_platform_contract.adapter != "",
-      local.storage_contract.provider == local.local_provider_name && local.storage_contract.implementation != "" && local.storage_contract.adapter != "",
-      local.metadata_database_contract.provider == local.local_provider_name && local.metadata_database_contract.implementation != "" && local.metadata_database_contract.adapter != "",
-      local.catalog_contract.provider == local.local_provider_name && local.catalog_contract.implementation != "" && local.catalog_contract.adapter != "",
-      local.query_contract.provider == local.local_provider_name && local.query_contract.implementation != "" && local.query_contract.adapter != "",
-      local.orchestration_contract.provider == local.local_provider_name && local.orchestration_contract.implementation != "" && local.orchestration_contract.adapter != "",
-      local.governance_contract.provider == local.local_provider_name && local.governance_contract.implementation != "" && local.governance_contract.adapter != "",
-      local.reporting_contract.provider == local.local_provider_name && local.reporting_contract.implementation != "" && local.reporting_contract.adapter != "",
-      local.artifact_registry_contract.provider == local.local_provider_name && local.artifact_registry_contract.implementation != "" && local.artifact_registry_contract.adapter != "",
-      local.artifact_bucket_contract.provider == local.local_provider_name && local.artifact_bucket_contract.implementation != "" && local.artifact_bucket_contract.adapter != "",
-      local.secrets_contract.provider == local.local_provider_name && local.secrets_contract.implementation != "" && local.secrets_contract.adapter != "",
-      local.identity_contract.provider == local.local_provider_name && local.identity_contract.implementation != "" && local.identity_contract.adapter != "",
-      local.access_contract.provider == local.local_provider_name && local.access_contract.implementation != "" && local.access_contract.adapter != "",
-      local.observability_contract.provider == local.local_provider_name && local.observability_contract.implementation != "" && local.observability_contract.adapter != "",
-    ])
-    error_message = "Every local provider contract must declare provider, implementation, and adapter."
   }
 }
 
