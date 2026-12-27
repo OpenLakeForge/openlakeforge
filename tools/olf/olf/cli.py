@@ -60,6 +60,7 @@ from olf.infra.commands import product as infra_product
 from olf.infra.commands import project as infra_project
 from olf.infra.commands import source as infra_source
 from olf.infra.commands import state as infra_state
+from olf.infra.commands import storage as infra_storage
 from olf.platform import buckets as platform_buckets
 from olf.platform import commands as platform_commands
 from olf.platform import context as platform_context
@@ -190,6 +191,7 @@ infra_app.add_typer(infra_source.app, name="source")
 infra_app.add_typer(infra_alerts.app, name="alerts")
 infra_app.add_typer(infra_maintenance.app, name="maintenance")
 infra_app.add_typer(infra_state.app, name="state")
+infra_app.add_typer(infra_storage.app, name="storage")
 
 _infra_command("deploy", deployment.deploy)
 _infra_command("plan", deployment.plan)

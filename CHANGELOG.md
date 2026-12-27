@@ -38,6 +38,8 @@ for how a release is cut and verified.
 
 ### Added
 
+- `olf infra storage report --stage <stage>` reports bytes, objects, file-size ranges and unfinished
+  uploads of a stage's Bronze, Silver, Gold and ops storage, listed by the stage's own identity (#2159).
 - `gold_maintenance` takes `compact` (default `false`): where Polaris catalogs Gold, the run pod
   first rewrites small files with Bergman 0.6.0, which the project-code image now carries
   (about 93 MiB). Expiry and orphan cleanup stay with Floe.
