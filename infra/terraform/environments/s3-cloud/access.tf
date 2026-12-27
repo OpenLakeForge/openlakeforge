@@ -263,15 +263,8 @@ module "platform_api" {
   } : {}
 }
 
-# OVHcloud: inside the cluster the published names resolve to Traefik's ClusterIP Service. Through the
-# LoadBalancer address kube-proxy source-NATs a cross-node hairpin (cert-manager's HTTP-01 self check) to the sending
-# node's tunnel address, which F4's public row excludes, so the check hangs. Through the Service the pod keeps its own
-# source address and the pod-selector rows apply. Only the `openlakeforge.include` key of kube-system/coredns-custom is
-# owned: OVHcloud documents that ConfigMap as never altered by its services (it exists on every cluster) and imports
-# `custom/*.include` inside the stock `.:53` block, so the `kubernetes` plugin answers the rewritten name. The `coredns`
-# ConfigMap itself is restored on control-plane upgrades and is not touched. Scaleway is unchanged: no CoreDNS extension
-# point is documented for Kapsule, so its pods still resolve the public names through public DNS (the perimeter reaches
-# Dex at its Service, internal_url).
+# OVHcloud only: published names resolve to Traefik's ClusterIP inside the cluster (ADR 0013). Own only this
+# key of coredns-custom: the stock `coredns` ConfigMap is restored on control-plane upgrades.
 locals {
   coredns_rewrite = local.published && var.cloud_provider == "ovhcloud"
   # The Service the traefik release creates.

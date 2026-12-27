@@ -70,7 +70,7 @@ def test_list_jobs_reads_each_jobs_definition_tags() -> None:
                         "location": {"name": "sales-dagster"},
                         "jobs": [
                             {"name": "x_pipeline", "description": None, "tags": tags},
-                            {"name": "gold_maintenance", "description": None, "tags": []},
+                            {"name": "iceberg_maintenance", "description": None, "tags": []},
                         ],
                     }
                 ],

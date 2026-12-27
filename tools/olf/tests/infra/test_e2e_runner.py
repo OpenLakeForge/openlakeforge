@@ -10,14 +10,10 @@ from conftest import E2E_INVENTORY, E2E_REPO_ROOT, e2e_cfg
 
 from olf.common.contract_validation import ProviderContractError
 from olf.common.profile import QueryEngine
+from olf.infra import stage_run
 from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.e2e import _duckdb, _runner, _shell
 from olf.infra.e2e._shell import E2EError, Environment
-
-
-@pytest.mark.parametrize("env", ["local", "azure", "aws"])
-def test_default_suite_is_full(env: Environment) -> None:
-    assert _runner.default_suite(env) == "full"
 
 
 def test_prepare_config_derives_terraform_roots_from_distribution_root(
@@ -32,9 +28,8 @@ def test_prepare_config_derives_terraform_roots_from_distribution_root(
     monkeypatch.delenv("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", raising=False)
     distribution_root = tmp_path / "distribution"
 
-    cfg = _runner.prepare_config(
+    cfg = stage_run.prepare_config(
         "local",
-        suite=None,
         namespace="lakehouse",
         kube_context="",
         repo_root=E2E_REPO_ROOT,
@@ -52,7 +47,7 @@ def test_prepare_config_distribution_root_defaults_to_repo_root(monkeypatch: pyt
     unset `distribution_root` must fall back to `repo_root` exactly."""
     monkeypatch.delenv("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", raising=False)
 
-    cfg = _runner.prepare_config("local", suite=None, namespace="lakehouse", kube_context="", repo_root=E2E_REPO_ROOT)
+    cfg = stage_run.prepare_config("local", namespace="lakehouse", kube_context="", repo_root=E2E_REPO_ROOT)
 
     assert cfg.distribution_root == E2E_REPO_ROOT
     assert cfg.foundation_terraform_dir == E2E_REPO_ROOT / "infra/terraform/foundations/local-kind"
@@ -63,9 +58,8 @@ def test_prepare_config_uses_external_project_assets_and_distribution_terraform(
 ) -> None:
     monkeypatch.delenv("OPENLAKEFORGE_CONTRACT_TERRAFORM_DIR", raising=False)
 
-    cfg = _runner.prepare_config(
+    cfg = stage_run.prepare_config(
         "local",
-        suite=None,
         namespace="lakehouse",
         kube_context="",
         repo_root=external_project,
@@ -320,7 +314,7 @@ def _duckdb_cfg(tmp_path: Path, env: Environment = "local") -> _shell.E2EConfig:
     return dataclasses.replace(e2e_cfg(tmp_path, env=env), deployment=deployment)
 
 
-@pytest.mark.parametrize("env", _shell.ENVIRONMENTS)
+@pytest.mark.parametrize("env", stage_run.ENVIRONMENTS)
 def test_every_check_is_declared_once(tmp_path: Path, env: Environment) -> None:
     assertions = _runner.full_assertions(_duckdb_cfg(tmp_path, env))
 
@@ -328,11 +322,11 @@ def test_every_check_is_declared_once(tmp_path: Path, env: Environment) -> None:
     assert len({a.check for a in assertions}) == len(assertions)
 
 
-@pytest.mark.parametrize("env", [name for name, spec in _shell.ENVIRONMENTS.items() if not spec.kind_drills])
+@pytest.mark.parametrize("env", [name for name, spec in stage_run.ENVIRONMENTS.items() if not spec.kind_drills])
 def test_without_a_kind_cluster_only_the_kind_checks_are_missing(tmp_path: Path, env: Environment) -> None:
     cfg = e2e_cfg(tmp_path, env=env)
     assertions = _runner.full_assertions(cfg)
-    kind_only = (_runner.check_secret_exposure, _runner.check_gold_killed_build)
+    kind_only = (_runner.check_secret_exposure, _runner.check_gold_killed_build, _runner.check_upload_cleanup)
 
     def portable(checks: tuple[_runner.FullAssertion, ...]) -> list[str]:
         groups = (None, "data", "analytics", "governance", "isolation")
@@ -415,14 +409,10 @@ def test_prepare_kube_context_refreshes_existing_aws_context(monkeypatch: pytest
         commands.append(args)
         return ""
 
-    # prepare_kube_context calls `_run` directly (bound in _runner); its final
-    # `_run_retry(...)` call resolves `_run` from _shell's own namespace, so
-    # both bindings need the same fake to capture every command.
-    monkeypatch.setattr(_runner, "_run", run)
-    monkeypatch.setattr(_shell, "_run", run)
-    monkeypatch.setattr(_runner, "_kubectl_executable", lambda *_: "kubectl")
+    monkeypatch.setattr(stage_run, "_run", run)
+    monkeypatch.setattr(stage_run, "_kubectl_executable", lambda *_: "kubectl")
     monkeypatch.setattr(
-        _runner,
+        stage_run,
         "terraform_output",
         lambda _dir, name, **_: {
             "aws_region": "eu-west-1",
@@ -436,7 +426,7 @@ def test_prepare_kube_context_refreshes_existing_aws_context(monkeypatch: pytest
     )
 
     cfg = e2e_cfg(tmp_path, env="aws", suite="smoke")
-    _runner.prepare_kube_context(cfg, _runner.configure_kubeconfig(cfg))
+    stage_run.prepare_kube_context(cfg, stage_run.configure_kubeconfig(cfg))
 
     assert ["kubectl", "cluster-info", "--context", "kind-openlakeforge-local"] in commands
     assert sdk_calls == [
@@ -475,10 +465,9 @@ def test_prepare_kube_context_uses_provider_default_for_direct_cloud_runs(
     monkeypatch.delenv("KUBECONFIG", raising=False)
     monkeypatch.delenv(f"{env.upper()}_KUBECONFIG_PATH", raising=False)
     run = lambda args, capture=False, **_: commands.append(args) or ""  # noqa: E731
-    monkeypatch.setattr(_runner, "_run", run)
-    monkeypatch.setattr(_shell, "_run", run)
-    monkeypatch.setattr(_runner, "_kubectl_executable", lambda *_: "kubectl")
-    monkeypatch.setattr(_runner, "terraform_output", lambda _dir, name, **_: terraform_outputs[name])
+    monkeypatch.setattr(stage_run, "_run", run)
+    monkeypatch.setattr(stage_run, "_kubectl_executable", lambda *_: "kubectl")
+    monkeypatch.setattr(stage_run, "terraform_output", lambda _dir, name, **_: terraform_outputs[name])
     sdk_calls: list[tuple[str, tuple, dict]] = []
     monkeypatch.setattr(
         "olf.infra.tooling.azure.AzureSdk.aks_get_credentials",
@@ -490,7 +479,7 @@ def test_prepare_kube_context_uses_provider_default_for_direct_cloud_runs(
     )
 
     cfg = e2e_cfg(tmp_path, env=env, suite="smoke")
-    _runner.prepare_kube_context(cfg, _runner.configure_kubeconfig(cfg))
+    stage_run.prepare_kube_context(cfg, stage_run.configure_kubeconfig(cfg))
 
     expected_kubeconfig = tmp_path / ".tmp/kubeconfigs" / f"{env}.yaml"
     assert sdk_calls[0][0] == env
@@ -506,11 +495,11 @@ def test_prepare_kube_context_selects_existing_local_context(monkeypatch: pytest
         commands.append(args)
         return ""
 
-    monkeypatch.setattr(_runner, "_run", run)
-    monkeypatch.setattr(_runner, "_kubectl_executable", lambda *_: "kubectl")
+    monkeypatch.setattr(stage_run, "_run", run)
+    monkeypatch.setattr(stage_run, "_kubectl_executable", lambda *_: "kubectl")
 
     cfg = e2e_cfg(tmp_path)
-    _runner.prepare_kube_context(cfg, _runner.configure_kubeconfig(cfg))
+    stage_run.prepare_kube_context(cfg, stage_run.configure_kubeconfig(cfg))
 
     assert ["kubectl", "cluster-info", "--context", "kind-openlakeforge-local"] in commands
     assert not any(command[:3] == ["kubectl", "config", "use-context"] for command in commands)
@@ -529,12 +518,11 @@ def test_prepare_kube_context_updates_aws_context_when_existing_context_is_unusa
             raise E2EError("context missing")
         return ""
 
-    monkeypatch.setattr(_runner, "_run", run)
-    monkeypatch.setattr(_shell, "_run", run)
-    monkeypatch.setattr(_shell.time, "sleep", lambda _delay: None)
-    monkeypatch.setattr(_runner, "_kubectl_executable", lambda *_: "kubectl")
+    monkeypatch.setattr(stage_run, "_run", run)
+    monkeypatch.setattr(stage_run.time, "sleep", lambda _delay: None)
+    monkeypatch.setattr(stage_run, "_kubectl_executable", lambda *_: "kubectl")
     monkeypatch.setattr(
-        _runner,
+        stage_run,
         "terraform_output",
         lambda _dir, name, **_: {
             "aws_region": "eu-west-1",
@@ -548,7 +536,7 @@ def test_prepare_kube_context_updates_aws_context_when_existing_context_is_unusa
     )
 
     cfg = e2e_cfg(tmp_path, env="aws", suite="smoke")
-    _runner.prepare_kube_context(cfg, _runner.configure_kubeconfig(cfg))
+    stage_run.prepare_kube_context(cfg, stage_run.configure_kubeconfig(cfg))
 
     assert sdk_calls == [
         (
@@ -571,13 +559,13 @@ def test_terraform_output_honors_external_state_root(monkeypatch: pytest.MonkeyP
         captured["env"] = env
         return "us-east-1"
 
-    monkeypatch.setattr(_shell, "_run", run)
-    monkeypatch.setattr(_shell, "_terraform_executable", lambda *_: "terraform")
+    monkeypatch.setattr(stage_run, "_run", run)
+    monkeypatch.setattr(stage_run, "_terraform_executable", lambda *_: "terraform")
     monkeypatch.setenv("OPENLAKEFORGE_TERRAFORM_DATA_ROOT", str(tmp_path / "terraform-data"))
     monkeypatch.setenv("OPENLAKEFORGE_TERRAFORM_STATE_ROOT", str(tmp_path / "state"))
 
     foundation_dir = tmp_path / "foundations" / "aws-eks"
-    assert _shell.terraform_output(foundation_dir, "aws_region") == "us-east-1"
+    assert stage_run.terraform_output(foundation_dir, "aws_region") == "us-east-1"
 
     expected_state = tmp_path / "state" / "foundation.tfstate"
     assert f"-state={expected_state}" in captured["args"]
@@ -595,11 +583,11 @@ def test_terraform_output_without_external_state_root_is_unchanged(
         captured["env"] = env
         return "us-east-1"
 
-    monkeypatch.setattr(_shell, "_run", run)
-    monkeypatch.setattr(_shell, "_terraform_executable", lambda *_: "terraform")
+    monkeypatch.setattr(stage_run, "_run", run)
+    monkeypatch.setattr(stage_run, "_terraform_executable", lambda *_: "terraform")
 
     foundation_dir = tmp_path / "foundations" / "aws-eks"
-    assert _shell.terraform_output(foundation_dir, "aws_region") == "us-east-1"
+    assert stage_run.terraform_output(foundation_dir, "aws_region") == "us-east-1"
 
     assert captured["args"] == ["terraform", f"-chdir={foundation_dir}", "output", "-raw", "aws_region"]
     assert captured["env"] is None
@@ -615,10 +603,10 @@ def test_run_retry_retries_transient_command_errors(monkeypatch: pytest.MonkeyPa
             raise E2EError("temporary failure")
         return "ok"
 
-    monkeypatch.setattr(_shell, "_run", run)
-    monkeypatch.setattr(_shell.time, "sleep", lambda _delay: None)
+    monkeypatch.setattr(stage_run, "_run", run)
+    monkeypatch.setattr(stage_run.time, "sleep", lambda _delay: None)
 
-    assert _shell._run_retry(["kubectl", "cluster-info"], capture=True, attempts=2, delay=0) == "ok"
+    assert stage_run._run_retry(["kubectl", "cluster-info"], capture=True, attempts=2, delay=0) == "ok"
     assert attempts == 2
 
 
@@ -647,10 +635,10 @@ def test_run_retry_transient_kubectl_retries_transient_errors(monkeypatch: pytes
             raise E2EError(message)
         return "6"
 
-    monkeypatch.setattr(_shell, "_run", run)
-    monkeypatch.setattr(_shell.time, "sleep", lambda _delay: None)
+    monkeypatch.setattr(stage_run, "_run", run)
+    monkeypatch.setattr(stage_run.time, "sleep", lambda _delay: None)
 
-    assert _shell._run_retry_transient_kubectl(["kubectl", "exec"], attempts=3) == "6"
+    assert stage_run._run_retry_transient_kubectl(["kubectl", "exec"], attempts=3) == "6"
     assert attempts == 2
 
 
@@ -670,10 +658,10 @@ def test_run_retry_transient_kubectl_does_not_retry_query_errors(
         attempts += 1
         raise E2EError("Trino query failed: TABLE_NOT_FOUND")
 
-    monkeypatch.setattr(_shell, "_run", run)
+    monkeypatch.setattr(stage_run, "_run", run)
 
     with pytest.raises(E2EError, match="TABLE_NOT_FOUND"):
-        _shell._run_retry_transient_kubectl(["kubectl", "exec"], attempts=3)
+        stage_run._run_retry_transient_kubectl(["kubectl", "exec"], attempts=3)
     assert attempts == 1
 
 
@@ -735,7 +723,7 @@ def test_run_hands_the_expanded_kubeconfig_to_kubectl_under_an_explicit_environ(
     monkeypatch.setattr(_runner, "check_commands", lambda _cfg: None)
     monkeypatch.setattr(_runner, "prepare_kube_context", lambda _cfg, _kubeconfig: None)
     monkeypatch.setattr(
-        _runner, "check_pods_ready", lambda cfg: seen.append(_shell.kubectl(cfg, ["version"], capture=True).strip())
+        _runner, "check_pods_ready", lambda cfg: seen.append(stage_run.kubectl(cfg, ["version"], capture=True).strip())
     )
     monkeypatch.setattr(_runner, "run_smoke", lambda _cfg: None)
     monkeypatch.setattr(_runner, "run_full", lambda _cfg: None)
@@ -752,14 +740,14 @@ def test_configure_kubeconfig_returns_the_path_without_exporting_it(
     monkeypatch.delenv("KUBECONFIG", raising=False)
     monkeypatch.delenv("AWS_KUBECONFIG_PATH", raising=False)
 
-    path = _runner.configure_kubeconfig(e2e_cfg(tmp_path, env="aws", suite="smoke"))
+    path = stage_run.configure_kubeconfig(e2e_cfg(tmp_path, env="aws", suite="smoke"))
 
     assert path == tmp_path / ".tmp/kubeconfigs/aws.yaml"
     assert "KUBECONFIG" not in os.environ
 
 
 def test_run_returns_captured_stdout_and_layers_env_and_stdin() -> None:
-    out = _shell._run(
+    out = stage_run._run(
         ["sh", "-c", 'read line; printf "%s:%s" "$OLF_T" "$line"'],
         capture=True,
         env={"OLF_T": "v"},
@@ -771,15 +759,15 @@ def test_run_returns_captured_stdout_and_layers_env_and_stdin() -> None:
 def test_run_failure_carries_stderr_only_when_captured(capfd: pytest.CaptureFixture[str]) -> None:
     argv = ["sh", "-c", "echo oops >&2; exit 3"]
     with pytest.raises(E2EError, match="failed: oops"):
-        _shell._run(argv, capture=True)
+        stage_run._run(argv, capture=True)
     with pytest.raises(E2EError) as uncaptured:
-        _shell._run(argv)
+        stage_run._run(argv)
     assert str(uncaptured.value).strip().endswith("failed:")
     assert "oops" in capfd.readouterr().err  # uncaptured output still reaches the terminal
 
 
 def test_run_uncaptured_returns_empty_and_echoes_stdout(capfd: pytest.CaptureFixture[str]) -> None:
-    assert _shell._run(["sh", "-c", "echo hello"]) == ""
+    assert stage_run._run(["sh", "-c", "echo hello"]) == ""
     assert "hello" in capfd.readouterr().out
 
 
@@ -791,8 +779,8 @@ def test_prepare_kube_context_writes_the_ovhcloud_kubeconfig_through_the_backend
     cfg = dataclasses.replace(
         e2e_cfg(tmp_path, env="ovhcloud"), kube_context="k8s-demo-11111111-2222-3333-4444-555555555555"
     )
-    kubeconfig = _runner.configure_kubeconfig(cfg)
-    _runner.prepare_kube_context(cfg, kubeconfig)
+    kubeconfig = stage_run.configure_kubeconfig(cfg)
+    stage_run.prepare_kube_context(cfg, kubeconfig)
 
     assert written[0]["facts"].cluster_name == "k8s-demo"
     assert written[0]["path"] == kubeconfig
@@ -801,17 +789,16 @@ def test_prepare_kube_context_writes_the_ovhcloud_kubeconfig_through_the_backend
 def test_prepare_kube_context_writes_the_scaleway_kubeconfig_through_the_backend(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(_runner, "_run", lambda *_args, **_kwargs: "")
-    monkeypatch.setattr(_shell, "_run", lambda *_args, **_kwargs: "")
-    monkeypatch.setattr(_shell.time, "sleep", lambda _delay: None)
-    monkeypatch.setattr(_runner, "_kubectl_executable", lambda *_: "kubectl")
+    monkeypatch.setattr(stage_run, "_run", lambda *_args, **_kwargs: "")
+    monkeypatch.setattr(stage_run.time, "sleep", lambda _delay: None)
+    monkeypatch.setattr(stage_run, "_kubectl_executable", lambda *_: "kubectl")
     outputs = {
         "cluster_name": "k8s-demo",
         "kube_context": "k8s-demo-11111111-2222-3333-4444-555555555555",
     }
-    monkeypatch.setattr(_runner, "terraform_output", lambda _dir, name, **_: outputs[name])
-    monkeypatch.setattr(_runner, "terraform_output_json", lambda *_args, **_kwargs: {"region": "fr-par"})
-    monkeypatch.setattr(_runner, "_foundation_environ", lambda _provider, environ: dict(environ))
+    monkeypatch.setattr(stage_run, "terraform_output", lambda _dir, name, **_: outputs[name])
+    monkeypatch.setattr(stage_run, "terraform_output_json", lambda *_args, **_kwargs: {"region": "fr-par"})
+    monkeypatch.setattr(stage_run, "_foundation_environ", lambda _provider, environ: dict(environ))
     calls: list[dict] = []
     monkeypatch.setattr(
         "olf.infra.deployment.cloud.scaleway.ScalewayBackend.update_kubeconfig",
@@ -819,8 +806,8 @@ def test_prepare_kube_context_writes_the_scaleway_kubeconfig_through_the_backend
     )
 
     cfg = dataclasses.replace(e2e_cfg(tmp_path, env="scaleway"), kube_context=outputs["kube_context"])
-    kubeconfig = _runner.configure_kubeconfig(cfg)
-    _runner.prepare_kube_context(cfg, kubeconfig)
+    kubeconfig = stage_run.configure_kubeconfig(cfg)
+    stage_run.prepare_kube_context(cfg, kubeconfig)
 
     assert calls[0]["facts"].kube_context == outputs["kube_context"]
     assert calls[0]["facts"].scaleway_region == "fr-par"
@@ -828,14 +815,13 @@ def test_prepare_kube_context_writes_the_scaleway_kubeconfig_through_the_backend
 
 
 def _cloud_stubs(monkeypatch: pytest.MonkeyPatch, env: str) -> list[dict]:
-    monkeypatch.setattr(_runner, "_run", lambda *_args, **_kwargs: "")
-    monkeypatch.setattr(_shell, "_run", lambda *_args, **_kwargs: "")
-    monkeypatch.setattr(_shell.time, "sleep", lambda _delay: None)
-    monkeypatch.setattr(_runner, "_kubectl_executable", lambda *_: "kubectl")
+    monkeypatch.setattr(stage_run, "_run", lambda *_args, **_kwargs: "")
+    monkeypatch.setattr(stage_run.time, "sleep", lambda _delay: None)
+    monkeypatch.setattr(stage_run, "_kubectl_executable", lambda *_: "kubectl")
     outputs = {"cluster_name": "k8s-demo", "kube_context": "k8s-demo-11111111-2222-3333-4444-555555555555"}
-    monkeypatch.setattr(_runner, "terraform_output", lambda _dir, name, **_: outputs[name])
-    monkeypatch.setattr(_runner, "terraform_output_json", lambda *_args, **_kwargs: {"region": "fr-par"})
-    monkeypatch.setattr(_runner, "_foundation_environ", lambda _provider, environ: dict(environ))
+    monkeypatch.setattr(stage_run, "terraform_output", lambda _dir, name, **_: outputs[name])
+    monkeypatch.setattr(stage_run, "terraform_output_json", lambda *_args, **_kwargs: {"region": "fr-par"})
+    monkeypatch.setattr(stage_run, "_foundation_environ", lambda _provider, environ: dict(environ))
     written: list[dict] = []
 
     def update(_self, _tools, facts, *, kubeconfig_path, env):
@@ -869,8 +855,8 @@ def test_cloud_e2e_never_writes_into_the_operators_kubeconfig(
     written = _cloud_stubs(monkeypatch, env)
 
     cfg = e2e_cfg(tmp_path, env=env)
-    kubeconfig = _runner.configure_kubeconfig(cfg)
-    _runner.prepare_kube_context(cfg, kubeconfig)
+    kubeconfig = stage_run.configure_kubeconfig(cfg)
+    stage_run.prepare_kube_context(cfg, kubeconfig)
 
     assert operator.read_text() == "contexts:\n- name: prod\n"
     assert kubeconfig == tmp_path / f".tmp/kubeconfigs/{env}.yaml"
@@ -881,7 +867,7 @@ def test_ovhcloud_e2e_kubeconfig_path_can_be_chosen_with_its_own_variable(tmp_pa
     chosen = tmp_path / "chosen.yaml"
     cfg = dataclasses.replace(e2e_cfg(tmp_path, env="ovhcloud"), environ={"OVHCLOUD_KUBECONFIG_PATH": str(chosen)})
 
-    assert _runner.configure_kubeconfig(cfg) == chosen
+    assert stage_run.configure_kubeconfig(cfg) == chosen
 
 
 @pytest.mark.parametrize("env", CLOUD_ENVS)
@@ -891,8 +877,8 @@ def test_cloud_e2e_names_the_written_context_after_the_selected_one(
     _cloud_stubs(monkeypatch, env)
     cfg = dataclasses.replace(e2e_cfg(tmp_path, env=env), kube_context="review: blue")
 
-    kubeconfig = _runner.configure_kubeconfig(cfg)
-    _runner.prepare_kube_context(cfg, kubeconfig)
+    kubeconfig = stage_run.configure_kubeconfig(cfg)
+    stage_run.prepare_kube_context(cfg, kubeconfig)
 
     document = yaml.safe_load(kubeconfig.read_text())
     assert document["current-context"] == "review: blue"
@@ -903,8 +889,8 @@ def test_cloud_e2e_names_the_written_context_after_the_selected_one(
 def test_cloud_context_from_the_foundation_reaches_the_environment(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, env: str
 ) -> None:
-    monkeypatch.setattr(_runner, "terraform_output", lambda *_args, **_kwargs: "k8s-demo-uuid")
-    monkeypatch.setattr(_runner, "_foundation_environ", lambda _provider, environ: dict(environ))
+    monkeypatch.setattr(stage_run, "terraform_output", lambda *_args, **_kwargs: "k8s-demo-uuid")
+    monkeypatch.setattr(stage_run, "_foundation_environ", lambda _provider, environ: dict(environ))
     monkeypatch.setattr(_runner, "check_commands", lambda _cfg: None)
     monkeypatch.setattr(_runner, "prepare_kube_context", lambda *_args: None)
     monkeypatch.delenv("KUBE_CONTEXT", raising=False)
@@ -937,13 +923,13 @@ def test_cloud_contract_read_carries_the_state_credentials(
         seen.append(dict(environ))
         return {"shared": {}}
 
-    monkeypatch.setattr(_shell.contract_state, "load_provider_contracts", load)
+    monkeypatch.setattr(stage_run.contract_state, "load_provider_contracts", load)
     monkeypatch.setattr(
-        _shell, "backend_credentials", lambda provider, _environ: {"AWS_ACCESS_KEY_ID": f"mapped-{provider}"}
+        stage_run, "backend_credentials", lambda provider, _environ: {"AWS_ACCESS_KEY_ID": f"mapped-{provider}"}
     )
     cfg = dataclasses.replace(e2e_cfg(tmp_path, env=env), environ={"KEY": "key"})
 
-    _shell.load_provider_contracts_or_raise(cfg)
+    stage_run.load_provider_contracts_or_raise(cfg)
 
     assert seen[0]["AWS_ACCESS_KEY_ID"] == f"mapped-{env}"
 

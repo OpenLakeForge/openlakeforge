@@ -19,7 +19,7 @@ terraform {
 
 provider "kubernetes" {
   config_path    = local.kubeconfig_path
-  config_context = local.kubernetes_platform_contract.kube_context
+  config_context = local.kube_context
 }
 
 provider "helm" {
@@ -28,7 +28,7 @@ provider "helm" {
 
   kubernetes = {
     config_path    = local.kubeconfig_path
-    config_context = local.kubernetes_platform_contract.kube_context
+    config_context = local.kube_context
   }
 }
 
@@ -44,9 +44,7 @@ locals {
     ? abspath(pathexpand(var.helm_repository_config_path))
     : abspath("${path.root}/../../../../.tmp/helm/azure/repositories.yaml")
   )
-  artifact_base_uri     = "s3://${var.ops_bucket_name}"
-  log_base_uri          = "${local.artifact_base_uri}/logs"
-  run_artifact_base_uri = "${local.artifact_base_uri}/run-artifacts"
+  artifact_base_uri = "s3://${var.ops_bucket_name}"
   # Catalog namespaces themselves are not declared here. `olf infra catalog
   # sync-namespaces` reconciles them from the lakehouse inventory during
   # artifacts-deploy (ADR 0002); this root only records which naming model
@@ -67,8 +65,7 @@ locals {
   # The provider contract still exports the v2 single-stage shape, so one
   # stage has to be the one a runtime consumer resolves. DEV is that stage
   # wherever it is enabled -- every promotion sources from it (ADR 0011).
-  selected_stage           = contains(keys(local.enabled_stages), "dev") ? "dev" : sort(keys(local.enabled_stages))[0]
-  selected_stage_namespace = local.stage_namespaces[local.selected_stage]
+  selected_stage = contains(keys(local.enabled_stages), "dev") ? "dev" : sort(keys(local.enabled_stages))[0]
 
   stage_service_accounts = { for name in keys(local.enabled_stages) : name => "olf-${name}-runtime" }
   stage_storage = {

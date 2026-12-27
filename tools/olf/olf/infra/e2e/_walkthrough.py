@@ -33,8 +33,8 @@ from openlakeforge_services.dagster import DagsterRun
 from olf.common import config, log
 from olf.common.edge import pinned_address
 from olf.infra import access
+from olf.infra.dagster_jobs import dagster_client
 from olf.infra.e2e import _metrics as metrics
-from olf.infra.e2e._dagster import dagster_client
 from olf.infra.e2e._identity_github import dex_points_at_stub, github_stub, log_skip, stub_host
 from olf.infra.e2e._perimeter import PORTAL_REF
 from olf.infra.e2e._perimeter_bearer import LOGS_FLOOR, logs_admits

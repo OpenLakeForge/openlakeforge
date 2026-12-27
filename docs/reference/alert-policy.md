@@ -51,7 +51,7 @@ A rule that resolves to no route, neither its own `notify` nor
 `defaults.notify`, is an error. A product named in `match.product` must belong
 to the domain named in `match.domain`, unless the domain is `"*"`.
 
-A job that belongs to no product, such as `gold_maintenance`, is matched only by
+A job that belongs to no product, such as `iceberg_maintenance`, is matched only by
 a rule whose `domain` and `product` are both `"*"`.
 
 ## `when`

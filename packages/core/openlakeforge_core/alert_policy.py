@@ -25,7 +25,7 @@ ALERT_POLICY_API_VERSION = "openlakeforge.io/v1beta1"
 ALERT_POLICY_KIND = "AlertPolicy"
 STAGES = ("dev", "uat", "prod")
 WILDCARD = "*"
-# A product's Dagster job; jobs of no product (gold_maintenance, ...) are matched by the global rule only.
+# A product's Dagster job; jobs of no product (iceberg_maintenance, ...) are matched by the global rule only.
 JOB_SUFFIX = "_pipeline"
 
 _NAME = re.compile(r"^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$")

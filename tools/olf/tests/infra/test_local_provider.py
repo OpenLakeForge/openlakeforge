@@ -477,6 +477,7 @@ def test_doctor_names_the_lifecycle_rules_a_customer_store_needs_without_failing
     assert "platform/logs/v2/ after 30 days" in note.detail
     assert "alerts/history/ after 30 days" in note.detail
     assert "never alerts/state/" in note.detail
+    assert "On every bucket, abort unfinished multipart uploads after 7 days" in note.detail
 
 
 @pytest.mark.parametrize(

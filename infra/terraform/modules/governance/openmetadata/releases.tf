@@ -87,13 +87,8 @@ resource "helm_release" "openmetadata" {
       }
     }),
     ], local.oidc_ca == null ? [] : [
-    # The JVM does not read the system CA store, so a copy of its cacerts with
-    # the local CA added is built before the server (and its migration) start.
-    # The one issuer caller that keeps the public URL (ADR 0013, decision 8): its code exchange follows the discovery document, and 1.13.6's
-    # oidcClientConfig has no token-URL setting (checked against its schema:
-    # discoveryUri, serverUrl, customParams and callbackUrl only). Only the keys
-    # use the Service (main.tf).
-    # The provider itself is switched by `olf infra openmetadata deploy-metadata`, not here (main.tf).
+    # The JVM ignores the system CA store, so a copy of cacerts with the local CA is built before the server starts.
+    # 1.13.6 has no token-URL setting, so the code exchange keeps the public URL (ADR 0013, decision 8).
     yamlencode({
       extraVolumes = [
         { name = "olf-oidc-ca", configMap = { name = local.oidc_ca } },
@@ -137,12 +132,8 @@ resource "helm_release" "openmetadata" {
   ]
 }
 
-# OpenMetadata encrypts the credentials it stores (a stage's Superset service
-# connection password) with a Fernet key, and the chart's default is public. The key is created
-# in-cluster, only if missing, so Terraform never holds it (see
-# docs/architecture/identity/identity-credentials.md) and a redeploy does not rotate it:
-# rotating would make every stored credential undecryptable. A Fernet key is 32
-# random bytes, url-safe base64 encoded.
+# The chart's default Fernet key is public. This one is created in-cluster only if missing
+# (docs/architecture/identity/identity-credentials.md): rotating it makes stored credentials undecryptable.
 locals {
   fernet_secret = "${var.release_name}-fernet-key"
   fernet_script = <<-SH

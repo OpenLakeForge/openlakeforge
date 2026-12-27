@@ -134,23 +134,6 @@ locals {
     endpoint       = local.governance_enabled ? "http://${module.openmetadata[0].contract.service_name}.${module.openmetadata[0].contract.service_namespace}:${module.openmetadata[0].contract.http_port}" : null
   })
 
-  selected_stage_analytics = contains(keys(local.analytics_stages), local.selected_stage)
-
-  # `try`, not a conditional: indexing a for_each module with a key it does
-  # not have is an error even on the unselected branch of a ternary.
-  reporting_contract = merge(try(module.superset[local.selected_stage].contract, {}), {
-    enabled        = local.selected_stage_analytics
-    provider       = var.cloud_provider
-    implementation = "reporting.superset"
-    adapter        = "reporting.superset"
-    logical_name   = "bi_reporting"
-    auth_mode      = "local-development"
-    endpoint = try(
-      "http://${module.superset[local.selected_stage].contract.service_name}.${local.selected_stage_namespace}:${module.superset[local.selected_stage].contract.http_port}",
-      null,
-    )
-  })
-
   query_contract = {
     provider          = var.cloud_provider
     implementation    = "query.trino"

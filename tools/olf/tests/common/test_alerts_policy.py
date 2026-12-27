@@ -27,7 +27,7 @@ from openlakeforge_core.health import QualityObservation, RunObservation, RunSta
 T0 = datetime(2026, 11, 17, 12, 0, tzinfo=UTC)
 ORDERS = Scope(stage="prod", product="orders_pipeline")
 REFUNDS = Scope(stage="prod", product="refunds_pipeline")
-MAINTENANCE = Scope(stage="prod", product="gold_maintenance")
+MAINTENANCE = Scope(stage="prod", product="iceberg_maintenance")
 EVERYTHING = {"match": {"domain": "*", "product": "*"}, "when": {"run_failed": {}, "quality": {}, "freshness": {}}}
 
 

@@ -6,17 +6,9 @@
 locals {
   person_access_enabled = var.person_access != null
 
-  # A token whose groups map to no role would have an empty role set, which
-  # Polaris answers by activating every role of the principal. The connector
-  # id, which every token carries, is read as a role too and maps to
-  # olf-signed-in, a role with no grant, so the set is never empty.
-  #
-  # The chart writes these regexes into application.properties, where a
-  # backslash is an escape character: `\Q...\E` arrives as `Q...E` and matches
-  # nothing, so every token mapped to no role. A claim is matched literally
-  # instead by putting each character other than [A-Za-z0-9_:-] in a character
-  # class, which needs no backslash (variables.tf rejects the four characters a
-  # class cannot hold that way).
+  # An empty role set makes Polaris activate every role, so the connector id maps to olf-signed-in (ADR 0019 D7).
+  # Claims match through character classes: the chart's properties file drops backslashes, so `\Q...\E`
+  # matches nothing (variables.tf rejects the four characters a class cannot hold).
   person_claim_regex = {
     for claim in distinct(concat(flatten(values(try(var.person_access.role_mapping, {}))), compact([try(var.person_access.principal_name, "")]))) :
     claim => "^${join("", [for ch in split("", claim) : can(regex("^[A-Za-z0-9_:-]$", ch)) ? ch : "[${ch}]"])}$"
