@@ -93,6 +93,7 @@ from olf.infra.e2e._shell import (
 )
 from olf.infra.e2e._silver_serialization import check_silver_writes_serialized
 from olf.infra.e2e._sla import check_sla_compliance
+from olf.infra.e2e._storage_report import check_storage_report
 from olf.infra.e2e._token_lifetime import check_gold_outlasts_polaris_token
 from olf.infra.e2e._trino import (
     check_catalog_namespaces,
@@ -504,6 +505,7 @@ def full_assertions(cfg: E2EConfig) -> tuple[FullAssertion, ...]:
         FullAssertion("Silver and Gold tables", check_trino_tables_and_marts, "data"),
         FullAssertion("shared Silver tables written serially", check_silver_writes_serialized, "data"),
         FullAssertion("Silver and Gold maintenance", check_iceberg_maintenance, "data"),
+        FullAssertion("storage report against a direct listing", check_storage_report, "data"),
         FullAssertion("Gold build past the Polaris token lifetime", check_gold_outlasts_polaris_token, "data"),
         FullAssertion("Gold engine types and schema evolution", check_gold_conformance, "data"),
     ]

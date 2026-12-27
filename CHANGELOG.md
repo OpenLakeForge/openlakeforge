@@ -38,6 +38,9 @@ for how a release is cut and verified.
 
 ### Added
 
+- `olf infra storage report --stage <stage>` reports bytes, objects, file-size ranges and unfinished
+  uploads of a stage's Bronze, Silver, Gold and ops storage, listed by the stage's own identity (#2159).
+
 - A published `scaleway` or `ovhcloud` stack deploys the platform API at `/api`, validating every
   token against its issuer, so `olf runs list` and the Portal's run views work for a signed-in
   person. `olf query` there is still not served. Apply the platform to take effect; a published
