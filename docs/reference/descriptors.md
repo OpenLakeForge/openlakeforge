@@ -552,7 +552,8 @@ Each term:
 
 `status` takes OpenMetadata's `EntityStatus` values. When a term declares
 one, the deploy suspends OpenMetadata's glossary term approval workflow, which
-otherwise owns every term's status, and writes the statuses last. A term is
+otherwise owns every term's status, and writes the statuses last. Suspended, the
+workflow approves no term, including one a person creates there. A term is
 referenced as `<glossary>.<Term>`, for example `sales.NetRevenue`, whether or
 not it has a `parent`.
 
