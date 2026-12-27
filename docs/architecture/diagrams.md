@@ -167,7 +167,7 @@ to end.*
 Raw data lands in Bronze as-is via dlt (CSV in the seed products, any raw source); the
 domain's Floe Job validates it against the contract and commits Silver Iceberg tables
 through the catalog; dbt builds the Gold marts with the SQL executing **in Trino**
-(dbt-trino). The catalog — Polaris, or AWS Glue on the AWS POC — spans both curated
+(dbt-trino). The catalog — AWS Glue on AWS, Polaris everywhere else — spans both curated
 layers: per-product namespaces, allowed locations, and every write committed through it,
 never to raw paths. Rejected rows are quarantined as CSV; exit code 0 covers
 `success_or_rejected`.
@@ -185,19 +185,19 @@ The modularity chart. The engines across the top are byte-identical in every dep
 Provider-contract v3 supplies shared platform bindings plus a selected stage's endpoint,
 storage, catalog, and identity bindings. The matrix records the stable capability fields
 (`catalog_type`, buckets, Secret references) and the adapter selected in each target.
-Every root (local, AWS, Azure) emits this v3 shape, with one stage entry per enabled
-stage.
+Every root (`local`, `s3-cloud`, `aws-poc`, `azure-poc`) emits this v3 shape, with one
+stage entry per enabled stage. `local` serves local and on-prem, `s3-cloud` serves
+Scaleway and OVHcloud.
 
 Cell colour is the argument: grey means the module is the same one `local` uses, orange
-means it was swapped. **`azure-poc` instantiates the same seven platform modules as
-`local`** — SeaweedFS, Polaris, PostgreSQL, Trino, OpenMetadata, Superset, Dagster all
-reuse the identical modules — and `contracts.tf` pins that with a `check
-"azure_poc_keeps_s3_compatible_storage"` block. But the foundation root (AKS vs kind),
-artifact registry (ACR vs kind image load), and identity adapter (AKS OIDC-ready vs local
-dev credentials) do differ from the foundation's perspective; since the matrix groups
-artifacts and foundation together, two Azure cells appear orange. `aws-poc` swaps a
-different set: exactly three platform modules (`storage/aws-s3`, `catalog/aws-glue`,
-`storage/rds-postgresql`) and reuses Trino, OpenMetadata, Superset, Dagster.
+means it was swapped. `s3-cloud` swaps the object store, the foundation and the registry,
+and keeps Polaris, PostgreSQL and the engines. **`azure-poc` instantiates the same modules as `local`**
+for SeaweedFS, Polaris, PostgreSQL, Trino, OpenMetadata, Superset and Dagster, and
+`contracts.tf` pins the object store with a `check
+"azure_poc_keeps_s3_compatible_storage"` block. Its foundation (AKS), registry (ACR) and
+identity adapter (AKS OIDC-ready) differ, so two Azure cells are orange. `aws-poc` swaps a
+different set (`storage/aws-s3`, `catalog/aws-glue`, `storage/rds-postgresql`) and reuses
+Trino, OpenMetadata, Superset, Dagster.
 
 ![Provider Contracts](diagrams/chart5-provider-contracts.svg)
 
@@ -211,22 +211,23 @@ different set: exactly three platform modules (`storage/aws-s3`, `catalog/aws-gl
 
 ## Provider portability
 
-| Contract | Local | Azure POC | AWS POC |
-| --- | --- | --- | --- |
-| Foundation | kind, 1 control-plane + 2 workers | AKS + ACR | VPC + EKS + node group + ECR |
-| Object storage | SeaweedFS in-cluster | SeaweedFS on AKS | **S3** |
-| Metadata database | PostgreSQL in-cluster | PostgreSQL in-cluster | **RDS PostgreSQL** |
-| Iceberg catalog | Polaris REST | Polaris REST | **AWS Glue** |
-| Container registry | kind image load | ACR | ECR |
-| Workload identity | Kubernetes service account | AKS OIDC readiness | **EKS Pod Identity** — no static keys |
-| Query + Gold engine | Trino | Trino | Trino |
+| Contract | Local and on-prem | Scaleway and OVHcloud | Azure (preview) | AWS (preview) |
+| --- | --- | --- | --- | --- |
+| Foundation | kind, 1 control-plane + 2 workers; on-prem: your cluster | Kapsule or MKS | AKS + ACR | VPC + EKS + node group + ECR |
+| Object storage | SeaweedFS in-cluster; on-prem may use your own S3 store | Object Storage, keys, no STS | SeaweedFS on AKS | **S3** |
+| Metadata database | PostgreSQL in-cluster | PostgreSQL in-cluster | PostgreSQL in-cluster | **RDS PostgreSQL** |
+| Iceberg catalog | Polaris REST | Polaris REST | Polaris REST | **AWS Glue** |
+| Container registry | kind image load; on-prem: registry pull | A registry you name | ACR | ECR |
+| Workload identity | Kubernetes service account | Kubernetes service account | AKS OIDC readiness | **EKS Pod Identity** — no static keys |
+| Query + Gold engine | Trino | Trino | Trino | Trino |
 
 `catalog_type` is the one field consumers branch on: `rest` selects the Polaris runtime
 profile, `glue` the native Glue profile. Naming stays stable across Glue's two-level
 model, so SQL and dbt models are unchanged. Not implemented (declared future adapters):
-Vault/External Secrets, Athena, Lake Formation and remote Terraform state.
-Traefik, cert-manager and the Dex identity issuer run on the local profile only
-(ADR 0013, ADR 0014); AWS and Azure still use port-forward. OpenLineage is live, not deferred — Floe and dbt-trino emit lineage
+Vault/External Secrets, Athena and Lake Formation.
+Traefik, cert-manager and the Dex identity issuer are wired in the `local` and `s3-cloud`
+roots only (ADR 0013, ADR 0014); AWS and Azure still use port-forward. OpenLineage is
+live, not deferred — Floe and dbt-trino emit lineage
 events directly to OpenMetadata's native `openlineage` endpoint. The governance bootstrap
 creates the endpoint credentials; runners receive them only through Secret references.
 [ADR 0007](../adr/0007-governance-and-lineage.md) D6 binds it: lineage comes
