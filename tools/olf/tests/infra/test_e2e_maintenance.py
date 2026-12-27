@@ -293,6 +293,17 @@ def test_maintenance_needs_materialised_tables(monkeypatch: pytest.MonkeyPatch, 
     assert stack.launches == []
 
 
+def test_compaction_must_have_examined_every_gold_table() -> None:
+    healthy = {"schema": "sales_gold", "table": "daily", "compaction": "healthy"}
+    _maintenance.check_compaction_result({"compaction": [healthy]}, [_GOLD])
+
+    with pytest.raises(E2EError, match="sales_gold.weekly: no result"):
+        _maintenance.check_compaction_result({"compaction": [healthy]}, [_GOLD, ("sales_gold", "weekly")])
+    unread = {"schema": "sales_gold", "table": "daily", "error": "PermissionDenied"}
+    with pytest.raises(E2EError, match="sales_gold.daily: PermissionDenied"):
+        _maintenance.check_compaction_result({"compaction": [unread]}, [_GOLD])
+
+
 def test_gold_result_names_the_tool_that_maintained_it() -> None:
     before = {_GOLD: (12, 5)}
     good = _gold(dry_run=False)
