@@ -48,7 +48,7 @@ from openlakeforge_core.job_profiles import (
 )
 from openlakeforge_core.run_usage import DBT_OP_SUFFIX
 
-from openlakeforge_runtime import gold_maintenance
+from openlakeforge_runtime import gold_compaction, gold_maintenance
 from openlakeforge_runtime.bronze_csv import BronzeLoadResult
 from openlakeforge_runtime.bronze_retry import DEFAULT_BRONZE_RETRY_ATTEMPTS, call_with_transient_retry
 from openlakeforge_runtime.dbt.render_profiles import (
@@ -522,7 +522,21 @@ _GOLD_MAINTENANCE_CONFIG = {
     "older_than_days": Field(int, default_value=7),
     "retain_last": Field(int, default_value=10),
     "orphan_delay_days": Field(int, default_value=gold_maintenance.MIN_RETENTION_DAYS),
+    "compact": Field(bool, default_value=False),
 }
+
+
+def _compact_gold(context, catalog, schemas: list[str], *, dry_run: bool) -> list[dict]:
+    """`compact_gold`, with a failure of the tool itself as a result, so expiry and cleanup still run."""
+
+    def log(message: str, fields: dict) -> None:
+        log_event(context.log, message=message, service="dagster", tool="bergman", **fields)
+
+    try:
+        return gold_compaction.compact_gold(catalog, schemas, dry_run=dry_run, log=log)
+    except Exception as error:
+        log("Gold compaction failed", {"error": str(error)})
+        return [{"error": str(error)}]
 
 
 @op(config_schema=_GOLD_MAINTENANCE_CONFIG)
@@ -538,13 +552,19 @@ def maintain_gold(context) -> None:
     }
     # Where Polaris catalogs Gold the run pod maintains it with Floe; Glue and Azure keep Trino.
     tool = "pyiceberg" if gold_maintenance.uses_pyiceberg() else "trino"
+    if config["compact"] and tool != "pyiceberg":
+        raise Failure("compact=true needs Gold cataloged in Polaris (local, onprem, scaleway or ovhcloud)")
 
     def log(message: str, fields: dict) -> None:
         log_event(context.log, message=message, service="dagster", tool=tool, **fields)
 
+    compacted: list[dict] = []
     if tool == "pyiceberg":
+        catalog = gold_maintenance.open_catalog()
+        if config["compact"]:
+            compacted = _compact_gold(context, catalog, schemas, dry_run=config["dry_run"])
         results = gold_maintenance.maintain_gold_iceberg(
-            gold_maintenance.open_catalog(),
+            catalog,
             schemas,
             storage=gold_maintenance.storage_definition(),
             log=log,
@@ -564,7 +584,19 @@ def maintain_gold(context) -> None:
         summary["orphan_bytes"] = sum(result.get("orphan_bytes", 0) for result in results)
     log_event(context.log, message="Maintained Gold tables", service="dagster", tool=tool, **summary)
     # The tool goes in the metadata only: the log line above already carries it as a field of its own.
-    context.add_output_metadata({**summary, "tool": tool, "results": MetadataValue.json(results)})
+    context.add_output_metadata(
+        {
+            **summary,
+            "tool": tool,
+            "results": MetadataValue.json(results),
+            **({"compaction": MetadataValue.json(compacted)} if config["compact"] else {}),
+        }
+    )
+    not_compacted = [result for result in compacted if "error" in result]
+    if not_compacted:
+        raise Failure(
+            f"Gold compaction failed for {len(not_compacted)} tables and maintenance for {len(failed)}; rerun is safe"
+        )
     if failed:
         raise Failure(f"Gold maintenance failed for {len(failed)} of {len(results)} tables; rerun is safe")
 
@@ -572,7 +604,10 @@ def maintain_gold(context) -> None:
 def _gold_maintenance_job() -> JobDefinition:
     @job(name="gold_maintenance", tags=_run_sized({}, _job_size("gold_maintenance")))
     def gold_maintenance():
-        """Expire old snapshots and remove orphan files of the Gold tables: with Floe on Polaris, else through Trino."""
+        """Expire old snapshots and remove orphan files of the Gold tables: with Floe on Polaris, else through Trino.
+
+        On Polaris, `compact: true` first rewrites small files with Bergman.
+        """
         maintain_gold()
 
     return gold_maintenance
