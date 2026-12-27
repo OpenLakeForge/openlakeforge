@@ -3,7 +3,8 @@ from pathlib import Path
 import pytest
 from conftest import E2E_INVENTORY, e2e_cfg
 
-from olf.infra.e2e import _preflight, _shell
+from olf.infra import stage_run
+from olf.infra.e2e import _preflight
 
 EXPECTED_GLUE_SCHEMAS = E2E_INVENTORY.silver_namespace_names | E2E_INVENTORY.gold_namespace_names
 
@@ -44,9 +45,9 @@ def test_aws_storage_and_glue_smoke_check_uses_bucket_and_databases(
     monkeypatch.setenv("OPENLAKEFORGE_QUERY_TRINO_CATALOG", "lakehouse_dev")
     monkeypatch.setattr(_preflight, "load_provider_contracts_or_raise", lambda _cfg: provider_contracts)
     # aws_stack_region (called by check_aws_storage_and_glue) calls terraform_output
-    # internally within _shell's own module namespace, not _preflight's.
+    # internally within stage_run's own module namespace, not _preflight's.
     monkeypatch.setattr(
-        _shell, "terraform_output", lambda _dir, name, **_: "eu-central-1" if name == "aws_region" else ""
+        stage_run, "terraform_output", lambda _dir, name, **_: "eu-central-1" if name == "aws_region" else ""
     )
 
     class Session:
@@ -79,7 +80,7 @@ def test_aws_storage_and_glue_smoke_check_uses_the_requested_stage(
     monkeypatch.setenv("OPENLAKEFORGE_QUERY_TRINO_CATALOG", "lakehouse_prod")
     monkeypatch.setattr(_preflight, "load_provider_contracts_or_raise", lambda _cfg: provider_contracts)
     monkeypatch.setattr(
-        _shell, "terraform_output", lambda _dir, name, **_: "eu-central-1" if name == "aws_region" else ""
+        stage_run, "terraform_output", lambda _dir, name, **_: "eu-central-1" if name == "aws_region" else ""
     )
 
     class Session:
@@ -98,7 +99,7 @@ def test_aws_storage_and_glue_smoke_check_uses_the_requested_stage(
 def test_aws_stack_region_prefers_foundation_output(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("AWS_REGION", "us-east-1")
     monkeypatch.setattr(
-        _shell, "terraform_output", lambda _dir, name, **_: "eu-central-1" if name == "aws_region" else ""
+        stage_run, "terraform_output", lambda _dir, name, **_: "eu-central-1" if name == "aws_region" else ""
     )
 
-    assert _shell.aws_stack_region(e2e_cfg(tmp_path, env="aws", suite="smoke")) == "eu-central-1"
+    assert stage_run.aws_stack_region(e2e_cfg(tmp_path, env="aws", suite="smoke")) == "eu-central-1"

@@ -257,6 +257,40 @@ run "days_are_at_most_the_profile_limit" {
   expect_failures = [var.object_retention]
 }
 
+run "unfinished_uploads_are_removed_daily_after_7_days" {
+  command = plan
+
+  assert {
+    condition = (
+      kubernetes_cron_job_v1.upload_cleanup.spec[0].schedule == "17 3 * * *"
+      && kubernetes_cron_job_v1.upload_cleanup.spec[0].concurrency_policy == "Forbid"
+      && strcontains(kubernetes_cron_job_v1.upload_cleanup.spec[0].job_template[0].spec[0].template[0].spec[0].container[0].args[0], "'s3.clean.uploads -timeAgo=168h' | /usr/bin/weed shell")
+    )
+    error_message = "once a day, uploads unfinished for 168h are removed"
+  }
+
+  assert {
+    condition = (
+      kubernetes_cron_job_v1.upload_cleanup.spec[0].job_template[0].spec[0].template[0].metadata[0].labels["openlakeforge.io/job"] == "bucket-bootstrap"
+      && kubernetes_cron_job_v1.upload_cleanup.spec[0].job_template[0].spec[0].template[0].metadata[0].labels["app.kubernetes.io/name"] == "seaweedfs"
+      && !contains(keys(kubernetes_cron_job_v1.upload_cleanup.spec[0].job_template[0].spec[0].template[0].metadata[0].labels), "openlakeforge.io/readiness")
+    )
+    error_message = "the F17 flow admits the pod, and a failed run does not block platform readiness"
+  }
+
+  assert {
+    condition = (
+      !kubernetes_cron_job_v1.upload_cleanup.spec[0].job_template[0].spec[0].template[0].spec[0].automount_service_account_token
+      && kubernetes_cron_job_v1.upload_cleanup.spec[0].job_template[0].spec[0].template[0].spec[0].security_context[0].run_as_non_root
+      && kubernetes_cron_job_v1.upload_cleanup.spec[0].job_template[0].spec[0].template[0].spec[0].security_context[0].run_as_user == "1000"
+      && kubernetes_cron_job_v1.upload_cleanup.spec[0].job_template[0].spec[0].template[0].spec[0].security_context[0].seccomp_profile[0].type == "RuntimeDefault"
+      && !kubernetes_cron_job_v1.upload_cleanup.spec[0].job_template[0].spec[0].template[0].spec[0].container[0].security_context[0].allow_privilege_escalation
+      && kubernetes_cron_job_v1.upload_cleanup.spec[0].job_template[0].spec[0].template[0].spec[0].container[0].security_context[0].capabilities[0].drop == tolist(["ALL"])
+    )
+    error_message = "the pod meets Pod Security restricted and holds no Kubernetes API token"
+  }
+}
+
 # ADR 0017: SeaweedFS admits only the pods a flow row of release/network-flows.yaml names, so the Job's pod labels
 # must contain every label of a row's source that reaches the master (9333) and the filer (8888).
 run "the_job_is_admitted_to_the_master_and_filer" {
