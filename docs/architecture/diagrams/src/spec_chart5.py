@@ -2,14 +2,14 @@
 """Chart 5 — Provider Contracts. Engines consume the v3 shared platform and
 selected-stage bindings, which resolve to a different adapter per deployment
 target. Grey means the Terraform module is the same one local uses; orange means
-it was swapped. Current Terraform roots still emit v2 during the v3 transition.
+it was swapped. One column per Terraform root.
 Sources: contracts.tf and docs/architecture/provider-contracts.md."""
 
 from pathlib import Path
 from k8ssvg import Chart, C
 
 c = Chart(
-    1180,
+    1460,
     830,
     "Provider Contracts",
     "v3 shared platform + selected stage · engines consume interfaces, never implementations",
@@ -17,10 +17,10 @@ c = Chart(
 
 LABEL_X, LABEL_W = 52, 248
 COL_W, COL_GAP = 270, 10
-COL_X = [310, 590, 870]
+COL_X = [310, 590, 870, 1150]
 
 # ---------- engines band ----------
-c.box(52, 100, 1076, 158, "Engines — identical in all three targets", color="platform", fill="#FFFFFF", title_size=13)
+c.box(52, 100, 1356, 158, "Engines — identical in all six providers", color="platform", fill="#FFFFFF", title_size=13)
 ENGINES = [
     ("deploy", "Dagster", "blue"),
     ("deploy", "Trino", "blue"),
@@ -30,16 +30,21 @@ ENGINES = [
     ("deploy", "OpenMetadata", "blue"),
 ]
 for i, (kind, name, variant) in enumerate(ENGINES):
-    c.icon(52 + 1076 * (i + 0.5) / 6, 138, kind, name, size=44, variant=variant)
-c.label(590, 244, "same images · same Helm charts · same SQL · same contracts", size=11, anchor="middle")
+    c.icon(52 + 1356 * (i + 0.5) / 6, 138, kind, name, size=44, variant=variant)
+c.label(730, 244, "same images · same Helm charts · same SQL · same contracts", size=11, anchor="middle")
 
 # ---------- connector ----------
-c.edge([(590, 258), (590, 300)], color="platform", width=3)
-c.label(602, 282, "shared fields + selected stage", size=10.5, mono=True, color=C["platform"])
+c.edge([(730, 258), (730, 300)], color="platform", width=3)
+c.label(742, 282, "shared fields + selected stage", size=10.5, mono=True, color=C["platform"])
 
 # ---------- matrix header ----------
 HEAD_Y = 312
-HEADERS = [("Local · kind", "storage"), ("Azure POC · AKS", "storage"), ("AWS POC · EKS", "managed")]
+HEADERS = [
+    ("Local and on-prem", "storage"),
+    ("Scaleway and OVHcloud", "storage"),
+    ("Azure (preview)", "storage"),
+    ("AWS (preview)", "managed"),
+]
 c.label(LABEL_X + 4, HEAD_Y + 20, "contract", size=12, weight="700", color=C["control"])
 c.label(LABEL_X + 4, HEAD_Y + 36, "what consumers read", size=10, mono=True)
 for x, (name, col) in zip(COL_X, HEADERS):
@@ -52,7 +57,8 @@ ROWS = [
         "storage",
         "endpoint · buckets · region",
         [
-            ("SeaweedFS S3 :8333", "storage/seaweedfs", True),
+            ("SeaweedFS · your S3 on-prem", "storage/seaweedfs", True),
+            ("Object Storage · keys, no STS", "storage/{scaleway,ovhcloud}-object-storage", False),
             ("SeaweedFS S3 on AKS", "storage/seaweedfs", True),
             ("Amazon S3", "storage/aws-s3", False),
         ],
@@ -61,8 +67,9 @@ ROWS = [
         "catalog",
         "catalog_type · uri · warehouse",
         [
-            ("Polaris REST 1.4.1", "catalog/polaris", True),
-            ("Polaris REST 1.4.1", "catalog/polaris", True),
+            ("Polaris REST", "catalog/polaris", True),
+            ("Polaris REST", "catalog/polaris", True),
+            ("Polaris REST", "catalog/polaris", True),
             ("AWS Glue", "catalog/aws-glue", False),
         ],
     ),
@@ -72,6 +79,7 @@ ROWS = [
         [
             ("PostgreSQL in-cluster", "storage/postgresql", True),
             ("PostgreSQL in-cluster", "storage/postgresql", True),
+            ("PostgreSQL in-cluster", "storage/postgresql", True),
             ("RDS PostgreSQL", "storage/rds-postgresql", False),
         ],
     ),
@@ -79,7 +87,8 @@ ROWS = [
         "artifacts + images",
         "registry · artifact base URI",
         [
-            ("kind image load", "foundations/local-kind", True),
+            ("kind load · registry pull on-prem", "foundations/local-kind", True),
+            ("Your registry · Object Storage", "foundations: Kapsule · MKS", False),
             ("ACR push", "foundations/azure-aks", False),
             ("ECR · S3", "foundations/aws-eks", False),
         ],
@@ -88,7 +97,8 @@ ROWS = [
         "identity + secrets",
         "principals · secret names",
         [
-            ("K8s Secrets (dev-only)", "identity.local_development_credentials", True),
+            ("K8s Secrets · optional sign-in", "identity.none · identity.oidc", True),
+            ("K8s Secrets · optional sign-in", "identity.kubernetes_service_account · oidc", True),
             ("K8s Secrets · AKS OIDC ready", "identity.azure_workload_identity_ready", False),
             ("EKS Pod Identity", "identity.aws_pod_identity", False),
         ],

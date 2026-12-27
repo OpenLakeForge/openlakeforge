@@ -246,7 +246,7 @@ def default_kube_context(env: str, foundation_state_path: Path | None = None) ->
     """The same `KUBE_CONTEXT` fallback as `olf.infra.e2e._runner`.
 
     It must match: `applied_contract_environment` always sets the variable, so an empty value would be exported."""
-    from olf.infra.e2e._shell import ENVIRONMENTS
+    from olf.infra.stage_run import ENVIRONMENTS
 
     return ENVIRONMENTS[env].default_context(os.environ, foundation_state_path)
 

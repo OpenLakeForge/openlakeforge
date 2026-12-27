@@ -7,7 +7,8 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-from olf.infra.e2e import _network, _shell
+from olf.infra import stage_run
+from olf.infra.e2e import _network
 from olf.infra.e2e._network import PROTECTED, judge_probes, positive_probes, rbac_denials, stage_wide, workload_ports
 from olf.infra.e2e._shell import E2EError
 
@@ -336,9 +337,9 @@ def test_a_probe_cut_off_by_a_transient_api_error_is_run_again(monkeypatch: pyte
             raise error
         return "tc=0.000000 rc=7"
 
-    monkeypatch.setattr(_shell, "_kubectl_adapter", lambda _env: SimpleNamespace(argv=lambda args, context: args))
-    monkeypatch.setattr(_shell, "_run", run)
-    monkeypatch.setattr(_shell.time, "sleep", lambda _delay: None)
+    monkeypatch.setattr(stage_run, "_kubectl_adapter", lambda _env: SimpleNamespace(argv=lambda args, context: args))
+    monkeypatch.setattr(stage_run, "_run", run)
+    monkeypatch.setattr(stage_run.time, "sleep", lambda _delay: None)
     cfg = SimpleNamespace(environ={}, kube_context="ctx")
     assert _network._connect(cfg, "olf-system", "p", "10.0.0.1", 8333) == 7  # type: ignore[arg-type]
 

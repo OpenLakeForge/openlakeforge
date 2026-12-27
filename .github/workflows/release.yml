@@ -198,75 +198,27 @@ jobs:
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
 
-      - name: Download the project-code release assets
+      - name: Download the published images' release assets
         if: needs.prepare.outputs.dry_run == 'false'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: release-assets-project-code
+          pattern: release-assets-*
           path: artifacts
+          merge-multiple: true
 
-      - name: Pin the published example image in the payload catalog
-        # The catalog cannot hold the digest of the image built from its own commit, so the release stamps it in
-        # here, before the payload is built: `olf infra deploy` then pulls exactly the image whose lakehouse_code it ships.
+      - name: Pin the published images in the payload catalog
+        # The catalog cannot hold the digest of an image built from its own commit, so the release stamps it in here,
+        # before the payload is built: `olf infra deploy` then pulls exactly the images this release published.
         if: needs.prepare.outputs.dry_run == 'false'
         run: |
           set -euo pipefail
-          reference="$(cat artifacts/project-code.digest.txt)"
-          pinned="${reference%@*}:${{ needs.prepare.outputs.version }}@${reference#*@}"
-          sed -i "s|^    project_code_base:.*|&\n    project_code: ${pinned}|" release/component-catalog.yaml
-          grep -q "^    project_code: ${pinned}$" release/component-catalog.yaml
-
-      - name: Download the platform-api release assets
-        if: needs.prepare.outputs.dry_run == 'false'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: release-assets-platform-api
-          path: artifacts
-
-      - name: Pin the published platform API image in the payload catalog
-        # The repository pins the previous release's image (bumped after each release); the payload deploys this one's.
-        if: needs.prepare.outputs.dry_run == 'false'
-        run: |
-          set -euo pipefail
-          reference="$(cat artifacts/platform-api.digest.txt)"
-          pinned="${reference%@*}:${{ needs.prepare.outputs.version }}@${reference#*@}"
-          sed -i "s|^    platform_api:.*|    platform_api: ${pinned}|" release/component-catalog.yaml
-          grep -q "^    platform_api: ${pinned}$" release/component-catalog.yaml
-
-      - name: Download the duckdb-query release assets
-        if: needs.prepare.outputs.dry_run == 'false'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: release-assets-duckdb-query
-          path: artifacts
-
-      - name: Pin the published DuckDB query image in the payload catalog
-        # No release has published it yet, so the repository catalog carries no pin to bump (as for project_code); the
-        # payload deploys exactly this release's image.
-        if: needs.prepare.outputs.dry_run == 'false'
-        run: |
-          set -euo pipefail
-          reference="$(cat artifacts/duckdb-query.digest.txt)"
-          pinned="${reference%@*}:${{ needs.prepare.outputs.version }}@${reference#*@}"
-          sed -i "s|^    platform_api:.*|&\n    duckdb_query: ${pinned}|" release/component-catalog.yaml
-          grep -q "^    duckdb_query: ${pinned}$" release/component-catalog.yaml
-
-      - name: Download the query-gateway release assets
-        if: needs.prepare.outputs.dry_run == 'false'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: release-assets-query-gateway
-          path: artifacts
-
-      - name: Pin the published query gateway image in the payload catalog
-        # Stamped like duckdb_query: the repository catalog carries no pin to bump.
-        if: needs.prepare.outputs.dry_run == 'false'
-        run: |
-          set -euo pipefail
-          reference="$(cat artifacts/query-gateway.digest.txt)"
-          pinned="${reference%@*}:${{ needs.prepare.outputs.version }}@${reference#*@}"
-          sed -i "s|^    duckdb_query:.*|&\n    query_gateway: ${pinned}|" release/component-catalog.yaml
-          grep -q "^    query_gateway: ${pinned}$" release/component-catalog.yaml
+          for image in project-code platform-api duckdb-query query-gateway; do
+            key="${image//-/_}"
+            reference="$(cat "artifacts/${image}.digest.txt")"
+            pinned="${reference%@*}:${{ needs.prepare.outputs.version }}@${reference#*@}"
+            sed -i -e "/^    ${key}:/d" -e "s|^  images:$|&\n    ${key}: ${pinned}|" release/component-catalog.yaml
+            grep -q "^    ${key}: ${pinned}$" release/component-catalog.yaml
+          done
 
       - name: Setup Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
