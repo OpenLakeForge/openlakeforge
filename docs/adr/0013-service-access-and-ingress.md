@@ -46,14 +46,16 @@ in `tools/olf/olf/common/provider_contracts/_v3.py` and the routes in
 `infra/terraform/environments/local/contracts.tf`.
 
 **D3. The provider contract carries the routes, and consumers read URLs only
-from it.** `shared.access` gains `base_domain`, `tls`, `tls_mode` and
-`routes`, declared together or not at all, so a port-forward contract still
-parses. `routes` is keyed by the service's existing contract ref, so a route
-for a disabled capability or an unknown service is rejected. `olf` rejects a
-contract whose `base_domain` or `tls` differs from the resolved profile.
-Consumers never assume fixed ports. Field reference and the `tls_mode` mapping:
-[`shared.access`](../architecture/provider-contracts.md#sharedaccess).
-Enforced by: `tools/olf/olf/common/provider_contracts/_v3.py`.
+from it.** `shared.access` gains `base_domain`, `tls`, `tls_mode` and `routes`,
+declared together or not at all, so a port-forward contract still parses.
+`tls_mode` follows `tls` one to one: `none` for `none`, `ingress-terminated` for
+`local-ca`, `edge-terminated` for `external`. `routes` is keyed by the service's
+existing contract ref, so a route for a disabled capability or an unknown
+service is rejected. `olf` rejects a contract whose `base_domain` or `tls`
+differs from the resolved profile. Consumers never assume fixed ports. Field
+reference:
+[`shared.access`](../architecture/provider-contracts.md#sharedaccess). Enforced
+by: `tools/olf/olf/common/provider_contracts/_v3.py`.
 
 **D4. Internal endpoints cannot be user-facing.** Only orchestration,
 reporting, governance, query, identity and portal may be routed with
