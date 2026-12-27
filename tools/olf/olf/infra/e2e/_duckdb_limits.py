@@ -24,16 +24,20 @@ from olf.common.tooling.process import PIPE, Popen, ProcessRunner
 from olf.infra.e2e._cli_session import _sign_in, cli_instance
 from olf.infra.e2e._duckdb import (
     ANALYST,
+    ENGINEER,
     LOGINS,
     SLOW_SQL,
     Claim,
     Client,
+    _gateway_env_now,
     _gold_name,
     _namespace,
     _only_claim,
     _people,
     _pod_exists,
+    _set_gateway_env,
     _stage,
+    _submit_after_restart,
     _wait_for_pod_end,
     claims,
     diagnosed,
@@ -45,6 +49,9 @@ from olf.infra.e2e._shell import E2EConfig, E2EError, kubectl, load_provider_con
 # A list cannot spill, so this needs more than DuckDB's `memory_limit` (60% of the pod's) and is refused.
 OVER_MEMORY_SQL = "select len(list(range)) from range(200000000)"
 OVER_MEMORY_SECONDS = 60
+TIME_LIMIT_ENV = "OPENLAKEFORGE_QUERY_GATEWAY_TIME_LIMIT_SECONDS"
+TIME_LIMIT_SECONDS = 30
+TIME_LIMIT_GRACE_SECONDS = 20  # the gateway takes about 4 s to give up on a pod that is still computing
 # Large enough to spill, small enough for the 1 GiB emptyDir it spills to.
 HEAVY_GROUPS = 10_000_000
 HEAVY_ROWS = 50_000_000
@@ -345,6 +352,43 @@ def check_duckdb_memory_limit(cfg: E2EConfig) -> None:
             raise E2EError(f"the refused query cost the analyst their pod: {claim.name} became {after.name}")
 
 
+@diagnosed
+def check_duckdb_time_limit(cfg: E2EConfig) -> None:
+    """With the gateway's time limit cut to 30 s, a query still computing is stopped and its person told why, while
+    another person's query answers. Set on the Deployment and put back, like the idle TTL."""
+    log.step(f"Cutting the gateway's time limit to {TIME_LIMIT_SECONDS} s and running a query past it...")
+    problems = []
+    with _people(cfg) as client:
+        previous = _gateway_env_now(cfg, client.stage, TIME_LIMIT_ENV)
+        try:
+            _set_gateway_env(cfg, client.stage, TIME_LIMIT_ENV, str(TIME_LIMIT_SECONDS))
+            client.read_all(ANALYST, _submit_after_restart(client, "select 1"))
+            client.subject(ENGINEER)  # signs in before the clock starts
+            started = time.monotonic()
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                answer = pool.submit(_attempt, client, SLOW_SQL)
+                other, _ = client.read_all(ENGINEER, client.submit(ENGINEER, "select 1"))
+                if other != [[1]] or answer.done():
+                    problems.append(f"another person's query did not answer while the slow one ran: {other}")
+                status, message = answer.result()
+            seconds = time.monotonic() - started
+            log.info(f"  HTTP {status} after {seconds:.1f} s: {message}")
+            marker = f"it ran longer than {TIME_LIMIT_SECONDS / 60:g} minutes"
+            if problem := refusal_problem("the query past the time limit", status, message, (marker,), (400,)):
+                problems.append(problem)
+            if not TIME_LIMIT_SECONDS <= seconds <= TIME_LIMIT_SECONDS + TIME_LIMIT_GRACE_SECONDS:
+                problems.append(f"the query past the {TIME_LIMIT_SECONDS} s limit ended after {seconds:.0f} s")
+            again, _ = client.read_all(ANALYST, client.submit(ANALYST, "select 2"))
+            if again != [[2]]:
+                problems.append(f"the query after the time limit returned {again}")
+        finally:
+            _set_gateway_env(cfg, client.stage, TIME_LIMIT_ENV, previous)
+        # The next check queries at once: wait here for the restarted gateway and the replaced pod's claim.
+        client.read_all(ANALYST, _submit_after_restart(client, "select 1"))
+        _settled_claim(cfg, client)
+    _raise(problems)
+
+
 # The memory reading wants a pod that has run nothing large, so it follows the cancel that replaces the pod and
 # precedes the check that fills its memory.
 DUCKDB_LIMIT_CHECKS: tuple[tuple[str, Callable[[E2EConfig], None]], ...] = (
@@ -353,4 +397,5 @@ DUCKDB_LIMIT_CHECKS: tuple[tuple[str, Callable[[E2EConfig], None]], ...] = (
     ("DuckDB cancel times", check_duckdb_cancel_times),
     ("DuckDB pod memory", check_duckdb_memory_use),
     ("DuckDB memory limit refuses a large query", check_duckdb_memory_limit),
+    ("DuckDB time limit stops a long query", check_duckdb_time_limit),
 )

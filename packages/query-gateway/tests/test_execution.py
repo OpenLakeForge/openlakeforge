@@ -21,6 +21,7 @@ from openlakeforge_query_gateway.execution import (
     PodConnection,
     QueryError,
     Sessions,
+    TimeLimitError,
     iceberg_identity,
     jsonable,
 )
@@ -361,6 +362,72 @@ def test_a_long_statement_extends_its_claim_at_most_once_a_minute() -> None:
         now[0] = moment
         s.page("ann", statement, 1)
     assert claims.extended == ["claim-ann", "claim-ann"]
+
+
+def test_a_statement_still_computing_extends_its_claim_while_it_is_polled() -> None:
+    now = [0.0]
+    claims = FakeClaims()
+    s, connections = sessions(claims, clock=lambda: now[0], first_page_wait=0.02)
+    s.submit("ann", "tok", "select")
+    connections["claim-ann"].hold = True
+    statement = s.submit("ann", "tok", "select")
+    now[0] = 61.0
+    assert s.page("ann", statement, 1).pending
+    connections["claim-ann"].block.set()
+    assert claims.extended == ["claim-ann"]
+
+
+@pytest.mark.parametrize("wedged", [False, True])
+def test_a_statement_computing_past_the_time_limit_is_stopped_and_says_so(wedged: bool) -> None:
+    claims = FakeClaims()
+    s, connections = sessions(claims, first_page_wait=0.02, cancel_wait=0.1, time_limit=0.3)
+    s.submit("ann", "tok", "select")
+    conn = connections["claim-ann"]
+    conn.hold, conn.deaf, conn.stuck = True, wedged, wedged
+    statement = s.submit("ann", "tok", "select")
+    deadline = time.monotonic() + 5
+    with pytest.raises(TimeLimitError, match="it ran longer than 0.005 minutes"):
+        while time.monotonic() < deadline:
+            s.page("ann", statement, 10)
+    conn.hold = False
+    assert s.page("ann", s.submit("ann", "tok", "select"), 10).rows
+    assert claims.expired == (["claim-ann"] if wedged else [])  # only a pod that is still computing is replaced
+    conn.block.set()  # let a stuck thread end
+
+
+def test_a_fetch_blocked_at_the_time_limit_is_stopped_and_says_so() -> None:
+    s, connections = sessions(cancel_wait=0.1, time_limit=0.2)
+    statement = s.submit("ann", "tok", "select")
+    conn = connections["claim-ann"]
+    conn.hold_fetch = True
+    threading.Timer(3, conn.block.set).start()  # without the limit the fetch ends here and the test fails
+    with pytest.raises(TimeLimitError):
+        s.page("ann", statement, 1)
+
+
+def test_a_time_limit_for_a_replaced_statement_leaves_the_new_one_alone() -> None:
+    timers = FakeTimers()
+    s, connections = sessions(timer=timers)
+    s.submit("ann", "tok", "select")
+    limit = timers.timers[0]
+    new = s.submit("ann", "tok", "select")
+    assert limit.cancelled
+    limit.fire()  # it was already running when the statement was replaced
+    assert connections["claim-ann"].interrupts == 0
+    assert len(s.page("ann", new, 10).rows) == 5
+
+
+def test_a_timed_out_statement_is_forgotten_after_the_abandon_time() -> None:
+    timers = FakeTimers()
+    s, connections = sessions(timer=timers)
+    statement = s.submit("ann", "tok", "select")
+    timers.timers[0].fire()
+    assert connections["claim-ann"].results_closed == 1
+    with pytest.raises(TimeLimitError):
+        s.page("ann", statement, 1)
+    timers.fire_last()
+    with pytest.raises(NotFoundError):
+        s.page("ann", statement, 1)
 
 
 def test_abandoned_calls_do_not_exhaust_other_subjects() -> None:

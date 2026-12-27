@@ -118,7 +118,7 @@ class DuckDBBackend:
             )
         if code == "not_found":
             return HTTPException(status_code=404, detail="no such query")
-        if code == "sql":
+        if code in ("sql", "time_limit"):
             return HTTPException(status_code=400, detail=message)
         if code == "catalog_denied":
             return HTTPException(status_code=403, detail=message)

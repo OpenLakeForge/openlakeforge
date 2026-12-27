@@ -51,7 +51,8 @@ for how a release is cut and verified.
   person. `olf query` there is still not served. Apply the platform to take effect; a published
   deploy now needs the platform API image, like a forwarded one (#2008).
 - With `spec.query.engine: duckdb` (experimental), `olf query` runs through the Platform API: it
-  only reads, names tables `lake.<schema>.<table>`, and Ctrl-C cancels the query (#1997).
+  only reads, names tables `lake.<schema>.<table>`, and Ctrl-C cancels the query (#1997). A query
+  is stopped 15 minutes after it started, with an error that says so (#888).
 - `olf infra e2e run --group <name>` (repeatable) runs one part of the full suite after the product
   pipelines: `data`, `access`, `recovery`, `governance`, `analytics`, `observability`, `logs`,
   `query`, `isolation` or `measurements`. The `groups` input of `local-full-e2e.yml` passes it to

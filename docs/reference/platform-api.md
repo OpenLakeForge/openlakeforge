@@ -534,7 +534,8 @@ the person's DuckDB pod through the stage's query gateway (`query_gateways`:
 stage answers 503) and the person's token. The gateway runs one statement per
 person: a submit while one is still executing waits up to 30 s and then
 answers 409, and a submit after it finished replaces it, dropping its unread
-pages. DuckDB has no validate
+pages. The gateway stops a statement 15 minutes after it started, and its next
+page answers 400 saying so. DuckDB has no validate
 step, so the API refuses a statement unless it starts with SELECT, WITH,
 VALUES, TABLE or FROM, holds a single statement and uses none of the write
 words (INSERT, UPDATE, DELETE, SET, ...) outside quotes; a gateway `killed` is 400.

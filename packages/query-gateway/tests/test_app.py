@@ -240,6 +240,7 @@ def test_settings_come_from_the_environment_and_refuse_to_start_without_required
     assert settings.audiences == ("a", "b")
     assert settings.idle_ttl.total_seconds() == 900
     assert settings.max_age.total_seconds() == 8 * 3600
+    assert settings.time_limit.total_seconds() == 900
     with pytest.raises(RuntimeError):
         Settings.from_env({k: v for k, v in env.items() if not k.endswith("ISSUER_URL")})
 
@@ -259,6 +260,32 @@ def test_a_failed_catalog_sign_in_is_denied_not_a_sql_error(claims: FakeClaims) 
     assert response.status_code == 403
     assert response.json() == {
         "error": {"code": "catalog_denied", "message": "could not sign you in to the catalog on your query pod"}
+    }
+
+
+def test_a_statement_past_its_time_limit_answers_410_time_limit(claims: FakeClaims) -> None:
+    timers: list[Any] = []
+
+    class Timer:
+        def __init__(self, interval: float, function: Callable[..., None], args: tuple[Any, ...]) -> None:
+            self.interval, self.function, self.args, self.daemon = interval, function, args, False
+            timers.append(self)
+
+        def start(self) -> None: ...
+
+        def cancel(self) -> None: ...
+
+    sessions = factory(claims, FakeConnection, first_page_wait=0.5, timer=Timer, time_limit=900.0)
+    client = TestClient(create_app(KEY, FakeValidator(), claims, sessions))  # type: ignore[arg-type]
+    first = client.post("/v1/statements", json={"sql": "SELECT 1", "page_size": 2}, headers=auth()).json()
+    [limit] = [timer for timer in timers if timer.interval == 900.0]
+    limit.function(*limit.args)
+
+    response = client.get(first["next"], headers=auth())
+
+    assert response.status_code == 410
+    assert response.json() == {
+        "error": {"code": "time_limit", "message": "the query was stopped: it ran longer than 15 minutes"}
     }
 
 

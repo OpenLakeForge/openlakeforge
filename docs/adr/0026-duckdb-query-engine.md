@@ -94,7 +94,7 @@ gateway, one replica in `olf-<stage>-query`, and its ServiceAccount there is bou
 that covers `sandboxclaims` only: no Secrets, no rights on
 pods, no exec. The Platform API gets no new Kubernetes rights. The gateway
 accepts calls only from the Platform API and runs one statement at a time per
-person. It has no listing routes: the Platform API lists a stage's schemas and
+person, which it stops 15 minutes after it started. It has no listing routes: the Platform API lists a stage's schemas and
 tables from Polaris's REST API with the person's own token (F60). Enforced by:
 the gateway's Role and NetworkPolicy (#1995), and `release/network-flows.yaml`.
 
@@ -147,3 +147,4 @@ the gateway's Role and NetworkPolicy (#1995), and `release/network-flows.yaml`.
   query namespaces.
 - 2026-12-26 (#888): D3: the Portal starts the pod when the person begins to
   write SQL, not when the query page opens.
+- 2026-12-27 (#888): D8: a statement is stopped 15 minutes after it started.
