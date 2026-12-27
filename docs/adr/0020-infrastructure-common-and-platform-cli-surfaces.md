@@ -7,12 +7,11 @@
 
 ## Context
 
-`olf` deployed infrastructure and offered end-user operations through one
-command tree, and its code did not keep them apart. Every command that
-reached a service did so with a kubeconfig, and the service saw a bot or a
-workload, never the person. [ADR 0014](0014-identity-and-authorization.md)
-classified every `olf` call as class 2, which is right for deployment and
-leaves no safe way to hand a person, or their local agent, a CLI.
+`olf` offered deployment and end-user operations through one command tree, and
+every command that reached a service used a kubeconfig, so the service never saw
+the person. [ADR 0014](0014-identity-and-authorization.md) classed every `olf`
+call as class 2, which is right for deployment and leaves no safe CLI for a
+person or their local agent.
 
 ## Decision
 
@@ -33,52 +32,49 @@ through an infra client, a shared service-admin token or an implicit
 port-forward. Enforced by: D3's import rule, which keeps infra clients out of
 `olf/platform`.
 
-**D3. The code follows the surfaces.** `olf/common` imports neither
-`olf/infra` nor `olf/platform`; `olf/platform` imports nothing from
-`olf/infra`; `olf/cli.py` is the only module that imports both. Service
-operations both surfaces need live in the library the infra commands and the
-platform API share (ADR 0021, decision 4), not in either command package. Enforced
-by: `tools/olf/tests/common/test_package_boundaries.py`.
+**D3. The code follows the surfaces.** `olf/common` imports neither `olf/infra`
+nor `olf/platform`; `olf/platform` imports nothing from `olf/infra`;
+`olf/cli.py` is the only module that imports both. Service operations both
+surfaces need live in the library the infra commands and the platform API share
+(ADR 0021, decision 4), not in either command package. Enforced by:
+`tools/olf/tests/common/test_package_boundaries.py`.
 
 **D4. Surface is decided per command, not per group.** A group may span
 surfaces: `olf project validate` is common and `olf infra project deploy` is
-infra. `olf infra project image` is infra because it builds through the
-cloud provider and needs cloud credentials on `aws` and `azure`. One
-exception is accepted: `olf check contracts` and `olf contracts check` are
-common, but their `hcl_phase_two_invariants` check runs `terraform output`
-against applied state; it is skipped when no environment is applied and reads
-remote state only when cloud credentials are already in the environment. The
-command list is in the [CLI reference](../reference/cli.md#commands-by-surface).
-Enforced by: the group registration in `tools/olf/olf/cli.py`.
+infra. `olf infra project image` is infra because it needs cloud credentials on
+`aws` and `azure`. One exception is accepted: `olf check contracts` and `olf
+contracts check` are common, but their `hcl_phase_two_invariants` check runs
+`terraform output` against applied state; it is skipped when no environment is
+applied and reads remote state only when cloud credentials are already in the
+environment. The command list is in the [CLI
+reference](../reference/cli.md#commands-by-surface). Enforced by: the group
+registration in `tools/olf/olf/cli.py`.
 
 **D5. Every earlier command path stays as a hidden alias of its new home,
 except the ones that became platform commands.** An alias runs the same
 callback with the same options, is absent from `--help`, prints one line on
 stderr naming the new path and that the old one will be removed in a later
-release, and then behaves as before, with the same stdout and exit code. A
-command that moved from infra to common keeps its `olf infra` path the same
-way (`olf infra report validate` runs `olf report validate`). The exceptions
-are `olf query`, a person's own queries ([ADR 0019](0019-data-plane-authorization-deferral.md)),
-and `olf report import|export`, one report as the signed-in person through
-the platform API: they are platform commands, not aliases, while `olf infra
-query` and `olf infra report import|export` stay for operators. Enforced by:
+release, and keeps the same stdout and exit code. A command that moved from
+infra to common keeps its `olf infra` path the same way. The exceptions are
+`olf query`, a person's own queries ([ADR
+0019](0019-data-plane-authorization-deferral.md)), and `olf report
+import|export`, one report as the signed-in person through the platform API:
+they are platform commands, not aliases, while `olf infra query` and `olf infra
+report import|export` stay for operators. Enforced by:
 `tools/olf/tests/common/test_cli_surfaces.py`.
 
-**D6. A non-interactive platform credential is short-lived, scoped, and
-never a person's.** When CI or a service agent needs the platform surface,
-for example to publish project artifacts, the credential must be valid for
-minutes and issued per run; be scoped to the operation and project, with no
-infra rights; identify the workload or pipeline, not a person; come from
-exchanging an identity the runner already holds, not from a secret stored in
-CI; and never be, or derive from, a human refresh token or personal access
-token. An infra credential is no substitute. Not built: the exchange needs
-its own design against these requirements, and until then the artifacts
-phase imports reports and metadata with infra credentials and does not call
-the platform API (ADR 0021, decision 4).
+**D6. A non-interactive platform credential is short-lived, scoped, and never a
+person's.** When CI or a service agent needs the platform surface, the
+credential must be valid for minutes and issued per run; be scoped to the
+operation and project, with no infra rights; identify the workload or pipeline,
+not a person; come from exchanging an identity the runner already holds, not
+from a secret stored in CI; and never be, or derive from, a human refresh token
+or personal access token. An infra credential is no substitute. Not built:
+until it is, the artifacts phase imports reports and metadata with infra
+credentials and does not call the platform API (ADR 0021, decision 4).
 
 ## Consequences
 
-- A person or agent can be given the platform surface without a kubeconfig.
 - Every old script keeps working until the aliases are removed.
 - Infrastructure CI/CD keeps cloud and Kubernetes permissions; it cannot use
   the platform surface until D6 is built.

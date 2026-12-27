@@ -7,15 +7,10 @@
 
 ## Context
 
-Deployment automation was once about 6,900 lines of shell across
-`scripts/local`, `scripts/azure` and `scripts/aws`. Environment-agnostic logic
-was copied three times, and contract resolution, OpenMetadata seeding,
-Superset bundles, object-storage uploads and image bookkeeping lived as Python
-heredocs inside bash. Splitting shell (orchestration) from Python (logic) left
-two runtime paths and let a distribution depend on checkout-local scripts.
-Separately, a user had to install Terraform, Helm, kubectl and kind globally,
-at compatible versions, before a deploy would run: OpenLakeForge's
-implementation details were the user's prerequisites.
+Deployment automation was once shell plus Python heredocs: two runtime paths,
+logic copied per environment, and distributions depending on checkout-local
+scripts. A user also had to install Terraform, Helm, kubectl and kind globally,
+at compatible versions, before a deploy would run.
 
 ## Decision
 
@@ -48,12 +43,11 @@ tests, never into a script. Enforced by:
 `tools/olf/olf/infra/deployment/cloud/backend.py` and
 `tools/olf/tests/infra/test_provider_conformance.py`.
 
-**D4. `olf` provisions its own toolchain.** It downloads, checksum-verifies
-and privately invokes Terraform, Helm, kubectl and kind under `OLF_HOME`
-(default `~/.openlakeforge`), at the exact versions
-`release/component-catalog.yaml` pins: a pin the user's `PATH` can override is
-a pin in name only. `OLF_TOOLCHAIN_MODE=host` resolves them from `PATH`
-instead, for users who supply their own binaries. Enforced by:
+**D4. `olf` provisions its own toolchain.** It downloads, checksum-verifies and
+privately invokes Terraform, Helm, kubectl and kind under `OLF_HOME` (default
+`~/.openlakeforge`), at the exact versions `release/component-catalog.yaml`
+pins. `OLF_TOOLCHAIN_MODE=host` resolves them from `PATH` instead, for users
+who supply their own binaries. Enforced by:
 `tools/olf/olf/common/tooling/resolver.py`.
 
 **D5. Cloud authentication goes through the vendor SDKs.** AWS IAM Identity
@@ -63,13 +57,12 @@ opens the vendor-hosted sign-in page, and OpenLakeForge never collects or
 hosts credentials. Enforced by: `tools/olf/olf/infra/auth/`.
 
 **D6. Exactly two credential bridges stand in for the vendor CLIs.** EKS
-kubeconfigs get `olf`'s own credential process instead of an `exec` plugin
-that calls `aws`, and the pinned AzureRM provider gets a minimal `az` bridge
-for the account metadata and tokens it asks for under interactive user auth.
-These are the seams where D5's claim does real work: changing either changes
-that claim. Enforced by: `tools/olf/olf/infra/aws_credential_process.py`,
-`tools/olf/olf/infra/azure_bridge.py` and
-`tools/olf/tests/infra/test_auth.py`.
+kubeconfigs get `olf`'s own credential process instead of an `exec` plugin that
+calls `aws`, and the pinned AzureRM provider gets a minimal `az` bridge for the
+account metadata and tokens it asks for under interactive user auth. Changing
+either changes D5's claim. Enforced by:
+`tools/olf/olf/infra/aws_credential_process.py`,
+`tools/olf/olf/infra/azure_bridge.py` and `tools/olf/tests/infra/test_auth.py`.
 
 ## Consequences
 

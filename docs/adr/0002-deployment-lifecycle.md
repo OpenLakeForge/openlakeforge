@@ -7,14 +7,11 @@
 
 ## Context
 
-Deployment answers two questions at once. What runs, and in what order:
-creating a cluster, applying the platform services and deploying code are
-three operations with different inputs and failure modes. And what is safe to
-re-run on a code commit: Terraform-managed infrastructure and code-derived
-artifacts have different lifetimes, and a change to a dbt model must not put
-a Terraform apply in the CI path. Earlier records answered these separately
-and left it unclear whether a deploy had two steps or three. It has three
-phases in two lifecycle categories; those are different axes.
+Creating a cluster, applying the platform services and deploying code are three
+operations with different inputs and failure modes. Terraform-managed
+infrastructure and code-derived artifacts also have different lifetimes, and a
+change to a dbt model must not put a Terraform apply in the CI path. So a deploy
+has three phases in two lifecycle categories; those are different axes.
 
 ## Decision
 
@@ -33,16 +30,16 @@ re-running one reconciles existing state. Enforced by: `DeploymentPhase` in
 `test_deploying_everything_runs_the_adr_0002_order` in
 `tools/olf/tests/infra/test_provider_conformance.py`.
 
-**D2. After its apply, the platform phase bootstraps Polaris and
-OpenMetadata from `olf`, using only the applied provider contract.** The
-Polaris bootstrap creates each stage catalog, the workload principals with
-their credential Secrets and grants, and people's roles (ADR 0019). The
-OpenMetadata bootstrap runs before artifacts, because `deploy-metadata` logs
-in with the credentials it creates, then copies the ingestion-bot Secret into
-each governed stage namespace and deletes it from enabled stages that are not
-governed. `olf` stamps a digest of Trino's Polaris credentials on Trino's pod
-template, so a changed credential rolls Trino, and waits for that rollout on
-every deploy. Neither bootstrap reads user code. Enforced by:
+**D2. After its apply, the platform phase bootstraps Polaris and OpenMetadata
+from `olf`, using only the applied provider contract.** The Polaris bootstrap
+creates each stage catalog, the workload principals with their credential
+Secrets and grants, and people's roles (ADR 0019). The OpenMetadata bootstrap
+runs before artifacts, because `deploy-metadata` logs in with the credentials
+it creates, then copies the ingestion-bot Secret into each governed stage
+namespace and deletes it from enabled stages that are not governed. `olf`
+stamps a digest of Trino's Polaris credentials on Trino's pod template, so a
+changed credential rolls Trino, and waits for that rollout on every deploy.
+Neither bootstrap reads user code. Enforced by:
 `tools/olf/olf/infra/polaris_bootstrap.py` and
 `tools/olf/olf/infra/deployment/governance.py`.
 
@@ -61,9 +58,9 @@ databases.** A platform apply compares the resolved topology with the root's
 applied `stage_names` output and refuses one that drops a stage without the
 flag. Removal deletes the stage's namespace, services and credentials; its
 databases on the shared PostgreSQL server stay, so re-enabling the stage
-reconnects to its run and report history. Dropping them is a deliberate,
-separate act. Enforced by: `tools/olf/tests/infra/test_local_platform.py` and
-the stage drill in `.github/workflows/local-full-e2e.yml`.
+reconnects to its run and report history. Dropping them is a deliberate act.
+Enforced by: `tools/olf/tests/infra/test_local_platform.py` and the stage drill
+in `.github/workflows/local-full-e2e.yml`.
 
 **D5. Foundation and platform are static infrastructure; artifacts is
 dynamic, and that split is the CD boundary.** Terraform owns the state and
@@ -73,13 +70,12 @@ and nothing else; CI never invokes Terraform for a code change. The dynamic
 lifecycle is build once, then activate per stage (ADR 0012). Enforced by:
 `tools/olf/olf/infra/deployment/engine.py`.
 
-**D6. A platform apply never waits on an artifact and never reads user
-code.** Anything that needs domain code belongs in artifacts. Catalog
-namespaces are derived from descriptors, so `olf infra catalog
-sync-namespaces` reconciles them at the start of artifacts, before any table
-is written, rather than in Terraform. Pruning an undeclared namespace is
-opt-in and drops catalog metadata only. Enforced by: the namespace checks in
-`tools/olf/olf/common/contracts_check/_hcl.py` and
+**D6. A platform apply never waits on an artifact and never reads user code.**
+Anything that needs domain code belongs in artifacts. Catalog namespaces are
+derived from descriptors, so `olf infra catalog sync-namespaces` reconciles
+them at the start of artifacts, before any table is written. Pruning an
+undeclared namespace is opt-in and drops catalog metadata only. Enforced by:
+the namespace checks in `tools/olf/olf/common/contracts_check/_hcl.py` and
 `tools/olf/tests/infra/test_catalog.py`.
 
 **D7. Teardown is not symmetric.** `olf infra destroy` accepts `all`,
@@ -94,14 +90,10 @@ by: `destroy` in `tools/olf/olf/infra/commands/deployment.py`.
 
 - `olf infra deploy --phase artifacts` is the inner development loop: the only
   command needed after a change to a dbt model, a Floe contract, a Dagster
-  definition or a descriptor.
-- Disabling a stage in the profile is destructive for its services, which is
-  why D4 asks for an explicit flag.
+  definition or a descriptor. A new data product needs no platform apply (D6).
 - On a fresh install the governed stages' Dagster pods wait in
   `CreateContainerConfigError` until D2 copies the ingestion-bot Secret; the
   Dagster release does not wait for its pods, so the apply is not held up.
-- A new data product needs no platform apply: its namespaces arrive with
-  artifacts (D6).
 
 ## Boundaries
 
@@ -120,9 +112,9 @@ by: `destroy` in `tools/olf/olf/infra/commands/deployment.py`.
 
 | Option | Why not |
 | --- | --- |
-| Each Terraform root derives the namespace list from the descriptors at plan time (#88) | Makes `platform` read user code; reverted |
+| Each Terraform root derives the namespace list from the descriptors at plan time (#88) | Makes `platform` read user code |
 | Namespaces from a Terraform-templated bootstrap Job and `aws_glue_catalog_database` | A new product needed a platform apply |
-| Polaris and OpenMetadata bootstraps as Terraform Jobs inside the apply | Replaced by `olf` steps after the apply (#562); Trino could not wait on credentials that exist only after it |
+| Polaris and OpenMetadata bootstraps as Terraform Jobs inside the apply | Trino could not wait on credentials that exist only after the apply (#562) |
 
 ## History
 
