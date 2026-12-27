@@ -15,7 +15,7 @@ from openlakeforge_services.base import ServiceClientError
 from openlakeforge_services.dagster import DagsterClient, DagsterRun
 
 from olf.common import log
-from olf.infra.e2e._dagster import DAGSTER_JOB_TIMEOUT_SECONDS, dagster_client
+from olf.infra.dagster_jobs import DAGSTER_JOB_TIMEOUT_SECONDS, dagster_client
 from olf.infra.e2e._shell import E2EConfig, E2EError
 
 # openlakeforge_runtime.product_dagster.SILVER_DOMAIN_TAG; a test keeps the two equal.

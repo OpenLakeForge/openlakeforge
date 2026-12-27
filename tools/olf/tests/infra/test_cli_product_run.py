@@ -35,7 +35,7 @@ def launches(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
     def launch_and_poll(cfg, *, products=None, tags=None):
         seen.append({"products": [product.id for product in products], "tags": tags})
 
-    monkeypatch.setattr("olf.infra.e2e._dagster.launch_and_poll_dagster_jobs", launch_and_poll)
+    monkeypatch.setattr("olf.infra.dagster_jobs.launch_and_poll_dagster_jobs", launch_and_poll)
     return seen
 
 

@@ -159,7 +159,7 @@ def test_product_run_builds_the_e2e_config_from_the_contract(
     _apply(monkeypatch, _runtime_contract(tmp_path, kubectl_log))
     monkeypatch.setattr("olf.infra.e2e._runner.prepare_kube_context", lambda _cfg, _kubeconfig: None)
     seen: list[Any] = []
-    monkeypatch.setattr("olf.infra.e2e._dagster.launch_and_poll_dagster_jobs", lambda cfg, **_kw: seen.append(cfg))
+    monkeypatch.setattr("olf.infra.dagster_jobs.launch_and_poll_dagster_jobs", lambda cfg, **_kw: seen.append(cfg))
     profile = tmp_path / "openlakeforge.yaml"
     _write_profile(profile)
 

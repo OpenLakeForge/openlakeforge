@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 from conftest import E2E_INVENTORY, e2e_cfg
 
+from olf.infra import dagster_jobs
 from olf.infra.e2e import _trino
 from olf.infra.e2e._shell import E2EConfig, E2EError
 
@@ -368,9 +369,9 @@ def _without_trino(
             return ""
         return "noise\n" + json.dumps({schema: lake.get(schema) for schema in args[8:]}) + "\n"
 
-    monkeypatch.setattr(_trino, "kubectl", kubectl)
-    monkeypatch.setattr(_trino, "expected_repository_location_names", lambda _cfg: ["sales"])
-    monkeypatch.setattr(_trino, "expected_user_code_pods", lambda _cfg, names: [f"{names[0]}-pod"])
+    monkeypatch.setattr(dagster_jobs, "kubectl", kubectl)
+    monkeypatch.setattr(dagster_jobs, "expected_repository_location_names", lambda _cfg: ["sales"])
+    monkeypatch.setattr(dagster_jobs, "expected_user_code_pods", lambda _cfg, names: [f"{names[0]}-pod"])
     cfg = dataclasses.replace(
         e2e_cfg(tmp_path),
         environ={"OPENLAKEFORGE_QUERY_TRINO_CATALOG": "lakehouse_dev"},
@@ -433,7 +434,7 @@ def test_without_trino_a_refused_commit_fails_the_write_probe(monkeypatch: pytes
     def refuse(_cfg: object, _args: list[str], **_kwargs: Any) -> str:
         raise E2EError("ForbiddenError: not authorized")
 
-    monkeypatch.setattr(_trino, "kubectl", refuse)
+    monkeypatch.setattr(dagster_jobs, "kubectl", refuse)
 
     with pytest.raises(E2EError, match="not authorized"):
         _trino.check_trino_write(cfg)
@@ -463,7 +464,9 @@ def test_the_isolation_and_data_file_reads_go_to_the_user_code_pod(
 ) -> None:
     cfg, _calls = _without_trino(monkeypatch, tmp_path, _lake())
     calls: list[list[str]] = []
-    monkeypatch.setattr(_trino, "kubectl", lambda _cfg, args, **_kw: calls.append(args) or 'warning\n{"a": null}\n')
+    monkeypatch.setattr(
+        dagster_jobs, "kubectl", lambda _cfg, args, **_kw: calls.append(args) or 'warning\n{"a": null}\n'
+    )
 
     assert _trino.catalog_isolation_answers(cfg, "lakehouse_prod", "s3://prod/x") == {"a": None}
     assert _trino.catalog_data_files(cfg, ["sales_gold"]) == {"a": None}
