@@ -129,7 +129,8 @@ applied, and how:
 
 On `scaleway` and `aws` a lifecycle rule also reaches the objects already stored, so lowering `retention_days` shortens
 their life. On `aws` the bucket is versioned: an expired object can no longer be listed, and its bytes are deleted 30
-days later. olf owns each bucket's lifecycle configuration there, so a rule added by hand is removed by the next deploy.
+days later. The rules cover enabled stages only: the archived logs of a stage you disable stay. olf owns each bucket's
+lifecycle configuration there, so a rule added by hand is removed by the next deploy.
 
 On SeaweedFS a Job in the shared namespace sets the TTL each time the platform is applied. An object written under a v2
 prefix expires that many days after it was written. Four limits:

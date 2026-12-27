@@ -97,7 +97,8 @@ for how a release is cut and verified.
 - **The next deploy on `scaleway` and `aws` starts deleting data.** Every bucket gets lifecycle
   rules, which also reach objects already stored:
   - Archived pod logs older than `spec.observability.logs.archive.retention_days` (default 30) are
-    deleted: the collector's prefixes on `scaleway`, `activations/<stage>/logs/k8s/` on `aws`.
+    deleted (a disabled stage's logs stay): the collector's prefixes on `scaleway`,
+    `activations/<stage>/logs/k8s/` on `aws`.
     Raise the value before deploying to keep them.
   - On `scaleway`, alert history (`alerts/history/`) older than 30 days is deleted.
   - On `aws`, object versions overwritten or deleted more than 30 days ago are deleted, on every
