@@ -40,12 +40,6 @@ Not debt: the Jobs that keep their own copy of the Secret Job. Superset's OIDC J
 copies a Secret, and the Polaris and OpenMetadata key Jobs share their
 ServiceAccount with other Jobs.
 
-## CI and release
-
-| ID | Debt | Where | Fix | Size |
-| --- | --- | --- | --- | --- |
-| C3 | The release repeats four download-and-stamp pairs | `.github/workflows/release.yml` | One matrix, when the release workflow next changes | S |
-
 ## Tests
 
 About 5,950 tests hold 114,000 lines. The size is breadth, not copy-paste, so do
