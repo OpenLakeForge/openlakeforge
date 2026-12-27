@@ -115,9 +115,9 @@ scenarios:
     checks: all
     groups: [access, recovery]
     paths:
-      - images/superset/olf_*.py
       - infra/helm/values/local/traefik.yaml
       - infra/terraform/modules/access
+      - infra/terraform/modules/analytics/superset/olf_*.py
       - infra/terraform/modules/identity
       - infra/terraform/modules/security
       - packages/core/openlakeforge_core/oidc.py
