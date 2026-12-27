@@ -44,17 +44,15 @@ contracts`.
 physical identities are derived by the provider adapter. Enforced by:
 `resolve_physical_names` in `packages/core/openlakeforge_core/inventory.py`.
 
-**D5. Consumers branch on `catalog_type`, never on a provider name**, and do not
-assume Polaris REST or OAuth fields are present. This is the rule that lets
-the Glue implementation exist without touching every consumer, and the one a
-change tested only locally most easily breaks. Enforced by: the AWS (Glue)
-fixture in `tools/olf/tests/common/test_provider_contracts.py`.
+**D5. Consumers branch on `catalog_type`, never on a provider name**, and do
+not assume Polaris REST or OAuth fields are present. This lets the Glue
+implementation exist without touching every consumer. Enforced by: the AWS
+(Glue) fixture in `tools/olf/tests/common/test_provider_contracts.py`.
 
 **D6. A capability's contract shape is named before its second implementation
 exists.** `secrets`, `identity`, `access` and `observability` have contract
-shapes although not every provider implements them, so later hardening is
-not a rewrite. Enforced by: `docs/architecture/provider-contracts.md` and the
-v3 schema.
+shapes although not every provider implements them. Enforced by:
+`docs/architecture/provider-contracts.md` and the v3 schema.
 
 **D7. `olf` parses v3 only.** A `2.0.0` contract, left by a pre-v0.3 deploy, is
 refused with the supported version and the remedy: migrate the pre-v0.3

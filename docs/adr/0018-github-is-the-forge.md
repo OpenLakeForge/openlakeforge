@@ -7,13 +7,10 @@
 
 ## Context
 
-The audience is a small data team without a platform engineer. Such a team
-already keeps its repository, its CI runners, its container images and the
-list of who works there in one place: its forge. Every system OpenLakeForge
-adds beside that one is a second place to onboard and offboard people, to
-rotate a credential, and to look when something breaks. A user directory of
-OpenLakeForge's own (#331) duplicated the membership the team already keeps
-in GitHub and made offboarding two actions, one of them easy to forget.
+A small data team without a platform engineer already keeps its repository, CI,
+images and membership in one place: its forge. A second system means a second
+place to onboard and offboard people, and a user directory of OpenLakeForge's
+own (#331) duplicated the membership already in GitHub.
 
 ## Decision
 
@@ -42,21 +39,18 @@ infra project image`, `olf infra project build` and `olf infra project
 deploy`, the steps `.github/actions/build-revision` already chains, on the CD
 boundary of ADR 0002. Not built: `olf init` scaffolds no workflow yet.
 
-**D6. People and roles come from GitHub organisation membership and teams,
-and GitHub is where they are administered.** Dex brokers a GitHub login into
-the `identity.oidc` contract of ADR 0014, and each canonical role maps to one
-or more teams. Inviting, removing and changing someone's team is done in
-GitHub (web, `gh`, or the client's own GitHub Terraform); OpenLakeForge has
-no user-administration command. Dex is used rather than GitHub OAuth in each
-service because GitHub's user login is OAuth 2.0 without OpenID Connect: it
-issues no ID token and no groups claim (GitHub's OIDC tokens exist only for
-Actions workloads). Wiring Superset, OpenMetadata, the Trino UI and the
-perimeter to GitHub's API directly would put a provider-specific adapter in
-every consumer; Dex's GitHub connector instead issues an OIDC token whose
-`groups` claim lists the user's teams as `<org>:<team-slug>`, so the contract
-and the role mapping stay unchanged. Dex keeps no user directory: only
-refresh tokens and signing keys, in its own database on the platform
-PostgreSQL. Enforced by: `infra/terraform/modules/identity/dex`.
+**D6. People and roles come from GitHub organisation membership and teams, and
+GitHub is where they are administered.** Dex brokers a GitHub login into the
+`identity.oidc` contract of ADR 0014, and each canonical role maps to one or
+more teams. Inviting, removing and changing someone's team is done in GitHub
+(web, `gh`, or the client's own GitHub Terraform); OpenLakeForge has no
+user-administration command. Dex, not GitHub OAuth in each service, because
+GitHub's user login issues no ID token and no groups claim; Dex's GitHub
+connector issues an OIDC token whose `groups` claim lists the user's teams as
+`<org>:<team-slug>`, so the contract and the role mapping stay unchanged. Dex
+keeps no user directory: only refresh tokens and signing keys, in its own
+database on the platform PostgreSQL. Enforced by:
+`infra/terraform/modules/identity/dex`.
 
 **D7. Another forge is an issuer, not a new identity system.**
 `spec.identity.issuer: external` accepts any OIDC issuer, and Dex has
