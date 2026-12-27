@@ -63,8 +63,9 @@ Polaris catalogs Gold, the run pod maintains it with Floe through PyIceberg
 (ADR 0025, #1975). `spec.query.engine: duckdb` can answer people's SQL in the
 Portal and `olf query` instead, as an experiment (ADR 0026). DuckDB computes
 each model and does not write it: a dbt-duckdb plugin commits it with
-PyIceberg, through Polaris's per-build token and vended credentials, as one
-Iceberg transaction, so a failed rebuild keeps the previous snapshot. On Trino,
+PyIceberg, through Polaris's per-build token and the stage's storage mode (ADR
+0019 D4), as one Iceberg transaction, so a failed rebuild keeps the previous
+snapshot. On Trino,
 Gold dbt models use `table` materialization with `on_table_exists: replace`, an
 Iceberg `CREATE OR REPLACE TABLE` commit, so a failed replacement keeps the
 previous snapshot. dbt executes against, and records in its manifest, the
@@ -147,3 +148,5 @@ Enforced by: `olf check components`.
   0026).
 - 2026-12-22 (#890): D9: a Slim stack whose engines need no Trino deploys none,
   on `local` and `onprem`.
+- 2026-12-27: D6: DuckDB commits with vended credentials or the stage's key,
+  whichever the store allows.

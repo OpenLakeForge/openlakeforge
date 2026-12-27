@@ -19,8 +19,8 @@ CronJob archives must stay readable.
 ## Decision
 
 **D1. A Fluent Bit DaemonSet is the pod log path where it runs; elsewhere the
-polling CronJob stays.** On local, in Slim and Full alike, a Fluent Bit 5.2.0
-DaemonSet in its own namespace, `olf-log-collector`, writes the archive to the
+polling CronJob stays.** On local, on-prem, Scaleway and OVHcloud, in Slim and
+Full alike, a Fluent Bit 5.2.0 DaemonSet in its own namespace, `olf-log-collector`, writes the archive to the
 ops bucket, and the polling CronJob is not rendered there, because a second
 capture would write every line twice. AWS and Azure have no collector and keep
 the CronJob, which writes the v1 layout, as their only capture. There is no
@@ -201,3 +201,4 @@ signals, their thresholds and the spool probe are in
   a loss point.
 - 2026-12-27 (#2157): D6: lifecycle rules apply the retention on Scaleway and
   AWS.
+- 2026-12-27: D1 names every provider where the collector runs.
