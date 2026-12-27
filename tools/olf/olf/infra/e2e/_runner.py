@@ -9,17 +9,13 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
-import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from openlakeforge_core import inventory_for
-
 from olf.common import log
-from olf.common.contract_state import contract_terraform_dir
-from olf.common.project import ProjectSpec
+from olf.infra.dagster_jobs import launch_and_poll_dagster_jobs
 from olf.infra.e2e._alerts import check_alert_delivery
 from olf.infra.e2e._artifacts import check_ops_artifacts
 from olf.infra.e2e._assertions import (
@@ -33,7 +29,6 @@ from olf.infra.e2e._assertions import (
 from olf.infra.e2e._break_glass import check_break_glass
 from olf.infra.e2e._context import check_context_reads
 from olf.infra.e2e._credential_preservation import check_credential_preservation
-from olf.infra.e2e._dagster import launch_and_poll_dagster_jobs
 from olf.infra.e2e._duckdb import DUCKDB_CHECKS, duckdb_selected
 from olf.infra.e2e._duckdb_limits import DUCKDB_LIMIT_CHECKS
 from olf.infra.e2e._duckdb_security import DUCKDB_SECURITY_CHECKS
@@ -77,19 +72,13 @@ from olf.infra.e2e._run_drilldown import check_failed_run_drilldown
 from olf.infra.e2e._secret_exposure import check_secret_exposure
 from olf.infra.e2e._semantic import check_openmetadata_semantic_publication
 from olf.infra.e2e._shell import (
-    ENVIRONMENTS,
     Checks,
     E2EConfig,
     E2EError,
     Environment,
     Group,
     Suite,
-    _run,
-    _run_retry,
-    cfg_environ,
     load_provider_contracts_or_raise,
-    terraform_output,
-    terraform_output_json,
 )
 from olf.infra.e2e._silver_serialization import check_silver_writes_serialized
 from olf.infra.e2e._sla import check_sla_compliance
@@ -103,7 +92,7 @@ from olf.infra.e2e._trino import (
     check_trino_tables_and_marts,
 )
 from olf.infra.e2e._walkthrough import check_operator_journey_screenshots
-from olf.infra.k8s import _kubectl_executable
+from olf.infra.stage_run import REMOTE_FOUNDATION_CLOUDS, configure_kubeconfig, prepare_config, prepare_kube_context
 
 
 @dataclass(frozen=True)
@@ -133,9 +122,8 @@ def connect(
     environ: Mapping[str, str],
 ) -> E2EConfig:
     """The config for a run, with its tools checked and its kube context ready."""
-    cfg = prepare_config(
+    stage = prepare_config(
         env,
-        suite=suite,
         namespace=namespace,
         shared_namespace=shared_namespace,
         kube_context=kube_context,
@@ -143,13 +131,13 @@ def connect(
         distribution_root=distribution_root,
         environ=environ,
     )
-    cfg = dataclasses.replace(cfg, deployment=deployment, checks=checks, groups=groups)
+    cfg = E2EConfig(**vars(stage), suite=suite or "full", deployment=deployment, checks=checks, groups=groups)
     check_commands(cfg)
     kubeconfig = configure_kubeconfig(cfg)
     # kubectl does not expand "~": checks run with cfg.environ, so it carries the resolved path.
     # The context of a remote-state cloud may come from the foundation: helpers that read only cfg.environ need it too.
     resolved = {}
-    if cfg.spec.kube_cloud in _REMOTE_FOUNDATION_CLOUDS and not environ.get("KUBE_CONTEXT"):
+    if cfg.spec.kube_cloud in REMOTE_FOUNDATION_CLOUDS and not environ.get("KUBE_CONTEXT"):
         resolved["KUBE_CONTEXT"] = cfg.kube_context
     cfg = dataclasses.replace(cfg, environ={**environ, **resolved, "KUBECONFIG": str(kubeconfig)})
     prepare_kube_context(cfg, kubeconfig)
@@ -199,70 +187,6 @@ def run(
     log.info(f"{cfg.env.capitalize()} OpenLakeForge {cfg.suite} e2e validation passed.")
 
 
-def default_suite(_env: Environment) -> Suite:
-    return "full"
-
-
-def prepare_config(
-    env: Environment,
-    *,
-    suite: Suite | None,
-    namespace: str,
-    kube_context: str,
-    shared_namespace: str = "",
-    repo_root: Path | None,
-    distribution_root: Path | None = None,
-    environ: Mapping[str, str] | None = None,
-) -> E2EConfig:
-    """`repo_root` (descriptor discovery, Superset report dirs) and
-    `distribution_root` (foundation/contract Terraform roots) are distinct:
-    an installed distribution's writable project root defaults to the
-    bundled demo, while its Terraform roots live in the read-only payload
-    extracted under `OLF_HOME` - they only coincide in source-mode
-    checkouts, where `distribution_root` defaults to `repo_root`.
-    """
-    source = os.environ if environ is None else environ
-    legacy_project_root = source.get("OPENLAKEFORGE_REPO_ROOT", ".")
-    default_project_root = Path(source.get("OPENLAKEFORGE_PROJECT_ROOT", legacy_project_root))
-    default_distribution_root = Path(source.get("OLF_DISTRIBUTION_ROOT", default_project_root))
-    project = ProjectSpec(
-        root=repo_root or default_project_root,
-        distribution_root=distribution_root or repo_root or default_distribution_root,
-    )
-    root = project.root
-    dist_root = project.distribution_root
-    actual_suite = suite or default_suite(env)
-    inventory = inventory_for(root)
-    spec = ENVIRONMENTS.get(env)
-    if spec is None:
-        raise E2EError(f"unsupported e2e environment: {env}")
-    kube_context = kube_context or source.get("KUBE_CONTEXT", spec.default_context(source, None))
-    if not kube_context and spec.name == "onprem":
-        raise E2EError("onprem e2e needs the profile's spec.provider.cluster.context; run it with -f <profile>.")
-    if not kube_context and spec.kube_cloud in _REMOTE_FOUNDATION_CLOUDS:
-        kube_context = terraform_output(
-            dist_root / spec.foundation, "kube_context", environ=_foundation_environ(spec.kube_cloud, source)
-        )
-    return E2EConfig(
-        env=env,
-        suite=actual_suite,
-        namespace=namespace,
-        shared_namespace=shared_namespace,
-        kube_context=kube_context,
-        repo_root=root,
-        distribution_root=dist_root,
-        foundation_terraform_dir=dist_root / spec.foundation,
-        contract_terraform_dir=contract_terraform_dir(source, dist_root / spec.contract),
-        inventory=inventory,
-        environ=environ,
-        aws_region=source.get("AWS_REGION") if spec.aws_region else None,
-        dagster_local_port=int(source.get("DAGSTER_LOCAL_PORT", "13000")),
-        superset_local_port=int(source.get("SUPERSET_LOCAL_PORT", "18088")),
-        openmetadata_local_port=int(source.get("OPENMETADATA_LOCAL_PORT", "18585")),
-        seaweedfs_local_port=int(source.get("SEAWEEDFS_LOCAL_PORT", "19000")) if spec.seaweedfs else None,
-    )
-
-
 def check_commands(cfg: E2EConfig) -> None:
     from olf.common.deployment.errors import ExecutableNotFoundError, ToolchainError
     from olf.common.tooling.resolver import build_resolver
@@ -284,132 +208,6 @@ def check_commands(cfg: E2EConfig) -> None:
 
     if missing:
         raise E2EError(f"missing required command(s): {', '.join(missing)}")
-
-
-_REMOTE_FOUNDATION_CLOUDS = ("scaleway", "ovhcloud")
-
-
-def _foundation_environ(provider: str, environ: Mapping[str, str]) -> dict[str, str]:
-    """The foundation is in remote state: reading it needs the state bucket's keys too."""
-    from olf.common.terraform_state import backend_credentials
-
-    return {**environ, **backend_credentials(provider, environ)}
-
-
-def prepare_kube_context(cfg: E2EConfig, kubeconfig: Path) -> None:
-    if cfg.spec.reuse_ready_context and kube_context_is_ready(cfg.kube_context, environ=cfg.environ):
-        return
-
-    if cfg.spec.kube_cloud == "azure":
-        if cfg.foundation_terraform_dir is None:
-            raise E2EError("Azure e2e requires a foundation Terraform directory.")
-        resource_group = terraform_output(cfg.foundation_terraform_dir, "resource_group_name", environ=cfg.environ)
-        cluster_name = terraform_output(cfg.foundation_terraform_dir, "cluster_name", environ=cfg.environ)
-        from olf.infra.tooling.azure import AzureSdk
-
-        AzureSdk().aks_get_credentials(
-            cluster_name,
-            resource_group=resource_group,
-            kubeconfig_path=kubeconfig,
-            overwrite=True,
-            env=cfg.environ,
-        )
-    elif cfg.spec.kube_cloud == "aws":
-        if cfg.foundation_terraform_dir is None:
-            raise E2EError("AWS e2e requires a foundation Terraform directory.")
-        region = terraform_output(cfg.foundation_terraform_dir, "aws_region", environ=cfg.environ)
-        cluster_name = terraform_output(cfg.foundation_terraform_dir, "cluster_name", environ=cfg.environ)
-        from olf.infra.tooling.aws import AwsSdk
-
-        AwsSdk().eks_update_kubeconfig(
-            cluster_name, region=region, kubeconfig_path=kubeconfig, alias=cfg.kube_context, env=cfg.environ
-        )
-    elif cfg.spec.kube_cloud == "scaleway":
-        if cfg.foundation_terraform_dir is None:
-            raise E2EError("Scaleway e2e requires a foundation Terraform directory.")
-        from olf.common.tooling.toolkit import Toolkit
-        from olf.infra.deployment.cloud.backend import FoundationFacts
-        from olf.infra.deployment.cloud.scaleway import ScalewayBackend
-
-        environ = _foundation_environ("scaleway", cfg_environ(cfg))
-        foundation = cfg.foundation_terraform_dir
-        foundation_context = terraform_output(foundation, "kube_context", environ=environ)
-        # The backend writes the kubeconfig from the API: the facts name the cluster and its region.
-        ScalewayBackend(environ).update_kubeconfig(
-            Toolkit.default(),
-            FoundationFacts(
-                cluster_name=terraform_output(foundation, "cluster_name", environ=environ),
-                kube_context=foundation_context,
-                project_code_repository="",
-                scaleway_region=terraform_output_json(foundation, "foundation_contract", environ=environ)["region"],
-            ),
-            kubeconfig_path=kubeconfig,
-            env=environ,
-        )
-        _select_context(kubeconfig, foundation_context, cfg.kube_context)
-    elif cfg.spec.kube_cloud == "ovhcloud":
-        if cfg.foundation_terraform_dir is None:
-            raise E2EError("OVHcloud e2e requires a foundation Terraform directory.")
-        from olf.common.tooling.toolkit import Toolkit
-        from olf.infra.deployment.cloud.ovhcloud import OvhcloudBackend
-
-        environ = _foundation_environ("ovhcloud", cfg_environ(cfg))
-        tools, backend = Toolkit.default(), OvhcloudBackend(environ)
-        # The foundation publishes the kubeconfig as a sensitive output; the backend writes it, mode 0600.
-        facts = backend.resolve_foundation_facts(
-            tools, foundation_terraform_dir=cfg.foundation_terraform_dir, env=environ
-        )
-        backend.update_kubeconfig(tools, facts, kubeconfig_path=kubeconfig, env=environ)
-        _select_context(kubeconfig, facts.kube_context, cfg.kube_context)
-    _run_retry(
-        [_kubectl_executable(cfg.environ), "cluster-info", "--context", cfg.kube_context],
-        capture=True,
-        attempts=6,
-        delay=5,
-        env=cfg.environ,
-    )
-
-
-def _select_context(kubeconfig: Path, foundation_context: str, wanted: str) -> None:
-    if wanted == foundation_context:
-        return
-    # The foundation's name only located the cluster; the run selects its own.
-    import yaml
-
-    document = yaml.safe_load(kubeconfig.read_text(encoding="utf-8"))
-    for context in document["contexts"]:
-        if context["name"] == foundation_context:
-            context["name"] = wanted
-    document["current-context"] = wanted
-    # Rewritten in place: the file keeps the 0600 the backend created it with.
-    kubeconfig.write_text(yaml.safe_dump(document), encoding="utf-8")
-
-
-def configure_kubeconfig(cfg: E2EConfig) -> Path:
-    source = os.environ if cfg.environ is None else cfg.environ
-    provider_override = source.get(f"{cfg.env.upper()}_KUBECONFIG_PATH")
-    # These clouds' kubeconfig is written whole, so it never goes into a file the operator selected with KUBECONFIG.
-    configured_path = (
-        provider_override
-        if cfg.spec.kube_cloud in _REMOTE_FOUNDATION_CLOUDS
-        else source.get("KUBECONFIG") or provider_override
-    )
-    kubeconfig = (
-        Path(configured_path).expanduser()
-        if configured_path
-        else cfg.repo_root / ".tmp/kubeconfigs" / f"{cfg.env}.yaml"
-    )
-    kubeconfig = kubeconfig.resolve()
-    kubeconfig.parent.mkdir(parents=True, exist_ok=True)
-    return kubeconfig
-
-
-def kube_context_is_ready(kube_context: str, *, environ: Mapping[str, str] | None = None) -> bool:
-    try:
-        _run([_kubectl_executable(environ), "cluster-info", "--context", kube_context], capture=True, env=environ)
-    except E2EError:
-        return False
-    return True
 
 
 def run_smoke(cfg: E2EConfig) -> None:

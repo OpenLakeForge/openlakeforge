@@ -24,8 +24,8 @@ from olf.common import config, log
 from olf.infra import project_activation
 from olf.infra.artifact_store import ArtifactStoreError, S3RevisionStore, artifact_bucket, artifact_storage_client
 from olf.infra.contracts import CONTRACT_STAGE_ENV
+from olf.infra.dagster_jobs import dagster_client
 from olf.infra.e2e._assertions import _openmetadata_e2e_login, openmetadata_client, superset_client
-from olf.infra.e2e._dagster import dagster_client
 from olf.infra.e2e._isolation import _materialized_tables, _stage_bucket
 from olf.infra.e2e._layers import configured_layers
 from olf.infra.e2e._secret_exposure import scan, secret_values

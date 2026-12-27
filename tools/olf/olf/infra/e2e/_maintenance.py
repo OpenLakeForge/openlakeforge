@@ -8,53 +8,23 @@ and change nothing they must not, not that deletion happens.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 from typing import Any
 
 from openlakeforge_runtime.gold_maintenance import POLARIS_CATALOG_IMPLEMENTATION
-from openlakeforge_services.dagster import DagsterClient
 
 from olf.common import log
 from olf.infra import trino
-from olf.infra.e2e._dagster import dagster_client, launch_and_poll
+from olf.infra.dagster_jobs import dagster_client
 from olf.infra.e2e._shell import E2EConfig, E2EError, cfg_environ
 from olf.infra.e2e._trino import catalog_states, stage_catalog_name, trino_query
-
-# The runtime's own job and op names (openlakeforge_runtime/product_dagster.py).
-SILVER_JOB, SILVER_OP = "silver_maintenance", "maintain_silver"
-GOLD_JOB, GOLD_OP = "gold_maintenance", "maintain_gold"
+from olf.infra.maintenance import GOLD_JOB, GOLD_OP, SILVER_JOB, SILVER_OP, run_job
 
 # (dry_run, is_rerun): a dry run, the real run, then the same run again.
 _RUNS = ((True, False), (False, False), (False, True))
 
 # (schema, table) -> (snapshots, rows)
 TableState = dict[tuple[str, str], tuple[int, int]]
-
-_RUN_OUTPUT_METADATA = """
-query RunOutputMetadata($runId: ID!) {
-  logsForRun(runId: $runId) {
-    __typename
-    ... on EventConnection {
-      events {
-        __typename
-        ... on ExecutionStepOutputEvent {
-          stepKey
-          metadataEntries {
-            __typename
-            label
-            ... on IntMetadataEntry { intRepr }
-            ... on BoolMetadataEntry { boolValue }
-            ... on JsonMetadataEntry { jsonString }
-            ... on TextMetadataEntry { text }
-          }
-        }
-      }
-    }
-    ... on PythonError { message }
-  }
-}
-"""
 
 
 def check_iceberg_maintenance(cfg: E2EConfig) -> None:
@@ -129,43 +99,6 @@ def _gold_tables(cfg: E2EConfig) -> list[tuple[str, str]]:
         for product in cfg.inventory.products
         for table in base_tables(cfg, f"{prefix}{product.gold_namespace}")
     ]
-
-
-def run_job(
-    cfg: E2EConfig, client: DagsterClient, job: str, op: str, dry_run: bool, *, compact: bool = False
-) -> tuple[str, dict[str, Any]]:
-    """Launch a maintenance job with `dry_run`, wait, and return its run id and output metadata."""
-    config = {"dry_run": dry_run, **({"compact": True} if compact else {})}
-    run_id = launch_and_poll(cfg, client, job, run_config={"ops": {op: {"config": config}}})
-    metadata = run_output_metadata(client, run_id)
-    if metadata.get("dry_run") is not dry_run:
-        raise E2EError(f"{job} run {run_id} reported dry_run={metadata.get('dry_run')!r}, launched with {dry_run}.")
-    return run_id, metadata
-
-
-def run_output_metadata(client: DagsterClient, run_id: str) -> dict[str, Any]:
-    """The output metadata of the run's step, by label, decoded from Dagster's typed entries."""
-    result = client.graphql(_RUN_OUTPUT_METADATA, {"runId": run_id})["logsForRun"]
-    if result.get("__typename") != "EventConnection":
-        raise E2EError(f"Dagster could not read the events of run {run_id}: {result.get('message', result)}")
-    metadata: dict[str, Any] = {}
-    for event in result.get("events", []):
-        for entry in event.get("metadataEntries") or []:
-            metadata[entry["label"]] = _entry_value(entry)
-    if not metadata:
-        raise E2EError(f"run {run_id} recorded no output metadata.")
-    return metadata
-
-
-def _entry_value(entry: Mapping[str, Any]) -> Any:
-    kind = entry["__typename"]
-    if kind == "IntMetadataEntry":
-        return int(entry["intRepr"])
-    if kind == "BoolMetadataEntry":
-        return entry["boolValue"]
-    if kind == "JsonMetadataEntry":
-        return json.loads(entry["jsonString"])
-    return entry.get("text")
 
 
 def table_state(cfg: E2EConfig, tables: list[tuple[str, str]]) -> TableState:

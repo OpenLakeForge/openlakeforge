@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from conftest import e2e_cfg
 
+from olf.infra import dagster_jobs
 from olf.infra.e2e import _health
 from olf.infra.e2e._shell import E2EError
 
@@ -164,9 +165,9 @@ def test_bounded_pod_diagnostics_describes_a_pod_when_logs_are_unavailable(
             raise E2EError("container is waiting to start")
         return "Events:\n  Failed to pull image"
 
-    monkeypatch.setattr(_health, "kubectl", fake_kubectl)
+    monkeypatch.setattr(dagster_jobs, "kubectl", fake_kubectl)
 
-    diagnostics = _health._bounded_pod_diagnostics(e2e_cfg(tmp_path), ["dagster-pod"])
+    diagnostics = dagster_jobs.pod_diagnostics(e2e_cfg(tmp_path), ["dagster-pod"])
 
     assert calls == [
         ["logs", "-n", "lakehouse", "pod/dagster-pod", "--all-containers", "--tail=80"],
@@ -245,7 +246,7 @@ def test_job_diagnostics_use_configured_namespace(monkeypatch: pytest.MonkeyPatc
 
 def test_pod_diagnostics_use_configured_namespace(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     calls: list[list[str]] = []
-    monkeypatch.setattr(_health, "kubectl", lambda _cfg, args, capture=False: calls.append(args) or "pod log")
+    monkeypatch.setattr(dagster_jobs, "kubectl", lambda _cfg, args, capture=False: calls.append(args) or "pod log")
 
-    assert _health._bounded_pod_diagnostics(e2e_cfg(tmp_path), ["trino-coordinator"]) == "trino-coordinator:\npod log"
+    assert dagster_jobs.pod_diagnostics(e2e_cfg(tmp_path), ["trino-coordinator"]) == "trino-coordinator:\npod log"
     assert calls == [["logs", "-n", "lakehouse", "pod/trino-coordinator", "--all-containers", "--tail=80"]]

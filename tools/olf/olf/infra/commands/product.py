@@ -33,9 +33,8 @@ def product_run(
 
     from olf.common.deployment.errors import DeploymentError
     from olf.common.provider_contracts import ProviderContractError
-    from olf.infra.e2e._dagster import launch_and_poll_dagster_jobs
-    from olf.infra.e2e._runner import configure_kubeconfig, prepare_config, prepare_kube_context
-    from olf.infra.stage_run import StageError
+    from olf.infra.dagster_jobs import launch_and_poll_dagster_jobs
+    from olf.infra.stage_run import StageError, configure_kubeconfig, prepare_config, prepare_kube_context
 
     if full_refresh and full_refresh not in FULL_REFRESH_SCOPES:
         expected = " or ".join(FULL_REFRESH_SCOPES)
@@ -46,7 +45,6 @@ def product_run(
         with applied_runtime_environment(context, env=provider) as contract:
             cfg = prepare_config(
                 provider,
-                suite=None,
                 namespace=context.namespace,
                 shared_namespace=context.shared_namespace,
                 kube_context=contract.kube_context,

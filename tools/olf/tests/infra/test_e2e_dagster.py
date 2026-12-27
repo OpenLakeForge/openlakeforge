@@ -14,9 +14,8 @@ from openlakeforge_services.dagster import DagsterClient, DagsterTransientError
 from urllib3.exceptions import ProtocolError
 
 from olf.common.contract_state import PROVIDER_CONTRACTS_FILE_ENV
-from olf.infra import dagster
+from olf.infra import dagster, dagster_jobs
 from olf.infra.contracts import CONTRACT_STAGE_ENV
-from olf.infra.e2e import _dagster
 from olf.infra.e2e._shell import E2EConfig, E2EError
 
 
@@ -247,7 +246,7 @@ def test_expected_repository_location_names_reads_the_stage_from_the_contract_fi
 ) -> None:
     _contract_file(tmp_path, monkeypatch, stage=stage)
 
-    assert _dagster.expected_repository_location_names(e2e_cfg(tmp_path)) == expected
+    assert dagster_jobs.expected_repository_location_names(e2e_cfg(tmp_path)) == expected
 
 
 def test_expected_repository_location_names_rejects_a_stage_the_contract_lacks(
@@ -256,14 +255,14 @@ def test_expected_repository_location_names_rejects_a_stage_the_contract_lacks(
     _contract_file(tmp_path, monkeypatch, stage="uat")
 
     with pytest.raises(E2EError, match="stages.uat.orchestration.code_locations"):
-        _dagster.expected_repository_location_names(e2e_cfg(tmp_path))
+        dagster_jobs.expected_repository_location_names(e2e_cfg(tmp_path))
 
 
 def test_expected_user_code_pods_filters_to_configured_locations(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(
-        _dagster,
+        dagster_jobs,
         "kubectl",
         lambda *_args, **_kwargs: json.dumps(
             {
@@ -324,11 +323,11 @@ def test_expected_user_code_pods_filters_to_configured_locations(
         ),
     )
 
-    assert _dagster.expected_user_code_pods(e2e_cfg(tmp_path), ["openlakeforge-dagster"]) == [
+    assert dagster_jobs.expected_user_code_pods(e2e_cfg(tmp_path), ["openlakeforge-dagster"]) == [
         "dagster-dagster-user-deployments-openlakeforge-dagster-abc",
         "openlakeforge-project-dagster-user-deployments-openlakeforge-dagster-jkl",
     ]
-    assert _dagster.expected_user_code_pods(e2e_cfg(tmp_path), ["sales-dagster", "supply-chain-dagster"]) == [
+    assert dagster_jobs.expected_user_code_pods(e2e_cfg(tmp_path), ["sales-dagster", "supply-chain-dagster"]) == [
         "dagster-dagster-user-deployments-sales-dagster-def",
         "dagster-dagster-user-deployments-supply-chain-dagster-ghi",
     ]
@@ -551,11 +550,11 @@ def test_launch_and_poll_dagster_jobs_defaults_to_previous_shell_timeout(
             timeouts.append(timeout_seconds)
 
     monkeypatch.delenv("DAGSTER_JOB_TIMEOUT_SECONDS", raising=False)
-    monkeypatch.setattr(_dagster, "DagsterClient", Client)
-    monkeypatch.setattr(_dagster, "expected_repository_location_names", lambda _cfg: ["openlakeforge-dagster"])
-    monkeypatch.setattr(_dagster.k8s, "http_wait", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(dagster_jobs, "DagsterClient", Client)
+    monkeypatch.setattr(dagster_jobs, "expected_repository_location_names", lambda _cfg: ["openlakeforge-dagster"])
+    monkeypatch.setattr(dagster_jobs.k8s, "http_wait", lambda *_args, **_kwargs: True)
     monkeypatch.setattr(
-        _dagster.k8s,
+        dagster_jobs.k8s,
         "supervised_port_forward",
         lambda *_args, **_kwargs: __import__("contextlib").nullcontext(
             SimpleNamespace(port=13000, revive=lambda: None)
@@ -575,9 +574,9 @@ def test_launch_and_poll_dagster_jobs_defaults_to_previous_shell_timeout(
         dagster_local_port=13000,
     )
 
-    _dagster.launch_and_poll_dagster_jobs(local_cfg)
+    dagster_jobs.launch_and_poll_dagster_jobs(local_cfg)
 
-    assert timeouts == [_dagster.DAGSTER_JOB_TIMEOUT_SECONDS] * len(E2E_INVENTORY.job_names)
+    assert timeouts == [dagster_jobs.DAGSTER_JOB_TIMEOUT_SECONDS] * len(E2E_INVENTORY.job_names)
     assert received_location_names == ["openlakeforge-dagster"]
 
 
@@ -630,7 +629,7 @@ def test_dagster_poll_reports_kubernetes_oom_when_worker_event_is_generic(
         assert args == ["get", "pods", "-n", cfg.namespace, "-l", "dagster/run-id=run-1", "-o", "json"]
         return json.dumps({"items": [pod]})
 
-    monkeypatch.setattr(_dagster, "kubectl", kubectl)
+    monkeypatch.setattr(dagster_jobs, "kubectl", kubectl)
 
     def request_json(query: str, _variables=None):
         if "logsForRun" in query:
@@ -639,7 +638,9 @@ def test_dagster_poll_reports_kubernetes_oom_when_worker_event_is_generic(
 
     client = DagsterClient("http://dagster/graphql", request_json=request_json)
     with pytest.raises(ServiceClientError, match=r"(?s)run-pod.*OOMKilled.*out of memory.*the run pod of job was"):
-        client.poll("job", "run-1", attempts=1, failure_details=lambda run: _dagster.run_pod_failure_details(cfg, run))
+        client.poll(
+            "job", "run-1", attempts=1, failure_details=lambda run: dagster_jobs.run_pod_failure_details(cfg, run)
+        )
 
 
 @pytest.mark.parametrize("error", [E2EError("forbidden"), None])
@@ -653,8 +654,8 @@ def test_run_pod_diagnostics_preserve_failure_if_pods_are_unavailable(
             raise error
         return '{"items": []}'
 
-    monkeypatch.setattr(_dagster, "kubectl", kubectl)
-    assert _dagster.run_pod_failure_details(e2e_cfg(tmp_path), "gone-run") == ""
+    monkeypatch.setattr(dagster_jobs, "kubectl", kubectl)
+    assert dagster_jobs.run_pod_failure_details(e2e_cfg(tmp_path), "gone-run") == ""
 
 
 def test_dagster_launch_sends_the_run_config() -> None:
@@ -822,11 +823,11 @@ def test_launching_several_products_starts_the_one_another_reads_from_first(
     # widgets_alpha is declared first, yet reads widgets_beta.
     (models / "widgets_alpha" / "mart.sql").write_text("select * from {{ ref('dim_widget') }}", encoding="utf-8")
     launched: list[str] = []
-    monkeypatch.setattr(_dagster, "dagster_client", lambda _cfg: nullcontext(object()))
-    monkeypatch.setattr(_dagster, "launch_and_poll", lambda _cfg, _client, job, **_kw: launched.append(job))
+    monkeypatch.setattr(dagster_jobs, "dagster_client", lambda _cfg: nullcontext(object()))
+    monkeypatch.setattr(dagster_jobs, "launch_and_poll", lambda _cfg, _client, job, **_kw: launched.append(job))
     cfg = SimpleNamespace(inventory=load_lakehouse_inventory(tmp_path / "lakehouse_code"))
 
-    _dagster.launch_and_poll_dagster_jobs(cfg)  # type: ignore[arg-type]
+    dagster_jobs.launch_and_poll_dagster_jobs(cfg)  # type: ignore[arg-type]
 
     assert launched == ["widgets_beta_pipeline", "widgets_alpha_pipeline"]
 

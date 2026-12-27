@@ -37,8 +37,7 @@ def maintenance_run(
     from olf.common.deployment.errors import DeploymentError
     from olf.common.provider_contracts import ProviderContractError
     from olf.infra import maintenance
-    from olf.infra.e2e._runner import configure_kubeconfig, prepare_config, prepare_kube_context
-    from olf.infra.stage_run import StageError
+    from olf.infra.stage_run import StageError, configure_kubeconfig, prepare_config, prepare_kube_context
 
     if layer not in maintenance.LAYERS:
         raise typer.Exit(code=fail(f"unknown --layer {layer!r}; expected silver or gold."))
@@ -50,7 +49,6 @@ def maintenance_run(
         with progress, applied_runtime_environment(context, env=provider) as contract:
             cfg = prepare_config(
                 provider,
-                suite=None,
                 namespace=context.namespace,
                 shared_namespace=context.shared_namespace,
                 kube_context=contract.kube_context,

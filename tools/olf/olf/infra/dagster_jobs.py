@@ -1,4 +1,4 @@
-"""Dagster product-job launch/poll and repository-location discovery."""
+"""A stage's Dagster as seen by `olf`: launching jobs, its code locations, and running a script in its user-code pod."""
 
 from __future__ import annotations
 
@@ -15,14 +15,14 @@ from olf.common import log
 from olf.infra import access, k8s
 from olf.infra.contracts import CONTRACT_STAGE_ENV
 from olf.infra.dagster import DAGSTER_RELEASE_NAME, DAGSTER_WEBSERVER_SERVICE_NAME, graphql_over
-from olf.infra.e2e._health import _bounded_pod_diagnostics
-from olf.infra.e2e._shell import E2EConfig, E2EError, cfg_environ, kubectl, load_provider_contracts_or_raise
+from olf.infra.stage_run import StageConfig, StageError, cfg_environ, kubectl, load_provider_contracts_or_raise
 
 DAGSTER_JOB_TIMEOUT_SECONDS = 1800
+DIAGNOSTIC_LOG_LINES = 80
 
 
 def launch_and_poll_dagster_jobs(
-    cfg: E2EConfig, *, products: Sequence[Product] | None = None, tags: Mapping[str, str] | None = None
+    cfg: StageConfig, *, products: Sequence[Product] | None = None, tags: Mapping[str, str] | None = None
 ) -> None:
     log.step("Launching and polling Dagster product jobs...")
     with dagster_client(cfg) as client:
@@ -34,7 +34,7 @@ def launch_and_poll_dagster_jobs(
 
 
 @contextmanager
-def dagster_client(cfg: E2EConfig) -> Iterator[DagsterClient]:
+def dagster_client(cfg: StageConfig) -> Iterator[DagsterClient]:
     """A client for this run's stage's Dagster webserver, reached through its service route."""
     assert cfg.dagster_local_port is not None
     log_path = f"/tmp/openlakeforge-{cfg.env}-dagster-port-forward.log"
@@ -51,7 +51,7 @@ def dagster_client(cfg: E2EConfig) -> Iterator[DagsterClient]:
         environ=cfg_environ(cfg),
     ) as route:
         if not k8s.http_wait(f"{route.url}/server_info", attempts=90, delay=2, session=route.session()):
-            raise E2EError("Dagster endpoint did not become reachable.")
+            raise StageError("Dagster endpoint did not become reachable.")
         yield DagsterClient(
             f"{route.url}/graphql",
             expected_location_names=expected_repository_location_names(cfg),
@@ -60,7 +60,7 @@ def dagster_client(cfg: E2EConfig) -> Iterator[DagsterClient]:
 
 
 def launch_and_poll(
-    cfg: E2EConfig,
+    cfg: StageConfig,
     client: DagsterClient,
     job: str,
     *,
@@ -76,11 +76,11 @@ def launch_and_poll(
         else:
             run_id = client.launch(job, tags=tags, run_config=run_config)
     except ServiceClientError as exc:
-        diagnostics = _bounded_pod_diagnostics(
+        diagnostics = pod_diagnostics(
             cfg,
             [DAGSTER_WEBSERVER_SERVICE_NAME, *expected_user_code_pods(cfg, client.expected_location_names)],
         )
-        raise E2EError(f"{exc}\nDagster diagnostics:\n{diagnostics}") from exc
+        raise StageError(f"{exc}\nDagster diagnostics:\n{diagnostics}") from exc
     log.info(f"{job}: launched ({run_id})")
     try:
         client.poll(
@@ -92,11 +92,11 @@ def launch_and_poll(
             stage=cfg_environ(cfg).get(CONTRACT_STAGE_ENV),
         )
     except ServiceClientError as exc:
-        raise E2EError(str(exc)) from exc
+        raise StageError(str(exc)) from exc
     return run_id
 
 
-def run_pod_failure_details(cfg: E2EConfig, run_id: str) -> str:
+def run_pod_failure_details(cfg: StageConfig, run_id: str) -> str:
     # Dagster's worker health event says only "K8s job failed"; the pod's
     # termination reason distinguishes an OOM from another worker failure.
     try:
@@ -107,7 +107,7 @@ def run_pod_failure_details(cfg: E2EConfig, run_id: str) -> str:
                 capture=True,
             )
         )
-    except (E2EError, json.JSONDecodeError):
+    except (StageError, json.JSONDecodeError):
         return ""
     lines = []
     for pod in payload.get("items", []):
@@ -123,12 +123,12 @@ def run_pod_failure_details(cfg: E2EConfig, run_id: str) -> str:
     return "".join(lines)
 
 
-def expected_user_code_pods(cfg: E2EConfig, location_names: Sequence[str]) -> list[str]:
+def expected_user_code_pods(cfg: StageConfig, location_names: Sequence[str]) -> list[str]:
     """Discover configured user-code deployments for bounded failure diagnostics."""
     try:
         raw = kubectl(cfg, ["get", "pods", "-n", cfg.namespace, "-o", "json"], capture=True)
         payload = json.loads(raw)
-    except (E2EError, json.JSONDecodeError):
+    except (StageError, json.JSONDecodeError):
         return []
     from olf.infra.deployment.activation import _RELEASE as ACTIVATION_RELEASE
 
@@ -144,7 +144,7 @@ def expected_user_code_pods(cfg: E2EConfig, location_names: Sequence[str]) -> li
     ]
 
 
-def expected_repository_location_names(cfg: E2EConfig) -> list[str]:
+def expected_repository_location_names(cfg: StageConfig) -> list[str]:
     """This run's stage's Dagster code locations, from its v3 contract entry.
 
     `applied_contract_environment` has already validated the contract and
@@ -155,5 +155,46 @@ def expected_repository_location_names(cfg: E2EConfig) -> list[str]:
     stages = load_provider_contracts_or_raise(cfg).get("stages") or {}
     code_locations = (stages.get(stage) or {}).get("orchestration", {}).get("code_locations")
     if not code_locations:
-        raise E2EError(f"provider_contracts.stages.{stage}.orchestration.code_locations is required.")
+        raise StageError(f"provider_contracts.stages.{stage}.orchestration.code_locations is required.")
     return [location["name"] for location in code_locations]
+
+
+def in_user_code_pod(cfg: StageConfig, script: str, *args: str) -> tuple[str, str]:
+    """(pod, stdout) of `script` run by the stage's own Dagster code server, which holds the catalog credentials."""
+    pods = expected_user_code_pods(cfg, expected_repository_location_names(cfg))
+    if not pods:
+        raise StageError("no Dagster user-code pod to reach the catalog from.")
+    command = ["exec", "-n", cfg.namespace, pods[0], "--", "python", "-c", script, *args]
+    return pods[0], kubectl(cfg, command, capture=True)
+
+
+def user_code_pod_json(cfg: StageConfig, script: str, *args: str, what: str) -> tuple[str, Any]:
+    """(pod, the JSON `script` printed last) from the stage's user-code pod."""
+    pod, output = in_user_code_pod(cfg, script, *args)
+    lines = [line for line in output.splitlines() if line.strip()]
+    try:
+        return pod, json.loads(lines[-1])
+    except (IndexError, ValueError) as error:
+        raise StageError(f"the catalog read in {pod} printed no {what}: {lines[-3:]}") from error
+
+
+def pod_diagnostics(cfg: StageConfig, names: list[str], namespaces: Mapping[str, str] | None = None) -> str:
+    lines: list[str] = []
+    for name in names[:10]:
+        namespace = (namespaces or {}).get(name, cfg.namespace)
+        try:
+            output = kubectl(
+                cfg,
+                ["logs", "-n", namespace, f"pod/{name}", "--all-containers", f"--tail={DIAGNOSTIC_LOG_LINES}"],
+                capture=True,
+            )
+        except StageError as exc:
+            output = f"unable to collect logs: {exc}"
+            try:
+                description = kubectl(cfg, ["describe", "pod", "-n", namespace, name], capture=True)
+            except StageError as describe_exc:
+                output += f"\nunable to describe pod: {describe_exc}"
+            else:
+                output += f"\npod description:\n{description[-6000:]}"
+        lines.append(f"{name}:\n{output[-6000:]}")
+    return "\n".join(lines)
