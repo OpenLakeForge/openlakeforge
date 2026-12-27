@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Chart 4 — Medallion & Catalog Data Path. Bronze→Silver→Gold as layered
 lanes, one product (sales/order_revenue) traced end to end. The Iceberg
-catalog (Polaris locally, AWS Glue on the AWS POC) governs Silver AND Gold."""
+catalog (AWS Glue on AWS, Polaris elsewhere) governs Silver AND Gold."""
 
 from pathlib import Path
 from k8ssvg import Chart, C
@@ -59,9 +59,9 @@ for i, name in enumerate(["mart_order_revenue_by_day", "mart_…_by_channel", "m
 c.cylinder(1035, 205, 200, 74, "openlakeforge-ops", color="storage", sub="revisions · reports · logs")
 
 c.box(930, 370, 220, 390, "Iceberg catalog", color="control", fill="#FFFFFF")
-c.label(946, 426, "Polaris (local)", size=13, weight="700", color=C["ink"])
+c.label(946, 426, "Polaris (all but AWS)", size=13, weight="700", color=C["ink"])
 c.label(946, 444, "polaris:8181/api/catalog", size=10.5, mono=True)
-c.label(946, 478, "AWS Glue (aws POC)", size=13, weight="700", color=C["ink"])
+c.label(946, 478, "AWS Glue (AWS)", size=13, weight="700", color=C["ink"])
 c.label(946, 496, "catalog_type = glue", size=10.5, mono=True)
 c.label(946, 534, "warehouse lakehouse_dev", size=11.5, mono=True, color=C["ink"])
 c.label(946, 556, "namespaces by owner:", size=11.5)
