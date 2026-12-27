@@ -16,8 +16,8 @@ removed {
 }
 
 # Without a configured signing key, every Polaris restart invalidates all issued tokens. Created in-cluster
-# only if missing (docs/architecture/identity/identity-credentials.md). Deleting the root client Secret does
-# not rotate it: the metastore keeps the credential it was bootstrapped with.
+# only if missing (docs/architecture/identity/identity-credentials.md). To rotate the key, delete its Secret and
+# re-run the Job. That does not rotate the root client secret: the metastore keeps the one it was bootstrapped with.
 locals {
   token_broker_secret = "${var.release_name}-token-broker"
   token_broker_script = <<-SH

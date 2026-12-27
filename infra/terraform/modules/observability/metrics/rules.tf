@@ -4,7 +4,8 @@
 # reaches a served series. Rules evaluate once a minute, the Portal's finest step.
 locals {
   # Joined from two minutes of raw samples, so a short-lived pod keeps its component for its restarts. topk:
-  # a recreated pod briefly has two label sets, which fails the join. Not recorded, so only ADR 0024 D3's labels are written.
+  # a recreated pod briefly has two label sets, which fails the join. Not recorded, so only ADR 0024 D3's
+  # labels are written.
   pod_component = join("", [
     "topk by (namespace, pod) (1, max by (namespace, pod, component) (",
     "label_replace(label_replace(last_over_time(kube_pod_labels[2m]), \"component\", \"$1\", \"label_app_kubernetes_io_name\", \"(.+)\"),",
