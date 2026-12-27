@@ -10,17 +10,9 @@ terraform {
   }
 }
 
-# Terraform owns everything on Scaleway that holds no secret: the buckets, one IAM
-# application per identity and the bucket policies that say what each may do. The
-# API keys are the only secret, so the in-cluster Job in credentials.tf mints them
-# and no key value enters state, outputs or the contract (ADR 0014).
-#
-# Verified live (2026-12-07): an application needs both. Without an IAM policy a
-# bucket policy alone gives it AccessDenied. The IAM policy is project-wide, so on a
-# bucket with no policy the application could do everything its permission sets
-# allow; once a bucket has a policy, that policy scopes access to the prefixes it
-# names. So every bucket this module creates carries a policy, and the permission
-# sets below are the ceiling, never the scope.
+# Terraform owns what holds no secret; the Job in credentials.tf mints the API keys (ADR 0014). The IAM
+# policy is project-wide, so every bucket here carries a policy that scopes it
+# (docs/reference/storage-identities.md).
 locals {
   labels = {
     "app.kubernetes.io/name"       = "scaleway-object-storage"
@@ -67,15 +59,8 @@ locals {
     }
   }
 
-  # A Scaleway bucket policy holds at most 10 statements and has no `...IfExists` condition, so a prefix-scoped
-  # listing needs a statement of its own. Besides the reconciler's listing above, three rules keep the count
-  # down, and none widens what a pod reaches:
-  # - an identity's grants with the same verbs share one statement, over all their prefixes;
-  # - a whole-bucket grant is one statement for its objects and its listing;
-  # - where a workload holds a whole bucket (the platform API's files key holds ops), its other keys that have a grant
-  #   on that bucket join that statement instead of their narrower ones: the pod already holds the wider key. Each
-  #   key's IAM permission sets still cap it, so a read-only key stays read-only.
-  # Statements that then differ only by principal are one statement.
+  # A Scaleway bucket policy holds at most 10 statements, so grants are merged; which merges are safe:
+  # docs/reference/storage-identities.md.
   full_verbs = ["List", "Read", "Write"]
   full_grant_buckets = {
     for identity in var.identities.rows : identity.name => toset([
