@@ -257,7 +257,7 @@ module "provider_contract" {
   # object_retention, so OVHcloud applies no archive retention; no adapter implements search or Grafana yet.
   observability_support = {
     logs_archive           = true
-    logs_archive_retention = var.cloud_provider == "scaleway"
+    logs_archive_retention = (var.cloud_provider == "scaleway") # parentheses: olf's HCL parser needs them here
     logs_search            = false
     metrics                = local.metrics_enabled
     metrics_retention      = local.metrics_enabled
