@@ -47,9 +47,10 @@ promoted revision is built by the engine that built it in DEV. `polars`,
 `duckdb` and `spark` run on `local`, `onprem`, `scaleway` and `ovhcloud`,
 with vended credentials or, without STS, the stage's key (ADR 0019 D4); they
 are refused on AWS and Azure. `spec.maintenance.engine` chooses what maintains the
-Iceberg tables, `bergman` or the `trino` the stack already deploys (ADR 0025). Enforced by: `Provider`, `Preset`, `Size`,
+Iceberg tables, `bergman` or the `trino` the stack already deploys (ADR 0025), and
+`spec.maintenance.silver` and `.gold` what each layer keeps. Enforced by: `Provider`, `Preset`, `Size`,
 `QueryEngine`, `ComputeEngine`, `MaintenanceEngine`, `StageSpec`,
-`_compute_engine` and `_maintenance_engine` in
+`_compute_engine`, `_maintenance_engine` and `_maintenance_settings` in
 `tools/olf/olf/common/profile.py`.
 
 **D2. `spec.provider.type` selects a deployment target and the default
@@ -323,3 +324,4 @@ nothing yet. The fields are decided here and implemented by #1931
 - 2026-12-22 (#1996): D1: deploy accepts it, with `spec.identity.issuer:
   github`.
 - 2026-12-27 (#173): D1: `spec.maintenance.engine` added.
+- 2026-12-27 (#2177): D1: maintenance settings per layer.

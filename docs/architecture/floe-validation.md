@@ -166,6 +166,10 @@ The job exists on every stage. Its `iceberg_maintenance_weekly` schedule
 (Sundays 04:00 UTC) exists only on `prod` and is `STOPPED`, like the product
 schedules above. Start the job from the Dagster UI, or enable the schedule.
 
+Set the last four keys below for each layer, for every run, in the Deployment Profile:
+[`spec.maintenance.silver` and `spec.maintenance.gold`](../reference/deployment-profile.md#specmaintenancesilver-and-specmaintenancegold).
+Run config wins over the profile for that run, on every layer it maintains.
+
 | Run config key (`ops.maintain_iceberg.config`) | Default | Meaning |
 | --- | --- | --- |
 | `dry_run` | `false` | Change nothing; report what would be expired or removed. |
@@ -175,12 +179,14 @@ schedules above. Start the job from the Dagster UI, or enable the schedule.
 | `orphan_delay_days` | `7` | Unreferenced files younger than this are kept, because an in-flight Floe Job or dbt run may have written them. Keep it longer than your longest one. |
 | `compact` | `false` | Rewrite small files first. See [Compaction](#compaction). |
 
-A value below 7 days or 10 snapshots fails the run before it touches a table.
+The profile refuses a value below 7 days or 10 snapshots, and run config with one
+fails the run before it touches a table.
 Floe's retry guard reads the snapshots that recent, and Trino refuses less than 7 days
 (`iceberg.expire-snapshots.min-retention` and
 `iceberg.remove-orphan-files.min-retention`; the Trino chart sets neither).
 
-The run reports its `engine` and, in `results`, one entry per table:
+The run reports its `engine`, the `settings` each layer got and, in `results`, one
+entry per table:
 
 - `expired_snapshots`: on a dry run, an upper bound, since a branch or tag can
   keep some. Trino reports nothing on a real run.
@@ -224,7 +230,7 @@ set that rule yourself.
 
 The full e2e suite (`olf infra e2e run --suite full`) launches the job
 three times through Dagster: `dry_run: true`, then `false`, then `false` again
-with `compact: true` when the engine is Bergman, with the default retention. It
+with `compact: true` when the engine is Bergman, with the profile's retention. It
 checks that the run used the profile's engine, that every Silver and Gold table has a result and
 no `error`, that a dry run removes no snapshot, that a real run removes only
 those it reports, and that no run changes a row count. A freshly deployed stack
@@ -255,8 +261,9 @@ The limits:
   rules holds it.
 - One build can add several snapshots, so 10 snapshots can be fewer than 10
   builds. On DuckDB only the last snapshot of a build holds its whole result.
-- A larger `older_than_days` or `retain_last` keeps more. Smaller ones are
-  refused.
+- A larger `older_than_days` or `retain_last` keeps more, for the layer that sets
+  it. Lowering one again shortens the guarantee: the next run expires what the
+  new value no longer covers. Values below the defaults are refused.
 - Dropping a table ends all of it.
 
 A rebuild does not drop the table, so earlier builds stay in its history:
@@ -277,7 +284,7 @@ a new table on every build, and loses the history.
 `olf infra maintenance run` launches the job through Dagster, waits for the
 run and prints one row per table. It works whether or not the weekly schedule
 is enabled; `--stage` defaults to `dev`, and `--layer silver` or `--layer gold`
-limits it to one layer. The job keeps the defaults above, so it does not compact.
+limits it to one layer. The job uses the profile's settings for each layer.
 
 ```bash
 olf infra maintenance run --dry-run --stage prod

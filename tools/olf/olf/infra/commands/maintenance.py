@@ -29,8 +29,9 @@ def maintenance_run(
     """Launch a stage's maintenance job, wait for it, and print the per-table results.
 
     The job exists on every stage whatever the state of its weekly schedule, so a run
-    here does not depend on the schedule being enabled. Retention is the job's default
-    (7 days, 10 snapshots); it refuses less. Expiring a snapshot ends time travel to it.
+    here does not depend on the schedule being enabled. Each layer keeps what
+    `spec.maintenance` of the deployed profile says (by default 7 days, 10 snapshots).
+    Expiring a snapshot ends time travel to it.
     """
     from olf.common.deployment.errors import DeploymentError
     from olf.common.provider_contracts import ProviderContractError

@@ -213,7 +213,7 @@ def test_maintenance_runs_dry_then_for_real_then_again(monkeypatch: pytest.Monke
     _maintenance.check_iceberg_maintenance(_cfg(tmp_path))
 
     assert stack.launches == [
-        ("iceberg_maintenance", {"ops": {"maintain_iceberg": {"config": {"dry_run": dry_run}}}})
+        ("iceberg_maintenance", {"ops": {"maintain_iceberg": {"config": {"dry_run": dry_run, "compact": False}}}})
         for dry_run in (True, False, False)
     ]
 
@@ -225,7 +225,11 @@ def test_the_rerun_also_compacts_with_bergman(monkeypatch: pytest.MonkeyPatch, t
     _maintenance.check_iceberg_maintenance(_cfg(tmp_path, "bergman"))
 
     configs = [config["ops"]["maintain_iceberg"]["config"] for _job, config in stack.launches]
-    assert configs == [{"dry_run": True}, {"dry_run": False}, {"dry_run": False, "compact": True}]
+    assert [(config["dry_run"], config["compact"]) for config in configs] == [
+        (True, False),
+        (False, False),
+        (False, True),
+    ]
 
 
 def test_maintenance_fails_when_the_job_uses_another_engine_than_the_profile(

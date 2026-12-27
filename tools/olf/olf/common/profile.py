@@ -24,6 +24,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import yaml
+from openlakeforge_core.maintenance import MAINTENANCE_DEFAULTS, MAINTENANCE_LAYERS, MAINTENANCE_MINIMUMS
 from openlakeforge_core.stages import StageName
 
 from olf.common import config
@@ -555,6 +556,8 @@ class DeploymentProfile:
     query_engine: QueryEngine = QueryEngine.TRINO
     compute_engine: ComputeEngine = ComputeEngine.TRINO
     maintenance_engine: MaintenanceEngine = MaintenanceEngine.BERGMAN
+    # Layer to the settings the profile gives it; the job's defaults fill the rest.
+    maintenance_settings: Mapping[str, Mapping[str, int | bool]] = dataclass_field(default_factory=dict)
     query_size: Size = Size.SMALL
     storage_size: Size = Size.SMALL
     jobs_size: Size = Size.SMALL
@@ -618,6 +621,7 @@ class DeploymentTopology:
     query_engine: QueryEngine = QueryEngine.TRINO
     compute_engine: ComputeEngine = ComputeEngine.TRINO
     maintenance_engine: MaintenanceEngine = MaintenanceEngine.BERGMAN
+    maintenance_settings: Mapping[str, Mapping[str, int | bool]] = dataclass_field(default_factory=dict)
     # The largest enabled stage's size, for the s3-cloud root's one shared Trino.
     query_size: Size = Size.SMALL
     storage_size: Size = Size.SMALL
@@ -712,7 +716,7 @@ class DeploymentTopology:
                 "identity": None if self.identity is None else vars(self.identity),
                 "query": {"engine": self.query_engine.value, "size": self.query_size.value},
                 "compute": {"engine": self.compute_engine.value},
-                "maintenance": {"engine": self.maintenance_engine.value},
+                "maintenance": {"engine": self.maintenance_engine.value, **self.maintenance_settings},
                 "jobs": {"size": self.jobs_size.value},
                 "storage": {"size": self.storage_size.value}
                 | ({} if self.storage_class is None else {"storage_class": self.storage_class})
@@ -1179,7 +1183,7 @@ def _compute_engine(spec: Mapping[str, Any], provider: Provider, *, source: str)
 
 def _maintenance_engine(spec: Mapping[str, Any], provider: Provider, *, source: str) -> MaintenanceEngine:
     if isinstance(spec.get("maintenance"), Mapping):
-        _forbid_unexpected(spec["maintenance"], {"engine"}, where=f"{source}: spec.maintenance")
+        _forbid_unexpected(spec["maintenance"], {"engine", *MAINTENANCE_LAYERS}, where=f"{source}: spec.maintenance")
     in_pod = provider in _IN_POD_ENGINE_PROVIDERS
     default = MaintenanceEngine.BERGMAN if in_pod else MaintenanceEngine.TRINO
     engine = _engine(spec, "maintenance", MaintenanceEngine, source=source, default=default)
@@ -1190,6 +1194,26 @@ def _maintenance_engine(spec: Mapping[str, Any], provider: Provider, *, source: 
             f"{', '.join(repr(p.value) for p in _IN_POD_ENGINE_PROVIDERS)}; use 'trino'"
         )
     return engine
+
+
+def _maintenance_settings(spec: Mapping[str, Any], *, source: str) -> dict[str, dict[str, int | bool]]:
+    """What `spec.maintenance.<layer>` sets, and nothing it leaves out: the job owns the defaults."""
+    settings: dict[str, dict[str, int | bool]] = {}
+    for layer in MAINTENANCE_LAYERS:
+        document = spec.get("maintenance", {}).get(layer, {})
+        where = f"{source}: spec.maintenance.{layer}"
+        if not isinstance(document, Mapping):
+            raise DeploymentProfileError(f"{where} must be an object")
+        _forbid_unexpected(document, set(MAINTENANCE_DEFAULTS), where=where)
+        for name, value in document.items():
+            minimum = MAINTENANCE_MINIMUMS.get(name)
+            if minimum is None:
+                _bool(value, field=f"spec.maintenance.{layer}.{name}", source=source)
+            elif not isinstance(value, int) or isinstance(value, bool) or value < minimum:
+                raise DeploymentProfileError(f"{where}.{name} must be an integer of at least {minimum}")
+        if document:
+            settings[layer] = dict(document)
+    return settings
 
 
 def _size_block(document: object, *, where: str) -> Size | None:
@@ -1856,6 +1880,7 @@ def validate_deployment_profile(
         query_engine=_query_engine(spec, provider.type, preset, source=source),
         compute_engine=_compute_engine(spec, provider.type, source=source),
         maintenance_engine=_maintenance_engine(spec, provider.type, source=source),
+        maintenance_settings=_maintenance_settings(spec, source=source),
         query_size=query_size,
         storage_size=_validate_size(spec, "storage", source=source),
         jobs_size=jobs_size,
@@ -1942,6 +1967,7 @@ def resolve_topology(profile: DeploymentProfile) -> DeploymentTopology:
         query_engine=profile.query_engine,
         compute_engine=profile.compute_engine,
         maintenance_engine=profile.maintenance_engine,
+        maintenance_settings=profile.maintenance_settings,
         query_size=max((stage.query_size for stage in resolved if stage.enabled), key=list(Size).index),
         storage_size=profile.storage_size,
         jobs_size=profile.jobs_size,

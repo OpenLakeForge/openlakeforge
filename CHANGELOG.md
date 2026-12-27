@@ -45,6 +45,9 @@ for how a release is cut and verified.
   the Trino the stack already runs. `bergman` is the default on `local`, `onprem`, `scaleway` and
   `ovhcloud`. `aws` and `azure` take only `trino`, and a stack without Trino only `bergman`. The
   project-code image now carries Bergman (about 93 MiB) (#173).
+- `spec.maintenance.silver` and `spec.maintenance.gold` set `older_than_days`, `retain_last`,
+  `orphan_delay_days` and `compact` for each layer. The weekly schedule and `olf infra maintenance run`
+  use them, and the profile refuses less than 7 days or 10 snapshots. Without them nothing changes (#2177).
 - `iceberg_maintenance` takes `compact` (default `false`): it first rewrites small files of the
   Silver and Gold tables (#173).
 - `olf infra storage report --stage <stage>` reports bytes, objects, file-size ranges and unfinished
