@@ -97,7 +97,8 @@ for how a release is cut and verified.
 - **The next deploy on `scaleway` starts deleting data.** Every bucket gets lifecycle rules, which
   also reach objects already stored:
   - Archived pod logs older than `spec.observability.logs.archive.retention_days` (default 30) are
-    deleted, under the collector's prefixes. Raise the value before deploying to keep them.
+    deleted, under the collector's prefixes (a disabled stage's logs stay). Raise the value before
+    deploying to keep them.
   - Alert history (`alerts/history/`) older than 30 days is deleted.
   - Multipart uploads unfinished after 7 days are aborted.
 
