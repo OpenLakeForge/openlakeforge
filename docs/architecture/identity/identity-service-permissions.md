@@ -297,6 +297,12 @@ role. Policies cannot match a table's FQN, so the role does not keep stages
 apart: the stage boundary is the stage's ops-bucket key and its pass's
 database root.
 
+The bootstrap reconciles the bots on every deploy and keeps a token that still
+works. With governance off for every stage, `olf infra deploy` deletes every
+stage's quality-writer Secret and the ingestion-bot Secret and its copies, and
+the bots only while OpenMetadata still answers; the next governed bootstrap
+rotates or deletes a bot left without a Secret.
+
 ### Sessions (V from source, T on the stack)
 
 OpenMetadata authenticates API calls with the **issuer's ID token** as bearer

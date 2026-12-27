@@ -552,7 +552,8 @@ Each term:
 
 `status` takes OpenMetadata's `EntityStatus` values. When a term declares
 one, the deploy suspends OpenMetadata's glossary term approval workflow, which
-otherwise owns every term's status, and writes the statuses last. A term is
+otherwise owns every term's status, and writes the statuses last. Suspended, the
+workflow approves no term, including one a person creates there. A term is
 referenced as `<glossary>.<Term>`, for example `sales.NetRevenue`, whether or
 not it has a `parent`.
 
@@ -573,8 +574,9 @@ warning, not an error: marts are not linked column by column, so put the term
 on the fact or dimension column that holds it.
 
 Terms are business meaning. They are not classification tags and grant or
-revoke no access. The loaded inventory carries the glossaries, their terms and
-the resolved links; nothing publishes them to OpenMetadata yet.
+revoke no access. Where governance is on, `olf infra openmetadata
+deploy-metadata` publishes the glossaries, their terms and the resolved links to
+OpenMetadata.
 
 ## `alerts.yml`
 

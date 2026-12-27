@@ -123,9 +123,8 @@ issues that move them in.
 - No generic override: there is no `helm_values` or `tfvars` field. A need that
   recurs gets a typed field.
 - Developer-only variables (`PLATFORM_API_IMAGE`, `BUILD_*_IMAGE`,
-  `*_IMAGE_PLATFORM`) are not profile fields. `olf profile resolve` is to report
-  any that are set
-  ([#1937](https://github.com/OpenLakeForge/openlakeforge/issues/1937)).
+  `*_IMAGE_PLATFORM`) are not profile fields. `olf profile resolve`, `olf infra
+  deploy` and `olf infra plan` report any that are set.
 - The project-code image tag is not a profile field: it changes with every
   build and belongs to the ProjectRevision.
 
