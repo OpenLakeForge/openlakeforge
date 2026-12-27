@@ -332,7 +332,7 @@ def test_every_check_is_declared_once(tmp_path: Path, env: Environment) -> None:
 def test_without_a_kind_cluster_only_the_kind_checks_are_missing(tmp_path: Path, env: Environment) -> None:
     cfg = e2e_cfg(tmp_path, env=env)
     assertions = _runner.full_assertions(cfg)
-    kind_only = (_runner.check_secret_exposure, _runner.check_gold_killed_build)
+    kind_only = (_runner.check_secret_exposure, _runner.check_gold_killed_build, _runner.check_upload_cleanup)
 
     def portable(checks: tuple[_runner.FullAssertion, ...]) -> list[str]:
         groups = (None, "data", "analytics", "governance", "isolation")
