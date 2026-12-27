@@ -84,7 +84,8 @@ def retention_rules(config: LocalDeploymentConfig) -> str:
     rules = [f"{prefix} after {days} days" for prefix in prefixes]
     return (
         f"olf sets no lifecycle rules on your own store. On bucket {topology.ops_bucket_name()} expire "
-        f"{', '.join(rules)}, alerts/history/ after 30 days; never alerts/state/."
+        f"{', '.join(rules)}, alerts/history/ after 30 days; never alerts/state/. "
+        "On every bucket, abort unfinished multipart uploads after 7 days."
     )
 
 

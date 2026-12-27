@@ -101,6 +101,7 @@ from olf.infra.e2e._trino import (
     check_trino_product_tables_and_marts,
     check_trino_tables_and_marts,
 )
+from olf.infra.e2e._upload_cleanup import check_upload_cleanup
 from olf.infra.e2e._walkthrough import check_operator_journey_screenshots
 from olf.infra.k8s import _kubectl_executable
 
@@ -620,6 +621,8 @@ def full_assertions(cfg: E2EConfig) -> tuple[FullAssertion, ...]:
         ]
     )
     if drills:
+        # Local only: the CronJob comes with the SeaweedFS module.
+        assertions.append(FullAssertion("unfinished upload cleanup", check_upload_cleanup, "data"))
         # After the pipelines ran, so the run series have points; each skips when metrics are off.
         assertions.append(
             FullAssertion("metrics series through the platform API", check_metrics_reads, "observability")

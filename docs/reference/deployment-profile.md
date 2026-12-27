@@ -599,6 +599,8 @@ spec:
   | `platform/logs/v2/` | `retention_days` |
   | `alerts/history/` | 30 days |
   | `alerts/state/` | never: it holds the open incidents and the outbox |
+- Unfinished multipart uploads on your store are yours to remove too: on every bucket, add a rule that
+  aborts them after 7 days. The bundled SeaweedFS does this with a daily CronJob, `seaweedfs-upload-cleanup`.
 - `olf infra backup` and `restore` work against your store; see
   [backup and restore](../guides/backup-and-restore.md#limits).
 
