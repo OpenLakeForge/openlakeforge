@@ -126,11 +126,12 @@ on AWS, which has no collector, each stage's `activations/<stage>/logs/k8s/`.
 A lifecycle rule also reaches objects already stored; on AWS, whose buckets are
 versioned, an expired object's bytes are deleted 30 days later. On local a Job
 sets `fs.configure -ttl` on each prefix, not an S3 lifecycle rule, which
-SeaweedFS stores without creating a TTL from it. A path TTL counts 1 to 255 of a unit, so up to 255 days the TTL is in
-days and above that it is the shortest whole number of weeks, months (30 days)
-or years (365 days) that is at least `retention_days`, the larger unit on a
-tie: rounded up, never down. The TTL reaches only objects written after it is
-set. OVHcloud and Azure apply none (`retention_supported: false`). Enforced by:
+SeaweedFS stores without creating a TTL from it. A path TTL counts 1 to 255 of a
+unit, so up to 255 days the TTL is in days and above that it is the shortest
+whole number of weeks, months (30 days) or years (365 days) that is at least
+`retention_days`, the larger unit on a tie: rounded up, never down. The TTL
+reaches only objects written after it is set. OVHcloud and Azure apply none
+(`retention_supported: false`). Enforced by:
 the `object_retention` Job of `infra/terraform/modules/storage/seaweedfs`,
 `seaweedfs/tests/object_retention.tftest.hcl`,
 `tools/olf/olf/infra/e2e/_log_retention.py`, and the lifecycle tests of
