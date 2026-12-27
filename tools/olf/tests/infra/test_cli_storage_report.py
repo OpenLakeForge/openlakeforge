@@ -74,12 +74,12 @@ def store(monkeypatch: pytest.MonkeyPatch) -> Store:
     return fake
 
 
-def _profile(tmp_path: Path, provider: str) -> Path:
+def _profile(tmp_path: Path, provider: str, extra: str = "") -> Path:
     shutil.copytree(ROOT / "lakehouse_code", tmp_path / "lakehouse_code")
     profile = tmp_path / "openlakeforge.yaml"
     profile.write_text(
         f"apiVersion: openlakeforge.io/v1beta1\nkind: DeploymentProfile\nmetadata:\n  name: report-test\n"
-        f"spec:\n  provider:\n    type: {provider}\n  preset: slim\n  stages:\n    dev:\n      enabled: true\n",
+        f"spec:\n  provider:\n    type: {provider}\n{extra}  preset: slim\n  stages:\n    dev:\n      enabled: true\n",
         encoding="utf-8",
     )
     return profile
@@ -154,7 +154,7 @@ def test_a_refused_listing_is_an_error_and_prints_no_report(project: Path, store
 
 
 def test_azure_is_refused(tmp_path: Path) -> None:
-    result = _report(_profile(tmp_path, "azure"))
+    result = _report(_profile(tmp_path, "azure", "    region: westeurope\n"))
 
     assert result.exit_code != 0
     assert "does not support the azure provider" in result.output
