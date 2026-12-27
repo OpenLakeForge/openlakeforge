@@ -10,6 +10,7 @@ import typer
 
 from olf.common.commands.checks._shared import _root
 from olf.common.log import fail
+from olf.common.tooling.process import CommandResult
 from olf.common.tooling.retry import RetryPolicy
 from olf.common.tooling.toolkit import Toolkit
 
@@ -91,10 +92,7 @@ def infra(repo_root: str = typer.Option("", "--repo-root", help="Checkout root t
         ]
         if release_name == "superset":
             args.extend(_superset_template_overrides())
-        result = tools.runner.run(
-            args,
-            env=env,
-        )
+        result = _render_chart(tools, args, env=env)
         if release_name == "polaris" and "polaris.persistence.type=relational-jdbc" not in result.stdout:
             raise typer.Exit(code=fail("rendered Polaris chart is not configured for relational JDBC persistence"))
     typer.echo("Infrastructure checks passed.")
@@ -111,6 +109,13 @@ def _pull_chart(tools: Toolkit, cache: Path, chart: str, version: str, *, env: d
     if not tarball.exists():
         tools.helm.pull(chart, version=version, destination=cache, env=env, retry_policy=_PULL_RETRY)
     return tarball
+
+
+def _render_chart(tools: Toolkit, args: list[str], *, env: dict[str, str]) -> CommandResult:
+    """`helm template`, retried only when a chart's remote values schema did not load: a wrong value fails at once."""
+    return tools.runner.run(
+        args, env=env, retry_policy=_PULL_RETRY, retry_if=lambda exc, _attempt: "failing loading" in exc.stderr
+    )
 
 
 # The local root's lock file pins no Scaleway provider, so a module that requires it takes the pin from the
