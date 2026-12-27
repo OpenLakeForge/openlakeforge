@@ -2,14 +2,8 @@ locals {
   chart      = var.chart_package_path != null ? var.chart_package_path : "traefik"
   repository = var.chart_package_path != null ? null : var.chart_repository
   version    = var.chart_package_path != null ? null : var.chart_version
-  # Traefik attaches middleware per Ingress, so routes with different access
-  # groups need separate Ingresses. Traefik's TLS store is global and keyed by
-  # SNI, so a certificate per namespace would be a lottery over which one is
-  # served. One certificate is issued by cert-manager's ingress-shim from the
-  # primary Ingress in this module's namespace, naming the tls_host of every
-  # route (one wildcard, or concrete hosts when the issuer cannot sign
-  # wildcards), and is the store's default; Ingresses elsewhere carry an empty
-  # tls block, which only enables TLS on their router.
+  # One Ingress per access group (Traefik attaches middleware per Ingress) and one default certificate naming
+  # every route's tls_host, because the TLS store is global and keyed by SNI (ADR 0013).
   ingresses = {
     for key in distinct([for route in values(var.routes) : "${route.namespace}/${route.group}"]) : key => {
       namespace = split("/", key)[0]

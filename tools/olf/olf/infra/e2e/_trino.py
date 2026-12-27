@@ -5,7 +5,6 @@ A stage deployed without Trino answers the same assertions from the Polaris cata
 
 from __future__ import annotations
 
-import json
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -16,7 +15,7 @@ from openlakeforge_core import Domain, Product
 
 from olf.common import log
 from olf.infra import trino
-from olf.infra.e2e._dagster import expected_repository_location_names, expected_user_code_pods
+from olf.infra.dagster_jobs import in_user_code_pod, user_code_pod_json
 from olf.infra.e2e._shell import E2EConfig, E2EError, kubectl, load_provider_contracts_or_raise
 
 POLARIS_POD_SELECTOR = "app.kubernetes.io/name=polaris,app.kubernetes.io/instance=polaris"
@@ -82,28 +81,9 @@ class CatalogTable:
     undocumented: list[str]
 
 
-def _in_user_code_pod(cfg: E2EConfig, script: str, *args: str) -> tuple[str, str]:
-    """(pod, stdout) of `script` run by the stage's own Dagster code server, which holds the catalog credentials."""
-    pods = expected_user_code_pods(cfg, expected_repository_location_names(cfg))
-    if not pods:
-        raise E2EError("no Dagster user-code pod to reach the catalog from.")
-    command = ["exec", "-n", cfg.namespace, pods[0], "--", "python", "-c", script, *args]
-    return pods[0], kubectl(cfg, command, capture=True)
-
-
-def _pod_json(cfg: E2EConfig, script: str, *args: str, what: str) -> tuple[str, Any]:
-    """(pod, the JSON `script` printed last) from the stage's user-code pod."""
-    pod, output = _in_user_code_pod(cfg, script, *args)
-    lines = [line for line in output.splitlines() if line.strip()]
-    try:
-        return pod, json.loads(lines[-1])
-    except (IndexError, ValueError) as error:
-        raise E2EError(f"the catalog read in {pod} printed no {what}: {lines[-3:]}") from error
-
-
 def catalog_states(cfg: E2EConfig, schemas: list[str]) -> dict[str, dict[str, CatalogTable] | None]:
     """Each schema's tables as Polaris describes them, None for a schema that does not exist."""
-    pod, states = _pod_json(cfg, _TABLE_STATES, *schemas, what="table state")
+    pod, states = user_code_pod_json(cfg, _TABLE_STATES, *schemas, what="table state")
     try:
         return {
             schema: None if tables is None else {name: CatalogTable(**state) for name, state in tables.items()}
@@ -115,13 +95,13 @@ def catalog_states(cfg: E2EConfig, schemas: list[str]) -> dict[str, dict[str, Ca
 
 def catalog_data_files(cfg: E2EConfig, schemas: list[str]) -> dict[str, dict[str, list[str]]]:
     """Schema -> table -> the files Polaris's current snapshot of it reads."""
-    return _pod_json(cfg, _DATA_FILES, *schemas, what="data files")[1]
+    return user_code_pod_json(cfg, _DATA_FILES, *schemas, what="data files")[1]
 
 
 def catalog_isolation_answers(cfg: E2EConfig, sibling_warehouse: str, elsewhere: str) -> dict[str, Any]:
     """`gold_maintenance.probe_isolation` as the run's stage."""
     namespace = f"{_glue_namespace_prefix(cfg)}{PROBE_SCHEMA}"
-    return _pod_json(cfg, _ISOLATION, sibling_warehouse, namespace, elsewhere, what="isolation answers")[1]
+    return user_code_pod_json(cfg, _ISOLATION, sibling_warehouse, namespace, elsewhere, what="isolation answers")[1]
 
 
 def catalog_tables(cfg: E2EConfig, schemas: list[str]) -> dict[str, dict[str, CatalogTable]]:
@@ -341,7 +321,7 @@ def check_trino_write(cfg: E2EConfig) -> None:
     """
     namespace = f"{_glue_namespace_prefix(cfg)}{PROBE_SCHEMA}"
     if not has_trino(cfg):
-        _in_user_code_pod(cfg, _PROBE_WRITE, namespace)
+        in_user_code_pod(cfg, _PROBE_WRITE, namespace)
         return
     schema = f"{stage_catalog_name(cfg)}.{namespace}"
     try:

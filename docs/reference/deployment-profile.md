@@ -93,6 +93,7 @@ spec:
 | `project` | object | no | absent: the public example image | Your project's source repository and image registry. |
 | `query` | object | no | `engine: trino`, `size: small` | What answers SQL, and its default size for every stage. |
 | `compute` | object | no | `engine: trino` | What builds the Gold dbt models, chosen apart from `query`. |
+| `maintenance` | object | no | `engine: bergman`; `trino` on `aws` and `azure` | [What maintains](#specmaintenanceengine) the Silver and Gold tables. |
 | `storage` | object | no | provider adapter; `size: small` | Object storage adapter and self-hosted size. `size` is rejected on `aws`, `scaleway` and `ovhcloud`. `onprem` can name [your own S3 store](#your-own-s3-store-onprem) and a `storage_class` for its volumes. |
 | `cluster` | object | no | provider default | Cluster adapter selector, and on a cloud provider the [Kubernetes version](#specclusterkubernetes_version) and the [API access list](#specclusterapi_access_cidrs). |
 | `catalog` | object | no | provider default | Catalog adapter selector. |
@@ -406,7 +407,7 @@ Superset and OpenMetadata. The compute engine builds the Gold dbt models.
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `spec.query.engine` | `trino`, `duckdb` (experimental) | `trino` | `duckdb` is accepted only on the `slim` preset, on `local` and `onprem`, and when every enabled stage's storage vends credentials (has an `sts_endpoint`); anywhere else the profile is refused. `olf infra deploy` and `plan` also refuse it without `spec.identity.issuer: github`, as people sign in through Dex to query. With it the Platform API sends a person's SQL to each stage's query gateway (ADR 0026). Trino stays deployed unless the stage needs none (below): Superset and OpenMetadata use it, and so does Gold maintenance on AWS and Azure. Where Polaris catalogs Gold, the run pod maintains it without Trino. |
+| `spec.query.engine` | `trino`, `duckdb` (experimental) | `trino` | `duckdb` is accepted only on the `slim` preset, on `local` and `onprem`, and when every enabled stage's storage vends credentials (has an `sts_endpoint`); anywhere else the profile is refused. `olf infra deploy` and `plan` also refuse it without `spec.identity.issuer: github`, as people sign in through Dex to query. With it the Platform API sends a person's SQL to each stage's query gateway (ADR 0026). Trino stays deployed unless the stage needs none (below): Superset and OpenMetadata use it. |
 | `spec.compute.engine` | `trino`, `polars`, `duckdb`, `spark` | `trino` | `trino` sends the models' SQL to the query engine. `polars`, `duckdb` and `spark` run them in a Kubernetes Job per product. |
 
 A stage deploys no Trino only when all of these hold: the preset is `slim`
@@ -518,6 +519,26 @@ Kubernetes nodes', which need more.
   8 hours after it started if that comes first. Here the 15 minutes applied,
   and the last row was read after that.
 - Memory was read every few seconds, so a shorter peak can be missed.
+
+### `spec.maintenance.engine`
+
+What the [`iceberg_maintenance`](../architecture/floe-validation.md#iceberg-table-maintenance)
+job maintains the Silver and Gold tables with, on every stage.
+
+| Value | Choose it when | Accepted on |
+| --- | --- | --- |
+| `bergman` | You want a short, light job: a small program runs in the job's own pod, then exits. No Trino is needed. The default where it is accepted. | `local`, `onprem`, `scaleway`, `ovhcloud` |
+| `trino` | You already run Trino to query or build Gold, and want it to do this work too. The default on `aws` and `azure`. | Every provider, when the stack deploys Trino |
+
+A stack that deploys no Trino (above) refuses `trino`: maintenance alone does
+not add one. The choice is separate from what builds and queries the tables.
+After changing it, run `olf project deploy` for each stage.
+
+```yaml
+spec:
+  maintenance:
+    engine: trino
+```
 
 ### `spec.query` and `spec.storage`
 
@@ -1149,6 +1170,7 @@ public client and has no Secret.
 | At least one stage runs | Every stage is disabled. |
 | DEV gates the others | `uat` or `prod` is enabled while `dev` is disabled or absent: every promotion sources from DEV. |
 | Storage size is not for managed storage | `spec.storage.size` is set with `type: aws`, `scaleway` or `ovhcloud`: the object store is managed, so there is no volume to size. `storage.adapter: s3` (`aws`) and `s3_compatible` (`scaleway`, `ovhcloud`) are accepted. |
+| Trino maintenance needs a Trino | `spec.maintenance.engine` is `trino` on a stack that [deploys none](#specqueryengine-and-speccomputeengine), or `bergman` on `aws` or `azure`. |
 | Region is cloud-only | `spec.provider.region` is set with `type: local`. |
 | Account is for three clouds | `spec.provider.account` is set with any `type` but `scaleway`, `ovhcloud` or `azure`, or holds a key other than `project_id` (`scaleway`), `service` (`ovhcloud`) or `resource_group` and `create_resource_group` (`azure`, where `resource_group` is required). |
 | Tags are for four clouds | `spec.provider.tags` is set with `type: local` or `onprem`, is empty, or holds a key or value outside the [rule above](#cloud-tags), or a value that is not a string. |

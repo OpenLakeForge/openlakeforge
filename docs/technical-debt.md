@@ -21,10 +21,6 @@ last two hold upstream and hardening debt.
 
 ## The `olf` CLI
 
-| ID | Debt | Where | Fix | Size |
-| --- | --- | --- | --- | --- |
-| O8 | Production commands take their configuration and cluster helpers from private e2e modules (`E2EConfig`, `_runner`, `_dagster`, `_maintenance`) | `olf/infra/maintenance.py`, `olf/infra/smoke.py`, `olf/infra/commands/product.py`, `maintenance.py` and `_shared.py` | Move the run configuration and these helpers out of `olf/infra/e2e/`; more than 50 files use `E2EConfig` | L |
-
 Not debt: the hidden aliases of moved commands, the `--profile` shorthand,
 `descriptor_migration`, the optional v3 fields that old state needs, the two
 query commands, and the short waiting loops of `olf/infra/e2e/` (one shared helper

@@ -32,7 +32,7 @@ from olf.common.tooling.resolver import build_resolver
 from olf.infra import project_activation
 from olf.infra.artifact_store import ArtifactStoreError, S3RevisionStore, artifact_bucket, artifact_storage_client
 from olf.infra.contracts import CONTRACT_STAGE_ENV
-from olf.infra.e2e._dagster import (
+from olf.infra.dagster_jobs import (
     dagster_client,
     launch_and_poll,
 )

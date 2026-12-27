@@ -32,6 +32,7 @@ from openlakeforge_services.ownership import tag_ref
 from olf.common import config, log
 from olf.common.project import ProjectSpec
 from olf.infra.contracts import CONTRACT_STAGE_ENV
+from olf.infra.dagster_jobs import dagster_client
 from olf.infra.e2e._alerts import SCHEDULES, ScheduleRef, find_schedule
 from olf.infra.e2e._assertions import _admin_login, _project, openmetadata_client
 from olf.infra.e2e._context import (
@@ -45,7 +46,6 @@ from olf.infra.e2e._context import (
     _published_ok,
     _undeclared,
 )
-from olf.infra.e2e._dagster import dagster_client
 from olf.infra.e2e._isolation import _other_enabled_stages
 from olf.infra.e2e._metrics import ApiSession, api_session
 from olf.infra.e2e._shell import E2EConfig, E2EError, cfg_environ, load_provider_contracts_or_raise

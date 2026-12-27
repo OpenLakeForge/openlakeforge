@@ -25,8 +25,8 @@ import yaml
 from openlakeforge_core.metrics import MetricScope, MetricSource, catalog_for
 
 from olf.common import log
+from olf.infra.dagster_jobs import launch_and_poll_dagster_jobs
 from olf.infra.e2e import _metrics as metrics
-from olf.infra.e2e._dagster import launch_and_poll_dagster_jobs
 from olf.infra.e2e._log_footprint import SUMMARY_PATH_ENV, Usage, container_usage, parse_size
 from olf.infra.e2e._shell import E2EConfig, E2EError, cfg_environ, kubectl
 

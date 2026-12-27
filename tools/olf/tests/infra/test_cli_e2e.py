@@ -188,7 +188,7 @@ def test_e2e_run_honors_provider_kubeconfig_path_override(monkeypatch: pytest.Mo
     """A direct `olf infra e2e run --env aws` invocation with only the documented
     `AWS_KUBECONFIG_PATH` override set (no bare `KUBECONFIG`) must still
     target that file - the contract environment this command hands to
-    `_runner.configure_kubeconfig` already names a `KUBECONFIG`, so it has to
+    `stage_run.configure_kubeconfig` already names a `KUBECONFIG`, so it has to
     resolve the same provider-override precedence itself or it would shadow
     the override with the plain default path.
     """

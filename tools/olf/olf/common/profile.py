@@ -55,6 +55,7 @@ _SPEC_FIELDS = {
     "project",
     "query",
     "compute",
+    "maintenance",
     "jobs",
     "storage",
     "cluster",
@@ -278,6 +279,13 @@ class ComputeEngine(StrEnum):
     POLARS = "polars"
     DUCKDB = "duckdb"
     SPARK = "spark"
+
+
+class MaintenanceEngine(StrEnum):
+    """What maintains the Silver and Gold Iceberg tables (`spec.maintenance.engine`)."""
+
+    TRINO = "trino"  # the Trino the stack already runs
+    BERGMAN = "bergman"  # a command line inside the job's own pod
 
 
 # The one key `spec.provider.account` takes per provider: the cloud project a deployment lives in.
@@ -546,6 +554,7 @@ class DeploymentProfile:
     project: ProjectSpec | None = None
     query_engine: QueryEngine = QueryEngine.TRINO
     compute_engine: ComputeEngine = ComputeEngine.TRINO
+    maintenance_engine: MaintenanceEngine = MaintenanceEngine.BERGMAN
     query_size: Size = Size.SMALL
     storage_size: Size = Size.SMALL
     jobs_size: Size = Size.SMALL
@@ -608,6 +617,7 @@ class DeploymentTopology:
     project: ProjectSpec | None = None
     query_engine: QueryEngine = QueryEngine.TRINO
     compute_engine: ComputeEngine = ComputeEngine.TRINO
+    maintenance_engine: MaintenanceEngine = MaintenanceEngine.BERGMAN
     # The largest enabled stage's size, for the s3-cloud root's one shared Trino.
     query_size: Size = Size.SMALL
     storage_size: Size = Size.SMALL
@@ -702,6 +712,7 @@ class DeploymentTopology:
                 "identity": None if self.identity is None else vars(self.identity),
                 "query": {"engine": self.query_engine.value, "size": self.query_size.value},
                 "compute": {"engine": self.compute_engine.value},
+                "maintenance": {"engine": self.maintenance_engine.value},
                 "jobs": {"size": self.jobs_size.value},
                 "storage": {"size": self.storage_size.value}
                 | ({} if self.storage_class is None else {"storage_class": self.storage_class})
@@ -1125,15 +1136,15 @@ def _state_namespace(spec: Mapping[str, Any], *, source: str) -> str | None:
     return namespace
 
 
-def _engine[E: (QueryEngine, ComputeEngine)](
-    spec: Mapping[str, Any], block: str, engines: type[E], *, source: str
+def _engine[E: (QueryEngine, ComputeEngine, MaintenanceEngine)](
+    spec: Mapping[str, Any], block: str, engines: type[E], *, source: str, default: str = "trino"
 ) -> E:
-    """`spec.query.engine` / `spec.compute.engine`: optional, `trino` by default."""
+    """An optional `spec.<block>.engine`."""
     document = spec.get(block, {})
     if not isinstance(document, Mapping):
         raise DeploymentProfileError(f"{source}: spec.{block} must be an object")
     try:
-        return engines(document.get("engine", "trino"))
+        return engines(document.get("engine", default))
     except ValueError as exc:
         raise DeploymentProfileError(
             f"{source}: spec.{block}.engine must be one of {[member.value for member in engines]!r}"
@@ -1161,6 +1172,21 @@ def _compute_engine(spec: Mapping[str, Any], provider: Provider, *, source: str)
         # AWS catalogs Gold in Glue, which no in-pod engine's profile writes through; Azure has not run them.
         raise DeploymentProfileError(
             f"{source}: spec.compute.engine '{engine.value}' runs only on providers "
+            f"{', '.join(repr(p.value) for p in _IN_POD_ENGINE_PROVIDERS)}; use 'trino'"
+        )
+    return engine
+
+
+def _maintenance_engine(spec: Mapping[str, Any], provider: Provider, *, source: str) -> MaintenanceEngine:
+    if isinstance(spec.get("maintenance"), Mapping):
+        _forbid_unexpected(spec["maintenance"], {"engine"}, where=f"{source}: spec.maintenance")
+    in_pod = provider in _IN_POD_ENGINE_PROVIDERS
+    default = MaintenanceEngine.BERGMAN if in_pod else MaintenanceEngine.TRINO
+    engine = _engine(spec, "maintenance", MaintenanceEngine, source=source, default=default)
+    if engine is MaintenanceEngine.BERGMAN and not in_pod:
+        # AWS catalogs its tables in Glue, and Azure has not run it.
+        raise DeploymentProfileError(
+            f"{source}: spec.maintenance.engine 'bergman' runs only on providers "
             f"{', '.join(repr(p.value) for p in _IN_POD_ENGINE_PROVIDERS)}; use 'trino'"
         )
     return engine
@@ -1829,6 +1855,7 @@ def validate_deployment_profile(
         project=project,
         query_engine=_query_engine(spec, provider.type, preset, source=source),
         compute_engine=_compute_engine(spec, provider.type, source=source),
+        maintenance_engine=_maintenance_engine(spec, provider.type, source=source),
         query_size=query_size,
         storage_size=_validate_size(spec, "storage", source=source),
         jobs_size=jobs_size,
@@ -1903,7 +1930,7 @@ def resolve_topology(profile: DeploymentProfile) -> DeploymentTopology:
             )
         )
 
-    return DeploymentTopology(
+    topology = DeploymentTopology(
         profile_name=profile.name,
         provider=profile.provider.type,
         region=profile.provider.region,
@@ -1914,6 +1941,7 @@ def resolve_topology(profile: DeploymentProfile) -> DeploymentTopology:
         project=profile.project,
         query_engine=profile.query_engine,
         compute_engine=profile.compute_engine,
+        maintenance_engine=profile.maintenance_engine,
         query_size=max((stage.query_size for stage in resolved if stage.enabled), key=list(Size).index),
         storage_size=profile.storage_size,
         jobs_size=profile.jobs_size,
@@ -1932,6 +1960,12 @@ def resolve_topology(profile: DeploymentProfile) -> DeploymentTopology:
         kubernetes_version=profile.kubernetes_version,
         api_access_cidrs=profile.api_access_cidrs,
     )
+    if topology.maintenance_engine is MaintenanceEngine.TRINO and not topology.trino_required:
+        raise DeploymentProfileError(
+            "spec.maintenance.engine 'trino' reuses the stack's Trino, and this profile deploys none: use 'bergman', "
+            "or set spec.query.engine or spec.compute.engine to 'trino'"
+        )
+    return topology
 
 
 def resolve_project(profile: DeploymentProfile, environ: Mapping[str, str] | None = None) -> ResolvedProject:
@@ -1987,5 +2021,6 @@ def legacy_single_stage_topology(
         ),
         preset=preset,
         stages=(StageSpec(name=StageName.DEV),),
+        maintenance_engine=_maintenance_engine({}, provider, source="legacy"),
     )
     return resolve_topology(profile)

@@ -17,22 +17,7 @@ locals {
     cluster_type   = "aks"
   })
 
-  kubernetes_platform_contract = {
-    provider       = local.azure_provider_name
-    implementation = "kubernetes.aks"
-    adapter        = "platform.kubernetes.aks"
-    # The stage a runtime consumer resolves. Shared services live in
-    # `shared_namespace`.
-    namespace           = local.selected_stage_namespace
-    shared_namespace    = var.shared_namespace
-    stage               = local.selected_stage
-    stage_namespaces    = local.stage_namespaces
-    kube_context        = coalesce(try(local.foundation_contract.kube_context, null), var.kube_context)
-    kubeconfig_path     = coalesce(try(local.foundation_contract.kubeconfig_path, null), local.kubeconfig_path)
-    cluster_name        = try(local.foundation_contract.cluster_name, "aks-openlakeforge-poc")
-    resource_group_name = try(local.foundation_contract.resource_group_name, null)
-    location            = try(local.foundation_contract.location, null)
-  }
+  kube_context = coalesce(try(local.foundation_contract.kube_context, null), var.kube_context)
 
   stage_storage_contracts = {
     for name, binding in local.stage_storage : name => merge(module.seaweedfs.contract, {
@@ -150,25 +135,6 @@ locals {
     local_only     = false
   })
 
-  selected_stage_analytics = contains(keys(local.analytics_stages), local.selected_stage)
-
-  # `try`, not a conditional: indexing a for_each module with a key it does
-  # not have is an error even on the unselected branch of a ternary.
-  reporting_contract = merge(try(module.superset[local.selected_stage].contract, {}), {
-    enabled        = local.selected_stage_analytics
-    provider       = local.azure_provider_name
-    implementation = "reporting.superset_on_aks"
-    adapter        = "reporting.superset_on_aks"
-    logical_name   = "bi_reporting"
-    auth_mode      = "local-development"
-    endpoint = try(
-      "http://${module.superset[local.selected_stage].contract.service_name}.${local.selected_stage_namespace}:${module.superset[local.selected_stage].contract.http_port}",
-      null,
-    )
-    ingress_mode = "cluster-internal"
-    local_only   = false
-  })
-
   query_contract = {
     provider          = local.azure_provider_name
     implementation    = "query.trino_on_aks"
@@ -186,50 +152,19 @@ locals {
   }
 
   orchestration_contract = {
-    provider          = local.azure_provider_name
-    implementation    = "orchestration.dagster_on_aks"
-    adapter           = "orchestration.dagster_on_aks"
-    logical_name      = "orchestration"
-    service_name      = "dagster-dagster-webserver"
-    service_namespace = local.selected_stage_namespace
-    http_port         = 80
-    endpoint          = "http://dagster-dagster-webserver.${local.selected_stage_namespace}:80"
     code_locations = [
       {
         name               = "openlakeforge-dagster"
         definitions_module = "lakehouse_code.pipelines.definitions"
       },
     ]
-    runner                = "kubernetes-run-launcher"
-    project_code_image    = "${var.project_code_image_repository}:${var.project_code_image_tag}"
-    log_base_uri          = local.log_base_uri
-    run_artifact_base_uri = local.run_artifact_base_uri
-    catalog_ref           = local.catalog_contract.logical_name
-    local_only            = false
-  }
-
-  artifact_registry_contract = {
-    provider           = local.azure_provider_name
-    implementation     = "artifacts.azure_acr"
-    adapter            = "artifacts.azure_acr"
-    logical_name       = "runtime_images"
-    acr_login_server   = try(local.foundation_contract.acr_login_server, null)
-    project_code_image = "${var.project_code_image_repository}:${var.project_code_image_tag}"
-    distribution_mode  = "registry-push"
-    local_only         = false
   }
 
   artifact_bucket_contract = {
-    provider                 = local.azure_provider_name
     implementation           = "artifacts.s3_compatible_bucket.seaweedfs_on_aks"
-    adapter                  = "artifacts.s3_compatible_bucket.seaweedfs_on_aks"
-    logical_name             = "ops_artifacts"
     bucket_name              = var.ops_bucket_name
     artifact_base_uri        = local.artifact_base_uri
     access_mode              = "remote"
-    log_base_uri             = local.log_base_uri
-    run_artifact_base_uri    = local.run_artifact_base_uri
-    distribution_mode        = "s3-compatible-upload"
     credentials_secret_name  = local.storage_contract.credentials_secret_name
     access_key_id_key        = local.storage_contract.access_key_id_key
     secret_access_key_key    = local.storage_contract.secret_access_key_key
@@ -237,43 +172,8 @@ locals {
     local_only               = false
   }
 
-  secrets_contract = {
-    provider       = local.azure_provider_name
-    implementation = "secrets.kubernetes_secret_on_aks"
-    adapter        = "secrets.kubernetes_secret_on_aks"
-    backend        = "kubernetes"
-    local_only     = false
-  }
-
   # ADR 0014: the product-level role model, identical on every provider.
   identity_roles = yamldecode(file("${path.root}/../../../../release/identity-roles.yaml"))
-
-  identity_contract = {
-    provider        = local.azure_provider_name
-    implementation  = "identity.azure_workload_identity_ready"
-    adapter         = "identity.azure_workload_identity_ready"
-    auth_mode       = "basic-poc"
-    oidc_issuer_url = try(local.foundation_contract.oidc_issuer_url, null)
-    local_only      = false
-  }
-
-  access_contract = {
-    provider       = local.azure_provider_name
-    implementation = "access.kubectl_port_forward"
-    adapter        = "access.kubectl_port_forward"
-    ingress_mode   = "port-forward"
-    tls_mode       = "none-poc"
-    local_only     = false
-  }
-
-  observability_contract = {
-    provider        = local.azure_provider_name
-    implementation  = "observability.object_log_archive_on_aks"
-    adapter         = "observability.object_log_archive_on_aks"
-    metrics_enabled = false
-    log_base_uri    = local.log_base_uri
-    local_only      = false
-  }
 
   provider_contracts = module.provider_contract.provider_contracts
 }
@@ -289,7 +189,7 @@ module "provider_contract" {
   environment_label       = "Azure POC"
   shared_namespace        = var.shared_namespace
   stage_namespaces        = local.stage_namespaces
-  kube_context            = local.kubernetes_platform_contract.kube_context
+  kube_context            = local.kube_context
   foundation_kube_context = local.foundation_contract.kube_context
 
   observability = var.observability
@@ -309,11 +209,11 @@ module "provider_contract" {
 
   implementations = {
     foundation          = local.foundation_contract.implementation
-    kubernetes_platform = local.kubernetes_platform_contract.implementation
+    kubernetes_platform = "kubernetes.aks"
     metadata_database   = local.metadata_database_contract.implementation
-    secrets             = local.secrets_contract.implementation
-    observability       = local.observability_contract.implementation
-    artifact_registry   = local.artifact_registry_contract.implementation
+    secrets             = "secrets.kubernetes_secret_on_aks"
+    observability       = "observability.object_log_archive_on_aks"
+    artifact_registry   = "artifacts.azure_acr"
   }
 
   query           = local.query_contract
@@ -321,12 +221,12 @@ module "provider_contract" {
   ops_storage     = local.artifact_bucket_contract
 
   identity = {
-    implementation = local.identity_contract.implementation
+    implementation = "identity.azure_workload_identity_ready"
     roles          = local.identity_roles
   }
 
   access = {
-    implementation = local.access_contract.implementation
+    implementation = "access.kubectl_port_forward"
   }
 
   # OpenMetadata is one shared instance across every governed stage, so its
@@ -410,29 +310,6 @@ module "provider_contract" {
   }
 }
 
-check "azure_contract_adapters_are_explicit" {
-  assert {
-    condition = alltrue([
-      local.foundation_contract.provider == local.azure_provider_name && local.foundation_contract.implementation != "" && local.foundation_contract.adapter != "",
-      local.kubernetes_platform_contract.provider == local.azure_provider_name && local.kubernetes_platform_contract.implementation != "" && local.kubernetes_platform_contract.adapter != "",
-      local.storage_contract.provider == local.azure_provider_name && local.storage_contract.implementation != "" && local.storage_contract.adapter != "",
-      local.metadata_database_contract.provider == local.azure_provider_name && local.metadata_database_contract.implementation != "" && local.metadata_database_contract.adapter != "",
-      local.catalog_contract.provider == local.azure_provider_name && local.catalog_contract.implementation != "" && local.catalog_contract.adapter != "",
-      local.query_contract.provider == local.azure_provider_name && local.query_contract.implementation != "" && local.query_contract.adapter != "",
-      local.orchestration_contract.provider == local.azure_provider_name && local.orchestration_contract.implementation != "" && local.orchestration_contract.adapter != "",
-      local.governance_contract.provider == local.azure_provider_name && local.governance_contract.implementation != "" && local.governance_contract.adapter != "",
-      local.reporting_contract.provider == local.azure_provider_name && local.reporting_contract.implementation != "" && local.reporting_contract.adapter != "",
-      local.artifact_registry_contract.provider == local.azure_provider_name && local.artifact_registry_contract.implementation != "" && local.artifact_registry_contract.adapter != "",
-      local.artifact_bucket_contract.provider == local.azure_provider_name && local.artifact_bucket_contract.implementation != "" && local.artifact_bucket_contract.adapter != "",
-      local.secrets_contract.provider == local.azure_provider_name && local.secrets_contract.implementation != "" && local.secrets_contract.adapter != "",
-      local.identity_contract.provider == local.azure_provider_name && local.identity_contract.implementation != "" && local.identity_contract.adapter != "",
-      local.access_contract.provider == local.azure_provider_name && local.access_contract.implementation != "" && local.access_contract.adapter != "",
-      local.observability_contract.provider == local.azure_provider_name && local.observability_contract.implementation != "" && local.observability_contract.adapter != "",
-    ])
-    error_message = "Every Azure POC provider contract must declare provider, implementation, and adapter."
-  }
-}
-
 check "azure_poc_keeps_s3_compatible_storage" {
   assert {
     condition = alltrue([
@@ -447,8 +324,6 @@ check "azure_poc_keeps_s3_compatible_storage" {
 check "azure_poc_uses_acr_artifacts" {
   assert {
     condition = alltrue([
-      local.artifact_registry_contract.implementation == "artifacts.azure_acr",
-      local.artifact_registry_contract.distribution_mode == "registry-push",
       var.project_code_image_pull_policy == "Always",
     ])
     error_message = "The Azure POC must distribute runtime images through ACR with imagePullPolicy=Always."

@@ -122,14 +122,8 @@ variable "catalog_contract" {
 
 variable "stage_catalog_contracts" {
   description = "Stage-indexed catalog bindings. When present, Trino renders one catalog properties file per stage instead of a single compatibility catalog."
-  # Declared with the exact same schema as catalog_contract above (not
-  # map(any)): the fallback branch in locals.stage_catalog_contracts merges
-  # this map with catalog_contract in a single ternary, and Terraform's
-  # implicit object-type conversion at this variable boundary would otherwise
-  # drop catalog_contract's non-declared attributes (e.g. "adapter") while
-  # leaving this map's caller-supplied attributes untouched, producing two
-  # branches with mismatched attribute sets ("Inconsistent conditional result
-  # types") that only surfaces once real values are known at apply time.
+  # Same schema as catalog_contract, not map(any): otherwise the conversion here drops the fallback branch's
+  # undeclared attributes and `apply` fails with "Inconsistent conditional result types".
   type = map(object({
     rest_uri                      = optional(string)
     token_uri                     = optional(string)

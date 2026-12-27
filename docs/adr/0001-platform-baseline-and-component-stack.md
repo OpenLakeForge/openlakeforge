@@ -58,10 +58,10 @@ Iceberg) -> dbt-trino (Gold Iceberg) -> Trino -> Superset`. Enforced by:
 **D6. Trino is the query engine and the default Gold compute engine.**
 `spec.compute.engine: polars`, `duckdb` or `spark` (ADR 0011 D1) builds Gold
 instead, in a Kubernetes Job per product, Spark in local mode (ADR 0025). Trino
-still answers queries and, only on AWS and Azure, runs Gold maintenance; where
-Polaris catalogs Gold, the run pod maintains it with Floe through PyIceberg
-(ADR 0025, #1975). `spec.query.engine: duckdb` can answer people's SQL in the
-Portal and `olf query` instead, as an experiment (ADR 0026). DuckDB computes
+still answers queries. Table maintenance has its own setting,
+`spec.maintenance.engine` (ADR 0025, #173). `spec.query.engine: duckdb` can
+answer people's SQL in the Portal and `olf query` instead, as an experiment
+(ADR 0026). DuckDB computes
 each model and does not write it: a dbt-duckdb plugin commits it with
 PyIceberg, through Polaris's per-build token and the stage's storage mode (ADR
 0019 D4), as one Iceberg transaction, so a failed rebuild keeps the previous
@@ -73,9 +73,9 @@ catalog entities. Trino is sized for transformation load, not only for
 interactive queries. Enforced by: `lakehouse_code/gold/dbt_project.yml`,
 checked by `tools/olf/tests/common/test_dbt.py`, and for DuckDB
 `packages/runtime/openlakeforge_runtime/dbt/duckdb_iceberg.py`, checked by
-`tools/olf/tests/runtime/test_duckdb_iceberg.py`. Gold maintenance is
-`packages/runtime/openlakeforge_runtime/gold_maintenance.py`, checked by
-`tools/olf/tests/runtime/test_gold_maintenance_iceberg.py`.
+`tools/olf/tests/runtime/test_duckdb_iceberg.py`. Table maintenance is
+`packages/runtime/openlakeforge_runtime/iceberg_maintenance.py`, checked by
+`tools/olf/tests/runtime/test_iceberg_maintenance.py`.
 
 **D7. Local object storage is SeaweedFS**, from its upstream Helm chart with no
 S3-compatibility workarounds. Enforced by: the `seaweedfs` chart pin in
@@ -149,3 +149,5 @@ Enforced by: `olf check components`.
   on `local` and `onprem`.
 - 2026-12-27: D6: DuckDB commits with vended credentials or the stage's key,
   whichever the store allows.
+- 2026-12-27 (#173): D6: table maintenance has its own engine setting; Floe no
+  longer does it.

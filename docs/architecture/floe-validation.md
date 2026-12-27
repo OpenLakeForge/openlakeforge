@@ -142,90 +142,102 @@ additional checks or monitoring where it fits. Choosing any of these as the
 Silver engine would mean explicitly providing the other rows in the table; this
 page makes no performance or general-superiority claim.
 
-## Silver table maintenance
+## Iceberg table maintenance
 
-Silver tables accumulate snapshots, and failed or replaced writes leave
-unreferenced files behind. The `silver_maintenance` Dagster job
+Silver and Gold tables accumulate snapshots, and failed or replaced writes leave
+unreferenced files behind. The `iceberg_maintenance` Dagster job
 ([runtime code](../../packages/runtime/openlakeforge_runtime/product_dagster.py))
-runs Floe's own
-maintenance (`floe.maintain`, the Python form of `floe maintain`) over every
-Iceberg table the Floe project writes, with the stage's rendered profile. It
-exists on every stage; its `silver_maintenance_weekly` schedule exists only on
-`prod` and is `STOPPED`, like the product schedules above. Start the job from
-the Dagster UI, or enable the schedule.
+expires old snapshots, deletes their files and removes orphan files, for every
+table in each `<domain>_silver` and `<product>_gold` schema.
 
-| Run config key (`ops.maintain_silver.config`) | Default | Meaning |
+The Deployment Profile chooses what does the work, with
+[`spec.maintenance.engine`](../reference/deployment-profile.md#specmaintenanceengine):
+
+- `bergman` runs [Bergman](https://github.com/hupe1980/bergman), a command-line
+  program of the project-code image, in the job's own pod. It writes with the
+  identity and storage key Floe and dbt use there, needs no query engine, and
+  leaves nothing running.
+- `trino` sends Trino's `optimize`, `expire_snapshots` and
+  `remove_orphan_files` to the Trino the stack already runs, as the stage's dbt
+  identity (the `OPENLAKEFORGE_DBT_TRINO_*` and `OPENLAKEFORGE_QUERY_TRINO_*`
+  variables the dbt profile reads), which owns its stage's catalog.
+
+The job exists on every stage. Its `iceberg_maintenance_weekly` schedule
+(Sundays 04:00 UTC) exists only on `prod` and is `STOPPED`, like the product
+schedules above. Start the job from the Dagster UI, or enable the schedule.
+
+| Run config key (`ops.maintain_iceberg.config`) | Default | Meaning |
 | --- | --- | --- |
-| `dry_run` | `false` | Commit and delete nothing; report what would be expired or removed. |
-| `older_than_days` | `7` | A snapshot expires only when older than this and outside `retain_last`. |
-| `retain_last` | `10` | Newest snapshots always kept. Branch and tag heads are never expired. |
-| `orphan_delay_days` | `3` | Unreferenced files younger than this are kept, because an in-flight Floe Job may have written them. Keep it longer than your longest Job. |
+| `dry_run` | `false` | Change nothing; report what would be expired or removed. |
+| `layers` | `[silver, gold]` | The layers to maintain. |
+| `older_than_days` | `7` | A snapshot expires only when older than this and outside `retain_last`. Expiring it ends time travel to it ([what stays readable](#time-travel-after-maintenance)). |
+| `retain_last` | `10` | Newest snapshots always kept. Branch and tag heads are kept too. |
+| `orphan_delay_days` | `7` | Unreferenced files younger than this are kept, because an in-flight Floe Job or dbt run may have written them. Keep it longer than your longest one. |
+| `compact` | `false` | Rewrite small files first. See [Compaction](#compaction). |
 
-Floe refuses values below its floor (7 days, 10 snapshots, 1 orphan day)
-instead of clamping them, and the run fails. The op's output metadata carries
-`expired_snapshots`, `orphan_files` and `orphan_bytes` totals and a `tables`
-list with Floe's per-table result. Expiring a snapshot ends time travel to it
-([what stays readable](#time-travel-after-maintenance)).
+A value below 7 days or 10 snapshots fails the run before it touches a table.
+Floe's retry guard reads the snapshots that recent, and Trino refuses less than 7 days
+(`iceberg.expire-snapshots.min-retention` and
+`iceberg.remove-orphan-files.min-retention`; the Trino chart sets neither).
 
-### Gold table maintenance
+The run reports its `engine` and, in `results`, one entry per table:
 
-Gold tables are written by dbt, outside Floe, so the `gold_maintenance` job
-(`ops.maintain_gold.config`) maintains them itself, for every table in each
-product's `<product>_gold` schema.
+- `expired_snapshots`: on a dry run, an upper bound, since a branch or tag can
+  keep some. Trino reports nothing on a real run.
+- `orphan_files`, `orphan_bytes`: every file deleted, those the expiry freed
+  included. The bytes leave out the snapshots' manifest lists. A dry run counts
+  only the files nothing references yet, without their size. Trino never
+  reports them.
+- `notes`: why Bergman left something undone. It deletes nothing of a table
+  with `gc.enabled=false`. A commit that lost to a concurrent write is also
+  noted; the next run retries.
+- `error`: the table failed. The others are still maintained, then the run
+  fails. Rerunning is safe. Trino, unlike Bergman, fails on a table with
+  `gc.enabled=false`.
 
-- Where Polaris catalogs Gold (local, onprem, Scaleway, OVHcloud), the run pod
-  lists the tables through Polaris and calls Floe's `maintain_table` through
-  PyIceberg. It runs as the dbt writer, with the stage's storage key, and needs
-  no query engine.
-- On AWS (Glue) and Azure, it runs Trino's Iceberg procedures instead:
-  `ALTER TABLE ... EXECUTE expire_snapshots` then `remove_orphan_files`. It
-  connects as the stage's dbt Trino identity (the `OPENLAKEFORGE_DBT_TRINO_*`
-  and `OPENLAKEFORGE_QUERY_TRINO_*` variables the dbt profile reads), which
-  owns its stage's catalog.
+### Compaction
 
-Its `gold_maintenance_weekly` schedule (Sundays 05:00 UTC)
-follows Silver's rule: `prod` only, `STOPPED`. Only the Trino path needs
-a Trino, so the job also runs on stacks without one where Polaris catalogs Gold.
+The default Silver and Gold tables are replaced whole on each run, so they need
+no compaction. Set `compact` for incremental models and appended Silver tables,
+which add files on every run. The replaced files stay until their snapshot
+expires.
 
-| Run config key | Default | Meaning |
-| --- | --- | --- |
-| `dry_run` | `false` | Delete nothing; count per table the snapshots older than `older_than_days` that no branch or tag head holds (`$snapshots`, `$refs`). It is an upper bound: `retain_last`, a table's `history.expire.min-snapshots-to-keep` and branch retention can keep some of them. Trino cannot list orphan files, so its dry run does not report them; the PyIceberg path counts `orphan_files` and `orphan_bytes`, and its `snapshots_past_window` is what Floe would expire. |
-| `older_than_days` | `7` | `expire_snapshots(retention_threshold)`. A snapshot expires only when older than this and outside `retain_last`. |
-| `retain_last` | `10` | `expire_snapshots(retain_last)`, as for Silver: the newest snapshots are always kept. Trino also keeps the current snapshot and every branch or tag head. |
-| `orphan_delay_days` | `7` | `remove_orphan_files(retention_threshold)`. Keep it longer than the longest dbt run. |
-| `compact` | `false` | Rewrite small files first, with [Bergman](https://github.com/hupe1980/bergman). Only where Polaris catalogs Gold; the run fails elsewhere. |
+Trino's `optimize` rewrites the files below 100 MB and reports nothing about it.
+Bergman rewrites a partition when at least 5 files and 30 % of its files are
+small, or when 10 % of its rows are deleted, and leaves it alone until its newest
+file is an hour old. A table it had something to rewrite in has a `compaction`
+result, explained by `detail`:
 
-The default Gold models replace the whole table on each build, so they need no
-compaction. Set `compact` for incremental models, which add files on every
-build. Bergman rewrites a partition when at least 5 files and 30 % of its files
-are small, or when 10 % of its rows are deleted, and leaves it alone until its
-newest file is an hour old. The replaced files stay until their snapshot
-expires. With `dry_run`, the job only reports which tables are `due`. The
-`compaction` metadata has one result per table:
+- `due`: a dry run would have rewritten it.
+- `succeeded`: with `data_files_read` and `data_files_written`.
+- `conflicted`: a Floe or dbt write committed first; the next run retries.
+- `refused`: Bergman cannot rewrite this table safely and left it as it was. For
+  example, it writes only Parquet, and would misread files with nested columns
+  imported through PyIceberg's `add_files`.
 
-- `conflicted`: a dbt build committed first; the next run retries.
-- `skipped`: the table has files imported through PyIceberg's `add_files`, whose
-  columns Bergman 0.6.0 can swap.
+A compaction killed midway can leave unfinished multipart uploads. olf removes them
+after 7 days on `local`, `onprem` with SeaweedFS, `scaleway` and `aws`; on
+[your own S3 store](../reference/deployment-profile.md#your-own-s3-store-onprem) you
+set that rule yourself.
 
-A compaction killed midway can leave unfinished multipart uploads, which only a
-bucket lifecycle rule removes.
+### How it is tested
 
-Both paths refuse either value below 7 days. Trino refuses it below `iceberg.expire-snapshots.min-retention` /
-`iceberg.remove-orphan-files.min-retention` (7 days; the Trino chart sets
-neither), and the run fails before touching a table. A table that fails does
-not stop the others; the run then fails and reports every table's result in
-the `results` metadata and logs. Both procedures are idempotent, so rerunning
-an interrupted run is safe.
+The full e2e suite (`olf infra e2e run --suite full`) launches the job
+three times through Dagster: `dry_run: true`, then `false`, then `false` again
+with `compact: true` when the engine is Bergman, with the default retention. It
+checks that the run used the profile's engine, that every Silver and Gold table has a result and
+no `error`, that a dry run removes no snapshot, that a real run removes only
+those it reports, and that no run changes a row count. A freshly deployed stack
+has no snapshot older than 7 days, so there the real run proves that the job
+runs with the stage's credentials and leaves the tables intact, not that
+anything is deleted. The rerun must leave every table as the first real run
+left it.
 
-The full e2e suite (`olf infra e2e run --suite full`) launches each job
-three times through Dagster: `dry_run: true`, then `false`, then `false` again,
-with the default retention. It checks the output metadata against Trino: every Silver and Gold
-table has a result and no `error`, Floe's expired plus kept snapshots equal
-the table's `$snapshots` count, a dry run removes no snapshot, and no run
-changes a row count. A freshly deployed stack has no snapshot older than 7
-days, so there the real run proves that the procedures run with the stage's
-credentials and leave the tables intact, not that anything is deleted. The
-rerun must leave every table's snapshot count as the first real run left it.
+Without a cluster,
+[`test_iceberg_maintenance_bergman.py`](../../tools/olf/tests/runtime/test_iceberg_maintenance_bergman.py)
+runs the Bergman the image pins over simulated weeks of local tables, and shows what the live run cannot: storage
+stops growing, an interrupted write is removed only after 7 days, and a slow write still commits. The `trino`
+engine has no such test.
 
 ### Time travel after maintenance
 
@@ -243,9 +255,8 @@ The limits:
   rules holds it.
 - One build can add several snapshots, so 10 snapshots can be fewer than 10
   builds. On DuckDB only the last snapshot of a build holds its whole result.
-- A larger `older_than_days` or `retain_last` keeps more. Values below 7 days
-  are refused. Floe also refuses fewer than 10 snapshots; the Trino path (Gold
-  on AWS and Azure) does not.
+- A larger `older_than_days` or `retain_last` keeps more. Smaller ones are
+  refused.
 - Dropping a table ends all of it.
 
 A rebuild does not drop the table, so earlier builds stay in its history:
@@ -263,14 +274,14 @@ a new table on every build, and loses the history.
 
 ### Run maintenance by hand
 
-`olf infra maintenance run` launches either job through Dagster, waits for the
+`olf infra maintenance run` launches the job through Dagster, waits for the
 run and prints one row per table. It works whether or not the weekly schedule
-is enabled, because the jobs exist on every stage; `--stage` defaults to `dev`.
-Both jobs keep the defaults above.
+is enabled; `--stage` defaults to `dev`, and `--layer silver` or `--layer gold`
+limits it to one layer. The job keeps the defaults above, so it does not compact.
 
 ```bash
-olf infra maintenance run --layer silver --dry-run --stage prod
-olf infra maintenance run --layer silver --stage prod
+olf infra maintenance run --dry-run --stage prod
+olf infra maintenance run --stage prod
 olf infra maintenance run --layer gold --dry-run --stage prod --json
 ```
 
@@ -278,21 +289,10 @@ olf infra maintenance run --layer gold --dry-run --stage prod --json
 those that expiring snapshots would free, so the real run can delete more.
 `--json` prints the report on stdout and the
 launch progress on stderr. The command exits non-zero when the Dagster run
-fails, which for Gold includes any table that failed. Its JSON report has the
-top-level keys `layer`, `stage`, `job`, `run_id`, `dry_run` and `tables`; each
-table has `table`, `snapshots_before`, `snapshots_after`, `snapshots_expired`,
-`orphan_files`, `orphan_bytes` and `error`. A figure the job does not record is
-`null`:
-
-| Layer and mode | Recorded | `null` |
-| --- | --- | --- |
-| Silver, either mode | all counts; `snapshots_after` equals `snapshots_before` on a dry run | `error` |
-| Gold through PyIceberg, either mode | `snapshots_expired`, `orphan_files`, `orphan_bytes` | snapshot totals |
-| Gold through Trino, dry run | `snapshots_expired` is the count past the window (an upper bound) | snapshot totals, orphan fields |
-| Gold through Trino, real run | `error` only | every count |
-
-Compaction is not run
-([#173](https://github.com/OpenLakeForge/openlakeforge/issues/173)).
+fails, which includes any table that failed. Its JSON report has the
+top-level keys `stage`, `job`, `run_id`, `dry_run` and `tables`; each
+table has `layer`, `table`, `snapshots_expired`, `orphan_files`, `orphan_bytes`
+and `error`. A figure the job does not record is `null`.
 
 ## Maintenance and contingency
 
