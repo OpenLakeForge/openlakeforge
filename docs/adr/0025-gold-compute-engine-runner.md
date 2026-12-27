@@ -8,14 +8,11 @@
 ## Context
 
 Gold can build on Trino, Polars, DuckDB or Spark in local mode (ADR 0001 D6,
-ADR 0011 D1), and more engines will follow: Spark on a cluster, others. Each
-must reach the stage's Iceberg tables on every provider. The credentials
-differ by provider, not by engine: Polaris vends them where the store has STS,
-and elsewhere the engine uses the stage's key (ADR 0019 D4). If every engine
-solved storage for every provider, the work would grow as engines × providers.
-The single-node engines also have the same needs: a pod sized for the build,
-the catalog token, the stage's storage, and nothing kept between builds.
-Distributed Spark is different. A cluster takes too long to start for each
+ADR 0011 D1), and more engines will follow. Each must reach the stage's Iceberg
+tables on every provider, and credentials differ by provider, not by engine:
+Polaris vends them where the store has STS, and elsewhere the engine uses the
+stage's key (ADR 0019 D4). Solved per engine and provider, the work would grow
+as engines × providers. Distributed Spark takes too long to start for each
 build, so it has to exist before the build, like Trino.
 
 ## Decision
@@ -35,20 +32,18 @@ Enforced by: `_executor` in
 `packages/runtime/openlakeforge_runtime/product_dagster.py`.
 
 **D3. The runner, not the engine, owns storage credentials.** Activation
-derives one mode per stage from the provider contract, `vended` or `keyed`
-(ADR 0019 D4), and sets it as `OPENLAKEFORGE_STORAGE_CREDENTIALS_MODE`. The
-pod carries the per-build Polaris token and the stage's storage Secret. A
-provider is wired once, for every in-pod engine. Enforced by:
-`storage_credentials_mode` in `tools/olf/olf/infra/deployment/activation.py`.
+derives one mode per stage from the provider contract, `vended` or `keyed` (ADR
+0019 D4), and sets it as `OPENLAKEFORGE_STORAGE_CREDENTIALS_MODE`. The pod
+carries the per-build Polaris token and the stage's storage Secret. Enforced
+by: `storage_credentials_mode` in
+`tools/olf/olf/infra/deployment/activation.py`.
 
 **D4. An in-pod engine is a dbt adapter and one profile template with two
 outputs.** `runtime` asks Polaris to vend. `runtime_keyed` asks for no
-delegation and names the stage's key. The mode chooses between them. Every keyed
-output uses the Polars profile's keyed endpoint, region, path style and key:
-DuckDB's PyIceberg commits take its catalog settings key for key, and Spark's
-S3FileIO the same values. An engine carries no credential code and
-no provider rule of its own. Enforced by:
-`tools/olf/tests/runtime/test_render_profiles.py`.
+delegation and names the stage's key. The mode chooses between them. Every
+keyed output uses the Polars profile's keyed endpoint, region, path style and
+key. An engine carries no credential code and no provider rule of its own.
+Enforced by: `tools/olf/tests/runtime/test_render_profiles.py`.
 
 **D5. One provider rule and one image gate cover every in-pod engine.** In-pod
 engines are accepted where Polaris catalogs Gold: `local`, `onprem`,
@@ -59,25 +54,24 @@ on a keyed stage: contract 2 marks the images that carry the keyed profiles. Enf
 `_compute_engine` in `tools/olf/olf/common/profile.py` and
 `require_keyed_profile` in `tools/olf/olf/infra/deployment/activation.py`.
 
-**D6. A distributed engine is a service: one cluster per stage, created
-before any build, which dbt connects to.** For Spark, that is a Spark Connect
-or Thrift server per stage, deployed in the platform phase and sized with the
-stage like the query engine, which dbt-spark connects to. The cluster holds
-the stage's storage credentials itself, as Trino does, so it is outside the
-D2 runner. Not built: `spec.compute.engine: spark` is local mode (D1). A
-distributed Spark gets its own value only once its chart and a conformance
-gate exist, and this decision is rewritten to say how it binds.
+**D6. A distributed engine is a service: one cluster per stage, created before
+any build, which dbt connects to.** For Spark, that is a Spark Connect or
+Thrift server per stage, deployed in the platform phase and sized with the
+stage like the query engine; dbt-spark connects to it. The cluster holds the
+stage's storage credentials itself, as Trino does, so it is outside the D2
+runner. Not built: `spec.compute.engine: spark` is local mode (D1). A
+distributed Spark gets its own value only once its chart and a conformance gate
+exist, and this decision is rewritten to say how it binds.
 
 ## Consequences
 
 - A new single-node engine costs an adapter in the image, a profile template
-  and an enum value: no Terraform, launcher or provider work.
-- A new provider costs its contract and mode once (ADR 0019 D4), and every
-  in-pod engine runs there.
+  and an enum value: no Terraform, launcher or provider work. A new provider
+  costs its contract and mode once (ADR 0019 D4).
 - An in-pod build is bounded by the largest Job size in `jobs.yml`. A model
   larger than one pod can spill (DuckDB) or needs a service engine.
-- In keyed mode every in-pod build holds the stage-wide key, a risk ADR 0019
-  D4 accepts. Remote signing would remove it for every engine at once.
+- In keyed mode every in-pod build holds the stage-wide key, a risk ADR 0019 D4
+  accepts. Remote signing would remove it for every engine at once.
 - AWS has no in-pod engine until Gold is catalogued where the in-pod engines
   can commit with the pod's identity.
 - An in-pod engine maintains nothing. Maintenance does not depend on the engine
@@ -107,10 +101,10 @@ gate exist, and this decision is rewritten to say how it binds.
 
 | Option | Why not |
 | --- | --- |
-| A runner or Job template per engine | Each would repeat the pod, sizing and Secret wiring that D2 holds once |
-| Credential handling per engine and provider | Work grows as engines × providers, and the engines would drift apart |
+| A runner or Job template per engine | Repeats the wiring that D2 holds once |
+| Credential handling per engine and provider | Work grows as engines × providers |
 | In-pod engines on vended stores only | Refuses every store without STS: Scaleway, OVHcloud and customers' stores |
-| A Spark cluster created for each build | Too slow to start for a dbt build. A service per stage starts once |
+| A Spark cluster created for each build | Too slow to start for a dbt build |
 
 ## History
 

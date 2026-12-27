@@ -103,7 +103,7 @@ members of.
 | Role floor | Grants are monotonic, so what a service admits is a prefix of `precedence`, described by its lowest role. The module computes each protected route's floor from its service name (`portal` has none: the lowest role) |
 | Instances | One oauth2-proxy Deployment per distinct floor, started with `--allowed-group` for the `role_mapping` claim values of every role at or above it. Today `oauth2-proxy-viewer` (portal, Superset, OpenMetadata, Trino `/v1` with people's access) and `oauth2-proxy-data-engineer` (Dagster, Trino UI). A new floor is a new instance without new code |
 | Middleware | Traefik file-provider middlewares, because a `Middleware` CRD cannot be planned before the Traefik release installs it. `olf-strip-identity` deletes every inbound `X-Forwarded-*` / `X-Auth-Request-*` identity header; `olf-auth-<floor>` forwards to that floor's proxy and copies only the proxy's `X-Auth-Request-*` headers upstream. The proxies run with `--set-authorization-header=true`; `olf-auth-<lowest floor>-api` copies `Authorization` upstream and is attached only to the platform API's `/api` route |
-| Ingress | One `Ingress` per namespace and floor (`openlakeforge-routes[-<floor>]`) carrying the middleware annotation; the namespace's wildcard certificate is issued from a single primary `Ingress` ([ADR 0013](../../adr/0013-service-access-and-ingress.md)) |
+| Ingress | One `Ingress` per namespace and floor (`openlakeforge-routes[-<floor>]`) carrying the middleware annotation; the namespace's wildcard certificate is issued from a single primary `Ingress`, the only one that carries the issuer annotation; the `Ingress` without a floor holds the routes behind no middleware, the identity route and the login callback ([ADR 0013](../../adr/0013-service-access-and-ingress.md)). With `tls: external` the forward-auth middleware keeps the `X-Forwarded-*` headers from the trusted proxy (`trustForwardHeader`), only in that mode |
 | `query_api` | Trino's `/v1` on `trino-<stage>.<base_domain>` (`stage/<stage>/query_api`) is given the `viewer` floor through `path_refs` when people sign in with GitHub, while the Web UI keeps the `query` floor. It is not listed in `protected_routes` |
 | Login callback | One host, `oauth2.<base_domain>/oauth2/*`, answered by the any-role instance and not behind the perimeter. The `perimeter` client has that single redirect URI, and the cookie on `.<base_domain>` carries the session to every route |
 | Cookie secret | Created by an in-cluster Job only if missing (`oauth2-proxy-cookie`); Terraform never reads it. Rotation: delete the Secret, replace the Job, restart the proxies (signs everyone out once) |
@@ -167,6 +167,12 @@ Traefik address from cluster DNS. Single sign-on across hosts needs a cookie
 on `.<base_domain>`: curl (libpsl) and headless Chromium both accepted a
 `Domain=.olf.localhost` cookie and sent it to a sibling host, and both
 rejected `Domain=.localhost`. Firefox and Safari were not tested.
+
+The rewrite sends `<base_domain>` and every name under it to the Traefik
+Service, and replaces the cluster's `Corefile` key, so it is removed with the
+cluster. The local CA root is published as ConfigMap `olf-local-ca` (key
+`ca.crt`) in `olf-system` and every stage namespace. Dex mounts it only to trust
+a GitHub Enterprise host, which is not an issuer call.
 
 With `spec.access.tls: none` (development on `*.localhost`), Dex issues
 `http://auth.<base_domain>`, oauth2-proxy sets `--cookie-secure=false`, and

@@ -7,17 +7,12 @@
 
 ## Context
 
-Shared lifecycle stages (`dev`, optional `uat`, `prod`) with exact-revision
-promotion between them on one Kubernetes cluster need one versioned,
-user-facing description of what a deployment should look like, resolved
-before any Terraform, Helm, or Kubernetes object exists. The v0.2 command
-line, `olf deploy --provider local --profile slim|full`, conflated separate
-concepts behind two flags: where the deployment runs, which lifecycle
-boundary it is, which optional capabilities it carries, and which query
-engine it uses. `--profile` named a capability preset but read as an
-environment. This record gives each concept its own type and fixes how the
-project-root `openlakeforge.yaml` resolves. Every field, type and default is
-in the [Deployment Profile reference](../reference/deployment-profile.md).
+Shared lifecycle stages (`dev`, optional `uat`, `prod`) on one cluster need one
+versioned description of a deployment, resolved before any infrastructure
+exists. The v0.2 flags `--provider` and `--profile slim|full` conflated
+separate concepts. This record gives each its own type and fixes how
+`openlakeforge.yaml` resolves. Every field, type and default is in the
+[Deployment Profile reference](../reference/deployment-profile.md).
 
 ## Decision
 
@@ -34,73 +29,46 @@ distinct typed concepts.** They stay separate types throughout the resolver:
 | Compute engine | `trino`, `polars`, `duckdb`, `spark` | `spec.compute.engine` |
 | Maintenance engine | `bergman`, `trino` | `spec.maintenance.engine` |
 
-A provider is not a stage. A stage is not a Kubernetes cluster: every stage
-runs on one shared cluster. A preset is a default/override set for optional
-per-stage capabilities, not a second architecture. What answers queries and
-what builds Gold are two choices: `spec.query.engine` accepts `trino`, and
-experimentally `duckdb` on the Slim preset on `local` and `onprem` where every
-enabled stage's storage vends credentials and people sign in through Dex
-(`spec.identity.issuer: github`, #888), and
-`spec.compute.engine` accepts `trino` (the default), or `polars`, `duckdb` or
-`spark`. Each is one platform-wide value, never per stage, so a
-promoted revision is built by the engine that built it in DEV. `polars`,
-`duckdb` and `spark` run on `local`, `onprem`, `scaleway` and `ovhcloud`,
-with vended credentials or, without STS, the stage's key (ADR 0019 D4); they
-are refused on AWS and Azure. `spec.maintenance.engine` chooses what maintains the
-Iceberg tables, `bergman` or the `trino` the stack already deploys (ADR 0025). Enforced by: `Provider`, `Preset`, `Size`,
-`QueryEngine`, `ComputeEngine`, `MaintenanceEngine`, `StageSpec`,
-`_compute_engine` and `_maintenance_engine` in
+A provider is not a stage, and every stage runs on one shared cluster. A preset
+is a default/override set for optional per-stage capabilities, not a second
+architecture. The query engine and the compute engine are chosen separately,
+and each is one platform-wide value, never per stage, so a promoted revision is
+built by the engine that built it in DEV. `duckdb` as a query engine is
+experimental and narrower, and `polars`, `duckdb` and `spark` are refused on
+AWS and Azure; where each is accepted is in the
+[reference](../reference/deployment-profile.md#specqueryengine-and-speccomputeengine).
+`spec.maintenance.engine` chooses what maintains the Iceberg tables: `bergman`,
+or the `trino` the stack already deploys (ADR 0025). Enforced by:
 `tools/olf/olf/common/profile.py`.
 
-**D2. `spec.provider.type` selects a deployment target and the default
-adapter for each capability; the adapter selectors are reserved and accept
-only those defaults, except onprem's Kubernetes and S3 state backends.** `cluster.adapter`, `storage.adapter`,
-`catalog.adapter`, `metadata_database.adapter` and `state.backend` exist
-before the beta freeze so that external S3, external PostgreSQL and remote
-state arrive as additive selections without changing what `provider.type`
-means. Existing Kubernetes is a provider, not a selection: `onprem` takes the
-operator's cluster by `spec.provider.cluster.context`, with the `existing`
-cluster adapter and no foundation. `onprem` also accepts `spec.state.backend:
-kubernetes` with a required `namespace` that must be outside the namespaces olf
-manages: the platform state lives in a Secret there, olf never creates, labels
-or deletes the namespace, and a deployment with a local state is refused rather
-than migrated. `onprem` also accepts `spec.state.backend: s3` with a required
-`endpoint` and `bucket` (optional `region`): the state is the object
-`openlakeforge/<name>/platform.tfstate` in the customer's bucket, locked
-S3-natively; the bucket must already exist with versioning enabled, olf never
-creates or deletes it, and its keys come from the environment only
-(`OLF_STATE_ACCESS_KEY_ID`, `OLF_STATE_SECRET_ACCESS_KEY`). On `onprem` alone, `storage.adapter: s3_compatible` with a
-required `endpoint` (and optional `region`) selects the customer's own store:
-no SeaweedFS is deployed, the buckets are the customer's and must already
-exist, one access key supplied by the operator through the environment (never
-the profile, Terraform or state) serves every consumer, and `olf infra destroy`
-never deletes a bucket or object; the NetworkPolicy opens egress to the addresses the endpoint host resolves to at deploy. Every other selection that is not the provider's default
-fails and names the issue that implements it; it never silently deploys the
-default. Explicit defaults resolve identically to omitted selectors, and the
-resolver prints the chosen adapters (`adapters` in `olf profile resolve
---json`) either way. The per-provider defaults are in the
+**D2. `spec.provider.type` selects a deployment target and the default adapter
+for each capability; the adapter selectors are reserved and accept only those
+defaults, except onprem's Kubernetes and S3 state backends.** The selectors
+exist so that later choices are additive. Existing Kubernetes is a provider,
+not a selection: `onprem` takes the operator's cluster, with no foundation, and
+may use the customer's own store. olf never creates or deletes the customer's
+state namespace, state bucket or data buckets, and `olf infra destroy` never
+deletes an object in that store. Store and state keys come from the
+environment, never the profile, and the store key never enters Terraform or
+state. Any other non-default selection fails and names the issue that
+implements it, never silently deploying the default. Details:
 [reference](../reference/deployment-profile.md#specprovider). Enforced by:
 `_DEFAULT_ADAPTERS` and `_ADAPTER_TRACKERS` in
 `tools/olf/olf/common/profile.py`.
 
 **D3. In v1beta1, `aws` and `azure` are preview.** The schema accepts them,
 but the beta compatibility promise covers `local`, `onprem`, `scaleway` and
-`ovhcloud` only, and `olf profile
-validate` prints a notice for a preview provider. Enforced by:
-`tools/olf/olf/common/commands/profile.py`.
+`ovhcloud` only, and `olf profile validate` prints a notice for a preview
+provider. Enforced by: `tools/olf/olf/common/commands/profile.py`.
 
 **D4. The profile is `openlakeforge.io/v1beta1` `DeploymentProfile`, and what
-the user wrote is never the same object as what it resolves to.**
-`DeploymentProfile` is the desired shape; `DeploymentTopology` is the one
-effective, fully defaulted result, and every consumer reads the topology.
-Validation is layered as for the descriptors (ADR 0005): a hand-written,
-fail-closed parser that gives actionable errors and is the authority, and
-`docs/schema/deployment-profile.schema.json` for the versioned,
-tool-checkable shape; neither substitutes for the other. A `v1alpha1` file is
-not read: validation names `olf project migrate`, which rewrites it and
-refuses anything it cannot move safely. Enforced by:
-`tools/olf/olf/common/profile.py`, the schema, and `olf check contracts`,
-which exercises both.
+the user wrote is never the same object as what it resolves to.** Every
+consumer reads the fully defaulted `DeploymentTopology`. A hand-written,
+fail-closed parser is the authority and
+`docs/schema/deployment-profile.schema.json` is the versioned shape; neither
+substitutes for the other. A `v1alpha1` file is not read: validation names `olf
+project migrate`. Enforced by: `tools/olf/olf/common/profile.py`, the schema,
+and `olf check contracts`.
 
 **D5. An optional block that a profile may omit is added to v1beta1 without a
 version bump.** Profiles that omit it resolve as before. `spec.access`,
@@ -108,31 +76,18 @@ version bump.** Profiles that omit it resolve as before. `spec.access`,
 were added this way. Enforced by: `PROFILE_API_VERSION` in
 `tools/olf/olf/common/profile.py`, which none of them changed.
 
-**D6. Sizing uses only the `small | medium | large` vocabulary, and only a
-tier the provider's root deploys is accepted.** Workload sizing (`query`, `jobs`,
-`storage`) never carries CPU, memory, worker, heap, timeout or volume
-quantities. The one place quantities are allowed is `spec.cluster.nodes`: a node
-type, a count and a disk size, because they are cloud products the operator
-buys, not tuning knobs (D13). `spec.query.size` is the
-default for every stage and `stages.<stage>.query.size` overrides it; jobs
-(Dagster runs and Floe Jobs) and storage have one platform-wide size each; all
-default to `small`, so a profile without them renders as before. A tier a
-provider's root cannot deploy fails validation rather than being accepted as
-a promise nothing keeps: `query`, `jobs` and `storage` accept all three, but
-`query.size` above `small` is rejected on `aws` and `azure`, whose roots do not
-size Trino from the profile yet, `jobs.size` above `small` on every provider
-whose root does not pass it on yet, and `storage.size` is rejected on `aws`,
-whose managed S3 has no volume to size. A size selects a row of
-`release/query-sizes.yaml`, `release/job-sizes.yaml` or
-`release/storage-sizes.yaml` and so moves Helm values and the run pods'
-environment, never a `ProjectRevision` or the project image. Only Trino scales
-with size, so on `scaleway` and `ovhcloud` the largest enabled stage's `query.size` also
-selects the foundation's node type and count from `release/node-sizes.yaml`: a
-size change can resize or replace the node pool. There is no separate cluster
-size. Enforced by: `_UNSIZED_QUERY_PROVIDERS`, `_JOB_SIZED_PROVIDERS` and
-`validate_deployment_profile` in `tools/olf/olf/common/profile.py`, and
-`load_node_pool` in `tools/olf/olf/common/node_sizes.py`. `spec.cluster.nodes`
-is decided here and implemented by #1932.
+**D6. Sizing uses only the `small | medium | large` vocabulary, and only a tier
+the provider's root deploys is accepted.** `query`, `jobs` and `storage` never
+carry CPU, memory, worker, heap, timeout or volume quantities; only
+`spec.cluster.nodes` does (node type, count, disk size), because those are
+cloud products the operator buys (D13; #1932). A size moves Helm values and run
+pods' environment, never a `ProjectRevision` or the project image. On
+`scaleway` and `ovhcloud` the largest enabled stage's `query.size` also selects
+the foundation's nodes, so a size change can replace the node pool; there is no
+separate cluster size. [Sizes and
+rejections](../reference/deployment-profile.md#specquery-and-specstorage).
+Enforced by: `validate_deployment_profile` in `tools/olf/olf/common/profile.py`
+and `load_node_pool` in `tools/olf/olf/common/node_sizes.py`.
 
 **D7. A storage volume only grows.** Before any mutation, `olf` refuses a
 size below a claim's current request, and a larger size when the claim's
@@ -143,18 +98,12 @@ cannot, is in the
 Enforced by: `tools/olf/olf/infra/deployment/storage_resize.py`.
 
 **D8. `spec.project` holds references, never credentials, and the image
-repository resolves in a fixed order.** It declares the source repository
-(provenance only: `olf` builds the checked-out directory and never trusts a
-ref's mutable head), the image repository (`host[:port]/path`, no tag or
-digest) and the name of an out-of-band pull Secret. Unknown fields,
-credentials in a URL and a registry-less image are rejected. The image
-repository is the profile's, then the `PROJECT_CODE_IMAGE_REPOSITORY`
-override, then the provider registry for a declared project, and the public
-example only when `spec.project` is absent: a declared project never
-resolves to the example, and a local project must name its image because
-kind has no registry. `openlakeforge.yaml` stays out of a `ProjectRevision`
-(ADR 0012). Enforced by: `resolve_project` in
-`tools/olf/olf/common/profile.py`.
+repository resolves in a fixed order.** It names the source repository
+(provenance only: `olf` builds the checked-out directory), the image repository
+and an out-of-band pull Secret. A declared project never resolves to the public
+example, and `openlakeforge.yaml` stays out of a `ProjectRevision` (ADR 0012).
+[Fields and order](../reference/deployment-profile.md#specproject). Enforced
+by: `resolve_project` in `tools/olf/olf/common/profile.py`.
 
 **D9. Resolution is deterministic.**
 
@@ -172,84 +121,67 @@ Enforced by: `resolve_topology` in `tools/olf/olf/common/profile.py`.
 `apiVersion` or `kind`, an unknown stage name, an unsupported `preset` or
 `provider.type`, no stage enabled, a `region` on `provider.type: local`, and
 `uat` or `prod` enabled while `dev` is disabled (every promotion sources from
-DEV) are all rejected before a topology is produced. The full rule list is
-the reference's [cross-field rules](../reference/deployment-profile.md#cross-field-rules).
-Enforced by: `tools/olf/olf/common/profile.py` and
-`tools/olf/tests/common/test_profile.py`.
+DEV) are all rejected before a topology is produced ([cross-field
+rules](../reference/deployment-profile.md#cross-field-rules)). Enforced by:
+`tools/olf/olf/common/profile.py` and `tools/olf/tests/common/test_profile.py`.
 
 **D11. The v1 exclusions are frozen, and the topology carries only logical
-service identities.** A field with no implemented, testable provider mapping
-becomes a no-op promise, so these are not profile fields: `runtime`,
-`spec.expose` (public exposure waits for the cloud beta), personal
-workspace policy, raw CPU, memory, worker or volume sizing, availability, raw
-namespaces, replicas, resources, Helm values, Terraform modules or backends,
-IAM policies, credentials, images, PVCs, buckets, catalogs and generated
-endpoints. The image repository and pull Secret name of `spec.project` (D8)
-are the declared exception. `DeploymentTopology` names services only
-logically (`catalog`, `query`, `metadata_database`, `governance` shared;
-`orchestration`, `reporting` per stage), never namespaces, Helm releases or
-endpoints; its one user-owned fact is `identity` (`issuer_url`, `role_claim`,
-`role_mapping`), which no provider can generate and the provider contract
-must match (ADR 0014). The provider-contract resolver derives the physical
-bindings from the topology (ADR 0003), and namespaces (`olf-system` shared,
-`olf-<stage>` per stage) are derived outside it. Enforced by:
-`DeploymentTopology` in `tools/olf/olf/common/profile.py` and
-`stage_namespace` in `tools/olf/olf/common/deployment/context.py`.
+service identities.** Not profile fields: `runtime`, `spec.expose` (public
+exposure waits for the cloud beta), personal workspace policy, raw CPU, memory,
+worker or volume sizing, availability, raw namespaces, replicas, resources,
+Helm values, Terraform modules or backends, IAM policies, credentials, images,
+PVCs, buckets, catalogs and generated endpoints. The declared exception is
+`spec.project`'s image repository and pull Secret name (D8).
+`DeploymentTopology` names services only logically (`catalog`, `query`,
+`metadata_database`, `governance` shared; `orchestration`, `reporting` per
+stage), never namespaces, Helm releases or endpoints; its one user-owned fact
+is `identity` (ADR 0014). Physical bindings (ADR 0003) and namespaces
+(`olf-system`, `olf-<stage>`) are derived outside it. Enforced by:
+`DeploymentTopology` in `tools/olf/olf/common/profile.py` and `stage_namespace`
+in `tools/olf/olf/common/deployment/context.py`.
 
 **D12. The profile names the provider, and `--profile slim|full` is a
-deprecated shorthand for one DEV stage.** `DeploymentContext` carries the
-resolved topology and the selected stage. The provider is the profile's
-`spec.provider.type`; `--provider` is optional and must match it. With no
-`--profile`, the profile is authoritative; `--profile slim|full` resolves to
-one enabled DEV stage with that preset's capability defaults on the
-profile's provider, the single-DEV case of the general model. `onprem`
-runs the platform and artifacts phases only; `olf infra deploy` runs both. On
-`onprem` any `spec.access` is published (Traefik listens on the node IPs), so
-it needs `spec.identity`, a `base_domain` not ending in `.localhost` (olf
-leaves the cluster DNS alone) and `tls: local-ca`; and `destroy` removes only
-namespaces carrying olf's ownership labels, after `--yes`. A profile file
-that is invalid or names another provider fails closed, with or without
-`--profile`; with no profile file at all, the shorthand resolves on
-`--provider`, or `local`. Enforced by: `resolve_topology` in
-`tools/olf/olf/infra/commands/_shared.py` and
-`legacy_single_stage_topology` in `tools/olf/olf/common/profile.py`.
+deprecated shorthand for one DEV stage.** `--provider` is optional and must
+match `spec.provider.type`. With no `--profile`, the profile is authoritative;
+`--profile slim|full` resolves to one enabled DEV stage with that preset's
+defaults on the profile's provider. A profile file that is invalid or names
+another provider fails closed, with or without `--profile`; with no profile
+file, the shorthand resolves on `--provider`, or `local`. `onprem` runs the
+platform and artifacts phases only; there any `spec.access` counts as published
+and needs sign-in, and `destroy` removes only namespaces olf owns, after
+confirmation ([reference](../reference/deployment-profile.md#specprovider)).
+Enforced by: `resolve_topology` in `tools/olf/olf/infra/commands/_shared.py`
+and `legacy_single_stage_topology` in `tools/olf/olf/common/profile.py`.
 
-**D13. The profile owns the platform's shape.** It describes everything that
-makes the platform what it is: the cluster (node pool, API access), the cloud
-account, the tags on its resources and where its images come from. The
+**D13. The profile owns the platform's shape.** That covers the cluster (node
+pool, API access), the cloud account, resource tags and image sources. The
 environment keeps only credentials, operator-machine paths (the kubeconfig),
-retries and timeouts, and CI flags, so two people with the same
-`openlakeforge.yaml` get the same platform. There is no generic override
-(`helm_values`, `tfvars`): olf could no longer say what it deployed, and the
-rule against accepted no-op fields would stop holding. A need that recurs gets
-a typed field. Developer-only variables (`PLATFORM_API_IMAGE`, `BUILD_*_IMAGE`,
-`*_IMAGE_PLATFORM`) stay out of the profile, and `olf profile resolve` will report
-any that are set (implemented by #1937). The project-code image tag is not a profile field: it changes
-with every build and belongs to the ProjectRevision (ADR 0012). Enforced by:
-nothing yet. The fields are decided here and implemented by #1931
-(`spec.provider.account`), #1932 (`spec.cluster.nodes`), #1933
-(`spec.provider.tags`, `spec.cluster.api_access_cidrs`), #1934 (`spec.images`),
-#1935 (`spec.platform.version`), #1936 (`spec.scheduling`), #1949
-(`spec.access.portal.enabled`), #1937 (developer overrides reported by
-`resolve`, `deploy` and `plan`) and #1930 (`spec.cluster.kubernetes_version`).
+retries and timeouts, and CI flags, so the same `openlakeforge.yaml` gives the
+same platform. There is no generic override (`helm_values`, `tfvars`): a need
+that recurs gets a typed field. Developer-only variables (`PLATFORM_API_IMAGE`,
+`BUILD_*_IMAGE`, `*_IMAGE_PLATFORM`) stay out of the profile, and `olf profile
+resolve`, `olf infra deploy` and `olf infra plan` report any that are set. The
+project-code image tag belongs to the ProjectRevision (ADR 0012). Still to
+build: `spec.cluster.nodes` (#1932), `spec.images` (#1934) and
+`spec.scheduling` (#1936). Enforced, for what is built, by:
+`tools/olf/olf/common/profile.py`, `developer_overrides.py` and
+`tools/olf/tests/common/test_developer_overrides.py`.
 
 ## Consequences
 
-- `olf profile validate` and `olf profile resolve --json` expose the
-  effective topology before any mutation, for people and CI.
-- The lifecycle commands consume `DeploymentTopology`, not flags:
-  `olf infra platform apply -f` and `olf infra project deploy -f --stage` take
-  the profile file.
-- Each stage gets its own Trino at its own size on the local root (ADR 0019
-  D8); the s3-cloud root (Scaleway, OVHcloud) renders one shared Trino, at
-  the largest enabled stage's size.
-- Every `query.size` is one coordinator: `medium` and `large` are a larger
-  node, not workers. Workers wait for network flows to the coordinator and
-  fault-tolerant execution (#324). The `medium` and `large` rows of both
-  files are provisional until they are measured.
+- `olf profile validate` and `resolve` show the effective topology before any
+  mutation; lifecycle commands consume it, not flags.
+- The local root gives each stage its own Trino at its own size (ADR 0019 D8);
+  Scaleway and OVHcloud render one shared Trino, at the largest enabled stage's
+  size.
+- Every `query.size` is one coordinator; workers wait for coordinator network
+  flows and fault-tolerant execution (#324). `medium` and `large` are
+  provisional until measured.
 - kind's default `standard` StorageClass does not expand, so a local
-  deployment is sized at creation; changing it means a rebuild.
-- `olf infra deploy` does not read `spec.project` yet (#539).
+  deployment's storage is sized at creation; changing it means a rebuild.
+- `olf infra deploy` reads `spec.project`, except with the `--profile` shorthand,
+  which reads only the provider settings; on AWS and Azure it still pushes to
+  the provider registry.
 
 ## Boundaries
 
@@ -267,7 +199,7 @@ nothing yet. The fields are decided here and implemented by #1931
 
 | Option | Why not |
 | --- | --- |
-| Keep `--provider` and `--profile` as the deployment description | Conflates target, stage and preset; `--profile` reads as an environment |
+| Keep `--provider` and `--profile` as the deployment description | Conflates target, stage and preset |
 | One object for the desired and the resolved profile | Defaults and user intent become indistinguishable |
 | A `runtime` field now | A field with no mapping is a no-op promise |
 | Raw CPU, memory, worker or volume values in the profile | Couples the profile to one adapter's rendering |
@@ -283,43 +215,39 @@ nothing yet. The fields are decided here and implemented by #1931
 - 2026-10-02 (#264): D5: optional `spec.access` (ADR 0013).
 - 2026-10-09: D5, D11: optional `spec.identity`.
 - 2026-10 (#538): D8 added.
-- 2026-10-30 (#323): D6 added: sizing by name. D11 now excludes only raw values.
+- 2026-10-30 (#323): D6 added; D11 excludes only raw values.
 - 2026-10-31 (#326): D7: volumes grow in place.
-- 2026-11-06: D12: `--provider` defaults to the profile's, and an invalid
-  profile fails closed even with `--profile`.
-- 2026-11-07 (#960): D6: `query.size` can be set per stage.
-- 2026-11-07 (#996): D2, D3: what `provider.type` promises; `aws` and `azure`
-  are preview.
-- 2026-11-10 (#1056): D2: adapter selectors reserved with provider defaults.
+- 2026-11-06: D12: `--provider` defaults to the profile's; an invalid profile
+  fails closed.
+- 2026-11-07 (#960): D6: per-stage `query.size`.
+- 2026-11-07 (#996): D2, D3: `aws` and `azure` are preview.
+- 2026-11-10 (#1056): D2: adapter selectors reserved.
 - 2026-11-11 (#532): D4: the profile is `v1beta1`.
 - 2026-11-16 (#1117): D5: optional `spec.observability`.
 - 2026-11-17 (#23): D5: optional `alerts.platform_receivers`.
-- 2026-12-07 (#1655): D2, D12: existing Kubernetes is the `onprem` provider,
-  with no foundation phase.
+- 2026-12-07 (#1655): D2, D12: existing Kubernetes is the `onprem` provider.
 - 2026-12-07 (#1670): D2: destroy on `onprem` is ownership-scoped.
 - 2026-12-07 (#1671): D12: `onprem` deploys without `spec.access`, which is
   refused there.
 - 2026-12-08 (#1696): D2: `onprem` can keep state in the cluster.
 - 2026-12-08 (#1697): D2: `onprem` can use the customer's own store.
 - 2026-12-09 (#1756): D2: `onprem` can keep state in the customer's bucket.
-- 2026-12-09: D6: `query.size` accepts `medium` and `large` where the root sizes
-  Trino; `spec.jobs.size` added.
+- 2026-12-09: D6: `query.size` `medium` and `large`; `spec.jobs.size` added.
 - 2026-12-10 (#338): D6: the node pool follows the largest `query.size` on
   `scaleway` and `ovhcloud`.
 - 2026-12-10 (#1786): D12: `spec.access` is accepted on `onprem` and counts as
   published.
-- 2026-12-16: D1: `spec.query.engine` and `spec.compute.engine` added; `polars`
-  is experimental.
-- 2026-12-18: D1: `spec.compute.engine` accepts `duckdb` and `spark`, as
-  experiments.
+- 2026-12-16: D1: query and compute engines added; `polars` experimental.
+- 2026-12-18: D1: `duckdb` and `spark` compute, as experiments.
 - 2026-12-18 (#1945): D1: the three also run on stores without STS.
-- 2026-12-21 (#1929): D1, D3: the provider list and the beta promise match the
-  reference. D6: quantities only in `spec.cluster.nodes`. D13 added: the profile
-  owns the platform's shape.
+- 2026-12-21 (#1929): D1, D3: provider list and beta promise match the
+  reference. D6: quantities only in `spec.cluster.nodes`. D13 added.
 - 2026-12-21: D1: `polars`, `duckdb` and `spark` are no longer experiments.
-- 2026-12-21 (#1990): D1, D11: `spec.query.engine` accepts `duckdb`, as an
-  experiment, on Slim `local` and `onprem` stages whose storage vends
-  credentials; deploy refuses it.
+- 2026-12-21 (#1990): D1, D11: `duckdb` query engine, experimental, on Slim
+  `local` and `onprem` with vended credentials; deploy refuses it.
 - 2026-12-22 (#1996): D1: deploy accepts it, with `spec.identity.issuer:
   github`.
+- 2026-12-27: D13: the record names what is built and enforced, and what is
+  still open.
+- 2026-12-27: Consequences: `olf infra deploy` reads `spec.project`.
 - 2026-12-27 (#173): D1: `spec.maintenance.engine` added.

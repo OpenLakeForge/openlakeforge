@@ -7,14 +7,10 @@
 
 ## Context
 
-Trino once authenticated workloads because one coordinator held every stage's
-Polaris credential and a static S3 key, so it had to tell its callers apart
-itself: a password per stage principal, `principals` rules binding it to one
-stage user, and an HTTPS listener, because Trino authenticates only a request
-it considers secure (#932). ADR 0019 D8 and D9 removed both causes on the
-local root: one coordinator per stage (#976) makes the stage boundary a
-network boundary, and the keyless catalogs (#982) leave Trino no credential
-with a grant and no storage key, so Polaris decides every table access from
+Trino once authenticated workloads, over HTTPS only (#932), because one
+coordinator held every stage's Polaris credential and a static S3 key. ADR 0019
+D8 and D9 removed both causes on the local root: one coordinator per stage
+(#976) and keyless catalogs (#982), so Polaris decides every table access from
 the token each caller sends.
 
 ## Decision
@@ -44,14 +40,13 @@ namespace, Traefik, OpenMetadata and the platform API only. Enforced by:
 
 ## Consequences
 
-- The user in Trino's query log is a claim: access is decided by the token
-  alone, and Polaris logs the principal `github`, not the person (ADR 0019
-  D7).
-- Anyone who passes the perimeter's Web UI floor sees every query in the UI.
-  The UI shows SQL and timings, not rows; reading data still needs a token
-  Polaris accepts.
+- The user in Trino's query log is a claim: Polaris logs the principal
+  `github`, not the person (ADR 0019 D7).
+- Anyone who passes the perimeter's Web UI floor sees every query in the UI:
+  SQL and timings, not rows.
 - AWS and Azure keep one shared coordinator until their cloud milestone moves
-  them; AWS keeps claim-based rules for Glue until then (`docs/technical-debt.md`).
+  them; AWS keeps claim-based rules for Glue until then
+  (`docs/technical-debt.md`).
 
 ## Alternatives rejected
 

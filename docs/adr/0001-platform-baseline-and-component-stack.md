@@ -9,11 +9,9 @@
 
 OpenLakeForge is a self-hosted lakehouse platform for small data teams. It has
 to prove a complete ingestion-to-analytics path while staying open-source,
-portable across local and cloud Kubernetes, and small enough that a team
-without a platform engineer can run it. That audience constrains component
-choice more than an "enterprise distribution" framing would: every always-on
-service is footprint a small team pays for, and every component is one more
-thing they have to understand when it breaks.
+portable across local and cloud Kubernetes, and small enough for a team without
+a platform engineer to run: every always-on service is footprint the team pays
+for, and every component is one more thing to understand when it breaks.
 
 ## Decision
 
@@ -59,21 +57,18 @@ Iceberg) -> dbt-trino (Gold Iceberg) -> Trino -> Superset`. Enforced by:
 
 **D6. Trino is the query engine and the default Gold compute engine.**
 `spec.compute.engine: polars`, `duckdb` or `spark` (ADR 0011 D1) builds Gold
-instead, in a Kubernetes Job per product (ADR 0025): with dbt-polars, with
-DuckDB, or with dbt-spark running Spark in local mode. Trino still answers
-queries. Table maintenance has its own setting, `spec.maintenance.engine`
-(ADR 0025, #173). `spec.query.engine: duckdb` can answer people's SQL
-in the Portal and `olf query` instead, as an experiment (ADR 0026). DuckDB
-computes each model and does not write it.
-DuckDB's Iceberg writer has no `CREATE OR REPLACE`, so openlakeforge_dbt's
-`table` materialization hands the result to a dbt-duckdb plugin that commits
-it with PyIceberg, through Polaris's per-build token and vended credentials,
-as one Iceberg transaction. A failed rebuild keeps the previous snapshot. On Trino, Gold dbt models run through Trino's
-Iceberg connector with `table` materialization and `on_table_exists:
-replace`, so each build is an Iceberg `CREATE OR REPLACE TABLE` commit and a
-failed replacement keeps the previous snapshot. dbt executes against, and
-records in its manifest, the provider catalog name (`lakehouse_<stage>`), so
-lineage events carry names that resolve to real catalog entities. Trino is
+instead, in a Kubernetes Job per product, Spark in local mode (ADR 0025). Trino
+still answers queries. Table maintenance has its own setting,
+`spec.maintenance.engine` (ADR 0025, #173). `spec.query.engine: duckdb` can
+answer people's SQL in the Portal and `olf query` instead, as an experiment (ADR
+0026). DuckDB computes each model and does not write it: a dbt-duckdb plugin
+commits it with PyIceberg, through Polaris's per-build token and the stage's
+storage mode (ADR 0019 D4), as one Iceberg transaction, so a failed rebuild
+keeps the previous snapshot. On Trino, Gold dbt models use `table`
+materialization with `on_table_exists: replace`, an Iceberg `CREATE OR REPLACE
+TABLE` commit, so a failed replacement keeps the previous snapshot. dbt executes
+against, and records in its manifest, the provider catalog name
+(`lakehouse_<stage>`), so lineage events name real catalog entities. Trino is
 sized for transformation load, not only for interactive queries. Enforced by:
 `lakehouse_code/gold/dbt_project.yml`, checked by
 `tools/olf/tests/common/test_dbt.py`, and for DuckDB
@@ -114,11 +109,11 @@ Enforced by: `olf check components`.
 
 ## Consequences
 
-- Production secret management (Vault or External Secrets) is a requirement
-  the platform does not yet meet: local and proof-of-concept deployments use
-  development credentials and Kubernetes Secrets. Traefik, cert-manager and
-  the identity issuer (Dex, ADR 0014) are built for the local provider only.
-  The roadmap schedules these for the secure beta profile.
+- Production secret management (Vault or External Secrets) is a requirement not
+  yet met: local and proof-of-concept deployments use development credentials
+  and Kubernetes Secrets. Traefik, cert-manager and the identity issuer (Dex,
+  ADR 0014) are built for the local provider only. The roadmap schedules these
+  for the secure beta profile.
 - AWS keeps Glue until it moves to Polaris (#681, ADR 0019).
 
 ## Boundaries
@@ -133,8 +128,8 @@ Enforced by: `olf check components`.
 
 | Option | Why not |
 | --- | --- |
-| dbt-duckdb writing Gold itself | DuckDB's Iceberg writer cannot replace a table in one commit, refuses `COMMENT ON`, and adds a delete file per rebuild; the first dbt-duckdb Gold also needed a Glue plugin and dbt-held catalog credentials |
-| Garage for local object storage | Polaris writes through AWS SDK v2 failed until a JVM property disabled optional S3 checksums, the chart had to be kept in-repo, and the failure surfaced in Trino as a misleading catalog error |
+| dbt-duckdb writing Gold itself | DuckDB's Iceberg writer cannot replace a table in one commit, refuses `COMMENT ON` and adds a delete file per rebuild |
+| Garage for local object storage | Polaris writes through AWS SDK v2 failed without a JVM workaround, and the chart had to be kept in-repo |
 | Installing Superset's drivers at runtime | Startup would depend on a package index |
 
 ## History
@@ -157,5 +152,7 @@ Enforced by: `olf check components`.
   driver, with no OpenLakeForge code and no Trino partition patch; the sign-in
   and Trino settings are a ConfigMap, using Superset 7's own logout redirect and
   `Public` role.
+- 2026-12-27: D6: DuckDB commits with vended credentials or the stage's key,
+  whichever the store allows.
 - 2026-12-27 (#173): D6: table maintenance has its own engine setting; Floe no
   longer does it.

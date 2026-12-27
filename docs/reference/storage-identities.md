@@ -21,7 +21,7 @@ identity, which lives in its stage's namespace.
 
 Every mode needs every identity below: the stage's Dagster runs (Floe, dlt,
 dbt) read and write with the stage identity whether or not the store has STS.
-The mode changes only Trino
+The mode changes only how Trino and the in-pod compute engines get credentials
 ([ADR 0019](../adr/0019-data-plane-authorization-deferral.md) D4). With STS,
 Trino holds no storage key and reads with credentials Polaris vends per table
 through STS `AssumeRole`; SeaweedFS serves STS on its S3 port (local, on-prem
@@ -30,6 +30,31 @@ and Azure). Without STS, Polaris creates the catalog with
 storage-level fence is per stage instead of per table. The mode follows the provider contract: the
 generic S3-compatible adapter (`storage.s3_compatible.generic`) without an
 `sts_endpoint` is keyed; every other Polaris stage needs one.
+
+## How each mode works
+
+With STS, the credentials Polaris vends last 15 minutes and are cached for 5.
+
+The in-pod compute engines (Polars, DuckDB, Spark) follow the same rule as
+Trino. The activation sets `OPENLAKEFORGE_STORAGE_CREDENTIALS_MODE` on the code
+servers from the provider contract, and each dbt profile chooses its output from
+it. An image built before those profiles always asks for vended credentials, so
+runtime contract 2 marks the images that carry them, and activation refuses a
+revision built at contract 1 on an in-pod stage without STS. Trino stages, and
+stores that vend, still run contract 1 revisions. Floe reads with the stage's
+key, without delegation, in both modes.
+
+Trino's stage key without STS is an interim for Iceberg REST remote signing,
+where Polaris keeps the key and signs each S3 request. That waits for Polaris's
+`/sign` endpoint, which answers 501 in 1.9, and for Trino remote signing that
+works with `session=USER`; Trino's open implementation requires `session=NONE`
+([#1630](https://github.com/OpenLakeForge/openlakeforge/issues/1630)). Until
+then, on a shared coordinator a stage with a named Secret reads only with its
+own key, and a stage with none reads with the storage contract's key.
+
+To move between modes a stack is redeployed: the bootstrap refuses an adopted
+catalog in the other mode. No command drops a catalog, a removed stage's
+included.
 
 ## The identities
 

@@ -207,6 +207,11 @@ contract for this, because no contract field says a route is public.
 perimeter instead of using its URL, because the ingress answers a request with
 no session by redirecting to login.
 
+`olf`'s own clients resolve `*.localhost` to `127.0.0.1` in-process and, with
+`local-ca`, verify against the CA read from the cluster: no `/etc/hosts` edit
+and no disabled verification. Users trust that CA once with `olf infra access
+trust`.
+
 ### `shared.identity`
 
 Every root emits `{ref, implementation, roles}`. `implementation` is whatever

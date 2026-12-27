@@ -7,40 +7,36 @@
 
 ## Context
 
-Without policy every pod reaches every Service: PostgreSQL (per-service
-passwords only), Polaris, SeaweedFS, Dex's whole HTTP surface, Dagster's
-unauthenticated GraphQL API, and Trino, which has no authentication of its own
+Without policy every pod reaches every Service, including PostgreSQL, Dex and
+unauthenticated Dagster and Trino
 ([ADR 0016](0016-trino-workload-authentication.md)). The perimeter
-([ADR 0014](0014-identity-and-authorization.md)) guards ingress only, so an
-untrusted pod bypasses it. Cluster administrators stay trusted;
-`kubectl port-forward`, `exec` and `logs` are RBAC paths, not network paths.
-Traefik and cert-manager share `olf-system` with the data plane, and a stage
-namespace (`olf-<stage>`) holds pods whose labels user code controls. kind's
-default CNI, kindnet, implements NetworkPolicy through kube-network-policies,
-a reference implementation, so enforcement has to be proven on the pinned
-cluster rather than assumed.
+([ADR 0014](0014-identity-and-authorization.md)) guards ingress only. Cluster
+administrators stay trusted; `kubectl port-forward`, `exec` and `logs` are
+RBAC paths, not network paths. Traefik and cert-manager share `olf-system` with
+the data plane, and a stage namespace (`olf-<stage>`) holds pods whose labels
+user code controls. kind's default CNI, kindnet, implements NetworkPolicy
+through a reference implementation, so enforcement has to be proven on the
+pinned cluster.
 
 ## Decision
 
 **D1. Dataplane gate.** `olf infra deploy` fails before any policy is applied
-unless the cluster enforces policy: the canary runs in the foundation phase of
+unless the cluster enforces policy: a canary runs in the foundation phase of
 every `olf infra deploy`, and the conformance e2e checks the flows themselves.
-Policy objects without enforcement never count as done. The canary
-connects a client and server pair with no policy, then requires an
-ingress-only and an egress-only deny each to block it, and an allow rule to
-admit it again. Enforced by: `tools/olf/olf/infra/deployment/local/network_canary.py`
-(called from `foundation_up` in `tools/olf/olf/infra/deployment/local/provider.py`).
+Policy objects without enforcement never count as done. The canary requires an
+ingress-only and an egress-only deny each to block a connection, and an allow
+rule to admit it again. Enforced by:
+`tools/olf/olf/infra/deployment/local/network_canary.py` (called from
+`foundation_up` in `tools/olf/olf/infra/deployment/local/provider.py`).
 
 **D2. Default deny, one flow file.** Ingress and egress are denied in every
 stage namespace and for each `olf-system` workload listed under `workloads` in
-`release/network-flows.yaml`; the rest of `olf-system` stays unisolated. DNS
-is allowed to every selected pod. Every other flow is a row of that file, read
-by Terraform and by `olf infra e2e run`; where both ends are selected, a flow
-needs the row on both sides. Rows that depend on the profile (an
-`issuer: external` host, a stage's source egress ports) are rendered by the
-local root from the profile. A flow id is never renumbered.
-Enforced by: `infra/terraform/modules/security/network-policy`,
-`olf check flows`.
+`release/network-flows.yaml`; the rest of `olf-system` stays unisolated. DNS is
+allowed to every selected pod. Every other flow is a row of that file, read by
+Terraform and by `olf infra e2e run`; where both ends are selected, a flow needs
+the row on both sides. Rows that depend on the profile are rendered by the local
+root from it. A flow id is never renumbered. Enforced by:
+`infra/terraform/modules/security/network-policy`, `olf check flows`.
 
 **D3. A stage namespace is one trust domain; `olf-system` is not.** Inside a
 stage namespace pods talk freely: run pods and Floe Jobs are launched by the
@@ -83,17 +79,15 @@ namespaces and `olf-system`).
 
 **D7. kindnet is the CNI.** The canary passed on the pinned kind 0.32.0, so
 Calico is not built; a cluster whose CNI was replaced, or a host where kindnet
-does not enforce, is not supported. Because kube-network-policies is a
-reference implementation, the conformance e2e tests the semantics the flow
-rows rely on. Enforced by:
+does not enforce, is not supported. The conformance e2e tests the semantics the
+flow rows rely on. Enforced by:
 `tools/olf/olf/infra/deployment/local/network_canary.py`.
 
 **D8. The over-broad Roles are narrowed; E2 is accepted.** The Polaris and
 OpenMetadata bootstrap Roles keep only a namespace-wide `create` (E1) and pin
 every other verb by `resourceNames`, and the SeaweedFS chart's ClusterRole is
-not created. OpenMetadata's chart Role stays, because its pod and Job creation
-cannot be confined without breaking the UI pipeline client; it is recorded
-with its exposure and pinned by the e2e. Enforced by:
+not created. OpenMetadata's chart Role stays, recorded with its exposure and
+pinned by the e2e: confining it breaks the UI pipeline client. Enforced by:
 `infra/terraform/modules/catalog/polaris/rbac.tf`,
 `infra/terraform/modules/governance/openmetadata/rbac.tf`,
 `infra/helm/values/local/seaweedfs.yaml`, `tools/olf/olf/infra/e2e/_network.py`.
@@ -122,27 +116,19 @@ Flow ids (F1, F2, …) are the `id` of a row of `release/network-flows.yaml`.
 - Anything running in a stage namespace can reach everything that namespace
   may reach (D10).
 - Any pod allowed to reach Traefik (F4) can request `auth.<base_domain>`,
-  which routes the whole of Dex; the network cannot name a path. In a stage
-  namespace that is Superset's web pods only, not Dagster or run pods, though
-  the label narrows rather than isolates (D10). Narrowing the route is
-  ADR 0014's follow-up.
-- kindnet programs a new or restarted pod's policy asynchronously: a fresh pod
-  briefly has unrestricted egress, and a restarted destination is briefly
-  unreachable after it reports Ready. The e2e retries around it; the window is
-  not measured.
-- NetworkPolicy has no hostname selector, so external egress (Dex and the
-  role sync to GitHub, the alert evaluator to receivers, a stage's source
-  egress) is a port on any address outside the pod and Service ranges, on the
-  named pods only.
+  which routes the whole of Dex; in a stage namespace that is Superset's web
+  pods only, though the label narrows rather than isolates (D10). Narrowing the
+  route is ADR 0014's follow-up.
+- kindnet programs a new or restarted pod's policy asynchronously, so a fresh
+  pod briefly has unrestricted egress; the window is not measured.
+- NetworkPolicy has no hostname selector, so external egress is a port on any
+  address outside the pod and Service ranges, on the named pods only.
 - A compromised OpenMetadata (E2) can read the PostgreSQL admin and Polaris
-  root Secrets, because creating a workload counts as reading every Secret in
-  its namespace.
-- A compromised agent-sandbox controller (E7) can start a pod in a query
-  namespace that mounts that namespace's Secrets, the gateway key and the pods'
-  TLS key, and can change its NetworkPolicies. It has no such right in any other
-  namespace.
+  root Secrets, and a compromised agent-sandbox controller (E7) can read the
+  Secrets of a query namespace and change its NetworkPolicies
+  ([exposures](../architecture/identity/identity-network-policy-and-rbac.md#rbac)).
 - `default` ServiceAccounts hold no Role; turning off their token automount is
-  deferred hardening, not an RBAC grant.
+  deferred hardening.
 - Rows the flow file tags `T` are unproven on a running cluster until a run
   exercises them.
 
@@ -163,11 +149,11 @@ Flow ids (F1, F2, …) are the `id` of a row of `release/network-flows.yaml`.
 
 | Option | Why not |
 | --- | --- |
-| Calico as the local CNI | kindnet enforces on the pinned kind (D7); Calico would force every local cluster to be recreated and add memory, start-up time and a second upgrade surface |
+| Calico as the local CNI | kindnet enforces on the pinned kind (D7); Calico would add cost and a second upgrade surface |
 | A default-deny policy on `kube-system` | Can take down CoreDNS, kube-proxy or the CNI (D6) |
 | Per-pod rules inside a stage namespace | User code sets the labels, so a rule would not be a boundary (D3, D10) |
 | Temporary policies that open a workload for the e2e's stubs | A crashed run would leave the stack broken (D9) |
-| Narrowing OpenMetadata's chart Role by `resourceNames` | Its pod and Job creation still reads any Secret in `olf-system`, and confining it breaks the UI pipeline client (D8) |
+| Narrowing OpenMetadata's chart Role by `resourceNames` | Still reads any Secret in `olf-system`, and breaks the UI pipeline client (D8) |
 
 ## History
 

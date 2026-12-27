@@ -7,12 +7,10 @@
 
 ## Context
 
-The deployment engine was once usable only from a repository checkout:
-Terraform roots, Helm values, image build assets, schemas and the demo project
-were all resolved relative to it, so a user who wanted to run OpenLakeForge
-cloned it, a contributor workflow handed to consumers. A checkout also keeps
-in one place two things that must stay apart: the platform, which the user
-never edits, and the project, which is entirely theirs.
+The deployment engine was once usable only from a repository checkout, a
+contributor workflow handed to consumers. A checkout also keeps in one place two
+things that must stay apart: the platform, which the user never edits, and the
+project, which is entirely theirs.
 
 ## Decision
 
@@ -54,8 +52,8 @@ caches and verifies the archive before Terraform may use it. Enforced by:
 
 **D6. An installed `olf` resolves `project_root` to the current working
 directory.** `OPENLAKEFORGE_PROJECT_ROOT` and `--project-root`/`--repo-root`
-override it. A source checkout keeps the checkout as the contributor default;
-the two modes stay distinct rather than one emulating the other. Enforced by:
+override it. A source checkout keeps the checkout as the contributor default.
+Enforced by:
 `tools/olf/olf/common/config.py`.
 
 **D7. `ProjectSpec` is the typed boundary between project and distribution.**
@@ -63,8 +61,7 @@ It supplies the canonical paths for the profile, descriptors, Bronze, Silver,
 Gold, dashboard and Dagster directories. `olf project validate --project PATH`
 emits a JSON report for the structural layout, the Deployment Profile,
 descriptors, inventory and declared assets. Scaffolding validates user
-descriptors against schemas outside the project, because the schema is
-platform material and the descriptor is not. The profile's model and its
+descriptors against schemas outside the project. The profile's model and its
 resolution are ADR 0011. Enforced by: `ProjectSpec` in
 `tools/olf/olf/common/project.py`.
 
@@ -86,7 +83,7 @@ creates `openlakeforge.yaml` with an exclusive create, refusing an existing
 one. It never installs Docker or uses Git. Within the project directory it
 touches only `openlakeforge.yaml` and `lakehouse_code/`; toolchain and payload
 verification write to the shared, immutable `OLF_HOME` (ADR 0008), never to
-the project, and the user need not know that boundary exists. Enforced by:
+the project. Enforced by:
 `tools/olf/olf/common/initialization.py`.
 
 ## Consequences
