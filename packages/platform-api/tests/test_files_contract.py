@@ -55,6 +55,11 @@ def test_a_non_positive_upload_cap_is_refused(settings: Settings, value: int) ->
         _settings(settings, files_max_upload_bytes=value)
 
 
+def test_an_unknown_object_store_is_refused(settings: Settings) -> None:
+    with pytest.raises(SettingsError, match="object_store must be one of .*, not 'floppy'"):
+        _settings(settings, object_store="floppy")
+
+
 def test_the_store_is_built_only_from_the_files_key(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "log-reader")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "log-secret")

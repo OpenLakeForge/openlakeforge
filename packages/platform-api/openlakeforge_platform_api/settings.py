@@ -7,10 +7,14 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, get_args
 from urllib.parse import urlsplit
 
 from openlakeforge_platform_api.permissions import SERVICE_CALLERS
+
+# `s3_compatible` is a customer's own store, which only its operator can name.
+ObjectStore = Literal["seaweedfs", "s3_compatible", "scaleway", "ovhcloud", "aws"]
+OBJECT_STORES: tuple[ObjectStore, ...] = get_args(ObjectStore)
 
 
 class SettingsError(ValueError):
@@ -140,6 +144,9 @@ class Settings:
     file_buckets: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     ops_bucket: str | None = None
     files_max_upload_bytes: int = 1_073_741_824
+    # Which object store holds the buckets (OBJECT_STORES), for a client to name; no route behaves differently on it.
+    # None: the deployment does not say, and neither does the API.
+    object_store: ObjectStore | None = None
     # The service probes (ADR 0021, decision 7): each stage's namespace, which the Roles Terraform grants are bound
     # to, and its Trino coordinator's base URL (the probe appends /v1/info; query_endpoints holds the statement URL).
     # A stage with no namespace is not probed: without the namespace the pod has no token either.
@@ -245,6 +252,7 @@ class Settings:
                 },
                 ops_bucket=data.get("ops_bucket") or None,
                 files_max_upload_bytes=int(data.get("files_max_upload_bytes", 1_073_741_824)),
+                object_store=data.get("object_store") or None,
                 stage_namespaces={str(stage): str(ns) for stage, ns in (data.get("stage_namespaces") or {}).items()},
                 trino_urls={str(stage): str(url) for stage, url in (data.get("trino_urls") or {}).items()},
                 log_collector_probe_url=data.get("log_collector_probe_url") or None,
@@ -336,6 +344,8 @@ class Settings:
             raise SettingsError("query_wait_seconds cannot be negative")
         if self.files_max_upload_bytes <= 0:
             raise SettingsError("files_max_upload_bytes must be positive")
+        if self.object_store is not None and self.object_store not in OBJECT_STORES:
+            raise SettingsError(f"object_store must be one of {', '.join(OBJECT_STORES)}, not {self.object_store!r}")
         if not all(self.stage_namespaces.values()):
             raise SettingsError("stage_namespaces must name a namespace for every stage it lists")
         for stage, url in self.trino_urls.items():

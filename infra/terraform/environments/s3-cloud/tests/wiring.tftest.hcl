@@ -307,6 +307,11 @@ run "an_unpublished_localhost_domain_plans_traefik_without_a_load_balancer" {
   }
 
   assert {
+    condition     = jsondecode(module.platform_api[0].settings_json).object_store == "scaleway"
+    error_message = "the portal names the provider's own object store"
+  }
+
+  assert {
     condition = (
       length(module.traefik) == 1 && length(module.portal) == 1 && length(module.platform_api) == 1
       && endswith(local.traefik_values_file, "/values/cloud/traefik-unpublished.yaml")
@@ -1079,6 +1084,7 @@ run "ovhcloud_published_access_plans_the_same_load_balancer_acme_and_dex" {
     access_tls                = "acme"
     access_acme_email         = "ops@example.com"
     identity_issuer           = "github"
+    platform_api_image        = "platform-api:test"
   }
 
   override_data {
@@ -1097,6 +1103,11 @@ run "ovhcloud_published_access_plans_the_same_load_balancer_acme_and_dex" {
         }
       }
     }
+  }
+
+  assert {
+    condition     = jsondecode(module.platform_api[0].settings_json).object_store == "ovhcloud"
+    error_message = "the portal names the provider's own object store"
   }
 
   assert {

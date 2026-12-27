@@ -257,6 +257,7 @@ module "platform_api" {
   file_buckets             = local.platform_api_file_buckets
   ops_bucket               = var.ops_bucket_name
   files_secret_name        = local.object_store.files_secret_name
+  object_store             = var.cloud_provider
   # The alert evaluator reads stage health as a service principal: its token is accepted for this ServiceAccount alone.
   service_callers = local.alerts_enabled ? {
     "alert-evaluator" = { namespace = kubernetes_namespace_v1.shared.metadata[0].name, service_account = "alert-evaluator" }

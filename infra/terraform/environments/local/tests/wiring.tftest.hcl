@@ -191,6 +191,11 @@ run "plain_http_without_identity_serves_the_api_anonymously" {
   }
 
   assert {
+    condition     = jsondecode(module.platform_api[0].settings_json).object_store == "seaweedfs"
+    error_message = "the portal names the in-cluster SeaweedFS"
+  }
+
+  assert {
     condition     = length(module.platform_api) == 1 && length(module.perimeter) == 0
     error_message = "no identity deploys the API and no perimeter"
   }
@@ -699,6 +704,11 @@ run "a_customer_store_deploys_no_seaweedfs_and_is_the_storage_contract" {
     storage_endpoint     = "https://s3.customer.test:9000"
     storage_egress_cidrs = ["203.0.113.5/32"]
     s3_region            = "eu-1"
+  }
+
+  assert {
+    condition     = jsondecode(module.platform_api[0].settings_json).object_store == "s3_compatible"
+    error_message = "with a customer store the portal must not name SeaweedFS"
   }
 
   assert {

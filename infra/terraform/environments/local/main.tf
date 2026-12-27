@@ -678,6 +678,8 @@ module "platform_api" {
   file_buckets      = local.platform_api_file_buckets
   ops_bucket        = var.ops_bucket_name
   files_secret_name = local.object_store.files_secret_name
+  # What is deployed, not var.storage_adapter: the generic adapter can also front the in-cluster SeaweedFS.
+  object_store = local.external_store ? "s3_compatible" : "seaweedfs"
   # One Superset service user per stage with Superset; this module mints each
   # password and copies it into the stage's namespace (ADR 0017, Exception E1).
   superset_service_users = { for name in keys(local.analytics_stages) : name => kubernetes_namespace_v1.stage[name].metadata[0].name }

@@ -284,6 +284,17 @@ variable "files_max_upload_bytes" {
   }
 }
 
+variable "object_store" {
+  description = "Which object store holds the buckets, reported by the file capabilities for the portal to name: seaweedfs, s3_compatible (a customer's own store), scaleway, ovhcloud or aws. Null names none."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.object_store == null || contains(["seaweedfs", "s3_compatible", "scaleway", "ovhcloud", "aws"], coalesce(var.object_store, "x"))
+    error_message = "object_store is seaweedfs, s3_compatible, scaleway, ovhcloud, aws or null."
+  }
+}
+
 variable "files_secret_name" {
   description = "Secret in `namespace` holding the files explorer's object-store key (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY) for the layer buckets and the ops bucket. Null leaves the API without a files key."
   type        = string

@@ -11,6 +11,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from openlakeforge_platform_api.settings import ObjectStore
+
 
 class Health(BaseModel):
     status: str
@@ -620,6 +622,8 @@ class FileStageCapability(BaseModel):
 class FileCapabilities(BaseModel):
     stages: list[FileStageCapability]
     max_upload_bytes: int
+    # None: the deployment does not name its store.
+    object_store: ObjectStore | None
 
 
 class Bucket(BaseModel):
