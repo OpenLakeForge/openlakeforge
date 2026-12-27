@@ -60,18 +60,18 @@ Iceberg) -> dbt-trino (Gold Iceberg) -> Trino -> Superset`. Enforced by:
 instead, in a Kubernetes Job per product, Spark in local mode (ADR 0025). Trino
 still answers queries. Table maintenance has its own setting,
 `spec.maintenance.engine` (ADR 0025, #173). `spec.query.engine: duckdb` can
-answer people's SQL in the Portal and `olf query` instead, as an experiment
-(ADR 0026). DuckDB computes
-each model and does not write it: a dbt-duckdb plugin commits it with
-PyIceberg, through Polaris's per-build token and the stage's storage mode (ADR
-0019 D4), as one Iceberg transaction, so a failed rebuild keeps the previous
-snapshot. On Trino, Gold dbt models use `table` materialization with
-`on_table_exists: replace`, an Iceberg `CREATE OR REPLACE TABLE` commit, so a
-failed replacement keeps the previous snapshot. dbt executes against, and records in its manifest, the
-provider catalog name (`lakehouse_<stage>`), so lineage events name real
-catalog entities. Trino is sized for transformation load, not only for
-interactive queries. Enforced by: `lakehouse_code/gold/dbt_project.yml`,
-checked by `tools/olf/tests/common/test_dbt.py`, and for DuckDB
+answer people's SQL in the Portal and `olf query` instead, as an experiment (ADR
+0026). DuckDB computes each model and does not write it: a dbt-duckdb plugin
+commits it with PyIceberg, through Polaris's per-build token and the stage's
+storage mode (ADR 0019 D4), as one Iceberg transaction, so a failed rebuild
+keeps the previous snapshot. On Trino, Gold dbt models use `table`
+materialization with `on_table_exists: replace`, an Iceberg `CREATE OR REPLACE
+TABLE` commit, so a failed replacement keeps the previous snapshot. dbt executes
+against, and records in its manifest, the provider catalog name
+(`lakehouse_<stage>`), so lineage events name real catalog entities. Trino is
+sized for transformation load, not only for interactive queries. Enforced by:
+`lakehouse_code/gold/dbt_project.yml`, checked by
+`tools/olf/tests/common/test_dbt.py`, and for DuckDB
 `packages/runtime/openlakeforge_runtime/dbt/duckdb_iceberg.py`, checked by
 `tools/olf/tests/runtime/test_duckdb_iceberg.py`. Table maintenance is
 `packages/runtime/openlakeforge_runtime/iceberg_maintenance.py`, checked by
