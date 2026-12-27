@@ -7,63 +7,54 @@
 
 ## Context
 
-A person signs in, and their role decides which services they reach. Until
-#175 that model lived nowhere: the baseline roles were a bullet inside the
-Keycloak issue (#24), which would have made authorization an adapter detail
-and broken ADR 0003, under which consumers depend on capability contracts,
-never on the implementation behind them. The platform also has to run on
-local, on-prem and two clouds whose identity systems share nothing, and the
-team it serves already keeps the list of who works there in its GitHub
-organisation ([ADR 0018](0018-github-is-the-forge.md)). So the role model, the
-issuer that says who a person is, and the perimeter that enforces the grants
-are three separate seams, each with its own adapter, and none leaks into
-another.
+A person signs in, and their role decides which services they reach. Consumers
+depend on capability contracts, never on the implementation behind them
+(ADR 0003). The platform runs on local, on-prem and two clouds whose identity
+systems share nothing, and the team it serves already keeps the list of who
+works there in its GitHub organisation
+([ADR 0018](0018-github-is-the-forge.md)). So the role model, the issuer that
+says who a person is, and the perimeter that enforces the grants are three
+separate seams, each with its own adapter.
 
 ## Decision
 
-**D1. Canonical OpenLakeForge roles are the only vocabulary, and the role
-model is `release/identity-roles.yaml`.** Every provider-specific thing is a
-mapping keyed by a canonical role, never the reverse. The file is product-level
-and fixed, like the component catalog, and is not deployment-configurable;
-every root renders it into `shared.identity.roles` unchanged. Its grants are
-keyed by the service name the access routes use (the last segment of a
-route's contract ref), and a grant's value is the in-service role it maps to.
-No entry means the perimeter denies. Grants are monotonic: a role may hold a
-service's grant only if every higher-precedence role does, so several held
-roles are a union equal to the highest. An authenticated person with no
-recognised role is denied everywhere with a "no OpenLakeForge role assigned"
-answer, not a broken page. A grant applies on every enabled stage. `identity`
-and `portal` carry no grant. `query_api`, Trino's `/v1` path on
-`trino-<stage>.<base_domain>`, is a grant row with no route of its own,
-held at the `viewer` floor when people sign in with GitHub. `olf` fails
-closed when `shared.identity.roles` is absent, names a role outside
-`precedence`, names a service no route can publish, is not monotonic, or
-differs in any way from the release file read from the distribution root.
-The file's `data_access` rows obey the same rules, plus one of their own:
-each stage row is a shape a Polaris catalog role can express. What they grant
-is [ADR 0019](0019-data-plane-authorization-deferral.md)'s.
-Enforced by: `release/identity-roles.yaml`, validated in
+**D1. Canonical OpenLakeForge roles are the only vocabulary, and the role model
+is `release/identity-roles.yaml`.** Every provider-specific thing is a mapping
+keyed by a canonical role, never the reverse. The file is product-level and
+fixed, not deployment-configurable; every root renders it into
+`shared.identity.roles` unchanged. Its grants are keyed by the service name the
+access routes use (the last segment of a route's contract ref), and a grant's
+value is the in-service role it maps to. No entry means the perimeter denies.
+Grants are monotonic: a role may hold a service's grant only if every
+higher-precedence role does, so several held roles are a union equal to the
+highest. An authenticated person with no recognised role is denied everywhere
+with a "no OpenLakeForge role assigned" answer, not a broken page. A grant
+applies on every enabled stage. `identity` and `portal` carry no grant.
+`query_api`, Trino's `/v1` path on `trino-<stage>.<base_domain>`, is a grant row
+with no route of its own, held at the `viewer` floor when people sign in with
+GitHub. `olf` fails closed on roles that are absent, invalid or differ in any
+way from the release file
+([rules](../architecture/provider-contracts.md#sharedidentity)). What the file's
+`data_access` rows grant is [ADR
+0019](0019-data-plane-authorization-deferral.md)'s. Enforced by:
+`release/identity-roles.yaml`, validated in
 `tools/olf/olf/common/provider_contracts/_v3.py` and
 `docs/schema/provider-contracts.schema.json`.
 
 **D2. The issuer is reached only through the `identity.oidc` contract, and the
-profile names it as `issuer: github` or `issuer: external`, with no
-default.** The contract carries `issuer_url`, `role_claim`, `role_mapping`
-keyed by canonical role, and exactly four `clients`: `perimeter`, `superset`
-and `openmetadata`, each a `client_id` and a `secret_ref{name,key}`, and the
-public `olf-cli` with a `client_id` only. Nothing in it is issuer-specific,
-and the only credential-shaped data is a `secret_ref`: a secret value is
-rejected, there is no free-form block, and an adapter that needs more adds a
-typed field. Optional `adapter` (required as `dex` when the profile selects
-`github`), `internal_url` (only for an issuer OpenLakeForge deploys) and
-`capabilities` let an issuer say what it lacks, so consumers degrade rather
-than break. `issuer_url` is https, except with `spec.access.tls: none` on
-`*.localhost`. A `spec.identity` block without an issuer is rejected, because
-`github` needs `spec.identity.github` and `external` needs the issuer fields,
-and neither can be chosen for the operator. `external` deploys no issuer: the
-operator provides the client Secrets the contract names. Secrets an adapter
-generates are created in-cluster, never in Terraform state, outputs, the
-contract, logs or CI. A new issuer is a checklist, not a schema change
+profile names it as `issuer: github` or `issuer: external`, with no default.**
+The contract carries the issuer, its role claim and mapping, and exactly four
+`clients`: `perimeter`, `superset`, `openmetadata` and the public `olf-cli`
+([fields and rules](../architecture/provider-contracts.md#sharedidentity)).
+Nothing in it is issuer-specific, and the only credential-shaped data is a
+`secret_ref`: a secret value is rejected, there is no free-form block, and an
+adapter that needs more adds a typed field. `capabilities` let an issuer say
+what it lacks, so consumers degrade rather than break. `issuer_url` is https,
+except with `spec.access.tls: none` on `*.localhost`. A `spec.identity` block
+without an issuer is rejected. `external` deploys no issuer: the operator
+provides the client Secrets the contract names. Secrets an adapter generates are
+created in-cluster, never in Terraform state, outputs, the contract, logs or CI.
+A new issuer is a checklist, not a schema change
 ([reference](../architecture/identity/identity-perimeter-and-adapter.md#adding-an-issuer-adapter)).
 Enforced by: `tools/olf/olf/common/provider_contracts/_v3.py`,
 `tools/olf/olf/common/profile.py`.
@@ -90,37 +81,35 @@ Mechanics:
 Enforced by: `infra/terraform/modules/access/perimeter`, `olf infra e2e run
 --env local` (`e2e/_perimeter.py`).
 
-**D4. User and role administration is GitHub organisation and team
-membership; OpenLakeForge has no administration seam.** Inviting someone,
-changing their role and offboarding them are GitHub team and organisation
-changes, made in GitHub, with `gh` or with the client's own GitHub Terraform,
-under GitHub's audit log and 2FA policy, and they need no `olf` command and no
-apply. The first `platform-admin` is whoever is in the team mapped to it. Only
-mapped teams count: being an organisation owner or a repository admin grants
-nothing. Why GitHub, and why Dex rather than GitHub OAuth in each service, is
-[ADR 0018](0018-github-is-the-forge.md)'s. Steps:
-[manage members](../guides/identity/manage-members.md). Enforced by: the Dex
-connector's `orgs` in `infra/terraform/modules/identity/dex/main.tf`; there is
-no user command in `tools/olf/olf/cli.py`.
+**D4. User and role administration is GitHub organisation and team membership;
+OpenLakeForge has no administration seam.** Inviting, re-roling and offboarding
+someone are GitHub changes that need no `olf` command and no apply. The first
+`platform-admin` is whoever is in the team mapped to it. Only mapped teams
+count: being an organisation owner or a repository admin grants nothing. Why
+GitHub, and why Dex rather than GitHub OAuth in each service, is [ADR
+0018](0018-github-is-the-forge.md)'s. Steps: [manage
+members](../guides/identity/manage-members.md). Enforced by: the Dex connector's
+`orgs` in `infra/terraform/modules/identity/dex/main.tf`; there is no user
+command in `tools/olf/olf/cli.py`.
 
 **D5. Authentication is off only where nothing is published beyond the
 operator's machine.** A profile with no `spec.identity` deploys no issuer and
 no perimeter. That is allowed on `local` with no `spec.access` or a
 `*.localhost` base domain, and on `aws` or `azure` with no `spec.access`,
-since those roots publish no routes and are reached only through `olf infra
-forward`. A cloud `spec.access` asks for routes, so it requires
-`spec.identity`, except on `scaleway` and `ovhcloud` with a `*.localhost` base
-domain, which publish nothing and are reached through one `olf infra forward`
-of Traefik (ADR 0013 D9) and refuse `spec.identity`; a published base domain
-on them requires it; on `local`, `spec.identity` requires `spec.access`. The
-contract still carries and validates `shared.identity.roles`, with
-`implementation: identity.none` on `local` (and `identity.kubernetes_service_account`
-on an unpublished `scaleway` or `ovhcloud`, whose roots emit no `identity.none`) and no
-issuer fields, and `shared.access` has no `perimeter`; a consumer treats
+since those roots publish no routes. A cloud `spec.access` asks for routes, so
+it requires `spec.identity`, except on `scaleway` and `ovhcloud` with a
+`*.localhost` base domain, which publish nothing (ADR 0013 D9) and refuse
+`spec.identity`; a published base domain on them requires it; on `local`,
+`spec.identity` requires `spec.access`. The contract still carries and
+validates `shared.identity.roles`, with `implementation: identity.none` on
+`local` (and `identity.kubernetes_service_account` on an unpublished
+`scaleway` or `ovhcloud`, whose roots emit no `identity.none`) and no issuer
+fields, and `shared.access` has no `perimeter`; a consumer treats
 `identity.none` as "unauthenticated, local only", and the catalog bootstrap
 grants its anonymous role on it (`polaris_bootstrap.py`), which a cloud's
-Polaris is not set up for. Superset then signs every visitor in as its local admin, and `olf`
-shows OpenMetadata's default admin login, since it has no anonymous mode. Enforced by: `tools/olf/olf/common/profile.py`.
+Polaris is not set up for. Superset then signs every visitor in as its local
+admin, and `olf` shows OpenMetadata's default admin login, since it has no
+anonymous mode. Enforced by: `tools/olf/olf/common/profile.py`.
 
 **D6. OpenLakeForge roles are never cloud IAM.** Canonical roles govern which
 platform services a person uses, identically on every provider; cloud IAM
@@ -131,21 +120,20 @@ Polaris catalog roles through `data_access` instead (ADR 0019). Enforced by:
 and map no role to IAM.
 
 **D7. The perimeter accepts a bearer token only for the `olf-cli` audience,
-and the role floor still decides.** Every instance that accepts bearer tokens
-starts with `--skip-jwt-bearer-tokens=true`; a token is checked for issuer,
-audience, signature and expiry, then meets the instance's `--allowed-group`
-like a session. A token issued to any other client gets 401; the perimeter's
-own client is accepted as well, which neither oauth2-proxy mechanism can
-exclude. With an `internal_url` (Dex) the proxy's own verifier accepts the
-`olf-cli` audience (`--oidc-extra-audience`). For an `external` issuer,
-`--extra-jwt-issuers=<issuer_url>=<olf-cli client_id>` is set only when
-`role_claim` is `groups`, because oauth2-proxy reads an extra issuer's roles
-from a hard-coded `groups` claim; with any other claim a bearer token gets
-401. With Dex, `olf-cli` lists `perimeter` in `trustedPeers` and the
-perimeter requests the `olf-cli` audience, so the browser session's ID token
-is one Trino, Polaris and the platform API accept; `aud` `olf-cli` therefore
-no longer means the CLI asked, and `azp` names the client that did. Enforced
-by: `bearer_args` in `infra/terraform/modules/access/perimeter/main.tf`;
+and the role floor still decides.** A token is checked for issuer, audience,
+signature and expiry, then meets the instance's `--allowed-group` like a
+session. A token issued to any other client gets 401; the perimeter's own
+client is accepted as well, which neither oauth2-proxy mechanism can exclude.
+For an `external` issuer a bearer token is accepted only when `role_claim` is
+`groups`, because oauth2-proxy reads an extra issuer's roles from a hard-coded
+`groups` claim; with any other claim it gets 401. With Dex, `olf-cli` lists
+`perimeter` in `trustedPeers` and the perimeter requests the `olf-cli`
+audience, so the browser session's ID token is one Trino, Polaris and the
+platform API accept; `aud` `olf-cli` therefore no longer means the CLI asked,
+and `azp` names the client that did. Flags:
+[reference](../architecture/identity/identity-perimeter-and-adapter.md#the-perimeter).
+Enforced by: `bearer_args` in
+`infra/terraform/modules/access/perimeter/main.tf`;
 `tests/browser_token.tftest.hcl`.
 
 **D8. Identity headers are stripped before the perimeter decides, and only the
@@ -163,39 +151,36 @@ Enforced by: `infra/terraform/modules/access/perimeter/main.tf`;
 **D9. For `issuer: github` the issuer is Dex with its GitHub connector, which
 admits only members of the mapped teams.** The profile maps each canonical
 role to team slugs; the root renders `role_mapping` as `<organisation>:<slug>`
-with `role_claim: groups`, so no consumer reads roles differently. The
-connector lists the organisation with every mapped team, so a GitHub user in
-none of them is refused by Dex before any token exists. Team slugs are
-lowercased; the organisation is kept exactly as written, because Dex compares
-it with GitHub's case-preserving login. The perimeter, Superset and
+with `role_claim: groups`, so no consumer reads roles differently. A GitHub
+user in no mapped team is refused by Dex before any token exists. Team slugs
+are lowercased; the organisation is kept exactly as written, because Dex
+compares it with GitHub's case-preserving login. The perimeter, Superset and
 OpenMetadata request the `groups` and `offline_access` scopes; without them
 every user is denied and no refresh re-reads teams. The upstream app's
 credentials live only in the `oauth_app_secret_ref` Secret, never in the
 profile or state. Dex stores its refresh tokens, upstream token and keys in
-its own `dex` database on the platform PostgreSQL, not in custom resources
-outside the Secret inventory, and needs no Kubernetes API access. Mechanics:
+its own `dex` database on the platform PostgreSQL, and needs no Kubernetes API
+access. Mechanics:
 [reference](../architecture/identity/identity-perimeter-and-adapter.md#the-github-adapter-through-dex).
 Enforced by: `infra/terraform/modules/identity/dex`,
 `tools/olf/olf/common/profile.py`.
 
-**D10. Dex's token lifetimes are pinned to the session policy, sign-out ends
-the perimeter session only, and the person's GitHub session is GitHub's.** ID
-tokens last 5 minutes, refresh tokens 30 minutes unused and 10 hours
-absolute, and `reuseInterval` is kept because the floor-specific proxies can
-redeem one cookie's refresh token concurrently. Team membership is re-read at
-every login and refresh. The 10-hour bound ends the OpenLakeForge refresh
-chain, but a new chain starts without a prompt while the GitHub session is
-valid, so re-authentication and 2FA are governed by GitHub and the
-organisation. Sign-out is the perimeter's `/oauth2/sign_out`, which clears
-the perimeter cookie and lands on the unprotected `/signed-out.html` (the portal's, or the static page that
-stands in for it when the portal is off); the portal's Sign out link uses it, and Superset's Logout
-ends Superset's own session first and then uses it. It guarantees only that
-the next request to a protected route needs a new sign-in. It does not revoke
-Dex's refresh token, which lapses after 30 minutes unused; it does not end an
-OpenMetadata session, whose logout is not tied to the perimeter, or a
-Superset session when started from the portal, each of which lasts until its
-native bound (D12); and it does not end the GitHub session, since Dex has no
-end-session endpoint. On a shared browser the next sign-in therefore silently
+**D10. Dex's token lifetimes are pinned to the session policy, sign-out ends the
+perimeter session only, and the person's GitHub session is GitHub's.** ID tokens
+last 5 minutes, refresh tokens 30 minutes unused and 10 hours absolute, and
+`reuseInterval` is kept because the floor-specific proxies can redeem one
+cookie's refresh token concurrently. Team membership is re-read at every login
+and refresh. A new refresh chain starts without a prompt while the GitHub
+session is valid, so re-authentication and 2FA are governed by GitHub and the
+organisation. Sign-out is the perimeter's `/oauth2/sign_out`, which clears the
+perimeter cookie and lands on the unprotected `/signed-out.html` (the portal's,
+or the static page that stands in for it when the portal is off); the portal's
+Sign out link uses it, and Superset's Logout ends Superset's own session first
+and then uses it. It guarantees only that the next request to a protected route
+needs a new sign-in. It does not revoke Dex's refresh token, end an OpenMetadata
+session (or a Superset one, when started from the portal) before its native
+bound (D12), or end the GitHub session, since Dex has no end-session endpoint.
+On a shared browser the next sign-in therefore silently
 reuses the GitHub account still signed in there. With `issuer: external`
 there is no sign-out address and the portal shows no Sign out link.
 Mechanics:
@@ -206,62 +191,59 @@ Enforced by: `expiry` in `infra/terraform/modules/identity/dex/main.tf`;
 (`tools/olf/tests/infra/test_superset_oidc.py`); the adapter's e2e, including
 parallel refreshes. No runtime test covers sign-out.
 
-**D11. OpenMetadata roles follow GitHub teams through a role-sync CronJob,
-only for `issuer: github`, and the sync changes nothing when a mapped team has
-child teams.** OpenMetadata cannot map the role claim itself, so
+**D11. OpenMetadata roles follow GitHub teams through a role-sync CronJob, only
+for `issuer: github`, and the sync changes nothing when a mapped team has child
+teams.** OpenMetadata cannot map the role claim itself, so
 `openmetadata-role-sync` runs every 5 minutes, within the 15-minute native
-bound, with the GitHub App's installation token from the
-`oauth_app_secret_ref` Secret. It sets `isAdmin` for `platform-admin`, the
-`DataSteward` role for `data-engineer`, and neither for anyone else, a user in
-no mapped team included; `admin`, `olf-automation` and bots are left alone.
-GitHub's team-members API includes child teams' members, which would hand a
-parent's role to them, hence the stop. A hand-made OAuth App, an `external`
-issuer or authentication off gets no sync, and users stay at the read
-baseline. With sign-in on, `adminPrincipals` is empty and the local `admin` is
-demoted, so an issuer login named `admin` is not an administrator. Mechanics:
+bound. It sets `isAdmin` for `platform-admin`, the `DataSteward` role for
+`data-engineer`, and neither for anyone else, a user in no mapped team included;
+`admin`, `olf-automation` and bots are left alone. GitHub's team-members API
+includes child teams' members, which would hand a parent's role to them, hence
+the stop. A hand-made OAuth App, an `external` issuer or authentication off gets
+no sync, and users stay at the read baseline. With sign-in on, `adminPrincipals`
+is empty and the local `admin` is demoted, so an issuer login named `admin` is
+not an administrator. Mechanics:
 [reference](../architecture/identity/identity-perimeter-and-adapter.md#openmetadata-role-sync).
 Enforced by: `tools/olf/olf/infra/openmetadata/_role_sync.py`,
 `role_sync_script.py`.
 
 **D12. Four policy documents bind the identity implementation.** Credentials:
-identity secrets are generated by an idempotent in-cluster bootstrap Job,
-reused on redeploy and never read by Terraform
+identity secrets are generated by an idempotent in-cluster bootstrap Job, reused
+on redeploy and never read by Terraform
 ([`identity-credentials.md`](../architecture/identity/identity-credentials.md)).
-Sessions: perimeter cookie 30 minutes idle and 10 hours absolute, access token
-5 minutes, revocation within 5 minutes at the perimeter and 15 minutes in
-native Superset and OpenMetadata sessions, fail closed on an issuer outage,
-and cluster-administrator recovery that works with the issuer down
+Sessions: perimeter cookie 30 minutes idle and 10 hours absolute, access token 5
+minutes, revocation within 5 minutes at the perimeter and 15 minutes in native
+Superset and OpenMetadata sessions, fail closed on an issuer outage, and
+cluster-administrator recovery that works with the issuer down
 ([`identity-sessions-and-recovery.md`](../architecture/identity/identity-sessions-and-recovery.md)).
-Callers: every authentication path is human (class 1), in-cluster or
-automation workload (class 2) or cloud workload (class 3); workstation and CI
-automation reach services by RBAC-authorized port-forward or in-cluster
-execution, never through the perimeter or as a person
-([`identity-callers.md`](../architecture/identity/identity-callers.md)).
-Service permissions: per canonical role, what Superset and OpenMetadata allow
-and deny and which native roles implement it
+Callers: every authentication path is human (class 1), in-cluster or automation
+workload (class 2) or cloud workload (class 3); workstation and CI automation
+reach services by RBAC-authorized port-forward or in-cluster execution, never
+through the perimeter or as a person
+([`identity-callers.md`](../architecture/identity/identity-callers.md)). Service
+permissions: per canonical role, what Superset and OpenMetadata allow and deny
+and which native roles implement it
 ([`identity-service-permissions.md`](../architecture/identity/identity-service-permissions.md)).
 Enforced by: the four documents, and the e2e checks each one names.
 
 ## Consequences
 
-- The role model is a release artifact: changing a grant changes
-  `release/identity-roles.yaml`, every root picks it up on the next apply, and
-  `olf` rejects a platform whose contract was rendered from another file. A
-  grant cannot be configured per deployment.
-- Human roles are not stage-scoped: a grant holds on every enabled stage.
-  Grafana has no column; #210 adds it when Grafana is integrated.
-- Every v3 contract's `identity` binding requires `roles`, and the
-  provider-binding digest covers `shared.identity`, so the first activation
+- The role model is a release artifact: a grant cannot be configured per
+  deployment, and `olf` rejects a platform whose contract was rendered from
+  another file.
+- Human roles are not stage-scoped. Grafana has no column; #210 adds it when
+  Grafana is integrated.
+- The provider-binding digest covers `shared.identity`, so the first activation
   after an upgrade reads as a binding change.
 - Anyone who holds a kubeconfig reaches every service through its internal
   Service; a role limits people, not cluster access.
 - Anyone admitted to Dagster has its full capability.
 - Platform users need a GitHub account in the mapped organisation, and the
-  cluster must reach `github.com` and `api.github.com` (flow F28); ADR 0018
-  records the trade-offs. Whether a child team's members count for a mapped
-  parent team at sign-in is not verified, so map direct teams.
-- The local Dex adds one always-on pod to `olf-system` and a `dex` database to
-  the platform PostgreSQL; its footprint is not measured (#171).
+  cluster must reach `github.com` and `api.github.com` (flow F28). Whether a
+  child team's members count for a mapped parent team at sign-in is not
+  verified, so map direct teams.
+- The local Dex adds one always-on pod to `olf-system` and a `dex` database;
+  its footprint is not measured (#171).
 - AWS and Azure have no issuer or perimeter yet (#180); `docs/technical-debt.md`
   tracks it.
 
@@ -283,14 +265,14 @@ Enforced by: the four documents, and the e2e checks each one names.
 
 | Option | Why not |
 | --- | --- |
-| Roles defined inside the issuer adapter (#24 as first scoped) | Makes authorization an adapter detail; consumers would depend on the implementation (ADR 0003) |
+| Roles defined inside the issuer adapter (#24 as first scoped) | Consumers would depend on the implementation (ADR 0003) |
 | End-user roles expressed in cloud IAM | Not portable across providers |
-| A deployment-configurable authorization matrix | More to build, test and document; can follow once the fixed model is proven |
+| A deployment-configurable authorization matrix | Can follow once the fixed model is proven |
 | Keycloak as the issuer, with SMTP invitations, `olf users` and an admin seam (#331) | Removed (#383, #384): a second user directory beside GitHub (ADR 0018) |
 | Lowercasing the organisation name (#388) | Dex compares GitHub's case-preserving login exactly and refused every member (#397) |
 | Dex storage as Kubernetes custom resources | Outside the Secret inventory and the exposure scan |
 | Traefik `Middleware` CRDs for the perimeter | Cannot be planned before the Traefik release installs the CRD |
-| A second Secret reference and an `olf` command for the role sync | The GitHub App's credentials are already in `oauth_app_secret_ref`; a CronJob needs no command |
+| A second Secret reference and an `olf` command for the role sync | The GitHub App's credentials are already in `oauth_app_secret_ref` |
 | The project-code image for the role sync | Stage-scoped, and exists only with user code |
 
 ## History
