@@ -15,15 +15,9 @@ removed {
   }
 }
 
-# Polaris signs the OAuth tokens it issues. Without a configured key the chart
-# generates an in-memory one on every start, so a restart invalidates every
-# token Trino (and other clients) hold and writes fail until Trino restarts.
-# The key is created in-cluster, only if missing, so Terraform never holds the
-# value (docs/architecture/identity/identity-credentials.md) and a redeploy does
-# not rotate it. Rotation is deleting the Secret and re-running the Job.
-# The root client secret is created by the same Job for the same reason.
-# Replacing it is not just deleting the Secret: the metastore keeps the root
-# credential it was bootstrapped with.
+# Without a configured signing key, every Polaris restart invalidates all issued tokens. Created in-cluster
+# only if missing (docs/architecture/identity/identity-credentials.md). Deleting the root client Secret does
+# not rotate it: the metastore keeps the credential it was bootstrapped with.
 locals {
   token_broker_secret = "${var.release_name}-token-broker"
   token_broker_script = <<-SH
@@ -159,15 +153,9 @@ resource "helm_release" "polaris" {
           }
         }
       }
-      # Vended storage credentials (ADR 0019) last 15 minutes rather than
-      # Polaris's default hour, the least SeaweedFS's STS issues, so a person
-      # removed from a team stops reading loaded tables soon after. A cached
-      # credential is handed out with at least 10 minutes left.
-      #
-      # Trino drops an Iceberg view or table through the REST catalog as a
-      # purge, which Polaris refuses by default; dbt's incremental models drop
-      # their __dbt_tmp view on every run and failed with "Failed to drop
-      # view". Purge removes only the dropped object's own files.
+      # Vended credentials last 15 minutes, the least SeaweedFS's STS issues, so a removed person soon stops reading
+      # (ADR 0019). Drop with purge is on because Trino drops views and tables that way (dbt drops a view on every
+      # run); it removes only the dropped object's own files.
       features = {
         STORAGE_CREDENTIAL_DURATION_SECONDS       = 900
         STORAGE_CREDENTIAL_CACHE_DURATION_SECONDS = 300

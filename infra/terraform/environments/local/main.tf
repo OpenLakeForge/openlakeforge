@@ -744,12 +744,8 @@ module "traefik" {
   dynamic_config      = local.identity_enabled ? module.perimeter[0].traefik_dynamic_config : null
 }
 
-# ADR 0014 D3. The proxy fetches the issuer's keys and exchanges codes at
-# its Service (internal_url), so it needs neither the in-cluster resolution nor
-# the CA, and waits only for the realm Job (through identity_oidc). The auth
-# route's Ingress is not ordered before it: Traefik takes the middlewares from
-# this module, so a module-level depends_on would be a cycle, and the proxy
-# restarts until the route answers.
+# ADR 0014 D3. The proxy reaches the issuer at its Service (internal_url), so it waits for neither resolution nor CA.
+# Do not order it after the auth route's Ingress: Traefik takes this module's middlewares, so that is a cycle.
 module "perimeter" {
   source = "../../modules/access/perimeter"
   count  = local.identity_enabled ? 1 : 0

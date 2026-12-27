@@ -23,7 +23,7 @@ call() {
 # no Secret holds one, so a rotated key stops working and none is revoked while a
 # copy of it is in use.
 mint() {
-  # shortcut: revokes the first 100 keys of the application, so more exist only if added by hand; page then.
+  # Revokes the first 100 keys of the application: more exist only if added by hand.
   call GET "$api?organization_id=${organization_id}&application_id=$2&page_size=100"
   for old in $(jq -r '(.api_keys // [])[].access_key' "$response"); do
     call DELETE "$api/$old"

@@ -369,12 +369,8 @@ locals {
   # loopback redirect, which the issuer accepts on any port.
   identity_public_clients = ["olf-cli"]
 
-  # Consumer-facing identity.oidc fields (ADR 0014). With an external issuer
-  # the operator provisions the client Secrets, named by consumer like the
-  # adapter's own; client ids default to the consumer names unless the issuer
-  # assigned its own (client_ids).
-  # `cond ? contract : {}` cannot unify the issuer contract with an empty
-  # object; try() returns whichever branch succeeds without that constraint.
+  # Consumer-facing identity.oidc fields (ADR 0014). try(), because `cond ? contract : {}` cannot unify
+  # the issuer contract with an empty object.
   identity_oidc_source = local.identity_enabled ? try(module.dex[0].contract, local.identity_oidc_external) : null
   identity_oidc        = try({ for key, value in local.identity_oidc_source : key => value }, {})
   identity_oidc_external = {

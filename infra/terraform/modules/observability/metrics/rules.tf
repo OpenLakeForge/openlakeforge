@@ -3,12 +3,8 @@
 # `component`, `service`), so a pod, container, node, bucket or run ID never
 # reaches a served series. Rules evaluate once a minute, the Portal's finest step.
 locals {
-  # Each pod's app.kubernetes.io/name as `component`, or `unlabelled`, from
-  # the raw kube_pod_labels samples of the last two minutes: a pod created and
-  # deleted between two evaluations still has its component for the restarts
-  # it had. topk keeps one per pod when a recreated pod briefly has two label
-  # sets, which would otherwise fail the join. Computed inside each rule, not
-  # recorded, so nothing outside Decision 3's labels is ever written.
+  # Joined from two minutes of raw samples, so a short-lived pod keeps its component for its restarts. topk:
+  # a recreated pod briefly has two label sets, which fails the join. Not recorded, so only ADR 0024 D3's labels are written.
   pod_component = join("", [
     "topk by (namespace, pod) (1, max by (namespace, pod, component) (",
     "label_replace(label_replace(last_over_time(kube_pod_labels[2m]), \"component\", \"$1\", \"label_app_kubernetes_io_name\", \"(.+)\"),",

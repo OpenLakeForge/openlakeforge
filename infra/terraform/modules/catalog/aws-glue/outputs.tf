@@ -17,12 +17,8 @@ output "contract" {
     glue_database          = null
     glue_database_location = null
     glue_warehouse_prefix  = "warehouse/iceberg"
-    # No glue_database_names/glue_schema_names/catalog_schema_names/
-    # catalog_namespaces here: database lifecycle is reconciled in Phase 2
-    # (ADR 0002), so Phase 1 has nothing authoritative to report. Omitting the
-    # keys -- rather than emitting empty lists -- is what lets
-    # olf/infra/contracts.py fall back to the descriptor-derived values instead of
-    # exporting an empty JSON array over them.
+    # No database or schema name keys (Phase 2, ADR 0002): an omitted key lets olf/infra/contracts.py derive
+    # them from the descriptors, while an empty list would overwrite them.
     endpoint                     = local.rest_uri
     auth_mode                    = "aws-sigv4-pod-identity"
     ssl_mode                     = "required"

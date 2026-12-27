@@ -18,15 +18,9 @@ locals {
   # login audience (the CLI's client) and carry the connector id Polaris needs.
   scope = var.login_audience == null ? var.scope : "${var.scope} federated:id audience:server:client_id:${var.login_audience}"
 
-  # oauth2-proxy reads the roles of an extra-issuer bearer token from a
-  # hardcoded `groups` claim (v7.15.5 pkg/apis/middleware/session.go), not from
-  # --oidc-groups-claim. With any other role_claim the floor could not be
-  # enforced on a bearer token, so it is refused (401) instead.
-  #
-  # With an internal issuer endpoint the main provider verifies bearer tokens
-  # (its keys come from --oidc-jwks-url) and accepts the CLI's audience as an
-  # extra one: an extra issuer would do discovery at the public URL, which a
-  # pod cannot reach without the CoreDNS rewrite this avoids.
+  # oauth2-proxy reads an extra issuer's roles from a hardcoded `groups` claim, so another role_claim gets 401.
+  # With internal_url the CLI's audience is an extra one on the main provider: an extra issuer would do
+  # discovery at the public URL, which a pod cannot reach without the CoreDNS rewrite.
   bearer_args = var.internal_url != null ? concat(
     ["--skip-jwt-bearer-tokens=true"],
     var.login_audience == var.cli_client_id ? [] : ["--oidc-extra-audience=${var.cli_client_id}"],

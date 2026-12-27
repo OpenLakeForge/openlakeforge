@@ -173,12 +173,8 @@ locals {
       value = coalesce(try(var.catalog_contract.glue_warehouse_prefix, null), "warehouse/iceberg")
     },
     {
-      # This account's shared default Glue catalog has no per-stage catalog,
-      # so physical Gold schema names carry this same
-      # stage prefix as Silver's databases. The dbt profile baked into the
-      # project-code image (openlakeforge_runtime/dbt/profiles/trino.yml) is stage-neutral
-      # and reads this at run time via `env_var(...)` to prefix its bare
-      # `<product>_gold` schema name.
+      # The shared Glue catalog needs this stage prefix on Gold schema names too; the image's stage-neutral
+      # dbt profile (profiles/trino.yml) reads it with env_var().
       name  = "OPENLAKEFORGE_CATALOG_SCHEMA_PREFIX"
       value = "${local.catalog_name}_"
     },
@@ -275,12 +271,8 @@ locals {
     },
   ] : []
 
-  # Floe's Kubernetes job runner (floe_dagster.kubernetes_runner) submits
-  # its ephemeral Jobs into this namespace, defaulting to "lakehouse" -
-  # OpenLakeForge's own former single-stage namespace - when unset. That
-  # coincidence masked this gap until stage namespaces became "olf-<stage>":
-  # without it, every stage's Floe run fails RBAC-denied
-  # trying to create Jobs in a namespace that no longer exists.
+  # Floe's Kubernetes runner submits its Jobs into NAMESPACE, "lakehouse" when unset, where a stage has no
+  # RBAC grant.
   namespace_env = [
     {
       name  = "NAMESPACE"

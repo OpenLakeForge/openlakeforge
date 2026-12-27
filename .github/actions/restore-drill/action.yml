@@ -66,13 +66,8 @@ runs:
         olf infra destroy 2>&1 | tee -a "${DRILL_DIR}/logs/destroy.log"
 
     - name: Create the platform again, without project artifacts
-      # `olf infra deploy --phase platform` alone needs the cluster, which the
-      # destroy removed: `platform apply` runs the foundation, the image
-      # prefetch and the platform phase. Its first run stops at the missing
-      # GitHub OAuth Secret of the e2e profile (as in local-full-e2e.yml). The
-      # second refuses to run without the Secrets the profile names, so both
-      # are created as placeholders; restore replaces the OAuth one with the
-      # backed-up Secret.
+      # `platform apply`, not `deploy --phase platform`: the destroy removed the cluster. Its first run stops at the
+      # e2e profile's missing OAuth Secret and the second needs every named Secret, so both get placeholders.
       shell: bash
       run: |
         set -uo pipefail
