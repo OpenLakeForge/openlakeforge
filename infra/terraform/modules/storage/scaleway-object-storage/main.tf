@@ -55,7 +55,7 @@ locals {
   # per granted prefix. Verified live (2026-12-07): `Resource = ["<bucket>/prefix/*"]` is rejected by PutBucketPolicy
   # (MalformedPolicy), and the condition allows `Prefix="allowed/"` while denying no prefix and `Prefix="other/"`.
   # The quality reconciler lists its stage's whole ops prefix instead of its two prefixes in it, so its listing is the
-  # stage key's statement (#1947). It reads more object names of its own stage; its object grants stay narrow.
+  # stage key's statement. It reads more object names of its own stage; its object grants stay narrow.
   quality_sync_prefix = "openlakeforge-quality-sync-"
   listed_prefixes = {
     for identity in var.identities.rows : identity.name => {
@@ -68,7 +68,7 @@ locals {
   }
 
   # A Scaleway bucket policy holds at most 10 statements and has no `...IfExists` condition, so a prefix-scoped
-  # listing needs a statement of its own (#1947). Besides the reconciler's listing above, three rules keep the count
+  # listing needs a statement of its own. Besides the reconciler's listing above, three rules keep the count
   # down, and none widens what a pod reaches:
   # - an identity's grants with the same verbs share one statement, over all their prefixes;
   # - a whole-bucket grant is one statement for its objects and its listing;

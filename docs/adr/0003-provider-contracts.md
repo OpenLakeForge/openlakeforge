@@ -7,7 +7,8 @@
 
 ## Context
 
-OpenLakeForge runs the same data project on local, AWS and Azure providers.
+OpenLakeForge runs the same data project on local, on-prem, AWS, Azure, Scaleway
+and OVHcloud.
 That claim fails if a runtime reads provider details directly, or if a
 multi-stage profile requires each consumer to infer physical storage and
 catalog names independently.

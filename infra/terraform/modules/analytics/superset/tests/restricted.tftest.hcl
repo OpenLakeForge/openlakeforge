@@ -1,4 +1,4 @@
-# Every Superset pod passes Pod Security `restricted` (#1727): the platform's base values give the web, worker and init
+# Every Superset pod passes Pod Security `restricted`: the platform's base values give the web, worker and init
 # pods, their wait-for-postgres init containers and Redis a non-root uid, RuntimeDefault seccomp and no privileges, and
 # the OIDC copy Job runs as nobody with a writable HOME.
 

@@ -1,4 +1,4 @@
-# PostgreSQL and its Jobs pass Pod Security `restricted` (#1727). The image starts as root and drops to `postgres`
+# PostgreSQL and its Jobs pass Pod Security `restricted`. The image starts as root and drops to `postgres`
 # (uid/gid 70); run as that user from the start, with fsGroup on the data volume and PGDATA inside the mount.
 
 mock_provider "kubernetes" {}

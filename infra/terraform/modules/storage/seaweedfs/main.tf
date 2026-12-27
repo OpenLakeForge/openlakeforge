@@ -82,7 +82,7 @@ resource "helm_release" "seaweedfs" {
       }
     }),
     ], var.pod_security_restricted ? [] : [
-    # The base file is restricted (#1727). Elsewhere the pods keep running as root: an upgraded 0.7 stack's PVCs hold
+    # The base file is restricted. Elsewhere the pods keep running as root: an upgraded 0.7 stack's PVCs hold
     # root-owned files that uid 1000 cannot open, and local-path volumes do not apply fsGroup.
     yamlencode({
       for component in ["master", "volume", "filer", "s3"] : component => {
@@ -152,7 +152,7 @@ resource "kubernetes_job_v1" "bucket" {
       spec {
         restart_policy = "Never"
 
-        # Pod Security restricted (#1727): the image USER is the name `seaweed` (uid/gid 1000), so the kubelet needs the number.
+        # Pod Security restricted: the image USER is the name `seaweed` (uid/gid 1000), so the kubelet needs the number.
         security_context {
           run_as_non_root = true
           run_as_user     = 1000
@@ -265,7 +265,7 @@ resource "kubernetes_job_v1" "object_retention" {
       spec {
         restart_policy = "Never"
 
-        # Pod Security restricted (#1727): the image USER is the name `seaweed` (uid/gid 1000), so the kubelet needs the number.
+        # Pod Security restricted: the image USER is the name `seaweed` (uid/gid 1000), so the kubelet needs the number.
         security_context {
           run_as_non_root = true
           run_as_user     = 1000

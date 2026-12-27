@@ -34,7 +34,7 @@ variable "node_cidrs" {
 }
 
 variable "object_store_cidrs" {
-  description = "Addresses (/32 or /128) of a customer's S3 store outside the cluster, for rows whose destination scope is object_store (#1697). Empty when the store is SeaweedFS in the cluster."
+  description = "Addresses (/32 or /128) of a customer's S3 store outside the cluster, for rows whose destination scope is object_store. Empty when the store is SeaweedFS in the cluster."
   type        = list(string)
   default     = []
 }

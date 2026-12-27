@@ -76,7 +76,7 @@ resource "helm_release" "dagster" {
           s3ComputeLogManager = {
             bucket = var.artifact_bucket_name
             # A stage's own storage identity is scoped to
-            # activations/<stage>/* in the shared ops bucket (#114) - a
+            # activations/<stage>/* in the shared ops bucket - a
             # bucket-root "logs/dagster/compute" prefix falls outside that
             # grant and every compute-log upload is denied. Compute-log
             # calls carry no other stage's activation prefix, so deriving it

@@ -18,7 +18,7 @@ locals {
   # default chain would otherwise find this key in the environment (ADR 0019).
   glue_enabled = anytrue([for contract in values(local.stage_catalog_contracts) : try(contract.catalog_type, "rest") == "glue"])
 
-  # Keyed mode (ADR 0019 D4, #1611): a store without STS vends nothing, so the
+  # Keyed mode (ADR 0019 D4): a store without STS vends nothing, so the
   # stage's own key, from the Secret its contract names, reads and writes the
   # files. The contract decides, not a switch of this module: the parser admits
   # a Polaris stage without `sts_endpoint` only for the generic adapter. Each
@@ -98,7 +98,7 @@ locals {
   # Polaris token (the `token` extra credential) and reads files only with the
   # credentials Polaris vends for that table. The catalog's credential serves
   # only the configuration call, and a request without a token falls through
-  # to a token exchange Polaris refuses (#964). Keyed by stage; served under
+  # to a token exchange Polaris refuses. Keyed by stage; served under
   # the contract's catalog_name only. Without keyless (authentication off,
   # ADR 0021 decision 8) every request uses the catalog's own credential,
   # which then holds the catalog's content.
@@ -148,7 +148,7 @@ locals {
   # so Trino carries no rules there. A Glue catalog is not keyless: until AWS
   # moves to Polaris (#681) its stages share one coordinator, and these rules
   # by claimed user name are the only thing keeping one stage's catalog from
-  # another's (#983 keeps them for Glue only).
+  # another's.
   catalog_access_rules = jsonencode({
     catalogs = concat(
       [
@@ -239,7 +239,7 @@ resource "helm_release" "trino" {
   namespace  = var.namespace
 
   # A Polaris catalog's credential Secret is written by olf's bootstrap after
-  # the apply (#562), so on a fresh install, or with a new stage, the pods wait
+  # the apply, so on a fresh install, or with a new stage, the pods wait
   # in CreateContainerConfigError until it exists and Helm cannot wait for
   # them. olf restarts Trino when it writes one and then waits for the rollout.
   wait    = length(local.catalog_secret_env) == 0
@@ -280,7 +280,7 @@ resource "helm_release" "trino" {
       error_message = "A Trino catalog on a store without STS reads with the stage's key: name its Secret in stage_storage_secrets, or set storage_contract.credentials_secret_name."
     }
     # A keyless catalog reads through the AWS SDK default chain outside vended
-    # credentials (#963), so a role on the pods would read storage with it.
+    # credentials, so a role on the pods would read storage with it.
     precondition {
       condition     = length(local.rest_catalog_properties) == 0 || (length(var.service_account_annotations) == 0 && var.service_account_name == "")
       error_message = "A keyless (Polaris) Trino catalog runs with no cloud workload identity: unset service_account_annotations and service_account_name."

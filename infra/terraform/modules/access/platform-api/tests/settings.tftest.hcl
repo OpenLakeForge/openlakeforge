@@ -1,4 +1,4 @@
-# #799: the API's CSRF origin and the per-person query switch reach its settings.
+# The API's CSRF origin and the per-person query switch reach its settings.
 
 mock_provider "kubernetes" {}
 
@@ -49,7 +49,7 @@ run "origin_and_query_switch_are_rendered" {
   }
 }
 
-# #800: the query endpoints and the signing key follow person_query alone.
+# The query endpoints and the signing key follow person_query alone.
 run "query_endpoints_and_signing_key_are_absent_without_person_query" {
   command = plan
 
@@ -106,7 +106,7 @@ run "query_endpoints_and_signing_key_are_wired_with_person_query" {
   }
 }
 
-# #991: keys come from the issuer's Service when one is given.
+# Keys come from the issuer's Service when one is given.
 run "internal_issuer_url_sets_the_jwks_url" {
   command = plan
 
@@ -129,7 +129,7 @@ run "no_internal_issuer_url_keeps_discovery" {
   }
 }
 
-# #1186: each stage's quality key is mounted under its own names, and the
+# Each stage's quality key is mounted under its own names, and the
 # settings carry the prefix it reads.
 run "quality_keys_are_mounted_per_stage" {
   command = plan
@@ -270,7 +270,7 @@ run "a_metrics_url_without_metrics_enabled_is_refused" {
   expect_failures = [var.metrics]
 }
 
-# #1327: the log archive's retention is stated only where the provider applies one.
+# The log archive's retention is stated only where the provider applies one.
 run "no_log_retention_by_default" {
   command = plan
 
@@ -303,7 +303,7 @@ run "a_fractional_log_retention_is_refused" {
   expect_failures = [var.log_archive_retention_days]
 }
 
-# #794: the run quality answer's runbook link.
+# The run quality answer's runbook link.
 run "the_runbook_base_reaches_the_settings" {
   command = plan
 
@@ -327,7 +327,7 @@ run "a_runbook_base_with_a_fragment_is_refused" {
   expect_failures = [var.runbook_base_url]
 }
 
-# #922: the read-only root filesystem leaves the governed-context reads a scratch directory, and only that one.
+# The read-only root filesystem leaves the governed-context reads a scratch directory, and only that one.
 run "the_read_only_pod_has_a_bounded_writable_tmp" {
   command = plan
 
@@ -341,7 +341,7 @@ run "the_read_only_pod_has_a_bounded_writable_tmp" {
   }
 }
 
-# #922: the API builds the FQNs of a stage's tables from its catalog database as OpenMetadata names it.
+# The API builds the FQNs of a stage's tables from its catalog database as OpenMetadata names it.
 run "openmetadata_databases_reach_settings" {
   command = plan
 

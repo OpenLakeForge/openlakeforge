@@ -1,7 +1,7 @@
 # The token-key Job's create-if-missing Secrets (release.tf). `create` cannot
 # be limited by resourceNames, so it stays namespace-wide (ADR 0017, E1). The
 # principal Secrets are written by `olf` after the apply, with the operator's
-# kubeconfig, so no Role here grants those (#562).
+# kubeconfig, so no Role here grants those.
 resource "kubernetes_service_account_v1" "bootstrap" {
   metadata {
     name      = "polaris-bootstrap"

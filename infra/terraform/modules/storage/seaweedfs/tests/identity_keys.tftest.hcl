@@ -1,7 +1,7 @@
 # The keys the platform API, the alert evaluator and the quality reconcilers get: each reaches its own prefix of the ops
-# bucket only, and the credentials Job both mints its Secret and may read it. The alert state key (#1258) may Read and
+# bucket only, and the credentials Job both mints its Secret and may read it. The alert state key may Read and
 # List the evaluator's state prefix; the evaluator's key (ADR 0023, decision 3) exists only with a receiver; a quality
-# reader (#1186) reads its own stage's quality manifests; a reconciler (ADR 0007) also writes its own `quality-sync/`.
+# reader reads its own stage's quality manifests; a reconciler (ADR 0007) also writes its own `quality-sync/`.
 
 mock_provider "kubernetes" {}
 mock_provider "helm" {}

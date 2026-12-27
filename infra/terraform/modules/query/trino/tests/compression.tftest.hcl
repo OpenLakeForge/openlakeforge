@@ -1,5 +1,5 @@
 # Trino's HTTP server intermittently cut a compressed response after its gzip
-# header, which reached `olf query` as ChunkedEncodingError (#1088), so every
+# header, which reached `olf query` as ChunkedEncodingError, so every
 # Trino node serves responses uncompressed.
 
 mock_provider "helm" {}
@@ -36,6 +36,6 @@ run "responses_are_served_uncompressed" {
       yamldecode(helm_release.trino.values[length(helm_release.trino.values) - 1]).additionalConfigProperties,
       "http-server.compression.enabled=false",
     )
-    error_message = "Trino's HTTP server must not compress responses (#1088)"
+    error_message = "Trino's HTTP server must not compress responses"
   }
 }

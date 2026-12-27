@@ -1,4 +1,4 @@
-# OpenMetadata, OpenSearch and the fernet-key Job pass Pod Security `restricted` (#1727). The server image runs as
+# OpenMetadata, OpenSearch and the fernet-key Job pass Pod Security `restricted`. The server image runs as
 # uid/gid 65532 since 2.x; the chart applies the securityContext value to the server and its migration init container,
 # so the values must carry it.
 

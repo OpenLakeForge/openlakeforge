@@ -47,7 +47,7 @@ locals {
     s3_region         = var.s3_region
     # Each governed stage's reconciler summary, read with the files key (ADR 0007).
     quality_sync_summaries = var.quality_sync_summaries
-    # Read with the key in alert_state_reader_secret_name (#1258).
+    # Read with the key in alert_state_reader_secret_name.
     alerts_state_base_uri = var.alerts_state_base_uri
     # The run quality and incident answers' runbook link (ADR 0021), the page the alert evaluator links to.
     runbook_base_url = var.runbook_base_url
@@ -269,7 +269,7 @@ resource "kubernetes_deployment_v1" "platform_api" {
             }
           }
 
-          # The root filesystem is read-only, and the governed-context reads (#922) parse the activated project in a
+          # The root filesystem is read-only, and the governed-context reads parse the activated project in a
           # scratch directory. Nothing is kept there: it is gone with the pod.
           volume_mount {
             name       = "scratch"

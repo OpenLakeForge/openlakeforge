@@ -1,4 +1,4 @@
-# The webserver and the daemon pass Pod Security `restricted` (#1727): the platform's base values give both pods, and
+# The webserver and the daemon pass Pod Security `restricted`: the platform's base values give both pods, and
 # the check-db-ready init container the chart derives from them, a non-root uid, RuntimeDefault seccomp and no
 # privileges, with writable emptyDirs where the root-owned image would otherwise be written.
 

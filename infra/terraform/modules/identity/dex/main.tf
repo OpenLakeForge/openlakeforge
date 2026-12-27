@@ -83,7 +83,7 @@ locals {
       }
     }]
     # Dex matches redirect URIs exactly. The consumers' wildcard entries match
-    # nothing until each is wired to OIDC (#25) with its callback path;
+    # nothing until each is wired to OIDC with its callback path;
     # Superset's already is.
     # A public client has no redirectURIs on purpose: Dex then accepts
     # loopback redirects (127.0.0.1, localhost, [::1]) on any port, and nothing else.
@@ -187,7 +187,7 @@ resource "kubernetes_deployment_v1" "dex" {
       spec {
         automount_service_account_token = false
 
-        # Pod Security restricted (#1727). The image's USER is the name `dex`, which the kubelet cannot prove is not
+        # Pod Security restricted. The image's USER is the name `dex`, which the kubelet cannot prove is not
         # root; its uid and gid are 1001.
         security_context {
           run_as_non_root = true

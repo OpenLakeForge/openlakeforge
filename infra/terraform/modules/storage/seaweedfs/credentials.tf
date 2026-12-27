@@ -1,5 +1,5 @@
 # The S3 keys are created in-cluster, only if missing, so Terraform never
-# generates one (#400, docs/architecture/identity/identity-credentials.md).
+# generates one (docs/architecture/identity/identity-credentials.md).
 # Redeploy reuses them; rotation is deleting a Secret and replacing this Job.
 #
 # The same Job builds the gateway's auth config from those Secrets, so Terraform

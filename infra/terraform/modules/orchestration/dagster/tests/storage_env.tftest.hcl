@@ -1,5 +1,5 @@
 # S3-compatible stores such as OVHcloud reject the AWS SDK's flexible-checksum
-# headers (#1721): every workload on one asks only for checksums an operation
+# headers: every workload on one asks only for checksums an operation
 # requires. AWS S3 keeps the SDK default.
 
 mock_provider "helm" {}

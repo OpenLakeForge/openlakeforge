@@ -1,4 +1,4 @@
-# The portal passes Pod Security `restricted` (#1727): it already ran non-root, and now sets seccomp too.
+# The portal passes Pod Security `restricted`: it already ran non-root, and now sets seccomp too.
 
 mock_provider "kubernetes" {}
 

@@ -1,4 +1,4 @@
-# Trino's coordinator and workers pass Pod Security `restricted` (#1727): a values file replaces the chart's pod
+# Trino's coordinator and workers pass Pod Security `restricted`: a values file replaces the chart's pod
 # securityContext rather than merging into it, so the base values carry runAsNonRoot and seccomp beside uid 1000. The
 # chart's own containerSecurityContext (no escalation, drop ALL) must stay, so the base values must not override it.
 

@@ -39,7 +39,7 @@ locals {
         name  = "AWS_ENDPOINT_URL_S3"
         value = var.storage_contract.endpoint
       },
-      # S3-compatible stores such as OVHcloud reject the AWS SDK's default checksum headers (#1721).
+      # S3-compatible stores such as OVHcloud reject the AWS SDK's default checksum headers.
       {
         name  = "AWS_REQUEST_CHECKSUM_CALCULATION"
         value = "when_required"
@@ -173,8 +173,8 @@ locals {
       value = coalesce(try(var.catalog_contract.glue_warehouse_prefix, null), "warehouse/iceberg")
     },
     {
-      # This account's shared default Glue catalog has no per-stage catalog
-      # (#114 AWS fallback), so physical Gold schema names carry this same
+      # This account's shared default Glue catalog has no per-stage catalog,
+      # so physical Gold schema names carry this same
       # stage prefix as Silver's databases. The dbt profile baked into the
       # project-code image (openlakeforge_runtime/dbt/profiles/trino.yml) is stage-neutral
       # and reads this at run time via `env_var(...)` to prefix its bare
@@ -277,9 +277,9 @@ locals {
 
   # Floe's Kubernetes job runner (floe_dagster.kubernetes_runner) submits
   # its ephemeral Jobs into this namespace, defaulting to "lakehouse" -
-  # OpenLakeForge's own pre-#133 single-stage namespace - when unset. That
-  # coincidence masked this gap until stage namespaces became "olf-<stage>"
-  # (#133/#114): without it, every stage's Floe run fails RBAC-denied
+  # OpenLakeForge's own former single-stage namespace - when unset. That
+  # coincidence masked this gap until stage namespaces became "olf-<stage>":
+  # without it, every stage's Floe run fails RBAC-denied
   # trying to create Jobs in a namespace that no longer exists.
   namespace_env = [
     {

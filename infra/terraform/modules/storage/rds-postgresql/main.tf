@@ -53,7 +53,7 @@ locals {
   })), 0, 12)
 }
 
-# Passwords are not generated in Terraform (#400, docs/architecture/identity/
+# Passwords are not generated in Terraform (docs/architecture/identity/
 # identity-credentials.md). RDS creates and rotates the master password in
 # Secrets Manager, and the bootstrap Job below creates each database password in
 # the cluster only if missing, so state holds neither. The Secrets earlier

@@ -1,4 +1,4 @@
-# The perimeter proxies pass Pod Security `restricted` (#1727).
+# The perimeter proxies pass Pod Security `restricted`.
 
 mock_provider "kubernetes" {}
 
