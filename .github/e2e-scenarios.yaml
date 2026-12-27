@@ -52,6 +52,7 @@ scenarios:
       - infra/terraform/modules/catalog/polaris
       - infra/terraform/modules/query/trino
       - packages/runtime/openlakeforge_runtime/dbt/profiles/trino.yml
+      - packages/runtime/openlakeforge_runtime/gold_compaction.py
       - packages/runtime/openlakeforge_runtime/gold_maintenance.py
       - tools/olf/olf/infra/e2e/_maintenance.py
       - tools/olf/olf/infra/e2e/_token_lifetime.py

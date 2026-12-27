@@ -78,7 +78,12 @@ def check_iceberg_maintenance(cfg: E2EConfig) -> None:
         gold_tool = "pyiceberg" if uses_catalog(cfg) else "trino"
         past_window: dict[tuple[str, str], int] = {}
         for dry_run, rerun in _RUNS:
-            _run_id, metadata = run_job(cfg, client, GOLD_JOB, GOLD_OP, dry_run)
+            # Nothing is due on a fresh stack (`min_file_age` is an hour), so compacting must change nothing: this
+            # proves Bergman reads every Gold table with the stage's own token and storage key.
+            compact = rerun and uses_catalog(cfg)
+            _run_id, metadata = run_job(cfg, client, GOLD_JOB, GOLD_OP, dry_run, compact=compact)
+            if compact:
+                check_compaction_result(metadata, gold)
             after = table_state(cfg, gold)
             past_window = check_gold_result(
                 metadata, state, after, dry_run=dry_run, past_window=past_window, tool=gold_tool
@@ -126,9 +131,12 @@ def _gold_tables(cfg: E2EConfig) -> list[tuple[str, str]]:
     ]
 
 
-def run_job(cfg: E2EConfig, client: DagsterClient, job: str, op: str, dry_run: bool) -> tuple[str, dict[str, Any]]:
+def run_job(
+    cfg: E2EConfig, client: DagsterClient, job: str, op: str, dry_run: bool, *, compact: bool = False
+) -> tuple[str, dict[str, Any]]:
     """Launch a maintenance job with `dry_run`, wait, and return its run id and output metadata."""
-    run_id = launch_and_poll(cfg, client, job, run_config={"ops": {op: {"config": {"dry_run": dry_run}}}})
+    config = {"dry_run": dry_run, **({"compact": True} if compact else {})}
+    run_id = launch_and_poll(cfg, client, job, run_config={"ops": {op: {"config": config}}})
     metadata = run_output_metadata(client, run_id)
     if metadata.get("dry_run") is not dry_run:
         raise E2EError(f"{job} run {run_id} reported dry_run={metadata.get('dry_run')!r}, launched with {dry_run}.")
@@ -222,6 +230,18 @@ def check_silver_result(metadata: Mapping[str, Any], before: TableState, after: 
                 f"{SILVER_JOB} (dry_run={dry_run}): {schema}.{table} has {after[schema, table][0]} snapshots, "
                 f"expected {expected}."
             )
+
+
+def check_compaction_result(metadata: Mapping[str, Any], tables: list[tuple[str, str]]) -> None:
+    """Bergman examined every Gold table; one it could not read carries an `error`."""
+    results = {(result.get("schema"), result.get("table")): result for result in metadata.get("compaction") or []}
+    unread = [
+        f"{s}.{t}: {results.get((s, t), {}).get('error', 'no result')}"
+        for s, t in tables
+        if "compaction" not in results.get((s, t), {})
+    ]
+    if unread:
+        raise E2EError(f"{GOLD_JOB} did not examine every table for compaction: {'; '.join(unread)}")
 
 
 def check_gold_result(
