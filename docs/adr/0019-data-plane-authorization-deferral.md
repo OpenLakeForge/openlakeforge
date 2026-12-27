@@ -84,8 +84,8 @@ key is an interim until Polaris remote signing restores the per-table fence
 
 A stage never falls back to keyed mode silently: only the generic adapter may
 omit `sts_endpoint`. A catalog never changes mode in place (Polaris refuses to
-add a role ARN to an existing one), and none is dropped, so the recovery is `olf
-infra destroy` and a new deploy. Mechanics: [How each mode
+add a role ARN to an existing one) and no command drops a catalog, so the
+recovery is `olf infra destroy` and a new deploy. Mechanics: [How each mode
 works](../reference/storage-identities.md#how-each-mode-works). Enforced by:
 `modules/query/trino/tests/keyless.tftest.hcl`,
 `environments/local/tests/wiring.tftest.hcl`,
