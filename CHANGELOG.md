@@ -38,11 +38,15 @@ for how a release is cut and verified.
 
 ### Added
 
+- `spec.maintenance.engine` chooses what maintains the Silver and Gold tables: `bergman`, a small
+  program ([Bergman](https://github.com/hupe1980/bergman) 0.7.0) inside the job's own pod, or `trino`,
+  the Trino the stack already runs. `bergman` is the default on `local`, `onprem`, `scaleway` and
+  `ovhcloud`. `aws` and `azure` take only `trino`, and a stack without Trino only `bergman`. The
+  project-code image now carries Bergman (about 93 MiB) (#173).
+- `iceberg_maintenance` takes `compact` (default `false`): it first rewrites small files of the
+  Silver and Gold tables (#173).
 - `olf infra storage report --stage <stage>` reports bytes, objects, file-size ranges and unfinished
   uploads of a stage's Bronze, Silver, Gold and ops storage, listed by the stage's own identity (#2159).
-- `gold_maintenance` takes `compact` (default `false`): where Polaris catalogs Gold, the run pod
-  first rewrites small files with Bergman 0.7.0, which the project-code image now carries
-  (about 93 MiB). Expiry and orphan cleanup stay with Floe.
 - With SeaweedFS (`local`, `onprem`), a daily CronJob, `seaweedfs-upload-cleanup`, removes multipart
   uploads left unfinished for 7 days, which a killed writer otherwise leaves in the bucket for good.
   On your own S3 store, `olf infra doctor` now names the rule to set. Apply the platform to take effect (#2156).
@@ -83,8 +87,8 @@ for how a release is cut and verified.
   sized from what it used (#1944). This changes
   ADR 0024, D3 and D14. Apply the platform to take effect.
 - The optional `lakehouse_code/jobs.yml` sizes each Dagster job, per stage if
-  need be: a product's `<product>_pipeline`, `silver_maintenance` and
-  `gold_maintenance`. A job takes `small`, `medium` or `large`, and can then set
+  need be: a product's `<product>_pipeline`, and
+  `iceberg_maintenance`. A job takes `small`, `medium` or `large`, and can then set
   the CPU and memory of its run pod, its Floe Jobs and, with an engine that
   computes in the dbt step, that step's pod. A job it does not list keeps
   `spec.jobs.size`, which still sets every job's time limits (#1944).
@@ -116,8 +120,8 @@ for how a release is cut and verified.
   on `scaleway` states the retention. `ovhcloud` and `azure` are unchanged (#2157).
 - `spec.compute.engine: polars`, `duckdb` and `spark` are no longer
   experimental, and `olf profile validate` no longer prints a notice for them.
-  Each builds Gold, and Trino maintains it, on `local`, `onprem` (SeaweedFS or
-  your own S3 store), `scaleway` and `ovhcloud` (ADR 0025).
+  Each builds Gold on `local`, `onprem` (SeaweedFS or your own S3 store), `scaleway`
+  and `ovhcloud` (ADR 0025).
 - The project-code image and `olf` use floe-python 1.7.0 and dagster-floe
   0.14.0 (from 1.3.0 and 0.10.0). dagster-floe 0.13 can size a Floe Job by the
   Dagster job that launches it (`job_resources`), which per-job sizing needs.
@@ -130,10 +134,17 @@ for how a release is cut and verified.
   Queries page shows DuckDB, asks for `lake.<schema>.<table>` names, and starts your
   query pod when you begin to write SQL (openlakeforge-portal#63). The SQL suggestions
   on that page are readable again (openlakeforge-portal#65).
-- Where Polaris catalogs Gold (`local`, `onprem`, `scaleway`, `ovhcloud`), the
-  `gold_maintenance` job runs Floe's `maintain_table` through PyIceberg in the
-  run pod and needs no Trino. On `aws` and `azure` Trino still maintains Gold
-  (ADR 0025, ADR 0001 D6). The dry run now reports orphan files and bytes.
+- One Dagster job, `iceberg_maintenance`, replaces `silver_maintenance` and `gold_maintenance`.
+  **If you had enabled either weekly schedule on `prod`, enable `iceberg_maintenance_weekly`**: a
+  new schedule starts `STOPPED`. If your `jobs.yml` sizes either job, rename its entry to
+  `iceberg_maintenance`: the old names are refused. Silver is no longer maintained by Floe; it now keeps
+  unreferenced files for 7 days by default, not 3, and `retain_last` below 10 is refused for Gold too
+  (ADR 0025, #173).
+- `olf infra maintenance run` maintains both layers unless `--layer` names one. Its JSON report no
+  longer has `layer` at the top level nor `snapshots_before` and `snapshots_after`; each table has
+  its `layer`.
+- `build_gold_maintenance_definitions` is deprecated and returns empty definitions:
+  `build_maintenance_definitions` covers Gold.
 
 ### Fixed
 

@@ -11,7 +11,7 @@
     "kind": { "const": "JobProfiles" },
     "pipelines": {
       "type": "object",
-      "description": "By Dagster job name: <product>_pipeline, silver_maintenance or gold_maintenance.",
+      "description": "By Dagster job name: <product>_pipeline, or iceberg_maintenance.",
       "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$" },
       "additionalProperties": {
         "allOf": [{ "$ref": "#/$defs/setting" }],

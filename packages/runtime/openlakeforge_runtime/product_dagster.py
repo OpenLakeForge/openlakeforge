@@ -10,7 +10,6 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
-import floe
 import lakehouse_code
 from dagster import (
     AssetKey,
@@ -39,8 +38,8 @@ from floe_dagster.definitions import build_runner_from_env
 from floe_dagster.manifest import ManifestEntity
 from openlakeforge_core import full_refresh_scope, inventory_for
 from openlakeforge_core.job_profiles import (
+    ICEBERG_MAINTENANCE_JOB,
     JOB_SIZES_ENV,
-    MAINTENANCE_JOBS,
     JobSize,
     SizeCatalog,
     load_job_profiles,
@@ -48,7 +47,7 @@ from openlakeforge_core.job_profiles import (
 )
 from openlakeforge_core.run_usage import DBT_OP_SUFFIX
 
-from openlakeforge_runtime import gold_compaction, gold_maintenance
+from openlakeforge_runtime import gold_maintenance, iceberg_maintenance
 from openlakeforge_runtime.bronze_csv import BronzeLoadResult
 from openlakeforge_runtime.bronze_retry import DEFAULT_BRONZE_RETRY_ATTEMPTS, call_with_transient_retry
 from openlakeforge_runtime.dbt.render_profiles import (
@@ -101,6 +100,7 @@ __all__ = [
 # separate root when olf checks a customer project against the distribution.
 _LAKEHOUSE_CODE_ROOT = Path(lakehouse_code.__file__).resolve().parent
 FLOE_PROJECT = _LAKEHOUSE_CODE_ROOT / "silver" / "floe.yml"
+_GOLD_ROOT = _LAKEHOUSE_CODE_ROOT / "gold"
 # Names the Floe manifest, and with it each domain's op: without a name the op
 # name derives from the project's path and checksum, and every contract edit
 # would rename it, cutting the op off from its run history.
@@ -129,8 +129,6 @@ PRODUCT_TAG = "openlakeforge/product"
 _SCHEDULED_STAGES = frozenset({"prod"})
 _DAILY_SCHEDULE_CRON = "0 3 * * *"
 _MAINTENANCE_SCHEDULE_CRON = "0 4 * * 0"
-# An hour after Silver so the two never run together.
-_GOLD_MAINTENANCE_SCHEDULE_CRON = "0 5 * * 0"
 
 
 @dataclass(frozen=True)
@@ -454,7 +452,7 @@ def _executor(spec: ProductDefinitionSpec, inputs: ResolvedProductInputs) -> Exe
 def _floe_profile() -> str:
     # A Floe Job is sized by the job that launches it (dagster-floe's `job_resources`), not by its domain: the
     # domain's Silver assets are shared by every job that selects them.
-    sized = {job: asdict(size.floe) for job, size in _job_sizes().items() if job not in MAINTENANCE_JOBS}
+    sized = {job: asdict(size.floe) for job, size in _job_sizes().items() if job != ICEBERG_MAINTENANCE_JOB}
     return str(write_profile(job_resources=sized))
 
 
@@ -484,153 +482,98 @@ def build_silver_definitions() -> Definitions:
     )
 
 
-# Floe's own retention floor and orphan delay; `orphan_delay_days` must outlast the
-# longest Floe Job, since younger unreferenced files may be an in-flight write's.
+_LAYERS = ("silver", "gold")
+# The orphan delay must outlast the longest Floe Job and dbt run, since a younger unreferenced file may be an in-flight
+# write's.
 _MAINTENANCE_CONFIG = {
     "dry_run": Field(bool, default_value=False),
-    "older_than_days": Field(int, default_value=7),
-    "retain_last": Field(int, default_value=10),
-    "orphan_delay_days": Field(int, default_value=3),
+    "layers": Field([str], default_value=list(_LAYERS)),
+    "compact": Field(bool, default_value=False),
+    "older_than_days": Field(int, default_value=gold_maintenance.MIN_RETENTION_DAYS),
+    "retain_last": Field(int, default_value=gold_maintenance.MIN_RETAINED_SNAPSHOTS),
+    "orphan_delay_days": Field(int, default_value=gold_maintenance.MIN_RETENTION_DAYS),
 }
+
+
+def _silver_schemas() -> list[str]:
+    """Each domain's Silver schema, with the prefix `gold_schemas` gives Gold's."""
+    prefix = os.environ.get("OPENLAKEFORGE_CATALOG_SCHEMA_PREFIX", "")
+    return [f"{prefix}{domain.silver_namespace}" for domain in inventory_for(_LAKEHOUSE_CODE_ROOT).domains]
 
 
 @op(config_schema=_MAINTENANCE_CONFIG)
-def maintain_silver(context) -> None:
+def maintain_iceberg(context) -> None:
     config = context.op_config
-    results = floe.maintain(
-        str(FLOE_PROJECT),
-        profile_path=_floe_profile(),
-        older_than_days=config["older_than_days"],
-        retain_last=config["retain_last"],
-        orphan_delay_days=config["orphan_delay_days"],
-        dry_run=config["dry_run"],
-    )
-    summary = {
-        "dry_run": config["dry_run"],
-        "expired_snapshots": sum(result["expired_snapshots"] for result in results),
-        "orphan_files": sum(len(result["orphan_files"]) for result in results),
-        "orphan_bytes": sum(result["orphan_bytes"] for result in results),
-    }
-    log_event(context.log, message="Maintained Silver tables", service="dagster", tool="floe", **summary)
-    context.add_output_metadata({**summary, "tables": MetadataValue.json(results)})
-
-
-# The same snapshot floor as Silver (Trino's expire_snapshots takes `retain_last`); the orphan
-# delay must clear Trino's own 7-day minimum, not Floe's 3.
-_GOLD_MAINTENANCE_CONFIG = {
-    "dry_run": Field(bool, default_value=False),
-    "older_than_days": Field(int, default_value=7),
-    "retain_last": Field(int, default_value=10),
-    "orphan_delay_days": Field(int, default_value=gold_maintenance.MIN_RETENTION_DAYS),
-    "compact": Field(bool, default_value=False),
-}
-
-
-def _compact_gold(context, catalog, schemas: list[str], *, dry_run: bool) -> list[dict]:
-    """`compact_gold`, with a failure of the tool itself as a result, so expiry and cleanup still run."""
+    layers = [layer for layer in _LAYERS if layer in config["layers"]]
+    if not layers or set(config["layers"]) - set(_LAYERS):
+        raise Failure(f"layers must name silver, gold or both, not {config['layers']}")
+    settings = {key: value for key, value in config.items() if key != "layers"}
+    gold_maintenance.check_retention(config["older_than_days"], config["retain_last"], config["orphan_delay_days"])
+    engine = gold_maintenance.maintenance_engine()
 
     def log(message: str, fields: dict) -> None:
-        log_event(context.log, message=message, service="dagster", tool="bergman", **fields)
+        log_event(context.log, message=message, service="dagster", **fields)
 
-    try:
-        return gold_compaction.compact_gold(catalog, schemas, dry_run=dry_run, log=log)
-    except Exception as error:
-        log("Gold compaction failed", {"error": str(error)})
-        return [{"error": str(error)}]
+    def maintain(layer: str) -> list[dict]:
+        schemas = _silver_schemas() if layer == "silver" else gold_maintenance.gold_schemas(_GOLD_ROOT)
+        if engine == "bergman":
+            return iceberg_maintenance.maintain_tables(gold_maintenance.open_catalog(), schemas, log=log, **settings)
+        return gold_maintenance.maintain_tables(gold_maintenance.connect(), schemas, log=log, **settings)
 
-
-@op(config_schema=_GOLD_MAINTENANCE_CONFIG)
-def maintain_gold(context) -> None:
-    config = context.op_config
-    gold_maintenance.check_retention(config["older_than_days"], config["orphan_delay_days"])
-    schemas = gold_maintenance.gold_schemas(_LAKEHOUSE_CODE_ROOT / "gold")
-    settings = {
-        "older_than_days": config["older_than_days"],
-        "retain_last": config["retain_last"],
-        "orphan_delay_days": config["orphan_delay_days"],
-        "dry_run": config["dry_run"],
-    }
-    # Where Polaris catalogs Gold the run pod maintains it with Floe; Glue and Azure keep Trino.
-    tool = "pyiceberg" if gold_maintenance.uses_pyiceberg() else "trino"
-    if config["compact"] and tool != "pyiceberg":
-        raise Failure("compact=true needs Gold cataloged in Polaris (local, onprem, scaleway or ovhcloud)")
-
-    def log(message: str, fields: dict) -> None:
-        log_event(context.log, message=message, service="dagster", tool=tool, **fields)
-
-    compacted: list[dict] = []
-    if tool == "pyiceberg":
-        catalog = gold_maintenance.open_catalog()
-        if config["compact"]:
-            compacted = _compact_gold(context, catalog, schemas, dry_run=config["dry_run"])
-        results = gold_maintenance.maintain_gold_iceberg(
-            catalog,
-            schemas,
-            storage=gold_maintenance.storage_definition(),
-            log=log,
-            **settings,
-        )
-    else:
-        results = gold_maintenance.maintain_gold(gold_maintenance.connect(), schemas, log=log, **settings)
+    results: list[dict] = []
+    for layer in layers:
+        try:
+            results += [{"layer": layer, **result} for result in maintain(layer)]
+        except Exception as error:  # the other layer is still maintained, then the run fails
+            log("Iceberg maintenance failed", {"layer": layer, "error": str(error)})
+            results.append({"layer": layer, "error": str(error)})
     failed = [result for result in results if "error" in result]
     summary = {
+        "engine": engine,
         "dry_run": config["dry_run"],
-        "tables": len(results),
+        "tables": len([result for result in results if "table" in result]),
         "failed_tables": len(failed),
-        "snapshots_past_window": sum(result.get("snapshots_past_window", 0) for result in results),
+        # Left out when the engine did not count it, as Trino in a real run.
+        **{
+            key: sum(result.get(key, 0) for result in results)
+            for key in ("expired_snapshots", "orphan_files", "orphan_bytes")
+            if any(key in result for result in results)
+        },
     }
-    if tool == "pyiceberg":
-        summary["orphan_files"] = sum(result.get("orphan_files", 0) for result in results)
-        summary["orphan_bytes"] = sum(result.get("orphan_bytes", 0) for result in results)
-    log_event(context.log, message="Maintained Gold tables", service="dagster", tool=tool, **summary)
-    # The tool goes in the metadata only: the log line above already carries it as a field of its own.
-    context.add_output_metadata(
-        {
-            **summary,
-            "tool": tool,
-            "results": MetadataValue.json(results),
-            **({"compaction": MetadataValue.json(compacted)} if config["compact"] else {}),
-        }
-    )
-    not_compacted = [result for result in compacted if "error" in result]
-    if not_compacted:
-        raise Failure(
-            f"Gold compaction failed for {len(not_compacted)} tables and maintenance for {len(failed)}; rerun is safe"
-        )
+    log("Maintained Iceberg tables", summary)
+    metadata = {**summary, "results": MetadataValue.json(results)}
     if failed:
-        raise Failure(f"Gold maintenance failed for {len(failed)} of {len(results)} tables; rerun is safe")
+        # A failed step has no output to carry the metadata.
+        raise Failure(f"Iceberg maintenance failed for {len(failed)} of {len(results)} tables; rerun is safe", metadata)
+    context.add_output_metadata(metadata)
 
 
-def _gold_maintenance_job() -> JobDefinition:
-    @job(name="gold_maintenance", tags=_run_sized({}, _job_size("gold_maintenance")))
-    def gold_maintenance():
-        """Expire old snapshots and remove orphan files of the Gold tables: with Floe on Polaris, else through Trino.
+def _iceberg_maintenance_job() -> JobDefinition:
+    @job(name=ICEBERG_MAINTENANCE_JOB, tags=_run_sized({}, _job_size(ICEBERG_MAINTENANCE_JOB)))
+    def iceberg_maintenance():
+        """Expire old snapshots and remove orphan files of the Silver and Gold tables; `compact` rewrites small files.
 
-        On Polaris, `compact: true` first rewrites small files with Bergman.
+        With Bergman in this pod, or with the stack's Trino: `spec.maintenance.engine` of the Deployment Profile.
         """
-        maintain_gold()
+        maintain_iceberg()
 
-    return gold_maintenance
-
-
-def _silver_maintenance_job() -> JobDefinition:
-    @job(name="silver_maintenance", tags=_run_sized({}, _job_size("silver_maintenance")))
-    def silver_maintenance():
-        """Expire old snapshots and remove orphan files of the Silver tables Floe writes; Gold's are dbt's."""
-        maintain_silver()
-
-    return silver_maintenance
+    return iceberg_maintenance
 
 
-def _maintenance_definitions(maintenance_job: JobDefinition, cron: str, stage: str | None) -> Definitions:
-    """`maintenance_job`, and its weekly schedule on the stages that carry one, `STOPPED`."""
+def build_maintenance_definitions(*, stage: str | None = None) -> Definitions:
+    """The maintenance job on every stage, so a dry run can be launched anywhere; its schedule where `stage` allows.
+
+    The schedule follows the daily scaffold's rule (`build_stage_schedules`):
+    prod only, and `STOPPED` so deploying a revision never starts deletion.
+    """
+    maintenance_job = _iceberg_maintenance_job()
     resolved = (os.environ.get(_STAGE_ENV, "") if stage is None else stage).strip().lower()
     schedules = (
         [
             ScheduleDefinition(
                 name=f"{maintenance_job.name}_weekly",
                 job=maintenance_job,
-                cron_schedule=cron,
+                cron_schedule=_MAINTENANCE_SCHEDULE_CRON,
                 execution_timezone="UTC",
                 default_status=DefaultScheduleStatus.STOPPED,
             )
@@ -641,18 +584,9 @@ def _maintenance_definitions(maintenance_job: JobDefinition, cron: str, stage: s
     return Definitions(jobs=[maintenance_job], schedules=schedules)
 
 
-def build_maintenance_definitions(*, stage: str | None = None) -> Definitions:
-    """The maintenance job on every stage, so a dry run can be launched anywhere; its schedule where `stage` allows.
-
-    The schedule follows the daily scaffold's rule (`build_stage_schedules`):
-    prod only, and `STOPPED` so deploying a revision never starts deletion.
-    """
-    return _maintenance_definitions(_silver_maintenance_job(), _MAINTENANCE_SCHEDULE_CRON, stage)
-
-
 def build_gold_maintenance_definitions(*, stage: str | None = None) -> Definitions:
-    """Silver's counterpart for Gold, with the same stage rule: the job everywhere, the STOPPED schedule on prod."""
-    return _maintenance_definitions(_gold_maintenance_job(), _GOLD_MAINTENANCE_SCHEDULE_CRON, stage)
+    """Deprecated and empty: `build_maintenance_definitions` covers Gold. Kept for projects that still merge it."""
+    return Definitions()
 
 
 def build_product_definitions(spec: ProductDefinitionSpec) -> Definitions:

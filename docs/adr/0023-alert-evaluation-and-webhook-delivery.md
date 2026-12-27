@@ -202,7 +202,7 @@ imports project code, and stage differences live in each rule's `stages` and in
 `defaults`, so one revision serves every stage. It ships in the revision's
 `descriptors` component and is optional. Rules match `governance.yml` domains
 and products; a product is matched through its job `<id>_pipeline`, and a job
-of no product (`gold_maintenance`, `silver_maintenance`) only by a rule whose
+of no product (`iceberg_maintenance`) only by a rule whose
 `match` is `"*"` for both. `freshness` opens the alert kind `stale_output`, so
 fingerprints, payloads and runbook anchors are stable. `quality`'s `level` is
 applied where the manifest is read, not by rewriting the signal. Platform

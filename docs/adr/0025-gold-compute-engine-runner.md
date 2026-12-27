@@ -80,21 +80,18 @@ gate exist, and this decision is rewritten to say how it binds.
   D4 accepts. Remote signing would remove it for every engine at once.
 - AWS has no in-pod engine until Gold is catalogued where the in-pod engines
   can commit with the pod's identity.
-- An in-pod engine maintains nothing. Gold maintenance does not depend on the
-  engine that wrote the table. Where Polaris catalogs Gold, `gold_maintenance`
-  runs Floe's `maintain_table` through PyIceberg in the run pod, with no query
-  engine (#1975). On AWS (Glue) and Azure it stays on Trino (ADR 0001 D6).
-  Enforced by: `uses_pyiceberg` and `maintain_gold_iceberg` in
-  `packages/runtime/openlakeforge_runtime/gold_maintenance.py`. Through Trino,
-  it ran without errors on tables Polars, DuckDB and Spark built, and
-  removed their expired snapshots, those snapshots' data files and an orphan
-  file.
-- Compaction is an option of the same job (`compact`, off by default, #173).
-  Where Polaris catalogs Gold, the run pod runs the Bergman binary from the
-  project-code image, with the stage's token and storage key and no pod or
-  image of its own. It only compacts: expiry and orphan cleanup stay with
-  Floe. Enforced by: `compact_gold` in
-  `packages/runtime/openlakeforge_runtime/gold_compaction.py`.
+- An in-pod engine maintains nothing. Maintenance does not depend on the engine
+  that wrote the table: one job, `iceberg_maintenance`, covers Silver and Gold
+  with `spec.maintenance.engine` (#173). `bergman`, the default where Polaris is
+  the catalog, runs the Bergman binary of the project-code image in the run pod,
+  with the stage's token and storage key and no query engine, pod or image of
+  its own. `trino` uses the Trino the stack already runs, and is refused where
+  it runs none; it is the only choice on AWS (Glue) and Azure. Floe, which
+  maintained Silver and, through PyIceberg, Gold, no longer does: on the same
+  tables Bergman was four times faster with a quarter of the memory. Enforced
+  by: `_maintenance_engine` and `resolve_topology` in
+  `tools/olf/olf/common/profile.py`, and `maintain_iceberg` in
+  `packages/runtime/openlakeforge_runtime/product_dagster.py`.
 
 ## Boundaries
 
@@ -122,3 +119,5 @@ gate exist, and this decision is rewritten to say how it binds.
   catalogs it.
 - 2026-12-26 (#173): Consequences: compaction with Bergman as an option of
   `gold_maintenance`.
+- 2026-12-27 (#173): Consequences: one job maintains Silver and Gold, with
+  Bergman or Trino (`spec.maintenance.engine`) and no longer with Floe.

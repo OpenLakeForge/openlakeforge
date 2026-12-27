@@ -62,8 +62,6 @@ class _ProductDagsterLibrary(Protocol):
 
     def build_maintenance_definitions(self, *, stage: str | None = None) -> Any: ...
 
-    def build_gold_maintenance_definitions(self, *, stage: str | None = None) -> Any: ...
-
 
 def _fail(message: str) -> NoReturn:
     raise RuntimeError(message)
@@ -305,11 +303,7 @@ _SCHEDULE_STAGES = ("dev", "uat", "", "prod")
 
 def _maintenance_schedule_names(library: _ProductDagsterLibrary) -> frozenset[str]:
     """The maintenance schedules the code location merges in: prod only, never started by a deploy."""
-    return frozenset(
-        schedule.name
-        for build in (library.build_maintenance_definitions, library.build_gold_maintenance_definitions)
-        for schedule in build(stage="prod").schedules or ()
-    )
+    return frozenset(schedule.name for schedule in library.build_maintenance_definitions(stage="prod").schedules or ())
 
 
 def _product_specs(code_location: Any, inventory: LakehouseInventory) -> dict[str, object]:

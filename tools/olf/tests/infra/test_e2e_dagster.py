@@ -666,9 +666,9 @@ def test_dagster_launch_sends_the_run_config() -> None:
         return {"data": {"launchRun": {"__typename": "LaunchRunSuccess", "run": {"runId": "run-1"}}}}
 
     client = DagsterClient("http://dagster/graphql", request_json=request_json)
-    run_config = {"ops": {"maintain_silver": {"config": {"dry_run": True}}}}
-    client.launch("silver_maintenance", repository=("loc", "__repository__"), run_config=run_config)
-    client.launch("silver_maintenance", repository=("loc", "__repository__"))
+    run_config = {"ops": {"maintain_iceberg": {"config": {"dry_run": True}}}}
+    client.launch("iceberg_maintenance", repository=("loc", "__repository__"), run_config=run_config)
+    client.launch("iceberg_maintenance", repository=("loc", "__repository__"))
 
     assert [call["executionParams"]["runConfigData"] for call in calls] == [run_config, {}]
 

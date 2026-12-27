@@ -12,7 +12,6 @@ from openlakeforge_runtime.product_dagster import (
     ProductCadence,
     ProductDefinitionSpec,
     SourceDefinitionSpec,
-    build_gold_maintenance_definitions,
     build_maintenance_definitions,
     build_product_definitions,
     build_silver_definitions,
@@ -65,14 +64,13 @@ def build_code_location(overrides: Mapping[str, ProductOverrides] | None = None)
     """The project's whole Dagster code location, derived from its descriptors.
 
     Bronze assets come from each source, Silver from the Floe project, and one job (with its PROD schedule) from
-    each product of `governance.yml`, plus the maintenance jobs. `overrides` is keyed by product id.
+    each product of `governance.yml`, plus the maintenance job. `overrides` is keyed by product id.
     """
     inventory = inventory_for(_LAKEHOUSE_CODE_ROOT)
     return Definitions.merge(
         *_source_definitions(inventory),
         build_silver_definitions(),
         build_maintenance_definitions(),
-        build_gold_maintenance_definitions(),
         *(build_product_definitions(spec) for spec in product_specs(inventory, overrides).values()),
     )
 
