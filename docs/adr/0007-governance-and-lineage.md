@@ -109,8 +109,10 @@ Enforced by: `infra/terraform/modules/governance/quality-reconciler` and
 **D10. A result is published only to an existing table in its own stage.** A
 DEV manifest can name only DEV FQNs. An unregistered table or column keeps the
 result pending; nothing is created implicitly. It is retried on every pass with
-no attempt spent (#1862). Transient errors and refusals back off and give up as
-`failed` after `MAX_ATTEMPTS` (10), until a replay with `--retry-failed`.
+no attempt spent (#1862), until its manifest is 30 days old; after that only a
+replay that names the run (`--run-id`) publishes it. Transient errors and
+refusals back off and give up as `failed` after `MAX_ATTEMPTS` (10), until a
+replay with `--retry-failed`.
 Enforced by: `QualityCatalog` in `quality_publisher.py` and `ResultSync.wait`
 in `packages/core/openlakeforge_core/quality_sync.py`.
 

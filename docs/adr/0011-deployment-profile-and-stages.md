@@ -179,7 +179,8 @@ build: `spec.cluster.nodes` (#1932), `spec.images` (#1934) and
   provisional until measured.
 - kind's default `standard` StorageClass does not expand, so a local
   deployment's storage is sized at creation; changing it means a rebuild.
-- `olf infra deploy` reads `spec.project`; on AWS and Azure it still pushes to
+- `olf infra deploy` reads `spec.project`, except with the `--profile` shorthand,
+  which reads only the provider settings; on AWS and Azure it still pushes to
   the provider registry.
 
 ## Boundaries
