@@ -22,8 +22,8 @@ _ABSENT = _fail("Error from server (NotFound): not found")
 class _Kubectl:
     """A cluster where the Service and its address appear once the manifest is applied."""
 
-    def __init__(self, *, service: bool = False, address: bool = True, read=_ABSENT) -> None:
-        self.service, self.address, self.read = service, address, read
+    def __init__(self, *, service: bool = False, address: bool = True, read=_ABSENT, type="LoadBalancer") -> None:
+        self.service, self.address, self.read, self.type = service, address, read, type
         self.applied: list[dict] = []
         self.deleted: list[tuple] = []
 
@@ -33,7 +33,7 @@ class _Kubectl:
             return _ABSENT
         if not self.service:
             return self.read
-        return _ok("203.0.113.7\n") if "ingress" in output else _ok("service/traefik")
+        return _ok("203.0.113.7\n") if "ingress" in output else _ok(self.type)
 
     def apply_from_manifest(self, manifest, **kwargs):
         document = json.loads(manifest)
@@ -119,6 +119,17 @@ def test_no_address_and_an_unreadable_service_stop_the_deploy(tmp_path: Path, dn
     with pytest.raises(DeploymentPreconditionError, match="Unable to connect"):
         _reserve(config, unreadable)
     assert unreadable.applied == []  # an outage is not an absent Service
+
+
+def test_a_stack_reached_through_a_forward_is_not_published_before_the_apply(
+    tmp_path: Path, dns: dict[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    kubectl = _Kubectl(service=True, type="ClusterIP", address=False)  # waiting for an address would raise
+
+    _reserve(published_access_config(tmp_path, Provider.SCALEWAY), kubectl)
+
+    assert kubectl.applied == []
+    assert "exists only after this deploy" in "".join(capsys.readouterr())
 
 
 def test_an_unpublished_domain_asks_for_no_load_balancer(tmp_path: Path) -> None:
