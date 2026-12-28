@@ -44,7 +44,8 @@ def _wait_for_issuer(service: str, namespace: str, url: str, environ: Mapping[st
     raise OpenMetadataError(
         f"The identity issuer's discovery URL {url} did not answer from inside the cluster within "
         f"{int(PROBE_ATTEMPTS * PROBE_DELAY)}s; OpenMetadata would fail to initialise SSO. "
-        "Check that Traefik and the issuer are running, then rerun 'olf openmetadata deploy-metadata'."
+        "Check that the name resolves and leads to Traefik, and that Traefik and the issuer are running, then rerun "
+        "'olf openmetadata deploy-metadata'."
     )
 
 

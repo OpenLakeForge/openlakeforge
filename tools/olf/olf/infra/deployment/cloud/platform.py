@@ -18,6 +18,7 @@ from olf.common.provider_traits import provider_traits
 from olf.common.tooling.retry import retry_if_logging, run_with_retry
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment import kube_ops
+from olf.infra.deployment.cloud.address import reserve_public_address
 from olf.infra.deployment.cloud.backend import CloudBackend, FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.cloud.state import init_terraform
@@ -127,6 +128,8 @@ def platform_up(
     *,
     env: Mapping[str, str],
 ) -> None:
+    # First: a missing Secret stops the deploy, and the domain the operator then gives the GitHub App needs the address.
+    reserve_public_address(config, tools, facts, env=env)
     require_github_oauth_secret(config, tools, facts, env=env)
     require_acme_dns01_secret(config, tools, facts, env=env)
     platform_dir = config.paths.platform_terraform_dir

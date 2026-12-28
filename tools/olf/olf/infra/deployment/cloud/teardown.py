@@ -16,6 +16,7 @@ from olf.common import log
 from olf.common.deployment.context import LOG_COLLECTOR_NAMESPACE
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.tooling.toolkit import Toolkit
+from olf.infra.deployment.cloud.address import release_public_address
 from olf.infra.deployment.cloud.backend import CloudBackend, FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.cloud.state import init_terraform
@@ -111,6 +112,7 @@ def platform_down(
     variables = {**backend.platform_destroy_variables(config, facts), **(extra_variables or {})}
     init_terraform(config, tools, platform_dir, env=env)
     tools.terraform.destroy(platform_dir, variables=variables, env=env)
+    release_public_address(config, tools, facts, env=env)
     backend.after_platform_destroy(config, tools, facts, empty_buckets=empty_buckets, env=env)
 
     log.step(f"Deleting namespace '{config.namespace}' if it still exists...")

@@ -162,6 +162,11 @@ for how a release is cut and verified.
 - `olf infra project status` reports `drifted`, and a redeploy rolls out again, when a code location's
   Deployment is gone or runs another image than the release installed, for example after
   `kubectl set image`.
+- On `scaleway` and `ovhcloud` with published access, the first `olf infra deploy` asks for the
+  platform's public address before it stops for `olf infra github connect`, prints it and names the
+  `sslip.io` domain that fits it. The address was only known after a deploy with a placeholder
+  Secret and domain, which then failed at its last step. A deploy whose domain does not point at the
+  address warns first.
 - `olf infra github connect` restarts Dex after it replaced the GitHub App's Secret. Dex kept
   the old credentials, so signing in led to a GitHub 404 until someone restarted it.
 - `olf infra backup` works on `local` and `onprem` for a `full` deployment without
