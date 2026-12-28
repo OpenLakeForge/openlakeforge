@@ -22,6 +22,8 @@ for how a release is cut and verified.
 - On `local` and `onprem`, a component that did not start in time no longer blocks every later
   `olf infra deploy` and `olf infra destroy`. olf tried to repair the Terraform state with an import that
   could not work, which ended in "Invalid provider configuration"; it now removes the empty record itself.
+- The cloud providers get the same repair. They had none, so a component that did not start in time stopped
+  every retry, deploy and destroy with "Unexpected Identity Change".
 
 ## [0.9.0-beta.1] - 2026-12-28
 
