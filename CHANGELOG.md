@@ -294,6 +294,8 @@ before upgrading: this release starts deleting old logs on the clouds, and moves
   `iceberg_maintenance_weekly` after the upgrade: it starts `STOPPED`.
 - Run `olf infra deploy` on each existing stage. The project-code image now has floe-python 1.7.0,
   dagster-floe 0.14.0 and Bergman: rebuild and redeploy the project revision to pick them up.
+- On `onprem` with `spec.access`, the deploy may move Traefik to the node your `base_domain` points at.
+  Check that the DNS record names the node you want before you deploy.
 - On `aws` and `azure`, move your Terraform variables files into the profile: olf refuses them now and
   names each field. `spec.cluster.api_access_cidrs` is required on both, and
   `spec.provider.account.resource_group` on `azure`.
