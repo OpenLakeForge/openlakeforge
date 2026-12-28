@@ -65,6 +65,11 @@ Caused by another project, or waiting for its release.
 
 Work that this repository owns, mostly on operational maturity.
 
+Not debt: an asset removed from Git that stays in OpenMetadata. A deploy never
+deletes there (ADR 0007 D4), and `olf infra openmetadata drift` lists such an
+asset as `stale` so that a person can delete it
+([metadata ownership](guides/operations/metadata-ownership.md)).
+
 | Debt | Effect today | Fix |
 | --- | --- | --- |
 | Stateful services in the cluster have no HA, and backups do not cover AWS or Azure | Losing a volume loses its data unless a backup exists. `olf infra backup` and `restore` cover a local deployment, and a nightly drill restores one onto a rebuilt cluster ([Back up and restore](guides/backup-and-restore.md)). OpenSearch has no volume: the next `olf infra deploy` rebuilds the search index | Managed PostgreSQL and object storage where a provider has them; cloud backups and disaster recovery (#47) |
@@ -77,7 +82,6 @@ Work that this repository owns, mostly on operational maturity.
 | Secrets are Kubernetes Secrets with generated values, with no external backend or rotation. AWS and Azure keep Terraform state on the operator's disk | A leaked key stays valid until someone replaces it; a lost disk loses the state | An external secret backend and rotation; the remote state Scaleway and OVHcloud already use (ADR 0010 D9) |
 | No log search tool and no tracing | Logs are in the archive and readable through the platform API. Metrics and alerts exist on `local`, `onprem` and `s3-cloud`, not on AWS or Azure | A log query service behind the observability contract; metrics and alerts on AWS and Azure |
 | The metrics footprint is measured on `small` only | Requests and limits for `medium` and `large` are estimates, and the Slim baseline was taken at rest ([measurements](reference/metrics.md#measured-over-24-hours)) | A 24-hour run of `medium` and `large` on hardware that holds them and a 24-hour Slim baseline, then the resize in ADR 0024 D9 |
-| OpenMetadata assets are seeded by REST calls | An asset removed from Git can stay in OpenMetadata, and nothing checks the result of a crawl. Table registration itself is a decision (ADR 0007 D5) | Remove stale managed assets; check the catalog after a crawl |
 | `olf infra project status` compares Helm values, not the running workload | A direct Kubernetes edit of the user deployment's image leaves the values unchanged, so the stage still reads as active | Compare the image and labels of the Deployment too |
 | The deprecated single-DEV artifacts path remains † | A legacy deployment can differ from its recorded activation. | Remove the path when no supported upgrade needs it |
 | SeaweedFS's Filer and Master UIs have no sign-in | Reachable by port-forward on `local` only | Keep them local, or put them behind the perimeter |
