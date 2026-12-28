@@ -128,7 +128,13 @@ for how a release is cut and verified.
 
   olf now owns each bucket's lifecycle configuration there, so a rule set by hand is removed. The
   provider contract reports `logs.archive.retention_supported: true` on both, and the platform API
-  on `scaleway` states the retention. `ovhcloud` and `azure` are unchanged (#2157).
+  on `scaleway` states the retention. `azure` is unchanged (#2157).
+- **The next deploy on `ovhcloud` starts deleting data too.** Its buckets get the same rules as on
+  `scaleway`: archived pod logs older than `retention_days`, alert history older than 30 days and
+  uploads unfinished after 7 days are deleted, objects already stored included, and a rule set by
+  hand is removed. Raise `retention_days` before deploying to keep the logs. If OVHcloud refuses
+  the rules, the deploy only warns. The contract keeps `retention_supported: false` until a live
+  stack has shown them (#2158).
 - `spec.compute.engine: polars`, `duckdb` and `spark` are no longer
   experimental, and `olf profile validate` no longer prints a notice for them.
   Each builds Gold on `local`, `onprem` (SeaweedFS or your own S3 store), `scaleway`

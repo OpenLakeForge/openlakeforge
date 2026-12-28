@@ -89,6 +89,60 @@ run "the_script_carries_every_identity_platform_first_and_every_policy" {
   }
 }
 
+run "unfinished_uploads_are_aborted_everywhere_and_only_the_named_ops_prefixes_expire" {
+  command = plan
+
+  variables {
+    object_retention = {
+      bucket         = "ops"
+      days_by_prefix = { "activations/dev/logs/v2/" = 90, "platform/logs/v2/" = 90, "alerts/history/" = 30 }
+    }
+  }
+
+  assert {
+    condition = (
+      jsondecode(regex("(?s)<<'LIFECYCLES'\\n(.*?)\\nLIFECYCLES", module.key_job.job.spec[0].template[0].spec[0].container[0].args[0])[0])
+      == jsondecode(jsonencode(local.lifecycle_configurations))
+    )
+    error_message = "the Job gets the lifecycle configuration of every bucket, by name"
+  }
+
+  assert {
+    condition = alltrue([
+      for bucket in ["dev-bronze", "ops"] : length([
+        for rule in local.lifecycle_configurations[bucket].Rules : rule
+        if rule.Status == "Enabled" && rule.Filter.Prefix == "" && try(rule.AbortIncompleteMultipartUpload.DaysAfterInitiation, 0) == 7 && !can(rule.Expiration)
+      ]) == 1
+    ])
+    error_message = "every bucket aborts uploads left unfinished for 7 days, and that rule expires no object"
+  }
+
+  # Exactly these prefixes, so never alerts/state/, which holds the open incidents.
+  assert {
+    condition = { for rule in local.lifecycle_configurations["ops"].Rules : rule.Filter.Prefix => rule.Expiration.Days if can(rule.Expiration) } == {
+      "activations/dev/logs/v2/" = 90
+      "platform/logs/v2/"        = 90
+      "alerts/history/"          = 30
+    }
+    error_message = "the ops bucket expires exactly the prefixes it is given"
+  }
+
+  assert {
+    condition     = length(local.lifecycle_configurations["dev-bronze"].Rules) == 1
+    error_message = "no medallion bucket expires an object"
+  }
+}
+
+run "a_prefix_that_is_not_a_directory_is_refused" {
+  command = plan
+
+  variables {
+    object_retention = { bucket = "ops", days_by_prefix = { "alerts/" = 30, "" = 30 } }
+  }
+
+  expect_failures = [var.object_retention]
+}
+
 run "the_job_and_its_service_account_run_in_the_job_namespace_not_the_platform_one" {
   command = plan
 
