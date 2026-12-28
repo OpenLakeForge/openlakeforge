@@ -140,7 +140,8 @@ def check_result(
     """Every table was maintained without error; return the dry run's per-table candidates.
 
     A dry run removes nothing. A real run removes at most the snapshots the dry run counted past the window, an upper
-    bound, and exactly those it reports, where the engine counts them (Trino does not).
+    bound, and exactly those it reports, where the engine counts them (Trino does not). Merging a table's manifests
+    adds one.
     """
     results = {(result.get("schema"), result.get("table")): result for result in metadata.get("results") or []}
     changed = [
@@ -160,6 +161,8 @@ def check_result(
             counted[key] = int(result["expired_snapshots"])
             floor = snapshots
         else:
+            if "manifests_after" in result:
+                snapshots += 1
             floor = max(1, snapshots - past_window.get(key, 0))
         if not floor <= remaining <= snapshots or (not dry_run and expired not in (None, snapshots - remaining)):
             raise E2EError(

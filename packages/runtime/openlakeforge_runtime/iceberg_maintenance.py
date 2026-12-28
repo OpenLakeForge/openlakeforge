@@ -16,6 +16,9 @@ _TOKEN_ENV = "BERGMAN_CATALOG_TOKEN"
 # One table at a time, two threads and a 512 MiB pool keep Bergman inside the `small` run pod's 2 GiB beside
 # Dagster; its defaults are four tables, 1 GiB each and every core of the node.
 _LIMITS = "[limits]\nmax_parallel_tables = 1\ncompaction_parallelism = 2\n"
+# dbt-polars leaves one manifest of deleted entries per build (apache/iceberg-python#4165), and only a merge drops them.
+# Bergman merges from this many small ones; its default, 100, is 14 weeks of daily builds.
+_MIN_MANIFESTS = 10
 # A dry-run scan reports its count only in this sentence (Bergman 0.7.0).
 _DRY_RUN_ORPHANS = re.compile(r"(\d+) orphans totalling ")
 
@@ -30,7 +33,8 @@ def _policy(*, compact: bool, older_than_days: int, retain_last: int, orphan_del
 enabled = {str(compact).lower()}
 max_sort_memory = 536870912
 [defaults.manifests]
-rewrite = false
+rewrite = true
+min_count_to_merge = {_MIN_MANIFESTS}
 [defaults.snapshots]
 enabled = true
 max_age = "{older_than_days}d"
@@ -88,13 +92,17 @@ def _record(result: dict[str, Any], operation: Mapping[str, Any]) -> None:
     if outcome is None:  # a plan
         if kind == "compact":
             result |= {"compaction": "due", "detail": operation["reason"]}
+        elif kind == "rewrite-manifests":
+            result["manifests_before"] = operation["estimate"]["input_files"]
+            result["expired_snapshots"] += 1  # the merge's own snapshot can push one out of the `retain_last` newest
         else:
-            result["expired_snapshots"] = operation["estimate"]["snapshots_removed"]
+            result["expired_snapshots"] += operation["estimate"]["snapshots_removed"]
         return
     text = outcome.get("detail") or outcome.get("reason") or outcome.get("error") or ""
+    rewrite = kind in ("compact", "rewrite-manifests")
     # A refused rewrite left the table as it was. A refused deletion means the table's files are not where its
     # metadata says, which someone has to look at.
-    if outcome["result"] == "failed" or (outcome["result"] == "refused" and kind != "compact"):
+    if outcome["result"] == "failed" or (outcome["result"] == "refused" and not rewrite):
         result.setdefault("error", f"{kind}: {text}")
         return
     changes = outcome.get("changes", {})
@@ -102,11 +110,12 @@ def _record(result: dict[str, Any], operation: Mapping[str, Any]) -> None:
         result |= {"compaction": outcome["result"], "detail": text}
         result |= {key: changes[key] for key in ("data_files_read", "data_files_written") if key in changes}
         return
+    result |= {key: changes[key] for key in ("manifests_before", "manifests_after") if key in changes}
     result["expired_snapshots"] += changes.get("snapshots_expired", 0)
     result["orphan_files"] += changes.get("files_deleted", 0)
     if "orphan_bytes" in result:
         result["orphan_bytes"] += changes.get("bytes_deleted", 0)
-    if outcome["result"] == "conflicted":
+    if outcome["result"] in ("conflicted", "refused"):
         result.setdefault("notes", []).append(f"{kind}: {text}")
     if counted := _DRY_RUN_ORPHANS.match(text):
         result["orphan_files"] = int(counted[1])
@@ -123,12 +132,12 @@ def maintain_tables(
     dry_run: bool,
     log: Callable[[str, dict], None],
 ) -> list[dict[str, Any]]:
-    """Rewrite small files (`compact`), expire snapshots, then remove orphan files; one result per table.
+    """Rewrite small files (`compact`), merge manifests, expire snapshots, then remove orphan files.
 
-    A namespace that does not exist yet has no tables. A failing table does not stop the others; the caller fails the
-    run on any `error`. A commit that lost to another writer is not one: the next run retries. `orphan_files` counts
-    every file deleted, those the expiry freed included. The dry run changes nothing, and its `expired_snapshots` is
-    an upper bound.
+    One result per table. A namespace that does not exist yet has no tables. A failing table does not stop the others;
+    the caller fails the run on any `error`. A commit that lost to another writer is not one: the next run retries.
+    `orphan_files` counts every file deleted, those the expiry freed included. The dry run changes nothing, and its
+    `expired_snapshots` is an upper bound, except for what the snapshots of a compaction push out.
     """
     from pyiceberg.exceptions import NoSuchNamespaceError
 
@@ -163,7 +172,7 @@ def maintain_tables(
     # then fails on the files the expiry just deleted, and the expiry miscounts after a compaction.
     planning = "plan" if dry_run else "run"
     steps = [(planning, "compact")] if compact else []
-    steps += [(planning, "expire-snapshots"), ("run", "remove-orphans")]
+    steps += [(planning, "rewrite-manifests"), (planning, "expire-snapshots"), ("run", "remove-orphans")]
     with tempfile.TemporaryDirectory() as directory:
         config = Path(directory) / "bergman.toml"
         config.write_text(_config(properties, tables, policy))

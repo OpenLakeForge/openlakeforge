@@ -58,7 +58,9 @@ def bergman(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Bergman:
     directory = tmp_path / "bin"
     directory.mkdir()
     monkeypatch.setenv("PATH", str(directory), prepend=":")
-    return _Bergman(directory)
+    fake = _Bergman(directory)
+    fake.answers("rewrite-manifests", _report())  # too few manifests to merge
+    return fake
 
 
 @pytest.fixture
@@ -97,6 +99,7 @@ def _report(**operations: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 _REWRITTEN = {"data_files_read": 9, "data_files_written": 1}
+_MERGED = {"manifests_before": 12, "manifests_after": 1}
 _NO_ORPHANS = _operation("remove-orphans", result="no-op", detail="no orphans among 12 objects")
 _SCANNED = _report(orders=[_NO_ORPHANS], customers=[_NO_ORPHANS])
 
@@ -137,6 +140,7 @@ def test_each_operation_is_its_own_command_and_no_secret_is_written(catalog: Cat
     assert results["customers"]["expired_snapshots"] == results["customers"]["orphan_files"] == 0
     assert [call["argv"][:3] for call in bergman.calls] == [
         ["run", "--only", "compact"],
+        ["run", "--only", "rewrite-manifests"],
         ["run", "--only", "expire-snapshots"],
         ["run", "--only", "remove-orphans"],
     ]
@@ -149,7 +153,7 @@ def test_each_operation_is_its_own_command_and_no_secret_is_written(catalog: Cat
         # Nothing is left for a policy stored in the catalog or a table's properties to decide.
         assert config["defaults"] == {
             "compaction": {"enabled": True, "max_sort_memory": 512 * 1024**2},
-            "manifests": {"rewrite": False},
+            "manifests": {"rewrite": True, "min_count_to_merge": 10},
             "snapshots": {"enabled": True, "max_age": "7d", "min_to_keep": 10, "delete_files": True},
             "orphans": {"enabled": True, "mode": "delete", "older_than": "7d"},
         }
@@ -158,9 +162,13 @@ def test_each_operation_is_its_own_command_and_no_secret_is_written(catalog: Cat
         assert TOKEN not in call["config"] and SECRET not in call["config"]
 
 
-def test_the_dry_run_plans_the_expiry_and_only_counts_orphans(catalog: Catalog, bergman: _Bergman) -> None:
+def test_the_dry_run_plans_the_rewrites_and_the_expiry_and_only_counts_orphans(
+    catalog: Catalog, bergman: _Bergman
+) -> None:
     due = {"kind": "compact", "reason": "9 small files", "estimate": {"snapshots_removed": 0}}
     bergman.answers("compact", _report(orders=[due]))
+    due = {"kind": "rewrite-manifests", "reason": "12 small", "estimate": {"input_files": 12, "snapshots_removed": 0}}
+    bergman.answers("rewrite-manifests", _report(orders=[due]))
     due = {"kind": "expire-snapshots", "reason": "oldest is 9d old", "estimate": {"snapshots_removed": 3}}
     bergman.answers("expire-snapshots", _report(orders=[due]))
     found = '7 orphans totalling 1.2 MiB found in 90 objects (dry run; set mode = "delete" to remove them)'
@@ -169,10 +177,11 @@ def test_the_dry_run_plans_the_expiry_and_only_counts_orphans(catalog: Catalog, 
 
     orders = _maintain(catalog, dry_run=True, compact=True)["orders"]
 
-    assert (orders["compaction"], orders["detail"], orders["expired_snapshots"]) == ("due", "9 small files", 3)
+    assert (orders["compaction"], orders["detail"], orders["expired_snapshots"]) == ("due", "9 small files", 4)
+    assert orders["manifests_before"] == 12 and "manifests_after" not in orders
     assert orders["orphan_files"] == 7
     assert "orphan_bytes" not in orders
-    assert [call["argv"][0] for call in bergman.calls] == ["plan", "plan", "run"]
+    assert [call["argv"][0] for call in bergman.calls] == ["plan", "plan", "plan", "run"]
     assert all(tomllib.loads(call["config"])["defaults"]["orphans"]["mode"] == "dry-run" for call in bergman.calls)
 
 
@@ -229,6 +238,18 @@ def test_a_table_the_policy_keeps_bergman_from_is_explained_and_not_an_error(
         ),
         (_operation("compact", result="failed", error="out of disk"), {"error": "compact: out of disk"}),
         (
+            _operation("rewrite-manifests", result="succeeded", detail="12 into 1", changes=_MERGED),
+            _MERGED,
+        ),
+        (
+            _operation("rewrite-manifests", result="refused", reason="unreadable partitions"),
+            {"notes": ["rewrite-manifests: unreadable partitions"]},
+        ),
+        (
+            _operation("rewrite-manifests", result="failed", error="out of disk"),
+            {"error": "rewrite-manifests: out of disk"},
+        ),
+        (
             _operation("expire-snapshots", result="conflicted", detail="main moved"),
             {"notes": ["expire-snapshots: main moved"]},
         ),
@@ -241,7 +262,7 @@ def test_a_table_the_policy_keeps_bergman_from_is_explained_and_not_an_error(
 def test_each_outcome_of_an_operation(
     catalog: Catalog, bergman: _Bergman, operation: dict[str, Any], expected: dict[str, Any]
 ) -> None:
-    for kind in ("compact", "expire-snapshots"):
+    for kind in ("compact", "rewrite-manifests", "expire-snapshots"):
         bergman.answers(kind, _report(orders=[operation]) if operation["kind"] == kind else _report())
     bergman.answers("remove-orphans", _SCANNED)
 
@@ -251,16 +272,14 @@ def test_each_outcome_of_an_operation(
     assert {key: value for key, value in orders.items() if key not in counts} == expected
 
 
-def test_a_crash_of_the_first_command_still_removes_orphans_and_fails_the_tables(
-    catalog: Catalog, bergman: _Bergman
-) -> None:
+def test_a_crash_of_one_command_still_removes_orphans_and_fails_the_tables(catalog: Catalog, bergman: _Bergman) -> None:
     bergman.answers("expire-snapshots", "", exit_code=1, stderr="error: catalog unreachable")
     bergman.answers("remove-orphans", _SCANNED)
 
     results = _maintain(catalog)
 
     assert all("bergman run exited 1: error: catalog unreachable" in result["error"] for result in results.values())
-    assert len(bergman.calls) == 2
+    assert bergman.calls[-1]["argv"][:3] == ["run", "--only", "remove-orphans"]
 
 
 def test_no_table_means_no_call(catalog: Catalog, bergman: _Bergman) -> None:

@@ -135,6 +135,22 @@ def test_a_real_run_removes_at_most_the_dry_run_candidates(remaining: int, ok: b
         _check(_result(), {_GOLD: (12, 5)}, {_GOLD: (remaining, 5)}, dry_run=False, past=3)
 
 
+def test_merging_manifests_adds_one_snapshot() -> None:
+    merged = _result(expired_snapshots=2, manifests_before=12, manifests_after=1)
+
+    _check(merged, {_GOLD: (12, 5)}, {_GOLD: (11, 5)}, dry_run=False, past=3)
+    with pytest.raises(E2EError, match="went from 13 to 10 snapshots, 2 reported expired"):
+        _check(merged, {_GOLD: (12, 5)}, {_GOLD: (10, 5)}, dry_run=False, past=3)
+
+
+def test_the_expiry_a_merge_causes_must_have_been_counted_by_the_dry_run() -> None:
+    merged = _result(expired_snapshots=1, manifests_before=12, manifests_after=1)
+
+    _check(merged, {_GOLD: (10, 5)}, {_GOLD: (10, 5)}, dry_run=False, past=1)
+    with pytest.raises(E2EError, match="went from 11 to 10 snapshots, 1 reported expired"):
+        _check(merged, {_GOLD: (10, 5)}, {_GOLD: (10, 5)}, dry_run=False, past=0)
+
+
 def test_a_real_run_removes_exactly_the_snapshots_it_reports() -> None:
     before, after = {_GOLD: (12, 5)}, {_GOLD: (10, 5)}
     _check(_result(expired_snapshots=2), before, after, dry_run=False, past=3)

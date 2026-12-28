@@ -51,6 +51,9 @@ for how a release is cut and verified.
 - `spec.maintenance.silver` and `spec.maintenance.gold` set `older_than_days`, `retain_last`,
   `orphan_delay_days` and `compact` for each layer. The weekly schedule and `olf infra maintenance run`
   use them, and the profile refuses less than 7 days or 10 snapshots. Without them nothing changes (#2177).
+- With `bergman`, `iceberg_maintenance` merges the manifests of a table that has at least 10 small ones.
+  Gold on Polars gained one with every build, which nothing removed. The `trino` engine does not merge
+  them (#2174).
 - `iceberg_maintenance` takes `compact` (default `false`): it first rewrites small files of the
   Silver and Gold tables (#173).
 - `olf infra storage report --stage <stage>` reports bytes, objects, file-size ranges and unfinished

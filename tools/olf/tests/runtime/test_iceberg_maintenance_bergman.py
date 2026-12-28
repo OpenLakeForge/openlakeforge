@@ -29,7 +29,7 @@ from openlakeforge_runtime.iceberg_maintenance import maintain_tables  # noqa: E
 from pyiceberg.catalog import Catalog, load_catalog  # noqa: E402
 from pyiceberg.catalog.rest import CommitTableRequest  # noqa: E402
 from pyiceberg.expressions import AlwaysTrue  # noqa: E402
-from pyiceberg.io.pyarrow import ArrowScan  # noqa: E402
+from pyiceberg.io.pyarrow import ArrowScan, _dataframe_to_data_files  # noqa: E402
 from pyiceberg.table import Table  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -79,7 +79,11 @@ def _handler(catalog: Catalog) -> type[BaseHTTPRequestHandler]:
         def do_POST(self) -> None:
             with lock:
                 *_, schema, _, name = urlsplit(self.path).path.split("/")
-                request = CommitTableRequest.model_validate_json(self.rfile.read(int(self.headers["Content-Length"])))
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                for update in body["updates"]:
+                    if update["action"] == "add-snapshot":  # Bergman stamps it with the real clock
+                        update["snapshot"]["timestamp-ms"] = int(time.time() * 1000)
+                request = CommitTableRequest.model_validate(body)
                 table = catalog.load_table((schema, name))
                 self._table(catalog.commit_table(table, request.requirements, request.updates).metadata_location)
 
@@ -185,6 +189,21 @@ def _replaced_daily(clock: _Clock, table: Table, builds: range) -> dict[int, int
         table.overwrite(pa.table({"build": [build]}))
         snapshots[build] = table.current_snapshot().snapshot_id
     return snapshots
+
+
+def _replaced_in_one_snapshot(clock: _Clock, table: Table, build: int) -> int:
+    """One replace a day later with the calls dbt-polars makes, where `overwrite` adds two snapshots."""
+    clock.advance(1)
+    with table.transaction() as transaction, transaction.update_snapshot().overwrite() as snapshot:
+        for task in table.scan().plan_files():
+            snapshot.delete_data_file(task.file)
+        for file in _dataframe_to_data_files(transaction.table_metadata, pa.table({"build": [build]}), table.io):
+            snapshot.append_data_file(file)
+    return table.refresh().current_snapshot().snapshot_id
+
+
+def _manifests(table: Table) -> int:
+    return len(table.refresh().current_snapshot().manifests(table.io))
 
 
 def _rows(table: Table) -> list[dict]:
@@ -375,6 +394,47 @@ def test_daily_appends_lose_no_row_and_keep_little_besides_the_current_data(
         assert sum(files.values()) <= 1.25 * sum(current["file_size_in_bytes"].to_pylist()), week + 1
 
     assert sorted(table.scan(selected_fields=("id",)).to_arrow()["id"].to_pylist()) == list(range(rows))
+
+
+def test_weekly_maintenance_merges_the_manifests_dbt_polars_leaves(
+    tmp_path: Path, catalog: Catalog, clock: _Clock
+) -> None:
+    table = catalog.create_table(("sales_gold", "orders"), pa.schema([("build", pa.int64())]))
+    builds, counts = {}, []
+    for week in range(6):
+        for day in range(7):
+            build = week * 7 + day
+            builds[_replaced_in_one_snapshot(clock, table, build)] = build
+        before = _manifests(table)
+        planned = _maintain(catalog, clock, dry_run=True)["orders"]
+        result = _maintain(catalog, clock)["orders"]
+        assert "error" not in result
+        assert result["expired_snapshots"] <= planned["expired_snapshots"]
+        counts.append((before, _manifests(table)))
+        assert result.get("manifests_after") == (1 if before >= 10 else None)
+        kept = {snapshot.snapshot_id for snapshot in table.snapshots()} & builds.keys()
+        assert len(kept) >= 7
+        for snapshot in kept:
+            assert table.scan(snapshot_id=snapshot).to_arrow().to_pylist() == [{"build": builds[snapshot]}]
+
+    # one more manifest a build until there are 10 at maintenance; without the merge the last week would end with 42
+    assert counts == [(7, 7), (14, 1), (8, 8), (15, 1), (8, 8), (15, 1)]
+    assert _rows(table) == [{"build": 41}]
+
+
+def test_a_build_in_progress_while_its_manifests_are_merged_still_commits(
+    tmp_path: Path, catalog: Catalog, clock: _Clock
+) -> None:
+    table = catalog.create_table(("sales_gold", "orders"), pa.schema([("build", pa.int64())]))
+    for build in range(12):
+        _replaced_in_one_snapshot(clock, table, build)
+    slow = table.transaction()
+    slow.overwrite(pa.table({"build": [99]}))
+
+    assert _maintain(catalog, clock)["orders"]["manifests_after"] == 1
+    slow.commit_transaction()
+
+    assert _rows(table) == [{"build": 99}]
 
 
 def test_an_interrupted_build_is_removed_only_after_the_orphan_delay(
