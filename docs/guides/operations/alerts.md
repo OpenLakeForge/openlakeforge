@@ -584,6 +584,9 @@ A missing `state.json` is an empty state, and so is one that does not parse,
 after it is copied to `corrupt/`. The first evaluation after either notifies
 every firing incident again, under a new id and so a new `Idempotency-Key`.
 
+`olf infra restore` keeps the current state and puts the backup's back only where
+there is none: see [Alerts](../backup-and-restore.md#alerts).
+
 `alerts/history/` expires 30 days after each record is written, whatever the
 log archive's retention: the object store gives the prefix the same kind of rule
 that expires the log archive

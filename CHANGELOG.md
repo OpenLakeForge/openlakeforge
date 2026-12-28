@@ -22,6 +22,10 @@ for how a release is cut and verified.
 - On `local` and `onprem`, a component that did not start in time no longer blocks every later
   `olf infra deploy` and `olf infra destroy`. olf tried to repair the Terraform state with an import that
   could not work, which ended in "Invalid provider configuration"; it now removes the empty record itself.
+- `olf infra restore` no longer forgets alerts opened since the backup. It put the backup's copy of the
+  alert state over the current one, so an alert opened while the restore had services stopped was never
+  closed and its GitHub discussion stayed open. The current state and the alert history are now kept,
+  and an alert evaluation during the restore can no longer fail it (#339).
 
 ## [0.9.0-beta.1] - 2026-12-28
 

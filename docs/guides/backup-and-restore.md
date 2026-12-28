@@ -142,9 +142,14 @@ In order:
 5. Makes each bucket equal to the backup's. Objects written after the backup
    are deleted, because the pipelines read whatever a prefix holds and would
    ingest a stray file as data. The listing is compared with the inventory by
-   key and size. The exception is the ops bucket's logs under
-   `activations/<stage>/logs/v2/` and `platform/logs/v2/`: the log collector
-   keeps running, so a log the backup does not hold is left there.
+   key and size. There are two exceptions in the ops bucket, because what writes
+   them keeps running:
+   - Logs under `activations/<stage>/logs/v2/` and `platform/logs/v2/`: a log
+     the backup does not hold is left there.
+   - Alerts under `alerts/`: history the backup does not hold is left there, and
+     the current state under `alerts/state/` is kept, so that an alert opened
+     since the backup still closes. The backup's state is used only where the
+     stack has none (see [Alerts](#alerts)).
 6. Scales back up: the shared services, then the stages, the daemons last.
    Resumes the CronJobs.
 7. Reconciles the platform (the platform phase) and reactivates, in each stage,
@@ -188,6 +193,18 @@ OpenMetadata bootstrap of the reconcile (step 7) finds that the data products
 are missing from search and runs the reindex, so search returns hits once it
 finishes (#909). A restart of the OpenSearch node or pod empties it the same
 way; see [Node and pod loss](operate-your-cluster.md#node-and-pod-loss).
+
+### Alerts
+
+Open alerts are not rolled back with the data. On the running cluster the alert
+evaluator goes on from its current state, and closes each alert once its
+condition no longer holds in the restored data.
+
+On a new cluster the evaluator runs within 5 minutes of the platform deploy and
+starts from an empty state, which restore then keeps. Alerts that were open on
+the old cluster are unknown to it: one whose condition still holds is notified
+again as a new alert, and the old GitHub discussions stay open until you close
+them by hand.
 
 ## Renaming buckets
 
