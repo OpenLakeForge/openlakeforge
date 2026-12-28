@@ -14,7 +14,7 @@ global:
 
 image:
   repository: chrislusf/seaweedfs
-  tag: "4.54@sha256:4b42c212543a0acd4c0e675215ecdcaf62a186ef98def76c7e12701871222d15"
+  tag: "4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef"
 
 master:
   # Pod Security restricted (#1727). The image's USER is the name `seaweed` (uid/gid 1000), which the kubelet cannot

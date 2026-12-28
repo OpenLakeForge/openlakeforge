@@ -12,4 +12,27 @@ locals {
   }
 
   endpoint = "https://s3.${var.region}.io.cloud.ovh.net"
+
+  # Each bucket's S3 lifecycle configuration, which the Job sets.
+  lifecycle_configurations = {
+    for bucket in var.bucket_names : bucket => {
+      Rules = concat(
+        # A killed writer's unfinished upload is billed until aborted. The empty prefix removes no object.
+        [{
+          ID                             = "abort-unfinished-uploads"
+          Status                         = "Enabled"
+          Filter                         = { Prefix = "" }
+          AbortIncompleteMultipartUpload = { DaysAfterInitiation = 7 }
+        }],
+        [
+          for prefix, days in(try(var.object_retention.bucket, null) == bucket ? var.object_retention.days_by_prefix : {}) : {
+            ID         = "expire-${prefix}"
+            Status     = "Enabled"
+            Filter     = { Prefix = prefix }
+            Expiration = { Days = days }
+          }
+        ],
+      )
+    }
+  }
 }

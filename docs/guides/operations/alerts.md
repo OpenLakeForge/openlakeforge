@@ -589,8 +589,9 @@ log archive's retention: the object store gives the prefix the same kind of rule
 that expires the log archive
 ([ADR 0022](../../adr/0022-pod-log-collection-and-archive-format.md)). On
 SeaweedFS that is a filer path TTL, which reaches only records written after it
-was set, so history from before it never expires. On Scaleway it is a bucket
-lifecycle rule, which reaches the history already stored; OVHcloud sets none.
+was set, so history from before it never expires. On Scaleway and OVHcloud it is
+a bucket lifecycle rule, which reaches the history already stored; on OVHcloud
+it is [not yet proven](log-archive.md#retention-on-ovhcloud).
 `alerts/state/` is never expired, and the evaluator deletes nothing itself.
 
 The evaluator's `--now <timestamp>`, `--state-prefix <prefix>` and

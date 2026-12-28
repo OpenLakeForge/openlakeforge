@@ -4,7 +4,7 @@
 image:
   registry: docker.io
   repository: traefik
-  tag: "v3.7.19@sha256:a6c0194dda77bcb804824580f36fa7edc56e315b1acfe933366c8b52844a78a4"
+  tag: "v3.7.23@sha256:b6dce0b5902ca369f049d44a97f4932856472682764e2572f760694a9e61c968"
 
 service:
   spec:

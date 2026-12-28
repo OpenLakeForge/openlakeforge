@@ -37,7 +37,7 @@ CHART_DEFAULTS: Mapping[str, ChartDefault] = {
     "seaweedfs": ChartDefault(
         chart_ref="seaweedfs/seaweedfs",
         repository="https://seaweedfs.github.io/seaweedfs/helm",
-        version="4.54.0",
+        version="4.59.0",
     ),
     "polaris": ChartDefault(
         chart_ref="polaris/polaris",
