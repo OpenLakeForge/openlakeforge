@@ -124,7 +124,7 @@ components:
     opensearch: opensearchproject/opensearch:3.3.2@sha256:798cf28e226a32f5c928dd1ed9478dd3a33d2212176aad3679020088ad3afa1a
     project_code_base: python:3.12.16-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
     bergman: ghcr.io/hupe1980/bergman:0.7.0@sha256:49c3a43c6be0111b422ca8db711a073c76e8d3b12032c6b967a641d63862bd59
-    platform_api: ghcr.io/openlakeforge/openlakeforge/platform-api:0.8.0@sha256:09f5be378318348abbdfa8884d6bb43c4eba34e75bbb103f20d4ef0ebfc43c45
+    platform_api: ghcr.io/openlakeforge/openlakeforge/platform-api:0.9.0-beta.1@sha256:c86ff08178932b6dda96c7b6f6a311a673cd6dae05ba72a2391f65a18607c421
     superset_base: apache/superset:6.1.0@sha256:fb3464528ec7076f91195f0ff7835755aa023e281f1bb78a84782ce7a36b3705
     superset: ghcr.io/openlakeforge/openlakeforge/superset:0.5.1-alpha.3@sha256:e884c3ee1c3fa9ad78685a6867b9b809a125661df76b65f19dc17e2057b3698b
     superset_init: apache/superset:dockerize@sha256:afe59523a6c8774c3b16d0f44146b2e52f327a7d26a47b4cc63b904fcdedf057
