@@ -107,8 +107,8 @@ def reserve_public_address(
         return
     log.warn(
         f"The platform's public address is {addresses[0]}, and {' or '.join(hosts)} does not point at it. "
-        f"Before you go on, point DNS A records for {access.base_domain} and *.{access.base_domain} at it or, without a domain of "
-        f"your own, set spec.access.base_domain to {addresses[0].replace('.', '-')}.sslip.io. "
+        f"Before you go on, point DNS A records for {access.base_domain} and *.{access.base_domain} at it or, without "
+        f"a domain of your own, set spec.access.base_domain to {addresses[0].replace('.', '-')}.sslip.io. "
         "Certificates and sign-in need it, and the GitHub App's callback uses it."
     )
 
@@ -120,6 +120,4 @@ def release_public_address(
     and stay billed. kubectl waits until the cloud has released it."""
     if not deploys_traefik(config.context):
         return
-    tools.kubectl.delete(
-        "service", _SERVICE, namespace=config.context.shared_namespace, **_kube(config, facts, env)
-    )
+    tools.kubectl.delete("service", _SERVICE, namespace=config.context.shared_namespace, **_kube(config, facts, env))

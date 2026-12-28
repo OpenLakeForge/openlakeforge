@@ -100,9 +100,7 @@ def ensure_shared_namespace(kubectl: Kubectl, deployment: DeploymentContext, **k
         "openlakeforge.io/scope": "shared",
     }
     metadata = {"name": deployment.shared_namespace, "labels": labels}
-    kubectl.apply_from_manifest(
-        json.dumps({"apiVersion": "v1", "kind": "Namespace", "metadata": metadata}), **kube
-    )
+    kubectl.apply_from_manifest(json.dumps({"apiVersion": "v1", "kind": "Namespace", "metadata": metadata}), **kube)
 
 
 def jobs_with_prefix(
