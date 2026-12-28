@@ -10,6 +10,7 @@ from typing import Any
 
 from olf.common import log
 from olf.common.deployment.context import DeploymentPaths
+from olf.common.files import write_private_text
 from olf.common.tooling.terraform import declares_remote_backend
 from olf.common.tooling.toolkit import Toolkit
 
@@ -59,7 +60,7 @@ def repair_null_identities(paths: DeploymentPaths, tools: Toolkit, *, env: Mappi
     log.warn(f"Repairing the state of {', '.join(dropped)}: an interrupted create stored a null identity.")
     state["serial"] = int(state.get("serial", 0)) + 1  # Terraform refuses an unforced push at or below the current one
     if not remote:
-        state_path.write_text(json.dumps(state))
+        write_private_text(state_path, json.dumps(state))
         return
     with tempfile.TemporaryDirectory() as scratch:  # state can hold secrets: private dir, removed at once
         repaired = Path(scratch) / "state.json"
