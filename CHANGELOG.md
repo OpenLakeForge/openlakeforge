@@ -136,6 +136,8 @@ for how a release is cut and verified.
 - The project-code image and `olf` use floe-python 1.7.0 and dagster-floe
   0.14.0 (from 1.3.0 and 0.10.0). dagster-floe 0.13 can size a Floe Job by the
   Dagster job that launches it (`job_resources`), which per-job sizing needs.
+- SeaweedFS 4.54 → 4.59 (image and Helm chart) and Traefik v3.7.19 → v3.7.23 (chart stays 41.6.1),
+  which clear the Alpine findings waived in #1569. Apply the platform to take effect.
 - The portal is 0.7.11. Its sidebar lists Queries, Files and Monitoring only when the
   Platform API says the deployment provides them, so Slim shows Services, Queries
   and Files, and Monitoring appears once a metrics backend is configured
