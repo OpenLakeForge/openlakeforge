@@ -328,7 +328,7 @@ wheels = [
 
 [[package]]
 name = "openlakeforge-core"
-version = "0.8.0"
+version = "0.9.0b1"
 source = { directory = "../core" }
 dependencies = [
     { name = "pyyaml" },
@@ -348,7 +348,7 @@ provides-extras = ["oidc"]
 
 [[package]]
 name = "openlakeforge-query-gateway"
-version = "0.8.0"
+version = "0.9.0b1"
 source = { editable = "." }
 dependencies = [
     { name = "duckdb" },

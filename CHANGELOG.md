@@ -17,6 +17,13 @@ for how a release is cut and verified.
 
 ## [Unreleased]
 
+## [0.9.0-beta.1] - 2026-12-28
+
+The 0.9 line lets a small team choose its engines: what builds Gold, what answers SQL and what
+maintains the tables are three settings of the Deployment Profile, and a Slim stack can run without
+Trino. The defaults for the first two stay on Trino. Read the migration notes below
+before upgrading: this release starts deleting old logs on the clouds, and moves OpenMetadata to 2.1.
+
 ### Removed
 
 - olf no longer reads Terraform variables files for `aws` and `azure`: `AWS_TFVARS_FILE`,
@@ -40,6 +47,26 @@ for how a release is cut and verified.
 
 ### Added
 
+- `spec.compute.engine` chooses what builds the Gold models: `trino` (the default), `polars`, `duckdb`
+  or `spark`. The last three run each product's dbt build in its own Kubernetes Job, on `local`,
+  `onprem`, `scaleway` and `ovhcloud`. Incremental models still need `trino`, and `spark` needs a
+  project-code image built with it (ADR 0025, #1916, #1924, #1939, #1941, #1945).
+- `spec.query.engine: duckdb` (experimental) answers people's SQL with a DuckDB pod per person instead
+  of Trino, on the `slim` preset, on `local` and `onprem`, with GitHub sign-in and storage that vends
+  credentials (ADR 0026, #888). Superset and OpenMetadata stay on Trino.
+- A Slim stack on `local` or `onprem` deploys no Trino when neither engine is `trino` and `analytics`
+  and `governance` are off on every stage. `spec.jobs.size` then sets how many Dagster runs go at once
+  (#2038, #2040).
+- `spec.platform.version` names the olf release a profile deploys with, as a line (`"0.9"`) or one
+  release. `olf infra deploy`, `plan` and `destroy` refuse another olf; `olf init` writes it (#1985).
+- `spec.provider.account` names the Scaleway project (`project_id`) or the OVHcloud one (`service`).
+  `deploy`, `plan` and `destroy` refuse when the shell's variable names another (#1978).
+- `spec.provider.tags` puts your tags on the cloud resources that take them. OVHcloud takes none (#2015).
+- `spec.cluster.kubernetes_version` picks the cloud cluster's Kubernetes minor version, and
+  `spec.cluster.api_access_cidrs` the addresses that may reach its API (#2016, #2022).
+- `spec.access.portal.enabled: false` leaves the portal out (#1980, #2004).
+- `olf profile resolve`, `olf infra deploy` and `olf infra plan` list the developer-only environment
+  variables that are set and change what is deployed (#1981).
 - `GET /api/v1/file-capabilities` answers `object_store`, the store behind the stage's buckets, so
   the Portal's Files page can name Scaleway, OVHcloud or your own S3 store instead of SeaweedFS.
   Apply the platform to take effect.
@@ -115,6 +142,12 @@ for how a release is cut and verified.
 
 ### Changed
 
+- OpenMetadata 1.13.6 → 2.1.2, server and ingestion. The publisher suspends OpenMetadata's glossary
+  approval workflow, because Git declares each term's status (ADR 0007, #1946).
+- OpenMetadata reads tables and columns from Polaris instead of through Trino. `aws` still uses Trino,
+  and so does the profiler (#1913).
+- The project revision contract is version 2. Revisions of version 1 still run, except with `polars`,
+  `duckdb` or `spark` on a store without STS, which activation refuses (#1945).
 - **The next deploy on `scaleway` and `aws` starts deleting data.** Every bucket gets lifecycle
   rules, which also reach objects already stored:
   - Archived pod logs older than `spec.observability.logs.archive.retention_days` (default 30) are
@@ -173,6 +206,12 @@ for how a release is cut and verified.
   prematurely` on Trino's routes. Traefik could cut Trino's answer to a new query short, a bug of Go's
   reverse proxy (golang/go#83619); it now buffers those routes. Apply the platform to take effect
   (#1366).
+- A log collector killed while it was logging no longer loses the lines it held in memory, and it
+  catches up after the store stops answering instead of dropping lines (ADR 0022, #2152).
+- A redeploy rolls the active revision out again when Helm marks its release `failed`. It was skipped
+  as healthy (#2145).
+- `olf infra secrets rotate dex-client-perimeter` plans before it deletes the Secret, so a refused
+  plan no longer leaves the stack without one (#2122).
 - `olf infra project status` reports `drifted`, and a redeploy rolls out again, when a code location's
   Deployment is gone or runs another image than the release installed, for example after
   `kubectl set image`.
@@ -234,6 +273,7 @@ for how a release is cut and verified.
 
 ### Security
 
+- The log collector reads pods only in the namespaces it collects from, not in the whole cluster (#2032).
 - `load_dlt_source` fails on a row with more than 16 lists directly inside one another. The image's
   `orjson`, which dlt writes rows with, can write past its buffer on such a row
   (CVE-2026-120506) and has no fixed release.
@@ -241,6 +281,24 @@ for how a release is cut and verified.
   the Redis image Superset uses, are repinned to rebuilds that carry the Debian fixes their scan
   waivers named. The versions stay at Python 3.12.16 and Redis 7.4.12. Superset's Redis pod
   restarts once on the next `olf infra deploy`.
+
+### Migration notes
+
+- **Before you deploy on `scaleway`, `ovhcloud` or `aws`, decide how long to keep logs.** The deploy sets
+  lifecycle rules that delete archived pod logs older than
+  `spec.observability.logs.archive.retention_days` (default 30), objects already stored included. Raise
+  it first to keep more. Rules set by hand on these buckets are replaced.
+- On `local` and `onprem`, run `olf infra backup` before upgrading: the deploy moves OpenMetadata's
+  database to 2.1, and going back to 1.13 on it is not tested.
+- If you enabled `silver_maintenance` or `gold_maintenance`'s weekly schedule, enable
+  `iceberg_maintenance_weekly` after the upgrade: it starts `STOPPED`.
+- Run `olf infra deploy` on each existing stage. The project-code image now has floe-python 1.7.0,
+  dagster-floe 0.14.0 and Bergman: rebuild and redeploy the project revision to pick them up.
+- On `aws` and `azure`, move your Terraform variables files into the profile: olf refuses them now and
+  names each field. `spec.cluster.api_access_cidrs` is required on both, and
+  `spec.provider.account.resource_group` on `azure`.
+- Scripts that pass `--namespace` to the commands listed under Removed must drop it, and those that read
+  the JSON report of `olf infra maintenance run` must read `layer` on each table.
 
 ## [0.8.0] - 2026-12-17
 
