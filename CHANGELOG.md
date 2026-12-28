@@ -142,7 +142,7 @@ for how a release is cut and verified.
 - The project-code image and `olf` use floe-python 1.7.0 and dagster-floe
   0.14.0 (from 1.3.0 and 0.10.0). dagster-floe 0.13 can size a Floe Job by the
   Dagster job that launches it (`job_resources`), which per-job sizing needs.
-- The portal is 0.7.11. Its sidebar lists Queries, Files and Monitoring only when the
+- The portal is 0.7.12. Its sidebar lists Queries, Files and Monitoring only when the
   Platform API says the deployment provides them, so Slim shows Services, Queries
   and Files, and Monitoring appears once a metrics backend is configured
   (openlakeforge-portal#59). Its image no longer ships npm and upgrades its Alpine
@@ -150,7 +150,8 @@ for how a release is cut and verified.
   0.7.8 (openlakeforge-portal#61). On a stack with `spec.query.engine: duckdb`, the
   Queries page shows DuckDB, asks for `lake.<schema>.<table>` names, and starts your
   query pod when you begin to write SQL (openlakeforge-portal#63). The SQL suggestions
-  on that page are readable again (openlakeforge-portal#65).
+  on that page are readable again (openlakeforge-portal#65). The Files page names the
+  deployment's object store instead of always SeaweedFS (openlakeforge-portal#67).
 - One Dagster job, `iceberg_maintenance`, replaces `silver_maintenance` and `gold_maintenance`.
   **If you had enabled either weekly schedule on `prod`, enable `iceberg_maintenance_weekly`**: a
   new schedule starts `STOPPED`. If your `jobs.yml` sizes either job, rename its entry to
