@@ -47,6 +47,7 @@ module "key_job" {
     region       = var.region
     endpoint     = local.endpoint
     buckets      = join(" ", var.bucket_names)
+    lifecycles   = jsonencode(local.lifecycle_configurations)
     policies     = jsonencode({ for identity in local.identities : identity.name => identity.policy })
   })
 }

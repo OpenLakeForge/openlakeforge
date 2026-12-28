@@ -69,7 +69,7 @@ The exact version `.terraform.lock.hcl` pins for each root -- what a consumer of
 | openmetadata | 2.1.2 |
 | openmetadata-dependencies | 2.1.2 |
 | polaris | 1.9.0 |
-| seaweedfs | 4.54.0 |
+| seaweedfs | 4.59.0 |
 | superset | 0.15.5 |
 | traefik | 41.6.1 |
 | trino | 1.45.0 |
@@ -109,16 +109,16 @@ Terraform, Helm, kubectl, and kind are provisioned by `olf toolchain` rather tha
 | platform_api | `ghcr.io/openlakeforge/openlakeforge/platform-api:0.8.0@sha256:09f5be378318348abbdfa8884d6bb43c4eba34e75bbb103f20d4ef0ebfc43c45` |
 | polaris | `apache/polaris:1.9.0@sha256:bc548500f5ba8e798b7f8e107ad0b8fbd5b5c6d0c5437f56c5ca101219b796d0` |
 | polaris_admin_tool | `apache/polaris-admin-tool:1.9.0@sha256:9ec2467615132f6a837b13fcbb8be23d770c0ffa5a8bb90faf8ebdf513ab14a0` |
-| portal | `ghcr.io/openlakeforge/openlakeforge-portal:0.7.11@sha256:a8ec179473b0a6f4d3646311f3042ce8c2673e7e65432f56c43d61938acde371` |
+| portal | `ghcr.io/openlakeforge/openlakeforge-portal:0.7.12@sha256:ba62a2974578c94335831d22c0a1e0af43c5b46afc05e04805f24a8a694f977e` |
 | postgres | `postgres:18.7-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71` |
 | project_code_base | `python:3.12.16-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76` |
 | prometheus | `prom/prometheus:v3.13.5@sha256:aafa9d694e6a883c02db516d9f6e5b84e14195f49a2a6456a4cca815edda72b9` |
-| seaweedfs | `chrislusf/seaweedfs:4.54@sha256:4b42c212543a0acd4c0e675215ecdcaf62a186ef98def76c7e12701871222d15` |
+| seaweedfs | `chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef` |
 | superset | `ghcr.io/openlakeforge/openlakeforge/superset:0.5.1-alpha.3@sha256:e884c3ee1c3fa9ad78685a6867b9b809a125661df76b65f19dc17e2057b3698b` |
 | superset_base | `apache/superset:6.1.0@sha256:fb3464528ec7076f91195f0ff7835755aa023e281f1bb78a84782ce7a36b3705` |
 | superset_init | `apache/superset:dockerize@sha256:afe59523a6c8774c3b16d0f44146b2e52f327a7d26a47b4cc63b904fcdedf057` |
 | superset_redis | `docker.io/redis:7.4.12-bookworm@sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669` |
-| traefik | `docker.io/traefik:v3.7.19@sha256:a6c0194dda77bcb804824580f36fa7edc56e315b1acfe933366c8b52844a78a4` |
+| traefik | `docker.io/traefik:v3.7.23@sha256:b6dce0b5902ca369f049d44a97f4932856472682764e2572f760694a9e61c968` |
 | trino | `trinodb/trino:484@sha256:2704eb53935af5e582d63d6033e9bf99d20c325e9b0e30b1016ef59a4773979f` |
 
 ## Cloud services (deployment targets)

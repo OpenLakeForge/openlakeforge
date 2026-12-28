@@ -13,7 +13,7 @@ variable "image" {
   description = "openlakeforge-portal image, pinned by digest (release/component-catalog.yaml, portal)."
   type        = string
   nullable    = false # a caller passing null (the local root's unset portal_image) gets the pin below
-  default     = "ghcr.io/openlakeforge/openlakeforge-portal:0.7.11@sha256:a8ec179473b0a6f4d3646311f3042ce8c2673e7e65432f56c43d61938acde371"
+  default     = "ghcr.io/openlakeforge/openlakeforge-portal:0.7.12@sha256:ba62a2974578c94335831d22c0a1e0af43c5b46afc05e04805f24a8a694f977e"
 }
 
 variable "links" {
