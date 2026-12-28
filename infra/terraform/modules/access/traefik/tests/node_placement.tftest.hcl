@@ -27,3 +27,20 @@ run "clears_kind_placement" {
     error_message = "without kind placement the ingress-ready node selector must be removed"
   }
 }
+
+run "runs_only_on_the_named_nodes" {
+  command = plan
+
+  variables {
+    kind_node_placement = false
+    node_hostnames      = ["node-2"]
+  }
+
+  assert {
+    condition = anytrue([
+      for values in helm_release.traefik.values :
+      try(yamldecode(values).affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[0].matchExpressions[0] == { key = "kubernetes.io/hostname", operator = "In", values = ["node-2"] }, false)
+    ])
+    error_message = "Traefik must run on the node the base domain points at"
+  }
+}

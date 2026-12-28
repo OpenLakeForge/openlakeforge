@@ -960,6 +960,34 @@ run "the_coredns_rewrite_needs_no_row_to_the_issuers_address" {
   }
 }
 
+# Traefik holds hostPorts, so it must run on the node the names lead to.
+run "onprem_traefik_runs_on_the_node_the_domain_points_at" {
+  command = plan
+
+  variables {
+    foundation_enabled = false
+    provider_name      = "onprem"
+    kube_context       = "k3d-olf-onprem"
+    access_tls         = "local-ca"
+    access_addresses   = ["10.20.0.12", "10.20.0.13", "10.20.0.14"]
+  }
+
+  override_data {
+    target = data.kubernetes_nodes.all
+    values = { nodes = [
+      { metadata = [{ labels = { "kubernetes.io/hostname" = "elsewhere" } }], spec = [{ taints = [] }], status = [{ addresses = [{ type = "InternalIP", address = "10.20.0.11" }] }] },
+      { metadata = [{ labels = { "kubernetes.io/hostname" = "control-plane" } }], spec = [{ taints = [{ key = "node-role.kubernetes.io/control-plane", value = "", effect = "NoSchedule" }] }], status = [{ addresses = [{ type = "InternalIP", address = "10.20.0.12" }] }] },
+      { metadata = [{ labels = { "kubernetes.io/hostname" = "matches" } }], spec = [{ taints = [] }], status = [{ addresses = [{ type = "InternalIP", address = "10.20.0.13" }] }] },
+      { metadata = [{ labels = { "kubernetes.io/hostname" = "cordoned" } }], spec = [{ taints = [{ key = "node.kubernetes.io/unschedulable", value = "", effect = "NoSchedule" }] }], status = [{ addresses = [{ type = "InternalIP", address = "10.20.0.14" }] }] },
+    ] }
+  }
+
+  assert {
+    condition     = local.access_node_hostnames == tolist(["cordoned", "matches"])
+    error_message = "only the nodes with an address of the domain, and no taint Traefik cannot pass, are chosen"
+  }
+}
+
 # Pod Security Admission labels are onprem only: a cluster defaulting to restricted still admits OLF's namespaces,
 # and kind renders none.
 run "onprem_labels_its_namespaces_with_pod_security_levels" {

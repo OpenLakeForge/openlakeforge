@@ -11,6 +11,7 @@ import json
 import os
 import platform as host_platform
 import re
+import socket
 import sys
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
@@ -322,6 +323,21 @@ def topology_variables(config: LocalDeploymentConfig) -> dict[str, str]:
 TEST_EDGE_ENV = "OLF_E2E_TEST_EDGE"
 
 
+def _domain_addresses(base_domain: str) -> list[str]:
+    """Where the domain points, seen from this machine: the root runs Traefik on the node with one of these addresses.
+    Only a warning when it does not resolve: this machine's DNS can differ from the cluster's."""
+    try:
+        found = {str(info[4][0]) for info in socket.getaddrinfo(base_domain, 443, type=socket.SOCK_STREAM)}
+    except OSError:
+        log.warn(
+            f"{base_domain} does not resolve on this machine. Point DNS A records for it and *.{base_domain} at a "
+            "node, or Traefik runs on a node you did not choose and sign-in cannot reach it."
+        )
+        return []
+    log.info(f"{base_domain} is {', '.join(sorted(found))}: Traefik runs on the node with that address, if one has it.")
+    return sorted(found)
+
+
 def access_variables(config: LocalDeploymentConfig, environ: Mapping[str, str] | None = None) -> dict[str, str]:
     """`spec.access` as the local root's inputs; absent, the root deploys no ingress."""
     access = config.context.topology.access
@@ -330,6 +346,8 @@ def access_variables(config: LocalDeploymentConfig, environ: Mapping[str, str] |
     variables = {"access_base_domain": access.base_domain, "access_tls": access.tls}
     if not access.portal_enabled:
         variables["access_portal_enabled"] = "false"
+    if not config.context.has_foundation:
+        variables["access_addresses"] = json.dumps(_domain_addresses(access.base_domain))
     if access.tls == "external":
         env = os.environ if environ is None else environ
         variables["access_trusted_proxies"] = json.dumps(list(access.trusted_proxies))
@@ -403,7 +421,7 @@ def github_connect_needed(config: LocalDeploymentConfig, tools: Toolkit, *, env:
         return False
     if not (sys.stdin.isatty() and sys.stdout.isatty() and not os.environ.get("CI")):
         return False
-    if config.cluster.name not in tools.kind.get_clusters(env=env):
+    if config.context.has_foundation and config.cluster.name not in tools.kind.get_clusters(env=env):
         return True
     result = _read_github_secret(config, tools, env=env, output="name")
     return not result.ok and "NotFound" in result.stderr

@@ -4,6 +4,7 @@ import base64
 import io
 import json
 import re
+import socket
 import tarfile
 from pathlib import Path
 
@@ -2149,3 +2150,49 @@ def test_onprem_deploys_the_query_images_a_release_stamped_and_nothing_before_on
 
     # Each image comes from its own pin.
     assert platform.query_image_variables(config, {}) == {"duckdb_query_image": _PINNED_API}
+
+
+def test_onprem_tells_the_root_where_the_domain_points(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from dataclasses import replace
+
+    from olf.common.profile import AccessSpec
+
+    access = AccessSpec(base_domain="olf.example.com", tls="local-ca")
+
+    def addresses(config: LocalDeploymentConfig) -> str | None:
+        topology = replace(config.context.topology, access=access)
+        config = replace(config, context=replace(config.context, topology=topology))
+        return platform.access_variables(config).get("access_addresses")
+
+    def resolve(*_args: object, **_kwargs: object) -> list:
+        return [(2, 1, 6, "", ("10.20.0.13", 443)), (2, 1, 6, "", ("10.20.0.13", 443))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", resolve)
+    assert json.loads(addresses(_onprem_config(tmp_path)) or "") == ["10.20.0.13"]
+    assert addresses(_config(tmp_path)) is None  # on kind Traefik holds the node kind publishes
+
+    def unresolved(*_args: object, **_kwargs: object) -> list:
+        raise socket.gaierror("no such host")
+
+    monkeypatch.setattr(socket, "getaddrinfo", unresolved)
+    capsys.readouterr()
+    assert json.loads(addresses(_onprem_config(tmp_path)) or "") == []
+    assert "olf.example.com does not resolve" in "".join(capsys.readouterr())
+
+
+@pytest.mark.parametrize(("keys", "expected"), [("id\nsecret\n", False), (None, True)], ids=["secret", "no-secret"])
+def test_onprem_connects_github_only_when_the_secret_is_absent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, keys: str | None, expected: bool
+) -> None:
+    from dataclasses import replace
+
+    _interactive(monkeypatch)
+    config = _onprem_config(tmp_path)
+    topology = replace(config.context.topology, identity=_github_config(tmp_path).context.topology.identity)
+    config = replace(config, context=replace(config.context, topology=topology, github_connect=True))
+    tools = _toolkit(_SecretRunner(keys=keys, stderr="NotFound"))
+    tools.kind.get_clusters = lambda **_k: []  # type: ignore[method-assign]  # kind never knows this cluster
+
+    assert platform.github_connect_needed(config, tools, env={}) is expected
