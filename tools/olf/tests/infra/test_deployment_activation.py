@@ -152,9 +152,7 @@ class _Kubectl:
         items = []
         for deployment in (self.helm.installed.get(namespace) or {}).get("deployments") or []:
             image = deployment["image"]
-            running = self.live_images.get(
-                (namespace, deployment["name"]), f"{image['repository']}@{image['digest']}"
-            )
+            running = self.live_images.get((namespace, deployment["name"]), f"{image['repository']}@{image['digest']}")
             if running is not None:
                 container = {"name": "dagster-user-deployments", "image": running}
                 items.append(
