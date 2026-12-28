@@ -125,12 +125,14 @@ applied, and how:
 | `local`, and `onprem` with SeaweedFS | SeaweedFS filer path TTL | `activations/<stage>/logs/v2/`, `platform/logs/v2/` |
 | `scaleway` | Bucket lifecycle rule | `activations/<stage>/logs/v2/`, `platform/logs/v2/` |
 | `aws` | Bucket lifecycle rule | `activations/<stage>/logs/k8s/` |
-| `onprem` with your own S3 store, `ovhcloud`, `azure` | Not applied | None |
+| `ovhcloud` | Bucket lifecycle rule, [not yet proven](#retention-on-ovhcloud) | `activations/<stage>/logs/v2/`, `platform/logs/v2/` |
+| `onprem` with your own S3 store, `azure` | Not applied | None |
 
-On `scaleway` and `aws` a lifecycle rule also reaches the objects already stored, so lowering `retention_days` shortens
-their life. On `aws` the bucket is versioned: an expired object can no longer be listed, and its bytes are deleted 30
-days later. The rules cover enabled stages only: the archived logs of a stage you disable stay. olf owns each bucket's
-lifecycle configuration there, so a rule added by hand is removed by the next deploy.
+On `scaleway`, `ovhcloud` and `aws` a lifecycle rule also reaches the objects already stored, so lowering
+`retention_days` shortens their life. On `aws` the bucket is versioned: an expired object can no longer be listed, and
+its bytes are deleted 30 days later. The rules cover enabled stages only: the archived logs of a stage you disable stay.
+olf owns each bucket's lifecycle configuration there, so a rule added by hand is removed by the next deploy, or on
+`ovhcloud` the next time the Job below runs.
 
 On SeaweedFS a Job in the shared namespace sets the TTL each time the platform is applied. An object written under a v2
 prefix expires that many days after it was written. Four limits:
@@ -149,6 +151,19 @@ The provider contract reports `logs.archive.retention_supported: true` where the
 `false` the value is a request only. On onprem with your own S3 store, set the expiry yourself as a lifecycle rule on
 each prefix (listed in the
 [Deployment Profile reference](../../reference/deployment-profile.md#your-own-s3-store-onprem)).
+
+### Retention on OVHcloud
+
+The Job that creates the buckets also sets their lifecycle rules. A platform deploy runs it again only when something it
+sets has changed, such as `retention_days`. OVHcloud accepted the rules in a test on an empty bucket, but no live stack
+has shown them deleting a log yet, so the provider contract still reports `retention_supported: false`.
+
+If OVHcloud refuses the rules, the deploy goes on without them, and the Job logs
+`WARNING: no lifecycle rules on bucket <name>`. To try again, delete the Job and deploy the platform. To see what it did:
+
+```bash
+kubectl logs -n olf-operator -l openlakeforge.io/job=ovhcloud-object-storage-credentials --tail=-1 | grep lifecycle
+```
 
 ## When delivery stops
 

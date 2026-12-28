@@ -19,6 +19,8 @@ POLICIES = {
     "openlakeforge-platform": '{"Statement":[{"Sid":"admin"}]}',
     "openlakeforge-dev": '{"Statement":[{"Sid":"dev"}]}',
 }
+_ABORT = {"ID": "abort", "Status": "Enabled", "Filter": {"Prefix": ""}}
+LIFECYCLES = {"dev-bronze": {"Rules": [_ABORT]}, "ops": {"Rules": [_ABORT, {"ID": "expire-alerts/history/"}]}}
 # What the module hands the shared Job: the owner is the user's description, which the Job swaps for the user's id.
 IDENTITIES = [
     {
@@ -136,12 +138,22 @@ made = api / "buckets"
 made.mkdir(exist_ok=True)
 if verb == "head-bucket":
     sys.exit(0 if (made / bucket).exists() else 255)
+if verb == "put-bucket-lifecycle-configuration":
+    if os.environ.get("FAIL_LIFECYCLE") == bucket:
+        sys.exit("An error occurred (AccessDenied)")
+    (api / f"lifecycle-{{bucket}}.json").write_text(a[a.index("--lifecycle-configuration") + 1])
+    sys.exit(0)
 (made / bucket).touch()
 """
 
 
 def _run_job(
-    tmp_path: Path, *, fail_policy_for: str = "", fail_get_in: str = "", fail_list_for: str = ""
+    tmp_path: Path,
+    *,
+    fail_policy_for: str = "",
+    fail_get_in: str = "",
+    fail_list_for: str = "",
+    fail_lifecycle_of: str = "",
 ) -> subprocess.CompletedProcess[str]:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
@@ -149,6 +161,7 @@ def _run_job(
     (bin_dir / "kubectl").write_text(f"#!{sys.executable}\n{KUBECTL}")
     (bin_dir / "curl").write_text(FAKE_CURL.format(python=sys.executable))
     (bin_dir / "aws").write_text(FAKE_AWS.format(python=sys.executable))
+    (bin_dir / "sleep").write_text("#!/bin/sh\n")
     for tool in bin_dir.iterdir():
         tool.chmod(0o755)
     # What templatefile renders: OVHcloud's fragment first, then the shared template around it.
@@ -161,6 +174,7 @@ def _run_job(
         .replace("${endpoint}", "https://s3.gra.io.cloud.ovh.net")
         .replace("${buckets}", "dev-bronze ops")
         .replace("${policies}", json.dumps(POLICIES, separators=(",", ":")))
+        .replace("${lifecycles}", json.dumps(LIFECYCLES, separators=(",", ":")))
     )
     script = (
         SHARED.read_text()
@@ -177,6 +191,7 @@ def _run_job(
         "FAIL_POLICY": fail_policy_for,
         "FAIL_GET": fail_get_in,
         "FAIL_LIST": fail_list_for,
+        "FAIL_LIFECYCLE": fail_lifecycle_of,
     }
     return subprocess.run(["sh", "-ec", script], env=env, capture_output=True, text=True)
 
@@ -210,8 +225,10 @@ def test_each_identity_gets_a_user_then_its_policy_then_its_key_and_the_buckets_
     assert [call for call in calls if call.startswith("aws")] == [
         f"aws head-bucket dev-bronze as {platform['AWS_ACCESS_KEY_ID']}",
         f"aws create-bucket dev-bronze as {platform['AWS_ACCESS_KEY_ID']}",
+        f"aws put-bucket-lifecycle-configuration dev-bronze as {platform['AWS_ACCESS_KEY_ID']}",
         f"aws head-bucket ops as {platform['AWS_ACCESS_KEY_ID']}",
         f"aws create-bucket ops as {platform['AWS_ACCESS_KEY_ID']}",
+        f"aws put-bucket-lifecycle-configuration ops as {platform['AWS_ACCESS_KEY_ID']}",
     ]
 
 
@@ -231,6 +248,30 @@ def test_a_rerun_finds_its_users_by_description_and_rotates_nothing(tmp_path: Pa
     assert imports == ["POST /user/100/policy", "POST /user/101/policy"]
     assert not any(call.startswith("aws create-bucket") for call in calls)
     assert "Bucket ops exists" in second.stdout
+
+
+def _lifecycle(tmp_path: Path, bucket: str) -> dict:
+    return json.loads((tmp_path / f"api/lifecycle-{bucket}.json").read_text())
+
+
+def test_each_bucket_gets_its_own_lifecycle_rules_one_that_already_exists_included(tmp_path: Path) -> None:
+    (tmp_path / "api/buckets").mkdir(parents=True)
+    (tmp_path / "api/buckets/ops").touch()
+
+    result = _run_job(tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert "Bucket ops exists" in result.stdout
+    assert {bucket: _lifecycle(tmp_path, bucket) for bucket in LIFECYCLES} == LIFECYCLES
+
+
+def test_refused_lifecycle_rules_are_a_warning_and_the_other_buckets_still_get_theirs(tmp_path: Path) -> None:
+    result = _run_job(tmp_path, fail_lifecycle_of="dev-bronze")
+
+    assert result.returncode == 0, result.stderr
+    assert "WARNING: no lifecycle rules on bucket dev-bronze" in result.stderr
+    assert "Set the lifecycle rules of bucket dev-bronze" not in result.stdout
+    assert _lifecycle(tmp_path, "ops") == LIFECYCLES["ops"]
 
 
 def test_a_user_of_another_deployment_or_a_deleted_one_is_not_reused(tmp_path: Path) -> None:
