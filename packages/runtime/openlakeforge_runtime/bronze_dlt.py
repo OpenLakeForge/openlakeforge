@@ -25,6 +25,30 @@ from openlakeforge_runtime.bronze_csv import BronzeLoadResult
 
 __all__ = ["load_dlt_source"]
 
+# orjson, which dlt writes rows with, can write past its buffer from about 30 lists directly inside one
+# another (CVE-2026-120506, no fixed release). Delete this limit and its check once the lock has a fixed orjson.
+MAX_NESTED_LISTS = 16
+
+
+def _refuse_deep_lists(value: Any, lists: int = 0) -> Any:
+    """`value` unchanged, or an error when it holds more than `MAX_NESTED_LISTS` lists directly inside one another.
+
+    An object in between resets the count, as it does in orjson.
+    shortcut: does not look inside models or dataclasses, extend it if a connector yields them with free-form fields.
+    """
+    if isinstance(value, dict):
+        children, lists = value.values(), 0
+    elif isinstance(value, list | tuple):
+        children, lists = value, lists + 1
+        if lists > MAX_NESTED_LISTS:
+            raise ValueError(f"a row holds more than {MAX_NESTED_LISTS} lists directly inside one another")
+    else:
+        return value
+    for child in children:
+        if isinstance(child, dict | list | tuple):
+            _refuse_deep_lists(child, lists)
+    return value
+
 
 def _declared_cursor(resource: Any) -> str | None:
     wrapper = resource.incremental
@@ -104,7 +128,8 @@ def load_dlt_source(
     connector declares the cursor with `dlt.sources.incremental`, on the column
     the descriptor names. Nothing here drops Bronze: a full refresh rebuilds
     Silver and Gold from the batches already landed, so the cursor and every
-    file survive it.
+    file survive it. A row with more than `MAX_NESTED_LISTS` lists directly inside
+    one another fails the load.
 
     The loader contract is `load_<source>_entities_to_bronze(resources)`.
     """
@@ -117,6 +142,7 @@ def load_dlt_source(
     for name in resources:
         load = declared.load_of(name)
         resource = selected.resources[name]
+        resource.add_map(_refuse_deep_lists)
         if not load.incremental:
             resource.apply_hints(write_disposition="replace")
             continue

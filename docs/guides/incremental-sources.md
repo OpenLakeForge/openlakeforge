@@ -62,7 +62,8 @@ The connector lives in `lakehouse_code/bronze/shop/dlt/shop.py`. It is a dlt
 source whose incremental resources declare their cursor with
 `dlt.sources.incremental`, on the column `source.yaml` names. A loader runs it
 through `openlakeforge_runtime.bronze_dlt.load_dlt_source`, which applies the declared modes and
-refuses a cursor that differs from the descriptor.
+refuses a cursor that differs from the descriptor. It also fails on a row with more than 16 lists
+directly inside one another, which the JSON library dlt uses cannot write safely.
 
 `openlakeforge_runtime.bronze_incremental` holds the two read patterns most sources fit, so the
 connector keeps only the request, the query and the row shape:
