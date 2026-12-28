@@ -194,6 +194,8 @@ entry per table:
   included. The bytes leave out the snapshots' manifest lists. A dry run counts
   only the files nothing references yet, without their size. Trino never
   reports them.
+- `manifests_before`, `manifests_after`: Bergman [merged the table's
+  manifests](#manifests). A dry run gives only the first.
 - `notes`: why Bergman left something undone. It deletes nothing of a table
   with `gc.enabled=false`. A commit that lost to a concurrent write is also
   noted; the next run retries.
@@ -226,6 +228,20 @@ after 7 days on `local`, `onprem` with SeaweedFS, `scaleway` and `aws`; on
 [your own S3 store](../reference/deployment-profile.md#your-own-s3-store-onprem) you
 set that rule yourself.
 
+### Manifests
+
+A manifest lists data files, and every read and commit goes through all those of
+the current snapshot. When a table has at least 10 small ones, Bergman merges
+them, on every run and whatever `compact` says. This matters for Gold on Polars:
+until PyIceberg releases
+[its fix](https://github.com/apache/iceberg-python/issues/4165), each build leaves
+one manifest that lists only deleted files, and expiring snapshots cannot remove
+it. The merge changes no data file and adds one snapshot. A build in progress
+retries its commit on the merged table.
+
+The `trino` engine does not merge manifests, so there they keep adding up for
+Gold on Polars.
+
 ### How it is tested
 
 The full e2e suite (`olf infra e2e run --suite full`) launches the job
@@ -242,7 +258,8 @@ left it.
 Without a cluster,
 [`test_iceberg_maintenance_bergman.py`](../../tools/olf/tests/runtime/test_iceberg_maintenance_bergman.py)
 runs the Bergman the image pins over simulated weeks of local tables, and shows what the live run cannot: storage
-stops growing, an interrupted write is removed only after 7 days, and a slow write still commits. The `trino`
+stops growing, the manifests of a table replaced as dbt-polars does stay under 16, an interrupted write is removed
+only after 7 days, and a slow write still commits. The `trino`
 engine has no such test.
 
 ### Time travel after maintenance
@@ -261,6 +278,7 @@ The limits:
   rules holds it.
 - One build can add several snapshots, so 10 snapshots can be fewer than 10
   builds. On DuckDB only the last snapshot of a build holds its whole result.
+  Merging manifests and compaction each add one too, with the same rows.
 - A larger `older_than_days` or `retain_last` keeps more, for the layer that sets
   it. Lowering one again shortens the guarantee: the next run expires what the
   new value no longer covers. Values below the defaults are refused.
