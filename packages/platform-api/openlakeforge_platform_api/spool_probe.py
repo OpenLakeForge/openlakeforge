@@ -1,7 +1,8 @@
 """The log collector's spool probe (ADR 0022, decision 2): the sidecar that measures the S3 output's `store_dir`.
 
 It runs next to Fluent Bit in the collector pod, reads the shared state volume read-only and serves two numbers per
-stage over HTTP: the age of the oldest file and the bytes held. It writes nothing and holds no credential. The
+stage over HTTP: the age of the oldest file and the bytes held, plus whether Fluent Bit answers its health check on
+localhost. It writes nothing and holds no credential. The
 platform API reads it and classifies the numbers with `openlakeforge_core.archive_health`, which also parses the
 report.
 
@@ -15,14 +16,19 @@ import argparse
 import json
 import re
 import time
+import urllib.request
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
+from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
 PORT = 2021
 PATH = "/spool"
+FLUENT_BIT_HEALTH_URL = "http://127.0.0.1:2020/api/v1/health"
+# The kubelet gives this sidecar's readiness probe one second, and this check is made inside it.
+_HEALTH_TIMEOUT_SECONDS = 0.5
 # The plugin moves files whose retries are exhausted here; they have left the spool's size budget, so counting
 # them would report a full spool for data the plugin already gave up on [T: directory name, ADR 0022].
 QUARANTINE_DIR = "quarantine"
@@ -69,7 +75,18 @@ def scan_stage(directory: Path, *, now: float) -> tuple[float | None, int]:
     return oldest, size
 
 
-def build_report(root: Path, stages: Mapping[str, str], limit_bytes: int, *, now: float) -> dict[str, Any]:
+def fluent_bit_healthy(url: str) -> bool:
+    try:
+        # urlopen raises for any status of 400 or more, which is how Fluent Bit reports itself unhealthy.
+        with urllib.request.urlopen(url, timeout=_HEALTH_TIMEOUT_SECONDS):
+            return True
+    except (OSError, HTTPException):
+        return False
+
+
+def build_report(
+    root: Path, stages: Mapping[str, str], limit_bytes: int, *, now: float, health_url: str = FLUENT_BIT_HEALTH_URL
+) -> dict[str, Any]:
     report: dict[str, Any] = {}
     for stage, name in stages.items():
         try:
@@ -82,17 +99,21 @@ def build_report(root: Path, stages: Mapping[str, str], limit_bytes: int, *, now
     return {
         "observed_at": datetime.fromtimestamp(now, UTC).isoformat(),
         "limit_bytes": limit_bytes,
+        "fluent_bit_healthy": fluent_bit_healthy(health_url),
         "stages": report,
     }
 
 
-def _handler(root: Path, stages: Mapping[str, str], limit_bytes: int) -> type[BaseHTTPRequestHandler]:
+def _handler(
+    root: Path, stages: Mapping[str, str], limit_bytes: int, *, health_url: str = FLUENT_BIT_HEALTH_URL
+) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             if self.path != PATH:
                 self.send_error(404)
                 return
-            body = json.dumps(build_report(root, stages, limit_bytes, now=time.time())).encode()
+            report = build_report(root, stages, limit_bytes, now=time.time(), health_url=health_url)
+            body = json.dumps(report).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))

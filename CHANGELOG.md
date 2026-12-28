@@ -159,6 +159,8 @@ for how a release is cut and verified.
 
 ### Fixed
 
+- `log-archive.newest-object` no longer warns for a stage that logged nothing, when every collector pod is shown
+  running with an empty spool for it.
 - `olf infra github connect` restarts Dex after it replaced the GitHub App's Secret. Dex kept
   the old credentials, so signing in led to a GitHub 404 until someone restarted it.
 - `olf infra backup` works on `local` and `onprem` for a `full` deployment without

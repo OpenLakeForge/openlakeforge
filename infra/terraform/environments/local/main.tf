@@ -660,7 +660,8 @@ module "platform_api" {
   # The FQN root of each governed stage's tables in OpenMetadata, as the quality reconciler is given it.
   openmetadata_databases = { for name in keys(local.governed_stages) : name => local.stage_catalog_contracts[name].catalog_database_fqn }
   # The collector's spool probes (ADR 0022, decision 2), read over F42.
-  log_collector_probe_url = module.log_collector.probe_url
+  log_collector_probe_url  = module.log_collector.probe_url
+  log_collector_daemon_set = module.log_collector.daemon_set
   # Polaris's management port, read over F43 (readiness only, no credential).
   polaris_health_url = module.polaris.health_url
   # The metrics read path (ADR 0024), over F45; Slim renders it disabled.

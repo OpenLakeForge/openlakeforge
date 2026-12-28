@@ -10,6 +10,7 @@ from openlakeforge_core import (
     evaluate_newest_object,
     evaluate_spool_age,
     evaluate_spool_size,
+    stage_is_idle,
 )
 
 NOW = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
@@ -131,3 +132,45 @@ def test_a_stale_newest_object_listing_is_unknown() -> None:
     signal = evaluate_newest_object("dev", timedelta(minutes=1), observed_at=NOW - MAX_AGE, now=NOW, max_age=MAX_AGE)
 
     assert signal.state is HealthState.UNKNOWN
+
+
+def _quiet(**changes: object) -> SpoolObservation:
+    fields: dict = {"oldest_file_age": None, "size_bytes": 0, "fluent_bit_healthy": True, **changes}
+    return SpoolObservation("dev", fields.pop("observed_at", NOW), limit_bytes=LIMIT, **fields)
+
+
+def _idle(observations: list[SpoolObservation], *, unanswered: int = 0, desired: int | None = 1) -> bool:
+    return stage_is_idle("dev", observations, unanswered=unanswered, desired_pods=desired, now=NOW, max_age=MAX_AGE)
+
+
+def test_a_stage_is_idle_when_every_wanted_collector_is_alive_with_nothing_to_send() -> None:
+    assert _idle([_quiet(), _quiet()], desired=2)
+
+
+@pytest.mark.parametrize(
+    ("observations", "unanswered", "desired"),
+    [
+        ([], 0, 0),
+        ([_quiet()], 1, 1),
+        ([_quiet()], 0, 2),
+        ([_quiet()], 0, None),
+        ([_quiet(oldest_file_age=timedelta(0))], 0, 1),
+        ([_quiet(unreadable=True)], 0, 1),
+        ([_quiet(observed_at=NOW - MAX_AGE)], 0, 1),
+        ([_quiet(fluent_bit_healthy=False)], 0, 1),
+    ],
+)
+def test_any_doubt_means_the_stage_is_not_proven_idle(
+    observations: list[SpoolObservation], unanswered: int, desired: int | None
+) -> None:
+    assert not _idle(observations, unanswered=unanswered, desired=desired)
+
+
+@pytest.mark.parametrize(
+    ("age", "state"),
+    [(timedelta(hours=2), HealthState.HEALTHY), (None, HealthState.UNKNOWN)],
+)
+def test_idleness_excuses_a_late_object_but_not_a_missing_one(age: timedelta | None, state: HealthState) -> None:
+    signal = evaluate_newest_object("dev", age, observed_at=NOW, now=NOW, max_age=MAX_AGE, idle=True)
+
+    assert signal.state is state

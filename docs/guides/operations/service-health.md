@@ -71,8 +71,9 @@ does not prove a write is durable.
 ### log-archive.spool-age, log-archive.spool-size and log-archive.newest-object
 
 Archive delivery has stopped or is late (ADR 0022). `spool-age` and `spool-size` come from the collector pods;
-`newest-object` lists the archive and covers a collector that is down. A stage that logs nothing reads like a stalled
-one. Check that the collector pods run and that `object-store.list` is not failing. Logs already archived stay
+`newest-object` lists the archive and covers a collector that is down. It stays `healthy` for a stage that logged
+nothing new, as long as every collector can be shown to be running with nothing to send. Check that the collector pods
+run and that `object-store.list` is not failing. Logs already archived stay
 readable with `olf logs` while delivery is down.
 
 ### quality-sync.publication

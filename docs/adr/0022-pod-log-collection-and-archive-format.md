@@ -148,8 +148,9 @@ signals, their thresholds and the spool probe are in
 - Some lines can be lost without an indicator, and which data is discarded at
   the spool limit is not promised ([what
   survives](../guides/operations/log-archive.md#what-survives)).
-- A stage whose pods log nothing reads like a stalled collector on the newest
-  object signal, which is not computed for the platform prefix.
+- A late newest object reads healthy only where every collector pod the
+  DaemonSet wants is shown alive with an empty spool for the stage; the signal
+  is not computed for the platform prefix.
 - The API's one log reader key covers every stage's archive and the platform's,
   so its permission matrix is all that separates their readers.
 - No workload sets `openlakeforge.io/domain` or `openlakeforge.io/product` yet,

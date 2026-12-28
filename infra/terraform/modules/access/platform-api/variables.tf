@@ -331,6 +331,12 @@ variable "log_collector_probe_url" {
   default     = null
 }
 
+variable "log_collector_daemon_set" {
+  description = "The log collector's DaemonSet as <namespace>/<name>. The API gets `get` on that one object, to tell an idle stage from a missing collector pod. Null grants nothing."
+  type        = string
+  default     = null
+}
+
 variable "polaris_health_url" {
   description = "Base URL of Polaris's management port; the service probe reads /q/health/ready from it without a credential, over F43. Null leaves the Polaris signal disabled."
   type        = string

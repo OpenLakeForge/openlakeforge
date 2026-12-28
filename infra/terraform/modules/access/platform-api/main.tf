@@ -30,7 +30,8 @@ locals {
     stage_namespaces = var.probe_namespaces
     trino_urls       = var.trino_urls
     # The log collector's spool probes (ADR 0022, decision 2), over F42.
-    log_collector_probe_url = var.log_collector_probe_url
+    log_collector_probe_url  = var.log_collector_probe_url
+    log_collector_daemon_set = var.log_collector_daemon_set
     # Polaris's readiness check on its management port (ADR 0021, decision 7), over F43.
     polaris_health_url     = var.polaris_health_url
     openmetadata_url       = var.openmetadata_url

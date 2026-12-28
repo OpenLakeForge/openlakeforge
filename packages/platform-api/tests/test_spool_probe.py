@@ -6,7 +6,7 @@ import threading
 import urllib.request
 from collections.abc import Iterator
 from datetime import timedelta
-from http.server import ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -80,6 +80,48 @@ def test_a_report_parses_into_observations(tmp_path: Path) -> None:
 def test_a_malformed_report_is_refused(payload: dict[str, object]) -> None:
     with pytest.raises(ValueError, match="malformed"):
         parse_spool_report(payload)
+
+
+class _Health(BaseHTTPRequestHandler):
+    status = 200
+
+    def do_GET(self) -> None:
+        self.send_response(self.status)
+        self.end_headers()
+
+    def log_message(self, format: str, *args: Any) -> None:
+        pass
+
+
+@pytest.mark.parametrize(("status", "healthy"), [(200, True), (500, False), (None, False)])
+def test_the_report_says_whether_fluent_bit_answers_its_health_check(
+    tmp_path: Path, status: int | None, healthy: bool
+) -> None:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), type("Health", (_Health,), {"status": status}))
+    url = f"http://127.0.0.1:{server.server_address[1]}/api/v1/health"
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    if status is None:
+        server.shutdown()
+        server.server_close()
+    try:
+        report = spool_probe.build_report(tmp_path, {"dev": "spool-dev"}, 1, now=NOW, health_url=url)
+    finally:
+        if status is not None:
+            server.shutdown()
+            server.server_close()
+
+    assert parse_spool_report(report)[0].fluent_bit_healthy is healthy
+
+
+def test_a_report_from_an_older_probe_does_not_vouch_for_fluent_bit() -> None:
+    payload = {
+        "observed_at": "2026-11-16T00:00:00+00:00",
+        "limit_bytes": 1,
+        "stages": {"dev": {"oldest_file_age_seconds": None, "size_bytes": 0}},
+    }
+
+    assert parse_spool_report(payload)[0].fluent_bit_healthy is False
 
 
 def test_a_report_without_a_zone_is_refused() -> None:

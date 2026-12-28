@@ -62,6 +62,7 @@ from .archive_health import (
     evaluate_spool_age,
     evaluate_spool_size,
     parse_spool_report,
+    stage_is_idle,
 )
 from .descriptors import (
     SOURCE_API_VERSION,
@@ -213,6 +214,7 @@ __all__ = [
     "evaluate_newest_object",
     "evaluate_spool_age",
     "parse_spool_report",
+    "stage_is_idle",
     "evaluate_spool_size",
     "AlertEvent",
     "ALERT_POLICY",
