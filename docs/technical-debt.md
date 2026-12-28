@@ -79,7 +79,6 @@ Work that this repository owns, mostly on operational maturity.
 | An idle stage looks like a stalled log collector | The newest-object signal ages when nothing is logged, so a stage with no activity warns | Compare it with the collector's own spool signal before warning |
 | The metrics footprint is measured on `small` only | Requests and limits for `medium` and `large` are estimates, and the Slim baseline was taken at rest ([measurements](reference/metrics.md#measured-over-24-hours)) | A 24-hour run of `medium` and `large` on hardware that holds them and a 24-hour Slim baseline, then the resize in ADR 0024 D9 |
 | OpenMetadata assets are seeded by REST calls | An asset removed from Git can stay in OpenMetadata, and nothing checks the result of a crawl. Table registration itself is a decision (ADR 0007 D5) | Remove stale managed assets; check the catalog after a crawl |
-| `olf infra project status` compares Helm values, not the running workload | A direct Kubernetes edit of the user deployment's image leaves the values unchanged, so the stage still reads as active | Compare the image and labels of the Deployment too |
 | The deprecated single-DEV artifacts path remains † | A legacy deployment can differ from its recorded activation. | Remove the path when no supported upgrade needs it |
 | SeaweedFS's Filer and Master UIs have no sign-in | Reachable by port-forward on `local` only | Keep them local, or put them behind the perimeter |
 

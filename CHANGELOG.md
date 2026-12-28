@@ -159,6 +159,9 @@ for how a release is cut and verified.
 
 ### Fixed
 
+- `olf infra project status` reports `drifted`, and a redeploy rolls out again, when a code location's
+  Deployment is gone or runs another image than the release installed, for example after
+  `kubectl set image`.
 - `olf infra github connect` restarts Dex after it replaced the GitHub App's Secret. Dex kept
   the old credentials, so signing in led to a GitHub 404 until someone restarted it.
 - `olf infra backup` works on `local` and `onprem` for a `full` deployment without
