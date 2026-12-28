@@ -38,5 +38,4 @@ images:
   - {name: traefik, owner: malon64, expired_at: 2027-02-15, statement: "docker.io/traefik:v3.7.23, the newest 3.7 release, scanned 2026-12-28 (Trivy 0.76.1): 3 fixable HIGH, no CRITICAL, all CVE-2026-124747 in Alpine 3.25.1 busybox, busybox-binsh and ssl_client 1.38.0-r9 (fixed 1.38.0-r12), a heap overflow in BusyBox wget's FTP resume; the CVE-2026-140044, CVE-2026-107494 and CVE-2026-124709 findings of v3.7.19 are gone. v3.8.3 and alpine:3.25 itself have the same 3 (checked 2026-12-28), so no Traefik build has the fix yet; clears when Docker Hub rebuilds traefik on an alpine:3.25 with busybox 1.38.0-r12 or later, then repin the digest and delete this entry (#1569); accepted by the maintainer 2026-12-28"}
 
 # CodeQL alerts, keyed "<rule id>:<path>"; triage each as a fix or a dismissal in GitHub.
-codeql:
-  - {name: "py/insecure-protocol:tools/olf/olf/infra/e2e/github_stub.py", owner: malon64, expired_at: 2027-01-15, statement: "alert 19, SSLContext(PROTOCOL_TLS_SERVER) without a minimum version in the e2e GitHub stub; fixed by setting TLS 1.2 as the minimum, to be deleted when main's CodeQL scan closes the alert; accepted by the maintainer 2026-12-15"}
+codeql: []
