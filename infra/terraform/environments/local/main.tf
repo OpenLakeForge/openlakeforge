@@ -722,6 +722,19 @@ resource "terraform_data" "platform_api_probe_grant" {
   }
 }
 
+locals {
+  # A tainted node cannot run Traefik. The node.kubernetes.io taints are passing states (cordoned, not ready, disk
+  # pressure): the names still lead there, so moving Traefik away would not make it reachable.
+  access_node_hostnames = sort([
+    for node in data.kubernetes_nodes.all.nodes : node.metadata[0].labels["kubernetes.io/hostname"]
+    if length(setintersection(var.access_addresses, [for address in node.status[0].addresses : address.address])) > 0
+    && length([
+      for taint in try(node.spec[0].taints, []) : taint
+      if taint.effect != "PreferNoSchedule" && !startswith(taint.key, "node.kubernetes.io/")
+    ]) == 0
+  ])
+}
+
 module "traefik" {
   source = "../../modules/access/traefik"
   count  = local.access_enabled ? 1 : 0
@@ -733,6 +746,7 @@ module "traefik" {
   route_tls          = local.route_tls
   # Only kind labels a node ingress-ready; without a foundation Traefik takes any worker.
   kind_node_placement = var.foundation_enabled
+  node_hostnames      = local.access_node_hostnames
   trusted_proxies     = var.access_tls == "external" ? var.access_trusted_proxies : []
   # e2e fixture only: the customer's edge, in front of this Traefik.
   test_edge = var.access_tls == "external" && var.access_test_edge ? {

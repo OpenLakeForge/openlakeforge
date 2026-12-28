@@ -172,6 +172,12 @@ for how a release is cut and verified.
 - `olf infra project status` reports `drifted`, and a redeploy rolls out again, when a code location's
   Deployment is gone or runs another image than the release installed, for example after
   `kubectl set image`.
+- On `onprem` with `spec.access`, Traefik runs on the node your `base_domain` points at. It ran on
+  any worker, so the address to put in DNS was only known after a first deploy that failed. The next
+  deploy may move Traefik to that node. A domain that leads to no node, such as a load balancer,
+  keeps the old placement.
+- On `onprem`, `olf infra deploy` in a terminal no longer creates a new GitHub App on every run
+  when the Secret already exists.
 - On `scaleway` and `ovhcloud` with published access, the first `olf infra deploy` asks for the
   platform's public address before it stops for `olf infra github connect`, prints it and names the
   `sslip.io` domain that fits it. The address was only known after a deploy with a placeholder

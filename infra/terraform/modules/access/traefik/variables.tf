@@ -63,6 +63,12 @@ variable "kind_node_placement" {
   default     = true
 }
 
+variable "node_hostnames" {
+  description = "The kubernetes.io/hostname labels of the nodes Traefik may run on: the ones the base domain points at. Empty lets it schedule on any worker."
+  type        = list(string)
+  default     = []
+}
+
 variable "route_tls" {
   description = "Whether routes terminate TLS on the websecure entrypoint. False serves them over plain HTTP on web (spec.access.tls none): no certificate, no tls block."
   type        = bool
