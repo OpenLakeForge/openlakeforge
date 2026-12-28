@@ -4,11 +4,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from _cloud_support import FakeCloudBackend
+from _cloud_support import FakeCloudBackend, published_access_config
 from _tooling_support import RecordingRunner, _ok, _toolkit
 
 from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import DeploymentPreconditionError
+from olf.common.profile import Provider
 from olf.common.tooling.process import CommandResult
 from olf.infra.deployment.cloud import teardown
 from olf.infra.deployment.cloud.backend import FoundationFacts
@@ -203,3 +204,15 @@ def test_destroy_does_not_ask_when_every_bucket_is_empty(tmp_path: Path) -> None
     teardown.platform_down(_config(tmp_path), _toolkit(runner), backend, _FACTS, env={}, confirm_empty=None)
 
     assert "hook(empty_buckets=False, writers_stopped=True)" in backend.calls
+
+
+def test_platform_down_releases_the_public_address_after_the_destroy(tmp_path: Path) -> None:
+    runner = RecordingRunner(_ok())
+    config = published_access_config(tmp_path, Provider.SCALEWAY)
+
+    teardown.platform_down(config, _toolkit(runner), FakeCloudBackend(scope="scaleway"), _FACTS, env={})
+
+    commands = [" ".join(call.argv) for call in runner.calls]
+    destroyed = next(i for i, c in enumerate(commands) if c.startswith("terraform") and " destroy " in c)
+    released = next(i for i, c in enumerate(commands) if "delete service traefik -n olf-system" in c)
+    assert released > destroyed

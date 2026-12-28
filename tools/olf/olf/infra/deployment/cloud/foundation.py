@@ -17,6 +17,7 @@ from olf.common.profile import KUBERNETES_LATEST
 from olf.common.tooling.kubectl import KubeContextUnreachableError
 from olf.common.tooling.terraform import declares_remote_backend
 from olf.common.tooling.toolkit import Toolkit
+from olf.infra.deployment.cloud.address import release_public_address
 from olf.infra.deployment.cloud.backend import CloudBackend, FoundationFacts, output_raw_or_empty
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.cloud.state import init_terraform, local_foundation_state_missing
@@ -231,6 +232,8 @@ def _require_platform_gone(
                 "foundation without knowing whether platform resources remain. Re-run with --force once you "
                 "have confirmed the platform is removed."
             )
+        # A deploy that stopped before the platform leaves only this behind.
+        release_public_address(config, tools, facts, env=env)
 
 
 def require_foundation_facts(

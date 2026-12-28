@@ -159,6 +159,11 @@ for how a release is cut and verified.
 
 ### Fixed
 
+- On `scaleway` and `ovhcloud` with published access, the first `olf infra deploy` asks for the
+  platform's public address before it stops for `olf infra github connect`, prints it and names the
+  `sslip.io` domain that fits it. The address was only known after a deploy with a placeholder
+  Secret and domain, which then failed at its last step. A deploy whose domain does not point at the
+  address warns first.
 - `log-archive.newest-object` no longer warns for a quiet stage, when every collector pod is shown running with no
   upload overdue. On Scaleway and OVHcloud the platform API now reads the collector's probe, which also turns on
   `log-archive.spool-age` and `log-archive.spool-size` there.

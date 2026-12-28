@@ -111,31 +111,33 @@ olf infra deploy
 `olf infra state status` shows the bucket, its versioning and which scopes
 hold a state or a lock. Creating the cluster takes most of the time.
 
-**Published access.** After the platform phase, point two DNS A records,
-`<base_domain>` and `*.<base_domain>`, at the Traefik LoadBalancer IP. Use
-DNS only, with no CDN proxy in front. Read the IP with `olf`'s own kubectl and
-the deployment's kubeconfig (from a source checkout, the kubeconfig is
-`<project>/.tmp/kubeconfigs/scaleway.yaml` instead; see
-[`--kubeconfig-path`](../../reference/cli.md)):
+**Published access** takes two deploys, because your names must point at an address
+Scaleway chooses:
+
+1. `olf infra deploy` creates the cluster and the platform's LoadBalancer, prints
+   its public address, then stops because GitHub sign-in is not connected yet.
+2. Point two DNS A records, `<base_domain>` and `*.<base_domain>`, at that
+   address. Use DNS only, with no CDN proxy in front. With no domain of your own,
+   set `base_domain` to the `<ip-with-dashes>.sslip.io` name `olf` prints; use it
+   for test sessions only.
+3. `olf infra github connect` creates the GitHub App for that domain: see
+   [Connect GitHub](../identity/connect-github.md#scaleway-and-ovhcloud).
+4. `olf infra deploy` again. It keeps the address, and warns first if your names
+   do not point at it yet.
+
+The LoadBalancer is billed from the first deploy until `olf infra destroy`.
+
+Certificates are issued once the names resolve. A `.dev` or other
+HSTS-preloaded domain is refused by browsers until its certificate exists. If
+challenges stay pending with `no such host`, restart CoreDNS with `olf`'s own kubectl and the deployment's kubeconfig (from a
+source checkout, the kubeconfig is `<project>/.tmp/kubeconfigs/scaleway.yaml`
+instead; see [`--kubeconfig-path`](../../reference/cli.md)):
 
 ```bash
 KUBECTL="$(olf toolchain path kubectl)"
 export KUBECONFIG=~/.openlakeforge/state/scaleway/kubeconfig.yaml
-"$KUBECTL" -n olf-system get svc traefik
-```
-
-Certificates are issued once the names resolve. A `.dev` or other
-HSTS-preloaded domain is refused by browsers until its certificate exists. If
-challenges stay pending with `no such host`, restart CoreDNS, in the same shell:
-
-```bash
 "$KUBECTL" -n kube-system rollout restart deployment coredns
 ```
-
-**GitHub sign-in.** Published access needs `spec.identity`. The first
-`olf infra deploy` stops before the platform; run `olf infra github connect`,
-then deploy again, as in
-[Connect GitHub](../identity/connect-github.md#scaleway-and-ovhcloud).
 
 ## 5. Open and validate the platform
 
