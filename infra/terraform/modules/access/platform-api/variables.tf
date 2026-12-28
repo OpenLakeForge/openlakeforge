@@ -332,7 +332,7 @@ variable "log_collector_probe_url" {
 }
 
 variable "log_collector_daemon_set" {
-  description = "The log collector's DaemonSet as <namespace>/<name>. The API gets `get` on that one object, to tell an idle stage from a missing collector pod. Null grants nothing."
+  description = "The log collector's DaemonSet as <namespace>/<name>. The API gets `get` on that one object, to tell a quiet stage from a missing collector pod. Null grants nothing."
   type        = string
   default     = null
 }

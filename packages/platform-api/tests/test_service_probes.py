@@ -34,7 +34,7 @@ from _probe_fakes import (
 )
 from botocore.config import Config
 from botocore.exceptions import ClientError, EndpointConnectionError
-from openlakeforge_core import HealthState, Signal, SignalKind, SpoolObservation
+from openlakeforge_core import ArchiveThresholds, HealthState, Signal, SignalKind, SpoolObservation
 from openlakeforge_core.quality_sync import PublicationThresholds
 from openlakeforge_services.dagster import DagsterTransientError
 
@@ -648,12 +648,18 @@ def late_newest_object(
     return by_component(read.probe(targets))["log-archive.newest-object"]
 
 
-def test_an_idle_stage_is_healthy_and_keeps_when_it_last_logged() -> None:
+def test_a_quiet_stage_is_healthy_and_keeps_when_it_last_logged() -> None:
     signal = late_newest_object([spool(), spool()], desired=2)
 
     assert signal.state is HealthState.HEALTHY
-    assert "logged nothing new" in signal.reason
+    assert "no upload is overdue" in signal.reason
     assert signal.last_success_at == NOW - timedelta(hours=2)
+
+
+def test_a_line_still_waiting_for_its_upload_does_not_turn_a_quiet_stage_critical() -> None:
+    signal = late_newest_object([spool(age=timedelta(minutes=1), size=10)])
+
+    assert signal.state is HealthState.HEALTHY
 
 
 @pytest.mark.parametrize(
@@ -662,15 +668,16 @@ def test_an_idle_stage_is_healthy_and_keeps_when_it_last_logged() -> None:
         {"observations": [spool()], "unanswered": 1},
         {"observations": [spool()], "desired": 2},
         {"observations": [spool()], "desired": None},
-        {"observations": [spool(age=timedelta(minutes=1), size=10)]},
+        {"observations": [spool(age=ArchiveThresholds().spool_age_warning, size=10)]},
+        {"observations": [spool(), spool(age=timedelta(minutes=40), size=10)], "desired": 2},
         {"observations": [spool(unreadable=True)]},
         {"observations": [spool(seen=NOW - timedelta(minutes=5))]},
         {"observations": [spool(fluent_bit_healthy=False)]},
         {"observations": [spool()], "denied": True},
     ],
-    ids=["unanswered", "missing-pod", "no-status", "not-empty", "unreadable", "stale", "fluent-bit-down", "refused"],
+    ids="unanswered missing-pod no-status at-warning-age one-overdue unreadable stale fluent-bit-down refused".split(),
 )
-def test_a_stage_not_proven_idle_keeps_its_late_reading(doubt: dict[str, Any]) -> None:
+def test_a_late_object_that_cannot_be_excused_keeps_its_reading(doubt: dict[str, Any]) -> None:
     signal = late_newest_object(**doubt)
 
     assert signal.state is HealthState.CRITICAL

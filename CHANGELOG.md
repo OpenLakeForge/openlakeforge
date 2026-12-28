@@ -159,8 +159,9 @@ for how a release is cut and verified.
 
 ### Fixed
 
-- `log-archive.newest-object` no longer warns for a stage that logged nothing, when every collector pod is shown
-  running with an empty spool for it.
+- `log-archive.newest-object` no longer warns for a quiet stage, when every collector pod is shown running with no
+  upload overdue. On Scaleway and OVHcloud the platform API now reads the collector's probe, which also turns on
+  `log-archive.spool-age` and `log-archive.spool-size` there.
 - `olf infra github connect` restarts Dex after it replaced the GitHub App's Secret. Dex kept
   the old credentials, so signing in led to a GitHub 404 until someone restarted it.
 - `olf infra backup` works on `local` and `onprem` for a `full` deployment without

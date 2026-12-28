@@ -156,7 +156,7 @@ class Settings:
     # decision 2). Without it the spool signals are `disabled`.
     log_collector_probe_url: str | None = None
     # The collector's DaemonSet as `<namespace>/<name>`, which the Role Terraform grants names. The newest-object signal
-    # reads how many pods it wants before it calls a silent stage idle.
+    # reads how many pods it wants before it excuses a late newest object.
     log_collector_daemon_set: str | None = None
     # The catalog's management base URL; the health probe appends /q/health/ready and sends no credential. Without it
     # the Polaris signal is `disabled`.

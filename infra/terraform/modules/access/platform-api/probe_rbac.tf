@@ -62,7 +62,7 @@ resource "kubernetes_role_binding_v1" "probe" {
 }
 
 # How many collector pods there should be: the newest-object signal needs it to
-# call a silent stage idle.
+# excuse a late object.
 resource "kubernetes_role_v1" "collector" {
   count = var.log_collector_daemon_set == null ? 0 : 1
 

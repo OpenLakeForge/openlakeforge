@@ -313,6 +313,14 @@ run "an_unpublished_localhost_domain_plans_traefik_without_a_load_balancer" {
 
   assert {
     condition = (
+      jsondecode(module.platform_api[0].settings_json).log_collector_probe_url == "http://log-collector-probe.olf-log-collector.svc:2021"
+      && jsondecode(module.platform_api[0].settings_json).log_collector_daemon_set == "olf-log-collector/log-collector"
+    )
+    error_message = "the API is told where the collector's probes are and which DaemonSet it may read"
+  }
+
+  assert {
+    condition = (
       length(module.traefik) == 1 && length(module.portal) == 1 && length(module.platform_api) == 1
       && endswith(local.traefik_values_file, "/values/cloud/traefik-unpublished.yaml")
     )
