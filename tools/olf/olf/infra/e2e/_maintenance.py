@@ -141,7 +141,7 @@ def check_result(
 
     A dry run removes nothing. A real run removes at most the snapshots the dry run counted past the window, an upper
     bound, and exactly those it reports, where the engine counts them (Trino does not). Merging a table's manifests
-    adds one.
+    adds one, which can push one more out of the newest that are kept.
     """
     results = {(result.get("schema"), result.get("table")): result for result in metadata.get("results") or []}
     changed = [
@@ -157,13 +157,13 @@ def check_result(
         if "error" in result:
             raise E2EError(f"{JOB}: {name} failed: {result['error']}")
         remaining, expired = after[key][0], result.get("expired_snapshots")
-        if not dry_run and "manifests_after" in result:
-            snapshots += 1
         if dry_run:
             counted[key] = int(result["expired_snapshots"])
             floor = snapshots
         else:
             floor = max(1, snapshots - past_window.get(key, 0))
+            if "manifests_after" in result:
+                snapshots += 1
         if not floor <= remaining <= snapshots or (not dry_run and expired not in (None, snapshots - remaining)):
             raise E2EError(
                 f"{JOB} (dry_run={dry_run}): {name} went from {snapshots} to {remaining} snapshots, "
