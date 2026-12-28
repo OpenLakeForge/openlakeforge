@@ -88,9 +88,11 @@ set) it never asks.
 A cloud deploy runs unattended and never opens a browser, so the GitHub step is
 a command of its own, run between two deploys:
 
-1. `olf infra deploy`. It builds the foundation, then refuses before the platform:
-   the Secret named by `oauth_app_secret_ref` does not exist yet, and the message
-   names `olf infra github connect`.
+1. `olf infra deploy`. It builds the foundation, prints the platform's public
+   address, then stops before the platform: the Secret named by
+   `oauth_app_secret_ref` does not exist yet. Point your domain at that address,
+   or set `spec.access.base_domain` to the `sslip.io` name it prints, before you
+   go on: the App's callback uses it.
 2. `olf infra github connect --project .`. It reads the profile's provider,
    points kubectl at the cluster the foundation made, and creates the App in
    your browser with the callback `https://auth.<base_domain>/callback`
