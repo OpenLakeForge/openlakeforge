@@ -7,7 +7,7 @@ import pytest
 
 dlt = pytest.importorskip("dlt")
 
-from openlakeforge_runtime.bronze_dlt import MAX_NESTED_LISTS, bronze_pipeline, load_dlt_source
+from openlakeforge_runtime.bronze_dlt import MAX_NESTED_LISTS, bronze_pipeline, load_dlt_source  # noqa: E402
 
 _STAGE = {"OPENLAKEFORGE_STAGE": "prod", "OPENLAKEFORGE_STORAGE_BRONZE_BUCKET": "lakehouse-prod-bronze"}
 
