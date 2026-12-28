@@ -75,7 +75,9 @@ def reserve_public_address(
     if access is None or not deploys_traefik(config.context) or forwards_traefik(config.context):
         return
     namespace, kube = config.context.shared_namespace, _kube(config, facts, env)
-    found = tools.kubectl.get("service", name=_SERVICE, namespace=namespace, output="jsonpath={.spec.type}", check=False, **kube)
+    found = tools.kubectl.get(
+        "service", name=_SERVICE, namespace=namespace, output="jsonpath={.spec.type}", check=False, **kube
+    )
     if found.ok and found.stdout.strip() != "LoadBalancer":
         # Was reached through a forward. Publishing it now would expose a stack that may have no sign-in yet; the apply
         # changes the Service together with the perimeter.
