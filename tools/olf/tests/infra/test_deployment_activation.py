@@ -134,15 +134,40 @@ class _Helm:
 
 
 class _Kubectl:
-    """A stage namespace holding no source bindings, and the pull Secrets a test adds."""
+    """A stage namespace holding the release's code servers, no source bindings, and the pull Secrets a test adds.
 
-    def __init__(self) -> None:
+    A code server runs what Helm last installed, unless a test edits it by hand (`live_images`) or deletes it.
+    """
+
+    def __init__(self, helm: _Helm) -> None:
+        self.helm = helm
+        self.live_images: dict[tuple[str, str], str | None] = {}  # None: the Deployment was deleted
+        self.fails_deployment_read = False
         self.secrets: dict[str, dict] = {}
         self.account_secrets: list[str] = []
         self.nodes: list[dict[str, str]] = []  # each node's status.allocatable
         self.node_reads = 0
 
+    def _deployments(self, namespace: str) -> list[dict]:
+        items = []
+        for deployment in (self.helm.installed.get(namespace) or {}).get("deployments") or []:
+            image = deployment["image"]
+            running = self.live_images.get((namespace, deployment["name"]), f"{image['repository']}@{image['digest']}")
+            if running is not None:
+                container = {"name": "dagster-user-deployments", "image": running}
+                items.append(
+                    {
+                        "metadata": {"labels": {"deployment": deployment["name"]}},
+                        "spec": {"template": {"spec": {"containers": [container]}}},
+                    }
+                )
+        return items
+
     def get(self, kind, *, name=None, namespace=None, output=None, **kwargs):
+        if kind == "deployments":
+            if self.fails_deployment_read:
+                return SimpleNamespace(ok=False, stdout="", stderr="connection refused")
+            return SimpleNamespace(ok=True, stdout=json.dumps({"items": self._deployments(namespace)}))
         if kind == "nodes":
             self.node_reads += 1
             items = [{"status": {"allocatable": allocatable}} for allocatable in self.nodes]
@@ -219,7 +244,7 @@ class _Provider:
             "OLF_DISTRIBUTION_ROOT": str(context.paths.distribution_root),
             "KUBECONFIG": str(context.paths.kubeconfig_path),
         }
-        self.tools = SimpleNamespace(helm=helm, kubectl=kubectl or _Kubectl())
+        self.tools = SimpleNamespace(helm=helm, kubectl=kubectl or _Kubectl(helm))
         self.config = SimpleNamespace(
             charts={"dagster": SimpleNamespace(package_path=Path("unused.tgz"))},
             paths=context.paths,
@@ -248,7 +273,7 @@ def harness(external_project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPa
     project_revision.publish(store, manifest, spec)
 
     helm = _Helm()
-    kubectl = _Kubectl()
+    kubectl = _Kubectl(helm)
     webserver = _install_webserver(monkeypatch, helm)
     catalog_calls: list[str] = []
 
@@ -569,6 +594,14 @@ def test_an_operator_can_still_require_the_gold_tables_at_activation(
 
     assert harness.metadata_allow_missing == [None]  # defers to the operator's "false"
     assert harness.environ_seen == ["false"]
+
+
+def test_redeploying_the_active_revision_repairs_a_hand_edited_image(harness) -> None:
+    first = harness.deploy("dev")
+    harness.kubectl.live_images[("olf-dev", "openlakeforge-dagster")] = "busybox:1.28"
+
+    assert harness.deploy("dev") == first
+    assert [namespace for namespace, _ in harness.helm.rollouts] == ["olf-dev", "olf-dev"]
 
 
 def test_reapplying_the_active_revision_changes_nothing(harness) -> None:
@@ -2061,7 +2094,7 @@ def test_every_project_code_pod_pulls_with_the_secret(harness) -> None:
 
 
 def test_docker_hub_credentials_match_a_docker_io_image() -> None:
-    kubectl = _Kubectl()
+    kubectl = _Kubectl(_Helm())
     kubectl.secrets["hub-pull"] = _pull_secret("https://index.docker.io/v1/")
     context = SimpleNamespace(paths=SimpleNamespace(kubeconfig_path=None), kube_context="kind-test")
     provider = SimpleNamespace(tools=SimpleNamespace(kubectl=kubectl), context=context, env={})

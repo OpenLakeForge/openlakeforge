@@ -1058,7 +1058,8 @@ def release_runs_activation(
     restored from stale state, as perfectly healthy. Gating the idempotent
     skip on that would let reapplying the recorded revision decline to repair
     the very drift it should fix. The release renders the activation revision
-    onto its deployments, so ask the release what it is running.
+    onto its values, so ask the release what it is running. A direct `kubectl` edit leaves the values alone, so
+    the live Deployments must run the images those values name.
     """
     namespace = provider.context.namespace
     kube_context = _kube_context(provider)
@@ -1094,7 +1095,39 @@ def release_runs_activation(
     # the Dagster credentials Secret, say -- without moving any input the
     # activation digest covers. Skipping on the label alone would leave the
     # deployment pointing at a Secret that no longer exists.
-    return platform_globals is None or dict(values.get("global") or {}) == dict(platform_globals)
+    if platform_globals is not None and dict(values.get("global") or {}) != dict(platform_globals):
+        return False
+    return _live_images_match(provider, values, env=env)
+
+
+def _live_images_match(provider: DeploymentProvider, values: Mapping[str, Any], *, env: Mapping[str, str]) -> bool:
+    """Whether each code location's Deployment exists and its code server runs the image the values name."""
+    result = provider.tools.kubectl.get(
+        "deployments",
+        namespace=provider.context.namespace,
+        context=_kube_context(provider),
+        kubeconfig=provider.context.paths.kubeconfig_path,
+        output="json",
+        extra_args=("-l", f"app.kubernetes.io/name=dagster-user-deployments,app.kubernetes.io/instance={_RELEASE}"),
+        env=env,
+        check=False,
+    )
+    if not result.ok:
+        return False
+    try:
+        # The chart names the container after itself and labels each Deployment with its location.
+        live = {
+            item["metadata"]["labels"]["deployment"]: container["image"]
+            for item in json.loads(result.stdout)["items"]
+            for container in item["spec"]["template"]["spec"]["containers"]
+            if container["name"] == "dagster-user-deployments"
+        }
+        return all(
+            live.get(deployment["name"]) == f"{deployment['image']['repository']}@{deployment['image']['digest']}"
+            for deployment in values["deployments"]
+        )
+    except (json.JSONDecodeError, KeyError, TypeError):
+        return False
 
 
 def _render_rollout(
