@@ -211,6 +211,10 @@ for how a release is cut and verified.
 - `load_dlt_source` fails on a row with more than 16 lists directly inside one another. The image's
   `orjson`, which dlt writes rows with, can write past its buffer on such a row
   (CVE-2026-120506) and has no fixed release.
+- The Python base of the project-code, platform API, query gateway and DuckDB query images, and
+  the Redis image Superset uses, are repinned to rebuilds that carry the Debian fixes their scan
+  waivers named. The versions stay at Python 3.12.16 and Redis 7.4.12. Superset's Redis pod
+  restarts once on the next `olf infra deploy`.
 
 ## [0.8.0] - 2026-12-17
 

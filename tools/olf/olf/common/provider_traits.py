@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from olf.common.profile import Provider
 
-_PYTHON_BASE_IMAGE_DIGEST = "sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b"
+_PYTHON_BASE_IMAGE_DIGEST = "sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76"
 
 
 @dataclass(frozen=True)
