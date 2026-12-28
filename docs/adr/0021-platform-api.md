@@ -129,7 +129,7 @@ needs nothing else. Not built: no route serves it. Enforced by:
 `deploy`, `plan`, `destroy`, `doctor`, `status`, `forward`, `break-glass`,
 `auth`, `secrets rotate`, `k8s`, `project build|deploy|image`, `diagnostics
 collect` and `e2e` are infra commands. The API holds no Kubernetes or cloud
-permission beyond reading its own mounted Secrets, D7's listing and D3's
+permission beyond reading its own mounted Secrets, D7's reads and D3's
 TokenReview, so `platform-admin` in the UI grants no cluster rights
 (ADR 0020).
 
@@ -137,7 +137,9 @@ TokenReview, so `platform-admin` in the UI grants no cluster rights
 API's own ServiceAccount.** In each stage namespace the API may `list` pods,
 Deployments and StatefulSets, and nothing else: no `get` or `watch`, nothing in
 `olf-system`, no `secrets`, `pods/log`, `pods/exec` or `events`; the module
-refuses `kube-system` and the API's own namespace. The grant, the mounted token
+refuses `kube-system` and the API's own namespace. A second Role, in the log
+collector's namespace, grants `get` on that one DaemonSet, for how many pods it
+wants. The grant, the mounted token
 and the F20 egress to the API server land only together with a route that uses
 them, and `environments/local` requires `probe_namespaces` to name a stage
 namespace whenever it deploys the API. Its one ClusterRole is `tokenreviews`
@@ -243,3 +245,4 @@ this decision owns how the routes read it. Enforced by:
   `BUILD_PLATFORM_API_IMAGE` or a non-amd64 host still builds it from source.
 - 2026-12-18 (#1947): D3: on Scaleway the API's keys are scoped by IAM verbs,
   not by prefix.
+- 2026-12-28: D7 gains `get` on the log collector's DaemonSet.

@@ -61,6 +61,7 @@ from .archive_health import (
     evaluate_newest_object,
     evaluate_spool_age,
     evaluate_spool_size,
+    no_upload_is_overdue,
     parse_spool_report,
 )
 from .descriptors import (
@@ -213,6 +214,7 @@ __all__ = [
     "evaluate_newest_object",
     "evaluate_spool_age",
     "parse_spool_report",
+    "no_upload_is_overdue",
     "evaluate_spool_size",
     "AlertEvent",
     "ALERT_POLICY",

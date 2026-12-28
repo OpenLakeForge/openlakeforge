@@ -178,9 +178,11 @@ from three delivery signals instead, which `olf health <stage>` reports from the
 | --- | --- |
 | `log-archive.spool-age` | the oldest spooled file is older than 10 minutes (`warning`) or 30 minutes (`critical`) |
 | `log-archive.spool-size` | the spool holds 50% (`warning`) or 90% (`critical`) of its limit, 512M per stage |
-| `log-archive.newest-object` | the newest archive object is older than 15 minutes (`warning`) or 60 minutes (`critical`) while pods are logging |
+| `log-archive.newest-object` | the newest archive object is older than 15 minutes (`warning`) or 60 minutes (`critical`), unless no upload is overdue |
 
-A stage whose pods log nothing reads like a stalled collector. The component names are explained in
+No upload is overdue when every collector pod is running with a healthy Fluent Bit and holds no spooled file of the
+stage old enough to warn on `log-archive.spool-age`
+([the exact conditions](../../reference/health-signals.md#log-archive-delivery)). The component names are explained in
 [service health](service-health.md#log-archivespool-age-log-archivespool-size-and-log-archivenewest-object).
 
 1. Check that a collector pod runs on every node and has not restarted:

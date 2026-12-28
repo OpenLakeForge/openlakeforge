@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, get_args
@@ -33,7 +34,7 @@ from _probe_fakes import (
 )
 from botocore.config import Config
 from botocore.exceptions import ClientError, EndpointConnectionError
-from openlakeforge_core import HealthState, Signal, SignalKind, SpoolObservation
+from openlakeforge_core import ArchiveThresholds, HealthState, Signal, SignalKind, SpoolObservation
 from openlakeforge_core.quality_sync import PublicationThresholds
 from openlakeforge_services.dagster import DagsterTransientError
 
@@ -628,6 +629,59 @@ def test_the_spool_is_read_once_for_both_signals() -> None:
     probes(spool_read=read).probe(ALL)
 
     assert len(reads) == 1
+
+
+def late_newest_object(
+    observations: list[SpoolObservation], *, unanswered: int = 0, desired: int | None = 1, denied: bool = False
+) -> Signal:
+    cluster = healthy_cluster()
+    cluster.collector_pods = desired
+
+    def kube(path: str) -> Mapping[str, Any]:
+        if denied and "/daemonsets/" in path:
+            assert path == "/apis/apps/v1/namespaces/olf-log-collector/daemonsets/log-collector"
+            raise ProbeError("the Kubernetes API refused the read (HTTP 403)")
+        return cluster(path)
+
+    targets = replace(ALL, collector_daemon_set="olf-log-collector/log-collector")
+    read = probes(kube, spool_read=lambda url: (observations, unanswered), archive=fresh_archive(timedelta(hours=2)))
+    return by_component(read.probe(targets))["log-archive.newest-object"]
+
+
+def test_a_quiet_stage_is_healthy_and_keeps_when_it_last_logged() -> None:
+    signal = late_newest_object([spool(), spool()], desired=2)
+
+    assert signal.state is HealthState.HEALTHY
+    assert "no upload is overdue" in signal.reason
+    assert signal.last_success_at == NOW - timedelta(hours=2)
+
+
+def test_a_line_still_waiting_for_its_upload_does_not_turn_a_quiet_stage_critical() -> None:
+    signal = late_newest_object([spool(age=timedelta(minutes=1), size=10)])
+
+    assert signal.state is HealthState.HEALTHY
+
+
+@pytest.mark.parametrize(
+    "doubt",
+    [
+        {"observations": [spool()], "unanswered": 1},
+        {"observations": [spool()], "desired": 2},
+        {"observations": [spool()], "desired": None},
+        {"observations": [spool(age=ArchiveThresholds().spool_age_warning, size=10)]},
+        {"observations": [spool(), spool(age=timedelta(minutes=40), size=10)], "desired": 2},
+        {"observations": [spool(unreadable=True)]},
+        {"observations": [spool(seen=NOW - timedelta(minutes=5))]},
+        {"observations": [spool(fluent_bit_healthy=False)]},
+        {"observations": [spool()], "denied": True},
+    ],
+    ids="unanswered missing-pod no-status at-warning-age one-overdue unreadable stale fluent-bit-down refused".split(),
+)
+def test_a_late_object_that_cannot_be_excused_keeps_its_reading(doubt: dict[str, Any]) -> None:
+    signal = late_newest_object(**doubt)
+
+    assert signal.state is HealthState.CRITICAL
+    assert signal.reason == "the newest archive object is 120 min old"
 
 
 def test_the_newest_object_looks_at_today_and_yesterday_of_the_stages_own_prefix() -> None:

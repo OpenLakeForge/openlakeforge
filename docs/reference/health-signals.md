@@ -61,7 +61,7 @@ and whenever the row is `unknown` or `disabled`.
 | `polaris.readiness` | `polaris-http` | The catalog's management port answers `/q/health/ready` as UP, sent with no credential | A catalog read works, a grant holds, or the stage's catalog exists |
 | `object-store.list` | `s3` | The endpoint is reachable and the key may list the bucket | A write is durable |
 | `log-archive.spool-age`, `log-archive.spool-size` | `log-collector` | The collector's oldest unsent file is young and its spool not full, worst over every collector pod | An object reached the bucket |
-| `log-archive.newest-object` | `s3` | The newest object under the stage's `logs/v2/namespace=<ns>/`, listed with the platform API's log reader key, is recent | The stage logs anything: an idle stage reads the same as a stalled collector |
+| `log-archive.newest-object` | `s3` | The newest object under the stage's `logs/v2/namespace=<ns>/`, listed with the platform API's log reader key, is recent, or is late while no upload is overdue ([below](#log-archive-delivery)) | Every line the stage logged reached the bucket |
 | `quality-sync.publication` | `quality-reconciler` | The reconciler's last pass is recent and no result waits too long or gave up ([below](#publication-health)) | The data passed its checks, or OpenMetadata shows a given result |
 | `service-probes` | `platform-api` | Never `healthy`: sent alone, as `unknown`, when the probes themselves raised | Anything about a service |
 
@@ -438,25 +438,36 @@ in `packages/core/openlakeforge_core/archive_health.py`, accepted by the maintai
 
 | Component | Source | `warning` at | `critical` at |
 | --- | --- | --- | --- |
-| `log-archive.spool-age`: age of the oldest file in a stage's spool (`store_dir`), by its mtime | the `spool-probe` sidecar of each collector pod | 10 minutes | 30 minutes |
+| `log-archive.spool-age`: age of the oldest file in a stage's spool (`store_dir`), from when the probe first saw it | the `spool-probe` sidecar of each collector pod | 10 minutes | 30 minutes |
 | `log-archive.spool-size`: bytes in the spool against `store_dir_limit_size` | the same sidecar | 50% | 90% |
 | `log-archive.newest-object`: `LastModified` of the newest object under the stage's v2 prefix | a listing with the platform API's log reader key | 15 minutes | 60 minutes |
 
 A healthy spool holds a file for at most `upload_timeout` (5 minutes) plus the upload, so the age thresholds are two and
-six times that; half the size limit is half the outage budget spent. The newest object is the only signal that covers a
-collector that is down. `log-archive.newest-object` carries that write time as `last_success_at`, null when the listing
-found no object or could not list.
+six times that. The age does not start again when a line is appended, because a file whose upload failed keeps growing;
+only a restart of the probe resets it to the file's last write. Half the size limit is half the outage budget spent.
+The newest object is the only signal that covers a collector that is down. `log-archive.newest-object` carries that
+write time as `last_success_at`, null when the listing found no object or could not list.
 
 The newest-object listing reads `logs/v2/namespace=<namespace>/date=<day>/` for today and yesterday (UTC), recursively,
 on a second S3 client with the probes' timeouts. It looks at most 5 pages of 1000 objects per day, so a runaway prefix
-errs towards a stale reading. It reads `unknown` when no object exists in the two days, so a stage whose pods log
-nothing reads like a stalled collector. No newest-object signal is computed for the platform prefix, so `olf-system`
-has the spool signals only.
+errs towards a stale reading. It reads `unknown` when no object exists in the two days. No newest-object signal is
+computed for the platform prefix, so `olf-system` has the spool signals only.
+
+A late object reads `healthy`, with a reason saying no upload is overdue, only when all of these hold:
+
+1. every collector pod answered its probe;
+2. as many answered as the collector DaemonSet's `status.desiredNumberScheduled`;
+3. each pod's spool for the stage is readable and fresh, and its oldest file, if any, is younger than the spool-age
+   `warning` threshold;
+4. Fluent Bit answers its health check in each pod, which the probe asks on localhost.
+
+Anything else, including a refused or failed read, keeps the `warning` or `critical` reading. The API has `get` on that
+one DaemonSet.
 
 The spool probe is a second container in the collector pod. It runs the platform API image as
 `python -m openlakeforge_platform_api.spool_probe` and serves `GET /spool` on port 2021 (flow F42): per stage, the
 oldest file's age and the bytes held under `spool-<stage>`, skipping the quarantine directory, which has left the spool
-budget. A headless Service, `log-collector-probe`, gives the API one address per collector pod. The API asks every pod
+budget, and whether Fluent Bit answers its health check. A headless Service, `log-collector-probe`, gives the API one address per collector pod. The API asks every pod
 at once, each within 60% of the probe timeout, and takes the worst reading: `critical` and `warning` outrank `unknown`,
 so a silent pod never hides a reachable one's reading.
 

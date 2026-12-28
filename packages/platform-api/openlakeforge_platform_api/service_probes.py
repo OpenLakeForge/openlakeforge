@@ -16,7 +16,8 @@ What each probe proves, and what it does not (the table is ADR 0021, decision 7)
 - `log-archive.spool-age`, `log-archive.spool-size`: how old the collector's oldest unsent file is and how full its
   spool is, over every collector pod (ADR 0022, decision 2). Not that an object reached the bucket.
 - `log-archive.newest-object`: the stage's newest archive object, listed with the log reader's key. Covers a
-  collector that is down, which the spool probe cannot see; an idle stage reads the same as a stalled one.
+  collector that is down, which the spool probe cannot see. A late object is healthy only where every collector pod
+  the DaemonSet wants answers with a live Fluent Bit and no upload of the stage is overdue (`no_upload_is_overdue`).
 - `quality-sync.publication`: the quality reconciler's last summary, read with the files key: how long ago its last pass
   ended, how old the oldest unpublished result is, and whether any gave up. Not whether the data passed its checks,
   which is the `quality` signal, and not that OpenMetadata shows a result.
@@ -51,6 +52,7 @@ from openlakeforge_core import (
     evaluate_spool_age,
     evaluate_spool_size,
     evaluate_workload,
+    no_upload_is_overdue,
     parse_spool_report,
     service_signal,
     worst_state,
@@ -148,6 +150,8 @@ class StageTargets:
     log_archive_namespace: str | None = None
     # The collector probes' base URL (the headless Service); the spool of this stage is read from every pod.
     spool_probe_url: str | None = None
+    # The collector's DaemonSet as `<namespace>/<name>`; without it a late newest object is never excused.
+    collector_daemon_set: str | None = None
     # The stage's quality-sync summary, s3://<ops>/activations/<stage>/quality-sync/summary.json; None on a stage with
     # no quality reconciler (no OpenMetadata), whose publication signal is then `disabled`.
     quality_sync_summary_uri: str | None = None
@@ -303,7 +307,15 @@ class ServiceProbes:
             (PUBLICATION_COMPONENT, targets.quality_sync_summary_uri is not None, lambda: self._publication(targets))
         )
         now = self._clock()
-        results = self._run([(name, check) for name, enabled, check in checks if enabled])
+        run = [(name, check) for name, enabled, check in checks if enabled]
+        # Not a component: the newest-object signal's second opinion. Last, so it only gets the time the others leave,
+        # and any failure or timeout of it leaves the late reading.
+        if targets.collector_daemon_set is not None and self._spool_enabled(targets):
+            run.append((_UPLOAD_PROOF, lambda: self._upload_proof(targets, spool.get())))
+        results = self._run(run)
+        proof = results.get(_UPLOAD_PROOF)
+        if proof is not None and proof.state is HealthState.HEALTHY:
+            self._excuse_late_object(targets, results, now)
         signals = []
         for name, enabled, _ in checks:
             if not enabled:
@@ -450,6 +462,42 @@ class ServiceProbes:
         reason = next(signal.reason for signal in signals if signal.state is worst)
         return _Outcome(worst, reason)
 
+    def _upload_proof(
+        self, targets: StageTargets, read: tuple[list[SpoolObservation], int] | BaseException
+    ) -> _Outcome:
+        """`healthy` where no upload of the stage is proven overdue, `unknown` otherwise."""
+        assert targets.collector_daemon_set is not None
+        if isinstance(read, BaseException):
+            raise read
+        observations, unanswered = read
+        namespace, _, name = targets.collector_daemon_set.partition("/")
+        daemon_set = self._kube_list(f"/apis/apps/v1/namespaces/{namespace}/daemonsets/{name}")
+        proven = no_upload_is_overdue(
+            targets.stage,
+            observations,
+            unanswered=unanswered,
+            desired_pods=daemon_set.get("status", {}).get("desiredNumberScheduled"),
+            now=self._clock(),
+            max_age=self._ttl,
+            thresholds=self._archive_thresholds,
+        )
+        return _Outcome(HealthState.HEALTHY if proven else HealthState.UNKNOWN, "")
+
+    def _excuse_late_object(self, targets: StageTargets, results: dict[str, _Outcome], now: datetime) -> None:
+        listed = results.get(NEWEST_OBJECT_COMPONENT)
+        if listed is None or listed.last_success_at is None:
+            return
+        signal = evaluate_newest_object(
+            targets.stage,
+            max(timedelta(0), now - listed.last_success_at),
+            observed_at=now,
+            now=now,
+            max_age=self._ttl,
+            thresholds=self._archive_thresholds,
+            nothing_overdue=True,
+        )
+        results[NEWEST_OBJECT_COMPONENT] = _Outcome(signal.state, signal.reason, last_success_at=listed.last_success_at)
+
     def _newest_object(self, targets: StageTargets) -> _Outcome:
         assert self._archive_store is not None
         assert targets.log_archive_base_uri is not None and targets.log_archive_namespace is not None
@@ -543,6 +591,7 @@ class ServiceProbes:
 SPOOL_AGE_COMPONENT = "log-archive.spool-age"
 SPOOL_SIZE_COMPONENT = "log-archive.spool-size"
 NEWEST_OBJECT_COMPONENT = "log-archive.newest-object"
+_UPLOAD_PROOF = "log-archive.upload-proof"
 
 
 # The signal the health routes send in place of every probe's when `ServiceProbes.probe` itself raises.

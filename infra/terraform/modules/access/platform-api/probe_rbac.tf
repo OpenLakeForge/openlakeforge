@@ -1,7 +1,8 @@
-# ADR 0021 decision 7: the API's one Kubernetes permission. A Role per stage
+# ADR 0021 decision 7: the service probes' Kubernetes reads. A Role per stage
 # namespace (never a ClusterRole), read-only, naming the three resources its
 # service probes list and nothing else: no Secrets, no pod logs, no exec, no
 # `get` or `watch`, and nothing in `olf-system` or any namespace not listed.
+# The one other Role, below, is `get` on the log collector's DaemonSet.
 resource "kubernetes_service_account_v1" "platform_api" {
   metadata {
     name      = var.release_name
@@ -52,6 +53,46 @@ resource "kubernetes_role_binding_v1" "probe" {
     api_group = "rbac.authorization.k8s.io"
     kind      = "Role"
     name      = kubernetes_role_v1.probe[each.key].metadata[0].name
+  }
+  subject {
+    kind      = "ServiceAccount"
+    name      = kubernetes_service_account_v1.platform_api.metadata[0].name
+    namespace = var.namespace
+  }
+}
+
+# How many collector pods there should be: the newest-object signal needs it to
+# excuse a late object.
+resource "kubernetes_role_v1" "collector" {
+  count = var.log_collector_daemon_set == null ? 0 : 1
+
+  metadata {
+    name      = "${var.release_name}-collector-probe"
+    namespace = split("/", var.log_collector_daemon_set)[0]
+    labels    = local.labels
+  }
+
+  rule {
+    api_groups     = ["apps"]
+    resources      = ["daemonsets"]
+    resource_names = [split("/", var.log_collector_daemon_set)[1]]
+    verbs          = ["get"]
+  }
+}
+
+resource "kubernetes_role_binding_v1" "collector" {
+  count = var.log_collector_daemon_set == null ? 0 : 1
+
+  metadata {
+    name      = "${var.release_name}-collector-probe"
+    namespace = split("/", var.log_collector_daemon_set)[0]
+    labels    = local.labels
+  }
+
+  role_ref {
+    api_group = "rbac.authorization.k8s.io"
+    kind      = "Role"
+    name      = kubernetes_role_v1.collector[0].metadata[0].name
   }
   subject {
     kind      = "ServiceAccount"

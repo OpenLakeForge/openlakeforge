@@ -9,7 +9,7 @@ performs I/O.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -37,8 +37,7 @@ class ArchiveThresholds:
     spool_size_critical: float = 0.9
     # The newest archive object of a stage covers a collector that is down, which the spool cannot show: an upload
     # needs `upload_timeout` plus the spool's age warning to be late, so the warning is 15 minutes. An hour without
-    # an object is critical for a stage whose pods are logging; a stage that logs nothing reads the same, which the
-    # failure-injection e2e measures for Dagster's own pods [T].
+    # an object is critical unless `no_upload_is_overdue` shows that nothing is waiting too long to be uploaded.
     newest_object_warning: timedelta = timedelta(minutes=15)
     newest_object_critical: timedelta = timedelta(hours=1)
 
@@ -63,6 +62,8 @@ class SpoolObservation:
     limit_bytes: int
     # The probe could not read the spool; the other fields then say nothing and the signals are `unknown`.
     unreadable: bool = False
+    # Fluent Bit answered its own health check when the probe asked; the probe outlives a dead collector.
+    fluent_bit_healthy: bool = False
 
     def __post_init__(self) -> None:
         if self.observed_at.tzinfo is None:
@@ -86,6 +87,7 @@ def parse_spool_report(payload: Mapping[str, Any]) -> list[SpoolObservation]:
                 size_bytes=int(values["size_bytes"]),
                 limit_bytes=limit,
                 unreadable=values.get("unreadable") is True,
+                fluent_bit_healthy=payload.get("fluent_bit_healthy") is True,
             )
             for stage, values in payload["stages"].items()
             for age in [values["oldest_file_age_seconds"]]
@@ -141,6 +143,37 @@ def evaluate_spool_size(
     return service_signal(Scope(stage=stage), SPOOL_SIZE, state, reason, now=observation.observed_at, max_age=max_age)
 
 
+def no_upload_is_overdue(
+    stage: str,
+    observations: Sequence[SpoolObservation],
+    *,
+    unanswered: int,
+    desired_pods: int | None,
+    now: datetime,
+    max_age: timedelta,
+    thresholds: ArchiveThresholds = ArchiveThresholds(),  # noqa: B008 - frozen, so sharing the default is safe
+) -> bool:
+    """Whether every collector pod the DaemonSet wants is alive and holds no file of this stage that is due.
+
+    The output holds a line for up to `upload_timeout` before it uploads, so a young file is no sign of trouble. The
+    spool alone proves nothing: the probe answers beside a dead Fluent Bit, and a node with no collector pod has no
+    probe to go unanswered.
+    """
+    mine = [o for o in observations if o.stage == stage]
+    return (
+        unanswered == 0
+        and bool(mine)
+        and len(mine) == desired_pods
+        and all(
+            o.fluent_bit_healthy
+            and not o.unreadable
+            and now < o.observed_at + max_age
+            and (o.oldest_file_age is None or o.oldest_file_age < thresholds.spool_age_warning)
+            for o in mine
+        )
+    )
+
+
 def evaluate_newest_object(
     stage: str,
     newest_age: timedelta | None,
@@ -149,11 +182,13 @@ def evaluate_newest_object(
     now: datetime,
     max_age: timedelta,
     thresholds: ArchiveThresholds = ArchiveThresholds(),  # noqa: B008 - frozen, so sharing the default is safe
+    nothing_overdue: bool = False,
 ) -> Signal:
     """Age of the newest object under the stage's archive prefix, as an identity that can list it saw it.
 
     `None` means the listing found no object in the window the caller looked at: that says nothing about whether
-    the collector works (a new stage has none), so it is `unknown`, not a failure.
+    the collector works (a new stage has none), so it is `unknown`, not a failure. A late object is `healthy` where
+    `nothing_overdue` says no upload is overdue (`no_upload_is_overdue`).
     """
     for moment in (observed_at, now):
         if moment.tzinfo is None:
@@ -167,6 +202,9 @@ def evaluate_newest_object(
         )
     if newest_age is None:
         state, reason = HealthState.UNKNOWN, "no archive object in the days listed"
+    elif nothing_overdue and newest_age >= thresholds.newest_object_warning:
+        state = HealthState.HEALTHY
+        reason = f"no upload is overdue: the newest archive object is {_minutes(newest_age)} old"
     elif newest_age >= thresholds.newest_object_critical:
         state, reason = HealthState.CRITICAL, f"the newest archive object is {_minutes(newest_age)} old"
     elif newest_age >= thresholds.newest_object_warning:
