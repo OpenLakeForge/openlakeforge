@@ -112,3 +112,16 @@ def _toolkit(runner: RecordingRunner) -> Toolkit:
         docker=Docker(runner, resolver),
         kind=Kind(runner, resolver),
     )
+
+
+def write_flaky_kubectl(directory: Path, *, stderr: str, stdout: str = "", failures: int = 99) -> tuple[Path, Path]:
+    """A kubectl that fails `failures` times with `stderr`, then succeeds; returns it and a file with a line per run."""
+    script, runs = directory / "kubectl", directory / "runs"
+    script.write_text(
+        "#!/usr/bin/env python3\nimport sys\n"
+        f"open({str(runs)!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
+        f"if len(open({str(runs)!r}).readlines()) > {failures}:\n    print('done')\n    sys.exit(0)\n"
+        f"sys.stdout.write({stdout!r})\nsys.stderr.write({stderr!r})\nsys.exit(1)\n"
+    )
+    script.chmod(0o755)
+    return script, runs

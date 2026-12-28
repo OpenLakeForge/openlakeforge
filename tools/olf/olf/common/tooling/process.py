@@ -141,12 +141,18 @@ class ProcessRunner:
             unset=unset,
         )
 
-        def attempt() -> CommandResult:
+        if retry_policy is None:
             return self._run_once(cmd, check=check, stream_output=stream_output)
-
-        if retry_policy is not None:
-            return run_with_retry(attempt, policy=retry_policy, retry_if=retry_if)
-        return attempt()
+        try:
+            return run_with_retry(
+                lambda: self._run_once(cmd, check=True, stream_output=stream_output),
+                policy=retry_policy,
+                retry_if=retry_if,
+            )
+        except CommandExecutionError as exc:
+            if check:
+                raise
+            return CommandResult(exc.argv, exc.returncode, exc.stdout, exc.stderr, duration_seconds=0.0)
 
     def popen(
         self,
