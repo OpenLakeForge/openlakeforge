@@ -2,21 +2,33 @@ locals {
   chart      = var.chart_package_path != null ? var.chart_package_path : "traefik"
   repository = var.chart_package_path != null ? null : var.chart_repository
   version    = var.chart_package_path != null ? null : var.chart_version
-  # One Ingress per access group (Traefik attaches middleware per Ingress) and one default certificate naming
-  # every route's tls_host, because the TLS store is global and keyed by SNI (ADR 0013).
+  # One Ingress per access group (Traefik attaches middleware per Ingress), and one more for the group's buffered
+  # routes. One default certificate names every route's tls_host, because the TLS store is global and keyed by SNI
+  # (ADR 0013).
+  route_ingress = { for ref, route in var.routes : ref => "${route.namespace}/${route.group}${route.buffered ? "/buffered" : ""}" }
   ingresses = {
-    for key in distinct([for route in values(var.routes) : "${route.namespace}/${route.group}"]) : key => {
+    for key in distinct(values(local.route_ingress)) : key => {
       namespace = split("/", key)[0]
       group     = split("/", key)[1]
+      buffered  = endswith(key, "/buffered")
     }
   }
+  # Go's reverse proxy, which Traefik uses, can cut the answer to a POST that the backend answers at once
+  # (golang/go#83619). Reading the request whole before forwarding it avoids that. Traefik then also holds each
+  # response until it is complete, so only routes that never stream take this middleware.
+  buffer_middleware = "olf-buffer"
+  middlewares = anytrue([for route in values(var.routes) : route.buffered]) ? {
+    (local.buffer_middleware) = { buffering = { memRequestBodyBytes = 1048576, memResponseBodyBytes = 1048576 } }
+  } : {}
   namespaces = distinct([for route in values(var.routes) : route.namespace])
   all_hosts  = distinct([for route in values(var.routes) : route.tls_host])
   # The file provider carries both the middlewares and the transports a backend
   # that speaks HTTPS is verified with. Null (no provider content) when neither
-  # is set, so a cluster without them gets the same values as before.
-  dynamic_config = var.dynamic_config == null && length(var.backend_transports) == 0 ? null : {
+  # is set.
+  dynamic_config = var.dynamic_config == null && length(var.backend_transports) == 0 && length(local.middlewares) == 0 ? null : {
     http = merge(try(var.dynamic_config.http, {}), {
+      for key, middlewares in { middlewares = merge(try(var.dynamic_config.http.middlewares, {}), local.middlewares) } : key => middlewares if length(local.middlewares) > 0
+      }, {
       for key, transports in {
         serversTransports = {
           for name, transport in var.backend_transports : name => {
@@ -52,8 +64,8 @@ locals {
       stores       = { default = { defaultCertificate = { certFile = "${local.cert_dir}/tls.crt", keyFile = "${local.cert_dir}/tls.key" } } }
     }
   }
-  primary_group = {
-    for namespace in local.namespaces : namespace => sort(distinct([for route in values(var.routes) : route.group if route.namespace == namespace]))[0]
+  primary_ingress = {
+    for namespace in local.namespaces : namespace => sort([for key, ingress in local.ingresses : key if ingress.namespace == namespace])[0]
   }
 }
 
@@ -103,12 +115,16 @@ resource "kubernetes_ingress_v1" "routes" {
   for_each = local.ingresses
 
   metadata {
-    name      = each.value.group == "" ? "openlakeforge-routes" : "openlakeforge-routes-${each.value.group}"
+    name      = join("-", compact(["openlakeforge-routes", each.value.group, each.value.buffered ? "buffered" : ""]))
     namespace = each.value.namespace
     annotations = merge(
       { "traefik.ingress.kubernetes.io/router.entrypoints" = var.route_tls ? "websecure" : "web" },
-      var.route_tls && each.value.namespace == var.namespace && local.primary_group[each.value.namespace] == each.value.group ? { "cert-manager.io/cluster-issuer" = var.cluster_issuer_name } : {},
-      each.value.group == "" ? {} : { "traefik.ingress.kubernetes.io/router.middlewares" = join(",", var.group_middlewares[each.value.group]) },
+      var.route_tls && each.value.namespace == var.namespace && local.primary_ingress[each.value.namespace] == each.key ? { "cert-manager.io/cluster-issuer" = var.cluster_issuer_name } : {},
+      # The gate comes first, so a refused request is never buffered.
+      each.value.group == "" && !each.value.buffered ? {} : { "traefik.ingress.kubernetes.io/router.middlewares" = join(",", concat(
+        each.value.group == "" ? [] : var.group_middlewares[each.value.group],
+        each.value.buffered ? ["${local.buffer_middleware}@file"] : [],
+      )) },
     )
   }
 
@@ -119,16 +135,16 @@ resource "kubernetes_ingress_v1" "routes" {
       for_each = var.route_tls ? [1] : []
       content {
         hosts = each.value.namespace != var.namespace ? [] : (
-          local.primary_group[each.value.namespace] == each.value.group
+          local.primary_ingress[each.value.namespace] == each.key
           ? local.all_hosts
-          : distinct([for route in values(var.routes) : route.tls_host if route.namespace == each.value.namespace && route.group == each.value.group])
+          : distinct([for ref, route in var.routes : route.tls_host if local.route_ingress[ref] == each.key])
         )
         secret_name = each.value.namespace == var.namespace ? local.secret_name : null
       }
     }
 
     dynamic "rule" {
-      for_each = { for ref, route in var.routes : ref => route if route.namespace == each.value.namespace && route.group == each.value.group }
+      for_each = { for ref, route in var.routes : ref => route if local.route_ingress[ref] == each.key }
       content {
         host = rule.value.host
         http {

@@ -169,6 +169,10 @@ for how a release is cut and verified.
 
 ### Fixed
 
+- `olf query` and other clients no longer fail at random with `ChunkedEncodingError: Response ended
+  prematurely` on Trino's routes. Traefik could cut Trino's answer to a new query short, a bug of Go's
+  reverse proxy (golang/go#83619); it now buffers those routes. Apply the platform to take effect
+  (#1366).
 - `olf infra project status` reports `drifted`, and a redeploy rolls out again, when a code location's
   Deployment is gone or runs another image than the release installed, for example after
   `kubectl set image`.

@@ -105,7 +105,12 @@ locals {
   # What Traefik routes: the contract's routes, each tagged with the access group that gates it, plus the perimeter's own
   # login callback and the API, a path on the portal's host rather than a contract route.
   ingress_routes = merge(
-    { for ref, route in merge(local.access_routes, local.static_root_routes) : ref => merge(route, { group = local.identity_enabled ? lookup(module.perimeter[0].route_group, ref, "") : "" }) },
+    {
+      for ref, route in merge(local.access_routes, local.static_root_routes) : ref => merge(route, {
+        group    = local.identity_enabled ? lookup(module.perimeter[0].route_group, ref, "") : ""
+        buffered = endswith(ref, "/query") # Trino, which pages its results and never streams
+      })
+    },
     !local.identity_enabled ? {} : {
       # The page Logout lands on: an unprotected route to the portal service (or the static pages without one), so it
       # loads with no perimeter session.
