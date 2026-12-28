@@ -723,8 +723,8 @@ resource "terraform_data" "platform_api_probe_grant" {
 }
 
 locals {
-  # A tainted node cannot run Traefik. The node.kubernetes.io taints (cordoned, not ready) pass, so Traefik does not
-  # move away from the address in DNS while its node is being serviced.
+  # A tainted node cannot run Traefik. The node.kubernetes.io taints are passing states (cordoned, not ready, disk
+  # pressure): the names still lead there, so moving Traefik away would not make it reachable.
   access_node_hostnames = sort([
     for node in data.kubernetes_nodes.all.nodes : node.metadata[0].labels["kubernetes.io/hostname"]
     if length(setintersection(var.access_addresses, [for address in node.status[0].addresses : address.address])) > 0

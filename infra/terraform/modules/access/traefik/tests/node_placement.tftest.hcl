@@ -44,3 +44,20 @@ run "runs_only_on_the_named_nodes" {
     error_message = "Traefik must run on the node the base domain points at"
   }
 }
+
+run "a_named_node_keeps_traefik_while_it_is_cordoned" {
+  command = plan
+
+  variables {
+    kind_node_placement = false
+    node_hostnames      = ["node-2"]
+  }
+
+  # Merged in order, so the last document that sets tolerations wins over the null that clears kind's.
+  assert {
+    condition = [
+      for values in helm_release.traefik.values : yamldecode(values).tolerations if can(yamldecode(values).tolerations)
+    ][1][0].key == "node.kubernetes.io/unschedulable"
+    error_message = "a deploy during maintenance must be able to restart Traefik on its cordoned node"
+  }
+}

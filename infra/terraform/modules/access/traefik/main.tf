@@ -71,10 +71,14 @@ resource "helm_release" "traefik" {
     [file(var.base_values_file)],
     # The base file pins Traefik to kind's ingress-ready node; null deletes the key on merge.
     var.kind_node_placement ? [] : [yamlencode({ nodeSelector = null, tolerations = null })],
-    # Traefik holds hostPorts, so it answers only on its own node: keep it where the names lead.
-    length(var.node_hostnames) == 0 ? [] : [yamlencode({ affinity = { nodeAffinity = { requiredDuringSchedulingIgnoredDuringExecution = {
-      nodeSelectorTerms = [{ matchExpressions = [{ key = "kubernetes.io/hostname", operator = "In", values = var.node_hostnames }] }]
-    } } } })],
+    # Traefik holds hostPorts, so it answers only on its own node: keep it where the names lead. No other node can
+    # take over, so, like a DaemonSet, it also starts there while the node is cordoned.
+    length(var.node_hostnames) == 0 ? [] : [yamlencode({
+      affinity = { nodeAffinity = { requiredDuringSchedulingIgnoredDuringExecution = {
+        nodeSelectorTerms = [{ matchExpressions = [{ key = "kubernetes.io/hostname", operator = "In", values = var.node_hostnames }] }]
+      } } }
+      tolerations = [{ key = "node.kubernetes.io/unschedulable", operator = "Exists", effect = "NoSchedule" }]
+    })],
     # Middlewares are defined in the file provider, not as CRD objects: a
     # Middleware kind cannot be planned before this release installs its CRDs.
     var.route_tls ? [yamlencode({ tlsStore = { default = { defaultCertificate = { secretName = local.secret_name } } } })] : [],
