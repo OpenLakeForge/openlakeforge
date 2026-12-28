@@ -93,7 +93,7 @@ def test_infra_templates_the_cached_tarball_not_the_repo_reference(
     cache = tmp_path / ".tmp/check-helm/charts"
     cache.mkdir(parents=True)
     for name in (
-        "seaweedfs-4.54.0",
+        "seaweedfs-4.59.0",
         "polaris-1.9.0",
         "trino-1.45.0",
         "dagster-1.13.31",

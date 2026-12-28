@@ -607,5 +607,5 @@ a folder is created by a plain `PutObject` of its marker, so two requests for
 the same new folder can both succeed.
 
 The conditional writes were checked against the SeaweedFS source of the
-version `release/component-catalog.yaml` pins (4.54); a SeaweedFS upgrade
+version `release/component-catalog.yaml` pins (4.59); a SeaweedFS upgrade
 rechecks them.

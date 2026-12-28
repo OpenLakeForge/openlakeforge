@@ -18,7 +18,7 @@ variable "chart_repository" {
 variable "chart_version" {
   description = "SeaweedFS Helm chart version."
   type        = string
-  default     = "4.54.0"
+  default     = "4.59.0"
 }
 
 variable "chart_package_path" {
@@ -58,7 +58,7 @@ variable "storage_sizes_file" {
 variable "image_tag" {
   description = "SeaweedFS image tag used by the chart and bucket jobs."
   type        = string
-  default     = "4.54@sha256:4b42c212543a0acd4c0e675215ecdcaf62a186ef98def76c7e12701871222d15"
+  default     = "4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef"
 }
 
 variable "bucket_names" {
