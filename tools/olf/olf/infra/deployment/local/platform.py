@@ -15,7 +15,6 @@ import socket
 import sys
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -684,8 +683,6 @@ def platform_destroy_variables(config: LocalDeploymentConfig) -> dict[str, str]:
     )
 
 
-# What `terraform import` prints when the object it was asked to adopt does not exist.
-_NON_EXISTENT_IMPORT = "Cannot import non-existent remote object"
 # What `terraform output` says when the root has never been applied, or was
 # applied before this output existed. Anything else is a real failure.
 _NO_APPLIED_OUTPUT_MARKERS = (
@@ -989,24 +986,17 @@ def apply_targets(
     )
 
 
-@dataclass(frozen=True)
-class NullIdentityInstance:
-    address: str
-    import_id: str | None
-    tainted: bool
-
-
-def null_identity_instances(state: Mapping[str, Any]) -> list[NullIdentityInstance]:
-    """Every `kubernetes_*` resource instance stored with an identity whose fields are all null.
+def drop_null_identities(state: Mapping[str, Any]) -> list[str]:
+    """Remove, in place, every stored `kubernetes_*` identity whose fields are all null; returns their addresses.
 
     hashicorp/kubernetes 2.38 records an identity per resource, and a create that fails after the object exists
     (a rollout wait that times out) stores it with every field null. The next refresh reads the real identity,
     Terraform rejects it as an "Unexpected Identity Change", and every later apply aborts before planning.
-    Terraform accepts a refreshed identity when none was stored, so a re-import clears it. The import id of a
-    `kubernetes_*` resource is its `namespace/name` id; other providers' ids differ (helm_release imports as
-    `namespace/name` but stores the bare name), so they are left alone.
+    Terraform accepts a refreshed identity when none was stored. The rest of the entry stays, its `tainted` status
+    included, so the next apply replaces the object and waits for it again. `terraform import` cannot do this repair:
+    it reads no data source, and the providers and `for_each` keys of the root depend on some.
     """
-    found = []
+    dropped = []
     for resource in state.get("resources", []):
         if resource.get("mode") != "managed" or not resource["type"].startswith("kubernetes_"):
             continue
@@ -1015,25 +1005,14 @@ def null_identity_instances(state: Mapping[str, Any]) -> list[NullIdentityInstan
             identity = instance.get("identity")
             if not isinstance(identity, dict) or any(value is not None for value in identity.values()):
                 continue
-            attributes = instance.get("attributes") or {}
-            metadata = (attributes.get("metadata") or [{}])[0]
-            import_id = attributes.get("id") or "/".join(
-                part for part in (metadata.get("namespace"), metadata.get("name")) if part
-            )
+            del instance["identity"]
+            instance.pop("identity_schema_version", None)
             key = instance.get("index_key")
-            address = base if key is None else f"{base}[{json.dumps(key)}]"
-            found.append(NullIdentityInstance(address, import_id or None, instance.get("status") == "tainted"))
-    return found
+            dropped.append(base if key is None else f"{base}[{json.dumps(key)}]")
+    return dropped
 
 
-def reimport_null_identity_instances(
-    config: LocalDeploymentConfig,
-    tools: Toolkit,
-    *,
-    var_files: tuple[str, ...],
-    variables: Mapping[str, str],
-    env: Mapping[str, str],
-) -> None:
+def repair_null_identities(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> None:
     state_path = config.paths.platform_state_path
     platform_dir = config.paths.platform_terraform_dir
     # With a remote backend there is no state file: Terraform reads and writes the Secret or the object.
@@ -1044,54 +1023,19 @@ def reimport_null_identity_instances(
         state_text = state_path.read_text()
     else:
         return
-    for instance in null_identity_instances(json.loads(state_text or "{}")):
-        if instance.import_id is None:
-            log.warn(
-                f"{instance.address} is stored with a null identity but has no id to re-import it by; the apply "
-                "will fail with 'Unexpected Identity Change' until it is removed from state by hand."
-            )
-            continue
-        log.warn(f"{instance.address} is stored with a null identity after an interrupted create; re-importing it...")
-        before = tools.terraform.state_pull(platform_dir, env=env).encode() if remote else state_path.read_bytes()
-        tools.terraform.state_rm(platform_dir, instance.address, env=env)
-        try:
-            tools.terraform.import_resource(
-                platform_dir, instance.address, instance.import_id, var_files=var_files, variables=variables, env=env
-            )
-        except CommandExecutionError as exc:
-            if _NON_EXISTENT_IMPORT in exc.stderr:
-                # The failed object is gone (an unhealthy release or failed Job cleaned up above): the apply
-                # creates it again, which is what removing it from state is for.
-                continue
-            # Out of state while the object exists, every later apply would fail "already exists".
-            if remote:
-                _restore_remote_state(tools, platform_dir, before, env=env, cause=exc)
-            else:
-                state_path.write_bytes(before)
-            raise
-        if instance.tainted:
-            # A create that failed left it tainted so the next apply replaces it and waits again; the import
-            # alone would adopt a Job that never completed or a Deployment that never rolled out.
-            tools.terraform.taint(platform_dir, instance.address, env=env)
-
-
-def _restore_remote_state(
-    tools: Toolkit, platform_dir: Path, snapshot: bytes, *, env: Mapping[str, str], cause: CommandExecutionError
-) -> None:
-    """Put the pre-`state rm` snapshot back. `state rm` advanced the remote serial, and Terraform refuses an unforced
-    push at or below it, so the snapshot goes up one serial past the current state, of the same lineage only."""
-    document = json.loads(snapshot)
-    current = json.loads(tools.terraform.state_pull(platform_dir, env=env) or "{}")
-    if current.get("lineage") != document.get("lineage"):
-        raise DeploymentPreconditionError(
-            f"re-importing failed ({cause}) and the state could not be restored: the remote state's lineage "
-            f"{current.get('lineage')!r} differs from the saved one {document.get('lineage')!r}"
-        ) from cause
-    document["serial"] = int(current.get("serial", 0)) + 1
+    state = json.loads(state_text or "{}")
+    dropped = drop_null_identities(state)
+    if not dropped:
+        return
+    log.warn(f"Repairing the state of {', '.join(dropped)}: an interrupted create stored a null identity.")
+    state["serial"] = int(state.get("serial", 0)) + 1  # Terraform refuses an unforced push at or below the current one
+    if not remote:
+        state_path.write_text(json.dumps(state))
+        return
     with tempfile.TemporaryDirectory() as scratch:  # state can hold secrets: private dir, removed at once
-        saved = Path(scratch) / "state.json"
-        saved.write_text(json.dumps(document))
-        tools.terraform.state_push(platform_dir, saved, env=env)
+        repaired = Path(scratch) / "state.json"
+        repaired.write_text(json.dumps(state))
+        tools.terraform.state_push(platform_dir, repaired, env=env)
 
 
 def reset_drifted_platform_if_needed(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> bool:
@@ -1395,7 +1339,7 @@ def platform_up(
                 kubeconfig=config.paths.kubeconfig_path,
                 env=env,
             )
-        reimport_null_identity_instances(config, tools, var_files=var_files, variables=variables, env=env)
+        repair_null_identities(config, tools, env=env)
         tools.terraform.apply(platform_dir, var_files=var_files, variables=variables, env=env)
 
     grow_seaweedfs_volumes(config, tools, kube_context=config.kube_context, env=env)

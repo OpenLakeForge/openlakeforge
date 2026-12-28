@@ -19,6 +19,7 @@ from olf.infra.deployment.local.platform import (
     init_platform,
     platform_destroy_variables,
     platform_var_files,
+    repair_null_identities,
     restore_stock_corefile,
 )
 from olf.infra.deployment.local.reachability import unreachable_context_message
@@ -123,6 +124,7 @@ def platform_down(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping
 
     log.step("Destroying Terraform local stack...")
     init_platform(config, tools, env=env)
+    repair_null_identities(config, tools, env=env)
     try:
         tools.terraform.destroy(
             platform_dir,
