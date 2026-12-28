@@ -29,7 +29,9 @@ def test_the_oldest_file_and_the_total_size_of_each_stage(tmp_path: Path) -> Non
     _file(tmp_path / "spool-dev" / "ops" / "olf-dev.2026-11-16" / "b", 50, 900)
     _file(tmp_path / "spool-prod" / "c", 7, 5)
 
-    report = spool_probe.build_report(tmp_path, {"dev": "spool-dev", "prod": "spool-prod"}, 512_000_000, now=NOW, seen={})
+    report = spool_probe.build_report(
+        tmp_path, {"dev": "spool-dev", "prod": "spool-prod"}, 512_000_000, now=NOW, seen={}
+    )
 
     assert report["stages"]["dev"] == {"oldest_file_age_seconds": 900, "size_bytes": 150}
     assert report["stages"]["prod"] == {"oldest_file_age_seconds": 5, "size_bytes": 7}
