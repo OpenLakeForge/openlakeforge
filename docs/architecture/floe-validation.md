@@ -189,7 +189,9 @@ The run reports its `engine`, the `settings` each layer got and, in `results`, o
 entry per table:
 
 - `expired_snapshots`: on a dry run, an upper bound, since a branch or tag can
-  keep some. Trino reports nothing on a real run.
+  keep some. It counts one for a manifest merge, whose own snapshot can push an
+  old one out of `retain_last`. Compaction can push out more, which the dry run
+  does not count. Trino reports nothing on a real run.
 - `orphan_files`, `orphan_bytes`: every file deleted, those the expiry freed
   included. The bytes leave out the snapshots' manifest lists. A dry run counts
   only the files nothing references yet, without their size. Trino never
@@ -278,7 +280,8 @@ The limits:
   rules holds it.
 - One build can add several snapshots, so 10 snapshots can be fewer than 10
   builds. On DuckDB only the last snapshot of a build holds its whole result.
-  Merging manifests and compaction each add one too, with the same rows.
+  A manifest merge adds one too, and compaction one for each group of files it
+  rewrites, with the same rows.
 - A larger `older_than_days` or `retain_last` keeps more, for the layer that sets
   it. Lowering one again shortens the guarantee: the next run expires what the
   new value no longer covers. Values below the defaults are refused.

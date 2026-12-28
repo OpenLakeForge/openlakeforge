@@ -94,8 +94,9 @@ def _record(result: dict[str, Any], operation: Mapping[str, Any]) -> None:
             result |= {"compaction": "due", "detail": operation["reason"]}
         elif kind == "rewrite-manifests":
             result["manifests_before"] = operation["estimate"]["input_files"]
+            result["expired_snapshots"] += 1  # the merge's own snapshot can push one out of the `retain_last` newest
         else:
-            result["expired_snapshots"] = operation["estimate"]["snapshots_removed"]
+            result["expired_snapshots"] += operation["estimate"]["snapshots_removed"]
         return
     text = outcome.get("detail") or outcome.get("reason") or outcome.get("error") or ""
     rewrite = kind in ("compact", "rewrite-manifests")
@@ -136,7 +137,7 @@ def maintain_tables(
     One result per table. A namespace that does not exist yet has no tables. A failing table does not stop the others;
     the caller fails the run on any `error`. A commit that lost to another writer is not one: the next run retries.
     `orphan_files` counts every file deleted, those the expiry freed included. The dry run changes nothing, and its
-    `expired_snapshots` is an upper bound.
+    `expired_snapshots` is an upper bound, except for what the snapshots of a compaction push out.
     """
     from pyiceberg.exceptions import NoSuchNamespaceError
 

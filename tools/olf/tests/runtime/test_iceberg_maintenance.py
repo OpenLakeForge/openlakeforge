@@ -177,7 +177,7 @@ def test_the_dry_run_plans_the_rewrites_and_the_expiry_and_only_counts_orphans(
 
     orders = _maintain(catalog, dry_run=True, compact=True)["orders"]
 
-    assert (orders["compaction"], orders["detail"], orders["expired_snapshots"]) == ("due", "9 small files", 3)
+    assert (orders["compaction"], orders["detail"], orders["expired_snapshots"]) == ("due", "9 small files", 4)
     assert orders["manifests_before"] == 12 and "manifests_after" not in orders
     assert orders["orphan_files"] == 7
     assert "orphan_bytes" not in orders

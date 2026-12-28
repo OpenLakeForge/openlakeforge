@@ -406,8 +406,10 @@ def test_weekly_maintenance_merges_the_manifests_dbt_polars_leaves(
             build = week * 7 + day
             builds[_replaced_in_one_snapshot(clock, table, build)] = build
         before = _manifests(table)
+        planned = _maintain(catalog, clock, dry_run=True)["orders"]
         result = _maintain(catalog, clock)["orders"]
         assert "error" not in result
+        assert result["expired_snapshots"] <= planned["expired_snapshots"]
         counts.append((before, _manifests(table)))
         assert result.get("manifests_after") == (1 if before >= 10 else None)
         kept = {snapshot.snapshot_id for snapshot in table.snapshots()} & builds.keys()
